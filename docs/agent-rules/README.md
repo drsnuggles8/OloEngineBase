@@ -35,6 +35,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [renderer-memory-accounting.md](renderer-memory-accounting.md): book each GPU allocation once as physical backing, keep GPU and CPU bytes apart; a switched-off technique gives its memory back, or the memory budget cannot use its fallback.
 - [measure-in-the-frame-the-pixels-came-from.md](measure-in-the-frame-the-pixels-came-from.md): unproject a readback through the camera its frame was drawn with.
 - [completed-frame-perf-windows.md](completed-frame-perf-windows.md): select camera history only after verified renderer progress, and preserve its generation.
+- [gl-gpu-bracket-absorbs-cpu-time.md](gl-gpu-bracket-absorbs-cpu-time.md): on OpenGL, check a pass's CPU time before blaming a GPU bracket for a spike; an unflushed end timestamp holds CPU work that ran after it.
 - [measurement-validity-and-sentinels.md](measurement-validity-and-sentinels.md): a measured number travels with a status saying whether it IS a measurement.
 - [vulkan-query-generations.md](vulkan-query-generations.md): prove completion of the submission that reset and wrote a reused query before trusting its availability or value.
 - [planar-reflection-ao-restoration.md](planar-reflection-ao-restoration.md): republish main-view AO/depth bindings after mirror replay; restoring the camera does not restore textures.
@@ -228,6 +229,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [foliage-interaction-bending.md](../guides/foliage-interaction-bending.md): express a recovery in seconds and integrate the spring analytically, and make an empty influence set contribute exactly zero.
 - [procedural-scatter-hash-and-habitat-rules.md](procedural-scatter-hash-and-habitat-rules.md): judge a placement hash by its distinct-offset count, and default every new scatter rule to the multiplicative identity.
 - [capture-paths-take-the-projection-seam.md](capture-paths-take-the-projection-seam.md): every matrix a vertex stage feeds to `gl_Position` goes through `RHIProjectionSeam`, a bake's private ortho included.
+- [dynamic-render-scale.md](dynamic-render-scale.md): under a dynamic render scale a screen-space pass samples in texture uv and reconstructs in frame uv, and CPU constants built from the screen size use the rendered extent.
 - [screen-uv-unpack-takes-the-row-flip.md](screen-uv-unpack-takes-the-row-flip.md): a pass that unpacks screen uv into view space builds its constants from `AdjustProjectionForShaderReconstruction`.
 - [cpu-texel-rects-take-the-row-flip.md](cpu-texel-rects-take-the-row-flip.md): project a texel rect the CPU computes for a copy, readback or scissor through `AdjustProjectionForShaderReconstruction`.
 - [light-path-photometric-parity.md](light-path-photometric-parity.md): the three light evaluators must agree, and a dropped GPU struct field is a dead knob.

@@ -1659,10 +1659,11 @@ namespace OloEngine
             //     a caster with no volume still has to move its receiver past
             //     its own strands, or the map occludes the coat with itself and
             //     it renders black.
-            // w = a bitfield (#1533), set only for a GPU-deformed draw: 1 = the
+            // w = a bitfield. Bits 1 and 2 (#1533) only for a GPU-deformed draw: 1 = the
             //     volume is the coat AT REST, marched from each fragment's bind
             //     point; 2 = it also holds the BODY (negative density), which the
-            //     shader counts for every light no map answers for at the strand.
+            //     shader counts for every light no map answers for at the strand;
+            //     4 = the draw is the card tier (#1625), set with any volume.
             glm::ivec4 CoatModes{ 0, 0, 0, 0 };
 
             // ── GPU strand deformation (#1427) ───────────────────────
@@ -1913,7 +1914,7 @@ namespace OloEngine
         struct HZBParamsUBO
         {
             glm::vec2 DispatchThreadIdToBufferUV; // reserved: HZB.comp addresses texels by integer (#1503)
-            glm::vec2 InputViewportMaxBound;      // reserved: likewise
+            glm::vec2 InputViewportMaxBound;      // the source's rendered extent in texels, (0, 0) = the whole source (#1537)
             glm::vec2 InvSize;                    // reserved: likewise
             i32 FirstLod;                         // starting destination mip level
             i32 IsFirstPass;                      // 1 = read scene depth, 0 = read HZB
@@ -2830,6 +2831,12 @@ namespace OloEngine
             // build error (glsl-shaders.md §8.2).
             glm::ivec4 VRCSParams{ 0 };
 
+            // The dynamic render scale's bounds (#1537): xy = the rendered
+            // corner [0, bounds) of the depth and normal targets, (1, 1)
+            // unscaled; zw reserved. Horizon samples clamp to it. Appended,
+            // for the same reason as VRCSParams.
+            glm::vec4 RenderBounds{ 1.0f, 1.0f, 0.0f, 0.0f };
+
             static constexpr u32 GetSize()
             {
                 return sizeof(GTAOUBO);
@@ -3120,7 +3127,7 @@ namespace OloEngine
     // never inserted — GTAO_Denoise.comp declares a shorter PREFIX of the same
     // GTAOParams block, so an insertion would relayout every field it reads
     // with no build error.
-    static_assert(sizeof(UBOStructures::GTAOUBO) == 176, "GTAOUBO unexpected size — update GLSL layout");
+    static_assert(sizeof(UBOStructures::GTAOUBO) == 192, "GTAOUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::JumpFloodUBO) % 16 == 0, "JumpFloodUBO size must be 16-byte aligned for std140");
     static_assert(sizeof(UBOStructures::JumpFloodUBO) == 48, "JumpFloodUBO unexpected size — update GLSL layout");
     static_assert(sizeof(UBOStructures::SHCoefficientsUBO) % 16 == 0, "SHCoefficientsUBO size must be 16-byte aligned for std140");
