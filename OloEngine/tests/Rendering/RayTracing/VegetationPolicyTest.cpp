@@ -229,6 +229,35 @@ namespace OloEngine::Tests
         EXPECT_EQ(easy.Recovery.RefreshBuilds, 0u);
     }
 
+    // An impostor layer traces its card as the complete lower tier only when the
+    // card is the mesh's own bake (#1870). Without it, the #1259 acceptance
+    // woodland's pines went in as their 20,888-vertex mesh and the casters never
+    // fit a frame, so the shadow TLAS was withheld at every camera.
+    TEST(VegetationCastingPlan, AnImpostorLayerHasACardTierOnlyWhenItsCardIsTheMeshsBake)
+    {
+        EXPECT_TRUE(VegetationPolicy::CastingHasCardTier(false, true, false, false)) << "a mesh layer lost its card tier";
+        EXPECT_TRUE(VegetationPolicy::CastingHasCardTier(false, true, true, true)) << "a baked impostor card is this plant";
+        EXPECT_FALSE(VegetationPolicy::CastingHasCardTier(false, true, true, false))
+            << "a card from the layer's albedo is not this plant";
+        EXPECT_FALSE(VegetationPolicy::CastingHasCardTier(true, true, false, true)) << "a card group has no lower tier";
+        EXPECT_FALSE(VegetationPolicy::CastingHasCardTier(false, false, false, true)) << "no quad, no card";
+
+        // The acceptance woodland's shape: 1,300 pines in groups of 32, all due
+        // every frame (a 0.1 s editor frame against the 0.05 s proxy deadline).
+        constexpr u64 plants = 32u;
+        const GroupCost pine{ 1u, 1u, plants * 20888u, plants * 25146u, 3u };
+        const GroupCost card{ 1u, 1u, plants * 4u, plants * 2u, 1u };
+        std::vector<CastingCost> meshOnly(41u, CastingCost{ pine, {}, false, false });
+        std::vector<CastingCost> withCards(41u, CastingCost{ pine, card, true, false });
+        std::vector<Tier> tiers(41u);
+        const auto before = VegetationPolicy::ChooseCastingTiers(meshOnly, tiers);
+        EXPECT_GT(before.Out, 0u) << "the shape no longer reproduces the withheld casters";
+        const auto after = VegetationPolicy::ChooseCastingTiers(withCards, tiers);
+        EXPECT_EQ(after.Out, 0u) << "a pine was left out while its card fitted";
+        EXPECT_GT(after.Requested, 0u) << "the nearest pines should still trace as the mesh";
+        EXPECT_GT(after.Fallbacks, 0u);
+    }
+
     // A tier's WORK is its full refresh times how often it refreshes in steady
     // state: every frame for a detailed group, once per error deadline for a
     // proxy. Charged at a full refresh every frame, the IntegratedRenderer

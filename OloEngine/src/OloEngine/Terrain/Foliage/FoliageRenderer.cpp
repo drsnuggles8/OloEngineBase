@@ -514,15 +514,16 @@ namespace OloEngine
                         reflectionCandidates.Add(std::move(candidate));
                         continue;
                     }
-                    // A caster's complete lower-cost tier is its card: the
-                    // raster's own LOD past the mesh distance. An impostor
-                    // layer has none (its far LOD is the atlas, and a card
-                    // from the layer's albedo is not this plant).
+                    // A caster's complete lower-cost tier is its card, for an
+                    // impostor layer only when the card is the mesh's own
+                    // bake (VegetationPolicy::CastingHasCardTier, #1870).
                     CastingCandidate candidate;
                     candidate.LayerIndex = group.m_LayerIndex;
                     candidate.Representation = representation;
                     candidate.Cost.Requested = groupCost(layer, mesh, count);
-                    candidate.Cost.HasFallback = representation == 0u && layer.QuadVBO && !(layer.UseImpostor && layer.Impostor.IsValid());
+                    candidate.Cost.HasFallback = RayTracing::VegetationPolicy::CastingHasCardTier(
+                        representation == 2u, static_cast<bool>(layer.QuadVBO), layer.UseImpostor && layer.Impostor.IsValid(),
+                        layer.CardUsesMeshBake);
                     if (candidate.Cost.HasFallback)
                         candidate.Cost.Fallback = groupCost(layer, false, count);
                     candidate.FirstId = slice.front()->m_Id;

@@ -317,6 +317,22 @@ namespace OloEngine::RayTracing
             return castsShadows || reflectionsReadVegetation;
         }
 
+        // A CASTING mesh or impostor group's complete lower-cost tier is the
+        // layer's card (#1354): one quad per plant, the raster's own LOD past
+        // the mesh distance. An impostor layer has it only when that card is
+        // the mesh's own bake (FoliageRenderer's CardUsesMeshBake: the
+        // vegetation import's billboard of this plant). A card drawn from the
+        // layer's albedo is not this plant, so such a layer has no lower tier.
+        // Before #1870 no impostor layer had one: the #1259 acceptance
+        // woodland traced every pine as its 20,888-vertex mesh out to 420 m,
+        // 14-33 M vertices a refresh against 2 M a frame, and the shadow TLAS
+        // was withheld at every camera.
+        [[nodiscard]] static constexpr bool CastingHasCardTier(bool cardGroup, bool layerHasCard, bool impostorLayer,
+                                                               bool cardIsMeshBake) noexcept
+        {
+            return !cardGroup && layerHasCard && (!impostorLayer || cardIsMeshBake);
+        }
+
         // THE REFLECTION-ONLY SHARE (#1533). A layer that casts no shadow is
         // traced for reflection rays alone (TracesLayer), and nothing it leaves
         // out can leak light: shadow rays do not see it. So its groups need not

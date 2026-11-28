@@ -267,10 +267,21 @@ namespace OloEngine
             // frame's request vector directly and keeps nothing past the
             // call, so a second camera replacing that vector cannot leave a
             // dangling read behind.
+            //
+            // Not on a frame whose vegetation casters are incomplete (#1870):
+            // the scene then withholds BOTH TLAS addresses (the shadow one
+            // needs every caster, the full one every group), so no ray reads
+            // a coat proxy built now. The acceptance hybrid cell paid 30-100 ms
+            // of GroomProxy::Deform/Pack/GpuStage a frame for them. The coats
+            // count as NotRequested, which is what they are, and the
+            // vegetation stats say why (tlasWithheld, pressure). They animate
+            // and are rebuilt every frame anyway, so the frame the casters
+            // complete again rebuilds them inside the TLAS recovery run.
+            const bool vegetationLetsRaysRead = s_Data.VegetationSurfaces.GetStats().CastersComplete;
             s_Data.GroomSurfaces.Extract(s_Data.SceneGPU,
                                          std::span<const GroomStrandRequest>(s_Data.Frame.GroomStrandRequests.GetData(),
                                                                              static_cast<sizet>(s_Data.Frame.GroomStrandRequests.Num())),
-                                         WantsRayTracingGrooms(), s_Data.Settings.GroomDetailBias);
+                                         WantsRayTracingGrooms() && vegetationLetsRaysRead, s_Data.Settings.GroomDetailBias);
             if (s_Data.VegetationSurfaces.GetStats().HistoryReset)
             {
                 // A change of the TRACED vegetation (plants entering or leaving
