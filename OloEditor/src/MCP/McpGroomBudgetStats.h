@@ -80,6 +80,8 @@ namespace OloEngine::MCP::GroomBudgetStats
         u32 CacheDemotionReleases = 0;
         u32 CacheUndemotable = 0;
         u64 CacheUncoveredBytes = 0;
+        u64 CacheTransientBytes = 0;
+        u64 CachePendingBytes = 0;
         // What the pass holds, by allocation (#1533): LOGICAL bytes, not a
         // driver VRAM reading. The five GPU rows sum to CachedBytes (coat
         // volumes included); the CPU rows are retained host arrays by capacity
@@ -236,6 +238,10 @@ namespace OloEngine::MCP::GroomBudgetStats
             { "demotionReleases", snapshot.CacheDemotionReleases },
             { "undemotable", snapshot.CacheUndemotable },
             { "uncoveredBytes", snapshot.CacheUncoveredBytes },
+            // An overage that demoted nobody this frame: covered by tiers
+            // fading out (pendingBytes), or not yet held long enough to.
+            { "transientBytes", snapshot.CacheTransientBytes },
+            { "pendingBytes", snapshot.CachePendingBytes },
             { "memory",
               Json{
                   { "accounting", "logical bytes requested, not driver-reported VRAM; cpu rows by capacity" },

@@ -154,6 +154,37 @@ only the frame's first view keeps it. The pass also stages arriving bound coats:
 budget and holds entries eviction can free; a waiting coat is neither drawn nor cast, and
 `GroomRenderStats::GroomsAwaitingBuild` counts it. The same load now peaks at 7.5 GB / 3.5 GB.
 
+## The strand cache budget demotes only for an overage that stays
+
+The owner's decision on #1660 (2026-10-28): keep the 1 GiB budget, make each drawn coat cheaper, and
+if the coats a frame draws still need more, demote the farthest strand-tier coats to the next tier,
+each demotion counted and logged, instead of the old warning "every groom is still drawn".
+
+Measured on the acceptance scene before the change (Release, Vulkan, `acceptance-deferred` cameras,
+master `99a909178`): every camera settles INSIDE the budget, 879-971 MiB (strand vertices
+504-618 MiB, frame buffers 235-324 MiB), because #1591 and #1765 already removed what #1660 first
+measured. What still crossed it was the camera cut into the herd: for a few frames the long coat's
+full-detail rest stream (375 MiB) was built while tiers were still cross-fading out and the last
+camera's coats still drawn, up to 504 MiB over, back inside within a second.
+
+A first demotion that reacted to every overage made that worse: it demoted four coats at the camera
+that wanted strands and held them on cards for eight seconds, and still warned, because it charged a
+GPU-deformed coat only its frame buffer while 375 MiB of it was its shared rest stream. So:
+
+- each drawn entry is charged its own bytes plus its share of the rest stream it draws with others;
+- an entry drawn as a cross-fade's outgoing tier, and a demoted coat's strand entry still drawn,
+  count as already leaving (`CachePendingBytes`), never as a coat that cannot be demoted;
+- the rest of the overage must hold `GroomCacheDemotions::kSustainFrames` (30) before the farthest
+  coats are demoted; a shorter one is `CacheTransientBytes`, logged once when it ends;
+- a demotion holds `kMinHoldFrames` (120) and is released one coat a frame, nearest first, when its
+  bytes fit with a sixteenth of the budget spare;
+- the "over its budget" warning is left for a sustained overage no demotion covers: a coat with no
+  card level or no representation LOD, or a streamed one (`CacheUndemotable`, `CacheUncoveredBytes`).
+
+`GroomCacheDemotionsTest` pins each of these. The CPU deform mirrors (`CpuDeformMirrorBytes`,
+445-607 MiB at those cameras) sit outside the budget and are both read: the records by the CPU pose
+evaluation the coat bake and the caster pose use, the byte image by every upload.
+
 ## Where the numbers are
 
 `docs/analysis/groom-representation-lod-1252.md` holds the measured comparison. Every number in it

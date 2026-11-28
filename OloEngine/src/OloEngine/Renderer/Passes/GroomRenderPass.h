@@ -278,6 +278,12 @@ namespace OloEngine
         u32 CacheDemotionReleases = 0;
         u32 CacheUndemotable = 0;
         u64 CacheUncoveredBytes = 0;
+        /// This frame's overage that demoted nobody: covered by tiers still
+        /// fading out and demoted coats' strand entries leaving
+        /// (CachePendingBytes), or not yet held for
+        /// GroomCacheDemotions::kSustainFrames.
+        u64 CacheTransientBytes = 0;
+        u64 CachePendingBytes = 0;
         /// Bound coats with nothing in the strand cache that this frame did NOT
         /// build, and so did not draw or cast (#1591). An opened scene's coats
         /// are built a few a frame (GroomRenderPass::kFirstBuildsPerFrame, one
@@ -951,6 +957,9 @@ namespace OloEngine
             f32 DemotionPixelSize = 0.0f;
             bool DrawnOnStrandTier = false;
             bool DemotableToCard = false;
+            /// Drawn as a cross-fade's outgoing tier (#1612): it leaves when the
+            /// fade ends, so the budget's demotion counts it as already leaving.
+            bool DrawnFading = false;
             /// The bound coat an entry belongs to, ArrivalKey(request), or 0
             /// (#1591): a bound coat with no entry is arriving, and arrivals
             /// are staged.
@@ -1345,6 +1354,12 @@ namespace OloEngine
         GroomCacheDemotions m_CacheDemotions;
         /// The demotion count last logged, so the log says it on change.
         u32 m_CacheDemotionsLogged = 0;
+        /// A run of frames over budget that demoted nobody (fading tiers, a
+        /// camera cut's arrivals): its first tick (0 when none) and its peak,
+        /// said once when it ends.
+        u64 m_CacheTransientSinceTick = 0;
+        u64 m_CacheTransientPeakBytes = 0;
+        u64 m_CacheTransientPeakFadingBytes = 0;
 
         // ── Staged first builds (#1591) ───────────────────────────────────
         // A scene opens with every bound coat uncached. Built in one frame, the
