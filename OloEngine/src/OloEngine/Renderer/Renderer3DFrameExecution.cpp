@@ -274,10 +274,13 @@ namespace OloEngine
             // a coat proxy built now. The acceptance hybrid cell paid 30-100 ms
             // of GroomProxy::Deform/Pack/GpuStage a frame for them. The coats
             // count as NotRequested, which is what they are, and the
-            // vegetation stats say why (tlasWithheld, pressure). They animate
-            // and are rebuilt every frame anyway, so the frame the casters
-            // complete again rebuilds them inside the TLAS recovery run.
-            const bool vegetationLetsRaysRead = s_Data.VegetationSurfaces.GetStats().CastersComplete;
+            // vegetation stats say why (tlasWithheld, pressure). Only once the
+            // shadow TLAS is ALREADY withheld: one incomplete frame after a
+            // published run keeps the coats, so demand at the budget does not
+            // throw them away and rebuild them each time it flips. Back to
+            // complete, the coats rebuild inside the TLAS recovery run.
+            const bool vegetationLetsRaysRead =
+                s_Data.VegetationSurfaces.GetStats().CastersComplete || !s_Data.SceneRT.IsShadowTlasWithheld();
             s_Data.GroomSurfaces.Extract(s_Data.SceneGPU,
                                          std::span<const GroomStrandRequest>(s_Data.Frame.GroomStrandRequests.GetData(),
                                                                              static_cast<sizet>(s_Data.Frame.GroomStrandRequests.Num())),

@@ -149,10 +149,17 @@ namespace OloEngine
         {
             m_PrepassForwardAODepth = exports.ForwardAODepth;
         }
-        else
+        else if (!board.AO.AOBuffer.IsValid())
         {
             builder.DependsOnPass("ScenePrepassPass");
             builder.Write(board.Scene.SceneColor, RGWriteUsage::RenderTarget);
+        }
+        else
+        {
+            // An AO buffer with no AO depth copy: the scene prepass wrote view
+            // normals for it, and a depth-only share here would pair leaf
+            // depth with the ground's normal. Stay out, as before #1840.
+            return;
         }
         m_PrepassDeclared = true;
     }

@@ -375,9 +375,14 @@ namespace OloEngine
         }
         const bool forceDetailed = RayTracing::VegetationDiagnostics::GetForceDetailed();
         TArray<const FoliageInstanceRecord*> castingRecords;
-        // Keyed by registry cell, which a camera move does not re-slice.
-        const auto castingKey = [](u32 layerIndex, u32 cell)
-        { return RayTracing::VegetationPlantTerm(static_cast<u64>(cell) ^ (static_cast<u64>(layerIndex) << 48u)); };
+        // Keyed by registry cell, which a camera move does not re-slice, and by
+        // representation: a cell's mesh and impostor groups both have a card
+        // tier since #1870, and one's upgrade must not waive the other's margin.
+        const auto castingKey = [](u32 layerIndex, u32 cell, u32 representation)
+        {
+            return RayTracing::VegetationPlantTerm(static_cast<u64>(cell) ^ (static_cast<u64>(representation) << 40u) ^
+                                                   (static_cast<u64>(layerIndex) << 48u));
+        };
         // A tier's memory and the full refresh of it, in the backend's units:
         // one build per part, each over the group's whole vertex stream.
         const auto groupCost = [&](const LayerRenderData& layer, bool mesh, u64 plants) -> RayTracing::VegetationPolicy::GroupCost
@@ -528,7 +533,7 @@ namespace OloEngine
                         candidate.Cost.Fallback = groupCost(layer, false, count);
                     candidate.FirstId = slice.front()->m_Id;
                     candidate.Cell = groupCell;
-                    candidate.Cost.WasRequested = m_CastingRequested.contains(castingKey(group.m_LayerIndex, groupCell));
+                    candidate.Cost.WasRequested = m_CastingRequested.contains(castingKey(group.m_LayerIndex, groupCell, representation));
                     // The steady refresh demand of each tier (RefreshRate), at
                     // the BASE error bound even with a far-error reference set:
                     // the cache refreshes on bucket boundaries, in bursts, so a
@@ -628,7 +633,7 @@ namespace OloEngine
                 {
                     case VegetationPolicy::CastingTier::Requested:
                         if (candidate.Cost.HasFallback)
-                            m_CastingRequested.insert(castingKey(candidate.LayerIndex, candidate.Cell));
+                            m_CastingRequested.insert(castingKey(candidate.LayerIndex, candidate.Cell, candidate.Representation));
                         queueGroup(layer, candidate.Representation, records, candidate.Cost.Requested.GeometryBytes,
                                    candidate.Cost.Requested.AccelerationBytes, candidate.Distance);
                         break;

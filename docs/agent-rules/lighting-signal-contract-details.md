@@ -145,7 +145,7 @@ path, and `PostProcess_SSAOApply` runs only for the AO debug view.
   share therefore runs on every Forward / Forward+ frame that draws foliage, depth-only (through the
   same `Foliage_*_DepthNormal` twins, their normal output masked) when no AO buffer is produced, and
   `FoliagePass` then tests `GL_LEQUAL` without writing. Gated on AO, it left the GL acceptance host
-  (no AO) at 13–25 ms of `FoliagePass` against 3.6–4.2 ms on the Vulkan editor (GTAO from its
+  (no AO) at 13â€“25 ms of `FoliagePass` against 3.6â€“4.2 ms on the Vulkan editor (GTAO from its
   quality tier) at the same poses.
 - **A surface reads it only if the prepass drew it.** That is PBR (static and skinned), terrain,
   voxel terrain and foliage. `CommandDispatch` publishes the AO buffer and `ForwardAODepth` (the prepass

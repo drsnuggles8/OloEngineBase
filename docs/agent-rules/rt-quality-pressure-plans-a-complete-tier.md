@@ -25,7 +25,7 @@ refused it.
    distance. An impostor layer has a card tier only when its card is the mesh's own bake
    (`CastingHasCardTier`, `CardUsesMeshBake`): a quad with the layer albedo is not that plant. Before
    #1870 no impostor layer had one, and the #1259 acceptance woodland traced every pine as its
-   20,888-vertex mesh out to 420 m (14–33 M vertices a refresh against 2 M a frame), so the shadow
+   20,888-vertex mesh out to 420 m (14â€“33 M vertices a refresh against 2 M a frame), so the shadow
    TLAS was withheld at every camera. The plan then upgrades the nearest groups to the requested mesh while it fits. A group that fits at no
    tier is OUT: refused, counted under its pressure, and the casters are incomplete. That last case
    is the explicit technique fallback.
