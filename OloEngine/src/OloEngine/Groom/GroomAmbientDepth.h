@@ -1,0 +1,200 @@
+#pragma once
+
+// =============================================================================
+// GroomAmbientDepth — a coat's ambient self-occlusion, cooked. Issue #1815.
+//
+// WHAT IT IS FOR. The strand pass shadows the sky by marching the coat volume
+// from each fragment along its eye-facing normal (GroomStrand.glsl, the ambient
+// block). That march samples the coat at the MIDPOINT of each step, so it sees
+// the coat around the fragment only while half a step is shorter than the coat
+// is deep. At the shipped coat-shadow LOD a horse's volume is 16^3 or 8^3 at
+// the hand-over with a three-voxel step: the first sample lands half a metre
+// from a mane three centimetres thick, and what the march returns is where its
+// midpoints happened to fall. Cards and strands bake different volumes there,
+// so the card tier kept up to 2.2x its strands' sky.
+//
+// WHAT IS COOKED, per point of the base groom and of every LOD level, in one
+// u16 (GroomAmbientDepth::Pack):
+//
+//   * TAU, the ambient optical depth: the fibre crossings between the point and
+//     the open sky, as a CONVERGED volume march reads them (128^3, half-voxel
+//     steps: the reference groom-card-coverage.md rule 8 judges a
+//     representation on), over the directions around the strand, weighted by
+//     how well each direction sees the point. The eye-facing normal is nearly
+//     the view direction, so a direction that sees the sky well is one the
+//     point is seen from; the mean over views that see it is
+//     sum(T^2) / sum(T) (DirectionMean).
+//
+//   * RESOLVE LENGTH, the march step past which the volume no longer resolves
+//     the coat around the point: the cube edge at which the coat's mean
+//     density around the point has fallen to half. For a layer that is twice
+//     its thickness, which is the step whose first midpoint sample leaves it.
+//
+// A CARD'S VALUE IS ITS MEMBERS' (MemberPool): the same visibility-weighted
+// mean, over the strands the card stands for, at each point's parameter. That
+// is the card guide's rule 15 without a volume, so the two tiers agree by
+// construction wherever the cooked term is used.
+//
+// THE GATE (Gate, twin of oloGroomAmbientDepthGate in GroomStrand.glsl): the
+// cooked depth replaces the march only where the march step is longer than the
+// point's resolve length, ramping to all of it at twice that. A converged
+// volume's step is half a voxel of the grid this was cooked on, and no resolve
+// length is shorter than one voxel of it, so a converged cell never takes the
+// cooked term.
+//
+// A groom with no cooked depth (built in memory, never through the cook)
+// carries zeros, which read as "not cooked": the gate is 0 and the march is
+// today's.
+// =============================================================================
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Core/Base.h"
+
+#include <glm/glm.hpp>
+
+#include <span>
+#include <string>
+
+namespace OloEngine
+{
+    class GroomAsset;
+    struct GroomCoatGroupDesc;
+
+    namespace GroomAmbientDepth
+    {
+        // ── The code ────────────────────────────────────────────────────────
+        //
+        // u16: the low byte is tau, the high byte the resolve length. A high
+        // byte of zero means NOT COOKED, so a zeroed lane is the fallback and
+        // every cooked point has a non-zero code.
+        //
+        // TAU is stored as 1 - exp(-tau), in 255 steps: what the shader makes
+        // of it is a transmittance, and this spends the codes evenly on that
+        // rather than on depths past which nothing is left. The last code is
+        // kMaxTau, where exp(-(1 - e^-4) tau) is 0.4% of the sky.
+        //
+        // RESOLVE LENGTH is logarithmic, sixteen codes an octave from 0.1 mm:
+        // code 255 is 6 m, and one code is 4.4%, far inside the gate's ramp.
+        inline constexpr f32 kMaxTau = 5.5f;
+        inline constexpr f32 kMinResolveLength = 1.0e-4f;
+        inline constexpr f32 kResolveCodesPerOctave = 16.0f;
+
+        /// The kappa the visibility weights are taken at: the engine's default
+        /// (GroomCoatShadowComponent::m_Kappa). Tau itself is geometric and the
+        /// shader applies the coat's own kappa to it.
+        inline constexpr f32 kReferenceKappa = 4.0f;
+
+        [[nodiscard]] u8 EncodeTau(f32 tau) noexcept;
+        [[nodiscard]] f32 DecodeTau(u8 code) noexcept;
+        /// 1..255; never 0, which is the "not cooked" mark.
+        [[nodiscard]] u8 EncodeResolveLength(f32 length) noexcept;
+        /// 0 for code 0.
+        [[nodiscard]] f32 DecodeResolveLength(u8 code) noexcept;
+
+        [[nodiscard]] u16 Pack(f32 tau, f32 resolveLength) noexcept;
+        [[nodiscard]] constexpr bool IsCooked(u16 packed) noexcept
+        {
+            return (packed >> 8u) != 0u;
+        }
+        [[nodiscard]] f32 Tau(u16 packed) noexcept;
+        [[nodiscard]] f32 ResolveLength(u16 packed) noexcept;
+
+        /// The value GroomStrandVertex::Coords.y carries: the code as a float,
+        /// exact (a u16 is far inside a float's 24 integer bits). The vertex
+        /// stage splits it back (oloGroomAmbientDepthUnpack).
+        [[nodiscard]] constexpr f32 ToVertexLane(u16 packed) noexcept
+        {
+            return static_cast<f32>(packed);
+        }
+
+        // ── The gate and the blend (twins of GroomStrand.glsl's) ────────────
+
+        /// How much of the cooked depth a fragment takes: 0 while the march
+        /// step is no longer than the resolve length, 1 from twice it, linear
+        /// between. 0 for a point that is not cooked (resolveLength <= 0) and
+        /// for a march that does not run (marchStep <= 0).
+        [[nodiscard]] f32 Gate(f32 marchStep, f32 resolveLength) noexcept;
+
+        /// The optical depth the ambient term attenuates by: the march's where
+        /// the gate is 0, the cooked one (times the groom's width scale, which
+        /// scales every fibre's cross-section and so every crossing count)
+        /// where it is 1.
+        [[nodiscard]] f32 BlendTau(f32 marchedTau, f32 cookedTau, f32 widthScale, f32 gate) noexcept;
+
+        // ── The visibility-weighted mean ────────────────────────────────────
+        //
+        // Over samples of one point's sky -- its directions, or a card's
+        // members -- each weighted by its own transmittance at kReferenceKappa:
+        // sum(T^2) / sum(T), returned as the tau whose transmittance at that
+        // kappa it is. Order-independent up to f64 rounding; callers add in a
+        // fixed order so a cook is reproducible.
+        struct VisibilityMean
+        {
+            f64 SumT = 0.0;
+            f64 SumTT = 0.0;
+            f64 SumLengthT = 0.0;
+            f64 SumLength = 0.0;
+            u32 Count = 0;
+
+            /// `resolveLength` rides along at the same weight (a card's is its
+            /// members' mean); pass 0 where there is none.
+            void Add(f64 tau, f64 resolveLength = 0.0) noexcept;
+            [[nodiscard]] f32 Tau() const noexcept;
+            [[nodiscard]] f32 ResolveLength() const noexcept;
+        };
+
+        // ── The cook ────────────────────────────────────────────────────────
+
+        struct BakeSettings
+        {
+            /// The reference volume (groom-card-coverage.md rule 8).
+            u32 Resolution = 128;
+            f32 StepVoxels = 0.5f;
+            /// Directions around each strand point, evenly spread over the turn.
+            u32 Directions = 8;
+            /// The volume is binned from at most this many segments, a stride
+            /// over curves whose radii carry what it dropped: a dog's 11M
+            /// segments would be 350 MiB of scratch for a 128^3 grid that eight
+            /// segments a voxel already fill.
+            u32 MaxSegments = 4'000'000;
+        };
+
+        struct BakeStats
+        {
+            u32 Points = 0;
+            u32 SegmentsBinned = 0;
+            u32 Stride = 1;
+            glm::ivec3 Dimensions{ 0 };
+            f32 VoxelLength = 0.0f;
+            /// Means over the points, for the cook's log and the tests.
+            f64 MeanTau = 0.0;
+            f64 MeanTransmittance = 0.0;
+            f64 MeanResolveLength = 0.0;
+        };
+
+        /// One code per point of `groom`'s base curves, in point order. The
+        /// groom's per-group coat description (density, width, length) is
+        /// applied, as the strand build applies it; the entity's own coat
+        /// component is not known here and is not.
+        ///
+        /// Pure and deterministic: the same groom and settings give the same
+        /// codes whatever the task count.
+        [[nodiscard]] bool Bake(const GroomAsset& groom, const BakeSettings& settings, TArray<u16>& outCodes,
+                                std::string& outReason, BakeStats* outStats = nullptr);
+
+        /// A curve's cooked tau and resolve length at parameter `t` in [0, 1]
+        /// over control-point index (the parameter GroomLodBuilder's SampleCurve
+        /// and the strand vertex use), decoded and interpolated.
+        struct Sample
+        {
+            f32 Tau = 0.0f;
+            f32 ResolveLength = 0.0f;
+        };
+        [[nodiscard]] Sample SampleCurve(std::span<const u16> curveCodes, f32 t) noexcept;
+
+        /// True when `codes` is a whole cooked array: `pointCount` entries,
+        /// every one cooked. An empty array is not cooked and not corrupt; the
+        /// callers that accept one test for it first.
+        [[nodiscard]] bool ValidateCodes(std::span<const u16> codes, u64 pointCount, std::string& outReason);
+    } // namespace GroomAmbientDepth
+} // namespace OloEngine

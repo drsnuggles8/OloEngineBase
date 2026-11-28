@@ -305,6 +305,8 @@
 		"OloEngine/Groom/GroomLod.cpp"
 		"OloEngine/Groom/GroomRayTracingProxy.h"
 		"OloEngine/Groom/GroomRayTracingProxy.cpp"
+		"OloEngine/Groom/GroomAmbientDepth.h"
+		"OloEngine/Groom/GroomAmbientDepth.cpp"
 		"OloEngine/Groom/GroomLodBuilder.h"
 		"OloEngine/Groom/GroomLodBuilder.cpp"
 		# The light-space one-texel width floor (#1323), CPU twin of

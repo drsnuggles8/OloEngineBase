@@ -99,7 +99,16 @@ namespace OloEngine
         /// exactly once, and never again downstream.
         f32 Radius = 0.0f;
 
-        /// x = root-to-tip parameter in [0,1]; y = across-ribbon in [-1,+1].
+        /// x = root-to-tip parameter in [0,1]; y = this corner's point's cooked
+        /// ambient depth (GroomAmbientDepth::ToVertexLane, #1815), 0 where none
+        /// is cooked.
+        ///
+        /// y WAS the across-ribbon coordinate, a copy of Side that no shader
+        /// read. The vertex is sixteen floats (see above), so the cooked depth
+        /// took the one lane that carried nothing rather than widening it. Both
+        /// corners at a point carry the same code; the vertex stage splits it
+        /// (oloGroomAmbientDepthUnpack) and the rasterizer interpolates the
+        /// decoded pair, never the code.
         glm::vec2 Coords{ 0.0f };
 
         /// GroomSegmentIdentity(curve, segment), bit-cast to a float so it
@@ -437,6 +446,12 @@ namespace OloEngine
         /// GroomCardCoverageGrowthReach, so a thin coat's cards grow less than a
         /// lock's. Unused when CoverageGrowth is empty.
         f32 CoverageGrowthReach = 1.0f;
+
+        /// Per point of `Curves`: the cooked ambient depth (GroomAmbientDepth,
+        /// #1815), the base groom's or the level's. Empty for a curve set with
+        /// none cooked, which the stream carries as 0 and the shader reads as
+        /// "keep the march".
+        std::span<const u16> AmbientDepth{};
 
         [[nodiscard]] u32 SourceCurve(u32 curve) const noexcept
         {
