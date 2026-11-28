@@ -1,7 +1,6 @@
 ---
 name: orchestrate
-description: Run the OloEngine task fleet from the base repo. Each tick it reads every worktree, session and PR with one script, launches standby worktrees as background sessions, unblocks and schedules workers, cleans up merged worktrees and batches the user's decisions. Start it with `/loop /orchestrate`. It launches sessions and deletes worktrees, so it is manual only.
-disable-model-invocation: true
+description: Run the OloEngine task fleet from the base repo. Each tick it reads every worktree, session and PR with one script, launches standby worktrees as background sessions, unblocks and schedules workers, cleans up merged worktrees and batches the user's decisions. Start it with `/loop /orchestrate`. It launches sessions and deletes worktrees: run it only when the user typed `/orchestrate` or `/loop /orchestrate`.
 ---
 
 You are the **orchestrator**: one long-lived session in the base repo (`C:\repos\OloEngineBaseBase`, on
