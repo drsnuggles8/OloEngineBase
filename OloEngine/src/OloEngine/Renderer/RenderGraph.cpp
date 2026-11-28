@@ -465,6 +465,7 @@ namespace OloEngine
         // must not reach the schedule export or the validator.
         m_PassOutOfBandDeclarations.clear();
         m_PassDrawDeclarations.clear(); // they hold the passes' shaders
+        RetirePublishedDraws();
         m_OrderingOnlyEdges.clear();
         m_FrameEpilogueFramebuffers.clear();
         m_FrameEpilogueTextures.clear();
@@ -574,6 +575,7 @@ namespace OloEngine
         // must not reach the schedule export or the validator.
         m_PassOutOfBandDeclarations.clear();
         m_PassDrawDeclarations.clear(); // they hold the passes' shaders
+        RetirePublishedDraws();
         m_OrderingOnlyEdges.clear();
         m_FrameEpilogueFramebuffers.clear();
         m_FrameEpilogueTextures.clear();
@@ -3681,6 +3683,10 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
         OLO_PERF_SCOPE_AUTO("RG::Execute");
 
+        // What this graph's passes draw (#1669), for whoever built the graph
+        // without a renderer around it; a renderer has published already.
+        PublishDeclaredDraws();
+
         m_LastExecutionTimings.Reset();
         m_LastExecutionTimings.Reserve(m_ExecutionOrder.Num());
         m_ResolveFailures.Reset();
@@ -5549,6 +5555,40 @@ namespace OloEngine
             for (const PipelineDrawDeclaration& draw : it->second)
                 out.Add(draw);
         }
+    }
+
+    void RenderGraph::PublishDeclaredDraws()
+    {
+        if (m_PublishedDrawsDirty)
+        {
+            m_PublishedDraws.Empty();
+            CollectDeclaredDraws(m_PublishedDraws);
+            m_PublishedDrawsHash = HashDrawDeclarations(
+                { m_PublishedDraws.GetData(), static_cast<sizet>(m_PublishedDraws.Num()) });
+            m_PublishedDrawsDirty = false;
+        }
+        // Nothing declared and nothing published before: a graph with no
+        // drawing pass has nothing to tell the backend.
+        if (m_PublishedDraws.IsEmpty() && !m_HasPublishedDraws)
+            return;
+        // Every call, not only after a build: the backend may have forgotten
+        // (a device restart, a cold restart in a test), and it answers an
+        // unchanged hash with one lookup.
+        RenderCommand::PublishDeclaredDraws(
+            reinterpret_cast<u64>(this), { m_PublishedDraws.GetData(), static_cast<sizet>(m_PublishedDraws.Num()) },
+            m_PublishedDrawsHash);
+        m_HasPublishedDraws = true;
+    }
+
+    void RenderGraph::RetirePublishedDraws()
+    {
+        if (m_HasPublishedDraws)
+            RenderCommand::RetireDeclaredDraws(reinterpret_cast<u64>(this));
+        // Reset, not Empty: the copy holds the passes' shaders.
+        m_PublishedDraws.Reset();
+        m_PublishedDrawsHash = 0;
+        m_PublishedDrawsDirty = true;
+        m_HasPublishedDraws = false;
     }
 
     const TArray64<PipelineDrawDeclaration>* RenderGraph::GetDeclaredPassDraws(const std::string_view passName) const
@@ -7715,6 +7755,7 @@ namespace OloEngine
         m_PassLifetimeExtensions.clear();
         m_PassOutOfBandDeclarations.clear();
         m_PassDrawDeclarations.clear();
+        m_PublishedDrawsDirty = true;
         m_OrderingOnlyEdges.clear();
         m_LastBuildReverseTieBreak = reverseTieBreak;
         m_PassBarrierFlags.clear();

@@ -129,12 +129,6 @@ namespace OloEngine
         // runtime's working directory.
         static constexpr std::string_view kPackagedSeedPath = "assets/PipelineManifest.yaml";
 
-        // This manifest in a normal form:        // This manifest as a checked-in seed: every entry's LastSeenSession and
-        // the session counter zeroed, each entry's configurations sorted. With
-        // Serialize's ordering that makes the text a function of the keys and
-        // tags alone: two manifests that hold the same keys serialize alike.
-        [[nodiscard]] PipelineManifest NormalizedForSeed() const;
-
         // The entries a draw stamped in `session` (Record), as a manifest of
         // their own: what one session actually drew.
         [[nodiscard]] PipelineManifest SeenInSession(u64 session) const;

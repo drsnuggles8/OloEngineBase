@@ -48,8 +48,12 @@ namespace OloEngine
             ++m_MeshFramesSkipped;
             m_MaxFramesSkipped = std::max(m_MaxFramesSkipped, run.Frames);
             m_LastSkipFrame = frameSerial;
-            if (m_Runs.size() > kPruneAbove)
+            // Once per frame at most: with more entities WAITING than the
+            // threshold nothing is old enough to erase, and a scan per skip
+            // would walk the whole table for every one of them, every frame.
+            if (m_Runs.size() > kPruneAbove && m_LastPruneFrame != frameSerial)
             {
+                m_LastPruneFrame = frameSerial;
                 std::erase_if(m_Runs, [frameSerial](const auto& item)
                               { return frameSerial - item.second.LastFrame > kForgetAfterFrames; });
             }
@@ -96,6 +100,7 @@ namespace OloEngine
             m_MeshesSkipped = 0;
             m_MaxFramesSkipped = 0;
             m_LastSkipFrame = 0;
+            m_LastPruneFrame = 0;
         }
 
       private:
@@ -111,5 +116,6 @@ namespace OloEngine
         u64 m_MeshesSkipped = 0;
         u32 m_MaxFramesSkipped = 0;
         u64 m_LastSkipFrame = 0;
+        u64 m_LastPruneFrame = 0; ///< The frame the table was last scanned for forgotten runs.
     };
 } // namespace OloEngine

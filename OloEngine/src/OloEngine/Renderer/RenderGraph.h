@@ -1670,6 +1670,13 @@ namespace OloEngine
         // One pass's declared draws from the last build, or null. Test and
         // debug introspection.
         [[nodiscard]] const TArray64<PipelineDrawDeclaration>* GetDeclaredPassDraws(std::string_view passName) const;
+        // Hands the backend this graph's declared draws (RenderCommand::
+        // PublishDeclaredDraws, with this graph as the source). Execute() calls
+        // it, so every graph that runs is published, a test's or a tool's own
+        // included; a renderer calls it earlier, right after its compile, so
+        // the requests are made ahead of the frame. An unchanged set costs the
+        // backend one lookup.
+        void PublishDeclaredDraws();
 
       private:
         [[nodiscard]] bool IsHistoryTextureResource(std::string_view resourceName) const;
@@ -1752,6 +1759,13 @@ namespace OloEngine
         // out-of-band declarations, no physical planner reads them: they are
         // what the pipeline hands the backend to request pipelines from.
         RGTransparentStringMap<TArray64<PipelineDrawDeclaration>> m_PassDrawDeclarations;
+        // PublishDeclaredDraws' flattened copy of the above and its digest,
+        // rebuilt when a build changed the declarations.
+        TArray<PipelineDrawDeclaration> m_PublishedDraws;
+        u64 m_PublishedDrawsHash = 0;
+        bool m_PublishedDrawsDirty = true;
+        bool m_HasPublishedDraws = false;
+        void RetirePublishedDraws();
         RGTransparentStringMap<RGOutOfBandBoundary> m_OutOfBandBoundaries;
         RGOutOfBandLedger m_OutOfBandLedger;
         TArray64<FrameEpilogueRead> m_FrameEpilogueReads;

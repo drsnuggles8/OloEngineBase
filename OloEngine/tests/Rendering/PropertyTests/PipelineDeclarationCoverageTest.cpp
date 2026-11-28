@@ -43,6 +43,7 @@
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
+#include "TestTempDir.h"
 
 #include "OloEngine/Animation/AnimatedMeshComponents.h"
 #include "OloEngine/Core/DebugLevers.h"
@@ -61,6 +62,7 @@
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderGraph/ShaderGraph.h"
 #include "OloEngine/Renderer/ShaderGraph/ShaderGraphAsset.h"
+#include "OloEngine/Renderer/ShaderGraph/ShaderGraphCompiler.h"
 #include "OloEngine/Renderer/ShaderGraph/ShaderGraphNode.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Renderer/Vertex.h"
@@ -85,6 +87,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <format>
+#include <fstream>
 #include <string>
 #include <thread>
 #include <vector>
@@ -602,6 +605,10 @@ namespace OloEngine::Tests
         ConfigurationChange Change;
         const char* Name;
         RenderingPath Baseline;
+        // The shadow technique the baseline AND the changed configuration run
+        // under: a path is switched into under each (the caster programs and
+        // their targets differ).
+        bool VirtualPages;
         // A change that cannot be drawn without pipelines the baseline never
         // created: the case then also checks that it drew some, so its zero is
         // not the zero of a change that changed nothing.
@@ -609,19 +616,22 @@ namespace OloEngine::Tests
     };
 
     constexpr ChangeSpec kChanges[] = {
-        { ConfigurationChange::ForwardToDeferred, "ForwardToDeferred", RenderingPath::Forward, true },
-        { ConfigurationChange::ForwardToForwardPlus, "ForwardToForwardPlus", RenderingPath::Forward, false },
-        { ConfigurationChange::DeferredToForward, "DeferredToForward", RenderingPath::Deferred, true },
-        { ConfigurationChange::MsaaOn, "MsaaOn", RenderingPath::Deferred, true },
-        { ConfigurationChange::MsaaOff, "MsaaOff", RenderingPath::Deferred, true },
-        { ConfigurationChange::SpatialUpscaleOn, "SpatialUpscaleOn", RenderingPath::Forward, true },
-        { ConfigurationChange::TemporalUpscaleOn, "TemporalUpscaleOn", RenderingPath::Forward, false },
-        { ConfigurationChange::OitOn, "OitOn", RenderingPath::Forward, false },
-        { ConfigurationChange::VirtualShadowMapOn, "VirtualShadowMapOn", RenderingPath::Forward, false },
-        { ConfigurationChange::TierLow, "TierLow", RenderingPath::Forward, false },
-        { ConfigurationChange::TierMedium, "TierMedium", RenderingPath::Forward, false },
-        { ConfigurationChange::TierHigh, "TierHigh", RenderingPath::Forward, false },
-        { ConfigurationChange::TierUltra, "TierUltra", RenderingPath::Forward, false },
+        { ConfigurationChange::ForwardToDeferred, "ForwardToDeferred", RenderingPath::Forward, false, true },
+        { ConfigurationChange::ForwardToForwardPlus, "ForwardToForwardPlus", RenderingPath::Forward, false, false },
+        { ConfigurationChange::DeferredToForward, "DeferredToForward", RenderingPath::Deferred, false, true },
+        { ConfigurationChange::ForwardToDeferred, "ForwardToDeferred_VSM", RenderingPath::Forward, true, true },
+        { ConfigurationChange::ForwardToForwardPlus, "ForwardToForwardPlus_VSM", RenderingPath::Forward, true, false },
+        { ConfigurationChange::DeferredToForward, "DeferredToForward_VSM", RenderingPath::Deferred, true, true },
+        { ConfigurationChange::MsaaOn, "MsaaOn", RenderingPath::Deferred, false, true },
+        { ConfigurationChange::MsaaOff, "MsaaOff", RenderingPath::Deferred, false, true },
+        { ConfigurationChange::SpatialUpscaleOn, "SpatialUpscaleOn", RenderingPath::Forward, false, true },
+        { ConfigurationChange::TemporalUpscaleOn, "TemporalUpscaleOn", RenderingPath::Forward, false, false },
+        { ConfigurationChange::OitOn, "OitOn", RenderingPath::Forward, false, false },
+        { ConfigurationChange::VirtualShadowMapOn, "VirtualShadowMapOn", RenderingPath::Forward, false, false },
+        { ConfigurationChange::TierLow, "TierLow", RenderingPath::Forward, false, false },
+        { ConfigurationChange::TierMedium, "TierMedium", RenderingPath::Forward, false, false },
+        { ConfigurationChange::TierHigh, "TierHigh", RenderingPath::Forward, false, false },
+        { ConfigurationChange::TierUltra, "TierUltra", RenderingPath::Forward, false, false },
     };
 
     class PipelineDeclarationConfigurationChange : public PipelineDeclarationCoverage,
@@ -717,7 +727,7 @@ namespace OloEngine::Tests
         // The baseline, in a session that has never drawn the changed
         // configuration: cold, no manifest, and settled.
         PrepareBaseline(spec.Change);
-        Configure(spec.Baseline, /*vsm=*/false);
+        Configure(spec.Baseline, spec.VirtualPages);
         RestartColdWithNoManifest();
         RunFrames(kSettleFrames);
         ExpectEverythingWasRequested(std::string(spec.Name) + " baseline");
@@ -755,6 +765,30 @@ namespace OloEngine::Tests
     class PipelineDeclarationNewContent : public PipelineDeclarationCoverage,
                                           public ::testing::WithParamInterface<RenderingPath>
     {
+      protected:
+        // A custom shader as an AUTHOR supplies one: a .glsl file on disk,
+        // loaded by path (Shader::Create(path)), assigned to a material. The
+        // stages are the ones the graph compiler emits for this emissive
+        // colour, so the file is a shader nobody has compiled and it draws.
+        [[nodiscard]] static Ref<Shader> LoadNewShaderFile(const std::string& name, const glm::vec3& emissive)
+        {
+            ShaderGraph graph;
+            auto output = CreateShaderGraphNode(ShaderGraphNodeTypes::PBROutput);
+            if (ShaderGraphPin* pin = output->FindPinByName("Emissive", ShaderGraphPinDirection::Input))
+                pin->DefaultValue = emissive;
+            graph.AddNode(std::move(output));
+            const ShaderGraphCompileResult compiled = ShaderGraphCompiler{}.Compile(graph);
+            if (!compiled.Success)
+                return nullptr;
+            const std::filesystem::path file = TempDir("pipeline-declarations") / (name + ".glsl");
+            {
+                std::ofstream out(file, std::ios::binary | std::ios::trunc);
+                out << compiled.ShaderSource;
+                if (!out)
+                    return nullptr;
+            }
+            return Shader::Create(file.string());
+        }
     };
 
     TEST_P(PipelineDeclarationNewContent, AMaterialWithANewShaderIsRequestedWhenItsDrawIsSubmitted)
@@ -790,6 +824,41 @@ namespace OloEngine::Tests
         EXPECT_GT(Distance(ProbeAt(after, TopFaceX(kStandardPartX)), ProbeAt(before, TopFaceX(kStandardPartX))),
                   kChangedLevels)
             << name << ": the submesh shaded by the standard material is not in the frame";
+#endif
+    }
+
+    // The same for a custom shader loaded from a file, the other way a
+    // material gets a shader of its own (a scene file's `Shader:` path, a
+    // script's SetShader). Its own cell: it reaches the backend through the
+    // file constructor and its cache, not the source-string one.
+    TEST_P(PipelineDeclarationNewContent, AMaterialWithACustomShaderFileIsRequestedWhenItsDrawIsSubmitted)
+    {
+        OLO_VULKAN_PIPELINES_OR_SKIP();
+#if OLO_WITH_VULKAN
+        const std::string name = PathName(GetParam());
+        Configure(GetParam(), /*vsm=*/false);
+        RunFrames(kSettleFrames);
+        CreateEverythingRequested();
+        std::vector<u8> before;
+        ASSERT_NO_FATAL_FAILURE(Capture(before));
+
+        const Ref<Shader> shader = LoadNewShaderFile("CoverageCustomShader_" + name, NextNewEmissive());
+        ASSERT_TRUE(shader) << "the custom shader file did not load";
+        VulkanPipelinePrecache::Get().ResetCounters();
+        AddNewcomer(shader);
+        RunFrames(1);
+        const PipelineRequestCounters first = Counters();
+        ExpectEverythingWasRequested(name + " first frame with the custom shader file");
+        EXPECT_GT(FirstUses(first), 0u) << name << ": the custom shader's pipeline was never used";
+        EXPECT_GT(first.DeclaredRequests, 0u) << name << ": submitting the custom shader requested nothing";
+
+        RunFrames(kSettleFrames);
+        ExpectEverythingWasRequested(name + " settled with the custom shader file");
+        std::vector<u8> after;
+        ASSERT_NO_FATAL_FAILURE(Capture(after));
+        WriteEvidence("PipelineDeclarations_CustomShaderFile_" + name, after);
+        EXPECT_GT(Distance(ProbeAt(after, TopFaceX(kNewPartX)), ProbeAt(before, TopFaceX(kNewPartX))), kChangedLevels)
+            << name << ": the submesh shaded by the custom shader file is not in the frame";
 #endif
     }
 

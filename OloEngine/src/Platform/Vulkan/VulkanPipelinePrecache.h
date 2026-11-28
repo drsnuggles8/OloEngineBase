@@ -266,7 +266,16 @@ namespace OloEngine
         {
             TArray<DeclaredDraw> Draws;
             u64 Hash = 0;
+            // Draws that name a texture by handle whose image is not live
+            // (yet): they request nothing, and an unchanged set is not looked
+            // at again, so they are counted here and retried.
+            u32 Unresolved = 0;
+            u32 PublishesSinceRetry = 0;
         };
+        static constexpr u32 kUnresolvedRetryPublishes = 30;
+        // Lock held. How many of a source's draws name a texture by handle
+        // that cannot be resolved now.
+        [[nodiscard]] u32 CountUnresolvedLocked(const DeclaredSource& declared) const;
 
         // Lock held. Requests every manifest entry for one tracked shader.
         void RequestFromManifest(Tracked& tracked, VulkanShader* graphics, VulkanComputeShader* compute);
@@ -279,7 +288,8 @@ namespace OloEngine
         // Lock held. The backend targets a declared signature names, or
         // nullopt when they cannot be named yet (the backbuffer before its
         // format is known, a depth texture that is not live).
-        [[nodiscard]] std::optional<VulkanRenderTargetDesc> ResolveTargetsLocked(const DrawTargetSignature& signature) const;
+        [[nodiscard]] std::optional<VulkanRenderTargetDesc> ResolveTargetsLocked(const DrawTargetSignature& signature,
+                                                                                 VkFormat backbufferFormat) const;
         // Lock held. The tracked shader a handle names, or null.
         [[nodiscard]] VulkanShader* FindTrackedShaderLocked(RHI::ResourceHandle shader) const;
         // Lock held. Ready / Compiling over a set of declared keys; `any` is
@@ -333,7 +343,13 @@ namespace OloEngine
         std::unordered_map<const VulkanShader*, ContentShader> m_Content; ///< Shaders content submitted, by lane.
         u64 m_DeclarationGeneration = 1;                                  ///< Bumps whenever the declared keys can have changed.
         std::atomic<u64> m_ContentEpoch{ 1 };
-        VkFormat m_BackbufferFormat = VK_FORMAT_UNDEFINED;
+        // Every format a frame's backbuffer has had. More than one in a
+        // session is normal: under HDR output the frame graph draws into a
+        // composition image and the display encode into the swapchain image,
+        // each "the backbuffer" for its part of the frame, in different formats.
+        static constexpr u32 kMaxBackbufferFormats = 6;
+        std::array<VkFormat, kMaxBackbufferFormats> m_BackbufferFormats{};
+        u32 m_BackbufferFormatCount = 0;
         // GetDeclaredContentState's last answer per kind mask (index = the mask).
         struct KindState
         {

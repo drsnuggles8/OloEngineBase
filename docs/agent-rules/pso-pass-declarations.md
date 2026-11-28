@@ -34,12 +34,13 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
    and content it exercises. When it names a pass, add the declaration; do not widen a
    `ScopedExpectUndeclaredDraws`, which exists for the negative control alone.
 5. **Publish a configuration's declarations before the frame drawn under it.**
-   `Renderer3D::ApplyRendererSettings` and the frame graph's first resize compile the graph for the
-   settings in force (`RenderPipeline::PredeclareDraws`) and publish its declarations at once, so
-   the workers start on a switched path, MSAA mode or upscaler before the first frame that needs
-   them. A settings writer that skips `ApplyRendererSettings` still gets its pipelines requested,
-   at the first frame's compile, with no lead time. A request and its draw in the same frame is
-   counted `tooLateQueued`: declared, but created by the draw.
+   `Renderer3D::ApplyRendererSettings` and the frame graph's first sizing compile the graph
+   (`RenderPipeline::PredeclareDraws`) and publish its declarations at once, so the workers start
+   on a switched path, MSAA mode or shadow technique before the first frame that needs them. That
+   compile runs `ConfigurePassesForFrame` first, because `Setup()` relies on it (a pass created for
+   a path just switched to is not wired until it has run; compiling without it crashed), and
+   uploads no execution state. A request and its draw in the same frame is counted
+   `tooLateQueued`: declared, but created by the draw.
 6. **Tag a pass-owned shader that a mesh component is drawn with elsewhere.** The shadow caster
    programs and the depth-prepass twins are declared with `DrawOptions::Content` (`StaticMesh`,
    `SkinnedMesh`), which is how the gate of rule 7 knows a mesh waits for them too.
@@ -86,11 +87,24 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
     render a frame under the fault before the content arrives: a submission is requested against
     the declarations published by the frame before it.
 
+14. **A declaration that names a texture by handle makes that handle a declaration input.**
+    `WithDepthTexture` and `ForColorTexture` exist for targets no framebuffer format names (the
+    shadow cascade array, the atlas, the VSM raster scope, the fluid splat targets). Such a texture
+    is recreated when its settings or size change, and `Setup()` runs again only when the pass's
+    `AppendDeclarationInputs` key changes: add the handle to the key, or the declaration keeps
+    naming the dead texture and requests nothing. A shadow-settings change mid-session left the
+    caster programs undeclared this way. The precache warns once per changed set when declared
+    draws cannot name their targets yet, and retries.
+15. **The graph publishes its own declarations.** `RenderGraph::Execute` hands the backend what its
+    passes declared, so a graph a test or a tool builds without a renderer is covered; the renderer
+    publishes earlier, after its compile. With `OLO_VK_PSO_PRECACHE=0` nothing is requested and so
+    nothing is judged undeclared.
+
 ## Where it lives
 
-- Declarations: `RGBuilder::DeclareDraw` / `DeclareContentDraws`, collected by
-  `RenderGraph::CollectDeclaredDraws`, published by `RenderPipeline::CollectAndPublishDeclaredDraws`
-  through `RenderCommand::PublishDeclaredDraws`.
+- Declarations: `RGBuilder::DeclareDraw` / `DeclareContentDraws`, collected and published by
+  `RenderGraph::PublishDeclaredDraws` through `RenderCommand::PublishDeclaredDraws`; the bakes by
+  `RenderPipeline::CollectAndPublishDeclaredDraws`.
 - Content notes: `PipelineContentNotes.*`, `Renderer3DPipelineDeclarations.cpp`.
 - Vulkan: `VulkanPipelinePrecache::PublishDeclaredDraws`, `NoteContentShader`, `GetContentState`;
   `VulkanPipelineBuilder::NoteUseInPassLocked` counts the undeclared draws.

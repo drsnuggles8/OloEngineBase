@@ -3,14 +3,19 @@
 
 #include "TestRenderBackend.h"
 
+#include "OloEngine/Renderer/PipelineManifest.h"
+
 #if OLO_WITH_VULKAN
+#include "Platform/Vulkan/VulkanCapabilities.h"
 #include "Platform/Vulkan/VulkanDevice.h"
 #include "Platform/Vulkan/VulkanPipelineBuilder.h"
+#include "Platform/Vulkan/VulkanPipelinePrecache.h"
 #endif
 
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <map>
 
 namespace OloEngine::Tests::PipelineDeclarationCheck
@@ -50,23 +55,67 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
 #endif
         }
 
+        // COLD PER TEST (OLO_PSO_COLD_PER_TEST=1). Every test then starts as a
+        // first session does: no created pipeline, no manifest, the request
+        // counters at zero. A test that draws a pipeline nobody requested
+        // fails, wherever the draw is (inside a pass or outside one). Run over
+        // the scene suites, this makes each of them the cold-start cell of the
+        // content it renders: water, terrain, voxels, grooms, skinned meshes,
+        // every post effect. Hardware only: a software device compiles every
+        // pipeline again at its first draw after each restart.
+        [[nodiscard]] bool ColdPerTest()
+        {
+#if OLO_WITH_VULKAN
+            static const bool s_Enabled = []
+            {
+                const char* value = std::getenv("OLO_PSO_COLD_PER_TEST");
+                if (value == nullptr || value[0] == '\0' || value[0] == '0')
+                    return false;
+                const VulkanDevice* device = VulkanDevice::Get();
+                if (device != nullptr && VulkanCapabilities::Evaluate(device->GetPhysicalDevice()).IsSoftware)
+                {
+                    std::printf("[ PIPELINE DECLARATIONS ] OLO_PSO_COLD_PER_TEST ignored on a software Vulkan device: "
+                                "each restart would recompile every pipeline at its first draw\n");
+                    return false;
+                }
+                std::printf("[ PIPELINE DECLARATIONS ] OLO_PSO_COLD_PER_TEST: every test starts with no pipeline and "
+                            "no manifest, and fails on a never-requested one\n");
+                return true;
+            }();
+            return s_Enabled;
+#else
+            return false;
+#endif
+        }
+        bool s_RestartedColdForThisTest = false;
+
         class PipelineDeclarationListener : public ::testing::EmptyTestEventListener
         {
           public:
             void OnTestStart(const ::testing::TestInfo&) override
             {
                 s_ExpectedThisTest = false;
+                s_RestartedColdForThisTest = false;
                 s_CountAtTestStart = Active() ? UndeclaredDrawCount() : 0u;
+#if OLO_WITH_VULKAN
+                // Active() needs the device, which the first scene test of the
+                // process brings up: the mode starts with the test after it.
+                if (Active() && ColdPerTest())
+                {
+                    (void)VulkanPipelinePrecache::Get().RestartColdForTesting(PipelineManifest{});
+                    s_RestartedColdForThisTest = true;
+                }
+#endif
             }
 
             void OnTestEnd(const ::testing::TestInfo& info) override
             {
                 if (!Active())
                     return;
-                const u64 now = UndeclaredDrawCount();
-                // A test may reset the backend's counters (a cold restart, a
-                // measurement window): everything counted since is then new.
-                const u64 added = now >= s_CountAtTestStart ? now - s_CountAtTestStart : now;
+                ReportNeverRequested(info);
+                // A total nothing resets (not the request counters, which a
+                // cold restart or a measurement window zeroes mid-test).
+                const u64 added = UndeclaredDrawCount() - s_CountAtTestStart;
                 if (added == 0)
                     return;
                 const TArray<PipelineUndeclaredDraw> draws = UndeclaredDraws();
@@ -90,6 +139,40 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
                        "first draw on every machine with no history of it.";
             }
 
+            // Cold-per-test mode: what this test drew that nobody requested.
+            static void ReportNeverRequested(const ::testing::TestInfo& info)
+            {
+#if OLO_WITH_VULKAN
+                // A test that expects undeclared draws provokes misses on
+                // purpose; one that restarts cold itself is judged by its own
+                // assertions on the same counters.
+                if (!s_RestartedColdForThisTest || s_ExpectedThisTest)
+                    return;
+                const auto& builder = VulkanPipelineBuilder::Get();
+                const u64 neverRequested = builder.GetRequestStats().Counters.NeverRequested;
+                if (neverRequested == 0)
+                    return;
+                std::string names;
+                for (const FString& shader : builder.GetNeverRequestedShaders())
+                {
+                    names += "    ";
+                    names += shader.ToView();
+                    names += '\n';
+                }
+                const char* const file = info.file() != nullptr ? info.file() : __FILE__;
+                const int line = info.file() != nullptr ? info.line() : __LINE__;
+                ADD_FAILURE_AT(file, line)
+                    << neverRequested << " draw(s) in a cold session with no manifest created a pipeline nobody "
+                    << "requested (issue #1669):\n"
+                    << names
+                    << "A draw inside a render-graph pass is declared in that pass's Setup(); a system that draws "
+                       "outside the frame graph declares in Renderer3D::AppendBakeDeclarations; content is noted "
+                       "where it is submitted (docs/agent-rules/pso-pass-declarations.md).";
+#else
+                (void)info;
+#endif
+            }
+
             void OnTestProgramEnd(const ::testing::UnitTest&) override
             {
                 const auto& ledger = FailureLedger();
@@ -110,7 +193,7 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
 #if OLO_WITH_VULKAN
         if (!TestRenderBackend::IsVulkanProcess())
             return 0;
-        return VulkanPipelineBuilder::Get().GetRequestStats().Counters.UndeclaredDraws;
+        return VulkanPipelineBuilder::Get().GetUndeclaredDrawTotal();
 #else
         return 0;
 #endif

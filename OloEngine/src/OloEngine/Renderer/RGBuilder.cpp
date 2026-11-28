@@ -3,6 +3,8 @@
 #include "OloEngine/Renderer/RenderGraph.h"
 
 #include <algorithm>
+#include <string>
+#include <unordered_set>
 
 namespace OloEngine
 {
@@ -27,10 +29,17 @@ namespace OloEngine
         if (const auto specification = m_Graph.DescribeFramebuffer(framebuffer); specification.has_value())
             return DrawTargetSignature::FromSpecification(*specification);
         // Not silent (#1669): a draw into this target stays undeclared, which
-        // the backend counts at the draw; say here why.
-        OLO_CORE_WARN("RGBuilder::DrawTargetsOf: pass '{}' asked for the draw targets of framebuffer '{}', which the "
-                      "graph cannot describe (no object and no descriptor formats). The draw is left undeclared.",
-                      m_CurrentPassName.ToView(), m_Graph.GetResourceName(framebuffer).ToView());
+        // the backend counts at the draw; say here why. Once per pass and
+        // resource: Setup() runs again on every compile. (Render thread only.)
+        static std::unordered_set<std::string> s_Warned;
+        const std::string resourceName{ m_Graph.GetResourceName(framebuffer).ToView() };
+        if (s_Warned.insert(std::string(m_CurrentPassName.ToView()) + '\n' + resourceName).second)
+        {
+            OLO_CORE_WARN("RGBuilder::DrawTargetsOf: pass '{}' asked for the draw targets of framebuffer '{}', which "
+                          "the graph cannot describe (no object and no descriptor formats). The draw is left "
+                          "undeclared.",
+                          m_CurrentPassName.ToView(), resourceName);
+        }
         return std::nullopt;
     }
 

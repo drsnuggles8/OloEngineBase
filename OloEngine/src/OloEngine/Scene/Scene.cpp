@@ -17839,22 +17839,16 @@ namespace OloEngine
 
                 // The skip-while-compiling gate (issue #1651): the whole
                 // batch, every instance and every consumer, or none of it. A
-                // crowd draws skinned, so it also waits for the skinned
-                // programs (its own material patches route to the same shader
-                // as this material unless one names a custom shader, which its
-                // draw then creates synchronously and counts).
+                // crowd draws skinned and a plain batch static, so each waits
+                // for the programs of its own kind only (a crowd held back for
+                // the static shadow program it never draws with would vanish
+                // for nothing). A material patch that names a custom shader is
+                // created by its draw, synchronously, and counted.
                 {
-                    const i32 gateEntity = static_cast<i32>(std::to_underlying(entity));
-                    Renderer3D::MeshPipelineGate gate(gateEntity, /*skinned=*/false);
+                    Renderer3D::MeshPipelineGate gate(static_cast<i32>(std::to_underlying(entity)),
+                                                      /*skinned=*/crowd != nullptr);
                     gate.Require(material);
-                    bool skip = gate.ShouldSkip();
-                    if (!skip && crowd)
-                    {
-                        Renderer3D::MeshPipelineGate crowdGate(gateEntity, /*skinned=*/true);
-                        crowdGate.Require(material);
-                        skip = crowdGate.ShouldSkip();
-                    }
-                    if (skip)
+                    if (gate.ShouldSkip())
                         continue;
                 }
 

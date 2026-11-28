@@ -3461,7 +3461,7 @@ namespace OloEngine
         }
     }
 
-    void Renderer3D::RenderPipeline::CompileFrameGraph(Renderer3DData& data)
+    void Renderer3D::RenderPipeline::CompileFrameGraph(Renderer3DData& data, const bool forExecution)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -3511,6 +3511,7 @@ namespace OloEngine
             OLO_PERF_SCOPE_AUTO("Renderer3D::PopulateBlackboard");
             PopulateBlackboard(data, config);
         }
+        if (forExecution)
         {
             OLO_PERF_SCOPE_AUTO("Renderer3D::UploadExecutionState");
             UploadExecutionState(data);
@@ -3522,7 +3523,7 @@ namespace OloEngine
         // What the passes of this plan draw, into what (#1669): requested by
         // the backend before the frame executes. After the timing above, so
         // the declaration cache's own cost stays what it measures.
-        CollectAndPublishDeclaredDraws(graph, compiled);
+        CollectAndPublishDeclaredDraws(graph);
 
         auto& stats = m_DeclarationStats;
         ++stats.Frames;
@@ -3617,28 +3618,25 @@ namespace OloEngine
     // ------------------------------------------------------------------
     // Pass draw declarations (issue #1669)
     // ------------------------------------------------------------------
-    void Renderer3D::RenderPipeline::CollectAndPublishDeclaredDraws(const RenderGraph& graph, const bool compiled)
+    void Renderer3D::RenderPipeline::CollectAndPublishDeclaredDraws(RenderGraph& graph)
     {
-        // The set is a function of the compiled plan, so it is rebuilt only
-        // when the plan was (a cache hit keeps Setup()'s declarations).
-        if (compiled || !m_HasDeclaredDraws)
-        {
-            m_DeclaredDraws.Empty();
-            graph.CollectDeclaredDraws(m_DeclaredDraws);
-            // With the bakes the engine draws outside the graph, so that they
-            // are published (and published again after the backend forgot)
-            // by the one mechanism the passes use.
-            Renderer3D::AppendBakeDeclarations(m_DeclaredDraws);
-            m_DeclaredDrawsHash = HashDrawDeclarations(GetDeclaredDraws());
-            m_HasDeclaredDraws = true;
-        }
         // The engine's own mesh programs are content before any mesh is: noted
         // ahead of the publication, so the request below already covers them.
         // (A known note costs one thread-local comparison.)
         Renderer3D::NoteEngineContentPrograms();
-        // Every frame, not only on a compile: the backend may have forgotten
-        // (a device restart, a cold-restart in a test), and it answers an
-        // unchanged hash with one lookup.
+        // The passes' declarations are the graph's to publish; done here,
+        // right after the compile, so the requests precede the frame.
+        graph.PublishDeclaredDraws();
+        // The bakes the engine draws outside the graph are this pipeline's:
+        // the same list for every configuration, built once and published
+        // every frame like the graph's (the backend may have forgotten).
+        if (!m_HasDeclaredDraws)
+        {
+            m_DeclaredDraws.Empty();
+            Renderer3D::AppendBakeDeclarations(m_DeclaredDraws);
+            m_DeclaredDrawsHash = HashDrawDeclarations(GetDeclaredDraws());
+            m_HasDeclaredDraws = true;
+        }
         RenderCommand::PublishDeclaredDraws(reinterpret_cast<u64>(this), GetDeclaredDraws(), m_DeclaredDrawsHash);
     }
 
@@ -3664,8 +3662,13 @@ namespace OloEngine
         if (data.RGraph->GetPhysicalWidth() == 0u || data.RGraph->GetPhysicalHeight() == 0u)
             return;
 
-        // What a frame does between submission and execution, minus the
-        // execution: per-frame pass configuration, then the compile.
+        // What a frame does between submission and its execution, minus the
+        // execution. The per-frame pass configuration comes first because
+        // Setup() relies on it: a pass created for a path just switched to has
+        // no G-Buffer, scene pass or settings wired until it has run, and
+        // compiling without it dereferenced exactly that. It is a frame's step
+        // and advances a few per-frame clocks once; nothing a frame owns
+        // beyond that runs here (no execution state is uploaded).
         ConfigurePassesForFrame(data);
         PrepareDeclarationInputs(data);
         // Settings are applied far more often than they change what is
@@ -3677,25 +3680,16 @@ namespace OloEngine
         m_PredeclaredKey = key;
         m_HasPredeclaredKey = true;
 
-        // The declaration statistics and the compile attribution describe
-        // FRAMES ("first compile", "RedundantCompiles", the cause of the last
-        // rebuild). This compile is not one, so it leaves them as it found
-        // them; the cache it filled is real and the next frame may hit it.
+        // The declaration STATISTICS count frames ("first compile",
+        // "RedundantCompiles"), and this compile is not one, so they are left
+        // as found. The compiled configuration, pass keys and plan digest are
+        // NOT put back: the graph's build cache now holds this compile's plan,
+        // and the next frame, if it serves that cache, is checked against
+        // these. Restoring the previous configuration's digest made the
+        // verify mode report a cache as stale that was not.
         const FrameGraphDeclarationStats statsBefore = m_DeclarationStats;
-        const FrameGraphDeclarationConfig configBefore = m_CompiledConfig;
-        const bool hadConfig = m_HasCompiledConfig;
-        TArray<u64> passKeysBefore = m_CompiledPassKeys;
-        const u64 digestBefore = m_CompiledPlanDigest;
-        std::vector<RenderGraph::PlanDigestEntry> entriesBefore = m_CompiledPlanEntries;
-
-        CompileFrameGraph(data);
-
+        CompileFrameGraph(data, /*forExecution=*/false);
         m_DeclarationStats = statsBefore;
-        m_CompiledConfig = configBefore;
-        m_HasCompiledConfig = hadConfig;
-        m_CompiledPassKeys = std::move(passKeysBefore);
-        m_CompiledPlanDigest = digestBefore;
-        m_CompiledPlanEntries = std::move(entriesBefore);
     }
 
     void Renderer3D::RenderPipeline::PopulateBlackboard(Renderer3DData& data, const FrameGraphDeclarationConfig& config)

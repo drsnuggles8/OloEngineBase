@@ -782,6 +782,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
         OLO_CORE_INFO("Shutting down Renderer3D.");
+        LogPipelineSkipSummary();
 
         // Flush any shaders still compiling asynchronously
         m_ShaderLibrary.FlushPendingShaders();
@@ -1175,8 +1176,10 @@ namespace OloEngine
 
         // The first size the graph gets is the first moment its targets can be
         // described: publish what the passes draw now (#1669), so the workers
-        // have the time between here and the first frame. A later resize
-        // changes no pipeline key and compiles nothing.
-        PredeclarePipelines();
+        // have the time between here and the first frame. Only then: a later
+        // resize changes no pipeline key (the size is not part of one), and a
+        // compile per step of a dragged window edge would buy nothing.
+        if (s_Data.Pipeline && !s_Data.Pipeline->HasPublishedDeclarations())
+            PredeclarePipelines();
     }
 } // namespace OloEngine

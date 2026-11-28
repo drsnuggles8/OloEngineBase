@@ -151,8 +151,8 @@ namespace OloEngine
             m_Persist = options.LoadAndSaveManifest;
             if (m_Persist)
             {
-                // The editor runs from OloEditor/, so this one path is the
-                // checked-in engine seed there and the staged seed in a package.
+                // The manifest Build Game staged beside a package's assets.
+                // The editor, run from OloEditor/, has no file there.
                 LoadInto(m_Manifest, std::filesystem::path(PipelineManifest::kPackagedSeedPath), ManifestSource::Shipped);
                 LoadInto(m_Manifest, PipelineManifest::MachineFilePath(), ManifestSource::Machine);
             }
@@ -534,19 +534,20 @@ namespace OloEngine
     // -------------------------------------------------------------------------
 
     std::optional<VulkanRenderTargetDesc>
-    VulkanPipelinePrecache::ResolveTargetsLocked(const DrawTargetSignature& signature) const
+    VulkanPipelinePrecache::ResolveTargetsLocked(const DrawTargetSignature& signature,
+                                                 const VkFormat backbufferFormat) const
     {
         VulkanRenderTargetDesc targets;
         if (signature.Backbuffer)
         {
             // Exactly what EnsureRenderingScopeForDraw records for the
             // swapchain image: one colour attachment, no depth, one sample.
-            if (m_BackbufferFormat == VK_FORMAT_UNDEFINED)
+            if (backbufferFormat == VK_FORMAT_UNDEFINED)
             {
                 return std::nullopt;
             }
             targets.ColorCount = 1;
-            targets.ColorFormats[0] = m_BackbufferFormat;
+            targets.ColorFormats[0] = backbufferFormat;
             targets.Samples = 1;
             return targets;
         }
@@ -624,10 +625,11 @@ namespace OloEngine
         const ContentShader* content = contentIt != m_Content.end() ? &contentIt->second : nullptr;
         const Shader* identity = &shader;
         auto& builder = VulkanPipelineBuilder::Get();
-        const auto request = [&](const DrawTargetSignature& signature, const u32 patchControlPoints,
-                                 const PipelineRequestPriority priority, const DrawContentKind kind, const bool fromLane)
+        const auto requestInto = [&](const DrawTargetSignature& signature, const VkFormat backbufferFormat,
+                                     const u32 patchControlPoints, const PipelineRequestPriority priority,
+                                     const DrawContentKind kind, const bool fromLane)
         {
-            const auto targets = ResolveTargetsLocked(signature);
+            const auto targets = ResolveTargetsLocked(signature, backbufferFormat);
             if (!targets.has_value())
             {
                 return;
@@ -648,6 +650,21 @@ namespace OloEngine
                 return;
             }
             tracked.DeclaredKeys.Add({ *key, kind, fromLane });
+        };
+        const auto request = [&](const DrawTargetSignature& signature, const u32 patchControlPoints,
+                                 const PipelineRequestPriority priority, const DrawContentKind kind, const bool fromLane)
+        {
+            if (!signature.Backbuffer)
+            {
+                requestInto(signature, VK_FORMAT_UNDEFINED, patchControlPoints, priority, kind, fromLane);
+                return;
+            }
+            // A draw into "the backbuffer" is drawn into whichever image a
+            // frame hands the API as one: every format seen so far.
+            for (u32 i = 0; i < m_BackbufferFormatCount; ++i)
+            {
+                requestInto(signature, m_BackbufferFormats[i], patchControlPoints, priority, kind, fromLane);
+            }
         };
         for (const auto& [source, declared] : m_DeclaredSources)
         {
@@ -679,10 +696,13 @@ namespace OloEngine
         {
             RequestFromDeclarations(tracked, *const_cast<VulkanShader*>(shader));
         }
-        if (m_Started && !m_DeclaredSources.empty())
+        if (m_Started && !m_DeclaredSources.empty() && Levers::VulkanPsoPrecache() != Levers::Tristate::Off)
         {
             // From here on a draw inside a pass is judged against what the
-            // passes declared.
+            // passes declared. Not with the precache lever off: nothing is
+            // requested then (the A/B arm of pso-precache-readiness.md rule
+            // 10), so "no declaration requested this key" would be true of
+            // every draw and say nothing about the pass.
             VulkanPipelineBuilder::Get().NoteDeclarationsPublished();
         }
         m_ReadinessDirty = true;
@@ -699,7 +719,24 @@ namespace OloEngine
         DeclaredSource& declared = m_DeclaredSources[source];
         if (declared.Hash == hash && declared.Draws.Num() == static_cast<i32>(draws.size()))
         {
-            return; // the steady state: nothing new to request
+            // The steady state: nothing new to request. Unless some draws
+            // could not name their targets when they were published (a texture
+            // attached by handle whose image did not exist yet): those are
+            // looked at again now and then, and requested once they resolve.
+            if (declared.Unresolved == 0 || ++declared.PublishesSinceRetry < kUnresolvedRetryPublishes)
+            {
+                return;
+            }
+            declared.PublishesSinceRetry = 0;
+            const u32 unresolved = CountUnresolvedLocked(declared);
+            if (unresolved == declared.Unresolved)
+            {
+                return;
+            }
+            declared.Unresolved = unresolved;
+            ++m_DeclarationGeneration;
+            RequestAllDeclarationsLocked();
+            return;
         }
         declared.Draws.Empty();
         declared.Draws.Reserve(static_cast<i32>(draws.size()));
@@ -708,8 +745,41 @@ namespace OloEngine
             declared.Draws.Add({ draw.Program.Raw(), draw.Lane, draw.Content, draw.Targets, draw.PatchControlPoints });
         }
         declared.Hash = hash;
+        declared.PublishesSinceRetry = 0;
+        declared.Unresolved = CountUnresolvedLocked(declared);
+        if (declared.Unresolved > 0)
+        {
+            // Not silent: these draws are declared and request nothing until
+            // their textures exist, so their first use may still be a counted
+            // creation. Logged per changed set, never per frame.
+            OLO_CORE_WARN("[Vulkan/PSO] {} of {} declared draw(s) name a texture by handle that is not live yet; they "
+                          "are requested once it is (checked again every {} frames)",
+                          declared.Unresolved, declared.Draws.Num(), kUnresolvedRetryPublishes);
+        }
         ++m_DeclarationGeneration;
         RequestAllDeclarationsLocked();
+    }
+
+    u32 VulkanPipelinePrecache::CountUnresolvedLocked(const DeclaredSource& declared) const
+    {
+        u32 unresolved = 0;
+        for (const DeclaredDraw& draw : declared.Draws)
+        {
+            // The backbuffer is not a handle: its formats arrive through
+            // SetBackbufferFormat, which requests again by itself.
+            if (draw.Targets.Backbuffer)
+            {
+                continue;
+            }
+            const bool byHandle = draw.Targets.DepthTexture.IsValid() ||
+                                  std::ranges::any_of(draw.Targets.ColorTextures, [](const RHI::ResourceHandle texture)
+                                                      { return texture.IsValid(); });
+            if (byHandle && !ResolveTargetsLocked(draw.Targets, VK_FORMAT_UNDEFINED).has_value())
+            {
+                ++unresolved;
+            }
+        }
+        return unresolved;
     }
 
     void VulkanPipelinePrecache::RetireDeclaredDraws(const u64 source)
@@ -853,12 +923,27 @@ namespace OloEngine
 
     void VulkanPipelinePrecache::SetBackbufferFormat(const VkFormat format)
     {
-        std::lock_guard lock(m_Mutex);
-        if (m_BackbufferFormat == format)
+        if (format == VK_FORMAT_UNDEFINED)
         {
             return;
         }
-        m_BackbufferFormat = format;
+        std::lock_guard lock(m_Mutex);
+        // Called for every backbuffer a frame sets (two per frame under HDR
+        // output), so a known format must cost one short scan and nothing
+        // else: re-requesting on every change of the LAST format re-requested
+        // every declaration twice a frame.
+        for (u32 i = 0; i < m_BackbufferFormatCount; ++i)
+        {
+            if (m_BackbufferFormats[i] == format)
+            {
+                return;
+            }
+        }
+        if (m_BackbufferFormatCount == kMaxBackbufferFormats)
+        {
+            return; // more formats than any session has; its draws create synchronously, counted
+        }
+        m_BackbufferFormats[m_BackbufferFormatCount++] = format;
         ++m_DeclarationGeneration;
         if (m_Started)
         {

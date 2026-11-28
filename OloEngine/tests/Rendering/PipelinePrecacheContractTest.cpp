@@ -399,50 +399,7 @@ TEST(PipelineManifest, ParseKeepsTheConfigurationBoundAndTheNewestTags)
     EXPECT_TRUE(entries[0]->SeenUnder(std::format("t{}", kTags - 1)));
 }
 
-// #1650: the engine seed is checked in, so its text must be a function of the
-// keys and tags alone: not of the order the draws recorded them in, nor of the
-// session counter of the machine that regenerated it.
-TEST(PipelineManifest, ASeedIsTheSameTextWhateverOrderAndSessionItWasRecordedIn)
-{
-    const auto record = [](PipelineManifest& m, const bool reversed)
-    {
-        struct Key
-        {
-            const char* Shader;
-            PipelineSignature Sig;
-            const char* Tag;
-        };
-        const Key keys[] = { { "PBR", Signature(2, 97, 126, 1), "forward/msaa1/native/oit1" },
-                             { "PBR", Signature(1, 97, 126, 1), "deferred/msaa1/native/oit1" },
-                             { "PBR", Signature(2, 97, 126, 1), "deferred/msaa1/native/oit1" },
-                             { "ShadowDepth", Signature(0, 0, 126, 1), "forward/msaa1/native/oit1" } };
-        for (i32 i = 0; i < 4; ++i)
-        {
-            const Key& k = keys[reversed ? 3 - i : i];
-            (void)m.Record(k.Shader, kClassicStages, k.Sig, k.Tag);
-        }
-    };
-    PipelineManifest forward;
-    forward.BeginSession();
-    record(forward, false);
-    PipelineManifest backward;
-    for (int i = 0; i < 5; ++i)
-    {
-        backward.BeginSession(); // another machine, another session count
-    }
-    record(backward, true);
-
-    ASSERT_NE(forward.Serialize(), backward.Serialize()) << "Sessions and tag order differ before normalizing";
-    const std::string seed = forward.NormalizedForSeed().Serialize();
-    EXPECT_EQ(seed, backward.NormalizedForSeed().Serialize());
-    EXPECT_EQ(seed.find("LastSeen: 1"), std::string::npos) << "No machine session survives into a seed";
-    EXPECT_NE(seed.find("Session: 0"), std::string::npos);
-    const auto parsed = PipelineManifest::Parse(seed);
-    ASSERT_TRUE(parsed.has_value());
-    EXPECT_EQ(parsed->NormalizedForSeed().Serialize(), seed) << "A normalized seed is a fixed point";
-}
-
-// #1650: what the guard test compares. The keys a session drew are the
+// #1650: what the guard test compares.// #1650: what the guard test compares. The keys a session drew are the
 // entries stamped with its session; the ones a seed lacks are named by
 // identity AND signature, so a shader the seed knows under another target is
 // still missing.

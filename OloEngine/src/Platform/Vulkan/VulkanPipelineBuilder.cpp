@@ -932,6 +932,7 @@ namespace OloEngine
             return;
         }
         m_Ledger.NoteUndeclaredDraw();
+        m_UndeclaredDrawTotal.fetch_add(1, std::memory_order_relaxed);
         if (m_UndeclaredDraws.Num() >= kMaxUndeclaredDrawsKept)
         {
             return;
@@ -953,6 +954,12 @@ namespace OloEngine
     {
         std::shared_lock lock(m_Mutex);
         return m_UndeclaredDraws;
+    }
+
+    TArray<FString> VulkanPipelineBuilder::GetNeverRequestedShaders() const
+    {
+        std::shared_lock lock(m_Mutex);
+        return m_NeverRequestedShaders;
     }
 
     void VulkanPipelineBuilder::ClearUndeclaredDraws()
@@ -1192,6 +1199,11 @@ namespace OloEngine
                 ++m_LoggedMisses;
                 logMiss = true;
             }
+            if (blocking && missKind == PipelineMissKind::NeverRequested &&
+                m_NeverRequestedShaders.Num() < kMaxUndeclaredDrawsKept)
+            {
+                m_NeverRequestedShaders.Add(inputs.ShaderName);
+            }
             m_CreationDone.notify_all();
         }
 
@@ -1426,6 +1438,7 @@ namespace OloEngine
         m_Ledger.ResetCounters();
         m_LoggedMisses = 0;
         m_UndeclaredDraws.Empty();
+        m_NeverRequestedShaders.Empty();
     }
 
     void VulkanPipelineBuilder::FailNextCreationsForTesting(const u32 count, const VkResult result)

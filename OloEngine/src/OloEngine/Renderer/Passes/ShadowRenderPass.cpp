@@ -87,7 +87,19 @@ namespace OloEngine
         // Setup() declares the Virtual Shadow Map's caster programs once its
         // raster target exists (#1669), so the target's existence is an input:
         // switching VSM on creates it after the last compile.
-        key.Add(m_ShadowMap && m_ShadowMap->GetVirtualShadowMap().GetRasterDrawTargets().has_value());
+        const auto vsmTargets =
+            m_ShadowMap ? m_ShadowMap->GetVirtualShadowMap().GetRasterDrawTargets() : std::nullopt;
+        key.Add(vsmTargets.has_value());
+        // The cascade array, the local-light atlas and the VSM raster scope are
+        // declared BY HANDLE (their formats are ones no framebuffer format
+        // names), and each is recreated when its settings change. A declaration
+        // made against the old texture then names a dead handle and requests
+        // nothing, so the identities are inputs: a recreated texture re-runs
+        // Setup(). Without this a shadow-settings change mid-session left the
+        // caster programs undeclared until something else rebuilt the graph.
+        key.Add(m_ShadowMap ? RHI::HashKey(m_ShadowMap->GetCSMHandle()) : u64{ 0 });
+        key.Add(m_ShadowMap ? RHI::HashKey(m_ShadowMap->GetAtlasHandle()) : u64{ 0 });
+        key.Add(vsmTargets.has_value() ? RHI::HashKey(vsmTargets->ColorTextures[0]) : u64{ 0 });
         // ...and the virtual-geometry shadow programs are loaded, and so
         // declared, only while a virtual mesh is submitted.
         key.Add(!VirtualMeshRegistry::Get().GetSubmissions().empty());

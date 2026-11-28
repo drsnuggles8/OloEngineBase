@@ -2307,6 +2307,18 @@ if(OLO_WITH_VULKAN)
 	set_tests_properties(OloEngine-Tests_VulkanLifecycleSoak PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600
 		RESOURCE_LOCK "olo_sandbox_registry")
 
+	# EVERY SCENE SUITE AS A FIRST SESSION (#1669): the scene filter again, with
+	# OLO_PSO_COLD_PER_TEST=1. Each test starts with no created pipeline and no
+	# manifest (PipelineDeclarationCheck) and fails on a never-requested one, so
+	# each suite is the cold-start cell of the content it renders. Hardware only,
+	# for the seed guard's reason; the listener ignores the variable on a software
+	# device, where this entry is then the plain scene filter a second time.
+	add_test(NAME OloEngine-Tests_VulkanSceneColdPerTest
+		COMMAND OloEngine-Tests --olo-rhi=vulkan "--gtest_filter=${OLO_VK_SCENE_FILTER}" ${_olo_vk_scene_args}
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
+	set_tests_properties(OloEngine-Tests_VulkanSceneColdPerTest PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600
+		ENVIRONMENT "OLO_PSO_COLD_PER_TEST=1")
+
 	# THE HEAVY SCENE SUITES: the same --olo-rhi=vulkan process, for the Drift island
 	# and terrain-shadow suites lavapipe cannot afford. Measured on the PR #1761 run,
 	# they took ~65 of the lavapipe scene step's 90 minutes (DriftEveryIslandPaths

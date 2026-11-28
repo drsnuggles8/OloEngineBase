@@ -190,12 +190,25 @@ namespace OloEngine
             if (shader)
                 PipelineContentNotes::Note(lanes, shader->GetRHIHandle());
         };
-        // The forward programs also shade what the Deferred path reroutes to
-        // the forward overlay (a blended or transmissive material).
-        note(s_Data.PBRShader, DrawContentLane::Geometry | DrawContentLane::ForwardOverlay);
-        note(s_Data.PBRSkinnedShader, DrawContentLane::Geometry | DrawContentLane::ForwardOverlay);
-        note(s_Data.PBRGBufferShader, DrawContentLane::Geometry);
-        note(s_Data.PBRGBufferSkinnedShader, DrawContentLane::Geometry);
+        // By the route the ACTIVE path gives them (SelectInstancedShaderRouting):
+        // a lane a program is noted in is crossed with every target of that
+        // lane, so noting the G-Buffer programs on a forward path, or the
+        // forward programs into the Deferred G-Buffer, would compile pipelines
+        // nothing draws and make the gate of #1651 wait for them.
+        if (s_Data.Settings.Path == RenderingPath::Deferred)
+        {
+            note(s_Data.PBRGBufferShader, DrawContentLane::Geometry);
+            note(s_Data.PBRGBufferSkinnedShader, DrawContentLane::Geometry);
+            // What Deferred reroutes to the forward overlay (a blended or
+            // transmissive material) is shaded by the forward programs.
+            note(s_Data.PBRShader, DrawContentLane::ForwardOverlay);
+            note(s_Data.PBRSkinnedShader, DrawContentLane::ForwardOverlay);
+        }
+        else
+        {
+            note(s_Data.PBRShader, DrawContentLane::Geometry);
+            note(s_Data.PBRSkinnedShader, DrawContentLane::Geometry);
+        }
     }
 
     void Renderer3D::PredeclarePipelines()
@@ -274,9 +287,30 @@ namespace OloEngine
         if (!m_Active || !m_Compiling)
             return false;
         SkipState& state = GetSkipState();
-        const std::scoped_lock lock(state.Mutex);
-        state.Ledger.RecordSkip(m_EntityID, GetPhysicalFrameSerial());
+        {
+            const std::scoped_lock lock(state.Mutex);
+            state.Ledger.RecordSkip(m_EntityID, GetPhysicalFrameSerial());
+        }
+        // Once per session, so a log says the policy acted at all; the counts
+        // are in the summary at shutdown and in olo_perf_pipeline_readiness.
+        static std::atomic<bool> s_LoggedFirstSkip{ false };
+        if (!s_LoggedFirstSkip.exchange(true, std::memory_order_relaxed))
+        {
+            OLO_CORE_INFO("[PSO] mesh entity {} is held back while a pipeline it needs compiles (skip-while-compiling "
+                          "policy); it is drawn whole once they exist. Further skips are counted, not logged",
+                          m_EntityID);
+        }
         return true;
+    }
+
+    void LogPipelineSkipSummary()
+    {
+        const PipelineSkipStats stats = Renderer3D::GetPipelineSkipStats();
+        if (stats.MeshFramesSkipped == 0)
+            return;
+        OLO_CORE_INFO("[PSO] skip-while-compiling: {} mesh component(s) waited for a pipeline, {} mesh-frame(s) in "
+                      "total, the longest {} frame(s)",
+                      stats.MeshesSkipped, stats.MeshFramesSkipped, stats.MaxFramesSkipped);
     }
 
     PipelineSkipStats Renderer3D::GetPipelineSkipStats()

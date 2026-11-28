@@ -279,6 +279,15 @@ namespace OloEngine
         // test for them calls it after reporting, or the first 64 of a run
         // would be the only ones any later test could name.
         void ClearUndeclaredDraws();
+        // The shaders whose draw created a pipeline nobody requested, since the
+        // counters were last reset (the first kMaxUndeclaredDrawsKept): what a
+        // cold-session check names when NeverRequested is not zero, inside a
+        // pass or outside one.
+        [[nodiscard]] TArray<FString> GetNeverRequestedShaders() const;
+        [[nodiscard]] u64 GetUndeclaredDrawTotal() const
+        {
+            return m_UndeclaredDrawTotal.load(std::memory_order_relaxed);
+        }
         // The precache published a render pipeline's declarations: from here
         // on an in-pass draw of an undeclared key is reported. (Until the first
         // publication nothing can have been declared.) Cleared by ReleaseAll.
@@ -469,7 +478,13 @@ namespace OloEngine
         std::atomic<u32> m_RecordEpoch{ 1 }; ///< Entries start at 0, so a session's first draw records.
         u32 m_LoggedMisses = 0;
         TArray<PipelineUndeclaredDraw> m_UndeclaredDraws; ///< The first kMaxUndeclaredDrawsKept, for naming.
+        TArray<FString> m_NeverRequestedShaders;          ///< The first kMaxUndeclaredDrawsKept never-requested misses.
         std::atomic<bool> m_DeclarationsPublished{ false };
+        // Every undeclared draw since the process started. Unlike the request
+        // counters, neither ResetRequestCounters nor ReleaseAll clears it, so
+        // a test that resets or restarts cannot hide one from the check that
+        // diffs it (PipelineDeclarationCheck).
+        std::atomic<u64> m_UndeclaredDrawTotal{ 0 };
         u32 m_FailNextCreations = 0;
         VkResult m_FailNextResult = VK_ERROR_UNKNOWN;
         CreationFailure m_LastCreationFailure;

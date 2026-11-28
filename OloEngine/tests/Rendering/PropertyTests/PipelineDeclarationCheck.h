@@ -24,6 +24,13 @@
 //
 // A test that provokes an undeclared draw ON PURPOSE (the negative control of
 // this very check) holds a ScopedExpectUndeclaredDraws for its duration.
+//
+// COLD PER TEST. With OLO_PSO_COLD_PER_TEST=1 in the environment (the ctest
+// entry OloEngine-Tests_VulkanSceneColdPerTest, hardware only) every test also
+// starts as a first session does, with no created pipeline and no manifest,
+// and fails when a draw creates a pipeline nobody requested, inside a pass or
+// outside one. Over the scene suites that is one cold-start cell per content
+// class they render.
 // =============================================================================
 #pragma once
 
@@ -35,8 +42,8 @@
 
 namespace OloEngine::Tests::PipelineDeclarationCheck
 {
-    /// Undeclared draws counted by the backend since its counters were last
-    /// reset. 0 outside the Vulkan process.
+    /// Undeclared draws counted by the backend since the process started; no
+    /// counter reset or cold restart clears it. 0 outside the Vulkan process.
     [[nodiscard]] u64 UndeclaredDrawCount();
 
     /// The undeclared draws the backend can still name (the first 64 since the
