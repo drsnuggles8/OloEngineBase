@@ -3252,10 +3252,11 @@ namespace OloEngine
                     // that follow it, and priced as itself the next drift
                     // rebake would wait to the stale bound for a cost it no
                     // longer has. Binning scales with the segments baked.
+                    // And the other way: a coat moving to a finer grid takes a
+                    // smaller stride, and its next bake costs more than this one.
                     const u64 usedStride = std::max(1u, entry.CoatBakedStride);
                     const u64 nextStride = std::max(1u, entry.CoatBakeStride);
-                    const u64 price = nextStride > usedStride ? bakeMicroseconds * usedStride / nextStride
-                                                              : bakeMicroseconds;
+                    const u64 price = bakeMicroseconds * usedStride / nextStride;
                     entry.CoatLastPoseBakeMicroseconds = std::max<u64>(price, 1u);
                 }
             };
@@ -3402,6 +3403,10 @@ namespace OloEngine
             m_CacheTick - m_CacheDemotionPassTick >= GroomCoatShadow::CoatRebuildBudget::kMaxPassesPerFrame;
         if (!newFrame)
         {
+            m_Stats.CacheUndemotable = m_CacheDemotionResult.Undemotable;
+            m_Stats.CacheUncoveredBytes = m_CacheDemotionResult.UncoveredBytes;
+            m_Stats.CacheTransientBytes = m_CacheDemotionResult.TransientBytes;
+            m_Stats.CachePendingBytes = m_CacheDemotionResult.PendingBytes;
             return;
         }
         m_CacheDemotionFrameIndex = m_FrameState.FrameIndex;
@@ -3435,7 +3440,7 @@ namespace OloEngine
             }
         }
         TArray<GroomCacheDemotions::Coat> drawn;
-        std::unordered_set<u64> counted;
+        std::unordered_map<const CacheEntry*, std::unordered_set<i32>> charged;
         for (const CacheDemotionDraw& draw : draws)
         {
             if (!live.contains(draw.Entry) || draw.Entry->StreamingKey != 0)
@@ -3444,9 +3449,7 @@ namespace OloEngine
             }
             // A coat acquires an entry once per pass that draws it (its shadow
             // casters, its strands): one charge per coat and entry.
-            const u64 pairKey = std::hash<const void*>{}(draw.Entry) ^
-                                (static_cast<u64>(static_cast<u32>(draw.EntityID)) * 0x9E3779B97F4A7C15ull);
-            if (!counted.insert(pairKey).second)
+            if (!charged[draw.Entry].insert(draw.EntityID).second)
             {
                 continue;
             }
@@ -3469,6 +3472,7 @@ namespace OloEngine
         m_Stats.CacheTransientBytes = result.TransientBytes;
         m_Stats.CachePendingBytes = result.PendingBytes;
         m_Stats.CacheDemotionsUnobeyed += result.Unobeyed;
+        m_CacheDemotionResult = result;
         m_CacheTransientFollowsDemotion = m_CacheTransientFollowsDemotion || result.Demoted > 0u;
 
         // A TRANSIENT overage -- tiers fading out, a camera cut's arrivals
@@ -3570,6 +3574,7 @@ namespace OloEngine
         m_CacheTransientSinceTick = 0;
         m_CacheDemotionDraws.Reset();
         m_CacheTransientFollowsDemotion = false;
+        m_CacheDemotionResult = {};
         m_RestWalks.Empty();
         m_FirstBuildVerdicts.clear();
         m_CachedArrivals.clear();
@@ -4710,6 +4715,9 @@ namespace OloEngine
         // for why GroomFrameState::FrameIndex cannot serve.
         ++m_CacheTick;
         m_FrameBegun = true;
+        // The demotion's draws are this frame's (#1660): an Execute that
+        // returned early never drained the last frame's.
+        m_CacheDemotionDraws.Reset();
 
         m_FirstBuildVerdicts.clear();
         m_CachedArrivals.clear();
@@ -5224,6 +5232,7 @@ namespace OloEngine
         m_CacheTransientSinceTick = 0;
         m_CacheDemotionDraws.Reset();
         m_CacheTransientFollowsDemotion = false;
+        m_CacheDemotionResult = {};
         m_CoatDeferralWave = false;
         m_CacheBytes = 0;
         m_CacheBudgetWarning = {};

@@ -107,9 +107,16 @@ namespace OloEngine::GroomCoatShadow
                 m_OverCostKeys.Add(key);
                 return DriftRebake::BakeOverBudget;
             }
-            // Out of the count queue, as Force takes it: a reservation it held
-            // would otherwise sit unserved all frame and refuse another coat.
-            Withdraw(key);
+            // A reservation it held goes back to the frame -- kept, it sat
+            // unserved all frame and refused another coat -- but its place in
+            // the count queue, for a rebuild it may also need, is kept.
+            if (const i32 index = IndexOf(key); index != INDEX_NONE)
+            {
+                Waiter& waiter = m_Waiting[index];
+                m_UnservedReservations -= waiter.Reserved ? 1u : 0u;
+                waiter.Reserved = false;
+                waiter.Requested = true;
+            }
             ++m_DriftDeferred;
             m_MaxCarriedDrift = std::max(m_MaxCarriedDrift, driftVoxels);
             return DriftRebake::Wait;

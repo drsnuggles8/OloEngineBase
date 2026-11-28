@@ -111,6 +111,19 @@ TEST(GroomCacheDemotions, AnUndemotableCoatIsCountedAndTheUncoveredOverageReport
     EXPECT_EQ(result.Demoted, 1u);
     EXPECT_FALSE(demotions.IsDemoted(1)) << "a coat with no card level was demoted";
     EXPECT_EQ(result.UncoveredBytes, 80u * kMiB);
+
+    // An overage NOTHING can cover stays reported every frame after it has
+    // held -- not back to transient for another kSustainFrames, which re-armed
+    // the pass's warning and said it twice a second.
+    GroomCacheDemotions stuck;
+    const std::vector<Coat> undemotable{ StrandCoat(5, 50.0f, 300, false) };
+    u64 t = 1u;
+    ASSERT_EQ(Hold(stuck, kBudget + 200u * kMiB, undemotable, t, GroomCacheDemotions::kSustainFrames).UncoveredBytes,
+              200u * kMiB);
+    const Result after = Hold(stuck, kBudget + 200u * kMiB, undemotable, t, 5u);
+    EXPECT_EQ(after.UncoveredBytes, 200u * kMiB) << "a stuck overage went back to transient";
+    EXPECT_EQ(after.TransientBytes, 0u);
+    EXPECT_EQ(after.Undemotable, 1u);
 }
 
 // After the demotion: the demoted coat draws cards and fades its strands out.

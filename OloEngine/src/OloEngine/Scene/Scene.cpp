@@ -11673,7 +11673,10 @@ namespace OloEngine
                     // the hysteresis state keeps tracking the apparent size,
                     // so once released the coat is on the tier its size
                     // selects, and the cross-fade below hands it over.
-                    if (request.Lod.Representation == GroomRepresentation::Strand && lodInputs.CardLevelAvailable)
+                    // Only a coat whose representation LOD is on: one that
+                    // switched it off asked for its strands, and gets them.
+                    if (request.Lod.Representation == GroomRepresentation::Strand && lodInputs.CardLevelAvailable &&
+                        request.Lod.Reason != GroomLodFallbackReason::NotRequested)
                     {
                         if (const GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
                             pass != nullptr && pass->IsDemotedByCacheBudget(request.EntityID))

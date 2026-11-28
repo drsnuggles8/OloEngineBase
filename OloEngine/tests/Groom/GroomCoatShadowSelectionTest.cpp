@@ -741,9 +741,9 @@ TEST(GroomCoatShadowSelection, ACostlyDriftRebakeWaitsWithinTheStaleBoundAndEver
     EXPECT_EQ(overBudgetFrames, 9u);
     EXPECT_EQ(waits, 30u);
 
-    // A drift rebake told to wait gives up a count-queue reservation it held,
-    // as a forced one does: kept, it sat unserved all frame and refused
-    // another coat its bake.
+    // A drift rebake told to wait gives up a count-queue reservation it held:
+    // kept, it sat unserved all frame and refused another coat its bake. Its
+    // place in the queue, for a rebuild it may also need, stays.
     budget.SetPerFrame(1u);
     budget.BeginFrame(50u, 50u);
     ASSERT_TRUE(budget.Request(20u));
@@ -751,8 +751,10 @@ TEST(GroomCoatShadowSelection, ACostlyDriftRebakeWaitsWithinTheStaleBoundAndEver
     budget.BeginFrame(51u, 51u);
     budget.Spend(3000u);
     EXPECT_EQ(budget.RequestDriftRebake(21u, 5000u, 1.0f, kStale), Decision::Wait);
-    EXPECT_EQ(budget.Waiting(), 0u) << "a waiting drift rebake kept its queue place";
     EXPECT_TRUE(budget.Request(22u)) << "a drift wait's reservation refused another coat";
+    EXPECT_EQ(budget.Waiting(), 1u) << "a waiting drift rebake lost its queue place";
+    budget.BeginFrame(52u, 52u);
+    EXPECT_EQ(budget.Waiting(), 1u) << "the drift wait counted as not asking, and the coat left the queue";
     // A bake forced past the stale bound over budget that is then held back
     // (Refund) did not go over the budget either.
     ASSERT_EQ(budget.RequestDriftRebake(23u, 5000u, 2.5f, kStale), Decision::BakeOverBudget);

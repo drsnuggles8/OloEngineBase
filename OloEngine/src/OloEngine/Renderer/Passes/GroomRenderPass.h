@@ -279,8 +279,8 @@ namespace OloEngine
         u32 CacheUndemotable = 0;
         u64 CacheUncoveredBytes = 0;
         /// This frame's overage that demoted nobody: covered by tiers still
-        /// fading out and demoted coats' strand entries leaving
-        /// (CachePendingBytes), or not yet held for
+        /// fading out (CachePendingBytes, the bytes of entries drawn as a
+        /// cross-fade's outgoing tier), or not yet held for
         /// GroomCacheDemotions::kSustainFrames.
         u64 CacheTransientBytes = 0;
         u64 CachePendingBytes = 0;
@@ -1368,6 +1368,8 @@ namespace OloEngine
         /// A demotion was made since the last transient line: the overage that
         /// follows is the demotion taking effect, and the line says so.
         bool m_CacheTransientFollowsDemotion = false;
+        /// The frame's demotion result, for the stats of its later views.
+        GroomCacheDemotions::Result m_CacheDemotionResult;
         /// The demotion count last logged, so the log says it on change.
         u32 m_CacheDemotionsLogged = 0;
         /// A run of frames over budget that demoted nobody (fading tiers, a

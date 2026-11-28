@@ -895,7 +895,7 @@ namespace OloEngine::Tests
             EXPECT_LE(demoted.CachedBytes, strandBytes / 2u) << pathCase.Name << ": demoted, and still over budget";
             EXPECT_EQ(demoted.CacheUncoveredBytes, 0u);
             EXPECT_GT(coatCards, coatStrands / 2u) << pathCase.Name << ": the demoted coat vanished rather than "
-                                                                    "moved to cards";
+                                                                       "moved to cards";
 
             // The budget back: after the hold, the coat has its strands again.
             (void)Renderer3D::SetGroomCacheBudgetBytes(1024ull * 1024ull * 1024ull);

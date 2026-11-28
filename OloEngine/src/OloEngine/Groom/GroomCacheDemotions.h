@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <span>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace OloEngine
 {
@@ -131,6 +132,7 @@ namespace OloEngine
 
             TArray<const Coat*> candidates;
             candidates.Reserve(static_cast<i32>(drawn.size()));
+            std::unordered_set<i32> undemotable;
             for (const Coat& coat : drawn)
             {
                 if (coat.Fading)
@@ -141,11 +143,12 @@ namespace OloEngine
                 {
                     candidates.Add(&coat);
                 }
-                else if (coat.StrandTier && !IsDemoted(coat.EntityID))
+                else if (coat.StrandTier && coat.EntityID >= 0 && !IsDemoted(coat.EntityID))
                 {
-                    ++result.Undemotable;
+                    undemotable.insert(coat.EntityID); // a coat, however many entries it draws
                 }
             }
+            result.Undemotable = static_cast<u32>(undemotable.size());
             u64 need = over - std::min(over, result.PendingBytes);
             m_OverSinceTick = need == 0u ? 0u : (m_OverSinceTick == 0u ? tick : m_OverSinceTick);
             if (need == 0u || tick - m_OverSinceTick + 1u < kSustainFrames)
@@ -177,8 +180,13 @@ namespace OloEngine
             }
             result.UncoveredBytes = need;
             // The demotions take effect next frame; the overage restarts its
-            // count from there rather than demoting again every frame.
-            m_OverSinceTick = 0;
+            // count from there rather than demoting again every frame. An
+            // overage nothing could cover keeps its count, so it stays
+            // reported (and its warning stays said once) frame after frame.
+            if (result.Demoted > 0u)
+            {
+                m_OverSinceTick = 0;
+            }
             return result;
         }
 
