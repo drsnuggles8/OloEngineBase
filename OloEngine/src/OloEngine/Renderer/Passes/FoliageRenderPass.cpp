@@ -136,17 +136,33 @@ namespace OloEngine
 
     void FoliageRenderPass::SetupForwardPrepass(RGBuilder& builder, FrameBlackboard& board)
     {
-        // Only with a forward AO buffer, the one consumer this share exists
-        // for — the same declaration GPUDrivenOcclusionPass's share makes.
+        // On every forward frame that draws foliage, AO or not (#1840): the
+        // prepass is what lets the colour draws skip the late depth test. With
+        // a forward AO buffer the share also rewrites the AO depth copy, the
+        // same declaration GPUDrivenOcclusionPass's share makes.
+        m_PrepassForwardAODepth = {};
+        m_PrepassDeclared = false;
+        if (board.Config.Path == RenderingPath::Deferred || !HasSubmittedCommands() || !board.Scene.SceneColor.IsValid())
+            return;
         ForwardPrepassShareExports exports;
-        DeclareForwardPrepassShare(builder, board, exports);
-        m_PrepassForwardAODepth = exports.ForwardAODepth;
+        if (DeclareForwardPrepassShare(builder, board, exports))
+        {
+            m_PrepassForwardAODepth = exports.ForwardAODepth;
+        }
+        else
+        {
+            builder.DependsOnPass("ScenePrepassPass");
+            builder.Write(board.Scene.SceneColor, RGWriteUsage::RenderTarget);
+        }
+        m_PrepassDeclared = true;
     }
 
     void FoliageRenderPass::ExecuteForwardPrepass(RGCommandContext& context, const Ref<Framebuffer>& sceneTarget)
     {
         OLO_PROFILE_FUNCTION();
-        if (!m_PrepassForwardAODepth.IsValid())
+        // Latched by SetupForwardPrepass, which re-runs only when the
+        // declaration key moves, so it is read here, never cleared.
+        if (!m_PrepassDeclared)
             return;
         if (sceneTarget)
             m_SceneFramebuffer = sceneTarget;
@@ -168,9 +184,13 @@ namespace OloEngine
         m_CommandBucket.SortCommands();
         if (capturing)
             captureManager.OnPostSort(m_CommandBucket);
-        // Depth + view normal: DrawFoliageLayer swaps each forward foliage
-        // program for its Foliage_*_DepthNormal twin and opens attachment 2.
-        CommandDispatch::SetDepthPrepassActive(true, true);
+        // DrawFoliageLayer swaps each forward foliage program for its
+        // Foliage_*_DepthNormal twin. With a forward AO buffer it opens
+        // attachment 2 for the view normal the AO passes read; without one
+        // the prepass is depth-only, like ScenePrepassPass's that frame, and
+        // leaves attachment 2 as that prepass left it (#1840).
+        const bool writesViewNormals = m_PrepassForwardAODepth.IsValid();
+        CommandDispatch::SetDepthPrepassActive(true, writesViewNormals);
         m_CommandBucket.ExecuteParallel(RenderCommand::GetRendererAPI(), CommandBucket::ReplayFamily::Foliage);
         CommandDispatch::SetDepthPrepassActive(false);
         // Every forward foliage program has a depth-normal twin unless one

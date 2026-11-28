@@ -1417,11 +1417,13 @@ namespace OloEngine
     }
 
     // The forward foliage programs' depth + view-normal twins (issue #1474),
-    // for FoliagePrepassPass's replay of the foliage bucket ahead of the
-    // screen-space AO passes. Only while the prepass writes normals: that is
-    // the one prepass the foliage bucket is replayed in, and the deferred
-    // Geometry-bucket prepass keeps the G-Buffer foliage program whole (see
-    // DrawFoliageLayer). A MISSING twin returns the null handle and the caller
+    // for FoliagePrepassPass's replay of the foliage bucket. Only the FORWARD
+    // programs swap: that prepass is the one that replays them, and the
+    // deferred Geometry-bucket prepass keeps its G-Buffer foliage program
+    // whole (see DrawFoliageLayer). The twin is also the cheap program when
+    // the prepass writes depth only (no forward AO this frame, #1840): its
+    // view-normal output then meets the prepass's closed colour mask, and it
+    // still skips the lighting. A MISSING twin returns the null handle and the caller
     // skips the draw: the colour program cannot write the view normal, and its
     // depth over whatever normal the scene prepass left in attachment 2 would
     // pair a leaf's depth with the ground's normal. Skipped, foliage is out of
@@ -1429,7 +1431,7 @@ namespace OloEngine
     // surface behind it, which is said once rather than left to be found.
     [[nodiscard]] static RHI::ResourceHandle ResolveFoliageDepthNormalPrepassShader(RHI::ResourceHandle program)
     {
-        if (!s_FrameData.DepthPrepassActive || !s_FrameData.DepthPrepassWritesNormals)
+        if (!s_FrameData.DepthPrepassActive)
             return program;
         const auto& ids = s_FrameData.DepthPrepassShaders;
         RHI::ResourceHandle twin{};
@@ -3697,8 +3699,9 @@ namespace OloEngine
         // joined that bucket (#1225): ScenePass/DepthPrepass +0.085 ms median,
         // N=5, Debug, RTX 4090, ~720 cards.
         //
-        // FORWARD with screen-space AO live (issue #1474): FoliagePrepassPass
-        // replays the foliage bucket ahead of the AO passes, and the forward
+        // FORWARD (issues #1474, #1840): FoliagePrepassPass replays the
+        // foliage bucket after the scene prepass (and ahead of the AO passes
+        // when screen-space AO is live), and the forward
         // program swaps for its Foliage_*_DepthNormal twin, which writes the
         // view normal of scene attachment 2 and nothing else. The twins
         // reproduce the colour program's coverage exactly (the same vertex

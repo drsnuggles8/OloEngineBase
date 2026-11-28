@@ -130,6 +130,78 @@ namespace OloEngine::Tests
         }
     }
 
+    // Forward foliage runs its depth prepass with screen-space AO OFF (#1840).
+    // The prepass used to exist only for the AO buffer, so a frame without AO
+    // drew the leaves in one go, writing depth from a discarding program: the
+    // late depth test shaded every blade behind the front one. That was the
+    // GL host's FoliagePass at 13-25 ms against Vulkan's 3.6-4.2 ms at the
+    // same acceptance poses, where the Vulkan editor ran GTAO from its quality
+    // tier and so took the prepass. Deferred draws foliage into the G-Buffer
+    // under ScenePass's own prepass and keeps no node of its own.
+    TEST_F(FoliageCostBaselineTest, ForwardFoliageRunsItsDepthPrepassWithoutScreenSpaceAO)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ASSERT_NO_FATAL_FAILURE(Load(kTraversalScene));
+        const auto path = DeriveTraversal();
+        ASSERT_TRUE(path.has_value()) << "no meadow-to-woodland path through the committed scene";
+        const Pose& meadow = path->front();
+
+        auto& pp = Renderer3D::GetPostProcessSettings();
+        const PostProcessSettings saved = pp;
+        struct Restore
+        {
+            PostProcessSettings& Target;
+            PostProcessSettings Saved;
+            ~Restore()
+            {
+                Target = Saved;
+                Renderer3D::ApplyRendererSettings();
+            }
+        } restore{ pp, saved };
+        pp.ActiveAOTechnique = AOTechnique::None;
+        pp.SSAOEnabled = false;
+        pp.GTAOEnabled = false;
+        Renderer3D::ApplyRendererSettings();
+        ASSERT_TRUE(SetVsm(false)) << "the shadow technique did not take";
+
+        for (const RenderingPath cell : { RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred })
+        {
+            SCOPED_TRACE(PathName(cell));
+            SetPath(cell);
+            Tick(meadow, 8);
+            const Window window = Measure(meadow, 4);
+            ASSERT_FALSE(window.Passes.empty()) << "no frame's GPU timings resolved";
+
+            const Ref<RenderGraph>& graph = RenderGraphDebugRuntime::GetActiveGraph();
+            ASSERT_TRUE(graph) << "no active render graph after a rendered frame";
+            const auto order = graph->GetExecutionOrder();
+            const auto indexOf = [&order](std::string_view name) -> std::ptrdiff_t
+            {
+                const auto it = std::ranges::find_if(order, [name](const FString& n)
+                                                     { return n.ToView() == name; });
+                return it == order.end() ? -1 : (it - order.begin());
+            };
+            EXPECT_LT(indexOf("GTAOPass"), 0) << "AO is still on, so this frame does not test the no-AO case";
+            EXPECT_LT(indexOf("SSAOPass"), 0) << "AO is still on, so this frame does not test the no-AO case";
+            const std::ptrdiff_t prepass = indexOf("FoliagePrepassPass");
+            const std::ptrdiff_t colour = indexOf("FoliagePass");
+            const PassTotals& frame = window.Passes.back();
+            if (cell == RenderingPath::Deferred)
+            {
+                EXPECT_LT(prepass, 0) << "Deferred registered a forward foliage prepass";
+                continue;
+            }
+            ASSERT_GE(prepass, 0) << "FOLIAGE TOOK NO DEPTH PREPASS ON " << PathName(cell)
+                                  << " WITHOUT AO: its colour draws write depth from a discarding program and shade "
+                                     "every blade behind the front one (#1840)";
+            ASSERT_GE(colour, 0) << "FoliagePass is not in the forward execution order";
+            EXPECT_LT(indexOf("ScenePrepassPass"), prepass) << "the foliage prepass ran ahead of the scene prepass";
+            EXPECT_LT(prepass, colour) << "the foliage colour draws ran before their prepass";
+            EXPECT_TRUE(frame.contains("FoliagePrepassPass") && std::isfinite(frame.at("FoliagePrepassPass")))
+                << "the foliage prepass is in the graph but recorded no GPU work";
+        }
+    }
+
     // The breakdown splits the streaming floor exactly, the report carries it
     // as capacity rows, and the backings it describes are booked to the
     // foliage owner. The cull streams are the case this exists for: they are
