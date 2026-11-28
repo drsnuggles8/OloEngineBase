@@ -104,6 +104,17 @@ namespace OloEngine
         {
             [[maybe_unused]] const auto r = builder.Read(blackboard.IBL.IrradianceMap, RGReadUsage::ShaderSample);
         }
+
+        // Draw declarations (#1669): the replay draws the Geometry bucket's
+        // submitted programs into the reflection target, whose attachment
+        // layout is the scene pass's own (EnsureFramebuffer). Declared whether
+        // or not the pass is enabled this frame, for the reason the reads above
+        // are: the enable is not a declaration input.
+        {
+            FramebufferSpecification reflectionSpec;
+            reflectionSpec.Attachments = SceneRenderPass::SceneMRTAttachments();
+            builder.DeclareContentDraws(DrawTargetSignature::FromSpecification(reflectionSpec), DrawContentLane::Geometry);
+        }
     }
 
     void PlanarReflectionRenderPass::Execute([[maybe_unused]] RGCommandContext& context)

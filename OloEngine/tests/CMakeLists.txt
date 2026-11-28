@@ -544,6 +544,7 @@ add_executable(OloEngine-Tests
 		# #1345: PSO precaching without a device: the request ledger's miss
 		# classification and counters, the PSO manifest round trip, and the
 		# pipeline-key separation (incompatible configurations never share a key).
+		Rendering/PipelineDeclarationContractTest.cpp
 		Rendering/PipelinePrecacheContractTest.cpp
 		# #691 Phase 7 Stage 1.2: the buffer/texture factory arms on a REAL
 		# device — arena-versioned UBO addresses, texture upload/readback with
@@ -1092,6 +1093,8 @@ add_executable(OloEngine-Tests
 		# Cross-test backend guard (issue #1693): fails a test that leaves the
 		# API selector or the RenderCommand facade off the process's backend.
 		Rendering/PropertyTests/RendererBackendCheck.cpp
+		Rendering/PropertyTests/PipelineDeclarationCheck.cpp
+		Rendering/PropertyTests/PipelineDeclarationCoverageTest.cpp
 		Rendering/PropertyTests/GLErrorStateCheckTest.cpp
 		Rendering/PropertyTests/RendererStateCheckTest.cpp
 		Rendering/PropertyTests/RendererBackendCheckTest.cpp
@@ -2259,6 +2262,21 @@ if(OLO_WITH_VULKAN)
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
 	set_tests_properties(OloEngine-Tests_VulkanPipelineSeed PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600
 		RESOURCE_LOCK "olo_sandbox_registry")
+
+	# PIPELINES FROM PASS DECLARATIONS (#1669): the same --olo-rhi=vulkan process, for
+	# the PipelineDeclarationCoverageTest cases that restart the session cold with no
+	# manifest (every path under CSM and VSM, and every configuration change). They
+	# skip on a software device for the reason the seed guard does: a cold restart
+	# drops every created pipeline, and lavapipe compiles each again at its first
+	# draw, in this case and in every suite after it. The suite's other cases (the
+	# negative control, new content, the #1651 skip gate) restart nothing and are in
+	# vulkan_scene_filter.txt.
+	add_test(NAME OloEngine-Tests_VulkanPipelineDeclarations
+		COMMAND OloEngine-Tests --olo-rhi=vulkan
+			"--gtest_filter=AllPaths/PipelineDeclarationColdStart.*:AllChanges/PipelineDeclarationConfigurationChange.*"
+			${_olo_vk_scene_args}
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
+	set_tests_properties(OloEngine-Tests_VulkanPipelineDeclarations PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 1800)
 
 	# THE HEAVY SCENE SUITES: the same --olo-rhi=vulkan process, for the Drift island
 	# and terrain-shadow suites lavapipe cannot afford. Measured on the PR #1761 run,

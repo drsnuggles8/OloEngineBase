@@ -1,0 +1,81 @@
+# Pass draw declarations and the skip-while-compiling gate
+
+The rules for requesting Vulkan pipelines from what the render passes declare (#1669) and for
+holding a mesh component back while its pipeline compiles (#1651). The request ledger, the manifest
+and the readiness claim they build on are in [pso-precache-readiness.md](pso-precache-readiness.md).
+
+## Rules
+
+1. **A pass that draws declares the draw in its `Setup()`.** `builder.DeclareDraw(target, shader)`
+   for a shader the pass owns, `builder.DeclareContentDraws(target, lane)` for a pass that replays a
+   render stream with whatever program the content submitted
+   ([RGBuilder.h](../../OloEngine/src/OloEngine/Renderer/RGBuilder.h),
+   [PipelineDrawDeclaration.h](../../OloEngine/src/OloEngine/Renderer/PipelineDrawDeclaration.h)).
+   The Vulkan precache requests every declared key when the frame graph is compiled, with no
+   manifest and no history. A draw inside a render-graph pass whose key no declaration requested
+   still renders, by a synchronous creation, and is counted as an `undeclaredDraw`, logged and named
+   by pass, shader and targets.
+2. **Declare the targets the draw is recorded into, exactly.** The declared signature has to derive
+   the key the draw derives, or the request prepares a pipeline nothing uses. `DrawTargetsOf(handle)`
+   gives a framebuffer's attachments; narrow it to the draw buffers the pass selects
+   (`WithDrawBuffers`, and `PrepareFullscreenPass` selects `{0}` unless told otherwise), name a
+   depth layer of a texture the framebuffer does not own with `WithDepthTexture`, and use
+   `ForBackbuffer()` for the swapchain. A colour mask is dynamic state and is not part of the key.
+3. **A shader chosen by content is noted where the draw is submitted, never mirrored per pass.**
+   `Renderer3D::SubmitRenderStreamPacket` notes each packet's program against its stream's lane
+   (`Renderer3D::GetPacketProgram`), and the precache crosses the noted shaders with the lane's
+   declared targets. A new command type that carries a program gets a case in `GetPacketProgram`; a
+   submission that bypasses `SubmitRenderStreamPacket` (`DrawMeshParallel`) calls
+   `Renderer3D::NoteStreamContent` itself. This is what requests a material new to the project, a
+   shader graph or a scene's first terrain.
+4. **The declaration check runs across every test in the Vulkan process.** The
+   `PipelineDeclarationCheck` listener fails any test during which an undeclared draw was counted, at
+   the test's own location, so every scene suite in `--olo-rhi=vulkan` enforces rule 1 for the passes
+   and content it exercises. When it names a pass, add the declaration; do not widen a
+   `ScopedExpectUndeclaredDraws`, which exists for the negative control alone.
+5. **Publish a configuration's declarations before the frame drawn under it.**
+   `Renderer3D::ApplyRendererSettings` compiles the frame graph for the new settings
+   (`RenderPipeline::PredeclareDraws`) and publishes its declarations at once, so the workers start on
+   a switched path, MSAA mode or upscaler before the first frame that needs them. A settings writer
+   that skips `ApplyRendererSettings` still gets its pipelines requested, at the first frame's
+   compile, with no lead time.
+6. **Tag a pass-owned shader that a mesh component is drawn with elsewhere.** The shadow caster
+   programs and the depth-prepass twins are declared with `DrawOptions::Content` (`StaticMesh`,
+   `SkinnedMesh`), which is how the gate of rule 7 knows a mesh waits for them too.
+7. **A mesh component whose pipeline is compiling is skipped whole, before anything is submitted.**
+   A scene loop that submits a mesh component constructs a `Renderer3D::MeshPipelineGate`, calls
+   `Require` for every material the component will draw with, and submits nothing when `ShouldSkip()`
+   says so: not the draws, not the shadow or GI casters, not the ray-tracing records. Asking once
+   for the component, ahead of every submission, is what keeps a mesh from appearing with a submesh
+   missing or a shadow without a body. Only a key that is requested and not yet created holds a
+   component back; a key nobody requested, or one whose creation failed, is created by its draw and
+   counted, as before.
+8. **The editor creates synchronously; a packaged runtime skips.** The engine default is
+   `PipelineNotReadyPolicy::CreateSynchronously`; `OloRuntime` sets `SkipComponent`.
+   `OLO_PSO_SKIP_WHILE_COMPILING=1|0` overrides either for an A/B. Every skipped frame is counted per
+   entity and reported under `skips` by `olo_perf_pipeline_readiness`. The gate is inert on OpenGL,
+   which has no pipeline objects.
+9. **Only mesh components skip.** A fullscreen or post pass that skipped its draw would leave its
+   output unwritten for the passes after it, and terrain, water, foliage, particles and grooms have
+   no component-wide gate; their pipelines are requested (rules 1 and 3) and a draw that arrives
+   first creates synchronously, counted as requested too late.
+10. **A test that observes compiling frames holds the workers and uses a shader nobody compiled.**
+    `VulkanPipelinePrecache::HoldWorkersForTesting(true)` keeps a request queued until
+    `PrepareQueued` creates it, so the number of waiting frames does not depend on the machine. A
+    pipeline key is derived from shader content, so a second shader object with the same source is
+    already created: give each case its own source (`PipelineDeclarationCoverageTest` compiles a
+    shader graph with a per-case constant).
+
+## Where it lives
+
+- Declarations: `RGBuilder::DeclareDraw` / `DeclareContentDraws`, collected by
+  `RenderGraph::CollectDeclaredDraws`, published by `RenderPipeline::CollectAndPublishDeclaredDraws`
+  through `RenderCommand::PublishDeclaredDraws`.
+- Content notes: `PipelineContentNotes.*`, `Renderer3DPipelineDeclarations.cpp`.
+- Vulkan: `VulkanPipelinePrecache::PublishDeclaredDraws`, `NoteContentShader`, `GetContentState`;
+  `VulkanPipelineBuilder::NoteUseInPassLocked` counts the undeclared draws.
+- Gate: `Renderer3D::MeshPipelineGate`, `PipelineSkipLedger.h`, the mesh loops in `Scene.cpp`.
+- Tests: `PipelineDeclarationContractTest.cpp` (device-free), `PipelineDeclarationCheck.*` (the
+  listener), `PipelineDeclarationCoverageTest.cpp` (cold start, configuration changes, new content,
+  the negative control and the skip gate; its cold-restart cases run in the hardware-only ctest
+  entry `OloEngine-Tests_VulkanPipelineDeclarations`).

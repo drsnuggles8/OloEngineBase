@@ -71,6 +71,13 @@ namespace OloEngine
     void ShadowRenderPass::AppendDeclarationInputs(RGDeclarationKey& key) const
     {
         key.Add(m_ShadowMap && m_ShadowMap->IsEnabled());
+        // Setup() declares the Virtual Shadow Map's caster programs once its
+        // raster target exists (#1669), so the target's existence is an input:
+        // switching VSM on creates it after the last compile.
+        key.Add(m_ShadowMap && m_ShadowMap->GetVirtualShadowMap().GetRasterDrawTargets().has_value());
+        // ...and the virtual-geometry shadow programs are loaded, and so
+        // declared, only while a virtual mesh is submitted.
+        key.Add(!VirtualMeshRegistry::Get().GetSubmissions().empty());
     }
 
     void ShadowRenderPass::Setup(RGBuilder& builder, FrameBlackboard& blackboard)
@@ -106,6 +113,68 @@ namespace OloEngine
         if (blackboard.Shadows.ShadowMapAtlas.IsValid())
         {
             builder.Write(blackboard.Shadows.ShadowMapAtlas, RGWriteUsage::DepthStencil);
+        }
+
+        // ------------------------------------------------------------------
+        // Draw declarations (issue #1669)
+        // ------------------------------------------------------------------
+        // Every caster family is drawn through one depth-only framebuffer whose
+        // depth attachment is re-pointed, per view, at a layer of the cascade
+        // array or of the local-light atlas (Framebuffer::
+        // AttachDepthTextureArrayLayer). The opaque copies the groom split
+        // renders into are textures of the same formats, so these two target
+        // descriptions cover them: no colour, the depth format of that texture.
+        //
+        // Every family is declared, not only the ones with casters this frame:
+        // which lists are non-empty is execution state, and Setup() re-runs
+        // only when its key moves. The mesh and skinned programs are tagged
+        // with the mesh kind they are drawn for, which is what makes a mesh
+        // component wait for its shadow pipeline with its body's (#1651).
+        const RGBuilder::DrawOptions forStatic{ .Content = DrawContentKind::StaticMesh };
+        const RGBuilder::DrawOptions forSkinned{ .Content = DrawContentKind::SkinnedMesh };
+        // Terrain_Depth is tessellated; every terrain caster records 3 control points.
+        const RGBuilder::DrawOptions terrainPatches{ .PatchControlPoints = 3 };
+        auto& shaderLibrary = Renderer3D::GetShaderLibrary();
+        Ref<Shader> terrainDepth = shaderLibrary.Get("Terrain_Depth");
+        if (!terrainDepth)
+            terrainDepth = Renderer3D::GetTerrainDepthShader();
+        for (const RHI::ResourceHandle depthTexture : { m_ShadowMap->GetCSMHandle(), m_ShadowMap->GetAtlasHandle() })
+        {
+            if (!depthTexture.IsValid())
+                continue;
+            const DrawTargetSignature targets = DrawTargetSignature{}.WithDepthTexture(depthTexture);
+            builder.DeclareDraw(targets, shaderLibrary.Get("ShadowDepth"), forStatic);
+            builder.DeclareDraw(targets, shaderLibrary.Get("ShadowDepthSkinned"), forSkinned);
+            builder.DeclareDraw(targets, Renderer3D::GetVoxelDepthShader());
+            builder.DeclareDraw(targets, Renderer3D::GetVoxelGreedyDepthShader());
+            builder.DeclareDraw(targets, terrainDepth, terrainPatches);
+            builder.DeclareDraw(targets, shaderLibrary.Get("GroomStrandDepth"));
+            builder.DeclareDraw(targets, shaderLibrary.Get("GroomStrandDepthCrossFade"));
+            // A foliage layer hands its own depth program with its caster
+            // (Renderer3D::AddFoliageShadowCaster notes it).
+            builder.DeclareContentDraws(targets, DrawContentLane::ShadowCaster);
+            VirtualGeometryShadow::DeclareDraws(builder, targets, nullptr);
+        }
+
+        // The Virtual Shadow Map route: no depth attachment at all. Its raster
+        // framebuffer has the scope texture as its one colour attachment, and
+        // the fragment stage writes the page pool itself.
+        const VirtualShadowMap& vsm = m_ShadowMap->GetVirtualShadowMap();
+        if (const auto vsmTargets = vsm.GetRasterDrawTargets(); vsmTargets.has_value())
+        {
+            vsm.DeclareRasterDraws(builder, *vsmTargets);
+            builder.DeclareDraw(*vsmTargets, m_GroomVsmDepthShader);
+            builder.DeclareDraw(*vsmTargets, m_GroomVsmCrossFadeShader);
+            builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.Terrain, terrainPatches);
+            builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.Voxel);
+            builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.VoxelQuad);
+            builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.Foliage);
+            builder.DeclareDraw(*vsmTargets, m_FamilyVsmShaders.FoliageImpostor);
+            if (const RHI::ResourceHandle cascades = m_ShadowMap->GetCSMHandle(); cascades.IsValid())
+            {
+                VirtualGeometryShadow::DeclareDraws(builder, DrawTargetSignature{}.WithDepthTexture(cascades),
+                                                    &*vsmTargets);
+            }
         }
     }
 

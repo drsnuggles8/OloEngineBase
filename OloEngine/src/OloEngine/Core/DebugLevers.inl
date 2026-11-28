@@ -243,6 +243,14 @@ OLO_LEVER_TRISTATE(VulkanPsoPrecache, "OLO_VK_PSO_PRECACHE",
                    "create the requests on background workers within a per-frame budget (#1345). \"0\" makes "
                    "no requests, so every first use is a counted synchronous creation on the draw thread — the "
                    "A/B for what precaching removes. Misses are counted either way (olo_perf_pipeline_readiness).")
+OLO_LEVER_TRISTATE(PsoSkipWhileCompiling, "OLO_PSO_SKIP_WHILE_COMPILING",
+                   "What a mesh component does while a pipeline one of its draws needs is requested and still "
+                   "compiling (#1651). \"1\": the whole component is left out of the frame, in every pass, shadow "
+                   "included, and counted (olo_perf_pipeline_readiness: skips). \"0\": its draws create or wait for "
+                   "the pipeline synchronously, counted as requested too late. Unset keeps the application's default: "
+                   "the editor creates synchronously, a packaged runtime skips. A pipeline nobody requested is "
+                   "created synchronously either way. Only a backend with pipeline objects (Vulkan) ever has one "
+                   "compiling; OpenGL is unaffected.")
 OLO_LEVER_INT(VulkanPsoPrecacheJobsPerFrame, "OLO_VK_PSO_PRECACHE_JOBS_PER_FRAME", 1,
               "How many requested pipelines the precache workers may START per frame (#1345; default 4). Work "
               "beyond the budget carries over to the next frame, so a large manifest spreads over frames "

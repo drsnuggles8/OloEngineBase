@@ -120,6 +120,14 @@ namespace OloEngine
         void SetupForwardPrepass(RGBuilder& builder, FrameBlackboard& board);
         void ExecuteForwardPrepass(RGCommandContext& context, const Ref<Framebuffer>& sceneTarget);
 
+        // The draw declarations of a Geometry-bucket replay into `target`
+        // (issue #1669): the stream's submitted programs, the depth-prepass
+        // twins and, with `forwardExtras`, what only the forward scene target
+        // sees (the view-normal twins, the Forward+ heatmap). Shared by this
+        // pass's Setup() and its forward prepass, and public so the passes
+        // that replay the same bucket elsewhere declare it the same way.
+        static void DeclareSceneBucketDraws(RGBuilder& builder, RGFramebufferHandle target, bool forwardExtras);
+
         // The forward paths' screen-space AO state for this frame:
         //   produced — an AO buffer is built this frame, so the prepass writes
         //              the view normals it needs and ScenePass reads it;

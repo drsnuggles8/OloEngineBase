@@ -46,6 +46,9 @@ namespace OloEngine
                 return;
 
             SetPrimaryOutputFramebufferHandle(outputHandle);
+            // Draw declarations (#1669): PostProcess_ChromaticAberration into the ChromAb colour target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(outputHandle))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_Shader);
             SetPrimaryOutputTextureHandle(
                 builder.CreateFramebufferAttachmentView(std::string(ResourceNames::ChromAbColorTexture) + "@" +
                                                             std::string(chromAbVersionTag),

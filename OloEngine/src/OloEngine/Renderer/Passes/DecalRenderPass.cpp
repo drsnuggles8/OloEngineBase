@@ -83,6 +83,11 @@ namespace OloEngine
             // builder.DependsOnPreviousWriter("OITAccum").
             if (board.OIT.OITAccum.IsValid() || board.OIT.OITRevealage.IsValid())
                 builder.DependsOnPass("OITPreparePass");
+            // Draw declarations (#1669): under OIT every decal is replayed
+            // with Decal_OIT (the per-command program override), into the
+            // shared OIT framebuffer.
+            if (board.OIT.OITBuffer.IsValid())
+                builder.DeclareDraw(board.OIT.OITBuffer, m_OITShader);
         }
         else if (board.Scene.SceneColor.IsValid())
         {
@@ -95,9 +100,12 @@ namespace OloEngine
             SetPrimaryInputFramebufferHandle(board.Scene.SceneColor);
             [[maybe_unused]] const auto sceneColorRead = builder.Read(board.Scene.SceneColor, RGReadUsage::RenderTargetRead);
             constexpr std::string_view decalSceneColorVersionTag = "DecalPass";
-            [[maybe_unused]] const auto sceneColorNew =
+            const auto sceneColorNew =
                 builder.WriteNewVersion(board.Scene.SceneColor, RGWriteUsage::RenderTarget, decalSceneColorVersionTag);
             builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
+            // Draw declarations (#1669): the Decal stream's submitted programs
+            // into the scene target.
+            builder.DeclareContentDraws(sceneColorNew, DrawContentLane::Decal);
         }
         else
         {

@@ -4,6 +4,7 @@
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Renderer/MemoryBarrierFlags.h"
+#include "OloEngine/Renderer/PipelineDrawDeclaration.h"
 #include "OloEngine/Renderer/PipelineReadiness.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingTypes.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
@@ -520,6 +521,41 @@ namespace OloEngine
         // Write the backend's PSO manifest now (Build Game stages it into a
         // packaged build). No-op where nothing is recorded.
         virtual void SavePipelineManifest() {}
+
+        // --- Pass draw declarations (issue #1669, PipelineDrawDeclaration.h) --
+        // The draws one render pipeline's compiled frame graph declares.
+        // `source` identifies the publisher, `hash` is HashDrawDeclarations
+        // over `draws`. Called every frame; a backend with pipeline objects
+        // requests what changed, ahead of the frame that draws under it.
+        // Ignored where there are no pipeline objects.
+        virtual void PublishDeclaredDraws(u64 /*source*/, std::span<const PipelineDrawDeclaration> /*draws*/,
+                                          u64 /*hash*/)
+        {
+        }
+        virtual void RetireDeclaredDraws(u64 /*source*/) {}
+        // Content submitted a draw of `shader` to these render-stream lanes
+        // (any thread). See PipelineContentNotes, which is what calls this.
+        virtual void NoteContentShader(DrawContentLane /*lanes*/, RHI::ResourceHandle /*shader*/,
+                                       u32 /*patchControlPoints*/)
+        {
+        }
+        // Non-zero on a backend that wants content noted; it changes whenever
+        // the backend forgets what it was told. 0: nothing to note.
+        [[nodiscard]] virtual u64 GetPipelineContentEpoch() const
+        {
+            return 0;
+        }
+        // Issue #1651: whether the pipelines a content shader needs, and the
+        // pass-owned pipelines drawn for a kind of mesh content, are created.
+        // Always Ready where there are no pipeline objects.
+        [[nodiscard]] virtual PipelineContentState GetContentPipelineState(RHI::ResourceHandle /*shader*/) const
+        {
+            return PipelineContentState::Ready;
+        }
+        [[nodiscard]] virtual PipelineContentState GetDeclaredContentPipelineState(DrawContentKind /*kinds*/) const
+        {
+            return PipelineContentState::Ready;
+        }
 
         // New methods for render graph
         virtual void BindDefaultFramebuffer() = 0;

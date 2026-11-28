@@ -439,9 +439,13 @@ namespace OloEngine
             [[maybe_unused]] const auto sceneColorRead =
                 builder.Read(board.Scene.SceneColor, RGReadUsage::RenderTargetRead);
             constexpr std::string_view groomVersionTag = "GroomPass";
-            [[maybe_unused]] const auto sceneColorNew =
+            const auto sceneColorNew =
                 builder.WriteNewVersion(board.Scene.SceneColor, RGWriteUsage::RenderTarget, groomVersionTag);
             builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
+            // Draw declarations (#1669): GroomStrand into the scene target,
+            // under the five-attachment draw list Execute sets for its draws.
+            if (const auto targets = builder.DrawTargetsOf(sceneColorNew); targets.has_value())
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u, 2u, 3u, 4u }), m_Shader);
         }
     }
 

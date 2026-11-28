@@ -39,9 +39,12 @@ namespace OloEngine
             SetPrimaryInputFramebufferHandle(board.Scene.SceneColor);
             [[maybe_unused]] const auto sceneColorRead = builder.Read(board.Scene.SceneColor, RGReadUsage::RenderTargetRead);
             constexpr std::string_view foliageVersionTag = "FoliagePass";
-            [[maybe_unused]] const auto sceneColorNew =
+            const auto sceneColorNew =
                 builder.WriteNewVersion(board.Scene.SceneColor, RGWriteUsage::RenderTarget, foliageVersionTag);
             builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
+            // Draw declarations (#1669): the Foliage stream's submitted
+            // programs (instances and impostors) into the scene target.
+            builder.DeclareContentDraws(sceneColorNew, DrawContentLane::Foliage);
         }
         // Nothing to re-export: on the forward paths SceneDepth and Velocity are
         // views of SceneColor (issue #1332), so the write above is what puts
@@ -141,6 +144,15 @@ namespace OloEngine
         ForwardPrepassShareExports exports;
         DeclareForwardPrepassShare(builder, board, exports);
         m_PrepassForwardAODepth = exports.ForwardAODepth;
+
+        // Draw declarations (#1669): the prepass replays the foliage bucket
+        // into the scene target with the depth + view-normal twins the
+        // dispatcher swaps in (a program with no twin is skipped there).
+        if (m_PrepassForwardAODepth.IsValid() && board.Scene.SceneColor.IsValid())
+        {
+            if (const auto targets = builder.DrawTargetsOf(board.Scene.SceneColor); targets.has_value())
+                Renderer3D::DeclareFoliagePrepassDraws(builder, *targets);
+        }
     }
 
     void FoliageRenderPass::ExecuteForwardPrepass(RGCommandContext& context, const Ref<Framebuffer>& sceneTarget)

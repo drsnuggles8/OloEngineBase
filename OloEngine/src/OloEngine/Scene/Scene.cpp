@@ -10558,6 +10558,26 @@ namespace OloEngine
             return;
         }
 
+        // The skip-while-compiling gate (issue #1651), for the WHOLE component
+        // and ahead of everything below: the records staged for ray tracing,
+        // the draws, the shadow and the GI casters. Either all of this entity
+        // reaches the frame or none of it does, so a mesh never appears with a
+        // submesh missing or a shadow without a body. Inert unless the policy
+        // is to skip (a packaged runtime; the editor creates synchronously).
+        {
+            Renderer3D::MeshPipelineGate gate(entityID, !boneMatrices.empty());
+            for (i32 i = 0; i < meshSource->GetSubmeshes().Num(); ++i)
+            {
+                const Material* importedMaterial = meshSource->GetImportedMaterialPtrForSubmesh(static_cast<u32>(i));
+                gate.Require(ResolveSubmeshMaterial(overrideMaterial, ResolveMaterialPatch(materialPatches, importedMaterial),
+                                                    importedMaterial, GetDefaultMaterial()));
+            }
+            if (gate.ShouldSkip())
+            {
+                return;
+            }
+        }
+
         // One entity contributes one m_CanonicalEntities tick and one
         // m_CanonicalInstances tick per submesh (issue #1228), so the entity
         // half is latched across this per-submesh loop rather than counted
@@ -17527,6 +17547,16 @@ namespace OloEngine
                     }
                 }
 
+                // The skip-while-compiling gate (issue #1651). A cloth is one
+                // draw, so it cannot be partial; it waits like any other mesh
+                // so that it does not block the frame on its pipeline either.
+                {
+                    Renderer3D::MeshPipelineGate gate(clothPickID, /*skinned=*/false);
+                    gate.Require(clothMaterial);
+                    if (gate.ShouldSkip())
+                        continue;
+                }
+
                 auto clothMesh = Ref<Mesh>::Create(state.m_RenderMesh, 0);
                 Renderer3D::ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory::Cloth);
                 if (auto* packet = Renderer3D::DrawMesh(clothMesh, glm::mat4(1.0f), clothMaterial, false, clothPickID, nullptr); packet)
@@ -17766,6 +17796,27 @@ namespace OloEngine
                                                                : GPUSceneMaterialOverrideLane::MaterialComponent;
                 const Material& material = overrideMaterial ? *overrideMaterial : GetDefaultMaterial();
 
+                // The skip-while-compiling gate (issue #1651): the whole
+                // batch, every instance and every consumer, or none of it. A
+                // crowd draws skinned, so it also waits for the skinned
+                // programs (its own material patches route to the same shader
+                // as this material unless one names a custom shader, which its
+                // draw then creates synchronously and counts).
+                {
+                    const i32 gateEntity = static_cast<i32>(std::to_underlying(entity));
+                    Renderer3D::MeshPipelineGate gate(gateEntity, /*skinned=*/false);
+                    gate.Require(material);
+                    bool skip = gate.ShouldSkip();
+                    if (!skip && crowd)
+                    {
+                        Renderer3D::MeshPipelineGate crowdGate(gateEntity, /*skinned=*/true);
+                        crowdGate.Require(material);
+                        skip = crowdGate.ShouldSkip();
+                    }
+                    if (skip)
+                        continue;
+                }
+
                 const u64 ownerKey = static_cast<u64>(std::to_underlying(entity));
                 const auto stableEntityId = GetStableGPUSceneEntityId(m_Registry, entity);
                 if (crowd)
@@ -17915,6 +17966,15 @@ namespace OloEngine
                 // Convert entt entity to int for entity ID picking
                 i32 entityID = static_cast<i32>(std::to_underlying(entity));
 
+                // The skip-while-compiling gate (issue #1651), before the draw
+                // and its shadow and GI casters.
+                {
+                    Renderer3D::MeshPipelineGate gate(entityID, /*skinned=*/false);
+                    gate.Require(material);
+                    if (gate.ShouldSkip())
+                        continue;
+                }
+
                 // Get LOD group if present and enabled
                 const LODGroup* lodGroup = nullptr;
                 if (m_Registry.all_of<LODGroupComponent>(entity))
@@ -18000,6 +18060,28 @@ namespace OloEngine
                 // resolve against.
                 const MaterialOverrideCache* materialPatches =
                     PrepareMaterialOverrides(entity, model.m_Model->GetMaterials());
+
+                // The skip-while-compiling gate (issue #1651), over every mesh
+                // of the model and ahead of its draws, its records and its
+                // casters: the model is in the frame whole or not at all. The
+                // material of each mesh is resolved exactly as the loop below
+                // (and Model::DrawParallel) resolves it.
+                {
+                    Renderer3D::MeshPipelineGate gate(static_cast<i32>(std::to_underlying(entity)), /*skinned=*/false);
+                    const auto& gateMaterials = model.m_Model->GetMaterials();
+                    for (const auto& gateMesh : model.m_Model->GetMeshes())
+                    {
+                        if (!gateMesh)
+                            continue;
+                        const u32 slot = gateMesh->GetSubmesh().m_MaterialIndex;
+                        const Material* imported =
+                            (slot < gateMaterials.size() && gateMaterials[slot]) ? gateMaterials[slot].get() : nullptr;
+                        gate.Require(ResolveSubmeshMaterial(overrideMaterial, ResolveMaterialPatch(materialPatches, imported),
+                                                            imported, GetDefaultMaterial()));
+                    }
+                    if (gate.ShouldSkip())
+                        continue;
+                }
 
                 model.m_Model->DrawParallel(modelTransform, overrideMaterial, GetDefaultMaterial(),
                                             static_cast<int>(std::to_underlying(entity)),
@@ -18232,6 +18314,22 @@ namespace OloEngine
                 // identity rather than acquiring a second set of records.
                 const u64 stableEntityId = GetStableGPUSceneEntityId(m_Registry, entity);
 
+                // The skip-while-compiling gate (issue #1651): the character's
+                // every submesh, its records and its shadow casters, or none.
+                {
+                    Renderer3D::MeshPipelineGate gate(entityID, /*skinned=*/true);
+                    for (i32 i = 0; i < surfaceSource->GetSubmeshes().Num(); ++i)
+                    {
+                        const Material* importedMaterial =
+                            surfaceSource->GetImportedMaterialPtrForSubmesh(static_cast<u32>(i));
+                        gate.Require(ResolveSubmeshMaterial(overrideMaterial,
+                                                            ResolveMaterialPatch(materialPatches, importedMaterial),
+                                                            importedMaterial, GetDefaultMaterial()));
+                    }
+                    if (gate.ShouldSkip())
+                        continue;
+                }
+
                 // Draw each submesh as an animated mesh
                 if (!surfaceSource->GetSubmeshes().IsEmpty())
                 {
@@ -18344,6 +18442,18 @@ namespace OloEngine
 
                 i32 entityID = static_cast<i32>(std::to_underlying(entity));
                 glm::mat4 baseTransform = GetWorldTransform(entity);
+
+                // The skip-while-compiling gate (issue #1651): one tile grid is
+                // one component, so every material it can place decides it.
+                {
+                    Renderer3D::MeshPipelineGate gate(entityID, /*skinned=*/false);
+                    gate.Require(GetDefaultMaterial());
+                    for (const Material& tileMaterial : tileComp.Materials)
+                        gate.Require(tileMaterial);
+                    if (gate.ShouldSkip())
+                        continue;
+                }
+
                 Renderer3D::ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory::Tiles);
 
                 for (u32 z = 0; z < tileComp.Height; ++z)

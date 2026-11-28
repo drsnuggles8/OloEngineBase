@@ -46,9 +46,19 @@ namespace OloEngine
             // ForwardOverlayRenderPass for the rationale.
             SetPrimaryInputFramebufferHandle(board.Scene.SceneColor);
             constexpr std::string_view waterSceneColorVersionTag = "WaterPass";
-            [[maybe_unused]] const auto sceneColorNew =
+            const auto sceneColorNew =
                 builder.WriteNewVersion(board.Scene.SceneColor, RGWriteUsage::RenderTarget, waterSceneColorVersionTag);
             builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
+            // Draw declarations (#1669): the Water stream's submitted program
+            // into the scene target (its patch size comes with the draw's note).
+            builder.DeclareContentDraws(sceneColorNew, DrawContentLane::Water);
+        }
+        // ...and Water_Depth, which the surface-depth capture swaps in, into
+        // this pass's own depth-only target (the underwater fog's input).
+        if (m_WaterDepthFB)
+        {
+            Renderer3D::DeclareWaterDepthDraws(
+                builder, DrawTargetSignature::FromSpecification(m_WaterDepthFB->GetSpecification()));
         }
 
         if (board.Scene.SceneColorTexture.IsValid())

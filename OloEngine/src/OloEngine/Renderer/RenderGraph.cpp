@@ -464,6 +464,7 @@ namespace OloEngine
         // framebuffers that must not outlive the pool, and stale declarations
         // must not reach the schedule export or the validator.
         m_PassOutOfBandDeclarations.clear();
+        m_PassDrawDeclarations.clear(); // they hold the passes' shaders
         m_OrderingOnlyEdges.clear();
         m_FrameEpilogueFramebuffers.clear();
         m_FrameEpilogueTextures.clear();
@@ -572,6 +573,7 @@ namespace OloEngine
         // framebuffers that must not outlive the pool, and stale declarations
         // must not reach the schedule export or the validator.
         m_PassOutOfBandDeclarations.clear();
+        m_PassDrawDeclarations.clear(); // they hold the passes' shaders
         m_OrderingOnlyEdges.clear();
         m_FrameEpilogueFramebuffers.clear();
         m_FrameEpilogueTextures.clear();
@@ -4119,55 +4121,10 @@ namespace OloEngine
                     auto framebufferIt = framebufferAliasesBySlot.find(aliasKey.ToView());
                     if (framebufferIt == framebufferAliasesBySlot.end())
                     {
-                        FramebufferSpecification spec;
-                        spec.Width = desc.Width;
-                        spec.Height = desc.Height;
-                        spec.Samples = std::max(desc.Samples, 1u);
-                        spec.SwapChainTarget = false;
-
-                        if (!desc.Attachments.IsEmpty())
-                        {
-                            // MRT path: build one attachment spec per entry in Attachments.
-                            TArray<FramebufferTextureSpecification> attachSpecs;
-                            attachSpecs.Reserve(desc.Attachments.Num());
-                            for (u32 attachmentIndex = 0u; const auto fmt : desc.Attachments)
-                            {
-                                const auto af = ToFramebufferFormat(fmt);
-                                if (af != FramebufferTextureFormat::None)
-                                {
-                                    attachSpecs.Add(FramebufferTextureSpecification{ af });
-                                }
-                                else
-                                {
-                                    // Unreachable while the planner's all_of gate
-                                    // holds (IsAllocatable rejects the whole
-                                    // descriptor), but the skip below RE-INDEXES
-                                    // every later attachment, so say so loudly if
-                                    // the two ever drift apart again (issue #772).
-                                    OLO_CORE_ERROR("RenderGraph: transient framebuffer '{}' declares attachment {} with "
-                                                   "RGResourceFormat {} which has no FramebufferTextureFormat — later "
-                                                   "attachments would re-index. Add the format to ToFramebufferFormat.",
-                                                   entry.Resource.ToView(), attachmentIndex,
-                                                   static_cast<u32>(std::to_underlying(fmt)));
-                                }
-                                ++attachmentIndex;
-                            }
-                            if (!attachSpecs.IsEmpty())
-                            {
-                                spec.Attachments.Attachments = std::move(attachSpecs);
-                            }
-                        }
-                        else
-                        {
-                            // Single-attachment path (existing behaviour).
-                            const auto attachmentFormat = ToFramebufferFormat(desc.Format);
-                            if (attachmentFormat != FramebufferTextureFormat::None)
-                            {
-                                spec.Attachments = FramebufferAttachmentSpecification{
-                                    FramebufferTextureSpecification{ attachmentFormat }
-                                };
-                            }
-                        }
+                        // The one descriptor -> specification conversion, shared
+                        // with DescribeFramebuffer so a pass's declared draw
+                        // targets (#1669) are the targets allocated here.
+                        const FramebufferSpecification spec = BuildFramebufferSpecification(desc, entry.Resource.ToView());
 
                         auto transientFramebuffer = m_TransientPool.AcquireFramebuffer(spec);
                         if (poisonTransients)
@@ -5446,6 +5403,128 @@ namespace OloEngine
     bool RenderGraph::IsPassReachable(std::string_view passName) const
     {
         return m_ReachablePasses.contains(passName);
+    }
+
+    FramebufferSpecification RenderGraph::BuildFramebufferSpecification(const RGResourceDesc& desc,
+                                                                        const std::string_view resourceName)
+    {
+        FramebufferSpecification spec;
+        spec.Width = desc.Width;
+        spec.Height = desc.Height;
+        spec.Samples = std::max(desc.Samples, 1u);
+        spec.SwapChainTarget = false;
+
+        if (!desc.Attachments.IsEmpty())
+        {
+            // MRT path: build one attachment spec per entry in Attachments.
+            TArray<FramebufferTextureSpecification> attachSpecs;
+            attachSpecs.Reserve(desc.Attachments.Num());
+            for (u32 attachmentIndex = 0u; const auto fmt : desc.Attachments)
+            {
+                const auto af = ToFramebufferFormat(fmt);
+                if (af != FramebufferTextureFormat::None)
+                {
+                    attachSpecs.Add(FramebufferTextureSpecification{ af });
+                }
+                else
+                {
+                    // Unreachable while the planner's all_of gate
+                    // holds (IsAllocatable rejects the whole
+                    // descriptor), but the skip below RE-INDEXES
+                    // every later attachment, so say so loudly if
+                    // the two ever drift apart again (issue #772).
+                    OLO_CORE_ERROR("RenderGraph: transient framebuffer '{}' declares attachment {} with "
+                                   "RGResourceFormat {} which has no FramebufferTextureFormat — later "
+                                   "attachments would re-index. Add the format to ToFramebufferFormat.",
+                                   resourceName, attachmentIndex, static_cast<u32>(std::to_underlying(fmt)));
+                }
+                ++attachmentIndex;
+            }
+            if (!attachSpecs.IsEmpty())
+            {
+                spec.Attachments.Attachments = std::move(attachSpecs);
+            }
+        }
+        else
+        {
+            // Single-attachment path (existing behaviour).
+            const auto attachmentFormat = ToFramebufferFormat(desc.Format);
+            if (attachmentFormat != FramebufferTextureFormat::None)
+            {
+                spec.Attachments = FramebufferAttachmentSpecification{
+                    FramebufferTextureSpecification{ attachmentFormat }
+                };
+            }
+        }
+        return spec;
+    }
+
+    std::optional<FramebufferSpecification> RenderGraph::DescribeFramebuffer(const RGFramebufferHandle handle) const
+    {
+        FString name = GetResourceName(handle);
+        if (name.IsEmpty())
+            return std::nullopt;
+
+        // A renamed version ("SceneColor@ForwardOverlayPass") is the same
+        // physical storage as the resource it was versioned from.
+        constexpr u32 kMaxAliasHops = 16u;
+        for (u32 hop = 0; hop < kMaxAliasHops; ++hop)
+        {
+            const auto aliasIt = m_VersionAliasTargets.find(name);
+            if (aliasIt == m_VersionAliasTargets.end())
+                break;
+            name = aliasIt->second;
+        }
+
+        // An imported framebuffer is described by the object the pass will
+        // bind: its own specification is what the backend draws into, and an
+        // import's descriptor is often left empty.
+        const auto importedIt = m_ImportedResources.find(name);
+        if (importedIt != m_ImportedResources.end())
+        {
+            if (const auto handleIt = m_FramebufferHandlesByName.find(name);
+                handleIt != m_FramebufferHandlesByName.end() &&
+                handleIt->second.Index < static_cast<sizet>(m_PhysicalFramebuffers.Num()))
+            {
+                if (const auto& framebuffer = m_PhysicalFramebuffers[handleIt->second.Index].FB)
+                    return framebuffer->GetSpecification();
+            }
+        }
+
+        if (const auto transientIt = m_TransientResourceDescs.find(name); transientIt != m_TransientResourceDescs.end())
+            return BuildFramebufferSpecification(transientIt->second, name.ToView());
+
+        // An import with no object behind it yet (an optional target), but a
+        // descriptor that names formats.
+        if (importedIt != m_ImportedResources.end() &&
+            (!importedIt->second.Attachments.IsEmpty() || importedIt->second.Format != RGResourceFormat::Unknown))
+        {
+            return BuildFramebufferSpecification(importedIt->second, name.ToView());
+        }
+        return std::nullopt;
+    }
+
+    void RenderGraph::CollectDeclaredDraws(TArray<PipelineDrawDeclaration>& out) const
+    {
+        // Execution order, so the list (and its hash) is a function of the
+        // compiled plan and not of a map's iteration order. A culled pass
+        // draws nothing this frame and declares nothing.
+        for (const FString& passName : m_ExecutionOrder)
+        {
+            if (!IsPassReachable(passName.ToView()))
+                continue;
+            const auto it = m_PassDrawDeclarations.find(passName);
+            if (it == m_PassDrawDeclarations.end())
+                continue;
+            for (const PipelineDrawDeclaration& draw : it->second)
+                out.Add(draw);
+        }
+    }
+
+    const TArray64<PipelineDrawDeclaration>* RenderGraph::GetDeclaredPassDraws(const std::string_view passName) const
+    {
+        const auto it = m_PassDrawDeclarations.find(passName);
+        return it == m_PassDrawDeclarations.end() ? nullptr : &it->second;
     }
 
     bool RenderGraph::ContainsGraphEntry(std::string_view name) const
@@ -7605,6 +7684,7 @@ namespace OloEngine
         m_PassFeedbackDeclarations.clear();
         m_PassLifetimeExtensions.clear();
         m_PassOutOfBandDeclarations.clear();
+        m_PassDrawDeclarations.clear();
         m_OrderingOnlyEdges.clear();
         m_LastBuildReverseTieBreak = reverseTieBreak;
         m_PassBarrierFlags.clear();
@@ -7927,6 +8007,9 @@ namespace OloEngine
             m_PassLifetimeExtensions[nodeName] = builder.GetDeclaredLifetimeExtensions();
             if (const auto& outOfBand = builder.GetDeclaredOutOfBandAccesses(); !outOfBand.IsEmpty())
                 m_PassOutOfBandDeclarations[nodeName] = outOfBand;
+            // The draws this pass declared (#1669): what it binds, into what.
+            if (const auto& draws = builder.GetDeclaredDraws(); !draws.IsEmpty())
+                m_PassDrawDeclarations[nodeName] = draws;
 
             const auto& passDependencies = builder.GetDeclaredPassDependencies();
             declaredPassDependenciesByPass[nodeName] = passDependencies;

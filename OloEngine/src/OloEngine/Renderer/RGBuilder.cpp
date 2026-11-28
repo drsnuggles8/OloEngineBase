@@ -16,7 +16,85 @@ namespace OloEngine
         m_DeclaredPassDependencies.Reset();
         m_DeclaredLifetimeExtensions.Reset();
         m_DeclaredOutOfBandAccesses.Reset();
+        m_DeclaredDraws.Reset();
         m_NextVersionOrdinalByResource.clear();
+    }
+
+    std::optional<DrawTargetSignature> RGBuilder::DrawTargetsOf(const RGFramebufferHandle framebuffer)
+    {
+        if (!framebuffer.IsValid())
+            return std::nullopt;
+        if (const auto specification = m_Graph.DescribeFramebuffer(framebuffer); specification.has_value())
+            return DrawTargetSignature::FromSpecification(*specification);
+        // Not silent (#1669): a draw into this target stays undeclared, which
+        // the backend counts at the draw; say here why.
+        OLO_CORE_WARN("RGBuilder::DrawTargetsOf: pass '{}' asked for the draw targets of framebuffer '{}', which the "
+                      "graph cannot describe (no object and no descriptor formats). The draw is left undeclared.",
+                      m_CurrentPassName.ToView(), m_Graph.GetResourceName(framebuffer).ToView());
+        return std::nullopt;
+    }
+
+    namespace
+    {
+        // See SuppressDrawDeclarationsOfPassForTesting. Render thread only.
+        std::string& SuppressedDeclarationPass()
+        {
+            static std::string s_Pass;
+            return s_Pass;
+        }
+    } // namespace
+
+    void RGBuilder::SuppressDrawDeclarationsOfPassForTesting(const std::string_view passNamePrefix)
+    {
+        SuppressedDeclarationPass() = passNamePrefix;
+    }
+
+    void RGBuilder::DeclareDraw(const DrawTargetSignature& targets, const Ref<Shader>& shader, const DrawOptions& options)
+    {
+        if (!shader)
+            return;
+        if (const std::string& suppressed = SuppressedDeclarationPass();
+            !suppressed.empty() && m_CurrentPassName.ToView().starts_with(suppressed))
+        {
+            return;
+        }
+        PipelineDrawDeclaration draw;
+        draw.Pass = m_CurrentPassName;
+        draw.Program = shader;
+        draw.Content = options.Content;
+        draw.Targets = targets;
+        draw.PatchControlPoints = options.PatchControlPoints;
+        m_DeclaredDraws.Add(std::move(draw));
+    }
+
+    void RGBuilder::DeclareDraw(const RGFramebufferHandle target, const Ref<Shader>& shader, const DrawOptions& options)
+    {
+        if (!shader)
+            return;
+        if (const auto targets = DrawTargetsOf(target); targets.has_value())
+            DeclareDraw(*targets, shader, options);
+    }
+
+    void RGBuilder::DeclareContentDraws(const DrawTargetSignature& targets, const DrawContentLane lanes)
+    {
+        if (lanes == DrawContentLane::None)
+            return;
+        if (const std::string& suppressed = SuppressedDeclarationPass();
+            !suppressed.empty() && m_CurrentPassName.ToView().starts_with(suppressed))
+        {
+            return;
+        }
+        PipelineDrawDeclaration draw;
+        draw.Pass = m_CurrentPassName;
+        draw.Lane = lanes;
+        draw.Targets = targets;
+        m_DeclaredDraws.Add(std::move(draw));
+    }
+
+    void RGBuilder::DeclareContentDraws(const RGFramebufferHandle target, const DrawContentLane lanes)
+    {
+        if (const auto targets = DrawTargetsOf(target); targets.has_value())
+            DeclareContentDraws(*targets, lanes);
     }
 
     void RGBuilder::ReadOutOfBand(std::string_view boundary, const RGOutOfBandEpoch epoch)

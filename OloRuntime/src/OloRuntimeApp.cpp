@@ -194,6 +194,14 @@ namespace OloEngine
                     Renderer3D::Init(&Application::Get().GetWindow());
                 }
 
+                // A packaged game prefers a mesh that appears a frame or two
+                // late to a frame that stalls on a pipeline compile (#1651,
+                // decided 2026-10-28): a mesh component whose pipeline is
+                // requested and still compiling is left out of the frame,
+                // whole, and counted. The editor keeps creating synchronously.
+                // OLO_PSO_SKIP_WHILE_COMPILING overrides either for an A/B.
+                Renderer3D::SetDefaultPipelineNotReadyPolicy(PipelineNotReadyPolicy::SkipComponent);
+
                 // Always ensure proper initial resize — this must run even if
                 // Renderer3D was already initialized (e.g. via Renderer::Init
                 // with PreferredRenderer == Renderer3D).

@@ -13,6 +13,8 @@
 namespace OloEngine
 {
     class GPUParticleSystem;
+    class RGBuilder;
+    struct DrawTargetSignature;
     // Per-instance data for particle instanced rendering.
     // NOTE: PascalCase fields are intentional — this struct maps directly to GPU vertex/instance attributes.
     struct ParticleInstance
@@ -151,6 +153,13 @@ namespace OloEngine
         // alpha-blended shader is used when OIT is disabled.
         static void SetOITMode(bool enabled);
         [[nodiscard]] static bool IsOITMode();
+
+        // The draw declarations of a particle replay into `targets` (issue
+        // #1669): the billboard, mesh, trail and GPU-billboard programs, in
+        // their weighted-blended OIT variants when `oit` is set. Called by
+        // ParticleRenderPass::Setup, which knows the target; this class owns
+        // the shaders.
+        static void DeclareDraws(RGBuilder& builder, const DrawTargetSignature& targets, bool oit);
 
       private:
         static void StartNewBatch();

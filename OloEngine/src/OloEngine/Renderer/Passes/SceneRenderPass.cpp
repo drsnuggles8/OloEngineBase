@@ -157,7 +157,12 @@ namespace OloEngine
                                     ? board.GBuffer.MultisampleFramebuffer
                                     : board.GBuffer.ResolvedFramebuffer;
             if (target.IsValid())
+            {
                 builder.Write(target, RGWriteUsage::RenderTarget);
+                // Draw declarations (#1669): the Geometry stream's submitted
+                // programs and the depth-prepass twins, into the G-Buffer.
+                DeclareSceneBucketDraws(builder, target, /*forwardExtras=*/false);
+            }
             // BeginSceneFrame clears the lit target and its overlay attachments.
             if (board.Scene.SceneColor.IsValid())
                 builder.Write(board.Scene.SceneColor, RGWriteUsage::RenderTarget);
@@ -167,6 +172,32 @@ namespace OloEngine
             // SceneDepth, SceneNormals and Velocity are views of SceneColor on
             // the forward paths (issue #1332): this write is a write to them.
             builder.Write(board.Scene.SceneColor, RGWriteUsage::RenderTarget);
+            // Draw declarations (#1669): the same, into the forward scene target.
+            DeclareSceneBucketDraws(builder, board.Scene.SceneColor, /*forwardExtras=*/true);
+        }
+    }
+
+    // What replaying the Geometry bucket draws (#1669), on either path and in
+    // either half of a split forward frame: whatever program content submitted
+    // (the lane), and the depth-only twins the prepass swaps the standard mesh
+    // programs for. The prepass and the colour pass share one framebuffer and a
+    // colour mask is dynamic state, so one set of targets serves both. A
+    // program the prepass does not swap (terrain, voxels, a custom shader) runs
+    // whole there, which the lane already covers.
+    void SceneRenderPass::DeclareSceneBucketDraws(RGBuilder& builder, const RGFramebufferHandle target,
+                                                  const bool forwardExtras)
+    {
+        const auto targets = builder.DrawTargetsOf(target);
+        if (!targets.has_value())
+            return;
+        builder.DeclareContentDraws(*targets, DrawContentLane::Geometry);
+        // The view-normal twins exist only for the forward programs (#1452).
+        Renderer3D::DeclareDepthPrepassDraws(builder, *targets, /*withViewNormals=*/forwardExtras);
+        if (forwardExtras)
+        {
+            // The Forward+ heatmap overlay (a debug view, drawn after the
+            // colour pass into the same target).
+            builder.DeclareDraw(*targets, Renderer3D::GetForwardPlusDebugShader());
         }
     }
 
@@ -239,7 +270,13 @@ namespace OloEngine
             builder.Write(board.Scene.ForwardAODepth, RGWriteUsage::TransferDest);
         }
         if (board.Scene.SceneColor.IsValid())
+        {
             builder.Write(board.Scene.SceneColor, RGWriteUsage::RenderTarget);
+            // Draw declarations (#1669): the prepass replays the Geometry
+            // bucket into the scene target with the depth (and depth + view
+            // normal) twins, and with the submitted program where it has none.
+            DeclareSceneBucketDraws(builder, board.Scene.SceneColor, /*forwardExtras=*/true);
+        }
     }
 
     void SceneRenderPass::ExecuteForwardPrepass(RGCommandContext& context, const Ref<Framebuffer>& sceneTarget)

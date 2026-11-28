@@ -52,11 +52,15 @@
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
+#include "OloEngine/Renderer/PipelineDrawDeclaration.h"
 #include "OloEngine/Renderer/PipelineManifest.h"
 #include "OloEngine/Renderer/PipelineReadiness.h"
 #include "Platform/Vulkan/VulkanPipelineBuilder.h"
 
+#include <atomic>
 #include <condition_variable>
+#include <optional>
+#include <span>
 #include <mutex>
 #include <string>
 #include <string_view>
@@ -127,6 +131,50 @@ namespace OloEngine
         [[nodiscard]] std::string GetConfigurationTag() const;
         static constexpr u64 kTagWindowFrames = 8;
 
+        // --- Pass declarations (issue #1669) -------------------------------------
+        // A render pipeline's declared draws, as its compiled frame graph
+        // lists them: every (shader, targets) a reachable pass draws, and every
+        // (lane, targets) it replays content into. `source` identifies the
+        // publisher (one render pipeline per view); `hash` is
+        // HashDrawDeclarations(draws). Called every frame: an unchanged hash
+        // costs one lookup. A changed set is requested at once, on the calling
+        // thread, ahead of the frame that draws under it:
+        //   - a pass-owned shader against its declared targets;
+        //   - every shader content has submitted to a lane (NoteContentShader)
+        //     against each of that lane's declared targets.
+        // These requests need no manifest: a first session on a machine, a
+        // configuration nobody selected before and a material new to the
+        // project are requested the same way.
+        void PublishDeclaredDraws(u64 source, std::span<const PipelineDrawDeclaration> draws, u64 hash);
+        void RetireDeclaredDraws(u64 source);
+
+        // Content submitted a draw of `shader` to these lanes (any thread).
+        // Requests the shader against every declared target of each lane, at
+        // urgent priority: its draw is in this frame. `patchControlPoints` is
+        // the patch size the draw records (0 without tessellation).
+        void NoteContentShader(DrawContentLane lanes, RHI::ResourceHandle shader, u32 patchControlPoints);
+        // Changes whenever the precache forgets what content it was told about
+        // (Start, Stop, a cold restart), so a caller's own "already noted"
+        // cache knows to tell it again. Never 0.
+        [[nodiscard]] u64 GetContentEpoch() const
+        {
+            return m_ContentEpoch.load(std::memory_order_relaxed);
+        }
+
+        // Issue #1651. Whether every pipeline `shader` needs in the lanes it
+        // was noted in is created: Ready, Compiling (requested, not created
+        // yet) or Unknown (the shader was never noted, or no lane it is in has
+        // declared targets: its draw creates synchronously and is counted).
+        [[nodiscard]] PipelineContentState GetContentState(RHI::ResourceHandle shader);
+        // The same for the pass-owned shaders declared as drawn FOR this kind
+        // of mesh content (shadow casters, the depth prepass): Ready when all
+        // are created, or when none is declared.
+        [[nodiscard]] PipelineContentState GetDeclaredContentState(DrawContentKind kinds);
+
+        // The swapchain format, once the API knows it: a draw declared into
+        // the backbuffer cannot be requested before.
+        void SetBackbufferFormat(VkFormat format);
+
         // The builder created `signature` for `shader` on a draw thread.
         void RecordDrawCreation(std::string_view shader, u32 stageMask, const PipelineSignature& signature);
 
@@ -155,6 +203,12 @@ namespace OloEngine
         // new process would at start-up. Returns the new session, which every
         // key drawn from now on is stamped with (PipelineManifest::SeenInSession).
         u64 RestartColdForTesting(PipelineManifest manifest);
+        // While held, neither Tick nor the loading refill grants the workers a
+        // budget, so a queued request stays queued until PrepareQueued (or the
+        // draw that needs it) creates it. For a test that has to observe the
+        // frames in which a pipeline is still compiling (#1651): with workers
+        // running, how many such frames there are depends on the machine.
+        void HoldWorkersForTesting(bool hold);
 
         static constexpr u32 kDefaultJobsPerFrame = 4;
         static constexpr u32 kDefaultWorkers = 2;
@@ -162,6 +216,14 @@ namespace OloEngine
 
       private:
         VulkanPipelinePrecache() = default;
+
+        // A key requested because a declaration asked for it.
+        struct DeclaredKey
+        {
+            VulkanPipelineBuilder::Key PipelineKey;
+            DrawContentKind Content = DrawContentKind::None; ///< A pass-owned shader drawn for this mesh content.
+            bool FromLane = false;                           ///< Requested for content the shader was submitted as.
+        };
 
         struct Tracked
         {
@@ -171,11 +233,59 @@ namespace OloEngine
             bool Compute = false;
             bool HasSelectedEntries = false;
             bool DeclaredReady = false;
-            TArray<VulkanPipelineBuilder::Key> SelectedKeys;
+            TArray<VulkanPipelineBuilder::Key> SelectedKeys; ///< From the manifest, selected configuration.
+            TArray<DeclaredKey> DeclaredKeys;                ///< From pass declarations and noted content (#1669).
+            // GetContentState's answer while it is Ready: valid for the
+            // declaration generation it was computed in (a created pipeline
+            // stays created until its shader is invalidated, which resets this).
+            u64 LaneKeysReadyGeneration = 0;
+        };
+
+        // Content noted for one shader (NoteContentShader).
+        struct ContentShader
+        {
+            DrawContentLane Lanes = DrawContentLane::None;
+            u32 PatchControlPoints = 0;
+        };
+
+        // A published declaration, WITHOUT the publisher's Ref<Shader>: the
+        // program is kept as an identity to compare a live shader against and
+        // is never dereferenced. Holding the Ref here would run a shader's
+        // destructor under m_Mutex when a set is replaced, and that destructor
+        // calls OnShaderDestroyed, which takes m_Mutex.
+        struct DeclaredDraw
+        {
+            const Shader* Program = nullptr;
+            DrawContentLane Lane = DrawContentLane::None;
+            DrawContentKind Content = DrawContentKind::None;
+            DrawTargetSignature Targets;
+            u32 PatchControlPoints = 0;
+        };
+
+        struct DeclaredSource
+        {
+            TArray<DeclaredDraw> Draws;
+            u64 Hash = 0;
         };
 
         // Lock held. Requests every manifest entry for one tracked shader.
         void RequestFromManifest(Tracked& tracked, VulkanShader* graphics, VulkanComputeShader* compute);
+        // Lock held. Requests every declared draw that names this shader, and
+        // every lane target for a shader content submitted (#1669).
+        void RequestFromDeclarations(Tracked& tracked, VulkanShader& shader);
+        // Lock held. RequestFromDeclarations for every tracked graphics shader:
+        // after a publication, a retirement or a backbuffer format change.
+        void RequestAllDeclarationsLocked();
+        // Lock held. The backend targets a declared signature names, or
+        // nullopt when they cannot be named yet (the backbuffer before its
+        // format is known, a depth texture that is not live).
+        [[nodiscard]] std::optional<VulkanRenderTargetDesc> ResolveTargetsLocked(const DrawTargetSignature& signature) const;
+        // Lock held. The tracked shader a handle names, or null.
+        [[nodiscard]] VulkanShader* FindTrackedShaderLocked(RHI::ResourceHandle shader) const;
+        // Lock held. Ready / Compiling over a set of declared keys; `any` is
+        // set when at least one key passed the filter.
+        template<typename Filter>
+        [[nodiscard]] PipelineContentState StateOfDeclaredKeysLocked(const Tracked& tracked, Filter&& filter, bool& any) const;
         void RequestAllLocked();
         void EvaluateReadinessLocked(bool force);
         void ApplySelectedTagsLocked(TArray<FString> tags);
@@ -217,6 +327,21 @@ namespace OloEngine
         TArray<VulkanPipelinePrecacheRecord> m_PendingRecords;
         std::unordered_map<const VulkanShader*, Tracked> m_Graphics;
         std::unordered_map<const VulkanComputeShader*, Tracked> m_Compute;
+
+        // Pass declarations (#1669).
+        std::unordered_map<u64, DeclaredSource> m_DeclaredSources;        ///< Publisher -> its declared draws.
+        std::unordered_map<const VulkanShader*, ContentShader> m_Content; ///< Shaders content submitted, by lane.
+        u64 m_DeclarationGeneration = 1;                                  ///< Bumps whenever the declared keys can have changed.
+        std::atomic<u64> m_ContentEpoch{ 1 };
+        VkFormat m_BackbufferFormat = VK_FORMAT_UNDEFINED;
+        // GetDeclaredContentState's last answer per kind mask (index = the mask).
+        struct KindState
+        {
+            u64 Generation = 0;
+            u64 Completions = ~0ull;
+            PipelineContentState State = PipelineContentState::Ready;
+        };
+        std::array<KindState, 4> m_KindStates{};
         u64 m_EvaluatedCompletions = ~0ull;
         bool m_ReadinessDirty = true;
         PipelineReadinessSnapshot m_LastReadiness;
@@ -228,6 +353,7 @@ namespace OloEngine
         std::mutex m_WorkMutex;
         std::condition_variable m_WorkCv;
         u32 m_Tokens = 0;
+        bool m_HoldWorkers = false; ///< HoldWorkersForTesting (guarded by m_WorkMutex).
         std::chrono::steady_clock::time_point m_LastFrameTick{}; ///< The last Tick (a real frame).
         std::chrono::steady_clock::time_point m_LastGrant{};     ///< The last budget grant, Tick or refill.
         // With no frame for kNoFrameThreshold the process is loading, and the

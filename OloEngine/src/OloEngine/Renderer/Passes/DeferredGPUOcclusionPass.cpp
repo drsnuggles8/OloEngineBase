@@ -49,6 +49,16 @@ namespace OloEngine
         // toggle flips at runtime without forcing a graph rebuild. Execute
         // no-ops when there is no phase-2 work.
         DeclareGBufferWrites(builder, board, m_PerSampleLighting);
+        // Draw declarations (#1669): phase 2 replays instanced scene packets,
+        // with the programs they were submitted with, into the G-Buffer
+        // ScenePass draws into.
+        if (const auto gbufferTarget = board.GBuffer.MultisampleFramebuffer.IsValid()
+                                           ? board.GBuffer.MultisampleFramebuffer
+                                           : board.GBuffer.ResolvedFramebuffer;
+            gbufferTarget.IsValid())
+        {
+            builder.DeclareContentDraws(gbufferTarget, DrawContentLane::Geometry | DrawContentLane::GPUOcclusion);
+        }
         if (m_PerSampleLighting && board.Config.GBufferSamples > 1u)
             DeclareGBufferDepthResolve(builder, board);
         else if (board.Scene.SceneDepth.IsValid())

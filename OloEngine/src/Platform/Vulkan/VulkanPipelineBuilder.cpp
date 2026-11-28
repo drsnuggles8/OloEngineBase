@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <bit>
 #include <chrono>
+#include <format>
 #include <mutex>
 #include <shared_mutex>
 #include <tuple>
@@ -900,11 +901,69 @@ namespace OloEngine
     // Lookup, miss resolution, requests (#1345)
     // =========================================================================
 
-    VkPipeline VulkanPipelineBuilder::LookUp(const Key& key)
+    std::string VulkanPipelineBuilder::DescribeTargets(const Key& key)
+    {
+        std::string text = "colour [";
+        for (u32 i = 0; i < key.ColorCount && i < key.ColorFormats.size(); ++i)
+        {
+            text += std::format("{}{}", i > 0 ? "," : "", static_cast<u32>(key.ColorFormats[i]));
+        }
+        text += std::format("] depth {} x{} patch {} (VkFormat values)", static_cast<u32>(key.DepthFormat), key.Samples,
+                            key.PatchControlPoints);
+        return text;
+    }
+
+    void VulkanPipelineBuilder::NoteUseInPassLocked(const Key& key, const std::string_view shaderName,
+                                                    const std::string_view passLabel)
+    {
+        // Judged only once some render pipeline has published its declarations:
+        // with the precache off, or before the first frame graph compiled,
+        // nothing can have been declared and every draw would be reported.
+        if (passLabel.empty() || !m_DeclarationsPublished.load(std::memory_order_relaxed) || m_Ledger.IsDeclared(key))
+        {
+            return;
+        }
+        m_Ledger.NoteUndeclaredDraw();
+        if (m_UndeclaredDraws.Num() >= kMaxUndeclaredDrawsKept)
+        {
+            return;
+        }
+        PipelineUndeclaredDraw draw{ FString(passLabel), FString(shaderName), FString(DescribeTargets(key)) };
+        // No silent fallback (#1669): the draw still works, because its
+        // pipeline is created or was prepared from history, but a pass that
+        // does not declare it hitches on the first machine that has no history.
+        OLO_CORE_ERROR("[Vulkan/PSO] pass '{}' drew '{}' into {} without declaring it: add an "
+                       "RGBuilder::DeclareDraw (or DeclareContentDraws) for it to the pass's Setup(). Counted as an "
+                       "undeclared draw{}",
+                       passLabel, shaderName, draw.Targets.ToView(),
+                       m_UndeclaredDraws.Num() + 1 >= kMaxUndeclaredDrawsKept ? "; further ones are counted, not logged"
+                                                                              : "");
+        m_UndeclaredDraws.Add(std::move(draw));
+    }
+
+    TArray<PipelineUndeclaredDraw> VulkanPipelineBuilder::GetUndeclaredDraws() const
+    {
+        std::shared_lock lock(m_Mutex);
+        return m_UndeclaredDraws;
+    }
+
+    void VulkanPipelineBuilder::ClearUndeclaredDraws()
+    {
+        std::lock_guard<std::shared_mutex> lock(m_Mutex);
+        m_UndeclaredDraws.Empty();
+    }
+
+    void VulkanPipelineBuilder::NoteDeclarationsPublished()
+    {
+        m_DeclarationsPublished.store(true, std::memory_order_relaxed);
+    }
+
+    VkPipeline VulkanPipelineBuilder::LookUp(const Key& key, const std::string_view passLabel)
     {
         bool countFirstUse = false;
         bool record = false;
         FString recordName;
+        FString firstUseName;
         u32 recordMask = 0;
         VkPipeline pipeline = VK_NULL_HANDLE;
         {
@@ -923,6 +982,10 @@ namespace OloEngine
             // exclusive lock, taken only on that one draw.
             countFirstUse = !entry.FirstUseSeen.load(std::memory_order_relaxed) &&
                             !entry.FirstUseSeen.exchange(true, std::memory_order_acq_rel);
+            if (countFirstUse && !passLabel.empty())
+            {
+                firstUseName = entry.ShaderName;
+            }
             // Once per recording epoch a hit refreshes its manifest entry.
             const u32 epoch = m_RecordEpoch.load(std::memory_order_relaxed);
             if (entry.RecordedEpoch.load(std::memory_order_relaxed) != epoch &&
@@ -937,6 +1000,9 @@ namespace OloEngine
         {
             std::lock_guard<std::shared_mutex> lock(m_Mutex);
             m_Ledger.NoteFirstUse(key);
+            // A pipeline history prepared is still an undeclared draw when no
+            // pass declared it (#1669).
+            NoteUseInPassLocked(key, firstUseName.ToView(), passLabel);
         }
         if (record)
         {
@@ -945,7 +1011,8 @@ namespace OloEngine
         return pipeline;
     }
 
-    VkPipeline VulkanPipelineBuilder::ResolveMiss(const Key& key, const CreateInputs& inputs)
+    VkPipeline VulkanPipelineBuilder::ResolveMiss(const Key& key, const CreateInputs& inputs,
+                                                  const std::string_view passLabel)
     {
         std::unique_lock<std::shared_mutex> lock(m_Mutex);
         // One hitching draw is one miss: after waiting for another thread it
@@ -965,7 +1032,7 @@ namespace OloEngine
                     it->second.FirstUseSeen.store(true, std::memory_order_relaxed);
                 }
                 lock.unlock();
-                if (const VkPipeline pipeline = LookUp(key); pipeline != VK_NULL_HANDLE)
+                if (const VkPipeline pipeline = LookUp(key, passLabel); pipeline != VK_NULL_HANDLE)
                 {
                     return pipeline;
                 }
@@ -974,6 +1041,13 @@ namespace OloEngine
             }
 
             const auto miss = m_Ledger.ClaimMiss(key, inputs.ShaderKey, !counted);
+            if (!counted)
+            {
+                // This draw's first look at the key, whichever way the miss
+                // resolves: was it declared (#1669)? Asked once per draw, like
+                // the miss count.
+                NoteUseInPassLocked(key, inputs.ShaderName.ToView(), passLabel);
+            }
             if (miss.Action == decltype(m_Ledger)::MissAction::Wait)
             {
                 // Another thread (the precache worker, or a second recording
@@ -1161,7 +1235,8 @@ namespace OloEngine
 
     VkPipeline VulkanPipelineBuilder::GetOrCreateGraphics(VulkanShader& shader, const VulkanRootDataLayout& layout,
                                                           const VulkanRecordedPipelineState& state,
-                                                          const VulkanRenderTargetDesc& targets)
+                                                          const VulkanRenderTargetDesc& targets,
+                                                          const std::string_view passLabel)
     {
         auto* device = VulkanDevice::Get();
         if (device == nullptr)
@@ -1181,7 +1256,7 @@ namespace OloEngine
         const bool tessellated = shader.GetModule(VK_SHADER_STAGE_TESSELLATION_CONTROL_BIT) != VK_NULL_HANDLE;
         const Key key = DeriveGraphicsKey(shader.GetPipelineIndexKey(), layout, tessellated,
                                           device->IsDynamicBlendStateEnabled(), state, safeTargets);
-        if (const VkPipeline pipeline = LookUp(key); pipeline != VK_NULL_HANDLE)
+        if (const VkPipeline pipeline = LookUp(key, passLabel); pipeline != VK_NULL_HANDLE)
         {
             return pipeline;
         }
@@ -1191,10 +1266,11 @@ namespace OloEngine
             OLO_CORE_ERROR("VulkanPipelineBuilder: shader '{}' has no modules", shader.GetName());
             return VK_NULL_HANDLE;
         }
-        return ResolveMiss(key, inputs);
+        return ResolveMiss(key, inputs, passLabel);
     }
 
-    bool VulkanPipelineBuilder::Request(const Key& key, CreateInputs inputs, const PipelineRequestPriority priority)
+    bool VulkanPipelineBuilder::Request(const Key& key, CreateInputs inputs, const PipelineRequestPriority priority,
+                                        const PipelineRequestOrigin origin)
     {
         if (inputs.Modules.IsEmpty())
         {
@@ -1202,13 +1278,14 @@ namespace OloEngine
         }
         std::lock_guard<std::shared_mutex> lock(m_Mutex);
         const u64 shaderKey = inputs.ShaderKey;
-        return m_Ledger.Request(key, shaderKey, std::move(inputs), priority);
+        return m_Ledger.Request(key, shaderKey, std::move(inputs), priority, origin);
     }
 
     std::optional<VulkanPipelineBuilder::Key> VulkanPipelineBuilder::RequestGraphics(VulkanShader& shader,
                                                                                      const VulkanRenderTargetDesc& targets,
                                                                                      const u32 patchControlPoints,
-                                                                                     const PipelineRequestPriority priority)
+                                                                                     const PipelineRequestPriority priority,
+                                                                                     const PipelineRequestOrigin origin)
     {
         auto* device = VulkanDevice::Get();
         if (device == nullptr || shader.GetCompilationStatus() != ShaderCompilationStatus::Ready)
@@ -1228,7 +1305,7 @@ namespace OloEngine
         {
             return std::nullopt;
         }
-        (void)Request(key, std::move(inputs), priority);
+        (void)Request(key, std::move(inputs), priority, origin);
         return key;
     }
 
@@ -1340,6 +1417,7 @@ namespace OloEngine
         std::lock_guard<std::shared_mutex> lock(m_Mutex);
         m_Ledger.ResetCounters();
         m_LoggedMisses = 0;
+        m_UndeclaredDraws.Empty();
     }
 
     void VulkanPipelineBuilder::FailNextCreationsForTesting(const u32 count, const VkResult result)
@@ -1538,6 +1616,9 @@ namespace OloEngine
         m_Pipelines.clear();
         m_FailedPipelines.clear();
         m_Ledger.Clear();
+        // Nothing is declared any more; the precache says so again when it
+        // requests a pipeline's declarations against the new state.
+        m_DeclarationsPublished.store(false, std::memory_order_relaxed);
     }
 } // namespace OloEngine
 

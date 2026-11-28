@@ -531,7 +531,30 @@ namespace OloEngine
             m_ReportedReSTIRDIVerdict = kNoReSTIRDIVerdict;
             m_ReportedReSTIRGIVerdict = kNoReSTIRGIVerdict;
             InvalidateBlackboardCache();
+            RetireDeclaredDraws();
         }
+
+        // ------------------------------------------------------------------
+        // Pass draw declarations (issue #1669)
+        // ------------------------------------------------------------------
+        // The draws the compiled frame graph's reachable passes declared,
+        // collected whenever the graph compiles and handed to the backend
+        // every frame (PublishDeclaredDraws: an unchanged set costs it one
+        // lookup). The backend requests the pipelines they name; nothing here
+        // depends on which backend that is.
+        [[nodiscard]] std::span<const PipelineDrawDeclaration> GetDeclaredDraws() const
+        {
+            return { m_DeclaredDraws.GetData(), static_cast<sizet>(m_DeclaredDraws.Num()) };
+        }
+        // Compile the frame graph for the settings in force and publish its
+        // declared draws WITHOUT rendering a frame: after a settings change or
+        // a scene open, so the pipelines the first frame under them needs are
+        // requested before that frame instead of during it. Declaration inputs
+        // only a submitted frame knows (which render streams have work) are
+        // completed by that frame's own compile.
+        void PredeclareDraws(Renderer3DData& data);
+        // Forget what was published (the passes are going away).
+        void RetireDeclaredDraws();
 
         // PopulateBlackboard skips its body while the declaration key matches
         // the one it last populated from. Call this to force a full repopulate
@@ -585,6 +608,15 @@ namespace OloEngine
         u64 m_CompiledPlanDigest = 0;
         std::vector<RenderGraph::PlanDigestEntry> m_CompiledPlanEntries;
         FrameGraphDeclarationStats m_DeclarationStats;
+        // Lock-free bookkeeping of the render thread: the declared draws of the
+        // last compile and their digest (see GetDeclaredDraws).
+        void CollectAndPublishDeclaredDraws(const RenderGraph& graph, bool compiled);
+        TArray<PipelineDrawDeclaration> m_DeclaredDraws;
+        u64 m_DeclaredDrawsHash = 0;
+        bool m_HasDeclaredDraws = false;
+        // The declaration key PredeclareDraws last compiled for.
+        u64 m_PredeclaredKey = 0;
+        bool m_HasPredeclaredKey = false;
         bool m_HasSSGIEnableState = false;
         bool m_PreviousSSGIEnabled = false;
         // Tracked alongside the enable because the #708 half-resolution toggle

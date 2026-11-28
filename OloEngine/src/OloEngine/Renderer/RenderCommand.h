@@ -505,6 +505,42 @@ namespace OloEngine
             }
         }
 
+        // Pass draw declarations (#1669) and the readiness they answer (#1651);
+        // see the declarations in RendererAPI.h.
+        static void PublishDeclaredDraws(u64 source, std::span<const PipelineDrawDeclaration> draws, u64 hash)
+        {
+            if (s_RendererAPI)
+            {
+                s_RendererAPI->PublishDeclaredDraws(source, draws, hash);
+            }
+        }
+        static void RetireDeclaredDraws(u64 source)
+        {
+            if (s_RendererAPI)
+            {
+                s_RendererAPI->RetireDeclaredDraws(source);
+            }
+        }
+        static void NoteContentShader(DrawContentLane lanes, RHI::ResourceHandle shader, u32 patchControlPoints)
+        {
+            if (s_RendererAPI)
+            {
+                s_RendererAPI->NoteContentShader(lanes, shader, patchControlPoints);
+            }
+        }
+        [[nodiscard]] static u64 GetPipelineContentEpoch()
+        {
+            return s_RendererAPI ? s_RendererAPI->GetPipelineContentEpoch() : 0u;
+        }
+        [[nodiscard]] static PipelineContentState GetContentPipelineState(RHI::ResourceHandle shader)
+        {
+            return s_RendererAPI ? s_RendererAPI->GetContentPipelineState(shader) : PipelineContentState::Ready;
+        }
+        [[nodiscard]] static PipelineContentState GetDeclaredContentPipelineState(DrawContentKind kinds)
+        {
+            return s_RendererAPI ? s_RendererAPI->GetDeclaredContentPipelineState(kinds) : PipelineContentState::Ready;
+        }
+
         // Per-attachment blend control. Tri-state: see the declaration in
         // RendererAPI.h -- an attachment a pass turned on or off keeps that
         // opinion until ResetBlendStateForAttachment withdraws it, so every

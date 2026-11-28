@@ -3487,6 +3487,11 @@ namespace OloEngine
         const f64 micros = std::chrono::duration<f64, std::micro>(std::chrono::steady_clock::now() - start).count();
         const bool compiled = graph.GetBuildCacheCounters().Compiles != compilesBefore;
 
+        // What the passes of this plan draw, into what (#1669): requested by
+        // the backend before the frame executes. After the timing above, so
+        // the declaration cache's own cost stays what it measures.
+        CollectAndPublishDeclaredDraws(graph, compiled);
+
         auto& stats = m_DeclarationStats;
         ++stats.Frames;
         if (!compiled)
@@ -3575,6 +3580,82 @@ namespace OloEngine
         m_CompiledPassKeys = std::move(passKeys);
         m_CompiledPlanDigest = digest;
         m_CompiledPlanEntries = std::move(entries);
+    }
+
+    // ------------------------------------------------------------------
+    // Pass draw declarations (issue #1669)
+    // ------------------------------------------------------------------
+    void Renderer3D::RenderPipeline::CollectAndPublishDeclaredDraws(const RenderGraph& graph, const bool compiled)
+    {
+        // The set is a function of the compiled plan, so it is rebuilt only
+        // when the plan was (a cache hit keeps Setup()'s declarations).
+        if (compiled || !m_HasDeclaredDraws)
+        {
+            m_DeclaredDraws.Empty();
+            graph.CollectDeclaredDraws(m_DeclaredDraws);
+            m_DeclaredDrawsHash = HashDrawDeclarations(GetDeclaredDraws());
+            m_HasDeclaredDraws = true;
+        }
+        // Every frame, not only on a compile: the backend may have forgotten
+        // (a device restart, a cold-restart in a test), and it answers an
+        // unchanged hash with one lookup.
+        RenderCommand::PublishDeclaredDraws(reinterpret_cast<u64>(this), GetDeclaredDraws(), m_DeclaredDrawsHash);
+    }
+
+    void Renderer3D::RenderPipeline::RetireDeclaredDraws()
+    {
+        if (m_HasDeclaredDraws)
+            RenderCommand::RetireDeclaredDraws(reinterpret_cast<u64>(this));
+        // Reset, not Empty: these hold the passes' shaders.
+        m_DeclaredDraws.Reset();
+        m_DeclaredDrawsHash = 0;
+        m_HasDeclaredDraws = false;
+        m_HasPredeclaredKey = false;
+    }
+
+    void Renderer3D::RenderPipeline::PredeclareDraws(Renderer3DData& data)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        if (!data.RGraph || !FrameCorePasses.Scene)
+            return;
+        // A graph that has never been sized has no targets to describe; the
+        // first frame's own compile declares.
+        if (data.RGraph->GetPhysicalWidth() == 0u || data.RGraph->GetPhysicalHeight() == 0u)
+            return;
+
+        // What a frame does between submission and execution, minus the
+        // execution: per-frame pass configuration, then the compile.
+        ConfigurePassesForFrame(data);
+        PrepareDeclarationInputs(data);
+        // Settings are applied far more often than they change what is
+        // declared (a slider dragged in the editor applies every frame): only
+        // a configuration not predeclared yet is compiled.
+        const u64 key = ComputeDeclarationKey(data);
+        if (m_HasPredeclaredKey && key == m_PredeclaredKey)
+            return;
+        m_PredeclaredKey = key;
+        m_HasPredeclaredKey = true;
+
+        // The declaration statistics and the compile attribution describe
+        // FRAMES ("first compile", "RedundantCompiles", the cause of the last
+        // rebuild). This compile is not one, so it leaves them as it found
+        // them; the cache it filled is real and the next frame may hit it.
+        const FrameGraphDeclarationStats statsBefore = m_DeclarationStats;
+        const FrameGraphDeclarationConfig configBefore = m_CompiledConfig;
+        const bool hadConfig = m_HasCompiledConfig;
+        TArray<u64> passKeysBefore = m_CompiledPassKeys;
+        const u64 digestBefore = m_CompiledPlanDigest;
+        std::vector<RenderGraph::PlanDigestEntry> entriesBefore = m_CompiledPlanEntries;
+
+        CompileFrameGraph(data);
+
+        m_DeclarationStats = statsBefore;
+        m_CompiledConfig = configBefore;
+        m_HasCompiledConfig = hadConfig;
+        m_CompiledPassKeys = std::move(passKeysBefore);
+        m_CompiledPlanDigest = digestBefore;
+        m_CompiledPlanEntries = std::move(entriesBefore);
     }
 
     void Renderer3D::RenderPipeline::PopulateBlackboard(Renderer3DData& data, const FrameGraphDeclarationConfig& config)

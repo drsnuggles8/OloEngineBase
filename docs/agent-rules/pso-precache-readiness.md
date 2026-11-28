@@ -4,7 +4,9 @@ The rules for the request/readiness contract behind Vulkan pipeline creation (#1
 [VulkanPipelineBuilder](../../OloEngine/src/Platform/Vulkan/VulkanPipelineBuilder.h) owns the
 pipelines and the request ledger,
 [VulkanPipelinePrecache](../../OloEngine/src/Platform/Vulkan/VulkanPipelinePrecache.h) decides what to
-request and when, and `olo_perf_pipeline_readiness` reports both.
+request and when, and `olo_perf_pipeline_readiness` reports both. What a pass has to declare so its
+pipelines are requested without history, and when a mesh waits for one, is in
+[pso-pass-declarations.md](pso-pass-declarations.md).
 
 ## Rules
 
@@ -22,15 +24,15 @@ request and when, and `olo_perf_pipeline_readiness` reports both.
    blend is missing. The render **resolution is not an input**: viewport and scissor are
    `*_WITH_COUNT` dynamic state. Adding a baked axis means adding it to the key, or two
    incompatible configurations share a pipeline (`VulkanPipelineKey.*` pins the separation).
-3. **Requests come from the PSO manifest crossed with the shaders that exist.** The manifest
-   ([PipelineManifest.h](../../OloEngine/src/OloEngine/Renderer/PipelineManifest.h)) records each key
-   a draw had to create, against the shader's name, stage mask and the configuration tag published
-   at the time. A prepared pipeline's draw refreshes its entry too, once per recording epoch (a new
-   session or a new selected configuration), so a key that keeps hitting stays recently seen and
-   learns every configuration it is drawn under. A shader is requested against all its entries the moment its modules exist
+3. **Requests come from pass declarations first, and from the PSO manifest for what no pass
+   declares.** Every draw inside a render-graph pass is declared by its pass and requested when the
+   frame graph is compiled ([pso-pass-declarations.md](pso-pass-declarations.md)); a compute
+   pipeline, whose key has no targets, is requested the moment its shader exists. The manifest
+   ([PipelineManifest.h](../../OloEngine/src/OloEngine/Renderer/PipelineManifest.h)) covers the rest:
+   it records each key a draw had to create, against the shader's name, stage mask and the
+   configuration tag published at the time, and a prepared pipeline's draw refreshes its entry once
+   per recording epoch. A shader is requested against all its entries the moment its modules exist
    (construction, hot reload): the selected configuration's entries first, the others after them.
-   Construction is the content hook; there is no per-pass derivation, because the renderer picks
-   shaders in three layers (submit, dispatch, each pass's `Execute`) and a mirror of that would drift.
 4. **A setting that changes a pass's attachment formats or sample count belongs in the
    configuration tag.** `MakePipelineConfigurationTag` (path, G-Buffer samples, upscaled or native,
    temporal upscale, OIT) is published from `RenderPipeline::CompileFrameGraph`. A setting left out
@@ -57,8 +59,9 @@ request and when, and `olo_perf_pipeline_readiness` reports both.
    synchronous work. A shader the manifest has no entry for under the selected configuration is
    *unknown*, never ready. Its first draw is a counted never-requested miss, recorded, and requested
    ahead from the next session on. The fallback for a draw that arrives first is synchronous
-   creation, timed and named `Vulkan::PipelineBlockingCreate` in the CPU scope ring; a draw is never
-   skipped.
+   creation, timed and named `Vulkan::PipelineBlockingCreate` in the CPU scope ring. Only a mesh
+   component under the skip policy waits instead
+   ([pso-pass-declarations.md](pso-pass-declarations.md) rule 7).
 8. **Preparation is budgeted per frame and runs outside every recording region.**
    `VulkanPipelinePrecache::Tick` runs on the render thread after the frame fence and hands the
    workers `OLO_VK_PSO_PRECACHE_JOBS_PER_FRAME` starts (default 4; `OLO_VK_PSO_PRECACHE_WORKERS`

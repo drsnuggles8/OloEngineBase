@@ -322,6 +322,9 @@ namespace OloEngine
                 return;
             }
             builder.Write(target, RGWriteUsage::RenderTarget);
+            // Draw declarations (#1669): the ReSTIR PT stage shader into each scratch stage target (draw buffers 0u-3u).
+            if (const auto targets = builder.DrawTargetsOf(target))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u, 2u, 3u }), m_Shader);
         }
         const auto importPool = [&builder](std::string_view name, const Ref<StorageBuffer>& pool)
         {
@@ -339,6 +342,9 @@ namespace OloEngine
         importPool("ReSTIRPTCounters", m_Counters);
         const auto output = builder.WriteNewVersion(board.Lighting.ReSTIRPTRadiance, RGWriteUsage::RenderTarget, "ReSTIRPTPass");
         SetPrimaryOutputFramebufferHandle(output);
+        // Draw declarations (#1669): the ReSTIR PT stage shader into the ReSTIR PT radiance target (draw buffers 0u-3u).
+        if (const auto targets = builder.DrawTargetsOf(output))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u, 2u, 3u }), m_Shader);
         SetPrimaryOutputTextureHandle(builder.CreateFramebufferAttachmentView("ReSTIRPTRadianceTexture@ReSTIRPTPass", output, 0u));
         board.Lighting.ReSTIRPTRadianceTexture = GetPrimaryOutputTextureHandle();
     }
