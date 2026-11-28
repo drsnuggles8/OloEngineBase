@@ -151,6 +151,9 @@ add_executable(OloEngine-Tests
 		# its two anti-thrash mechanisms, the coverage compensation's linear rule,
 		# and the card cook's determinism and density conservation.
 		Groom/GroomLodContractTest.cpp
+		# The cooked ambient depth (#1815): the code, the gate's CPU twin, the cook
+		# and a card's members' mean.
+		Groom/GroomAmbientDepthTest.cpp
 		Groom/GroomStreamingTest.cpp
 		Rendering/FoliageStreamingPayloadTest.cpp
 		Groom/GroomRayTracingProxyTest.cpp
@@ -704,6 +707,9 @@ add_executable(OloEngine-Tests
 		# on the CPU, so a drift between the two makes every stochastic number a
 		# description of a pattern that is not on screen.
 		Rendering/PropertyTests/GroomStrandGpuParityTest.cpp
+		# The cooked ambient depth's shader twin (#1815): unpack, gate and blend against
+		# the compiled include/GroomAmbientDepth.glsl.
+		Rendering/PropertyTests/GroomAmbientDepthParityTest.cpp
 		Rendering/PropertyTests/GroomCoatTransmittanceParityTest.cpp
 		Rendering/PropertyTests/GroomFibreGpuParityTest.cpp
 		# #1450: the coat's environment term against a Lambertian surface under a

@@ -56,6 +56,15 @@ namespace
         GroomLodLevel Level;
     };
 
+    // What follows a single level's coverage growth in the payload since format
+    // v6 (#1815): the level's ambient depth (u16 a point), then section 11's
+    // frame and the base points' ambient depth (u16 a point).
+    [[nodiscard]] sizet BytesAfterCoverageGrowth(const GroomAsset& groom, const GroomLodLevel& level)
+    {
+        return (level.Points.size() * sizeof(u16)) + sizeof(OloGroomFormat::SectionFrame) +
+               (static_cast<sizet>(groom.GetPointCount()) * sizeof(u16));
+    }
+
     [[nodiscard]] CookedCoat MakeCoatWithCards()
     {
         CookedCoat coat;
@@ -240,10 +249,11 @@ TEST(GroomLodRoundTrip, AChecksumValidFileWithACorruptSourceMapIsRejectedByTheDE
     ASSERT_GE(payload.size(), sizeof(u32));
 
     // THE LAST CARD'S SOURCE MAP ENTRY ENDS JUST BEFORE THE LEVEL'S COVERAGE
-    // GROWTH. Section 10 is the last section, there is one level, and since
-    // format v5 (#1558) a level's SourceCurves is followed only by its
-    // PointCoverageGrowth (f32 * PointCount) -- so that u32 sits that many bytes
-    // before the payload's end.
+    // GROWTH. There is one level, and since format v5 (#1558) a level's
+    // SourceCurves is followed by its PointCoverageGrowth (f32 * PointCount);
+    // since v6 (#1815) the level's ambient depth and section 11 follow that
+    // (BytesAfterCoverageGrowth) -- so that u32 sits that many bytes before the
+    // payload's end.
     //
     // ASSERTED, NOT ASSUMED. If the layout ever changes this reads back
     // something else and the case fails HERE, naming the reason, rather than
@@ -251,8 +261,9 @@ TEST(GroomLodRoundTrip, AChecksumValidFileWithACorruptSourceMapIsRejectedByTheDE
     // decoder rejected the file for a completely different reason. That is the
     // difference between testing the prediction and testing a coincidence.
     const sizet growthBytes = coat.Level.PointCoverageGrowth.Num() * sizeof(f32);
-    ASSERT_GE(payload.size(), growthBytes + sizeof(u32));
-    const sizet entry = payload.size() - growthBytes - sizeof(u32);
+    const sizet afterGrowth = BytesAfterCoverageGrowth(*coat.Groom, coat.Level);
+    ASSERT_GE(payload.size(), afterGrowth + growthBytes + sizeof(u32));
+    const sizet entry = payload.size() - afterGrowth - growthBytes - sizeof(u32);
     u32 tail = 0;
     std::memcpy(&tail, payload.data() + entry, sizeof(u32));
     ASSERT_EQ(tail, coat.Level.SourceCurves.back())
@@ -321,17 +332,22 @@ TEST(GroomLodRoundTrip, AChecksumValidFileWithACorruptCoverageGrowthIsRejectedBy
         OloGroomFormat::MaxUncompressedPayloadSize, "GroomLodRoundTripTest");
     ASSERT_EQ(payload.size(), header.UncompressedPayloadSize);
 
-    // The payload's last f32 is the last card point's growth (section 10 is last,
-    // one level, the growth its last array). Asserted, as above.
+    // The last card point's growth is the f32 just before what format v6 put
+    // after a level's growth (one level; BytesAfterCoverageGrowth). Asserted, as
+    // above.
+    const sizet afterGrowth = BytesAfterCoverageGrowth(*coat.Groom, coat.Level);
+    ASSERT_GE(payload.size(), afterGrowth + sizeof(f32));
+    const sizet growthEntry = payload.size() - afterGrowth - sizeof(f32);
     f32 tail = 0.0f;
-    std::memcpy(&tail, payload.data() + payload.size() - sizeof(f32), sizeof(f32));
+    std::memcpy(&tail, payload.data() + growthEntry, sizeof(f32));
     ASSERT_EQ(std::bit_cast<u32>(tail), std::bit_cast<u32>(coat.Level.PointCoverageGrowth.Last()))
-        << "the payload no longer ends with the level's coverage growth; this case is patching the wrong bytes";
+        << "the level's coverage growth no longer ends where the format says; this case is patching the wrong "
+           "bytes";
 
     const auto forge = [&](f32 value)
     {
         std::vector<u8> patched = payload;
-        std::memcpy(patched.data() + patched.size() - sizeof(f32), &value, sizeof(value));
+        std::memcpy(patched.data() + growthEntry, &value, sizeof(value));
         std::vector<u8> recompressed = ZlibSection::Compress(patched.data(), patched.size(), "GroomLodRoundTripTest");
         OloGroomFormat::FileHeader forgedHeader = header;
         forgedHeader.Checksum = Hash::CRC32(recompressed.data(), recompressed.size());

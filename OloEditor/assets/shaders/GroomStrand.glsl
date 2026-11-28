@@ -30,6 +30,7 @@
 #include "include/GroomStrandCommon.glsl"
 #include "include/GroomQuat.glsl"
 #include "include/GroomStrandDeform.glsl"
+#include "include/GroomAmbientDepth.glsl"
 
 // The depth prepass (#1533 E1) draws every coat twice with this program and
 // shades the second draw at depth EQUAL, so the two draws must put each vertex
@@ -54,7 +55,7 @@ layout(location = 0) in vec3 a_Position;   // this vertex's centreline point, ob
 layout(location = 1) in vec3 a_Other;      // this point plus the segment delta (P1-P0), object space
 layout(location = 2) in float a_Side;      // -1 or +1: which edge of the ribbon
 layout(location = 3) in float a_Radius;    // object-space RADIUS here (the cooked width is a diameter)
-layout(location = 4) in vec2 a_Coords;     // x = root-to-tip parameter, y = across-ribbon in [-1, 1]
+layout(location = 4) in vec2 a_Coords;     // x = root-to-tip parameter, y = the point's cooked ambient depth code (#1815)
 layout(location = 5) in float a_SegmentId;   // uintBitsToFloat of the stochastic-hash segment identity
 layout(location = 6) in float a_Tint;       // packed coat tint, see oloGroomUnpackTint
 layout(location = 7) in vec3 a_PrevPosition; // this centreline point as it was LAST frame, object space
@@ -189,6 +190,11 @@ layout(location = 13) out float v_Wetness;
 // (#1558) that v_TubeRadius carries: what the ambient march measures a card's
 // lock by (oloGroomLockHalfTransmittance, #1625).
 layout(location = 14) out float v_LockRadius;
+// The point's COOKED ambient depth (#1815), unpacked here per vertex: x the
+// optical depth between it and the open sky, y the march step past which the
+// coat volume no longer resolves the coat around it; (0, 0) where the groom
+// cooked none. Only the unpacked pair may interpolate: the lane is a code.
+layout(location = 15) out vec2 v_AmbientDepth;
 
 // The width bands of summed width `summed` cover when spread over a region
 // `span` wide (their extent plus one pixel), each drawn at alpha width/pixel
@@ -349,6 +355,7 @@ void main()
 		v_TubeRadius = 0.0;
 		v_Wetness = 0.0;
 		v_LockRadius = 0.0;
+		v_AmbientDepth = vec2(0.0);
 		return;
 	}
 
@@ -454,7 +461,10 @@ void main()
 		}
 	}
 
-	v_Coords = a_Coords;
+	// x alone: y is the cooked ambient depth's code, which v_AmbientDepth
+	// carries decoded.
+	v_Coords = vec2(a_Coords.x, 0.0);
+	v_AmbientDepth = oloGroomAmbientDepthUnpack(a_Coords.y);
 	v_Alpha = oloGroomWidenedAlpha(halfWidthPixels);
 	v_SegmentId = floatBitsToUint(a_SegmentId);
 
@@ -515,6 +525,7 @@ void main()
 #include "include/GroomStrandCommon.glsl"
 #include "include/GroomFibreCommon.glsl"
 #include "include/GroomCoatShadowCommon.glsl"
+#include "include/GroomAmbientDepth.glsl"
 #include "include/GroomQuat.glsl"
 #include "include/SurfaceCoverageMark.glsl"
 #include "include/GroomSoftIntersection.glsl"
@@ -696,6 +707,7 @@ layout(location = 11) flat in vec4 v_CoatRestFrame;
 layout(location = 12) in float v_TubeRadius;
 layout(location = 13) in float v_Wetness;
 layout(location = 14) in float v_LockRadius;
+layout(location = 15) in vec2 v_AmbientDepth;
 
 // ONE block, on the shared PASS-LOCAL slot, declared IDENTICALLY in both
 // stages.
@@ -1711,14 +1723,42 @@ OloGroomShading oloGroomShadeFibre()
 			envBodyShadow = oloGroomBodySkyVisibility(texture(u_GroomCoatBody, frontUvw), envObject);
 			behindBodyShadow = oloGroomBodySkyVisibility(texture(u_GroomCoatBody, behindUvw), -envObject);
 		}
+		// THE COOKED DEPTH WHERE THE MARCH CANNOT RESOLVE THE COAT (#1815).
+		// The march samples the coat at the midpoint of each step, so it sees
+		// the coat around this fragment only while half a step is shorter than
+		// the coat is deep. Past that -- a short coat or a mane at the shipped
+		// coat-shadow LOD, where a step is tens of centimetres -- what it
+		// returns is where its midpoints fell, differently for a strand bake
+		// and a card bake (the card tier kept up to 2.2x its strands' sky). The
+		// gate hands those fragments the depth the cook measured on a
+		// converged volume instead (include/GroomAmbientDepth.glsl), on BOTH
+		// tiers: a card's cooked depth is its members' visibility-weighted
+		// mean, which is the lock share below already taken, so the share
+		// fades out with the march it corrects. A converged volume's step is
+		// under every resolve length, the gate is 0 and this block is the march
+		// alone. Fully gated, neither march runs.
+		float ambientGate = 0.0;
+		if (u_GroomCoatModes.x != OLO_GROOM_COAT_MODE_NONE && (u_GroomFibreModes.w & OLO_GROOM_SUBSTITUTE_NO_MARCH) == 0)
+		{
+			ambientGate = oloGroomAmbientDepthGate(u_GroomCoatInvExtent.w, v_AmbientDepth.y);
+		}
 		float envBodyTau = 0.0;
-		float envTau = oloGroomCoatTauAndBodyFrom(envDir, oloGroomLockSkyDepth(), false, envBodyTau);
-		float envShadow = oloGroomCoatTransmittance(envTau, u_GroomCoatBoundsMin.w);
+		float envTau = 0.0;
 		// A card's lock: what its members see of the sky, weighted by how
-		// well the viewer sees them (oloGroomLockHalfTransmittance). 1 on the
-		// strand tier.
-		float lockFront = oloGroomLockHalfTransmittance(envDir);
+		// well the viewer sees them. 1 on the strand tier.
+		float lockFront = 1.0;
+		if (ambientGate < 1.0)
+		{
+			envTau = oloGroomCoatTauAndBodyFrom(envDir, oloGroomLockSkyDepth(), false, envBodyTau);
+			lockFront = oloGroomLockHalfTransmittance(envDir);
+		}
 		float lockFrontShare = 0.5 * (1.0 + (lockFront * lockFront));
+		if (ambientGate > 0.0)
+		{
+			envTau = oloGroomAmbientDepthBlend(envTau, v_AmbientDepth.x, u_GroomRampWidth.y, ambientGate);
+			lockFrontShare = mix(lockFrontShare, 1.0, ambientGate);
+		}
+		float envShadow = oloGroomCoatTransmittance(envTau, u_GroomCoatBoundsMin.w);
 		OloGroomFibreLobes ambient = oloGroomFibreConstantLobes();
 		if ((u_GroomFibreModes.w & OLO_GROOM_SUBSTITUTE_CONSTANT_FIBRE) == 0)
 		{

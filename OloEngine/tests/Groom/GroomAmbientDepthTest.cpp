@@ -1,0 +1,694 @@
+#include "OloEnginePCH.h"
+
+// OLO_TEST_LAYER: unit
+// =============================================================================
+// GroomAmbientDepthTest — issue #1815, the cooked ambient depth's contract.
+//
+// The strand pass shadows the sky by a volume march that cannot resolve a coat
+// thinner than half its step; where it cannot, both LOD tiers take a depth the
+// cook measured instead (GroomAmbientDepth.h). What ships on that is pinned
+// here, with no GPU:
+//
+//   * the code: what a u16 holds, that zero is "not cooked", and what a
+//     corrupt input encodes to;
+//   * the gate: closed while the march step is no longer than the resolve
+//     length, open from twice it, and closed for a point that is not cooked;
+//   * the cook: a root under a coat is deeper than a tip above it, a denser
+//     coat is deeper, a thicker coat resolves at a longer step, and the result
+//     is a function of the groom;
+//   * a card takes its members' visibility-weighted mean, exactly;
+//   * the code reaches the vertex stream, the cooked file and a reordered
+//     groom unchanged.
+//
+// The picture is GroomAnimalsAcceptanceEvidenceTest's
+// TheCookedDepthHoldsTheSkyAtTheShippedShadowLod; the shader twin's parity is
+// GroomAmbientDepthParityTest's.
+// =============================================================================
+
+#include "OloEngine/Asset/AssetSerializer.h"
+#include "OloEngine/Groom/GroomAmbientDepth.h"
+#include "OloEngine/Groom/GroomAsset.h"
+#include "OloEngine/Groom/GroomBuilder.h"
+#include "OloEngine/Groom/GroomCoat.h"
+#include "OloEngine/Groom/GroomCooker.h"
+#include "OloEngine/Groom/GroomLodBuilder.h"
+#include "OloEngine/Groom/GroomStrandMesh.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cmath>
+#include <limits>
+#include <span>
+#include <string>
+#include <vector>
+
+using namespace OloEngine;
+
+namespace
+{
+    // A lawn: `Side` x `Side` strands over a square of `Extent` metres, combed
+    // 60 degrees off the ground's normal toward +x, `Height` tall, `Diameter`
+    // wide, in `GroupCount` interleaved groups. Root UVs are the position on
+    // the square, so a clump cell is a patch of ground.
+    //
+    // Leaning, not standing: the ambient march runs perpendicular to a fibre,
+    // and around a fibre standing on end every such direction is along the
+    // ground, so a root and a tip would see the same lawn.
+    struct LawnSettings
+    {
+        u32 Side = 40;
+        f32 Extent = 0.4f;
+        f32 Height = 0.03f;
+        f32 Diameter = 1.0e-3f;
+        u32 PointsPerStrand = 5;
+        u32 GroupCount = 1;
+        bool Canonical = true;
+    };
+
+    [[nodiscard]] Ref<GroomAsset> MakeLawn(const LawnSettings& lawn, std::string& outReason)
+    {
+        GroomBuilder builder;
+        std::vector<u16> groups(lawn.GroupCount);
+        for (u32 g = 0; g < lawn.GroupCount; ++g)
+        {
+            if (!builder.AddGroup("lawn" + std::to_string(g), groups[g], outReason))
+            {
+                return nullptr;
+            }
+        }
+        const glm::vec3 lean = glm::normalize(glm::vec3(std::sqrt(3.0f), 1.0f, 0.0f)); // 60 degrees off +y
+        const f32 length = lawn.Height / lean.y;
+        std::vector<glm::vec3> points(lawn.PointsPerStrand);
+        std::vector<f32> widths(lawn.PointsPerStrand, lawn.Diameter);
+        for (u32 z = 0; z < lawn.Side; ++z)
+        {
+            for (u32 x = 0; x < lawn.Side; ++x)
+            {
+                const glm::vec2 uv{ (static_cast<f32>(x) + 0.5f) / static_cast<f32>(lawn.Side),
+                                    (static_cast<f32>(z) + 0.5f) / static_cast<f32>(lawn.Side) };
+                const glm::vec3 root{ uv.x * lawn.Extent, 0.0f, uv.y * lawn.Extent };
+                for (u32 p = 0; p < lawn.PointsPerStrand; ++p)
+                {
+                    const f32 t = static_cast<f32>(p) / static_cast<f32>(lawn.PointsPerStrand - 1u);
+                    points[p] = root + lean * (length * t);
+                }
+                GroomCurveInput input;
+                input.Points = points;
+                input.Widths = widths;
+                input.RootUV = uv;
+                input.GroupId = groups[((z * lawn.Side) + x) % lawn.GroupCount];
+                if (!builder.AddCurve(input, outReason))
+                {
+                    return nullptr;
+                }
+            }
+        }
+        Ref<GroomAsset> groom = builder.Build(outReason);
+        if (groom && lawn.Canonical && !GroomCooker::Canonicalize(*groom, outReason))
+        {
+            return nullptr;
+        }
+        return groom;
+    }
+
+    // Small enough for a Debug run: the grid a lawn 0.4 m across needs to
+    // resolve a 3 cm coat, not the shipped 128.
+    [[nodiscard]] GroomAmbientDepth::BakeSettings TestBake()
+    {
+        GroomAmbientDepth::BakeSettings settings;
+        settings.Resolution = 64;
+        return settings;
+    }
+
+    // The mean of `pick` over the strands well inside the lawn (a strand at its
+    // edge has open air on one side, and says nothing about a coat's depth).
+    template<typename Pick>
+    [[nodiscard]] f64 InteriorMean(const GroomAsset& groom, u32 pointIndex, Pick&& pick)
+    {
+        const TArray<u16>& codes = groom.GetPointAmbientDepth();
+        f64 sum = 0.0;
+        u32 count = 0;
+        for (u32 curve = 0; curve < groom.GetCurveCount(); ++curve)
+        {
+            const glm::vec2& uv = groom.GetRootUVs()[curve];
+            if (uv.x < 0.3f || uv.x > 0.7f || uv.y < 0.3f || uv.y > 0.7f)
+            {
+                continue;
+            }
+            sum += static_cast<f64>(pick(codes[static_cast<i32>(groom.GetCurveFirstPoint(curve) + pointIndex)]));
+            ++count;
+        }
+        return count > 0u ? sum / static_cast<f64>(count) : 0.0;
+    }
+
+    [[nodiscard]] f32 TauOf(u16 code)
+    {
+        return GroomAmbientDepth::Tau(code);
+    }
+
+    [[nodiscard]] f32 LengthOf(u16 code)
+    {
+        return GroomAmbientDepth::ResolveLength(code);
+    }
+} // namespace
+
+// ── The code ────────────────────────────────────────────────────────────────
+
+TEST(GroomAmbientDepth, ZeroIsNotCookedAndEveryPackedCodeIsCooked)
+{
+    EXPECT_FALSE(GroomAmbientDepth::IsCooked(0u));
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Tau(0u), 0.0f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::ResolveLength(0u), 0.0f);
+
+    // Whatever is packed is cooked: a point with no occlusion at the shortest
+    // length still is, which is what lets a zeroed lane mean "the groom cooked
+    // nothing" and never "this point sees the whole sky".
+    for (const f32 tau : { 0.0f, 0.01f, 1.0f, 100.0f })
+    {
+        for (const f32 length : { 0.0f, 1.0e-6f, 0.02f, 1.0e6f })
+        {
+            EXPECT_TRUE(GroomAmbientDepth::IsCooked(GroomAmbientDepth::Pack(tau, length))) << tau << " " << length;
+        }
+    }
+    // A tau code of zero under a cooked length keeps its tau of zero.
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Tau(GroomAmbientDepth::Pack(0.0f, 0.02f)), 0.0f);
+}
+
+TEST(GroomAmbientDepth, TheCodeKeepsATransmittanceWithinHalfAPercentAndALengthWithinThreePercent)
+{
+    // What the shader makes of tau is exp(-(1 - e^-kappa) tau); the code spends
+    // its 255 steps on that. Over the whole range the transmittance at the
+    // reference kappa survives the round trip within half a percent of the sky.
+    const f64 perCrossing = -std::expm1(-static_cast<f64>(GroomAmbientDepth::kReferenceKappa));
+    f64 worstTransmittance = 0.0;
+    f32 previous = -1.0f;
+    for (u32 i = 0; i <= 1100u; ++i)
+    {
+        const f32 tau = static_cast<f32>(i) * 0.005f;
+        const f32 decoded = GroomAmbientDepth::Tau(GroomAmbientDepth::Pack(tau, 0.02f));
+        EXPECT_GE(decoded, previous) << "the code is not monotonic at tau " << tau;
+        previous = decoded;
+        worstTransmittance = std::max(worstTransmittance, std::abs(std::exp(-perCrossing * static_cast<f64>(tau)) -
+                                                                   std::exp(-perCrossing * static_cast<f64>(decoded))));
+    }
+    EXPECT_LT(worstTransmittance, 0.005);
+    // Past the last code a depth saturates there, where 0.4% of the sky is left.
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Tau(GroomAmbientDepth::Pack(1000.0f, 0.02f)), GroomAmbientDepth::kMaxTau);
+
+    // Sixteen codes an octave: half a code is 2.2%.
+    for (f32 length = 2.0e-4f; length < 5.0f; length *= 1.37f)
+    {
+        const f32 decoded = GroomAmbientDepth::ResolveLength(GroomAmbientDepth::Pack(0.5f, length));
+        EXPECT_NEAR(decoded / length, 1.0f, 0.03f) << length;
+    }
+}
+
+TEST(GroomAmbientDepth, ACorruptInputEncodesToTheLoudFailure)
+{
+    const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+    const f32 inf = std::numeric_limits<f32>::infinity();
+    // No occlusion is the loud failure for a depth that is not a number (a
+    // bright coat reads as "this did not run"), and a negative one is none.
+    EXPECT_EQ(GroomAmbientDepth::EncodeTau(nan), 0u);
+    EXPECT_EQ(GroomAmbientDepth::EncodeTau(-3.0f), 0u);
+    EXPECT_EQ(GroomAmbientDepth::EncodeTau(inf), 255u);
+    // A length that is not a number is still a cooked code, never the mark.
+    EXPECT_EQ(GroomAmbientDepth::EncodeResolveLength(nan), 1u);
+    EXPECT_EQ(GroomAmbientDepth::EncodeResolveLength(-1.0f), 1u);
+    EXPECT_EQ(GroomAmbientDepth::EncodeResolveLength(inf), 255u);
+}
+
+// ── The gate ────────────────────────────────────────────────────────────────
+
+TEST(GroomAmbientDepth, TheGateOpensOnlyPastTheResolveLength)
+{
+    constexpr f32 kLength = 0.04f;
+    // A march that resolves the coat keeps its own answer...
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Gate(0.01f, kLength), 0.0f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Gate(kLength, kLength), 0.0f);
+    // ...and hands over linearly to twice the length.
+    EXPECT_NEAR(GroomAmbientDepth::Gate(1.5f * kLength, kLength), 0.5f, 1.0e-5f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Gate(2.0f * kLength, kLength), 1.0f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Gate(50.0f * kLength, kLength), 1.0f);
+
+    // A point that is not cooked, and a march that does not run, never take
+    // the cooked term.
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Gate(1.0f, 0.0f), 0.0f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Gate(1.0f, GroomAmbientDepth::ResolveLength(0u)), 0.0f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Gate(0.0f, kLength), 0.0f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Gate(-1.0f, kLength), 0.0f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Gate(std::numeric_limits<f32>::quiet_NaN(), kLength), 0.0f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Gate(std::numeric_limits<f32>::infinity(), kLength), 0.0f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Gate(1.0f, std::numeric_limits<f32>::quiet_NaN()), 0.0f);
+}
+
+TEST(GroomAmbientDepth, TheBlendIsTheMarchClosedAndTheCookedDepthOpen)
+{
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::BlendTau(0.7f, 2.0f, 1.0f, 0.0f), 0.7f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::BlendTau(0.7f, 2.0f, 1.0f, 1.0f), 2.0f);
+    EXPECT_NEAR(GroomAmbientDepth::BlendTau(0.7f, 2.0f, 1.0f, 0.25f), 1.025f, 1.0e-6f);
+    // The groom's width scale multiplies every fibre's cross-section, and so
+    // the crossings the cook counted at a scale of one.
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::BlendTau(0.7f, 2.0f, 1.5f, 1.0f), 3.0f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::BlendTau(0.7f, 2.0f, -1.0f, 1.0f), 0.0f);
+}
+
+// ── The visibility-weighted mean ────────────────────────────────────────────
+
+TEST(GroomAmbientDepth, TheMeanWeighsEachSampleByHowWellItIsSeen)
+{
+    // Equal samples: their own depth.
+    GroomAmbientDepth::VisibilityMean equal;
+    for (u32 i = 0; i < 5u; ++i)
+    {
+        equal.Add(0.8, 0.03);
+    }
+    EXPECT_NEAR(equal.Tau(), 0.8f, 1.0e-5f);
+    EXPECT_NEAR(equal.ResolveLength(), 0.03f, 1.0e-6f);
+
+    // One open sample among buried ones: the buried are hardly seen, so the
+    // mean is near the open one, far under the plain average of 3.2.
+    GroomAmbientDepth::VisibilityMean mixed;
+    mixed.Add(0.0, 0.02);
+    for (u32 i = 0; i < 4u; ++i)
+    {
+        mixed.Add(4.0, 0.06);
+    }
+    EXPECT_LT(mixed.Tau(), 0.2f);
+    EXPECT_GT(mixed.Tau(), 0.0f);
+    // The length rides at the same weights, so it is the open sample's too.
+    EXPECT_NEAR(mixed.ResolveLength(), 0.02f, 0.004f);
+
+    // sum(T^2) / sum(T) exactly, for two samples.
+    const f64 k = -std::expm1(-static_cast<f64>(GroomAmbientDepth::kReferenceKappa));
+    GroomAmbientDepth::VisibilityMean two;
+    two.Add(0.5);
+    two.Add(1.5);
+    const f64 a = std::exp(-k * 0.5);
+    const f64 b = std::exp(-k * 1.5);
+    EXPECT_NEAR(two.Tau(), -std::log(((a * a) + (b * b)) / (a + b)) / k, 1.0e-5);
+
+    // Nothing sampled is no occlusion; everything buried past the weights'
+    // reach is the deepest code, not a division by zero.
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::VisibilityMean{}.Tau(), 0.0f);
+    GroomAmbientDepth::VisibilityMean buried;
+    buried.Add(1.0e6, 0.05);
+    EXPECT_FLOAT_EQ(buried.Tau(), GroomAmbientDepth::kMaxTau);
+    EXPECT_NEAR(buried.ResolveLength(), 0.05f, 1.0e-6f);
+}
+
+// ── The cook ────────────────────────────────────────────────────────────────
+
+TEST(GroomAmbientDepth, ARootUnderACoatIsDeeperThanATipAboveIt)
+{
+    const LawnSettings lawn;
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+    ASSERT_TRUE(groom->GetPointAmbientDepth().IsEmpty()) << "a built groom carries no ambient depth until it is cooked";
+
+    GroomAmbientDepth::BakeStats stats;
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason, &stats)) << reason;
+    const TArray<u16>& codes = groom->GetPointAmbientDepth();
+    ASSERT_EQ(static_cast<u32>(codes.Num()), groom->GetPointCount());
+    EXPECT_EQ(stats.Points, groom->GetPointCount());
+    EXPECT_EQ(stats.Stride, 1u);
+    EXPECT_GT(stats.SegmentsBinned, 0u);
+    for (i32 p = 0; p < codes.Num(); ++p)
+    {
+        ASSERT_TRUE(GroomAmbientDepth::IsCooked(codes[p])) << "point " << p;
+    }
+
+    const f64 rootTau = InteriorMean(*groom, 0u, TauOf);
+    const f64 midTau = InteriorMean(*groom, lawn.PointsPerStrand / 2u, TauOf);
+    const f64 tipTau = InteriorMean(*groom, lawn.PointsPerStrand - 1u, TauOf);
+    std::printf("[groom-ambient-depth] lawn: tau root %.3f, mid %.3f, tip %.3f; grid %dx%dx%d, voxel %.4f m\n", rootTau,
+                midTau, tipTau, stats.Dimensions.x, stats.Dimensions.y, stats.Dimensions.z, stats.VoxelLength);
+    // The coat is real occlusion at its roots, and the depth falls to the tips.
+    EXPECT_GT(rootTau, 0.25);
+    EXPECT_GT(rootTau, 1.5 * tipTau);
+    EXPECT_GE(rootTau, midTau);
+    EXPECT_GE(midTau, tipTau);
+}
+
+TEST(GroomAmbientDepth, ADenserCoatIsDeeperAndAThickerOneResolvesAtALongerStep)
+{
+    std::string reason;
+    const auto bake = [&](const LawnSettings& lawn)
+    {
+        Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+        EXPECT_TRUE(groom) << reason;
+        if (groom)
+        {
+            EXPECT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason)) << reason;
+        }
+        return groom;
+    };
+
+    const LawnSettings base;
+    LawnSettings dense = base;
+    dense.Diameter = base.Diameter * 2.0f; // twice the fibre area: twice the crossings
+    LawnSettings thick = base;
+    thick.Height = base.Height * 3.0f;
+
+    const Ref<GroomAsset> baseGroom = bake(base);
+    const Ref<GroomAsset> denseGroom = bake(dense);
+    const Ref<GroomAsset> thickGroom = bake(thick);
+    ASSERT_TRUE(baseGroom && denseGroom && thickGroom);
+
+    const f64 baseTau = InteriorMean(*baseGroom, 0u, TauOf);
+    const f64 denseTau = InteriorMean(*denseGroom, 0u, TauOf);
+    EXPECT_GT(denseTau, 1.3 * baseTau) << "twice the fibre is not deeper";
+
+    // The resolve length follows the coat's thickness: about twice a layer's,
+    // so three times the layer is clearly longer. Measured mid-strand, inside
+    // the layer.
+    const u32 mid = base.PointsPerStrand / 2u;
+    const f64 baseLength = InteriorMean(*baseGroom, mid, LengthOf);
+    const f64 thickLength = InteriorMean(*thickGroom, mid, LengthOf);
+    std::printf("[groom-ambient-depth] root tau %.3f, dense %.3f; resolve length %.4f m at %.2f m tall, %.4f m at "
+                "%.2f m\n",
+                baseTau, denseTau, baseLength, base.Height, thickLength, thick.Height);
+    EXPECT_GT(baseLength, 0.5 * static_cast<f64>(base.Height));
+    EXPECT_LT(baseLength, 4.0 * static_cast<f64>(base.Height));
+    EXPECT_GT(thickLength, 1.8 * baseLength);
+}
+
+TEST(GroomAmbientDepth, NoResolveLengthIsShorterThanTheGridItWasCookedOn)
+{
+    // What keeps a converged volume on its march: its step is half a voxel of
+    // the cook's grid, and the gate needs a step LONGER than the resolve length.
+    const LawnSettings lawn;
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+    GroomAmbientDepth::BakeStats stats;
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason, &stats)) << reason;
+    ASSERT_GT(stats.VoxelLength, 0.0f);
+    const f32 convergedStep = 0.5f * stats.VoxelLength;
+    for (const u16 code : groom->GetPointAmbientDepth())
+    {
+        // One code under the voxel is the encoding's rounding.
+        ASSERT_GT(GroomAmbientDepth::ResolveLength(code), 0.95f * stats.VoxelLength);
+        ASSERT_FLOAT_EQ(GroomAmbientDepth::Gate(convergedStep, GroomAmbientDepth::ResolveLength(code)), 0.0f);
+    }
+}
+
+TEST(GroomAmbientDepth, TheCookIsAFunctionOfTheGroom)
+{
+    const LawnSettings lawn;
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+    TArray<u16> first;
+    TArray<u16> second;
+    GroomAmbientDepth::BakeStats firstStats;
+    GroomAmbientDepth::BakeStats secondStats;
+    ASSERT_TRUE(GroomAmbientDepth::Bake(*groom, TestBake(), first, reason, &firstStats)) << reason;
+    ASSERT_TRUE(GroomAmbientDepth::Bake(*groom, TestBake(), second, reason, &secondStats)) << reason;
+    ASSERT_EQ(first.Num(), second.Num());
+    EXPECT_TRUE(std::equal(first.GetData(), first.GetData() + first.Num(), second.GetData()));
+    EXPECT_EQ(std::bit_cast<u64>(firstStats.MeanTau), std::bit_cast<u64>(secondStats.MeanTau));
+
+    // A segment budget under the groom's is a stride whose radii carry what it
+    // dropped: the same coat, binned from a subset.
+    GroomAmbientDepth::BakeSettings strided = TestBake();
+    strided.MaxSegments = (groom->GetPointCount() - groom->GetCurveCount()) / 3u;
+    TArray<u16> subset;
+    GroomAmbientDepth::BakeStats subsetStats;
+    ASSERT_TRUE(GroomAmbientDepth::Bake(*groom, strided, subset, reason, &subsetStats)) << reason;
+    EXPECT_GE(subsetStats.Stride, 3u);
+    EXPECT_NEAR(subsetStats.MeanTau / firstStats.MeanTau, 1.0, 0.15);
+}
+
+TEST(GroomAmbientDepth, TheCookRefusesSettingsItCannotHonourAndLeavesTheGroomAlone)
+{
+    const LawnSettings lawn;
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+
+    std::vector<GroomAmbientDepth::BakeSettings> refused(5, TestBake());
+    refused[0].Resolution = 2u;
+    refused[1].Resolution = 100000u;
+    refused[2].Directions = 0u;
+    refused[3].StepVoxels = std::numeric_limits<f32>::quiet_NaN();
+    refused[4].MaxSegments = 0u;
+    for (sizet i = 0; i < refused.size(); ++i)
+    {
+        reason.clear();
+        EXPECT_FALSE(GroomLodBuilder::BakeAmbientDepth(*groom, refused[i], reason)) << "setting " << i;
+        EXPECT_FALSE(reason.empty()) << "setting " << i;
+        EXPECT_TRUE(groom->GetPointAmbientDepth().IsEmpty()) << "setting " << i;
+    }
+}
+
+// ── A card ──────────────────────────────────────────────────────────────────
+
+TEST(GroomAmbientDepth, ACardTakesItsMembersVisibilityWeightedMean)
+{
+    LawnSettings lawn;
+    lawn.GroupCount = 2;
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason)) << reason;
+
+    GroomCardSettings cards;
+    cards.CellSize = 0.1f; // 4 x 4 strands of ground a cell, two groups
+    GroomLodLevel level;
+    GroomCardBuildStats stats;
+    ASSERT_TRUE(GroomLodBuilder::BuildCardLevel(*groom, cards, level, reason, &stats)) << reason;
+    EXPECT_TRUE(stats.AmbientDepthPooled);
+    ASSERT_EQ(static_cast<sizet>(level.PointAmbientDepth.Num()), level.Points.size());
+    ASSERT_GT(stats.MeanCluster, 4.0f) << "the cards must stand for several strands each";
+
+    const TArray<u16>& base = groom->GetPointAmbientDepth();
+    f64 pooledTransmittance = 0.0;
+    f64 plainTransmittance = 0.0;
+    u32 compared = 0;
+    const f64 k = -std::expm1(-static_cast<f64>(GroomAmbientDepth::kReferenceKappa));
+    for (u32 card = 0; card < level.GetCurveCount(); ++card)
+    {
+        const u32 representative = level.SourceCurves[card];
+        const u16 group = level.CurveGroupIds[card];
+        const u64 cell = GroomCoatClumpCell(groom->GetRootUVs()[representative], cards.CellSize);
+        const u32 first = level.CurveOffsets[card];
+        const u32 count = level.CurveOffsets[card + 1u] - first;
+        for (u32 p = 0; p < count; ++p)
+        {
+            const f32 t = count > 1u ? static_cast<f32>(p) / static_cast<f32>(count - 1u) : 0.0f;
+            // The members, found again from the groom alone, in curve order.
+            GroomAmbientDepth::VisibilityMean expected;
+            f64 plain = 0.0;
+            u32 members = 0;
+            for (u32 curve = 0; curve < groom->GetCurveCount(); ++curve)
+            {
+                if (groom->GetCurveGroupIds()[curve] != group ||
+                    GroomCoatClumpCell(groom->GetRootUVs()[curve], cards.CellSize) != cell)
+                {
+                    continue;
+                }
+                const std::span<const u16> codes{ base.GetData() + groom->GetCurveFirstPoint(curve),
+                                                  groom->GetCurvePointCount(curve) };
+                const GroomAmbientDepth::Sample sample = GroomAmbientDepth::SampleCurve(codes, t);
+                expected.Add(static_cast<f64>(sample.Tau), static_cast<f64>(sample.ResolveLength));
+                plain += std::exp(-k * static_cast<f64>(sample.Tau));
+                ++members;
+            }
+            ASSERT_GT(members, 0u);
+            const u16 code = level.PointAmbientDepth[static_cast<i32>(first + p)];
+            ASSERT_EQ(code, GroomAmbientDepth::Pack(expected.Tau(), expected.ResolveLength()))
+                << "card " << card << " point " << p;
+            pooledTransmittance += std::exp(-k * static_cast<f64>(GroomAmbientDepth::Tau(code)));
+            plainTransmittance += plain / static_cast<f64>(members);
+            ++compared;
+        }
+    }
+    ASSERT_GT(compared, 0u);
+    // Weighted by how well each member is seen, a card sees at least the sky
+    // its members see on a plain average (half a tau code of slack a point).
+    EXPECT_GE(pooledTransmittance, plainTransmittance - (0.005 * static_cast<f64>(compared)));
+
+    // And the level validates, attached, with its depth.
+    ASSERT_TRUE(GroomLodBuilder::AttachLodLevels(*groom, { level }, reason)) << reason;
+}
+
+TEST(GroomAmbientDepth, ACardLevelOfAGroomWithNoneCookedCarriesNoneAndSaysSo)
+{
+    const LawnSettings lawn;
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+    GroomCardSettings cards;
+    cards.CellSize = 0.1f;
+    GroomLodLevel level;
+    GroomCardBuildStats stats;
+    ASSERT_TRUE(GroomLodBuilder::BuildCardLevel(*groom, cards, level, reason, &stats)) << reason;
+    EXPECT_FALSE(stats.AmbientDepthPooled);
+    EXPECT_TRUE(level.PointAmbientDepth.IsEmpty());
+    ASSERT_TRUE(GroomLodBuilder::AttachLodLevels(*groom, { level }, reason)) << reason;
+
+    // A level cooked at some points and not at others is refused by name.
+    GroomLodLevel partial = level;
+    partial.PointAmbientDepth.SetNumZeroed(static_cast<i32>(partial.Points.size()));
+    partial.PointAmbientDepth[0] = GroomAmbientDepth::Pack(0.5f, 0.02f);
+    reason.clear();
+    EXPECT_FALSE(partial.Validate(groom->GetCurveCount(), groom->GetGroupCount(), reason));
+    EXPECT_NE(reason.find("ambient depth"), std::string::npos) << reason;
+    GroomLodLevel shortArray = level;
+    shortArray.PointAmbientDepth.Add(GroomAmbientDepth::Pack(0.5f, 0.02f));
+    reason.clear();
+    EXPECT_FALSE(shortArray.Validate(groom->GetCurveCount(), groom->GetGroupCount(), reason));
+    EXPECT_NE(reason.find("ambient depth"), std::string::npos) << reason;
+}
+
+// ── Where the code travels ──────────────────────────────────────────────────
+
+TEST(GroomAmbientDepth, EveryCornerOfTheStreamCarriesItsPointsCode)
+{
+    LawnSettings lawn;
+    lawn.Side = 12;
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+
+    GroomStrandBuildSettings settings;
+    std::vector<GroomStrandVertex> vertices;
+    std::vector<u32> indices;
+    (void)BuildGroomStrandMesh(GroomBuildSource::FromAsset(*groom), settings, vertices, indices);
+    ASSERT_FALSE(vertices.empty());
+    for (const GroomStrandVertex& vertex : vertices)
+    {
+        ASSERT_EQ(std::bit_cast<u32>(vertex.Coords.y), 0u) << "a groom that cooked none must carry the 'not cooked' lane";
+    }
+
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason)) << reason;
+    const TArray<u16>& codes = groom->GetPointAmbientDepth();
+    const GroomStrandMeshStats stats =
+        BuildGroomStrandMesh(GroomBuildSource::FromAsset(*groom), settings, vertices, indices);
+    ASSERT_EQ(stats.StrandsSelected, groom->GetCurveCount());
+    ASSERT_EQ(vertices.size(), static_cast<sizet>(groom->GetPointCount() - groom->GetCurveCount()) * 4u);
+
+    // Segments in curve order, four corners each: the two at P0 then the two
+    // at P1 (EmitSegmentQuad).
+    sizet segment = 0;
+    for (u32 curve = 0; curve < groom->GetCurveCount(); ++curve)
+    {
+        const u32 first = groom->GetCurveFirstPoint(curve);
+        for (u32 i = 0; i + 1u < groom->GetCurvePointCount(curve); ++i, ++segment)
+        {
+            const f32 lane0 = GroomAmbientDepth::ToVertexLane(codes[static_cast<i32>(first + i)]);
+            const f32 lane1 = GroomAmbientDepth::ToVertexLane(codes[static_cast<i32>(first + i + 1u)]);
+            const GroomStrandVertex* corner = vertices.data() + (segment * 4u);
+            ASSERT_EQ(std::bit_cast<u32>(corner[0].Coords.y), std::bit_cast<u32>(lane0)) << "segment " << segment;
+            ASSERT_EQ(std::bit_cast<u32>(corner[1].Coords.y), std::bit_cast<u32>(lane0)) << "segment " << segment;
+            ASSERT_EQ(std::bit_cast<u32>(corner[2].Coords.y), std::bit_cast<u32>(lane1)) << "segment " << segment;
+            ASSERT_EQ(std::bit_cast<u32>(corner[3].Coords.y), std::bit_cast<u32>(lane1)) << "segment " << segment;
+            // The lane is the code, exactly: a float holds a u16.
+            ASSERT_EQ(static_cast<u16>(corner[0].Coords.y), codes[static_cast<i32>(first + i)]);
+        }
+    }
+}
+
+TEST(GroomAmbientDepth, TheCodesFollowTheirCurvesThroughCanonicalisation)
+{
+    // Two interleaved groups, not yet sorted: the cook's reorder moves every
+    // curve, and a depth left behind would hand each strand a neighbour's sky.
+    LawnSettings lawn;
+    lawn.Side = 16;
+    lawn.GroupCount = 2;
+    lawn.Canonical = false;
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+    ASSERT_FALSE(std::is_sorted(groom->GetCurveGroupIds().begin(), groom->GetCurveGroupIds().end()));
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason)) << reason;
+
+    // Each curve's codes, keyed by its root (unique on the lawn).
+    struct Before
+    {
+        std::array<u32, 3> Root;
+        std::vector<u16> Codes;
+    };
+    const auto rootBits = [](const glm::vec3& root)
+    {
+        return std::array<u32, 3>{ std::bit_cast<u32>(root.x), std::bit_cast<u32>(root.y), std::bit_cast<u32>(root.z) };
+    };
+    std::vector<Before> before;
+    for (u32 curve = 0; curve < groom->GetCurveCount(); ++curve)
+    {
+        const u32 first = groom->GetCurveFirstPoint(curve);
+        const u16* codes = groom->GetPointAmbientDepth().GetData() + first;
+        before.push_back({ rootBits(groom->GetPoints()[first]), { codes, codes + groom->GetCurvePointCount(curve) } });
+    }
+
+    ASSERT_TRUE(GroomCooker::Canonicalize(*groom, reason)) << reason;
+    ASSERT_TRUE(std::is_sorted(groom->GetCurveGroupIds().begin(), groom->GetCurveGroupIds().end()));
+    ASSERT_EQ(static_cast<u32>(groom->GetPointAmbientDepth().Num()), groom->GetPointCount());
+    u32 moved = 0;
+    for (u32 curve = 0; curve < groom->GetCurveCount(); ++curve)
+    {
+        const u32 first = groom->GetCurveFirstPoint(curve);
+        const std::array<u32, 3> root = rootBits(groom->GetPoints()[first]);
+        const auto match = std::find_if(before.begin(), before.end(), [&](const Before& b)
+                                        { return b.Root == root; });
+        ASSERT_NE(match, before.end());
+        moved += static_cast<u32>(match - before.begin()) != curve ? 1u : 0u;
+        const u16* codes = groom->GetPointAmbientDepth().GetData() + first;
+        ASSERT_TRUE(std::equal(match->Codes.begin(), match->Codes.end(), codes)) << "curve " << curve;
+    }
+    EXPECT_GT(moved, 0u) << "the reorder moved nothing; this case tested no permutation";
+}
+
+TEST(GroomAmbientDepth, TheCookedFileCarriesTheDepthOfTheGroomAndOfItsCards)
+{
+    LawnSettings lawn;
+    lawn.Side = 20;
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+
+    // Nothing cooked: the file holds the "not cooked" code and reads back empty.
+    {
+        std::vector<u8> bytes;
+        ASSERT_TRUE(GroomCooker::CookToBytes(*groom, bytes, reason)) << reason;
+        Ref<GroomAsset> reloaded;
+        ASSERT_TRUE(GroomSerializer::DecodeFromBytes(bytes.data(), bytes.size(), reloaded, reason)) << reason;
+        EXPECT_TRUE(reloaded->GetPointAmbientDepth().IsEmpty());
+    }
+
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason)) << reason;
+    GroomCardSettings cards;
+    cards.CellSize = 0.1f;
+    GroomLodLevel level;
+    ASSERT_TRUE(GroomLodBuilder::BuildCardLevel(*groom, cards, level, reason)) << reason;
+    ASSERT_TRUE(GroomLodBuilder::AttachLodLevels(*groom, { level }, reason)) << reason;
+
+    std::vector<u8> bytes;
+    ASSERT_TRUE(GroomCooker::CookToBytes(*groom, bytes, reason)) << reason;
+    Ref<GroomAsset> reloaded;
+    ASSERT_TRUE(GroomSerializer::DecodeFromBytes(bytes.data(), bytes.size(), reloaded, reason)) << reason;
+    ASSERT_TRUE(reloaded);
+
+    const TArray<u16>& before = groom->GetPointAmbientDepth();
+    const TArray<u16>& after = reloaded->GetPointAmbientDepth();
+    ASSERT_EQ(before.Num(), after.Num());
+    EXPECT_TRUE(std::equal(before.GetData(), before.GetData() + before.Num(), after.GetData()));
+    const GroomLodLevel* cardLevel = reloaded->FindLodLevel(GroomRepresentation::Card);
+    ASSERT_NE(cardLevel, nullptr);
+    EXPECT_FALSE(cardLevel->PointAmbientDepth.IsEmpty());
+    EXPECT_TRUE(*cardLevel == level) << "the level's ambient depth did not survive the cook";
+
+    // The resident readout counts it: two bytes a point, base and level.
+    Ref<GroomAsset> bare = MakeLawn(lawn, reason);
+    ASSERT_TRUE(bare) << reason;
+    GroomLodLevel bareLevel;
+    ASSERT_TRUE(GroomLodBuilder::BuildCardLevel(*bare, cards, bareLevel, reason)) << reason;
+    ASSERT_TRUE(GroomLodBuilder::AttachLodLevels(*bare, { bareLevel }, reason)) << reason;
+    EXPECT_EQ(groom->GetCpuMemoryBytes() - bare->GetCpuMemoryBytes(),
+              (static_cast<u64>(groom->GetPointCount()) + level.Points.size()) * sizeof(u16));
+}

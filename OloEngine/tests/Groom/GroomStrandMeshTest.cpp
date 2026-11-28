@@ -188,11 +188,13 @@ TEST(GroomStrandMesh, AllFourCornersCarryTheSameTangentSoTheQuadIsNotABowtie)
     EXPECT_FLOAT_EQ(vertices[1].Side, 1.0f);
     EXPECT_FLOAT_EQ(vertices[2].Side, 1.0f);
     EXPECT_FLOAT_EQ(vertices[3].Side, -1.0f);
-    // Coords.y is the geometric side and must agree with Side, or the fragment
-    // shader's across-ribbon coordinate runs the other way from the geometry.
+    // Coords.y is the point's cooked ambient depth (#1815), and this groom
+    // cooked none: the lane reads 0, "not cooked", at every corner. (It was a
+    // copy of Side that no shader read.) GroomAmbientDepthTest holds the cooked
+    // lane.
     for (sizet i = 0; i < vertices.size(); ++i)
     {
-        EXPECT_FLOAT_EQ(vertices[i].Coords.y, vertices[i].Side) << "corner " << i;
+        EXPECT_EQ(std::bit_cast<u32>(vertices[i].Coords.y), 0u) << "corner " << i;
     }
 }
 

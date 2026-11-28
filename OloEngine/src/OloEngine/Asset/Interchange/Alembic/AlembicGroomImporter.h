@@ -179,7 +179,9 @@ namespace OloEngine
         // 5: issue #1560 visits objects in name order rather than archive
         // order, so an archive whose objects are not already name-sorted cooks
         // to a different group and curve order.
-        static constexpr u32 kImporterVersion = 5;
+        // 6: issue #1815 cooks each point's ambient depth, on the base curves
+        // and on the card level, so an unchanged input now carries both.
+        static constexpr u32 kImporterVersion = 6;
 
         // The width substituted when a prim carries no `widths` param, in
         // source units. 0.1 mm — a human hair is 0.06-0.1 mm, so this is a
