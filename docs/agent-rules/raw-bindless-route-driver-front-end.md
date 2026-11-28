@@ -82,7 +82,9 @@ info log and `GL_UNIFORM_BLOCK_REFERENCED_BY_FRAGMENT_SHADER` counts answers bot
 seconds. Feed it the `.bindless.failed.glsl` dump from `%LOCALAPPDATA%\OloEngine\ShaderCache\opengl\`
 (the exact text the driver saw; written for a failed compile, and since #1814 for every stage of
 a failed link too, because NVIDIA reports link errors against a stage's line), or a flattened
-stage with the route's two-line prologue (`#extension GL_ARB_bindless_texture : require`,
-`#define OLO_BINDLESS 1`) inserted after `#version`. A vertex stage also needs the route's two
+stage with the route's three-line prologue (`#extension GL_ARB_bindless_texture : require`,
+`#define OLO_BINDLESS 1`, `#define OLO_RAW_BINDLESS_ROUTE 1`) inserted after `#version`. Leave out
+the third line and `PBRClosureV2Energy.glsl` declares its tables as mutable globals, which
+reproduces the C5041 the route no longer has. A vertex stage also needs the route's two
 builtin substitutions, `gl_InstanceIndex` → `gl_InstanceID` and `gl_VertexIndex` → `gl_VertexID`,
 or it fails to compile with C7531 before the link is reached.
