@@ -21,6 +21,13 @@
 // the full frame had it. Those cells need --olo-rhi=vulkan and hardware ray
 // queries, and fail unless every requested tier reports itself active.
 //
+// A green virtual-geometry sphere (issue #1822) sits beside the cubes. It
+// draws only on Deferred, through VirtualGeometryPass's own raster chain, and
+// is measured there like the cubes. A second test checks the cluster cut: the
+// cull sizes its projected error and its hardware/software split by the
+// pixels it draws, so the cut at scale 0.5 with a 1 px threshold must equal
+// the native cut at 2 px, cluster for cluster.
+//
 // Evidence: OloEditor/assets/tests/visual/DynamicRenderScale_<Backend>_<Path>_Scale<NN>.png,
 // the rendered corner, top row first. Runs in the Vulkan process too
 // (RunsInVulkanProcess), so each cell has a GL and a Vulkan artefact.
@@ -31,6 +38,12 @@
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
+#include "TestTempDir.h"
+#include "Rendering/VirtualMeshFixtures.h"
+
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Project/Project.h"
 
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Framebuffer.h"
@@ -43,6 +56,7 @@
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
+#include "OloEngine/Renderer/VirtualGeometry/VirtualMeshRegistry.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Utils/PlatformUtils.h"
@@ -54,6 +68,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -110,6 +125,12 @@ namespace OloEngine::Tests
         [[nodiscard]] bool IsBlue(const u8* p)
         {
             return p[2] > 70 && p[2] > 2 * p[0] && p[2] > p[1] + 30;
+        }
+        // The virtual sphere. The warm pool fails it on red, the grey floor on
+        // the margins.
+        [[nodiscard]] bool IsGreen(const u8* p)
+        {
+            return p[1] > 70 && p[1] > 2 * p[0] && p[1] > p[2] + 30;
         }
         // The point light's warm pool on the grey floor, (198, 176, 133) at its
         // centre: bright, warm, green close to red. The red cube fails the
@@ -186,6 +207,30 @@ namespace OloEngine::Tests
           private:
             f32 m_Saved;
         };
+
+        // AssetManager::AddMemoryOnlyAsset needs an active project; mount a
+        // throwaway one, as VirtualGeometryVisualEvidenceTest does.
+        void EnsureAssetProject()
+        {
+            if (Project::GetActive() && Project::HasAssetManager())
+                return;
+            std::error_code ec;
+            const fs::path projectDir = TempDir("project");
+            fs::create_directories(projectDir / "Assets", ec);
+            ASSERT_FALSE(ec) << "failed to create temp project dir";
+            {
+                std::ofstream proj(projectDir / "Evidence.oloproj");
+                proj << "Project:\n"
+                        "  Name: DynamicRenderScaleEvidence\n"
+                        "  StartScene: \"\"\n"
+                        "  AssetDirectory: \"Assets\"\n"
+                        "  ScriptModulePath: \"\"\n";
+            }
+            ASSERT_TRUE(Project::Load(projectDir / "Evidence.oloproj"));
+            auto assetManager = Ref<EditorAssetManager>::Create();
+            assetManager->Initialize(false);
+            Project::SetAssetManager(assetManager);
+        }
     } // namespace
 
     class DynamicRenderScaleEvidenceTest : public RendererAttachedTest, public ::testing::WithParamInterface<ScaleCase>
@@ -198,6 +243,8 @@ namespace OloEngine::Tests
 
         void BuildScene() override
         {
+            EnsureAssetProject();
+            ASSERT_FALSE(HasFatalFailure());
             EnableRendering(kWidth, kHeight);
             Scene& scene = GetScene();
             scene.SetLightGizmosVisible(false);
@@ -226,6 +273,24 @@ namespace OloEngine::Tests
             // off-centre subject a long way.
             addMesh("RedCube", { -2.6f, 0.0f, -1.2f }, glm::vec3(1.0f), { 0.85f, 0.05f, 0.04f });
             addMesh("BlueCube", { 2.4f, 0.0f, 1.3f }, glm::vec3(1.0f), { 0.04f, 0.10f, 0.90f });
+
+            {
+                // Front-left, clear of both cubes and the pool. Dense enough
+                // (20,480 triangles) that a 1 px and a 2 px error threshold cut
+                // its cluster DAG differently at this distance.
+                const AssetHandle handle = AssetManager::AddMemoryOnlyAsset(VirtualMeshFixtures::MakeIcosphereMesh(5));
+                m_VirtualSphere = scene.CreateEntity("VirtualSphere");
+                auto& tc = m_VirtualSphere.GetComponent<TransformComponent>();
+                tc.Translation = { -2.3f, 0.1f, 2.1f };
+                tc.Scale = glm::vec3(0.6f);
+                auto& vm = m_VirtualSphere.AddComponent<VirtualMeshComponent>();
+                vm.m_MeshSource = handle;
+                vm.m_ErrorThresholdPixels = 1.0f;
+                auto& mat = m_VirtualSphere.AddComponent<MaterialComponent>();
+                mat.m_Material.SetBaseColorFactor(glm::vec4(0.05f, 0.75f, 0.10f, 1.0f));
+                mat.m_Material.SetMetallicFactor(0.0f);
+                mat.m_Material.SetRoughnessFactor(0.9f);
+            }
 
             {
                 Entity sun = scene.CreateEntity("Sun");
@@ -336,6 +401,15 @@ namespace OloEngine::Tests
             }
         }
 
+        // Virtual geometry draws only on Deferred (Scene's VirtualMeshComponent
+        // loop never runs off it), so only those cells measure the sphere.
+        [[nodiscard]] static bool DrawsVirtualGeometry()
+        {
+            return GetParam().Path == RenderingPath::Deferred;
+        }
+
+        Entity m_VirtualSphere;
+
         static void Save(const std::string& cell, const Frame& f)
         {
             const fs::path dir = fs::path("assets") / "tests" / "visual";
@@ -420,12 +494,22 @@ namespace OloEngine::Tests
         const Blob nativeRed = Measure(native, IsRed);
         const Blob nativeBlue = Measure(native, IsBlue);
         const Blob nativePool = Measure(native, IsWarmPool);
+        const Blob nativeGreen = Measure(native, IsGreen);
         std::cout << "[DynamicRenderScale] " << cellBase << "_Scale100: red " << nativeRed.Count << "px@(" << nativeRed.X
                   << "," << nativeRed.Y << "), blue " << nativeBlue.Count << "px@(" << nativeBlue.X << "," << nativeBlue.Y
-                  << "), pool " << nativePool.Count << "px@(" << nativePool.X << "," << nativePool.Y << ")\n";
+                  << "), pool " << nativePool.Count << "px@(" << nativePool.X << "," << nativePool.Y << "), virtual "
+                  << nativeGreen.Count << "px@(" << nativeGreen.X << "," << nativeGreen.Y << ")\n";
         ASSERT_GE(nativeRed.Count, kPixelFloor) << "native red cube";
         ASSERT_GE(nativeBlue.Count, kPixelFloor) << "native blue cube";
         ASSERT_GE(nativePool.Count, kPixelFloor) << "native point-light pool";
+        if (DrawsVirtualGeometry())
+        {
+            ASSERT_GE(nativeGreen.Count, kPixelFloor) << "native virtual sphere";
+        }
+        else
+        {
+            EXPECT_EQ(nativeGreen.Count, 0u) << "a virtual mesh drew off Deferred";
+        }
 
         for (const f32 s : { 0.75f, 0.5f })
         {
@@ -442,14 +526,85 @@ namespace OloEngine::Tests
             const Blob red = Measure(got, IsRed);
             const Blob blue = Measure(got, IsBlue);
             const Blob pool = Measure(got, IsWarmPool);
+            const Blob green = Measure(got, IsGreen);
             std::cout << "[DynamicRenderScale] " << cell << " (" << got.Width << "x" << got.Height << "): red "
                       << red.Count << "px@(" << red.X << "," << red.Y << "), blue " << blue.Count << "px@(" << blue.X
-                      << "," << blue.Y << "), pool " << pool.Count << "px@(" << pool.X << "," << pool.Y << ")\n";
+                      << "," << blue.Y << "), pool " << pool.Count << "px@(" << pool.X << "," << pool.Y << "), virtual "
+                      << green.Count << "px@(" << green.X << "," << green.Y << ")\n";
             const f64 scale = static_cast<f64>(got.Width) / static_cast<f64>(kWidth);
             EXPECT_EQ(CompareScaled("red cube", nativeRed, red, scale), "");
             EXPECT_EQ(CompareScaled("blue cube", nativeBlue, blue, scale), "");
             EXPECT_EQ(CompareScaled("point-light pool", nativePool, pool, scale), "");
+            if (DrawsVirtualGeometry())
+                EXPECT_EQ(CompareScaled("virtual sphere", nativeGreen, green, scale), "");
         }
+    }
+
+    // The cluster cut under the scale (issue #1822). The cull's projected
+    // error and its hardware/software split are pixel measures, and at scale s
+    // the frame has s times the pixels per axis, so a threshold t at scale s
+    // selects exactly what t / s selects natively. 0.5 and 2.0 are exact in
+    // binary, so the comparisons inside the cull are bit-identical and the
+    // counts must match exactly. The native 1 px cut must differ from the
+    // native 2 px cut, or the equality would hold for a cull that ignored the
+    // scale.
+    TEST_P(DynamicRenderScaleEvidenceTest, VirtualGeometryCutsItsClustersForTheRenderedPixels)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const ScaleCase& param = GetParam();
+        if (param.Path != RenderingPath::Deferred || param.DeferredSamples != 1u || param.Hybrid())
+            GTEST_SKIP() << "The cut is measured once, in the plain Deferred cell";
+
+        auto& settings = Renderer3D::GetRendererSettings();
+        settings.Path = RenderingPath::Deferred;
+        settings.Deferred.MSAASampleCount = 1u;
+        Renderer3D::ApplyRendererSettings();
+
+        auto& registry = VirtualMeshRegistry::Get();
+        struct ScopedRaster
+        {
+            explicit ScopedRaster(VirtualMeshRegistry& r)
+                : Registry(r), Mode(r.GetSwRasterMode()), Threshold(r.GetSwRasterThresholdPixels())
+            {
+            }
+            VirtualMeshRegistry& Registry;
+            VirtualSwRasterMode Mode;
+            f32 Threshold;
+            ~ScopedRaster()
+            {
+                Registry.SetSwRasterMode(Mode);
+                Registry.SetSwRasterThresholdPixels(Threshold);
+            }
+            ScopedRaster(const ScopedRaster&) = delete;
+            ScopedRaster& operator=(const ScopedRaster&) = delete;
+        } const scopedRaster(registry);
+        registry.SetSwRasterMode(VirtualSwRasterMode::Auto);
+        const f32 swThreshold = scopedRaster.Threshold > 0.0f ? scopedRaster.Threshold : 32.0f;
+
+        const auto cutAt = [&](f32 scale, f32 errorPixels, f32 swPixels)
+        {
+            const ScopedRenderScale scoped(scale);
+            m_VirtualSphere.GetComponent<VirtualMeshComponent>().m_ErrorThresholdPixels = errorPixels;
+            registry.SetSwRasterThresholdPixels(swPixels);
+            RunEditorFrames(Camera(), kSettleFrames + 3u);
+            const VirtualCullStats stats = registry.ReadFrameCullStats();
+            std::cout << "[DynamicRenderScale] virtual cut at scale " << scale << ", error " << errorPixels
+                      << " px, sw " << swPixels << " px: selected " << stats.CutSelected << ", hardware "
+                      << stats.HardwareDraws << ", software " << stats.SoftwareRasterized << "\n";
+            return stats;
+        };
+
+        const VirtualCullStats scaled = cutAt(0.5f, 1.0f, swThreshold);
+        const VirtualCullStats nativeEquivalent = cutAt(1.0f, 2.0f, swThreshold * 2.0f);
+        const VirtualCullStats nativeSame = cutAt(1.0f, 1.0f, swThreshold);
+
+        ASSERT_GT(nativeEquivalent.CutSelected, 0u) << "the sphere selected no clusters";
+        ASSERT_NE(nativeSame.CutSelected, nativeEquivalent.CutSelected)
+            << "the 1 px and 2 px cuts agree natively, so this pose cannot tell a scaled cull from an unscaled one";
+        EXPECT_EQ(scaled.CutSelected, nativeEquivalent.CutSelected) << "the LOD cut ignored the render scale";
+        EXPECT_EQ(scaled.HardwareDraws, nativeEquivalent.HardwareDraws) << "the hardware/software split ignored it";
+        EXPECT_EQ(scaled.SoftwareRasterized, nativeEquivalent.SoftwareRasterized)
+            << "the hardware/software split ignored it";
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, DynamicRenderScaleEvidenceTest,
