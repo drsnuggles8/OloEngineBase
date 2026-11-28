@@ -21,6 +21,13 @@ namespace OloEngine
         RenderGraphNode::Setup(builder, board);
         m_ReadsForwardAO = false;
 
+        // Draw declarations (#1669): the Foliage stream's submitted programs
+        // (instances and impostors) into the scene target. Ahead of the work
+        // check, so a scene's first foliage layer finds its targets known
+        // (see ForwardOverlayRenderPass).
+        if (board.Scene.SceneColor.IsValid())
+            builder.DeclareContentDraws(board.Scene.SceneColor, DrawContentLane::Foliage);
+
         if (!HasSubmittedCommands())
             return;
 
@@ -39,12 +46,9 @@ namespace OloEngine
             SetPrimaryInputFramebufferHandle(board.Scene.SceneColor);
             [[maybe_unused]] const auto sceneColorRead = builder.Read(board.Scene.SceneColor, RGReadUsage::RenderTargetRead);
             constexpr std::string_view foliageVersionTag = "FoliagePass";
-            const auto sceneColorNew =
+            [[maybe_unused]] const auto sceneColorNew =
                 builder.WriteNewVersion(board.Scene.SceneColor, RGWriteUsage::RenderTarget, foliageVersionTag);
             builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
-            // Draw declarations (#1669): the Foliage stream's submitted
-            // programs (instances and impostors) into the scene target.
-            builder.DeclareContentDraws(sceneColorNew, DrawContentLane::Foliage);
         }
         // Nothing to re-export: on the forward paths SceneDepth and Velocity are
         // views of SceneColor (issue #1332), so the write above is what puts

@@ -799,6 +799,38 @@ namespace OloEngine::Tests
                              [](const ::testing::TestParamInfo<RenderingPath>& info)
                              { return std::string(PathName(info.param)); });
 
+    // The content the cases above and below add, drawn on BOTH backends: a
+    // mesh component whose second submesh is shaded by a compiled shader graph.
+    // The other cases measure pipelines, which only Vulkan has; this one says
+    // the material they measure is a material that renders.
+    TEST_P(PipelineDeclarationNewContent, AShaderGraphMaterialIsDrawnOnEveryBackend)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const std::string name = PathName(GetParam());
+        Configure(GetParam(), /*vsm=*/false);
+        RunFrames(kSettleFrames);
+        std::vector<u8> before;
+        ASSERT_NO_FATAL_FAILURE(Capture(before));
+
+        const Ref<Shader> shader = CompileNewShader("ShaderGraph_CoverageDrawn_" + name, NextNewEmissive());
+        ASSERT_TRUE(shader) << "the shader graph did not compile to a shader";
+        AddNewcomer(shader);
+        RunFrames(kSettleFrames);
+        std::vector<u8> after;
+        ASSERT_NO_FATAL_FAILURE(Capture(after));
+        WriteEvidence("ShaderGraphMaterial_" + name, after);
+        const Rgb newPart = ProbeAt(after, TopFaceX(kNewPartX));
+        std::printf("[pipeline-declarations] %s shader-graph submesh: rgb %.0f %.0f %.0f (was %.0f %.0f %.0f)\n",
+                    name.c_str(),
+                    newPart.R, newPart.G, newPart.B, ProbeAt(before, TopFaceX(kNewPartX)).R,
+                    ProbeAt(before, TopFaceX(kNewPartX)).G, ProbeAt(before, TopFaceX(kNewPartX)).B);
+        EXPECT_GT(Distance(newPart, ProbeAt(before, TopFaceX(kNewPartX))), kChangedLevels)
+            << name << ": the submesh shaded by the shader graph is not in the frame";
+        EXPECT_GT(Distance(ProbeAt(after, TopFaceX(kStandardPartX)), ProbeAt(before, TopFaceX(kStandardPartX))),
+                  kChangedLevels)
+            << name << ": the submesh shaded by the standard material is not in the frame";
+    }
+
     // -------------------------------------------------------------------------
     // #1669, acceptance 2: a pass that draws without declaring fails a test
     // -------------------------------------------------------------------------
@@ -819,9 +851,16 @@ namespace OloEngine::Tests
         RunFrames(kSettleFrames);
         const u64 undeclaredBefore = PipelineDeclarationCheck::UndeclaredDrawCount();
 
-        // "ScenePass" and "ScenePrepassPass" replay one bucket into one target.
-        RGBuilder::SuppressDrawDeclarationsOfPassForTesting("SceneP");
+        // Every pass that declares the Geometry stream into targets of the
+        // scene target's formats: the scene pass and its prepass node (one
+        // bucket, one target) and the planar reflection (its own target, the
+        // same attachment formats, so the same pipeline key).
+        RGBuilder::SuppressDrawDeclarationsOfPassForTesting("SceneP;PlanarReflection");
         Renderer3D::RequestRenderGraphRebuild();
+        // A frame under the fault before the content arrives: a submission is
+        // requested against the declarations published by the frame BEFORE
+        // it, so the forgetful graph has to be the published one.
+        RunFrames(2);
         const std::string undeclaredName = "ShaderGraph_CoverageUndeclared";
         const Ref<Shader> undeclared = CompileNewShader(undeclaredName, NextNewEmissive());
         ASSERT_TRUE(undeclared) << "the shader graph did not compile to a shader";

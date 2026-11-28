@@ -469,15 +469,17 @@ namespace OloEngine
             return m_DeclaredDraws;
         }
 
-        // A fault for tests, never a behaviour: while a prefix is set, the
-        // DeclareDraw / DeclareContentDraws calls of every pass whose name
-        // starts with it record nothing, which is a pass that draws without
-        // declaring. A prefix, because one pass's draws can be split across two
-        // graph nodes that share its target ("ScenePass" and its prepass). It
-        // is the negative control of the enforcement (PipelineDeclarationCheck
-        // must then fail the test). Empty clears it. Takes effect at the next
-        // frame-graph compile.
-        static void SuppressDrawDeclarationsOfPassForTesting(std::string_view passNamePrefix);
+        // A fault for tests, never a behaviour: while set, the DeclareDraw /
+        // DeclareContentDraws calls of every pass whose name starts with one of
+        // these ';'-separated prefixes record nothing, which is a pass that
+        // draws without declaring. Several, because a pipeline key names
+        // targets and not a pass: two passes that draw the same shader into
+        // targets of the same formats declare ONE key, and the draw is
+        // undeclared only when every one of them forgot. It is the negative
+        // control of the enforcement (PipelineDeclarationCheck must then fail
+        // the test). Empty clears it. Takes effect at the next frame-graph
+        // compile.
+        static void SuppressDrawDeclarationsOfPassForTesting(std::string_view passNamePrefixes);
 
         // -------------------------------------------------------------------
         // Blackboard access

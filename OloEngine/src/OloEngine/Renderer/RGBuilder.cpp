@@ -44,20 +44,37 @@ namespace OloEngine
         }
     } // namespace
 
-    void RGBuilder::SuppressDrawDeclarationsOfPassForTesting(const std::string_view passNamePrefix)
+    void RGBuilder::SuppressDrawDeclarationsOfPassForTesting(const std::string_view passNamePrefixes)
     {
-        SuppressedDeclarationPass() = passNamePrefix;
+        SuppressedDeclarationPass() = passNamePrefixes;
     }
+
+    namespace
+    {
+        // Whether `passName` starts with one of the ';'-separated prefixes.
+        [[nodiscard]] bool DeclarationsSuppressedFor(const std::string_view passName)
+        {
+            std::string_view rest = SuppressedDeclarationPass();
+            while (!rest.empty())
+            {
+                const sizet end = rest.find(';');
+                const std::string_view prefix = rest.substr(0, end);
+                if (!prefix.empty() && passName.starts_with(prefix))
+                    return true;
+                if (end == std::string_view::npos)
+                    break;
+                rest.remove_prefix(end + 1);
+            }
+            return false;
+        }
+    } // namespace
 
     void RGBuilder::DeclareDraw(const DrawTargetSignature& targets, const Ref<Shader>& shader, const DrawOptions& options)
     {
         if (!shader)
             return;
-        if (const std::string& suppressed = SuppressedDeclarationPass();
-            !suppressed.empty() && m_CurrentPassName.ToView().starts_with(suppressed))
-        {
+        if (DeclarationsSuppressedFor(m_CurrentPassName.ToView()))
             return;
-        }
         PipelineDrawDeclaration draw;
         draw.Pass = m_CurrentPassName;
         draw.Program = shader;
@@ -79,11 +96,8 @@ namespace OloEngine
     {
         if (lanes == DrawContentLane::None)
             return;
-        if (const std::string& suppressed = SuppressedDeclarationPass();
-            !suppressed.empty() && m_CurrentPassName.ToView().starts_with(suppressed))
-        {
+        if (DeclarationsSuppressedFor(m_CurrentPassName.ToView()))
             return;
-        }
         PipelineDrawDeclaration draw;
         draw.Pass = m_CurrentPassName;
         draw.Lane = lanes;

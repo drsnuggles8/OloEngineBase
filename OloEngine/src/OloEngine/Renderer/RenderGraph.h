@@ -1633,6 +1633,7 @@ namespace OloEngine
         // BuildFrameGraph() and Execute().
         [[nodiscard]] bool IsPassReachable(std::string_view passName) const;
 
+      public:
         // --- Draw declarations (issue #1669, PipelineDrawDeclaration.h) ------
         // The specification a draw into this framebuffer resource sees: for an
         // imported framebuffer the object's own, for a graph-owned one the
@@ -1644,13 +1645,15 @@ namespace OloEngine
         [[nodiscard]] std::optional<FramebufferSpecification> DescribeFramebuffer(RGFramebufferHandle handle) const;
         [[nodiscard]] static FramebufferSpecification BuildFramebufferSpecification(const RGResourceDesc& desc,
                                                                                     std::string_view resourceName = {});
-        // Appends every draw the REACHABLE passes of the last BuildFrameGraph
-        // declared, in execution order. A culled pass contributes nothing.
+        // Appends every draw the passes of the last BuildFrameGraph declared,
+        // in execution order. A pass culled for lack of work is included: it
+        // declares what it will draw once work arrives.
         void CollectDeclaredDraws(TArray<PipelineDrawDeclaration>& out) const;
         // One pass's declared draws from the last build, or null. Test and
         // debug introspection.
         [[nodiscard]] const TArray64<PipelineDrawDeclaration>* GetDeclaredPassDraws(std::string_view passName) const;
 
+      private:
         [[nodiscard]] bool IsHistoryTextureResource(std::string_view resourceName) const;
         [[nodiscard]] bool IsImportedResource(std::string_view resourceName) const;
         [[nodiscard]] bool IsTransientResource(std::string_view resourceName) const;

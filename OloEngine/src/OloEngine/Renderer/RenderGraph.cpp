@@ -5507,12 +5507,14 @@ namespace OloEngine
     void RenderGraph::CollectDeclaredDraws(TArray<PipelineDrawDeclaration>& out) const
     {
         // Execution order, so the list (and its hash) is a function of the
-        // compiled plan and not of a map's iteration order. A culled pass
-        // draws nothing this frame and declares nothing.
+        // compiled plan and not of a map's iteration order. A pass culled this
+        // frame is INCLUDED: a pass with no work yet (no decal, no particle,
+        // nothing rerouted to the overlay) is culled until its first work
+        // arrives, and its pipelines are requested before that only if what
+        // it would draw is already known. The skip gate (#1651) also reads a
+        // lane's targets from here, in the frame BEFORE the lane's pass runs.
         for (const FString& passName : m_ExecutionOrder)
         {
-            if (!IsPassReachable(passName.ToView()))
-                continue;
             const auto it = m_PassDrawDeclarations.find(passName);
             if (it == m_PassDrawDeclarations.end())
                 continue;
