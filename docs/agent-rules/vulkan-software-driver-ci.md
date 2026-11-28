@@ -106,7 +106,7 @@ reason the job is worth its minutes:
 terrain-shadow suites joined it (#1724) they took ~65 of the step's 90 minutes (DriftEveryIslandPaths
 21, TerrainShadowFromChunks 15, DriftIslandPaths 14, TerrainShadowUntessellated 9; PR #1761's run)
 and the job hit GitHub's 6-hour limit with cases unrun. They moved to the hardware-only ctest entry
-`OloEngine-Tests_VulkanSceneHeavy`, beside `OloEngine-Tests_VulkanPipelineSeed`. Before adding a
+`OloEngine-Tests_VulkanSceneHeavy`, beside `OloEngine-Tests_VulkanPipelineColdSession`. Before adding a
 scene suite to the filter, time it on lavapipe; a suite measured in minutes goes to that entry.
 
 The single-view foliage stress test also runs there. It captures two six-frame sequences per

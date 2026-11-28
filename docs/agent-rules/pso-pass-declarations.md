@@ -34,11 +34,12 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
    and content it exercises. When it names a pass, add the declaration; do not widen a
    `ScopedExpectUndeclaredDraws`, which exists for the negative control alone.
 5. **Publish a configuration's declarations before the frame drawn under it.**
-   `Renderer3D::ApplyRendererSettings` compiles the frame graph for the new settings
-   (`RenderPipeline::PredeclareDraws`) and publishes its declarations at once, so the workers start on
-   a switched path, MSAA mode or upscaler before the first frame that needs them. A settings writer
-   that skips `ApplyRendererSettings` still gets its pipelines requested, at the first frame's
-   compile, with no lead time.
+   `Renderer3D::ApplyRendererSettings` and the frame graph's first resize compile the graph for the
+   settings in force (`RenderPipeline::PredeclareDraws`) and publish its declarations at once, so
+   the workers start on a switched path, MSAA mode or upscaler before the first frame that needs
+   them. A settings writer that skips `ApplyRendererSettings` still gets its pipelines requested,
+   at the first frame's compile, with no lead time. A request and its draw in the same frame is
+   counted `tooLateQueued`: declared, but created by the draw.
 6. **Tag a pass-owned shader that a mesh component is drawn with elsewhere.** The shadow caster
    programs and the depth-prepass twins are declared with `DrawOptions::Content` (`StaticMesh`,
    `SkinnedMesh`), which is how the gate of rule 7 knows a mesh waits for them too.
@@ -65,6 +66,25 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
     pipeline key is derived from shader content, so a second shader object with the same source is
     already created: give each case its own source (`PipelineDeclarationCoverageTest` compiles a
     shader graph with a per-case constant).
+11. **Declare a stream pass's lane ahead of its work check.** A pass with nothing submitted to it
+    is culled, and until this rule its lane's targets were unknown until the frame its first work
+    arrived in. The declarations of a culled pass are published too, so the first decal, water
+    surface or overlay reroute is requested from targets already known, and the gate of rule 7 can
+    read them a frame early. On Deferred a rerouted mesh was otherwise drawn in its first frame
+    instead of waiting.
+12. **A system that draws outside the frame graph declares its draws in
+    `Renderer3D::AppendBakeDeclarations`.** The environment bakes and the impostor bake draw into
+    framebuffers they build from a fixed attachment list; the declaration reads the same list
+    (`IBLPrecompute::CubemapBakeAttachments`, `ImpostorBaker::BakeAttachments`), never a copy. The
+    listener of rule 4 judges only draws inside a pass, so an undeclared bake shows up as a
+    never-requested pipeline in `EnginePipelineColdSessionTest` and as a `never requested` line in
+    the log.
+13. **A pipeline key names targets, not a pass.** Two passes that draw one shader into targets of
+    the same formats declare one key, so a draw is undeclared only when every pass that could have
+    declared it did not. A negative control has to suppress all of them
+    (`RGBuilder::SuppressDrawDeclarationsOfPassForTesting` takes several prefixes), and it must
+    render a frame under the fault before the content arrives: a submission is requested against
+    the declarations published by the frame before it.
 
 ## Where it lives
 
@@ -78,4 +98,5 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
 - Tests: `PipelineDeclarationContractTest.cpp` (device-free), `PipelineDeclarationCheck.*` (the
   listener), `PipelineDeclarationCoverageTest.cpp` (cold start, configuration changes, new content,
   the negative control and the skip gate; its cold-restart cases run in the hardware-only ctest
-  entry `OloEngine-Tests_VulkanPipelineDeclarations`).
+  entry `OloEngine-Tests_VulkanPipelineDeclarations`), `EnginePipelineColdSessionTest.cpp` (the
+  Sandbox project's own scenes with no manifest).
