@@ -577,9 +577,9 @@ namespace OloEngine
 
         std::string m_Name;
 
-        std::vector<u32> m_CurveOffsets;  // CurveCount + 1 entries, non-decreasing
-        std::vector<glm::vec3> m_Points;  // PointCount
-        std::vector<f32> m_PointWidths;   // PointCount — diameters
+        std::vector<u32> m_CurveOffsets; // CurveCount + 1 entries, non-decreasing
+        std::vector<glm::vec3> m_Points; // PointCount
+        std::vector<f32> m_PointWidths;  // PointCount — diameters
         // PointCount, or empty: cooked by GroomLodBuilder::BakeAmbientDepth
         // (#1815), reordered with the points by GroomCooker::Canonicalize.
         TArray<u16> m_PointAmbientDepth;
