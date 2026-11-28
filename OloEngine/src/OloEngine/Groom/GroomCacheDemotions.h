@@ -22,6 +22,7 @@ namespace OloEngine
     // WHICH coats give way, from the bytes it measured, and Scene asks
     // IsDemoted when it picks the tier a frame later. The demoted coat's
     // strand entry then goes unused and the cache's own eviction frees it.
+    // One decision per physical frame: `tick` counts frames, not passes.
     //
     // ONLY FOR AN OVERAGE THAT STAYS. At a camera cut the cache passes its
     // budget for a few frames while coats hand over: a cross-fade draws both
@@ -35,10 +36,7 @@ namespace OloEngine
     //
     // NO THRASHING. A demotion is held for at least kMinHoldFrames, and is
     // released only one coat a frame, nearest first, when the cache has room
-    // for that coat's strand bytes plus a sixteenth of the budget. While a
-    // demoted coat's strand entry is still drawn (its cross-fade's outgoing
-    // tier), its bytes count as already given back, so the overage they hold
-    // for a few frames demotes nobody else.
+    // for that coat's strand bytes plus a sixteenth of the budget.
     class GroomCacheDemotions
     {
       public:
@@ -50,8 +48,9 @@ namespace OloEngine
         /// Frames a demoted coat may go undrawn before it is forgotten.
         static constexpr u64 kForgetFrames = 600;
 
-        /// One cache entry the frame drew, with the bytes freeing it would give
-        /// back: its own, and its share of a rest stream it draws with others.
+        /// One coat's draw of one cache entry this frame, with the bytes
+        /// freeing it would give back: its share of the entry (a coat shared by
+        /// several entities splits it) and of a rest stream it draws with others.
         struct Coat
         {
             i32 EntityID = -1;
@@ -59,8 +58,8 @@ namespace OloEngine
             u64 Bytes = 0;
             /// Drawn on the strand tier.
             bool StrandTier = false;
-            /// Drawn ONLY as a cross-fade's outgoing tier: its bytes leave when
-            /// the fade ends, whatever the budget does.
+            /// Drawn as a cross-fade's outgoing tier: it leaves when the fade
+            /// ends, whatever the budget does.
             bool Fading = false;
             /// It has a card level and opted into representation LOD.
             bool Demotable = false;
@@ -72,7 +71,8 @@ namespace OloEngine
             u32 Demoted = 0;        ///< coats demoted by this update
             u32 Released = 0;       ///< coats given their strand tier back
             u32 Undemotable = 0;    ///< strand-tier coats drawn that cannot be demoted
-            u64 PendingBytes = 0;   ///< fading tiers' and demoted coats' bytes still drawn
+            u32 Unobeyed = 0;       ///< demotions dropped: the coat still draws strands as its own tier
+            u64 PendingBytes = 0;   ///< fading tiers' bytes still drawn
             u64 TransientBytes = 0; ///< overage this frame that demoted nobody (pending, or not yet sustained)
             u64 UncoveredBytes = 0; ///< sustained overage no demotion could cover
         };
@@ -91,117 +91,94 @@ namespace OloEngine
             m_OverSinceTick = 0;
         }
 
-        /// A demoted coat drawn this frame (on cards), at `pixelSize`.
-        void Seen(i32 entityID, f32 pixelSize, u64 tick)
-        {
-            if (const auto it = m_Demoted.find(entityID); it != m_Demoted.end())
-            {
-                it->second.PixelSize = pixelSize;
-                it->second.SeenTick = tick;
-            }
-        }
-
         /// One frame's decision, after the cache's own eviction: `cacheBytes`
-        /// against `budgetBytes`, and the entries drawn this frame. `tick`
+        /// against `budgetBytes`, and the coats' draws this frame. `tick`
         /// counts frames and is never zero.
         Result Update(u64 cacheBytes, u64 budgetBytes, std::span<const Coat> drawn, u64 tick)
         {
             Result result;
+            // A demoted coat drawn this frame (its cards) is seen, at its size.
+            // One still drawing strands as its own tier a frame after its
+            // demotion was not demoted by its producer (representation LOD
+            // switched off, say): dropped and counted, never left holding
+            // the budget's accounting.
+            for (const Coat& coat : drawn)
+            {
+                const auto it = coat.EntityID >= 0 ? m_Demoted.find(coat.EntityID) : m_Demoted.end();
+                if (it == m_Demoted.end())
+                {
+                    continue;
+                }
+                if (coat.StrandTier && !coat.Fading && it->second.SinceTick < tick)
+                {
+                    m_Demoted.erase(it);
+                    ++result.Unobeyed;
+                    continue;
+                }
+                it->second.PixelSize = coat.Fading ? it->second.PixelSize : coat.PixelSize;
+                it->second.SeenTick = tick;
+            }
             std::erase_if(m_Demoted, [tick](const auto& item)
                           { return tick - item.second.SeenTick > kForgetFrames; });
 
             const u64 over = cacheBytes > budgetBytes ? cacheBytes - budgetBytes : 0u;
-            if (over > 0u)
+            if (over == 0u)
             {
-                TArray<const Coat*> candidates;
-                candidates.Reserve(static_cast<i32>(drawn.size()));
-                for (const Coat& coat : drawn)
-                {
-                    if (coat.Fading || (coat.StrandTier && IsDemoted(coat.EntityID)))
-                    {
-                        result.PendingBytes += coat.Bytes;
-                    }
-                    else if (!coat.StrandTier)
-                    {
-                        continue;
-                    }
-                    else if (coat.Demotable && coat.EntityID >= 0)
-                    {
-                        candidates.Add(&coat);
-                    }
-                    else
-                    {
-                        ++result.Undemotable;
-                    }
-                }
-                u64 need = over - std::min(over, result.PendingBytes);
-                if (need == 0u)
-                {
-                    m_OverSinceTick = 0;
-                    result.TransientBytes = over;
-                    return result;
-                }
-                if (m_OverSinceTick == 0u)
-                {
-                    m_OverSinceTick = tick;
-                }
-                if (tick - m_OverSinceTick + 1u < kSustainFrames)
-                {
-                    result.TransientBytes = over;
-                    return result;
-                }
-                // Farthest first: the smallest on screen. Ties by entity, so the
-                // choice does not depend on iteration order.
-                std::sort(candidates.GetData(), candidates.GetData() + candidates.Num(),
-                          [](const Coat* a, const Coat* b)
-                          {
-                              return a->PixelSize < b->PixelSize ||
-                                     (!(b->PixelSize < a->PixelSize) && a->EntityID < b->EntityID);
-                          });
-                for (const Coat* coat : candidates)
-                {
-                    if (need == 0u)
-                    {
-                        break;
-                    }
-                    if (m_Demoted.contains(coat->EntityID))
-                    {
-                        continue; // one coat's two strand-tier entries
-                    }
-                    m_Demoted.emplace(coat->EntityID, State{ coat->Bytes, coat->PixelSize, tick, tick });
-                    need -= std::min(need, std::max<u64>(coat->Bytes, 1u));
-                    ++result.Demoted;
-                }
-                result.UncoveredBytes = need;
-                // The demotions take effect next frame; the overage restarts its
-                // count from there rather than demoting again every frame.
                 m_OverSinceTick = 0;
+                Release(cacheBytes, budgetBytes, tick, result);
                 return result;
             }
-            m_OverSinceTick = 0;
 
-            // Within budget: give the nearest demoted coat drawn this frame its
-            // strand tier back, once it has held long enough and fits with room.
-            const State* best = nullptr;
-            i32 bestId = -1;
-            for (const auto& [id, state] : m_Demoted)
+            TArray<const Coat*> candidates;
+            candidates.Reserve(static_cast<i32>(drawn.size()));
+            for (const Coat& coat : drawn)
             {
-                if (state.SeenTick != tick || tick - state.SinceTick < kMinHoldFrames)
+                if (coat.Fading)
                 {
-                    continue;
+                    result.PendingBytes += coat.Bytes;
                 }
-                if (best == nullptr || state.PixelSize > best->PixelSize ||
-                    (!(state.PixelSize < best->PixelSize) && id < bestId))
+                else if (coat.StrandTier && coat.Demotable && coat.EntityID >= 0 && !IsDemoted(coat.EntityID))
                 {
-                    best = &state;
-                    bestId = id;
+                    candidates.Add(&coat);
+                }
+                else if (coat.StrandTier && !IsDemoted(coat.EntityID))
+                {
+                    ++result.Undemotable;
                 }
             }
-            if (best != nullptr && cacheBytes + best->StrandBytes + budgetBytes / 16u <= budgetBytes)
+            u64 need = over - std::min(over, result.PendingBytes);
+            m_OverSinceTick = need == 0u ? 0u : (m_OverSinceTick == 0u ? tick : m_OverSinceTick);
+            if (need == 0u || tick - m_OverSinceTick + 1u < kSustainFrames)
             {
-                m_Demoted.erase(bestId);
-                ++result.Released;
+                result.TransientBytes = over;
+                return result;
             }
+
+            // Farthest first: the smallest on screen. Ties by entity, so the
+            // choice does not depend on iteration order.
+            std::sort(candidates.GetData(), candidates.GetData() + candidates.Num(),
+                      [](const Coat* a, const Coat* b)
+                      {
+                          return a->PixelSize < b->PixelSize ||
+                                 (!(b->PixelSize < a->PixelSize) && a->EntityID < b->EntityID);
+                      });
+            for (const Coat* coat : candidates)
+            {
+                if (need == 0u)
+                {
+                    break;
+                }
+                // One coat drawing two strand-tier entries is charged both.
+                const auto [it, inserted] =
+                    m_Demoted.try_emplace(coat->EntityID, State{ 0u, coat->PixelSize, tick, tick });
+                it->second.StrandBytes += coat->Bytes;
+                need -= std::min(need, std::max<u64>(coat->Bytes, 1u));
+                result.Demoted += inserted ? 1u : 0u;
+            }
+            result.UncoveredBytes = need;
+            // The demotions take effect next frame; the overage restarts its
+            // count from there rather than demoting again every frame.
+            m_OverSinceTick = 0;
             return result;
         }
 
@@ -213,6 +190,32 @@ namespace OloEngine
             u64 SinceTick = 0;
             u64 SeenTick = 0;
         };
+
+        // Within budget: give the nearest demoted coat drawn this frame its
+        // strand tier back, once it has held long enough and fits with room.
+        void Release(u64 cacheBytes, u64 budgetBytes, u64 tick, Result& result)
+        {
+            auto best = m_Demoted.end();
+            for (auto it = m_Demoted.begin(); it != m_Demoted.end(); ++it)
+            {
+                const State& state = it->second;
+                if (state.SeenTick != tick || tick - state.SinceTick < kMinHoldFrames)
+                {
+                    continue;
+                }
+                if (best == m_Demoted.end() || state.PixelSize > best->second.PixelSize ||
+                    (!(state.PixelSize < best->second.PixelSize) && it->first < best->first))
+                {
+                    best = it;
+                }
+            }
+            if (best != m_Demoted.end() && cacheBytes + best->second.StrandBytes + budgetBytes / 16u <= budgetBytes)
+            {
+                m_Demoted.erase(best);
+                ++result.Released;
+            }
+        }
+
         std::unordered_map<i32, State> m_Demoted;
         /// The first frame of the current uncovered overage; 0 when there is none.
         u64 m_OverSinceTick = 0;

@@ -171,9 +171,15 @@ A first demotion that reacted to every overage made that worse: it demoted four 
 that wanted strands and held them on cards for eight seconds, and still warned, because it charged a
 GPU-deformed coat only its frame buffer while 375 MiB of it was its shared rest stream. So:
 
-- each drawn entry is charged its own bytes plus its share of the rest stream it draws with others;
-- an entry drawn as a cross-fade's outgoing tier, and a demoted coat's strand entry still drawn,
-  count as already leaving (`CachePendingBytes`), never as a coat that cannot be demoted;
+- each coat's draw is charged its share of the entry (an unbound groom's herd mates share one
+  entry) plus its share of the rest stream it draws with others;
+- an entry drawn as a cross-fade's outgoing tier, which is how a demoted coat's strands leave,
+  counts as already leaving (`CachePendingBytes`), never as a coat that cannot be demoted; a demoted
+  coat still drawing strands as its own tier was not demoted by its producer and is dropped,
+  counted in `CacheDemotionsUnobeyed`;
+- the step runs once per physical frame, from the first view's pass: the cache tick advances per
+  view, and a second view's eviction frees the first view's entries, so stepping per view reset
+  every hold;
 - the rest of the overage must hold `GroomCacheDemotions::kSustainFrames` (30) before the farthest
   coats are demoted; a shorter one is `CacheTransientBytes`, logged once when it ends;
 - a demotion holds `kMinHoldFrames` (120) and is released one coat a frame, nearest first, when its

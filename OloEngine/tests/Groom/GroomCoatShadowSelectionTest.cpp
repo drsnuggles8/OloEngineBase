@@ -741,6 +741,26 @@ TEST(GroomCoatShadowSelection, ACostlyDriftRebakeWaitsWithinTheStaleBoundAndEver
     EXPECT_EQ(overBudgetFrames, 9u);
     EXPECT_EQ(waits, 30u);
 
+    // A drift rebake told to wait gives up a count-queue reservation it held,
+    // as a forced one does: kept, it sat unserved all frame and refused
+    // another coat its bake.
+    budget.SetPerFrame(1u);
+    budget.BeginFrame(50u, 50u);
+    ASSERT_TRUE(budget.Request(20u));
+    ASSERT_FALSE(budget.Request(21u)); // queued, and reserved next frame
+    budget.BeginFrame(51u, 51u);
+    budget.Spend(3000u);
+    EXPECT_EQ(budget.RequestDriftRebake(21u, 5000u, 1.0f, kStale), Decision::Wait);
+    EXPECT_EQ(budget.Waiting(), 0u) << "a waiting drift rebake kept its queue place";
+    EXPECT_TRUE(budget.Request(22u)) << "a drift wait's reservation refused another coat";
+    // A bake forced past the stale bound over budget that is then held back
+    // (Refund) did not go over the budget either.
+    ASSERT_EQ(budget.RequestDriftRebake(23u, 5000u, 2.5f, kStale), Decision::BakeOverBudget);
+    ASSERT_EQ(budget.ForcedOverCostThisFrame(), 1u);
+    budget.Refund(23u, true);
+    EXPECT_EQ(budget.ForcedOverCostThisFrame(), 0u) << "a refunded over-budget bake stayed counted";
+    budget.SetPerFrame(2u);
+
     // Zero is no cost cap: every drift rebake runs, as before #1818.
     budget.SetCostBudgetMicroseconds(0u);
     budget.BeginFrame(100u, 100u);

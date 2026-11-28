@@ -11661,6 +11661,27 @@ namespace OloEngine
                     }
                     request.Lod =
                         AdvanceGroomLod(request.LodPolicy, lodInputs, advanceLodState ? *lodState : viewLodState);
+
+                    // ── The strand cache's budget, by demotion (#1660) ────
+                    //
+                    // A strand-tier coat the groom pass named as one of the
+                    // farthest while its strand cache stayed over budget is
+                    // drawn on cards. Applied to the FRAME'S decision, which a
+                    // later view takes as it is: asked again per view, a
+                    // demotion the pass made between two views' publishes put
+                    // one coat on two tiers in one frame. Never a refinement;
+                    // the hysteresis state keeps tracking the apparent size,
+                    // so once released the coat is on the tier its size
+                    // selects, and the cross-fade below hands it over.
+                    if (request.Lod.Representation == GroomRepresentation::Strand && lodInputs.CardLevelAvailable)
+                    {
+                        if (const GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
+                            pass != nullptr && pass->IsDemotedByCacheBudget(request.EntityID))
+                        {
+                            request.Lod.Representation = GroomRepresentation::Card;
+                            request.Lod.Reason = GroomLodFallbackReason::StrandCacheBudget;
+                        }
+                    }
                 }
                 if (advanceLodState)
                 {
@@ -11718,26 +11739,6 @@ namespace OloEngine
                     // compensated at another.
                     request.Lod.SimulationFraction = GroomLodStepFraction(request.Lod.SimulationStep);
                     request.Lod.VisibilityFraction = GroomLodStepFraction(request.Lod.VisibilityStep);
-                }
-
-                // ── The strand cache's budget, by demotion (#1660) ────────
-                //
-                // A strand-tier coat the groom pass named as one of the
-                // farthest while its strand cache was over budget is drawn on
-                // cards. After the ladder and the population budget, like
-                // them never a refinement, and on the decision the coat is
-                // drawn with, so the cross-fade below hands it over like any
-                // other tier change. The hysteresis state keeps tracking the
-                // apparent size: once released, the coat is back on the tier
-                // its size selects.
-                if (request.Lod.Representation == GroomRepresentation::Strand && lodInputs.CardLevelAvailable)
-                {
-                    if (const GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
-                        pass != nullptr && pass->IsDemotedByCacheBudget(request.EntityID))
-                    {
-                        request.Lod.Representation = GroomRepresentation::Card;
-                        request.Lod.Reason = GroomLodFallbackReason::StrandCacheBudget;
-                    }
                 }
 
                 if (request.Lod.Representation == GroomRepresentation::Card)

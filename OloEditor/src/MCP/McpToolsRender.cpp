@@ -7003,6 +7003,7 @@ namespace OloEngine::MCP
             snapshot.CacheUncoveredBytes = groom.CacheUncoveredBytes;
             snapshot.CacheTransientBytes = groom.CacheTransientBytes;
             snapshot.CachePendingBytes = groom.CachePendingBytes;
+            snapshot.CacheDemotionsUnobeyed = groom.CacheDemotionsUnobeyed;
             snapshot.Memory.StrandVertexBytes = groom.Memory.StrandVertexBytes;
             snapshot.Memory.StrandIndexBytes = groom.Memory.StrandIndexBytes;
             snapshot.Memory.CasterIndexBytes = groom.Memory.CasterIndexBytes;

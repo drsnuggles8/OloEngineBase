@@ -460,6 +460,9 @@ TEST(GroomCoatShadowDeformed, ACorruptPolicyIsReplacedRatherThanObeyed)
                     CoatRebakePolicy{}.MaxBakeMillisecondsPerFrame);
     badBudget.MaxBakeMillisecondsPerFrame = 0.0f;
     EXPECT_FLOAT_EQ(SanitizeCoatRebakePolicy(badBudget).MaxBakeMillisecondsPerFrame, 0.0f);
+    badBudget.MaxBakeMillisecondsPerFrame = 1.0e20f;
+    EXPECT_FLOAT_EQ(SanitizeCoatRebakePolicy(badBudget).MaxBakeMillisecondsPerFrame, 1000.0f)
+        << "a budget past a second caps nothing and must convert to microseconds without overflow";
 }
 
 TEST(GroomCoatShadowDeformed, AStaleBakeAfterALargePoseChangeIsDetected)

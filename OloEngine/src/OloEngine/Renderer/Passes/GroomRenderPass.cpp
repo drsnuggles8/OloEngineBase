@@ -3247,7 +3247,16 @@ namespace OloEngine
                 m_CoatRebuildBudget.Spend(bakeMicroseconds);
                 if (deformed)
                 {
-                    entry.CoatLastPoseBakeMicroseconds = std::max<u64>(bakeMicroseconds, 1u);
+                    // Priced at the subset the NEXT bake takes: a full
+                    // re-measure (stride 1) costs several of the subset bakes
+                    // that follow it, and priced as itself the next drift
+                    // rebake would wait to the stale bound for a cost it no
+                    // longer has. Binning scales with the segments baked.
+                    const u64 usedStride = std::max(1u, entry.CoatBakedStride);
+                    const u64 nextStride = std::max(1u, entry.CoatBakeStride);
+                    const u64 price = nextStride > usedStride ? bakeMicroseconds * usedStride / nextStride
+                                                              : bakeMicroseconds;
+                    entry.CoatLastPoseBakeMicroseconds = std::max<u64>(price, 1u);
                 }
             };
             // NAMED BY KIND in the CPU scope ring (#1594): a slow bake at a camera
@@ -3378,37 +3387,80 @@ namespace OloEngine
         // What is left over budget after eviction is in use this frame. The
         // farthest strand-tier coats give way to cards (GroomCacheDemotions):
         // the producer draws them on cards from the next frame, their strand
-        // entries go unused and the eviction above frees them. Each drawn
-        // entry is charged what freeing it gives back: its own bytes and its
-        // share of a shared rest stream -- the stream is most of a GPU-deformed
-        // coat (375 MiB of the long coat's full-detail stream, against a few
-        // tens for its frame buffer), and charged only the frame buffer, four
-        // coats were demoted where one would do.
-        std::unordered_map<const GroomRestStream*, u32> streamHolders;
-        for (const auto& [key, entry] : m_Cache)
+        // entries go unused and the eviction above frees them.
+        //
+        // ONCE PER PHYSICAL FRAME, from the first view's pass: the cache tick
+        // advances per view, and a second view's eviction frees the first
+        // view's entries, so stepping per view reset every hold. A later view's
+        // draws are dropped with its pass. kMaxPassesPerFrame passes of an
+        // unchanged frame index step anyway, for a host that never advances it.
+        TArray<CacheDemotionDraw> draws = std::move(m_CacheDemotionDraws);
+        m_CacheDemotionDraws.Reset();
+        m_Stats.CacheDemotedCoats = m_CacheDemotions.Count();
+        const bool newFrame =
+            m_CacheDemotionFrames == 0u || m_FrameState.FrameIndex != m_CacheDemotionFrameIndex ||
+            m_CacheTick - m_CacheDemotionPassTick >= GroomCoatShadow::CoatRebuildBudget::kMaxPassesPerFrame;
+        if (!newFrame)
         {
-            if (entry.LastUsedFrame == m_CacheTick && entry.Rest)
-            {
-                ++streamHolders[entry.Rest.Raw()];
-            }
+            return;
         }
-        TArray<GroomCacheDemotions::Coat> drawn;
+        m_CacheDemotionFrameIndex = m_FrameState.FrameIndex;
+        m_CacheDemotionPassTick = m_CacheTick;
+        ++m_CacheDemotionFrames;
+
+        // Each coat's draw is charged what freeing it gives back: its share of
+        // the entry (herd mates of an unbound groom share one) and of the rest
+        // stream it draws with others -- the stream is most of a GPU-deformed
+        // coat (375 MiB of the long coat's full-detail stream, against tens for
+        // its frame buffer); charged only the frame buffer, four coats were
+        // demoted where one would do. Only entries still in the cache count.
+        std::unordered_set<const CacheEntry*> live;
+        live.reserve(m_Cache.size());
         for (const auto& [key, entry] : m_Cache)
         {
-            if (entry.LastUsedFrame != m_CacheTick || entry.StreamingKey != 0)
+            live.insert(&entry);
+        }
+        std::unordered_map<const CacheEntry*, std::unordered_set<i32>> entryHolders;
+        std::unordered_map<const GroomRestStream*, std::unordered_set<i32>> streamHolders;
+        for (const CacheDemotionDraw& draw : draws)
+        {
+            if (!live.contains(draw.Entry) || draw.Entry->StreamingKey != 0)
             {
                 continue;
             }
-            u64 bytes = entry.Bytes + entry.CoatBytes;
+            entryHolders[draw.Entry].insert(draw.EntityID);
+            if (draw.Entry->Rest)
+            {
+                streamHolders[draw.Entry->Rest.Raw()].insert(draw.EntityID);
+            }
+        }
+        TArray<GroomCacheDemotions::Coat> drawn;
+        std::unordered_set<u64> counted;
+        for (const CacheDemotionDraw& draw : draws)
+        {
+            if (!live.contains(draw.Entry) || draw.Entry->StreamingKey != 0)
+            {
+                continue;
+            }
+            // A coat acquires an entry once per pass that draws it (its shadow
+            // casters, its strands): one charge per coat and entry.
+            const u64 pairKey = std::hash<const void*>{}(draw.Entry) ^
+                                (static_cast<u64>(static_cast<u32>(draw.EntityID)) * 0x9E3779B97F4A7C15ull);
+            if (!counted.insert(pairKey).second)
+            {
+                continue;
+            }
+            const CacheEntry& entry = *draw.Entry;
+            u64 bytes = (entry.Bytes + entry.CoatBytes) / std::max<u64>(1u, entryHolders[draw.Entry].size());
             if (entry.Rest)
             {
-                bytes += entry.Rest->Bytes / std::max(1u, streamHolders[entry.Rest.Raw()]);
+                bytes += entry.Rest->Bytes / std::max<u64>(1u, streamHolders[entry.Rest.Raw()].size());
             }
-            drawn.Add({ entry.DemotionEntityID, entry.DemotionPixelSize, bytes, entry.DrawnOnStrandTier,
-                        entry.DrawnFading, entry.DemotableToCard && !entry.DrawnFading });
+            drawn.Add({ draw.EntityID, draw.PixelSize, bytes, draw.StrandTier, draw.Fading, draw.Demotable });
         }
-        const GroomCacheDemotions::Result result = m_CacheDemotions.Update(
-            m_CacheBytes, m_CacheBudgetBytes, { drawn.GetData(), static_cast<sizet>(drawn.Num()) }, m_CacheTick);
+        const GroomCacheDemotions::Result result =
+            m_CacheDemotions.Update(m_CacheBytes, m_CacheBudgetBytes,
+                                    { drawn.GetData(), static_cast<sizet>(drawn.Num()) }, m_CacheDemotionFrames);
         m_Stats.CacheDemotedCoats = m_CacheDemotions.Count();
         m_Stats.CacheDemotions += result.Demoted;
         m_Stats.CacheDemotionReleases += result.Released;
@@ -3416,6 +3468,8 @@ namespace OloEngine
         m_Stats.CacheUncoveredBytes = result.UncoveredBytes;
         m_Stats.CacheTransientBytes = result.TransientBytes;
         m_Stats.CachePendingBytes = result.PendingBytes;
+        m_Stats.CacheDemotionsUnobeyed += result.Unobeyed;
+        m_CacheTransientFollowsDemotion = m_CacheTransientFollowsDemotion || result.Demoted > 0u;
 
         // A TRANSIENT overage -- tiers fading out, a camera cut's arrivals
         // beside the last camera's coats -- demotes nobody and is said once,
@@ -3425,7 +3479,7 @@ namespace OloEngine
         {
             if (m_CacheTransientSinceTick == 0u)
             {
-                m_CacheTransientSinceTick = m_CacheTick;
+                m_CacheTransientSinceTick = m_CacheDemotionFrames;
                 m_CacheTransientPeakBytes = 0;
                 m_CacheTransientPeakFadingBytes = 0;
             }
@@ -3435,19 +3489,25 @@ namespace OloEngine
         else if (m_CacheTransientSinceTick != 0u && m_Stats.CacheOverBudgetBytes == 0u)
         {
             OLO_CORE_INFO("GroomRenderPass: the strand cache ran up to {:.1f} MiB past its {:.1f} MiB budget for {} "
-                          "frame(s) while coats handed over (up to {:.1f} MiB of it tiers fading out or leaving); it "
-                          "settled back inside without a demotion",
+                          "frame(s) while coats handed over (up to {:.1f} MiB of it tiers fading out); it settled "
+                          "back inside {}",
                           static_cast<f64>(m_CacheTransientPeakBytes) / (1024.0 * 1024.0),
                           static_cast<f64>(m_CacheBudgetBytes) / (1024.0 * 1024.0),
-                          m_CacheTick - m_CacheTransientSinceTick,
-                          static_cast<f64>(m_CacheTransientPeakFadingBytes) / (1024.0 * 1024.0));
+                          m_CacheDemotionFrames - m_CacheTransientSinceTick,
+                          static_cast<f64>(m_CacheTransientPeakFadingBytes) / (1024.0 * 1024.0),
+                          m_CacheTransientFollowsDemotion ? "as the demotion took effect" : "without a demotion");
             m_CacheTransientSinceTick = 0;
+            m_CacheTransientFollowsDemotion = false;
         }
         else if (m_Stats.CacheOverBudgetBytes > 0u)
         {
             // The overage outlived the transient window and is now handled by
             // demotion (or is uncovered): the wave is over without its line.
             m_CacheTransientSinceTick = 0;
+        }
+        else
+        {
+            m_CacheTransientFollowsDemotion = false;
         }
 
         // Every demotion is counted (the stats) and said (here), on change:
@@ -3465,8 +3525,9 @@ namespace OloEngine
         else if (m_Stats.CacheDemotedCoats != m_CacheDemotionsLogged)
         {
             OLO_CORE_INFO("GroomRenderPass: {} coat(s) are drawn on cards for the strand cache's budget ({} given "
-                          "their strand tier back this frame, nearest first)",
-                          m_Stats.CacheDemotedCoats, result.Released);
+                          "their strand tier back this frame, nearest first; {} dropped because the coat still draws "
+                          "strands, its producer did not demote it)",
+                          m_Stats.CacheDemotedCoats, result.Released, result.Unobeyed);
             m_CacheDemotionsLogged = m_Stats.CacheDemotedCoats;
         }
 
@@ -3507,6 +3568,8 @@ namespace OloEngine
         m_CacheDemotions.Clear();
         m_CacheDemotionsLogged = 0;
         m_CacheTransientSinceTick = 0;
+        m_CacheDemotionDraws.Reset();
+        m_CacheTransientFollowsDemotion = false;
         m_RestWalks.Empty();
         m_FirstBuildVerdicts.clear();
         m_CachedArrivals.clear();
@@ -4740,17 +4803,12 @@ namespace OloEngine
             // coat's strand tier still drawn through its fade counts as bytes
             // already given back, but it is never itself demoted.
             const bool strandTier = request.Lod.Representation == GroomRepresentation::Strand;
-            entry->DemotionEntityID = request.EntityID;
-            entry->DemotionPixelSize = request.ApparentPixelSize;
-            entry->DrawnOnStrandTier = strandTier;
-            entry->DrawnFading = request.IsCrossFadeSecondary();
-            entry->DemotableToCard = strandTier && !request.IsCrossFadeSecondary() && request.StreamingKey == 0 &&
-                                     request.Lod.Reason != GroomLodFallbackReason::NotRequested && request.Groom &&
-                                     request.Groom->FindLodLevel(GroomRepresentation::Card) != nullptr;
-            if (!request.IsCrossFadeSecondary())
-            {
-                m_CacheDemotions.Seen(request.EntityID, request.ApparentPixelSize, m_CacheTick);
-            }
+            const bool fading = request.IsCrossFadeSecondary();
+            m_CacheDemotionDraws.Add({ entry, request.EntityID, request.ApparentPixelSize, strandTier, fading,
+                                       strandTier && !fading && request.StreamingKey == 0 &&
+                                           request.Lod.Reason != GroomLodFallbackReason::NotRequested &&
+                                           request.Groom &&
+                                           request.Groom->FindLodLevel(GroomRepresentation::Card) != nullptr });
         }
         return entry;
     }
@@ -5164,6 +5222,8 @@ namespace OloEngine
         m_CacheDemotions.Clear();
         m_CacheDemotionsLogged = 0;
         m_CacheTransientSinceTick = 0;
+        m_CacheDemotionDraws.Reset();
+        m_CacheTransientFollowsDemotion = false;
         m_CoatDeferralWave = false;
         m_CacheBytes = 0;
         m_CacheBudgetWarning = {};

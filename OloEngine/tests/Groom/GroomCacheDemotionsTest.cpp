@@ -8,8 +8,8 @@
 // more for longer than a hand-over takes, the farthest strand-tier coats are
 // drawn on cards, each demotion counted, and nothing comes back until it fits
 // again with room to spare. GroomCacheDemotions is that decision on the CPU;
-// GroomRenderPass feeds it the bytes it measured and Scene reads IsDemoted when
-// it picks a coat's tier.
+// GroomRenderPass feeds it each coat's draws with the bytes it measured, once
+// per physical frame, and Scene reads IsDemoted when it picks a coat's tier.
 // =============================================================================
 
 #include <gtest/gtest.h>
@@ -32,6 +32,12 @@ namespace
     {
         return { id, pixels, mib * kMiB, true, false, demotable };
     }
+    // A demoted coat's card-tier draw: the coat is seen, at its size.
+    Coat CardCoat(i32 id, f32 pixels, u64 mib)
+    {
+        return { id, pixels, mib * kMiB, false, false, false };
+    }
+    // A cross-fade's outgoing strand tier.
     Coat FadingTier(i32 id, u64 mib)
     {
         return { id, 0.0f, mib * kMiB, true, true, false };
@@ -78,8 +84,8 @@ TEST(GroomCacheDemotions, TheFarthestStrandCoatsCoverASustainedOverageAndNoMore)
 }
 
 // The acceptance scene's camera cut: tiers cross-fading out hold the cache over
-// budget for a few frames, and the bytes they hold leave with the fade. They
-// demote nobody however long the fade lasts.
+// budget, and the bytes they hold leave with the fade. They demote nobody
+// however long the fade lasts, and are not coats that cannot be demoted.
 TEST(GroomCacheDemotions, TiersFadingOutCountAsLeavingAndDemoteNobody)
 {
     GroomCacheDemotions demotions;
@@ -107,25 +113,32 @@ TEST(GroomCacheDemotions, AnUndemotableCoatIsCountedAndTheUncoveredOverageReport
     EXPECT_EQ(result.UncoveredBytes, 80u * kMiB);
 }
 
-// The frames a demoted coat's strand entry is still drawn (its cross-fade's
-// outgoing tier) hold the cache over budget; those bytes are already on their
-// way out, so nobody else is demoted for them.
-TEST(GroomCacheDemotions, ADemotedCoatsStrandBytesStillDrawnDemoteNobodyElse)
+// After the demotion: the demoted coat draws cards and fades its strands out.
+// Those strand bytes are leaving and demote nobody else. A coat that keeps
+// drawing strands as its OWN tier was not demoted by its producer: the
+// demotion is dropped and counted rather than left holding the accounting.
+TEST(GroomCacheDemotions, ADemotedCoatFadesOutAndOneThatKeepsItsStrandsIsDropped)
 {
     GroomCacheDemotions demotions;
-    const std::vector<Coat> coats{ StrandCoat(1, 80.0f, 50), StrandCoat(2, 200.0f, 50) };
     u64 tick = 1u;
-    ASSERT_EQ(Hold(demotions, kBudget + 30u * kMiB, coats, tick, GroomCacheDemotions::kSustainFrames).Demoted, 1u);
+    ASSERT_EQ(Hold(demotions, kBudget + 30u * kMiB, { StrandCoat(1, 80.0f, 50), StrandCoat(2, 200.0f, 50) }, tick,
+                   GroomCacheDemotions::kSustainFrames)
+                  .Demoted,
+              1u);
     ASSERT_TRUE(demotions.IsDemoted(1));
-    // Coat 1 fades out on its strand tier, still 50 MiB in use.
-    for (u64 f = 0; f < 2u * GroomCacheDemotions::kSustainFrames; ++f, ++tick)
-    {
-        demotions.Seen(1, 80.0f, tick);
-        const Result fading = demotions.Update(kBudget + 30u * kMiB, kBudget, coats, tick);
-        ASSERT_EQ(fading.Demoted, 0u) << "the fade's outgoing tier demoted a second coat";
-        ASSERT_EQ(fading.PendingBytes, 50u * kMiB);
-    }
+
+    const std::vector<Coat> fading{ CardCoat(1, 80.0f, 5), FadingTier(1, 50), StrandCoat(2, 200.0f, 50) };
+    const Result out = Hold(demotions, kBudget + 30u * kMiB, fading, tick, 2u * GroomCacheDemotions::kSustainFrames);
+    EXPECT_EQ(out.Demoted, 0u) << "the fade's outgoing tier demoted a second coat";
+    EXPECT_EQ(out.PendingBytes, 50u * kMiB);
     EXPECT_FALSE(demotions.IsDemoted(2));
+    EXPECT_TRUE(demotions.IsDemoted(1));
+
+    // Coat 1 is back on strands as its own tier: not obeyed.
+    const std::vector<Coat> back{ StrandCoat(1, 80.0f, 50) };
+    const Result unobeyed = demotions.Update(kBudget, kBudget, back, tick++);
+    EXPECT_EQ(unobeyed.Unobeyed, 1u);
+    EXPECT_FALSE(demotions.IsDemoted(1)) << "a demotion its producer ignored stayed";
 }
 
 // NO THRASHING: a demotion holds kMinHoldFrames, comes back one coat a frame,
@@ -134,35 +147,28 @@ TEST(GroomCacheDemotions, ADemotedCoatsStrandBytesStillDrawnDemoteNobodyElse)
 TEST(GroomCacheDemotions, ReleaseWaitsTheHoldTakesTheNearestFirstAndNeedsRoom)
 {
     GroomCacheDemotions demotions;
-    const std::vector<Coat> coats{ StrandCoat(1, 60.0f, 40), StrandCoat(2, 70.0f, 40) };
     u64 tick = 1u;
-    ASSERT_EQ(Hold(demotions, kBudget + 70u * kMiB, coats, tick, GroomCacheDemotions::kSustainFrames).Demoted, 2u);
+    ASSERT_EQ(Hold(demotions, kBudget + 70u * kMiB, { StrandCoat(1, 60.0f, 40), StrandCoat(2, 70.0f, 40) }, tick,
+                   GroomCacheDemotions::kSustainFrames)
+                  .Demoted,
+              2u);
     const u64 demotedAt = tick - 1u;
 
-    const std::vector<Coat> none;
+    const std::vector<Coat> cards{ CardCoat(1, 60.0f, 5), CardCoat(2, 70.0f, 5) };
     const u64 roomy = kBudget - 200u * kMiB;
-    const auto seeBoth = [&]
-    {
-        demotions.Seen(1, 60.0f, tick);
-        demotions.Seen(2, 70.0f, tick);
-    };
     for (; tick < demotedAt + GroomCacheDemotions::kMinHoldFrames; ++tick)
     {
-        seeBoth();
-        ASSERT_EQ(demotions.Update(roomy, kBudget, none, tick).Released, 0u) << "released inside the hold, tick " << tick;
+        ASSERT_EQ(demotions.Update(roomy, kBudget, cards, tick).Released, 0u) << "released inside the hold, tick " << tick;
     }
     // The hold is over, but there is no room: 40 MiB plus the 64 MiB spare does
     // not fit beside 1000 MiB.
-    seeBoth();
-    EXPECT_EQ(demotions.Update(kBudget - 24u * kMiB, kBudget, none, tick).Released, 0u) << "released without room";
-    ++tick;
-    seeBoth();
-    EXPECT_EQ(demotions.Update(roomy, kBudget, none, tick).Released, 1u);
+    EXPECT_EQ(demotions.Update(kBudget - 24u * kMiB, kBudget, cards, tick++).Released, 0u) << "released without room";
+    EXPECT_EQ(demotions.Update(roomy, kBudget, cards, tick++).Released, 1u);
     EXPECT_FALSE(demotions.IsDemoted(2)) << "the nearer coat should come back first";
     EXPECT_TRUE(demotions.IsDemoted(1)) << "two came back in one frame";
 
     // Coat 1 is never drawn again: forgotten after kForgetFrames.
     tick += GroomCacheDemotions::kForgetFrames + 1u;
-    (void)demotions.Update(kBudget, kBudget, none, tick);
+    (void)demotions.Update(kBudget, kBudget, {}, tick);
     EXPECT_EQ(demotions.Count(), 0u) << "a coat no longer drawn stayed demoted";
 }

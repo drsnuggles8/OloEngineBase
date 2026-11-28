@@ -104,8 +104,12 @@ namespace OloEngine::GroomCoatShadow
             {
                 Force(key);
                 ++m_ForcedOverCost;
+                m_OverCostKeys.Add(key);
                 return DriftRebake::BakeOverBudget;
             }
+            // Out of the count queue, as Force takes it: a reservation it held
+            // would otherwise sit unserved all frame and refuse another coat.
+            Withdraw(key);
             ++m_DriftDeferred;
             m_MaxCarriedDrift = std::max(m_MaxCarriedDrift, driftVoxels);
             return DriftRebake::Wait;
@@ -152,6 +156,7 @@ namespace OloEngine::GroomCoatShadow
             m_Spent = 0;
             m_DriftDeferred = 0;
             m_ForcedOverCost = 0;
+            m_OverCostKeys.Reset();
             m_MaxCarriedDrift = 0.0f;
             return true;
         }
@@ -218,6 +223,13 @@ namespace OloEngine::GroomCoatShadow
             if (forced && m_Forced > 0u)
             {
                 --m_Forced;
+            }
+            // A bake forced past the stale bound over budget that does not run
+            // did not go over the budget either.
+            if (const i32 overCost = m_OverCostKeys.Find(key); overCost != INDEX_NONE)
+            {
+                m_OverCostKeys.RemoveAtSwap(overCost);
+                m_ForcedOverCost -= m_ForcedOverCost > 0u ? 1u : 0u;
             }
             if (IndexOf(key) != INDEX_NONE)
             {
@@ -301,6 +313,8 @@ namespace OloEngine::GroomCoatShadow
         u64 m_Spent = 0;
         u32 m_DriftDeferred = 0;
         u32 m_ForcedOverCost = 0;
+        /// The frame's over-budget bakes, so a Refund can take one back.
+        TArray<u64> m_OverCostKeys;
         f32 m_MaxCarriedDrift = 0.0f;
         u64 m_Frame = 0;
         u64 m_FrameId = 0;

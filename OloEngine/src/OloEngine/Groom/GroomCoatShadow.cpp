@@ -657,6 +657,9 @@ namespace OloEngine::GroomCoatShadow
         {
             out.MaxBakeMillisecondsPerFrame = defaults.MaxBakeMillisecondsPerFrame;
         }
+        // A frame's bake budget past a second caps nothing a frame can spend,
+        // and kept bounded it converts to microseconds without overflow.
+        out.MaxBakeMillisecondsPerFrame = std::min(out.MaxBakeMillisecondsPerFrame, 1000.0f);
         return out;
     }
 

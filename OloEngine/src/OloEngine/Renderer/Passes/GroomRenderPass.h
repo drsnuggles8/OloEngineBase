@@ -284,6 +284,9 @@ namespace OloEngine
         /// GroomCacheDemotions::kSustainFrames.
         u64 CacheTransientBytes = 0;
         u64 CachePendingBytes = 0;
+        /// Demotions dropped this frame because the coat still drew strands as
+        /// its own tier (its producer did not demote it).
+        u32 CacheDemotionsUnobeyed = 0;
         /// Bound coats with nothing in the strand cache that this frame did NOT
         /// build, and so did not draw or cast (#1591). An opened scene's coats
         /// are built a few a frame (GroomRenderPass::kFirstBuildsPerFrame, one
@@ -699,10 +702,6 @@ namespace OloEngine
         // gate, and blocks until running preparations return.
         void ReleaseStreamingStaging();
 
-        /// When a DEFORMED coat's volume is rebuilt (#1426). Engine-wide rather
-        /// than per groom: it trades CPU time against shadow lag, which is a
-        /// budget decision like the cache's, not an authored look. Sanitised on
-        /// the way in — see GroomCoatShadow::SanitizeCoatRebakePolicy.
         /// Whether the coat `entityID` is to be drawn on cards because the
         /// strand cache is over its budget (#1660). Asked by the producer when
         /// it picks the coat's tier; GroomCacheDemotions says how it is decided.
@@ -711,6 +710,10 @@ namespace OloEngine
             return m_CacheDemotions.IsDemoted(entityID);
         }
 
+        /// When a DEFORMED coat's volume is rebuilt (#1426). Engine-wide rather
+        /// than per groom: it trades CPU time against shadow lag, which is a
+        /// budget decision like the cache's, not an authored look. Sanitised on
+        /// the way in — see GroomCoatShadow::SanitizeCoatRebakePolicy.
         void SetCoatRebakePolicy(const GroomCoatShadow::CoatRebakePolicy& policy) noexcept
         {
             m_CoatRebakePolicy = GroomCoatShadow::SanitizeCoatRebakePolicy(policy);
@@ -948,18 +951,6 @@ namespace OloEngine
             GroomCasterStream Caster;
             u64 Bytes = 0;
             u64 LastUsedFrame = 0;
-            /// The coat that last drew this entry and what the budget's
-            /// demotion needs of it (#1660): its entity (-1 for none), apparent
-            /// size, whether it was on the strand tier, and whether that coat
-            /// could be drawn on cards instead (a card level, representation
-            /// LOD on, not streamed, not a fade's outgoing copy).
-            i32 DemotionEntityID = -1;
-            f32 DemotionPixelSize = 0.0f;
-            bool DrawnOnStrandTier = false;
-            bool DemotableToCard = false;
-            /// Drawn as a cross-fade's outgoing tier (#1612): it leaves when the
-            /// fade ends, so the budget's demotion counts it as already leaving.
-            bool DrawnFading = false;
             /// The bound coat an entry belongs to, ArrivalKey(request), or 0
             /// (#1591): a bound coat with no entry is arriving, and arrivals
             /// are staged.
@@ -1352,6 +1343,31 @@ namespace OloEngine
         GroomCacheBudgetWarningGate m_CacheBudgetWarning;
         /// The coats demoted to cards so the budget holds (#1660).
         GroomCacheDemotions m_CacheDemotions;
+        /// One coat's draw of one entry since the last demotion step: an
+        /// unbound groom's herd mates share one entry, so what the demotion
+        /// needs is the coat's, not the entry's. Entries are validated against
+        /// the cache before they are read.
+        struct CacheDemotionDraw
+        {
+            const CacheEntry* Entry = nullptr;
+            i32 EntityID = -1;
+            f32 PixelSize = 0.0f;
+            bool StrandTier = false;
+            /// Drawn as a cross-fade's outgoing tier (#1612).
+            bool Fading = false;
+            /// A card level, representation LOD on, not streamed, not fading.
+            bool Demotable = false;
+        };
+        TArray<CacheDemotionDraw> m_CacheDemotionDraws;
+        /// The demotion step runs once per PHYSICAL frame (a pass runs once per
+        /// view): the frame index and pass tick it last ran at, and the frames
+        /// it has run, which is the clock its holds count in.
+        u64 m_CacheDemotionFrameIndex = 0;
+        u64 m_CacheDemotionPassTick = 0;
+        u64 m_CacheDemotionFrames = 0;
+        /// A demotion was made since the last transient line: the overage that
+        /// follows is the demotion taking effect, and the line says so.
+        bool m_CacheTransientFollowsDemotion = false;
         /// The demotion count last logged, so the log says it on change.
         u32 m_CacheDemotionsLogged = 0;
         /// A run of frames over budget that demoted nobody (fading tiers, a
