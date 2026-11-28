@@ -93,6 +93,50 @@ namespace OloEngine
         return { data[index + 0u], data[index + 1u], data[index + 2u] };
     }
 
+    ProbeDistanceFootprint ReflectionProbeDistanceField::SampleLayersFootprint(const glm::vec3& direction) const
+    {
+        ProbeDistanceFootprint footprint;
+        if (m_Mips.IsEmpty() || m_Resolution == 0u)
+        {
+            return footprint; // sky in every texel, as SampleLayersNearest
+        }
+        u32 const res = m_Resolution;
+        auto const& data = m_Mips[0];
+        auto const texelAt = [&](const CubeFaceTexel& t) -> ProbeDistanceLayers
+        {
+            sizet const index = ((static_cast<sizet>(t.Face) * res + t.Y) * res + t.X) * kProbeDistanceChannels;
+            return { data[index + 0u], data[index + 1u], data[index + 2u] };
+        };
+
+        // The bilinear footprint: texel centres at (i + 0.5) / res.
+        CubeFaceCoords const coords = DirectionToCubeFaceCoords(direction);
+        f32 const x = (coords.U * static_cast<f32>(res)) - 0.5f;
+        f32 const y = (coords.V * static_cast<f32>(res)) - 0.5f;
+        f32 const x0 = std::floor(x);
+        f32 const y0 = std::floor(y);
+        f32 const a = x - x0;
+        f32 const b = y - y0;
+        auto const texel = [&](f32 tx, f32 ty) -> ProbeDistanceLayers
+        {
+            auto const ix = static_cast<i32>(tx);
+            auto const iy = static_cast<i32>(ty);
+            auto const last = static_cast<i32>(res) - 1;
+            if (ix >= 0 && ix <= last && iy >= 0 && iy <= last)
+            {
+                return texelAt({ coords.Face, static_cast<u32>(ix), static_cast<u32>(iy) });
+            }
+            // Past the face edge: the texel centre's direction lands on the
+            // adjacent face (seamless addressing).
+            glm::vec3 const across = CubeFaceCoordsToDirection(coords.Face, (tx + 0.5f) / static_cast<f32>(res),
+                                                               (ty + 0.5f) / static_cast<f32>(res));
+            return texelAt(DirectionToCubeFaceTexel(across, res));
+        };
+        // textureGather order: (x0, y1), (x1, y1), (x1, y0), (x0, y0).
+        footprint.Texels = { texel(x0, y0 + 1.0f), texel(x0 + 1.0f, y0 + 1.0f), texel(x0 + 1.0f, y0), texel(x0, y0) };
+        footprint.Weights = { (1.0f - a) * b, a * b, a * (1.0f - b), (1.0f - a) * (1.0f - b) };
+        return footprint;
+    }
+
     TArray<f32> BuildNextMaxMip(std::span<const f32> source, u32 resolution, u32 channels)
     {
         u32 const dstRes = std::max(1u, resolution / 2u);
@@ -183,6 +227,37 @@ namespace OloEngine
 
     CubeFaceTexel DirectionToCubeFaceTexel(const glm::vec3& direction, u32 resolution)
     {
+        CubeFaceCoords const coords = DirectionToCubeFaceCoords(direction);
+        auto const maxTexel = static_cast<i32>(resolution) - 1;
+        auto const x = std::clamp(static_cast<i32>(coords.U * static_cast<f32>(resolution)), 0, maxTexel);
+        auto const y = std::clamp(static_cast<i32>(coords.V * static_cast<f32>(resolution)), 0, maxTexel);
+        return { coords.Face, static_cast<u32>(x), static_cast<u32>(y) };
+    }
+
+    glm::vec3 CubeFaceCoordsToDirection(u32 face, f32 u, f32 v)
+    {
+        // The inverse of table 8.19 below, with |ma| = 1.
+        f32 const sc = (2.0f * u) - 1.0f;
+        f32 const tc = (2.0f * v) - 1.0f;
+        switch (face)
+        {
+            case 0:
+                return { 1.0f, -tc, -sc }; // +X: sc = -z, tc = -y
+            case 1:
+                return { -1.0f, -tc, sc }; // -X: sc = z, tc = -y
+            case 2:
+                return { sc, 1.0f, tc }; // +Y: sc = x, tc = z
+            case 3:
+                return { sc, -1.0f, -tc }; // -Y: sc = x, tc = -z
+            case 4:
+                return { sc, -tc, 1.0f }; // +Z: sc = x, tc = -y
+            default:
+                return { -sc, -tc, -1.0f }; // -Z: sc = -x, tc = -y
+        }
+    }
+
+    CubeFaceCoords DirectionToCubeFaceCoords(const glm::vec3& direction)
+    {
         // GL 4.6 spec table 8.19: pick the major axis, then map (sc, tc) to
         // face UVs. This must agree with how the capture cameras were aimed
         // (ReflectionProbeBaker's face target/up tables) and with GLSL's
@@ -247,14 +322,9 @@ namespace OloEngine
 
         if (ma <= 0.0f)
         {
-            return { 0u, 0u, 0u }; // zero direction — callers guarantee non-zero, fail safe
+            return { 0u, 0.0f, 0.0f }; // zero direction — callers guarantee non-zero, fail safe
         }
 
-        f32 const u = 0.5f * (sc / ma + 1.0f);
-        f32 const v = 0.5f * (tc / ma + 1.0f);
-        auto const maxTexel = static_cast<i32>(resolution) - 1;
-        auto const x = std::clamp(static_cast<i32>(u * static_cast<f32>(resolution)), 0, maxTexel);
-        auto const y = std::clamp(static_cast<i32>(v * static_cast<f32>(resolution)), 0, maxTexel);
-        return { face, static_cast<u32>(x), static_cast<u32>(y) };
+        return { face, 0.5f * (sc / ma + 1.0f), 0.5f * (tc / ma + 1.0f) };
     }
 } // namespace OloEngine

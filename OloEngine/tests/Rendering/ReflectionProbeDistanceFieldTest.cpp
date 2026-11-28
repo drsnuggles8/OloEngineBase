@@ -404,6 +404,10 @@ namespace OloEngine
         EXPECT_FLOAT_EQ(defineValue("OLO_PROBE_INPAINT_MATCH_ABS"), kProbeInpaintMatchAbs);
         EXPECT_FLOAT_EQ(defineValue("OLO_PROBE_INPAINT_MATCH_REL"), kProbeInpaintMatchRel);
         EXPECT_FLOAT_EQ(defineValue("OLO_PROBE_INPAINT_MATCH_SLOPE"), kProbeInpaintMatchSlope);
+        EXPECT_EQ(defineCount("OLO_PROBE_DISTANCE_RESOLUTION"), kProbeDistanceResolution);
+        EXPECT_FLOAT_EQ(defineValue("OLO_PROBE_FILTER_AGREE_ABS"), kProbeFilterAgreeAbs);
+        EXPECT_FLOAT_EQ(defineValue("OLO_PROBE_FILTER_AGREE_REL"), kProbeFilterAgreeRel);
+        EXPECT_FLOAT_EQ(defineValue("OLO_PROBE_RESOLVE_TIE_DISTANCE"), kProbeResolveTieDistance);
 
         // The bake's peel epsilon lives in the capture shader.
         fs::path const bake = fs::path{ OLO_TEST_EDITOR_ROOT } / "assets" / "shaders" / "ReflectionProbe_Distance.glsl";
@@ -716,5 +720,239 @@ namespace OloEngine
         ProbeDistanceLayers const s = single->SampleLayersNearest({ 1.0f, 0.0f, 0.0f }, 0);
         EXPECT_FLOAT_EQ(s.Back, 7.0f);
         EXPECT_FLOAT_EQ(s.Behind, 7.0f);
+    }
+
+    // ---- The silhouette-aware footprint read (issue #1834) ----
+
+    namespace
+    {
+        // A layered field whose every mip-0 texel holds layersAt(face, x, y).
+        template<typename LayersAt>
+        [[nodiscard]] Ref<ReflectionProbeDistanceField> MakeLayeredField(u32 res, LayersAt layersAt)
+        {
+            TArray<f32> mip0(static_cast<i32>(static_cast<sizet>(res) * res * 6u * kProbeDistanceChannels), 0.0f);
+            for (u32 face = 0; face < 6u; ++face)
+            {
+                for (u32 y = 0; y < res; ++y)
+                {
+                    for (u32 x = 0; x < res; ++x)
+                    {
+                        ProbeDistanceLayers const l = layersAt(face, x, y);
+                        sizet const i = ((static_cast<sizet>(face) * res + y) * res + x) * kProbeDistanceChannels;
+                        mip0[static_cast<i32>(i + 0u)] = l.Front;
+                        mip0[static_cast<i32>(i + 1u)] = l.Back;
+                        mip0[static_cast<i32>(i + 2u)] = l.Behind;
+                    }
+                }
+            }
+            return ReflectionProbeDistanceField::CreateLayered(std::move(mip0), res);
+        }
+
+        // The direction through continuous texel coordinates (x, y) of `face`,
+        // where texel i spans [i, i + 1).
+        [[nodiscard]] glm::vec3 FaceTexelDirection(u32 face, f32 x, f32 y, u32 res)
+        {
+            return glm::normalize(CubeFaceCoordsToDirection(face, x / static_cast<f32>(res), y / static_cast<f32>(res)));
+        }
+
+        [[nodiscard]] ProbeDistanceLayers Wall(f32 d)
+        {
+            return { d, d, d };
+        }
+    } // namespace
+
+    TEST(ReflectionProbeFootprint, CubeFaceCoordsInvertTheMajorAxisRule)
+    {
+        for (const glm::vec3& raw : { glm::vec3(1.0f, 0.3f, -0.2f), glm::vec3(-1.0f, -0.6f, 0.4f),
+                                      glm::vec3(0.2f, 1.0f, 0.7f), glm::vec3(-0.5f, -1.0f, -0.1f),
+                                      glm::vec3(0.6f, -0.3f, 1.0f), glm::vec3(-0.4f, 0.8f, -1.0f) })
+        {
+            glm::vec3 const d = glm::normalize(raw);
+            CubeFaceCoords const c = DirectionToCubeFaceCoords(d);
+            EXPECT_GT(glm::dot(glm::normalize(CubeFaceCoordsToDirection(c.Face, c.U, c.V)), d), 0.99999f)
+                << "face " << c.Face;
+            CubeFaceTexel const t = DirectionToCubeFaceTexel(d, 64);
+            EXPECT_EQ(t.Face, c.Face);
+            EXPECT_EQ(t.X, static_cast<u32>(c.U * 64.0f));
+            EXPECT_EQ(t.Y, static_cast<u32>(c.V * 64.0f));
+        }
+    }
+
+    TEST(ReflectionProbeFootprint, ATexelCentreReadsThatTexelAndTheNearestTexelIsTheHeaviest)
+    {
+        // Every texel unique, so a wrong index shows.
+        constexpr u32 kRes = 16;
+        auto const field = MakeLayeredField(kRes, [](u32 face, u32 x, u32 y)
+                                            { return Wall(1.0f + static_cast<f32>((face * kRes + y) * kRes + x)); });
+        ASSERT_NE(field, nullptr);
+
+        ProbeDistanceFootprint const centre = field->SampleLayersFootprint(FaceTexelDirection(4, 5.5f, 9.5f, kRes));
+        EXPECT_FLOAT_EQ(NearestOfProbeFootprint(centre).Front, 1.0f + static_cast<f32>((4 * kRes + 9) * kRes + 5));
+        EXPECT_NEAR(*std::max_element(centre.Weights.begin(), centre.Weights.end()), 1.0f, 1.0e-4f);
+
+        for (const glm::vec2& at : { glm::vec2(3.2f, 7.9f), glm::vec2(10.7f, 2.3f), glm::vec2(8.45f, 12.6f) })
+        {
+            glm::vec3 const d = FaceTexelDirection(2, at.x, at.y, kRes);
+            ProbeDistanceFootprint const f = field->SampleLayersFootprint(d);
+            EXPECT_NEAR(f.Weights[0] + f.Weights[1] + f.Weights[2] + f.Weights[3], 1.0f, 1.0e-5f);
+            EXPECT_FLOAT_EQ(NearestOfProbeFootprint(f).Front, field->SampleLayersNearest(d, 0).Front);
+        }
+    }
+
+    TEST(ReflectionProbeFootprint, ANeighbourPastTheFaceEdgeComesFromTheAdjacentFace)
+    {
+        // One distance per face: the footprint of a direction a quarter texel
+        // inside +Z's left edge reaches one column onto the face beside it.
+        constexpr u32 kRes = 16;
+        auto const field = MakeLayeredField(kRes, [](u32 face, u32, u32)
+                                            { return Wall(2.0f + static_cast<f32>(face)); });
+        ASSERT_NE(field, nullptr);
+
+        ProbeDistanceFootprint const f = field->SampleLayersFootprint(FaceTexelDirection(4, 0.25f, 8.0f, kRes));
+        f32 const across = field->SampleLayersNearest(FaceTexelDirection(4, -0.5f, 8.0f, kRes), 0).Front;
+        ASSERT_NE(across, 6.0f) << "the direction past the edge must land on another face";
+        u32 own = 0;
+        u32 neighbour = 0;
+        for (const ProbeDistanceLayers& t : f.Texels)
+        {
+            own += t.Front == 6.0f ? 1u : 0u;
+            neighbour += t.Front == across ? 1u : 0u;
+        }
+        EXPECT_EQ(own, 2u);
+        EXPECT_EQ(neighbour, 2u) << "the left column is not the adjacent face's";
+    }
+
+    TEST(ReflectionProbeFootprint, ASilhouetteVotesInsteadOfBlendingAShell)
+    {
+        // Two pillar texels (front 4, back 5, the wall at 10 behind) beside two
+        // wall texels, half the weight each: the corridor pillar's silhouette.
+        ProbeDistanceFootprint f;
+        f.Texels = { ProbeDistanceLayers{ 4.0f, 5.0f, 10.0f }, Wall(10.0f), Wall(10.0f),
+                     ProbeDistanceLayers{ 4.0f, 5.0f, 10.0f } };
+        f.Weights = { 0.25f, 0.25f, 0.25f, 0.25f };
+        ASSERT_FALSE(ProbeFootprintAgrees(f));
+
+        // Between the pillar's back and the wall nothing is solid: the pillar
+        // texels see their gap, the wall texels free space in front of it. The
+        // bilinear blend (front 7, back 7.5) puts a solid shell there, which is
+        // what stretched the silhouette in #1804.
+        EXPECT_EQ(ClassifyProbeRayPoint(7.2f, BlendProbeFootprint(f)), ProbeRayPointKind::Solid) << "control";
+        EXPECT_NE(ClassifyProbeRayPointFiltered(7.2f, f), ProbeRayPointKind::Solid);
+        EXPECT_EQ(ClassifyProbeRayPointFiltered(10.5f, f), ProbeRayPointKind::Solid) << "the wall is still there";
+
+        // Inside the pillar's depth the weights decide, at half.
+        EXPECT_EQ(ClassifyProbeRayPointFiltered(4.5f, f), ProbeRayPointKind::Solid);
+        f.Weights = { 0.2f, 0.3f, 0.3f, 0.2f };
+        EXPECT_EQ(ClassifyProbeRayPointFiltered(4.5f, f), ProbeRayPointKind::Front);
+
+        // A hit resolves to the surface it lies on, not the nearest texel; the
+        // wall, which a pillar texel also holds behind the pillar, to the
+        // heavier wall texel that sees it.
+        EXPECT_FLOAT_EQ(ResolveProbeFootprintLayers(4.0f, f).Back, 5.0f);
+        EXPECT_FLOAT_EQ(ResolveProbeFootprintLayers(10.0f, f).Front, 10.0f);
+    }
+
+    TEST(ReflectionProbeFootprint, ADiagonalSilhouetteRunsBetweenTexelCentresNotAlongTexelEdges)
+    {
+        // A 45-degree occluder edge across +Z: texel (x, y) is the occluder
+        // when x + y < 16, so in continuous texel coordinates the straight edge
+        // through its corners is X + Y = 16.5. Read at a radius inside the
+        // occluder's depth, the nearest texel draws that edge as a staircase,
+        // half a texel off the line at every step. The vote's 0.5 contour is the
+        // bilinear one, at most 0.086 texel off it (ab = 0.5 against
+        // a + b = 1.5), plus the 1/64-texel scan step.
+        constexpr u32 kRes = 32;
+        auto const field = MakeLayeredField(kRes, [](u32 face, u32 x, u32 y)
+                                            { return face == 4 && x + y < 16u ? ProbeDistanceLayers{ 4.0f, 5.0f, 10.0f }
+                                                                              : Wall(10.0f); });
+        ASSERT_NE(field, nullptr);
+
+        constexpr f32 kRadius = 4.5f;
+        f32 voteWorst = 0.0f;
+        f32 nearestWorst = 0.0f;
+        for (f32 y = 4.0f; y <= 12.0f; y += 0.125f)
+        {
+            // The first x along the row that reads free.
+            auto const edge = [&](bool filtered)
+            {
+                for (f32 x = 0.5f; x < 24.0f; x += 1.0f / 64.0f)
+                {
+                    ProbeDistanceFootprint const f = field->SampleLayersFootprint(FaceTexelDirection(4, x, y, kRes));
+                    ProbeRayPointKind const kind = filtered ? ClassifyProbeRayPointFiltered(kRadius, f)
+                                                            : ClassifyProbeRayPoint(kRadius, NearestOfProbeFootprint(f));
+                    if (kind != ProbeRayPointKind::Solid)
+                    {
+                        return x;
+                    }
+                }
+                return 24.0f;
+            };
+            f32 const line = 16.5f - y;
+            voteWorst = std::max(voteWorst, std::abs(edge(true) - line));
+            nearestWorst = std::max(nearestWorst, std::abs(edge(false) - line));
+        }
+        EXPECT_GE(nearestWorst, 0.45f) << "control: the nearest read should step";
+        EXPECT_LE(voteWorst, 0.11f) << "the vote's edge strays from the line by " << voteWorst << " texel";
+    }
+
+    TEST(ReflectionProbeFootprint, ASmoothSurfaceBlendsInsteadOfStepping)
+    {
+        // A wall whose distance grows 1% per texel across +Z: the four texels
+        // agree, so the front distance follows the sub-texel position instead
+        // of holding one value per texel.
+        constexpr u32 kRes = 32;
+        auto const field =
+            MakeLayeredField(kRes, [](u32, u32 x, u32)
+                             { return Wall(6.0f * (1.0f + (0.01f * static_cast<f32>(x)))); });
+        ASSERT_NE(field, nullptr);
+
+        f32 previous = 0.0f;
+        for (f32 x = 10.5f; x <= 11.5f; x += 0.125f)
+        {
+            ProbeDistanceFootprint const f = field->SampleLayersFootprint(FaceTexelDirection(4, x, 16.5f, kRes));
+            ASSERT_TRUE(ProbeFootprintAgrees(f));
+            f32 const front = BlendProbeFootprint(f).Front;
+            EXPECT_NEAR(front, 6.0f * (1.0f + (0.01f * (x - 0.5f))), 1.0e-4f);
+            EXPECT_GT(front, previous);
+            previous = front;
+        }
+    }
+
+    TEST(ReflectionProbeRaymarch, TheFilteredMarchOverABakedPillarRoomKeepsTheOccluderContracts)
+    {
+        // The pillar room baked at the shipped face size and marched the way
+        // the GLSL marches it, through footprints: a ray passing behind the
+        // pillar still reaches the hidden wall, and one aimed at the pillar's
+        // front still stops on it.
+        auto const field = MakeLayeredField(kProbeDistanceResolution,
+                                            [](u32 face, u32 x, u32 y)
+                                            {
+                                                return PillarRoomLayers(FaceTexelDirection(
+                                                    face, static_cast<f32>(x) + 0.5f, static_cast<f32>(y) + 0.5f,
+                                                    kProbeDistanceResolution));
+                                            });
+        ASSERT_NE(field, nullptr);
+        auto const footprint = [&field](const glm::vec3& u)
+        { return field->SampleLayersFootprint(u); };
+
+        {
+            glm::vec3 const p0(1.0f, 0.0f, 0.0f);
+            glm::vec3 const dir = glm::normalize(glm::vec3(0.25f, 0.0f, -1.0f));
+            auto const result = RaymarchProbeDistanceField(p0, dir, field->GetMaxFiniteDistance(), footprint);
+            ASSERT_TRUE(result.Hit);
+            EXPECT_NEAR(result.HitT, BoxExitT(p0, dir, kRoomHalf), 0.2f) << "the ray stopped short of the hidden wall";
+            EXPECT_TRUE(result.Occluded);
+        }
+        {
+            glm::vec3 const p0(0.0f, 0.5f, 2.0f);
+            glm::vec3 const dir = glm::normalize(glm::vec3(1.3f, 0.0f, -5.0f));
+            f32 tIn = 0.0f;
+            f32 tOut = 0.0f;
+            ASSERT_TRUE(RayBoxSpan(p0, dir, kPillarLo, kPillarHi, tIn, tOut)) << "the ray must hit the pillar";
+            auto const result = RaymarchProbeDistanceField(p0, dir, field->GetMaxFiniteDistance(), footprint);
+            ASSERT_TRUE(result.Hit);
+            EXPECT_NEAR(result.HitT, tIn, 0.15f) << "the ray passed through the pillar's front";
+            EXPECT_FALSE(result.Occluded);
+        }
     }
 } // namespace OloEngine

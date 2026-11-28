@@ -37,12 +37,20 @@
 //    huge float, and "no gap" is d2 = d1 and not d2 = sentinel, so any
 //    consumer that does interpolate (a mip, a debug view) blends toward
 //    values the march's tMax already excludes.
-//  - SAMPLING: the distance array is sampled NEAREST, never bilinear
-//    (ReflectionProbeArray sets it on the texture object, #1804). A blend
-//    across a silhouette mixes an occluder's layers with the wall's behind it
-//    into a solid shell at a distance where neither surface is; a ray passing
-//    behind the occluder hits that shell and the silhouette stretches. The
-//    CPU reference (SampleLayersNearest) reads the same texel.
+//  - SAMPLING: the march reads each direction's 2x2 texel footprint
+//    (#1834; GLSL textureGather, CPU SampleLayersFootprint) and classifies a
+//    ray point against it with ClassifyProbeRayPointFiltered. Where the four
+//    texels agree on all three layers (within kProbeFilterAgreeAbs/Rel) it
+//    classifies against their bilinear blend, so a smooth surface reads
+//    smooth. Where they do not, distances are never blended: a blend across
+//    a silhouette mixes an occluder's layers with the wall's behind it into
+//    a solid shell at a distance where neither surface is, and a ray passing
+//    behind the occluder hits that shell and the silhouette stretches
+//    (#1804). The point is classified against each texel's own layers and
+//    the bilinear weights vote, so the silhouette runs between texel
+//    centres instead of along texel edges. The texture object itself stays
+//    nearest-filtered (ReflectionProbeArray), and the inpainting ring reads
+//    single texels (SampleLayersNearest).
 //  - MIP CHAIN: strict 2x2 MAX-downsample per level and per layer
 //    (BuildNextMaxMip), never a box average and never
 //    glGenerateTextureMipmap. The only mip consumer is the cheap visibility
@@ -80,6 +88,7 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <span>
 #include <type_traits>
 #include "OloEngine/Containers/Array.h"
@@ -174,6 +183,16 @@ namespace OloEngine
     // per-cluster u32 visibility mask.
     inline constexpr u32 kMaxReflectionProbes = 32;
 
+    // A 2x2 footprint describes one continuous surface arrangement when each
+    // layer's spread over the four texels is within max(abs, rel * nearest)
+    // (#1834). A smooth wall's neighbouring texels differ by the texel's angle
+    // times the wall's slope (a few percent except at grazing views); an
+    // occluder against the wall behind it differs by tens of percent.
+    inline constexpr f32 kProbeFilterAgreeAbs = 0.05f;
+    inline constexpr f32 kProbeFilterAgreeRel = 0.125f;
+
+    struct ProbeDistanceFootprint; // one direction's 2x2 texel footprint, defined below
+
     // The three distances stored per direction (see the contract above).
     struct ProbeDistanceLayers
     {
@@ -229,6 +248,12 @@ namespace OloEngine
         // contract tests and the CPU reference raymarch over baked data.
         [[nodiscard]] ProbeDistanceLayers SampleLayersNearest(const glm::vec3& direction, u32 mip) const;
 
+        // The mip-0 2x2 footprint a bilinear read along `direction` covers,
+        // with its bilinear weights, in textureGather order (#1834). Seamless:
+        // a neighbour past a face edge comes from the adjacent face, as the
+        // Vulkan sampler (and GL with TEXTURE_CUBE_MAP_SEAMLESS) gathers it.
+        [[nodiscard]] ProbeDistanceFootprint SampleLayersFootprint(const glm::vec3& direction) const;
+
         // d0 only.
         [[nodiscard]] f32 SampleNearest(const glm::vec3& direction, u32 mip) const
         {
@@ -271,6 +296,19 @@ namespace OloEngine
     };
     [[nodiscard]] CubeFaceTexel DirectionToCubeFaceTexel(const glm::vec3& direction, u32 resolution);
 
+    // The same addressing with continuous face coordinates in [0, 1], and its
+    // inverse: the direction through (u, v) on `face`. The inverse accepts
+    // coordinates past [0, 1], which point onto the adjacent face; the
+    // footprint read uses that to find a seam texel's neighbour.
+    struct CubeFaceCoords
+    {
+        u32 Face;
+        f32 U;
+        f32 V;
+    };
+    [[nodiscard]] CubeFaceCoords DirectionToCubeFaceCoords(const glm::vec3& direction);
+    [[nodiscard]] glm::vec3 CubeFaceCoordsToDirection(u32 face, f32 u, f32 v);
+
     // Cheap visibility reject shared by CPU tests and the GLSL shading path:
     // can the probe see a point at distance `pointDistance` from its centre,
     // given the max-filtered low-mip distance sample toward that point? The
@@ -305,6 +343,134 @@ namespace OloEngine
         return ProbeRayPointKind::Solid;
     }
 
+    // One direction's 2x2 texel footprint and its bilinear weights, in
+    // textureGather order: (x0, y1), (x1, y1), (x1, y0), (x0, y0) (#1834).
+    struct ProbeDistanceFootprint
+    {
+        std::array<ProbeDistanceLayers, 4> Texels{};
+        std::array<f32, 4> Weights{ 0.0f, 0.0f, 0.0f, 1.0f };
+    };
+
+    // Whether the four texels agree on every layer (kProbeFilterAgreeAbs/Rel).
+    [[nodiscard]] inline bool ProbeFootprintAgrees(const ProbeDistanceFootprint& footprint)
+    {
+        auto const agrees = [&footprint](auto layerOf)
+        {
+            f32 lo = layerOf(footprint.Texels[0]);
+            f32 hi = lo;
+            for (sizet i = 1; i < footprint.Texels.size(); ++i)
+            {
+                lo = glm::min(lo, layerOf(footprint.Texels[i]));
+                hi = glm::max(hi, layerOf(footprint.Texels[i]));
+            }
+            return hi - lo <= glm::max(kProbeFilterAgreeAbs, lo * kProbeFilterAgreeRel);
+        };
+        return agrees([](const ProbeDistanceLayers& l)
+                      { return l.Front; }) &&
+               agrees([](const ProbeDistanceLayers& l)
+                      { return l.Back; }) &&
+               agrees([](const ProbeDistanceLayers& l)
+                      { return l.Behind; });
+    }
+
+    [[nodiscard]] inline ProbeDistanceLayers BlendProbeFootprint(const ProbeDistanceFootprint& footprint)
+    {
+        ProbeDistanceLayers blended{ 0.0f, 0.0f, 0.0f };
+        for (sizet i = 0; i < footprint.Texels.size(); ++i)
+        {
+            blended.Front += footprint.Texels[i].Front * footprint.Weights[i];
+            blended.Back += footprint.Texels[i].Back * footprint.Weights[i];
+            blended.Behind += footprint.Texels[i].Behind * footprint.Weights[i];
+        }
+        return blended;
+    }
+
+    // The footprint's nearest texel: the one with the largest weight (the
+    // first on a tie). What a nearest-filtered read of the same direction
+    // returns, up to the hardware's sub-texel rounding.
+    [[nodiscard]] inline const ProbeDistanceLayers& NearestOfProbeFootprint(const ProbeDistanceFootprint& footprint)
+    {
+        sizet best = 0;
+        for (sizet i = 1; i < footprint.Weights.size(); ++i)
+        {
+            if (footprint.Weights[i] > footprint.Weights[best])
+            {
+                best = i;
+            }
+        }
+        return footprint.Texels[best];
+    }
+
+    // A ray point against a footprint (#1834): the blend's classification
+    // where the texels agree; otherwise each texel classifies the point with
+    // its own layers and the weights vote. Solid wins at half the weight, and
+    // between the free kinds the heavier one. GLSL twin: oloProbeClassify.
+    [[nodiscard]] inline ProbeRayPointKind ClassifyProbeRayPointFiltered(f32 radius, const ProbeDistanceFootprint& footprint)
+    {
+        if (ProbeFootprintAgrees(footprint))
+        {
+            return ClassifyProbeRayPoint(radius, BlendProbeFootprint(footprint));
+        }
+        f32 front = 0.0f;
+        f32 gap = 0.0f;
+        f32 solid = 0.0f;
+        for (sizet i = 0; i < footprint.Texels.size(); ++i)
+        {
+            switch (ClassifyProbeRayPoint(radius, footprint.Texels[i]))
+            {
+                case ProbeRayPointKind::Front:
+                    front += footprint.Weights[i];
+                    break;
+                case ProbeRayPointKind::Gap:
+                    gap += footprint.Weights[i];
+                    break;
+                case ProbeRayPointKind::Solid:
+                    solid += footprint.Weights[i];
+                    break;
+            }
+        }
+        if (solid >= 0.5f)
+        {
+            return ProbeRayPointKind::Solid;
+        }
+        return gap > front ? ProbeRayPointKind::Gap : ProbeRayPointKind::Front;
+    }
+
+    // Two texels whose layers lie this close to a hit radius both hold the
+    // hit surface; the heavier one resolves it.
+    inline constexpr f32 kProbeResolveTieDistance = 1.0e-4f;
+
+    // The layers a hit at `surfaceRadius` lies on (#1834): the blend where
+    // the texels agree; otherwise the texel with a layer closest to the
+    // surface radius, so the occluded and sky tests read the surface the vote
+    // put there and not whichever texel is nearest. On a tie (a wall that one
+    // texel sees and another hides behind an occluder) the heavier texel.
+    [[nodiscard]] inline ProbeDistanceLayers ResolveProbeFootprintLayers(f32 surfaceRadius,
+                                                                         const ProbeDistanceFootprint& footprint)
+    {
+        if (ProbeFootprintAgrees(footprint))
+        {
+            return BlendProbeFootprint(footprint);
+        }
+        sizet best = 0;
+        f32 bestDistance = 0.0f;
+        for (sizet i = 0; i < footprint.Texels.size(); ++i)
+        {
+            const ProbeDistanceLayers& t = footprint.Texels[i];
+            f32 const distance = glm::min(glm::abs(t.Front - surfaceRadius),
+                                          glm::min(glm::abs(t.Back - surfaceRadius), glm::abs(t.Behind - surfaceRadius)));
+            bool const closer = distance < bestDistance - kProbeResolveTieDistance;
+            bool const tieButHeavier = glm::abs(distance - bestDistance) <= kProbeResolveTieDistance &&
+                                       footprint.Weights[i] > footprint.Weights[best];
+            if (i == 0 || closer || tieButHeavier)
+            {
+                best = i;
+                bestDistance = distance;
+            }
+        }
+        return footprint.Texels[best];
+    }
+
     // Result of the reference raymarch.
     struct ProbeRaymarchResult
     {
@@ -328,8 +494,10 @@ namespace OloEngine
     //     (callers apply any normal-offset bias BEFORE this call).
     // `direction`        — unit reflection direction.
     // `maxFiniteDistance`— the probe's dMax (bounds the march).
-    // `sampleLayers`     — ProbeDistanceLayers along a unit direction, or a
-    //     plain f32 d0 for a single-distance environment (no gap).
+    // `sampleLayers`     — ProbeDistanceLayers along a unit direction, a
+    //     plain f32 d0 for a single-distance environment (no gap), or the
+    //     direction's ProbeDistanceFootprint for the filtered read the GLSL
+    //     makes over baked data (#1834).
     template<typename SampleFn>
     [[nodiscard]] ProbeRaymarchResult RaymarchProbeDistanceField(const glm::vec3& originProbeSpace,
                                                                  const glm::vec3& direction,
@@ -338,9 +506,17 @@ namespace OloEngine
     {
         ProbeRaymarchResult result;
 
+        using Sample = std::decay_t<decltype(sampleLayers(direction))>;
+        constexpr bool kFootprint = std::is_same_v<Sample, ProbeDistanceFootprint>;
+        // One texel's layers: the nearest texel of a footprint (the inpainting
+        // ring reads single texels, as the GLSL does).
         auto layersAlong = [&](const glm::vec3& unit) -> ProbeDistanceLayers
         {
-            if constexpr (std::is_convertible_v<decltype(sampleLayers(unit)), f32>)
+            if constexpr (kFootprint)
+            {
+                return NearestOfProbeFootprint(sampleLayers(unit));
+            }
+            else if constexpr (std::is_convertible_v<Sample, f32>)
             {
                 f32 const d = static_cast<f32>(sampleLayers(unit));
                 return { d, d, d };
@@ -362,7 +538,14 @@ namespace OloEngine
             {
                 return ProbeRayPointKind::Front; // degenerate: the ray passes through the probe centre
             }
-            return ClassifyProbeRayPoint(radius, layersAlong(p / radius));
+            if constexpr (kFootprint)
+            {
+                return ClassifyProbeRayPointFiltered(radius, sampleLayers(p / radius));
+            }
+            else
+            {
+                return ClassifyProbeRayPoint(radius, layersAlong(p / radius));
+            }
         };
 
         // Upper bound for any crossing: |p(t)| <= dMax at the crossing, and
@@ -494,7 +677,6 @@ namespace OloEngine
             return result;
         }
         glm::vec3 const hitDirection = hitPoint / hitRadius;
-        ProbeDistanceLayers const layers = layersAlong(hitDirection);
 
         // A hit past the middle of a gap is on the d2 surface, hidden from
         // the probe; otherwise it is on the d0 shell (or on the occluder's far
@@ -503,6 +685,15 @@ namespace OloEngine
         // bias comes off before the comparison: in a gap thinner than twice
         // the bias, the biased d1 crossing already lies past the midpoint.
         f32 const hitSurfaceRadius = hitRadius - glm::max(kProbeInsideBiasAbs, hitRadius * kProbeInsideBiasRel);
+        ProbeDistanceLayers layers;
+        if constexpr (kFootprint)
+        {
+            layers = ResolveProbeFootprintLayers(hitSurfaceRadius, sampleLayers(hitDirection));
+        }
+        else
+        {
+            layers = layersAlong(hitDirection);
+        }
         bool const occluded = layers.Behind > layers.Back && hitSurfaceRadius > 0.5f * (layers.Back + layers.Behind);
         f32 const surface = occluded ? layers.Behind : layers.Front;
 
