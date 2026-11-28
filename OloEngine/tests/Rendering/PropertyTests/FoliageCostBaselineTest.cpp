@@ -191,14 +191,16 @@ namespace OloEngine::Tests
                 EXPECT_LT(prepass, 0) << "Deferred registered a forward foliage prepass";
                 continue;
             }
-            ASSERT_GE(prepass, 0) << "FOLIAGE TOOK NO DEPTH PREPASS ON " << PathName(cell)
-                                  << " WITHOUT AO: its colour draws write depth from a discarding program and shade "
-                                     "every blade behind the front one (#1840)";
+            // The node is registered on every forward frame; before #1840 it
+            // declared nothing without AO and recorded no work.
+            EXPECT_TRUE(frame.contains("FoliagePrepassPass") && std::isfinite(frame.at("FoliagePrepassPass")))
+                << "FOLIAGE TOOK NO DEPTH PREPASS ON " << PathName(cell)
+                << " WITHOUT AO: its colour draws write depth from a discarding program and shade every blade behind "
+                   "the front one (#1840)";
+            ASSERT_GE(prepass, 0) << "FoliagePrepassPass is not in the forward execution order";
             ASSERT_GE(colour, 0) << "FoliagePass is not in the forward execution order";
             EXPECT_LT(indexOf("ScenePrepassPass"), prepass) << "the foliage prepass ran ahead of the scene prepass";
             EXPECT_LT(prepass, colour) << "the foliage colour draws ran before their prepass";
-            EXPECT_TRUE(frame.contains("FoliagePrepassPass") && std::isfinite(frame.at("FoliagePrepassPass")))
-                << "the foliage prepass is in the graph but recorded no GPU work";
         }
     }
 

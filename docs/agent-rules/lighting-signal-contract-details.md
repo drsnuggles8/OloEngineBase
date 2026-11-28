@@ -140,6 +140,13 @@ path, and `PostProcess_SSAOApply` runs only for the AO debug view.
 - **The order is prepass, AO, colour.** The graph runs `ScenePrepassPass`, then
   `GPUDrivenOcclusionPrepassPass` (the HZB-culled instances' share), then `FoliagePrepassPass`
   (foliage's share, #1474), then SSAO or GTAO and the sphere proxies, then ScenePass's colour half.
+- **The foliage share runs without AO as well (#1840).** Foliage discards, so a colour draw that
+  writes its own depth forces the late depth test and shades every blade behind the front one. The
+  share therefore runs on every Forward / Forward+ frame that draws foliage, depth-only (through the
+  same `Foliage_*_DepthNormal` twins, their normal output masked) when no AO buffer is produced, and
+  `FoliagePass` then tests `GL_LEQUAL` without writing. Gated on AO, it left the GL acceptance host
+  (no AO) at 13–25 ms of `FoliagePass` against 3.6–4.2 ms on the Vulkan editor (GTAO from its
+  quality tier) at the same poses.
 - **A surface reads it only if the prepass drew it.** That is PBR (static and skinned), terrain,
   voxel terrain and foliage. `CommandDispatch` publishes the AO buffer and `ForwardAODepth` (the prepass
   depth, copied once) at `TEX_SSAO` / `TEX_POSTPROCESS_DEPTH`, and ScenePass republishes them last,
