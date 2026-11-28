@@ -25,6 +25,8 @@
 #include "OloEngine/Renderer/Commands/CommandPacket.h"
 #include "OloEngine/Renderer/Commands/FrameDataBuffer.h"
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
+#include "OloEngine/Renderer/IBLPrecompute.h"
+#include "OloEngine/Renderer/Impostor/ImpostorBaker.h"
 #include "OloEngine/Renderer/PipelineContentNotes.h"
 #include "OloEngine/Renderer/PipelineSkipLedger.h"
 #include "OloEngine/Renderer/RenderCommand.h"
@@ -150,6 +152,50 @@ namespace OloEngine
     {
         // CommandDispatch::DrawWater records three control points per patch.
         builder.DeclareDraw(targets, s_Data.WaterDepthShader, RGBuilder::DrawOptions{ .PatchControlPoints = 3 });
+    }
+
+    void Renderer3D::AppendBakeDeclarations(TArray<PipelineDrawDeclaration>& out)
+    {
+        ShaderLibrary& library = GetShaderLibrary();
+        const auto declare = [&out, &library](const char* system, const FramebufferAttachmentSpecification& attachments,
+                                              const std::initializer_list<const char*> shaders)
+        {
+            FramebufferSpecification spec;
+            spec.Attachments = attachments;
+            const DrawTargetSignature targets = DrawTargetSignature::FromSpecification(spec);
+            for (const char* name : shaders)
+            {
+                // Exists first: Get logs a miss, and a build without one of
+                // these shaders simply does not run that bake.
+                if (!library.Exists(name))
+                    continue;
+                PipelineDrawDeclaration draw;
+                draw.Pass = system;
+                draw.Program = library.Get(name);
+                draw.Targets = targets;
+                out.Add(std::move(draw));
+            }
+        };
+        declare("IBLPrecompute", IBLPrecompute::CubemapBakeAttachments(),
+                { "EquirectangularToCubemap", "IrradianceConvolutionAdvanced", "IBLPrefilter", "IBLPrefilterImportance",
+                  "IrradianceFromSH", "ProceduralSky" });
+        declare("IBLPrecompute", IBLPrecompute::LutBakeAttachments(), { "BRDFIntegrationAdvanced" });
+        declare("ImpostorBaker", ImpostorBaker::BakeAttachments(), { "Impostor_Bake" });
+    }
+
+    void Renderer3D::NoteEngineContentPrograms()
+    {
+        const auto note = [](const Ref<Shader>& shader, const DrawContentLane lanes)
+        {
+            if (shader)
+                PipelineContentNotes::Note(lanes, shader->GetRHIHandle());
+        };
+        // The forward programs also shade what the Deferred path reroutes to
+        // the forward overlay (a blended or transmissive material).
+        note(s_Data.PBRShader, DrawContentLane::Geometry | DrawContentLane::ForwardOverlay);
+        note(s_Data.PBRSkinnedShader, DrawContentLane::Geometry | DrawContentLane::ForwardOverlay);
+        note(s_Data.PBRGBufferShader, DrawContentLane::Geometry);
+        note(s_Data.PBRGBufferSkinnedShader, DrawContentLane::Geometry);
     }
 
     void Renderer3D::PredeclarePipelines()

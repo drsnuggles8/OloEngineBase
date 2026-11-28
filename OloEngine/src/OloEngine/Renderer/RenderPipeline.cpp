@@ -3616,9 +3616,17 @@ namespace OloEngine
         {
             m_DeclaredDraws.Empty();
             graph.CollectDeclaredDraws(m_DeclaredDraws);
+            // With the bakes the engine draws outside the graph, so that they
+            // are published (and published again after the backend forgot)
+            // by the one mechanism the passes use.
+            Renderer3D::AppendBakeDeclarations(m_DeclaredDraws);
             m_DeclaredDrawsHash = HashDrawDeclarations(GetDeclaredDraws());
             m_HasDeclaredDraws = true;
         }
+        // The engine's own mesh programs are content before any mesh is: noted
+        // ahead of the publication, so the request below already covers them.
+        // (A known note costs one thread-local comparison.)
+        Renderer3D::NoteEngineContentPrograms();
         // Every frame, not only on a compile: the backend may have forgotten
         // (a device restart, a cold-restart in a test), and it answers an
         // unchanged hash with one lookup.

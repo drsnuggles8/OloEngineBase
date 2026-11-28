@@ -2501,6 +2501,17 @@ namespace OloEngine
         // ApplyRendererSettings does this; call it after changing a setting
         // that never goes through there.
         static void PredeclarePipelines();
+        // The draws the engine makes OUTSIDE the frame graph with shaders of
+        // its own: the environment bakes (cubemap conversion, irradiance,
+        // prefilter, BRDF table, procedural sky) and the impostor bake. They
+        // run once per scene load, into framebuffers whose formats are fixed,
+        // so they are declared from those formats with every view's passes.
+        static void AppendBakeDeclarations(TArray<PipelineDrawDeclaration>& out);
+        // The mesh programs every scene with a mesh draws with (the forward
+        // and G-Buffer PBR programs, static and skinned), noted as content
+        // before any mesh is submitted: their pipelines are then requested
+        // from the first published declarations, not from the first mesh.
+        static void NoteEngineContentPrograms();
 
         // --- Skip while a pipeline compiles (issue #1651) ---------------------
         // What a mesh component does when a pipeline one of its draws needs is

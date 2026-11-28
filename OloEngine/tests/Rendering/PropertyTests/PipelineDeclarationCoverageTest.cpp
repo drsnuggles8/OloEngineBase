@@ -13,7 +13,7 @@
 //     an empty one, which also drops every created pipeline) draws nothing
 //     nobody requested and nothing no pass declared, on Forward, Forward+ and
 //     Deferred, under CSM and VSM. Before #1669 the same render created every
-//     pipeline at its first draw (EnginePipelineSeedTest's unseeded control).
+//     pipeline at its first draw.
 //   * ConfigurationChange: from a cold baseline, each change of configuration
 //     (MSAA, the path, upscaling, OIT, VSM, a quality tier) is drawn with no
 //     never-requested pipeline in its FIRST frame.

@@ -3,6 +3,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/AtlasAllocator.h"
+#include "OloEngine/Renderer/Framebuffer.h"
 
 #include <glm/glm.hpp>
 
@@ -91,6 +92,15 @@ namespace OloEngine
         // before the graphics context dies — a static Ref surviving into
         // vmaDestroyAllocator is the Vulkan close-crash shape (#691).
         static void Shutdown();
+
+        // What a bake draws into: RT0 albedo + coverage, RT1 normal + depth,
+        // and a depth buffer. One definition for the bake's framebuffer and
+        // for the pipeline declaration that requests Impostor_Bake ahead of the
+        // first bake (#1669).
+        [[nodiscard]] static FramebufferAttachmentSpecification BakeAttachments()
+        {
+            return { FramebufferTextureFormat::RGBA8, FramebufferTextureFormat::RGBA8, FramebufferTextureFormat::Depth };
+        }
 
         // albedoTexture may be null (bakes tint-only via a white fallback).
         // tint multiplies the sampled albedo. framesPerAxis and atlasResolution

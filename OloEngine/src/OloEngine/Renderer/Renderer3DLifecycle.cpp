@@ -1172,5 +1172,11 @@ namespace OloEngine
 
         // Resize Forward+ light grid
         s_Data.ForwardPlus->Resize(width, height);
+
+        // The first size the graph gets is the first moment its targets can be
+        // described: publish what the passes draw now (#1669), so the workers
+        // have the time between here and the first frame. A later resize
+        // changes no pipeline key and compiles nothing.
+        PredeclarePipelines();
     }
 } // namespace OloEngine

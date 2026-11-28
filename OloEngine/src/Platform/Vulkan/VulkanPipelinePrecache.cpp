@@ -89,9 +89,9 @@ namespace OloEngine
         // unreadable or malformed one is logged and ignored — the manifest is
         // an optimisation, and a broken one must cost a cold start, never a
         // failed launch. A SHIPPED manifest that does not parse whole is an
-        // error, not a warning (#1650): it is the engine seed or a packaged
-        // seed, both produced by our own tooling, and losing it silently would
-        // bring every first-session hitch back with nothing but a warning line.
+        // error, not a warning (#1650): Build Game wrote it, so a broken one is
+        // our tooling's fault, and losing it silently would cost every first
+        // launch its lead time with nothing but a warning line.
         void LoadInto(PipelineManifest& manifest, const std::filesystem::path& path, const ManifestSource source)
         {
             const char* what = source == ManifestSource::Shipped ? "shipped manifest" : "manifest";
@@ -107,8 +107,8 @@ namespace OloEngine
             {
                 if (source == ManifestSource::Shipped)
                 {
-                    OLO_CORE_ERROR("[Vulkan/PSO] {} {} ignored: {} — regenerate it with `{}`", what, path.string(),
-                                   error, PipelineManifest::kSeedRegenerationCommand);
+                    OLO_CORE_ERROR("[Vulkan/PSO] {} {} ignored: {}. Build Game stages it; build the package again",
+                                   what, path.string(), error);
                 }
                 else
                 {
@@ -121,9 +121,9 @@ namespace OloEngine
                              : std::string{};
             if (rejected > 0 && source == ManifestSource::Shipped)
             {
-                OLO_CORE_ERROR("[Vulkan/PSO] {} {}: {} pipeline key(s){} — regenerate it with `{}`", what,
-                               path.string(), parsed->GetEntryCount(), dropped,
-                               PipelineManifest::kSeedRegenerationCommand);
+                OLO_CORE_ERROR("[Vulkan/PSO] {} {}: {} pipeline key(s){}. Build Game stages it; build the package "
+                               "again",
+                               what, path.string(), parsed->GetEntryCount(), dropped);
             }
             else
             {

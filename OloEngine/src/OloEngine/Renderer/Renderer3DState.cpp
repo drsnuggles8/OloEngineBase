@@ -7,6 +7,7 @@
 #include "OloEngine/Renderer/Occlusion/OcclusionQueryPool.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionState.h"
 #include "OloEngine/Renderer/PipelineContentNotes.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
 
@@ -85,6 +86,14 @@ namespace OloEngine
             // name; it declares the lane, and this notes the shader.
             if (depthShader)
                 PipelineContentNotes::Note(DrawContentLane::ShadowCaster, depthShader->GetRHIHandle());
+            // ...and the renderer's own program for its impostor layers, which
+            // it draws in place of the layer's shader (FoliageRenderer's shadow
+            // draw). The shadow pass declares the virtual-shadow-map override.
+            if (renderer != nullptr && renderer->GetImpostorDepthShader())
+            {
+                PipelineContentNotes::Note(DrawContentLane::ShadowCaster,
+                                           renderer->GetImpostorDepthShader()->GetRHIHandle());
+            }
             shadowPass->AddFoliageCaster(renderer, depthShader, time);
         }
     }
