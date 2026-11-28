@@ -448,6 +448,18 @@ TEST(GroomCoatShadowDeformed, ACorruptPolicyIsReplacedRatherThanObeyed)
     inverted.MaxDriftVoxels = 3.0f;
     inverted.StaleDriftVoxels = 1.0f;
     EXPECT_FLOAT_EQ(SanitizeCoatRebakePolicy(inverted).StaleDriftVoxels, 3.0f);
+
+    // The bake-time budget (#1818): NaN or negative is not a budget and is
+    // replaced; zero is honoured, as "no cost cap".
+    CoatRebakePolicy badBudget;
+    badBudget.MaxBakeMillisecondsPerFrame = std::numeric_limits<f32>::quiet_NaN();
+    EXPECT_FLOAT_EQ(SanitizeCoatRebakePolicy(badBudget).MaxBakeMillisecondsPerFrame,
+                    CoatRebakePolicy{}.MaxBakeMillisecondsPerFrame);
+    badBudget.MaxBakeMillisecondsPerFrame = -1.0f;
+    EXPECT_FLOAT_EQ(SanitizeCoatRebakePolicy(badBudget).MaxBakeMillisecondsPerFrame,
+                    CoatRebakePolicy{}.MaxBakeMillisecondsPerFrame);
+    badBudget.MaxBakeMillisecondsPerFrame = 0.0f;
+    EXPECT_FLOAT_EQ(SanitizeCoatRebakePolicy(badBudget).MaxBakeMillisecondsPerFrame, 0.0f);
 }
 
 TEST(GroomCoatShadowDeformed, AStaleBakeAfterALargePoseChangeIsDetected)

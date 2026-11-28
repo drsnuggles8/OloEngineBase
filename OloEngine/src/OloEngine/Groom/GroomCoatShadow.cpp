@@ -651,6 +651,12 @@ namespace OloEngine::GroomCoatShadow
         {
             out.BakeSegmentsPerOccupiedVoxel = defaults.BakeSegmentsPerOccupiedVoxel;
         }
+        // The same for the bake-time cap (#1818): zero is "no cost cap",
+        // negative or NaN is not a budget at all.
+        if (!std::isfinite(out.MaxBakeMillisecondsPerFrame) || out.MaxBakeMillisecondsPerFrame < 0.0f)
+        {
+            out.MaxBakeMillisecondsPerFrame = defaults.MaxBakeMillisecondsPerFrame;
+        }
         return out;
     }
 

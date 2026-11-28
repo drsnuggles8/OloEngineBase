@@ -11720,6 +11720,26 @@ namespace OloEngine
                     request.Lod.VisibilityFraction = GroomLodStepFraction(request.Lod.VisibilityStep);
                 }
 
+                // ── The strand cache's budget, by demotion (#1660) ────────
+                //
+                // A strand-tier coat the groom pass named as one of the
+                // farthest while its strand cache was over budget is drawn on
+                // cards. After the ladder and the population budget, like
+                // them never a refinement, and on the decision the coat is
+                // drawn with, so the cross-fade below hands it over like any
+                // other tier change. The hysteresis state keeps tracking the
+                // apparent size: once released, the coat is back on the tier
+                // its size selects.
+                if (request.Lod.Representation == GroomRepresentation::Strand && lodInputs.CardLevelAvailable)
+                {
+                    if (const GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
+                        pass != nullptr && pass->IsDemotedByCacheBudget(request.EntityID))
+                    {
+                        request.Lod.Representation = GroomRepresentation::Card;
+                        request.Lod.Reason = GroomLodFallbackReason::StrandCacheBudget;
+                    }
+                }
+
                 if (request.Lod.Representation == GroomRepresentation::Card)
                 {
                     // Null is impossible here — AdvanceGroomLod only returns

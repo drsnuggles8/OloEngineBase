@@ -50,6 +50,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Groom/CoatRebuildBudget.h"
+#include "OloEngine/Groom/GroomCacheDemotions.h"
 #include "OloEngine/Groom/GroomCasterPose.h"
 #include "OloEngine/Groom/GroomCoatShadowTechnique.h"
 #include "OloEngine/Groom/GroomGpuDeformation.h"
@@ -265,6 +266,18 @@ namespace OloEngine
         u32 CachedGrooms = 0;
         u32 CacheBuilds = 0;
         u32 CacheEvictions = 0;
+        /// The strand cache's budget enforced by demotion (#1660): coats drawn
+        /// on cards this frame because they were among the farthest strand-tier
+        /// coats while the cache was over its budget, the coats demoted and
+        /// released by this frame's decision, the strand-tier coats drawn that
+        /// could not be demoted (no card level, or no representation LOD), and
+        /// the overage no demotion could cover -- the only case the pass still
+        /// logs "over its budget".
+        u32 CacheDemotedCoats = 0;
+        u32 CacheDemotions = 0;
+        u32 CacheDemotionReleases = 0;
+        u32 CacheUndemotable = 0;
+        u64 CacheUncoveredBytes = 0;
         /// Bound coats with nothing in the strand cache that this frame did NOT
         /// build, and so did not draw or cast (#1591). An opened scene's coats
         /// are built a few a frame (GroomRenderPass::kFirstBuildsPerFrame, one
@@ -684,6 +697,14 @@ namespace OloEngine
         /// than per groom: it trades CPU time against shadow lag, which is a
         /// budget decision like the cache's, not an authored look. Sanitised on
         /// the way in — see GroomCoatShadow::SanitizeCoatRebakePolicy.
+        /// Whether the coat `entityID` is to be drawn on cards because the
+        /// strand cache is over its budget (#1660). Asked by the producer when
+        /// it picks the coat's tier; GroomCacheDemotions says how it is decided.
+        [[nodiscard]] bool IsDemotedByCacheBudget(i32 entityID) const noexcept
+        {
+            return m_CacheDemotions.IsDemoted(entityID);
+        }
+
         void SetCoatRebakePolicy(const GroomCoatShadow::CoatRebakePolicy& policy) noexcept
         {
             m_CoatRebakePolicy = GroomCoatShadow::SanitizeCoatRebakePolicy(policy);
@@ -921,6 +942,15 @@ namespace OloEngine
             GroomCasterStream Caster;
             u64 Bytes = 0;
             u64 LastUsedFrame = 0;
+            /// The coat that last drew this entry and what the budget's
+            /// demotion needs of it (#1660): its entity (-1 for none), apparent
+            /// size, whether it was on the strand tier, and whether that coat
+            /// could be drawn on cards instead (a card level, representation
+            /// LOD on, not streamed, not a fade's outgoing copy).
+            i32 DemotionEntityID = -1;
+            f32 DemotionPixelSize = 0.0f;
+            bool DrawnOnStrandTier = false;
+            bool DemotableToCard = false;
             /// The bound coat an entry belongs to, ArrivalKey(request), or 0
             /// (#1591): a bound coat with no entry is arriving, and arrivals
             /// are staged.
@@ -1027,6 +1057,10 @@ namespace OloEngine
             /// How far the drawn coat is from CoatBakedPose THIS frame, in
             /// voxels, after any rebake. Zero for an undeformed coat.
             f32 CoatDriftVoxels = 0.0f;
+            /// What this coat's last POSE bake cost on the CPU, in
+            /// microseconds; zero before its first. The price its next drift
+            /// rebake is asked at against the frame's bake budget (#1818).
+            u64 CoatLastPoseBakeMicroseconds = 0;
 
             /// A CARD-tier entry's fibre scale per drawn segment (#1428), from
             /// GroomCardFibreScales: per coat group, the base groom's fibre
@@ -1251,6 +1285,8 @@ namespace OloEngine
         /// start AcquireShadowCaster and Execute take when no BeginFrame did.
         void StartFrame();
         void EvictToBudget();
+        /// The budget's demotion step (#1660), after EvictToBudget's eviction.
+        void UpdateCacheDemotions();
         void FinishStreamingFrame();
         void CompleteStreamingUpload(u64 key, u64 uploadBytes, u64 uploadMicroseconds, u64 physicalBytes, u32 roots);
         void CompleteStreamingEntityUpload(u64 key, u64 physicalBytes, bool integrated);
@@ -1305,6 +1341,10 @@ namespace OloEngine
         u64 m_CacheBudgetBytes = 1024ull * 1024ull * 1024ull;
         u64 m_CacheBytes = 0;
         GroomCacheBudgetWarningGate m_CacheBudgetWarning;
+        /// The coats demoted to cards so the budget holds (#1660).
+        GroomCacheDemotions m_CacheDemotions;
+        /// The demotion count last logged, so the log says it on change.
+        u32 m_CacheDemotionsLogged = 0;
 
         // ── Staged first builds (#1591) ───────────────────────────────────
         // A scene opens with every bound coat uncached. Built in one frame, the

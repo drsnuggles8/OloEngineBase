@@ -37,6 +37,17 @@ namespace OloEngine::GroomCoatShadow
     //
     // Keys are the caller's, one per COAT, so a coat keeps its place in the
     // queue when what it needs changes while it waits (another LOD step).
+    //
+    // THE COST CAP (#1818). PerFrame caps the NUMBER of bakes; it cannot tell
+    // a fox's 3 ms bake from a 1.7 M-segment head of hair's 115 ms one, and a
+    // forced drift rebake of that head was one full bake per frame, uncapped.
+    // So the frame also has a CPU time budget. Every bake that runs is charged
+    // its measured time (Spend), and a drift rebake asks RequestDriftRebake
+    // with its coat's last measured cost first: one that would take the frame
+    // past the budget waits -- its shadow lags, within the stale bound -- and
+    // is counted. Past the stale bound it bakes whatever it costs, and that is
+    // counted too. Nothing is queued for a drift wait: the coat asks again next
+    // frame with a larger drift.
     class CoatRebuildBudget
     {
       public:
@@ -53,6 +64,57 @@ namespace OloEngine::GroomCoatShadow
         [[nodiscard]] u32 PerFrame() const noexcept
         {
             return m_PerFrame;
+        }
+
+        /// CPU time the frame's bakes may take before a drift rebake waits,
+        /// in microseconds; 0 is no cost cap.
+        void SetCostBudgetMicroseconds(u64 budget) noexcept
+        {
+            m_CostBudget = budget;
+        }
+        [[nodiscard]] u64 CostBudgetMicroseconds() const noexcept
+        {
+            return m_CostBudget;
+        }
+
+        /// What a drift rebake does this frame (RequestDriftRebake).
+        enum class DriftRebake : u8
+        {
+            Bake,           ///< it fits what the frame has left: bake, forced past the count
+            BakeOverBudget, ///< past the stale bound: bake whatever it costs, counted
+            Wait,           ///< too costly and within the stale bound: draw the volume held, counted
+        };
+
+        /// A rebake due on drift for the coat `key`, priced at
+        /// `costMicroseconds` (its coat's last measured bake; 0 when it has
+        /// none yet, which is let through: its first bake is what prices it),
+        /// whose volume lags its pose by `driftVoxels`. Within
+        /// `staleDriftVoxels` a bake that does not fit waits; past it (or at a
+        /// NaN drift) it runs over budget. A bake that runs is forced past the
+        /// count (Force); the caller charges its time with Spend.
+        [[nodiscard]] DriftRebake RequestDriftRebake(u64 key, u64 costMicroseconds, f32 driftVoxels,
+                                                     f32 staleDriftVoxels)
+        {
+            if (m_CostBudget == 0u || costMicroseconds == 0u || m_Spent + costMicroseconds <= m_CostBudget)
+            {
+                Force(key);
+                return DriftRebake::Bake;
+            }
+            if (!(driftVoxels <= staleDriftVoxels))
+            {
+                Force(key);
+                ++m_ForcedOverCost;
+                return DriftRebake::BakeOverBudget;
+            }
+            ++m_DriftDeferred;
+            m_MaxCarriedDrift = std::max(m_MaxCarriedDrift, driftVoxels);
+            return DriftRebake::Wait;
+        }
+
+        /// Charges a bake that ran to the frame, by its measured time.
+        void Spend(u64 microseconds) noexcept
+        {
+            m_Spent += microseconds;
         }
 
         /// Starts the frame `frameId` names, from the pass tick `passTick`
@@ -87,6 +149,10 @@ namespace OloEngine::GroomCoatShadow
             m_Granted = 0;
             m_Deferred = 0;
             m_Forced = 0;
+            m_Spent = 0;
+            m_DriftDeferred = 0;
+            m_ForcedOverCost = 0;
+            m_MaxCarriedDrift = 0.0f;
             return true;
         }
 
@@ -174,6 +240,25 @@ namespace OloEngine::GroomCoatShadow
         {
             return m_Deferred;
         }
+        /// The cost cap's tallies since BeginFrame: bake time charged, drift
+        /// rebakes that waited, drift rebakes forced past the stale bound
+        /// over budget, and the largest drift a waiting coat carried.
+        [[nodiscard]] u64 SpentMicroseconds() const noexcept
+        {
+            return m_Spent;
+        }
+        [[nodiscard]] u32 DriftDeferredThisFrame() const noexcept
+        {
+            return m_DriftDeferred;
+        }
+        [[nodiscard]] u32 ForcedOverCostThisFrame() const noexcept
+        {
+            return m_ForcedOverCost;
+        }
+        [[nodiscard]] f32 MaxCarriedDriftVoxels() const noexcept
+        {
+            return m_MaxCarriedDrift;
+        }
         /// Bakes still queued, and how many frames the oldest has waited.
         [[nodiscard]] u32 Waiting() const noexcept
         {
@@ -212,6 +297,11 @@ namespace OloEngine::GroomCoatShadow
         u32 m_Deferred = 0;
         u32 m_Forced = 0;
         u32 m_UnservedReservations = 0;
+        u64 m_CostBudget = 0;
+        u64 m_Spent = 0;
+        u32 m_DriftDeferred = 0;
+        u32 m_ForcedOverCost = 0;
+        f32 m_MaxCarriedDrift = 0.0f;
         u64 m_Frame = 0;
         u64 m_FrameId = 0;
         u64 m_FrameStartTick = 0;

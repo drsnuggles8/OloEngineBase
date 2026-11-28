@@ -680,6 +680,75 @@ TEST(GroomCoatShadowSelection, TheRebuildQueueForgetsCoatsThatStopAskingAndShare
     EXPECT_EQ(budget.DeferredThisFrame(), 0u);
 }
 
+// THE BAKE-TIME BUDGET (#1818), acceptance: a drift rebake priced past what the
+// frame's bake budget has left waits while its drift is within the stale bound,
+// is forced past it (over budget, counted), and every wait and the drift it
+// carries is counted. The head's hair cost ~115 ms a bake and rebaked on almost
+// every frame it moved; a walking fox's few-ms bakes still fit beside it.
+TEST(GroomCoatShadowSelection, ACostlyDriftRebakeWaitsWithinTheStaleBoundAndEveryWaitIsCounted)
+{
+    using Decision = GroomCoatShadow::CoatRebuildBudget::DriftRebake;
+    GroomCoatShadow::CoatRebuildBudget budget;
+    budget.SetPerFrame(2u);
+    budget.SetCostBudgetMicroseconds(4000u);
+    constexpr u64 kHead = 1u;
+    constexpr u64 kHeadCost = 115000u;
+    constexpr u64 kFoxCost = 1500u;
+    constexpr f32 kStale = 2.0f;
+    constexpr f32 kDriftPerFrame = 0.6f; // past the 0.5 rebake bound every frame
+
+    u64 headPrice = 0u; // unmeasured until its first bake
+    f32 headDrift = 0.0f;
+    u32 headBakes = 0u;
+    u32 overBudgetFrames = 0u;
+    u32 waits = 0u;
+    for (u64 frame = 1u; frame <= 40u; ++frame)
+    {
+        budget.BeginFrame(frame, frame);
+        // Two foxes ask first, each due on drift, each priced at its last bake.
+        for (u64 fox = 10u; fox < 12u; ++fox)
+        {
+            ASSERT_EQ(budget.RequestDriftRebake(fox, kFoxCost, 0.6f, kStale), Decision::Bake) << "fox " << fox;
+            budget.Spend(kFoxCost);
+        }
+        headDrift += kDriftPerFrame;
+        const Decision head = budget.RequestDriftRebake(kHead, headPrice, headDrift, kStale);
+        if (head == Decision::Wait)
+        {
+            ++waits;
+            EXPECT_LE(headDrift, kStale) << "frame " << frame << ": a coat past the stale bound waited";
+            EXPECT_LE(budget.SpentMicroseconds(), 4000u) << "frame " << frame << " went over without a forced bake";
+            EXPECT_FLOAT_EQ(budget.MaxCarriedDriftVoxels(), headDrift) << "the carried drift went uncounted";
+            EXPECT_EQ(budget.DriftDeferredThisFrame(), 1u);
+            continue;
+        }
+        if (head == Decision::BakeOverBudget)
+        {
+            ++overBudgetFrames;
+            EXPECT_EQ(budget.ForcedOverCostThisFrame(), 1u) << "a forced bake over budget went uncounted";
+            EXPECT_GT(headDrift, kStale) << "frame " << frame << ": baked over budget inside the stale bound";
+        }
+        EXPECT_EQ(budget.ForcedThisFrame(), 3u) << "a drift rebake that ran is a forced bake";
+        budget.Spend(kHeadCost);
+        headPrice = kHeadCost;
+        headDrift = 0.0f;
+        ++headBakes;
+    }
+    // Unmeasured on frame 1, it bakes; afterwards it waits three frames (0.6,
+    // 1.2, 1.8 voxels) and bakes over budget on the fourth (2.4): one bake in
+    // four frames instead of one every frame.
+    EXPECT_EQ(headBakes, 10u);
+    EXPECT_EQ(overBudgetFrames, 9u);
+    EXPECT_EQ(waits, 30u);
+
+    // Zero is no cost cap: every drift rebake runs, as before #1818.
+    budget.SetCostBudgetMicroseconds(0u);
+    budget.BeginFrame(100u, 100u);
+    budget.Spend(1000000u);
+    EXPECT_EQ(budget.RequestDriftRebake(kHead, kHeadCost, 1.0f, kStale), Decision::Bake);
+    EXPECT_EQ(budget.DriftDeferredThisFrame(), 0u);
+}
+
 // A deferred pose bake keeps drawing its volume across a stride change (#1594),
 // so its drift has to be measurable across one: the full bake against the
 // subset pose and the subset bake against the full pose give the same answer as

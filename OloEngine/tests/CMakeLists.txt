@@ -139,6 +139,8 @@ add_executable(OloEngine-Tests
 		Groom/GroomCoatShadowSelectionTest.cpp
 		# The strand cache's over-budget warning is said on change, not every frame (#1431).
 		Groom/GroomCacheBudgetWarningTest.cpp
+		# The strand cache holds its budget by demoting the farthest strand coats to cards (#1660).
+		Groom/GroomCacheDemotionsTest.cpp
 		# Coat groups, roles and coat variation (#1251). The role table's survival
 		# through the cook, the per-role budget that keeps the silhouette, and the
 		# pose-independence that makes a regional map stay attached.
