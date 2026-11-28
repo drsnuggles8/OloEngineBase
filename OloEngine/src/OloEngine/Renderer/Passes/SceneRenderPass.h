@@ -167,6 +167,10 @@ namespace OloEngine
         // Blit the requested G-Buffer channel into m_Target color[0] so the
         // editor viewport shows something meaningful before deferred lighting.
         void BlitGBufferDebug(u32 channel);
+        // The fullscreen shader BlitGBufferDebug draws `channel` with, created
+        // on first ask; null for a channel it blits without a shader. The
+        // lighting pass, inside which the blit is drawn, declares it (#1669).
+        [[nodiscard]] Ref<Shader> EnsureGBufferDebugShader(u32 channel);
 
         // Blit the forward scene FB's velocity attachment (slot 3, RGBA16F,
         // velocity in .rg) into colour[0] for visualisation in Forward / Forward+ paths.

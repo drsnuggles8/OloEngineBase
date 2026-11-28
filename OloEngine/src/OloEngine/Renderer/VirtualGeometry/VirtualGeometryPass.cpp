@@ -214,6 +214,19 @@ namespace OloEngine
         // re-export this pass used to run never copied a texel (#1332's copy
         // ledger): the exports are views of the attachments it draws into.
         DeclareGBufferWrites(builder, board, m_PerSampleLighting);
+        // Draw declarations (#1669): the hardware raster (MDI or task/mesh) and
+        // the software raster's fullscreen resolve draw into all five G-Buffer
+        // attachments. Which G-Buffer framebuffer that is depends on the MSAA
+        // mode Execute reads (the resolved one under non-per-sample MSAA, the
+        // primary one otherwise), so both are declared where both exist.
+        for (const RGFramebufferHandle target : { board.GBuffer.MultisampleFramebuffer, board.GBuffer.ResolvedFramebuffer })
+        {
+            if (!target.IsValid())
+                continue;
+            builder.DeclareDraw(target, m_GBufferShader);
+            builder.DeclareDraw(target, m_MeshletShader);
+            builder.DeclareDraw(target, m_ResolveShader);
+        }
         if (m_PerSampleLighting && board.Config.GBufferSamples > 1u)
             DeclareGBufferDepthResolve(builder, board);
         else if (board.Scene.SceneDepth.IsValid())

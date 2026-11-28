@@ -129,7 +129,7 @@ namespace OloEngine
             selected.ColorFormats = {};
             selected.ColorTextures = {};
             selected.ColorCount = static_cast<u32>(drawBuffers.size() < kMaxColorAttachments ? drawBuffers.size()
-                                                                                              : kMaxColorAttachments);
+                                                                                             : kMaxColorAttachments);
             for (u32 i = 0; i < selected.ColorCount; ++i)
             {
                 const u32 attachment = drawBuffers[i];

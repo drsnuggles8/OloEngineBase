@@ -219,11 +219,11 @@ namespace OloEngine
     {
         static constexpr i32 kMaxLongestWaitsReported = 16; ///< Cap of LongestWaits.
 
-        bool SkipWhileCompiling = false;       ///< The policy in force: skip (true) or create synchronously.
-        u64 MeshFramesSkipped = 0;             ///< One per mesh component per frame it was held back.
-        u64 MeshesSkipped = 0;                 ///< Distinct waits: a mesh component counted once per run of skipped frames.
-        u32 MeshesWaitingNow = 0;              ///< Held back in the last frame submitted.
-        u32 MaxFramesSkipped = 0;              ///< The longest run of skipped frames any mesh component had.
+        bool SkipWhileCompiling = false;          ///< The policy in force: skip (true) or create synchronously.
+        u64 MeshFramesSkipped = 0;                ///< One per mesh component per frame it was held back.
+        u64 MeshesSkipped = 0;                    ///< Distinct waits: a mesh component counted once per run of skipped frames.
+        u32 MeshesWaitingNow = 0;                 ///< Held back in the last frame submitted.
+        u32 MaxFramesSkipped = 0;                 ///< The longest run of skipped frames any mesh component had.
         TArray<PipelineSkippedMesh> LongestWaits; ///< Capped; longest runs first.
     };
 
@@ -250,9 +250,9 @@ namespace OloEngine
         TArray<PipelineReadinessPendingShader> PendingShaders; ///< Capped list of the not-ready ones.
 
         // --- Pass declarations (issue #1669) ----------------------------------
-        u32 DeclaredDraws = 0;                         ///< Draws the live render pipelines declare now (shader x targets, and lane x targets).
-        u32 DeclaredLaneTargets = 0;                   ///< Of those, content-lane declarations.
-        u32 ContentShaders = 0;                        ///< Shaders content has submitted to a lane.
+        u32 DeclaredDraws = 0;                          ///< Draws the live render pipelines declare now (shader x targets, and lane x targets).
+        u32 DeclaredLaneTargets = 0;                    ///< Of those, content-lane declarations.
+        u32 ContentShaders = 0;                         ///< Shaders content has submitted to a lane.
         TArray<PipelineUndeclaredDraw> UndeclaredDraws; ///< Capped list behind Pipelines.UndeclaredDraws.
 
         // --- Skip while compiling (issue #1651) -------------------------------

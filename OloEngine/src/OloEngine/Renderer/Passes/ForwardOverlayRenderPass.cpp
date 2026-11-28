@@ -46,7 +46,7 @@ namespace OloEngine
             // the submitted programs into the scene target. Execute restores
             // the full draw list, so every attachment is in the signature.
             builder.DeclareContentDraws(sceneColorNew, m_RunsOnEveryPath ? DrawContentLane::DebugOverlay
-                                                                          : DrawContentLane::ForwardOverlay);
+                                                                         : DrawContentLane::ForwardOverlay);
         }
     }
 

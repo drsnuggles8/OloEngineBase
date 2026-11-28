@@ -344,7 +344,19 @@ namespace OloEngine
             {
                 builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 4u }), m_Shader);
                 builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 4u }), m_ShaderMSAA);
+                // The debug views this pass draws instead of, or over, the lit
+                // frame. Their shaders are loaded here, when the view is on,
+                // so that they can be declared: a shader first created inside
+                // Execute would be drawn before anything could request it.
+                // Keyed on the debug mode alone, which is a declaration input
+                // (VirtualGeometryPass); the viewport toggle is not one.
+                if (VirtualMeshRegistry::Get().GetDebugMode() != VirtualDebugMode::Off && !m_VirtualDebugOverlay)
+                {
+                    m_VirtualDebugOverlay = Shader::Create("assets/shaders/VirtualDebugOverlay.glsl");
+                }
                 builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_VirtualDebugOverlay);
+                if (m_DebugChannel != 0u && m_ScenePass)
+                    builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_ScenePass->EnsureGBufferDebugShader(m_DebugChannel));
             }
         }
 

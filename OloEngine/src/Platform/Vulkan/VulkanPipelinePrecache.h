@@ -353,7 +353,7 @@ namespace OloEngine
         std::mutex m_WorkMutex;
         std::condition_variable m_WorkCv;
         u32 m_Tokens = 0;
-        bool m_HoldWorkers = false; ///< HoldWorkersForTesting (guarded by m_WorkMutex).
+        bool m_HoldWorkers = false;                              ///< HoldWorkersForTesting (guarded by m_WorkMutex).
         std::chrono::steady_clock::time_point m_LastFrameTick{}; ///< The last Tick (a real frame).
         std::chrono::steady_clock::time_point m_LastGrant{};     ///< The last budget grant, Tick or refill.
         // With no frame for kNoFrameThreshold the process is loading, and the

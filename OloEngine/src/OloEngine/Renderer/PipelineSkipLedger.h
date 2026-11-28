@@ -74,7 +74,7 @@ namespace OloEngine
             // Longest first; ties by entity so the list is stable.
             std::ranges::sort(stats.LongestWaits, [](const PipelineSkippedMesh& lhs, const PipelineSkippedMesh& rhs)
                               { return lhs.FramesSkipped != rhs.FramesSkipped ? lhs.FramesSkipped > rhs.FramesSkipped
-                                                                               : lhs.EntityID < rhs.EntityID; });
+                                                                              : lhs.EntityID < rhs.EntityID; });
             if (stats.LongestWaits.Num() > PipelineSkipStats::kMaxLongestWaitsReported)
             {
                 stats.LongestWaits.SetNum(PipelineSkipStats::kMaxLongestWaitsReported);

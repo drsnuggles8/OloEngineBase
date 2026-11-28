@@ -193,6 +193,10 @@ namespace OloEngine
         builder.DeclareContentDraws(*targets, DrawContentLane::Geometry);
         // The view-normal twins exist only for the forward programs (#1452).
         Renderer3D::DeclareDepthPrepassDraws(builder, *targets, /*withViewNormals=*/forwardExtras);
+        // The occlusion culler's proxy boxes are flushed inside this pass, into
+        // the same target with colour writes masked (dynamic state).
+        if (const auto& library = Renderer3D::GetShaderLibrary(); library.Exists("OcclusionProxy"))
+            builder.DeclareDraw(*targets, library.Get("OcclusionProxy"));
         if (forwardExtras)
         {
             // The Forward+ heatmap overlay (a debug view, drawn after the
@@ -833,6 +837,19 @@ namespace OloEngine
         }
     }
 
+    Ref<Shader> SceneRenderPass::EnsureGBufferDebugShader(const u32 channel)
+    {
+        // Channel 3 (RMA) gathers two attachments and channel 1 (albedo)
+        // converts RGBA8 to the scene target's format; every other channel is
+        // a single-attachment blit with no program.
+        if (channel != 1 && channel != 3)
+            return nullptr;
+        auto& shader = channel == 1 ? m_DebugAlbedoShader : m_DebugRMAShader;
+        if (!shader)
+            shader = Shader::Create(channel == 1 ? "assets/shaders/DebugGBuffer_Albedo.glsl" : "assets/shaders/DebugGBuffer_RMA.glsl");
+        return shader;
+    }
+
     void SceneRenderPass::BlitGBufferDebug(u32 channel)
     {
         OLO_PROFILE_FUNCTION();
@@ -876,9 +893,7 @@ namespace OloEngine
         // RGBA8 source cannot blit into the RGBA16F scene target on Vulkan.
         if (channel == 1 || channel == 3)
         {
-            auto& shader = channel == 1 ? m_DebugAlbedoShader : m_DebugRMAShader;
-            if (!shader)
-                shader = Shader::Create(channel == 1 ? "assets/shaders/DebugGBuffer_Albedo.glsl" : "assets/shaders/DebugGBuffer_RMA.glsl");
+            const Ref<Shader> shader = EnsureGBufferDebugShader(channel);
             if (!shader)
                 return;
 

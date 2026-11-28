@@ -494,12 +494,12 @@ namespace OloEngine::Tests
         Levers::Tristate m_PreviousLever = Levers::Tristate::Unset;
     };
 
-#define OLO_VULKAN_PIPELINES_OR_SKIP()         \
-    do                                         \
-    {                                          \
-        OLO_ENSURE_GPU_OR_SKIP();              \
+#define OLO_VULKAN_PIPELINES_OR_SKIP()             \
+    do                                             \
+    {                                              \
+        OLO_ENSURE_GPU_OR_SKIP();                  \
         if (!TestRenderBackend::IsVulkanProcess()) \
-            GTEST_SKIP() << kNotVulkan;        \
+            GTEST_SKIP() << kNotVulkan;            \
     } while (false)
 
     // -------------------------------------------------------------------------
