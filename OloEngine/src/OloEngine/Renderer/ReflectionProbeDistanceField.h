@@ -80,6 +80,7 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <span>
 #include <type_traits>
 #include "OloEngine/Containers/Array.h"
@@ -130,13 +131,16 @@ namespace OloEngine
     // its bilinear footprint and the low prefilter mips' blur.
     inline constexpr f32 kProbeInpaintMarginRadians = 0.02f;
 
-    // A hidden hit's radiance comes from the nearest direction around it where
-    // the probe sees a surface at the hit's own distance (the same wall, just
+    // A hidden hit's radiance comes from the directions around it where the
+    // probe sees a surface at the hit's own distance (the same wall, just
     // outside the occluder's silhouette): kProbeInpaintRingCount rings of
     // kProbeInpaintAzimuths directions, at kProbeInpaintFirstRing * 2^i
     // radians, matched within max(abs, distance * (rel + slope * angle)): the
     // slope term lets an oblique wall's distance change with the angle, the
-    // tight rel keeps the floor at a similar distance from matching. Only
+    // tight rel keeps the floor at a similar distance from matching. Every
+    // match on every ring is blended, weighted by ProbeInpaintWeight (#1834):
+    // stopping at the first ring with a match switched the candidate set
+    // where that ring changed, and drew stepped lines along the switch. Only
     // when no ring matches does the visible-point rule above apply.
     inline constexpr u32 kProbeInpaintRingCount = 4;
     inline constexpr u32 kProbeInpaintAzimuths = 8;
@@ -144,6 +148,18 @@ namespace OloEngine
     inline constexpr f32 kProbeInpaintMatchAbs = 0.1f;
     inline constexpr f32 kProbeInpaintMatchRel = 0.03f;
     inline constexpr f32 kProbeInpaintMatchSlope = 0.5f;
+
+    // How much a ring candidate counts in a hidden hit's blend (#1834): 1 for a
+    // front distance equal to the hit's, falling linearly to 0 at the match
+    // tolerance, so a candidate fades in and out as the hit moves instead of
+    // switching. Taking the first match in azimuth order switched between
+    // surfaces at similar distances from one pixel to the next, which drew
+    // ghost lines across the hidden region. GLSL twin: the ring loop in
+    // oloProbeRaymarch.
+    [[nodiscard]] constexpr f32 ProbeInpaintWeight(f32 mismatch, f32 tolerance)
+    {
+        return tolerance > 0.0f ? glm::max(1.0f - (mismatch / tolerance), 0.0f) : 0.0f;
+    }
 
     // "Inside the environment surface" bias: |p| < dist + max(abs, rel*|p|).
     // Absorbs capture quantisation so a shading point sitting exactly ON the
@@ -311,11 +327,17 @@ namespace OloEngine
         bool Hit = false;
         f32 HitT = 0.0f;                // ray parameter of the refined crossing
         glm::vec3 HitDirection{ 0.0f }; // normalised probe-space direction of the hit point
-        // Where to read the radiance cubemap: HitDirection, or for a hit on a
-        // surface hidden from the probe (Occluded), the direction of the last
-        // point the march saw in front of d0.
+        // Where to read the radiance cubemap: HitDirection; for a hit on a
+        // surface hidden from the probe (Occluded), the heaviest inpainting
+        // candidate, or with none the direction of the last point the march
+        // saw in front of d0.
         glm::vec3 RadianceDirection{ 0.0f };
         bool Occluded = false;
+        // An inpainted hidden hit's radiance is the blend of these directions'
+        // radiance by these weights (#1834); InpaintCount is 0 otherwise.
+        std::array<glm::vec3, kProbeInpaintRingCount * kProbeInpaintAzimuths> InpaintDirections{};
+        std::array<f32, kProbeInpaintRingCount * kProbeInpaintAzimuths> InpaintWeights{};
+        u32 InpaintCount = 0;
     };
 
     // CPU reference implementation of the distance-impostor raymarch. The
@@ -524,7 +546,8 @@ namespace OloEngine
             glm::vec3 const axis = glm::abs(hitDirection.y) < 0.9f ? glm::vec3(0.0f, 1.0f, 0.0f) : glm::vec3(1.0f, 0.0f, 0.0f);
             glm::vec3 const tangent = glm::normalize(glm::cross(hitDirection, axis));
             glm::vec3 const bitangent = glm::cross(hitDirection, tangent);
-            for (u32 ring = 0; ring < kProbeInpaintRingCount && !inpainted; ++ring)
+            f32 heaviest = 0.0f;
+            for (u32 ring = 0; ring < kProbeInpaintRingCount; ++ring)
             {
                 f32 const angle = kProbeInpaintFirstRing * static_cast<f32>(1u << ring);
                 f32 const tolerance =
@@ -537,11 +560,20 @@ namespace OloEngine
                     // Never a sky texel: at a far hit the tolerance spans
                     // tens of metres and would take the baked sky.
                     f32 const candidateFront = layersAlong(candidate).Front;
-                    if (candidateFront < kProbeDistanceMissThreshold && glm::abs(candidateFront - hitRadius) <= tolerance)
+                    f32 const weight = candidateFront < kProbeDistanceMissThreshold
+                                           ? ProbeInpaintWeight(glm::abs(candidateFront - hitRadius), tolerance)
+                                           : 0.0f;
+                    if (weight > 0.0f)
                     {
-                        radianceDirection = candidate;
+                        result.InpaintDirections[result.InpaintCount] = candidate;
+                        result.InpaintWeights[result.InpaintCount] = weight;
+                        ++result.InpaintCount;
+                        if (weight > heaviest)
+                        {
+                            heaviest = weight;
+                            radianceDirection = candidate;
+                        }
                         inpainted = true;
-                        break;
                     }
                 }
             }
