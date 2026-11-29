@@ -38,6 +38,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [gl-gpu-bracket-absorbs-cpu-time.md](gl-gpu-bracket-absorbs-cpu-time.md): on OpenGL, check a pass's CPU time before blaming a GPU bracket for a spike; an unflushed end timestamp holds CPU work that ran after it.
 - [measurement-validity-and-sentinels.md](measurement-validity-and-sentinels.md): a measured number travels with a status saying whether it IS a measurement.
 - [vulkan-query-generations.md](vulkan-query-generations.md): prove completion of the submission that reset and wrote a reused query before trusting its availability or value.
+- [vulkan-image-identity-caches.md](vulkan-image-identity-caches.md): whatever destroys a `VkImage` releases its descriptor slots, layout rows and image info, because the driver reuses the handle value.
 - [planar-reflection-ao-restoration.md](planar-reflection-ao-restoration.md): republish main-view AO/depth bindings after mirror replay; restoring the camera does not restore textures.
 - [reference-path-tracer.md](reference-path-tracer.md): the ground-truth oracle for "is it correct", where a golden can only say "did it change".
 - [visual-quality-criteria.md](visual-quality-criteria.md): a criterion containing a judgement word such as *convincing* is settled by the frame, not by a proxy; enlarge before judging.

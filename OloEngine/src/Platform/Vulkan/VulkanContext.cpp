@@ -29,6 +29,8 @@
 #include "Platform/Vulkan/VulkanPipelinePrecache.h"
 #include "Platform/Vulkan/VulkanDescriptorHeapBackend.h"
 #include "Platform/Vulkan/VulkanRendererAPI.h"
+#include "Platform/Vulkan/VulkanDescriptorSlotCache.h"
+#include "Platform/Vulkan/VulkanImageLayoutTracker.h"
 #include "Platform/Vulkan/VulkanResourceHeap.h"
 #include "Platform/Vulkan/VulkanSamplerHeap.h"
 #include "Platform/Vulkan/VulkanTrackedAllocation.h"
@@ -147,6 +149,27 @@ namespace OloEngine
             return formats.at(0);
         }
     } // namespace
+
+        // An image this context destroys itself, without the deferred-reclaim
+        // queue, retires its identity here. The image-info registry, the
+        // layout tracker and the descriptor slot cache are keyed by the
+        // VkImage VALUE, and the driver hands a destroyed image's value to a
+        // later image. A slot left behind is a descriptor of the dead image
+        // under the new image's key: the first pass that samples the new one
+        // through an equal view reads the dead one (#1878). The queue does
+        // the same three things for every image it destroys
+        // (VulkanDeferredReclaim::DestroyEntry). Callers have waited the
+        // device idle, which is what makes freeing the slots at once safe.
+        void RetireImageIdentity(const VkImage image)
+        {
+            if (image == VK_NULL_HANDLE)
+            {
+                return;
+            }
+            VulkanImageInfoRegistry::Get().Unregister(image);
+            VulkanImageLayoutTracker::ForgetImageEverywhere(image);
+            VulkanDescriptorSlotCache::Get().ReleaseSlotsForImage(image);
+        }
 
     struct VulkanContextData
     {
@@ -812,7 +835,7 @@ namespace OloEngine
             d.CompositionView = VK_NULL_HANDLE;
         }
         d.CompositionHandle.Reset();
-        VulkanImageInfoRegistry::Get().Unregister(d.CompositionImage);
+        RetireImageIdentity(d.CompositionImage);
         TrackedVmaDestroyImage(d.Device.GetAllocator(), d.CompositionImage, d.CompositionAllocation);
         d.CompositionImage = VK_NULL_HANDLE;
         d.CompositionAllocation = VK_NULL_HANDLE;
@@ -908,7 +931,7 @@ namespace OloEngine
         d.SwapchainImageHandles.clear();
         for (VkImage image : d.SwapchainImages)
         {
-            VulkanImageInfoRegistry::Get().Unregister(image);
+            RetireImageIdentity(image);
         }
         d.SwapchainImages.clear();
         DestroyCompositionTarget();
@@ -1065,7 +1088,7 @@ namespace OloEngine
         d.SwapchainImageHandles.clear();
         for (VkImage image : d.SwapchainImages)
         {
-            VulkanImageInfoRegistry::Get().Unregister(image);
+            RetireImageIdentity(image);
             TrackedVmaDestroyImage(d.Device.GetAllocator(), image, d.OffscreenAllocation);
         }
         d.SwapchainImages.clear();

@@ -29,6 +29,13 @@
 // no in-flight frame can still index the freed slots. A freed slot's next
 // tenant writes its descriptor before any draw references it.
 //
+// EVERY destroy of an image has to release its slots, not only the queue's.
+// An owner that destroys an image itself (VulkanContext: the swapchain and
+// windowless target images, the HDR composition image, after waiting the
+// device idle) calls ReleaseSlotsForImage too. The key is the VkImage VALUE
+// and the driver reuses it: a slot left behind answers the first sample of a
+// later image through an equal view with the dead image's descriptor (#1878).
+//
 // Relationship to RHI::DescriptorHeap (ADR 0011 amendment (56)): this is the
 // backend-internal half of the deferred "engine DescriptorHeap backend over
 // VulkanResourceHeap" item — the slot bookkeeping Waves A/B need. The full
@@ -119,6 +126,13 @@ namespace OloEngine
             std::shared_lock lock(m_Mutex);
             return m_FreeSlots.size();
         }
+        // Cached slots whose image is no longer in VulkanImageInfoRegistry:
+        // descriptors of images that were destroyed without
+        // ReleaseSlotsForImage. The key is the VkImage VALUE, which the driver
+        // hands to a later image, so each one is a slot a new image's first
+        // sample can be answered from (#1878). An image that was never
+        // registered counts too, so compare against a count taken earlier.
+        [[nodiscard]] sizet CountSlotsOfUnregisteredImages() const;
 
       private:
         VulkanDescriptorSlotCache() = default;

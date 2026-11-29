@@ -46,6 +46,7 @@
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanContext.h"
+#include "Platform/Vulkan/VulkanDescriptorSlotCache.h"
 #endif
 
 #include <gtest/gtest.h>
@@ -601,5 +602,40 @@ namespace OloEngine::Tests
             }
         EXPECT_EQ(sceneDiffers, 0u) << "the output mode reached the scene-referred radiance";
         EXPECT_EQ(compositeDiffers, 0u) << "returning to SDR did not restore the SDR composite";
+    }
+
+    // Issue #1878. A mode switch destroys the composition image the display
+    // encode sampled, and the windowless target with it. The Vulkan descriptor
+    // slot cache is keyed by the VkImage value, which the driver hands to a
+    // later image: a slot left behind made the first post target that took
+    // the value sample the dead image, a different pass in every binary and
+    // only in the cells after a switch. Counted here, so the claim does not
+    // depend on which value the driver reuses.
+    TEST_F(DisplayOutputEvidence, AModeSwitchLeavesNoDescriptorOfADestroyedImage)
+    {
+#if OLO_WITH_VULKAN
+        if (!TestRenderBackend::IsVulkanProcess())
+            GTEST_SKIP() << "the descriptor slot cache is the Vulkan backend's";
+        SelectMode(DisplayOutputMode::SDR);
+        Capture sdr;
+        ASSERT_NO_FATAL_FAILURE(Render(RenderingPath::Forward, sdr));
+        const sizet before = VulkanDescriptorSlotCache::Get().CountSlotsOfUnregisteredImages();
+
+        SelectMode(DisplayOutputMode::HDR10);
+        Capture hdr;
+        ASSERT_NO_FATAL_FAILURE(Render(RenderingPath::Forward, hdr));
+        ASSERT_TRUE(DisplayOutput::GetActiveMapping().IsHdr()) << "no display encode ran, so nothing sampled the composition image";
+        SelectMode(DisplayOutputMode::ScRGB);
+        ASSERT_NO_FATAL_FAILURE(Render(RenderingPath::Forward, hdr));
+        SelectMode(DisplayOutputMode::SDR);
+        Capture back;
+        ASSERT_NO_FATAL_FAILURE(Render(RenderingPath::Forward, back));
+        ASSERT_FALSE(DisplayOutput::GetActiveMapping().IsHdr());
+
+        EXPECT_EQ(VulkanDescriptorSlotCache::Get().CountSlotsOfUnregisteredImages(), before)
+            << "a destroyed composition or target image left its descriptor slot in the cache";
+#else
+        GTEST_SKIP() << "built without the Vulkan backend";
+#endif
     }
 } // namespace OloEngine::Tests
