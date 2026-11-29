@@ -315,100 +315,177 @@ bool oloProbeRaymarch(vec3 originProbeSpace, vec3 dir, float dMax, float layer, 
     int freeKind = OLO_PROBE_KIND_FRONT;
     float tVisible = -1.0;
     float tSolid = -1.0;
+
+    // One loop, one classification per iteration, one call site (#1834). The
+    // nested coarse / gap / refine loops the CPU reference spells out unroll
+    // into hundreds of inlined footprint reads, and the GL driver's compile of
+    // the MSAA deferred lighting shader then needed over 6 GB. This visits the
+    // same sample sequence as RaymarchProbeDistanceField: the origin (and,
+    // from a solid origin, the first tap), the coarse taps, a gap bisection
+    // between two free samples of different kinds, then the refinement.
+    const int kPhaseOrigin = 0;
+    const int kPhaseOriginRetry = 1;
+    const int kPhaseCoarse = 2;
+    const int kPhaseGap = 3;
+    const int kPhaseRefine = 4;
+    const int kCoarseSteps = OLO_PROBE_MARCH_ITERATIONS * OLO_PROBE_MARCH_TAPS;
+    const int kMaxSamples = 2 + kCoarseSteps * (1 + OLO_PROBE_GAP_REFINE_STEPS) + OLO_PROBE_REFINE_STEPS;
+    int phase = kPhaseOrigin;
+    int coarse = 0; // coarse taps taken
+    int steps = 0;  // bisection steps taken in the current gap or refine phase
+    float lo = 0.0;
+    float hi = 0.0;
+    float tCoarse = 0.0; // the coarse tap that opened the gap search
+    int kindCoarse = OLO_PROBE_KIND_FRONT;
+    bool refined = false;
+    for (int n = 0; n < kMaxSamples; ++n)
     {
-        int origin = oloProbeClassify(originProbeSpace, dir, 0.0, layer);
-        if (origin == OLO_PROBE_KIND_SOLID)
+        float t;
+        if (phase == kPhaseOrigin)
         {
-            origin = oloProbeClassify(originProbeSpace, dir, stepT, layer);
+            t = 0.0;
         }
-        if (origin != OLO_PROBE_KIND_SOLID)
+        else if (phase == kPhaseOriginRetry)
         {
-            tFree = 0.0;
-            freeKind = origin;
-            if (origin == OLO_PROBE_KIND_FRONT)
+            t = stepT;
+        }
+        else if (phase == kPhaseCoarse)
+        {
+            t = stepT * float(coarse + 1);
+        }
+        else if (phase == kPhaseGap)
+        {
+            t = 0.5 * (lo + hi);
+        }
+        else
+        {
+            t = 0.5 * (tFree + tSolid);
+        }
+        int kind = oloProbeClassify(originProbeSpace, dir, t, layer);
+
+        if (phase == kPhaseOrigin || phase == kPhaseOriginRetry)
+        {
+            if (kind == OLO_PROBE_KIND_SOLID && phase == kPhaseOrigin)
             {
-                tVisible = 0.0;
+                phase = kPhaseOriginRetry;
+                continue;
             }
+            if (kind != OLO_PROBE_KIND_SOLID)
+            {
+                tFree = 0.0;
+                freeKind = kind;
+                if (kind == OLO_PROBE_KIND_FRONT)
+                {
+                    tVisible = 0.0;
+                }
+            }
+            phase = kPhaseCoarse;
+            continue;
         }
-    }
-    for (int it = 0; it < OLO_PROBE_MARCH_ITERATIONS && tSolid < 0.0; ++it)
-    {
-        for (int tap = 0; tap < OLO_PROBE_MARCH_TAPS && tSolid < 0.0; ++tap)
+
+        if (phase == kPhaseCoarse)
         {
-            float t = stepT * float(it * OLO_PROBE_MARCH_TAPS + tap + 1);
-            int kind = oloProbeClassify(originProbeSpace, dir, t, layer);
             if (kind == OLO_PROBE_KIND_SOLID)
             {
                 if (tFree >= 0.0)
                 {
                     tSolid = t;
+                    phase = kPhaseRefine;
+                    steps = 0;
+                    continue;
                 }
-                continue;
             }
-            if (tFree >= 0.0 && kind != freeKind)
+            else if (tFree >= 0.0 && kind != freeKind)
             {
                 // In front of d0 on one side, in the gap on the other: the
                 // ray crossed an occluder's silhouette or went through a
                 // thin one a coarse step jumped over.
-                float lo = tFree;
-                float hi = t;
-                for (int j = 0; j < OLO_PROBE_GAP_REFINE_STEPS; ++j)
+                lo = tFree;
+                hi = t;
+                tCoarse = t;
+                kindCoarse = kind;
+                steps = 0;
+                phase = kPhaseGap;
+                continue;
+            }
+            else
+            {
+                tFree = t;
+                freeKind = kind;
+                if (kind == OLO_PROBE_KIND_FRONT)
                 {
-                    float mid = 0.5 * (lo + hi);
-                    int midKind = oloProbeClassify(originProbeSpace, dir, mid, layer);
-                    if (midKind == OLO_PROBE_KIND_SOLID)
-                    {
-                        tSolid = mid;
-                        break;
-                    }
-                    if (midKind == freeKind)
-                    {
-                        lo = mid;
-                    }
-                    else
-                    {
-                        hi = mid;
-                    }
+                    tVisible = t;
                 }
-                if (tSolid >= 0.0)
-                {
-                    tFree = lo;
-                    break;
-                }
+            }
+            if (++coarse == kCoarseSteps)
+            {
+                break; // no crossing within tMax: the ray leaves through sky
+            }
+            continue;
+        }
+
+        if (phase == kPhaseGap)
+        {
+            if (kind == OLO_PROBE_KIND_SOLID)
+            {
+                tSolid = t;
+                tFree = lo;
+                phase = kPhaseRefine;
+                steps = 0;
+                continue;
+            }
+            if (kind == freeKind)
+            {
+                lo = t;
+            }
+            else
+            {
+                hi = t;
+            }
+            if (++steps == OLO_PROBE_GAP_REFINE_STEPS)
+            {
+                // No thin occluder: the coarse tap stands.
                 if (freeKind == OLO_PROBE_KIND_FRONT)
                 {
                     tVisible = lo; // the edge of the shadow the ray enters
                 }
+                tFree = tCoarse;
+                freeKind = kindCoarse;
+                if (kindCoarse == OLO_PROBE_KIND_FRONT)
+                {
+                    tVisible = tCoarse;
+                }
+                phase = kPhaseCoarse;
+                if (++coarse == kCoarseSteps)
+                {
+                    break;
+                }
             }
+            continue;
+        }
+
+        // Refinement of the bracket [tFree, tSolid].
+        if (kind == OLO_PROBE_KIND_SOLID)
+        {
+            tSolid = t;
+        }
+        else
+        {
             tFree = t;
-            freeKind = kind;
             if (kind == OLO_PROBE_KIND_FRONT)
             {
                 tVisible = t;
             }
         }
+        if (++steps == OLO_PROBE_REFINE_STEPS)
+        {
+            refined = true;
+            break;
+        }
     }
-    if (tSolid < 0.0)
+    if (!refined)
     {
         return false;
-    }
-
-    for (int i = 0; i < OLO_PROBE_REFINE_STEPS; ++i)
-    {
-        float tMid = 0.5 * (tFree + tSolid);
-        int midKind = oloProbeClassify(originProbeSpace, dir, tMid, layer);
-        if (midKind == OLO_PROBE_KIND_SOLID)
-        {
-            tSolid = tMid;
-        }
-        else
-        {
-            tFree = tMid;
-            if (midKind == OLO_PROBE_KIND_FRONT)
-            {
-                tVisible = tMid;
-            }
-        }
     }
 
     vec3 hitPoint = originProbeSpace + dir * (0.5 * (tFree + tSolid));
