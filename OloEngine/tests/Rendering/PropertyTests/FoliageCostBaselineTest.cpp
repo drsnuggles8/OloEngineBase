@@ -56,6 +56,7 @@
 #include "FoliageCostTestFixture.h"
 #include "TestRenderBackend.h"
 #include "OloEngine/Renderer/Debug/GPUReadbackStats.h"
+#include "OloEngine/Renderer/ResourceHandle.h"
 
 #include <algorithm>
 #include <functional>
@@ -201,6 +202,64 @@ namespace OloEngine::Tests
             ASSERT_GE(colour, 0) << "FoliagePass is not in the forward execution order";
             EXPECT_LT(indexOf("ScenePrepassPass"), prepass) << "the foliage prepass ran ahead of the scene prepass";
             EXPECT_LT(prepass, colour) << "the foliage colour draws ran before their prepass";
+        }
+    }
+
+    // Every pixel a forward frame draws foliage over is SHADED by some draw
+    // (#1840). With the foliage prepass, the colour draws test LEqual against
+    // the prepass's depth and write none: a fragment the prepass kept and the
+    // colour draw did not leaves leaf depth over a pixel nobody shaded, which
+    // reads as the clear colour before the temporal resolve hides it. The
+    // velocity attachment's coverage lane (z) is 1 under every opaque writer
+    // (sky included) and 0 where nothing wrote. Measured before the fix: ~8.5 k
+    // such pixels a frame at the #1259 acceptance coats-closeup pose, 858 on
+    // this fixture.
+    TEST_F(FoliageCostBaselineTest, ForwardFoliageLeavesNoPixelUnshaded)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ASSERT_NO_FATAL_FAILURE(Load(kTraversalScene));
+        const auto path = DeriveTraversal();
+        ASSERT_TRUE(path.has_value()) << "no meadow-to-woodland path through the committed scene";
+        const Pose& meadow = path->front();
+
+        auto& pp = Renderer3D::GetPostProcessSettings();
+        struct Restore
+        {
+            PostProcessSettings& Target;
+            PostProcessSettings Saved;
+            ~Restore()
+            {
+                Target = Saved;
+                Renderer3D::ApplyRendererSettings();
+            }
+        } restore{ pp, pp };
+        ASSERT_TRUE(SetVsm(false)) << "the shadow technique did not take";
+
+        for (const AOTechnique ao : { AOTechnique::None, AOTechnique::GTAO })
+        {
+            pp.ActiveAOTechnique = ao;
+            pp.SSAOEnabled = false;
+            pp.GTAOEnabled = ao == AOTechnique::GTAO;
+            Renderer3D::ApplyRendererSettings();
+            for (const RenderingPath cell : { RenderingPath::Forward, RenderingPath::ForwardPlus })
+            {
+                SCOPED_TRACE(std::string(PathName(cell)) + (ao == AOTechnique::GTAO ? " GTAO" : " no AO"));
+                SetPath(cell);
+                Tick(meadow, 8);
+                std::vector<f32> velocity;
+                const u32 texture = Renderer3D::ResolveFrameGraphTexture(ResourceNames::Velocity);
+                ASSERT_NE(texture, 0u) << "no velocity attachment this frame";
+                ReadbackRgbaFloat(texture, kWidth, kHeight, velocity);
+                ASSERT_EQ(velocity.size(), static_cast<sizet>(kWidth) * kHeight * 4u);
+                u32 unshaded = 0u;
+                for (sizet i = 2u; i < velocity.size(); i += 4u)
+                    if (!(velocity[i] > 0.0f))
+                        ++unshaded;
+                std::printf("[foliage-cost] %s %s: %u unshaded pixel(s)\n", PathName(cell),
+                            ao == AOTechnique::GTAO ? "GTAO" : "no AO", unshaded);
+                EXPECT_EQ(unshaded, 0u) << "PIXELS NOBODY SHADED: the foliage prepass kept fragments its colour draw did "
+                                           "not, so leaf depth covers the clear colour (#1840)";
+            }
         }
     }
 

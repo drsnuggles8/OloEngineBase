@@ -24,9 +24,10 @@ Rules for how an OpenGL program reaches the driver (#1533, E2). Read before touc
    | the groom (`GroomStrand*`) | GroomPass 7.3 -> 9.0 ms, **slower** |
    | depth, depth-normal and G-Buffer foliage, mesh PBR, post passes | no change |
 
-   So the route is per shader, not global: the first two rows carry the token, and so do the
+   So the route is per shader, not global: the first two rows carried the token, and so did the
    depth-normal prepass twins of the first, which must share its route (rule 5) and cost the same on
-   either.
+   either. `Foliage_Instance` and its twin have since left it (rule 6); `Foliage_Impostor`, its twin
+   and the terrain pair keep it.
 
 3. **The text route emits only the resources a stage uses.** The GLSL front end counts every
    DECLARED uniform block against `GL_MAX_<stage>_UNIFORM_BLOCKS` (14 on NVIDIA), and the terrain's
@@ -53,6 +54,17 @@ Rules for how an OpenGL program reaches the driver (#1533, E2). Read before touc
    `Foliage_Instance_DepthNormal`, `Foliage_Impostor` / `Foliage_Impostor_DepthNormal` and
    `Terrain_PBR` / `Terrain_Depth`; `OpenGLShaderRouteTest` holds each pair to one route. Shadow
    programs are not twins: a shadow map is never depth-tested against the main view.
+
+6. **On NVIDIA, one route is necessary but not sufficient: keep a twin pair whose prepass holes
+   matter on the SPIR-V route.** With `Foliage_Instance` and its twin both on the text route,
+   NVIDIA's GLSL front end still compiled their identical `invariant` vertex stage to positions a
+   last bit apart. The 131 pixels rule 5 measured were that, not noise: at scale it is 858 unshaded
+   pixels a frame on the foliage fixture and ~8.5 k at the #1259 acceptance coats-closeup, each a
+   leaf depth over a pixel no colour draw shaded, showing the clear colour until TAA hides it
+   (`FoliageCostBaselineTest.ForwardFoliageLeavesNoPixelUnshaded`). The text route did not mask it
+   either: the colour pass's own varyings were ruled out (consuming `v_PrevWorldPos` in the twin
+   changed nothing). On the SPIR-V route the count is 0, and so the instanced foliage pair takes it
+   (#1840). The impostor pair, also on the text route, measures 0 and keeps the route.
 
 ## What was ruled out
 

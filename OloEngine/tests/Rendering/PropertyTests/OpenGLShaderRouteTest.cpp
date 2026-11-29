@@ -90,11 +90,20 @@ namespace OloEngine::Tests
 
         const std::vector<std::string> opted = OptedInShaders();
         // The families the route was measured on, so a lost token is caught.
-        for (const char* expected : { "assets/shaders/Foliage_Instance.glsl", "assets/shaders/Foliage_Impostor.glsl",
-                                      "assets/shaders/Terrain_PBR.glsl", "assets/shaders/Terrain_Depth.glsl" })
+        for (const char* expected : { "assets/shaders/Foliage_Impostor.glsl", "assets/shaders/Terrain_PBR.glsl",
+                                      "assets/shaders/Terrain_Depth.glsl" })
         {
             EXPECT_TRUE(std::ranges::find(opted, std::string(expected)) != opted.end())
                 << expected << " no longer names OLO_GL_GLSL_ROUTE";
+        }
+        // The instanced foliage pair left the text route (#1840, rule 6): on it
+        // NVIDIA's GLSL front end compiled the two programs' identical
+        // invariant vertex stage apart, and the forward colour pass left leaf
+        // pixels unshaded (FoliageCostBaselineTest.ForwardFoliageLeavesNoPixelUnshaded).
+        for (const char* spirvOnly : { "assets/shaders/Foliage_Instance.glsl", "assets/shaders/Foliage_Instance_DepthNormal.glsl" })
+        {
+            EXPECT_TRUE(std::ranges::find(opted, std::string(spirvOnly)) == opted.end())
+                << spirvOnly << " is back on the GLSL text route";
         }
         // A colour program and the prepass it depth-tests against take ONE
         // route (rule 5): `invariant gl_Position` holds only within one
@@ -184,7 +193,7 @@ namespace OloEngine::Tests
         LeverBack back;
 
         Levers::SetGLShadersFromGlsl(Levers::Tristate::Off);
-        const Ref<Shader> spirv = Shader::Create("assets/shaders/Foliage_Instance.glsl");
+        const Ref<Shader> spirv = Shader::Create("assets/shaders/Foliage_Impostor.glsl");
         ASSERT_NE(AsGL(spirv), nullptr);
         ASSERT_TRUE(spirv->IsReady());
         EXPECT_FALSE(AsGL(spirv)->IsGlslTextRoute()) << "OLO_GL_SHADERS_FROM_GLSL=0 left an opted-in shader on text";

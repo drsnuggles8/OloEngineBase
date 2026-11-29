@@ -33,11 +33,13 @@
 #type vertex
 #version 460 core
 
-// THE GLSL TEXT ROUTE ON OPENGL (#1533): this program reaches a GL driver as
-// SPIRV-Cross GLSL text, not glShaderBinary SPIR-V, because NVIDIA's GLSL front
-// end runs the lawn and the terrain several times faster than its SPIR-V
-// ingestion. Vulkan is unaffected. docs/agent-rules/gl-shader-route.md.
-#define OLO_GL_GLSL_ROUTE 1
+// THE SPIR-V ROUTE ON OPENGL, not the GLSL text route (#1840; it took the text
+// route from #1533). Foliage_Instance_DepthNormal.glsl writes this vertex
+// stage's depth in the forward prepass and this program re-tests it at
+// GL_LEQUAL. On the text route NVIDIA's GLSL front end compiled the two
+// programs' identical, `invariant` vertex stage to positions a last bit apart,
+// and 858 pixels a frame of the foliage fixture (~8.5 k at the #1259 acceptance
+// coats-closeup) were left unshaded. docs/agent-rules/gl-shader-route.md rule 6.
 
 // This shader's consuming stage never reads v_InstanceIndex — declare no
 // varying (a written-but-unconsumed output is a per-pipeline Vulkan
