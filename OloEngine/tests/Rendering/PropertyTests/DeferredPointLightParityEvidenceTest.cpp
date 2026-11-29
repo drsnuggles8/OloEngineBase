@@ -549,7 +549,8 @@ namespace OloEngine::Tests
             u32 Height = 0;
         };
 
-        Normals CaptureNormals()
+        // RT1 (oct normal, roughness, AO) by default; RT2 is the emissive target.
+        Normals CaptureNormals(u32 attachment = 1)
         {
             Normals out;
             RunFrames(kFramesPerCapture);
@@ -559,8 +560,21 @@ namespace OloEngine::Tests
                 return out;
             out.Width = gbuffer->GetSpecification().Width;
             out.Height = gbuffer->GetSpecification().Height;
-            ReadbackRgbaFloat(gbuffer->GetColorAttachmentHandle(1), out.Width, out.Height, out.Rgba);
+            ReadbackRgbaFloat(gbuffer->GetColorAttachmentHandle(attachment), out.Width, out.Height, out.Rgba);
             return out;
+        }
+
+        // A decal of one mode, with no texture, over the floor patch every
+        // test here uses.
+        Entity AddDecal(const char* name, DecalMode mode)
+        {
+            Entity decal = GetScene().CreateEntity(name);
+            decal.GetComponent<TransformComponent>().Translation = { 0.5f, 0.0f, 1.5f };
+            auto& dc = decal.AddComponent<DecalComponent>();
+            dc.m_Mode = mode;
+            dc.m_Size = { 2.0f, 1.0f, 2.0f };
+            dc.m_FadeDistance = 0.05f;
+            return decal;
         }
 
         // A 1x1 linear normal map holding one tangent-space normal.
@@ -577,13 +591,8 @@ namespace OloEngine::Tests
             u8 texel[4] = { r, g, b, 255 };
             if (map)
                 map->SetData(texel, 4);
-            Entity decal = GetScene().CreateEntity(name);
-            decal.GetComponent<TransformComponent>().Translation = { 0.5f, 0.0f, 1.5f };
-            auto& dc = decal.AddComponent<DecalComponent>();
-            dc.m_Mode = DecalMode::Normal;
-            dc.m_NormalTexture = map;
-            dc.m_Size = { 2.0f, 1.0f, 2.0f };
-            dc.m_FadeDistance = 0.05f;
+            Entity decal = AddDecal(name, DecalMode::Normal);
+            decal.GetComponent<DecalComponent>().m_NormalTexture = map;
             return decal;
         }
 
@@ -643,11 +652,11 @@ namespace OloEngine::Tests
     }
 
     // A decal with no map of its mode still draws, so it must sample a defined
-    // texture: a flat normal for Normal mode, white for RMA mode (the decal's
-    // colour then carries roughness, metallic and AO, as it carries the tint
-    // of an untextured albedo decal). With nothing bound, the slot read zero
-    // (a normal pointing into the floor, roughness 0) or whatever an earlier
-    // pass left there.
+    // texture: a flat normal for Normal mode; white for RMA and Emissive mode,
+    // where the decal's colour then carries roughness, metallic and AO, or the
+    // emission, as it carries the tint of an untextured albedo decal. With
+    // nothing bound, the slot read zero (a normal pointing into the floor,
+    // roughness 0, no emission) or whatever an earlier pass left there.
     TEST_F(DeferredNormalDecalTest, ADecalWithNoMapOfItsModeWritesTheNeutralValue)
     {
         OLO_ENSURE_GPU_OR_SKIP();
@@ -656,57 +665,104 @@ namespace OloEngine::Tests
         UsePath(RenderingPath::Deferred);
 
         const Normals plain = CaptureNormals();
+        const Normals plainEmissive = CaptureNormals(2);
         ASSERT_FALSE(HasFatalFailure());
 
-        // One at a time, each over the floor patch the flat-map test covers.
-        Entity normalDecal = AddNormalDecal("Map-less normal decal", 128, 128, 255);
-        normalDecal.GetComponent<DecalComponent>().m_NormalTexture = nullptr;
+        // One decal at a time, on the same patch.
+        Entity normalDecal = AddDecal("Map-less normal decal", DecalMode::Normal);
         const Normals normalDecaled = CaptureNormals();
         ASSERT_FALSE(HasFatalFailure());
         GetScene().DestroyEntity(normalDecal);
 
-        Entity rmaDecal = AddNormalDecal("Map-less RMA decal", 128, 128, 255);
-        auto& rma = rmaDecal.GetComponent<DecalComponent>();
-        rma.m_Mode = DecalMode::RMA;
-        rma.m_NormalTexture = nullptr;
-        rma.m_Color = { 0.375f, 0.0f, 0.75f, 1.0f };
+        constexpr f32 kRoughness = 0.375f;
+        Entity rmaDecal = AddDecal("Map-less RMA decal", DecalMode::RMA);
+        rmaDecal.GetComponent<DecalComponent>().m_Color = { kRoughness, 0.0f, 0.75f, 1.0f };
         const Normals rmaDecaled = CaptureNormals();
         ASSERT_FALSE(HasFatalFailure());
+        GetScene().DestroyEntity(rmaDecal);
+
+        // An albedo decal with a red map shares TEX_USER_0 with the emissive
+        // decal and writes only RT0, so RT2 still holds the emission alone. It
+        // leaves a known, non-white texture in the slot, so an emissive decal
+        // that samples the slot without binding it emits red, not its colour.
+        TextureSpecification redSpec;
+        redSpec.Width = 1;
+        redSpec.Height = 1;
+        redSpec.Format = ImageFormat::RGBA8;
+        redSpec.SRGB = false;
+        redSpec.GenerateMips = false;
+        Ref<Texture2D> red = Texture2D::Create(redSpec);
+        ASSERT_TRUE(red);
+        u8 redTexel[4] = { 255, 0, 0, 255 };
+        red->SetData(redTexel, 4);
+        Entity albedoDecal = AddDecal("Red albedo decal", DecalMode::Albedo);
+        albedoDecal.GetComponent<DecalComponent>().m_AlbedoTexture = red;
+
+        const glm::vec3 emission(0.25f, 0.5f, 1.0f);
+        Entity emissiveDecal = AddDecal("Map-less emissive decal", DecalMode::Emissive);
+        emissiveDecal.GetComponent<DecalComponent>().m_Color = glm::vec4(emission, 1.0f);
+        const Normals emissiveDecaled = CaptureNormals(2);
+        ASSERT_FALSE(HasFatalFailure());
+        GetScene().DestroyEntity(emissiveDecal);
+        GetScene().DestroyEntity(albedoDecal);
+
         ASSERT_EQ(normalDecaled.Rgba.size(), plain.Rgba.size());
         ASSERT_EQ(rmaDecaled.Rgba.size(), plain.Rgba.size());
+        ASSERT_EQ(emissiveDecaled.Rgba.size(), plainEmissive.Rgba.size());
 
+        // The footprint is where the normal decal wrote: it rebuilds the
+        // surface normal from depth derivatives, so every pixel it writes
+        // differs in its low bits from the mesh's interpolated normal (the
+        // flat-map test above counts the same 52k pixels).
+        u64 footprint = 0;
         u64 turned = 0;
         f32 worstDegrees = 0.0f;
-        u64 rmaPixels = 0;
         u64 rmaWrong = 0;
-        f32 worstRoughness = 0.375f;
+        f32 worstRoughness = kRoughness;
+        u64 emitted = 0;
+        u64 emissionWrong = 0;
         for (sizet pixel = 0; pixel * 4u + 3u < plain.Rgba.size(); ++pixel)
         {
             const f32 degrees = Degrees(Decode(plain, pixel), Decode(normalDecaled, pixel));
-            turned += degrees > kBoundDegrees ? 1u : 0u;
-            worstDegrees = std::max(worstDegrees, degrees);
-            const f32 roughnessBefore = plain.Rgba[pixel * 4u + 2u];
-            const f32 roughnessAfter = rmaDecaled.Rgba[pixel * 4u + 2u];
-            if (std::abs(roughnessAfter - roughnessBefore) > 1.0e-3f)
+            if (degrees > 0.05f)
             {
-                ++rmaPixels;
-                if (std::abs(roughnessAfter - 0.375f) > 0.01f)
+                ++footprint;
+                const f32 roughness = rmaDecaled.Rgba[pixel * 4u + 2u];
+                if (std::abs(roughness - kRoughness) > 0.01f)
                 {
                     ++rmaWrong;
-                    if (std::abs(roughnessAfter - 0.375f) > std::abs(worstRoughness - 0.375f))
-                        worstRoughness = roughnessAfter;
+                    if (std::abs(roughness - kRoughness) > std::abs(worstRoughness - kRoughness))
+                        worstRoughness = roughness;
                 }
             }
+            turned += degrees > kBoundDegrees ? 1u : 0u;
+            worstDegrees = std::max(worstDegrees, degrees);
+
+            const glm::vec3 added(emissiveDecaled.Rgba[pixel * 4u] - plainEmissive.Rgba[pixel * 4u],
+                                  emissiveDecaled.Rgba[pixel * 4u + 1u] - plainEmissive.Rgba[pixel * 4u + 1u],
+                                  emissiveDecaled.Rgba[pixel * 4u + 2u] - plainEmissive.Rgba[pixel * 4u + 2u]);
+            if (glm::length(added) > 1.0e-3f)
+            {
+                ++emitted;
+                // The edge fade scales the emission, so only its direction is
+                // the decal's colour everywhere.
+                emissionWrong += glm::length(glm::normalize(added) - glm::normalize(emission)) > 0.01f ? 1u : 0u;
+            }
         }
-        std::printf("[decal] map-less decals: normal turned %llu px past %.0f degrees (worst %.3f); "
-                    "RMA changed %llu px, %llu not at the decal's roughness 0.375 (worst %.3f)\n",
-                    static_cast<unsigned long long>(turned), kBoundDegrees, worstDegrees,
-                    static_cast<unsigned long long>(rmaPixels), static_cast<unsigned long long>(rmaWrong), worstRoughness);
+        std::printf("[decal] map-less decals over a %llu px footprint: normal turned %llu px past %.0f degrees (worst %.3f); "
+                    "RMA %llu px not at the decal's roughness %.3f (worst %.3f); emissive lit %llu px, %llu not in the "
+                    "decal's colour\n",
+                    static_cast<unsigned long long>(footprint), static_cast<unsigned long long>(turned), kBoundDegrees,
+                    worstDegrees, static_cast<unsigned long long>(rmaWrong), kRoughness, worstRoughness,
+                    static_cast<unsigned long long>(emitted), static_cast<unsigned long long>(emissionWrong));
+        EXPECT_GT(footprint, 5000u) << "the map-less normal decal must reach the G-Buffer, or nothing here was checked";
         EXPECT_EQ(turned, 0u) << "a normal decal with no normal map turned the floor's normal by up to " << worstDegrees
                               << " degrees: the unbound TEX_USER_1 slot was sampled";
-        EXPECT_GT(rmaPixels, 2000u) << "the RMA decal must reach the G-Buffer, or this test checks nothing";
-        EXPECT_EQ(rmaWrong, 0u) << "an RMA decal with no RMA map wrote roughness " << worstRoughness
-                                << " instead of its colour's 0.375: the unbound TEX_USER_2 slot was sampled";
+        EXPECT_EQ(rmaWrong, 0u) << "an RMA decal with no RMA map wrote roughness " << worstRoughness << " instead of its colour's "
+                                << kRoughness << ": the unbound TEX_USER_2 slot was sampled";
+        EXPECT_GT(emitted, footprint / 2u) << "an emissive decal with no emissive map emitted nothing: the unbound TEX_USER_0 "
+                                              "slot was sampled";
+        EXPECT_EQ(emissionWrong, 0u) << "an emissive decal with no emissive map emitted a colour other than its own";
     }
 
     // The decal's tangent frame is its own: a map that tilts toward +U tilts

@@ -17088,13 +17088,18 @@ namespace OloEngine
                     {
                         // Emissive-mode decals reuse the primary slot for the
                         // emissive texture (DecalShader samples the same
-                        // TEX_USER_0 binding). When no emissive texture is
-                        // assigned, leave the slot at 0 — do NOT fall back to
-                        // the albedo texture (it would project the diffuse
-                        // colour into the emissive G-Buffer channel, painting
-                        // unintended self-illumination onto the surface).
+                        // TEX_USER_0 binding). With no emissive texture the
+                        // slot gets white, so the decal's colour is its
+                        // emission, as it is an untextured albedo decal's
+                        // tint. Never the albedo texture (it would project the
+                        // diffuse colour into the emissive G-Buffer channel),
+                        // and never nothing: the shader samples the slot
+                        // anyway, and an unbound slot holds an earlier pass's
+                        // texture.
                         if (decal.m_EmissiveTexture)
                             albedoTextureID = decal.m_EmissiveTexture->GetRHIHandle();
+                        else if (auto whiteTexture = Renderer3D::GetWhiteTexture())
+                            albedoTextureID = whiteTexture->GetRHIHandle();
                     }
                     else if (decal.m_AlbedoTexture)
                     {
