@@ -128,8 +128,15 @@ void main()
     if (dot(surfaceNormalWS, eye.xyz / eye.w - worldPos) < 0.0)
         surfaceNormalWS = -surfaceNormalWS;
 
-    vec3 tangentWS   = normalize(dpdx - surfaceNormalWS * dot(dpdx, surfaceNormalWS));
-    vec3 bitangentWS = cross(surfaceNormalWS, tangentWS);
+    // The tangent frame is the DECAL's: U runs along its local X and V along
+    // its local Z (decalUV = localPos.xz + 0.5), projected onto the surface.
+    // A frame from the screen's x axis turned the map with the camera.
+    mat3 decalToWorld = inverse(mat3(u_InverseDecalTransform));
+    vec3 decalU = decalToWorld[0];
+    vec3 decalV = decalToWorld[2];
+    vec3 tangentWS   = normalize(decalU - surfaceNormalWS * dot(decalU, surfaceNormalWS));
+    vec3 bitangentWS = decalV - surfaceNormalWS * dot(decalV, surfaceNormalWS);
+    bitangentWS = normalize(bitangentWS - tangentWS * dot(bitangentWS, tangentWS));
 
     vec3 perturbedWS = normalize(
         tangentNormal.x * tangentWS +
