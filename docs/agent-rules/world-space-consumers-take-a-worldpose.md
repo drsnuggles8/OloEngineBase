@@ -48,7 +48,7 @@ Issue #1797.
    - **A mirror is not a rotation.** For a mirrored frame `Rotation * (0, 0, 1)` points opposite the
      drawn Z axis. A consumer that wants where the drawn frame points an axis (a facing, an eye
      offset, an emission cone) uses `pose.Direction(axis)`, or `pose.AxisSigns()` beside the rotation;
-     perception and navigation do.
+     perception, navigation and particle emission do.
    - **A mirrored root's solver body holds the split's rotation.** Spawn, writeback
      (`SetPhysicsWorldPose`, Box2D in `PostPhysicsSync`), `TrySetWorldRotation`, the authored-move
      check in `JoltScene::ApplyAuthoredBodyState` and Box2D placement all convert against the

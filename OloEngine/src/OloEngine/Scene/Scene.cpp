@@ -7100,7 +7100,7 @@ namespace OloEngine
                     parentVelocity = (pose.Position - psc.System.GetEmitterPosition()) / static_cast<f32>(ts);
                 }
 
-                psc.System.Update(ts, pose.Position, parentVelocity, pose.Rotation);
+                psc.System.Update(ts, pose.Position, parentVelocity, pose.Rotation, pose.AxisSigns());
 
                 // Process sub-emitter triggers for child systems
                 ProcessChildSubEmitters(psc, ts, pose.Position);
@@ -7751,7 +7751,7 @@ namespace OloEngine
                 }
                 const auto pose = ComputeWorldTRS(entity);
                 psc.System.UpdateLOD(camPos, pose.Position);
-                psc.System.Update(ts, pose.Position, glm::vec3(0.0f), pose.Rotation);
+                psc.System.Update(ts, pose.Position, glm::vec3(0.0f), pose.Rotation, pose.AxisSigns());
 
                 // Process sub-emitter triggers for child systems
                 ProcessChildSubEmitters(psc, ts, pose.Position);

@@ -44,7 +44,8 @@ namespace OloEngine
         // from the caller-supplied `rng` so emission is deterministic per
         // owning ParticleSystem rather than tied to the thread_local global
         // stream (issue #452 / #576).
-        u32 Update(f32 dt, ParticlePool& pool, const glm::vec3& emitterPosition, f32 rateMultiplier, const glm::quat& emitterRotation, FastRandomPCG& rng);
+        u32 Update(f32 dt, ParticlePool& pool, const glm::vec3& emitterPosition, f32 rateMultiplier, const glm::quat& emitterRotation,
+                   const glm::vec3& emitterMirror, FastRandomPCG& rng);
 
         void Reset();
 
@@ -69,7 +70,8 @@ namespace OloEngine
 
       private:
         friend struct TIsTriviallyRelocatable<ParticleEmitter>;
-        void InitializeParticle(u32 index, ParticlePool& pool, const glm::vec3& emitterPosition, const glm::quat& emitterRotation, FastRandomPCG& rng) const;
+        void InitializeParticle(u32 index, ParticlePool& pool, const glm::vec3& emitterPosition, const glm::quat& emitterRotation,
+                                const glm::vec3& emitterMirror, FastRandomPCG& rng) const;
 
         f32 m_EmitAccumulator = 0.0f;
         f32 m_LoopTime = 0.0f;

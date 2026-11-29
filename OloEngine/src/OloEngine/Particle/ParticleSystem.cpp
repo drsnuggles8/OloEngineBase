@@ -229,7 +229,8 @@ namespace OloEngine
         }
     }
 
-    void ParticleSystem::Update(f32 dt, const glm::vec3& emitterPosition, const glm::vec3& parentVelocity, const glm::quat& emitterRotation)
+    void ParticleSystem::Update(f32 dt, const glm::vec3& emitterPosition, const glm::vec3& parentVelocity, const glm::quat& emitterRotation,
+                                const glm::vec3& emitterMirror)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -251,17 +252,18 @@ namespace OloEngine
             while (remaining > 0.0f)
             {
                 f32 step = std::min(remaining, warmUpStep);
-                UpdateInternal(step, emitterPosition, parentVelocity, emitterRotation);
+                UpdateInternal(step, emitterPosition, parentVelocity, emitterRotation, emitterMirror);
                 remaining -= step;
             }
             return;
         }
         m_HasWarmedUp = true;
 
-        UpdateInternal(dt, emitterPosition, parentVelocity, emitterRotation);
+        UpdateInternal(dt, emitterPosition, parentVelocity, emitterRotation, emitterMirror);
     }
 
-    void ParticleSystem::UpdateInternal(f32 dt, const glm::vec3& emitterPosition, const glm::vec3& parentVelocity, const glm::quat& emitterRotation)
+    void ParticleSystem::UpdateInternal(f32 dt, const glm::vec3& emitterPosition, const glm::vec3& parentVelocity, const glm::quat& emitterRotation,
+                                        const glm::vec3& emitterMirror)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -311,7 +313,7 @@ namespace OloEngine
         {
             if (RenderCommand::IsDeviceAvailable())
             {
-                UpdateGPU(scaledDt, emitterPosition, emitterRotation, emissionAllowed);
+                UpdateGPU(scaledDt, emitterPosition, emitterRotation, emitterMirror, emissionAllowed);
                 m_PendingTriggers.Reset();
                 return;
             }
@@ -338,7 +340,7 @@ namespace OloEngine
         u32 prevAlive = m_Pool.GetAliveCount();
         if (emissionAllowed)
         {
-            Emitter.Update(scaledDt, m_Pool, emitPos, m_LODSpawnRateMultiplier, emitterRotation, m_Random);
+            Emitter.Update(scaledDt, m_Pool, emitPos, m_LODSpawnRateMultiplier, emitterRotation, emitterMirror, m_Random);
         }
         u32 newAlive = m_Pool.GetAliveCount();
 
@@ -642,7 +644,8 @@ namespace OloEngine
         }
     }
 
-    void ParticleSystem::UpdateGPU(f32 scaledDt, const glm::vec3& emitterPosition, const glm::quat& emitterRotation, bool emissionAllowed)
+    void ParticleSystem::UpdateGPU(f32 scaledDt, const glm::vec3& emitterPosition, const glm::quat& emitterRotation, const glm::vec3& emitterMirror,
+                                   bool emissionAllowed)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -660,7 +663,7 @@ namespace OloEngine
         u32 prevAlive = m_Pool.GetAliveCount();
         if (emissionAllowed)
         {
-            Emitter.Update(scaledDt, m_Pool, emitPos, m_LODSpawnRateMultiplier, emitterRotation, m_Random);
+            Emitter.Update(scaledDt, m_Pool, emitPos, m_LODSpawnRateMultiplier, emitterRotation, emitterMirror, m_Random);
         }
         u32 newAlive = m_Pool.GetAliveCount();
 
