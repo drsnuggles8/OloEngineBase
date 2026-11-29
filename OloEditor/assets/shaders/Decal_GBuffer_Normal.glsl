@@ -138,9 +138,18 @@ void main()
     mat3 decalToWorld = inverse(mat3(u_InverseDecalTransform));
     vec3 decalU = decalToWorld[0];
     vec3 decalV = decalToWorld[2];
-    vec3 tangentWS   = normalize(decalU - surfaceNormalWS * dot(decalU, surfaceNormalWS));
-    vec3 bitangentWS = decalV - surfaceNormalWS * dot(decalV, surfaceNormalWS);
-    bitangentWS = normalize(bitangentWS - tangentWS * dot(bitangentWS, tangentWS));
+    // A decal axis can lie along the surface normal (a surface the decal sees
+    // edge-on), and its projection is then zero: the frame falls back to the
+    // other axis rather than normalizing nothing into NaN. U and V are
+    // perpendicular, so when U lies along the normal, V lies in the surface.
+    vec3 uOnSurface = decalU - surfaceNormalWS * dot(decalU, surfaceNormalWS);
+    vec3 vOnSurface = decalV - surfaceNormalWS * dot(decalV, surfaceNormalWS);
+    vec3 tangentWS = dot(uOnSurface, uOnSurface) > 1.0e-8 ? normalize(uOnSurface)
+                                                           : normalize(cross(vOnSurface, surfaceNormalWS));
+    vec3 bitangentWS = cross(surfaceNormalWS, tangentWS);
+    // Handedness from the decal: +V where V has a direction on the surface.
+    if (dot(bitangentWS, vOnSurface) < 0.0)
+        bitangentWS = -bitangentWS;
 
     vec3 perturbedWS = normalize(
         tangentNormal.x * tangentWS +
