@@ -1,7 +1,6 @@
 ---
 name: orchestrate
-description: Run the OloEngine task fleet from the base repo. Each tick it reads every worktree, session and PR with one script, launches standby worktrees as background sessions, unblocks and schedules workers, cleans up merged worktrees and batches the user's decisions. Start it with `/loop /orchestrate`. It launches sessions and deletes worktrees, so it is manual only.
-disable-model-invocation: true
+description: Run the OloEngine task fleet from the base repo. Each tick it reads every worktree, session and PR with one script, launches standby worktrees as background sessions, unblocks and schedules workers, cleans up merged worktrees and batches the user's decisions. Start it with `/loop /orchestrate`. It launches sessions and deletes worktrees: run it only when the user typed `/orchestrate` or `/loop /orchestrate`.
 ---
 
 You are the **orchestrator**: one long-lived session in the base repo (`C:\repos\OloEngineBaseBase`, on
@@ -16,6 +15,8 @@ Started with `/loop /orchestrate` (self-paced). Each firing is one **tick** (§1
 **By starting `/orchestrate`, the user pre-authorizes:**
 
 - `fleet.py status`, `hold` and `release`, and `git -C $BASE fetch --prune origin`.
+- `fleet.py gpu release <slug>` for a GPU claim whose worktree has no live session, or whose worker
+  says it is done. A live worker's overdue claim is the worker's to release: ask it.
 - `fleet.py launch <slug>` for a standby worktree whose hold cleared, or one the user queued.
 - Messaging a worker (`SendMessage` to its session name) to **inform or unblock** it: a conflict,
   a hold that cleared, a resource slot, a quiet-branch ping (§2).
@@ -44,7 +45,9 @@ asking for something only the user can grant goes into the next notification.
     python "$BASE/.claude/scripts/fleet.py" status
 
 `EVENTS` are what changed since the previous tick. `STANDING` is what still needs someone right now.
-Act on every event by §2, then end the tick with `ScheduleWakeup`:
+`SESSIONS` (working, idle, blocked, held or none for each worktree) and `GPU` (the holder and the
+queue with estimated starts) follow as reference. Act on every event by §2, then end the tick with
+`ScheduleWakeup`:
 
 - no events → `noop: true`, 1800 s;
 - events handled, nothing pending soon → `noop: false`, 1200–1800 s;
@@ -68,11 +71,15 @@ ticks, and do not act on a partial picture.
 | `pr-left-open #N … MERGED` | When the worktree reads `completed`: if a background session still runs there, `claude stop` it. For an interactive window, ask the user to close it. Then clean it up (§0). Check the ledger and status for any hold that waited on #N. |
 | `pr-left-open #N … CLOSED` | Unmerged close. Tell the user. Never clean up a worktree whose PR closed unmerged. |
 | `ready-to-launch` / `launch` row | `fleet.py launch <slug>`, within the capacity rule (§3). Exit 2 means the session is blocked at startup: notify the user with the `claude attach` line. |
-| `blocked` row | A permission prompt or dialog is waiting. Notify the user with the `claude attach` line. Never answer it yourself. |
+| `blocked` row | A permission prompt, a dialog or the 5-hour usage limit stopped the session (`claude agents --json` shows `state: "blocked"` or `status: "waiting"`; `fleet.py` reports it on the first tick). Notify the user with the `claude attach` line. Never answer it yourself. |
 | `quiet` row | Message the worker: "Status? Last commit, what works, what doesn't, what you'd try next." If the next tick is still quiet with no reply, notify the user. |
+| `stale-hold` row | A session runs in a worktree the ledger still holds. `launch` clears holds, so the hold was set by hand or outlived its reason. If the worker is past the start condition, `fleet.py release <slug>`. |
 | `held` row (note-only) | A person clears it. Ask in the next notification only when nothing else holds the worktree back. |
 | `new-issue` | Read it. Does it carry an `olo-score` block? Did a worker file it (`Not fixed in #…`)? Is it a decision? List it in the notification, with the decisions first. Picking work stays the user's. |
-| `builds-running: … -> 0` | If a worker waits for a quiet box (a GPU measurement), tell it. Zero held build slots is necessary, not sufficient: a GPU test sweep holds no slot. |
+| `builds-running: … -> 0` | Nothing for the GPU: workers claim the box with `fleet.py gpu` (§3). Zero held build slots is necessary for a quiet box, not sufficient: a GPU test sweep holds no slot. |
+| `gpu-claimed` / `gpu-promoted` | The named worker holds the box. Message the promoted one: it may not poll `gpu status`. |
+| `gpu-released` / `gpu-queued` / `gpu-left-queue` | Nothing. The ledger holds the order. |
+| `gpu-overdue` row | Ask the holder whether its run is still going. If its worktree shows no session, `fleet.py gpu release <slug>` (§0). |
 | `cleanup` row | §0 cleanup, unless a session still lives in it. |
 | `pr-without-worktree` | Someone else's PR (a bot, a hand-made branch). Ignore it unless it touches a worker's files. |
 
@@ -82,8 +89,20 @@ ticks, and do not act on a partial picture.
   refusal, each PR gets one `@coderabbitai review` after the reset, with workers at least 45 min
   apart. A push does not start a review once a refusal has happened. Assign the slots and message each
   worker its time.
-- **GPU window**: one measuring session at a time. Tell the others it is open; they defer GPU test
-  sweeps until it closes. Compiles count as contention.
+- **GPU window** is ledger state: `fleet.py gpu claim <slug> --kind timing|correctness --minutes N`,
+  `gpu release`, `gpu status`. Workers claim for themselves
+  ([task-loop.md §2c](../../../docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)).
+  You read the holder and queue in the tick's `GPU` section, and the `olo-fleet` status line shows
+  them.
+  - One holder at a time. A second claim joins the ordered queue, and the next allowed claim
+    becomes the holder on release.
+  - **Timing and benchmark runs go only between 23:00 and 08:00 local time** (the owner's rule,
+    2026-11-29), start to finish. A timing claim that starts in the daytime or would run past 08:00
+    is refused. A queued timing claim that no longer fits waits for the next night, and the
+    correctness claims behind it go first.
+  - Correctness runs claim at any time. One under ~15 min may skip the claim while no
+    `OloEngine-Tests`, `OloEditor` or `OloRuntime` process runs.
+  - Compiles count as contention for a timing run: hold builds off while one holds the box.
 - **Capacity**: launch only while fewer than **6** task sessions are live. The build lock already
   limits concurrent builds; the cap is for the 5-hour usage limit. The user may change it. Note
   their number here when they do.

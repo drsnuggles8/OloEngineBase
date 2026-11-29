@@ -1,0 +1,24 @@
+[
+  {
+    "pid": 28400,
+    "cwd": "c:\\repos\\OloEngineBaseBase",
+    "kind": "interactive",
+    "startedAt": 1795895575543,
+    "sessionId": "fb487096-b889-4587-975c-e191c7ab273a",
+    "name": "orchestrator",
+    "status": "waiting",
+    "waitingFor": "input needed"
+  },
+  {
+    "pid": 63996,
+    "id": "6401246d",
+    "cwd": "C:\\repos\\OloEngine-render-scale-probe-followups-1822-1823-1834",
+    "kind": "background",
+    "startedAt": 1795950613723,
+    "sessionId": "6401246d-41fc-4815-abdb-0401c9525fe1",
+    "name": "render-scale-probe-followups-1822-1823-1834",
+    "status": "waiting",
+    "waitingFor": "input needed",
+    "state": "blocked"
+  }
+]
