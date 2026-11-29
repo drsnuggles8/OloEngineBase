@@ -494,7 +494,8 @@ TEST(GroomCoatCurl, AGroupThatAuthorsNoCurlEmitsTheV3StreamBitForBit)
                 v.PrevPosition = v.Position;
                 v.Radius = groom->GetPointWidths()[first + i + (atP1 ? 1u : 0u)] * 0.5f * widthScale;
                 v.Side = (c == 0u || c == 3u) ? -1.0f : 1.0f;
-                v.Coords = { atP1 ? t1 : t0, v.Side };
+                // y is the cooked ambient depth (#1815), which this groom has none of.
+                v.Coords = { atP1 ? t1 : t0, 0.0f };
                 v.SegmentId = std::bit_cast<f32>(GroomSegmentIdentity(curve, i));
                 v.Tint = packedTint;
             }

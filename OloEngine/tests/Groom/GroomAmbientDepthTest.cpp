@@ -34,6 +34,8 @@
 #include "OloEngine/Groom/GroomLodBuilder.h"
 #include "OloEngine/Groom/GroomStrandMesh.h"
 
+#include "GroomStrandFixture.h"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -317,6 +319,11 @@ TEST(GroomAmbientDepth, ARootUnderACoatIsDeeperThanATipAboveIt)
     EXPECT_EQ(stats.Points, groom->GetPointCount());
     EXPECT_EQ(stats.Stride, 1u);
     EXPECT_GT(stats.SegmentsBinned, 0u);
+    // The ground under the lawn, rebuilt from its roots: without it a root
+    // sees open sky through the ground and comes out shallower than its tip.
+    EXPECT_GT(stats.RootPatches, 0u);
+    EXPECT_GT(stats.SkinPatches * 2u, stats.RootPatches) << "most root patches of a flat lawn must fit a plane";
+    EXPECT_EQ(stats.PointsInsideBody, 0u) << "a strand of a flat lawn started inside its own ground";
     for (i32 p = 0; p < codes.Num(); ++p)
     {
         ASSERT_TRUE(GroomAmbientDepth::IsCooked(codes[p])) << "point " << p;
@@ -325,13 +332,54 @@ TEST(GroomAmbientDepth, ARootUnderACoatIsDeeperThanATipAboveIt)
     const f64 rootTau = InteriorMean(*groom, 0u, TauOf);
     const f64 midTau = InteriorMean(*groom, lawn.PointsPerStrand / 2u, TauOf);
     const f64 tipTau = InteriorMean(*groom, lawn.PointsPerStrand - 1u, TauOf);
-    std::printf("[groom-ambient-depth] lawn: tau root %.3f, mid %.3f, tip %.3f; grid %dx%dx%d, voxel %.4f m\n", rootTau,
-                midTau, tipTau, stats.Dimensions.x, stats.Dimensions.y, stats.Dimensions.z, stats.VoxelLength);
+    std::printf("[groom-ambient-depth] lawn: tau root %.3f, mid %.3f, tip %.3f; grid %dx%dx%d, voxel %.4f m; %u of %u "
+                "root patches fitted\n",
+                rootTau, midTau, tipTau, stats.Dimensions.x, stats.Dimensions.y, stats.Dimensions.z, stats.VoxelLength,
+                stats.SkinPatches, stats.RootPatches);
     // The coat is real occlusion at its roots, and the depth falls to the tips.
     EXPECT_GT(rootTau, 0.25);
     EXPECT_GT(rootTau, 1.5 * tipTau);
     EXPECT_GE(rootTau, midTau);
     EXPECT_GE(midTau, tipTau);
+}
+
+TEST(GroomAmbientDepth, TheBodyUnderACurvedPeltIsRebuiltFromItsRoots)
+{
+    // A pelt over a sphere: the body is nowhere in the groom, and around a
+    // fibre lying on the skin half the directions point into it. The cook
+    // fits the skin from the roots, patch by patch; on a curved body nearly
+    // every patch must fit, hardly a point may start under a neighbour's
+    // plane, and a root must come out deeper than its tip.
+    constexpr f32 kRootDiameter = 1.0e-3f; // a strand standing for a lock: real occlusion
+    auto pelt = Tests::GroomStrandFixture::MakePelt(12000u, 4u, 3u, 0.12f, 0.025f, kRootDiameter);
+    ASSERT_TRUE(pelt.Groom) << pelt.FailureReason;
+    std::string reason;
+    GroomAmbientDepth::BakeStats stats;
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*pelt.Groom, TestBake(), reason, &stats)) << reason;
+
+    ASSERT_GT(stats.RootPatches, 100u);
+    EXPECT_GT(stats.SkinPatches * 10u, stats.RootPatches * 9u)
+        << stats.SkinPatches << " of " << stats.RootPatches << " root patches fitted a plane";
+    EXPECT_LT(stats.PointsInsideBody * 100u, stats.Points) << stats.PointsInsideBody << " of " << stats.Points;
+
+    const GroomAsset& groom = *pelt.Groom;
+    const TArray<u16>& codes = groom.GetPointAmbientDepth();
+    f64 rootTau = 0.0;
+    f64 tipTau = 0.0;
+    for (u32 curve = 0; curve < groom.GetCurveCount(); ++curve)
+    {
+        const u32 first = groom.GetCurveFirstPoint(curve);
+        const u32 count = groom.GetCurvePointCount(curve);
+        rootTau += static_cast<f64>(TauOf(codes[static_cast<i32>(first)]));
+        tipTau += static_cast<f64>(TauOf(codes[static_cast<i32>(first + count - 1u)]));
+    }
+    rootTau /= static_cast<f64>(groom.GetCurveCount());
+    tipTau /= static_cast<f64>(groom.GetCurveCount());
+    std::printf("[groom-ambient-depth] pelt: tau root %.3f, tip %.3f; %u of %u root patches fitted, %u of %u points "
+                "under the skin\n",
+                rootTau, tipTau, stats.SkinPatches, stats.RootPatches, stats.PointsInsideBody, stats.Points);
+    EXPECT_GT(rootTau, 0.15);
+    EXPECT_GT(rootTau, 1.3 * tipTau);
 }
 
 TEST(GroomAmbientDepth, ADenserCoatIsDeeperAndAThickerOneResolvesAtALongerStep)

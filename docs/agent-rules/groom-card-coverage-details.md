@@ -4,9 +4,9 @@
 
 Read before touching `GroomLodBuilder`'s card widths, the per-role width compensation or
 `GroomCardFibreScales` in `GroomStrandMesh.cpp`, the coat jitter in `GroomCoat.cpp`, the ribbon depth
-in `GroomStrand.glsl`, the card-tier bake in `GroomRenderPass`, or
-`GroomAnimalsAcceptanceEvidenceTest.TheCoatKeepsItsCoverageFromNearToFar`. The ladder's own rules are
-in [groom-representation-lod.md](groom-representation-lod.md).
+or the ambient block in `GroomStrand.glsl`, `GroomAmbientDepth`, the card-tier bake in
+`GroomRenderPass`, or `GroomAnimalsAcceptanceEvidenceTest`'s coverage and sky cases. The ladder's own
+rules are in [groom-representation-lod.md](groom-representation-lod.md).
 
 ## The rules
 
@@ -122,8 +122,7 @@ in [groom-representation-lod.md](groom-representation-lod.md).
     long-hair-only 1.09-1.23). Only the card tier sets bit 4, so the strand tier never runs the
     share and is unchanged; the half lock is integrated over its own segment, not as the difference
     of two whole-coat marches, whose step error exceeded a thin lock's depth. Rule 4a still holds for every light. At the SHIPPED coat-shadow
-    LOD the short coat is inside one voxel and the cards still keep up to 2x its sky (#1815), so
-    `GroomAnimalsAcceptanceEvidenceTest`'s coverage case keeps its black sky.
+    LOD the short coat is inside one voxel and the march cannot resolve it: rule 11.
 
     **The far half takes no lock share.** The same argument gives qf qb of the far surface's sky
     behind the fibre, but the coats in that test are occluders only, whose ambient never reaches the
@@ -146,6 +145,56 @@ in [groom-representation-lod.md](groom-representation-lod.md).
     card, where it is widest against its lock. It holds there: with the shipped form, card over strand
     (long coat / short coat) 1.007-1.008 / 0.964-0.973 at the hand-over and 1.015 / 0.998-1.002 at the Far stop (32 m), on
     Forward, Forward+ and Deferred.
+
+## The cooked ambient depth (#1815)
+
+11. **Where the coat volume's march step is longer than the coat's resolve length, both tiers shadow
+    the sky by a depth the cook measured, not by the march.** The ambient march samples the volume at
+    the midpoint of each step. Its first sample is half a step from the fragment, so it reads the coat
+    the fragment sits in only while half a step is shorter than the coat is deep. The shipped
+    coat-shadow LOD is 64^3 with three halvings and a three-voxel step: on a horse the step is 12 cm
+    close up and half a metre at the hand-over, against a mane a few centimetres thick. What the march
+    returns there is where its midpoints fell, and a strand bake (16^3) and a card bake (8^3) put them
+    in different places. Rule 10 cannot help: its half-lock integral reads the same diluted voxel.
+
+    `GroomAmbientDepth` cooks two numbers per point of the base groom and of each card level, in one
+    `u16` (`Pack`; `.ologroom` v6, section 11 and an array after each level's coverage growth):
+
+    - **tau**: the fibre crossings between the point and the open sky, from a march of a converged
+      volume of the groom (128^3, half-voxel steps, rule 7's reference) along eight directions around
+      the strand. The eye-facing normal is nearly the view direction, so a direction that sees the sky
+      well is one the point is seen from: the directions are averaged weighted by their own
+      transmittance, `sum(T^2) / sum(T)`, which also keeps a direction through the body (the cook has
+      no body) from counting for more than a viewer could see of it.
+    - **resolve length**: the cube edge at which the mean density around the point has fallen to half
+      of the finest grid's, from a pyramid of that volume. For a layer that is twice its thickness,
+      the step whose first midpoint sample leaves the layer. It is never under one voxel of the cook's
+      grid.
+
+    **A card point takes its members' mean**, with the same weights (`VisibilityMean`, in
+    `GroomLodBuilder::BuildCardLevel`): rule 10's visibility-weighted mean, taken over the real
+    members instead of over a volume. So the two tiers agree by construction wherever the cooked term
+    is used, and the lock share fades out with the march it corrects.
+
+    **The gate** (`GroomAmbientDepth::Gate`, `oloGroomAmbientDepthGate`) is
+    `clamp(step / resolveLength - 1, 0, 1)`: closed while the step is no longer than the resolve
+    length, open from twice it. A converged volume's step is half a voxel of the cook's grid and no
+    resolve length is shorter than a voxel, so a converged cell never takes the cooked term
+    (`NoResolveLengthIsShorterThanTheGridItWasCookedOn`). Per fragment and continuous, so it draws no
+    seam across a coat the way rule 10's size gate did. Fully open, neither march runs.
+
+    **The code rides in `GroomStrandVertex::Coords.y`**, which was a copy of `Side` that no shader
+    read: the vertex is sixteen floats on the Vulkan pull path and has no spare lane. The vertex stage
+    unpacks it and only the decoded pair interpolates. Zero means "not cooked" and closes the gate, so
+    a groom built in memory without `GroomLodBuilder::BakeAmbientDepth` shades as before; the bake
+    goes BEFORE `BuildCardLevel`, and `GroomCardBuildStats::AmbientDepthPooled` says whether a level
+    got one.
+
+    **What it does not know.** The cook sees the asset: each group's coat density, width and length,
+    but not an entity's `GroomCoatComponent` jitter, not the pose and not the simulation. The shader
+    scales tau by the groom's width scale. The far half (rule 10's table) still marches.
+
+    MEASUREMENTS_1815
 
 ## Measured
 

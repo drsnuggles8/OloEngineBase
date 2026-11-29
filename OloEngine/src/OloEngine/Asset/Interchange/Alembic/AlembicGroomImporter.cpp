@@ -1263,10 +1263,12 @@ namespace OloEngine
                                                   &ambientStats))
             {
                 OLO_CORE_INFO("AlembicGroomImporter: '{}' cooked an ambient depth for {} points ({}x{}x{} grid, "
-                              "stride {}; mean tau {:.3f}, mean resolve length {:.4f} m)",
+                              "stride {}; body under {} of {} root patches; mean tau {:.3f}, mean resolve length "
+                              "{:.4f} m)",
                               path.filename().string(), ambientStats.Points, ambientStats.Dimensions.x,
                               ambientStats.Dimensions.y, ambientStats.Dimensions.z, ambientStats.Stride,
-                              ambientStats.MeanTau, ambientStats.MeanResolveLength);
+                              ambientStats.SkinPatches, ambientStats.RootPatches, ambientStats.MeanTau,
+                              ambientStats.MeanResolveLength);
             }
             else
             {

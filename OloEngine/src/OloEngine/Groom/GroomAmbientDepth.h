@@ -23,7 +23,17 @@
 //     how well each direction sees the point. The eye-facing normal is nearly
 //     the view direction, so a direction that sees the sky well is one the
 //     point is seen from; the mean over views that see it is
-//     sum(T^2) / sum(T) (DirectionMean).
+//     sum(T^2) / sum(T) (VisibilityMean).
+//
+//     THE BODY IS REBUILT FROM THE ROOTS. A groom carries no body, and around
+//     a fibre lying on the skin half the directions point into it: with
+//     nothing there they read as open sky, and a root came out shallower than
+//     the strand above it whatever the coat's density. So the cook fits a
+//     plane to each patch of roots, oriented by the way the hair grows out of
+//     it, and a direction whose ray goes under that plane sees no sky and
+//     counts for nothing. A patch that is not a plane -- a thin leg, a lone
+//     strip of roots -- has none, and its points are cooked as if nothing
+//     were behind them.
 //
 //   * RESOLVE LENGTH, the march step past which the volume no longer resolves
 //     the coat around the point: the cube edge at which the coat's mean
@@ -139,6 +149,9 @@ namespace OloEngine
             /// `resolveLength` rides along at the same weight (a card's is its
             /// members' mean); pass 0 where there is none.
             void Add(f64 tau, f64 resolveLength = 0.0) noexcept;
+            /// The same, for a sample whose transmittance is already known: a
+            /// direction the body stops as well as the coat.
+            void AddTransmittance(f64 transmittance, f64 resolveLength = 0.0) noexcept;
             [[nodiscard]] f32 Tau() const noexcept;
             [[nodiscard]] f32 ResolveLength() const noexcept;
         };
@@ -166,6 +179,13 @@ namespace OloEngine
             u32 Stride = 1;
             glm::ivec3 Dimensions{ 0 };
             f32 VoxelLength = 0.0f;
+            /// The body rebuilt from the roots: the root patches that fitted a
+            /// plane, out of those that hold a root, and the points that start
+            /// under the skin and are cooked without a body rather than fully
+            /// occluded.
+            u32 SkinPatches = 0;
+            u32 RootPatches = 0;
+            u32 PointsInsideBody = 0;
             /// Means over the points, for the cook's log and the tests.
             f64 MeanTau = 0.0;
             f64 MeanTransmittance = 0.0;

@@ -9,6 +9,7 @@
 #include <glm/gtc/constants.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <limits>
@@ -182,6 +183,291 @@ namespace OloEngine::GroomAmbientDepth
         {
             return std::isfinite(value) && value > 0.0f ? value : 0.0f;
         }
+
+        // ── The body, rebuilt from the roots ────────────────────────────────
+        //
+        // A groom carries no body. Roots are binned into patches two voxels
+        // across, and every patch fits a plane to the roots of its 3x3x3
+        // neighbourhood (their covariance's thinnest axis), oriented by the mean
+        // of the hair's first segments: the skin there, and which side of it is
+        // out. A ray that goes UNDER the plane of the patch it is passing
+        // through has entered the body and sees no sky that way.
+        //
+        // PLANES, NOT A SHELL OF VOXELS. The first version marked body voxels
+        // under each plane in the volume's own body channel. The volume is the
+        // coat's bounds, which end at the roots wherever the coat lies on one
+        // side of the skin (a scalp, a lawn): no voxel was under the plane to
+        // mark. A plane is tested wherever the ray goes.
+        constexpr i32 kSkinPatchVoxels = 2;
+        constexpr u32 kSkinMinRoots = 8;
+        // A plane: the roots' thinnest axis is under this share of their middle
+        // one. A leg the patch wraps half around fails it, and gets none.
+        constexpr f64 kSkinPlanarity = 0.15;
+        // The hair must grow OUT of the plane by at least this much of its
+        // first segment on average, or the plane's side is a guess.
+        constexpr f64 kSkinGrowthFloor = 0.02;
+        // Under the skin by this many voxels is in the body. Most of a voxel,
+        // so fibres lying on the skin, and a ray running along it, are not.
+        constexpr f32 kSkinUnder = 0.75f;
+        // The ray is tested every this many voxels, from one step out.
+        constexpr f32 kSkinStepVoxels = 1.0f;
+        constexpr i32 kSkinMaxSteps = 256;
+
+        struct SkinSums
+        {
+            u32 Count = 0;
+            glm::dvec3 Sum{ 0.0 };
+            // xx, yy, zz, xy, xz, yz of the roots' positions.
+            std::array<f64, 6> Moments{};
+            glm::dvec3 Growth{ 0.0 };
+
+            void Add(const SkinSums& other) noexcept
+            {
+                Count += other.Count;
+                Sum += other.Sum;
+                for (sizet i = 0; i < Moments.size(); ++i)
+                {
+                    Moments[i] += other.Moments[i];
+                }
+                Growth += other.Growth;
+            }
+        };
+
+        // The unit eigenvector of the smallest eigenvalue of the symmetric
+        // matrix (xx, yy, zz, xy, xz, yz), by cyclic Jacobi rotations, and the
+        // two smallest eigenvalues. Fixed sweeps: a 3x3 converges in a handful.
+        [[nodiscard]] glm::dvec3 SmallestAxis(const std::array<f64, 6>& m, f64& outSmallest, f64& outMiddle) noexcept
+        {
+            f64 a[3][3] = { { m[0], m[3], m[4] }, { m[3], m[1], m[5] }, { m[4], m[5], m[2] } };
+            f64 v[3][3] = { { 1.0, 0.0, 0.0 }, { 0.0, 1.0, 0.0 }, { 0.0, 0.0, 1.0 } };
+            constexpr i32 pairs[3][2] = { { 0, 1 }, { 0, 2 }, { 1, 2 } };
+            for (i32 sweep = 0; sweep < 16; ++sweep)
+            {
+                for (const auto& pair : pairs)
+                {
+                    const i32 p = pair[0];
+                    const i32 q = pair[1];
+                    if (std::abs(a[p][q]) < 1.0e-300)
+                    {
+                        continue;
+                    }
+                    const f64 theta = (a[q][q] - a[p][p]) / (2.0 * a[p][q]);
+                    const f64 t = (theta >= 0.0 ? 1.0 : -1.0) / (std::abs(theta) + std::sqrt((theta * theta) + 1.0));
+                    const f64 c = 1.0 / std::sqrt((t * t) + 1.0);
+                    const f64 s = t * c;
+                    for (i32 k = 0; k < 3; ++k)
+                    {
+                        const f64 kp = a[k][p];
+                        const f64 kq = a[k][q];
+                        a[k][p] = (c * kp) - (s * kq);
+                        a[k][q] = (s * kp) + (c * kq);
+                    }
+                    for (i32 k = 0; k < 3; ++k)
+                    {
+                        const f64 pk = a[p][k];
+                        const f64 qk = a[q][k];
+                        a[p][k] = (c * pk) - (s * qk);
+                        a[q][k] = (s * pk) + (c * qk);
+                    }
+                    for (i32 k = 0; k < 3; ++k)
+                    {
+                        const f64 kp = v[k][p];
+                        const f64 kq = v[k][q];
+                        v[k][p] = (c * kp) - (s * kq);
+                        v[k][q] = (s * kp) + (c * kq);
+                    }
+                }
+            }
+            i32 order[3] = { 0, 1, 2 };
+            std::sort(order, order + 3, [&](i32 lhs, i32 rhs)
+                      { return a[lhs][lhs] < a[rhs][rhs]; });
+            outSmallest = a[order[0]][order[0]];
+            outMiddle = a[order[1]][order[1]];
+            return glm::dvec3(v[0][order[0]], v[1][order[0]], v[2][order[0]]);
+        }
+
+        // The skin under the coat: per patch, the plane its roots lie in, in
+        // the volume's space.
+        struct Skin
+        {
+            struct Plane
+            {
+                glm::vec3 Point{ 0.0f };
+                glm::vec3 Normal{ 0.0f }; // out of the body; zero where no plane fitted
+            };
+
+            glm::ivec3 Dimensions{ 0 };
+            glm::vec3 BoundsMin{ 0.0f };
+            f32 PatchLength = 0.0f;
+            f32 VoxelLength = 0.0f;
+            std::vector<Plane> Planes;
+
+            // The plane of the patch `position` is in, or null where none
+            // fitted or the position is outside every patch.
+            [[nodiscard]] const Plane* At(const glm::vec3& position) const noexcept
+            {
+                const glm::ivec3 cell = glm::ivec3(glm::floor((position - BoundsMin) / PatchLength));
+                if (glm::any(glm::lessThan(cell, glm::ivec3(0))) || glm::any(glm::greaterThanEqual(cell, Dimensions)))
+                {
+                    return nullptr;
+                }
+                const Plane& plane = Planes[(static_cast<sizet>(cell.z) * static_cast<sizet>(Dimensions.y) +
+                                             static_cast<sizet>(cell.y)) *
+                                                static_cast<sizet>(Dimensions.x) +
+                                            static_cast<sizet>(cell.x)];
+                return glm::dot(plane.Normal, plane.Normal) > 0.25f ? &plane : nullptr;
+            }
+
+            // True where `position` is under the skin of the patch it is in.
+            [[nodiscard]] bool IsUnder(const glm::vec3& position) const noexcept
+            {
+                const Plane* plane = At(position);
+                return plane != nullptr && glm::dot(position - plane->Point, plane->Normal) < -(kSkinUnder * VoxelLength);
+            }
+
+            // True when the ray from `origin` along the unit `direction` goes
+            // under the skin before it leaves the patches.
+            [[nodiscard]] bool Stops(const glm::vec3& origin, const glm::vec3& direction) const noexcept
+            {
+                const f32 step = kSkinStepVoxels * VoxelLength;
+                const glm::vec3 lo = BoundsMin;
+                const glm::vec3 hi = BoundsMin + (glm::vec3(Dimensions) * PatchLength);
+                for (i32 i = 1; i <= kSkinMaxSteps; ++i)
+                {
+                    const glm::vec3 position = origin + (direction * (step * static_cast<f32>(i)));
+                    if (glm::any(glm::lessThan(position, lo)) || glm::any(glm::greaterThan(position, hi)))
+                    {
+                        return false;
+                    }
+                    if (IsUnder(position))
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        };
+
+        // Fits the skin's planes from the coat's roots. `shaped` are the points
+        // the volume was binned from. The patches cover the volume's bounds and
+        // one patch beyond on every side, so a ray leaving a coat that ends at
+        // its roots still finds the plane it left through.
+        void FitSkin(const GroomAsset& groom, const std::vector<glm::vec3>& shaped,
+                     const GroomCoatShadow::DensityVolume& volume, Skin& skin, BakeStats& stats)
+        {
+            const glm::vec3 voxel = volume.VoxelSize();
+            skin.VoxelLength = std::min({ voxel.x, voxel.y, voxel.z });
+            skin.PatchLength = skin.VoxelLength * static_cast<f32>(kSkinPatchVoxels);
+            skin.BoundsMin = volume.BoundsMin - glm::vec3(skin.PatchLength);
+            skin.Dimensions =
+                glm::ivec3(glm::ceil((volume.BoundsMax - volume.BoundsMin) / skin.PatchLength)) + glm::ivec3(2);
+            const glm::ivec3 dims = skin.Dimensions;
+            const auto index = [&](const glm::ivec3& p)
+            {
+                return (static_cast<sizet>(p.z) * static_cast<sizet>(dims.y) + static_cast<sizet>(p.y)) *
+                           static_cast<sizet>(dims.x) +
+                       static_cast<sizet>(p.x);
+            };
+            const sizet patchCount =
+                static_cast<sizet>(dims.x) * static_cast<sizet>(dims.y) * static_cast<sizet>(dims.z);
+
+            // Relative to the skin's corner, in f64: the moments of a patch of
+            // roots metres from the origin cancel badly otherwise.
+            const glm::dvec3 origin(skin.BoundsMin);
+            const f64 inversePatch = 1.0 / static_cast<f64>(skin.PatchLength);
+            std::vector<SkinSums> sums(patchCount);
+            const u32 curveCount = groom.GetCurveCount();
+            for (u32 curve = 0; curve < curveCount; ++curve)
+            {
+                const u32 first = groom.GetCurveFirstPoint(curve);
+                if (groom.GetCurvePointCount(curve) < 2u)
+                {
+                    continue;
+                }
+                const glm::dvec3 root = glm::dvec3(shaped[first]) - origin;
+                const glm::ivec3 cell =
+                    glm::clamp(glm::ivec3(glm::floor(root * inversePatch)), glm::ivec3(0), dims - glm::ivec3(1));
+                SkinSums& patch = sums[index(cell)];
+                ++patch.Count;
+                patch.Sum += root;
+                patch.Moments[0] += root.x * root.x;
+                patch.Moments[1] += root.y * root.y;
+                patch.Moments[2] += root.z * root.z;
+                patch.Moments[3] += root.x * root.y;
+                patch.Moments[4] += root.x * root.z;
+                patch.Moments[5] += root.y * root.z;
+                const glm::dvec3 growth = glm::dvec3(shaped[first + 1u]) - glm::dvec3(shaped[first]);
+                const f64 growthLength = glm::length(growth);
+                if (std::isfinite(growthLength) && growthLength > 1.0e-12)
+                {
+                    patch.Growth += growth / growthLength;
+                }
+            }
+
+            skin.Planes.assign(patchCount, Skin::Plane{});
+            const f64 voxelLength = static_cast<f64>(skin.VoxelLength);
+            for (i32 pz = 0; pz < dims.z; ++pz)
+            {
+                for (i32 py = 0; py < dims.y; ++py)
+                {
+                    for (i32 px = 0; px < dims.x; ++px)
+                    {
+                        const bool holdsRoot = sums[index({ px, py, pz })].Count != 0u;
+                        stats.RootPatches += holdsRoot ? 1u : 0u;
+                        SkinSums around;
+                        for (i32 dz = -1; dz <= 1; ++dz)
+                        {
+                            for (i32 dy = -1; dy <= 1; ++dy)
+                            {
+                                for (i32 dx = -1; dx <= 1; ++dx)
+                                {
+                                    const glm::ivec3 n{ px + dx, py + dy, pz + dz };
+                                    if (glm::all(glm::greaterThanEqual(n, glm::ivec3(0))) &&
+                                        glm::all(glm::lessThan(n, dims)))
+                                    {
+                                        around.Add(sums[index(n)]);
+                                    }
+                                }
+                            }
+                        }
+                        if (around.Count < kSkinMinRoots)
+                        {
+                            continue;
+                        }
+                        const f64 inverse = 1.0 / static_cast<f64>(around.Count);
+                        const glm::dvec3 centre = around.Sum * inverse;
+                        const std::array<f64, 6> covariance{
+                            (around.Moments[0] * inverse) - (centre.x * centre.x),
+                            (around.Moments[1] * inverse) - (centre.y * centre.y),
+                            (around.Moments[2] * inverse) - (centre.z * centre.z),
+                            (around.Moments[3] * inverse) - (centre.x * centre.y),
+                            (around.Moments[4] * inverse) - (centre.x * centre.z),
+                            (around.Moments[5] * inverse) - (centre.y * centre.z),
+                        };
+                        f64 smallest = 0.0;
+                        f64 middle = 0.0;
+                        glm::dvec3 normal = SmallestAxis(covariance, smallest, middle);
+                        const f64 normalLength = glm::length(normal);
+                        // Spread over a surface, not a line or a point, and flat.
+                        if (!std::isfinite(normalLength) || !(normalLength > 0.5) ||
+                            !(middle > 0.05 * voxelLength * voxelLength) || !(smallest <= kSkinPlanarity * middle))
+                        {
+                            continue;
+                        }
+                        normal /= normalLength;
+                        const f64 outward = glm::dot(normal, around.Growth) * inverse;
+                        if (!(std::abs(outward) > kSkinGrowthFloor))
+                        {
+                            continue;
+                        }
+                        Skin::Plane& plane = skin.Planes[index({ px, py, pz })];
+                        plane.Point = glm::vec3(centre + origin);
+                        plane.Normal = glm::vec3(outward < 0.0 ? -normal : normal);
+                        stats.SkinPatches += holdsRoot ? 1u : 0u;
+                    }
+                }
+            }
+        }
     } // namespace
 
     u8 EncodeTau(f32 tau) noexcept
@@ -258,7 +544,13 @@ namespace OloEngine::GroomAmbientDepth
 
     void VisibilityMean::Add(f64 tau, f64 resolveLength) noexcept
     {
-        const f64 t = std::exp(-ReferencePerCrossing() * std::max(tau, 0.0));
+        AddTransmittance(std::exp(-ReferencePerCrossing() * std::max(tau, 0.0)), resolveLength);
+    }
+
+    void VisibilityMean::AddTransmittance(f64 transmittance, f64 resolveLength) noexcept
+    {
+        // Also a NaN, which fails the comparison: a sample that sees nothing.
+        const f64 t = transmittance > 0.0 ? std::min(transmittance, 1.0) : 0.0;
         SumT += t;
         SumTT += t * t;
         SumLengthT += resolveLength * t;
@@ -403,12 +695,15 @@ namespace OloEngine::GroomAmbientDepth
         BuildPyramid(volume, pyramid);
         stats.Dimensions = volume.Dimensions;
         stats.VoxelLength = pyramid.VoxelLength;
+        Skin skin;
+        FitSkin(groom, shaped, volume, skin, stats);
 
         outCodes.SetNumZeroed(static_cast<i32>(pointCount));
         u16* const codes = outCodes.GetData();
         std::vector<f32> curveTau(curveCount, 0.0f);
         std::vector<f32> curveTransmittance(curveCount, 0.0f);
         std::vector<f32> curveLength(curveCount, 0.0f);
+        std::vector<u32> curveInsideBody(curveCount, 0u);
 
         const u32 directions = settings.Directions;
         const f32 stepVoxels = settings.StepVoxels;
@@ -421,9 +716,17 @@ namespace OloEngine::GroomAmbientDepth
                         f64 tauSum = 0.0;
                         f64 transmittanceSum = 0.0;
                         f64 lengthSum = 0.0;
+                        u32 insideBody = 0;
                         for (u32 p = 0; p < count; ++p)
                         {
                             const glm::vec3& position = shaped[first + p];
+                            // A point that starts under the skin (a strand
+                            // authored through the body, or a patch whose plane
+                            // misjudges a curved skin) would be stopped in
+                            // every direction. Counted, and cooked as if no body
+                            // were there: too bright is the loud failure.
+                            const bool bodyAround = !skin.IsUnder(position);
+                            insideBody += bodyAround ? 0u : 1u;
                             const u32 before = p > 0u ? p - 1u : 0u;
                             const u32 after = p + 1u < count ? p + 1u : count - 1u;
                             glm::vec3 tangent = shaped[first + after] - shaped[first + before];
@@ -444,6 +747,12 @@ namespace OloEngine::GroomAmbientDepth
                                 const f32 angle =
                                     glm::two_pi<f32>() * static_cast<f32>(d) / static_cast<f32>(directions);
                                 const glm::vec3 direction = (u * std::cos(angle)) + (v * std::sin(angle));
+                                // Into the body: no sky that way, and no eye.
+                                if (bodyAround && skin.Stops(position, direction))
+                                {
+                                    mean.AddTransmittance(0.0);
+                                    continue;
+                                }
                                 mean.Add(GroomCoatShadow::SampleDensityVolume(volume, position, direction, true,
                                                                               stepVoxels));
                             }
@@ -457,6 +766,7 @@ namespace OloEngine::GroomAmbientDepth
                         curveTau[curve] = static_cast<f32>(tauSum);
                         curveTransmittance[curve] = static_cast<f32>(transmittanceSum);
                         curveLength[curve] = static_cast<f32>(lengthSum);
+                        curveInsideBody[curve] = insideBody;
                     });
 
         // Summed in curve order, after the tasks: the stats are then the same
@@ -466,6 +776,7 @@ namespace OloEngine::GroomAmbientDepth
             stats.MeanTau += static_cast<f64>(curveTau[curve]);
             stats.MeanTransmittance += static_cast<f64>(curveTransmittance[curve]);
             stats.MeanResolveLength += static_cast<f64>(curveLength[curve]);
+            stats.PointsInsideBody += curveInsideBody[curve];
         }
         stats.Points = pointCount;
         stats.MeanTau /= static_cast<f64>(pointCount);

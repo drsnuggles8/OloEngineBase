@@ -1118,11 +1118,12 @@ namespace OloEngine::Tests
                 const f64 bakeMs =
                     std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - bakeStart).count();
                 std::printf("[groom-animals] %s: ambient depth cooked for %u points in %.0f ms (%dx%dx%d grid, voxel "
-                            "%.4f m, stride %u; mean tau %.3f, mean transmittance %.3f, mean resolve length %.4f m; "
-                            "%llu bytes)\n",
+                            "%.4f m, stride %u; body under %u of %u root patches, %u points inside it; mean tau %.3f, "
+                            "mean transmittance %.3f, mean resolve length %.4f m; %llu bytes)\n",
                             name.c_str(), ambientStats.Points, bakeMs, ambientStats.Dimensions.x,
                             ambientStats.Dimensions.y, ambientStats.Dimensions.z, ambientStats.VoxelLength,
-                            ambientStats.Stride, ambientStats.MeanTau, ambientStats.MeanTransmittance,
+                            ambientStats.Stride, ambientStats.SkinPatches, ambientStats.RootPatches,
+                            ambientStats.PointsInsideBody, ambientStats.MeanTau, ambientStats.MeanTransmittance,
                             ambientStats.MeanResolveLength,
                             static_cast<unsigned long long>(out.Grown.Groom->GetPointAmbientDepth().Num()) * sizeof(u16));
 
