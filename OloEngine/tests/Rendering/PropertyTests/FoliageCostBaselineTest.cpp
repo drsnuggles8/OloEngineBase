@@ -147,18 +147,19 @@ namespace OloEngine::Tests
         ASSERT_TRUE(path.has_value()) << "no meadow-to-woodland path through the committed scene";
         const Pose& meadow = path->front();
 
-        auto& pp = Renderer3D::GetPostProcessSettings();
-        const PostProcessSettings saved = pp;
-        struct Restore
+        // The post-process settings AND the path, which this test moves.
+        struct RestoreSettings
         {
-            PostProcessSettings& Target;
-            PostProcessSettings Saved;
-            ~Restore()
+            PostProcessSettings Post = Renderer3D::GetPostProcessSettings();
+            RenderingPath Path = Renderer3D::GetRendererSettings().Path;
+            ~RestoreSettings()
             {
-                Target = Saved;
+                Renderer3D::GetPostProcessSettings() = Post;
+                Renderer3D::GetRendererSettings().Path = Path;
                 Renderer3D::ApplyRendererSettings();
             }
-        } restore{ pp, saved };
+        } restore;
+        auto& pp = Renderer3D::GetPostProcessSettings();
         pp.ActiveAOTechnique = AOTechnique::None;
         pp.SSAOEnabled = false;
         pp.GTAOEnabled = false;
@@ -210,8 +211,12 @@ namespace OloEngine::Tests
     // the prepass's depth and write none: a fragment the prepass kept and the
     // colour draw did not leaves leaf depth over a pixel nobody shaded, which
     // reads as the clear colour before the temporal resolve hides it. The
-    // velocity attachment's coverage lane (z) is 1 under every opaque writer
-    // (sky included) and 0 where nothing wrote. Measured before the fix: ~8.5 k
+    // velocity attachment's coverage lane (z) is 0 where nothing wrote: every
+    // opaque writer (sky included) stores 1 there, and foliage its kept
+    // fragment's coverage. That is 0 for a shaded pixel only where a plant
+    // fades to nothing with stochastic coverage off; with it on, as on this
+    // fixture's measured frames, a fade of 0 discards. A fixture change that
+    // reaches that case reads here as unshaded pixels. Measured before the fix: ~8.5 k
     // such pixels a frame at the #1259 acceptance coats-closeup pose, 858 on
     // this fixture.
     TEST_F(FoliageCostBaselineTest, ForwardFoliageLeavesNoPixelUnshaded)
@@ -222,17 +227,19 @@ namespace OloEngine::Tests
         ASSERT_TRUE(path.has_value()) << "no meadow-to-woodland path through the committed scene";
         const Pose& meadow = path->front();
 
-        auto& pp = Renderer3D::GetPostProcessSettings();
-        struct Restore
+        // The post-process settings AND the path, which this test moves.
+        struct RestoreSettings
         {
-            PostProcessSettings& Target;
-            PostProcessSettings Saved;
-            ~Restore()
+            PostProcessSettings Post = Renderer3D::GetPostProcessSettings();
+            RenderingPath Path = Renderer3D::GetRendererSettings().Path;
+            ~RestoreSettings()
             {
-                Target = Saved;
+                Renderer3D::GetPostProcessSettings() = Post;
+                Renderer3D::GetRendererSettings().Path = Path;
                 Renderer3D::ApplyRendererSettings();
             }
-        } restore{ pp, pp };
+        } restore;
+        auto& pp = Renderer3D::GetPostProcessSettings();
         ASSERT_TRUE(SetVsm(false)) << "the shadow technique did not take";
 
         for (const AOTechnique ao : { AOTechnique::None, AOTechnique::GTAO })
@@ -247,8 +254,8 @@ namespace OloEngine::Tests
                 SetPath(cell);
                 Tick(meadow, 8);
                 std::vector<f32> velocity;
-                const u32 texture = Renderer3D::ResolveFrameGraphTexture(ResourceNames::Velocity);
-                ASSERT_NE(texture, 0u) << "no velocity attachment this frame";
+                const RHI::ResourceHandle texture = Renderer3D::ResolveFrameGraphTextureHandle(ResourceNames::Velocity);
+                ASSERT_TRUE(texture.IsValid()) << "no velocity attachment this frame";
                 ReadbackRgbaFloat(texture, kWidth, kHeight, velocity);
                 ASSERT_EQ(velocity.size(), static_cast<sizet>(kWidth) * kHeight * 4u);
                 u32 unshaded = 0u;
