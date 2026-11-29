@@ -25,7 +25,7 @@ allow or block.
 | `olo-evidence` | Records every build, test run, evidence PNG read and live editor capture per branch, across sessions. `/evidence` shows the record. `gh pr create` is refused while the record does not back the PR: failing or unfinished runs (gtest or ctest), runs whose outcome is unknown, a Debug/Release claim with no passing run, or a renderer change with no frame looked at. A run counts only when the statement runs the build or test, and an earlier run keeps the outcome its log held before a later run overwrote that log. |
 | `olo-known-traps` | Recognises the error text of traps already recorded in memory notes and attaches the recorded fix, once per 20 minutes per trap. The table is `hooks/traps.ts`. |
 | `olo-context-saver` | Collapses ninja progress lines and passing gtest RUN/OK pairs in large logs before they are stored in the conversation; every other line stays verbatim. |
-| `olo-fleet` | `/fleet`: every worktree with its changes, PR, CI, open review threads, and who holds and waits for the build lock. A notification when a PR's CI settles. |
+| `olo-fleet` | A view of `fleet.py status --json` (one source with the orchestrator; it never acts). The status line shows this worktree's PR, the build lock, the GPU holder with its time left and the next queued claim, and blocked sessions. `/fleet` lists every worktree with its changes, session state (working, idle, blocked with its `claude attach` id, held with the hold), PR, CI and open review threads, the STANDING rows, the GPU queue and the build lock. A notification when a PR's CI settles. |
 
 ## Markers
 
