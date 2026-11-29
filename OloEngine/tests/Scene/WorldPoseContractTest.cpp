@@ -25,6 +25,9 @@
 //   4. The written policy for what TRS cannot express: a sheared composed
 //      basis, a parent that collapses one or all axes, and an entity read
 //      before the first propagation pass.
+//   5. One mirror convention (issue #1831): a mirrored root takes the split,
+//      so it and its mirrored parented twin report one decomposition, the
+//      drawn axes come from Direction(), and saved scenes keep their signs.
 //
 // Headless, no GL, no physics world.
 // =============================================================================
@@ -38,6 +41,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Pose.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Scene/SceneSerializer.h"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -205,11 +209,11 @@ namespace OloEngine::Tests
         }
     }
 
-    TEST(WorldPoseContract, RootPoseIsTheAuthoredValueBitForBit)
+    TEST(WorldPoseContract, UnmirroredRootPoseIsTheAuthoredValueBitForBit)
     {
         auto scene = Ref<Scene>::Create();
         Entity root = scene->CreateEntity("Root");
-        Author(root, { 0.1f, -7.3f, 1.0e5f }, glm::normalize(glm::quat(0.3f, 0.1f, -0.7f, 0.2f)), { -1.0f, 2.0f, 0.25f });
+        Author(root, { 0.1f, -7.3f, 1.0e5f }, glm::normalize(glm::quat(0.3f, 0.1f, -0.7f, 0.2f)), { 1.5f, 2.0f, 0.25f });
         const auto& tc = root.GetComponent<TransformComponent>();
 
         const WorldPose pose = scene->ComputeWorldTRS(root);
@@ -366,30 +370,122 @@ namespace OloEngine::Tests
         ExpectSameRotation(pose.Rotation, yaw, "the chain's rotation is still finite and in world space");
     }
 
-    TEST(WorldPoseContract, MirroredTwinsShareTheFrameButNotTheDecomposition)
+    TEST(WorldPoseContract, MirroredTwinsShareTheFrameAndTheDecomposition)
     {
-        // A root keeps its authored signs. A parented pose comes from the
-        // composed matrix, which cannot say which axis was mirrored, so the
-        // split puts the sign on Z (the convention physics writeback inverts).
-        // The frame both poses rebuild is the same. Choosing one convention for
-        // both is filed separately (see the PR's "Filed, not fixed").
-        auto scene = Ref<Scene>::Create();
-        Entity mirror = scene->CreateEntity("Mirror");
-        Author(mirror, { 3.0f, 0.0f, 0.0f }, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), { -1.0f, 1.0f, 1.0f });
-        Entity child = scene->CreateEntity("Child");
-        child.SetParent(mirror);
-        Entity twin = scene->CreateEntity("RootTwin");
-        Author(twin, { 3.0f, 0.0f, 0.0f }, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), { -1.0f, 1.0f, 1.0f });
+        // Issue #1831: a composed matrix cannot say which axis was authored
+        // negative, so the split puts the sign on Z. A mirrored root goes
+        // through the same split, so it and its mirrored parented twin report
+        // one decomposition, and a consumer that reads Rotation gets one answer.
+        const glm::quat tilt = glm::normalize(glm::quat(glm::vec3(0.4f, -1.1f, 0.3f)));
+        const glm::vec3 mirrors[] = {
+            { -1.0f, 1.0f, 1.0f }, { 1.0f, -2.0f, 1.0f }, { 1.0f, 1.0f, -0.5f }, { -1.0f, -1.0f, -1.0f },
+            { -1.0f, -1.0f, 1.0f }, // two signs: a rotation, not a mirror
+            { -1.0f, 0.0f, 1.0f },  // collapsed: with Y gone a mirror is a rotation
+        };
+        for (const glm::vec3& scale : mirrors)
+        {
+            SCOPED_TRACE(::testing::Message() << "scale (" << scale.x << ", " << scale.y << ", " << scale.z << ")");
+            auto scene = Ref<Scene>::Create();
+            Entity mirror = scene->CreateEntity("Mirror");
+            Author(mirror, { 3.0f, 1.0f, -2.0f }, tilt, scale);
+            Entity child = scene->CreateEntity("Child");
+            child.SetParent(mirror);
+            Entity twin = scene->CreateEntity("RootTwin");
+            Author(twin, { 3.0f, 1.0f, -2.0f }, tilt, scale);
+            scene->PropagateWorldTransforms();
 
-        const WorldPose parented = scene->ComputeWorldTRS(child);
-        const WorldPose root = scene->ComputeWorldTRS(twin);
-        const auto basis = [](const WorldPose& p)
-        { return glm::mat3_cast(p.Rotation) * glm::mat3(glm::scale(glm::mat4(1.0f), p.Scale)); };
-        for (int column = 0; column < 3; ++column)
-            ExpectVec3Near(basis(parented)[column], basis(root)[column], 1.0e-5f, "same rebuilt frame");
-        ExpectVec3Near(parented.Position, root.Position, 1.0e-6f, "position");
-        EXPECT_LT(root.Scale.x, 0.0f) << "root: the authored sign";
-        EXPECT_LT(parented.Scale.z, 0.0f) << "parented: the sign on Z";
+            const WorldPose parented = scene->ComputeWorldTRS(child);
+            const WorldPose root = scene->ComputeWorldTRS(twin);
+            ExpectVec3Near(parented.Position, root.Position, 1.0e-5f, "position");
+            ExpectSameRotation(parented.Rotation, root.Rotation, "rotation");
+            ExpectVec3Near(parented.Scale, root.Scale, 1.0e-5f, "scale");
+            EXPECT_GE(root.Scale.x, 0.0f) << "the split leaves only Z negative";
+            EXPECT_GE(root.Scale.y, 0.0f) << "the split leaves only Z negative";
+            const bool mirrored = scale.x * scale.y * scale.z < 0.0f; // a negative determinant
+            EXPECT_EQ(std::signbit(root.Scale.z), mirrored) << "the sign sits on Z exactly when the frame mirrors";
+
+            // The authored values did not change: only the derived split did.
+            const auto& authored = twin.GetComponent<TransformComponent>();
+            EXPECT_TRUE(Math::BitwiseEqual(authored.Scale, scale));
+
+            // Both rebuild the drawn frame, and the drawn axes are what
+            // Direction() answers. Oracle: the world matrix's own columns.
+            const glm::mat4 world = scene->ComputeWorldTransform(twin);
+            for (const WorldPose* pose : { &parented, &root })
+            {
+                const glm::mat3 rebuilt = glm::mat3_cast(pose->Rotation) * glm::mat3(glm::scale(glm::mat4(1.0f), pose->Scale));
+                for (int column = 0; column < 3; ++column)
+                    ExpectVec3Near(rebuilt[column], glm::vec3(world[column]), 1.0e-5f, "rebuilt frame");
+                for (int axis = 0; axis < 3; ++axis)
+                {
+                    const glm::vec3 drawn(world[axis]);
+                    if (glm::length(drawn) < 1.0e-6f)
+                        continue; // a collapsed axis has no direction
+                    glm::vec3 local(0.0f);
+                    local[axis] = 1.0f;
+                    ExpectVec3Near(pose->Direction(local), glm::normalize(drawn), 1.0e-5f, "Direction is the drawn axis");
+                }
+            }
+            // A mirror is not a rotation: Rotation alone reverses the drawn Z.
+            if (mirrored)
+                ExpectVec3Near(root.Rotation * glm::vec3(0.0f, 0.0f, 1.0f), -glm::normalize(glm::vec3(world[2])), 1.0e-5f,
+                               "Rotation * +Z is the drawn -Z");
+
+            // The propagated read splits the same way.
+            const WorldPose propagated = scene->GetWorldTRS(twin);
+            ExpectSameRotation(propagated.Rotation, root.Rotation, "GetWorldTRS rotation");
+            ExpectVec3Near(propagated.Scale, root.Scale, 1.0e-5f, "GetWorldTRS scale");
+        }
+    }
+
+    TEST(WorldPoseContract, AMirroredRootSavesItsAuthoredSignsAndReloadsTheSameSplit)
+    {
+        // The split is derived, never stored: a scene file keeps the authored
+        // signs, and the reloaded root reports the same WorldPose.
+        auto scene = Ref<Scene>::Create();
+        Entity root = scene->CreateEntity("Mirrored root");
+        const glm::quat rotation = glm::normalize(glm::quat(glm::vec3(0.1f, 0.7f, -0.2f)));
+        Author(root, { 4.0f, -1.0f, 2.5f }, rotation, { -1.0f, 1.0f, 2.0f });
+        const UUID id = root.GetUUID();
+        const WorldPose before = scene->ComputeWorldTRS(root);
+        const TransformComponent authored = root.GetComponent<TransformComponent>();
+
+        const std::string yaml = SceneSerializer(scene).SerializeToYAML();
+        auto reloaded = Ref<Scene>::Create();
+        ASSERT_TRUE(SceneSerializer(reloaded).DeserializeFromYAML(yaml));
+        const auto entity = reloaded->TryGetEntityWithUUID(id);
+        ASSERT_TRUE(entity);
+        const auto& loaded = entity->GetComponent<TransformComponent>();
+        EXPECT_TRUE(Math::BitwiseEqual(loaded.Translation, authored.Translation));
+        EXPECT_TRUE(Math::BitwiseEqual(loaded.Scale, authored.Scale)) << "the authored signs, not the split's";
+        ExpectSameRotation(loaded.GetRotation(), authored.GetRotation(), "authored rotation");
+
+        const WorldPose after = reloaded->ComputeWorldTRS(*entity);
+        ExpectVec3Near(after.Position, before.Position, 0.0f, "position");
+        ExpectSameRotation(after.Rotation, before.Rotation, "split rotation");
+        ExpectVec3Near(after.Scale, before.Scale, 1.0e-6f, "split scale");
+        EXPECT_LT(after.Scale.z, 0.0f);
+    }
+
+    TEST(WorldPoseContract, WorldRotationWritesOnAMirroredRootRoundTripThroughTheSplit)
+    {
+        // TrySetWorldRotation takes a rotation in the split's convention, so a
+        // mirrored root reads back exactly what was written, and the authored
+        // scale keeps its signs.
+        auto scene = Ref<Scene>::Create();
+        Entity root = scene->CreateEntity("Mirrored root");
+        Author(root, { 1.0f, 2.0f, 3.0f }, glm::quat(glm::vec3(0.2f, 0.3f, 0.0f)), { -1.0f, 2.0f, 1.0f });
+        const glm::quat wanted = glm::normalize(glm::quat(glm::vec3(-0.5f, 1.2f, 0.25f)));
+        ASSERT_TRUE(scene->TrySetWorldRotation(root, wanted));
+        ExpectSameRotation(scene->ComputeWorldTRS(root).Rotation, wanted, "read back");
+        EXPECT_TRUE(Math::BitwiseEqual(root.GetComponent<TransformComponent>().Scale, glm::vec3(-1.0f, 2.0f, 1.0f)));
+
+        // Writing the rotation it reports changes nothing it draws.
+        const glm::mat4 before = scene->ComputeWorldTransform(root);
+        ASSERT_TRUE(scene->TrySetWorldRotation(root, scene->ComputeWorldTRS(root).Rotation));
+        const glm::mat4 after = scene->ComputeWorldTransform(root);
+        for (int column = 0; column < 4; ++column)
+            ExpectVec3Near(glm::vec3(after[column]), glm::vec3(before[column]), 1.0e-5f, "unchanged frame");
     }
 
     TEST(WorldPoseContract, ComputeIsValidBeforeTheFirstPropagationAndGetIsNot)

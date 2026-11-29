@@ -263,9 +263,12 @@ namespace OloEngine
             {
                 continue;
             }
-            const auto& transform = entity.GetComponent<TransformComponent>();
-            const glm::vec3 position = transform.Translation;
-            const glm::quat rotation = transform.GetRotation();
+            // The world pose, not the authored rotation: a mirrored root's body
+            // holds the split's rotation (issue #1831), so comparing the
+            // authored one would see a move every frame and teleport it there.
+            const auto pose = m_Scene->ComputeWorldTRS(entity);
+            const glm::vec3 position = pose.Position;
+            const glm::quat rotation = pose.Rotation;
             if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
                 !std::isfinite(rotation.w) || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z))
             {

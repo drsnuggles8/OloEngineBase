@@ -3214,13 +3214,16 @@ namespace OloEngine
 
     WorldPose Scene::ComputeWorldTRS(entt::entity entity) const
     {
-        // A root's parent frame is the world, so its authored values are its
-        // world pose, bit for bit.
+        // A root's parent frame is the world, so an unmirrored root's authored
+        // values are its world pose, bit for bit. A mirrored root takes the
+        // same split as a parented entity (issue #1831): a composed matrix
+        // cannot say which axis was authored negative, so the split's one
+        // convention (the sign on Z) is the only one both can share.
         const auto& local = m_Registry.get<TransformComponent>(entity);
-        const entt::entity parent = ResolveTransformParent(entity);
-        if (parent == entt::null)
+        if (KeepsAuthoredWorldPose(entity))
             return WorldPose(local.Translation, local.GetRotation(), local.Scale);
 
+        const entt::entity parent = ResolveTransformParent(entity);
         const glm::mat4 world = ComputeWorldTransform(entity);
         glm::vec3 position;
         glm::quat rotation;
@@ -3231,18 +3234,35 @@ namespace OloEngine
         // Fewer than two axes survive (or the frame is not finite), so the
         // composed basis holds no rotation. The authored local rotation is in
         // the parent's frame, so compose the chain's rotations alone: the
-        // parent's world rotation, its bone's, then this entity's.
-        glm::quat chain = ComputeWorldTRS(parent).Rotation;
-        glm::vec3 unusedPosition;
-        glm::vec3 unusedScale;
-        if (glm::quat bone; SplitWorldMatrix(GetAttachmentBasis(entity, parent), unusedPosition, bone, unusedScale))
-            chain = chain * bone;
+        // parent's world rotation, its bone's, then this entity's. A root's
+        // chain is the identity.
+        glm::quat chain(1.0f, 0.0f, 0.0f, 0.0f);
+        if (parent != entt::null)
+        {
+            chain = ComputeWorldTRS(parent).Rotation;
+            glm::vec3 unusedPosition;
+            glm::vec3 unusedScale;
+            if (glm::quat bone; SplitWorldMatrix(GetAttachmentBasis(entity, parent), unusedPosition, bone, unusedScale))
+                chain = chain * bone;
+        }
         // Position and scale are the composed translation and column lengths.
         // A non-finite parent leaves them non-finite: placement consumers
         // check Math::IsFinite and refuse, rather than read a local value.
         return WorldPose(glm::vec3(world[3]),
                          glm::normalize(chain * local.GetRotation()),
                          { glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])), glm::length(glm::vec3(world[2])) });
+    }
+
+    WorldPose Scene::GetWorldTRS(entt::entity entity) const
+    {
+        if (KeepsAuthoredWorldPose(entity))
+            return ComputeWorldTRS(entity);
+        glm::vec3 position;
+        glm::quat rotation;
+        glm::vec3 scale;
+        if (SplitWorldMatrix(GetWorldTransform(entity), position, rotation, scale, /*allowCollapsedAxis=*/true))
+            return WorldPose(position, rotation, scale);
+        return ComputeWorldTRS(entity);
     }
 
     bool Scene::TrySetWorldPosition(entt::entity entity, const glm::vec3& position)
@@ -3267,7 +3287,7 @@ namespace OloEngine
     bool Scene::TrySetWorldRotation(entt::entity entity, const glm::quat& rotation)
     {
         auto& local = m_Registry.get<TransformComponent>(entity);
-        if (ResolveTransformParent(entity) == entt::null)
+        if (KeepsAuthoredWorldPose(entity))
         {
             local.SetRotation(rotation);
             return true;
@@ -3343,7 +3363,7 @@ namespace OloEngine
         const glm::vec3& position = worldPose.Position;
         const glm::quat& rotation = worldPose.Rotation;
         auto& local = m_Registry.get<TransformComponent>(entity);
-        if (ResolveTransformParent(entity) == entt::null)
+        if (KeepsAuthoredWorldPose(entity))
         {
             ReportPhysicsWriteback(entity, false);
             local.Translation = position;
@@ -3609,6 +3629,16 @@ namespace OloEngine
         return *parentEntity;
     }
 
+    bool Scene::KeepsAuthoredWorldPose(entt::entity entity) const
+    {
+        if (ResolveTransformParent(entity) != entt::null)
+            return false;
+        // A zero axis is a collapse, not a mirror; a NaN keeps the authored
+        // values, which placement consumers then refuse as non-finite.
+        const glm::vec3& scale = m_Registry.get<TransformComponent>(entity).Scale;
+        return !(scale.x < 0.0f || scale.y < 0.0f || scale.z < 0.0f);
+    }
+
     glm::mat4 Scene::GetAttachmentBasis(entt::entity entity, entt::entity parent) const
     {
         if (const auto attachment = ResolveBoneAttachment(entity);
@@ -3625,10 +3655,12 @@ namespace OloEngine
     {
         const auto& local = m_Registry.get<TransformComponent>(entity);
         const glm::mat4 authored = parentWorld * Entity(entity, *this).GetLocalTransform();
-        const bool parented = ResolveTransformParent(entity) != entt::null;
+        // A mirrored root's body holds the split's rotation, so it converts
+        // back like a parented one does, against the identity (issue #1831).
+        const bool split = !KeepsAuthoredWorldPose(entity);
         const auto bodyMatrix = [&](const glm::vec3& position, const glm::quat& rotation)
         {
-            if (!parented)
+            if (!split)
                 return PhysicsPoseMatrix({ position, rotation, local.Scale });
             bool converted = false;
             if (auto pose = ToLocalPhysicsPose(parentWorld, position, rotation, local, &converted))
@@ -3659,7 +3691,7 @@ namespace OloEngine
         {
             const b2Vec2 position = b2Body_GetPosition(rigidbody->RuntimeBody);
             const b2Rot rotation = b2Body_GetRotation(rigidbody->RuntimeBody);
-            if (parented)
+            if (split)
             {
                 if (const auto pose = ToLocalBox2DPose(parentWorld, position, rotation, local))
                     return parentWorld * PhysicsPoseMatrix(*pose);
@@ -4733,7 +4765,9 @@ namespace OloEngine
                 b2Vec2 position = b2Body_GetPosition(rb2d.RuntimeBody);
                 b2Rot rotation = b2Body_GetRotation(rb2d.RuntimeBody);
 
-                if (ResolveTransformParent(e) != entt::null)
+                // A mirrored root's body angle follows its drawn X axis, like a
+                // parented body's, so it converts back the same way (#1831).
+                if (!KeepsAuthoredWorldPose(e))
                 {
                     const glm::mat4 parentWorld = ComputeParentWorldTransform(e, m_JoltScene.get());
                     const auto pose = ToLocalBox2DPose(parentWorld, position, rotation, transform);
@@ -8622,7 +8656,7 @@ namespace OloEngine
             {
                 pending.Box &= entity.HasComponent<BoxCollider2DComponent>();
                 pending.Circle &= entity.HasComponent<CircleCollider2DComponent>();
-                if (ResolveTransformParent(entity) == entt::null)
+                if (KeepsAuthoredWorldPose(entity))
                     CreateValid2DShapes(entity, GetPhysics2DPlacement(entity), pending);
                 else
                 {
@@ -8703,7 +8737,9 @@ namespace OloEngine
     {
         const auto& local = m_Registry.get<TransformComponent>(entity);
         f32 angle = local.GetRotationEuler().z;
-        if (ResolveTransformParent(entity) == entt::null)
+        // A mirrored root projects its own matrix exactly as a parented body
+        // projects its composed one (#1831), so its angle is its drawn X axis.
+        if (KeepsAuthoredWorldPose(entity))
         {
             const glm::mat2 offsetToBody(local.Scale.x, 0.0f, 0.0f, local.Scale.y);
             return { local.Translation, glm::abs(glm::vec2(local.Scale)), angle, offsetToBody };

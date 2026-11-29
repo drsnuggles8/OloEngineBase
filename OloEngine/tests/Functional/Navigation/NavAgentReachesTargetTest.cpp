@@ -19,6 +19,7 @@
 
 #include "Functional/FunctionalTest.h"
 
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Navigation/NavMeshGenerator.h"
@@ -250,6 +251,44 @@ TEST_F(NavAgentReachesTargetTest, ParentedRootMotionUsesTheRootTwinsWorldCorners
         EXPECT_NEAR(glm::distance(nav.m_PathCorners[i], rootNav.m_PathCorners[i]), 0.0f, 1.0e-3f);
     const auto forward = GetScene().ComputeWorldTRS(m_Agent).Rotation * glm::vec3(0, 0, 1);
     EXPECT_GT(forward.x, 0.99f);
+}
+
+TEST_F(NavAgentReachesTargetTest, MirroredRootAndMirroredChildTurnTheirDrawnForwardToTheTarget)
+{
+    // Issue #1831: both report one WorldPose decomposition, and the heading
+    // navigation turns is the drawn +Z, not Rotation * +Z (which a mirror
+    // reverses). Before the fix the root turned its drawn forward to the
+    // target and the parented twin turned its back to it.
+    auto& nav = m_Agent.GetComponent<NavAgentComponent>();
+    nav.m_UseRootMotion = true; // heading only: root motion owns the translation
+    const glm::vec3 mirror(-1.0f, 1.0f, 1.0f);
+    auto twinScene = Ref<Scene>::Create();
+    Entity twin = CreateRootTwin(*twinScene);
+    twin.GetComponent<TransformComponent>().Scale = mirror;
+
+    Entity carrier = GetScene().CreateEntity("Mirrored carrier");
+    auto& frame = carrier.GetComponent<TransformComponent>();
+    frame.Translation = { -3.0f, 0.0f, 1.0f };
+    frame.Scale = mirror;
+    m_Agent.SetParent(carrier);
+    m_Agent.GetComponent<TransformComponent>().Translation = (kStart - frame.Translation) / mirror;
+    ASSERT_NEAR(glm::distance(GetScene().ComputeWorldPosition(m_Agent), kStart), 0.0f, 1.0e-5f);
+
+    for (u32 frameIndex = 0; frameIndex < 60; ++frameIndex)
+    {
+        RunFrames(1);
+        NavigationSystem::OnUpdate(twinScene.Raw(), 1.0f / 60.0f);
+        const auto child = GetScene().ComputeWorldTRS(m_Agent);
+        const auto root = twinScene->ComputeWorldTRS(twin);
+        EXPECT_NEAR(std::abs(glm::dot(child.Rotation, root.Rotation)), 1.0f, 1.0e-4f) << frameIndex;
+        EXPECT_NEAR(glm::distance(child.Scale, root.Scale), 0.0f, 1.0e-5f) << frameIndex;
+    }
+    // The oracle is the drawn frame itself: the world matrix's +Z column.
+    const glm::vec3 childForward = glm::normalize(glm::vec3(GetScene().ComputeWorldTransform(m_Agent)[2]));
+    const glm::vec3 rootForward = glm::normalize(glm::vec3(twinScene->ComputeWorldTransform(twin)[2]));
+    EXPECT_GT(childForward.x, 0.99f) << "the parented agent's drawn forward faces the target";
+    EXPECT_GT(rootForward.x, 0.99f) << "the root agent's drawn forward faces the target";
+    EXPECT_TRUE(Math::BitwiseEqual(twin.GetComponent<TransformComponent>().Scale, mirror)) << "authored signs kept";
 }
 
 TEST_F(NavAgentReachesTargetTest, ManualFollowerReachesWorldTargetUnderMovingParent)
