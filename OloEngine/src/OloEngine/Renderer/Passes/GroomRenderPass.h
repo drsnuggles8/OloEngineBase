@@ -1061,12 +1061,8 @@ namespace OloEngine
             /// microseconds; zero before its first. The price its next drift
             /// rebake is asked at against the frame's bake budget (#1818).
             u64 CoatLastPoseBakeMicroseconds = 0;
-            /// A waiting drift rebake's highest drift so far and the frame it
-            /// was set (#1818). No new high for kCoatSettleFrames frames: the
-            /// coat is not moving away from its bake -- still, or swaying in
-            /// place -- and settles with one bake, counted. Reset by a bake.
-            f32 CoatWaitDriftVoxels = -1.0f;
-            u64 CoatWaitFrameIndex = 0;
+            /// When a waiting drift rebake settles (#1818).
+            GroomCoatShadow::CoatSettleTracker CoatSettle;
 
             /// A CARD-tier entry's fibre scale per drawn segment (#1428), from
             /// GroomCardFibreScales: per coat group, the base groom's fibre

@@ -153,7 +153,11 @@ all is in [groom-deformed-coat-self-shadowing.md](groom-deformed-coat-self-shado
    stale bound either. Measured live, a still head held 0.68 voxels of lag for good with the budget
    unused. So a waiting coat whose lag has set no new high for `kCoatSettleFrames` (8) frames --
    still, or swaying in place -- settles with one bake whatever it costs
-   (`DriftRebakesSettled`): one bake per stop, never one per frame. Waits
+   (`DriftRebakesSettled`, `GroomCoatShadow::CoatSettleTracker`): one bake per stop, never one per
+   frame. It may not settle again until it has made an ordinary bake (so a coat swaying in place
+   keeps its own sway's lag rather than paying an over-budget bake every few frames), at most one
+   coat settles a frame, the count runs on the budget's physical-frame clock and restarts when the
+   coat skipped a frame or its settle bake was refused. Waits
    (`DriftRebakesDeferred`), over-budget bakes (`DriftRebakesForcedOverBudget`) and the worst
    carried drift (`MaxDeferredDriftVoxels`) are in `GroomCoatShadowStats` and
    `olo_groom_budget_stats.coatShadow`. `TheMovingCoatShadowFollowsTheWalk` holds the walk to the

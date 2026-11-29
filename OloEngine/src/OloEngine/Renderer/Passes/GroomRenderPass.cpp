@@ -177,12 +177,6 @@ namespace OloEngine
         }
 
         // Microseconds since `start`, for the per-stage counters.
-        /// A waiting coat whose lag has not grown past its highest by more than
-        /// this for kCoatSettleFrames frames is not moving away from its bake
-        /// (#1818): it settles with one bake.
-        constexpr f32 kCoatSettledDriftVoxels = 0.01f;
-        constexpr u64 kCoatSettleFrames = 8;
-
         [[nodiscard]] u64 MicrosecondsSince(std::chrono::steady_clock::time_point start) noexcept
         {
             return static_cast<u64>(
@@ -2884,7 +2878,7 @@ namespace OloEngine
         if (!poseMoved)
         {
             // Not waiting on drift (#1818): a later wait starts its settle count afresh.
-            entry.CoatWaitDriftVoxels = -1.0f;
+            entry.CoatSettle.Reset();
         }
 
         // WIDTH SCALE IS PART OF THE BAKE, so it has to be part of what
@@ -2992,29 +2986,22 @@ namespace OloEngine
         const bool bakeableWidth = std::isfinite(request.WidthScale) && request.WidthScale > 0.0f;
         const bool wantsBake = needsRebuild && !attached && aboveFloor && bakeableWidth;
         bool deferred = false;
+        bool settleGranted = false;
         if (wantsBake)
         {
             if (poseMoved)
             {
                 // A drift is only measured against a resident pose bake, so a
                 // coat told to wait always has a volume to draw meanwhile.
-                // SETTLED: its lag has set no new high for kCoatSettleFrames
-                // frames -- it stopped moving, or sways in place -- so it would
-                // never reach the stale bound and never be exact again. Measured
-                // live, a still head held 0.68 voxels of lag with the budget
-                // unused. It bakes once, counted.
-                const u64 frameIndex = m_FrameState.FrameIndex;
-                if (entry.CoatWaitDriftVoxels < 0.0f || frameIndex < entry.CoatWaitFrameIndex ||
-                    driftVoxels > entry.CoatWaitDriftVoxels + kCoatSettledDriftVoxels)
-                {
-                    entry.CoatWaitDriftVoxels = driftVoxels;
-                    entry.CoatWaitFrameIndex = frameIndex;
-                }
-                const bool settled = frameIndex >= entry.CoatWaitFrameIndex + kCoatSettleFrames;
-                deferred = m_CoatRebuildBudget.RequestDriftRebake(ticket, entry.CoatLastPoseBakeMicroseconds,
-                                                                  driftVoxels, m_CoatRebakePolicy.StaleDriftVoxels,
-                                                                  settled) ==
-                           GroomCoatShadow::CoatRebuildBudget::DriftRebake::Wait;
+                // SETTLED (CoatSettleTracker): it stopped moving away from its
+                // bake, so its lag would never reach the stale bound and it
+                // would never be exact again. It bakes once, counted.
+                const bool settled = entry.CoatSettle.Observe(driftVoxels, m_CoatRebuildBudget.Frame());
+                const auto drift = m_CoatRebuildBudget.RequestDriftRebake(ticket, entry.CoatLastPoseBakeMicroseconds,
+                                                                          driftVoxels,
+                                                                          m_CoatRebakePolicy.StaleDriftVoxels, settled);
+                deferred = drift == GroomCoatShadow::CoatRebuildBudget::DriftRebake::Wait;
+                settleGranted = drift == GroomCoatShadow::CoatRebuildBudget::DriftRebake::BakeSettled;
             }
             else
             {
@@ -3084,6 +3071,11 @@ namespace OloEngine
             if (wantsBake && (heldBack || !admitted))
             {
                 m_CoatRebuildBudget.Refund(ticket, poseMoved);
+                if (settleGranted)
+                {
+                    entry.CoatSettle.Restart(m_CoatRebuildBudget.Frame());
+                    settleGranted = false;
+                }
             }
         }
 
@@ -3198,7 +3190,7 @@ namespace OloEngine
                         entry.CoatBakedStride = entry.CoatPoseStride;
                         entry.CoatBakedFullSegments = entry.CoatFullPoseSegments;
                         driftVoxels = 0.0f;
-                        entry.CoatWaitDriftVoxels = -1.0f;
+                        entry.CoatSettle.OnBake(settleGranted);
                         ++m_Stats.CoatShadow.DeformedRebakes;
                         m_Stats.CoatShadow.MaxBakeStride = std::max(m_Stats.CoatShadow.MaxBakeStride, entry.CoatPoseStride);
 
@@ -3304,6 +3296,12 @@ namespace OloEngine
                 OLO_PERF_SCOPE_AUTO("Groom::CoatBake::Rest");
                 bake();
             }
+        }
+        if (settleGranted && driftVoxels > 0.0f)
+        {
+            // A settle bake that did not bake (nothing emitted, or the bake
+            // failed): count again from here rather than ask every frame.
+            entry.CoatSettle.Restart(m_CoatRebuildBudget.Frame());
         }
 
         entry.CoatDriftVoxels = deformed ? driftVoxels : 0.0f;
