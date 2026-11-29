@@ -139,13 +139,16 @@ namespace OloEngine::GroomCoatShadow
         }
 
         /// A settle bake granted this frame that did not bake (nothing to
-        /// bake, or the bake failed): it is not counted as a settle.
+        /// bake, or the bake failed): it is not counted as a settle, and its
+        /// grant goes back to the frame, as Refund's does.
         void SettleDidNotBake(u64 key)
         {
             if (const i32 settledKey = m_SettledKeys.Find(key); settledKey != INDEX_NONE)
             {
                 m_SettledKeys.RemoveAtSwap(settledKey);
                 m_Settled -= m_Settled > 0u ? 1u : 0u;
+                m_Granted -= m_Granted > 0u ? 1u : 0u;
+                m_Forced -= m_Forced > 0u ? 1u : 0u;
             }
         }
 

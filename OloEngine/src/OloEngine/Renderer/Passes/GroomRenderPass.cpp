@@ -3452,11 +3452,22 @@ namespace OloEngine
         // coat (375 MiB of the long coat's full-detail stream, against tens for
         // its frame buffer); charged only the frame buffer, four coats were
         // demoted where one would do. Only entries still in the cache count.
-        std::unordered_set<const CacheEntry*> live;
+        // Stable keys for each resource (the cache's own), never an address a
+        // freed entry's or stream's successor could reuse.
+        std::unordered_map<const CacheEntry*, u64> live;
         live.reserve(m_Cache.size());
         for (const auto& [key, entry] : m_Cache)
         {
-            live.insert(&entry);
+            live.emplace(&entry, key);
+        }
+        std::unordered_map<const GroomRestStream*, u64> streamKeys;
+        streamKeys.reserve(m_RestStreams.size());
+        for (const auto& [key, stream] : m_RestStreams)
+        {
+            if (stream)
+            {
+                streamKeys.emplace(stream.Raw(), key);
+            }
         }
         std::unordered_map<const CacheEntry*, std::unordered_set<i32>> entryHolders;
         std::unordered_map<const GroomRestStream*, std::unordered_set<i32>> streamHolders;
@@ -3494,14 +3505,17 @@ namespace OloEngine
             coat.Fading = draw.Fading;
             coat.Demotable = draw.Demotable;
             coat.OwnBytes = entry.Bytes + entry.CoatBytes;
+            coat.EntryKey = live[draw.Entry];
             coat.Bytes = coat.OwnBytes / std::max<u64>(1u, entryHolders[draw.Entry].size());
             if (entry.Rest)
             {
-                coat.StreamKey = static_cast<u64>(reinterpret_cast<uintptr_t>(entry.Rest.Raw()));
+                const auto streamKey = streamKeys.find(entry.Rest.Raw());
+                coat.StreamKey = streamKey != streamKeys.end() ? streamKey->second : 0u;
                 coat.StreamBytes = entry.Rest->Bytes;
                 coat.StreamShare = entry.Rest->Bytes / std::max<u64>(1u, streamHolders[entry.Rest.Raw()].size());
             }
             coat.Frame = draw.Frame;
+            coat.Step = draw.Step;
             drawn.Add(coat);
         }
         const GroomCacheDemotions::Result result = m_CacheDemotions.Update(
@@ -4875,7 +4889,7 @@ namespace OloEngine
                                            request.Lod.Reason != GroomLodFallbackReason::NotRequested &&
                                            request.Groom &&
                                            request.Groom->FindLodLevel(GroomRepresentation::Card) != nullptr,
-                                       static_cast<u64>(m_FrameState.FrameIndex) + 1u });
+                                       static_cast<u64>(m_FrameState.FrameIndex) + 1u, m_CacheDemotionFrames });
         }
         return entry;
     }

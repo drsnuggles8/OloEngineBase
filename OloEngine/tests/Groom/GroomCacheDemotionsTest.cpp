@@ -194,13 +194,56 @@ TEST(GroomCacheDemotions, ACoatIsDemotedWholeAndReleasedAtWhatItsReturnCosts)
     // MiB, which does not fit beside 300 MiB with the spare.
     const std::vector<Coat> alone{ CardCoat(1, 60.0f, 5) };
     EXPECT_EQ(demotions.Update(300u * kMiB, kBudget, alone, tick++).Released, 0u)
-        << "released at its share, not at what its return costs";
+        << "released without charging a stream nobody else draws";
     // A herd mate still draws the stream: its return costs only its own 70 MiB.
     Coat mate = StrandCoat(3, 200.0f, 30);
     mate.StreamKey = kStream;
     const std::vector<Coat> withMate{ CardCoat(1, 60.0f, 5), mate };
     EXPECT_EQ(demotions.Update(800u * kMiB, kBudget, withMate, tick++).Released, 1u)
         << "charged a stream its herd mates still hold";
+}
+
+// The resource rules at their edges: a coat's OWN fading draw of its stream is
+// not another coat holding it; fading bytes count each resource once; and a
+// host whose frame index never advances still catches an ignored demotion by
+// the step it was drawn at.
+TEST(GroomCacheDemotions, OwnDrawsAreNotHerdMatesAndAStuckFrameIndexStillCatchesDisobedience)
+{
+    constexpr u64 kStream = 9u;
+    GroomCacheDemotions demotions;
+    Coat lone = StrandCoat(1, 60.0f, 20);
+    lone.StreamKey = kStream;
+    lone.StreamBytes = 600u * kMiB;
+    lone.StreamShare = 600u * kMiB;
+    u64 tick = 1u;
+    ASSERT_EQ(Hold(demotions, kBudget + 100u * kMiB, { lone }, tick, GroomCacheDemotions::kSustainFrames).Demoted, 1u);
+
+    // Fading out through two entries on the same stream: the stream counts once.
+    Coat fadeA = FadingTier(1, 20);
+    fadeA.EntryKey = 11u;
+    fadeA.StreamKey = kStream;
+    fadeA.StreamShare = 600u * kMiB;
+    Coat fadeB = fadeA;
+    fadeB.EntryKey = 12u;
+    const std::vector<Coat> fading{ CardCoat(1, 60.0f, 5), fadeA, fadeB };
+    EXPECT_EQ(demotions.Update(kBudget + 10u * kMiB, kBudget, fading, tick++).PendingBytes, 640u * kMiB)
+        << "a stream fading out through two entries was counted twice";
+
+    // Past the hold, still fading out on its own stream: that is not a herd
+    // mate keeping it, so its return costs the whole stream.
+    tick += GroomCacheDemotions::kMinHoldFrames;
+    // 400 + 620 + 64 does not fit; 400 + 20 + 64 would.
+    EXPECT_EQ(demotions.Update(400u * kMiB, kBudget, fading, tick++).Released, 0u)
+        << "its own fading draw was taken for a herd mate holding its stream";
+
+    // A host whose frame index never advances: every draw carries the deciding
+    // frame's index, but a later step's strand draw is still disobedience.
+    Coat stuck = StrandCoat(1, 60.0f, 20);
+    stuck.Frame = GroomCacheDemotions::kSustainFrames; // the deciding frame, as Update defaults it
+    stuck.Step = tick;
+    const std::vector<Coat> stuckFrame{ stuck };
+    EXPECT_EQ(demotions.Update(kBudget, kBudget, stuckFrame, tick++).Unobeyed, 1u)
+        << "an ignored demotion on a host with a constant frame index was never dropped";
 }
 
 // NO THRASHING: a demotion holds kMinHoldFrames, comes back one coat a frame,
