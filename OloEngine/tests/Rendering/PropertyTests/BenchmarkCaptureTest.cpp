@@ -330,18 +330,32 @@ TEST(BenchmarkCapture, RunWhenRequested)
         // scene: frameIndex, the mock clock and entity motion stay on the
         // manifest's fixed schedule however long publication takes. Bounded
         // like RendererAttachedTest's FinishFoliageRegeneration.
-        const auto advanceFoliage = [&scene]()
+        // AdvanceRebuild cancels a rebuild that throws, which also clears
+        // IsRebuilding, so "no longer rebuilding" is not "published": each
+        // renderer that was rebuilding must also have advanced its published
+        // serial, or the capture would measure the layers from before it.
+        struct PendingFoliage
+        {
+            FoliageRenderer* Renderer = nullptr;
+            u64 SerialBefore = 0;
+        };
+        TArray<PendingFoliage> pendingFoliage;
+        for (const auto entity : scene->GetAllEntitiesWith<FoliageComponent>())
+        {
+            auto& foliage = Entity{ entity, scene.get() }.GetComponent<FoliageComponent>();
+            if (foliage.m_Renderer && foliage.m_Renderer->IsRebuilding())
+                pendingFoliage.Add({ foliage.m_Renderer.get(), foliage.m_Renderer->GetPublishedRebuildSerial() });
+        }
+        const auto advanceFoliage = [&pendingFoliage]()
         {
             bool rebuilding = false;
-            for (const auto entity : scene->GetAllEntitiesWith<FoliageComponent>())
+            for (const auto& pending : pendingFoliage)
             {
-                auto& foliage = Entity{ entity, scene.get() }.GetComponent<FoliageComponent>();
-                if (foliage.m_Renderer && foliage.m_Renderer->IsRebuilding())
-                {
-                    GLStateGuard guard("BenchmarkCapture", GLStateGuard::Policy::Restore);
-                    foliage.m_Renderer->AdvanceRebuild();
-                    rebuilding = rebuilding || foliage.m_Renderer->IsRebuilding();
-                }
+                if (!pending.Renderer->IsRebuilding())
+                    continue;
+                GLStateGuard guard("BenchmarkCapture", GLStateGuard::Policy::Restore);
+                pending.Renderer->AdvanceRebuild();
+                rebuilding = rebuilding || pending.Renderer->IsRebuilding();
             }
             return rebuilding;
         };
@@ -353,6 +367,10 @@ TEST(BenchmarkCapture, RunWhenRequested)
             foliageRebuilding = advanceFoliage();
         }
         ASSERT_FALSE(foliageRebuilding) << "a foliage regeneration never reached publication within 30 s";
+        for (const auto& pending : pendingFoliage)
+            ASSERT_GT(pending.Renderer->GetPublishedRebuildSerial(), pending.SerialBefore)
+                << "a foliage regeneration ended without publishing (AdvanceRebuild cancelled it); "
+                   "the capture would measure the layers from before it";
 
         for (u32 i = 0; i < manifest->MeasurementFrames; ++i)
         {
