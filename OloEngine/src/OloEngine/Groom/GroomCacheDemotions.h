@@ -130,7 +130,10 @@ namespace OloEngine
             u64 unkeyed = 0;
             const auto resourceOf = [&](u64 key)
             { return key != 0u ? key : (kUnkeyed | ++unkeyed); };
-            TArray<std::pair<u64, u64>> drawResources; // per draw: entry resource, stream resource (0: none)
+            // Per draw: its entry resource and its stream resource (0: none). A
+            // plain struct: std::pair is not trivially relocatable under
+            // libstdc++, which TArray requires.
+            TArray<DrawResources> drawResources;
             drawResources.Reserve(static_cast<i32>(drawn.size()));
             for (const Coat& coat : drawn)
             {
@@ -218,8 +221,8 @@ namespace OloEngine
                 Candidate& candidate = byCoat[coat.EntityID];
                 candidate.EntityID = coat.EntityID;
                 candidate.PixelSize = std::max(candidate.PixelSize, coat.PixelSize);
-                const auto [entry, stream] = drawResources[static_cast<i32>(i)];
-                for (const u64 key : { entry, stream })
+                const DrawResources& keys = drawResources[static_cast<i32>(i)];
+                for (const u64 key : { keys.Entry, keys.Stream })
                 {
                     if (key != 0u && candidate.Return.Charge(key, resources[key].Bytes))
                     {
@@ -312,6 +315,12 @@ namespace OloEngine
         /// A draw with no resource key is a resource of its own; these keys
         /// cannot be a cache key's.
         static constexpr u64 kUnkeyed = 0x8000'0000'0000'0000ull;
+
+        struct DrawResources
+        {
+            u64 Entry = 0;
+            u64 Stream = 0;
+        };
 
         struct Resource
         {
