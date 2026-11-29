@@ -512,105 +512,87 @@ namespace OloEngine::Tests
         PoisonAfterEveryPass(kFramePublished);
         ASSERT_FALSE(HasFatalFailure());
 
-        // What each pass did while poisoned (issue #1836). The poison hook runs
-        // first after each pass and this one second, so a pass is charged with
-        // the refused reads it made itself. In the Vulkan process it is also
-        // charged with its draws: prepared, dropped for a shader that was not
-        // ready, and skipped by an occlusion predicate. On a miss, a lit pass
-        // with no refusals, or with no prepared draws, names the stale capture.
-        struct PassCensus
+        // What the poisoned capture did (issue #1836), from counters that only
+        // ever grow, so nothing here guesses at a reset:
+        //  * refused reads charged to the pass that made them: the poison hook
+        //    runs first after each pass and this one second;
+        //  * in the Vulkan process, draws prepared and dropped per shader (the
+        //    backend's draw census), diffed across the capture;
+        //  * whether occlusion culling, the one source of skipped draws, was on.
+        // On a miss, a lit pass with no refusals, a lit program with no
+        // prepared draws, or dropped draws, names the stale capture.
+        std::vector<std::pair<std::string, u64>> refusedByPass;
+        u64 refusedSoFar = BindingContract::ViolationCount();
         {
-            std::string Pass;
-            u64 Refused = 0;
-            u64 Prepared = 0;
-            u64 Dropped = 0;
-            u64 Skipped = 0;
-        };
-        struct DrawCounters
-        {
-            u64 Refused = 0;
-            u32 Prepared = 0;
-            u32 Dropped = 0;
-            u32 Skipped = 0;
-        };
-        const auto sample = []()
-        {
-            DrawCounters now;
-            now.Refused = BindingContract::ViolationCount();
-#if OLO_WITH_VULKAN
-            if (auto* vulkan = dynamic_cast<VulkanRendererAPI*>(&RenderCommand::GetRendererAPI()))
-            {
-                now.Prepared = vulkan->GetPreparedDrawsThisRecording();
-                now.Dropped = vulkan->GetDroppedDrawsThisRecording();
-                now.Skipped = vulkan->GetConditionallySkippedDrawsThisRecording();
-            }
-#endif
-            return now;
-        };
-        std::vector<PassCensus> census;
-        DrawCounters last = sample();
-        RenderGraph* graph = ActiveGraph();
-        ASSERT_NE(graph, nullptr);
-        graph->AddPostPassHook(kCensusHook, [&census, &last, &sample](std::string_view pass, RenderGraph&)
-                               {
-            const DrawCounters now = sample();
-            // The draw counters restart with each recording: a smaller value
-            // than last time is a count since that restart.
-            const auto since = [](u32 current, u32 previous) -> u64
-            { return current >= previous ? current - previous : current; };
-            PassCensus delta{ std::string(pass), now.Refused - last.Refused, since(now.Prepared, last.Prepared),
-                              since(now.Dropped, last.Dropped), since(now.Skipped, last.Skipped) };
-            last = now;
-            if (delta.Refused + delta.Prepared + delta.Dropped + delta.Skipped == 0)
-                return;
-            const auto it = std::find_if(census.begin(), census.end(), [&delta](const PassCensus& entry)
-                                         { return entry.Pass == delta.Pass; });
-            if (it == census.end())
-            {
-                census.push_back(delta);
-                return;
-            }
-            it->Refused += delta.Refused;
-            it->Prepared += delta.Prepared;
-            it->Dropped += delta.Dropped;
-            it->Skipped += delta.Skipped; });
+            RenderGraph* graph = ActiveGraph();
+            ASSERT_NE(graph, nullptr);
+            graph->AddPostPassHook(kCensusHook, [&refusedByPass, &refusedSoFar](std::string_view pass, RenderGraph&)
+                                   {
+                const u64 now = BindingContract::ViolationCount();
+                if (now > refusedSoFar)
+                {
+                    const auto it = std::find_if(refusedByPass.begin(), refusedByPass.end(), [pass](const auto& entry)
+                                                 { return entry.first == pass; });
+                    if (it != refusedByPass.end())
+                        it->second += now - refusedSoFar;
+                    else
+                        refusedByPass.emplace_back(std::string(pass), now - refusedSoFar);
+                }
+                refusedSoFar = now; });
+        }
+        // The graph is fetched again on the way out: a capture may replace it.
         struct RemoveCensus
         {
-            RenderGraph* Graph;
             ~RemoveCensus()
             {
-                Graph->RemovePostPassHook(kCensusHook);
+                if (RenderGraph* graph = ActiveGraph())
+                    graph->RemovePostPassHook(kCensusHook);
             }
-        } removeCensus{ graph };
+        } removeCensus;
+
+#if OLO_WITH_VULKAN
+        auto* vulkan = dynamic_cast<VulkanRendererAPI*>(&RenderCommand::GetRendererAPI());
+        const auto drawsBefore = vulkan != nullptr ? vulkan->GetDrawCensus()
+                                                   : std::unordered_map<std::string, VulkanRendererAPI::DrawCensusEntry>{};
+#endif
 
         std::vector<u8> poisoned;
         Capture(poisoned);
         ASSERT_FALSE(HasFatalFailure());
+
+        std::string drawLine = "n/a on GL";
+#if OLO_WITH_VULKAN
+        if (vulkan != nullptr)
+        {
+            u64 prepared = 0;
+            u64 dropped = 0;
+            std::string droppedBy;
+            for (const auto& [shader, after] : vulkan->GetDrawCensus())
+            {
+                const auto before = drawsBefore.find(shader);
+                const u64 p = after.Prepared - (before != drawsBefore.end() ? before->second.Prepared : 0u);
+                const u64 d = after.Dropped - (before != drawsBefore.end() ? before->second.Dropped : 0u);
+                prepared += p;
+                dropped += d;
+                if (d > 0)
+                    droppedBy += " " + shader + "=" + std::to_string(d);
+            }
+            drawLine = std::to_string(prepared) + " prepared, " + std::to_string(dropped) + " dropped" +
+                       (droppedBy.empty() ? std::string() : " (" + droppedBy.substr(1) + ")");
+        }
+#endif
+        const auto& settings = Renderer3D::GetRendererSettings();
+        const bool occlusion = settings.OcclusionCullingEnabled || settings.HZBOcclusionCullingEnabled;
         const auto printCensus = [&]()
         {
-            std::string line;
-            for (const PassCensus& entry : census)
-            {
-                if (entry.Refused + entry.Dropped + entry.Skipped == 0)
-                    continue; // a pass that only drew is not news
-                line += " " + entry.Pass + "{refused " + std::to_string(entry.Refused) + ", drew " + std::to_string(entry.Prepared) +
-                        ", dropped " + std::to_string(entry.Dropped) + ", skipped " + std::to_string(entry.Skipped) + "}";
-            }
-            // ScenePass draws the geometry on every path (the G-Buffer on
-            // Deferred): none drawn means a frame with no lit surface at all.
-            const auto scene = std::find_if(census.begin(), census.end(), [](const PassCensus& entry)
-                                            { return entry.Pass == "ScenePass"; });
-            const std::string drew = !TestRenderBackend::IsVulkanProcess() ? std::string("n/a on GL")
-                                                                           : std::to_string(scene != census.end() ? scene->Prepared : 0u);
-            std::printf("[#1836] %s by pass:%s; ScenePass drew %s\n", path, line.empty() ? " nothing refused" : line.c_str(),
-                        drew.c_str());
+            std::string byPass;
+            for (const auto& [pass, count] : refusedByPass)
+                byPass += " " + pass + "=" + std::to_string(count);
+            std::printf("[#1836] %s refused by pass:%s; draws: %s; occlusion culling %s\n", path,
+                        byPass.empty() ? " none" : byPass.c_str(), drawLine.c_str(), occlusion ? "ON" : "off");
         };
-        static bool s_PrintedCensus[3] = {};
-        if (const auto slot = static_cast<sizet>(GetParam()); slot < 3 && !s_PrintedCensus[slot])
-        {
-            s_PrintedCensus[slot] = true;
-            printCensus();
-        }
+        // Every run, so a repeat's passing iterations keep their numbers too.
+        printCensus();
 
         StateMachine::Coverage::RecordComparison("wrong-layout-occupant");
         const u64 refused = BindingContract::ViolationCount() - refusedBefore;
@@ -623,7 +605,6 @@ namespace OloEngine::Tests
                                << ", a buffer of another layout sat on a frame-published binding and no read of it was refused";
         if (diff.Changed == 0)
         {
-            printCensus();
             // Which capture is stale: the same image read again with no new
             // frame, then one more capture with the poison still bound.
             std::vector<u8> reread;
@@ -639,7 +620,8 @@ namespace OloEngine::Tests
             // And a clean capture, poison removed: if it differs from the
             // reference, the REFERENCE was the stale frame (lit late), and the
             // poisoned frames matched it by both being unlit.
-            graph->RemovePostPassHook(kPoisonHook);
+            if (RenderGraph* graph = ActiveGraph())
+                graph->RemovePostPassHook(kPoisonHook);
             m_Poison.clear();
             std::vector<u8> clean;
             Capture(clean);
