@@ -119,6 +119,14 @@ void main()
     vec3 dpdx = dFdx(worldPos);
     vec3 dpdy = dFdy(worldPos);
     vec3 surfaceNormalWS = normalize(cross(dpdx, dpdy));
+    // The cross product's sign follows the framebuffer's y axis, which points
+    // down on Vulkan: there the normal came out facing away from the camera
+    // and the decal flipped the surface (measured 180 degrees). A surface the
+    // decal lands on is visible, so its normal faces the eye. The eye is the
+    // clip-space point at w = 0, in the same space as worldPos.
+    vec4 eye = u_InverseViewProjection * vec4(0.0, 0.0, 1.0, 0.0);
+    if (dot(surfaceNormalWS, eye.xyz / eye.w - worldPos) < 0.0)
+        surfaceNormalWS = -surfaceNormalWS;
 
     vec3 tangentWS   = normalize(dpdx - surfaceNormalWS * dot(dpdx, surfaceNormalWS));
     vec3 bitangentWS = cross(surfaceNormalWS, tangentWS);
