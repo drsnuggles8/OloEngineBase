@@ -172,6 +172,16 @@ namespace OloEngine
         // offset arrives as a RotatedTranslatedShape around its primitive.
         void SetShape(JPH::RefConst<JPH::Shape> shape);
         JPH::RefConst<JPH::Shape> GetShape() const;
+        // The entity's WorldPose scale the current shape was built for, and a
+        // rebuild for the scale it has now. A root whose scale changes at runtime,
+        // a mirror flip above all, needs both (issue #1831): its split rotation
+        // moves with the mirror, and a shape built for the old scale would be
+        // rotated where it should be mirrored.
+        [[nodiscard]] const glm::vec3& GetShapeScale() const
+        {
+            return m_ShapeScale;
+        }
+        void RebuildShapeForCurrentScale();
         void CollectPrimitiveColliderGizmos(TArray<PrimitiveColliderGizmo>& out) const;
 
         // Activation
@@ -212,6 +222,7 @@ namespace OloEngine
         JPH::Ref<JPH::SixDOFConstraint> m_AxisLockConstraint = nullptr;
 
         // Cached properties
+        glm::vec3 m_ShapeScale{ 1.0f };
         EActorAxis m_LockedAxes = EActorAxis::None;
         bool m_GravityEnabled = true;
     };

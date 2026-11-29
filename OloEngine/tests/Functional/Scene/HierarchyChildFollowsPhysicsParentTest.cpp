@@ -780,6 +780,34 @@ TEST_F(MirroredRootPhysicsTest, ARuntimeSpriteFlipOnABox2DRootIsNoHalfTurn)
     EXPECT_FLOAT_EQ(sprite.GetComponent<TransformComponent>().Scale.x, -1.0f);
 }
 
+TEST_F(MirroredRootPhysicsTest, ARuntimeMirrorFlipOnAJoltRootRebuildsTheShape)
+{
+    // A root's split rotation moves by a half turn about Y when a scale sign
+    // flips, so the authored-move check teleports the body. A shape built for
+    // the old scale would then be rotated where it should be mirrored: with a
+    // Z offset the two disagree. The shape is rebuilt for the new scale first.
+    Entity root = GetScene().CreateEntity("Flipped at runtime");
+    root.GetComponent<TransformComponent>().Translation = { 60.0f, 50.0f, 0.0f };
+    const glm::vec3 offset(0.5f, 0.25f, 0.4f);
+    root.AddComponent<BoxCollider3DComponent>().m_Offset = offset;
+    Rigidbody3DComponent settings;
+    settings.m_Type = BodyType3D::Kinematic;
+    root.AddComponent<Rigidbody3DComponent>(settings);
+    Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(root);
+    ASSERT_TRUE(body && body->IsValid());
+    RunFrames(2);
+
+    root.GetComponent<TransformComponent>().Scale = { -1.0f, 1.0f, 1.0f };
+    RunFrames(2);
+    EXPECT_TRUE(Math::BitwiseEqual(body->GetShapeScale(), GetScene().ComputeWorldTRS(root).Scale))
+        << "the shape must be rebuilt for the scale the entity has now";
+    TArray<PrimitiveColliderGizmo> gizmos;
+    body->CollectPrimitiveColliderGizmos(gizmos);
+    ASSERT_EQ(gizmos.Num(), 1);
+    const glm::vec3 drawn(GetScene().GetWorldTransform(root) * glm::vec4(offset, 1.0f));
+    EXPECT_NEAR(glm::length(gizmos[0].Center - drawn), 0.0f, 1.0e-4f) << "the collider sits where the mirrored mesh draws it";
+}
+
 class PlanarColliderPlacementTest : public FunctionalTest
 {
   protected:

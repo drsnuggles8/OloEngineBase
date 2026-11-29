@@ -7,6 +7,7 @@
 #include "Physics3DSystem.h" // Physics3DSystem::GetSettings() - single source of truth for PhysicsSettings (issue #523)
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scripting/VisualScript/VisualScriptSystem.h"
 #include "OloEngine/Scene/Components.h"
@@ -269,6 +270,11 @@ namespace OloEngine
             const auto pose = m_Scene->ComputeWorldTRS(entity);
             const glm::vec3 position = pose.Position;
             const glm::quat rotation = pose.Rotation;
+            // A scale written since the shape was built (bit-exact: any edit
+            // differs in a bit) rebuilds it first, so a mirror flip's 180-degree
+            // split rotation below turns a mirrored shape, not the old one.
+            if (Math::IsFinite(pose.Scale) && !Math::BitwiseEqual(pose.Scale, body->GetShapeScale()))
+                body->RebuildShapeForCurrentScale();
             if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
                 !std::isfinite(rotation.w) || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z))
             {

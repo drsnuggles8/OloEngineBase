@@ -960,6 +960,18 @@ namespace OloEngine
         return bodyInterface.IsActive(m_BodyID);
     }
 
+    void JoltBody::RebuildShapeForCurrentScale()
+    {
+        if (m_BodyID.IsInvalid())
+            return;
+        const glm::vec3 scale = m_Entity.GetScene()->ComputeWorldTRS(m_Entity).Scale;
+        if (JPH::Ref<JPH::Shape> shape = CreateShapeForBody())
+        {
+            SetShape(shape);
+            m_ShapeScale = scale;
+        }
+    }
+
     JPH::Ref<JPH::Shape> JoltBody::CreateShapeForBody() const
     {
         JPH::Ref<JPH::Shape> shape = JoltShapes::CreateShapeForEntity(m_Entity);
@@ -1093,6 +1105,8 @@ namespace OloEngine
         {
             return; // Error already logged in CreateShapeForBody
         }
+
+        m_ShapeScale = pose.Scale;
 
         // Create body creation settings
         JPH::BodyCreationSettings bodySettings = CreateBodySettings(pose, rigidBodyComponent, shape);
