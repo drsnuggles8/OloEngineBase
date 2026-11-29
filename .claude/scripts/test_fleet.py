@@ -335,6 +335,29 @@ class SessionStateTest(unittest.TestCase):
         self.assertEqual(fleet.session_status(interactive), "blocked", "an interactive prompt has no state key")
         self.assertEqual(fleet.session_record(background)["waiting_for"], "input needed")
 
+    def test_a_blocked_session_wins_over_a_sibling_in_the_same_cwd(self):
+        blocked = dict(self.rows["groom-short-coat-ambient-depth-1815"])
+        idle = {**blocked, "name": "sibling", "id": "0000aaaa", "status": "idle", "state": "idle"}
+        snap = {"taken_at": "2026-11-29T11:00:00+00:00", "prs": {}, "errors": [], "worktrees": {
+            "groom": {"path": "C:/repos/OloEngine-groom-short-coat-ambient-depth-1815", "branch": "feature/groom",
+                      "kind": "feature", "status": "incomplete-dirty", "activity": "a", "open_pr": None}}}
+        with (mock.patch.object(fleet, "common_dir", Path),
+              mock.patch.object(fleet, "builds_running", lambda cdir: 0),
+              mock.patch.object(fleet, "lock_status", lambda cdir: ({"slots": [], "queue": []}, None))):
+            for order in ([blocked, idle], [idle, blocked]):
+                cur = fleet.attach_local(json.loads(json.dumps(snap)), "C:/repos/Base", {}, None, order)
+                self.assertEqual(cur["worktrees"]["groom"]["session"]["id"], "5c1d7e20")
+
+    def test_a_hold_beside_a_live_session_is_shown_and_flagged(self):
+        cur, ledger = self.snapshot()
+        hold = {"after_prs": [1824, 1828], "note": ""}
+        cur["holds"]["foliage-cost-hybrid-tlas-gl-1870-1840"] = hold
+        ledger["holds"]["foliage-cost-hybrid-tlas-gl-1870-1840"] = hold
+        self.assertIn("foliage-cost-hybrid-tlas-gl-1870-1840: working (background 'foliage-cost-hybrid-tlas-gl-1870-1840'); "
+                      "also held, waits for #1824, #1828", fleet.session_lines(cur))
+        self.assertTrue(any(r.startswith("stale-hold foliage-cost-hybrid-tlas-gl-1870-1840: a session runs")
+                            for r in fleet.standing_items(cur, ledger, at(12))))
+
     def test_cwd_keys_match_across_hosts(self):
         # claude writes `c:\\repos\\X` or `C:\\repos\\X`, git writes `C:/repos/X`; Linux CI must agree.
         self.assertEqual(fleet.norm("c:\\repos\\OloEngine-x"), fleet.norm("C:/repos/OloEngine-x"))

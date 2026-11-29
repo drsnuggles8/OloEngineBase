@@ -273,14 +273,20 @@ export function prLine(pr: FleetPr): string {
 
 /** "working", "blocked: claude attach 6401246d", "held: waits for #1883", "none". */
 export function sessionText(w: FleetWorktree): string {
+  const hold = w.hold === null ? '' : holdText(w.hold.afterPrs, w.hold.note)
   if (w.sessionState === 'blocked') {
-    return `BLOCKED: claude attach ${w.session?.id || w.session?.name || '?'}`
+    return `BLOCKED: claude attach ${w.session?.id || w.session?.name || '?'}${hold ? `; also ${hold}` : ''}`
   }
-  if (w.sessionState === 'held' && w.hold !== null) {
-    const prs = w.hold.afterPrs.map(n => `#${n}`).join(', ')
-    return `held${prs ? `, waits for ${prs}` : ''}${w.hold.note ? `: ${w.hold.note}` : ''}`
+  if (hold) {
+    // A hold beside a live session is shown too: fleet.py flags it as a stale-hold row.
+    return w.sessionState === 'held' ? hold : `${w.sessionState}; also ${hold}`
   }
   return w.sessionState
+}
+
+function holdText(afterPrs: number[], note: string): string {
+  const prs = afterPrs.map(n => `#${n}`).join(', ')
+  return `held${prs ? `, waits for ${prs}` : ''}${note ? `: ${note}` : ''}`
 }
 
 export function worktreeLine(w: FleetWorktree, pr: FleetPr | undefined): string {
@@ -318,7 +324,10 @@ export function waiterLine(waiter: FleetWaiter, index: number, now: number): str
 }
 
 /** The GPU section: the holder, then each queued claim with its estimated start. */
-export function gpuLines(gpu: FleetGpu, now: number): string[] {
+export function gpuLines(gpu: FleetGpu, now: number, known = true): string[] {
+  if (!known) {
+    return ['unknown: fleet.py has not answered']
+  }
   const lines = [
     gpu.holder === null
       ? 'holder: none (free)'
@@ -348,7 +357,7 @@ export function summaryMarkdown(snap: FleetSnapshot, now: number): string {
     }
   }
   lines.push('', '**GPU**', '')
-  for (const g of gpuLines(snap.gpu, now)) {
+  for (const g of gpuLines(snap.gpu, now, snap.base !== '')) {
     lines.push(`- ${g}`)
   }
   lines.push('', '**Build lock**', '')

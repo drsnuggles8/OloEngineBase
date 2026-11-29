@@ -82,7 +82,8 @@ test('a blocked session is counted in the status line and named with its attach 
 
 test('the /fleet markdown: session and hold rows, the GPU section, the build lock', () => {
   const md = summaryMarkdown(parseFleetStatus(RECORDED, NOW), NOW)
-  expect(md).toContain('- strand-cache-coat-budget-1660  [feature/strand-cache-coat-budget-1660]  clean  session idle  PR #1882: CI RED, failing: build, 14 open thread(s)')
+  // A hold recorded beside a live session stays visible (fleet.py also raises a stale-hold row).
+  expect(md).toContain('- strand-cache-coat-budget-1660  [feature/strand-cache-coat-budget-1660]  clean  session idle; also held, waits for #1824, #1828: HANDOVER start condition: merge origin/master first  PR #1882: CI RED, failing: build, 14 open thread(s)')
   expect(md).toContain('session held: Stopped 2026-11-28 ~20:05 for the 5-hour usage limit')
   expect(md).toContain('**GPU**\n\n- holder: fleet-gpu-window-session-state-1884, correctness, 10 min from 12:50 (~5 min left)\n- 1. fleet-gpu-live-probe: correctness, 5 min, from ~13:00')
   expect(md).toContain('- olo-build.lock: held by OloEngine-render-scale-probe-followups-1822-1823-1834 Debug, 5 min')
@@ -209,6 +210,8 @@ test('a fleet.py that never answered shows its reason, not a spinner', async ($,
   })
   expect(await ui.find({ type: 'Text', text: /unrecognized arguments: --max-age 150/ })).toBeDefined()
   expect(await ui.find({ type: 'Text', text: /Running fleet\.py status/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /unknown: fleet\.py has not answered/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /holder: none \(free\)/ })).toBeUndefined()
   await ui.unmount()
 })
 

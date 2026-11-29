@@ -184,9 +184,9 @@ async function drawFleet($: EngineInterface, el: ElementTable, snap: FleetSnapsh
       ))}
       <Text> </Text>
       <Text bold>GPU</Text>
-      {gpuLines(snap.gpu, now).map((g, i) =>
+      {gpuLines(snap.gpu, now, snap.base !== '').map((g, i) =>
         i === 0 ? (
-          <Text key="gpu-holder" wrap="truncate" color={snap.gpu.holder === null ? 'success' : 'warning'}>
+          <Text key="gpu-holder" wrap="truncate" color={snap.base === '' ? 'error' : snap.gpu.holder === null ? 'success' : 'warning'}>
             {clip(`  ${g}`)}
           </Text>
         ) : (

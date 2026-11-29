@@ -73,6 +73,7 @@ ticks, and do not act on a partial picture.
 | `ready-to-launch` / `launch` row | `fleet.py launch <slug>`, within the capacity rule (§3). Exit 2 means the session is blocked at startup: notify the user with the `claude attach` line. |
 | `blocked` row | A permission prompt, a dialog or the 5-hour usage limit stopped the session (`claude agents --json` shows `state: "blocked"` or `status: "waiting"`; `fleet.py` reports it on the first tick). Notify the user with the `claude attach` line. Never answer it yourself. |
 | `quiet` row | Message the worker: "Status? Last commit, what works, what doesn't, what you'd try next." If the next tick is still quiet with no reply, notify the user. |
+| `stale-hold` row | A session runs in a worktree the ledger still holds. `launch` clears holds, so the hold was set by hand or outlived its reason. If the worker is past the start condition, `fleet.py release <slug>`. |
 | `held` row (note-only) | A person clears it. Ask in the next notification only when nothing else holds the worktree back. |
 | `new-issue` | Read it. Does it carry an `olo-score` block? Did a worker file it (`Not fixed in #…`)? Is it a decision? List it in the notification, with the decisions first. Picking work stays the user's. |
 | `builds-running: … -> 0` | Nothing for the GPU: workers claim the box with `fleet.py gpu` (§3). Zero held build slots is necessary for a quiet box, not sufficient: a GPU test sweep holds no slot. |

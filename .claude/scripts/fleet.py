@@ -190,20 +190,28 @@ def session_label(tree: dict, holds: dict, slug: str) -> str:
     return "held" if slug in holds else "none"
 
 
+def hold_text(hold: dict) -> str:
+    """`held, waits for #1824, #1828: <note>`."""
+    prs = ", ".join(f"#{n}" for n in hold.get("after_prs", []))
+    return "held" + (f", waits for {prs}" if prs else "") + (f": {hold['note']}" if hold.get("note") else "")
+
+
 def session_lines(cur: dict) -> list[str]:
+    """One row per worktree: its session, and its hold whenever the ledger has one."""
     holds = cur.get("holds", {})
     lines = []
     for slug, tree in sorted(cur["worktrees"].items()):
         label = session_label(tree, holds, slug)
         session = tree.get("session")
+        hold = holds.get(slug)
         if session:
             line = f"{slug}: {label} ({session.get('kind')} '{session.get('name')}')"
             if label == "blocked":
                 line += f"; `claude attach {session.get('id') or session.get('name')}`"
-        elif label == "held":
-            hold = holds[slug]
-            prs = ", ".join(f"#{n}" for n in hold.get("after_prs", []))
-            line = f"{slug}: held" + (f", waits for {prs}" if prs else "") + (f": {hold['note']}" if hold.get("note") else "")
+            if hold:
+                line += f"; also {hold_text(hold)}"
+        elif hold:
+            line = f"{slug}: {hold_text(hold)}"
         else:
             line = f"{slug}: none"
         lines.append(line)
@@ -470,6 +478,10 @@ def standing_items(cur: dict, ledger: dict, now: datetime | None = None) -> list
                 items.append(f"held {slug}: waits for {why}")
             else:
                 items.append(f"launch {slug}: standby, no hold; fleet.py launch {slug}")
+        elif session and slug in ledger.get("holds", {}):
+            # launch drops the hold; one beside a live session is stale or was set by hand.
+            items.append(f"stale-hold {slug}: a session runs but the ledger still says "
+                         f"{hold_text(ledger['holds'][slug])}; `fleet.py release {slug}` if it no longer applies")
         pr_num = tree.get("open_pr")
         pr = cur["prs"].get(str(pr_num)) if pr_num else None
         if pr and pr.get("gate"):
@@ -730,7 +742,15 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None) -> dict
 
 def attach_local(snap: dict, base: str, ledger: dict, prev: dict | None, live: list[dict]) -> dict:
     """The cheap half, always read fresh: sessions, holds, the GPU claim and the build lock."""
-    by_cwd = {norm(s.get("cwd", "")): s for s in live}
+    # Several sessions can share a cwd (the base repo has many): keep the most urgent, so a blocked
+    # one is never hidden behind an idle sibling listed after it.
+    rank = {"blocked": 0, "busy": 1, "idle": 2}
+    by_cwd: dict[str, dict] = {}
+    for s in live:
+        key = norm(s.get("cwd", ""))
+        kept = by_cwd.get(key)
+        if kept is None or rank.get(session_status(s), 3) < rank.get(session_status(kept), 3):
+            by_cwd[key] = s
     paths = set()
     for slug, record in snap["worktrees"].items():
         paths.add(norm(record["path"]))
