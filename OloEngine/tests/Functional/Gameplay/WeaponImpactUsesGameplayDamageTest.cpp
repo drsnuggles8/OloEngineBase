@@ -434,6 +434,49 @@ TEST_F(WeaponImpactUsesGameplayDamageTest, LethalDamageRespawnsTheSamePlayerEnti
     EXPECT_EQ(physicsBody->GetAngularVelocity(), glm::vec3(0.0f));
 }
 
+TEST_F(WeaponImpactUsesGameplayDamageTest, AMirroredPlayerRespawnsWithItsBodyAtTheSpawnYawsWorldSplit)
+{
+    // Issue #1831: a body simulates in world space and a mirrored root writes
+    // back through WorldPose's split, so the respawn hands the body the split
+    // of the authored spawn pose, not the bare yaw. Before, a player authored
+    // with Scale.x = -1 respawned with its body half a turn off its transform.
+    const UUID playerID = m_Target.GetUUID();
+    auto& transform = m_Target.GetComponent<TransformComponent>();
+    transform.Translation = { 20.0f, 0.0f, 20.0f };
+    transform.Scale = { -1.0f, 1.0f, 1.0f };
+    m_Target.AddComponent<PlayerRigComponent>();
+    PlayerRespawnComponent respawn;
+    respawn.m_SpawnPoint = { 2.0f, 3.0f, 4.0f };
+    respawn.m_SpawnYawDeg = 90.0f;
+    respawn.m_RespawnDelay = 0.25f;
+    m_Target.AddComponent<PlayerRespawnComponent>(respawn);
+    Rigidbody3DComponent rigidbody;
+    rigidbody.m_Type = BodyType3D::Dynamic;
+    m_Target.AddComponent<Rigidbody3DComponent>(rigidbody);
+    m_Target.AddComponent<BoxCollider3DComponent>();
+    EnablePhysics3D();
+    Ref<JoltBody> physicsBody = GetScene().GetPhysicsScene()->GetBody(m_Target);
+    ASSERT_TRUE(physicsBody);
+
+    WeaponDefinition definition;
+    definition.Damage = 100.0f;
+    SceneQueryHit hit;
+    hit.m_HitEntity = playerID;
+    hit.m_Distance = 1.0f;
+    ASSERT_FLOAT_EQ(CombatSystem::ApplyWeaponImpact(&GetScene(), m_Shooter, definition, hit), 100.0f);
+    CombatSystem::OnUpdate(&GetScene(), nullptr, 0.25f);
+    CombatSystem::OnUpdate(&GetScene(), nullptr, 0.25f);
+    ASSERT_TRUE(m_Target.GetComponent<AbilityComponent>().OwnedTags.HasTagExact(GameplayTag("State.Alive")));
+
+    const WorldPose spawn = GetScene().ComputeWorldTRS(m_Target);
+    EXPECT_NEAR(glm::length(physicsBody->GetPosition() - spawn.Position), 0.0f, 1.0e-5f);
+    EXPECT_NEAR(std::abs(glm::dot(physicsBody->GetRotation(), spawn.Rotation)), 1.0f, 1.0e-5f)
+        << "the body must hold the authored spawn pose's world split";
+    const glm::vec3 drawnForward = glm::normalize(-glm::vec3(GetScene().ComputeWorldTransform(m_Target)[2]));
+    const glm::vec3 yawForward = glm::angleAxis(glm::radians(90.0f), glm::vec3(0.0f, 1.0f, 0.0f)) * glm::vec3(0.0f, 0.0f, -1.0f);
+    EXPECT_GT(glm::dot(drawnForward, yawForward), 0.999f) << "the respawned player faces its spawn yaw";
+}
+
 TEST_F(WeaponImpactUsesGameplayDamageTest, SceneTickFiresHitscanThroughTheLivePhysicsWorld)
 {
     m_Target.GetComponent<TransformComponent>().Translation = { 0.0f, 0.0f, -5.0f };

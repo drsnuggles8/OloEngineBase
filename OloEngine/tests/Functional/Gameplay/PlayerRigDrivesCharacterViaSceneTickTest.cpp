@@ -235,3 +235,23 @@ TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, FirstPersonBodyYawsWithTheLook)
     EXPECT_GT(glm::dot(bodyForward, lookForward), 0.99f)
         << "body facing did not follow the look yaw";
 }
+
+TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AMirroredPlayerStillFacesTheLook)
+{
+    // Issue #1831: the controller simulates in world space and a mirrored root
+    // writes back through the split, so the rig hands the controller the
+    // authored yaw's world split, not the yaw itself. Before, a player authored
+    // with Scale.x = -1 ended up facing away from its look. Oracle: the drawn
+    // frame's -Z column, independent of the split.
+    m_Player.GetComponent<TransformComponent>().Scale = { -1.0f, 1.0f, 1.0f };
+    for (const f32 yaw : { 90.0f, -35.0f })
+    {
+        SCOPED_TRACE(yaw);
+        Rig().m_YawDeg = yaw;
+        TickFor(0.2f, kFixedDt);
+        const glm::vec3 drawnForward = glm::normalize(-glm::vec3(GetScene().ComputeWorldTransform(m_Player)[2]));
+        const glm::vec3 lookForward = PlayerRigSystem::YawRotation(yaw) * glm::vec3(0.0f, 0.0f, -1.0f);
+        EXPECT_GT(glm::dot(drawnForward, lookForward), 0.99f) << "the mirrored body does not face its look";
+        EXPECT_FLOAT_EQ(m_Player.GetComponent<TransformComponent>().Scale.x, -1.0f) << "authored sign kept";
+    }
+}

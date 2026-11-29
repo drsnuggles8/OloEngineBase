@@ -49,13 +49,20 @@ Issue #1797.
      drawn Z axis. A consumer that wants where the drawn frame points an axis (a facing, an eye
      offset, an emission cone) uses `pose.Direction(axis)`, or `pose.AxisSigns()` beside the rotation;
      perception, navigation and particle emission do.
-   - **A mirrored root's solver body holds the split's rotation.** Spawn, writeback
-     (`SetPhysicsWorldPose`, Box2D in `PostPhysicsSync`), `TrySetWorldRotation`, the authored-move
-     check in `JoltScene::ApplyAuthoredBodyState` and Box2D placement all convert against the
-     identity as the root's parent frame, exactly as for a parented entity. Code that compares a
-     body's rotation with `TransformComponent::GetRotation()` is wrong for a mirrored root: compare
-     with `ComputeWorldTRS(entity).Rotation`. Saved scenes are unaffected; authored values never
-     change.
+   - **A mirrored root's Jolt body holds the split's rotation.** Spawn, writeback
+     (`SetPhysicsWorldPose`), `TrySetWorldRotation` and the authored-move check in
+     `JoltScene::ApplyAuthoredBodyState` convert against the identity as the root's parent frame,
+     exactly as for a parented entity. Code that hands a solver an authored rotation, or compares a
+     body's rotation with `TransformComponent::GetRotation()`, is wrong for a mirrored root: use
+     `ComputeWorldTRS(entity).Rotation` (`PlayerRigSystem` and the combat respawn do). A root whose
+     scale changes at runtime gets its shape rebuilt for the new split scale
+     (`JoltBody::RebuildShapeForCurrentScale`), so a mirror flip mirrors the collider instead of
+     turning it. Saved scenes are unaffected; authored values never change.
+   - **A Box2D body angle is not a `WorldPose`.** A Box2D root keeps its authored Z angle, mirrored or
+     not, and the mirror lives in its signed collider offsets: a sprite flipped during play by
+     negating `Scale.x` must not read as a half turn of a body nothing re-placed. A mirrored root
+     and its parented twin may then hold body angles a half turn apart while their colliders and
+     drawn frames agree.
 8. **A placement consumer refuses a non-finite pose.** A NaN or infinite parent frame leaves
    `Position` and `Scale` non-finite. `JoltBody::CreateJoltBody` and
    `JoltCharacterController::Create` check `Math::IsFinite`, log, and create nothing.

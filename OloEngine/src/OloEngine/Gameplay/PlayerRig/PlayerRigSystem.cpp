@@ -416,13 +416,14 @@ namespace OloEngine
             rig.m_JumpInput = false;
 
             // ── Body facing ──────────────────────────────────────────────────
+            // The yaw is authored: it goes to the transform, and the controller,
+            // which simulates in world space, gets that transform's world split
+            // (issue #1831: a mirrored or parented rig is not a plain yaw there).
             if (rig.m_YawBodyWithLook)
             {
-                const glm::quat bodyRotation = YawRotation(rig.m_YawDeg);
+                transform.SetRotation(YawRotation(rig.m_YawDeg));
                 if (controller)
-                    controller->SetRotation(bodyRotation);
-                else
-                    transform.SetRotation(bodyRotation);
+                    controller->SetRotation(scene->ComputeWorldTRS(entity).Rotation);
             }
             else if (rig.m_FaceMoveDirection && glm::dot(wishDir, wishDir) > kDegenerateLengthSq)
             {
@@ -431,11 +432,9 @@ namespace OloEngine
                 const f32 targetYaw = glm::degrees(std::atan2(-wishDir.x, -wishDir.z));
                 const f32 currentYaw = YawDegreesFromRotation(transform.GetRotation());
                 const f32 newYaw = TurnTowardsYaw(currentYaw, targetYaw, rig.m_TurnRateDeg, dt);
-                const glm::quat bodyRotation = YawRotation(newYaw);
+                transform.SetRotation(YawRotation(newYaw));
                 if (controller)
-                    controller->SetRotation(bodyRotation);
-                else
-                    transform.SetRotation(bodyRotation);
+                    controller->SetRotation(scene->ComputeWorldTRS(entity).Rotation);
             }
         }
 
