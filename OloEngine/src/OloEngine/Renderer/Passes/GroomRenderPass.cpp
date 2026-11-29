@@ -2997,8 +2997,16 @@ namespace OloEngine
                 // bake, so its lag would never reach the stale bound and it
                 // would never be exact again. It bakes once, counted.
                 const bool settled = entry.CoatSettle.Observe(driftVoxels, m_CoatRebuildBudget.Frame());
-                const auto drift = m_CoatRebuildBudget.RequestDriftRebake(ticket, entry.CoatLastPoseBakeMicroseconds,
-                                                                          driftVoxels,
+                // Priced at the stride THIS bake takes: the last bake's time
+                // scaled by its stride over this one's (binning scales with the
+                // segments baked), so a stride change since -- a camera cut, a
+                // full re-measure -- is priced as what will run.
+                const u64 lastStride = std::max(1u, entry.CoatLastPoseBakeStride);
+                const u64 nextStride = std::max(1u, entry.CoatPoseStride);
+                const u64 price = entry.CoatLastPoseBakeMicroseconds == 0u
+                                      ? 0u
+                                      : std::max<u64>(entry.CoatLastPoseBakeMicroseconds * lastStride / nextStride, 1u);
+                const auto drift = m_CoatRebuildBudget.RequestDriftRebake(ticket, price, driftVoxels,
                                                                           m_CoatRebakePolicy.StaleDriftVoxels, settled);
                 deferred = drift == GroomCoatShadow::CoatRebuildBudget::DriftRebake::Wait;
                 settleGranted = drift == GroomCoatShadow::CoatRebuildBudget::DriftRebake::BakeSettled;
@@ -3191,6 +3199,7 @@ namespace OloEngine
                         entry.CoatBakedFullSegments = entry.CoatFullPoseSegments;
                         driftVoxels = 0.0f;
                         entry.CoatSettle.OnBake(settleGranted);
+                        m_Stats.CoatShadow.DriftRebakesSettled += settleGranted ? 1u : 0u;
                         ++m_Stats.CoatShadow.DeformedRebakes;
                         m_Stats.CoatShadow.MaxBakeStride = std::max(m_Stats.CoatShadow.MaxBakeStride, entry.CoatPoseStride);
 
@@ -3265,17 +3274,11 @@ namespace OloEngine
                 m_CoatRebuildBudget.Spend(bakeMicroseconds);
                 if (deformed)
                 {
-                    // Priced at the subset the NEXT bake takes: a full
-                    // re-measure (stride 1) costs several of the subset bakes
-                    // that follow it, and priced as itself the next drift
-                    // rebake would wait to the stale bound for a cost it no
-                    // longer has. Binning scales with the segments baked.
-                    // And the other way: a coat moving to a finer grid takes a
-                    // smaller stride, and its next bake costs more than this one.
-                    const u64 usedStride = std::max(1u, entry.CoatBakedStride);
-                    const u64 nextStride = std::max(1u, entry.CoatBakeStride);
-                    const u64 price = bakeMicroseconds * usedStride / nextStride;
-                    entry.CoatLastPoseBakeMicroseconds = std::max<u64>(price, 1u);
+                    // The measured time and the stride this attempt ran at
+                    // (failed or not: the time was spent), scaled to the next
+                    // bake's stride when it asks (#1818).
+                    entry.CoatLastPoseBakeMicroseconds = std::max<u64>(bakeMicroseconds, 1u);
+                    entry.CoatLastPoseBakeStride = std::max(1u, entry.CoatPoseStride);
                 }
             };
             // NAMED BY KIND in the CPU scope ring (#1594): a slow bake at a camera
@@ -3417,10 +3420,11 @@ namespace OloEngine
         // ONCE PER PHYSICAL FRAME, from the first view's pass: the cache tick
         // advances per view, and a second view's eviction frees the first
         // view's entries, so stepping per view reset every hold. A later view's
-        // draws are dropped with its pass. kMaxPassesPerFrame passes of an
-        // unchanged frame index step anyway, for a host that never advances it.
-        TArray<CacheDemotionDraw> draws = std::move(m_CacheDemotionDraws);
-        m_CacheDemotionDraws.Reset();
+        // draws and its overage are kept for the next step, so a coat only a
+        // later view draws over budget is still a candidate.
+        // kMaxPassesPerFrame passes of an unchanged frame index step anyway,
+        // for a host that never advances it.
+        m_CacheDemotionPeakBytes = std::max(m_CacheDemotionPeakBytes, m_CacheBytes);
         m_Stats.CacheDemotedCoats = m_CacheDemotions.Count();
         const bool newFrame =
             m_CacheDemotionFrames == 0u || m_FrameState.FrameIndex != m_CacheDemotionFrameIndex ||
@@ -3436,6 +3440,10 @@ namespace OloEngine
         m_CacheDemotionFrameIndex = m_FrameState.FrameIndex;
         m_CacheDemotionPassTick = m_CacheTick;
         ++m_CacheDemotionFrames;
+        TArray<CacheDemotionDraw> draws = std::move(m_CacheDemotionDraws);
+        m_CacheDemotionDraws.Reset();
+        const u64 stepBytes = m_CacheDemotionPeakBytes;
+        m_CacheDemotionPeakBytes = 0;
 
         // Each coat's draw is charged what freeing it gives back: its share of
         // the entry (herd mates of an unbound groom share one) and of the rest
@@ -3478,15 +3486,19 @@ namespace OloEngine
                 continue;
             }
             const CacheEntry& entry = *draw.Entry;
-            u64 bytes = (entry.Bytes + entry.CoatBytes) / std::max<u64>(1u, entryHolders[draw.Entry].size());
+            const u64 own = entry.Bytes + entry.CoatBytes;
+            u64 bytes = own / std::max<u64>(1u, entryHolders[draw.Entry].size());
+            u64 fullBytes = own;
             if (entry.Rest)
             {
                 bytes += entry.Rest->Bytes / std::max<u64>(1u, streamHolders[entry.Rest.Raw()].size());
+                fullBytes += entry.Rest->Bytes;
             }
-            drawn.Add({ draw.EntityID, draw.PixelSize, bytes, draw.StrandTier, draw.Fading, draw.Demotable });
+            drawn.Add({ draw.EntityID, draw.PixelSize, bytes, draw.StrandTier, draw.Fading, draw.Demotable, fullBytes,
+                        draw.Frame });
         }
         const GroomCacheDemotions::Result result =
-            m_CacheDemotions.Update(m_CacheBytes, m_CacheBudgetBytes,
+            m_CacheDemotions.Update(stepBytes, m_CacheBudgetBytes,
                                     { drawn.GetData(), static_cast<sizet>(drawn.Num()) }, m_CacheDemotionFrames);
         m_Stats.CacheDemotedCoats = m_CacheDemotions.Count();
         m_Stats.CacheDemotions += result.Demoted;
@@ -3573,6 +3585,17 @@ namespace OloEngine
                           static_cast<f64>(result.UncoveredBytes) / (1024.0 * 1024.0),
                           static_cast<f64>(m_CacheBudgetBytes) / (1024.0 * 1024.0), result.Undemotable);
         }
+    }
+
+    void GroomRenderPass::DropWorldCache()
+    {
+        m_CacheDemotions.Clear();
+        m_CacheDemotionsLogged = 0;
+        m_CacheDemotionDraws.Reset();
+        m_CacheDemotionPeakBytes = 0;
+        m_CacheDemotionResult = {};
+        m_CacheTransientSinceTick = 0;
+        m_CacheTransientFollowsDemotion = false;
     }
 
     void GroomRenderPass::ReleaseCachedGeometry()
@@ -3845,8 +3868,10 @@ namespace OloEngine
         // host that leaves the frame index fixed: kMaxPassesPerFrame passes of
         // one index start the next frame anyway.
         m_CoatRebuildBudget.SetPerFrame(m_CoatRebakePolicy.MaxRebuildsPerFrame);
+        // A positive budget is at least 1 us: zero is "no cost cap".
+        const f64 bakeBudgetMs = static_cast<f64>(m_CoatRebakePolicy.MaxBakeMillisecondsPerFrame);
         m_CoatRebuildBudget.SetCostBudgetMicroseconds(
-            static_cast<u64>(std::llround(static_cast<f64>(m_CoatRebakePolicy.MaxBakeMillisecondsPerFrame) * 1000.0)));
+            bakeBudgetMs > 0.0 ? std::max<u64>(static_cast<u64>(std::llround(bakeBudgetMs * 1000.0)), 1u) : 0u);
         if (m_CoatRebuildBudget.BeginFrame(m_FrameState.FrameIndex, m_CacheTick))
         {
             m_CoatDeferralsReported = 0;
@@ -4679,7 +4704,6 @@ namespace OloEngine
         coat.DriftRebakesDeferred = m_CoatRebuildBudget.DriftDeferredThisFrame();
         coat.DriftRebakesForcedOverBudget = m_CoatRebuildBudget.ForcedOverCostThisFrame();
         coat.MaxDeferredDriftVoxels = m_CoatRebuildBudget.MaxCarriedDriftVoxels();
-        coat.DriftRebakesSettled = m_CoatRebuildBudget.SettledThisFrame();
         coat.RebuildsWaiting = m_CoatRebuildBudget.Waiting();
         coat.OldestRebuildWaitFrames = m_CoatRebuildBudget.OldestWaitFrames();
         coat.SharedVolumes = static_cast<u32>(m_SharedCoatVolumes.Num());
@@ -4841,7 +4865,8 @@ namespace OloEngine
                                        strandTier && !fading && request.StreamingKey == 0 &&
                                            request.Lod.Reason != GroomLodFallbackReason::NotRequested &&
                                            request.Groom &&
-                                           request.Groom->FindLodLevel(GroomRepresentation::Card) != nullptr });
+                                           request.Groom->FindLodLevel(GroomRepresentation::Card) != nullptr,
+                                       m_CacheDemotionFrames });
         }
         return entry;
     }

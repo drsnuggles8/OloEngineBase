@@ -11683,6 +11683,9 @@ namespace OloEngine
                         {
                             request.Lod.Representation = GroomRepresentation::Card;
                             request.Lod.Reason = GroomLodFallbackReason::StrandCacheBudget;
+                            // As a native card decision: the card tier asks for
+                            // no shadow step (#1508; AdvanceGroomLod).
+                            request.Lod.ShadowStep = 0;
                         }
                     }
                 }

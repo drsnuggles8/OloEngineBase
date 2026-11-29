@@ -741,9 +741,9 @@ TEST(GroomCoatShadowSelection, ACostlyDriftRebakeWaitsWithinTheStaleBoundAndEver
     EXPECT_EQ(overBudgetFrames, 9u);
     EXPECT_EQ(waits, 30u);
 
-    // A drift rebake told to wait gives up a count-queue reservation it held:
-    // kept, it sat unserved all frame and refused another coat its bake. Its
-    // place in the queue, for a rebuild it may also need, stays.
+    // A drift rebake told to wait leaves the count queue, as a forced one does:
+    // while its drift is due it asks only through RequestDriftRebake, and kept
+    // in the queue it was reserved again every frame and refused another coat.
     budget.SetPerFrame(1u);
     budget.BeginFrame(50u, 50u);
     ASSERT_TRUE(budget.Request(20u));
@@ -752,9 +752,8 @@ TEST(GroomCoatShadowSelection, ACostlyDriftRebakeWaitsWithinTheStaleBoundAndEver
     budget.Spend(3000u);
     EXPECT_EQ(budget.RequestDriftRebake(21u, 5000u, 1.0f, kStale), Decision::Wait);
     EXPECT_TRUE(budget.Request(22u)) << "a drift wait's reservation refused another coat";
-    EXPECT_EQ(budget.Waiting(), 1u) << "a waiting drift rebake lost its queue place";
+    EXPECT_EQ(budget.Waiting(), 0u) << "a waiting drift rebake kept a queue place it never uses";
     budget.BeginFrame(52u, 52u);
-    EXPECT_EQ(budget.Waiting(), 1u) << "the drift wait counted as not asking, and the coat left the queue";
     // A bake forced past the stale bound over budget that is then held back
     // (Refund) did not go over the budget either.
     ASSERT_EQ(budget.RequestDriftRebake(23u, 5000u, 2.5f, kStale), Decision::BakeOverBudget);
@@ -819,6 +818,15 @@ TEST(GroomCoatShadowSelection, AWaitingCoatThatStopsSettlesOncePerStop)
         const f32 sway = 0.55f + 0.1f * static_cast<f32>(f % 3u);
         ASSERT_FALSE(still.Observe(sway, frame + f)) << "settled twice in one stop, frame " << f;
     }
+    // ...but once it STOPS again (its lag unchanged for kFrames frames), it
+    // settles again: a coat that moved within the stale bound and stopped is
+    // exact again once still.
+    const u64 swayEnd = frame + 4u * kFrames;
+    for (u64 f = 1u; f <= kFrames; ++f)
+        ASSERT_FALSE(still.Observe(0.9f, swayEnd + f)) << "settled before it had been still for kFrames";
+    EXPECT_TRUE(still.Observe(0.9f, swayEnd + kFrames + 1u)) << "a coat that stopped again never settled";
+    frame = swayEnd + kFrames + 1u;
+
     // An ordinary bake (it fit, or it passed the stale bound) lets it settle again.
     still.OnBake(false);
     frame += 10u * kFrames;

@@ -154,8 +154,9 @@ all is in [groom-deformed-coat-self-shadowing.md](groom-deformed-coat-self-shado
    unused. So a waiting coat whose lag has set no new high for `kCoatSettleFrames` (8) frames --
    still, or swaying in place -- settles with one bake whatever it costs
    (`DriftRebakesSettled`, `GroomCoatShadow::CoatSettleTracker`): one bake per stop, never one per
-   frame. It may not settle again until it has made an ordinary bake (so a coat swaying in place
-   keeps its own sway's lag rather than paying an over-budget bake every few frames), at most one
+   frame. A coat swaying in place may not settle again until it has made an ordinary bake (it keeps
+   its own sway's lag rather than paying an over-budget bake every few frames), but a coat that
+   moved again and STOPPED -- its lag unchanged for 8 frames -- settles again. At most one
    coat settles a frame, the count runs on the budget's physical-frame clock and restarts when the
    coat skipped a frame or its settle bake was refused. Waits
    (`DriftRebakesDeferred`), over-budget bakes (`DriftRebakesForcedOverBudget`) and the worst

@@ -64,6 +64,12 @@ namespace OloEngine
             bool Fading = false;
             /// It has a card level and opted into representation LOD.
             bool Demotable = false;
+            /// What bringing this entry back would cost: the whole entry and
+            /// stream, not this coat's share (0: the same as Bytes).
+            u64 FullBytes = 0;
+            /// The decision count when the draw was made (the `tick` of the
+            /// last Update before it).
+            u64 Frame = 0;
         };
 
         /// What one Update did.
@@ -99,10 +105,12 @@ namespace OloEngine
         {
             Result result;
             // A demoted coat drawn this frame (its cards) is seen, at its size.
-            // One still drawing strands as its own tier a frame after its
+            // One still drawing strands as its own tier in a frame after its
             // demotion was not demoted by its producer (representation LOD
             // switched off, say): dropped and counted, never left holding
-            // the budget's accounting.
+            // the budget's accounting. A draw from the frame the demotion was
+            // decided in (a later view that took the frame's earlier decision)
+            // is not such a draw.
             for (const Coat& coat : drawn)
             {
                 const auto it = coat.EntityID >= 0 ? m_Demoted.find(coat.EntityID) : m_Demoted.end();
@@ -110,7 +118,7 @@ namespace OloEngine
                 {
                     continue;
                 }
-                if (coat.StrandTier && !coat.Fading && it->second.SinceTick < tick)
+                if (coat.StrandTier && !coat.Fading && coat.Frame > it->second.SinceTick)
                 {
                     m_Demoted.erase(it);
                     ++result.Unobeyed;
@@ -130,8 +138,17 @@ namespace OloEngine
                 return result;
             }
 
-            TArray<const Coat*> candidates;
-            candidates.Reserve(static_cast<i32>(drawn.size()));
+            // Each candidate COAT, all its strand-tier entries together: a coat
+            // drawing 40 MiB and 200 MiB is demoted whole and charged both, or
+            // its release would bring back more than it was charged.
+            struct Candidate
+            {
+                i32 EntityID = -1;
+                f32 PixelSize = 0.0f;
+                u64 Bytes = 0;
+                u64 FullBytes = 0;
+            };
+            std::unordered_map<i32, Candidate> byCoat;
             std::unordered_set<i32> undemotable;
             for (const Coat& coat : drawn)
             {
@@ -141,7 +158,11 @@ namespace OloEngine
                 }
                 else if (coat.StrandTier && coat.Demotable && coat.EntityID >= 0 && !IsDemoted(coat.EntityID))
                 {
-                    candidates.Add(&coat);
+                    Candidate& candidate = byCoat[coat.EntityID];
+                    candidate.EntityID = coat.EntityID;
+                    candidate.PixelSize = std::max(candidate.PixelSize, coat.PixelSize);
+                    candidate.Bytes += coat.Bytes;
+                    candidate.FullBytes += std::max(coat.FullBytes, coat.Bytes);
                 }
                 else if (coat.StrandTier && coat.EntityID >= 0 && !IsDemoted(coat.EntityID))
                 {
@@ -159,24 +180,31 @@ namespace OloEngine
 
             // Farthest first: the smallest on screen. Ties by entity, so the
             // choice does not depend on iteration order.
+            TArray<const Candidate*> candidates;
+            candidates.Reserve(static_cast<i32>(byCoat.size()));
+            for (const auto& [id, candidate] : byCoat)
+            {
+                candidates.Add(&candidate);
+            }
             std::sort(candidates.GetData(), candidates.GetData() + candidates.Num(),
-                      [](const Coat* a, const Coat* b)
+                      [](const Candidate* a, const Candidate* b)
                       {
                           return a->PixelSize < b->PixelSize ||
                                  (!(b->PixelSize < a->PixelSize) && a->EntityID < b->EntityID);
                       });
-            for (const Coat* coat : candidates)
+            for (const Candidate* candidate : candidates)
             {
                 if (need == 0u)
                 {
                     break;
                 }
-                // One coat drawing two strand-tier entries is charged both.
-                const auto [it, inserted] =
-                    m_Demoted.try_emplace(coat->EntityID, State{ 0u, coat->PixelSize, tick, tick });
-                it->second.StrandBytes += coat->Bytes;
-                need -= std::min(need, std::max<u64>(coat->Bytes, 1u));
-                result.Demoted += inserted ? 1u : 0u;
+                // Released only when the cache has room for what bringing it
+                // back costs: the FULL entries and streams, not its share of
+                // them -- its herd mates may be gone by then.
+                m_Demoted.emplace(candidate->EntityID,
+                                  State{ candidate->FullBytes, candidate->PixelSize, tick, tick });
+                need -= std::min(need, std::max<u64>(candidate->Bytes, 1u));
+                ++result.Demoted;
             }
             result.UncoveredBytes = need;
             // The demotions take effect next frame; the overage restarts its

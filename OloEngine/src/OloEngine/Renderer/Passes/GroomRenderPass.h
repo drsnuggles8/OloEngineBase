@@ -266,9 +266,10 @@ namespace OloEngine
         u32 CachedGrooms = 0;
         u32 CacheBuilds = 0;
         u32 CacheEvictions = 0;
-        /// The strand cache's budget enforced by demotion (#1660): coats drawn
-        /// on cards this frame because they were among the farthest strand-tier
-        /// coats while the cache was over its budget, the coats demoted and
+        /// The strand cache's budget enforced by demotion (#1660): the demotions
+        /// in force (a coat is drawn on cards from the frame after its
+        /// demotion is decided, so on that frame it still draws strands), the
+        /// coats demoted and
         /// released by this frame's decision, the strand-tier coats drawn that
         /// could not be demoted (no card level, or no representation LOD), and
         /// the overage no demotion could cover -- the only case the pass still
@@ -702,6 +703,15 @@ namespace OloEngine
         // gate, and blocks until running preparations return.
         void ReleaseStreamingStaging();
 
+        /// The demotions are built from the scene's coats and keyed by entity:
+        /// a scene switch drops them, or a coat of the next scene that reused
+        /// an entity ID would start on cards (#1660).
+        void DropWorldCache() override;
+        [[nodiscard]] bool HoldsWorldCache() const override
+        {
+            return m_CacheDemotions.Count() > 0u;
+        }
+
         /// Whether the coat `entityID` is to be drawn on cards because the
         /// strand cache is over its budget (#1660). Asked by the producer when
         /// it picks the coat's tier; GroomCacheDemotions says how it is decided.
@@ -1061,6 +1071,9 @@ namespace OloEngine
             /// microseconds; zero before its first. The price its next drift
             /// rebake is asked at against the frame's bake budget (#1818).
             u64 CoatLastPoseBakeMicroseconds = 0;
+            /// The pose stride that bake ran at, so its cost is scaled to the
+            /// stride the next bake takes when the next one asks (#1818).
+            u32 CoatLastPoseBakeStride = 1;
             /// When a waiting drift rebake settles (#1818).
             GroomCoatShadow::CoatSettleTracker CoatSettle;
 
@@ -1359,6 +1372,8 @@ namespace OloEngine
             bool Fading = false;
             /// A card level, representation LOD on, not streamed, not fading.
             bool Demotable = false;
+            /// The demotion step count when it was drawn (GroomCacheDemotions::Coat::Frame).
+            u64 Frame = 0;
         };
         TArray<CacheDemotionDraw> m_CacheDemotionDraws;
         /// The demotion step runs once per PHYSICAL frame (a pass runs once per
@@ -1367,6 +1382,9 @@ namespace OloEngine
         u64 m_CacheDemotionFrameIndex = 0;
         u64 m_CacheDemotionPassTick = 0;
         u64 m_CacheDemotionFrames = 0;
+        /// The most the cache held after eviction in any view since the last
+        /// step: a later view's overage counts in the next step.
+        u64 m_CacheDemotionPeakBytes = 0;
         /// A demotion was made since the last transient line: the overage that
         /// follows is the demotion taking effect, and the line says so.
         bool m_CacheTransientFollowsDemotion = false;

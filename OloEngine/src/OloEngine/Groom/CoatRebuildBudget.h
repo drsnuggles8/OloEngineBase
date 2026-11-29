@@ -4,6 +4,7 @@
 #include "OloEngine/Core/Base.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace OloEngine::GroomCoatShadow
 {
@@ -126,16 +127,12 @@ namespace OloEngine::GroomCoatShadow
                 m_SettledKeys.Add(key);
                 return DriftRebake::BakeSettled;
             }
-            // A reservation it held goes back to the frame -- kept, it sat
-            // unserved all frame and refused another coat -- but its place in
-            // the count queue, for a rebuild it may also need, is kept.
-            if (const i32 index = IndexOf(key); index != INDEX_NONE)
-            {
-                Waiter& waiter = m_Waiting[index];
-                m_UnservedReservations -= waiter.Reserved ? 1u : 0u;
-                waiter.Reserved = false;
-                waiter.Requested = true;
-            }
+            // Out of the count queue, as Force takes it: while its drift is due
+            // the coat asks only here, never through Request, so a queue place
+            // is useless to it -- and kept, BeginFrame reserved it again every
+            // frame and the reservation refused a queued coat for as long as
+            // the drift wait lasted.
+            Withdraw(key);
             ++m_DriftDeferred;
             m_MaxCarriedDrift = std::max(m_MaxCarriedDrift, driftVoxels);
             return DriftRebake::Wait;
@@ -377,10 +374,14 @@ namespace OloEngine::GroomCoatShadow
     // new high (by more than kGrowthVoxels) for kFrames frames -- still, or
     // swaying in place -- settles with ONE bake, whatever it costs.
     //
-    // ONE PER STOP. After a settle bake the coat may not settle again until it
-    // has made an ordinary bake (it fit the budget, or it passed the stale
-    // bound): a coat swaying in place keeps the lag of its own sway, under
-    // the stale bound, rather than paying an over-budget bake every few frames.
+    // ONE PER STOP. After a settle bake a coat swaying in place may not settle
+    // again -- it keeps the lag of its own sway, under the stale bound, rather
+    // than paying an over-budget bake every few frames -- until it has made an
+    // ordinary bake (it fit the budget, or it passed the stale bound), or
+    // until it STOPS: its lag unchanged (within kGrowthVoxels of the frame
+    // before) for kFrames frames. A sway changes its lag every frame; a coat
+    // that moved again and stopped within the stale bound holds it, and is
+    // exact again once still.
     // The count restarts when the coat skipped a frame (not drawn, or not
     // waiting) and when its settle bake was refused or failed, so it never
     // carries a count across frames it was not watched.
@@ -391,6 +392,8 @@ namespace OloEngine::GroomCoatShadow
 
         f32 High = -1.0f;   ///< the waiting lag's highest, -1 when not counting
         u64 HighFrame = 0;  ///< the frame that high was set
+        f32 Last = -1.0f;   ///< the lag on the last frame it waited
+        u64 StillFrame = 0; ///< the frame its lag last changed
         u64 SeenFrame = 0;  ///< the last frame it waited
         bool Spent = false; ///< it settled since its last ordinary bake
 
@@ -404,8 +407,14 @@ namespace OloEngine::GroomCoatShadow
                 High = driftVoxels;
                 HighFrame = frame;
             }
+            if (!continuous || std::abs(driftVoxels - Last) > kGrowthVoxels)
+            {
+                StillFrame = frame;
+            }
+            Last = driftVoxels;
             SeenFrame = frame;
-            return !Spent && frame >= HighFrame + kFrames;
+            const bool stopped = frame >= StillFrame + kFrames;
+            return (!Spent && frame >= HighFrame + kFrames) || stopped;
         }
         /// The coat is not waiting on drift this frame.
         void Reset() noexcept
@@ -416,6 +425,7 @@ namespace OloEngine::GroomCoatShadow
         void Restart(u64 frame) noexcept
         {
             HighFrame = frame;
+            StillFrame = frame;
         }
         /// A pose bake ran; `settle` says it was a settle bake.
         void OnBake(bool settle) noexcept

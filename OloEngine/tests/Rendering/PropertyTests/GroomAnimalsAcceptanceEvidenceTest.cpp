@@ -2181,6 +2181,10 @@ namespace OloEngine::Tests
             // most drift a waiting coat carried.
             u32 DriftDeferred = 0;
             f32 MaxCarriedDriftVoxels = 0.0f;
+            // Frames whose lag in use passed the rebake bound without a
+            // counted wait carrying it -- checked per frame, not from the
+            // walk's maxima, which two different frames could satisfy.
+            u32 UncountedLagFrames = 0;
         };
         const auto walk = [this](u32 frames)
         {
@@ -2223,6 +2227,9 @@ namespace OloEngine::Tests
                 cost.StaleEver += c.ByReason[static_cast<sizet>(GroomCoatShadowFallbackReason::RepresentationStale)];
                 cost.DriftDeferred += c.DriftRebakesDeferred;
                 cost.MaxCarriedDriftVoxels = std::max(cost.MaxCarriedDriftVoxels, c.MaxDeferredDriftVoxels);
+                const f32 bound = Renderer3D::GetGroomCoatRebakePolicy().MaxDriftVoxels;
+                cost.UncountedLagFrames +=
+                    c.MaxDriftVoxels > std::max(bound, c.MaxDeferredDriftVoxels) + 1.0e-4f ? 1u : 0u;
             }
             return cost;
         };
@@ -2257,9 +2264,8 @@ namespace OloEngine::Tests
         // counted wait, and never the stale bound.
         EXPECT_LE(shippedCost.WorstDriftVoxels, shipped.StaleDriftVoxels + 1.0e-4f)
             << "a coat was shadowed by a volume further from its pose than the stale bound";
-        EXPECT_LE(shippedCost.WorstDriftVoxels,
-                  std::max(shipped.MaxDriftVoxels, shippedCost.MaxCarriedDriftVoxels) + 1.0e-4f)
-            << "a coat lagged past the rebake bound without a counted wait on the bake budget";
+        EXPECT_EQ(shippedCost.UncountedLagFrames, 0u)
+            << "a frame lagged past the rebake bound without a counted wait on the bake budget";
         EXPECT_GT(shippedCost.Rebakes, 0u) << "the coats walked and nothing was rebaked: the volume is not following";
 
         // ── No bake-time budget: the drift bound alone ─────────────────

@@ -599,7 +599,12 @@ namespace OloEngine
                    DrawnFromDeferredVolume == other.DrawnFromDeferredVolume &&
                    RebuildsWaiting == other.RebuildsWaiting &&
                    OldestRebuildWaitFrames == other.OldestRebuildWaitFrames &&
-                   RestWalksReused == other.RestWalksReused && MaxRestBakeStride == other.MaxRestBakeStride;
+                   RestWalksReused == other.RestWalksReused && MaxRestBakeStride == other.MaxRestBakeStride &&
+                   BakeBudgetMicroseconds == other.BakeBudgetMicroseconds &&
+                   DriftRebakesDeferred == other.DriftRebakesDeferred &&
+                   DriftRebakesForcedOverBudget == other.DriftRebakesForcedOverBudget &&
+                   Math::BitwiseEqual(MaxDeferredDriftVoxels, other.MaxDeferredDriftVoxels) &&
+                   DriftRebakesSettled == other.DriftRebakesSettled;
         }
     };
 } // namespace OloEngine

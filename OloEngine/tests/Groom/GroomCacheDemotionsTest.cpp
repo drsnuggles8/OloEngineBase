@@ -147,11 +147,48 @@ TEST(GroomCacheDemotions, ADemotedCoatFadesOutAndOneThatKeepsItsStrandsIsDropped
     EXPECT_FALSE(demotions.IsDemoted(2));
     EXPECT_TRUE(demotions.IsDemoted(1));
 
-    // Coat 1 is back on strands as its own tier: not obeyed.
-    const std::vector<Coat> back{ StrandCoat(1, 80.0f, 50) };
+    // A strand draw from the frame the demotion was decided in (a later view
+    // that took that frame's earlier decision) is not disobedience...
+    Coat sameFrame = StrandCoat(1, 80.0f, 50);
+    sameFrame.Frame = GroomCacheDemotions::kSustainFrames;
+    const std::vector<Coat> early{ sameFrame };
+    EXPECT_EQ(demotions.Update(kBudget, kBudget, early, tick++).Unobeyed, 0u);
+    ASSERT_TRUE(demotions.IsDemoted(1));
+    // ...one from a later frame is: coat 1 is back on strands as its own tier.
+    Coat later = StrandCoat(1, 80.0f, 50);
+    later.Frame = tick - 1u;
+    const std::vector<Coat> back{ later };
     const Result unobeyed = demotions.Update(kBudget, kBudget, back, tick++);
     EXPECT_EQ(unobeyed.Unobeyed, 1u);
     EXPECT_FALSE(demotions.IsDemoted(1)) << "a demotion its producer ignored stayed";
+}
+
+// A coat is demoted WHOLE: all its strand-tier entries are charged together,
+// and it comes back only when the cache has room for what rebuilding them
+// costs -- the full entries and streams, not its share of ones its herd mates
+// were drawing.
+TEST(GroomCacheDemotions, ACoatIsDemotedWholeAndReleasedAtItsFullRebuildCost)
+{
+    GroomCacheDemotions demotions;
+    // Coat 1 draws two strand entries, 40 and 200 MiB of share, the second a
+    // shared stream whose whole is 600 MiB. Coat 2 is nearer.
+    Coat small = StrandCoat(1, 60.0f, 40);
+    Coat shared = StrandCoat(1, 60.0f, 200);
+    shared.FullBytes = 600u * kMiB;
+    const std::vector<Coat> coats{ small, shared, StrandCoat(2, 300.0f, 100) };
+    u64 tick = 1u;
+    const Result over = Hold(demotions, kBudget + 40u * kMiB, coats, tick, GroomCacheDemotions::kSustainFrames);
+    EXPECT_EQ(over.Demoted, 1u) << "one coat covers a 40 MiB overage";
+    EXPECT_TRUE(demotions.IsDemoted(1));
+    EXPECT_FALSE(demotions.IsDemoted(2));
+
+    // Past the hold, with 400 MiB in use: its share (240 MiB) would fit with
+    // room, but rebuilding costs 640 MiB plus the spare, which does not.
+    const std::vector<Coat> cards{ CardCoat(1, 60.0f, 5) };
+    tick += GroomCacheDemotions::kMinHoldFrames;
+    EXPECT_EQ(demotions.Update(400u * kMiB, kBudget, cards, tick++).Released, 0u)
+        << "released at its share, not at what rebuilding its entries costs";
+    EXPECT_EQ(demotions.Update(300u * kMiB, kBudget, cards, tick++).Released, 1u);
 }
 
 // NO THRASHING: a demotion holds kMinHoldFrames, comes back one coat a frame,
