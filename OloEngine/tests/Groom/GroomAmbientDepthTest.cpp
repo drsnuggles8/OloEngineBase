@@ -580,6 +580,31 @@ TEST(GroomAmbientDepth, ACardLevelOfAGroomWithNoneCookedCarriesNoneAndSaysSo)
     EXPECT_TRUE(level.PointAmbientDepth.IsEmpty());
     ASSERT_TRUE(GroomLodBuilder::AttachLodLevels(*groom, { level }, reason)) << reason;
 
+    // The base and its levels are cooked together or not at all: baking the
+    // base under a level that has none is refused, by name, and changes nothing
+    // -- strands on the cooked depth beside cards on the march is the mismatch
+    // the depth exists to remove.
+    reason.clear();
+    EXPECT_FALSE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason));
+    EXPECT_NE(reason.find("before building its levels"), std::string::npos) << reason;
+    EXPECT_TRUE(groom->GetPointAmbientDepth().IsEmpty());
+    // And the other way round: a level cooked from a baked base does not
+    // attach to a groom whose base has none.
+    {
+        Ref<GroomAsset> baked = MakeLawn(lawn, reason);
+        ASSERT_TRUE(baked) << reason;
+        ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*baked, TestBake(), reason)) << reason;
+        GroomLodLevel pooled;
+        ASSERT_TRUE(GroomLodBuilder::BuildCardLevel(*baked, cards, pooled, reason)) << reason;
+        ASSERT_FALSE(pooled.PointAmbientDepth.IsEmpty());
+        Ref<GroomAsset> unbaked = MakeLawn(lawn, reason);
+        ASSERT_TRUE(unbaked) << reason;
+        reason.clear();
+        EXPECT_FALSE(GroomLodBuilder::AttachLodLevels(*unbaked, { pooled }, reason));
+        EXPECT_NE(reason.find("ambient depth"), std::string::npos) << reason;
+        EXPECT_TRUE(unbaked->GetLodLevels().empty());
+    }
+
     // A level cooked at some points and not at others is refused by name.
     GroomLodLevel partial = level;
     partial.PointAmbientDepth.SetNumZeroed(static_cast<i32>(partial.Points.size()));

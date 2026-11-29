@@ -571,6 +571,19 @@ namespace OloEngine
                     outReason = std::format("LOD level {}: {}", i, levelReason);
                     return false;
                 }
+                // The base and its levels are cooked together or not at all
+                // (#1815). A level with no ambient depth under a base that has
+                // one would hand the strands their cooked sky at range and the
+                // cards the march's: the mismatch the depth exists to remove,
+                // and with nothing in any log.
+                if (m_LodLevels[i].PointAmbientDepth.IsEmpty() != m_PointAmbientDepth.IsEmpty())
+                {
+                    outReason = std::format("LOD level {} {} a cooked ambient depth and the base groom {}; bake the "
+                                            "base (GroomLodBuilder::BakeAmbientDepth) before building its levels",
+                                            i, m_LodLevels[i].PointAmbientDepth.IsEmpty() ? "lacks" : "carries",
+                                            m_PointAmbientDepth.IsEmpty() ? "has none" : "has one");
+                    return false;
+                }
                 const auto slot = static_cast<sizet>(m_LodLevels[i].Representation);
                 if (seen[slot])
                 {

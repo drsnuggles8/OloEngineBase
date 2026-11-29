@@ -1221,9 +1221,20 @@ namespace OloEngine::Tests
             out.Grown = GrowFoxCoat(tris, m_Texture, recipe);
             ASSERT_TRUE(out.Grown.Groom);
 
-            // The cooked card level (#1252), through the real builder, cooked
-            // for the hand-over the live scene authors.
+            // The cooked ambient depth (#1815), then the cooked card level
+            // (#1252) whose points take their members' depth: the real cook, in
+            // its order, cooked for the hand-over the live scene authors.
             {
+                GroomAmbientDepth::BakeStats ambientStats;
+                std::string ambientReason;
+                ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*out.Grown.Groom, GroomAmbientDepth::BakeSettings{},
+                                                              ambientReason, &ambientStats))
+                    << ambientReason;
+                std::printf("[fox] %s: ambient depth cooked for %u points (body under %u of %u root patches, %u points "
+                            "inside it; mean tau %.3f)\n",
+                            out.Name.c_str(), ambientStats.Points, ambientStats.SkinPatches, ambientStats.RootPatches,
+                            ambientStats.PointsInsideBody, ambientStats.MeanTau);
+
                 GroomCardSettings cardSettings;
                 cardSettings.CellSize = 0.010f;
                 cardSettings.PointsPerCard = 6;

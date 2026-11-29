@@ -186,9 +186,9 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     **The code rides in `GroomStrandVertex::Coords.y`**, which was a copy of `Side` that no shader
     read: the vertex is sixteen floats on the Vulkan pull path and has no spare lane. The vertex stage
     unpacks it and only the decoded pair interpolates. Zero means "not cooked" and closes the gate, so
-    a groom built in memory without `GroomLodBuilder::BakeAmbientDepth` shades as before; the bake
-    goes BEFORE `BuildCardLevel`, and `GroomCardBuildStats::AmbientDepthPooled` says whether a level
-    got one.
+    a groom built in memory without `GroomLodBuilder::BakeAmbientDepth` shades as before. The bake
+    goes BEFORE `BuildCardLevel`: `GroomAsset::Validate` holds the base and its levels to one answer,
+    so a level built first cannot be attached to a baked base, nor a base baked under it.
 
     **What it does not know.** The cook sees the asset: each group's coat density, width and length,
     but not an entity's `GroomCoatComponent` jitter, not the pose and not the simulation. The shader

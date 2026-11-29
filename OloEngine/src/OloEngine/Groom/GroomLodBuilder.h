@@ -289,11 +289,12 @@ namespace OloEngine
         /// reason and leaves the groom UNCHANGED on failure.
         ///
         /// CALL IT BEFORE BuildCardLevel, on the canonicalised groom: a card's
-        /// ambient depth is its members', so a level built first carries none
-        /// and its coat keeps the volume march at card range. A level already
-        /// attached is not re-pooled here; BuildCardLevel says in its stats
-        /// whether it had a base depth to pool (GroomCardBuildStats::
-        /// AmbientDepthPooled), and the importer warns when it had not.
+        /// ambient depth is its members', so a level built first carries none.
+        /// A groom that already has levels attached is REFUSED (GroomAsset::
+        /// Validate holds the base and its levels to one answer), rather than
+        /// left with strands that take the cooked depth at range beside cards
+        /// that do not. BuildCardLevel says in its stats whether it had a base
+        /// depth to pool (GroomCardBuildStats::AmbientDepthPooled).
         [[nodiscard]] static bool BakeAmbientDepth(GroomAsset& groom, const GroomAmbientDepth::BakeSettings& settings,
                                                    std::string& outReason,
                                                    GroomAmbientDepth::BakeStats* outStats = nullptr);
