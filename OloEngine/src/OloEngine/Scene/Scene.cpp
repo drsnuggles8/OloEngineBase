@@ -17109,14 +17109,20 @@ namespace OloEngine
                         }
                     }
 
-                    // Optional normal / RMA textures. Only meaningful in the matching mode;
-                    // otherwise pass 0 and the dispatcher will skip the bind.
-                    RHI::ResourceHandle normalTextureID = (decal.m_Mode == DecalMode::Normal && decal.m_NormalTexture)
-                                                              ? decal.m_NormalTexture->GetRHIHandle()
-                                                              : RHI::NullResource;
-                    RHI::ResourceHandle rmaTextureID = (decal.m_Mode == DecalMode::RMA && decal.m_RMATexture)
-                                                           ? decal.m_RMATexture->GetRHIHandle()
-                                                           : RHI::NullResource;
+                    // Normal / RMA textures, only in the matching mode (otherwise 0
+                    // and the dispatcher skips the bind). A decal of that mode with no
+                    // map still samples the slot, so it gets a neutral one: a flat
+                    // normal, or white so the colour carries roughness, metallic and
+                    // AO as it carries an untextured albedo decal's tint. Left
+                    // unbound, the slot read zero or an earlier pass's texture.
+                    const auto handleOf = [](const Ref<Texture2D>& texture)
+                    { return texture ? texture->GetRHIHandle() : RHI::NullResource; };
+                    RHI::ResourceHandle normalTextureID = RHI::NullResource;
+                    if (decal.m_Mode == DecalMode::Normal)
+                        normalTextureID = handleOf(decal.m_NormalTexture ? decal.m_NormalTexture : Renderer3D::GetFlatNormalTexture());
+                    RHI::ResourceHandle rmaTextureID = RHI::NullResource;
+                    if (decal.m_Mode == DecalMode::RMA)
+                        rmaTextureID = handleOf(decal.m_RMATexture ? decal.m_RMATexture : Renderer3D::GetWhiteTexture());
 
                     glm::vec4 decalParams = glm::vec4(
                         decal.m_FadeDistance, decal.m_NormalAngleThreshold, 0.0f, 0.0f);

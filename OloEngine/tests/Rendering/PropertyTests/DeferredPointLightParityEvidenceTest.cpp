@@ -642,6 +642,73 @@ namespace OloEngine::Tests
                               << " degrees: Decal_GBuffer_Normal must store what OctDecodeGB reads";
     }
 
+    // A decal with no map of its mode still draws, so it must sample a defined
+    // texture: a flat normal for Normal mode, white for RMA mode (the decal's
+    // colour then carries roughness, metallic and AO, as it carries the tint
+    // of an untextured albedo decal). With nothing bound, the slot read zero
+    // (a normal pointing into the floor, roughness 0) or whatever an earlier
+    // pass left there.
+    TEST_F(DeferredNormalDecalTest, ADecalWithNoMapOfItsModeWritesTheNeutralValue)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ScopedMockTime mockTime(kCaptureTime);
+        SetPose(kFront);
+        UsePath(RenderingPath::Deferred);
+
+        const Normals plain = CaptureNormals();
+        ASSERT_FALSE(HasFatalFailure());
+
+        // One at a time, each over the floor patch the flat-map test covers.
+        Entity normalDecal = AddNormalDecal("Map-less normal decal", 128, 128, 255);
+        normalDecal.GetComponent<DecalComponent>().m_NormalTexture = nullptr;
+        const Normals normalDecaled = CaptureNormals();
+        ASSERT_FALSE(HasFatalFailure());
+        GetScene().DestroyEntity(normalDecal);
+
+        Entity rmaDecal = AddNormalDecal("Map-less RMA decal", 128, 128, 255);
+        auto& rma = rmaDecal.GetComponent<DecalComponent>();
+        rma.m_Mode = DecalMode::RMA;
+        rma.m_NormalTexture = nullptr;
+        rma.m_Color = { 0.375f, 0.0f, 0.75f, 1.0f };
+        const Normals rmaDecaled = CaptureNormals();
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_EQ(normalDecaled.Rgba.size(), plain.Rgba.size());
+        ASSERT_EQ(rmaDecaled.Rgba.size(), plain.Rgba.size());
+
+        u64 turned = 0;
+        f32 worstDegrees = 0.0f;
+        u64 rmaPixels = 0;
+        u64 rmaWrong = 0;
+        f32 worstRoughness = 0.375f;
+        for (sizet pixel = 0; pixel * 4u + 3u < plain.Rgba.size(); ++pixel)
+        {
+            const f32 degrees = Degrees(Decode(plain, pixel), Decode(normalDecaled, pixel));
+            turned += degrees > kBoundDegrees ? 1u : 0u;
+            worstDegrees = std::max(worstDegrees, degrees);
+            const f32 roughnessBefore = plain.Rgba[pixel * 4u + 2u];
+            const f32 roughnessAfter = rmaDecaled.Rgba[pixel * 4u + 2u];
+            if (std::abs(roughnessAfter - roughnessBefore) > 1.0e-3f)
+            {
+                ++rmaPixels;
+                if (std::abs(roughnessAfter - 0.375f) > 0.01f)
+                {
+                    ++rmaWrong;
+                    if (std::abs(roughnessAfter - 0.375f) > std::abs(worstRoughness - 0.375f))
+                        worstRoughness = roughnessAfter;
+                }
+            }
+        }
+        std::printf("[decal] map-less decals: normal turned %llu px past %.0f degrees (worst %.3f); "
+                    "RMA changed %llu px, %llu not at the decal's roughness 0.375 (worst %.3f)\n",
+                    static_cast<unsigned long long>(turned), kBoundDegrees, worstDegrees,
+                    static_cast<unsigned long long>(rmaPixels), static_cast<unsigned long long>(rmaWrong), worstRoughness);
+        EXPECT_EQ(turned, 0u) << "a normal decal with no normal map turned the floor's normal by up to " << worstDegrees
+                              << " degrees: the unbound TEX_USER_1 slot was sampled";
+        EXPECT_GT(rmaPixels, 2000u) << "the RMA decal must reach the G-Buffer, or this test checks nothing";
+        EXPECT_EQ(rmaWrong, 0u) << "an RMA decal with no RMA map wrote roughness " << worstRoughness
+                                << " instead of its colour's 0.375: the unbound TEX_USER_2 slot was sampled";
+    }
+
     // The decal's tangent frame is its own: a map that tilts toward +U tilts
     // the floor's normal toward the decal's local +X (world +X here), from any
     // camera. A frame built from the screen's x axis turned the bump with the

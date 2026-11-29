@@ -2094,6 +2094,10 @@ namespace OloEngine
         {
             return s_Data.WhiteTexture;
         }
+        static Ref<Texture2D> GetFlatNormalTexture()
+        {
+            return s_Data.FlatNormalTexture;
+        }
         static Ref<UniformBuffer> GetDecalUBO()
         {
             return CommandDispatch::ResolveRecordingUpload(ShaderBindingLayout::UBO_DECAL, s_Data.DecalUBO);
@@ -3656,7 +3660,8 @@ namespace OloEngine
             Ref<Shader> DecalGBufferRMAShader;
             Ref<Shader> DecalGBufferEmissiveShader;
             Ref<Mesh> DecalCubeMesh;
-            Ref<Texture2D> WhiteTexture; // 1x1 fallback for untextured decals
+            Ref<Texture2D> WhiteTexture;      // 1x1 fallback for untextured decals (albedo, RMA)
+            Ref<Texture2D> FlatNormalTexture; // 1x1 tangent-space (0,0,1) for a Normal decal with no map
 
             // The scene's render settings (snow, skin, fog, wind, weather) are
             // its publication and live in RendererSceneState (#1689). The
