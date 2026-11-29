@@ -274,7 +274,7 @@ namespace OloEngine::Tests
             addMesh("RedCube", { -2.6f, 0.0f, -1.2f }, glm::vec3(1.0f), { 0.85f, 0.05f, 0.04f });
             addMesh("BlueCube", { 2.4f, 0.0f, 1.3f }, glm::vec3(1.0f), { 0.04f, 0.10f, 0.90f });
 
-            if (DrawsVirtualGeometry() || GetParam().Path != RenderingPath::Deferred)
+            if (DrawsVirtualGeometry())
             {
                 // Front-left, clear of both cubes and the pool. Dense enough
                 // (20,480 triangles) that a 1 px and a 2 px error threshold cut
@@ -403,9 +403,10 @@ namespace OloEngine::Tests
         }
 
         // Virtual geometry draws only on Deferred (Scene's VirtualMeshComponent
-        // loop never runs off it), so only those cells measure the sphere. The
-        // ReSTIR PT cell leaves it out: PT stands down while the GPU scene's
-        // geometry coverage is incomplete, and a virtual mesh is not in it.
+        // loop never runs off it), so only those cells carry and measure the
+        // sphere: elsewhere it would only mark the GPU scene's coverage
+        // incomplete. The ReSTIR PT cell leaves it out too: PT stands down while
+        // that coverage is incomplete.
         [[nodiscard]] static bool DrawsVirtualGeometry()
         {
             return GetParam().Path == RenderingPath::Deferred && !GetParam().ReSTIRPT;
@@ -508,10 +509,6 @@ namespace OloEngine::Tests
         if (DrawsVirtualGeometry())
         {
             ASSERT_GE(nativeGreen.Count, kPixelFloor) << "native virtual sphere";
-        }
-        else
-        {
-            EXPECT_EQ(nativeGreen.Count, 0u) << "a virtual mesh drew off Deferred";
         }
 
         for (const f32 s : { 0.75f, 0.5f })
