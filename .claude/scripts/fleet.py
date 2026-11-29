@@ -41,6 +41,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import ntpath
 import os
 import re
 import shutil
@@ -496,6 +497,11 @@ def run_json(args: list[str], cwd: str | None = None) -> object:
 
 
 def norm(path: str) -> str:
+    """A path key that matches `git worktree list` against `claude agents --json` cwds. A drive
+    path (`c:\\repos\\X` from claude, `C:/repos/X` from git) is folded the Windows way on every
+    host, so the recorded fixtures match on Linux CI too; os.path.normcase there is a no-op."""
+    if re.match(r"^[A-Za-z]:[\\/]", path):
+        return ntpath.normcase(ntpath.normpath(path))
     return os.path.normcase(os.path.normpath(path))
 
 

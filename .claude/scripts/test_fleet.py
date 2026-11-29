@@ -335,6 +335,11 @@ class SessionStateTest(unittest.TestCase):
         self.assertEqual(fleet.session_status(interactive), "blocked", "an interactive prompt has no state key")
         self.assertEqual(fleet.session_record(background)["waiting_for"], "input needed")
 
+    def test_cwd_keys_match_across_hosts(self):
+        # claude writes `c:\\repos\\X` or `C:\\repos\\X`, git writes `C:/repos/X`; Linux CI must agree.
+        self.assertEqual(fleet.norm("c:\\repos\\OloEngine-x"), fleet.norm("C:/repos/OloEngine-x"))
+        self.assertEqual(fleet.norm("C:\\repos\\OloEngine-x\\"), fleet.norm("C:/repos/OloEngine-x"))
+
     def test_working_and_interactive(self):
         self.assertEqual(fleet.session_status(self.rows["foliage-cost-hybrid-tlas-gl-1870-1840"]), "busy")
         self.assertEqual(fleet.session_status(self.rows["oloengine-strand-cache-coat-budget-1660-fe"]), "busy")
@@ -420,7 +425,7 @@ class DegradedStatusTest(unittest.TestCase):
               mock.patch.object(fleet, "common_dir", Path),
               mock.patch.object(fleet, "builds_running", lambda cdir: 0),
               mock.patch.object(fleet, "lock_status", lambda cdir: ({"slots": [], "queue": []}, None)),
-              mock.patch("sys.stdout", out)):
+              mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO())):
             fleet.cmd_status(args, "C:/repos/Base", "o/r")
         return json.loads(out.getvalue())
 
