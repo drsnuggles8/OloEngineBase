@@ -618,4 +618,26 @@ namespace OloEngine
         result.Occluded = occluded;
         return result;
     }
+
+    // The radiance a hit shades with, given the probe's radiance along a unit
+    // direction: for an inpainted hidden hit the weighted blend of its ring
+    // candidates (#1834), otherwise the radiance along RadianceDirection. GLSL
+    // twin: the radiance oloProbeRaymarch returns.
+    template<typename RadianceFn>
+    [[nodiscard]] auto ProbeHitRadiance(const ProbeRaymarchResult& hit, RadianceFn&& radiance)
+    {
+        using Radiance = std::decay_t<decltype(radiance(hit.RadianceDirection))>;
+        if (hit.InpaintCount == 0u)
+        {
+            return Radiance(radiance(hit.RadianceDirection));
+        }
+        Radiance sum{};
+        f32 weightSum = 0.0f;
+        for (u32 i = 0; i < hit.InpaintCount; ++i)
+        {
+            sum += radiance(hit.InpaintDirections[i]) * hit.InpaintWeights[i];
+            weightSum += hit.InpaintWeights[i];
+        }
+        return Radiance(sum / weightSum);
+    }
 } // namespace OloEngine

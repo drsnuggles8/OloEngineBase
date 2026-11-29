@@ -378,6 +378,25 @@ namespace OloEngine
         {
             return ParseGlslDefine(src, name);
         };
+
+        // The hidden-hit blend (#1834) is a loop shape, not a constant: every
+        // ring runs (no early exit on a match), and the radiance is the weight
+        // sum's blend. Counted, so a partial revert to the first match fails.
+        auto const occurrences = [&src](std::string_view needle)
+        {
+            sizet count = 0;
+            for (sizet at = src.find(needle); at != std::string::npos; at = src.find(needle, at + needle.size()))
+            {
+                ++count;
+            }
+            return count;
+        };
+        EXPECT_EQ(occurrences("for (int ring = 0; ring < OLO_PROBE_INPAINT_RING_COUNT; ++ring)"), 1u);
+        EXPECT_EQ(occurrences("OLO_PROBE_INPAINT_RING_COUNT &&"), 0u) << "the ring loop stops early again";
+        EXPECT_EQ(occurrences("max(1.0 - abs(candidateFront - hitRadius) / tolerance, 0.0)"), 1u)
+            << "the GLSL weight no longer mirrors ProbeInpaintWeight";
+        EXPECT_EQ(occurrences("blended += weight * textureLod(u_ProbeRadianceArray, vec4(candidate, layer), radianceLod).rgb;"), 1u);
+        EXPECT_EQ(occurrences("radiance = blended / weightSum;"), 1u);
         // A loop count must be a whole number, not just truncate to one.
         auto const defineCount = [&defineValue](std::string_view name) -> u32
         {
@@ -719,7 +738,7 @@ namespace OloEngine
         EXPECT_FLOAT_EQ(s.Behind, 7.0f);
     }
 
-    // ---- A hidden hit blends its ring's matches (issue #1834) ----
+    // ---- A hidden hit blends every ring's matches (issue #1834) ----
 
     TEST(ReflectionProbeRaymarch, InpaintWeightFallsLinearlyToZeroAtTheTolerance)
     {
@@ -730,7 +749,7 @@ namespace OloEngine
         EXPECT_FLOAT_EQ(ProbeInpaintWeight(0.0f, 0.0f), 0.0f);
     }
 
-    TEST(ReflectionProbeRaymarch, AHiddenHitBlendsItsRingSoNeighbouringRaysDoNotFlipSurfaces)
+    TEST(ReflectionProbeRaymarch, AHiddenHitBlendsEveryRingSoNeighbouringRaysDoNotFlipSurfaces)
     {
         // An occluder 4 m out along -Z (0.05 rad wide, the wall 10 m behind
         // it) in a room whose wall is 10 m away and whose floor, below
@@ -766,14 +785,8 @@ namespace OloEngine
             ASSERT_TRUE(result.Occluded) << "slope " << slope;
             ASSERT_GT(result.InpaintCount, 0u) << "slope " << slope;
 
-            f32 weightSum = 0.0f;
-            f32 blend = 0.0f;
-            for (u32 i = 0; i < result.InpaintCount; ++i)
-            {
-                weightSum += result.InpaintWeights[i];
-                blend += result.InpaintWeights[i] * isWall(result.InpaintDirections[i]);
-            }
-            blend /= weightSum;
+            // What the shader shades with, and what the first match took.
+            f32 const blend = ProbeHitRadiance(result, isWall);
             f32 const first = isWall(result.InpaintDirections[0]);
             if (previousBlend >= 0.0f)
             {
