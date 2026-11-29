@@ -377,6 +377,7 @@ namespace OloEngine::Tests
         }
 
         constexpr std::string_view kPoisonHook = "FramePredecessorPoison";
+        constexpr std::string_view kCensusHook = "FramePredecessorPoison.census";
     } // namespace
 
     class FramePredecessorPoison : public FrameBindingKnockout
@@ -506,9 +507,53 @@ namespace OloEngine::Tests
         ASSERT_FALSE(ShaderBindingLayout::IsPassScopedUBOBinding(kFramePublished[0]));
         PoisonAfterEveryPass(kFramePublished);
         ASSERT_FALSE(HasFatalFailure());
+
+        // Which passes the refusals landed in (issue #1836). The poison hook
+        // runs first after each pass, this one second, so a pass is charged
+        // with the refused reads it made itself. On a miss, a lit pass absent
+        // from this list says the poison never reached its read.
+        std::vector<std::pair<std::string, u64>> refusedByPass;
+        u64 censusCount = BindingContract::ViolationCount();
+        RenderGraph* graph = ActiveGraph();
+        ASSERT_NE(graph, nullptr);
+        graph->AddPostPassHook(kCensusHook, [&refusedByPass, &censusCount](std::string_view pass, RenderGraph&)
+                               {
+            const u64 now = BindingContract::ViolationCount();
+            if (now > censusCount)
+            {
+                const auto it = std::find_if(refusedByPass.begin(), refusedByPass.end(), [pass](const auto& entry)
+                                             { return entry.first == pass; });
+                if (it != refusedByPass.end())
+                    it->second += now - censusCount;
+                else
+                    refusedByPass.emplace_back(std::string(pass), now - censusCount);
+            }
+            censusCount = now; });
+        struct RemoveCensus
+        {
+            RenderGraph* Graph;
+            ~RemoveCensus()
+            {
+                Graph->RemovePostPassHook(kCensusHook);
+            }
+        } removeCensus{ graph };
+
         std::vector<u8> poisoned;
         Capture(poisoned);
         ASSERT_FALSE(HasFatalFailure());
+        const auto printCensus = [&]()
+        {
+            std::string census;
+            for (const auto& [pass, count] : refusedByPass)
+                census += " " + pass + "=" + std::to_string(count);
+            std::printf("[#1836] %s refused reads by pass:%s\n", path, census.empty() ? " none" : census.c_str());
+        };
+        static bool s_PrintedCensus[3] = {};
+        if (const auto slot = static_cast<sizet>(GetParam()); slot < 3 && !s_PrintedCensus[slot])
+        {
+            s_PrintedCensus[slot] = true;
+            printCensus();
+        }
 
         StateMachine::Coverage::RecordComparison("wrong-layout-occupant");
         const u64 refused = BindingContract::ViolationCount() - refusedBefore;
@@ -521,6 +566,7 @@ namespace OloEngine::Tests
                                << ", a buffer of another layout sat on a frame-published binding and no read of it was refused";
         if (diff.Changed == 0)
         {
+            printCensus();
             // Which capture is stale: the same image read again with no new
             // frame, then one more capture with the poison still bound.
             std::vector<u8> reread;
@@ -533,9 +579,20 @@ namespace OloEngine::Tests
                         path, reReadOk ? "ok" : "failed", static_cast<unsigned long long>(Compare(reference, reread).Changed),
                         static_cast<unsigned long long>(refusedAgain),
                         static_cast<unsigned long long>(Compare(reference, again).Changed));
+            // And a clean capture, poison removed: if it differs from the
+            // reference, the REFERENCE was the stale frame (lit late), and the
+            // poisoned frames matched it by both being unlit.
+            graph->RemovePostPassHook(kPoisonHook);
+            m_Poison.clear();
+            std::vector<u8> clean;
+            Capture(clean);
+            std::printf("[#1836] %s miss: clean capture %llu px vs reference, %llu px vs poisoned\n", path,
+                        static_cast<unsigned long long>(Compare(reference, clean).Changed),
+                        static_cast<unsigned long long>(Compare(poisoned, clean).Changed));
             WriteFailureEvidence(std::string("FramePredecessorPoison_") + path + "_LightList_Reference", reference);
             WriteFailureEvidence(std::string("FramePredecessorPoison_") + path + "_LightList_Poisoned", poisoned);
             WriteFailureEvidence(std::string("FramePredecessorPoison_") + path + "_LightList_NextCapture", again);
+            WriteFailureEvidence(std::string("FramePredecessorPoison_") + path + "_LightList_Clean", clean);
         }
         EXPECT_GT(diff.Changed, 0u)
             << "on " << path << ", the frame did not change although its light list was replaced: this control would "
