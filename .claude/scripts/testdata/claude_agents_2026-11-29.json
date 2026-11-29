@@ -1,0 +1,69 @@
+[
+  {
+    "pid": 74292,
+    "cwd": "c:\\repos\\OloEngine-pso-pass-declarations-skip-draw-1669-1651",
+    "kind": "interactive",
+    "startedAt": 1795856614618,
+    "sessionId": "f261adfd-d7fd-44d3-b1b0-868cea998cfe",
+    "name": "oloengine-pso-pass-declarations-skip-dra-49",
+    "status": "idle"
+  },
+  {
+    "pid": 8020,
+    "cwd": "c:\\repos\\OloEngineBaseBase",
+    "kind": "interactive",
+    "startedAt": 1795865106734,
+    "sessionId": "904864e0-a0e4-4d17-acd5-8a39e577662b",
+    "name": "oloenginebasebase-09",
+    "status": "idle"
+  },
+  {
+    "pid": 34820,
+    "cwd": "c:\\repos\\OloEngine-strand-cache-coat-budget-1660",
+    "kind": "interactive",
+    "startedAt": 1795888033281,
+    "sessionId": "5592f172-5b75-40bb-9e01-e0bb3f1d7530",
+    "name": "oloengine-strand-cache-coat-budget-1660-fe",
+    "status": "busy"
+  },
+  {
+    "id": "6401246d",
+    "cwd": "C:\\repos\\OloEngine-render-scale-probe-followups-1822-1823-1834",
+    "kind": "background",
+    "startedAt": 1795891511499,
+    "sessionId": "6401246d-41fc-4815-abdb-0401c9525fe1",
+    "name": "render-scale-probe-followups-1822-1823-1834",
+    "state": "blocked"
+  },
+  {
+    "pid": 55284,
+    "id": "caec1407",
+    "cwd": "C:\\repos\\OloEngine-foliage-cost-hybrid-tlas-gl-1870-1840",
+    "kind": "background",
+    "startedAt": 1795891578446,
+    "sessionId": "caec1407-71c7-47ff-8309-44a3ad7edc51",
+    "name": "foliage-cost-hybrid-tlas-gl-1870-1840",
+    "status": "busy",
+    "state": "working"
+  },
+  {
+    "pid": 28400,
+    "cwd": "c:\\repos\\OloEngineBaseBase",
+    "kind": "interactive",
+    "startedAt": 1795895575543,
+    "sessionId": "fb487096-b889-4587-975c-e191c7ab273a",
+    "name": "orchestrator",
+    "status": "busy"
+  },
+  {
+    "pid": 41120,
+    "id": "5c1d7e20",
+    "cwd": "C:\\repos\\OloEngine-groom-short-coat-ambient-depth-1815",
+    "kind": "background",
+    "startedAt": 1795800000000,
+    "sessionId": "5c1d7e20-0000-4000-8000-000000000000",
+    "name": "groom-short-coat-ambient-depth-1815",
+    "status": "idle",
+    "state": "blocked"
+  }
+]
