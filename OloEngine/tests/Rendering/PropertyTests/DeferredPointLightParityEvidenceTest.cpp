@@ -15,6 +15,7 @@
 //     octahedral pair toward zero, and the pixel sits where the red light and
 //     the view both graze (N.L 0.0006, N.V 0.0035), so 0.02 degrees was half the
 //     light. include/GBufferNormalEncode.glsl now rounds to the nearest half;
+//   * a flat normal-map decal leaves the G-Buffer normal under it alone;
 //   * the ATTRIBUTION: with GTAO on, Forward darkens the point light and
 //     Deferred does not — the declared approximation #1452, which is what the
 //     live measurement in #1457 was seeing. Nothing else differs.
@@ -26,7 +27,7 @@
 //
 // Every capture writes DeferredPointLightParity_<Backend>_<Path>_<Case>.png and
 // a Forward-vs-path |delta| x 8 heatmap under OloEditor/assets/tests/visual/.
-// The DDGITest case also runs in the --olo-rhi=vulkan process; the
+// The DDGITest and decal cases also run in the --olo-rhi=vulkan process; the
 // other fixtures need a GL 4.6 context and skip without one.
 // =============================================================================
 
@@ -41,6 +42,7 @@
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -517,6 +519,102 @@ namespace OloEngine::Tests
             << "with the point light on, Forward and Deferred differ on " << litDiff.OverTolerance
             << " pixels (" << litDiff.BBrighter << " brighter on Deferred): screen-space AO is reaching the direct "
             << "light on one path again (#1452).";
+    }
+
+    // A normal-map decal writes G-Buffer RT1, which every reader decodes as a
+    // WORLD-space octahedral pair in [-1, 1] (OctDecodeGB). Decal_GBuffer_Normal
+    // wrote a VIEW-space pair remapped to [0, 1], so the lighting pass read a
+    // normal in the wrong space and range wherever a normal decal landed (found
+    // on #1874): a flat decal turned the floor's normal by up to 39 degrees.
+    // Oracle: the same RT1 without the decal. A flat normal map (128, 128, 255)
+    // must leave the floor's normal where it was, give or take the 0.3 degrees
+    // that 128/255 is off 0.5 and the decal's own surface normal, which it
+    // rebuilds from screen-space derivatives of a depth-reconstructed position:
+    // that is noisy to about a degree where the floor recedes (measured worst
+    // 1.13 degrees). The bound of 3 degrees keeps the defect 13x past it.
+    // The decal case runs in both processes: the shader fix is the same on
+    // OpenGL and on Vulkan, and RT1 is read back by RHI handle.
+    class DeferredNormalDecalTest : public DeferredPointLightParityTest
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+    };
+
+    TEST_F(DeferredNormalDecalTest, AFlatNormalDecalLeavesTheDeferredNormalOfTheSurfaceUnderIt)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ScopedMockTime mockTime(kCaptureTime);
+        SetPose(kFront);
+        UsePath(RenderingPath::Deferred);
+
+        const auto captureNormals = [this](std::vector<f32>& out, u32& width, u32& height)
+        {
+            RunFrames(kFramesPerCapture);
+            auto gbuffer = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::GBufferResolved);
+            ASSERT_TRUE(gbuffer) << "no resolved G-Buffer on the Deferred path";
+            width = gbuffer->GetSpecification().Width;
+            height = gbuffer->GetSpecification().Height;
+            ReadbackRgbaFloat(gbuffer->GetColorAttachmentHandle(1), width, height, out);
+        };
+        std::vector<f32> plain;
+        u32 width = 0, height = 0;
+        captureNormals(plain, width, height);
+        ASSERT_FALSE(HasFatalFailure());
+
+        TextureSpecification spec;
+        spec.Width = 1;
+        spec.Height = 1;
+        spec.Format = ImageFormat::RGBA8;
+        spec.SRGB = false;
+        spec.GenerateMips = false;
+        Ref<Texture2D> flat = Texture2D::Create(spec);
+        ASSERT_TRUE(flat);
+        u8 flatTexel[4] = { 128, 128, 255, 255 };
+        flat->SetData(flatTexel, 4);
+        Entity decal = GetScene().CreateEntity("Flat normal decal");
+        decal.GetComponent<TransformComponent>().Translation = { 0.5f, 0.0f, 1.5f };
+        auto& dc = decal.AddComponent<DecalComponent>();
+        dc.m_Mode = DecalMode::Normal;
+        dc.m_NormalTexture = flat;
+        dc.m_Size = { 2.0f, 1.0f, 2.0f };
+        dc.m_FadeDistance = 0.05f;
+
+        std::vector<f32> decaled;
+        u32 decaledWidth = 0, decaledHeight = 0;
+        captureNormals(decaled, decaledWidth, decaledHeight);
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_EQ(decaledWidth, width);
+        ASSERT_EQ(decaledHeight, height);
+
+        const auto decode = [](f32 x, f32 y)
+        {
+            glm::vec3 n(x, y, 1.0f - std::abs(x) - std::abs(y));
+            if (n.z < 0.0f)
+                n = glm::vec3((1.0f - std::abs(n.y)) * (n.x >= 0.0f ? 1.0f : -1.0f), (1.0f - std::abs(n.x)) * (n.y >= 0.0f ? 1.0f : -1.0f), n.z);
+            return glm::normalize(n);
+        };
+        u64 touched = 0;
+        constexpr f32 kBoundDegrees = 3.0f;
+        u64 turned = 0;
+        f32 worstDegrees = 0.0f;
+        for (sizet i = 0; i + 3 < plain.size(); i += 4)
+        {
+            const glm::vec3 before = decode(plain[i], plain[i + 1]);
+            const glm::vec3 after = decode(decaled[i], decaled[i + 1]);
+            const f32 degrees = glm::degrees(std::acos(std::clamp(glm::dot(before, after), -1.0f, 1.0f)));
+            touched += degrees > 0.05f ? 1u : 0u;
+            turned += degrees > kBoundDegrees ? 1u : 0u;
+            worstDegrees = std::max(worstDegrees, degrees);
+        }
+        std::printf("[decal] flat normal decal: %llu px touched, %llu turned past %.0f degrees, worst %.3f degrees\n",
+                    static_cast<unsigned long long>(touched), static_cast<unsigned long long>(turned), kBoundDegrees,
+                    worstDegrees);
+        EXPECT_GT(touched, 5000u) << "the decal must reach the G-Buffer, or this test compares two identical frames";
+        EXPECT_EQ(turned, 0u) << "a flat normal decal turned the floor's G-Buffer normal by up to " << worstDegrees
+                              << " degrees: Decal_GBuffer_Normal must store what OctDecodeGB reads";
     }
 
     // The issue's own scene: DDGITest.olo, red point light only, unshadowed,

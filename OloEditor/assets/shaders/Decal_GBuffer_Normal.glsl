@@ -1,5 +1,5 @@
 // Deferred-path normal-map decal. Writes into G-Buffer RT1 (octahedral
-// view-space normal + roughness + AO). The caller gates draw-buffers to
+// world-space normal + roughness + AO). The caller gates draw-buffers to
 // attachment 1 only and disables writes to zw via glColorMaski so the
 // underlying surface's roughness / AO are preserved.
 //
@@ -7,7 +7,8 @@
 // the only difference is the output: we sample a tangent-space normal map,
 // reconstruct a tangent frame from screen-space depth derivatives
 // (no per-vertex TBN is available from a decal proxy cube), transform
-// the tangent-space normal into view space, oct-encode, and output.
+// the tangent-space normal into world space, and encode it with the
+// G-Buffer's one encoder (include/GBufferNormalEncode.glsl).
 
 #type vertex
 #version 450 core
@@ -85,18 +86,10 @@ layout(binding = 11) uniform sampler2D u_DecalNormal;
 layout(binding = 19) uniform sampler2D u_SceneDepth;
 #endif
 
-// Oct encode to match PBR_GBuffer.glsl / DeferredLighting.glsl.
-vec2 OctWrap(vec2 v)
-{
-    return (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
-}
-
-vec2 EncodeOct(vec3 n)
-{
-    n /= (abs(n.x) + abs(n.y) + abs(n.z));
-    n.xy = (n.z >= 0.0) ? n.xy : OctWrap(n.xy);
-    return n.xy * 0.5 + 0.5;
-}
+// RT1 holds a WORLD-space octahedral pair in [-1, 1], the one every reader
+// decodes with OctDecodeGB. This shader once wrote a view-space pair remapped
+// to [0, 1], which the lighting pass read as a different normal (#1874).
+#include "include/GBufferNormalEncode.glsl"
 
 void main()
 {
@@ -135,10 +128,7 @@ void main()
         tangentNormal.y * bitangentWS +
         tangentNormal.z * surfaceNormalWS);
 
-    // Project into view space for octahedral encoding (G-Buffer stores VS normals).
-    vec3 perturbedVS = normalize((u_View * vec4(perturbedWS, 0.0)).xyz);
-
-    vec2 octEncoded = EncodeOct(perturbedVS);
+    vec2 octEncoded = octEncodeGB(perturbedWS);
 
     // Hard fade threshold: blending oct-encoded normals is mathematically
     // wrong, so discard outside the falloff region instead of blending.
