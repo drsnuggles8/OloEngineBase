@@ -366,9 +366,9 @@ namespace OloEngine
                 u64 bytes = 0;
                 for (const ResourceCharge& charge : Charges)
                 {
-                    const bool unkeyed = (charge.Key & kUnkeyed) != 0u;
+                    // An unkeyed charge is never shared: it always costs.
                     bool reusable = false;
-                    if (!unkeyed && !reusable)
+                    if ((charge.Key & kUnkeyed) == 0u)
                     {
                         if (const auto it = resources.find(charge.Key); it != resources.end())
                         {
