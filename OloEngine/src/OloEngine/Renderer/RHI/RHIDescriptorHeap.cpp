@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <limits>
+#include <utility>
 
 namespace OloEngine::RHI
 {
@@ -184,7 +185,7 @@ namespace OloEngine::RHI
         }
 
         m_TransientCursor = 0u;
-        m_FrameResetHeld = false;
+        m_FrameResetHolders = 0u;
         m_FrameResetPending = false;
         m_HeldOverflowReported = false;
         m_TransientFrame = 0u;
@@ -256,7 +257,7 @@ namespace OloEngine::RHI
         m_ViewsByResource.clear();
         m_PersistentViewCache.clear();
         m_TransientCursor = 0u;
-        m_FrameResetHeld = false;
+        m_FrameResetHolders = 0u;
         m_FrameResetPending = false;
         m_HeldOverflowReported = false;
         m_TransientFrame = 0u;
@@ -398,7 +399,7 @@ namespace OloEngine::RHI
                 // seeing, because the alternative design (grow the ring) would
                 // silently reintroduce mid-frame offset rewriting.
                 ++m_Stats.TransientOverflows;
-                if (m_FrameResetHeld && m_TransientFrames > 1u)
+                if (m_FrameResetHolders != 0u && m_TransientFrames > 1u)
                 {
                     // Not the ordinary sizing overflow: this frame's graphs
                     // share the sub-ring (HoldFrameTransientReset), so it is
@@ -656,18 +657,27 @@ namespace OloEngine::RHI
     // Frame boundary and publication
     // -------------------------------------------------------------------------
 
-    void DescriptorHeap::HoldFrameTransientReset(bool hold)
+    void DescriptorHeap::HoldFrameTransientReset(const bool hold, const FrameResetHolder holder)
     {
         bool performPending = false;
         {
             const std::lock_guard lock(m_Mutex);
-            if (hold == m_FrameResetHeld)
+            const u8 bit = std::to_underlying(holder);
+            const u8 holders = hold ? static_cast<u8>(m_FrameResetHolders | bit)
+                                    : static_cast<u8>(m_FrameResetHolders & ~bit);
+            if (holders == m_FrameResetHolders)
             {
                 return;
             }
-            m_FrameResetHeld = hold;
-            performPending = !hold && m_FrameResetPending;
-            m_FrameResetPending = false;
+            m_FrameResetHolders = holders;
+            // The reset asked for under a hold is performed when the LAST
+            // holder lets go: the renderer's frame closing inside a backend
+            // frame leaves it pending for the backend to perform.
+            performPending = holders == 0u && m_FrameResetPending;
+            if (performPending)
+            {
+                m_FrameResetPending = false;
+            }
         }
         if (performPending)
         {
@@ -687,7 +697,7 @@ namespace OloEngine::RHI
         // A hold defers the reset only where there is a ring to advance. With
         // one sub-ring nothing runs behind the CPU, and deferring would make
         // every graph of the frame share one ring's slots for no reason.
-        if (m_FrameResetHeld && m_TransientFrames > 1u)
+        if (m_FrameResetHolders != 0u && m_TransientFrames > 1u)
         {
             m_FrameResetPending = true;
             return;

@@ -18,6 +18,7 @@
 #include "OloEngine/Renderer/UniformBuffer.h"
 #include "OloEngine/Renderer/VertexArray.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
+#include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
 #include "Platform/Vulkan/VulkanBufferResources.h"
 #include "Platform/Vulkan/VulkanDevice.h"
@@ -28,9 +29,9 @@
 #include "Platform/Vulkan/VulkanPipelineCache.h"
 #include "Platform/Vulkan/VulkanPipelinePrecache.h"
 #include "Platform/Vulkan/VulkanDescriptorHeapBackend.h"
-#include "Platform/Vulkan/VulkanRendererAPI.h"
 #include "Platform/Vulkan/VulkanDescriptorSlotCache.h"
 #include "Platform/Vulkan/VulkanImageLayoutTracker.h"
+#include "Platform/Vulkan/VulkanRendererAPI.h"
 #include "Platform/Vulkan/VulkanResourceHeap.h"
 #include "Platform/Vulkan/VulkanSamplerHeap.h"
 #include "Platform/Vulkan/VulkanTrackedAllocation.h"
@@ -148,7 +149,6 @@ namespace OloEngine
                            std::to_underlying(formats.at(0).colorSpace));
             return formats.at(0);
         }
-    } // namespace
 
         // An image this context destroys itself, without the deferred-reclaim
         // queue, retires its identity here. The image-info registry, the
@@ -170,6 +170,7 @@ namespace OloEngine
             VulkanImageLayoutTracker::ForgetImageEverywhere(image);
             VulkanDescriptorSlotCache::Get().ReleaseSlotsForImage(image);
         }
+    } // namespace
 
     struct VulkanContextData
     {
@@ -895,7 +896,9 @@ namespace OloEngine
         d.DisplayEncodeUBO->Bind();
         d.DisplayEncodeShader->Bind();
         // FrameTransient: the composition image is replaced on every swapchain
-        // recreation, so no descriptor is memoised onto it.
+        // recreation, so no descriptor is memoised onto it. The slot comes from
+        // THIS frame's sub-ring: the frame recorder holds the ring's reset
+        // until the recording ends (see the hold beside BeginRecording).
         context.BindTextureOrHeapOffset(0, d.CompositionHandle.Get(), RHI::HeapSlotLifetime::FrameTransient);
         const auto fullscreen = MeshPrimitives::GetFullscreenTriangle();
         fullscreen->Bind();
@@ -1936,6 +1939,28 @@ namespace OloEngine
         if (m_FrameRenderCallback)
         {
             auto& api = static_cast<VulkanRendererAPI&>(RenderCommand::GetRendererAPI());
+            // The descriptor ring advances once per RECORDED frame, when this
+            // bracket closes. The fence wait above proved slot FrameIndex's
+            // frame retired and nothing later: a render graph that advanced the
+            // ring when it finished would hand the display encode below the
+            // sub-ring of the frame submitted just before this one, and the
+            // encode's publish would write that frame's deferred poison and a
+            // new descriptor under its running commands. The heap is off
+            // unless OLO_RHI_BINDLESS turns it on, and a hold on a heap that
+            // mints nothing is inert.
+            const struct FrameTransientRingHold
+            {
+                FrameTransientRingHold()
+                {
+                    RHI::DescriptorHeap::Get().HoldFrameTransientReset(true, RHI::DescriptorHeap::FrameResetHolder::BackendFrame);
+                }
+                ~FrameTransientRingHold()
+                {
+                    RHI::DescriptorHeap::Get().HoldFrameTransientReset(false, RHI::DescriptorHeap::FrameResetHolder::BackendFrame);
+                }
+                FrameTransientRingHold(const FrameTransientRingHold&) = delete;
+                FrameTransientRingHold& operator=(const FrameTransientRingHold&) = delete;
+            } frameTransientRingHold;
             frame.QueryCompletion = api.BeginRecording(frame.Cmd);
             // Publish the acquired image as this recording's DEFAULT
             // framebuffer: FinalRenderPass's BindDefaultFramebuffer (GL's

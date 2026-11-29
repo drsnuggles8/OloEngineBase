@@ -549,7 +549,18 @@ namespace OloEngine::RHI
         // hand the next frame a sub-ring the previous frame's commands still
         // index. While held, a reset is remembered instead of performed and the
         // views minted so far stay live; releasing the hold performs one reset
-        // for all of them. Holds do not nest.
+        // for all of them. A holder's holds do not nest.
+        //
+        // Two holders exist, and the reset waits for both. The renderer holds
+        // across a bracketed physical frame (Renderer3D::BeginFrame/EndFrame).
+        // A backend whose commands run behind the CPU holds across the whole
+        // recording of its frame, because the recording does not end with the
+        // renderer's frame: the Vulkan display encode draws after it, mints a
+        // view and publishes the heap. Advanced before that draw, the ring
+        // hands it the sub-ring of the PREVIOUS frame, which only the next
+        // frame's fence wait proves retired, and the publish writes that
+        // frame's deferred poison under its running commands. Reachable only
+        // with the heap enabled (OLO_RHI_BINDLESS) in an HDR output mode.
         //
         // What a hold costs: every graph of the frame allocates from the ONE
         // sub-ring, so the frame's views share its FrameTransientRingSlots
@@ -562,7 +573,12 @@ namespace OloEngine::RHI
         // nothing behind the CPU, so a hold defers nothing there: each graph's
         // reset is performed as it is asked for, and every view of the frame
         // has the whole ring.
-        void HoldFrameTransientReset(bool hold);
+        enum class FrameResetHolder : u8
+        {
+            RendererFrame = 1u << 0, ///< the bracketed physical frame of Renderer3D
+            BackendFrame = 1u << 1,  ///< one recorded frame of a backend that runs behind the CPU
+        };
+        void HoldFrameTransientReset(bool hold, FrameResetHolder holder = FrameResetHolder::RendererFrame);
 
         // Push dirty slots to the GPU-visible table. Cheap and idempotent when
         // nothing changed, so calling it once per frame before execution is the
@@ -735,7 +751,7 @@ namespace OloEngine::RHI
         TArray<u32> m_PersistentFreeList;
         u32 m_TransientCursor = 0u;
         u32 m_TransientFrames = 1u;          ///< sub-rings (frames in flight)
-        bool m_FrameResetHeld = false;       ///< see HoldFrameTransientReset
+        u8 m_FrameResetHolders = 0u;         ///< FrameResetHolder bits; see HoldFrameTransientReset
         bool m_FrameResetPending = false;    ///< a reset was asked for while held
         bool m_HeldOverflowReported = false; ///< one report per heap session
         u32 m_TransientFrame = 0u;           ///< the sub-ring this frame allocates from
