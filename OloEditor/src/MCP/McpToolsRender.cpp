@@ -7057,6 +7057,7 @@ namespace OloEngine::MCP
             snapshot.CoatDriftRebakesDeferred = coat.DriftRebakesDeferred;
             snapshot.CoatDriftRebakesForcedOverBudget = coat.DriftRebakesForcedOverBudget;
             snapshot.CoatMaxDeferredDriftVoxels = coat.MaxDeferredDriftVoxels;
+            snapshot.CoatDriftRebakesSettled = coat.DriftRebakesSettled;
 
             const GroomShadowCasterStats& sceneShadow = groom.SceneShadow;
             snapshot.GroomsAskedToCast = sceneShadow.GroomsAskedToCast;
@@ -9990,6 +9991,7 @@ namespace OloEngine::MCP
                                             .Prop("driftRebakesDeferred", Schema::Int().Min(0))
                                             .Prop("driftRebakesForcedOverBudget", Schema::Int().Min(0))
                                             .Prop("maxDeferredDriftVoxels", Schema::Number())
+                                            .Prop("driftRebakesSettled", Schema::Int().Min(0))
                                             .Prop("resolutionInForce", Schema::Int().Min(0))
                                             .Prop("residentBytes", Schema::Int().Min(0)))
                     .Prop("sceneShadow", Schema::Object()

@@ -138,6 +138,7 @@ namespace OloEngine::MCP::GroomBudgetStats
         u32 CoatDriftRebakesDeferred = 0;
         u32 CoatDriftRebakesForcedOverBudget = 0;
         f32 CoatMaxDeferredDriftVoxels = 0.0f;
+        u32 CoatDriftRebakesSettled = 0;
 
         // ── Scene-shadow casting (#1323, #1533 E1) ─────────────────────
         u32 GroomsAskedToCast = 0;
@@ -307,6 +308,8 @@ namespace OloEngine::MCP::GroomBudgetStats
             { "driftRebakesDeferred", snapshot.CoatDriftRebakesDeferred },
             { "driftRebakesForcedOverBudget", snapshot.CoatDriftRebakesForcedOverBudget },
             { "maxDeferredDriftVoxels", snapshot.CoatMaxDeferredDriftVoxels },
+            // A waiting coat that stopped moving bakes once to be exact again.
+            { "driftRebakesSettled", snapshot.CoatDriftRebakesSettled },
         };
 
         // What the coats cast into the scene's shadow maps. segmentsCast over

@@ -520,6 +520,11 @@ namespace OloEngine
         u32 DriftRebakesForcedOverBudget = 0;
         /// The largest drift, in voxels, a waiting coat carried this frame.
         f32 MaxDeferredDriftVoxels = 0.0f;
+        /// Drift rebakes made this frame because a waiting coat stopped moving
+        /// (CoatRebuildBudget::DriftRebake::BakeSettled): its lag would never
+        /// reach the stale bound, so it bakes once, whatever it costs, and is
+        /// exact again. Also in RebuildsForced.
+        u32 DriftRebakesSettled = 0;
         /// Rest bakes this frame that took a kept walk (one an earlier bake of
         /// the same coat made, at this resolution or another) instead of
         /// walking the coat again; and

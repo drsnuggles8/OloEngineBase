@@ -147,7 +147,13 @@ all is in [groom-deformed-coat-self-shadowing.md](groom-deformed-coat-self-shado
    prices it). One that would take the frame past the budget waits, drawing the volume it holds,
    while its drift stays within `StaleDriftVoxels` (2.0, about 9 mm on the head's hair), and past
    that it bakes whatever it costs. The owner accepted the trade on 2026-11-27: the self-shadow
-   lags up to 2 voxels in motion and is exact again once still. Waits
+   lags up to 2 voxels in motion and is exact again once still. "Exact again once still" needs one
+   more rule: a coat whose single bake costs more than the whole budget (the head's is 13-21 ms in
+   the Release editor) is never affordable, and once it stops moving its lag never reaches the
+   stale bound either. Measured live, a still head held 0.68 voxels of lag for good with the budget
+   unused. So a waiting coat whose lag has set no new high for `kCoatSettleFrames` (8) frames --
+   still, or swaying in place -- settles with one bake whatever it costs
+   (`DriftRebakesSettled`): one bake per stop, never one per frame. Waits
    (`DriftRebakesDeferred`), over-budget bakes (`DriftRebakesForcedOverBudget`) and the worst
    carried drift (`MaxDeferredDriftVoxels`) are in `GroomCoatShadowStats` and
    `olo_groom_budget_stats.coatShadow`. `TheMovingCoatShadowFollowsTheWalk` holds the walk to the

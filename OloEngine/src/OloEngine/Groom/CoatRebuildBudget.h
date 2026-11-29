@@ -82,6 +82,7 @@ namespace OloEngine::GroomCoatShadow
         {
             Bake,           ///< it fits what the frame has left: bake, forced past the count
             BakeOverBudget, ///< past the stale bound: bake whatever it costs, counted
+            BakeSettled,    ///< still, lagging: bake once whatever it costs, counted
             Wait,           ///< too costly and within the stale bound: draw the volume held, counted
         };
 
@@ -92,8 +93,16 @@ namespace OloEngine::GroomCoatShadow
         /// `staleDriftVoxels` a bake that does not fit waits; past it (or at a
         /// NaN drift) it runs over budget. A bake that runs is forced past the
         /// count (Force); the caller charges its time with Spend.
+        ///
+        /// `settled`: the coat has stopped moving while it waits (its drift did
+        /// not grow since an earlier frame). Its drift will then never reach
+        /// the stale bound, and a coat whose one bake costs more than the whole
+        /// budget -- the head's hair -- would draw its lagging volume for good:
+        /// measured live, a still head held 0.68 voxels of lag with the budget
+        /// unused. So a settled coat bakes once, whatever it costs, counted
+        /// apart (SettledThisFrame): one bake per stop, never one per frame.
         [[nodiscard]] DriftRebake RequestDriftRebake(u64 key, u64 costMicroseconds, f32 driftVoxels,
-                                                     f32 staleDriftVoxels)
+                                                     f32 staleDriftVoxels, bool settled = false)
         {
             if (m_CostBudget == 0u || costMicroseconds == 0u || m_Spent + costMicroseconds <= m_CostBudget)
             {
@@ -106,6 +115,13 @@ namespace OloEngine::GroomCoatShadow
                 ++m_ForcedOverCost;
                 m_OverCostKeys.Add(key);
                 return DriftRebake::BakeOverBudget;
+            }
+            if (settled)
+            {
+                Force(key);
+                ++m_Settled;
+                m_SettledKeys.Add(key);
+                return DriftRebake::BakeSettled;
             }
             // A reservation it held goes back to the frame -- kept, it sat
             // unserved all frame and refused another coat -- but its place in
@@ -164,6 +180,8 @@ namespace OloEngine::GroomCoatShadow
             m_DriftDeferred = 0;
             m_ForcedOverCost = 0;
             m_OverCostKeys.Reset();
+            m_Settled = 0;
+            m_SettledKeys.Reset();
             m_MaxCarriedDrift = 0.0f;
             return true;
         }
@@ -238,6 +256,11 @@ namespace OloEngine::GroomCoatShadow
                 m_OverCostKeys.RemoveAtSwap(overCost);
                 m_ForcedOverCost -= m_ForcedOverCost > 0u ? 1u : 0u;
             }
+            if (const i32 settledKey = m_SettledKeys.Find(key); settledKey != INDEX_NONE)
+            {
+                m_SettledKeys.RemoveAtSwap(settledKey);
+                m_Settled -= m_Settled > 0u ? 1u : 0u;
+            }
             if (IndexOf(key) != INDEX_NONE)
             {
                 return;
@@ -273,6 +296,11 @@ namespace OloEngine::GroomCoatShadow
         [[nodiscard]] u32 ForcedOverCostThisFrame() const noexcept
         {
             return m_ForcedOverCost;
+        }
+        /// Settle bakes (DriftRebake::BakeSettled) since BeginFrame.
+        [[nodiscard]] u32 SettledThisFrame() const noexcept
+        {
+            return m_Settled;
         }
         [[nodiscard]] f32 MaxCarriedDriftVoxels() const noexcept
         {
@@ -322,6 +350,8 @@ namespace OloEngine::GroomCoatShadow
         u32 m_ForcedOverCost = 0;
         /// The frame's over-budget bakes, so a Refund can take one back.
         TArray<u64> m_OverCostKeys;
+        u32 m_Settled = 0;
+        TArray<u64> m_SettledKeys;
         f32 m_MaxCarriedDrift = 0.0f;
         u64 m_Frame = 0;
         u64 m_FrameId = 0;

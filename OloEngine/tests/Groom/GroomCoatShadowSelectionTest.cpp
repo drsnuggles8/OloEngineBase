@@ -763,6 +763,19 @@ TEST(GroomCoatShadowSelection, ACostlyDriftRebakeWaitsWithinTheStaleBoundAndEver
     EXPECT_EQ(budget.ForcedOverCostThisFrame(), 0u) << "a refunded over-budget bake stayed counted";
     budget.SetPerFrame(2u);
 
+    // A coat whose one bake costs more than the whole budget, and that has
+    // stopped moving: its lag never reaches the stale bound, so it would wait
+    // for good. Settled, it bakes once over budget, counted apart; a refund
+    // takes the count back.
+    budget.BeginFrame(60u, 60u);
+    ASSERT_EQ(budget.RequestDriftRebake(kHead, kHeadCost, 0.68f, kStale), Decision::Wait)
+        << "a moving coat within the stale bound should still wait";
+    EXPECT_EQ(budget.RequestDriftRebake(kHead, kHeadCost, 0.68f, kStale, true), Decision::BakeSettled);
+    EXPECT_EQ(budget.SettledThisFrame(), 1u);
+    EXPECT_EQ(budget.ForcedOverCostThisFrame(), 0u) << "a settle bake is not a stale-bound bake";
+    budget.Refund(kHead, true);
+    EXPECT_EQ(budget.SettledThisFrame(), 0u) << "a refunded settle bake stayed counted";
+
     // Zero is no cost cap: every drift rebake runs, as before #1818.
     budget.SetCostBudgetMicroseconds(0u);
     budget.BeginFrame(100u, 100u);

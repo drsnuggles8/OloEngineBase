@@ -45,7 +45,9 @@ all is in [groom-deformed-coat-self-shadowing.md](groom-deformed-coat-self-shado
    or a walking coat's shadow slides off it. **It is paced by cost** (#1818):
    `CoatRebakePolicy::MaxBakeMillisecondsPerFrame` (4 ms) prices each coat at its last pose bake,
    and one that would take the frame past it waits while its drift is within `StaleDriftVoxels`,
-   then bakes over budget; waits, over-budget bakes and the worst carried drift are counted.
+   then bakes over budget. A waiting coat whose lag sets no new high for 8 frames (still, or
+   swaying in place) settles with one bake, or a coat costlier than the whole budget never gets
+   exact again. Waits, over-budget and settle bakes and the worst carried drift are counted.
    `AMixedSceneRebuildsWithinTheBudgetAndNoWaitingCoatGoesUnshadowed` and
    `ACostlyDriftRebakeWaitsWithinTheStaleBoundAndEveryWaitIsCounted` pin it.
    [Details](groom-coat-bake-cost-details.md#the-rules)

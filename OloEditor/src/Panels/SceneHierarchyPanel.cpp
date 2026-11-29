@@ -10032,9 +10032,11 @@ namespace OloEngine
                             stats.RebuildsForced, stats.RebuildsWaiting, stats.OldestRebuildWaitFrames);
                 // #1818: a drift rebake past the frame's bake-time budget
                 // waits within the stale bound; the lag it carries is shown.
-                ImGui::Text("Bake budget %.1f ms/frame: %u drift rebake(s) waiting (up to %.2f voxels), %u forced over it",
+                ImGui::Text("Bake budget %.1f ms/frame: %u drift rebake(s) waiting (up to %.2f voxels), %u forced over "
+                            "it, %u settled",
                             static_cast<double>(stats.BakeBudgetMicroseconds) / 1000.0, stats.DriftRebakesDeferred,
-                            static_cast<double>(stats.MaxDeferredDriftVoxels), stats.DriftRebakesForcedOverBudget);
+                            static_cast<double>(stats.MaxDeferredDriftVoxels), stats.DriftRebakesForcedOverBudget,
+                            stats.DriftRebakesSettled);
 
                 const GroomCoatShadowFallbackReason reason = stats.DominantFallbackReason();
                 if (reason != GroomCoatShadowFallbackReason::None)
