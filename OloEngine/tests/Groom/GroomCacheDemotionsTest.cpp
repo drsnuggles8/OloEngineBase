@@ -222,6 +222,7 @@ TEST(GroomCacheDemotions, OwnDrawsAreNotHerdMatesAndAStuckFrameIndexStillCatches
     Coat fadeA = FadingTier(1, 20);
     fadeA.EntryKey = 11u;
     fadeA.StreamKey = kStream;
+    fadeA.StreamBytes = 600u * kMiB;
     fadeA.StreamShare = 600u * kMiB;
     Coat fadeB = fadeA;
     fadeB.EntryKey = 12u;
@@ -244,6 +245,40 @@ TEST(GroomCacheDemotions, OwnDrawsAreNotHerdMatesAndAStuckFrameIndexStillCatches
     const std::vector<Coat> stuckFrame{ stuck };
     EXPECT_EQ(demotions.Update(kBudget, kBudget, stuckFrame, tick++).Unobeyed, 1u)
         << "an ignored demotion on a host with a constant frame index was never dropped";
+}
+
+// Savings are credited only when the demotion frees the resource: a coat
+// sharing an entry with a coat that cannot be demoted frees none of it and is
+// not demoted for it. A return reuses an allocation still in the cache.
+TEST(GroomCacheDemotions, ASharedEntryIsFreedOnlyByItsLastHolderAndAResidentOneIsReused)
+{
+    constexpr u64 kShared = 21u;
+    GroomCacheDemotions demotions;
+    Coat distant = StrandCoat(1, 50.0f, 100);
+    distant.EntryKey = kShared;
+    distant.OwnBytes = 200u * kMiB;
+    Coat stays = StrandCoat(2, 400.0f, 100, false); // no card level
+    stays.EntryKey = kShared;
+    stays.OwnBytes = 200u * kMiB;
+    u64 tick = 1u;
+    const Result shared =
+        Hold(demotions, kBudget + 80u * kMiB, { distant, stays }, tick, GroomCacheDemotions::kSustainFrames);
+    EXPECT_EQ(shared.Demoted, 0u) << "a coat whose entry another coat keeps was demoted for nothing";
+    EXPECT_EQ(shared.UncoveredBytes, 80u * kMiB);
+
+    // Its own entry: demoted. Then its strand entry is still resident when the
+    // hold ends (nothing evicted it): the return costs nothing to rebuild.
+    GroomCacheDemotions own;
+    Coat alone = StrandCoat(3, 50.0f, 300);
+    alone.EntryKey = 31u;
+    tick = 1u;
+    ASSERT_EQ(Hold(own, kBudget + 80u * kMiB, { alone }, tick, GroomCacheDemotions::kSustainFrames).Demoted, 1u);
+    tick += GroomCacheDemotions::kMinHoldFrames;
+    const std::vector<Coat> cards{ CardCoat(3, 50.0f, 5) };
+    EXPECT_EQ(own.Update(900u * kMiB, kBudget, cards, tick++).Released, 0u) << "300 MiB does not fit beside 900";
+    const std::unordered_set<u64> resident{ 31u };
+    EXPECT_EQ(own.Update(900u * kMiB, kBudget, cards, tick++, 0u, &resident).Released, 1u)
+        << "charged again for a strand entry still in the cache";
 }
 
 // NO THRASHING: a demotion holds kMinHoldFrames, comes back one coat a frame,

@@ -171,12 +171,14 @@ A first demotion that reacted to every overage made that worse: it demoted four 
 that wanted strands and held them on cards for eight seconds, and still warned, because it charged a
 GPU-deformed coat only its frame buffer while 375 MiB of it was its shared rest stream. So:
 
-- each coat's draw is charged its share of the entry (an unbound groom's herd mates share one
-  entry) plus its share of the rest stream it draws with others, all of a coat's strand-tier
-  entries together and each stream once, and it is released only when the cache has room for what
-  its return costs: its own entries again, plus each of its streams nobody else is still drawing;
-- an entry drawn as a cross-fade's outgoing tier, which is how a demoted coat's strands leave,
-  counts as already leaving (`CachePendingBytes`), never as a coat that cannot be demoted; a demoted
+- each entry and rest stream drawn is a resource, keyed by its cache key, with who holds it as a
+  primary tier and who only as a fading one. A resource is credited, whole, only when demoting the
+  selected coats removes its last primary holder: a coat sharing an entry with a coat that stays
+  frees none of it, and a coat whose demotion frees nothing is not demoted. A coat is released only
+  when the cache has room for what its return costs: each of its resources whole, unless it is
+  still in the cache or another coat still draws it as its own tier;
+- a resource only cross-fade outgoing tiers still hold (how a demoted coat's strands leave) counts
+  as already leaving (`CachePendingBytes`); one a primary tier also holds stays resident; a demoted
   coat still drawing strands as its own tier was not demoted by its producer and is dropped,
   counted in `CacheDemotionsUnobeyed`;
 - the step runs once per physical frame, from the first view's pass: the cache tick advances per

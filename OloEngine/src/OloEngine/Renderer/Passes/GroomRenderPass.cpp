@@ -3518,9 +3518,20 @@ namespace OloEngine
             coat.Step = draw.Step;
             drawn.Add(coat);
         }
+        // What is resident now: a return reuses these rather than rebuilding them.
+        std::unordered_set<u64> resident;
+        resident.reserve(live.size() + streamKeys.size());
+        for (const auto& [entryPtr, key] : live)
+        {
+            resident.insert(key);
+        }
+        for (const auto& [streamPtr, key] : streamKeys)
+        {
+            resident.insert(GroomCacheDemotions::StreamResource(key));
+        }
         const GroomCacheDemotions::Result result = m_CacheDemotions.Update(
             stepBytes, m_CacheBudgetBytes, { drawn.GetData(), static_cast<sizet>(drawn.Num()) }, m_CacheDemotionFrames,
-            static_cast<u64>(m_FrameState.FrameIndex) + 1u);
+            static_cast<u64>(m_FrameState.FrameIndex) + 1u, &resident);
         m_Stats.CacheDemotedCoats = m_CacheDemotions.Count();
         m_Stats.CacheDemotions += result.Demoted;
         m_Stats.CacheDemotionReleases += result.Released;
@@ -5300,6 +5311,10 @@ namespace OloEngine
         m_SharedCoatVolumes.Empty();
         m_RestWalks.Empty();
         m_CoatRebuildBudget = {};
+        // The demotion's decision clock restarts with the pass tick (#1660).
+        m_CacheDemotionFrameIndex = 0;
+        m_CacheDemotionPassTick = 0;
+        m_CacheDemotionFrames = 0;
         m_CacheDemotions.Clear();
         m_CacheDemotionsLogged = 0;
         m_CacheTransientSinceTick = 0;
