@@ -243,17 +243,42 @@ TEST(BenchmarkCapture, RunWhenRequested)
     // AND the seven scene-copied blocks — so a user-filtered invocation that
     // runs other GPU tests after this one (`--gtest_filter=*` overrides the
     // capture-mode narrowing) does not leak benchmark-scene fog/wind/snow
-    // settings into them.
-    const RendererSettings savedRendererSettings = Renderer3D::GetRendererSettings();
-    const ShadowSettings savedShadowSettings = Renderer3D::GetShadowMap().GetSettings();
-    const PostProcessSettings savedPostProcessSettings = Renderer3D::GetPostProcessSettings();
-    const auto savedSnowSettings = Renderer3D::GetSnowSettings();
-    const auto savedWindSettings = Renderer3D::GetWindSettings();
-    const auto savedSnowAccumulationSettings = Renderer3D::GetSnowAccumulationSettings();
-    const auto savedSnowEjectaSettings = Renderer3D::GetSnowEjectaSettings();
-    const auto savedSkinDiffusionSettings = Renderer3D::GetSkinDiffusionSettings();
-    const auto savedPrecipitationSettings = Renderer3D::GetPrecipitationSettings();
-    const auto savedFogSettings = Renderer3D::GetFogSettings();
+    // settings into them. The restore runs in the destructor, so a fatal
+    // assertion anywhere below (a foliage rebuild that never published, a
+    // result directory that cannot be written) restores them too. Declared
+    // after the scene, so it runs while the scene is still alive.
+    struct RendererConfigurationRestore
+    {
+        std::remove_cvref_t<decltype(Renderer3D::GetRendererSettings())> Renderer = Renderer3D::GetRendererSettings();
+        std::remove_cvref_t<decltype(Renderer3D::GetShadowMap().GetSettings())> Shadow = Renderer3D::GetShadowMap().GetSettings();
+        std::remove_cvref_t<decltype(Renderer3D::GetPostProcessSettings())> PostProcess = Renderer3D::GetPostProcessSettings();
+        std::remove_cvref_t<decltype(Renderer3D::GetSnowSettings())> Snow = Renderer3D::GetSnowSettings();
+        std::remove_cvref_t<decltype(Renderer3D::GetWindSettings())> Wind = Renderer3D::GetWindSettings();
+        std::remove_cvref_t<decltype(Renderer3D::GetSnowAccumulationSettings())> SnowAccumulation = Renderer3D::GetSnowAccumulationSettings();
+        std::remove_cvref_t<decltype(Renderer3D::GetSnowEjectaSettings())> SnowEjecta = Renderer3D::GetSnowEjectaSettings();
+        std::remove_cvref_t<decltype(Renderer3D::GetSkinDiffusionSettings())> SkinDiffusion = Renderer3D::GetSkinDiffusionSettings();
+        std::remove_cvref_t<decltype(Renderer3D::GetPrecipitationSettings())> Precipitation = Renderer3D::GetPrecipitationSettings();
+        std::remove_cvref_t<decltype(Renderer3D::GetFogSettings())> Fog = Renderer3D::GetFogSettings();
+
+        RendererConfigurationRestore() = default;
+        RendererConfigurationRestore(const RendererConfigurationRestore&) = delete;
+        RendererConfigurationRestore& operator=(const RendererConfigurationRestore&) = delete;
+        ~RendererConfigurationRestore()
+        {
+            Renderer3D::GetPostProcessSettings() = PostProcess;
+            Renderer3D::GetRendererSettings() = Renderer;
+            Renderer3D::GetShadowMap().SetSettings(Shadow);
+            Renderer3D::GetSnowSettings() = Snow;
+            Renderer3D::GetWindSettings() = Wind;
+            Renderer3D::GetSnowAccumulationSettings() = SnowAccumulation;
+            Renderer3D::GetSnowEjectaSettings() = SnowEjecta;
+            Renderer3D::GetSkinDiffusionSettings() = SkinDiffusion;
+            Renderer3D::GetPrecipitationSettings() = Precipitation;
+            Renderer3D::GetFogSettings() = Fog;
+            Renderer3D::ApplyRendererSettings();
+            Renderer3D::SetRenderScale(1.0f);
+        }
+    } const rendererConfigurationRestore;
     {
         // The editor's scene-open copies the scene's serialized settings
         // blocks into the renderer (EditorLayer's OpenScene finalizer). Plain
@@ -495,21 +520,8 @@ TEST(BenchmarkCapture, RunWhenRequested)
         ASSERT_TRUE(calibration) << "cannot persist capture calibration provenance";
     }
 
-    // -- Restore the process-wide renderer configuration (every block this
-    //    run overwrote, not just the two structs — see the snapshot above) ---
-    Renderer3D::GetPostProcessSettings() = savedPostProcessSettings;
-    Renderer3D::GetRendererSettings() = savedRendererSettings;
-    Renderer3D::GetShadowMap().SetSettings(savedShadowSettings);
-    Renderer3D::GetSnowSettings() = savedSnowSettings;
-    Renderer3D::GetWindSettings() = savedWindSettings;
-    Renderer3D::GetSnowAccumulationSettings() = savedSnowAccumulationSettings;
-    Renderer3D::GetSnowEjectaSettings() = savedSnowEjectaSettings;
-    Renderer3D::GetSkinDiffusionSettings() = savedSkinDiffusionSettings;
-    Renderer3D::GetPrecipitationSettings() = savedPrecipitationSettings;
-    Renderer3D::GetFogSettings() = savedFogSettings;
-    Renderer3D::ApplyRendererSettings();
-    Renderer3D::SetRenderScale(1.0f);
-
+    // The renderer configuration is restored when rendererConfigurationRestore
+    // leaves scope, after this log line.
     OLO_CORE_INFO("[BenchmarkCapture] '{}' captured {} camera(s) over {} frame(s) into '{}'", manifest->Id.ToView(),
                   cameraSets.Num(), frameIndex, outDir.string());
 }
