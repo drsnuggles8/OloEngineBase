@@ -67,6 +67,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <filesystem>
@@ -510,9 +511,33 @@ namespace OloEngine::Tests
         ASSERT_FALSE(HasFatalFailure());
 
         StateMachine::Coverage::RecordComparison("wrong-layout-occupant");
-        EXPECT_GT(BindingContract::ViolationCount() - refusedBefore, 0u)
-            << "on " << path << ", a buffer of another layout sat on a frame-published binding and no read of it was refused";
-        EXPECT_GT(Compare(reference, poisoned).Changed, 0u)
+        const u64 refused = BindingContract::ViolationCount() - refusedBefore;
+        const FrameDiff diff = Compare(reference, poisoned);
+        // The control's margin, printed on every run so a pass says how close
+        // it came (issue #1836).
+        std::printf("[#1836] %s light-list control: %llu refused reads, %llu px changed (max %u)\n", path,
+                    static_cast<unsigned long long>(refused), static_cast<unsigned long long>(diff.Changed), diff.MaxAbsDiff);
+        EXPECT_GT(refused, 0u) << "on " << path
+                               << ", a buffer of another layout sat on a frame-published binding and no read of it was refused";
+        if (diff.Changed == 0)
+        {
+            // Which capture is stale: the same image read again with no new
+            // frame, then one more capture with the poison still bound.
+            std::vector<u8> reread;
+            u32 w = 0, h = 0;
+            const bool reReadOk = ReadbackComposite(reread, w, h);
+            std::vector<u8> again;
+            Capture(again);
+            const u64 refusedAgain = BindingContract::ViolationCount() - refusedBefore - refused;
+            std::printf("[#1836] %s miss: re-read %s, %llu px vs reference; next capture %llu refused, %llu px vs reference\n",
+                        path, reReadOk ? "ok" : "failed", static_cast<unsigned long long>(Compare(reference, reread).Changed),
+                        static_cast<unsigned long long>(refusedAgain),
+                        static_cast<unsigned long long>(Compare(reference, again).Changed));
+            WriteFailureEvidence(std::string("FramePredecessorPoison_") + path + "_LightList_Reference", reference);
+            WriteFailureEvidence(std::string("FramePredecessorPoison_") + path + "_LightList_Poisoned", poisoned);
+            WriteFailureEvidence(std::string("FramePredecessorPoison_") + path + "_LightList_NextCapture", again);
+        }
+        EXPECT_GT(diff.Changed, 0u)
             << "on " << path << ", the frame did not change although its light list was replaced: this control would "
                                 "not notice a refused read either";
     }
