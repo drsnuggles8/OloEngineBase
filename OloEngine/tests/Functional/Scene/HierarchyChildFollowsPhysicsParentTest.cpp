@@ -670,22 +670,34 @@ TEST_F(MirroredRootPhysicsTest, JoltRootSpawnsAtItsTwinsRotationAndWritesBackIts
     }
 }
 
-TEST_F(MirroredRootPhysicsTest, Box2DRootSpawnsAtItsTwinsAngleAndWritesBackItsAuthoredValues)
+// A Box2D body angle is no WorldPose, and a root keeps its authored angle,
+// mirrored or not: the mirror lives in the signed collider offsets. So the
+// twins' body angles may differ by a half turn; what must agree is where each
+// collider sits in the world and where each draws after writeback.
+TEST_F(MirroredRootPhysicsTest, Box2DMirroredRootCollidesAndDrawsLikeItsTwinAndKeepsItsAuthoredValues)
 {
     const auto native = [](Entity entity)
     { return entity.GetComponent<Rigidbody2DComponent>().RuntimeBody; };
+    const auto colliderCentre = [&](Entity entity)
+    {
+        b2ShapeId shape;
+        EXPECT_EQ(b2Body_GetShapes(native(entity), &shape, 1), 1);
+        return b2Body_GetWorldPoint(native(entity), b2Shape_GetPolygon(shape).centroid);
+    };
     for (const Twins& twins : m_Box2D)
     {
         SCOPED_TRACE(::testing::Message() << "scale (" << twins.Scale.x << ", " << twins.Scale.y << ", " << twins.Scale.z << ")");
         ASSERT_TRUE(b2Body_IsValid(native(twins.Root)) && b2Body_IsValid(native(twins.Child)));
-        const b2Vec2 root = b2Body_GetPosition(native(twins.Root));
-        const b2Vec2 child = b2Body_GetPosition(native(twins.Child));
-        EXPECT_NEAR(root.x, child.x, 1.0e-4f);
-        EXPECT_NEAR(root.y, child.y, 1.0e-4f);
+        const b2Vec2 root = colliderCentre(twins.Root);
+        const b2Vec2 child = colliderCentre(twins.Child);
+        EXPECT_NEAR(root.x, child.x, 1.0e-4f) << "the offset collider sits in the same place";
+        EXPECT_NEAR(root.y, child.y, 1.0e-4f) << "the offset collider sits in the same place";
         const b2Rot rootAngle = b2Body_GetRotation(native(twins.Root));
-        const b2Rot childAngle = b2Body_GetRotation(native(twins.Child));
-        EXPECT_NEAR(rootAngle.c, childAngle.c, 1.0e-5f) << "one projection for both";
-        EXPECT_NEAR(rootAngle.s, childAngle.s, 1.0e-5f) << "one projection for both";
+        const f32 authoredAngle = twins.Root.GetComponent<TransformComponent>().GetRotationEuler().z;
+        // b2MakeRot's cosine and sine are an approximation of their own.
+        const b2Rot authoredRot = b2MakeRot(authoredAngle);
+        EXPECT_NEAR(rootAngle.c, authoredRot.c, 1.0e-5f) << "a root body takes the authored angle";
+        EXPECT_NEAR(rootAngle.s, authoredRot.s, 1.0e-5f) << "a root body takes the authored angle";
     }
 
     std::array<TransformComponent, kScales.size()> authored;
@@ -745,6 +757,27 @@ TEST_F(MirroredRootPhysicsTest, ACarriedBodyUnderAMirroredCarrierKeepsTheSplitRo
     EXPECT_NEAR(glm::length(body->GetPosition() - drawn.Position), 0.0f, 1.0e-4f);
     EXPECT_NEAR(std::abs(glm::dot(body->GetRotation(), drawn.Rotation)), 1.0f, 1.0e-5f)
         << "the carried body must follow the split of the frame it is drawn in";
+}
+
+TEST_F(MirroredRootPhysicsTest, ARuntimeSpriteFlipOnABox2DRootIsNoHalfTurn)
+{
+    // The common 2D idiom: face left by negating Scale.x during play. Nothing
+    // re-places the body, so a root must keep reading its authored angle; read
+    // through WorldPose's split, the flip came back as a half turn and the
+    // sprite stood upside down.
+    Entity sprite = m_Box2D.back().Root; // authored unmirrored
+    const b2BodyId body = sprite.GetComponent<Rigidbody2DComponent>().RuntimeBody;
+    ASSERT_TRUE(b2Body_IsValid(body));
+    b2Body_SetAngularVelocity(body, 0.5f);
+    RunFrames(5);
+    sprite.GetComponent<TransformComponent>().Scale.x = -1.0f;
+    RunFrames(5);
+
+    const f32 bodyAngle = b2Rot_GetAngle(b2Body_GetRotation(body));
+    const glm::quat expected(glm::vec3(0.0f, 0.0f, bodyAngle));
+    EXPECT_NEAR(std::abs(glm::dot(sprite.GetComponent<TransformComponent>().GetRotation(), expected)), 1.0f, 1.0e-5f)
+        << "the flipped sprite must keep the body's angle, not turn half over";
+    EXPECT_FLOAT_EQ(sprite.GetComponent<TransformComponent>().Scale.x, -1.0f);
 }
 
 class PlanarColliderPlacementTest : public FunctionalTest
@@ -860,12 +893,7 @@ TEST_F(PlanarColliderPlacementTest, BoxAndCircleCentersFollowScaleAndMirrorWithZ
         const glm::vec2 expected(GetScene().ComputeWorldTransform(entity) * glm::vec4(offset, 0.0f, 1.0f));
         EXPECT_NEAR(center.x, expected.x, 1.0e-4f);
         EXPECT_NEAR(center.y, expected.y, 1.0e-4f);
-        // The mirrored root projects its drawn X axis like the parented
-        // bodies do (#1831): its X column is (-2, 0), so its angle is pi.
-        const f32 expectedAngle = i < 2 ? -glm::half_pi<f32>() : glm::pi<f32>();
-        const b2Rot angle = b2Body_GetRotation(body);
-        EXPECT_NEAR(angle.c, std::cos(expectedAngle), 1.0e-4f);
-        EXPECT_NEAR(angle.s, std::sin(expectedAngle), 1.0e-4f);
+        EXPECT_NEAR(b2Rot_GetAngle(b2Body_GetRotation(body)), i < 2 ? -glm::half_pi<f32>() : 0.0f, 1.0e-4f);
     }
 
     rigPose.Translation.x += 20.0f;

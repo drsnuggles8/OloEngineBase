@@ -3655,9 +3655,11 @@ namespace OloEngine
     {
         const auto& local = m_Registry.get<TransformComponent>(entity);
         const glm::mat4 authored = parentWorld * Entity(entity, *this).GetLocalTransform();
-        // A mirrored root's body holds the split's rotation, so it converts
+        // A mirrored root's Jolt body holds the split's rotation, so it converts
         // back like a parented one does, against the identity (issue #1831).
+        // A Box2D body angle is no WorldPose: a root keeps its authored angle.
         const bool split = !KeepsAuthoredWorldPose(entity);
+        const bool parented = ResolveTransformParent(entity) != entt::null;
         const auto bodyMatrix = [&](const glm::vec3& position, const glm::quat& rotation)
         {
             if (!split)
@@ -3691,7 +3693,7 @@ namespace OloEngine
         {
             const b2Vec2 position = b2Body_GetPosition(rigidbody->RuntimeBody);
             const b2Rot rotation = b2Body_GetRotation(rigidbody->RuntimeBody);
-            if (split)
+            if (parented)
             {
                 if (const auto pose = ToLocalBox2DPose(parentWorld, position, rotation, local))
                     return parentWorld * PhysicsPoseMatrix(*pose);
@@ -4765,9 +4767,9 @@ namespace OloEngine
                 b2Vec2 position = b2Body_GetPosition(rb2d.RuntimeBody);
                 b2Rot rotation = b2Body_GetRotation(rb2d.RuntimeBody);
 
-                // A mirrored root's body angle follows its drawn X axis, like a
-                // parented body's, so it converts back the same way (#1831).
-                if (!KeepsAuthoredWorldPose(e))
+                // A root keeps its authored angle convention (see
+                // GetPhysics2DPlacement), so only a parented body converts.
+                if (ResolveTransformParent(e) != entt::null)
                 {
                     const glm::mat4 parentWorld = ComputeParentWorldTransform(e, m_JoltScene.get());
                     const auto pose = ToLocalBox2DPose(parentWorld, position, rotation, transform);
@@ -8656,7 +8658,7 @@ namespace OloEngine
             {
                 pending.Box &= entity.HasComponent<BoxCollider2DComponent>();
                 pending.Circle &= entity.HasComponent<CircleCollider2DComponent>();
-                if (KeepsAuthoredWorldPose(entity))
+                if (ResolveTransformParent(entity) == entt::null)
                     CreateValid2DShapes(entity, GetPhysics2DPlacement(entity), pending);
                 else
                 {
@@ -8737,9 +8739,13 @@ namespace OloEngine
     {
         const auto& local = m_Registry.get<TransformComponent>(entity);
         f32 angle = local.GetRotationEuler().z;
-        // A mirrored root projects its own matrix exactly as a parented body
-        // projects its composed one (#1831), so its angle is its drawn X axis.
-        if (KeepsAuthoredWorldPose(entity))
+        // A root's body angle is its authored Z angle, mirrored or not, and the
+        // mirror lives in the signed offsets. That is not WorldPose's split
+        // (issue #1831), deliberately: a 2D body angle is no WorldPose, and a
+        // sprite flipped at runtime by negating Scale.x must not read as a
+        // half turn of a body nothing re-placed. A mirrored root and its
+        // parented twin still draw and collide in the same frame.
+        if (ResolveTransformParent(entity) == entt::null)
         {
             const glm::mat2 offsetToBody(local.Scale.x, 0.0f, 0.0f, local.Scale.y);
             return { local.Translation, glm::abs(glm::vec2(local.Scale)), angle, offsetToBody };

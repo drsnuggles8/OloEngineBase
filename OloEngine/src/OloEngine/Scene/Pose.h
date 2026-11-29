@@ -3,8 +3,6 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/quaternion.hpp>
 
-#include <cmath>
-
 namespace OloEngine
 {
     class Scene;
@@ -69,8 +67,7 @@ namespace OloEngine
         // counts as +1). Scene's split leaves only Z negative.
         [[nodiscard]] glm::vec3 AxisSigns() const
         {
-            return { std::signbit(Scale.x) ? -1.0f : 1.0f, std::signbit(Scale.y) ? -1.0f : 1.0f,
-                     std::signbit(Scale.z) ? -1.0f : 1.0f };
+            return { Scale.x < 0.0f ? -1.0f : 1.0f, Scale.y < 0.0f ? -1.0f : 1.0f, Scale.z < 0.0f ? -1.0f : 1.0f };
         }
 
         // The world direction the drawn frame gives a local direction, without
