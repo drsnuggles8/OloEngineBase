@@ -74,8 +74,10 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
 
     /// The running test draws with a shader of its own into a target of its
     /// own, outside the engine: a pipeline nobody could have requested. In the
-    /// cold-per-test mode a never-requested pipeline of one of the named
-    /// shaders does not fail the test; any other still does.
+    /// cold-per-test mode each name listed accounts for ONE never-requested
+    /// pipeline of a shader with that name (list a name twice for two); any
+    /// other never-requested pipeline, a second one of the same name included,
+    /// still fails the test.
     class ScopedTestOwnedDraws
     {
       public:

@@ -864,11 +864,8 @@ namespace OloEngine
         d.CompositionAllocation = VK_NULL_HANDLE;
     }
 
-    bool VulkanContext::RecordDisplayEncode()
+    void VulkanContext::PrepareDisplayEncode()
     {
-        // Through the facade, like FinalRenderPass: the published backbuffer
-        // is the acquired image now, and the composition image is an ordinary
-        // sampled texture (FinalizeBackbufferForPresent left it there).
         VulkanContextData& d = *m_Data;
         if (!d.DisplayEncodeShader)
         {
@@ -884,16 +881,25 @@ namespace OloEngine
         }
         // The encode draws outside the frame graph, so it declares its own
         // pipeline (#1669): into "the backbuffer", which is the acquired image
-        // for this one draw. Published on every encode, like a graph's
-        // declarations on every Execute: an unchanged set costs the precache
-        // one lookup, and a session that started since (it forgets what was
-        // published) is told again. The request is made when the shader is
-        // ready, for every backbuffer format the frames have published.
+        // for this one draw. Published on every frame of an HDR mode, like a
+        // graph's declarations on every Execute: an unchanged set costs the
+        // precache one lookup, and a session that started since (it forgets
+        // what was published) is told again. The request is made when the
+        // shader is ready, for every backbuffer format the frames published.
         if (d.DisplayEncodeShader)
         {
             VulkanPipelinePrecache::Get().PublishDeclaredDraws(reinterpret_cast<u64>(&d), d.DisplayEncodeDraws,
                                                                d.DisplayEncodeDrawsHash);
         }
+    }
+
+    bool VulkanContext::RecordDisplayEncode()
+    {
+        // Through the facade, like FinalRenderPass: the published backbuffer
+        // is the acquired image now, and the composition image is an ordinary
+        // sampled texture (FinalizeBackbufferForPresent left it there).
+        VulkanContextData& d = *m_Data;
+        PrepareDisplayEncode();
         // Without its shader the encode would present a black frame over a
         // fully composed one. Not ready yet: skip the frame (the caller's clear
         // fallback runs). Failed: no HDR route this session; the next frame
@@ -2026,6 +2032,15 @@ namespace OloEngine
             const VkImageView backbufferView = composeForEncode ? d.CompositionView : d.SwapchainViews[imageIndex];
             const RHI::Access presentAccess = IsOffscreen() ? RHI::Access::TransferRead : RHI::Access::Present;
             api.SetFrameBackbuffer(backbufferHandle, backbufferView, d.SwapchainExtent.width, d.SwapchainExtent.height);
+            if (composeForEncode)
+            {
+                // Ahead of the frame it ends: the encode's shader compiles and
+                // its pipeline is requested while the frame is recorded, and
+                // the acquired image's format is a backbuffer format the
+                // precache has to know for that request.
+                VulkanPipelinePrecache::Get().SetBackbufferFormat(d.PresentFormat);
+                PrepareDisplayEncode();
+            }
             const GraphicsContext::FrameRenderTarget target{
                 backbufferHandle,
                 d.SwapchainExtent.width,

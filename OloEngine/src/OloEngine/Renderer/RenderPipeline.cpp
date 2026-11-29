@@ -3683,14 +3683,7 @@ namespace OloEngine
         // a configuration not predeclared yet is compiled.
         const u64 key = ComputeDeclarationKey(data);
         if (m_HasPredeclaredKey && key == m_PredeclaredKey)
-        {
-            // Nothing new to compile. The backend may have started a new
-            // session since, which forgets what was published: hand it what
-            // stands. An unchanged set costs it one lookup.
-            data.RGraph->PublishDeclaredDraws();
-            PublishBakeDeclarations();
             return;
-        }
         m_PredeclaredKey = key;
         m_HasPredeclaredKey = true;
 

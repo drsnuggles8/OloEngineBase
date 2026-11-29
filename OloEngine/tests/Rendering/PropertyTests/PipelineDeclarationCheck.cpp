@@ -3,7 +3,9 @@
 
 #include "TestRenderBackend.h"
 
+#include "OloEngine/Renderer/PipelineDrawDeclaration.h"
 #include "OloEngine/Renderer/PipelineManifest.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 
 #if OLO_WITH_VULKAN
@@ -29,8 +31,9 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
         // Set when a ScopedExpectUndeclaredDraws was alive at any point of the
         // running test: the draws it provoked are counted after it closes too.
         bool s_ExpectedThisTest = false;
-        // Shaders the running test draws with itself (ScopedTestOwnedDraws).
-        std::vector<std::string> s_TestOwnedShaders;
+        // Shaders the running test draws with itself (ScopedTestOwnedDraws),
+        // one entry per pipeline it creates that way.
+        TArray<FString> s_TestOwnedShaders;
         u32 s_FailureCount = 0;
 
         // Test name -> what it drew undeclared, for the end-of-run list.
@@ -91,6 +94,10 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
 #endif
         }
         bool s_RestartedColdForThisTest = false;
+        // The bake set the listener publishes for a cold test, under its own
+        // name; retired when the test ends.
+        bool s_PublishedBakeSet = false;
+        constexpr u64 kListenerSource = 0x504950454C4953ull; // "PIPELIS"
 
         class PipelineDeclarationListener : public ::testing::EmptyTestEventListener
         {
@@ -98,7 +105,7 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
             void OnTestStart(const ::testing::TestInfo&) override
             {
                 s_ExpectedThisTest = false;
-                s_TestOwnedShaders.clear();
+                s_TestOwnedShaders.Empty();
                 s_RestartedColdForThisTest = false;
                 s_CountAtTestStart = Active() ? UndeclaredDrawCount() : 0u;
 #if OLO_WITH_VULKAN
@@ -109,12 +116,22 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
                     (void)VulkanPipelinePrecache::Get().RestartColdForTesting(PipelineManifest{});
                     s_RestartedColdForThisTest = true;
                     // A new session forgets what was declared, and a new
-                    // process publishes at start-up, before any scene exists:
-                    // the bake set from Renderer3D::Init, the frame graph's
-                    // from its first sizing. Do the same here, or a scene that
-                    // bakes its sky before its first frame is judged against a
-                    // start-up this process is no longer in.
-                    Renderer3D::PredeclarePipelines();
+                    // process is told the bake set at start-up
+                    // (Renderer3D::Init), before any scene exists. Tell this
+                    // one the same, or a scene that bakes its sky before its
+                    // first frame is judged against a start-up this process
+                    // is no longer in. The frame graph needs no such help: it
+                    // publishes at the start of every Execute. Published under
+                    // the listener's own name and retired when the test ends;
+                    // nothing is compiled and no renderer state advances.
+                    if (Renderer3D::HasInitialized())
+                    {
+                        TArray<PipelineDrawDeclaration> bakes;
+                        Renderer3D::AppendBakeDeclarations(bakes);
+                        const std::span<const PipelineDrawDeclaration> draws(bakes.GetData(), static_cast<sizet>(bakes.Num()));
+                        RenderCommand::PublishDeclaredDraws(kListenerSource, draws, HashDrawDeclarations(draws));
+                        s_PublishedBakeSet = true;
+                    }
                 }
 #endif
             }
@@ -123,6 +140,11 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
             {
                 if (!Active())
                     return;
+                if (s_PublishedBakeSet)
+                {
+                    RenderCommand::RetireDeclaredDraws(kListenerSource);
+                    s_PublishedBakeSet = false;
+                }
                 ReportNeverRequested(info);
                 // A total nothing resets (not the request counters, which a
                 // cold restart or a measurement window zeroes mid-test).
@@ -163,23 +185,35 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
                 const u64 neverRequested = builder.GetRequestStats().Counters.NeverRequested;
                 if (neverRequested == 0)
                     return;
+                // A test-owned draw accounts for ONE pipeline of that shader's
+                // name. A second one is the engine's (the name is all a miss
+                // carries, and a test may borrow an engine shader's source).
+                TArray<FString> owned = s_TestOwnedShaders;
                 std::string names;
+                u64 unexplained = 0;
                 for (const FString& shader : builder.GetNeverRequestedShaders())
                 {
-                    if (std::ranges::find(s_TestOwnedShaders, std::string(shader.ToView())) != s_TestOwnedShaders.end())
+                    if (const i32 index = owned.Find(shader); index != INDEX_NONE)
+                    {
+                        owned.RemoveAtSwap(index);
                         continue;
+                    }
+                    ++unexplained;
                     names += "    ";
                     names += shader.ToView();
                     names += '\n';
                 }
-                // Every one of them was a draw the test made with a shader of
-                // its own (ScopedTestOwnedDraws).
-                if (names.empty())
+                // The builder keeps the first names only; past that every
+                // further miss is unexplained by definition.
+                const u64 named = static_cast<u64>(builder.GetNeverRequestedShaders().Num());
+                if (neverRequested > named)
+                    unexplained += neverRequested - named;
+                if (unexplained == 0)
                     return;
                 const char* const file = info.file() != nullptr ? info.file() : __FILE__;
                 const int line = info.file() != nullptr ? info.line() : __LINE__;
                 ADD_FAILURE_AT(file, line)
-                    << neverRequested << " draw(s) in a cold session with no manifest created a pipeline nobody "
+                    << unexplained << " draw(s) in a cold session with no manifest created a pipeline nobody "
                     << "requested (issue #1669):\n"
                     << names
                     << "A draw inside a render-graph pass is declared in that pass's Setup(); a system that draws "
@@ -271,6 +305,6 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
     ScopedTestOwnedDraws::ScopedTestOwnedDraws(const std::initializer_list<const char*> shaderNames)
     {
         for (const char* name : shaderNames)
-            s_TestOwnedShaders.emplace_back(name);
+            s_TestOwnedShaders.Add(FString(name));
     }
 } // namespace OloEngine::Tests::PipelineDeclarationCheck

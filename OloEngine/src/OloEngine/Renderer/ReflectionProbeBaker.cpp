@@ -147,9 +147,14 @@ namespace OloEngine
         // The renderer's own copy: the one whose pipeline was requested from
         // the bake declarations. Created here only where no renderer loaded it.
         ShaderLibrary& library = Renderer3D::GetShaderLibrary();
-        Ref<Shader> shader = library.Exists("ReflectionProbe_Distance")
-                                 ? library.Get("ReflectionProbe_Distance")
-                                 : Shader::Create("assets/shaders/ReflectionProbe_Distance.glsl");
+        const bool loadedByRenderer = library.Exists("ReflectionProbe_Distance");
+        if (!loadedByRenderer)
+        {
+            OLO_CORE_WARN("ReflectionProbeBaker: ReflectionProbe_Distance is not in the renderer's shader library; "
+                          "capturing with a private copy whose pipeline nobody requested (created at its first draw)");
+        }
+        Ref<Shader> shader = loadedByRenderer ? library.Get("ReflectionProbe_Distance")
+                                              : Shader::Create("assets/shaders/ReflectionProbe_Distance.glsl");
         if (!fbos[0] || !fbos[1] || !shader)
         {
             OLO_CORE_ERROR("ReflectionProbeBaker: distance-capture FBO or shader unavailable");
