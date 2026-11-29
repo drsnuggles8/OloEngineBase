@@ -53,8 +53,10 @@ per-role guide budget (`GroomSimulationComponent::m_MaxGuides*`), or the simulat
    `GroomPass/RootFrames` bracket.** A GPU starved by main-thread work reports the CPU's gap as time
    inside whichever per-coat `Upload` or `Dispatch` bracket straddles the next flush. At the coats
    close-up one coat's `Dispatch` read 31 ms while every other coat read 0.05 ms. Read
-   `deformBuildUs`, `deformUploadUs`, `casterPoseUs` and `deformedPoseUs` in
-   `measurement-streaming.jsonl` beside the brackets.
+   `deformBuildUs`, `deformUploadUs`, `casterPoseUs`, `deformedPoseUs` and `coatBakeUs` in
+   `measurement-streaming.jsonl` beside the brackets; `restUploadUs`, `restPublished`,
+   `restBuiltInline` and `coatsOnPreviousTier` say where a tier change's rest stream was built
+   (#1839).
 
 ## How it was found
 

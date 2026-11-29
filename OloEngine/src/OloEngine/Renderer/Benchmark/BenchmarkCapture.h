@@ -283,6 +283,15 @@ namespace OloEngine::Benchmark
         u64 GroomDeformUploadMicroseconds = 0;
         u64 GroomCasterPoseMicroseconds = 0;
         u64 GroomDeformedPoseMicroseconds = 0;
+        // The coat self-shadow volumes' bake time, and a bound coat's rest
+        // streams (#1839): prepared on a worker, then uploaded a share a frame
+        // and built in the frame the new tier is first drawn; or walked inline
+        // (a first build). What is left of a tier change on the main thread.
+        u64 GroomCoatBakeMicroseconds = 0;
+        u64 GroomRestUploadMicroseconds = 0;
+        u32 GroomRestStreamsBuiltInline = 0;
+        u32 GroomRestStreamsPublished = 0;
+        u32 GroomCoatsOnPreviousTier = 0;
         u64 VegetationCanonicalCpuBytes = 0;
         u64 VegetationPinnedGpuBytes = 0;
         u64 VegetationOptionalGpuBytes = 0;
@@ -338,6 +347,11 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomDeformUploadMicroseconds)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomCasterPoseMicroseconds)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomDeformedPoseMicroseconds)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatBakeMicroseconds)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomRestUploadMicroseconds)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomRestStreamsBuiltInline)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomRestStreamsPublished)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatsOnPreviousTier)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationCanonicalCpuBytes)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationPinnedGpuBytes)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationOptionalGpuBytes)> &&

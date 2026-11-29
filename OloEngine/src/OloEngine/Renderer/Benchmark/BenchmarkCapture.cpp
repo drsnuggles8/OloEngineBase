@@ -695,6 +695,11 @@ namespace OloEngine::Benchmark
             sample.GroomDeformUploadMicroseconds = frame.DeformedUploadMicroseconds;
             sample.GroomCasterPoseMicroseconds = frame.CasterPoseMicroseconds;
             sample.GroomDeformedPoseMicroseconds = frame.DeformedPoseMicroseconds;
+            sample.GroomCoatBakeMicroseconds = frame.CoatShadow.BakeMicroseconds;
+            sample.GroomRestUploadMicroseconds = frame.RestPreparation.UploadMicroseconds;
+            sample.GroomRestStreamsBuiltInline = frame.RestPreparation.BuiltInline;
+            sample.GroomRestStreamsPublished = frame.RestPreparation.Published;
+            sample.GroomCoatsOnPreviousTier = frame.RestPreparation.CoatsOnPreviousTier;
         }
         const auto view = scene.GetAllEntitiesWith<FoliageComponent>();
         for (auto entity : view)
@@ -1367,7 +1372,12 @@ namespace OloEngine::Benchmark
                                             { "deformBuildUs", frame.GroomDeformBuildMicroseconds },
                                             { "deformUploadUs", frame.GroomDeformUploadMicroseconds },
                                             { "casterPoseUs", frame.GroomCasterPoseMicroseconds },
-                                            { "deformedPoseUs", frame.GroomDeformedPoseMicroseconds } };
+                                            { "deformedPoseUs", frame.GroomDeformedPoseMicroseconds },
+                                            { "coatBakeUs", frame.GroomCoatBakeMicroseconds },
+                                            { "restUploadUs", frame.GroomRestUploadMicroseconds },
+                                            { "restBuiltInline", frame.GroomRestStreamsBuiltInline },
+                                            { "restPublished", frame.GroomRestStreamsPublished },
+                                            { "coatsOnPreviousTier", frame.GroomCoatsOnPreviousTier } };
                 streamingFrame["vegetation"] = { { "canonicalCpuBytes", frame.VegetationCanonicalCpuBytes },
                                                  { "pinnedGpuBytes", frame.VegetationPinnedGpuBytes },
                                                  { "optionalGpuBytes", frame.VegetationOptionalGpuBytes },
