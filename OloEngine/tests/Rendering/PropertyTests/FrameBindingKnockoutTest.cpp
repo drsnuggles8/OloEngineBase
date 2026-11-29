@@ -59,6 +59,10 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Utils/PlatformUtils.h"
 
+#if OLO_WITH_VULKAN
+#include "Platform/Vulkan/VulkanRendererAPI.h"
+#endif
+
 #define GLFW_INCLUDE_NONE
 #include <glad/gl.h>
 #include <gtest/gtest.h>
@@ -508,27 +512,68 @@ namespace OloEngine::Tests
         PoisonAfterEveryPass(kFramePublished);
         ASSERT_FALSE(HasFatalFailure());
 
-        // Which passes the refusals landed in (issue #1836). The poison hook
-        // runs first after each pass, this one second, so a pass is charged
-        // with the refused reads it made itself. On a miss, a lit pass absent
-        // from this list says the poison never reached its read.
-        std::vector<std::pair<std::string, u64>> refusedByPass;
-        u64 censusCount = BindingContract::ViolationCount();
+        // What each pass did while poisoned (issue #1836). The poison hook runs
+        // first after each pass and this one second, so a pass is charged with
+        // the refused reads it made itself. In the Vulkan process it is also
+        // charged with its draws: prepared, dropped for a shader that was not
+        // ready, and skipped by an occlusion predicate. On a miss, a lit pass
+        // with no refusals, or with no prepared draws, names the stale capture.
+        struct PassCensus
+        {
+            std::string Pass;
+            u64 Refused = 0;
+            u64 Prepared = 0;
+            u64 Dropped = 0;
+            u64 Skipped = 0;
+        };
+        struct DrawCounters
+        {
+            u64 Refused = 0;
+            u32 Prepared = 0;
+            u32 Dropped = 0;
+            u32 Skipped = 0;
+        };
+        const auto sample = []()
+        {
+            DrawCounters now;
+            now.Refused = BindingContract::ViolationCount();
+#if OLO_WITH_VULKAN
+            if (auto* vulkan = dynamic_cast<VulkanRendererAPI*>(&RenderCommand::GetRendererAPI()))
+            {
+                now.Prepared = vulkan->GetPreparedDrawsThisRecording();
+                now.Dropped = vulkan->GetDroppedDrawsThisRecording();
+                now.Skipped = vulkan->GetConditionallySkippedDrawsThisRecording();
+            }
+#endif
+            return now;
+        };
+        std::vector<PassCensus> census;
+        DrawCounters last = sample();
         RenderGraph* graph = ActiveGraph();
         ASSERT_NE(graph, nullptr);
-        graph->AddPostPassHook(kCensusHook, [&refusedByPass, &censusCount](std::string_view pass, RenderGraph&)
+        graph->AddPostPassHook(kCensusHook, [&census, &last, &sample](std::string_view pass, RenderGraph&)
                                {
-            const u64 now = BindingContract::ViolationCount();
-            if (now > censusCount)
+            const DrawCounters now = sample();
+            // The draw counters restart with each recording: a smaller value
+            // than last time is a count since that restart.
+            const auto since = [](u32 current, u32 previous) -> u64
+            { return current >= previous ? current - previous : current; };
+            PassCensus delta{ std::string(pass), now.Refused - last.Refused, since(now.Prepared, last.Prepared),
+                              since(now.Dropped, last.Dropped), since(now.Skipped, last.Skipped) };
+            last = now;
+            if (delta.Refused + delta.Prepared + delta.Dropped + delta.Skipped == 0)
+                return;
+            const auto it = std::find_if(census.begin(), census.end(), [&delta](const PassCensus& entry)
+                                         { return entry.Pass == delta.Pass; });
+            if (it == census.end())
             {
-                const auto it = std::find_if(refusedByPass.begin(), refusedByPass.end(), [pass](const auto& entry)
-                                             { return entry.first == pass; });
-                if (it != refusedByPass.end())
-                    it->second += now - censusCount;
-                else
-                    refusedByPass.emplace_back(std::string(pass), now - censusCount);
+                census.push_back(delta);
+                return;
             }
-            censusCount = now; });
+            it->Refused += delta.Refused;
+            it->Prepared += delta.Prepared;
+            it->Dropped += delta.Dropped;
+            it->Skipped += delta.Skipped; });
         struct RemoveCensus
         {
             RenderGraph* Graph;
@@ -543,10 +588,22 @@ namespace OloEngine::Tests
         ASSERT_FALSE(HasFatalFailure());
         const auto printCensus = [&]()
         {
-            std::string census;
-            for (const auto& [pass, count] : refusedByPass)
-                census += " " + pass + "=" + std::to_string(count);
-            std::printf("[#1836] %s refused reads by pass:%s\n", path, census.empty() ? " none" : census.c_str());
+            std::string line;
+            for (const PassCensus& entry : census)
+            {
+                if (entry.Refused + entry.Dropped + entry.Skipped == 0)
+                    continue; // a pass that only drew is not news
+                line += " " + entry.Pass + "{refused " + std::to_string(entry.Refused) + ", drew " + std::to_string(entry.Prepared) +
+                        ", dropped " + std::to_string(entry.Dropped) + ", skipped " + std::to_string(entry.Skipped) + "}";
+            }
+            // ScenePass draws the geometry on every path (the G-Buffer on
+            // Deferred): none drawn means a frame with no lit surface at all.
+            const auto scene = std::find_if(census.begin(), census.end(), [](const PassCensus& entry)
+                                            { return entry.Pass == "ScenePass"; });
+            const std::string drew = !TestRenderBackend::IsVulkanProcess() ? std::string("n/a on GL")
+                                                                           : std::to_string(scene != census.end() ? scene->Prepared : 0u);
+            std::printf("[#1836] %s by pass:%s; ScenePass drew %s\n", path, line.empty() ? " nothing refused" : line.c_str(),
+                        drew.c_str());
         };
         static bool s_PrintedCensus[3] = {};
         if (const auto slot = static_cast<sizet>(GetParam()); slot < 3 && !s_PrintedCensus[slot])
