@@ -1086,6 +1086,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/VideoOverlayVisualEvidenceTest.cpp
 		Rendering/PropertyTests/AutoExposureEvidenceTest.cpp
 		Rendering/PropertyTests/GLAttachmentBlendOpinionTest.cpp
+		Rendering/PropertyTests/GLCubeMapSeamlessTest.cpp
 		Rendering/PropertyTests/DecalOITLifecycleEvidenceTest.cpp
 		Rendering/PropertyTests/GPUReadbackStatsEvidenceTest.cpp
 		Rendering/PropertyTests/TestFailureCapture.cpp
