@@ -20,6 +20,7 @@
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
 #include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
+#include "Platform/Vulkan/VulkanBindingState.h"
 #include "Platform/Vulkan/VulkanBufferResources.h"
 #include "Platform/Vulkan/VulkanDevice.h"
 #include "Platform/Vulkan/VulkanFrameArena.h"
@@ -150,22 +151,36 @@ namespace OloEngine
             return formats.at(0);
         }
 
+        // True between BeginRecording and EndRecording of the frame this
+        // context records (see RecordedFrameBracket in the frame function).
+        bool s_FrameRecordingOpen = false;
+
         // An image this context destroys itself, without the deferred-reclaim
         // queue, retires its identity here. The image-info registry, the
-        // layout tracker and the descriptor slot cache are keyed by the
-        // VkImage VALUE, and the driver hands a destroyed image's value to a
-        // later image. A slot left behind is a descriptor of the dead image
-        // under the new image's key: the first pass that samples the new one
-        // through an equal view reads the dead one (#1878). The queue does
-        // the same three things for every image it destroys
-        // (VulkanDeferredReclaim::DestroyEntry). Callers have waited the
-        // device idle, which is what makes freeing the slots at once safe.
+        // layout tracker, the binding mirror and the descriptor slot cache
+        // are keyed by the VkImage VALUE, and the driver hands a destroyed
+        // image's value to a later image. A slot left behind is a descriptor
+        // of the dead image under the new image's key: the first pass that
+        // samples the new one through an equal view reads the dead one
+        // (#1878). The queue does the same for every image it takes: the
+        // unbind when the image is enqueued (VulkanDeferredReclaim::Enqueue),
+        // the rest when it is destroyed (DestroyEntry).
+        //
+        // Freeing the slots at once is safe only because nothing can still
+        // index them: every caller has waited the device idle, and none runs
+        // inside a recording (the recreates sit before BeginRecording and
+        // after the submit, the destructor after the last frame).
         void RetireImageIdentity(const VkImage image)
         {
             if (image == VK_NULL_HANDLE)
             {
                 return;
             }
+            OLO_CORE_ASSERT(!s_FrameRecordingOpen, "an image was destroyed while the frame that may index its slots is recording");
+            // Before the slots go: ClearImage finds the units through the slot
+            // cache's own lookup, and a unit left naming a freed slot would
+            // sample that slot's next tenant.
+            VulkanBindingState::Global().ClearImage(image);
             VulkanImageInfoRegistry::Get().Unregister(image);
             VulkanImageLayoutTracker::ForgetImageEverywhere(image);
             VulkanDescriptorSlotCache::Get().ReleaseSlotsForImage(image);
@@ -1945,22 +1960,28 @@ namespace OloEngine
             // ring when it finished would hand the display encode below the
             // sub-ring of the frame submitted just before this one, and the
             // encode's publish would write that frame's deferred poison and a
-            // new descriptor under its running commands. The heap is off
-            // unless OLO_RHI_BINDLESS turns it on, and a hold on a heap that
-            // mints nothing is inert.
-            const struct FrameTransientRingHold
+            // new descriptor under its running commands. The bracket asks for
+            // the reset itself, so a frame in which no graph executed (a UI
+            // frame, whose encode still mints a view) advances the ring too.
+            // The heap is off unless OLO_RHI_BINDLESS turns it on, and a hold
+            // on a heap that mints nothing is inert.
+            const struct RecordedFrameBracket
             {
-                FrameTransientRingHold()
+                RecordedFrameBracket()
                 {
+                    s_FrameRecordingOpen = true;
                     RHI::DescriptorHeap::Get().HoldFrameTransientReset(true, RHI::DescriptorHeap::FrameResetHolder::BackendFrame);
                 }
-                ~FrameTransientRingHold()
+                ~RecordedFrameBracket()
                 {
-                    RHI::DescriptorHeap::Get().HoldFrameTransientReset(false, RHI::DescriptorHeap::FrameResetHolder::BackendFrame);
+                    auto& heap = RHI::DescriptorHeap::Get();
+                    heap.ResetFrameTransients(); // remembered under the hold, performed once by the release
+                    heap.HoldFrameTransientReset(false, RHI::DescriptorHeap::FrameResetHolder::BackendFrame);
+                    s_FrameRecordingOpen = false;
                 }
-                FrameTransientRingHold(const FrameTransientRingHold&) = delete;
-                FrameTransientRingHold& operator=(const FrameTransientRingHold&) = delete;
-            } frameTransientRingHold;
+                RecordedFrameBracket(const RecordedFrameBracket&) = delete;
+                RecordedFrameBracket& operator=(const RecordedFrameBracket&) = delete;
+            } recordedFrameBracket;
             frame.QueryCompletion = api.BeginRecording(frame.Cmd);
             // Publish the acquired image as this recording's DEFAULT
             // framebuffer: FinalRenderPass's BindDefaultFramebuffer (GL's

@@ -118,7 +118,7 @@ namespace OloEngine
         return entry->second;
     }
 
-    sizet VulkanDescriptorSlotCache::CountSlotsOfUnregisteredImages() const
+    std::vector<VkImage> VulkanDescriptorSlotCache::ImagesOfSlotsNotRegistered() const
     {
         // Copied out first: the registry has its own lock, and nothing else
         // takes it under this one.
@@ -131,12 +131,9 @@ namespace OloEngine
                 images.push_back(binding.Image);
             }
         }
-        sizet unregistered = 0;
-        for (const VkImage image : images)
-        {
-            unregistered += VulkanImageInfoRegistry::Get().Lookup(image) == nullptr ? 1u : 0u;
-        }
-        return unregistered;
+        std::erase_if(images, [](const VkImage image)
+                      { return VulkanImageInfoRegistry::Get().Lookup(image) != nullptr; });
+        return images;
     }
 
     void VulkanDescriptorSlotCache::ReleaseSlotsForImage(VkImage image)

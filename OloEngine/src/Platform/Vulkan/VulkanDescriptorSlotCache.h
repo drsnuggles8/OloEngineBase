@@ -126,13 +126,13 @@ namespace OloEngine
             std::shared_lock lock(m_Mutex);
             return m_FreeSlots.size();
         }
-        // Cached slots whose image is no longer in VulkanImageInfoRegistry:
-        // descriptors of images that were destroyed without
-        // ReleaseSlotsForImage. The key is the VkImage VALUE, which the driver
-        // hands to a later image, so each one is a slot a new image's first
-        // sample can be answered from (#1878). An image that was never
-        // registered counts too, so compare against a count taken earlier.
-        [[nodiscard]] sizet CountSlotsOfUnregisteredImages() const;
+        // The images of cached slots that are not in VulkanImageInfoRegistry,
+        // one entry per slot: descriptors of images that were destroyed
+        // without ReleaseSlotsForImage. The key is the VkImage VALUE, which
+        // the driver hands to a later image, so each one is a slot a new
+        // image's first sample can be answered from (#1878). An image that was
+        // never registered is listed too, so compare against an earlier list.
+        [[nodiscard]] std::vector<VkImage> ImagesOfSlotsNotRegistered() const;
 
       private:
         VulkanDescriptorSlotCache() = default;

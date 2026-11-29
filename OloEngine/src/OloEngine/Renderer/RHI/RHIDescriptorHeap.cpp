@@ -399,7 +399,11 @@ namespace OloEngine::RHI
                 // seeing, because the alternative design (grow the ring) would
                 // silently reintroduce mid-frame offset rewriting.
                 ++m_Stats.TransientOverflows;
-                if (m_FrameResetHolders != 0u && m_TransientFrames > 1u)
+                // Counted as the frame's view limit only under the renderer's
+                // bracket. A backend holds for every frame it records, so its
+                // hold alone says nothing about how many views shared the ring.
+                if ((m_FrameResetHolders & std::to_underlying(FrameResetHolder::RendererFrame)) != 0u &&
+                    m_TransientFrames > 1u)
                 {
                     // Not the ordinary sizing overflow: this frame's graphs
                     // share the sub-ring (HoldFrameTransientReset), so it is

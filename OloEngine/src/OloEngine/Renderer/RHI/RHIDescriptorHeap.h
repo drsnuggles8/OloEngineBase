@@ -561,6 +561,10 @@ namespace OloEngine::RHI
         // frame's fence wait proves retired, and the publish writes that
         // frame's deferred poison under its running commands. Reachable only
         // with the heap enabled (OLO_RHI_BINDLESS) in an HDR output mode.
+        // The backend asks for the reset itself before it releases, so the
+        // ring advances once per recorded frame whether or not a graph ran.
+        // Under its hold every graph of the recording shares the sub-ring,
+        // bracketed by the renderer or not.
         //
         // What a hold costs: every graph of the frame allocates from the ONE
         // sub-ring, so the frame's views share its FrameTransientRingSlots
@@ -568,6 +572,8 @@ namespace OloEngine::RHI
         // back like any other overflow, is counted apart
         // (Stats::TransientOverflowsHeld) and is reported once per heap
         // session, because it is the views-per-frame limit being reached.
+        // Only the renderer's hold counts it that way: a backend holds for
+        // every frame, so an overflow under its hold alone is the ordinary one.
         //
         // A heap with a single sub-ring has no ring to advance and executes
         // nothing behind the CPU, so a hold defers nothing there: each graph's

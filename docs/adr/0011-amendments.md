@@ -2836,7 +2836,11 @@ FrameResetHolder::BackendFrame)` before the frame callback and releases it
 after `EndRecording`. The reset waits for both holders, so
 `Renderer3D::EndFrame` releasing the renderer's hold inside the recording
 performs nothing. A draw recorded after the frame callback takes its transient
-view from the recording's own sub-ring.
+view from the recording's own sub-ring. The backend asks for the reset itself
+before it releases, so a recorded frame in which no graph executed advances the
+ring too. Every graph of the recording shares the one sub-ring, bracketed by
+the renderer or not; an overflow is counted as the frame's view limit
+(`TransientOverflowsHeld`) only under the renderer's hold.
 
 Rule 3 above is true only while nothing mints a transient view or publishes the
 heap between a reset and the next frame's fence wait. The HDR display encode

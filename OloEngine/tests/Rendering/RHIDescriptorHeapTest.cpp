@@ -613,6 +613,11 @@ namespace OloEngine::Tests
         EXPECT_FALSE(heap.IsLive(encodeView));
         uploads = Backend.Uploads;
         heap.Flush();
+        EXPECT_GT(Backend.Uploads, uploads) << "the one reset published nothing";
+        ASSERT_GE(previousFrame.Index, Backend.LastUploadFirstSlot);
+        ASSERT_LT(previousFrame.Index - Backend.LastUploadFirstSlot, Backend.LastUpload.size());
+        EXPECT_EQ(Backend.LastUpload[previousFrame.Index - Backend.LastUploadFirstSlot], FakeHeapBackend::kNull)
+            << "the previous frame's poison lands when the recording that followed it ends, a lap later";
         const RHI::ViewHandle nextFrame = mint();
         ASSERT_TRUE(nextFrame.IsValid());
         EXPECT_EQ(nextFrame.Index, previousFrame.Index) << "the ring advanced once for the whole recording";
@@ -627,6 +632,20 @@ namespace OloEngine::Tests
         EXPECT_TRUE(heap.IsLive(nextFrame));
         heap.HoldFrameTransientReset(false);
         EXPECT_FALSE(heap.IsLive(nextFrame));
+
+        // A backend holds for every frame it records, so an overflow under its
+        // hold alone is the ordinary sizing overflow, not the frame's view
+        // limit the renderer's bracket reports.
+        heap.HoldFrameTransientReset(true, Holder::BackendFrame);
+        for (u32 i = 0; i < subRingSlots; ++i)
+            ASSERT_TRUE(mint().IsValid());
+        const u64 overflowsBefore = heap.GetStats().TransientOverflows;
+        EXPECT_FALSE(mint().IsValid());
+        EXPECT_EQ(heap.GetStats().TransientOverflows, overflowsBefore + 1u);
+        EXPECT_EQ(heap.GetStats().TransientOverflowsHeld, 0u);
+        heap.ResetFrameTransients(); // the backend asks for the reset itself
+        heap.HoldFrameTransientReset(false, Holder::BackendFrame);
+        EXPECT_TRUE(mint().IsValid()) << "releasing the backend's hold did not perform the reset it asked for";
     }
 
     TEST_F(HeapFixture, FrameResetAfterShutdownDoesNotAccessRetiredSubRings)

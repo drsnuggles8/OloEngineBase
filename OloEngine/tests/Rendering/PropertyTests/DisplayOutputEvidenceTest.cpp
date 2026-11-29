@@ -609,8 +609,8 @@ namespace OloEngine::Tests
     // slot cache is keyed by the VkImage value, which the driver hands to a
     // later image: a slot left behind made the first post target that took
     // the value sample the dead image, a different pass in every binary and
-    // only in the cells after a switch. Counted here, so the claim does not
-    // depend on which value the driver reuses.
+    // only in the cells after a switch. Asked of the cache here, so the claim
+    // does not depend on which value the driver reuses.
     TEST_F(DisplayOutputEvidence, AModeSwitchLeavesNoDescriptorOfADestroyedImage)
     {
 #if OLO_WITH_VULKAN
@@ -619,7 +619,9 @@ namespace OloEngine::Tests
         SelectMode(DisplayOutputMode::SDR);
         Capture sdr;
         ASSERT_NO_FATAL_FAILURE(Render(RenderingPath::Forward, sdr));
-        const sizet before = VulkanDescriptorSlotCache::Get().CountSlotsOfUnregisteredImages();
+        // Slots of images nothing ever registered (the backend's null images)
+        // are there before and after, and are not what this is about.
+        const std::vector<VkImage> before = VulkanDescriptorSlotCache::Get().ImagesOfSlotsNotRegistered();
 
         SelectMode(DisplayOutputMode::HDR10);
         Capture hdr;
@@ -632,8 +634,10 @@ namespace OloEngine::Tests
         ASSERT_NO_FATAL_FAILURE(Render(RenderingPath::Forward, back));
         ASSERT_FALSE(DisplayOutput::GetActiveMapping().IsHdr());
 
-        EXPECT_EQ(VulkanDescriptorSlotCache::Get().CountSlotsOfUnregisteredImages(), before)
-            << "a destroyed composition or target image left its descriptor slot in the cache";
+        u32 leftBehind = 0;
+        for (const VkImage image : VulkanDescriptorSlotCache::Get().ImagesOfSlotsNotRegistered())
+            leftBehind += std::ranges::find(before, image) == before.end() ? 1u : 0u;
+        EXPECT_EQ(leftBehind, 0u) << "a destroyed composition or target image left its descriptor slot in the cache";
 #else
         GTEST_SKIP() << "built without the Vulkan backend";
 #endif
