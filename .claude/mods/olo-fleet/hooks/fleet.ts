@@ -1,76 +1,133 @@
 // Pure parsing and summarising for the fleet view. No engine calls: the tests drive it.
+// The data comes from `fleet.py status --json` alone, so the mod and the orchestrator read
+// one source of truth.
 
-import type { FleetCheckState, FleetPr, FleetSlot, FleetSnapshot, FleetWaiter, FleetWorktree } from '../types'
+import type {
+  FleetCheckState,
+  FleetGpu,
+  FleetGpuClaim,
+  FleetPr,
+  FleetSlot,
+  FleetSnapshot,
+  FleetWaiter,
+  FleetWorktree,
+} from '../types'
+
+/** The `version` of `fleet.py status --json` this mod reads (fleet.py STATUS_JSON_VERSION). */
+export const STATUS_JSON_VERSION = 1
 
 export function baseName(path: string): string {
   return path.replace(/[\\/]+$/, '').split(/[\\/]/).pop() ?? path
 }
 
-/** `git worktree list --porcelain`. The first entry is the main worktree. */
-export function parseWorktrees(porcelain: string): Omit<FleetWorktree, 'dirty'>[] {
-  const out: Omit<FleetWorktree, 'dirty'>[] = []
-  for (const block of porcelain.replace(/\r\n?/g, '\n').split(/\n\n+/)) {
-    const path = /^worktree (.+)$/m.exec(block)?.[1]?.trim()
-    if (path === undefined) {
-      continue
-    }
-    const head = /^HEAD ([0-9a-f]+)$/m.exec(block)?.[1] ?? ''
-    const branch = /^branch refs\/heads\/(.+)$/m.exec(block)?.[1]?.trim() ?? null
-    out.push({ path, name: baseName(path), branch, head: head.slice(0, 9), isBase: out.length === 0 })
+type RawChecks = { success?: string[]; pending?: string[]; failed?: string[]; other?: string[] }
+type RawPr = {
+  branch: string
+  title?: string | null
+  url?: string | null
+  is_draft?: boolean | null
+  mergeable?: string | null
+  checks?: RawChecks
+  threads?: number | null
+}
+type RawSession = { name?: string | null; id?: string | null; kind?: string | null; status?: string | null }
+type RawWorktree = {
+  path: string
+  branch?: string | null
+  head?: string | null
+  dirty?: number | null
+  session?: RawSession | null
+  session_state?: string | null
+}
+type RawClaim = { slug: string; kind: string; minutes: number; since?: string; start?: string }
+type RawPayload = {
+  version?: number
+  standing?: string[]
+  gpu_next?: RawClaim[]
+  snapshot?: {
+    base?: string
+    worktrees?: Record<string, RawWorktree>
+    prs?: Record<string, RawPr>
+    holds?: Record<string, { after_prs?: number[]; note?: string }>
+    gpu?: { holder?: RawClaim | null }
+    build_lock?: { slots?: FleetSlot[]; queue?: FleetWaiter[] } | null
+    errors?: string[]
   }
-  return out
 }
 
-type RawContext = { name?: string; context?: string; status?: string; conclusion?: string | null; state?: string }
-
-/** The GraphQL answer for open PRs (see PR_QUERY in register). */
-export function parsePrs(json: string): FleetPr[] {
-  const data = JSON.parse(json) as {
-    data?: { repository?: { pullRequests?: { nodes?: unknown[] } } }
+/** fleet.py's check lists -> one rollup word. NEUTRAL / SKIPPED count as passed, as on GitHub. */
+export function checkState(checks: RawChecks | undefined): FleetCheckState {
+  if ((checks?.failed ?? []).length > 0) {
+    return 'FAILURE'
   }
-  const nodes = data.data?.repository?.pullRequests?.nodes ?? []
-  return nodes.flatMap(node => {
-    const n = node as {
-      number: number
-      title: string
-      headRefName: string
-      url: string
-      isDraft: boolean
-      mergeable: string
-      reviewThreads?: { nodes?: { isResolved: boolean }[] }
-      commits?: { nodes?: { commit?: { statusCheckRollup?: { state?: string; contexts?: { nodes?: RawContext[] } } | null } }[] }
-    }
-    if (typeof n.number !== 'number') {
-      return []
-    }
-    const rollup = n.commits?.nodes?.[0]?.commit?.statusCheckRollup ?? null
-    const contexts = rollup?.contexts?.nodes ?? []
-    const failing = contexts
-      .filter(c => ['FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(String(c.conclusion ?? c.state ?? '')))
-      .map(c => c.name ?? c.context ?? '?')
-    const running = contexts.filter(c => (c.status !== undefined && c.status !== 'COMPLETED') || c.state === 'PENDING').length
-    return [
-      {
-        number: n.number,
-        title: n.title,
-        branch: n.headRefName,
-        url: n.url,
-        isDraft: n.isDraft,
-        mergeable: n.mergeable,
-        checks: (rollup?.state as FleetCheckState | undefined) ?? 'NONE',
-        failing,
-        running,
-        unresolved: (n.reviewThreads?.nodes ?? []).filter(t => !t.isResolved).length,
-      },
-    ]
-  })
+  if ((checks?.pending ?? []).length > 0) {
+    return 'PENDING'
+  }
+  return (checks?.success ?? []).length + (checks?.other ?? []).length > 0 ? 'SUCCESS' : 'NONE'
 }
 
-/** lock-status.ps1's JSON. */
-export function parseLockStatus(json: string): { slots: FleetSlot[]; queue: FleetWaiter[] } {
-  const raw = JSON.parse(json) as { slots?: FleetSlot[] | FleetSlot; queue?: FleetWaiter[] | FleetWaiter }
-  const list = <T>(v: T[] | T | undefined): T[] => (v === undefined ? [] : Array.isArray(v) ? v : [v])
-  return { slots: list(raw.slots), queue: list(raw.queue) }
+/** `fleet.py status --json --no-save` -> the snapshot the view draws. Throws on a shape it cannot read. */
+export function parseFleetStatus(json: string, takenAt: number): FleetSnapshot {
+  const raw = JSON.parse(json) as RawPayload
+  if (raw.version !== STATUS_JSON_VERSION || raw.snapshot === undefined) {
+    throw new Error(`fleet.py status --json version ${String(raw.version)}; this mod reads version ${STATUS_JSON_VERSION}`)
+  }
+  const snap = raw.snapshot
+  const holds = snap.holds ?? {}
+  const worktrees: FleetWorktree[] = Object.entries(snap.worktrees ?? {})
+    .map(([slug, w]) => {
+      const hold = holds[slug]
+      return {
+        path: w.path,
+        name: slug,
+        branch: w.branch ?? null,
+        head: w.head ?? '',
+        dirty: typeof w.dirty === 'number' ? w.dirty : null,
+        session:
+          w.session === null || w.session === undefined
+            ? null
+            : { name: w.session.name ?? null, id: w.session.id ?? '', kind: w.session.kind ?? null, status: w.session.status ?? '?' },
+        sessionState: w.session_state ?? (w.session ? (w.session.status ?? '?') : 'none'),
+        hold: hold === undefined ? null : { afterPrs: hold.after_prs ?? [], note: hold.note ?? '' },
+      }
+    })
+    .sort((a, b) => a.name.localeCompare(b.name))
+  const prs: FleetPr[] = Object.entries(snap.prs ?? {})
+    .map(([num, p]) => ({
+      number: Number(num),
+      title: p.title ?? '',
+      branch: p.branch,
+      url: p.url ?? '',
+      isDraft: p.is_draft === true,
+      mergeable: p.mergeable ?? 'UNKNOWN',
+      checks: checkState(p.checks),
+      failing: p.checks?.failed ?? [],
+      running: (p.checks?.pending ?? []).length,
+      unresolved: typeof p.threads === 'number' ? p.threads : null,
+    }))
+    .sort((a, b) => a.number - b.number)
+  const claim = (c: RawClaim, at: string | undefined): FleetGpuClaim => ({ slug: c.slug, kind: c.kind, minutes: c.minutes, at: at ?? '' })
+  const holder = snap.gpu?.holder
+  const gpu: FleetGpu = {
+    holder: holder === null || holder === undefined ? null : claim(holder, holder.since),
+    next: (raw.gpu_next ?? []).map(c => claim(c, c.start)),
+  }
+  return {
+    takenAt,
+    base: snap.base ?? '',
+    worktrees,
+    prs,
+    slots: snap.build_lock === null || snap.build_lock === undefined ? null : (snap.build_lock.slots ?? []),
+    queue: snap.build_lock?.queue ?? [],
+    gpu,
+    standing: raw.standing ?? [],
+    errors: snap.errors ?? [],
+  }
+}
+
+/** A snapshot stored by an older version of this mod lacks `gpu`: treat it as none. */
+export function currentShape(snap: FleetSnapshot | null | undefined): FleetSnapshot | null {
+  return snap !== null && snap !== undefined && typeof snap === 'object' && 'gpu' in snap && Array.isArray(snap.worktrees) ? snap : null
 }
 
 export type Transition = { number: number; title: string; from: FleetCheckState; to: FleetCheckState; failing: string[] }
@@ -83,7 +140,7 @@ export function transitions(previous: readonly FleetPr[] | undefined, next: read
   const before = new Map(previous.map(p => [p.number, p.checks]))
   return next.flatMap(pr => {
     const from = before.get(pr.number)
-    const settled = pr.checks === 'SUCCESS' || pr.checks === 'FAILURE' || pr.checks === 'ERROR'
+    const settled = pr.checks === 'SUCCESS' || pr.checks === 'FAILURE'
     return from !== undefined && from !== pr.checks && settled ? [{ number: pr.number, title: pr.title, from, to: pr.checks, failing: pr.failing }] : []
   })
 }
@@ -116,9 +173,7 @@ export function describeHolder(slot: FleetSlot, now: number): string {
 const CHECK_MARK: Record<FleetCheckState, string> = {
   SUCCESS: 'green',
   FAILURE: 'RED',
-  ERROR: 'RED',
   PENDING: 'running',
-  EXPECTED: 'waiting',
   NONE: 'no checks',
 }
 
@@ -126,18 +181,57 @@ export function checkWord(state: FleetCheckState): string {
   return CHECK_MARK[state]
 }
 
-/** The one-line status: this worktree's PR, then the build lock. */
-export function statusLine(snapshot: FleetSnapshot, currentBranch: string | null): string {
-  const parts: string[] = []
-  const mine = snapshot.prs.find(p => p.branch === currentBranch)
-  if (mine !== undefined) {
-    const threads = mine.unresolved > 0 ? `, ${mine.unresolved} open thread(s)` : ''
-    parts.push(`PR #${mine.number} ${checkWord(mine.checks)}${threads}`)
+/** "1h10" / "25 min". */
+export function duration(minutes: number): string {
+  const m = Math.max(0, Math.round(minutes))
+  return m >= 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${m} min`
+}
+
+/** The local wall-clock "HH:MM" fleet.py wrote into the ISO time (its offset is the box's). */
+export function clockTime(iso: string): string {
+  return /T(\d\d:\d\d)/.exec(iso)?.[1] ?? '?'
+}
+
+export function holderLeft(holder: FleetGpuClaim, now: number): string {
+  const since = Date.parse(holder.at)
+  if (Number.isNaN(since)) {
+    return `${holder.minutes} min claimed`
+  }
+  const left = (since + holder.minutes * 60_000 - now) / 60_000
+  return left >= 0 ? `~${duration(left)} left` : `OVERDUE ${duration(-left)}`
+}
+
+/** `GPU: pso (correctness, ~1h10 left) · next: foliage timing 23:00`. */
+export function gpuLine(gpu: FleetGpu, now: number): string {
+  const head = gpu.holder === null ? 'GPU: free' : `GPU: ${gpu.holder.slug} (${gpu.holder.kind}, ${holderLeft(gpu.holder, now)})`
+  const next = gpu.next[0]
+  return next === undefined ? head : `${head} · next: ${next.slug} ${next.kind} ${clockTime(next.at)}`
+}
+
+export function lockLine(snapshot: FleetSnapshot): string {
+  if (snapshot.slots === null) {
+    return 'build lock unknown'
   }
   const held = snapshot.slots.filter(s => s.held).length
   const waiting = snapshot.queue.filter(q => q.alive).length
-  parts.push(`build lock ${held}/${snapshot.slots.length} held${waiting > 0 ? `, ${waiting} waiting` : ''}`)
-  const red = snapshot.prs.filter(p => p.checks === 'FAILURE' || p.checks === 'ERROR').length
+  return `build lock ${held}/${snapshot.slots.length} held${waiting > 0 ? `, ${waiting} waiting` : ''}`
+}
+
+/** The one-line status: this worktree's PR, the build lock, the GPU, then what needs someone. */
+export function statusLine(snapshot: FleetSnapshot, currentBranch: string | null, now: number): string {
+  const parts: string[] = []
+  const mine = snapshot.prs.find(p => p.branch === currentBranch)
+  if (mine !== undefined) {
+    const threads = mine.unresolved === null ? ', threads ?' : mine.unresolved > 0 ? `, ${mine.unresolved} open thread(s)` : ''
+    parts.push(`PR #${mine.number} ${checkWord(mine.checks)}${threads}`)
+  }
+  parts.push(lockLine(snapshot))
+  parts.push(gpuLine(snapshot.gpu, now))
+  const blocked = snapshot.worktrees.filter(w => w.sessionState === 'blocked').length
+  if (blocked > 0) {
+    parts.push(`${blocked} blocked session(s)`)
+  }
+  const red = snapshot.prs.filter(p => p.checks === 'FAILURE').length
   if (red > 0) {
     parts.push(`${red} red PR(s)`)
   }
@@ -154,7 +248,9 @@ export function prLine(pr: FleetPr): string {
   if (pr.failing.length > 0) {
     parts.push(`failing: ${pr.failing.slice(0, 3).join(', ')}${pr.failing.length > 3 ? ', …' : ''}`)
   }
-  if (pr.unresolved > 0) {
+  if (pr.unresolved === null) {
+    parts.push('thread count unknown')
+  } else if (pr.unresolved > 0) {
     parts.push(`${pr.unresolved} open thread(s)`)
   }
   if (pr.mergeable === 'CONFLICTING') {
@@ -166,18 +262,30 @@ export function prLine(pr: FleetPr): string {
   return parts.join(', ')
 }
 
+/** "working", "blocked: claude attach 6401246d", "held: waits for #1883", "none". */
+export function sessionText(w: FleetWorktree): string {
+  if (w.sessionState === 'blocked') {
+    return `BLOCKED: claude attach ${w.session?.id || w.session?.name || '?'}`
+  }
+  if (w.sessionState === 'held' && w.hold !== null) {
+    const prs = w.hold.afterPrs.map(n => `#${n}`).join(', ')
+    return `held${prs ? `, waits for ${prs}` : ''}${w.hold.note ? `: ${w.hold.note}` : ''}`
+  }
+  return w.sessionState
+}
+
 export function worktreeLine(w: FleetWorktree, pr: FleetPr | undefined): string {
   const dirty = w.dirty === null ? '?' : w.dirty === 0 ? 'clean' : `${w.dirty} changed`
   const branch = w.branch ?? `detached ${w.head}`
-  const prText = pr === undefined ? (w.isBase ? '' : 'no PR') : `PR #${pr.number}: ${prLine(pr)}`
-  return `  ${w.name}  [${branch}]  ${dirty}${prText ? `  ${prText}` : ''}`
+  const prText = pr === undefined ? 'no PR' : `PR #${pr.number}: ${prLine(pr)}`
+  return `  ${w.name}  [${branch}]  ${dirty}  session ${sessionText(w)}  ${prText}`
 }
 
 export function worktreeColor(w: FleetWorktree, pr: FleetPr | undefined): 'error' | 'success' | 'warning' | 'text' {
-  if (pr?.checks === 'FAILURE' || pr?.checks === 'ERROR' || pr?.mergeable === 'CONFLICTING') {
+  if (w.sessionState === 'blocked' || pr?.checks === 'FAILURE' || pr?.mergeable === 'CONFLICTING') {
     return 'error'
   }
-  if (pr?.unresolved !== undefined && pr.unresolved > 0) {
+  if ((pr?.unresolved ?? 0) > 0 || w.sessionState === 'held') {
     return 'warning'
   }
   return pr?.checks === 'SUCCESS' ? 'success' : 'text'
@@ -200,6 +308,17 @@ export function waiterLine(waiter: FleetWaiter, index: number, now: number): str
   return `${index + 1}. ${describeHolder(as, now)} waiting`
 }
 
+/** The GPU section: the holder, then each queued claim with its estimated start. */
+export function gpuLines(gpu: FleetGpu, now: number): string[] {
+  const lines = [
+    gpu.holder === null
+      ? 'holder: none (free)'
+      : `holder: ${gpu.holder.slug}, ${gpu.holder.kind}, ${gpu.holder.minutes} min from ${clockTime(gpu.holder.at)} (${holderLeft(gpu.holder, now)})`,
+  ]
+  gpu.next.forEach((c, i) => lines.push(`${i + 1}. ${c.slug}: ${c.kind}, ${c.minutes} min, from ~${clockTime(c.at)}`))
+  return lines
+}
+
 /**
  * The fleet as markdown: what /fleet answers where no pane can be placed. It is also
  * the text the model reads for that command row, so it stays short.
@@ -213,8 +332,21 @@ export function summaryMarkdown(snap: FleetSnapshot, now: number): string {
   for (const p of orphanPrs(snap)) {
     lines.push(`- (no worktree) PR #${p.number} \`${p.branch}\`: ${prLine(p)}`)
   }
+  if (snap.standing.length > 0) {
+    lines.push('', '**Needs someone**', '')
+    for (const s of snap.standing) {
+      lines.push(`- ${s}`)
+    }
+  }
+  lines.push('', '**GPU**', '')
+  for (const g of gpuLines(snap.gpu, now)) {
+    lines.push(`- ${g}`)
+  }
   lines.push('', '**Build lock**', '')
-  for (const s of snap.slots) {
+  if (snap.slots === null) {
+    lines.push('- unknown')
+  }
+  for (const s of snap.slots ?? []) {
     lines.push(`- ${slotLine(s, now)}`)
   }
   liveQueue(snap).forEach((q, i) => lines.push(`- ${waiterLine(q, i, now)}`))
