@@ -6,11 +6,13 @@
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/GraphicsContext.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/PipelineDrawDeclaration.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
 #include "OloEngine/Renderer/VertexArray.h"
 #include "OloEngine/Core/Window.h"
 #include "OloEngine/Async/Async.h"
 
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <thread>
@@ -239,6 +241,18 @@ void main()
 
         s_BootShader = Shader::Create("__WarmupBoot", s_BootVertexSrc, s_BootFragmentSrc);
         s_BootUBO = UniformBuffer::Create(sizeof(BootUBOData), ShaderBindingLayout::UBO_BOOT);
+        // The progress frame is drawn into the backbuffer before any frame
+        // graph exists, so it declares its pipeline itself (#1669). It was the
+        // one never-requested pipeline of a cold editor session.
+        if (s_BootShader)
+        {
+            PipelineDrawDeclaration draw;
+            draw.Pass = "ShaderWarmup";
+            draw.Program = s_BootShader;
+            draw.Targets = DrawTargetSignature::ForBackbuffer();
+            const std::array<PipelineDrawDeclaration, 1> draws{ draw };
+            RenderCommand::PublishDeclaredDraws(reinterpret_cast<u64>(&s_BootShader), draws, HashDrawDeclarations(draws));
+        }
         OLO_CORE_INFO("ShaderWarmup: Boot shader compiled");
     }
 
@@ -443,6 +457,8 @@ void main()
     {
         OLO_PROFILE_FUNCTION();
 
+        // The declaration names the shader by pointer.
+        RenderCommand::RetireDeclaredDraws(reinterpret_cast<u64>(&s_BootShader));
         s_BootUBO.Reset();
         s_BootShader.Reset();
     }

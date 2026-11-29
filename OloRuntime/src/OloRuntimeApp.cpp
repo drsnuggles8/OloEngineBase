@@ -201,6 +201,11 @@ namespace OloEngine
                 // whole, and counted. The editor keeps creating synchronously.
                 // OLO_PSO_SKIP_WHILE_COMPILING overrides either for an A/B.
                 Renderer3D::SetDefaultPipelineNotReadyPolicy(PipelineNotReadyPolicy::SkipComponent);
+                OLO_CORE_INFO("[PSO] a mesh whose pipeline is still compiling is {} (the runtime's default is to hold "
+                              "it back; OLO_PSO_SKIP_WHILE_COMPILING=1|0 overrides)",
+                              Renderer3D::GetPipelineNotReadyPolicy() == PipelineNotReadyPolicy::SkipComponent
+                                  ? "held back until its pipelines exist"
+                                  : "drawn at once, its pipeline created on the draw thread");
 
                 // Always ensure proper initial resize — this must run even if
                 // Renderer3D was already initialized (e.g. via Renderer::Init

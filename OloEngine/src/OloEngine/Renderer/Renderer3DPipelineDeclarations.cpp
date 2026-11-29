@@ -310,7 +310,11 @@ namespace OloEngine
     void LogPipelineSkipSummary()
     {
         const PipelineSkipStats stats = Renderer3D::GetPipelineSkipStats();
-        if (stats.MeshFramesSkipped == 0)
+        // Under the skip policy the line is written even for a session in
+        // which nothing waited: a log with no line cannot tell "nothing was
+        // held back" from "the policy was not in force".
+        if (stats.MeshFramesSkipped == 0 &&
+            Renderer3D::GetPipelineNotReadyPolicy() != PipelineNotReadyPolicy::SkipComponent)
             return;
         OLO_CORE_INFO("[PSO] skip-while-compiling: {} mesh component(s) waited for a pipeline, {} mesh-frame(s) in "
                       "total, the longest {} frame(s)",

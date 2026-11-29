@@ -79,10 +79,10 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
     attachment list; the declaration reads the same list (`IBLPrecompute::CubemapBakeAttachments`,
     `ImpostorBaker::BakeAttachments`, `ReflectionProbeBaker::DistanceCaptureAttachments`), never a
     copy, and names a shader the renderer's library loads at init. `Renderer3D::Init` publishes the
-    set, because a scene can bake its sky before the first frame graph is compiled. A draw the
-    backend makes itself declares to the precache directly: the Vulkan display encode publishes
-    its shader against the backbuffer when it creates it. The listener of rule 4 judges only draws
-    inside a pass, so an undeclared bake shows up as a never-requested pipeline: in
+    set, because a scene can bake its sky before the first frame graph is compiled. A draw made
+    with no renderer at all publishes for itself: the boot progress frame (`ShaderWarmup`) and the
+    Vulkan display encode each publish their shader against the backbuffer. The listener of rule 4
+    judges only draws inside a pass, so an undeclared bake shows up as a never-requested pipeline: in
     `EnginePipelineColdSessionTest`, in the cold-per-test sweep
     (`OloEngine-Tests_VulkanSceneColdPerTest`, which fails the scene test that made the draw and
     names the shader) and as a `never requested` line in the log. A test that draws with a shader
