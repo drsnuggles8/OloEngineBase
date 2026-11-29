@@ -724,6 +724,29 @@ TEST_F(MirroredRootPhysicsTest, Box2DRootSpawnsAtItsTwinsAngleAndWritesBackItsAu
     }
 }
 
+TEST_F(MirroredRootPhysicsTest, ACarriedBodyUnderAMirroredCarrierKeepsTheSplitRotation)
+{
+    // DriveCarriedBodies quat_cast the normalised world columns. For a
+    // mirrored frame that is no rotation at all: diag(-1, 1, 1) came out as
+    // identity while the body had spawned at the split's 180 degrees about Y.
+    Entity carrier = GetScene().CreateEntity("Mirrored carrier");
+    auto& frame = carrier.GetComponent<TransformComponent>();
+    frame.Translation = { 0.0f, 20.0f, 30.0f };
+    frame.SetRotation(glm::normalize(glm::quat(glm::vec3(0.0f, 0.5f, 0.0f))));
+    frame.Scale = { -1.0f, 1.0f, 1.0f };
+    Entity cargo = m_Jolt.back().Root; // an unmirrored body
+    ASSERT_TRUE(GetScene().AttachEntity(cargo, carrier, "", { 1.0f, 0.0f, 0.0f }, glm::quat(glm::vec3(0.0f, 0.0f, 0.3f))));
+    RunFrames(3);
+
+    const Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(cargo);
+    ASSERT_TRUE(body && body->IsValid());
+    const WorldPose drawn = GetScene().GetWorldTRS(cargo);
+    EXPECT_LT(drawn.Scale.z, 0.0f) << "the fixture must mirror the carried frame";
+    EXPECT_NEAR(glm::length(body->GetPosition() - drawn.Position), 0.0f, 1.0e-4f);
+    EXPECT_NEAR(std::abs(glm::dot(body->GetRotation(), drawn.Rotation)), 1.0f, 1.0e-5f)
+        << "the carried body must follow the split of the frame it is drawn in";
+}
+
 class PlanarColliderPlacementTest : public FunctionalTest
 {
   protected:

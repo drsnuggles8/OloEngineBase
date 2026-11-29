@@ -1847,12 +1847,13 @@ namespace OloEngine
             }
 
             // The pose the renderer draws: composed under the carrier (and its bone)
-            // by the last PropagateWorldTransforms.
-            const glm::mat4 world = m_Scene->GetWorldTransform(static_cast<entt::entity>(*entity));
-            const glm::vec3 position = glm::vec3(world[3]);
-            const glm::mat3 basis(glm::normalize(glm::vec3(world[0])), glm::normalize(glm::vec3(world[1])),
-                                  glm::normalize(glm::vec3(world[2])));
-            const glm::quat rotation = glm::normalize(glm::quat_cast(basis));
+            // by the last PropagateWorldTransforms, split the way the body was
+            // spawned. A quat_cast of the normalised columns is no rotation for
+            // a mirrored or sheared frame: diag(-1, 1, 1) came out as identity
+            // while the body was created at the split's 180 degrees about Y.
+            const WorldPose pose = m_Scene->GetWorldTRS(static_cast<entt::entity>(*entity));
+            const glm::vec3 position = pose.Position;
+            const glm::quat rotation = glm::normalize(pose.Rotation);
             if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
                 !std::isfinite(rotation.w))
             {
