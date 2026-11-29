@@ -307,12 +307,15 @@ namespace OloEngine::Tests
             }
             ASSERT_EQ(influences.Num(), vertices.Num());
 
-            // Re-upload, because MeshPrimitives::CreateSphere built this
-            // source's GPU buffers before the influences above existed. Hygiene
-            // rather than a fix: it was tried as one and the body still does not
-            // reach the frame — see the note on the body in the file header.
+            // Rebuilt, because MeshPrimitives::CreateSphere built this
+            // source's GPU buffers static, before it had a skeleton or the
+            // influences above. SetSkeleton invalidated that build, so this lays
+            // the vertex array out for skinning. Before it did, the rebuild
+            // returned early and GL drew the body with no bone stream at all.
             m_BodySurface->Build();
-
+            ASSERT_TRUE(m_BodySurface->IsBuilt());
+            ASSERT_TRUE(m_BodySurface->GetBoneInfluenceBuffer())
+                << "the body was rebuilt without its bone stream: GL draws it collapsed";
             m_BodyEntity = scene.CreateEntity("Body");
             m_BodyEntity.GetComponent<TransformComponent>().Scale = glm::vec3(0.98f);
             auto& mc = m_BodyEntity.AddComponent<MeshComponent>();
