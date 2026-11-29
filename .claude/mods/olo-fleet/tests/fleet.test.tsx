@@ -1,102 +1,109 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { FleetPr, FleetSnapshot } from '../types'
-import { describeHolder, parseLockStatus, parsePrs, parseWorktrees, statusLine, summaryMarkdown, transitions } from '../hooks/fleet'
+import { currentShape, describeHolder, gpuLine, parseFleetStatus, statusLine, summaryMarkdown, transitions } from '../hooks/fleet'
+import { FLEET_STATUS } from './fleet-status.fixture'
 
-const PORCELAIN = [
-  'worktree C:/repos/Base',
-  'HEAD 76dcd996c262de638e3cfebb228e48b90648be54',
-  'branch refs/heads/master',
-  '',
-  'worktree C:/repos/OloEngine-dogs',
-  'HEAD 6407c0bef0000000000000000000000000000000',
-  'branch refs/heads/feature/dogs',
-  '',
-  'worktree C:/repos/OloEngine-check',
-  'HEAD 10bdac65b0000000000000000000000000000000',
-  'detached',
-  '',
-].join('\n')
+// The fixture was recorded at 12:50:13 local (+01:00): the holder claimed 10 min at 12:50.
+const NOW = Date.parse('2026-11-29T12:55:00+01:00')
+const RECORDED = JSON.stringify(FLEET_STATUS)
 
-const PRS = JSON.stringify({
-  data: {
-    repository: {
-      pullRequests: {
-        nodes: [
-          {
-            number: 1577,
-            title: 'Samoyed and Bernese',
-            headRefName: 'feature/dogs',
-            url: 'https://github.com/o/r/pull/1577',
-            isDraft: false,
-            mergeable: 'MERGEABLE',
-            reviewThreads: { nodes: [{ isResolved: true }, { isResolved: false }] },
-            commits: {
-              nodes: [
-                {
-                  commit: {
-                    statusCheckRollup: {
-                      state: 'FAILURE',
-                      contexts: {
-                        nodes: [
-                          { __typename: 'CheckRun', name: 'build', status: 'COMPLETED', conclusion: 'FAILURE' },
-                          { __typename: 'CheckRun', name: 'asan', status: 'IN_PROGRESS', conclusion: null },
-                          { __typename: 'StatusContext', context: 'sonar', state: 'SUCCESS' },
-                        ],
-                      },
-                    },
-                  },
-                },
-              ],
-            },
-          },
-        ],
-      },
-    },
-  },
-})
+type Raw = {
+  version: number
+  gpu_next: { slug: string; kind: string; minutes: number; start: string }[]
+  snapshot: {
+    worktrees: Record<string, { session_state: string; session: { id: string } | null }>
+    gpu: { holder: { slug: string; kind: string; minutes: number; since: string } | null }
+    build_lock: unknown
+  }
+}
 
-const LOCK = JSON.stringify({
-  slots: [
-    {
-      name: 'olo-build.lock',
-      held: true,
-      worktree: 'C:\\repos\\OloEngine-dogs',
-      command: 'cmake --build C:/repos/OloEngine-dogs/build-cached --target OloEngine-Tests --config Release --parallel 6',
-      acquired: '2026-10-10T09:00:00.0000000+00:00',
-    },
-    { name: 'olo-build.slot1.lock', held: false, worktree: null, command: null, acquired: null },
-  ],
-  queue: [
-    { worktree: 'C:\\repos\\OloEngine-x', command: 'cmake --build build-cached --config Debug', enqueued: '2026-10-10T09:10:00+00:00', alive: true },
-    { worktree: 'C:\\repos\\OloEngine-y', command: 'cmake --build build-cached', enqueued: '2026-10-10T08:00:00+00:00', alive: false },
-  ],
-})
+/** The recording, changed in one place: each variant says what it changed and why. */
+function variant(change: (raw: Raw) => void): string {
+  const raw = JSON.parse(RECORDED) as Raw
+  change(raw)
+  return JSON.stringify(raw)
+}
 
-const NOW = Date.parse('2026-10-10T09:30:00Z')
-
-test('worktree porcelain: base first, branches and detached heads', () => {
-  const list = parseWorktrees(PORCELAIN)
-  expect(list.map(w => [w.name, w.branch, w.isBase])).toEqual([
-    ['Base', 'master', true],
-    ['OloEngine-dogs', 'feature/dogs', false],
-    ['OloEngine-check', null, false],
+test('the recorded fleet.py status --json: worktrees, sessions, holds, PRs, GPU', () => {
+  const snap = parseFleetStatus(RECORDED, NOW)
+  expect(snap.worktrees.map(w => [w.name, w.sessionState])).toEqual([
+    ['fleet-gpu-window-session-state-1884', 'working'],
+    ['foliage-cost-hybrid-tlas-gl-1870-1840', 'working'],
+    ['groom-short-coat-ambient-depth-1815', 'held'],
+    ['pso-pass-declarations-skip-draw-1669-1651', 'idle'],
+    ['strand-cache-coat-budget-1660', 'idle'],
   ])
+  expect(snap.worktrees.find(w => w.name === 'groom-short-coat-ambient-depth-1815')?.hold?.note).toContain('5-hour usage limit')
+  const [p1882, p1883] = snap.prs
+  expect(p1882).toEqual(expect.objectContaining({ number: 1882, checks: 'FAILURE', failing: ['build'], unresolved: 14 }))
+  expect(p1883).toEqual(expect.objectContaining({ number: 1883, checks: 'PENDING', running: 2, unresolved: 2 }))
+  expect(snap.gpu.holder).toEqual({ slug: 'fleet-gpu-window-session-state-1884', kind: 'correctness', minutes: 10, at: '2026-11-29T12:50:00+01:00' })
+  expect(snap.gpu.next.map(c => [c.slug, c.at])).toEqual([['fleet-gpu-live-probe', '2026-11-29T13:00:00+01:00']])
+  expect(snap.slots?.map(s => s.held)).toEqual([true, false])
 })
 
-test('PRs: rollup state, failing and running checks, unresolved threads', () => {
-  const [pr] = parsePrs(PRS)
-  expect(pr).toEqual(
-    expect.objectContaining({ number: 1577, branch: 'feature/dogs', checks: 'FAILURE', failing: ['build'], running: 1, unresolved: 1 }),
+test('status line: this PR, the build lock, the GPU holder with time left and the next claim', () => {
+  const snap = parseFleetStatus(RECORDED, NOW)
+  expect(statusLine(snap, 'feature/strand-cache-coat-budget-1660', NOW)).toBe(
+    'fleet: PR #1882 RED, 14 open thread(s) · build lock 1/2 held · GPU: fleet-gpu-window-session-state-1884 (correctness, ~5 min left) · next: fleet-gpu-live-probe correctness 13:00 · 1 red PR(s)',
+  )
+  expect(statusLine(snap, 'master', Date.parse('2026-11-29T13:02:00+01:00'))).toBe(
+    'fleet: build lock 1/2 held · GPU: fleet-gpu-window-session-state-1884 (correctness, OVERDUE 2 min) · next: fleet-gpu-live-probe correctness 13:00 · 1 red PR(s)',
   )
 })
 
-test('lock status: a lone slot object is a list of one', () => {
-  expect(parseLockStatus(JSON.stringify({ slots: { name: 'a', held: false }, queue: [] })).slots).toHaveLength(1)
-  const holder = parseLockStatus(LOCK).slots[0]
-  expect(holder !== undefined && describeHolder(holder, NOW)).toBe('OloEngine-dogs Release, 30 min')
-  const fanned = { ...holder!, command: 'cmake --build C:/repos/OloEngine-1259-head/build-cached --config Release' }
-  expect(describeHolder(fanned, NOW)).toBe('OloEngine-dogs (OloEngine-1259-head) Release, 30 min')
+test("the issue's example shape: hours left, a timing claim queued for 23:00", () => {
+  // Changed: a 70-minute correctness holder and a queued timing claim (fleet.py's gpu_schedule
+  // puts a timing claim at 23:00, pinned in test_fleet.py).
+  const json = variant(raw => {
+    raw.snapshot.gpu.holder = { slug: 'pso', kind: 'correctness', minutes: 70, since: '2026-11-29T12:55:00+01:00' }
+    raw.gpu_next = [{ slug: 'foliage', kind: 'timing', minutes: 45, start: '2026-11-29T23:00:00+01:00' }]
+  })
+  expect(gpuLine(parseFleetStatus(json, NOW).gpu, NOW)).toBe('GPU: pso (correctness, ~1h10 left) · next: foliage timing 23:00')
+  const free = variant(raw => {
+    raw.snapshot.gpu.holder = null
+    raw.gpu_next = []
+  })
+  expect(gpuLine(parseFleetStatus(free, NOW).gpu, NOW)).toBe('GPU: free')
+})
+
+test('a blocked session is counted in the status line and named with its attach id in /fleet', () => {
+  // Changed: the session_state fleet.py writes for a blocked session (test_fleet.py pins it from
+  // the recorded `claude agents --json`).
+  const json = variant(raw => {
+    const w = raw.snapshot.worktrees['foliage-cost-hybrid-tlas-gl-1870-1840']!
+    w.session_state = 'blocked'
+  })
+  const snap = parseFleetStatus(json, NOW)
+  expect(statusLine(snap, 'master', NOW)).toContain('· 1 blocked session(s) ·')
+  expect(summaryMarkdown(snap, NOW)).toContain('- foliage-cost-hybrid-tlas-gl-1870-1840  [feature/foliage-cost-hybrid-tlas-gl-1870-1840]  clean  session BLOCKED: claude attach caec1407')
+})
+
+test('the /fleet markdown: session and hold rows, the GPU section, the build lock', () => {
+  const md = summaryMarkdown(parseFleetStatus(RECORDED, NOW), NOW)
+  // A hold recorded beside a live session stays visible (fleet.py also raises a stale-hold row).
+  expect(md).toContain('- strand-cache-coat-budget-1660  [feature/strand-cache-coat-budget-1660]  clean  session idle; also held, waits for #1824, #1828: HANDOVER start condition: merge origin/master first  PR #1882: CI RED, failing: build, 14 open thread(s)')
+  expect(md).toContain('session held: Stopped 2026-11-28 ~20:05 for the 5-hour usage limit')
+  expect(md).toContain('**GPU**\n\n- holder: fleet-gpu-window-session-state-1884, correctness, 10 min from 12:50 (~5 min left)\n- 1. fleet-gpu-live-probe: correctness, 5 min, from ~13:00')
+  expect(md).toContain('- olo-build.lock: held by OloEngine-render-scale-probe-followups-1822-1823-1834 Debug, 5 min')
+})
+
+test('an unknown build lock and an unknown thread count are said, not shown as zero', () => {
+  const json = variant(raw => {
+    raw.snapshot.build_lock = null
+  })
+  const snap = parseFleetStatus(json, NOW)
+  expect(statusLine(snap, 'master', NOW)).toContain('fleet: build lock unknown ·')
+  const pr: FleetPr = { ...snap.prs[0]!, unresolved: null }
+  expect(statusLine({ ...snap, prs: [pr] }, pr.branch, NOW)).toContain(`PR #${pr.number} RED, threads ?`)
+})
+
+test('a different status --json version is refused, and an old stored snapshot reads as none', () => {
+  expect(() => parseFleetStatus(variant(raw => (raw.version = 2)), NOW)).toThrow(/version 2; this mod reads version 1/)
+  const old = { takenAt: NOW, base: 'b', worktrees: [], prs: [], slots: [], queue: [], errors: [] } as unknown as FleetSnapshot
+  expect(currentShape(old)).toBeNull()
+  expect(currentShape(parseFleetStatus(RECORDED, NOW))).not.toBeNull()
 })
 
 test('transitions: only settled changes of a PR already seen', () => {
@@ -107,30 +114,45 @@ test('transitions: only settled changes of a PR already seen', () => {
   expect(transitions([pr('SUCCESS')], [pr('PENDING')])).toEqual([])
 })
 
-test('status line names this worktree PR, the lock and red PRs', () => {
-  const snap: FleetSnapshot = { takenAt: NOW, base: 'C:/repos/Base', worktrees: [], prs: parsePrs(PRS), ...parseLockStatus(LOCK), errors: [] }
-  expect(statusLine(snap, 'feature/dogs')).toBe('fleet: PR #1577 RED, 1 open thread(s) · build lock 1/2 held, 1 waiting · 1 red PR(s)')
-  expect(statusLine(snap, 'master')).toBe('fleet: build lock 1/2 held, 1 waiting · 1 red PR(s)')
+test('build-lock holder names the tree a fanned-out build runs in', () => {
+  const slot = {
+    name: 'olo-build.lock',
+    held: true,
+    worktree: 'C:\\repos\\OloEngine-dogs',
+    command: 'cmake --build C:/repos/OloEngine-dogs/build-cached --target OloEngine-Tests --config Release --parallel 6',
+    acquired: '2026-11-29T11:25:00+00:00',
+  }
+  expect(describeHolder(slot, NOW)).toBe('OloEngine-dogs Release, 30 min')
+  const fanned = { ...slot, command: 'cmake --build C:/repos/OloEngine-1259-head/build-cached --config Release' }
+  expect(describeHolder(fanned, NOW)).toBe('OloEngine-dogs (OloEngine-1259-head) Release, 30 min')
 })
 
-test('a push refreshes the fleet, and the pane draws it on every surface', async ($, on) => {
+const answer = (stdout: string, exitCode = 0) => ({ value: { exitCode, stdout, stderr: exitCode === 0 ? '' : 'boom', isStdoutTruncated: false, isStderrTruncated: false } })
+
+test('the mod runs fleet.py status --json --no-save and draws its rows on every surface', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const answer = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+  const calls: string[] = []
+  const statusLines: (string | undefined)[] = []
+  on('ui.status', ($, e) => {
+    statusLines.push(e.text)
+    return { value: undefined }
+  })
   on('process.run', ($, e) => {
     const argv = e.argv.join(' ')
-    if (argv.includes('--git-common-dir')) return answer('C:/repos/Base/.git\n')
-    if (argv.includes('worktree list')) return answer(PORCELAIN)
-    if (argv.includes('remote get-url')) return answer('https://github.com/o/r.git\n')
-    if (argv.includes('--abbrev-ref')) return answer('feature/dogs\n')
-    if (argv.includes('lock-status.ps1')) return answer(LOCK)
-    if (argv.includes('status --porcelain')) return answer(argv.includes('dogs') ? ' M a.cpp\n?? b.cpp\n' : '')
-    if (argv.startsWith('gh api graphql')) return answer(PRS)
-    return { value: { exitCode: 1, stdout: '', stderr: 'unexpected', isStdoutTruncated: false, isStderrTruncated: false } }
+    calls.push(argv)
+    if (argv.includes('fleet.py status --json --no-save --max-age')) return answer(RECORDED)
+    if (argv.includes('--abbrev-ref')) return answer('feature/strand-cache-coat-budget-1660\n')
+    return answer('', 1)
   })
   on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false }, text: '' }))
 
-  await $.tool.call({ tool: 'Bash', command: 'git push -u origin feature/dogs' })
+  await $.tool.call({ tool: 'Bash', command: 'python .claude/scripts/fleet.py gpu claim x --kind correctness --minutes 5' })
   await clock.advance(61_000)
+  expect(calls.some(c => /^python .*[\\/]scripts[\\/]fleet\.py status --json --no-save --max-age 150$/.test(c))).toBe(true)
+  expect(calls.some(c => /worktree list|graphql|lock-status/.test(c))).toBe(false)
+  expect(statusLines.at(-1)).toBe(
+    'fleet: PR #1882 RED, 14 open thread(s) · build lock 1/2 held · GPU: fleet-gpu-window-session-state-1884 (correctness, ~4 min left) · next: fleet-gpu-live-probe correctness 13:00 · 1 red PR(s)',
+  )
 
   for (const surface of ['terminal', 'desktop', 'vscode'] as const) {
     const ui = await $.ui.mount({
@@ -138,16 +160,17 @@ test('a push refreshes the fleet, and the pane draws it on every surface', async
       surface,
       component: 'Pane',
       requestId: 'olo-fleet',
-      props: { title: 'OloEngine fleet', isFocused: false, bodyColumns: 160, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+      props: { title: 'OloEngine fleet', isFocused: false, bodyColumns: 220, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
     })
-    expect(await ui.find({ type: 'Text', text: /OloEngine-dogs.*2 changed.*PR #1577: CI RED/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /held by OloEngine-dogs/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /1 stale ticket/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /strand-cache-coat-budget-1660.*session idle.*PR #1882: CI RED/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /groom-short-coat-ambient-depth-1815.*session held/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /holder: fleet-gpu-window-session-state-1884, correctness/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /1\. fleet-gpu-live-probe: correctness, 5 min, from ~13:00/ })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /olo-build\.lock: held by OloEngine-render-scale-probe-followups/ })).toBeDefined()
     expect(await ui.find({ key: 'refresh' })).toBeDefined()
     await ui.unmount()
   }
 
-  // Where no pane can be placed, /fleet answers in its own row, drawn as the same view.
   for (const surface of ['terminal', 'vscode'] as const) {
     const row = await $.ui.mount({
       plugin: 'olo-fleet',
@@ -155,45 +178,59 @@ test('a push refreshes the fleet, and the pane draws it on every surface', async
       component: 'CommandOutput',
       props: { command: 'fleet', args: '', text: '**Worktrees**', isErrored: false },
     })
-    expect(await row.find({ type: 'Text', text: /PR #1577: CI RED/ })).toBeDefined()
+    expect(await row.find({ type: 'Text', text: /holder: fleet-gpu-window-session-state-1884/ })).toBeDefined()
     await row.unmount()
   }
 })
 
-test('the markdown summary lists worktrees, PRs without a worktree, the lock and the queue', () => {
-  const snap: FleetSnapshot = {
-    takenAt: NOW,
-    base: 'C:/repos/Base',
-    worktrees: parseWorktrees(PORCELAIN).map(w => ({ ...w, dirty: 0 })),
-    prs: [...parsePrs(PRS), { ...parsePrs(PRS)[0]!, number: 99, branch: 'feature/elsewhere' }],
-    ...parseLockStatus(LOCK),
-    errors: [],
-  }
-  const md = summaryMarkdown(snap, NOW)
-  expect(md).toContain('- OloEngine-dogs  [feature/dogs]  clean  PR #1577: CI RED')
-  expect(md).toContain('(no worktree) PR #99 `feature/elsewhere`')
-  expect(md).toContain('- olo-build.lock: held by OloEngine-dogs Release, 30 min')
-  expect(md).toContain('- 1. OloEngine-x Debug, 20 min waiting')
-  expect(md).toContain('1 stale ticket(s)')
-})
-
-test('a garbled GitHub reply still publishes the rest, and says so', async ($, on) => {
+test('a fleet.py that never answered shows its reason, not a spinner', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
-  const answer = (stdout: string) => ({ value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } })
+  const statusLines: (string | undefined)[] = []
+  on('ui.status', ($, e) => {
+    statusLines.push(e.text)
+    return { value: undefined }
+  })
   on('process.run', ($, e) => {
     const argv = e.argv.join(' ')
-    if (argv.includes('--git-common-dir')) return answer('C:/repos/Base/.git\n')
-    if (argv.includes('worktree list')) return answer(PORCELAIN)
-    if (argv.includes('remote get-url')) return answer('https://github.com/o/r.git\n')
-    if (argv.includes('--abbrev-ref')) return answer('feature/dogs\n')
-    if (argv.includes('lock-status.ps1')) return answer(LOCK)
-    if (argv.includes('status --porcelain')) return answer('')
-    if (argv.startsWith('gh api graphql')) return answer('<html><body>Proxy authentication required</body></html>')
-    return { value: { exitCode: 1, stdout: '', stderr: 'unexpected', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (argv.includes('fleet.py status')) return { value: { exitCode: 2, stdout: '', stderr: 'fleet.py: error: unrecognized arguments: --max-age 150', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (argv.includes('--abbrev-ref')) return answer('master\n')
+    return answer('', 1)
   })
   on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false }, text: '' }))
 
-  await $.tool.call({ tool: 'Bash', command: 'git push -u origin feature/dogs' })
+  await $.tool.call({ tool: 'Bash', command: 'git push -u origin feature/x' })
+  await clock.advance(61_000)
+  expect(statusLines.at(-1)).toMatch(/^fleet: unavailable: fleet\.py status failed \(exit 2: fleet\.py: error: unrecognized arguments: --max-age 150\)/)
+  const ui = await $.ui.mount({
+    plugin: 'olo-fleet',
+    surface: 'terminal',
+    component: 'Pane',
+    requestId: 'olo-fleet',
+    props: { title: 'OloEngine fleet', isFocused: false, bodyColumns: 220, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+  })
+  expect(await ui.find({ type: 'Text', text: /unrecognized arguments: --max-age 150/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Running fleet\.py status/ })).toBeUndefined()
+  expect(await ui.find({ type: 'Text', text: /unknown: fleet\.py has not answered/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /holder: none \(free\)/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('a failed or garbled fleet.py keeps the last good view, and says so', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  let reply = answer(RECORDED)
+  on('ui.status', () => ({ value: undefined }))
+  on('process.run', ($, e) => {
+    const argv = e.argv.join(' ')
+    if (argv.includes('fleet.py status')) return reply
+    if (argv.includes('--abbrev-ref')) return answer('master\n')
+    return answer('', 1)
+  })
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false }, text: '' }))
+
+  await $.tool.call({ tool: 'Bash', command: 'git push -u origin feature/x' })
+  await clock.advance(61_000)
+  reply = answer('<html>Proxy authentication required</html>')
+  await $.tool.call({ tool: 'Bash', command: 'git push -u origin feature/x' })
   await clock.advance(61_000)
 
   const ui = await $.ui.mount({
@@ -201,9 +238,9 @@ test('a garbled GitHub reply still publishes the rest, and says so', async ($, o
     surface: 'vscode',
     component: 'Pane',
     requestId: 'olo-fleet',
-    props: { title: 'OloEngine fleet', isFocused: false, bodyColumns: 200, placement: 'dock', scroll: { offset: 0, bodyRows: 40 }, view: {} },
+    props: { title: 'OloEngine fleet', isFocused: false, bodyColumns: 220, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
   })
-  expect(await ui.find({ type: 'Text', text: /held by OloEngine-dogs/ })).toBeDefined()
-  expect(await ui.find({ type: 'Text', text: /not the expected JSON/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /PR #1882: CI RED/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /did not print JSON; showing the view from/ })).toBeDefined()
   await ui.unmount()
 })
