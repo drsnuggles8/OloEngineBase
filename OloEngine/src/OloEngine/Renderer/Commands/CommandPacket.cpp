@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "CommandPacket.h"
 #include "CommandAllocator.h"
+#include "CommandProgram.h"
 #include "OloEngine/Renderer/RendererAPI.h"
 
 #include <thread>
@@ -181,7 +182,7 @@ namespace OloEngine
 
                 // Quads can be batched if they use the same texture, shader, and render state
                 return cmd1->textureID == cmd2->textureID &&
-                       cmd1->shaderRendererID == cmd2->shaderRendererID &&
+                       CommandProgram(*cmd1) == CommandProgram(*cmd2) &&
                        cmd1->renderStateIndex == cmd2->renderStateIndex;
             }
 

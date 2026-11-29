@@ -23,6 +23,7 @@
 
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Renderer/Commands/CommandPacket.h"
+#include "OloEngine/Renderer/Commands/CommandProgram.h"
 #include "OloEngine/Renderer/Commands/FrameDataBuffer.h"
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/IBLPrecompute.h"
@@ -87,7 +88,7 @@ namespace OloEngine
         {
             if (materialDataIndex == INVALID_MATERIAL_DATA_INDEX)
                 return {};
-            return FrameDataBufferManager::Get().GetMaterialData(materialDataIndex).shaderRendererID;
+            return CommandProgram(FrameDataBufferManager::Get().GetMaterialData(materialDataIndex));
         };
         switch (packet.GetCommandType())
         {
@@ -96,28 +97,28 @@ namespace OloEngine
             case CommandType::DrawMeshInstanced:
                 return materialProgram(packet.GetCommandData<DrawMeshInstancedCommand>()->materialDataIndex);
             case CommandType::DrawSkybox:
-                return packet.GetCommandData<DrawSkyboxCommand>()->shaderRendererID;
+                return CommandProgram(*packet.GetCommandData<DrawSkyboxCommand>());
             case CommandType::DrawInfiniteGrid:
-                return packet.GetCommandData<DrawInfiniteGridCommand>()->shaderRendererID;
+                return CommandProgram(*packet.GetCommandData<DrawInfiniteGridCommand>());
             case CommandType::DrawQuad:
-                return packet.GetCommandData<DrawQuadCommand>()->shaderRendererID;
+                return CommandProgram(*packet.GetCommandData<DrawQuadCommand>());
             case CommandType::DrawTerrainPatch:
             {
                 const auto* command = packet.GetCommandData<DrawTerrainPatchCommand>();
                 patchControlPoints = command->patchVertexCount;
-                return command->shaderRendererID;
+                return CommandProgram(*command);
             }
             case CommandType::DrawVoxelMesh:
-                return packet.GetCommandData<DrawVoxelMeshCommand>()->shaderRendererID;
+                return CommandProgram(*packet.GetCommandData<DrawVoxelMeshCommand>());
             case CommandType::DrawDecal:
-                return packet.GetCommandData<DrawDecalCommand>()->shaderRendererID;
+                return CommandProgram(*packet.GetCommandData<DrawDecalCommand>());
             case CommandType::DrawFoliageLayer:
-                return packet.GetCommandData<DrawFoliageLayerCommand>()->shaderRendererID;
+                return CommandProgram(*packet.GetCommandData<DrawFoliageLayerCommand>());
             case CommandType::DrawWater:
                 // CommandDispatch::DrawWater records three control points for
                 // every water patch.
                 patchControlPoints = 3;
-                return packet.GetCommandData<DrawWaterCommand>()->shaderRendererID;
+                return CommandProgram(*packet.GetCommandData<DrawWaterCommand>());
             default:
                 return {};
         }

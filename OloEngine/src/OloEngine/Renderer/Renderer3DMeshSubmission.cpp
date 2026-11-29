@@ -2173,7 +2173,7 @@ namespace OloEngine
         // a worker's packet goes straight into the bucket, so it is noted here,
         // where the program and the stream it lands in are both known.
         NoteStreamContent(overlayReroute ? RenderStreamType::ForwardOverlay : RenderStreamType::Geometry,
-                          shaderRendererID);
+                          shaderToUse->GetRHIHandle());
 
         // Create POD command using worker's allocator.
         PacketMetadata initialMetadata;
