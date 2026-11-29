@@ -100,6 +100,12 @@ void main()
     vec4 worldPos4 = u_InverseViewProjection * clipPos;
     vec3 worldPos = worldPos4.xyz / worldPos4.w;
 
+    // Screen-space derivatives BEFORE any discard or return: in a quad that
+    // straddles the decal's edge, a lane that already left makes dFdx
+    // undefined on a driver that does not keep it as a helper.
+    vec3 dpdx = dFdx(worldPos);
+    vec3 dpdy = dFdy(worldPos);
+
     vec3 localPos = (u_InverseDecalTransform * vec4(worldPos, 1.0)).xyz;
 
     if (abs(localPos.x) > 0.5 || abs(localPos.y) > 0.5 || abs(localPos.z) > 0.5)
@@ -113,11 +119,8 @@ void main()
     // Tangent-space normal (two-channel encoding safe even if blue channel is present).
     vec3 tangentNormal = texture(u_DecalNormal, decalUV).rgb * 2.0 - 1.0;
 
-    // Reconstruct a surface frame from screen-space derivatives of worldPos.
-    // This gives us a per-fragment TBN without relying on the decal cube
-    // geometry's normals (which are the cube faces, not the receiving surface).
-    vec3 dpdx = dFdx(worldPos);
-    vec3 dpdy = dFdy(worldPos);
+    // The receiving surface's normal, from the screen-space derivatives of
+    // worldPos (the decal cube's own normals are its faces, not the surface).
     vec3 surfaceNormalWS = normalize(cross(dpdx, dpdy));
     // The cross product's sign follows the framebuffer's y axis, which points
     // down on Vulkan: there the normal came out facing away from the camera
