@@ -3518,20 +3518,9 @@ namespace OloEngine
             coat.Step = draw.Step;
             drawn.Add(coat);
         }
-        // What is resident now: a return reuses these rather than rebuilding them.
-        std::unordered_set<u64> resident;
-        resident.reserve(live.size() + streamKeys.size());
-        for (const auto& [entryPtr, key] : live)
-        {
-            resident.insert(key);
-        }
-        for (const auto& [streamPtr, key] : streamKeys)
-        {
-            resident.insert(GroomCacheDemotions::StreamResource(key));
-        }
         const GroomCacheDemotions::Result result = m_CacheDemotions.Update(
             stepBytes, m_CacheBudgetBytes, { drawn.GetData(), static_cast<sizet>(drawn.Num()) }, m_CacheDemotionFrames,
-            static_cast<u64>(m_FrameState.FrameIndex) + 1u, &resident);
+            static_cast<u64>(m_FrameState.FrameIndex) + 1u);
         m_Stats.CacheDemotedCoats = m_CacheDemotions.Count();
         m_Stats.CacheDemotions += result.Demoted;
         m_Stats.CacheDemotionReleases += result.Released;

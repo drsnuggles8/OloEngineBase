@@ -114,11 +114,8 @@ namespace OloEngine
         /// One frame's decision, after the cache's own eviction: `cacheBytes`
         /// against `budgetBytes`, and the coats' draws. `tick` counts frames
         /// and is never zero; `physicalFrame` names the frame the decision is
-        /// made in, as Coat::Frame does (0: `tick`). `resident` lists the
-        /// resource keys in the cache now (entries, and streams through
-        /// StreamResource): a return reuses those rather than rebuilding them.
-        Result Update(u64 cacheBytes, u64 budgetBytes, std::span<const Coat> drawn, u64 tick, u64 physicalFrame = 0,
-                      const std::unordered_set<u64>* resident = nullptr)
+        /// made in, as Coat::Frame does (0: `tick`).
+        Result Update(u64 cacheBytes, u64 budgetBytes, std::span<const Coat> drawn, u64 tick, u64 physicalFrame = 0)
         {
             Result result;
             const u64 decidedFrame = physicalFrame != 0u ? physicalFrame : tick;
@@ -184,7 +181,7 @@ namespace OloEngine
             if (over == 0u)
             {
                 m_OverSinceTick = 0;
-                Release(cacheBytes, budgetBytes, tick, resources, resident, result);
+                Release(cacheBytes, budgetBytes, tick, resources, result);
                 return result;
             }
 
@@ -337,8 +334,14 @@ namespace OloEngine
         };
         struct State
         {
-            /// What bringing it back costs: each resource it draws, whole,
-            /// unless it is still in the cache or another coat still draws it.
+            /// What bringing it back costs: each resource it drew when it was
+            /// demoted, whole, unless another coat still draws it as its own
+            /// tier. An ESTIMATE from the demotion: on cards the coat draws no
+            /// strand entry to price from, and an allocation merely still in
+            /// the cache is not credited -- a step change while it waited makes
+            /// that one stale, and the entry it needs a different one. A return
+            /// that comes back larger is held by kSustainFrames and
+            /// kMinHoldFrames, not re-demoted frame to frame.
             TArray<ResourceCharge> Charges;
             f32 PixelSize = 0.0f;
             u64 SinceTick = 0;
@@ -358,14 +361,13 @@ namespace OloEngine
                 Charges.Add({ key, bytes });
                 return true;
             }
-            [[nodiscard]] u64 ReturnBytes(i32 self, const Resources& resources,
-                                          const std::unordered_set<u64>* resident) const
+            [[nodiscard]] u64 ReturnBytes(i32 self, const Resources& resources) const
             {
                 u64 bytes = 0;
                 for (const ResourceCharge& charge : Charges)
                 {
                     const bool unkeyed = (charge.Key & kUnkeyed) != 0u;
-                    bool reusable = !unkeyed && resident != nullptr && resident->contains(charge.Key);
+                    bool reusable = false;
                     if (!unkeyed && !reusable)
                     {
                         if (const auto it = resources.find(charge.Key); it != resources.end())
@@ -387,7 +389,7 @@ namespace OloEngine
         // Within budget: give the nearest demoted coat drawn this frame its
         // strand tier back, once it has held long enough and fits with room.
         void Release(u64 cacheBytes, u64 budgetBytes, u64 tick, const Resources& resources,
-                     const std::unordered_set<u64>* resident, Result& result)
+                     Result& result)
         {
             auto best = m_Demoted.end();
             for (auto it = m_Demoted.begin(); it != m_Demoted.end(); ++it)
@@ -404,7 +406,7 @@ namespace OloEngine
                 }
             }
             if (best != m_Demoted.end() &&
-                cacheBytes + best->second.ReturnBytes(best->first, resources, resident) + budgetBytes / 16u <=
+                cacheBytes + best->second.ReturnBytes(best->first, resources) + budgetBytes / 16u <=
                     budgetBytes)
             {
                 m_Demoted.erase(best);

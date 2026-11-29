@@ -175,8 +175,9 @@ GPU-deformed coat only its frame buffer while 375 MiB of it was its shared rest 
   primary tier and who only as a fading one. A resource is credited, whole, only when demoting the
   selected coats removes its last primary holder: a coat sharing an entry with a coat that stays
   frees none of it, and a coat whose demotion frees nothing is not demoted. A coat is released only
-  when the cache has room for what its return costs: each of its resources whole, unless it is
-  still in the cache or another coat still draws it as its own tier;
+  when the cache has room for what its return costs: each resource it drew when demoted, whole,
+  unless another coat still draws it as its own tier (an estimate: on cards it draws no strand
+  entry to price from, and an allocation merely still cached may be a stale step's);
 - a resource only cross-fade outgoing tiers still hold (how a demoted coat's strands leave) counts
   as already leaving (`CachePendingBytes`); one a primary tier also holds stays resident; a demoted
   coat still drawing strands as its own tier was not demoted by its producer and is dropped,

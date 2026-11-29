@@ -249,8 +249,10 @@ TEST(GroomCacheDemotions, OwnDrawsAreNotHerdMatesAndAStuckFrameIndexStillCatches
 
 // Savings are credited only when the demotion frees the resource: a coat
 // sharing an entry with a coat that cannot be demoted frees none of it and is
-// not demoted for it. A return reuses an allocation still in the cache.
-TEST(GroomCacheDemotions, ASharedEntryIsFreedOnlyByItsLastHolderAndAResidentOneIsReused)
+// not demoted for it. A return pays its demotion-time charges: an allocation
+// merely still in the cache is not credited (a step change while it waited
+// makes it stale), only one another coat draws as its own tier.
+TEST(GroomCacheDemotions, ASharedEntryIsFreedOnlyByItsLastHolderAndAReturnPaysItsCharges)
 {
     constexpr u64 kShared = 21u;
     GroomCacheDemotions demotions;
@@ -266,8 +268,8 @@ TEST(GroomCacheDemotions, ASharedEntryIsFreedOnlyByItsLastHolderAndAResidentOneI
     EXPECT_EQ(shared.Demoted, 0u) << "a coat whose entry another coat keeps was demoted for nothing";
     EXPECT_EQ(shared.UncoveredBytes, 80u * kMiB);
 
-    // Its own entry: demoted. Then its strand entry is still resident when the
-    // hold ends (nothing evicted it): the return costs nothing to rebuild.
+    // Its own entry: demoted. Past the hold it comes back only when its 300
+    // MiB fit beside what is in use, with the spare.
     GroomCacheDemotions own;
     Coat alone = StrandCoat(3, 50.0f, 300);
     alone.EntryKey = 31u;
@@ -276,9 +278,7 @@ TEST(GroomCacheDemotions, ASharedEntryIsFreedOnlyByItsLastHolderAndAResidentOneI
     tick += GroomCacheDemotions::kMinHoldFrames;
     const std::vector<Coat> cards{ CardCoat(3, 50.0f, 5) };
     EXPECT_EQ(own.Update(900u * kMiB, kBudget, cards, tick++).Released, 0u) << "300 MiB does not fit beside 900";
-    const std::unordered_set<u64> resident{ 31u };
-    EXPECT_EQ(own.Update(900u * kMiB, kBudget, cards, tick++, 0u, &resident).Released, 1u)
-        << "charged again for a strand entry still in the cache";
+    EXPECT_EQ(own.Update(600u * kMiB, kBudget, cards, tick++).Released, 1u) << "300 MiB fits beside 600";
 }
 
 // NO THRASHING: a demotion holds kMinHoldFrames, comes back one coat a frame,
