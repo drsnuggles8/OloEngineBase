@@ -378,7 +378,10 @@ namespace OloEngine::Tests
         // one decomposition, and a consumer that reads Rotation gets one answer.
         const glm::quat tilt = glm::normalize(glm::quat(glm::vec3(0.4f, -1.1f, 0.3f)));
         const glm::vec3 mirrors[] = {
-            { -1.0f, 1.0f, 1.0f }, { 1.0f, -2.0f, 1.0f }, { 1.0f, 1.0f, -0.5f }, { -1.0f, -1.0f, -1.0f },
+            { -1.0f, 1.0f, 1.0f },
+            { 1.0f, -2.0f, 1.0f },
+            { 1.0f, 1.0f, -0.5f },
+            { -1.0f, -1.0f, -1.0f },
             { -1.0f, -1.0f, 1.0f }, // two signs: a rotation, not a mirror
             { -1.0f, 0.0f, 1.0f },  // collapsed: with Y gone a mirror is a rotation
         };
