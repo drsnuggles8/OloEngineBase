@@ -182,6 +182,36 @@ test('the mod runs fleet.py status --json --no-save and draws its rows on every 
   }
 })
 
+test('a fleet.py that never answered shows its reason, not a spinner', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const statusLines: (string | undefined)[] = []
+  on('ui.status', ($, e) => {
+    statusLines.push(e.text)
+    return { value: undefined }
+  })
+  on('process.run', ($, e) => {
+    const argv = e.argv.join(' ')
+    if (argv.includes('fleet.py status')) return { value: { exitCode: 2, stdout: '', stderr: 'fleet.py: error: unrecognized arguments: --max-age 150', isStdoutTruncated: false, isStderrTruncated: false } }
+    if (argv.includes('--abbrev-ref')) return answer('master\n')
+    return answer('', 1)
+  })
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', interrupted: false }, text: '' }))
+
+  await $.tool.call({ tool: 'Bash', command: 'git push -u origin feature/x' })
+  await clock.advance(61_000)
+  expect(statusLines.at(-1)).toMatch(/^fleet: unavailable: fleet\.py status failed \(exit 2: fleet\.py: error: unrecognized arguments: --max-age 150\)/)
+  const ui = await $.ui.mount({
+    plugin: 'olo-fleet',
+    surface: 'terminal',
+    component: 'Pane',
+    requestId: 'olo-fleet',
+    props: { title: 'OloEngine fleet', isFocused: false, bodyColumns: 220, placement: 'dock', scroll: { offset: 0, bodyRows: 60 }, view: {} },
+  })
+  expect(await ui.find({ type: 'Text', text: /unrecognized arguments: --max-age 150/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /Running fleet\.py status/ })).toBeUndefined()
+  await ui.unmount()
+})
+
 test('a failed or garbled fleet.py keeps the last good view, and says so', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   let reply = answer(RECORDED)

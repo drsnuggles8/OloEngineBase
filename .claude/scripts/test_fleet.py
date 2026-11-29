@@ -7,8 +7,10 @@ launches, so their pure decisions are pinned here. Run:
 
 from __future__ import annotations
 
+import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import time
@@ -181,11 +183,24 @@ def at(hour: int, minute: int = 0, day: int = 29) -> datetime:
 
 class GpuWindowTest(unittest.TestCase):
     def test_timing_edges_23_00_and_08_00(self):
+        # A one-minute run isolates the start edges; the end edge is the next test.
         for when, allowed in ((at(22, 59), False), (at(23, 0), True), (at(7, 59), True), (at(8, 0), False)):
             gpu = fleet.empty_gpu()
-            code, message = fleet.gpu_claim(gpu, "foliage", "timing", 45, when)
+            code, message = fleet.gpu_claim(gpu, "foliage", "timing", 1, when)
             self.assertEqual(code, fleet.GPU_GRANTED if allowed else fleet.GPU_REFUSED, f"{when:%H:%M}: {message}")
             self.assertEqual(gpu["holder"] is not None, allowed)
+
+    def test_timing_run_must_end_by_08_00(self):
+        self.assertEqual(fleet.gpu_claim(fleet.empty_gpu(), "f", "timing", 45, at(7, 15))[0], fleet.GPU_GRANTED)
+        code, message = fleet.gpu_claim(fleet.empty_gpu(), "f", "timing", 180, at(7, 55))
+        self.assertEqual(code, fleet.GPU_REFUSED)
+        self.assertIn("would run past 08:00; next allowed start 2026-11-29 23:00", message)
+        self.assertEqual(fleet.gpu_claim(fleet.empty_gpu(), "f", "timing", 540, at(23, 0))[0], fleet.GPU_GRANTED)
+        self.assertIn("longer than the whole", fleet.gpu_claim(fleet.empty_gpu(), "f", "timing", 541, at(23, 0))[1])
+        # A queued night claim that no longer fits stays queued for the next night.
+        gpu = {"holder": None, "queue": [{"slug": "f", "kind": "timing", "minutes": 60, "queued_at": at(6).isoformat()}]}
+        self.assertIsNone(fleet.promote(gpu, at(7, 30)))
+        self.assertEqual(fleet.gpu_schedule(gpu, at(7, 30))[0][1], at(23, 0))
 
     def test_refusal_names_the_next_allowed_start(self):
         code, message = fleet.gpu_claim(fleet.empty_gpu(), "foliage", "timing", 45, at(8, 0))
@@ -215,8 +230,19 @@ class GpuWindowTest(unittest.TestCase):
     def test_holder_reclaim_is_granted_not_queued(self):
         gpu = fleet.empty_gpu()
         fleet.gpu_claim(gpu, "pso", "correctness", 30, at(12))
-        self.assertEqual(fleet.gpu_claim(gpu, "pso", "correctness", 60, at(12, 10))[0], fleet.GPU_GRANTED)
-        self.assertEqual((gpu["holder"]["minutes"], gpu["holder"]["since"]), (60, at(12).isoformat()))
+        code, message = fleet.gpu_claim(gpu, "pso", "correctness", 60, at(12, 40))
+        self.assertEqual(code, fleet.GPU_GRANTED)
+        # 60 more minutes from now, the start kept (so no released/claimed events): ends 13:40.
+        self.assertEqual((gpu["holder"]["minutes"], gpu["holder"]["since"]), (100, at(12).isoformat()))
+        self.assertIn("until ~13:40", message)
+        self.assertEqual(fleet.gpu_standing(gpu, at(13, 0)), [])
+
+    def test_queued_reclaim_on_a_free_box_is_granted(self):
+        gpu = {"holder": None, "queue": [{"slug": "foo", "kind": "timing", "minutes": 45, "queued_at": at(6).isoformat()}]}
+        code, message = fleet.gpu_claim(gpu, "foo", "correctness", 20, at(14))
+        self.assertEqual(code, fleet.GPU_GRANTED, message)
+        self.assertEqual((gpu["holder"]["slug"], gpu["queue"]), ("foo", []))
+        self.assertEqual(fleet.gpu_events(fleet.empty_gpu(), gpu), ["gpu-claimed foo: correctness, 20 min"])
 
     def test_daytime_release_skips_a_queued_timing_claim(self):
         gpu = fleet.empty_gpu()
@@ -239,14 +265,19 @@ class GpuWindowTest(unittest.TestCase):
         self.assertEqual(gpu["holder"]["slug"], "pso")
         self.assertIn("had no GPU claim", fleet.gpu_release(gpu, "nobody", at(12, 1)))
 
-    def test_schedule_puts_a_timing_claim_at_23_00(self):
+    def test_schedule_follows_promote_a_timing_claim_waits_for_23_00(self):
         gpu = fleet.empty_gpu()
         fleet.gpu_claim(gpu, "pso", "correctness", 70, at(12))
         gpu["queue"].append({"slug": "foliage", "kind": "timing", "minutes": 45, "queued_at": at(6).isoformat()})
-        fleet.gpu_claim(gpu, "render-scale", "correctness", 30, at(12, 5))
+        code, message = fleet.gpu_claim(gpu, "render-scale", "correctness", 30, at(12, 5))
+        self.assertIn("#2 behind pso", message)
+        self.assertIn("estimated start ~2026-11-29 13:10", message)
         (first, start1), (second, start2) = fleet.gpu_schedule(gpu, at(12, 10))
-        self.assertEqual((first["slug"], start1), ("foliage", at(23, 0)))
-        self.assertEqual((second["slug"], start2), ("render-scale", at(23, 45)))
+        # render-scale is queued behind foliage, but promote() takes it at 13:10 in the daytime.
+        self.assertEqual((first["slug"], start1), ("render-scale", at(13, 10)))
+        self.assertEqual((second["slug"], start2), ("foliage", at(23, 0)))
+        fleet.gpu_release(gpu, "pso", at(13, 10))
+        self.assertEqual(gpu["holder"]["slug"], "render-scale", "the schedule's prediction is what promote does")
 
     def test_stale_claim_is_a_standing_row(self):
         gpu = fleet.empty_gpu()
@@ -274,6 +305,7 @@ class GpuWindowTest(unittest.TestCase):
 
 
 FIXTURE = Path(__file__).resolve().parent / "testdata" / "claude_agents_2026-11-29.json"
+WAITING_FIXTURE = Path(__file__).resolve().parent / "testdata" / "claude_agents_2026-11-29-waiting.json"
 
 
 class SessionStateTest(unittest.TestCase):
@@ -291,6 +323,17 @@ class SessionStateTest(unittest.TestCase):
         raw = self.rows["groom-short-coat-ambient-depth-1815"]
         self.assertEqual((raw["status"], raw["state"]), ("idle", "blocked"))
         self.assertEqual(fleet.session_status(raw), "blocked")
+
+    def test_waiting_for_input_shapes_recorded_at_13_02(self):
+        rows = json.loads(WAITING_FIXTURE.read_text(encoding="utf-8"))
+        by_name = {r["name"]: r for r in rows}
+        background = by_name["render-scale-probe-followups-1822-1823-1834"]
+        interactive = by_name["orchestrator"]
+        self.assertEqual((background["status"], background["state"], background["waitingFor"]), ("waiting", "blocked", "input needed"))
+        self.assertEqual((interactive["status"], interactive.get("state")), ("waiting", None))
+        self.assertEqual(fleet.session_status(background), "blocked")
+        self.assertEqual(fleet.session_status(interactive), "blocked", "an interactive prompt has no state key")
+        self.assertEqual(fleet.session_record(background)["waiting_for"], "input needed")
 
     def test_working_and_interactive(self):
         self.assertEqual(fleet.session_status(self.rows["foliage-cost-hybrid-tlas-gl-1870-1840"]), "busy")
@@ -357,21 +400,73 @@ class StatusPayloadTest(unittest.TestCase):
         self.assertEqual(text[1:], ["EVENTS: none (NO CHANGE)", "STANDING: none", "SESSIONS: none", "GPU:", "  holder: none (free)"])
 
 
-class LedgerLockTest(unittest.TestCase):
-    def test_lock_excludes_and_takes_over_a_stale_lock(self):
+class DegradedStatusTest(unittest.TestCase):
+    """gh offline: the mod's `status --max-age` falls back and says so; the orchestrator's call fails."""
+
+    def run_status(self, fdir: Path, max_age):
+        args = mock.Mock(max_age=max_age, no_save=True, json=True)
+
+        def offline(*a, **k):
+            raise RuntimeError("gh pr list --head feature/x --state all failed: not logged in")
+
+        local = {"taken_at": "2026-11-29T11:00:00+00:00", "worktrees": {"x": {"path": "C:/repos/x", "branch": "feature/x",
+                 "kind": "feature", "status": "unknown", "activity": ""}}, "prs": {}, "errors": [],
+                 "ready_to_launch": [], "new_issues": []}
+        out = io.StringIO()
+        with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
+              mock.patch.object(fleet, "gather_remote", offline),
+              mock.patch.object(fleet, "local_worktrees", lambda base: json.loads(json.dumps(local))),
+              mock.patch.object(fleet, "sessions", lambda: []),
+              mock.patch.object(fleet, "common_dir", Path),
+              mock.patch.object(fleet, "builds_running", lambda cdir: 0),
+              mock.patch.object(fleet, "lock_status", lambda cdir: ({"slots": [], "queue": []}, None)),
+              mock.patch("sys.stdout", out)):
+            fleet.cmd_status(args, "C:/repos/Base", "o/r")
+        return json.loads(out.getvalue())
+
+    def test_mod_path_falls_back_and_says_so(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = self.run_status(Path(tmp), 150)
+            self.assertEqual(list(payload["snapshot"]["worktrees"]), ["x"])
+            self.assertTrue(payload["snapshot"]["errors"][0].startswith("git/GitHub half failed (gh pr list"), payload)
+            self.assertIn("worktrees from git only", payload["snapshot"]["errors"][0])
+            self.assertFalse((Path(tmp) / "view.json").exists(), "a degraded view is never cached")
+
+    def test_orchestrator_path_still_fails(self):
+        with tempfile.TemporaryDirectory() as tmp, self.assertRaises(RuntimeError):
+            self.run_status(Path(tmp), None)
+
+
+class LedgerLockAndFilesTest(unittest.TestCase):
+    def test_lock_excludes_a_second_holder_and_frees_on_exit(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
             with fleet.ledger_lock(fdir):
-                self.assertTrue((fdir / "ledger.lock").exists())
                 with self.assertRaises(RuntimeError):
                     with fleet.ledger_lock(fdir, timeout=0.3):
                         pass
-            self.assertFalse((fdir / "ledger.lock").exists())
-            (fdir / "ledger.lock").write_text("dead")
-            old = time.time() - fleet.STALE_LOCK_SECONDS - 5
-            os.utime(fdir / "ledger.lock", (old, old))
-            with fleet.ledger_lock(fdir, timeout=1):
+            # The file stays (it is never deleted, so no waiter can delete another's); the lock does not.
+            self.assertTrue((fdir / "ledger.lock").exists())
+            with fleet.ledger_lock(fdir, timeout=0.3):
                 pass
+
+    def test_a_dead_holders_lock_is_released_by_the_os(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            code = ("import sys, os; sys.path.insert(0, sys.argv[1]); import fleet; from pathlib import Path\n"
+                    "cm = fleet.ledger_lock(Path(sys.argv[2])); cm.__enter__(); os._exit(0)")
+            subprocess.run([sys.executable, "-c", code, str(Path(fleet.__file__).parent), tmp], check=True)
+            with fleet.ledger_lock(Path(tmp), timeout=1):
+                pass
+
+    def test_save_leaves_no_temp_and_a_corrupt_view_is_no_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            fleet.save(fdir / "view.json", {"taken_at": fleet.now_iso(), "worktrees": {}})
+            self.assertEqual(sorted(p.name for p in fdir.iterdir()), ["view.json"])
+            self.assertIsNotNone(fleet.cached_view(fdir, 60))
+            (fdir / "view.json").write_text('{"taken_at": "2026-11-29T1', encoding="utf-8")  # a torn write
+            self.assertIsNone(fleet.cached_view(fdir, 60))
+            self.assertEqual(fleet.load_view(fdir), {})
 
 
 if __name__ == "__main__":

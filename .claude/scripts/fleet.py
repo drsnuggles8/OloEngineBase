@@ -8,7 +8,9 @@ Subcommands:
          [--max-age SECONDS]         and the STANDING items that still need someone, then each
                                      worktree's SESSIONS and the GPU window. --max-age reuses
                                      the GitHub/git half of a view at most that old (the olo-fleet
-                                     mod's refresh); sessions, ledger and build lock stay live
+                                     mod's refresh); sessions, ledger and build lock stay live.
+                                     With --max-age a failing GitHub/git half falls back to the
+                                     last view, said in `errors`; without it, status fails
   gpu claim <slug> --kind timing|correctness --minutes N
                                      take the GPU box, or join its queue. Exit 0 granted,
                                      3 queued, 4 refused (a timing claim outside 23:00-08:00)
@@ -54,7 +56,6 @@ import worktree_status as ws  # noqa: E402  (the shared gate; same directory)
 
 START_WORK_SKILL = Path(".claude/skills/start-work/SKILL.md")
 LAUNCH_SETTLE_SECONDS = 60
-STALE_LOCK_SECONDS = 120
 STATUS_JSON_VERSION = 1  # bump when a `status --json` key changes meaning; the olo-fleet mod checks it
 QUIET_TICKS = 3  # idle with an unchanged worktree for this many ticks in a row = "quiet" (stuck?)
 SUCCESS_CONCLUSIONS = {"SUCCESS"}
@@ -156,12 +157,14 @@ def hold_cleared(hold: dict, merged: set[int]) -> bool:
 def session_status(raw: dict) -> str:
     """One word for a `claude agents --json` row: busy, idle or blocked.
 
-    The two fields disagree, and `state` wins when it says blocked: a session waiting for the
-    user to type shows `status: null, state: "blocked"`, and one stopped by the 5-hour usage
-    limit shows `status: "idle", state: "blocked"` (both seen 2026-11-28/29). Reading `status`
-    first reported the second as idle, and the orchestrator learned of it hours later."""
+    The two fields disagree, so a blocked or waiting word in either one wins. Shapes recorded on
+    2026-11-28/29 (testdata/): a background session waiting for its user shows `status` absent
+    or `"waiting"` (with `waitingFor: "input needed"`) and `state: "blocked"`; one stopped by the
+    5-hour usage limit shows `status: "idle", state: "blocked"`; an interactive session waiting
+    on a prompt shows `status: "waiting"` and no `state`. Reading `status` first reported the
+    usage-limit row as idle, and the orchestrator learned of it hours later."""
     status, state = raw.get("status"), raw.get("state")
-    if "blocked" in (status, state):
+    if {"blocked", "waiting"} & {status, state}:
         return "blocked"
     if status == "busy" or state == "working":
         return "busy"
@@ -175,7 +178,7 @@ def session_record(raw: dict | None) -> dict | None:
         return None
     return {"name": raw.get("name"), "id": raw.get("id") or (raw.get("sessionId") or "")[:8],
             "kind": raw.get("kind"), "status": session_status(raw),
-            "raw_status": raw.get("status"), "raw_state": raw.get("state")}
+            "raw_status": raw.get("status"), "raw_state": raw.get("state"), "waiting_for": raw.get("waitingFor")}
 
 
 def session_label(tree: dict, holds: dict, slug: str) -> str:
@@ -227,14 +230,27 @@ def parse_time(iso: str) -> datetime:
     return datetime.fromisoformat(iso)
 
 
-def timing_allowed(now: datetime) -> bool:
-    return now.hour >= TIMING_START_HOUR or now.hour < TIMING_END_HOUR
+def timing_window_end(now: datetime) -> datetime | None:
+    """08:00 ending the night `now` is in, or None in the daytime."""
+    if now.hour >= TIMING_START_HOUR:
+        return (now + timedelta(days=1)).replace(hour=TIMING_END_HOUR, minute=0, second=0, microsecond=0)
+    if now.hour < TIMING_END_HOUR:
+        return now.replace(hour=TIMING_END_HOUR, minute=0, second=0, microsecond=0)
+    return None
 
 
-def next_timing_start(now: datetime) -> datetime:
-    if timing_allowed(now):
+def timing_allowed(now: datetime, minutes: int = 0) -> bool:
+    """A timing run may start at `now` only inside 23:00-08:00 and must also end by 08:00."""
+    end = timing_window_end(now)
+    return end is not None and now + timedelta(minutes=minutes) <= end
+
+
+def next_timing_start(now: datetime, minutes: int = 0) -> datetime:
+    """The earliest time at or after `now` a timing run of `minutes` fits in the night."""
+    if timing_allowed(now, minutes):
         return now
-    return now.replace(hour=TIMING_START_HOUR, minute=0, second=0, microsecond=0)
+    start = now.replace(hour=TIMING_START_HOUR, minute=0, second=0, microsecond=0)
+    return start if start > now else start + timedelta(days=1)
 
 
 def empty_gpu() -> dict:
@@ -242,53 +258,71 @@ def empty_gpu() -> dict:
 
 
 def claim_allowed(entry: dict, now: datetime) -> bool:
-    return entry["kind"] != "timing" or timing_allowed(now)
+    return entry["kind"] != "timing" or timing_allowed(now, int(entry["minutes"]))
 
 
 def claim_end(entry: dict) -> datetime:
     return parse_time(entry["since"]) + timedelta(minutes=int(entry["minutes"]))
 
 
+def pick_next(queue: list[dict], now: datetime) -> int | None:
+    """The queue index promote() takes at `now`: the first claim allowed then, in queue order."""
+    return next((i for i, entry in enumerate(queue) if claim_allowed(entry, now)), None)
+
+
 def promote(gpu: dict, now: datetime) -> dict | None:
     """With the box free, the first queued claim allowed right now becomes the holder. A timing
-    claim queued in the night and still waiting at 08:00 stays queued for the next night."""
+    claim that no longer fits before 08:00 stays queued for the next night, and the correctness
+    claims behind it go first."""
     if gpu.get("holder"):
         return None
-    for i, entry in enumerate(gpu.get("queue", [])):
-        if claim_allowed(entry, now):
-            holder = {"slug": entry["slug"], "kind": entry["kind"], "minutes": entry["minutes"],
-                      "since": now.isoformat(), "queued_at": entry.get("queued_at")}
-            gpu["holder"] = holder
-            del gpu["queue"][i]
-            return holder
-    return None
+    i = pick_next(gpu.get("queue", []), now)
+    if i is None:
+        return None
+    entry = gpu["queue"].pop(i)
+    holder = {"slug": entry["slug"], "kind": entry["kind"], "minutes": entry["minutes"],
+              "since": now.isoformat(), "queued_at": entry.get("queued_at")}
+    gpu["holder"] = holder
+    return holder
 
 
 def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime) -> tuple[int, str]:
-    """Mutates gpu. Returns (exit code, message)."""
+    """Mutates gpu. Returns (exit code, message). A holder's re-claim sets its time left to
+    `minutes` from now, keeping the original start."""
     if kind not in GPU_KINDS:
         raise ValueError(f"kind must be one of {GPU_KINDS}")
     if minutes <= 0:
         raise ValueError("minutes must be positive")
-    if kind == "timing" and not timing_allowed(now):
-        start = next_timing_start(now)
-        return GPU_REFUSED, (f"refused: timing runs only {TIMING_START_HOUR:02d}:00-{TIMING_END_HOUR:02d}:00 local; "
-                             f"next allowed start {start:%Y-%m-%d %H:%M}. A correctness run may claim now.")
+    if kind == "timing" and not timing_allowed(now, minutes):
+        start = next_timing_start(now, minutes)
+        why = "would run past 08:00" if timing_window_end(now) else "is daytime"
+        if minutes > (TIMING_END_HOUR + 24 - TIMING_START_HOUR) * 60:
+            return GPU_REFUSED, f"refused: a {minutes}-min timing run is longer than the whole 23:00-08:00 night"
+        return GPU_REFUSED, (f"refused: timing runs only {TIMING_START_HOUR:02d}:00-{TIMING_END_HOUR:02d}:00 local and "
+                             f"this {minutes}-min run {why}; next allowed start {start:%Y-%m-%d %H:%M}. "
+                             "A correctness run may claim now.")
     holder = gpu.get("holder")
     if holder and holder["slug"] == slug:
-        holder.update(kind=kind, minutes=minutes)
-        return GPU_GRANTED, f"granted: {slug} already holds the GPU ({kind}, {minutes} min from {holder['since']})"
-    for pos, entry in enumerate(gpu.setdefault("queue", []), start=1):
+        elapsed = max(0, int((now - parse_time(holder["since"])).total_seconds() // 60))
+        holder.update(kind=kind, minutes=elapsed + minutes)
+        return GPU_GRANTED, f"granted: {slug} holds the GPU ({kind}), now until ~{claim_end(holder):%H:%M}"
+    queue = gpu.setdefault("queue", [])
+    for entry in queue:
         if entry["slug"] == slug:
             entry.update(kind=kind, minutes=minutes)
-            return GPU_QUEUED, f"queued: {slug} is #{pos} behind {holder['slug'] if holder else 'nobody'}"
-    entry = {"slug": slug, "kind": kind, "minutes": minutes}
-    if not holder:
-        gpu["holder"] = {**entry, "since": now.isoformat()}
+            break
+    else:
+        queue.append({"slug": slug, "kind": kind, "minutes": minutes, "queued_at": now.isoformat()})
+    promoted = promote(gpu, now)
+    if promoted and promoted["slug"] == slug:
+        promoted.pop("queued_at", None)  # granted at once: a claim, not a promotion
         return GPU_GRANTED, f"granted: {slug} holds the GPU ({kind}, {minutes} min); `fleet.py gpu release {slug}` when done"
-    gpu["queue"].append({**entry, "queued_at": now.isoformat()})
-    return GPU_QUEUED, (f"queued: {slug} is #{len(gpu['queue'])} behind {holder['slug']} "
-                        f"({holder['kind']}, ends ~{claim_end(holder):%H:%M}); `fleet.py gpu status` shows when it is yours")
+    holder = gpu["holder"]
+    pos = next(p for p, e in enumerate(gpu["queue"], start=1) if e["slug"] == slug)
+    start = next(s for e, s in gpu_schedule(gpu, now) if e["slug"] == slug)
+    behind = f"behind {holder['slug']} ({holder['kind']}, ends ~{claim_end(holder):%H:%M})" if holder else "for the night"
+    return GPU_QUEUED, (f"queued: {slug} is #{pos} {behind}, estimated start ~{start:%Y-%m-%d %H:%M}; "
+                        "`fleet.py gpu status` shows when it is yours")
 
 
 def gpu_release(gpu: dict, slug: str, now: datetime) -> str:
@@ -308,15 +342,21 @@ def gpu_release(gpu: dict, slug: str, now: datetime) -> str:
 
 
 def gpu_schedule(gpu: dict, now: datetime) -> list[tuple[dict, datetime]]:
-    """Each queued claim with its earliest start: after the claims ahead of it, and for a timing
-    claim not before 23:00. An estimate from the claimed minutes, not a promise."""
+    """Each queued claim with its estimated start, earliest first, by running promote()'s own
+    choice forward from the holder's end: correctness claims go when the box frees, a timing claim
+    when it fits in the night. An estimate from the claimed minutes, not a promise."""
     holder = gpu.get("holder")
     t = max(now, claim_end(holder)) if holder else now
+    waiting = list(gpu.get("queue", []))
     out = []
-    for entry in gpu.get("queue", []):
-        start = t if entry["kind"] != "timing" else next_timing_start(t)
-        out.append((entry, start))
-        t = start + timedelta(minutes=int(entry["minutes"]))
+    while waiting:
+        i = pick_next(waiting, t)
+        if i is None:  # only timing claims left, none fitting now: jump to the earliest night start
+            t = min(next_timing_start(t, int(e["minutes"])) for e in waiting)
+            continue
+        entry = waiting.pop(i)
+        out.append((entry, t))
+        t = t + timedelta(minutes=int(entry["minutes"]))
     return out
 
 
@@ -418,7 +458,8 @@ def standing_items(cur: dict, ledger: dict, now: datetime | None = None) -> list
         if tree["status"] == "completed" and tree["kind"] != "detached":
             items.append(f"cleanup {slug}: completed ({tree.get('landed')}); /cleanup-worktree {slug}")
         if session and session.get("status") == "blocked":
-            items.append(f"blocked {slug}: session '{session['name']}' waits on a prompt; `claude attach {session.get('id') or session['name']}`")
+            why = f" ({session['waiting_for']})" if session.get("waiting_for") else ""
+            items.append(f"blocked {slug}: session '{session['name']}' waits on a prompt{why}; `claude attach {session.get('id') or session['name']}`")
         if tree["status"] == "incomplete-standby" and not session:
             hold = ledger.get("holds", {}).get(slug)
             if slug in cur.get("ready_to_launch", []):
@@ -488,40 +529,55 @@ def load(path: Path, default: dict) -> dict:
 
 
 def save(path: Path, data: dict) -> None:
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
-    os.replace(tmp, path)
+    """Atomic replace. The temp name is the writer's own: every session's mod writes view.json,
+    and two writers sharing one temp file moved each other's half-written file into place."""
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{time.monotonic_ns()}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _try_lock(handle) -> bool:
+    try:
+        if os.name == "nt":
+            import msvcrt
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:  # held by another handle (PermissionError on Windows, BlockingIOError on POSIX)
+        return False
+
+
+def _unlock(handle) -> None:
+    if os.name == "nt":
+        import msvcrt
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
 
 
 @contextmanager
 def ledger_lock(fdir: Path, timeout: float = 30.0):
-    """Serialise every read-modify-write of ledger.json across worktrees. An exclusive-create
-    lock file; one older than STALE_LOCK_SECONDS is a dead writer's and is taken over."""
-    path = fdir / "ledger.lock"
+    """Serialise every read-modify-write of ledger.json across worktrees. A byte-range lock
+    (msvcrt / flock) on a file that is never deleted: the OS drops it when its holder exits, so a
+    crashed writer leaves nothing to take over, and two waiters cannot both win."""
     deadline = time.monotonic() + timeout
-    while True:
-        try:
-            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            break
-        except FileExistsError:
-            try:
-                if time.time() - path.stat().st_mtime > STALE_LOCK_SECONDS:
-                    path.unlink()
-                    continue
-            except OSError:
-                continue
+    with open(fdir / "ledger.lock", "a+b") as handle:
+        while not _try_lock(handle):
             if time.monotonic() > deadline:
-                raise RuntimeError(f"{path} held for over {timeout:.0f} s; another fleet.py is writing the ledger")
+                raise RuntimeError(f"{fdir / 'ledger.lock'} held for over {timeout:.0f} s; another fleet.py is writing the ledger")
             time.sleep(0.1)
-    try:
-        os.write(fd, str(os.getpid()).encode())
-        os.close(fd)
-        yield
-    finally:
         try:
-            path.unlink()
-        except OSError:
-            pass
+            yield
+        finally:
+            _unlock(handle)
 
 
 def save_ledger(fdir: Path, ledger: dict) -> None:
@@ -725,12 +781,32 @@ def format_status(payload: dict) -> str:
 def cached_view(fdir: Path, max_age: int | None) -> dict | None:
     if not max_age:
         return None
-    view = load(fdir / "view.json", {})
+    view = load_view(fdir)
     try:
         age = (datetime.now(timezone.utc) - parse_time(view["taken_at"])).total_seconds()
-    except (KeyError, ValueError):
+    except (KeyError, TypeError, ValueError):
         return None
     return view if 0 <= age <= max_age else None
+
+
+def load_view(fdir: Path) -> dict:
+    try:
+        view = load(fdir / "view.json", {})
+    except (OSError, ValueError):  # JSONDecodeError is a ValueError
+        return {}
+    return view if isinstance(view, dict) else {}
+
+
+def local_worktrees(base: str) -> dict:
+    """The git-only half of a view, for when GitHub cannot be asked: paths and branches, no PRs."""
+    snap: dict = {"taken_at": now_iso(), "base": base, "worktrees": {}, "prs": {}, "closed_prs": {},
+                  "ready_to_launch": [], "new_issues": [], "errors": []}
+    for tree in ws.list_worktrees(base):
+        kind = "detached" if tree.branch is None else "feature" if tree.branch.startswith("feature/") else "other"
+        record = {"path": tree.path, "branch": tree.branch, "kind": kind, "status": "unknown", "landed": "",
+                  "open_pr": None, "has_handover": False, "head": tree.head[:9], "dirty": None, "activity": ""}
+        snap["worktrees"][slug_of(record)] = record
+    return snap
 
 
 def cmd_status(args, base: str, repo: str) -> int:
@@ -747,8 +823,19 @@ def cmd_status(args, base: str, repo: str) -> int:
     if cached:
         cur = attach_local(cached, base, ledger, prev, sessions())
     else:
-        cur = gather(base, repo, ledger, prev)
-        save(fdir / "view.json", cur)
+        try:
+            remote = gather_remote(base, repo, ledger, prev)
+        except Exception as err:  # noqa: BLE001  (gh offline or unauthenticated, a git failure)
+            if not args.max_age:
+                raise  # the orchestrator's call: a failing fleet.py is never a quiet tick
+            stale = load_view(fdir)
+            remote = stale if stale.get("worktrees") else local_worktrees(base)
+            note = f"the view from {stale['taken_at']}" if stale.get("worktrees") else "worktrees from git only, no PRs"
+            remote["errors"] = [f"git/GitHub half failed ({str(err).strip()[:200]}); showing {note}"]
+            cur = attach_local(remote, base, ledger, prev, sessions())
+        else:
+            cur = attach_local(remote, base, ledger, prev, sessions())
+            save(fdir / "view.json", cur)
     payload = status_payload(prev, cur, ledger, now)
     if not args.no_save:
         save(fdir / "snapshot.json", cur)
@@ -846,7 +933,7 @@ def cmd_launch(args, base: str, repo: str) -> int:
     while time.monotonic() < deadline:
         time.sleep(5)
         mine = [s for s in sessions() if (s.get("id") or "").startswith(session_id) or s.get("name") == slug]
-        state = (mine[0].get("state") or mine[0].get("status")) if mine else "not listed"
+        state = session_status(mine[0]) if mine else "not listed"
         if state in ("blocked", "busy"):
             break
     with ledger_lock(fdir):

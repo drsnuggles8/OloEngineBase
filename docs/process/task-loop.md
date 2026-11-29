@@ -217,13 +217,15 @@ is ledger state every worktree, the orchestrator and the `olo-fleet` status line
     python .claude/scripts/fleet.py gpu release <slug>     # the moment the run ends
     python .claude/scripts/fleet.py gpu status             # who holds it, the queue, your start
 
-- **Timing and benchmark runs go only between 23:00 and 08:00 local time.** A daytime `--kind
-  timing` claim is refused (exit 4) with the next allowed start. A daytime timing A/B is
-  contended by the owner's own use, and its numbers get thrown away.
+- **Timing and benchmark runs go only between 23:00 and 08:00 local time, start to finish.** A
+  `--kind timing` claim that starts in the daytime, or whose `--minutes` would run past 08:00, is
+  refused (exit 4) with the next allowed start. A daytime timing A/B is contended by the owner's
+  own use, and its numbers get thrown away.
 - **Correctness runs may claim at any time.** Exit 0 means the box is yours. Exit 3 means you're
   queued: run `gpu status` later. You become the holder when the claim ahead of you releases.
-- **One holder at a time.** Release as soon as you finish. A claim held past its minutes becomes a
-  `gpu-overdue` row for the orchestrator.
+- **One holder at a time.** Release as soon as you finish. To run longer, claim again: the new
+  `--minutes` count from now. A claim held past its minutes becomes a `gpu-overdue` row for the
+  orchestrator.
 - **A short correctness run may skip the claim** when it takes under ~15 min and no
   `OloEngine-Tests`, `OloEditor` or `OloRuntime` process runs. A full sweep or anything longer
   claims.

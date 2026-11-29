@@ -125,6 +125,11 @@ export function parseFleetStatus(json: string, takenAt: number): FleetSnapshot {
   }
 }
 
+/** What the view shows when fleet.py has never answered: nothing known, and why. */
+export function emptySnapshot(takenAt: number, error: string): FleetSnapshot {
+  return { takenAt, base: '', worktrees: [], prs: [], slots: null, queue: [], gpu: { holder: null, next: [] }, standing: [], errors: [error] }
+}
+
 /** A snapshot stored by an older version of this mod lacks `gpu`: treat it as none. */
 export function currentShape(snap: FleetSnapshot | null | undefined): FleetSnapshot | null {
   return snap !== null && snap !== undefined && typeof snap === 'object' && 'gpu' in snap && Array.isArray(snap.worktrees) ? snap : null
@@ -219,6 +224,10 @@ export function lockLine(snapshot: FleetSnapshot): string {
 
 /** The one-line status: this worktree's PR, the build lock, the GPU, then what needs someone. */
 export function statusLine(snapshot: FleetSnapshot, currentBranch: string | null, now: number): string {
+  if (snapshot.base === '') {
+    // emptySnapshot: fleet.py never answered, so no lock, GPU or PR state is known.
+    return `fleet: unavailable: ${(snapshot.errors[0] ?? 'fleet.py status failed').slice(0, 160)}`
+  }
   const parts: string[] = []
   const mine = snapshot.prs.find(p => p.branch === currentBranch)
   if (mine !== undefined) {

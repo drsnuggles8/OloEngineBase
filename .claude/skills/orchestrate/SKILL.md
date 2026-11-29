@@ -71,7 +71,7 @@ ticks, and do not act on a partial picture.
 | `pr-left-open #N … MERGED` | When the worktree reads `completed`: if a background session still runs there, `claude stop` it. For an interactive window, ask the user to close it. Then clean it up (§0). Check the ledger and status for any hold that waited on #N. |
 | `pr-left-open #N … CLOSED` | Unmerged close. Tell the user. Never clean up a worktree whose PR closed unmerged. |
 | `ready-to-launch` / `launch` row | `fleet.py launch <slug>`, within the capacity rule (§3). Exit 2 means the session is blocked at startup: notify the user with the `claude attach` line. |
-| `blocked` row | A permission prompt, a dialog or the 5-hour usage limit stopped the session (`claude agents --json` shows `state: "blocked"`). Notify the user with the `claude attach` line. Never answer it yourself. |
+| `blocked` row | A permission prompt, a dialog or the 5-hour usage limit stopped the session (`claude agents --json` shows `state: "blocked"` or `status: "waiting"`; `fleet.py` reports it on the first tick). Notify the user with the `claude attach` line. Never answer it yourself. |
 | `quiet` row | Message the worker: "Status? Last commit, what works, what doesn't, what you'd try next." If the next tick is still quiet with no reply, notify the user. |
 | `held` row (note-only) | A person clears it. Ask in the next notification only when nothing else holds the worktree back. |
 | `new-issue` | Read it. Does it carry an `olo-score` block? Did a worker file it (`Not fixed in #…`)? Is it a decision? List it in the notification, with the decisions first. Picking work stays the user's. |
@@ -96,8 +96,9 @@ ticks, and do not act on a partial picture.
   - One holder at a time. A second claim joins the ordered queue, and the next allowed claim
     becomes the holder on release.
   - **Timing and benchmark runs go only between 23:00 and 08:00 local time** (the owner's rule,
-    2026-11-29). A daytime timing claim is refused. A timing claim still queued at 08:00 waits for
-    the next night.
+    2026-11-29), start to finish. A timing claim that starts in the daytime or would run past 08:00
+    is refused. A queued timing claim that no longer fits waits for the next night, and the
+    correctness claims behind it go first.
   - Correctness runs claim at any time. One under ~15 min may skip the claim while no
     `OloEngine-Tests`, `OloEditor` or `OloRuntime` process runs.
   - Compiles count as contention for a timing run: hold builds off while one holds the box.

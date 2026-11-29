@@ -4,6 +4,7 @@ import type { ElementTable, EngineInterface, Register } from 'claude-code'
 import type { FleetSnapshot } from '../types'
 import {
   currentShape,
+  emptySnapshot,
   gpuLines,
   liveQueue,
   minutesSince,
@@ -120,12 +121,13 @@ async function refresh($: EngineInterface, opts: { force?: boolean } = {}): Prom
       }
       snapshot = parseFleetStatus(status.out, now)
     } catch (err) {
-      // Keep the last good picture, marked, so the next good reply still compares against real CI states.
-      if (previous === null) {
-        return
-      }
+      // Keep the last good picture, marked, so the next good reply still compares against real CI
+      // states. With none yet, publish an empty view that carries the reason: never a silent "Running…".
       const reason = err instanceof SyntaxError ? 'fleet.py status --json did not print JSON' : String(err instanceof Error ? err.message : err)
-      snapshot = { ...previous, errors: [`${reason}; showing the view from ${minutesSince(new Date(previous.takenAt).toISOString(), now) ?? '?'} min ago`] }
+      snapshot =
+        previous === null
+          ? emptySnapshot(now, `${reason} (${script})`)
+          : { ...previous, errors: [`${reason}; showing the view from ${minutesSince(new Date(previous.takenAt).toISOString(), now) ?? '?'} min ago`] }
     }
     await update($, snapshotAtom, () => snapshot)
 
