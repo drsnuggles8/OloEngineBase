@@ -136,20 +136,38 @@ void main()
     // its local Z (decalUV = localPos.xz + 0.5), projected onto the surface.
     // A frame from the screen's x axis turned the map with the camera.
     mat3 decalToWorld = inverse(mat3(u_InverseDecalTransform));
-    vec3 decalU = decalToWorld[0];
-    vec3 decalV = decalToWorld[2];
+    // Unit axes: the decal's size scales these columns, and the edge-on test
+    // below must not depend on it.
+    vec3 decalU = normalize(decalToWorld[0]);
+    vec3 decalV = normalize(decalToWorld[2]);
+    vec3 decalW = normalize(decalToWorld[1]);
+    // The decal's own handedness, +1 for an unmirrored transform (U x W = V).
+    float handedness = dot(cross(decalU, decalW), decalV) >= 0.0 ? 1.0 : -1.0;
     // A decal axis can lie along the surface normal (a surface the decal sees
-    // edge-on), and its projection is then zero: the frame falls back to the
-    // other axis rather than normalizing nothing into NaN. U and V are
-    // perpendicular, so when U lies along the normal, V lies in the surface.
+    // edge-on), and its projection is then zero or rounding noise. U and V are
+    // perpendicular unit vectors, so their squared projections sum to at least
+    // 1 and at most one of them can vanish: the frame is built from the other,
+    // and a vanished axis is never consulted, so neither NaN nor a sign that
+    // follows rounding reaches the bump.
+    const float kEdgeOn = 1.0e-4; // squared sine: about 0.6 degrees
     vec3 uOnSurface = decalU - surfaceNormalWS * dot(decalU, surfaceNormalWS);
     vec3 vOnSurface = decalV - surfaceNormalWS * dot(decalV, surfaceNormalWS);
-    vec3 tangentWS = dot(uOnSurface, uOnSurface) > 1.0e-8 ? normalize(uOnSurface)
-                                                           : normalize(cross(vOnSurface, surfaceNormalWS));
-    vec3 bitangentWS = cross(surfaceNormalWS, tangentWS);
-    // Handedness from the decal: +V where V has a direction on the surface.
-    if (dot(bitangentWS, vOnSurface) < 0.0)
-        bitangentWS = -bitangentWS;
+    vec3 tangentWS;
+    vec3 bitangentWS;
+    if (dot(uOnSurface, uOnSurface) > kEdgeOn)
+    {
+        tangentWS = normalize(uOnSurface);
+        bitangentWS = cross(tangentWS, surfaceNormalWS) * handedness;
+        // +V where V has a direction on the surface (a surface facing away
+        // from the decal's W sees the map from behind and keeps V's sense).
+        if (dot(vOnSurface, vOnSurface) > kEdgeOn && dot(bitangentWS, vOnSurface) < 0.0)
+            bitangentWS = -bitangentWS;
+    }
+    else
+    {
+        bitangentWS = normalize(vOnSurface);
+        tangentWS = cross(surfaceNormalWS, bitangentWS) * handedness;
+    }
 
     vec3 perturbedWS = normalize(
         tangentNormal.x * tangentWS +
