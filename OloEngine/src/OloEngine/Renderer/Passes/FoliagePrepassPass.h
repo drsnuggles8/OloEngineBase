@@ -14,7 +14,7 @@ namespace OloEngine
     // prepass drew it (issue #1452). FoliageRenderPass draws after ScenePass, so
     // without this node the AO buffer at a leaf's pixels holds the occlusion of
     // the ground behind it, and forward foliage took no AO at all. This node
-    // replays the foliage bucket depth + view normal (Foliage_*_DepthNormal.glsl)
+    // replays the foliage bucket depth + view normal (Foliage_Instance.glsl as its own prepass, Foliage_Impostor_DepthNormal.glsl)
     // after ScenePrepassPass and GPUDrivenOcclusionPrepassPass and before the AO
     // passes; FoliageRenderPass then draws the same leaves in colour at GL_LEQUAL
     // and applies the AO to their ambient term. Without a forward AO buffer it

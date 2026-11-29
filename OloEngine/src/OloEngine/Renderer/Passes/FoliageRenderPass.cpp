@@ -191,8 +191,8 @@ namespace OloEngine
         m_CommandBucket.SortCommands();
         if (capturing)
             captureManager.OnPostSort(m_CommandBucket);
-        // DrawFoliageLayer swaps each forward foliage program for its
-        // Foliage_*_DepthNormal twin. With a forward AO buffer it opens
+        // DrawFoliageLayer draws the instanced program as its own prepass and
+        // swaps the impostor for its depth-normal twin. With a forward AO buffer it opens
         // attachment 2 for the view normal the AO passes read; without one
         // the prepass is depth-only, like ScenePrepassPass's that frame, and
         // leaves attachment 2 as that prepass left it (#1840).
@@ -200,13 +200,12 @@ namespace OloEngine
         CommandDispatch::SetDepthPrepassActive(true, writesViewNormals);
         m_CommandBucket.ExecuteParallel(RenderCommand::GetRendererAPI(), CommandBucket::ReplayFamily::Foliage);
         CommandDispatch::SetDepthPrepassActive(false);
-        // Every forward foliage program has a depth-normal twin unless one
-        // failed to load; a program without one skips the prepass (see
-        // ResolveFoliageDepthNormalPrepassShader), and then its colour draw is
-        // the only one that can write its depth.
+        // The instanced program is its own prepass (#1840); the impostor's
+        // twin can fail to load, and then the impostor skips the prepass (see
+        // ResolveFoliageDepthNormalPrepassShader) and its colour draw is the
+        // only one that can write its depth.
         const auto prepassPrograms = Renderer3D::GetDepthPrepassShaderIDs();
-        m_ColourAfterPrepass = prepassPrograms.FoliageInstanceDepthNormal.IsValid() &&
-                               prepassPrograms.FoliageImpostorDepthNormal.IsValid();
+        m_ColourAfterPrepass = prepassPrograms.FoliageImpostorDepthNormal.IsValid();
         // The prepass masked every colour write; the AO passes that follow
         // must not inherit that (see SceneRenderPass::RunDepthPrepass).
         RenderCommand::GetRendererAPI().SetColorMask(true, true, true, true);

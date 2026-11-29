@@ -35,7 +35,7 @@ namespace OloEngine
         // THE FOLIAGE SHARE OF THE FORWARD PREPASS (issues #1474, #1840), run
         // by FoliagePrepassPass on every Forward / Forward+ frame that draws
         // foliage. The foliage bucket is replayed depth + view normal
-        // (Foliage_*_DepthNormal.glsl) after the scene and GPU-driven
+        // (the instanced program as its own prepass, the impostor's twin) after the scene and GPU-driven
         // prepasses, so Execute()'s colour draws test LEqual without writing
         // depth and shade each pixel about once. With a forward screen-space
         // AO buffer this frame it also runs before the AO passes and makes the

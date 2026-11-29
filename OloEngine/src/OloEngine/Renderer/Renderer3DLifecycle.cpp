@@ -142,7 +142,6 @@ namespace
         "assets/shaders/Foliage_Depth.glsl",
         "assets/shaders/Foliage_Impostor.glsl",
         "assets/shaders/Foliage_Impostor_GBuffer.glsl",
-        "assets/shaders/Foliage_Instance_DepthNormal.glsl",
         "assets/shaders/Foliage_Impostor_DepthNormal.glsl",
         "assets/shaders/Impostor_Bake.glsl",
         "assets/shaders/Water.glsl",
@@ -367,7 +366,6 @@ namespace OloEngine
         s_Data.FoliageDepthShader = m_ShaderLibrary.Get("Foliage_Depth");
         s_Data.FoliageImpostorShader = m_ShaderLibrary.Get("Foliage_Impostor");
         s_Data.FoliageImpostorGBufferShader = m_ShaderLibrary.Get("Foliage_Impostor_GBuffer");
-        s_Data.FoliageDepthNormalShader = m_ShaderLibrary.Get("Foliage_Instance_DepthNormal");
         s_Data.FoliageImpostorDepthNormalShader = m_ShaderLibrary.Get("Foliage_Impostor_DepthNormal");
         s_Data.WaterShader = m_ShaderLibrary.Get("Water");
         s_Data.WaterDepthShader = m_ShaderLibrary.Get("Water_Depth");
@@ -1014,7 +1012,6 @@ namespace OloEngine
         s_Data.FoliageDepthShader.Reset();
         s_Data.FoliageImpostorShader.Reset();
         s_Data.FoliageImpostorGBufferShader.Reset();
-        s_Data.FoliageDepthNormalShader.Reset();
         s_Data.FoliageImpostorDepthNormalShader.Reset();
         s_Data.WaterShader.Reset();
         s_Data.WaterDepthShader.Reset();

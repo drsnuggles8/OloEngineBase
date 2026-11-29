@@ -33,13 +33,23 @@
 #type vertex
 #version 460 core
 
-// THE SPIR-V ROUTE ON OPENGL, not the GLSL text route (#1840; it took the text
-// route from #1533). Foliage_Instance_DepthNormal.glsl writes this vertex
-// stage's depth in the forward prepass and this program re-tests it at
-// GL_LEQUAL. On the text route NVIDIA's GLSL front end compiled the two
-// programs' identical, `invariant` vertex stage to positions a last bit apart,
-// and 858 pixels a frame of the foliage fixture (~8.5 k at the #1259 acceptance
-// coats-closeup) were left unshaded. docs/agent-rules/gl-shader-route.md rule 6.
+// THE GLSL TEXT ROUTE ON OPENGL (#1533): this program reaches a GL driver as
+// SPIRV-Cross GLSL text, not glShaderBinary SPIR-V, because NVIDIA's GLSL front
+// end runs the lawn and the terrain several times faster than its SPIR-V
+// ingestion (measured again on #1840: FoliagePass 11 ms here against 22 ms on
+// SPIR-V at the #1259 acceptance coats-closeup). Vulkan is unaffected.
+// docs/agent-rules/gl-shader-route.md.
+#define OLO_GL_GLSL_ROUTE 1
+
+// THIS PROGRAM IS ITS OWN FORWARD PREPASS (#1840, gl-shader-route.md rule 6).
+// The colour pass re-tests the prepass's depth at GL_LEQUAL, so the two must
+// place every vertex identically. A separate depth-normal twin could not
+// promise that on the text route: NVIDIA compiled the two programs' identical
+// `invariant` vertex stage a last bit apart and left 858 pixels a frame of the
+// foliage fixture (~8.5 k at the acceptance coats-closeup) unshaded. One
+// program is one compiled vertex stage. The prepass draw sets
+// u_ImpostorParams1.w and the fragment stage returns after the discards with
+// the view normal written (see main()).
 
 // This shader's consuming stage never reads v_InstanceIndex — declare no
 // varying (a written-but-unconsumed output is a per-pipeline Vulkan
@@ -51,6 +61,11 @@
 #version 460 core
 
 layout(location = 0) out vec4 FragColor;
+// Scene attachment 2: the octahedral view normal the forward AO passes read
+// (issue #1452). Written in the prepass draw, where CommandDispatch opens
+// attachment 2 alone, and by the colour draw too, the same value, so the
+// output is never left undefined.
+layout(location = 2) out vec2 o_ViewNormal;
 // Scene FB RT3 velocity. Captures camera, per-instance motion, AND the
 // per-fragment wind-sway reprojection (via v_PrevWorldPos from the vertex
 // stage, which re-evaluates the wind function at `t - dt`).
@@ -179,6 +194,7 @@ layout(binding = 12) uniform sampler2D u_BRDFLutMap;       // TEX_USER_2
 // foliage UBO and the leaf samplers it needs.
 #define OLO_FOLIAGE_SURFACE_SAMPLING 1
 #include "include/FoliageSurface.glsl"
+#include "include/ViewNormalOutput.glsl"
 
 void main()
 {
@@ -209,7 +225,7 @@ void main()
     // above, a hard circle ViewDistance from the eye, and a thinned plant popped
     // out whole. With stochastic coverage authored the fade dithers here exactly
     // as Foliage_Instance_GBuffer.glsl dithers it (the fade alone, not the
-    // cutout), and Foliage_Instance_DepthNormal.glsl makes the same decision.
+    // cutout), and this program's own prepass draw makes the same decision.
     if (foliageStochasticCoverage(u_LodTransition0) &&
         !foliageDensityKeep(fadeFactor * v_Fade, gl_FragCoord.xy, v_InstanceSeed))
         discard;
@@ -226,6 +242,18 @@ void main()
     // all answer alike.
     vec3 V = normalize(u_CameraPosition - v_WorldPos);
     OloFoliageSurface leaf = oloFoliageSampleSurface(v_WorldPos, v_Normal, v_TexCoord, V, v_Color, texColor);
+    o_ViewNormal = oloForwardViewNormalOutput(u_View, leaf.Normal);
+
+    // THE PREPASS DRAW (#1840): the discards above are this draw's coverage,
+    // and the view normal is all the prepass stores. Every other attachment is
+    // masked; they are written so no output is left undefined.
+    if (u_ImpostorParams1.w > 0.5)
+    {
+        FragColor = vec4(0.0);
+        o_Velocity = vec4(0.0);
+        o_SkinDiffuse = vec4(0.0);
+        return;
+    }
 
     // Foliage is never metallic and carries no baked AO map. Matching the
     // G-Buffer writer, which writes exactly these two constants.

@@ -152,16 +152,6 @@ PipelineManifest:
         - Forward/msaa0/native/oit0
         - ForwardPlus/msaa0/native/oit0
       LastSeen: 0
-    - Shader: Foliage_Instance_DepthNormal
-      Stages: 17
-      Color: [97, 99, 83, 97, 97]
-      Depth: 130
-      Samples: 1
-      Patch: 0
-      Configs:
-        - Forward/msaa0/native/oit0
-        - ForwardPlus/msaa0/native/oit0
-      LastSeen: 0
     - Shader: Foliage_Instance_GBuffer
       Stages: 17
       Color: [37, 97, 97, 97, 99, 97]

@@ -142,8 +142,8 @@ path, and `PostProcess_SSAOApply` runs only for the AO debug view.
   (foliage's share, #1474), then SSAO or GTAO and the sphere proxies, then ScenePass's colour half.
 - **The foliage share runs without AO as well (#1840).** Foliage discards, so a colour draw that
   writes its own depth forces the late depth test and shades every blade behind the front one. The
-  share therefore runs on every Forward / Forward+ frame that draws foliage, depth-only (through the
-  same `Foliage_*_DepthNormal` twins, their normal output masked) when no AO buffer is produced, and
+  share therefore runs on every Forward / Forward+ frame that draws foliage, depth-only (the same
+  prepass draws, their normal output masked) when no AO buffer is produced, and
   `FoliagePass` then tests `GL_LEQUAL` without writing. Gated on AO, it left the GL acceptance host
   (no AO) at 13–25 ms of `FoliagePass` against 3.6–4.2 ms on the Vulkan editor (GTAO from its
   quality tier) at the same poses.
@@ -156,9 +156,11 @@ path, and `PostProcess_SSAOApply` runs only for the AO debug view.
 - **Anything not in the prepass takes none,** because at its pixels the AO buffer holds the occlusion
   of the surface behind it: blended PBR (`u_AlphaMode == 2`), water and groom strands. On Deferred,
   water, groom and transparents take none either.
-- **A prepass twin must carve its colour program's exact coverage.** Foliage draws in the prepass
-  through `Foliage_Instance_DepthNormal` / `Foliage_Impostor_DepthNormal` (swapped in by
-  `DrawFoliageLayer`), and the colour programs re-test that depth at `GL_LEQUAL`. So each twin
+- **A prepass twin must carve its colour program's exact coverage.** Impostor foliage draws in the
+  prepass through `Foliage_Impostor_DepthNormal` (swapped in by `DrawFoliageLayer`); instanced
+  foliage draws `Foliage_Instance` itself, flagged as the prepass, because two programs on NVIDIA's
+  GL text route did not meet at one depth (gl-shader-route.md rule 6, #1840). The colour programs
+  re-test that depth at `GL_LEQUAL`. So the twin
   includes its colour program's vertex stage, which declares `invariant gl_Position`, and repeats
   its discards exactly: the forward rule, not the G-Buffer twin's 0.3 cut or density dither. A
   twin that discards differently loses leaf fragments in colour, which shows as pixels that get

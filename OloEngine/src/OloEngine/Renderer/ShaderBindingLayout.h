@@ -665,7 +665,7 @@ namespace OloEngine
             // Octahedral impostor params (issue #433). Consumed only by the
             // Foliage_Impostor shader; zero/ignored on the flat-billboard path.
             glm::vec4 ImpostorParams0{ 0.0f }; // x=framesPerAxis, y=hemi(0/1), z=startDistance, w=transitionBand
-            glm::vec4 ImpostorParams1{ 0.0f }; // x=enabled(0/1), y=meshRadius(object space), z=parallaxScale, w=unused
+            glm::vec4 ImpostorParams1{ 0.0f }; // x=enabled(0/1), y=meshRadius(object space), z=parallaxScale, w=instanced self-prepass draw (#1840)
 
             // Authored plant mesh near field (issue #1233).
             //   x = this draw is the authored mesh (1) or the flat card (0) —
