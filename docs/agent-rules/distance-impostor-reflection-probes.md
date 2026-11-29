@@ -169,23 +169,14 @@ the reflection stretched 31 px. The bake peels the two extra layers
 (`CaptureDistanceField`, three passes per face). `d2 = d1` means "nothing
 behind", which keeps walls solid all the way out.
 
-**Never blend distances across a silhouette; vote instead (#1834).** The
-texture object is nearest-filtered (`RenderCommand::SetTextureSampling` when
-`ReflectionProbeArray` creates it; a per-bind `RHI::SamplerDesc` is not
-enough, GL's slot route ignores it). The march reads each sample's 2x2
-footprint (`oloProbeFootprint`, CPU `SampleLayersFootprint`): four nearest
-reads at the texel-centre directions, which are the same texels on every
-device and cross a face edge onto the adjacent face even on GL, whose cubes
-are not seamless. Where the four texels agree on d0, d1 and d2 (within
-`kProbeFilterAgreeAbs/Rel`) the point is classified against their bilinear
-blend, so a smooth surface stops stepping. Where they disagree, a blend is a
-solid shell where neither surface is (#1804's stretch); each texel classifies
-the point with its own layers and the bilinear weights vote, solid at half.
-The vote's edge is the bilinear 0.5 contour of the occupancy, so a diagonal
-silhouette runs within 0.09 texel of its true line instead of in half-texel
-steps (`ReflectionProbeFootprint.*`). A hit resolves its layers to the texel
-whose layer lies on the hit radius (`ResolveProbeFootprintLayers`), not the
-nearest one, and the inpainting ring still reads single texels.
+**Sample the distance array nearest**, set on the texture object
+(`RenderCommand::SetTextureSampling` when `ReflectionProbeArray` creates it;
+CPU `SampleLayersNearest`). A bilinear read across a silhouette blends the
+occluder's layers with the wall's into a solid shell where neither surface is;
+the stretch survived the layers until the reads were nearest. A per-bind
+`RHI::SamplerDesc` is not enough: GL's slot route ignores it
+(`RendererAPI::BindTexture`). Snapping each read to its texel centre in GLSL
+works too, but doubled the probe's GL Forward cost.
 
 **A hit on a hidden `d2` surface borrows radiance from a nearby direction at
 the same distance, never from the occluder.** The probe's radiance in that
