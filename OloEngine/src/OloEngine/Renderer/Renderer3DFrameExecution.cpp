@@ -19,6 +19,21 @@
 
 namespace OloEngine
 {
+    namespace
+    {
+        // The rendered corner of a depth source under a dynamic render scale
+        // (#1822): the occlusion pyramid is storage-sized and the culls map
+        // frame uv into it through HZBUVFactor * bounds, so its mip-0 copy
+        // clamps to the corner and the unrendered margin, whatever it holds,
+        // never reduces into the frame's edge texels. The full extent at
+        // scale 1.0, which the copy treats as no clamp.
+        void ClampOcclusionHZBToRenderedCorner(HZBGenerator& hzb, u32 width, u32 height, glm::vec2 bounds)
+        {
+            hzb.SetSourceExtent(static_cast<u32>(std::lround(static_cast<f32>(width) * bounds.x)),
+                                static_cast<u32>(std::lround(static_cast<f32>(height) * bounds.y)));
+        }
+    } // namespace
+
     void Renderer3D::SetParticleRenderCallback(RenderCallback callback)
     {
         s_Data.Frame.PendingParticleRenderCallback = std::move(callback);
@@ -125,6 +140,8 @@ namespace OloEngine
             return;
         }
 
+        ClampOcclusionHZBToRenderedCorner(s_Data.OcclusionHZB, spec.Width, spec.Height,
+                                          s_Data.RGraph ? s_Data.RGraph->GetRenderScaleBounds() : glm::vec2(1.0f));
         s_Data.OcclusionHZB.Generate(depthTex);
         RGOutOfBand::Note(RGOutOfBandBoundaries::OcclusionHZB, RGOutOfBandAccess::Write);
         // Valid from here on — next frame's instance cull may sample it.
@@ -156,6 +173,8 @@ namespace OloEngine
         s_Data.OcclusionHZB.Resize(width, height);
         if (!s_Data.OcclusionHZB.IsValid())
             return inputs;
+        ClampOcclusionHZBToRenderedCorner(s_Data.OcclusionHZB, width, height,
+                                          s_Data.RGraph ? s_Data.RGraph->GetRenderScaleBounds() : glm::vec2(1.0f));
         s_Data.OcclusionHZB.Generate(depthTexture);
         RGOutOfBand::Note(RGOutOfBandBoundaries::OcclusionHZB, RGOutOfBandAccess::Write);
 
