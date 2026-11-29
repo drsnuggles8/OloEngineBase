@@ -163,32 +163,44 @@ TEST(GroomCacheDemotions, ADemotedCoatFadesOutAndOneThatKeepsItsStrandsIsDropped
     EXPECT_FALSE(demotions.IsDemoted(1)) << "a demotion its producer ignored stayed";
 }
 
-// A coat is demoted WHOLE: all its strand-tier entries are charged together,
-// and it comes back only when the cache has room for what rebuilding them
-// costs -- the full entries and streams, not its share of ones its herd mates
-// were drawing.
-TEST(GroomCacheDemotions, ACoatIsDemotedWholeAndReleasedAtItsFullRebuildCost)
+// A coat is demoted WHOLE and charged what it frees: all its strand-tier
+// entries together, and a rest stream it draws through two of them once. It
+// comes back only when the cache has room for what its return costs: its own
+// entries again, plus each of its streams nobody else is still drawing.
+TEST(GroomCacheDemotions, ACoatIsDemotedWholeAndReleasedAtWhatItsReturnCosts)
 {
     GroomCacheDemotions demotions;
-    // Coat 1 draws two strand entries, 40 and 200 MiB of share, the second a
-    // shared stream whose whole is 600 MiB. Coat 2 is nearer.
-    Coat small = StrandCoat(1, 60.0f, 40);
-    Coat shared = StrandCoat(1, 60.0f, 200);
-    shared.FullBytes = 600u * kMiB;
-    const std::vector<Coat> coats{ small, shared, StrandCoat(2, 300.0f, 100) };
+    constexpr u64 kStream = 7u;
+    // Coat 1: a 40 MiB entry of its own, and two entries (20 and 10 MiB) on a
+    // 600 MiB stream it shares with herd mates, 180 MiB of it its share.
+    Coat own = StrandCoat(1, 60.0f, 40);
+    Coat onStream = StrandCoat(1, 60.0f, 20);
+    onStream.StreamKey = kStream;
+    onStream.StreamBytes = 600u * kMiB;
+    onStream.StreamShare = 180u * kMiB;
+    Coat alsoOnStream = onStream;
+    alsoOnStream.Bytes = 10u * kMiB;
+    const std::vector<Coat> coats{ own, onStream, alsoOnStream, StrandCoat(2, 300.0f, 100) };
     u64 tick = 1u;
-    const Result over = Hold(demotions, kBudget + 40u * kMiB, coats, tick, GroomCacheDemotions::kSustainFrames);
-    EXPECT_EQ(over.Demoted, 1u) << "one coat covers a 40 MiB overage";
+    // 240 MiB over: coat 1 frees 40 + 20 + 10 + 180 (the stream once) = 250.
+    const Result over = Hold(demotions, kBudget + 240u * kMiB, coats, tick, GroomCacheDemotions::kSustainFrames);
+    EXPECT_EQ(over.Demoted, 1u) << "one coat covers a 240 MiB overage when its stream is charged once";
+    EXPECT_EQ(over.UncoveredBytes, 0u);
     EXPECT_TRUE(demotions.IsDemoted(1));
     EXPECT_FALSE(demotions.IsDemoted(2));
 
-    // Past the hold, with 400 MiB in use: its share (240 MiB) would fit with
-    // room, but rebuilding costs 640 MiB plus the spare, which does not.
-    const std::vector<Coat> cards{ CardCoat(1, 60.0f, 5) };
     tick += GroomCacheDemotions::kMinHoldFrames;
-    EXPECT_EQ(demotions.Update(400u * kMiB, kBudget, cards, tick++).Released, 0u)
-        << "released at its share, not at what rebuilding its entries costs";
-    EXPECT_EQ(demotions.Update(300u * kMiB, kBudget, cards, tick++).Released, 1u);
+    // Its herd mates gone, nobody draws the stream: its return costs 70 + 600
+    // MiB, which does not fit beside 300 MiB with the spare.
+    const std::vector<Coat> alone{ CardCoat(1, 60.0f, 5) };
+    EXPECT_EQ(demotions.Update(300u * kMiB, kBudget, alone, tick++).Released, 0u)
+        << "released at its share, not at what its return costs";
+    // A herd mate still draws the stream: its return costs only its own 70 MiB.
+    Coat mate = StrandCoat(3, 200.0f, 30);
+    mate.StreamKey = kStream;
+    const std::vector<Coat> withMate{ CardCoat(1, 60.0f, 5), mate };
+    EXPECT_EQ(demotions.Update(800u * kMiB, kBudget, withMate, tick++).Released, 1u)
+        << "charged a stream its herd mates still hold";
 }
 
 // NO THRASHING: a demotion holds kMinHoldFrames, comes back one coat a frame,

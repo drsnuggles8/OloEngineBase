@@ -1372,7 +1372,7 @@ namespace OloEngine
             bool Fading = false;
             /// A card level, representation LOD on, not streamed, not fading.
             bool Demotable = false;
-            /// The demotion step count when it was drawn (GroomCacheDemotions::Coat::Frame).
+            /// The physical frame it was drawn in, plus one (GroomCacheDemotions::Coat::Frame).
             u64 Frame = 0;
         };
         TArray<CacheDemotionDraw> m_CacheDemotionDraws;

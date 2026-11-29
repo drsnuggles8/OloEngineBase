@@ -138,6 +138,17 @@ namespace OloEngine::GroomCoatShadow
             return DriftRebake::Wait;
         }
 
+        /// A settle bake granted this frame that did not bake (nothing to
+        /// bake, or the bake failed): it is not counted as a settle.
+        void SettleDidNotBake(u64 key)
+        {
+            if (const i32 settledKey = m_SettledKeys.Find(key); settledKey != INDEX_NONE)
+            {
+                m_SettledKeys.RemoveAtSwap(settledKey);
+                m_Settled -= m_Settled > 0u ? 1u : 0u;
+            }
+        }
+
         /// Charges a bake that ran to the frame, by its measured time.
         void Spend(u64 microseconds) noexcept
         {
@@ -378,8 +389,8 @@ namespace OloEngine::GroomCoatShadow
     // again -- it keeps the lag of its own sway, under the stale bound, rather
     // than paying an over-budget bake every few frames -- until it has made an
     // ordinary bake (it fit the budget, or it passed the stale bound), or
-    // until it STOPS: its lag unchanged (within kGrowthVoxels of the frame
-    // before) for kFrames frames. A sway changes its lag every frame; a coat
+    // until it STOPS: its lag within kGrowthVoxels of where it was kFrames
+    // frames ago, every frame since. A sway changes its lag every frame; a coat
     // that moved again and stopped within the stale bound holds it, and is
     // exact again once still.
     // The count restarts when the coat skipped a frame (not drawn, or not
@@ -392,8 +403,8 @@ namespace OloEngine::GroomCoatShadow
 
         f32 High = -1.0f;   ///< the waiting lag's highest, -1 when not counting
         u64 HighFrame = 0;  ///< the frame that high was set
-        f32 Last = -1.0f;   ///< the lag on the last frame it waited
-        u64 StillFrame = 0; ///< the frame its lag last changed
+        f32 Anchor = -1.0f; ///< the lag at StillFrame
+        u64 StillFrame = 0; ///< the frame its lag last moved away from Anchor
         u64 SeenFrame = 0;  ///< the last frame it waited
         bool Spent = false; ///< it settled since its last ordinary bake
 
@@ -407,11 +418,13 @@ namespace OloEngine::GroomCoatShadow
                 High = driftVoxels;
                 HighFrame = frame;
             }
-            if (!continuous || std::abs(driftVoxels - Last) > kGrowthVoxels)
+            // Anchored, not frame to frame: a lag creeping up 0.005 voxel a
+            // frame is a slow walk, not a stop.
+            if (!continuous || std::abs(driftVoxels - Anchor) > kGrowthVoxels)
             {
                 StillFrame = frame;
+                Anchor = driftVoxels;
             }
-            Last = driftVoxels;
             SeenFrame = frame;
             const bool stopped = frame >= StillFrame + kFrames;
             return (!Spent && frame >= HighFrame + kFrames) || stopped;

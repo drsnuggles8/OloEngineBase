@@ -3199,7 +3199,6 @@ namespace OloEngine
                         entry.CoatBakedFullSegments = entry.CoatFullPoseSegments;
                         driftVoxels = 0.0f;
                         entry.CoatSettle.OnBake(settleGranted);
-                        m_Stats.CoatShadow.DriftRebakesSettled += settleGranted ? 1u : 0u;
                         ++m_Stats.CoatShadow.DeformedRebakes;
                         m_Stats.CoatShadow.MaxBakeStride = std::max(m_Stats.CoatShadow.MaxBakeStride, entry.CoatPoseStride);
 
@@ -3303,8 +3302,10 @@ namespace OloEngine
         if (settleGranted && driftVoxels > 0.0f)
         {
             // A settle bake that did not bake (nothing emitted, or the bake
-            // failed): count again from here rather than ask every frame.
+            // failed): count again from here rather than ask every frame, and
+            // it is not a settle the frame made.
             entry.CoatSettle.Restart(m_CoatRebuildBudget.Frame());
+            m_CoatRebuildBudget.SettleDidNotBake(ticket);
         }
 
         entry.CoatDriftVoxels = deformed ? driftVoxels : 0.0f;
@@ -3486,20 +3487,26 @@ namespace OloEngine
                 continue;
             }
             const CacheEntry& entry = *draw.Entry;
-            const u64 own = entry.Bytes + entry.CoatBytes;
-            u64 bytes = own / std::max<u64>(1u, entryHolders[draw.Entry].size());
-            u64 fullBytes = own;
+            GroomCacheDemotions::Coat coat;
+            coat.EntityID = draw.EntityID;
+            coat.PixelSize = draw.PixelSize;
+            coat.StrandTier = draw.StrandTier;
+            coat.Fading = draw.Fading;
+            coat.Demotable = draw.Demotable;
+            coat.OwnBytes = entry.Bytes + entry.CoatBytes;
+            coat.Bytes = coat.OwnBytes / std::max<u64>(1u, entryHolders[draw.Entry].size());
             if (entry.Rest)
             {
-                bytes += entry.Rest->Bytes / std::max<u64>(1u, streamHolders[entry.Rest.Raw()].size());
-                fullBytes += entry.Rest->Bytes;
+                coat.StreamKey = static_cast<u64>(reinterpret_cast<uintptr_t>(entry.Rest.Raw()));
+                coat.StreamBytes = entry.Rest->Bytes;
+                coat.StreamShare = entry.Rest->Bytes / std::max<u64>(1u, streamHolders[entry.Rest.Raw()].size());
             }
-            drawn.Add({ draw.EntityID, draw.PixelSize, bytes, draw.StrandTier, draw.Fading, draw.Demotable, fullBytes,
-                        draw.Frame });
+            coat.Frame = draw.Frame;
+            drawn.Add(coat);
         }
-        const GroomCacheDemotions::Result result =
-            m_CacheDemotions.Update(stepBytes, m_CacheBudgetBytes,
-                                    { drawn.GetData(), static_cast<sizet>(drawn.Num()) }, m_CacheDemotionFrames);
+        const GroomCacheDemotions::Result result = m_CacheDemotions.Update(
+            stepBytes, m_CacheBudgetBytes, { drawn.GetData(), static_cast<sizet>(drawn.Num()) }, m_CacheDemotionFrames,
+            static_cast<u64>(m_FrameState.FrameIndex) + 1u);
         m_Stats.CacheDemotedCoats = m_CacheDemotions.Count();
         m_Stats.CacheDemotions += result.Demoted;
         m_Stats.CacheDemotionReleases += result.Released;
@@ -3622,6 +3629,7 @@ namespace OloEngine
         m_CacheDemotionDraws.Reset();
         m_CacheTransientFollowsDemotion = false;
         m_CacheDemotionResult = {};
+        m_CacheDemotionPeakBytes = 0;
         m_RestWalks.Empty();
         m_FirstBuildVerdicts.clear();
         m_CachedArrivals.clear();
@@ -4704,6 +4712,7 @@ namespace OloEngine
         coat.DriftRebakesDeferred = m_CoatRebuildBudget.DriftDeferredThisFrame();
         coat.DriftRebakesForcedOverBudget = m_CoatRebuildBudget.ForcedOverCostThisFrame();
         coat.MaxDeferredDriftVoxels = m_CoatRebuildBudget.MaxCarriedDriftVoxels();
+        coat.DriftRebakesSettled = m_CoatRebuildBudget.SettledThisFrame();
         coat.RebuildsWaiting = m_CoatRebuildBudget.Waiting();
         coat.OldestRebuildWaitFrames = m_CoatRebuildBudget.OldestWaitFrames();
         coat.SharedVolumes = static_cast<u32>(m_SharedCoatVolumes.Num());
@@ -4866,7 +4875,7 @@ namespace OloEngine
                                            request.Lod.Reason != GroomLodFallbackReason::NotRequested &&
                                            request.Groom &&
                                            request.Groom->FindLodLevel(GroomRepresentation::Card) != nullptr,
-                                       m_CacheDemotionFrames });
+                                       static_cast<u64>(m_FrameState.FrameIndex) + 1u });
         }
         return entry;
     }
@@ -5283,6 +5292,7 @@ namespace OloEngine
         m_CacheDemotionDraws.Reset();
         m_CacheTransientFollowsDemotion = false;
         m_CacheDemotionResult = {};
+        m_CacheDemotionPeakBytes = 0;
         m_CoatDeferralWave = false;
         m_CacheBytes = 0;
         m_CacheBudgetWarning = {};

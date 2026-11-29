@@ -173,8 +173,8 @@ GPU-deformed coat only its frame buffer while 375 MiB of it was its shared rest 
 
 - each coat's draw is charged its share of the entry (an unbound groom's herd mates share one
   entry) plus its share of the rest stream it draws with others, all of a coat's strand-tier
-  entries together, and it is released only when the cache has room for what rebuilding them
-  costs: the full entries and streams, since its herd mates may be gone by then;
+  entries together and each stream once, and it is released only when the cache has room for what
+  its return costs: its own entries again, plus each of its streams nobody else is still drawing;
 - an entry drawn as a cross-fade's outgoing tier, which is how a demoted coat's strands leave,
   counts as already leaving (`CachePendingBytes`), never as a coat that cannot be demoted; a demoted
   coat still drawing strands as its own tier was not demoted by its producer and is dropped,

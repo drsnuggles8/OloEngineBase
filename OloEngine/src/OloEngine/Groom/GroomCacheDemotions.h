@@ -35,9 +35,15 @@ namespace OloEngine
     // count as already leaving, and a demotion needs the rest of the overage
     // to hold for kSustainFrames; a transient one is reported as such.
     //
+    // A COAT IS CHARGED WHAT IT FREES AND RELEASED AT WHAT IT COSTS. Demoting
+    // it frees its own entries and its share of the rest streams it draws with
+    // herd mates; bringing it back costs its own entries again, plus each of
+    // its streams that nobody else is drawing any more. A stream it draws
+    // through two entries is counted once.
+    //
     // NO THRASHING. A demotion is held for at least kMinHoldFrames, and is
     // released only one coat a frame, nearest first, when the cache has room
-    // for that coat's strand bytes plus a sixteenth of the budget.
+    // for what its return costs plus a sixteenth of the budget.
     class GroomCacheDemotions
     {
       public:
@@ -49,13 +55,13 @@ namespace OloEngine
         /// Frames a demoted coat may go undrawn before it is forgotten.
         static constexpr u64 kForgetFrames = 600;
 
-        /// One coat's draw of one cache entry this frame, with the bytes
-        /// freeing it would give back: its share of the entry (a coat shared by
-        /// several entities splits it) and of a rest stream it draws with others.
+        /// One coat's draw of one cache entry this frame.
         struct Coat
         {
             i32 EntityID = -1;
             f32 PixelSize = 0.0f;
+            /// Its share of the entry's own bytes (a coat shared by several
+            /// entities splits them): what freeing it gives back of the entry.
             u64 Bytes = 0;
             /// Drawn on the strand tier.
             bool StrandTier = false;
@@ -64,11 +70,14 @@ namespace OloEngine
             bool Fading = false;
             /// It has a card level and opted into representation LOD.
             bool Demotable = false;
-            /// What bringing this entry back would cost: the whole entry and
-            /// stream, not this coat's share (0: the same as Bytes).
-            u64 FullBytes = 0;
-            /// The decision count when the draw was made (the `tick` of the
-            /// last Update before it).
+            /// The entry's own bytes, whole: what rebuilding it costs (0: Bytes).
+            u64 OwnBytes = 0;
+            /// The rest stream it draws (0: none), the stream's bytes, and this
+            /// coat's share of them.
+            u64 StreamKey = 0;
+            u64 StreamBytes = 0;
+            u64 StreamShare = 0;
+            /// The physical frame it was drawn in.
             u64 Frame = 0;
         };
 
@@ -99,26 +108,32 @@ namespace OloEngine
         }
 
         /// One frame's decision, after the cache's own eviction: `cacheBytes`
-        /// against `budgetBytes`, and the coats' draws this frame. `tick`
-        /// counts frames and is never zero.
-        Result Update(u64 cacheBytes, u64 budgetBytes, std::span<const Coat> drawn, u64 tick)
+        /// against `budgetBytes`, and the coats' draws. `tick` counts frames
+        /// and is never zero; `physicalFrame` names the frame the decision is
+        /// made in, as Coat::Frame does (0: `tick`).
+        Result Update(u64 cacheBytes, u64 budgetBytes, std::span<const Coat> drawn, u64 tick, u64 physicalFrame = 0)
         {
             Result result;
+            const u64 decidedFrame = physicalFrame != 0u ? physicalFrame : tick;
             // A demoted coat drawn this frame (its cards) is seen, at its size.
-            // One still drawing strands as its own tier in a frame after its
-            // demotion was not demoted by its producer (representation LOD
-            // switched off, say): dropped and counted, never left holding
-            // the budget's accounting. A draw from the frame the demotion was
-            // decided in (a later view that took the frame's earlier decision)
-            // is not such a draw.
+            // One still drawing strands as its own tier in a frame after the
+            // one its demotion was decided in was not demoted by its producer
+            // (representation LOD switched off, say): dropped and counted,
+            // never left holding the budget's accounting. A later view of the
+            // deciding frame took that frame's earlier decision, and is not.
+            std::unordered_set<u64> drawnStreams;
             for (const Coat& coat : drawn)
             {
+                if (coat.StreamKey != 0u)
+                {
+                    drawnStreams.insert(coat.StreamKey);
+                }
                 const auto it = coat.EntityID >= 0 ? m_Demoted.find(coat.EntityID) : m_Demoted.end();
                 if (it == m_Demoted.end())
                 {
                     continue;
                 }
-                if (coat.StrandTier && !coat.Fading && coat.Frame > it->second.SinceTick)
+                if (coat.StrandTier && !coat.Fading && coat.Frame != it->second.DecidedFrame)
                 {
                     m_Demoted.erase(it);
                     ++result.Unobeyed;
@@ -134,19 +149,19 @@ namespace OloEngine
             if (over == 0u)
             {
                 m_OverSinceTick = 0;
-                Release(cacheBytes, budgetBytes, tick, result);
+                Release(cacheBytes, budgetBytes, tick, drawnStreams, result);
                 return result;
             }
 
             // Each candidate COAT, all its strand-tier entries together: a coat
-            // drawing 40 MiB and 200 MiB is demoted whole and charged both, or
-            // its release would bring back more than it was charged.
+            // drawing 40 MiB and 200 MiB is demoted whole and charged both, and
+            // a stream it draws through two entries is charged once.
             struct Candidate
             {
                 i32 EntityID = -1;
                 f32 PixelSize = 0.0f;
                 u64 Bytes = 0;
-                u64 FullBytes = 0;
+                State Return;
             };
             std::unordered_map<i32, Candidate> byCoat;
             std::unordered_set<i32> undemotable;
@@ -154,7 +169,7 @@ namespace OloEngine
             {
                 if (coat.Fading)
                 {
-                    result.PendingBytes += coat.Bytes;
+                    result.PendingBytes += coat.Bytes + coat.StreamShare;
                 }
                 else if (coat.StrandTier && coat.Demotable && coat.EntityID >= 0 && !IsDemoted(coat.EntityID))
                 {
@@ -162,7 +177,11 @@ namespace OloEngine
                     candidate.EntityID = coat.EntityID;
                     candidate.PixelSize = std::max(candidate.PixelSize, coat.PixelSize);
                     candidate.Bytes += coat.Bytes;
-                    candidate.FullBytes += std::max(coat.FullBytes, coat.Bytes);
+                    candidate.Return.OwnBytes += std::max(coat.OwnBytes, coat.Bytes);
+                    if (coat.StreamKey != 0u && candidate.Return.AddStream(coat.StreamKey, coat.StreamBytes))
+                    {
+                        candidate.Bytes += coat.StreamShare;
+                    }
                 }
                 else if (coat.StrandTier && coat.EntityID >= 0 && !IsDemoted(coat.EntityID))
                 {
@@ -180,9 +199,9 @@ namespace OloEngine
 
             // Farthest first: the smallest on screen. Ties by entity, so the
             // choice does not depend on iteration order.
-            TArray<const Candidate*> candidates;
+            TArray<Candidate*> candidates;
             candidates.Reserve(static_cast<i32>(byCoat.size()));
-            for (const auto& [id, candidate] : byCoat)
+            for (auto& [id, candidate] : byCoat)
             {
                 candidates.Add(&candidate);
             }
@@ -192,17 +211,18 @@ namespace OloEngine
                           return a->PixelSize < b->PixelSize ||
                                  (!(b->PixelSize < a->PixelSize) && a->EntityID < b->EntityID);
                       });
-            for (const Candidate* candidate : candidates)
+            for (Candidate* candidate : candidates)
             {
                 if (need == 0u)
                 {
                     break;
                 }
-                // Released only when the cache has room for what bringing it
-                // back costs: the FULL entries and streams, not its share of
-                // them -- its herd mates may be gone by then.
-                m_Demoted.emplace(candidate->EntityID,
-                                  State{ candidate->FullBytes, candidate->PixelSize, tick, tick });
+                State state = std::move(candidate->Return);
+                state.PixelSize = candidate->PixelSize;
+                state.SinceTick = tick;
+                state.SeenTick = tick;
+                state.DecidedFrame = decidedFrame;
+                m_Demoted.emplace(candidate->EntityID, std::move(state));
                 need -= std::min(need, std::max<u64>(candidate->Bytes, 1u));
                 ++result.Demoted;
             }
@@ -219,17 +239,50 @@ namespace OloEngine
         }
 
       private:
+        struct StreamCharge
+        {
+            u64 Key = 0;
+            u64 Bytes = 0;
+        };
         struct State
         {
-            u64 StrandBytes = 0;
+            /// What bringing it back costs: its own entries, and each stream it
+            /// draws unless another coat is still drawing it.
+            u64 OwnBytes = 0;
+            TArray<StreamCharge> Streams;
             f32 PixelSize = 0.0f;
             u64 SinceTick = 0;
             u64 SeenTick = 0;
+            u64 DecidedFrame = 0;
+
+            /// False when the stream is already charged.
+            bool AddStream(u64 key, u64 bytes)
+            {
+                for (const StreamCharge& stream : Streams)
+                {
+                    if (stream.Key == key)
+                    {
+                        return false;
+                    }
+                }
+                Streams.Add({ key, bytes });
+                return true;
+            }
+            [[nodiscard]] u64 ReturnBytes(const std::unordered_set<u64>& drawnStreams) const
+            {
+                u64 bytes = OwnBytes;
+                for (const StreamCharge& stream : Streams)
+                {
+                    bytes += drawnStreams.contains(stream.Key) ? 0u : stream.Bytes;
+                }
+                return bytes;
+            }
         };
 
         // Within budget: give the nearest demoted coat drawn this frame its
         // strand tier back, once it has held long enough and fits with room.
-        void Release(u64 cacheBytes, u64 budgetBytes, u64 tick, Result& result)
+        void Release(u64 cacheBytes, u64 budgetBytes, u64 tick, const std::unordered_set<u64>& drawnStreams,
+                     Result& result)
         {
             auto best = m_Demoted.end();
             for (auto it = m_Demoted.begin(); it != m_Demoted.end(); ++it)
@@ -245,7 +298,8 @@ namespace OloEngine
                     best = it;
                 }
             }
-            if (best != m_Demoted.end() && cacheBytes + best->second.StrandBytes + budgetBytes / 16u <= budgetBytes)
+            if (best != m_Demoted.end() &&
+                cacheBytes + best->second.ReturnBytes(drawnStreams) + budgetBytes / 16u <= budgetBytes)
             {
                 m_Demoted.erase(best);
                 ++result.Released;

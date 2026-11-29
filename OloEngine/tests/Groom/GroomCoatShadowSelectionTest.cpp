@@ -834,6 +834,17 @@ TEST(GroomCoatShadowSelection, AWaitingCoatThatStopsSettlesOncePerStop)
         (void)still.Observe(0.6f, frame);
     EXPECT_TRUE(still.Observe(0.6f, frame)) << "a coat that moved and stopped again never settled";
 
+    // A lag creeping up 0.005 voxel a frame is a slow walk, not a stop: it never
+    // settles, before an earlier settle or after one.
+    for (const bool spent : { false, true })
+    {
+        CoatSettleTracker creeping;
+        creeping.Spent = spent;
+        for (u64 f = 0; f < 6u * kFrames; ++f)
+            ASSERT_FALSE(creeping.Observe(0.55f + 0.005f * static_cast<f32>(f), 400u + f))
+                << "a slow creep settled, frame " << f << (spent ? " (after a settle)" : "");
+    }
+
     // A skipped frame (not drawn, not waiting) restarts the count.
     CoatSettleTracker skipped;
     for (u64 f = 0; f < kFrames - 1u; ++f)
