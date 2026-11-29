@@ -131,6 +131,18 @@ namespace OloEngine::Tests
         }
     }
 
+    // The forward foliage prepass contracts (#1840), on BOTH backends: the
+    // prepass, its colour pass and the readbacks below go through the RHI, so
+    // the --olo-rhi=vulkan process runs them as the Vulkan cells.
+    class FoliagePrepassContract : public FoliageCostBaselineTest
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+    };
+
     // Forward foliage runs its depth prepass with screen-space AO OFF (#1840).
     // The prepass used to exist only for the AO buffer, so a frame without AO
     // drew the leaves in one go, writing depth from a discarding program: the
@@ -139,7 +151,7 @@ namespace OloEngine::Tests
     // same acceptance poses, where the Vulkan editor ran GTAO from its quality
     // tier and so took the prepass. Deferred draws foliage into the G-Buffer
     // under ScenePass's own prepass and keeps no node of its own.
-    TEST_F(FoliageCostBaselineTest, ForwardFoliageRunsItsDepthPrepassWithoutScreenSpaceAO)
+    TEST_F(FoliagePrepassContract, ForwardFoliageRunsItsDepthPrepassWithoutScreenSpaceAO)
     {
         OLO_ENSURE_GPU_OR_SKIP();
         ASSERT_NO_FATAL_FAILURE(Load(kTraversalScene));
@@ -201,7 +213,9 @@ namespace OloEngine::Tests
                    "the front one (#1840)";
             ASSERT_GE(prepass, 0) << "FoliagePrepassPass is not in the forward execution order";
             ASSERT_GE(colour, 0) << "FoliagePass is not in the forward execution order";
-            EXPECT_LT(indexOf("ScenePrepassPass"), prepass) << "the foliage prepass ran ahead of the scene prepass";
+            const std::ptrdiff_t scenePrepass = indexOf("ScenePrepassPass");
+            ASSERT_GE(scenePrepass, 0) << "ScenePrepassPass is not in the forward execution order";
+            EXPECT_LT(scenePrepass, prepass) << "the foliage prepass ran ahead of the scene prepass";
             EXPECT_LT(prepass, colour) << "the foliage colour draws ran before their prepass";
         }
     }
@@ -219,7 +233,7 @@ namespace OloEngine::Tests
     // reaches that case reads here as unshaded pixels. Measured before the fix: ~8.5 k
     // such pixels a frame at the #1259 acceptance coats-closeup pose, 858 on
     // this fixture.
-    TEST_F(FoliageCostBaselineTest, ForwardFoliageLeavesNoPixelUnshaded)
+    TEST_F(FoliagePrepassContract, ForwardFoliageLeavesNoPixelUnshaded)
     {
         OLO_ENSURE_GPU_OR_SKIP();
         ASSERT_NO_FATAL_FAILURE(Load(kTraversalScene));

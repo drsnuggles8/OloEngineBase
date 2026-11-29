@@ -61,7 +61,7 @@ Rules for how an OpenGL program reaches the driver (#1533, E2). Read before touc
    last bit apart. The 131 pixels rule 5 measured were that, not noise: at scale it is 858 unshaded
    pixels a frame on the foliage fixture and ~8.5 k at the #1259 acceptance coats-closeup, each a
    leaf depth over a pixel no colour draw shaded, showing the clear colour until TAA hides it
-   (`FoliageCostBaselineTest.ForwardFoliageLeavesNoPixelUnshaded`). The text route did not mask it
+   (`FoliagePrepassContract.ForwardFoliageLeavesNoPixelUnshaded`). The text route did not mask it
    either: the colour pass's own varyings were ruled out (consuming `v_PrevWorldPos` in the twin
    changed nothing). On the SPIR-V route the count is 0, and so the instanced foliage pair takes it
    (#1840). The impostor pair, also on the text route, measures 0 and keeps the route.

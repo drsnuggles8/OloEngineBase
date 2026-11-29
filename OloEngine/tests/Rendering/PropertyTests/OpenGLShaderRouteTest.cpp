@@ -99,7 +99,7 @@ namespace OloEngine::Tests
         // The instanced foliage pair left the text route (#1840, rule 6): on it
         // NVIDIA's GLSL front end compiled the two programs' identical
         // invariant vertex stage apart, and the forward colour pass left leaf
-        // pixels unshaded (FoliageCostBaselineTest.ForwardFoliageLeavesNoPixelUnshaded).
+        // pixels unshaded (FoliagePrepassContract.ForwardFoliageLeavesNoPixelUnshaded).
         for (const char* spirvOnly : { "assets/shaders/Foliage_Instance.glsl", "assets/shaders/Foliage_Instance_DepthNormal.glsl" })
         {
             EXPECT_TRUE(std::ranges::find(opted, std::string(spirvOnly)) == opted.end())
