@@ -27,6 +27,7 @@
 #include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/IBLPrecompute.h"
 #include "OloEngine/Renderer/Impostor/ImpostorBaker.h"
+#include "OloEngine/Renderer/ReflectionProbeBaker.h"
 #include "OloEngine/Renderer/PipelineContentNotes.h"
 #include "OloEngine/Renderer/PipelineSkipLedger.h"
 #include "OloEngine/Renderer/RenderCommand.h"
@@ -176,11 +177,14 @@ namespace OloEngine
                 out.Add(std::move(draw));
             }
         };
+        // Every sky generator bakes its cubemap through SkyCubemapBake, into
+        // the IBL bake's attachments.
         declare("IBLPrecompute", IBLPrecompute::CubemapBakeAttachments(),
                 { "EquirectangularToCubemap", "IrradianceConvolutionAdvanced", "IBLPrefilter", "IBLPrefilterImportance",
-                  "IrradianceFromSH", "ProceduralSky" });
+                  "IrradianceFromSH", "ProceduralSky", "AtmosphereSky", "StarNestSky" });
         declare("IBLPrecompute", IBLPrecompute::LutBakeAttachments(), { "BRDFIntegrationAdvanced" });
         declare("ImpostorBaker", ImpostorBaker::BakeAttachments(), { "Impostor_Bake" });
+        declare("ReflectionProbeBaker", ReflectionProbeBaker::DistanceCaptureAttachments(), { "ReflectionProbe_Distance" });
     }
 
     void Renderer3D::NoteEngineContentPrograms()

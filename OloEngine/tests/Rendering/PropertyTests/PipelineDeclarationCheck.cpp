@@ -4,6 +4,7 @@
 #include "TestRenderBackend.h"
 
 #include "OloEngine/Renderer/PipelineManifest.h"
+#include "OloEngine/Renderer/Renderer3D.h"
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanCapabilities.h"
@@ -28,6 +29,8 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
         // Set when a ScopedExpectUndeclaredDraws was alive at any point of the
         // running test: the draws it provoked are counted after it closes too.
         bool s_ExpectedThisTest = false;
+        // Shaders the running test draws with itself (ScopedTestOwnedDraws).
+        std::vector<std::string> s_TestOwnedShaders;
         u32 s_FailureCount = 0;
 
         // Test name -> what it drew undeclared, for the end-of-run list.
@@ -95,6 +98,7 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
             void OnTestStart(const ::testing::TestInfo&) override
             {
                 s_ExpectedThisTest = false;
+                s_TestOwnedShaders.clear();
                 s_RestartedColdForThisTest = false;
                 s_CountAtTestStart = Active() ? UndeclaredDrawCount() : 0u;
 #if OLO_WITH_VULKAN
@@ -104,6 +108,13 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
                 {
                     (void)VulkanPipelinePrecache::Get().RestartColdForTesting(PipelineManifest{});
                     s_RestartedColdForThisTest = true;
+                    // A new session forgets what was declared, and a new
+                    // process publishes at start-up, before any scene exists:
+                    // the bake set from Renderer3D::Init, the frame graph's
+                    // from its first sizing. Do the same here, or a scene that
+                    // bakes its sky before its first frame is judged against a
+                    // start-up this process is no longer in.
+                    Renderer3D::PredeclarePipelines();
                 }
 #endif
             }
@@ -155,10 +166,16 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
                 std::string names;
                 for (const FString& shader : builder.GetNeverRequestedShaders())
                 {
+                    if (std::ranges::find(s_TestOwnedShaders, std::string(shader.ToView())) != s_TestOwnedShaders.end())
+                        continue;
                     names += "    ";
                     names += shader.ToView();
                     names += '\n';
                 }
+                // Every one of them was a draw the test made with a shader of
+                // its own (ScopedTestOwnedDraws).
+                if (names.empty())
+                    return;
                 const char* const file = info.file() != nullptr ? info.file() : __FILE__;
                 const int line = info.file() != nullptr ? info.line() : __LINE__;
                 ADD_FAILURE_AT(file, line)
@@ -249,5 +266,11 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
     {
         if (s_ExpectDepth > 0)
             --s_ExpectDepth;
+    }
+
+    ScopedTestOwnedDraws::ScopedTestOwnedDraws(const std::initializer_list<const char*> shaderNames)
+    {
+        for (const char* name : shaderNames)
+            s_TestOwnedShaders.emplace_back(name);
     }
 } // namespace OloEngine::Tests::PipelineDeclarationCheck

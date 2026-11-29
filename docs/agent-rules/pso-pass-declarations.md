@@ -74,12 +74,20 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
     read them a frame early. On Deferred a rerouted mesh was otherwise drawn in its first frame
     instead of waiting.
 12. **A system that draws outside the frame graph declares its draws in
-    `Renderer3D::AppendBakeDeclarations`.** The environment bakes and the impostor bake draw into
-    framebuffers they build from a fixed attachment list; the declaration reads the same list
-    (`IBLPrecompute::CubemapBakeAttachments`, `ImpostorBaker::BakeAttachments`), never a copy. The
-    listener of rule 4 judges only draws inside a pass, so an undeclared bake shows up as a
-    never-requested pipeline in `EnginePipelineColdSessionTest` and as a `never requested` line in
-    the log.
+    `Renderer3D::AppendBakeDeclarations`.** The environment and sky bakes, the impostor bake and
+    the reflection probe's distance capture draw into framebuffers they build from a fixed
+    attachment list; the declaration reads the same list (`IBLPrecompute::CubemapBakeAttachments`,
+    `ImpostorBaker::BakeAttachments`, `ReflectionProbeBaker::DistanceCaptureAttachments`), never a
+    copy, and names a shader the renderer's library loads at init. `Renderer3D::Init` publishes the
+    set, because a scene can bake its sky before the first frame graph is compiled. A draw the
+    backend makes itself declares to the precache directly: the Vulkan display encode publishes
+    its shader against the backbuffer when it creates it. The listener of rule 4 judges only draws
+    inside a pass, so an undeclared bake shows up as a never-requested pipeline: in
+    `EnginePipelineColdSessionTest`, in the cold-per-test sweep
+    (`OloEngine-Tests_VulkanSceneColdPerTest`, which fails the scene test that made the draw and
+    names the shader) and as a `never requested` line in the log. A test that draws with a shader
+    of its own into a target of its own says so with
+    `PipelineDeclarationCheck::ScopedTestOwnedDraws`.
 13. **A pipeline key names targets, not a pass.** Two passes that draw one shader into targets of
     the same formats declare one key, so a draw is undeclared only when every pass that could have
     declared it did not. A negative control has to suppress all of them

@@ -18,6 +18,7 @@
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
+#include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/TextureCubemap.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
 #include "OloEngine/Scene/Components.h"
@@ -141,9 +142,14 @@ namespace OloEngine
         FramebufferSpecification spec;
         spec.Width = kRes;
         spec.Height = kRes;
-        spec.Attachments = { FramebufferTextureFormat::RG32F, FramebufferTextureFormat::ShadowDepth };
+        spec.Attachments = DistanceCaptureAttachments();
         std::array<Ref<Framebuffer>, 2> fbos = { Framebuffer::Create(spec), Framebuffer::Create(spec) };
-        auto shader = Shader::Create("assets/shaders/ReflectionProbe_Distance.glsl");
+        // The renderer's own copy: the one whose pipeline was requested from
+        // the bake declarations. Created here only where no renderer loaded it.
+        ShaderLibrary& library = Renderer3D::GetShaderLibrary();
+        Ref<Shader> shader = library.Exists("ReflectionProbe_Distance")
+                                 ? library.Get("ReflectionProbe_Distance")
+                                 : Shader::Create("assets/shaders/ReflectionProbe_Distance.glsl");
         if (!fbos[0] || !fbos[1] || !shader)
         {
             OLO_CORE_ERROR("ReflectionProbeBaker: distance-capture FBO or shader unavailable");

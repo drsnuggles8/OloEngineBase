@@ -11,6 +11,7 @@
 #include "OloEngine/Renderer/DisplayOutput.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/PipelineDrawDeclaration.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/RGCommandContext.h"
 #include "OloEngine/Renderer/Shader.h"
@@ -303,6 +304,9 @@ namespace OloEngine
         RHI::ScopedResourceHandle CompositionHandle;
         Ref<Shader> DisplayEncodeShader;
         Ref<UniformBuffer> DisplayEncodeUBO;
+        /// What the display encode draws, for the pipeline precache.
+        std::array<PipelineDrawDeclaration, 1> DisplayEncodeDraws;
+        u64 DisplayEncodeDrawsHash = 0;
         /// DisplayEncode.glsl failed to compile: no HDR route this session.
         bool DisplayEncodeUnavailable = false;
     };
@@ -332,11 +336,14 @@ namespace OloEngine
         {
             vkDeviceWaitIdle(device);
 
+            // The display encode's declaration names its shader by pointer.
+            VulkanPipelinePrecache::Get().RetireDeclaredDraws(reinterpret_cast<u64>(&d));
             // Join the PSO workers and save the manifest before the pipelines
             // they create are released below (#1345).
             VulkanPipelinePrecache::Get().Stop();
             // The display encode's shader and UBO (#1353) retire through the
             // reclaim drains below like every other engine resource.
+            d.DisplayEncodeDraws[0] = {};
             d.DisplayEncodeShader.Reset();
             d.DisplayEncodeUBO.Reset();
 
@@ -866,6 +873,26 @@ namespace OloEngine
         if (!d.DisplayEncodeShader)
         {
             d.DisplayEncodeShader = Shader::Create("assets/shaders/DisplayEncode.glsl");
+            if (d.DisplayEncodeShader)
+            {
+                PipelineDrawDeclaration& draw = d.DisplayEncodeDraws[0];
+                draw.Pass = "DisplayEncode";
+                draw.Program = d.DisplayEncodeShader;
+                draw.Targets = DrawTargetSignature::ForBackbuffer();
+                d.DisplayEncodeDrawsHash = HashDrawDeclarations(d.DisplayEncodeDraws);
+            }
+        }
+        // The encode draws outside the frame graph, so it declares its own
+        // pipeline (#1669): into "the backbuffer", which is the acquired image
+        // for this one draw. Published on every encode, like a graph's
+        // declarations on every Execute: an unchanged set costs the precache
+        // one lookup, and a session that started since (it forgets what was
+        // published) is told again. The request is made when the shader is
+        // ready, for every backbuffer format the frames have published.
+        if (d.DisplayEncodeShader)
+        {
+            VulkanPipelinePrecache::Get().PublishDeclaredDraws(reinterpret_cast<u64>(&d), d.DisplayEncodeDraws,
+                                                               d.DisplayEncodeDrawsHash);
         }
         // Without its shader the encode would present a black frame over a
         // fully composed one. Not ready yet: skip the frame (the caller's clear

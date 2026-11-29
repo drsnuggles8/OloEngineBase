@@ -145,6 +145,7 @@ namespace
         "assets/shaders/Foliage_Instance_DepthNormal.glsl",
         "assets/shaders/Foliage_Impostor_DepthNormal.glsl",
         "assets/shaders/Impostor_Bake.glsl",
+        "assets/shaders/ReflectionProbe_Distance.glsl",
         "assets/shaders/Water.glsl",
         "assets/shaders/Water_Depth.glsl",
         "assets/shaders/Decal.glsl",
@@ -600,6 +601,12 @@ namespace OloEngine
 
         // Distance-impostor reflection probe arrays (issue #705)
         s_Data.ReflectionProbes.Init();
+
+        // The bakes draw outside the frame graph and a scene can bake its sky
+        // before the first graph is compiled: their pipelines are requested
+        // from here (#1669).
+        if (s_Data.Pipeline)
+            s_Data.Pipeline->PublishBakeDeclarations();
 
         OLO_CORE_INFO("Renderer3D initialization complete.");
     }

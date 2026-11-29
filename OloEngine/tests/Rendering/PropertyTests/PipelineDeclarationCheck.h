@@ -38,6 +38,7 @@
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Renderer/PipelineReadiness.h"
 
+#include <initializer_list>
 #include <string>
 
 namespace OloEngine::Tests::PipelineDeclarationCheck
@@ -69,5 +70,17 @@ namespace OloEngine::Tests::PipelineDeclarationCheck
         ~ScopedExpectUndeclaredDraws();
         ScopedExpectUndeclaredDraws(const ScopedExpectUndeclaredDraws&) = delete;
         ScopedExpectUndeclaredDraws& operator=(const ScopedExpectUndeclaredDraws&) = delete;
+    };
+
+    /// The running test draws with a shader of its own into a target of its
+    /// own, outside the engine: a pipeline nobody could have requested. In the
+    /// cold-per-test mode a never-requested pipeline of one of the named
+    /// shaders does not fail the test; any other still does.
+    class ScopedTestOwnedDraws
+    {
+      public:
+        explicit ScopedTestOwnedDraws(std::initializer_list<const char*> shaderNames);
+        ScopedTestOwnedDraws(const ScopedTestOwnedDraws&) = delete;
+        ScopedTestOwnedDraws& operator=(const ScopedTestOwnedDraws&) = delete;
     };
 } // namespace OloEngine::Tests::PipelineDeclarationCheck

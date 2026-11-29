@@ -3630,6 +3630,12 @@ namespace OloEngine
         // The bakes the engine draws outside the graph are this pipeline's:
         // the same list for every configuration, built once and published
         // every frame like the graph's (the backend may have forgotten).
+        PublishBakeDeclarations();
+        m_HasPublishedGraph = true;
+    }
+
+    void Renderer3D::RenderPipeline::PublishBakeDeclarations()
+    {
         if (!m_HasDeclaredDraws)
         {
             m_DeclaredDraws.Empty();
@@ -3648,6 +3654,7 @@ namespace OloEngine
         m_DeclaredDraws.Reset();
         m_DeclaredDrawsHash = 0;
         m_HasDeclaredDraws = false;
+        m_HasPublishedGraph = false;
         m_HasPredeclaredKey = false;
     }
 
@@ -3676,7 +3683,14 @@ namespace OloEngine
         // a configuration not predeclared yet is compiled.
         const u64 key = ComputeDeclarationKey(data);
         if (m_HasPredeclaredKey && key == m_PredeclaredKey)
+        {
+            // Nothing new to compile. The backend may have started a new
+            // session since, which forgets what was published: hand it what
+            // stands. An unchanged set costs it one lookup.
+            data.RGraph->PublishDeclaredDraws();
+            PublishBakeDeclarations();
             return;
+        }
         m_PredeclaredKey = key;
         m_HasPredeclaredKey = true;
 

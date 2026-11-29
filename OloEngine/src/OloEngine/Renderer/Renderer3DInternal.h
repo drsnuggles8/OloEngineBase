@@ -559,11 +559,15 @@ namespace OloEngine
         // (which render streams have work) are completed by that frame's own
         // compile.
         void PredeclareDraws(Renderer3DData& data);
-        // Whether this pipeline has handed the backend anything yet.
+        // Whether this pipeline has published a compiled graph's declarations
+        // yet (the bake set alone, which Init publishes, does not count).
         [[nodiscard]] bool HasPublishedDeclarations() const
         {
-            return m_HasDeclaredDraws;
+            return m_HasPublishedGraph;
         }
+        // Hand the backend the bake declarations (built once; an unchanged
+        // set costs it one lookup). Needs no compiled graph.
+        void PublishBakeDeclarations();
         // Forget what was published (the passes are going away).
         void RetireDeclaredDraws();
 
@@ -625,6 +629,7 @@ namespace OloEngine
         TArray<PipelineDrawDeclaration> m_DeclaredDraws;
         u64 m_DeclaredDrawsHash = 0;
         bool m_HasDeclaredDraws = false;
+        bool m_HasPublishedGraph = false;
         // The declaration key PredeclareDraws last compiled for.
         u64 m_PredeclaredKey = 0;
         bool m_HasPredeclaredKey = false;

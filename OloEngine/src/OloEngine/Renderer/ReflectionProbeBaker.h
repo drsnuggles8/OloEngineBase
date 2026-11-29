@@ -2,6 +2,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/Framebuffer.h"
 
 #include <glm/glm.hpp>
 #include <span>
@@ -47,6 +48,14 @@ namespace OloEngine
         static bool BakeProbe(Ref<Scene>& scene,
                               const glm::vec3& position,
                               ReflectionProbeComponent& probe);
+
+        // What CaptureDistanceField draws into, so the capture's pipeline can
+        // be requested before its first draw
+        // (Renderer3D::AppendBakeDeclarations, issue #1669).
+        [[nodiscard]] static FramebufferAttachmentSpecification DistanceCaptureAttachments()
+        {
+            return { FramebufferTextureFormat::RG32F, FramebufferTextureFormat::ShadowDepth };
+        }
 
       private:
         // Friend of Scene (via Scene.h's friend list) so this can call the
