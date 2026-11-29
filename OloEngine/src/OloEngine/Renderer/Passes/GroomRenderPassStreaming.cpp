@@ -12,6 +12,8 @@
 #include "OloEngine/Renderer/UniformBuffer.h"
 
 #include <algorithm>
+#include <chrono>
+#include <limits>
 #include <bit>
 #include <cstdint>
 
@@ -54,6 +56,15 @@ namespace OloEngine
         m_StreamingFrame = frame;
         m_StreamingEnabled = enabled;
         m_StreamingFallbackStrands = std::clamp(fallbackStrands, 1u, 65536u);
+        ++m_RestResolveTick;
+        m_RestIntegrationsGranted.clear();
+        m_RestUploadBudgetLeft = kRestUploadBytesPerFrame;
+        m_RestPreparationStats.CoatsOnPreviousTier = 0;
+        m_RestPreparationStats.Started = 0;
+        m_RestPreparationStats.Published = 0;
+        m_RestPreparationStats.BuiltInline = 0;
+        m_RestPreparationStats.UploadedBytes = 0;
+        m_RestPreparationStats.UploadMicroseconds = 0;
         const u64 cancelled = m_StreamingStats.Cancelled;
         const u64 evictions = m_StreamingStats.Evictions;
         m_StreamingStats = {};
@@ -66,6 +77,29 @@ namespace OloEngine
         m_StreamingLoads.RetrieveCompleted(completed);
         for (auto& result : completed)
         {
+            // A rest stream prepared for a coat's next tier (#1839). The load
+            // key is the rest key XOR a constant, so the same XOR undoes it.
+            if (const auto preparation = m_RestPreparations.find(RestPreparationLoadKey(result.Key));
+                preparation != m_RestPreparations.end())
+            {
+                if (result.Payload)
+                {
+                    preparation->second.Prepared = result.Payload.As<FPreparedGroomGeometry>();
+                    result.Payload = nullptr;
+                    preparation->second.StagingTicket = result.StagingTicket;
+                }
+                else
+                {
+                    // Said, and built the old way: the coat is not left on its
+                    // last tier for good.
+                    preparation->second.Failed = true;
+                    ++m_RestPreparationStats.Failed;
+                    OLO_CORE_WARN("GroomRenderPass: the worker could not prepare a bound coat's REST strand "
+                                  "geometry ({} strands); it is built on the main thread instead",
+                                  preparation->second.Settings.MaxStrands);
+                }
+                continue;
+            }
             if (auto found = m_StreamingDetails.find(result.Key); found != m_StreamingDetails.end() && result.Payload)
             {
                 found->second.Prepared = result.Payload.As<FPreparedGroomGeometry>();
@@ -96,6 +130,7 @@ namespace OloEngine
     void GroomRenderPass::ReleaseStreamingStaging()
     {
         m_StreamingLoads.CancelAll();
+        ReleaseRestPreparations();
         // A payload already retrieved is held by its entry. An entry left
         // without one requests it again if a later scene wants the same detail.
         for (auto& [key, entry] : m_StreamingDetails)
@@ -109,7 +144,12 @@ namespace OloEngine
 
     void GroomRenderPass::ResolveStreamingRequest(GroomStrandRequest& request)
     {
-        if (!m_StreamingEnabled || !request.Groom)
+        if (!m_StreamingEnabled)
+        {
+            ResolveRestPreparation(request);
+            return;
+        }
+        if (!request.Groom)
         {
             return;
         }
@@ -167,8 +207,9 @@ namespace OloEngine
                     const GroomLodLevel* level = request.LodLevel;
                     const auto build = request.Build;
                     const auto coat = request.Coat;
-                    queued = m_StreamingLoads.Request(desiredKey, entry.Descriptor, [groom, binding, level, build, coat]()
-                                                      { return PrepareGroomGeometry(groom, binding, level, build, coat).As<FRepresentationPayload>(); });
+                    const Ref<GroomGuideInfluenceTable> influence = request.Influence;
+                    queued = m_StreamingLoads.Request(desiredKey, entry.Descriptor, [groom, binding, level, build, coat, influence]()
+                                                      { return PrepareGroomGeometry(groom, binding, level, build, coat, influence).As<FRepresentationPayload>(); });
                 }
                 request.StreamingPending = m_StreamingLoads.IsPending(desiredKey);
                 const auto budgetStats = budget.GetStats();
@@ -407,6 +448,7 @@ namespace OloEngine
 
     void GroomRenderPass::FinishStreamingFrame()
     {
+        PruneRestPreparations();
         auto& budget = RepresentationStreaming::Get();
         if (m_StreamingEnabled)
         {
@@ -493,5 +535,347 @@ namespace OloEngine
                 (entry.Floor ? m_StreamingStats.FloorGpuBytes : m_StreamingStats.OptionalGpuBytes) += entry.Descriptor.GpuBytes;
             }
         }
+    }
+
+    // -- Rest streams prepared on a worker (#1839) ------------------------------
+    //
+    // A bound coat's rest stream is up to ~140 MiB of ribbon walked from every
+    // selected strand. Built inline it cost the frame a coat crossed into a
+    // finer tier 283-436 ms (the #1799 baseline, coats-closeup and
+    // population-dolly). A coat already on screen does not need that frame:
+    // it has a tier whose stream is built, so it keeps drawing it while a task
+    // worker walks the new one -- the caster's order and pose and the stream's
+    // reach included -- and the main thread then only creates the buffers.
+    // Residency streaming did this for detail tiers already; this is the same
+    // queue and payload, for the eager scenes every coat is in by default.
+    //
+    // A FIRST build has nothing to draw meanwhile. It stays the staged build
+    // #1591 made it (one new rest stream a frame, the coat neither drawn nor
+    // cast until built), which a scene-load wait waits out.
+
+    bool GroomRenderPass::RestStreamResident(u64 key, const GroomBindingAsset* binding,
+                                             const GroomStrandBuildSettings& build) const
+    {
+        const auto found = m_RestStreams.find(key);
+        return found != m_RestStreams.end() && found->second && found->second->Binding.Raw() == binding &&
+               found->second->Settings == build;
+    }
+
+    u32 GroomRenderPass::RestPreparationsInFlight() const
+    {
+        // Queued, running, prepared or uploading: each holds, or will hold, a
+        // whole vertex array until the frame that builds it takes it.
+        return static_cast<u32>(std::ranges::count_if(m_RestPreparations, [](const auto& entry)
+                                                      { return !entry.second.Failed; }));
+    }
+
+    void GroomRenderPass::ResolveRestPreparation(GroomStrandRequest& request)
+    {
+        // Only a coat drawn through a shared rest stream. A fading coat's
+        // outgoing copy draws the tier it is leaving, which is built.
+        if (!m_GpuDeformation || !request.Groom || !request.Binding || request.IsCrossFadeSecondary())
+        {
+            return;
+        }
+        // A binding that does not span the base groom is refused by
+        // AcquireRestStream and drawn on the CPU path; nothing to prepare.
+        if (request.Binding->GetRootCount() != request.BuildSource().BaseCurveCount)
+        {
+            return;
+        }
+        const u64 key = RestStreamKey(request);
+        if (m_RefusedRestStreams.contains(key))
+        {
+            return;
+        }
+        const u64 arrival = ArrivalKey(request);
+        const auto remember = [&]
+        {
+            DrawnTier& tier = m_DrawnTiers[arrival];
+            tier.Groom = request.Groom.Raw();
+            tier.Binding = request.Binding.Raw();
+            tier.LodLevel = request.LodLevel;
+            tier.Representation = request.Lod.Representation;
+            tier.VisibilityStep = request.Lod.VisibilityStep;
+            tier.VisibilityFraction = request.Lod.VisibilityFraction;
+            tier.Build = request.Build;
+            tier.RestKey = key;
+            tier.LastWanted = m_RestResolveTick;
+        };
+        if (RestStreamResident(key, request.Binding.Raw(), request.Build))
+        {
+            remember();
+            return;
+        }
+
+        auto preparation = m_RestPreparations.find(key);
+        if (preparation != m_RestPreparations.end())
+        {
+            RestPreparation& entry = preparation->second;
+            // Prepared from another groom or binding under the same handles (a
+            // reload), or a hash collision: dropped, and prepared again.
+            if (entry.Groom != request.Groom || entry.Binding != request.Binding || entry.LodLevel != request.LodLevel ||
+                !(entry.Settings == request.Build))
+            {
+                const u64 load = RestPreparationLoadKey(key);
+                if (m_StreamingLoads.IsPending(load))
+                {
+                    (void)m_StreamingLoads.Cancel(load);
+                }
+                entry.Prepared = nullptr;
+                m_StreamingLoads.ReleaseStaging(std::exchange(entry.StagingTicket, 0u));
+                m_StreamingLoads.ClearFailure(load);
+                m_RestPreparations.erase(preparation);
+                preparation = m_RestPreparations.end();
+            }
+        }
+        if (preparation != m_RestPreparations.end())
+        {
+            RestPreparation& entry = preparation->second;
+            entry.LastWanted = m_RestResolveTick;
+            if (entry.Failed)
+            {
+                remember(); // built inline, as before this existed
+                return;
+            }
+            if (entry.UploadedVertices && (m_RestIntegrationsGranted.contains(key) ||
+                                           m_RestIntegrationsGranted.size() < kRestIntegrationsPerFrame))
+            {
+                // Its vertices are on the GPU: AcquireRestStream builds the
+                // rest of its buffers this frame, once for every coat that asks.
+                m_RestIntegrationsGranted.insert(key);
+                remember();
+                return;
+            }
+        }
+
+        // The tier the coat drew, while its stream is still built.
+        const auto drawn = m_DrawnTiers.find(arrival);
+        // Its LOD level is found again, not trusted: a level vector replaced
+        // under the same groom must not hand the request a freed pointer.
+        const auto levelOf = [&request](GroomRepresentation representation) -> const GroomLodLevel*
+        {
+            return representation == GroomRepresentation::Strand ? nullptr
+                                                                 : request.Groom->FindLodLevel(representation);
+        };
+        const bool hasPrevious = drawn != m_DrawnTiers.end() && drawn->second.RestKey != key &&
+                                 drawn->second.Groom == request.Groom.Raw() &&
+                                 drawn->second.Binding == request.Binding.Raw() &&
+                                 levelOf(drawn->second.Representation) == drawn->second.LodLevel &&
+                                 RestStreamResident(drawn->second.RestKey, drawn->second.Binding, drawn->second.Build);
+        if (!hasPrevious)
+        {
+            remember(); // a first build: staged, inline (#1591)
+            return;
+        }
+
+        if (preparation == m_RestPreparations.end() && RestPreparationsInFlight() < kRestPreparationsInFlight)
+        {
+            const u64 load = RestPreparationLoadKey(key);
+            const Ref<GroomAsset> groom = request.Groom;
+            const Ref<GroomBindingAsset> binding = request.Binding;
+            const GroomLodLevel* level = request.LodLevel;
+            const GroomStrandBuildSettings build = request.Build;
+            const GroomCoatSettings coat = request.Coat;
+            const Ref<GroomGuideInfluenceTable> influence = request.Influence;
+            // Captured by value and by reference count only: the worker reads
+            // the immutable asset, binding and influence table, and nothing of
+            // the entity, the scene or this pass. A coat destroyed meanwhile
+            // stops asking, and the preparation is dropped (PruneRestPreparations).
+            const ERepresentationRequestResult queued =
+                m_StreamingLoads.Request(load, DescribeGroomGeometry(request),
+                                         [groom, binding, level, build, coat, influence]()
+                                         {
+                                             return PrepareGroomGeometry(groom, binding, level, build, coat, influence)
+                                                 .As<FRepresentationPayload>();
+                                         });
+            if (queued == ERepresentationRequestResult::Queued || queued == ERepresentationRequestResult::AlreadyPending)
+            {
+                RestPreparation& entry = m_RestPreparations[key];
+                entry.Groom = groom;
+                entry.Binding = binding;
+                entry.LodLevel = level;
+                entry.Settings = build;
+                entry.LastWanted = m_RestResolveTick;
+                ++m_RestPreparationStats.Started;
+                OLO_CORE_TRACE("GroomRenderPass: preparing REST strand geometry for bound groom {} ({} strands) on a "
+                               "worker; the coat draws the tier it drew until it is built",
+                               static_cast<u64>(request.Handle), build.MaxStrands);
+            }
+            else
+            {
+                // The queue refused it (stopped, or a staging budget a host
+                // set): built inline as before, and said once.
+                if (!m_ReportedRestPreparationRefusal)
+                {
+                    m_ReportedRestPreparationRefusal = true;
+                    OLO_CORE_WARN("GroomRenderPass: a bound coat's REST strand geometry could not be sent to a "
+                                  "worker (request result {}); it is built on the main thread (further refusals "
+                                  "not logged)",
+                                  static_cast<u32>(std::to_underlying(queued)));
+                }
+                remember();
+                return;
+            }
+        }
+
+        // Keep the tier the coat drew: its representation, its strand budget
+        // and the build that stream was made with. The cross-fade (#1612)
+        // starts when the new stream exists, from this tier.
+        DrawnTier& previous = drawn->second;
+        previous.LastWanted = m_RestResolveTick;
+        request.LodLevel = previous.LodLevel;
+        request.Lod.Representation = previous.Representation;
+        request.Lod.VisibilityStep = previous.VisibilityStep;
+        request.Lod.VisibilityFraction = previous.VisibilityFraction;
+        // Named where nothing more fundamental already is: a hysteresis hold or
+        // an uncooked level still explains the decision. A cross-fade refusal
+        // does not survive -- this frame hands nothing over at all.
+        if (!request.Lod.IsFallback())
+        {
+            request.Lod.Reason = GroomLodFallbackReason::RestStreamPreparing;
+        }
+        request.Build = previous.Build;
+        ++m_RestPreparationStats.CoatsOnPreviousTier;
+    }
+
+    GroomRenderPass::TakenRestPreparation GroomRenderPass::TakeRestPreparation(const GroomStrandRequest& request, u64 key)
+    {
+        const auto found = m_RestPreparations.find(key);
+        if (found == m_RestPreparations.end() || !found->second.Prepared || !found->second.UploadedVertices)
+        {
+            return {};
+        }
+        RestPreparation& entry = found->second;
+        if (entry.Prepared->Groom != request.Groom || entry.Prepared->Binding != request.Binding ||
+            !(entry.Settings == request.Build) || entry.LodLevel != request.LodLevel)
+        {
+            return {}; // ResolveRestPreparation drops it on the next resolve
+        }
+        TakenRestPreparation taken;
+        taken.Prepared = std::move(entry.Prepared);
+        taken.Vertices = std::move(entry.UploadedVertices);
+        taken.StagingTicket = entry.StagingTicket;
+        taken.UploadFrames = entry.UploadFrames;
+        m_StreamingLoads.ClearFailure(RestPreparationLoadKey(key));
+        m_RestPreparations.erase(found);
+        return taken;
+    }
+
+    void GroomRenderPass::AdvanceRestUploads()
+    {
+        // THE PREPARED VERTICES, A BOUNDED SHARE A FRAME. One whole-buffer
+        // creation of a 248 MiB stream cost a GL frame 928 ms in the acceptance
+        // capture; the inline build's staged 16 MiB chunks did not. Only a
+        // preparation some coat asked for this frame is advanced.
+        u64& budget = m_RestUploadBudgetLeft;
+        for (auto& [key, entry] : m_RestPreparations)
+        {
+            if (budget == 0u)
+            {
+                break;
+            }
+            if (!entry.Prepared || entry.UploadedVertices || entry.Failed || entry.LastWanted + 1u < m_RestResolveTick)
+            {
+                continue;
+            }
+            const FPreparedGroomGeometry& prepared = *entry.Prepared;
+            const u64 totalBytes = static_cast<u64>(prepared.Vertices.Num()) * sizeof(GroomStrandVertex);
+            constexpr u32 kChunkBytes = kGroomPrepareChunkVertices * static_cast<u32>(sizeof(GroomStrandVertex));
+            const auto start = std::chrono::steady_clock::now();
+            if (!entry.Upload)
+            {
+                if (totalBytes == 0u || totalBytes > std::numeric_limits<u32>::max())
+                {
+                    entry.Failed = true;
+                    ++m_RestPreparationStats.Failed;
+                    OLO_CORE_WARN("GroomRenderPass: a prepared REST strand stream of {} bytes cannot be one vertex "
+                                  "buffer; the coat is built on the main thread instead, which refuses it too",
+                                  totalBytes);
+                    continue;
+                }
+                entry.Upload.emplace(static_cast<u32>(totalBytes), kChunkBytes);
+            }
+            ++entry.UploadFrames;
+            const auto* bytes = reinterpret_cast<const u8*>(prepared.Vertices.GetData());
+            u64 sent = 0;
+            bool failed = false;
+            while (budget > 0u && entry.Upload->GetWrittenBytes() < totalBytes)
+            {
+                const u64 written = entry.Upload->GetWrittenBytes();
+                const u32 chunk = static_cast<u32>(std::min<u64>(kChunkBytes, totalBytes - written));
+                if (!entry.Upload->Append(bytes + written, chunk))
+                {
+                    failed = true;
+                    break;
+                }
+                sent += chunk;
+                budget -= std::min<u64>(budget, chunk);
+            }
+            if (!failed && entry.Upload->GetWrittenBytes() == totalBytes)
+            {
+                entry.UploadedVertices = entry.Upload->Finish();
+                entry.Upload.reset();
+                failed = !entry.UploadedVertices;
+            }
+            if (failed)
+            {
+                // Said by the upload; the coat is built the old way instead.
+                entry.Upload.reset();
+                entry.Failed = true;
+                ++m_RestPreparationStats.Failed;
+            }
+            m_RestPreparationStats.UploadedBytes += sent;
+            m_RestPreparationStats.UploadMicroseconds += static_cast<u64>(
+                std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
+        }
+    }
+
+    void GroomRenderPass::PruneRestPreparations()
+    {
+        for (auto it = m_RestPreparations.begin(); it != m_RestPreparations.end();)
+        {
+            if (it->second.LastWanted + 1u >= m_RestResolveTick)
+            {
+                ++it;
+                continue;
+            }
+            // No coat asked for it this frame or the last -- it left the
+            // screen, was destroyed, or changed tier again. (Not "this frame"
+            // alone: a view that does not draw the coat may run first.) A queued one never runs; a
+            // running one is abandoned, and its staging returns when the
+            // worker does (FRepresentationLoadQueue::ReapAbandoned).
+            const u64 load = RestPreparationLoadKey(it->first);
+            if (m_StreamingLoads.IsPending(load))
+            {
+                (void)m_StreamingLoads.Cancel(load);
+            }
+            m_RestPreparationStats.Cancelled += it->second.Failed ? 0u : 1u;
+            it->second.Prepared = nullptr;
+            m_StreamingLoads.ReleaseStaging(it->second.StagingTicket);
+            m_StreamingLoads.ClearFailure(load);
+            it = m_RestPreparations.erase(it);
+        }
+        std::erase_if(m_DrawnTiers, [this](const auto& entry)
+                      { return entry.second.LastWanted + kDrawnTierIdleTicks < m_RestResolveTick; });
+        m_RestPreparationStats.InFlight = RestPreparationsInFlight();
+    }
+
+    void GroomRenderPass::ReleaseRestPreparations()
+    {
+        for (auto& [key, entry] : m_RestPreparations)
+        {
+            const u64 load = RestPreparationLoadKey(key);
+            if (m_StreamingLoads.IsPending(load))
+            {
+                (void)m_StreamingLoads.Cancel(load);
+            }
+            entry.Prepared = nullptr;
+            m_StreamingLoads.ReleaseStaging(entry.StagingTicket);
+            m_StreamingLoads.ClearFailure(load);
+        }
+        m_RestPreparations.clear();
+        m_RestIntegrationsGranted.clear();
+        m_RestPreparationStats.InFlight = 0;
     }
 } // namespace OloEngine

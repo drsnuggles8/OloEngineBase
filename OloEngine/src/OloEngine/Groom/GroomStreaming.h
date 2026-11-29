@@ -1,9 +1,12 @@
 #pragma once
 
 #include "OloEngine/Asset/AssetSystem/RepresentationStreaming.h"
+#include "OloEngine/Groom/GroomPreparedCaster.h"
 #include "OloEngine/Groom/GroomStrandRequest.h"
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -39,10 +42,27 @@ namespace OloEngine
         Ref<GroomAsset> Groom;
         Ref<GroomBindingAsset> Binding;
 
+        // A BOUND coat's rest stream, finished on the worker (#1839): what
+        // integrating it would otherwise compute on the main thread from the
+        // whole vertex array -- the caster's order and pose, and the stream's
+        // reach -- so the main thread only creates its GPU buffers.
+        GroomPreparedCaster Caster;
+        /// The guide influence table the caster's pose was built with; a
+        /// request carrying another one rebuilds the pose on integration.
+        Ref<GroomGuideInfluenceTable> Influence;
+        /// The farthest drawn point from its own root and the widest radius,
+        /// from the walk's measures (GroomRestStreamMeasures).
+        f32 MaxReach = 0.0f;
+        f32 MaxRadius = 0.0f;
+        bool HasRestMeasures = false;
+        /// The worker's wall time, for the integration's log line.
+        u64 PrepareMicroseconds = 0;
+
         [[nodiscard]] u64 GetCpuBytes() const noexcept override
         {
             return static_cast<u64>(Vertices.GetAllocatedSize()) + Indices.GetAllocatedSize() +
-                   RootCurves.GetAllocatedSize() + StrandFirstIndex.GetAllocatedSize() + CasterStrands.GetAllocatedSize();
+                   RootCurves.GetAllocatedSize() + StrandFirstIndex.GetAllocatedSize() +
+                   CasterStrands.GetAllocatedSize() + Caster.CpuBytes();
         }
 
         template<typename T>
@@ -57,12 +77,16 @@ namespace OloEngine
 
     // Only immutable asset/coating data is captured by the worker. No pose,
     // skeleton palette, solver, frame span, renderer object or GPU API is borrowed.
+    // `influence` is the groom's guide influence table (immutable once built),
+    // read by a bound coat's caster pose; null when the coat is not simulated.
     [[nodiscard]] inline Ref<FPreparedGroomGeometry> PrepareGroomGeometry(const Ref<GroomAsset>& groom,
                                                                           const Ref<GroomBindingAsset>& binding,
                                                                           const GroomLodLevel* level,
                                                                           GroomStrandBuildSettings build,
-                                                                          GroomCoatSettings settings)
+                                                                          GroomCoatSettings settings,
+                                                                          const Ref<GroomGuideInfluenceTable>& influence = nullptr)
     {
+        const auto started = std::chrono::steady_clock::now();
         auto result = Ref<FPreparedGroomGeometry>::Create();
         result->Groom = groom;
         result->Binding = binding;
@@ -107,6 +131,17 @@ namespace OloEngine
             {
                 return nullptr;
             }
+            // Read off the walk's measures, which go away with this scope: the
+            // main thread would otherwise walk every vertex again (#1839).
+            if (!result->Vertices.IsEmpty() && !indices.empty())
+            {
+                result->Caster = PrepareGroomCaster({}, indices, first, casters, roots, binding.Raw(), true,
+                                                    influence.Raw(), &measures);
+                result->Influence = influence;
+                result->MaxReach = std::sqrt(measures.MaxReachSquared);
+                result->MaxRadius = measures.MaxRadius;
+                result->HasRestMeasures = true;
+            }
         }
         else
         {
@@ -129,6 +164,8 @@ namespace OloEngine
         keep(result->RootCurves, roots);
         keep(result->StrandFirstIndex, first);
         keep(result->CasterStrands, casters);
+        result->PrepareMicroseconds = static_cast<u64>(
+            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - started).count());
         return result;
     }
 

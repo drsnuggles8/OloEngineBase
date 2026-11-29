@@ -67,6 +67,8 @@
 
 #include "RendererAttachedTest.h"
 #include "TestTempDir.h"
+#include "TestRenderBackend.h"
+#include "../../TestAsyncLoadHooks.h"
 
 #include "OloEngine/Animation/AnimatedMeshComponents.h"
 #include "OloEngine/Animation/MorphTargets/MorphTargetComponents.h"
@@ -316,6 +318,7 @@ namespace OloEngine::Tests
             ASSERT_TRUE(m_BodySurface->IsBuilt());
             ASSERT_TRUE(m_BodySurface->GetBoneInfluenceBuffer())
                 << "the body was rebuilt without its bone stream: GL draws it collapsed";
+
             m_BodyEntity = scene.CreateEntity("Body");
             m_BodyEntity.GetComponent<TransformComponent>().Scale = glm::vec3(0.98f);
             auto& mc = m_BodyEntity.AddComponent<MeshComponent>();
@@ -506,14 +509,23 @@ namespace OloEngine::Tests
             m_GroomEntity.GetComponent<GroomBindingComponent>().m_Enabled = enabled;
         }
 
+        // `inFlight` captures without waiting for a coat's next tier (#1839):
+        // for a test that photographs the coat while it waits.
         void Capture(const std::string& saveAs, const glm::vec3& position, f32 yaw, f32 pitch,
-                     std::vector<u8>& outPixels)
+                     std::vector<u8>& outPixels, bool inFlight = false)
         {
             EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
             camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
             camera.SetPose(position, yaw, pitch);
 
-            RunEditorFrames(camera, 2);
+            if (inFlight)
+            {
+                RunEditorFramesOn(GetScene(), camera, 2);
+            }
+            else
+            {
+                RunEditorFrames(camera, 2);
+            }
 
             auto fb = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
             if (!fb)
@@ -2018,5 +2030,240 @@ namespace OloEngine::Tests
         EXPECT_EQ(capacityAfterRound[1], capacityAfterRound[0]) << "flipping between two budgets keeps adding geometry";
         groom.m_MaxRenderStrands = fullBudget;
         m_GroomEntity.RemoveComponent<GroomCoatShadowComponent>();
+    }
+
+    // ── #1839: a coat changing tier keeps its tier while a worker prepares ──
+    //
+    // Built inline, a bound coat's new rest stream cost the frame it crossed
+    // into a finer tier 283-436 ms at the acceptance scene's horses (#1799).
+    // A coat already drawn now keeps drawing the tier it drew while a task
+    // worker prepares the new stream, and changes tier once it is built. The
+    // worker is held behind a start gate, so "not built in the crossing frame"
+    // is asserted on frames that really ran with the preparation unfinished.
+    // Ported to the --olo-rhi=vulkan process: the hand-off and the buffers the
+    // main thread then creates are the backend's.
+    class GroomRestPreparationEvidenceTest : public GroomBindingVisualEvidenceTest
+    {
+      public:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        // The worker gate and the coat's budget, restored however a test exits.
+        // A coat the test destroys is let go first (`Groom = nullptr`).
+        struct HeldWorker
+        {
+            GroomRenderPass& Pass;
+            GroomComponent* Groom = nullptr;
+            u32 Budget = 0;
+            HeldWorker(GroomRenderPass& pass, GroomComponent* groom, u32 budget)
+                : Pass(pass), Groom(groom), Budget(budget) {}
+            HeldWorker(const HeldWorker&) = delete;
+            HeldWorker& operator=(const HeldWorker&) = delete;
+            ~HeldWorker()
+            {
+                Pass.SetStreamingStartGate(std::nullopt);
+                if (Groom != nullptr)
+                {
+                    Groom->m_MaxRenderStrands = Budget;
+                }
+            }
+        };
+
+        // Pixels whose largest channel differs by more than `threshold`.
+        [[nodiscard]] static u32 DifferingPixels(const std::vector<u8>& a, const std::vector<u8>& b, u8 threshold = 8u)
+        {
+            u32 differing = 0;
+            for (sizet i = 0; i + 3u < std::min(a.size(), b.size()); i += 4u)
+            {
+                u8 delta = 0;
+                for (sizet c = 0; c < 3u; ++c)
+                {
+                    delta = std::max(delta, static_cast<u8>(std::abs(static_cast<i32>(a[i + c]) - static_cast<i32>(b[i + c]))));
+                }
+                differing += delta > threshold ? 1u : 0u;
+            }
+            return differing;
+        }
+    };
+
+    TEST_F(GroomRestPreparationEvidenceTest, ACoatChangingTierKeepsItsTierUntilTheWorkerHasBuiltTheNext)
+    {
+        Tests::EnsureTaskSchedulerStarted();
+        SetBodyPose(55.0f);
+        SetBindingEnabled(true);
+        GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
+        ASSERT_NE(pass, nullptr);
+        auto& groom = m_GroomEntity.GetComponent<GroomComponent>();
+        const u32 fullBudget = groom.m_MaxRenderStrands;
+        const HeldWorker restore{ *pass, &groom, fullBudget };
+        const glm::vec3 eye{ 0.0f, 0.9f, 4.6f };
+        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.SetPose(eye, 0.0f, 0.10f);
+
+        struct PathCase
+        {
+            RenderingPath Path;
+            const char* Name;
+        };
+        // Each path crosses once, to a budget no earlier path built (a tier
+        // whose stream is still built is drawn at once, which is right), so
+        // every path draws a coat waiting for its next tier and the hand-over.
+        constexpr std::array<PathCase, 3> kPaths{ { { RenderingPath::Forward, "Forward" },
+                                                    { RenderingPath::ForwardPlus, "ForwardPlus" },
+                                                    { RenderingPath::Deferred, "Deferred" } } };
+        u32 budget = fullBudget;
+        for (const PathCase& path : kPaths)
+        {
+            budget /= 2u;
+            SCOPED_TRACE(path.Name);
+            Renderer3D::GetRendererSettings().Path = path.Path;
+            Renderer3D::ApplyRendererSettings();
+            const std::string cell = path.Name;
+
+            std::vector<u8> before;
+            Capture(TestRenderBackend::EvidenceName("GroomRestPreparationBefore") + cell, eye, 0.0f, 0.10f, before);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            const GroomRenderStats settled = PassStats();
+            ASSERT_EQ(settled.GroomsGpuDeformed, 1u);
+            ASSERT_EQ(settled.RestPreparation.InFlight, 0u);
+            ASSERT_EQ(settled.RestPreparation.CoatsOnPreviousTier, 0u);
+
+            Tasks::FTaskEvent gate("GroomRestPreparationHeld");
+            pass->SetStreamingStartGate(gate);
+            groom.m_MaxRenderStrands = budget;
+
+            // THE CROSSING FRAME, alone: the frame an inline build paid for.
+            // In flight: RunEditorFrames would wait for the new tier.
+            RunEditorFramesOn(GetScene(), camera, 1);
+            const GroomRenderStats crossing = PassStats();
+            EXPECT_EQ(crossing.RestPreparation.Started, 1u) << "the new tier's stream was not sent to a worker";
+            EXPECT_EQ(crossing.RestPreparation.BuiltInline, 0u) << "the crossing frame walked the new stream itself";
+            EXPECT_EQ(crossing.CacheBuilds, 0u) << "the crossing frame built a stream";
+            EXPECT_EQ(crossing.StrandsDrawn, settled.StrandsDrawn) << "the coat changed tier before its stream existed";
+
+            // Two more frames with the worker still held.
+            std::vector<u8> pending;
+            Capture(TestRenderBackend::EvidenceName("GroomRestPreparationPending") + cell, eye, 0.0f, 0.10f, pending,
+                    true);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            const GroomRenderStats held = PassStats();
+            EXPECT_EQ(held.RestPreparation.CoatsOnPreviousTier, 1u) << "the coat did not keep the tier it drew";
+            EXPECT_EQ(held.RestPreparation.InFlight, 1u) << "the new tier's stream was not sent to a worker";
+            EXPECT_EQ(held.RestPreparation.BuiltInline, 0u) << "the new tier's stream was built on the main thread";
+            EXPECT_EQ(held.CacheBuilds, 0u) << "a stream was built while the worker was held";
+            EXPECT_EQ(held.GroomsGpuDeformed, 1u) << "the coat vanished while its next tier was prepared";
+            EXPECT_EQ(held.StrandsDrawn, settled.StrandsDrawn) << "the coat changed tier before its stream existed";
+            const u32 pendingDiffers = DifferingPixels(before, pending);
+
+            gate.Trigger();
+            pass->SetStreamingStartGate(std::nullopt);
+            const auto deadline = std::chrono::steady_clock::now() + Tests::kLoadHookFailAfter;
+            u32 waited = 0;
+            while (PassStats().RestPreparation.Published == 0u && std::chrono::steady_clock::now() < deadline)
+            {
+                RunEditorFramesOn(GetScene(), camera, 1);
+                ++waited;
+            }
+            const GroomRenderStats published = PassStats();
+            EXPECT_EQ(published.RestPreparation.Published, 1u) << "the prepared stream was never built";
+            EXPECT_EQ(published.RestPreparation.BuiltInline, 0u);
+            EXPECT_EQ(published.CacheBuilds, 1u);
+            EXPECT_GT(published.RestPreparation.LastPrepareMicroseconds, 0u);
+            EXPECT_GT(published.RestPreparation.LastIntegrateMicroseconds, 0u);
+            EXPECT_GE(published.RestPreparation.LastUploadFrames, 1u) << "its vertices were not staged before the build";
+            EXPECT_NE(published.StrandsDrawn, settled.StrandsDrawn) << "the coat never reached its new tier";
+
+            std::vector<u8> after;
+            Capture(TestRenderBackend::EvidenceName("GroomRestPreparationAfter") + cell, eye, 0.0f, 0.10f, after);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            const GroomRenderStats settledAfter = PassStats();
+            EXPECT_EQ(settledAfter.RestPreparation.CoatsOnPreviousTier, 0u);
+            EXPECT_EQ(settledAfter.RestPreparation.InFlight, 0u);
+            EXPECT_EQ(settledAfter.GroomsGpuDeformed, 1u);
+            const u32 afterDiffers = DifferingPixels(before, after);
+            std::printf("[groom-rest-preparation] %s: %u -> %u strands drawn; pending frame differs from the settled "
+                        "one in %u px, the new tier in %u px; built %u frame(s) after the gate opened, worker %.1f ms, "
+                        "main thread %.1f ms\n",
+                        path.Name, settled.StrandsDrawn, settledAfter.StrandsDrawn, pendingDiffers, afterDiffers, waited,
+                        static_cast<f64>(published.RestPreparation.LastPrepareMicroseconds) / 1000.0,
+                        static_cast<f64>(published.RestPreparation.LastIntegrateMicroseconds) / 1000.0);
+            // The waiting frame is the old tier, drawn whole: no hole where the
+            // coat was, nothing new.
+            EXPECT_LE(pendingDiffers, afterDiffers) << "the waiting frame looks less like the coat it kept than the new tier does";
+        }
+    }
+
+    TEST_F(GroomRestPreparationEvidenceTest, ACoatDestroyedWhileItsNextTierIsPreparedDropsThePreparation)
+    {
+        Tests::EnsureTaskSchedulerStarted();
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
+        Renderer3D::ApplyRendererSettings();
+        SetBodyPose(55.0f);
+        SetBindingEnabled(true);
+        GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
+        ASSERT_NE(pass, nullptr);
+        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.SetPose({ 0.0f, 0.9f, 4.6f }, 0.0f, 0.10f);
+        // In flight: RunEditorFrames would wait out the held preparation.
+        const auto run = [&](u32 frames)
+        { RunEditorFramesOn(GetScene(), camera, frames); };
+
+        // The cache is process-wide: what an earlier test left goes first.
+        EvictUnused(run);
+
+        // A second wearer, on the same stream until it alone changes tier.
+        Entity twin = GetScene().CreateEntity("GroomLeavesMidPreparation");
+        twin.AddComponent<GroomComponent>(m_GroomEntity.GetComponent<GroomComponent>());
+        twin.AddComponent<GroomBindingComponent>(m_GroomEntity.GetComponent<GroomBindingComponent>());
+        run(2u);
+        ASSERT_EQ(PassStats().GroomsGpuDeformed, 2u);
+        ASSERT_EQ(PassStats().Memory.RestStreams, 1u) << "the two wearers share one stream";
+
+        auto& twinGroom = twin.GetComponent<GroomComponent>();
+        HeldWorker restore{ *pass, &twinGroom, twinGroom.m_MaxRenderStrands };
+        Tasks::FTaskEvent gate("GroomRestPreparationDeparture");
+        pass->SetStreamingStartGate(gate);
+        twinGroom.m_MaxRenderStrands /= 2u;
+        run(1u);
+        const GroomRenderStats preparing = PassStats();
+        ASSERT_EQ(preparing.RestPreparation.InFlight, 1u);
+        ASSERT_EQ(preparing.RestPreparation.CoatsOnPreviousTier, 1u);
+        EXPECT_GT(RepresentationStreaming::Get().GetStats().StagingCpuBytes, 0u) << "the preparation holds no staging";
+        const u64 cancelledBefore = preparing.RestPreparation.Cancelled;
+
+        // The coat leaves while its preparation waits: nothing asks for it any
+        // more, so it is dropped and gives its staging back -- after one frame
+        // of grace, since a view that does not draw a coat may run before the
+        // one that does.
+        restore.Groom = nullptr;
+        GetScene().DestroyEntity(twin);
+        run(1u);
+        EXPECT_EQ(PassStats().RestPreparation.InFlight, 1u) << "dropped within its frame of grace";
+        run(1u);
+        const GroomRenderStats dropped = PassStats();
+        EXPECT_EQ(dropped.RestPreparation.InFlight, 0u);
+        EXPECT_EQ(dropped.RestPreparation.Cancelled, cancelledBefore + 1u);
+        EXPECT_EQ(RepresentationStreaming::Get().GetStats().StagingCpuBytes, 0u) << "the dropped preparation kept its staging";
+        EXPECT_EQ(dropped.GroomsGpuDeformed, 1u) << "the coat that stayed lost its draw";
+
+        // The worker the gate held runs now, for nothing: no stream is built
+        // from it, and nothing reads the destroyed coat.
+        gate.Trigger();
+        pass->SetStreamingStartGate(std::nullopt);
+        u32 published = 0;
+        for (u32 frame = 0; frame < 4u; ++frame)
+        {
+            run(1u);
+            published += PassStats().RestPreparation.Published;
+            EXPECT_EQ(PassStats().CacheBuilds, 0u);
+        }
+        EXPECT_EQ(published, 0u) << "a preparation nobody wanted was built";
+        EXPECT_EQ(PassStats().Memory.RestStreams, 1u);
+        EXPECT_EQ(PassStats().RestPreparation.InFlight, 0u);
+        EXPECT_EQ(RepresentationStreaming::Get().GetStats().StagingCpuBytes, 0u);
     }
 } // namespace OloEngine::Tests

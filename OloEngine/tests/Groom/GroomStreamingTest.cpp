@@ -8,6 +8,7 @@
 #include "OloEngine/Groom/GroomLodBuilder.h"
 #include "OloEngine/Groom/GroomBindingBuilder.h"
 #include "OloEngine/Groom/GroomStreaming.h"
+#include "OloEngine/Groom/GroomPreparedCaster.h"
 #include "OloEngine/Renderer/Passes/GroomRenderPass.h"
 #include "OloEngine/Renderer/RGCommandContext.h"
 
@@ -483,6 +484,88 @@ namespace
         return in;
     }
 } // namespace
+
+// #1839: a bound coat's rest stream is prepared on a task worker and built on
+// the main thread from the payload. The worker reads the caster's order, pose
+// and reach off the walk's measures; the main thread used to read them off the
+// whole vertex array. The two must be the same caster, or a coat changing tier
+// would cast another shadow than the same coat built inline.
+TEST_F(GroomStreamingTest, AWorkerPreparedRestStreamCarriesTheCasterTheMainThreadWouldBuild)
+{
+    const auto surface = GroomBindingTest::MakeGrid(8);
+    auto request = Request();
+    request.Groom = GroomBindingTest::MakeCoat(384);
+    GroomBindingBuildStats bindingStats;
+    std::string reason;
+    ASSERT_TRUE(GroomBindingBuilder::Build(*request.Groom, surface.View(), "PreparedBody", GroomBindingBuildSettings{},
+                                           request.Binding, bindingStats, reason))
+        << reason;
+
+    // Through the queue and a task worker, as ResolveRestPreparation sends it.
+    FRepresentationLoadQueue queue;
+    const Ref<GroomAsset> groom = request.Groom;
+    const Ref<GroomBindingAsset> binding = request.Binding;
+    const auto build = request.Build;
+    const auto coat = request.Coat;
+    ASSERT_EQ(queue.Request(1839u, DescribeGroomGeometry(request),
+                            [groom, binding, build, coat]()
+                            { return PrepareGroomGeometry(groom, binding, nullptr, build, coat).As<FRepresentationPayload>(); }),
+              ERepresentationRequestResult::Queued);
+    TArray<FCompletedRepresentationLoad> completed;
+    const auto deadline = std::chrono::steady_clock::now() + Tests::kLoadHookFailAfter;
+    while (completed.IsEmpty() && std::chrono::steady_clock::now() < deadline)
+    {
+        queue.RetrieveCompleted(completed);
+        std::this_thread::yield();
+    }
+    ASSERT_EQ(completed.Num(), 1);
+    const u64 ticket = completed[0].StagingTicket;
+    {
+        const Ref<FPreparedGroomGeometry> prepared = completed[0].Payload.As<FPreparedGroomGeometry>();
+        completed[0].Payload = nullptr;
+        ASSERT_TRUE(prepared);
+        ASSERT_TRUE(prepared->HasRestMeasures) << "a bound coat's preparation carried no reach";
+        ASSERT_TRUE(prepared->Caster.IsUsable()) << "a bound coat's preparation carried no caster";
+        EXPECT_GT(prepared->PrepareMicroseconds, 0u);
+
+        // The main thread's form of the same caster, from the whole stream.
+        const auto vertices = FPreparedGroomGeometry::View(prepared->Vertices);
+        const GroomPreparedCaster reference = PrepareGroomCaster(
+            vertices, FPreparedGroomGeometry::View(prepared->Indices),
+            FPreparedGroomGeometry::View(prepared->StrandFirstIndex), FPreparedGroomGeometry::View(prepared->CasterStrands),
+            FPreparedGroomGeometry::View(prepared->RootCurves), binding.Raw(), true, nullptr, nullptr);
+        ASSERT_TRUE(reference.IsUsable());
+        EXPECT_EQ(prepared->Caster.Order.Indices, reference.Order.Indices) << "the worker ordered the caster differently";
+        ASSERT_EQ(prepared->Caster.Order.Runs.size(), reference.Order.Runs.size());
+        for (sizet run = 0; run < reference.Order.Runs.size(); ++run)
+        {
+            EXPECT_EQ(prepared->Caster.Order.Runs[run].FirstIndex, reference.Order.Runs[run].FirstIndex) << "run " << run;
+        }
+        const GroomCasterPose& pose = prepared->Caster.Pose;
+        ASSERT_TRUE(pose.IsUsable());
+        EXPECT_EQ(pose.Runs.size(), reference.Pose.Runs.size());
+        EXPECT_EQ(pose.Triangles, reference.Pose.Triangles);
+        EXPECT_EQ(pose.EntryCurves, reference.Pose.EntryCurves);
+        ASSERT_EQ(pose.Entries.size(), reference.Pose.Entries.size());
+        for (sizet entry = 0; entry < pose.Entries.size(); ++entry)
+        {
+            EXPECT_EQ(pose.Entries[entry].Slot, reference.Pose.Entries[entry].Slot) << "entry " << entry;
+            EXPECT_EQ(pose.Entries[entry].Strands, reference.Pose.Entries[entry].Strands) << "entry " << entry;
+        }
+        EXPECT_FLOAT_EQ(prepared->Caster.MaxStrandLength, reference.MaxStrandLength);
+
+        f32 reachSq = 0.0f;
+        f32 widest = 0.0f;
+        for (const GroomStrandVertex& vertex : vertices)
+        {
+            AccumulateGroomRestReach(reachSq, widest, vertex.Position, vertex.Radius);
+        }
+        EXPECT_FLOAT_EQ(prepared->MaxReach, std::sqrt(reachSq));
+        EXPECT_FLOAT_EQ(prepared->MaxRadius, widest);
+    }
+    // The payload is gone: its staging goes back, as TearDown checks.
+    queue.ReleaseStaging(ticket);
+}
 
 TEST(GroomFirstBuild, ACoatAlreadyCachedIsNeverHeldBack)
 {

@@ -657,7 +657,38 @@ namespace OloEngine
         // Built with every stream whose coat asked for a self-shadow, they were
         // 44 bytes a segment -- over 80 MiB on the showcase dog -- held for a
         // coat baked at rest, which never reads them.
+        //
+        // PREPARED ON A WORKER when it can be (#1839): a residency detail, or a
+        // coat's next tier that ResolveRestPreparation sent to a task worker
+        // while the coat kept drawing its last one. The worker's staging is
+        // released only once the payload is dropped, which the guard's place
+        // above `prepared` orders (locals die in reverse).
+        struct WorkerStagingRelease
+        {
+            FRepresentationLoadQueue& Loads;
+            u64 Ticket = 0;
+            explicit WorkerStagingRelease(FRepresentationLoadQueue& loads)
+                : Loads(loads) {}
+            WorkerStagingRelease(const WorkerStagingRelease&) = delete;
+            WorkerStagingRelease& operator=(const WorkerStagingRelease&) = delete;
+            ~WorkerStagingRelease()
+            {
+                Loads.ReleaseStaging(Ticket);
+            }
+        } workerStaging(m_StreamingLoads);
         Ref<FPreparedGroomGeometry> prepared = PreparedStreamingGeometry(request);
+        Ref<VertexBuffer> uploadedVertices;
+        u32 uploadFrames = 0;
+        bool preparedOnWorker = false;
+        if (!prepared)
+        {
+            TakenRestPreparation taken = TakeRestPreparation(request, key);
+            prepared = std::move(taken.Prepared);
+            uploadedVertices = std::move(taken.Vertices);
+            workerStaging.Ticket = taken.StagingTicket;
+            uploadFrames = taken.UploadFrames;
+            preparedOnWorker = static_cast<bool>(prepared);
+        }
         GroomStrandMeshStats stats;
         if (prepared && prepared->Binding == request.Binding && prepared->Groom == request.Groom)
         {
@@ -744,7 +775,12 @@ namespace OloEngine
         // own root. Measured once, from the vertices where the CPU still holds
         // them and by the walk where it streamed them, for the posed bounds a
         // caster is culled by (#1323).
-        if (prepared)
+        if (prepared && prepared->HasRestMeasures)
+        {
+            stream->MaxReach = prepared->MaxReach;
+            stream->MaxRadius = prepared->MaxRadius;
+        }
+        else if (prepared)
         {
             f32 reachSq = 0.0f;
             f32 widest = 0.0f;
@@ -761,7 +797,11 @@ namespace OloEngine
             stream->MaxRadius = measures.MaxRadius;
         }
         const auto gpuStart = std::chrono::steady_clock::now();
-        if (prepared)
+        if (uploadedVertices)
+        {
+            stream->Vertices = std::move(uploadedVertices); // sent over earlier frames (AdvanceRestUploads)
+        }
+        else if (prepared)
         {
             stream->Vertices = VertexBuffer::CreateImmutable(vertices.data(), static_cast<u32>(stats.VertexBytes));
         }
@@ -770,25 +810,60 @@ namespace OloEngine
         stream->Array = VertexArray::Create();
         stream->Array->AddVertexBuffer(stream->Vertices);
         stream->Array->SetIndexBuffer(stream->Indices);
-        stream->Caster = BuildCasterStream(stream->Vertices, vertices, indices, strandFirstIndex, casterStrands,
-                                           stream->RootCurves, &binding, true, request.Influence.Raw(),
-                                           prepared ? nullptr : &measures);
+        if (prepared && prepared->Caster.IsUsable() && prepared->Influence == request.Influence)
+        {
+            // Moved out only of a worker payload this call owns; a residency
+            // detail's payload is retained and may build its stream again.
+            stream->Caster = CreateCasterStream(stream->Vertices, preparedOnWorker ? std::move(prepared->Caster)
+                                                                                   : GroomPreparedCaster(prepared->Caster));
+        }
+        else
+        {
+            stream->Caster = BuildCasterStream(stream->Vertices, vertices, indices, strandFirstIndex, casterStrands,
+                                               stream->RootCurves, &binding, true, request.Influence.Raw(),
+                                               prepared ? nullptr : &measures);
+        }
         stream->Bytes += stream->Caster.Bytes;
         uploadMicroseconds += MicrosecondsSince(gpuStart);
         // GPU factories and caster construction have consumed the borrowed
         // views. CompleteStreamingUpload must drop the sole remaining owner
         // before releasing staging; this temporary must no longer retain it.
+        // What the log line and the stats say of it is taken first.
+        const bool wasPrepared = static_cast<bool>(prepared);
+        const u64 workerMicroseconds = prepared ? prepared->PrepareMicroseconds : 0u;
         prepared = nullptr;
 
         m_CacheBytes += stream->Bytes;
         ++m_Stats.CacheBuilds;
 
+        // WHERE IT WAS BUILT, in the line (#1839): a stream built inline cost
+        // its whole walk in this frame; a prepared one cost only its buffers.
+        const u64 mainThreadMicroseconds = MicrosecondsSince(buildStart);
+        if (preparedOnWorker)
+        {
+            ++m_RestPreparationStats.Published;
+            m_RestPreparationStats.LastPrepareMicroseconds = workerMicroseconds;
+            m_RestPreparationStats.LastUploadFrames = uploadFrames;
+            m_RestPreparationStats.LastIntegrateMicroseconds = mainThreadMicroseconds;
+        }
+        else if (!wasPrepared)
+        {
+            ++m_RestPreparationStats.BuiltInline;
+        }
         OLO_CORE_TRACE("GroomRenderPass: built REST strand geometry for bound groom {} — {} of {} strands (stride {}), "
                        "{} segments, {:.2f} MiB, deformed on the GPU and shared by every entity wearing it; mean "
-                       "radius {:.1f} um",
+                       "radius {:.1f} um; {} in {:.1f} ms, {:.1f} ms of it on the main thread{}",
                        static_cast<u64>(request.Handle), stats.StrandsSelected, stats.StrandsAvailable, stats.Stride,
                        stats.SegmentCount, static_cast<f64>(stream->Bytes) / (1024.0 * 1024.0),
-                       static_cast<f64>(stream->Caster.MeanRadius) * 1.0e6);
+                       static_cast<f64>(stream->Caster.MeanRadius) * 1.0e6,
+                       preparedOnWorker ? "prepared on a worker"
+                       : wasPrepared    ? "prepared for residency streaming"
+                                        : "walked inline (a first build)",
+                       static_cast<f64>(workerMicroseconds + mainThreadMicroseconds) /
+                           1000.0,
+                       static_cast<f64>(mainThreadMicroseconds) / 1000.0,
+                       preparedOnWorker ? fmt::format(" after its vertices were uploaded over {} frame(s)", uploadFrames)
+                                        : std::string{});
 
         m_RestStreams[key] = stream;
         const u64 physicalAfter = request.StreamingEnabled ? residentWithoutStaging() : 0;
@@ -3375,6 +3450,9 @@ namespace OloEngine
         }
         PruneRestStreams();
         PruneSharedCoatVolumes();
+        // Their next tiers' preparations, and the tiers they drew (#1839).
+        ReleaseRestPreparations();
+        m_DrawnTiers.clear();
         // The coats waiting for a rebuild are gone with them, and their walks.
         m_CoatRebuildBudget.Clear();
         m_RestWalks.Empty();
@@ -3402,6 +3480,10 @@ namespace OloEngine
             StartFrame();
         }
         m_FrameBegun = false;
+
+        // Prepared rest streams' vertices, a bounded share a frame, before
+        // anything is bound (#1839).
+        AdvanceRestUploads();
 
         if (const auto sceneHandle = GetPrimaryInputFramebufferHandle(); sceneHandle.IsValid())
         {
@@ -4683,6 +4765,7 @@ namespace OloEngine
 
     void GroomRenderPass::PublishCacheStats()
     {
+        m_Stats.RestPreparation = m_RestPreparationStats;
         m_Stats.CachedBytes = m_CacheBytes;
         m_Stats.CacheBudgetBytes = m_CacheBudgetBytes;
         m_Stats.CachedGrooms = static_cast<u32>(m_Cache.size());
@@ -4839,47 +4922,32 @@ namespace OloEngine
                                                                           const GroomGuideInfluenceTable* influence,
                                                                           const GroomRestStreamMeasures* measures)
     {
+        if (!vertexBuffer)
+        {
+            return {};
+        }
+        return CreateCasterStream(vertexBuffer, PrepareGroomCaster(vertices, indices, strandFirstIndex, strands,
+                                                                   strandCurves, binding, restStream, influence,
+                                                                   measures));
+    }
+
+    GroomRenderPass::GroomCasterStream GroomRenderPass::CreateCasterStream(const Ref<VertexBuffer>& vertexBuffer,
+                                                                           GroomPreparedCaster&& prepared)
+    {
         GroomCasterStream caster;
-        std::vector<u32> strandOrder;
-        GroomCasterOrder order =
-            measures != nullptr
-                ? BuildGroomCasterOrder(std::span<const GroomCasterSegment>(measures->CasterSegments), indices,
-                                        strandFirstIndex, strands, &strandOrder)
-                : BuildGroomCasterOrder(vertices, indices, strandFirstIndex, strands, &strandOrder);
-        if (!vertexBuffer || order.Indices.size() != indices.size() || order.Runs.empty())
+        if (!vertexBuffer || !prepared.IsUsable())
         {
             return caster;
         }
-        // What a bound coat's runs are re-posed from (#1533): each run's
-        // strands by root triangle, empty where nothing describes them.
-        if (binding != nullptr)
-        {
-            // A rest stream's vertices are each strand's points in its bind
-            // frame: its boxes there are exact. A posed stream's are not.
-            std::vector<GroomCasterLocalBox> collected;
-            if (restStream && measures == nullptr)
-            {
-                collected = CollectGroomCasterLocalBoxes(vertices, indices, strandFirstIndex);
-            }
-            const std::span<const GroomCasterLocalBox> localBoxes =
-                !restStream           ? std::span<const GroomCasterLocalBox>{}
-                : measures != nullptr ? std::span<const GroomCasterLocalBox>(measures->LocalBoxes)
-                                      : std::span<const GroomCasterLocalBox>(collected);
-            caster.Pose = BuildGroomCasterPose(order.Runs, strandOrder, strands, strandCurves, *binding, localBoxes, influence);
-        }
+        GroomCasterOrder& order = prepared.Order;
+        caster.Pose = std::move(prepared.Pose);
         caster.Indices = IndexBuffer::CreateImmutable(order.Indices.data(), static_cast<u32>(order.Indices.size()));
         caster.Array = VertexArray::Create();
         caster.Array->AddVertexBuffer(vertexBuffer);
         caster.Array->SetIndexBuffer(caster.Indices);
         caster.Runs = std::move(order.Runs);
         caster.MeanRadius = order.MeanRadius;
-        for (const GroomCasterStrand& strand : strands)
-        {
-            if (std::isfinite(strand.Length))
-            {
-                caster.MaxStrandLength = std::max(caster.MaxStrandLength, strand.Length);
-            }
-        }
+        caster.MaxStrandLength = prepared.MaxStrandLength;
         caster.Bytes = static_cast<u64>(order.Indices.size()) * sizeof(u32);
         return caster;
     }
@@ -4996,6 +5064,10 @@ namespace OloEngine
         m_StreamingStats = {};
         m_StreamingEnabled = false;
         m_StreamingFrame = 0;
+        ReleaseRestPreparations();
+        m_DrawnTiers.clear();
+        m_RestPreparationStats = {};
+        m_RestResolveTick = 0;
         SetSideEffects(SideEffect::None);
         // The cache holds GPU buffers whose device is going away, so it is
         // dropped here rather than left to be rebuilt against a dead context.

@@ -13019,10 +13019,16 @@ namespace OloEngine
         request.GpuRootMorphKey = gpuRootFrames ? HashMorphedSurface(morph, view) : 0u;
         request.StreamingSurfaceVertices = gpuRootFrames ? view.VertexCount : 0;
         request.StreamingBones = gpuRootFrames ? static_cast<u32>(MakeGroomSkinningView(*surface, skeleton).Palette.size()) : 0;
-        if (const auto* simulation = m_Registry.try_get<GroomSimulationComponent>(groomEntity);
-            simulation && simulation->m_Enabled && IsRepresentationStreamingEnabled(m_StreamingSettings))
-        {
+        // The influence table BEFORE the resolve, streaming or not: a bound
+        // coat's next rest stream is prepared on a worker from this request
+        // (#1839), and its caster's pose reads the table. Left to
+        // SimulateGroomGuides below, an eager scene's simulated coat sent the
+        // worker none, and the main thread rebuilt the pose from every vertex.
+        const auto* simulation = m_Registry.try_get<GroomSimulationComponent>(groomEntity);
+        if (simulation && simulation->m_Enabled)
             request.Influence = ResolveGroomGuideInfluence(request.Handle, request.Groom);
+        if (simulation && simulation->m_Enabled && IsRepresentationStreamingEnabled(m_StreamingSettings))
+        {
             auto& metadata = m_GroomStreamingGuides[request.Handle];
             if (metadata.Source != request.Groom)
             {

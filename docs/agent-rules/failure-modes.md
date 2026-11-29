@@ -255,6 +255,7 @@ No crash, no error, no log line: work or data disappears and the system keeps ru
 | [groom-card-coverage.md](groom-card-coverage.md) | A card tier drawing 2.6x its coat, to card widths summed over members that overlap, among nine other coverage failures. |
 | [groom-coat-bake-cost.md](groom-coat-bake-cost.md) | 95 ms a frame for three walking coats' self-shadow; a 1-2 s hitch at a camera cut as a herd rebuilds its coat volumes. |
 | [groom-gpu-strand-deformation.md](groom-gpu-strand-deformation.md) | A herd's frame, to every bound strand rebuilt and re-uploaded on the CPU each frame. |
+| [groom-gpu-strand-deformation-details.md](groom-gpu-strand-deformation-details.md#a-rest-stream-built-off-the-main-thread-1839) | A 283-436 ms frame, to a horse coat on screen walking its next tier's 140 MiB rest stream inside the frame it crossed. |
 | [coat-authoring-and-per-role-budgets.md](coat-authoring-and-per-role-budgets.md) | An animal's silhouette, to one global stride that thins sparse guard hairs and dense undercoat by the same fraction. |
 | [mcp-protocol-eras.md](mcp-protocol-eras.md) | Event pushes, when the notification carrier was swapped instead of run beside the old one. |
 | [steamworks-platform-integration.md](steamworks-platform-integration.md) | The whole feature, when the SDK path is one level too high. |

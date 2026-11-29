@@ -108,6 +108,18 @@ evaluates only the simulation's guides.
     guides. A triangle that collapses in one pose is not counted, because that would take a
     readback.
 
+## Building a rest stream without a frame paying for it (#1839)
+
+14. **A coat already on screen never walks its next rest stream in a frame.** When its tier,
+    strand budget or coat asks for a stream that is not built, `ResolveRestPreparation` sends the
+    walk to a task worker (`PrepareGroomGeometry`, the residency queue's payload, which also builds
+    the caster's order and pose) and rewrites the request to the tier the coat last drew, LOD reason
+    `RestStreamPreparing`. Its vertices then go to the GPU in staged chunks, 32 MiB a frame (one
+    whole-buffer creation cost a frame 928 ms), and the frame that draws the new tier builds the rest. A first build has no tier
+    to keep, so it stays #1591's staged inline build. Pending streams live outside `m_RestStreams`,
+    and one no coat asked for is dropped at the end of that frame. Why, and the measurements:
+    [details](groom-gpu-strand-deformation-details.md#a-rest-stream-built-off-the-main-thread-1839).
+
 ## Geometry cache pressure
 
 Evict unused variants immediately when the cache exceeds its budget; protect
@@ -126,22 +138,4 @@ coat at a thinned budget even when its card geometry uses every cooked card.
 
 ## Measured
 
-`GroomAnimalsAcceptanceEvidenceTest.CostScalesAcrossAHerd`, Release, RTX 4090, 1280x720, Forward,
-TAA on, same box and session for both arms (sibling builds were running, which is why the "before"
-GPU times are about 3x the issue's table; the ratios are the finding):
-
-| herd, scheduler off | GroomPass GPU ms | wall ms/frame | CPU build ms | upload MiB/frame |
-|---|---|---|---|---|
-| 3 | 1023 -> 120 | 1106 -> 187 | 313 -> 6.5 | 375 -> 11 |
-| 7 | 1261 -> 185 | 1471 -> 297 | 502 -> 11 | 595 -> 18 |
-| 12 | 1077 -> 61 | 1274 -> 194 | 467 -> 10.5 | 459 -> 17 |
-
-- **The upload was ~90% of the pass's GPU time.** With the old path's refill skipped (a scratch
-  lever, drawing a stale pose), GroomPass fell from 1023 ms to 88 ms on the 3-animal herd. What
-  remains after #1427 (61-185 ms) is that draw: the strand shading itself, not the deformation.
-- **GPU and CPU paths render the same pixels**: 0 px differ on GL in all nine {Forward, Forward+,
-  Deferred} x {front, oblique, side} cells and on Vulkan in the pass suite (second frame, i.e. a
-  refill), against a 9 000-49 000 px negative control.
-- **The dog's CPU frame (#1533, live GL, 1920x1080)** fell from 22-28 ms to 11-12 ms with the
-  roots on the GPU, the guide solver and stand-in expansion in parallel, and the ~18 MB root array
-  recycled through `Renderer3D::TakePooledGroomRootTransforms` instead of allocated every frame.
+The #1427 herd A/B and the dog's CPU frame: [details](groom-gpu-strand-deformation-details.md#measured-1427).

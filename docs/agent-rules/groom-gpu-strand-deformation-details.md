@@ -1,0 +1,95 @@
+# Deforming a bound coat on the GPU: details
+
+The stories and measurements behind [groom-gpu-strand-deformation.md](groom-gpu-strand-deformation.md).
+
+## A rest stream built off the main thread (#1839)
+
+**What it cost.** The #1799 Release baseline found one frame of 283-436 ms at a fixed point of the
+coats-closeup and population-dolly trajectories, in every run of every cell. The editor log showed
+the two horse coats building their rest streams in it: 428 k and 489 k segments, 124 and 142 MiB.
+Both coats were already on screen. A coat that crosses into a finer tier needs a stream with a new
+key (`RestStreamKey`: representation, strand budget, coat digest, binding), and
+`DecideGroomFirstBuild` admits a coat already in the cache unconditionally, so the whole walk, the
+caster's order and pose and the upload ran inside that one frame.
+
+**Why the previous tier, not a floor or a coarse stride.** The coat already has a tier whose stream
+is built: it drew it last frame. Drawing it a few frames longer shows nothing new and needs nothing
+built, where a coarse-stride prebuild would itself be a build in the crossing frame, and a card
+floor would be a visible step down before the step up. So `ResolveRestPreparation` rewrites the
+request to the tier recorded for that coat (`m_DrawnTiers`, by `ArrivalKey`): its representation,
+LOD level, visibility step and build settings. The rewrite happens in `ResolveStreamingRequest`,
+the hook residency streaming already uses to put a coat on its floor, so everything downstream
+(deformation, cross-fade, demotion, stats) sees the tier the coat actually draws. A fading coat's
+outgoing copy is skipped: it draws the tier being left. When the request is rewritten to that
+same tier, Scene's existing "both tiers on the same floor" check drops the partner, so the
+cross-fade starts once the new stream exists.
+
+**Why the residency queue.** `FRepresentationLoadQueue` already runs CPU preparation on task
+workers with cancellation, a start gate for tests and staging accounting, and
+`PrepareGroomGeometry` already produced a bound coat's rest stream in it. What the main thread
+still did after a streamed preparation was walk every vertex again: the stream's reach and the
+caster's order and local boxes. The payload now carries those (`GroomPreparedCaster`, `MaxReach`,
+`MaxRadius`), built from the walk's own measures, so both residency streaming and this path
+integrate with buffer creation only. The caster's pose depends on the guide influence table; the
+payload keeps the table it used, and a request carrying another one rebuilds the pose on
+integration. So Scene resolves a simulated coat's table before `ResolveStreamingRequest` in eager
+scenes too: left to `SimulateGroomGuides`, which runs after it, the worker got none and every
+simulated coat's pose was rebuilt from the whole vertex array on the main thread.
+
+**Why the vertices are uploaded over several frames.** The first version built a prepared
+stream's vertex buffer with one `VertexBuffer::CreateImmutable` from the payload. In the
+acceptance capture that cost the main thread 49 and 56 ms for the two horse coats, and 928 ms for
+a 248 MiB stride-1 stream (a contended run, but the inline build of the same stream never came
+close). The inline build had always sent its vertices in 16 MiB chunks through two staging buffers
+(`ImmutableVertexBufferUpload`, #1608). A prepared stream now goes the same way, at most
+`kRestUploadBytesPerFrame` (32 MiB) a frame, from `AdvanceRestUploads` at the top of `Execute`
+before anything is bound: on Vulkan an upload is a recorded copy, which a rendering scope cannot
+hold. The coat keeps its previous tier until the last chunk is sent, and the frame that draws the
+new tier builds only its index buffers and the caster.
+
+**What stays inline, and why.** A coat's first build has no tier to keep. It stays #1591's staged
+build: one new rest stream a frame, and the coat is neither drawn nor cast until it is built, which
+`GroomsAwaitingBuild` and the scene-load wait already account for. A worker preparation for it
+would change only when it appears.
+
+**Lifetime.** The worker captures the groom, binding and influence table by reference count and the
+build settings by value, nothing of the entity, the scene or the pass. A preparation no coat asked
+for this frame or the last (the coat left, was destroyed, or changed tier again) is cancelled: a
+queued one never runs and returns its staging at once, a running one is abandoned and reaped when
+its worker returns. The one frame of grace is for a frame with several views, where one that does
+not draw the coat may run before the one that does. Pending streams never enter `m_RestStreams`,
+so the cache budget, the memory walk and #1660's demotions count only streams that exist. At most
+two preparations exist at once, from the queue to the frame that builds them (each holds its whole
+vertex array until then), and one prepared stream is built a frame. The tier a coat keeps is
+re-found by its representation each frame and used only if it is the same LOD level, so a level
+vector replaced under the groom never hands the request a freed pointer.
+
+**Pinned by.** `GroomRestPreparationEvidenceTest` (GL and Vulkan processes), with the worker held
+behind the queue's start gate:
+- `ACoatChangingTierKeepsItsTierUntilTheWorkerHasBuiltTheNext`: on each path, the frames after a
+  budget change draw the old strand count with no stream built, the coat changes tier once the gate
+  opens, and the waiting frame matches the settled one.
+- `ACoatDestroyedWhileItsNextTierIsPreparedDropsThePreparation`: the preparation is dropped with
+  its staging, and nothing is built from it.
+
+## Measured (#1427)
+
+`GroomAnimalsAcceptanceEvidenceTest.CostScalesAcrossAHerd`, Release, RTX 4090, 1280x720, Forward,
+TAA on, same box and session for both arms (sibling builds were running, which is why the "before"
+GPU times are about 3x the issue's table; the ratios are the finding):
+
+| herd, scheduler off | GroomPass GPU ms | wall ms/frame | CPU build ms | upload MiB/frame |
+|---|---|---|---|---|
+| 3 | 1023 -> 120 | 1106 -> 187 | 313 -> 6.5 | 375 -> 11 |
+| 7 | 1261 -> 185 | 1471 -> 297 | 502 -> 11 | 595 -> 18 |
+| 12 | 1077 -> 61 | 1274 -> 194 | 467 -> 10.5 | 459 -> 17 |
+
+- **The upload was ~90% of the pass's GPU time.** With the old path's refill skipped (a scratch
+  lever, drawing a stale pose), GroomPass fell from 1023 ms to 88 ms on the 3-animal herd. What
+  remains after #1427 (61-185 ms) is that draw: the strand shading itself, not the deformation.
+- **GPU and CPU paths render the same pixels**: 0 px differ on GL in all nine {Forward, Forward+,
+  Deferred} x {front, oblique, side} cells and on Vulkan in the pass suite (second frame, i.e. a
+  refill), against a 9 000-49 000 px negative control.
+- **The dog's CPU frame (#1533, live GL, 1920x1080)** fell from 22-28 ms to 11-12 ms with the
+  roots on the GPU, the guide solver and stand-in expansion in parallel, and the ~18 MB root array
+  recycled through `Renderer3D::TakePooledGroomRootTransforms` instead of allocated every frame.

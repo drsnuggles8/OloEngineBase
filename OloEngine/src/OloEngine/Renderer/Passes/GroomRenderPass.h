@@ -57,6 +57,7 @@
 #include "OloEngine/Groom/GroomSoftIntersection.h"
 #include "OloEngine/Groom/GroomStrandRequest.h"
 #include "OloEngine/Groom/GroomStreaming.h"
+#include "OloEngine/Renderer/VertexBuffer.h"
 #include "OloEngine/Groom/GroomVisibility.h"
 #include "OloEngine/Renderer/RGCommandContext.h"
 #include "OloEngine/Renderer/RenderGraphNode.h"
@@ -278,6 +279,45 @@ namespace OloEngine
         /// eviction frees. Admitting the new coat first is what left the cache
         /// gigabytes over its budget at load "with every entry in use".
         u32 GroomsAwaitingBudget = 0;
+
+        /// A bound coat's REST stream prepared on a task worker (#1839). A
+        /// coat already drawn whose tier, strand budget or coat asks for a
+        /// stream that is not built keeps drawing the tier it drew while a
+        /// worker walks the new one (its LOD reason reads RestStreamPreparing);
+        /// the main thread then only creates the stream's buffers. Built inline
+        /// in one frame, a horse coat's stream cost a 283-436 ms frame.
+        struct RestPreparationStats
+        {
+            /// Coats drawn this frame on the tier they drew before, because
+            /// the stream their new tier needs is still being prepared.
+            u32 CoatsOnPreviousTier = 0;
+            /// Preparations queued or running when the frame ended.
+            u32 InFlight = 0;
+            /// Preparations started, and prepared streams built, this frame.
+            u32 Started = 0;
+            u32 Published = 0;
+            /// Rest streams this frame built whole on the main thread: a coat's
+            /// FIRST build, which has no tier to keep drawing and is staged
+            /// instead (#1591), or a preparation that failed.
+            u32 BuiltInline = 0;
+            /// Since the pass began: preparations dropped because no coat wanted
+            /// them any more, and preparations that failed (their coat was then
+            /// built on the main thread, and the log said so).
+            u64 Cancelled = 0;
+            u64 Failed = 0;
+            /// Prepared vertices sent to the GPU this frame, a staged chunk at a
+            /// time across frames (at most kRestUploadBytesPerFrame), and the
+            /// main thread's time doing it.
+            u64 UploadedBytes = 0;
+            u64 UploadMicroseconds = 0;
+            /// The last prepared stream: its time on the worker, the frames its
+            /// vertices took to upload, and what building the rest of its
+            /// buffers then cost the main thread in the frame it was drawn.
+            u64 LastPrepareMicroseconds = 0;
+            u32 LastUploadFrames = 0;
+            u64 LastIntegrateMicroseconds = 0;
+        };
+        RestPreparationStats RestPreparation;
         /// Rest streams whose pose segments were built this frame: once per
         /// stream, on the first posed bake that asks (#1533).
         u32 PoseSegmentBuilds = 0;
@@ -777,6 +817,12 @@ namespace OloEngine
         /// `restStream` says the vertices are in each root's bind frame.
         /// `measures`, for a rest stream built streamed (#1608), is read in
         /// place of `vertices`, which the CPU no longer holds.
+        /// The GPU half of a caster whose order and pose were prepared on the
+        /// CPU (PrepareGroomCaster, possibly on a worker, #1839): its index
+        /// buffer and vertex array over `vertexBuffer`. Empty when `prepared`
+        /// is not usable.
+        [[nodiscard]] static GroomCasterStream CreateCasterStream(const Ref<VertexBuffer>& vertexBuffer,
+                                                                  GroomPreparedCaster&& prepared);
         [[nodiscard]] static GroomCasterStream BuildCasterStream(const Ref<VertexBuffer>& vertexBuffer,
                                                                  std::span<const GroomStrandVertex> vertices,
                                                                  std::span<const u32> indices,
@@ -1252,6 +1298,37 @@ namespace OloEngine
         void StartFrame();
         void EvictToBudget();
         void FinishStreamingFrame();
+
+        // -- Rest streams prepared on a worker (#1839) --------------------------
+        /// The eager-mode half of ResolveStreamingRequest: a bound coat whose
+        /// rest stream is not built, and which drew another tier whose stream
+        /// is, keeps drawing that tier while a worker prepares the new one.
+        void ResolveRestPreparation(GroomStrandRequest& request);
+        [[nodiscard]] bool RestStreamResident(u64 key, const GroomBindingAsset* binding,
+                                              const GroomStrandBuildSettings& build) const;
+        /// A prepared stream handed to AcquireRestStream: the payload, its
+        /// vertices already on the GPU, and its staging ticket (released by
+        /// the caller once the payload is dropped).
+        struct TakenRestPreparation
+        {
+            Ref<FPreparedGroomGeometry> Prepared;
+            Ref<VertexBuffer> Vertices;
+            u64 StagingTicket = 0;
+            u32 UploadFrames = 0;
+        };
+        [[nodiscard]] TakenRestPreparation TakeRestPreparation(const GroomStrandRequest& request, u64 key);
+        /// Sends prepared vertices to the GPU, kRestUploadBytesPerFrame a frame,
+        /// at the top of Execute before anything is bound (an upload on Vulkan
+        /// is a recorded copy, which a rendering scope cannot hold).
+        void AdvanceRestUploads();
+        void PruneRestPreparations();
+        void ReleaseRestPreparations();
+        [[nodiscard]] u32 RestPreparationsInFlight() const;
+        [[nodiscard]] static constexpr u64 RestPreparationLoadKey(u64 restKey) noexcept
+        {
+            return restKey ^ 0x1839524553545052ull;
+        }
+
         void CompleteStreamingUpload(u64 key, u64 uploadBytes, u64 uploadMicroseconds, u64 physicalBytes, u32 roots);
         void CompleteStreamingEntityUpload(u64 key, u64 physicalBytes, bool integrated);
         [[nodiscard]] Ref<FPreparedGroomGeometry> PreparedStreamingGeometry(const GroomStrandRequest& request) const;
@@ -1296,6 +1373,80 @@ namespace OloEngine
         /// Rest streams whose upload was refused (#1608), by RestStreamKey:
         /// said once and not rebuilt, for their coat draws on the CPU path.
         std::unordered_set<u64> m_RefusedRestStreams;
+
+        /// Rest streams being prepared on a worker (#1839), by RestStreamKey,
+        /// through m_StreamingLoads under RestPreparationLoadKey. They enter
+        /// m_RestStreams only when built, so every consumer of that map (the
+        /// budget, the memory walk, the demotions) sees only what exists.
+        struct RestPreparation
+        {
+            /// Null while queued or running.
+            Ref<FPreparedGroomGeometry> Prepared;
+            /// The identities it was prepared from: a groom or binding
+            /// reloaded under the same handle prepares again.
+            Ref<GroomAsset> Groom;
+            Ref<GroomBindingAsset> Binding;
+            const GroomLodLevel* LodLevel = nullptr;
+            GroomStrandBuildSettings Settings;
+            u64 StagingTicket = 0;
+            /// Its vertices on their way to the GPU (#1839): one whole-buffer
+            /// creation of a 248 MiB stream cost a GL frame 928 ms, where the
+            /// inline build's staged chunks did not. Built once all are sent.
+            std::optional<ImmutableVertexBufferUpload> Upload;
+            Ref<VertexBuffer> UploadedVertices;
+            u32 UploadFrames = 0;
+            /// The resolve tick a coat last asked for it. One no coat asked for
+            /// this frame or the last is dropped: a view that does not draw
+            /// the coat may run before the one that does.
+            u64 LastWanted = 0;
+            /// The worker produced nothing, or its upload failed: the coat is
+            /// built inline instead.
+            bool Failed = false;
+        };
+        std::unordered_map<u64, RestPreparation> m_RestPreparations;
+        /// The tier each bound coat last resolved to draw (by ArrivalKey), so a
+        /// coat whose next tier is being prepared keeps drawing this one.
+        /// Usable only while its rest stream is still built.
+        struct DrawnTier
+        {
+            const GroomAsset* Groom = nullptr;
+            const GroomBindingAsset* Binding = nullptr;
+            const GroomLodLevel* LodLevel = nullptr;
+            GroomRepresentation Representation = GroomRepresentation::Strand;
+            u32 VisibilityStep = 0;
+            f32 VisibilityFraction = 1.0f;
+            GroomStrandBuildSettings Build;
+            u64 RestKey = 0;
+            u64 LastWanted = 0;
+        };
+        std::unordered_map<u64, DrawnTier> m_DrawnTiers;
+        /// This frame's prepared streams let through to be built (at most
+        /// kRestIntegrationsPerFrame, each shared by every coat asking).
+        std::unordered_set<u64> m_RestIntegrationsGranted;
+        GroomRenderStats::RestPreparationStats m_RestPreparationStats;
+        /// Advances once per frame BeginStreamingFrame starts.
+        u64 m_RestResolveTick = 0;
+        /// What this frame may still upload (AdvanceRestUploads), set by
+        /// BeginStreamingFrame: a frame with several views uploads once.
+        u64 m_RestUploadBudgetLeft = 0;
+        bool m_ReportedRestPreparationRefusal = false;
+
+      public:
+        /// Rest streams prepared at once, from the queue to the frame that
+        /// builds them. Each holds its whole vertex array on the CPU until then
+        /// (a horse coat's 140 MiB), so the count bounds that transient; a coat
+        /// waiting for a slot keeps its tier.
+        static constexpr u32 kRestPreparationsInFlight = 2;
+        /// Prepared streams built a frame: creating a stream's buffers is the
+        /// main thread's share of it.
+        static constexpr u32 kRestIntegrationsPerFrame = 1;
+        /// Prepared vertices uploaded a frame, in chunks of the inline build's
+        /// 16 MiB: a horse coat's 140 MiB stream takes five frames.
+        static constexpr u64 kRestUploadBytesPerFrame = 32ull * 1024ull * 1024ull;
+        /// A coat not resolved for this many frames forgets the tier it drew.
+        static constexpr u64 kDrawnTierIdleTicks = 600;
+
+      private:
         // 1 GiB (#1533): above one hero coat. The showcase dog alone holds
         // 651 MiB in use (Dog_Cost.txt's memory table, 474 MiB of it strand
         // vertices), so the 256 MiB this started at could evict nothing and

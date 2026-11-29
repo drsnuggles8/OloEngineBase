@@ -183,6 +183,12 @@ namespace OloEngine
         /// it is visible as a picture.
         HeldByHysteresis,
 
+        /// The coat's new tier needs a rest stream that is being prepared on a
+        /// task worker (#1839), so the coat keeps drawing the tier it drew
+        /// until that stream is built. Transient: a few frames per hand-over.
+        /// A count that stays high means preparations are not completing.
+        RestStreamPreparing,
+
         /// The coat IS on the tier its size selects, but it got there by a hard
         /// switch: the hand-over wanted a dithered cross-fade (#1612) and the
         /// frame's cross-fade budget (RendererSettings::GroomLodMaxCrossFades)
@@ -210,6 +216,9 @@ namespace OloEngine
             case GroomLodFallbackReason::HeldByHysteresis:
                 return "a coarser representation is available and the request has not been stable "
                        "for the policy's hold; the coat is holding the tier it has";
+            case GroomLodFallbackReason::RestStreamPreparing:
+                return "the strand geometry of the tier this coat's size selects is being prepared on a "
+                       "worker; the coat draws the tier it drew until it is built";
             case GroomLodFallbackReason::CrossFadeBudgetSpent:
                 return "the hand-over hard-switched: the frame's cross-fade budget was spent "
                        "(Renderer settings: groom LOD cross-fades at once)";
