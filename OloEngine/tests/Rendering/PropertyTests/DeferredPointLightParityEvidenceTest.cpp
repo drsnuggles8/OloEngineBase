@@ -532,7 +532,7 @@ namespace OloEngine::Tests
     // rebuilds from screen-space derivatives of a depth-reconstructed position:
     // that is noisy to about a degree where the floor recedes (measured worst
     // 1.13 degrees). The bound of 3 degrees keeps the defect 13x past it.
-    // The decal case runs in both processes: the shader fix is the same on
+    // The decal cases run in both processes: the shader fixes are the same on
     // OpenGL and on Vulkan, and RT1 is read back by RHI handle.
     class DeferredNormalDecalTest : public DeferredPointLightParityTest
     {
@@ -541,6 +541,73 @@ namespace OloEngine::Tests
         {
             return true;
         }
+
+        struct Normals
+        {
+            std::vector<f32> Rgba;
+            u32 Width = 0;
+            u32 Height = 0;
+        };
+
+        Normals CaptureNormals()
+        {
+            Normals out;
+            RunFrames(kFramesPerCapture);
+            auto gbuffer = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::GBufferResolved);
+            EXPECT_TRUE(gbuffer) << "no resolved G-Buffer on the Deferred path";
+            if (!gbuffer)
+                return out;
+            out.Width = gbuffer->GetSpecification().Width;
+            out.Height = gbuffer->GetSpecification().Height;
+            ReadbackRgbaFloat(gbuffer->GetColorAttachmentHandle(1), out.Width, out.Height, out.Rgba);
+            return out;
+        }
+
+        // A 1x1 linear normal map holding one tangent-space normal.
+        Entity AddNormalDecal(const char* name, u8 r, u8 g, u8 b)
+        {
+            TextureSpecification spec;
+            spec.Width = 1;
+            spec.Height = 1;
+            spec.Format = ImageFormat::RGBA8;
+            spec.SRGB = false;
+            spec.GenerateMips = false;
+            Ref<Texture2D> map = Texture2D::Create(spec);
+            EXPECT_TRUE(map);
+            u8 texel[4] = { r, g, b, 255 };
+            if (map)
+                map->SetData(texel, 4);
+            Entity decal = GetScene().CreateEntity(name);
+            decal.GetComponent<TransformComponent>().Translation = { 0.5f, 0.0f, 1.5f };
+            auto& dc = decal.AddComponent<DecalComponent>();
+            dc.m_Mode = DecalMode::Normal;
+            dc.m_NormalTexture = map;
+            dc.m_Size = { 2.0f, 1.0f, 2.0f };
+            dc.m_FadeDistance = 0.05f;
+            return decal;
+        }
+
+        [[nodiscard]] static glm::vec3 Decode(const Normals& n, sizet pixel)
+        {
+            const f32 x = n.Rgba[pixel * 4u];
+            const f32 y = n.Rgba[pixel * 4u + 1u];
+            glm::vec3 v(x, y, 1.0f - std::abs(x) - std::abs(y));
+            if (v.z < 0.0f)
+                v = glm::vec3((1.0f - std::abs(v.y)) * (v.x >= 0.0f ? 1.0f : -1.0f), (1.0f - std::abs(v.x)) * (v.y >= 0.0f ? 1.0f : -1.0f),
+                              v.z);
+            return glm::normalize(v);
+        }
+
+        [[nodiscard]] static f32 Degrees(const glm::vec3& a, const glm::vec3& b)
+        {
+            return glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
+        }
+
+        // The decal rebuilds the receiving surface's normal from screen-space
+        // derivatives of a depth-reconstructed position, which is noisy to
+        // about a degree where the floor recedes (measured worst 1.13). The
+        // defects these tests exist for were 39 to 180 degrees.
+        static constexpr f32 kBoundDegrees = 3.0f;
     };
 
     TEST_F(DeferredNormalDecalTest, AFlatNormalDecalLeavesTheDeferredNormalOfTheSurfaceUnderIt)
@@ -550,61 +617,19 @@ namespace OloEngine::Tests
         SetPose(kFront);
         UsePath(RenderingPath::Deferred);
 
-        const auto captureNormals = [this](std::vector<f32>& out, u32& width, u32& height)
-        {
-            RunFrames(kFramesPerCapture);
-            auto gbuffer = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::GBufferResolved);
-            ASSERT_TRUE(gbuffer) << "no resolved G-Buffer on the Deferred path";
-            width = gbuffer->GetSpecification().Width;
-            height = gbuffer->GetSpecification().Height;
-            ReadbackRgbaFloat(gbuffer->GetColorAttachmentHandle(1), width, height, out);
-        };
-        std::vector<f32> plain;
-        u32 width = 0, height = 0;
-        captureNormals(plain, width, height);
+        const Normals plain = CaptureNormals();
         ASSERT_FALSE(HasFatalFailure());
-
-        TextureSpecification spec;
-        spec.Width = 1;
-        spec.Height = 1;
-        spec.Format = ImageFormat::RGBA8;
-        spec.SRGB = false;
-        spec.GenerateMips = false;
-        Ref<Texture2D> flat = Texture2D::Create(spec);
-        ASSERT_TRUE(flat);
-        u8 flatTexel[4] = { 128, 128, 255, 255 };
-        flat->SetData(flatTexel, 4);
-        Entity decal = GetScene().CreateEntity("Flat normal decal");
-        decal.GetComponent<TransformComponent>().Translation = { 0.5f, 0.0f, 1.5f };
-        auto& dc = decal.AddComponent<DecalComponent>();
-        dc.m_Mode = DecalMode::Normal;
-        dc.m_NormalTexture = flat;
-        dc.m_Size = { 2.0f, 1.0f, 2.0f };
-        dc.m_FadeDistance = 0.05f;
-
-        std::vector<f32> decaled;
-        u32 decaledWidth = 0, decaledHeight = 0;
-        captureNormals(decaled, decaledWidth, decaledHeight);
+        AddNormalDecal("Flat normal decal", 128, 128, 255);
+        const Normals decaled = CaptureNormals();
         ASSERT_FALSE(HasFatalFailure());
-        ASSERT_EQ(decaledWidth, width);
-        ASSERT_EQ(decaledHeight, height);
+        ASSERT_EQ(decaled.Rgba.size(), plain.Rgba.size());
 
-        const auto decode = [](f32 x, f32 y)
-        {
-            glm::vec3 n(x, y, 1.0f - std::abs(x) - std::abs(y));
-            if (n.z < 0.0f)
-                n = glm::vec3((1.0f - std::abs(n.y)) * (n.x >= 0.0f ? 1.0f : -1.0f), (1.0f - std::abs(n.x)) * (n.y >= 0.0f ? 1.0f : -1.0f), n.z);
-            return glm::normalize(n);
-        };
         u64 touched = 0;
-        constexpr f32 kBoundDegrees = 3.0f;
         u64 turned = 0;
         f32 worstDegrees = 0.0f;
-        for (sizet i = 0; i + 3 < plain.size(); i += 4)
+        for (sizet pixel = 0; pixel * 4u + 3u < plain.Rgba.size(); ++pixel)
         {
-            const glm::vec3 before = decode(plain[i], plain[i + 1]);
-            const glm::vec3 after = decode(decaled[i], decaled[i + 1]);
-            const f32 degrees = glm::degrees(std::acos(std::clamp(glm::dot(before, after), -1.0f, 1.0f)));
+            const f32 degrees = Degrees(Decode(plain, pixel), Decode(decaled, pixel));
             touched += degrees > 0.05f ? 1u : 0u;
             turned += degrees > kBoundDegrees ? 1u : 0u;
             worstDegrees = std::max(worstDegrees, degrees);
@@ -615,6 +640,74 @@ namespace OloEngine::Tests
         EXPECT_GT(touched, 5000u) << "the decal must reach the G-Buffer, or this test compares two identical frames";
         EXPECT_EQ(turned, 0u) << "a flat normal decal turned the floor's G-Buffer normal by up to " << worstDegrees
                               << " degrees: Decal_GBuffer_Normal must store what OctDecodeGB reads";
+    }
+
+    // The decal's tangent frame is its own: a map that tilts toward +U tilts
+    // the floor's normal toward the decal's local +X (world +X here), from any
+    // camera. A frame built from the screen's x axis turned the bump with the
+    // view. The orthographic camera is the case where the eye is at infinity:
+    // the decal orients its rebuilt surface normal along each pixel's own view
+    // ray, which also holds there (a divide by the eye's w did not).
+    TEST_F(DeferredNormalDecalTest, ATiltedNormalDecalTiltsAlongTheDecalFromEveryCamera)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ScopedMockTime mockTime(kCaptureTime);
+        UsePath(RenderingPath::Deferred);
+        // (218, 128, 218) is (0.71, 0.00, 0.71) in tangent space: 45 degrees
+        // toward +U. On the floor (U = +X, V = +Z, N = +Y) that is world
+        // (0.707, 0.707, 0.004).
+        const glm::vec3 expected = glm::normalize(glm::vec3(218.0f / 255.0f * 2.0f - 1.0f, 218.0f / 255.0f * 2.0f - 1.0f,
+                                                            128.0f / 255.0f * 2.0f - 1.0f));
+
+        struct View
+        {
+            const char* Name;
+            Pose CameraPose;
+            bool Orthographic;
+        };
+        for (const View& view : { View{ "front", kFront, false }, View{ "left", kLeft, false }, View{ "front ortho", kFront, true } })
+        {
+            SCOPED_TRACE(view.Name);
+            auto& camera = m_Camera.GetComponent<CameraComponent>().Camera;
+            if (view.Orthographic)
+            {
+                // Near and far bracket the scene: the default -1..1 would clip the floor.
+                camera.SetOrthographic(12.0f, 0.01f, 100.0f);
+                camera.SetProjectionType(SceneCamera::ProjectionType::Orthographic);
+            }
+            else
+            {
+                camera.SetProjectionType(SceneCamera::ProjectionType::Perspective);
+            }
+            SetPose(view.CameraPose);
+
+            const Normals plain = CaptureNormals();
+            ASSERT_FALSE(HasFatalFailure());
+            Entity decal = AddNormalDecal("Tilted normal decal", 218, 128, 218);
+            const Normals decaled = CaptureNormals();
+            GetScene().DestroyEntity(decal);
+            ASSERT_FALSE(HasFatalFailure());
+            ASSERT_EQ(decaled.Rgba.size(), plain.Rgba.size());
+
+            u64 tilted = 0;
+            u64 wrong = 0;
+            f32 worstDegrees = 0.0f;
+            for (sizet pixel = 0; pixel * 4u + 3u < plain.Rgba.size(); ++pixel)
+            {
+                const glm::vec3 after = Decode(decaled, pixel);
+                if (Degrees(Decode(plain, pixel), after) < 20.0f)
+                    continue; // not under the decal: the tilt is 45 degrees
+                ++tilted;
+                const f32 degrees = Degrees(after, expected);
+                wrong += degrees > kBoundDegrees ? 1u : 0u;
+                worstDegrees = std::max(worstDegrees, degrees);
+            }
+            std::printf("[decal] tilted normal decal, %s: %llu px tilted, %llu off the decal's +U by more than %.0f degrees, worst %.3f\n",
+                        view.Name, static_cast<unsigned long long>(tilted), static_cast<unsigned long long>(wrong), kBoundDegrees,
+                        worstDegrees);
+            EXPECT_GT(tilted, 2000u) << "the decal must reach the G-Buffer";
+            EXPECT_EQ(wrong, 0u) << "the tilt must follow the decal's own axes, worst " << worstDegrees << " degrees";
+        }
     }
 
     // The issue's own scene: DDGITest.olo, red point light only, unshadowed,
@@ -679,7 +772,6 @@ namespace OloEngine::Tests
             WritePng(name, f.Rgba, f.Width, f.Height);
             return f;
         }
-
     };
 
     TEST_F(DeferredPointLightParitySceneTest, DDGITestRedPointLightMatchesForward)

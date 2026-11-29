@@ -125,10 +125,11 @@ void main()
     // The cross product's sign follows the framebuffer's y axis, which points
     // down on Vulkan: there the normal came out facing away from the camera
     // and the decal flipped the surface (measured 180 degrees). A surface the
-    // decal lands on is visible, so its normal faces the eye. The eye is the
-    // clip-space point at w = 0, in the same space as worldPos.
-    vec4 eye = u_InverseViewProjection * vec4(0.0, 0.0, 1.0, 0.0);
-    if (dot(surfaceNormalWS, eye.xyz / eye.w - worldPos) < 0.0)
+    // decal lands on is visible, so its normal faces back along this pixel's
+    // view ray: toward the ray's near-plane point, which holds for an
+    // orthographic camera too, and lies in worldPos's space.
+    vec4 nearPoint = u_InverseViewProjection * vec4(clipPos.xy, -1.0, 1.0);
+    if (dot(surfaceNormalWS, nearPoint.xyz / nearPoint.w - worldPos) < 0.0)
         surfaceNormalWS = -surfaceNormalWS;
 
     // The tangent frame is the DECAL's: U runs along its local X and V along
