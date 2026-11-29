@@ -678,15 +678,20 @@ namespace OloEngine
             const GroomStrandBuildSettings build = request.Build;
             const GroomCoatSettings coat = request.Coat;
             const Ref<GroomGuideInfluenceTable> influence = request.Influence;
+            // A coat that bakes its self-shadow from the pose reads the
+            // stream's centrelines the first frame it draws it (#1533).
+            const bool withPoseSegments =
+                !request.CoatBakeAtRest && request.CoatShadow != GroomCoatShadowTechnique::None;
             // Captured by value and by reference count only: the worker reads
             // the immutable asset, binding and influence table, and nothing of
             // the entity, the scene or this pass. A coat destroyed meanwhile
             // stops asking, and the preparation is dropped (PruneRestPreparations).
             const ERepresentationRequestResult queued =
                 m_StreamingLoads.Request(load, DescribeGroomGeometry(request),
-                                         [groom, binding, level, build, coat, influence]()
+                                         [groom, binding, level, build, coat, influence, withPoseSegments]()
                                          {
-                                             return PrepareGroomGeometry(groom, binding, level, build, coat, influence)
+                                             return PrepareGroomGeometry(groom, binding, level, build, coat, influence,
+                                                                         withPoseSegments)
                                                  .As<FRepresentationPayload>();
                                          });
             if (queued == ERepresentationRequestResult::Queued || queued == ERepresentationRequestResult::AlreadyPending)

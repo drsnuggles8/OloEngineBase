@@ -55,6 +55,12 @@ namespace OloEngine
         f32 MaxReach = 0.0f;
         f32 MaxRadius = 0.0f;
         bool HasRestMeasures = false;
+        /// The centrelines a POSED coat bake evaluates (#1533), walked here
+        /// when the coat asked for one: built on the first posed bake instead,
+        /// they cost the frame a horse coat changed tier ~40 ms. Moved into the
+        /// stream's own std::vector, so it is one here.
+        std::vector<GroomRestPoseSegment> PoseSegments;
+        bool HasPoseSegments = false;
         /// The worker's wall time, for the integration's log line.
         u64 PrepareMicroseconds = 0;
 
@@ -62,7 +68,8 @@ namespace OloEngine
         {
             return static_cast<u64>(Vertices.GetAllocatedSize()) + Indices.GetAllocatedSize() +
                    RootCurves.GetAllocatedSize() + StrandFirstIndex.GetAllocatedSize() +
-                   CasterStrands.GetAllocatedSize() + Caster.CpuBytes();
+                   CasterStrands.GetAllocatedSize() + Caster.CpuBytes() +
+                   static_cast<u64>(PoseSegments.capacity()) * sizeof(GroomRestPoseSegment);
         }
 
         template<typename T>
@@ -79,12 +86,15 @@ namespace OloEngine
     // skeleton palette, solver, frame span, renderer object or GPU API is borrowed.
     // `influence` is the groom's guide influence table (immutable once built),
     // read by a bound coat's caster pose; null when the coat is not simulated.
+    // `withPoseSegments` also walks a bound coat's rest centrelines for a coat
+    // that bakes its self-shadow from the pose.
     [[nodiscard]] inline Ref<FPreparedGroomGeometry> PrepareGroomGeometry(const Ref<GroomAsset>& groom,
                                                                           const Ref<GroomBindingAsset>& binding,
                                                                           const GroomLodLevel* level,
                                                                           GroomStrandBuildSettings build,
                                                                           GroomCoatSettings settings,
-                                                                          const Ref<GroomGuideInfluenceTable>& influence = nullptr)
+                                                                          const Ref<GroomGuideInfluenceTable>& influence = nullptr,
+                                                                          bool withPoseSegments = false)
     {
         const auto started = std::chrono::steady_clock::now();
         auto result = Ref<FPreparedGroomGeometry>::Create();
@@ -141,6 +151,27 @@ namespace OloEngine
                 result->MaxReach = std::sqrt(measures.MaxReachSquared);
                 result->MaxRadius = measures.MaxRadius;
                 result->HasRestMeasures = true;
+            }
+            if (withPoseSegments && !result->Vertices.IsEmpty())
+            {
+                (void)BuildGroomRestPoseSegments(source, build, *binding, &coat, result->PoseSegments);
+                // At the fibre each card stands for (#1428), as
+                // GroomRenderPass::ScaleRestPoseToCardFibre scales them.
+                if (level != nullptr)
+                {
+                    std::vector<f32> fibre;
+                    GroomCardFibreScales(*groom, *level, build, &coat, fibre);
+                    for (sizet s = 0; s < result->PoseSegments.size() && s < fibre.size(); ++s)
+                    {
+                        result->PoseSegments[s].Radius0 *= fibre[s];
+                        result->PoseSegments[s].Radius1 *= fibre[s];
+                    }
+                    result->HasPoseSegments = fibre.size() == result->PoseSegments.size();
+                }
+                else
+                {
+                    result->HasPoseSegments = true;
+                }
             }
         }
         else

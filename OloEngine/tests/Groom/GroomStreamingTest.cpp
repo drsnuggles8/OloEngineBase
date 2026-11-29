@@ -509,7 +509,8 @@ TEST_F(GroomStreamingTest, AWorkerPreparedRestStreamCarriesTheCasterTheMainThrea
     const auto coat = request.Coat;
     ASSERT_EQ(queue.Request(1839u, DescribeGroomGeometry(request),
                             [groom, binding, build, coat]()
-                            { return PrepareGroomGeometry(groom, binding, nullptr, build, coat).As<FRepresentationPayload>(); }),
+                            { return PrepareGroomGeometry(groom, binding, nullptr, build, coat, nullptr, true)
+                                  .As<FRepresentationPayload>(); }),
               ERepresentationRequestResult::Queued);
     TArray<FCompletedRepresentationLoad> completed;
     const auto deadline = std::chrono::steady_clock::now() + Tests::kLoadHookFailAfter;
@@ -562,6 +563,20 @@ TEST_F(GroomStreamingTest, AWorkerPreparedRestStreamCarriesTheCasterTheMainThrea
         }
         EXPECT_FLOAT_EQ(prepared->MaxReach, std::sqrt(reachSq));
         EXPECT_FLOAT_EQ(prepared->MaxRadius, widest);
+
+        // A posed coat bake's centrelines, walked on the worker as the first
+        // posed bake walks them on the main thread.
+        ASSERT_TRUE(prepared->HasPoseSegments);
+        std::vector<GroomRestPoseSegment> poseReference;
+        const GroomCoatContext coatContext{ &coat, groom->GetGroupCoats() };
+        (void)BuildGroomRestPoseSegments(GroomBuildSource::FromAsset(*groom), build, *binding, &coatContext,
+                                         poseReference);
+        ASSERT_EQ(prepared->PoseSegments.size(), poseReference.size());
+        ASSERT_FALSE(poseReference.empty());
+        EXPECT_EQ(std::memcmp(prepared->PoseSegments.data(), poseReference.data(),
+                              poseReference.size() * sizeof(GroomRestPoseSegment)),
+                  0)
+            << "the worker walked other centrelines than the main thread";
     }
     // The payload is gone: its staging goes back, as TearDown checks.
     queue.ReleaseStaging(ticket);

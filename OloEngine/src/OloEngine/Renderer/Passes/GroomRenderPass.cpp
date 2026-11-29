@@ -817,6 +817,13 @@ namespace OloEngine
             stream->Caster = CreateCasterStream(stream->Vertices, preparedOnWorker ? std::move(prepared->Caster)
                                                                                    : GroomPreparedCaster(prepared->Caster));
         }
+        // The posed bake's centrelines, walked by the worker too (#1839).
+        if (preparedOnWorker && prepared->HasPoseSegments)
+        {
+            stream->PoseSegments = std::move(prepared->PoseSegments);
+            stream->PoseSegmentsBuilt = true;
+            ++m_Stats.PoseSegmentBuilds;
+        }
         else
         {
             stream->Caster = BuildCasterStream(stream->Vertices, vertices, indices, strandFirstIndex, casterStrands,
