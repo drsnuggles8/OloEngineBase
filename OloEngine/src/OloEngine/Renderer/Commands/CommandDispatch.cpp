@@ -3765,9 +3765,11 @@ namespace OloEngine
             foliageData.BaseColor = glm::vec4(glm::vec3(cmd->baseColor), ditherFrame);
             // Octahedral impostor params (issue #433) — zero on the billboard path.
             foliageData.ImpostorParams0 = glm::vec4(cmd->impostorFramesPerAxis, cmd->impostorHemi, cmd->impostorStartDistance, cmd->impostorBand);
-            // w: this draw is the instanced program's own forward prepass (#1840).
+            // w: this draw is the instanced program's own forward prepass
+            // (#1840), 1 writing the view normal, 2 depth only.
+            const f32 selfPrepassMode = !selfPrepass ? 0.0f : (s_FrameData.DepthPrepassWritesNormals ? 1.0f : 2.0f);
             foliageData.ImpostorParams1 = glm::vec4(cmd->impostorEnabled, cmd->impostorRadius, cmd->impostorParallaxScale,
-                                                    selfPrepass ? 1.0f : 0.0f);
+                                                    selfPrepassMode);
             // Authored plant mesh near field (issue #1233). The view position
             // rides the foliage UBO rather than being read from the camera one,
             // because the shadow pass's camera is the LIGHT — see

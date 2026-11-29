@@ -160,7 +160,10 @@ path, and `PostProcess_SSAOApply` runs only for the AO debug view.
   prepass through `Foliage_Impostor_DepthNormal` (swapped in by `DrawFoliageLayer`); instanced
   foliage draws `Foliage_Instance` itself, flagged as the prepass, because two programs on NVIDIA's
   GL text route did not meet at one depth (gl-shader-route.md rule 6, #1840). The colour programs
-  re-test that depth at `GL_LEQUAL`. So the twin
+  re-test that depth at `GL_LEQUAL`. Both foliage colour programs also write the leaf's view normal to
+  attachment 2 in the colour draw (the same value the prepass writes), so on a frame without AO,
+  where the prepass writes depth only, attachment 2 holds the leaf's normal at leaf pixels rather
+  than whatever was there before. So the twin
   includes its colour program's vertex stage, which declares `invariant gl_Position`, and repeats
   its discards exactly: the forward rule, not the G-Buffer twin's 0.3 cut or density dither. A
   twin that discards differently loses leaf fragments in colour, which shows as pixels that get

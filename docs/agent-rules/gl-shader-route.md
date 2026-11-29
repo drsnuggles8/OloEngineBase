@@ -27,7 +27,7 @@ Rules for how an OpenGL program reaches the driver (#1533, E2). Read before touc
    So the route is per shader, not global: the first two rows carried the token, and so did the
    depth-normal prepass twins of the first, which must share its route (rule 5) and cost the same on
    either. `Foliage_Instance` has since dropped its twin and is its own prepass (rule 6), on the text
-   route still.
+   route still; `Foliage_Impostor`, its twin and the terrain pair keep the token as well.
 
 3. **The text route emits only the resources a stage uses.** The GLSL front end counts every
    DECLARED uniform block against `GL_MAX_<stage>_UNIFORM_BLOCKS` (14 on NVIDIA), and the terrain's
@@ -68,8 +68,8 @@ Rules for how an OpenGL program reaches the driver (#1533, E2). Read before touc
      0.4 ms), which gives back the whole #1840 gain;
    - the colour program drawn as its own prepass: 0 holes on the text route. That is the shipped
      form: one program is one compiled vertex stage. The prepass draw sets
-     `FoliageUBO::ImpostorParams1.w` and the fragment stage returns after its discards with the
-     view normal written.
+     `FoliageUBO::ImpostorParams1.w` (2 depth only, 1 with the view normal), and the fragment stage
+     returns after its discards, before or after writing the view normal.
 
    The impostor pair, also on the text route, measures 0 and keeps its twin.
 

@@ -230,6 +230,18 @@ void main()
         !foliageDensityKeep(fadeFactor * v_Fade, gl_FragCoord.xy, v_InstanceSeed))
         discard;
 
+    // THE DEPTH-ONLY PREPASS DRAW (#1840): no forward AO this frame, so every
+    // attachment is masked and the coverage above is all the prepass needs.
+    // Returning here skips the leaf-surface samples a masked normal would cost.
+    if (u_ImpostorParams1.w > 1.5)
+    {
+        FragColor = vec4(0.0);
+        o_ViewNormal = vec2(0.0);
+        o_Velocity = vec4(0.0);
+        o_SkinDiffuse = vec4(0.0);
+        return;
+    }
+
     color.a *= fadeFactor * v_Fade;
 
     // ── THE SURFACE (issue #1234) ────────────────────────────────────────
@@ -244,9 +256,9 @@ void main()
     OloFoliageSurface leaf = oloFoliageSampleSurface(v_WorldPos, v_Normal, v_TexCoord, V, v_Color, texColor);
     o_ViewNormal = oloForwardViewNormalOutput(u_View, leaf.Normal);
 
-    // THE PREPASS DRAW (#1840): the discards above are this draw's coverage,
-    // and the view normal is all the prepass stores. Every other attachment is
-    // masked; they are written so no output is left undefined.
+    // THE DEPTH-NORMAL PREPASS DRAW (#1840): the discards above are this
+    // draw's coverage, and the view normal is all the prepass stores. Every
+    // other attachment is masked; they are written so no output is undefined.
     if (u_ImpostorParams1.w > 0.5)
     {
         FragColor = vec4(0.0);

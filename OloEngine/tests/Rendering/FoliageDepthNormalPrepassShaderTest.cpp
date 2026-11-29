@@ -178,17 +178,36 @@ namespace OloEngine::Tests
         EXPECT_EQ(CountOutsideComments(colour.Fragment, "o_ViewNormal = oloForwardViewNormalOutput(u_View,"), 1)
             << "the instanced program does not encode through include/ViewNormalOutput.glsl";
 
-        const std::string_view text = colour.Fragment;
-        const sizet flag = text.find("if (u_ImpostorParams1.w > 0.5)");
-        const sizet lastDiscard = text.rfind("discard;");
-        const sizet normal = text.find("o_ViewNormal = oloForwardViewNormalOutput(u_View,");
-        ASSERT_NE(flag, std::string_view::npos) << "the instanced program has no prepass branch";
-        ASSERT_NE(lastDiscard, std::string_view::npos);
-        EXPECT_GT(flag, lastDiscard) << "the prepass draw returns before a discard the colour draw runs: the colour "
-                                        "draw would leave pixels unshaded under the prepass's depth";
-        EXPECT_LT(normal, flag) << "the prepass draw returns before it writes the view normal";
-        EXPECT_EQ(CountOutsideComments(colour.Fragment, "u_ImpostorParams1.w"), 1)
+        // Two prepass branches: depth only (w > 1.5, before the surface is
+        // sampled) and depth + normal (w > 0.5, after the normal is written).
+        // Both must come after the LAST discard, or the colour draw drops a
+        // fragment the prepass kept, and both must return.
+        const std::string code = StripComments(colour.Fragment);
+        const sizet lastDiscard = code.rfind("discard;");
+        const sizet depthOnly = code.find("if (u_ImpostorParams1.w > 1.5)");
+        const sizet depthNormal = code.find("if (u_ImpostorParams1.w > 0.5)");
+        const sizet normal = code.find("o_ViewNormal = oloForwardViewNormalOutput(u_View,");
+        ASSERT_NE(lastDiscard, std::string::npos);
+        ASSERT_NE(depthOnly, std::string::npos) << "the instanced program has no depth-only prepass branch";
+        ASSERT_NE(depthNormal, std::string::npos) << "the instanced program has no depth-normal prepass branch";
+        EXPECT_GT(depthOnly, lastDiscard) << "the depth-only prepass returns before a discard the colour draw runs";
+        EXPECT_GT(depthNormal, lastDiscard) << "the depth-normal prepass returns before a discard the colour draw runs";
+        EXPECT_LT(depthOnly, depthNormal) << "the depth-only branch must come first: w = 2 also passes w > 0.5";
+        EXPECT_LT(normal, depthNormal) << "the depth-normal prepass returns before it writes the view normal";
+        for (const sizet branch : { depthOnly, depthNormal })
+        {
+            const sizet close = code.find('}', branch);
+            const sizet ret = code.find("return;", branch);
+            EXPECT_TRUE(ret != std::string::npos && ret < close) << "a prepass branch does not return";
+        }
+        EXPECT_EQ(CountOutsideComments(colour.Fragment, "u_ImpostorParams1.w"), 2)
             << "the prepass flag lane has another reader";
+
+        // The impostor's colour draw writes the same view normal its twin
+        // writes, so neither foliage colour program leaves attachment 2 undefined.
+        const Stages impostor = Load("Foliage_Impostor.glsl");
+        EXPECT_EQ(CountOutsideComments(impostor.Fragment, "layout(location = 2) out vec2 o_ViewNormal;"), 1);
+        EXPECT_EQ(CountOutsideComments(impostor.Fragment, "o_ViewNormal = oloForwardViewNormalOutput(u_View, N);"), 1);
     }
 
     TEST(FoliageDepthNormalPrepassShader, EachTwinWritesOnlyTheViewNormal)
