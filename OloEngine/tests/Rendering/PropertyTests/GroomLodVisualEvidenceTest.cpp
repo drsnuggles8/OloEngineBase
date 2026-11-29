@@ -857,7 +857,10 @@ namespace OloEngine::Tests
             {
                 return;
             }
-            const u64 strandBytes = PassStats().CachedBytes;
+            // The coat's own strand-tier bytes, not the cache's: an earlier
+            // case's entries are still resident until the eviction frees them.
+            const u64 strandBytes =
+                PassStats().Lod.BytesByRepresentation[static_cast<sizet>(GroomRepresentation::Strand)];
             ASSERT_FALSE(onCards()) << pathCase.Name << ": the control is already on cards, so this decides nothing";
             ASSERT_EQ(PassStats().CacheDemotedCoats, 0u);
             ASSERT_GT(strandBytes, 0u);
