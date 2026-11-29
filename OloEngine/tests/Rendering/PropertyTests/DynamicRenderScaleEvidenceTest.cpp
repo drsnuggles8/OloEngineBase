@@ -274,6 +274,7 @@ namespace OloEngine::Tests
             addMesh("RedCube", { -2.6f, 0.0f, -1.2f }, glm::vec3(1.0f), { 0.85f, 0.05f, 0.04f });
             addMesh("BlueCube", { 2.4f, 0.0f, 1.3f }, glm::vec3(1.0f), { 0.04f, 0.10f, 0.90f });
 
+            if (DrawsVirtualGeometry() || GetParam().Path != RenderingPath::Deferred)
             {
                 // Front-left, clear of both cubes and the pool. Dense enough
                 // (20,480 triangles) that a 1 px and a 2 px error threshold cut
@@ -402,10 +403,12 @@ namespace OloEngine::Tests
         }
 
         // Virtual geometry draws only on Deferred (Scene's VirtualMeshComponent
-        // loop never runs off it), so only those cells measure the sphere.
+        // loop never runs off it), so only those cells measure the sphere. The
+        // ReSTIR PT cell leaves it out: PT stands down while the GPU scene's
+        // geometry coverage is incomplete, and a virtual mesh is not in it.
         [[nodiscard]] static bool DrawsVirtualGeometry()
         {
-            return GetParam().Path == RenderingPath::Deferred;
+            return GetParam().Path == RenderingPath::Deferred && !GetParam().ReSTIRPT;
         }
 
         Entity m_VirtualSphere;
