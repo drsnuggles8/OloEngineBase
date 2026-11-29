@@ -273,15 +273,8 @@ layout(location = 4) out int  o_GBufferEntityID;
 // lighting pass.
 layout(location = 5) out vec4 o_GBufferBakedGI;
 
-// Octahedral encode (same as PBR_GBuffer.glsl)
-vec2 octEncodeGB(vec3 n)
-{
-    n /= (abs(n.x) + abs(n.y) + abs(n.z));
-    if (n.z < 0.0)
-        n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0,
-                                        n.y >= 0.0 ? 1.0 : -1.0);
-    return n.xy;
-}
+// The G-Buffer normal encoder, shared by every writer (issue #1874).
+#include "include/GBufferNormalEncode.glsl"
 
 // Screen-space barycentrics of `pixel` (window coords, pixel-centre samples)
 // for the window-space triangle (s0, s1, s2). Unnormalized weights match the

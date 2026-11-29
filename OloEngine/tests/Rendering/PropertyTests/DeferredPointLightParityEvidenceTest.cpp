@@ -10,7 +10,11 @@
 //   * one unshadowed point light, three camera angles, 1024x683;
 //   * a shadowed multi-light scene at 1920x1080 (a second tile count);
 //   * Deferred with a non-native upscale, and with G-Buffer MSAA;
-//   * DDGITest.olo itself, the issue's scene, red light only;
+//   * DDGITest.olo itself, the issue's scene, red light only. Its one
+//     over-tolerance pixel (#1874) was the G-Buffer normal: RGBA16F rounded the
+//     octahedral pair toward zero, and the pixel sits where the red light and
+//     the view both graze (N.L 0.0006, N.V 0.0035), so 0.02 degrees was half the
+//     light. include/GBufferNormalEncode.glsl now rounds to the nearest half;
 //   * the ATTRIBUTION: with GTAO on, Forward darkens the point light and
 //     Deferred does not — the declared approximation #1452, which is what the
 //     live measurement in #1457 was seeing. Nothing else differs.
@@ -20,16 +24,17 @@
 // not in the frame. Its near/far are DDGITest's (0.01 / 1000), the widest
 // depth range the Deferred position reconstruction sees in a shipped scene.
 //
-// Every capture writes DeferredPointLightParity_GL_<Path>_<Case>.png and a
-// Forward-vs-path |delta| x 8 heatmap under OloEditor/assets/tests/visual/.
-// GL only: the fixtures need a GL 4.6 context and skip without one; the Vulkan
-// cells are live-verified.
+// Every capture writes DeferredPointLightParity_<Backend>_<Path>_<Case>.png and
+// a Forward-vs-path |delta| x 8 heatmap under OloEditor/assets/tests/visual/.
+// The DDGITest case also runs in the --olo-rhi=vulkan process; the
+// other fixtures need a GL 4.6 context and skip without one.
 // =============================================================================
 
 #include "OloEnginePCH.h"
 
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
+#include "TestRenderBackend.h"
 
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
@@ -372,16 +377,18 @@ namespace OloEngine::Tests
         // but a sliver — and a lit frame, so the agreement is not two black
         // images agreeing.
         //
-        // THE DEFERRED SLIVER. Forward and Forward+ shade the rasterizer's
-        // interpolated position; Deferred shades the one it RECONSTRUCTS from
-        // depth, which is sub-millimetre off. That is invisible in a smooth
-        // gradient and flips a pixel only where the answer is discontinuous:
-        // a silhouette (measured: 4 pixels of 696k under an upscale, all with a
-        // 3x3 range of 47-96 levels) and a shadow boundary, where one PCF tap
-        // changes side (145 of 2.07M at 1080p, in short runs along the
-        // sphere's contact shadow). The defects this test exists for were
-        // 0.3-46 % of the frame, so 0.02 % separates the two by three orders
-        // of magnitude.
+        // THE DEFERRED SLIVER. Deferred shades a position it RECONSTRUCTS from
+        // depth (sub-millimetre off) and a normal stored as two 16-bit floats.
+        // Both are invisible in a smooth gradient and flip a pixel only where
+        // the answer is steep or discontinuous: a shadow boundary, where one
+        // PCF tap changes side (265 of 2.07M at 1080p, in short runs along the
+        // sphere's contact shadow), and a pixel where the light or the view
+        // grazes the surface. The stored normal used to round toward zero,
+        // which was most of the grazing pixels: rounding it to the nearest half
+        // (#1874) took Single_Front from 19 to 2, the upscaled frame from 25 to
+        // 1 and the GTAO frame from 20 to 1. The defects this test exists for
+        // were 0.3-46 % of the frame, so 0.02 % separates the two by three
+        // orders of magnitude.
         void ExpectPathsAgree(const std::string& tag, const PathFrames& frames, bool interiorOnly = false)
         {
             const FrameDiff plus = Diff(frames.Forward, frames.ForwardPlus, interiorOnly);
@@ -517,6 +524,13 @@ namespace OloEngine::Tests
     class DeferredPointLightParitySceneTest : public RendererAttachedTest
     {
       protected:
+        // Readback by RHI handle and backend-named evidence, so the parity
+        // cells exist on Vulkan too (issue #1874).
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
         static constexpr u32 kWidth = 1024;
         static constexpr u32 kHeight = 683;
 
@@ -567,6 +581,7 @@ namespace OloEngine::Tests
             WritePng(name, f.Rgba, f.Width, f.Height);
             return f;
         }
+
     };
 
     TEST_F(DeferredPointLightParitySceneTest, DDGITestRedPointLightMatchesForward)
@@ -575,11 +590,12 @@ namespace OloEngine::Tests
         ASSERT_FALSE(HasFatalFailure()) << "DDGITest.olo did not load in BuildScene";
         ScopedMockTime mockTime(kCaptureTime);
 
-        const Frame forward = Capture(RenderingPath::Forward, "DeferredPointLightParity_GL_Forward_DDGITest");
-        const Frame forwardPlus = Capture(RenderingPath::ForwardPlus, "DeferredPointLightParity_GL_ForwardPlus_DDGITest");
-        const Frame deferred = Capture(RenderingPath::Deferred, "DeferredPointLightParity_GL_Deferred_DDGITest");
+        const std::string evidence = TestRenderBackend::EvidenceName("DeferredPointLightParity");
+        const Frame forward = Capture(RenderingPath::Forward, evidence + "Forward_DDGITest");
+        const Frame forwardPlus = Capture(RenderingPath::ForwardPlus, evidence + "ForwardPlus_DDGITest");
+        const Frame deferred = Capture(RenderingPath::Deferred, evidence + "Deferred_DDGITest");
         ASSERT_FALSE(HasFatalFailure());
-        WriteHeatmap("DeferredPointLightParity_DiffDeferred_DDGITest", forward, deferred);
+        WriteHeatmap(evidence + "DiffDeferred_DDGITest", forward, deferred);
 
         const FrameDiff plus = Diff(forward, forwardPlus);
         const FrameDiff def = Diff(forward, deferred);

@@ -43,6 +43,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -488,6 +489,50 @@ namespace OloEngine::Tests
             }
             EXPECT_TRUE(sawFragmentStage);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // EveryGBufferNormalWriterSharesTheOneRoundingEncoder (issue #1874)
+    //
+    // RT1 is RGBA16F, and the target's own float-to-half conversion rounds
+    // toward zero on NVIDIA OpenGL. include/GBufferNormalEncode.glsl rounds
+    // the octahedral pair to the nearest half itself, so a stored normal is
+    // within half a step and unbiased. Nine writers once carried their own
+    // copy of the encoder; a new copy would silently skip the rounding. The
+    // writers' compile (the test above) proves each one finds a definition;
+    // this counts that there is exactly one, and that it still rounds.
+    // -------------------------------------------------------------------------
+    TEST(ShaderStageContract, EveryGBufferNormalWriterSharesTheOneRoundingEncoder)
+    {
+        const fs::path root = SH::ResolveShaderRoot();
+        ASSERT_FALSE(root.empty());
+
+        u32 scanned = 0;
+        std::vector<std::string> definitions;
+        for (const auto& entry : fs::recursive_directory_iterator(root))
+        {
+            if (!entry.is_regular_file() || entry.path().extension() != ".glsl")
+                continue;
+            ++scanned;
+            const std::string source = SH::ReadWholeFile(entry.path());
+            for (sizet at = source.find("vec2 octEncodeGB("); at != std::string::npos; at = source.find("vec2 octEncodeGB(", at + 1))
+                definitions.push_back(fs::relative(entry.path(), root).generic_string());
+        }
+        ASSERT_GT(scanned, 200u) << "the shader scan found almost nothing; is the shader root right?";
+        EXPECT_EQ(definitions, std::vector<std::string>{ "include/GBufferNormalEncode.glsl" })
+            << "octEncodeGB must have exactly one definition; a writer includes include/GBufferNormalEncode.glsl";
+
+        const std::string encoder = SH::ReadWholeFile(root / "include" / "GBufferNormalEncode.glsl");
+        const auto count = [&encoder](std::string_view needle)
+        {
+            u32 n = 0;
+            for (sizet at = encoder.find(needle); at != std::string::npos; at = encoder.find(needle, at + 1))
+                ++n;
+            return n;
+        };
+        EXPECT_EQ(count("return vec2(oloRoundToHalfFloat(n.x), oloRoundToHalfFloat(n.y));"), 1u)
+            << "the encoder must round both components to the half grid before the target converts them";
+        EXPECT_EQ(count("roundEven("), 1u) << "ties round to even, as an IEEE conversion would";
     }
 
     // -------------------------------------------------------------------------
