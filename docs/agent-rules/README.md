@@ -38,6 +38,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [gl-gpu-bracket-absorbs-cpu-time.md](gl-gpu-bracket-absorbs-cpu-time.md): on OpenGL, check a pass's CPU time before blaming a GPU bracket for a spike; an unflushed end timestamp holds CPU work that ran after it.
 - [measurement-validity-and-sentinels.md](measurement-validity-and-sentinels.md): a measured number travels with a status saying whether it IS a measurement.
 - [vulkan-query-generations.md](vulkan-query-generations.md): prove completion of the submission that reset and wrote a reused query before trusting its availability or value.
+- [vulkan-image-identity-caches.md](vulkan-image-identity-caches.md): whatever destroys a `VkImage` releases its descriptor slots, layout rows and image info, because the driver reuses the handle value.
 - [planar-reflection-ao-restoration.md](planar-reflection-ao-restoration.md): republish main-view AO/depth bindings after mirror replay; restoring the camera does not restore textures.
 - [reference-path-tracer.md](reference-path-tracer.md): the ground-truth oracle for "is it correct", where a golden can only say "did it change".
 - [visual-quality-criteria.md](visual-quality-criteria.md): a criterion containing a judgement word such as *convincing* is settled by the frame, not by a proxy; enlarge before judging.
@@ -196,7 +197,8 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [render-graph-attachment-feedback.md](render-graph-attachment-feedback.md): validate the original accesses against physical attachment identities, and give writable attached depth a snapshot.
 - [render-graph-transient-aliasing.md](render-graph-transient-aliasing.md): `WriteNewVersion` renames a physical resource; use the poison and disable levers to find stale reads.
 - [render-pipeline-caches.md](render-pipeline-caches.md): process-wide render caches invalidate on every topology reset, not only on a fingerprint change.
-- [pso-precache-readiness.md](pso-precache-readiness.md): a pipeline a draw has to create is a counted, classified miss; requests come from the PSO manifest crossed with live shaders, and render-ready means every selected-configuration request is created.
+- [pso-precache-readiness.md](pso-precache-readiness.md): a pipeline a draw has to create is a counted, classified miss; requests come from pass declarations and, for what no pass declares, the PSO manifest, and render-ready means every selected-configuration request is created.
+- [pso-pass-declarations.md](pso-pass-declarations.md): a pass declares every pipeline it draws with in `Setup()` so it is requested without history, an undeclared draw fails the Vulkan test process, and a mesh component whose pipeline is compiling is skipped whole under the runtime's policy.
 - [render-graph-out-of-band-work.md](render-graph-out-of-band-work.md): anything a pass touches that the graph cannot back is a named out-of-band boundary declared in `Setup()` and noted where it is accessed.
 - [render-graph-setup-declaration-gates.md](render-graph-setup-declaration-gates.md): a pass whose `Setup()` declares nothing when it has no work must report that gate in the declaration key, or it stays culled while its bucket fills.
 - [render-graph-declaration-config.md](render-graph-declaration-config.md): anything `Setup()` or `PopulateBlackboard` branches on is a `FrameGraphDeclarationConfig` field or an `AppendDeclarationInputs` entry.

@@ -2168,6 +2168,13 @@ namespace OloEngine
         if (!ValidateDrawMeshResources("Renderer3D::DrawMeshParallel", vertexArrayID, shaderRendererID))
             return nullptr;
 
+        // The pass declarations' content hook (#1669). The serial paths are
+        // noted where their packets are submitted (SubmitRenderStreamPacket);
+        // a worker's packet goes straight into the bucket, so it is noted here,
+        // where the program and the stream it lands in are both known.
+        NoteStreamContent(overlayReroute ? RenderStreamType::ForwardOverlay : RenderStreamType::Geometry,
+                          shaderToUse->GetRHIHandle());
+
         // Create POD command using worker's allocator.
         PacketMetadata initialMetadata;
         CommandPacket* packet = ctx.Allocator->AllocatePacketWithCommand<DrawMeshCommand>(initialMetadata);

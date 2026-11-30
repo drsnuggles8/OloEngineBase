@@ -186,6 +186,47 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(PipelineReadinessPendingShader::Failed)>;
     };
 
+    // A draw recorded inside a render-graph pass whose pipeline no pass
+    // declaration requested (issue #1669): the pass drew without declaring it.
+    struct PipelineUndeclaredDraw
+    {
+        FString Pass;
+        FString Shader;
+        FString Targets; ///< Attachment formats, sample count and patch size, as the backend names them.
+    };
+
+    template<>
+    struct TIsTriviallyRelocatable<PipelineUndeclaredDraw>
+    {
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(PipelineUndeclaredDraw::Pass)> &&
+                                      TIsTriviallyRelocatable_V<decltype(PipelineUndeclaredDraw::Shader)> &&
+                                      TIsTriviallyRelocatable_V<decltype(PipelineUndeclaredDraw::Targets)>;
+    };
+
+    // One mesh entity the readiness gate is holding back, or held back longest
+    // (issue #1651). (Not named "...Component": the header tool sweeps every
+    // struct with that suffix into the generated component lists.)
+    struct PipelineSkippedMesh
+    {
+        i32 EntityID = -1;
+        u32 FramesSkipped = 0; ///< Consecutive frames, ending at the last frame it was skipped in.
+    };
+
+    // The skip-while-compiling gate's counters (issue #1651), since the last
+    // reset. Backend-neutral: the gate lives above the RHI and asks the
+    // backend only whether a pipeline is created.
+    struct PipelineSkipStats
+    {
+        static constexpr i32 kMaxLongestWaitsReported = 16; ///< Cap of LongestWaits.
+
+        bool SkipWhileCompiling = false;          ///< The policy in force: skip (true) or create synchronously.
+        u64 MeshFramesSkipped = 0;                ///< One per mesh component per frame it was held back.
+        u64 MeshesSkipped = 0;                    ///< Distinct waits: a mesh component counted once per run of skipped frames.
+        u32 MeshesWaitingNow = 0;                 ///< Held back in the last frame submitted.
+        u32 MaxFramesSkipped = 0;                 ///< The longest run of skipped frames any mesh component had.
+        TArray<PipelineSkippedMesh> LongestWaits; ///< Capped; longest runs first.
+    };
+
     // Everything RendererAPI::GetPipelineReadiness reports.
     struct PipelineReadinessSnapshot
     {
@@ -207,5 +248,14 @@ namespace OloEngine
         u32 UnsupportedSignatures = 0;                         ///< Manifest signatures this device cannot create: never requested.
         bool RenderReady = false;                              ///< Every tracked shader with requests is ready and nothing is queued.
         TArray<PipelineReadinessPendingShader> PendingShaders; ///< Capped list of the not-ready ones.
+
+        // --- Pass declarations (issue #1669) ----------------------------------
+        u32 DeclaredDraws = 0;                          ///< Draws the live render pipelines declare now (shader x targets, and lane x targets).
+        u32 DeclaredLaneTargets = 0;                    ///< Of those, content-lane declarations.
+        u32 ContentShaders = 0;                         ///< Shaders content has submitted to a lane.
+        TArray<PipelineUndeclaredDraw> UndeclaredDraws; ///< Capped list behind Pipelines.UndeclaredDraws.
+
+        // --- Skip while compiling (issue #1651) -------------------------------
+        PipelineSkipStats Skips;
     };
 } // namespace OloEngine

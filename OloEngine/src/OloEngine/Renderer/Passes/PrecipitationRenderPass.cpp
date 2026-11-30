@@ -48,6 +48,9 @@ namespace OloEngine
                 return;
 
             SetPrimaryOutputFramebufferHandle(outputHandle);
+            // Draw declarations (#1669): PostProcess_Precipitation into the precipitation colour target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(outputHandle))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_PrecipitationShader);
             SetPrimaryOutputTextureHandle(
                 builder.CreateFramebufferAttachmentView(std::string(ResourceNames::PrecipitationColorTexture) + "@" +
                                                             std::string(precipitationVersionTag),

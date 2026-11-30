@@ -101,6 +101,9 @@ namespace OloEngine
             return;
 
         SetPrimaryOutputFramebufferHandle(outputHandle);
+        // Draw declarations (#1669): the reflection trace shader into the RT reflection colour target (draw buffers 0u, 1u).
+        if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u }), m_ReflectionShader);
         SetPrimaryOutputTextureHandle(builder.CreateFramebufferAttachmentView(
             std::string(ResourceNames::RTReflectionColorTexture) + "@" + std::string(versionTag), outputHandle, 0u));
         // The indirect specular term this tier hands on, for SSR to replace

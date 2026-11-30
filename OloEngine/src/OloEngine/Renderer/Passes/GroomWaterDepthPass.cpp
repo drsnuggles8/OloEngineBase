@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/Passes/WaterRenderPass.h"
 #include "OloEngine/Renderer/RGBuilder.h"
 #include "OloEngine/Renderer/RGCommandContext.h"
+#include "OloEngine/Renderer/Renderer3D.h"
 
 namespace OloEngine
 {
@@ -27,6 +28,10 @@ namespace OloEngine
             return;
         m_Target = board.Scene.GroomWaterSurface;
         builder.Write(board.Scene.GroomWaterSurfaceDepth, RGWriteUsage::RenderTarget);
+        // Draw declarations (#1669): WaterRenderPass::CaptureSurfaceDepth
+        // replays the water bucket into this target with Water_Depth.
+        if (const auto targets = builder.DrawTargetsOf(board.Scene.GroomWaterSurface); targets.has_value())
+            Renderer3D::DeclareWaterDepthDraws(builder, *targets);
     }
 
     void GroomWaterDepthPass::Execute(RGCommandContext& context)

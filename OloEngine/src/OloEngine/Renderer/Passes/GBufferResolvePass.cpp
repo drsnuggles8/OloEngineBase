@@ -52,6 +52,14 @@ namespace OloEngine
             [[maybe_unused]] const auto depthRead = builder.Read(board.GBuffer.SceneDepthMS, RGReadUsage::ShaderSample);
             builder.Write(entity, RGWriteUsage::RenderTarget);
             builder.Write(board.Scene.SceneDepth, RGWriteUsage::RenderTarget);
+            // Draw declarations (#1669): GBuffer::Resolve's two shader resolves
+            // (the flags lane, the depth + entity pair) into the resolved
+            // framebuffer. The G-Buffer owns the programs and their draw lists.
+            if (m_GBuffer)
+            {
+                if (const auto targets = builder.DrawTargetsOf(resolved); targets.has_value())
+                    m_GBuffer->DeclareResolveDraws(builder, *targets);
+            }
         }
     }
 

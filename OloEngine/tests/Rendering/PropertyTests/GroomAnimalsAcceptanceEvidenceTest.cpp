@@ -2177,6 +2177,14 @@ namespace OloEngine::Tests
             f32 WorstDriftVoxels = 0.0f;
             u32 MinShadowed = 0xFFFFFFFFu;
             u32 StaleEver = 0;
+            // #1818: drift rebakes the bake-time budget made wait, and the
+            // most drift a waiting coat carried.
+            u32 DriftDeferred = 0;
+            f32 MaxCarriedDriftVoxels = 0.0f;
+            // Frames whose lag in use passed the rebake bound without a
+            // counted wait carrying it -- checked per frame, not from the
+            // walk's maxima, which two different frames could satisfy.
+            u32 UncountedLagFrames = 0;
         };
         const auto walk = [this](u32 frames)
         {
@@ -2217,6 +2225,11 @@ namespace OloEngine::Tests
                 cost.WorstDriftVoxels = std::max(cost.WorstDriftVoxels, c.MaxDriftVoxels);
                 cost.MinShadowed = std::min(cost.MinShadowed, c.ShadowedGrooms);
                 cost.StaleEver += c.ByReason[static_cast<sizet>(GroomCoatShadowFallbackReason::RepresentationStale)];
+                cost.DriftDeferred += c.DriftRebakesDeferred;
+                cost.MaxCarriedDriftVoxels = std::max(cost.MaxCarriedDriftVoxels, c.MaxDeferredDriftVoxels);
+                const f32 bound = Renderer3D::GetGroomCoatRebakePolicy().MaxDriftVoxels;
+                cost.UncountedLagFrames +=
+                    c.MaxDriftVoxels > std::max(bound, c.MaxDeferredDriftVoxels) + 1.0e-4f ? 1u : 0u;
             }
             return cost;
         };
@@ -2224,11 +2237,11 @@ namespace OloEngine::Tests
         {
             std::printf("[groom-animals] coat rebake %s: %u rebakes over %u frames x 3 coats (%.2f per frame), bake "
                         "%.2f ms/frame mean, %.2f ms worst frame, worst drift in use %.2f vox, min shadowed %u, "
-                        "stale %u\n",
+                        "stale %u, drift rebakes waiting on the bake budget %u (carrying up to %.2f vox)\n",
                         label, c.Rebakes, c.Frames, static_cast<f64>(c.Rebakes) / std::max(1u, c.Frames),
                         static_cast<f64>(c.BakeMicroseconds) / 1000.0 / std::max(1u, c.Frames),
                         static_cast<f64>(c.WorstFrameMicroseconds) / 1000.0, static_cast<f64>(c.WorstDriftVoxels),
-                        c.MinShadowed, c.StaleEver);
+                        c.MinShadowed, c.StaleEver, c.DriftDeferred, static_cast<f64>(c.MaxCarriedDriftVoxels));
             const f64 perFrame = 1000.0 * std::max(1u, c.Frames);
             std::printf("[groom-animals] coat rebake %s by stage, ms/frame: pose %.2f, drift %.2f, segments %.2f, "
                         "binning %.2f, pack %.2f, texture create+upload %.2f; subset stride up to %u\n",
@@ -2246,9 +2259,29 @@ namespace OloEngine::Tests
         report("shipped (0.5 vox)", shippedCost);
         EXPECT_EQ(shippedCost.MinShadowed, 3u) << "a moving coat lost its self-shadow mid-walk";
         EXPECT_EQ(shippedCost.StaleEver, 0u) << "the shipped policy let a volume go stale";
-        EXPECT_LE(shippedCost.WorstDriftVoxels, shipped.MaxDriftVoxels + 1.0e-4f)
-            << "a coat was shadowed by a volume further from its pose than the rebake bound";
+        // Since #1818 a drift rebake past the frame's bake budget waits within
+        // the stale bound: the lag in use may pass the rebake bound only by a
+        // counted wait, and never the stale bound.
+        EXPECT_LE(shippedCost.WorstDriftVoxels, shipped.StaleDriftVoxels + 1.0e-4f)
+            << "a coat was shadowed by a volume further from its pose than the stale bound";
+        EXPECT_EQ(shippedCost.UncountedLagFrames, 0u)
+            << "a frame lagged past the rebake bound without a counted wait on the bake budget";
         EXPECT_GT(shippedCost.Rebakes, 0u) << "the coats walked and nothing was rebaked: the volume is not following";
+
+        // ── No bake-time budget: the drift bound alone ─────────────────
+        //
+        // What #1426 pinned, with the cost cap off: every drift rebake runs,
+        // and the lag stays within the rebake bound on every frame.
+        {
+            GroomCoatShadow::CoatRebakePolicy uncapped = shipped;
+            uncapped.MaxBakeMillisecondsPerFrame = 0.0f;
+            Renderer3D::SetGroomCoatRebakePolicy(uncapped);
+            const WalkCost cost = walk(kWalk);
+            report("no bake budget (0.5 vox)", cost);
+            EXPECT_EQ(cost.DriftDeferred, 0u) << "no bake budget, and a drift rebake waited";
+            EXPECT_LE(cost.WorstDriftVoxels, shipped.MaxDriftVoxels + 1.0e-4f)
+                << "a coat was shadowed by a volume further from its pose than the rebake bound";
+        }
 
         // ── The cadence sweep, on the real walk ────────────────────────
         //
@@ -2259,6 +2292,8 @@ namespace OloEngine::Tests
             GroomCoatShadow::CoatRebakePolicy policy;
             policy.MaxDriftVoxels = bound;
             policy.StaleDriftVoxels = std::max(bound, shipped.StaleDriftVoxels);
+            // The bound alone is what the sweep measures (#1818).
+            policy.MaxBakeMillisecondsPerFrame = 0.0f;
             Renderer3D::SetGroomCoatRebakePolicy(policy);
             const WalkCost cost = walk(kWalk);
             char label[32];

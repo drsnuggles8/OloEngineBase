@@ -30,6 +30,13 @@ namespace OloEngine
         m_SelectedSceneNormalsTexture = {};
         m_SelectedRefractionTexture = {};
 
+        // Draw declarations (#1669): the Water stream's submitted program into
+        // the scene target (its patch size comes with the draw's note). Ahead
+        // of the work check, so a scene's first water surface finds its
+        // targets known (see ForwardOverlayRenderPass).
+        if (board.Scene.SceneColor.IsValid())
+            builder.DeclareContentDraws(board.Scene.SceneColor, DrawContentLane::Water);
+
         if (!HasSubmittedCommands())
             return;
 
@@ -49,6 +56,13 @@ namespace OloEngine
             [[maybe_unused]] const auto sceneColorNew =
                 builder.WriteNewVersion(board.Scene.SceneColor, RGWriteUsage::RenderTarget, waterSceneColorVersionTag);
             builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
+        }
+        // ...and Water_Depth, which the surface-depth capture swaps in, into
+        // this pass's own depth-only target (the underwater fog's input).
+        if (m_WaterDepthFB)
+        {
+            Renderer3D::DeclareWaterDepthDraws(
+                builder, DrawTargetSignature::FromSpecification(m_WaterDepthFB->GetSpecification()));
         }
 
         if (board.Scene.SceneColorTexture.IsValid())

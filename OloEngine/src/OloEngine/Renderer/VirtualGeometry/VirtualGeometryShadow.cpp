@@ -4,6 +4,7 @@
 #include "OloEngine/Renderer/Commands/FrameDataBuffer.h"
 #include "OloEngine/Renderer/ComputeShader.h"
 #include "OloEngine/Renderer/MemoryBarrierFlags.h"
+#include "OloEngine/Renderer/RGBuilder.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Shader.h"
@@ -173,6 +174,23 @@ namespace OloEngine::VirtualGeometryShadow
                 instances[i].Gpu.ClusterCount, 32u);
         }
         RenderCommand::BindVertexArrayRaw(RHI::NullResource);
+    }
+
+    void DeclareDraws(RGBuilder& builder, const DrawTargetSignature& cascadeTargets,
+                      const DrawTargetSignature* vsmTargets)
+    {
+        // Loaded here, while something casts, for the reason the header gives:
+        // PrepareViews / PrepareVirtualShadowMapRoute load the same two files
+        // on first need, which is the frame of their first draw.
+        const auto& submissions = VirtualMeshRegistry::Get().GetSubmissions();
+        const bool anyVirtualMesh = !submissions.empty();
+        if (anyVirtualMesh && !s_DepthShader)
+            s_DepthShader = Shader::Create("assets/shaders/VirtualMeshShadowDepth.glsl");
+        if (anyVirtualMesh && vsmTargets != nullptr && !s_VsmDepthShader)
+            s_VsmDepthShader = Shader::Create("assets/shaders/VSM_VirtualMeshDepth.glsl");
+        builder.DeclareDraw(cascadeTargets, s_DepthShader);
+        if (vsmTargets != nullptr)
+            builder.DeclareDraw(*vsmTargets, s_VsmDepthShader);
     }
 
     bool PrepareVirtualShadowMapRoute(ViewResources& resources)

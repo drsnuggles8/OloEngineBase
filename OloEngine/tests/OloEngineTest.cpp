@@ -7,6 +7,7 @@
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/Support/RendererSupport.h"
 #include "Rendering/PropertyTests/GLErrorStateCheck.h"
+#include "Rendering/PropertyTests/PipelineDeclarationCheck.h"
 #include "Rendering/PropertyTests/RendererBackendCheck.h"
 #include "Rendering/PropertyTests/RendererStateCheck.h"
 #include "Rendering/CommandLifecycleCheck.h"
@@ -283,6 +284,11 @@ int main(int argc, char** argv)
     // backend. Registered after every listener that tears anything down, so
     // its OnTestEnd runs first and the selector is back before they run.
     OloEngine::Tests::RendererBackendCheck::RegisterListener();
+    // Fail any test, in the --olo-rhi=vulkan process, during which a render
+    // pass drew a pipeline no pass declared (issue #1669): every scene suite
+    // that runs there is then an enforcement test for the passes it exercises.
+    // Inert in the OpenGL process, which has no pipeline objects.
+    OloEngine::Tests::PipelineDeclarationCheck::RegisterListener();
     // Say, at the END of the run and below gtest's own summary, whether this
     // run exercised the Vulkan backend or only skipped it (issue #1300).
     // The banner lands BELOW gtest's own summary because gtest prints that

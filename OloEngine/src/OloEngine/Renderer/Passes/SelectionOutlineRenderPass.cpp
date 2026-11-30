@@ -59,6 +59,9 @@ namespace OloEngine
             return;
 
         SetPrimaryOutputFramebufferHandle(outputHandle);
+        // Draw declarations (#1669): JumpFlood_Composite into the selection-outline colour target (draw buffers 0u).
+        if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_JFACompositeShader);
         SetPrimaryOutputTextureHandle(
             builder.CreateFramebufferAttachmentView(std::string(ResourceNames::SelectionOutlineColorTexture) + "@" +
                                                         std::string(selectionOutlineVersionTag),
@@ -78,6 +81,12 @@ namespace OloEngine
             builder.AllowSamePassReadWrite(blackboard.Scratch.JFAPing);
             builder.Write(blackboard.Scratch.JFAPing, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto pingRead = builder.Read(blackboard.Scratch.JFAPing, RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): JFA init and flood shaders into the JFA ping target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(blackboard.Scratch.JFAPing))
+            {
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_JFAInitShader);
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_JFAPassShader);
+            }
         }
 
         if (blackboard.Scratch.JFAPong.IsValid())
@@ -86,6 +95,9 @@ namespace OloEngine
             builder.AllowSamePassReadWrite(blackboard.Scratch.JFAPong);
             builder.Write(blackboard.Scratch.JFAPong, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto pongRead = builder.Read(blackboard.Scratch.JFAPong, RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): JFA flood shader into the JFA pong target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(blackboard.Scratch.JFAPong))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_JFAPassShader);
         }
     }
 

@@ -10,6 +10,7 @@
 #include "OloEngine/Renderer/Debug/RendererMemoryFormat.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/RGBuilder.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "OloEngine/Renderer/VertexArray.h"
@@ -331,6 +332,22 @@ namespace OloEngine
         // RESOLVE TARGET bound — which would quietly turn the next unguarded
         // draw into a G-Buffer write. Unbind is the safe half of that pair.
         m_ResolvedFramebuffer->Unbind();
+    }
+
+    void GBuffer::DeclareResolveDraws(RGBuilder& builder, const DrawTargetSignature& resolvedTargets)
+    {
+        // Both programs are loaded on the first resolve, which is the frame of
+        // their first draw; loading them here lets the pass name them before
+        // it. A failed load is left for the resolve to report (it retries).
+        if (!m_FlagsResolveShader && !m_FlagsResolveShaderFailed)
+            m_FlagsResolveShader = Shader::Create("assets/shaders/GBufferFlagsResolve.glsl");
+        if (!m_DepthEntityResolveShader && !m_DepthEntityResolveShaderFailed)
+            m_DepthEntityResolveShader = Shader::Create("assets/shaders/GBufferDepthEntityResolve.glsl");
+        // Each resolve narrows the draw list to the one lane it rewrites.
+        builder.DeclareDraw(resolvedTargets.WithDrawBuffers({ static_cast<u32>(std::to_underlying(Emissive)) }),
+                            m_FlagsResolveShader);
+        builder.DeclareDraw(resolvedTargets.WithDrawBuffers({ static_cast<u32>(std::to_underlying(EntityID)) }),
+                            m_DepthEntityResolveShader);
     }
 
     void GBuffer::ResolveDepthEntityPair()

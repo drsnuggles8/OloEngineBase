@@ -11,6 +11,8 @@
 namespace OloEngine
 {
     class Window;
+    class RGBuilder;
+    struct DrawTargetSignature;
 
     class Renderer2D
     {
@@ -87,6 +89,13 @@ namespace OloEngine
         [[nodiscard("Store this!")]] static bool IsCameraRelativeEnabled();
 
         static ShaderLibrary& GetShaderLibrary();
+
+        // The draw declarations of a 2D flush into `targets` (issue #1669):
+        // the quad, polygon, circle, line and text programs. Called by the pass
+        // whose target the 2D and UI batches are flushed into
+        // (UICompositeRenderPass), which knows the target and its draw list;
+        // this class owns the shaders.
+        static void DeclareDraws(RGBuilder& builder, const DrawTargetSignature& targets);
 
         // The filepaths Init() loads into GetShaderLibrary() — exposed (issue
         // #908) so the headless ShaderPack bake enumerates EXACTLY what this

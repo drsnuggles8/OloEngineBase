@@ -1,13 +1,32 @@
-export type FleetCheckState = 'SUCCESS' | 'FAILURE' | 'ERROR' | 'PENDING' | 'EXPECTED' | 'NONE'
+export type FleetCheckState = 'SUCCESS' | 'FAILURE' | 'PENDING' | 'NONE'
+
+/** working / idle / blocked / held / none, as `fleet.py status` labels a worktree's session. */
+export type FleetSessionState = string
+
+export type FleetSession = {
+  name: string | null
+  id: string
+  kind: string | null
+  /** busy, idle or blocked (fleet.py `session_status`). */
+  status: string
+}
+
+export type FleetHold = {
+  afterPrs: number[]
+  note: string
+}
 
 export type FleetWorktree = {
   path: string
+  /** The fleet slug: the branch without `feature/`, else the directory name. */
   name: string
   branch: string | null
   head: string
-  isBase: boolean
-  /** Lines of `git status --porcelain`; null when it could not be read in time. */
+  /** Uncommitted files that are not disposable; null when unknown. */
   dirty: number | null
+  session: FleetSession | null
+  sessionState: FleetSessionState
+  hold: FleetHold | null
 }
 
 export type FleetPr = {
@@ -20,7 +39,8 @@ export type FleetPr = {
   checks: FleetCheckState
   failing: string[]
   running: number
-  unresolved: number
+  /** Unresolved review threads; null when GitHub did not answer (never read as 0). */
+  unresolved: number | null
 }
 
 export type FleetSlot = {
@@ -38,13 +58,30 @@ export type FleetWaiter = {
   alive: boolean
 }
 
+export type FleetGpuClaim = {
+  slug: string
+  kind: string
+  minutes: number
+  /** ISO time with fleet.py's local offset: since (holder) or the estimated start (queued). */
+  at: string
+}
+
+export type FleetGpu = {
+  holder: FleetGpuClaim | null
+  next: FleetGpuClaim[]
+}
+
 export type FleetSnapshot = {
   takenAt: number
   base: string
   worktrees: FleetWorktree[]
   prs: FleetPr[]
-  slots: FleetSlot[]
+  /** null when fleet.py could not read the build lock (its error is in `errors`). */
+  slots: FleetSlot[] | null
   queue: FleetWaiter[]
+  gpu: FleetGpu
+  /** `fleet.py status` STANDING rows: what needs someone now. */
+  standing: string[]
   errors: string[]
 }
 

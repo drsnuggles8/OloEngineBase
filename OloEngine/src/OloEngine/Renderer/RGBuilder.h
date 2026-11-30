@@ -4,6 +4,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/PipelineDrawDeclaration.h"
 #include "OloEngine/Renderer/RenderGraphOutOfBand.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
 #include "OloEngine/Renderer/RHI/RHITypes.h"
@@ -417,6 +418,70 @@ namespace OloEngine
         }
 
         // -------------------------------------------------------------------
+        // Draw declarations (issue #1669, PipelineDrawDeclaration.h)
+        // -------------------------------------------------------------------
+
+        // Which shaders this pass draws with, into which targets. A backend
+        // with pipeline objects (Vulkan) requests each declared pipeline
+        // before the frame that draws it, so the pass's first draw under a new
+        // configuration finds it created (or at least requested) instead of
+        // creating it. A pass that draws WITHOUT declaring is counted and named
+        // on Vulkan (`undeclaredDraws` in olo_perf_pipeline_readiness) and
+        // fails PipelineDeclarationCoverage.*; nothing falls back silently.
+        //
+        // Declare every shader the pass can bind under the declaration inputs
+        // Setup() sees: Setup() only re-runs when its key moves, so a shader
+        // chosen from execution-only state (a per-frame toggle) must be
+        // declared in both its states. A null shader (not loaded yet) is
+        // skipped; declare it once it exists.
+        struct DrawOptions
+        {
+            u32 PatchControlPoints = 0;                      ///< The patch size the draw records, for a tessellated shader.
+            DrawContentKind Content = DrawContentKind::None; ///< The mesh content a pass-owned shader is drawn for (#1651).
+        };
+
+        // The targets a draw into `framebuffer` has when no draw-buffer list
+        // is set: its colour attachments in order, its depth attachment, its
+        // sample count. Adjust the result for what Execute() selects
+        // (WithDrawBuffers, DepthOnly, WithDepthTexture). nullopt when the
+        // graph cannot describe the framebuffer; logged once per pass.
+        [[nodiscard]] std::optional<DrawTargetSignature> DrawTargetsOf(RGFramebufferHandle framebuffer);
+
+        void DeclareDraw(const DrawTargetSignature& targets, const Ref<Shader>& shader, const DrawOptions& options);
+        void DeclareDraw(const DrawTargetSignature& targets, const Ref<Shader>& shader)
+        {
+            DeclareDraw(targets, shader, DrawOptions{});
+        }
+        // The common case: every attachment of a framebuffer this pass writes.
+        void DeclareDraw(RGFramebufferHandle target, const Ref<Shader>& shader, const DrawOptions& options);
+        void DeclareDraw(RGFramebufferHandle target, const Ref<Shader>& shader)
+        {
+            DeclareDraw(target, shader, DrawOptions{});
+        }
+
+        // Whatever shader content submits to these render-stream lanes is
+        // drawn into `targets` by this pass, with the submitted program.
+        void DeclareContentDraws(const DrawTargetSignature& targets, DrawContentLane lanes);
+        void DeclareContentDraws(RGFramebufferHandle target, DrawContentLane lanes);
+
+        [[nodiscard]] const TArray64<PipelineDrawDeclaration>& GetDeclaredDraws() const noexcept
+        {
+            return m_DeclaredDraws;
+        }
+
+        // A fault for tests, never a behaviour: while set, the DeclareDraw /
+        // DeclareContentDraws calls of every pass whose name starts with one of
+        // these ';'-separated prefixes record nothing, which is a pass that
+        // draws without declaring. Several, because a pipeline key names
+        // targets and not a pass: two passes that draw the same shader into
+        // targets of the same formats declare ONE key, and the draw is
+        // undeclared only when every one of them forgot. It is the negative
+        // control of the enforcement (PipelineDeclarationCheck must then fail
+        // the test). Empty clears it. Takes effect at the next frame-graph
+        // compile.
+        static void SuppressDrawDeclarationsOfPassForTesting(std::string_view passNamePrefixes);
+
+        // -------------------------------------------------------------------
         // Blackboard access
         // -------------------------------------------------------------------
 
@@ -514,6 +579,7 @@ namespace OloEngine
         TArray64<FString> m_DeclaredPassDependencies;
         TArray64<FString> m_DeclaredLifetimeExtensions;
         TArray64<RGOutOfBandDeclaration> m_DeclaredOutOfBandAccesses;
+        TArray64<PipelineDrawDeclaration> m_DeclaredDraws;
         RGTransparentStringMap<u32> m_NextVersionOrdinalByResource;
     };
 

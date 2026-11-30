@@ -123,6 +123,16 @@ namespace OloEngine
         declareReservoirTarget(m_SelectedTemporal);
         declareReservoirTarget(m_SelectedSpatial[0]);
         declareReservoirTarget(m_SelectedSpatial[1]);
+        // Draw declarations (#1669): initial (draw buffers 0u-4u), temporal (0u-3u) and spatial (0u-2u) reservoir shaders into their reservoir targets.
+        if (const auto targets = builder.DrawTargetsOf(m_SelectedInitial))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u, 2u, 3u, 4u }), m_InitialShader);
+        if (const auto targets = builder.DrawTargetsOf(m_SelectedTemporal))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u, 2u, 3u }), m_TemporalShader);
+        for (const RGFramebufferHandle spatialTarget : m_SelectedSpatial)
+        {
+            if (const auto targets = builder.DrawTargetsOf(spatialTarget))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u, 2u }), m_SpatialShader);
+        }
 
         // The #976 surface record this frame's reservoirs were selected against,
         // and the plane next frame's temporal draw reconstructs the previous
@@ -161,6 +171,9 @@ namespace OloEngine
             return;
 
         SetPrimaryOutputFramebufferHandle(outputHandle);
+        // Draw declarations (#1669): the resolve shader into the ReSTIR GI radiance target (draw buffers 0u, 1u).
+        if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u }), m_ResolveShader);
         SetPrimaryOutputTextureHandle(builder.CreateFramebufferAttachmentView(
             std::string(ResourceNames::ReSTIRGIRadianceTexture) + "@" + std::string(versionTag), outputHandle,
             0u));

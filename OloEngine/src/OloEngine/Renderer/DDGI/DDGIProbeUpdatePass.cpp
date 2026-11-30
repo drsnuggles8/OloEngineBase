@@ -285,6 +285,32 @@ namespace OloEngine
         // held only because the pipeline builder added it before ScenePass.
         builder.WriteOutOfBand(RGOutOfBandBoundaries::DDGIProbeVolume);
 
+        // Draw declarations (#1669). The probe atlases are this pass's own
+        // framebuffers, created when a volume allocates them (EnsureResources);
+        // their formats are fixed here, so the pipelines are requested from
+        // those formats before any volume exists. Each stage draws into every
+        // attachment of its target. Keep in step with EnsureResources.
+        {
+            const auto declare = [&builder](const FramebufferSpecification& spec, const Ref<Shader>& shader)
+            {
+                builder.DeclareDraw(DrawTargetSignature::FromSpecification(spec), shader);
+            };
+            FramebufferSpecification capture;
+            capture.Attachments = { FramebufferTextureFormat::RGBA8, FramebufferTextureFormat::RGBA16F,
+                                    FramebufferTextureFormat::ShadowDepth };
+            declare(capture, m_CaptureShader);
+            FramebufferSpecification hit;
+            hit.Attachments = { FramebufferTextureFormat::RGBA8, FramebufferTextureFormat::RGBA16F };
+            declare(hit, m_ResampleShader);
+            FramebufferSpecification visibility;
+            visibility.Attachments = { FramebufferTextureFormat::RG16F };
+            declare(visibility, m_BlendVisibilityShader);
+            FramebufferSpecification radiance;
+            radiance.Attachments = { FramebufferTextureFormat::RGBA16F };
+            declare(radiance, m_RelightShader);
+            declare(radiance, m_BlendIrradianceShader);
+        }
+
         if (blackboard.Shadows.ShadowMapCSM.IsValid())
         {
             [[maybe_unused]] const auto csmRead = builder.Read(blackboard.Shadows.ShadowMapCSM, RGReadUsage::ShaderSample);

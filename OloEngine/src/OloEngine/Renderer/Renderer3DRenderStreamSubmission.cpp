@@ -119,6 +119,20 @@ namespace OloEngine
                     active.Submitted = true;
                 }
             }
+            // THE content hook of the pass declarations (#1669): whatever
+            // program this draw binds is now known to be drawn through this
+            // stream, so the backend can request it against every target a
+            // pass replays the stream into. Every serial submission comes
+            // through here, which is why no Draw* function has to remember.
+            // (Not while the submission workers run: a mesh packet's program
+            // lives in the frame's material table, which they are still
+            // filling. DrawMeshParallel notes its own.)
+            if (!s_Data.Frame.ParallelSubmissionActive)
+            {
+                u32 patchControlPoints = 0;
+                if (const RHI::ResourceHandle program = GetPacketProgram(*packet, patchControlPoints); program.IsValid())
+                    NoteStreamContent(stream, program, patchControlPoints);
+            }
             streamNode->SubmitPacket(packet);
             return;
         }

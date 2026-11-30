@@ -21,6 +21,13 @@ namespace OloEngine
         RenderGraphNode::Setup(builder, board);
         m_ReadsForwardAO = false;
 
+        // Draw declarations (#1669): the Foliage stream's submitted programs
+        // (instances and impostors) into the scene target. Ahead of the work
+        // check, so a scene's first foliage layer finds its targets known
+        // (see ForwardOverlayRenderPass).
+        if (board.Scene.SceneColor.IsValid())
+            builder.DeclareContentDraws(board.Scene.SceneColor, DrawContentLane::Foliage);
+
         if (!HasSubmittedCommands())
             return;
 
@@ -141,6 +148,15 @@ namespace OloEngine
         ForwardPrepassShareExports exports;
         DeclareForwardPrepassShare(builder, board, exports);
         m_PrepassForwardAODepth = exports.ForwardAODepth;
+
+        // Draw declarations (#1669): the prepass replays the foliage bucket
+        // into the scene target with the depth + view-normal twins the
+        // dispatcher swaps in (a program with no twin is skipped there).
+        if (m_PrepassForwardAODepth.IsValid() && board.Scene.SceneColor.IsValid())
+        {
+            if (const auto targets = builder.DrawTargetsOf(board.Scene.SceneColor); targets.has_value())
+                Renderer3D::DeclareFoliagePrepassDraws(builder, *targets);
+        }
     }
 
     void FoliageRenderPass::ExecuteForwardPrepass(RGCommandContext& context, const Ref<Framebuffer>& sceneTarget)

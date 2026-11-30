@@ -59,6 +59,9 @@ namespace OloEngine
             [[maybe_unused]] const auto sceneColorNew =
                 builder.WriteNewVersion(blackboard.Scene.SceneColor, RGWriteUsage::RenderTarget, oitResolveVersionTag);
             builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
+            // Draw declarations (#1669): OIT_Resolve into the scene colour target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(sceneColorNew))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_ResolveShader);
         }
     }
 

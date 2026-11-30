@@ -73,6 +73,9 @@ namespace OloEngine
             builder.AllowSamePassReadWrite(blackboard.Scratch.FogHalfRes);
             builder.Write(blackboard.Scratch.FogHalfRes, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto fogHalfRead = builder.Read(blackboard.Scratch.FogHalfRes, RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): the fog evaluation shader into the half-res fog target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(blackboard.Scratch.FogHalfRes))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_FogShader);
         }
 
         if (blackboard.Post.FogColor.IsValid())
@@ -83,6 +86,9 @@ namespace OloEngine
                 return;
 
             SetPrimaryOutputFramebufferHandle(outputHandle);
+            // Draw declarations (#1669): the fog upsample shader into the fog colour target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(outputHandle))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_FogUpsampleShader);
             SetPrimaryOutputTextureHandle(
                 builder.CreateFramebufferAttachmentView(std::string(ResourceNames::FogColorTexture) + "@" +
                                                             std::string(fogVersionTag),
