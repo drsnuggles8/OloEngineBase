@@ -58,7 +58,8 @@ namespace OloEngine
         /// The centrelines a POSED coat bake evaluates (#1533), walked here
         /// when the coat asked for one: built on the first posed bake instead,
         /// they cost the frame a horse coat changed tier ~40 ms. Moved into the
-        /// stream's own std::vector, so it is one here.
+        /// stream's own std::vector, so it is one here: a TArray would be a copy
+        /// of up to 68 MiB on the main thread.
         std::vector<GroomRestPoseSegment> PoseSegments;
         bool HasPoseSegments = false;
         /// The worker's wall time, for the integration's log line.

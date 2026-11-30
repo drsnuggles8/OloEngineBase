@@ -24,6 +24,8 @@ namespace OloEngine
         /// What the pose was built from beside the order, kept for a rest
         /// stream so the pose can be built again for another guide influence
         /// table (RepositionGroomCaster) without the stream's vertices.
+        /// std::vector, like Order and Pose: the caster builders write and read
+        /// these types, and a TArray would be a copy at each hand-over.
         std::vector<u32> StrandOrder;
         std::vector<GroomCasterLocalBox> LocalBoxes;
         /// The longest strand's length along it (#1615).

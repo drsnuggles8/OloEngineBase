@@ -828,18 +828,18 @@ namespace OloEngine
         {
             stream->Caster = CreateCasterStream(stream->Vertices, std::move(preparedCaster));
         }
+        else
+        {
+            stream->Caster = BuildCasterStream(stream->Vertices, vertices, indices, strandFirstIndex, casterStrands,
+                                               stream->RootCurves, &binding, true, request.Influence.Raw(),
+                                               prepared ? nullptr : &measures);
+        }
         // The posed bake's centrelines, walked by the worker too (#1839).
         if (preparedOnWorker && prepared->HasPoseSegments)
         {
             stream->PoseSegments = std::move(prepared->PoseSegments);
             stream->PoseSegmentsBuilt = true;
             ++m_Stats.PoseSegmentBuilds;
-        }
-        else
-        {
-            stream->Caster = BuildCasterStream(stream->Vertices, vertices, indices, strandFirstIndex, casterStrands,
-                                               stream->RootCurves, &binding, true, request.Influence.Raw(),
-                                               prepared ? nullptr : &measures);
         }
         stream->Bytes += stream->Caster.Bytes;
         uploadMicroseconds += MicrosecondsSince(gpuStart);
@@ -848,7 +848,9 @@ namespace OloEngine
         // before releasing staging; this temporary must no longer retain it.
         // What the log line and the stats say of it is taken first.
         const bool wasPrepared = static_cast<bool>(prepared);
-        const u64 workerMicroseconds = prepared ? prepared->PrepareMicroseconds : 0u;
+        // A residency payload's worker time may be frames old and is not this
+        // build's: only a worker preparation adds it.
+        const u64 workerMicroseconds = preparedOnWorker ? prepared->PrepareMicroseconds : 0u;
         prepared = nullptr;
 
         m_CacheBytes += stream->Bytes;

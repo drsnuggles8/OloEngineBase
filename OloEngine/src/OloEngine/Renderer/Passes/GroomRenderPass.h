@@ -832,12 +832,6 @@ namespace OloEngine
         /// `restStream` says the vertices are in each root's bind frame.
         /// `measures`, for a rest stream built streamed (#1608), is read in
         /// place of `vertices`, which the CPU no longer holds.
-        /// The GPU half of a caster whose order and pose were prepared on the
-        /// CPU (PrepareGroomCaster, possibly on a worker, #1839): its index
-        /// buffer and vertex array over `vertexBuffer`. Empty when `prepared`
-        /// is not usable.
-        [[nodiscard]] static GroomCasterStream CreateCasterStream(const Ref<VertexBuffer>& vertexBuffer,
-                                                                  GroomPreparedCaster&& prepared);
         [[nodiscard]] static GroomCasterStream BuildCasterStream(const Ref<VertexBuffer>& vertexBuffer,
                                                                  std::span<const GroomStrandVertex> vertices,
                                                                  std::span<const u32> indices,
@@ -847,6 +841,12 @@ namespace OloEngine
                                                                  const GroomBindingAsset* binding, bool restStream,
                                                                  const GroomGuideInfluenceTable* influence,
                                                                  const GroomRestStreamMeasures* measures = nullptr);
+        /// The GPU half of a caster whose order and pose were prepared on the
+        /// CPU (PrepareGroomCaster, possibly on a worker, #1839): its index
+        /// buffer and vertex array over `vertexBuffer`. Empty when `prepared`
+        /// is not usable.
+        [[nodiscard]] static GroomCasterStream CreateCasterStream(const Ref<VertexBuffer>& vertexBuffer,
+                                                                  GroomPreparedCaster&& prepared);
 
         /// A bound coat's REST stream (#1427), shared by every entity that wears
         /// the same groom at the same budget, coat and binding. Unlike the frame
