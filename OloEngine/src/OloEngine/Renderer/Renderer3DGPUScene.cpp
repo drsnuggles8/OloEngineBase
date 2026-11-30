@@ -1051,8 +1051,10 @@ namespace OloEngine
         // The snow depth field is the process-wide one of the same kind:
         // snowfall and footprints accumulated over the previous world's ground.
         SnowAccumulationSystem::Reset();
-        // The decal diagnostic's target is an entity of the previous world.
-        StopObservingDecalVisibility();
+        // The decal diagnostic's target is an entity of the previous world,
+        // and each view has its own.
+        ForEachView([]()
+                    { StopObservingDecalVisibility(); });
         InvalidateTemporalHistories(TemporalHistoryInvalidationCause::SceneReset);
     }
 

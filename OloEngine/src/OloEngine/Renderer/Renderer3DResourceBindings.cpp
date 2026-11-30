@@ -33,6 +33,7 @@ namespace OloEngine
         }
 
         s_Data.DecalVisibilityTarget = entityID;
+        s_Data.DecalVisibilityIdleFrames = 0;
         if (auto& active = s_Data.DecalVisibilityFrames[s_Data.DecalVisibilityWriteBuffer];
             !active.Submitted && !active.DrawIssued && !active.ReceiverQueryIssued && !active.QueryIssued)
             active.EntityID = entityID;
@@ -50,6 +51,7 @@ namespace OloEngine
         s_Data.DecalVisibilityFrames = {};
         s_Data.LastDecalVisibilityEntity = -1;
         s_Data.LastDecalVisibilityObservation = {};
+        s_Data.DecalVisibilityIdleFrames = 0;
     }
 
     void Renderer3D::AdvanceDecalVisibilityFrame()
@@ -81,6 +83,12 @@ namespace OloEngine
             }
             s_Data.LastDecalVisibilityEntity = completed.EntityID;
             s_Data.LastDecalVisibilityObservation = observation;
+        }
+
+        if (s_Data.DecalVisibilityTarget >= 0 && ++s_Data.DecalVisibilityIdleFrames >= kDecalVisibilityIdleFrames)
+        {
+            StopObservingDecalVisibility();
+            return;
         }
 
         s_Data.DecalVisibilityWriteBuffer = 1u - completedIndex;

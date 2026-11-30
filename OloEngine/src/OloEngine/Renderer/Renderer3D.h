@@ -2474,7 +2474,11 @@ namespace OloEngine
         // queries around a texture-independent diagnostic draw and the real draw.
         [[nodiscard]] static DecalVisibilityObservation ObserveDecalVisibility(i32 entityID);
         // Disarms it: no entity is observed and no earlier sample is kept.
+        // It also disarms itself after kDecalVisibilityIdleFrames frames with
+        // no ObserveDecalVisibility call, since every observed frame adds a
+        // diagnostic draw and a blocking query read.
         static void StopObservingDecalVisibility();
+        static constexpr u32 kDecalVisibilityIdleFrames = 600;
 
         // Command-dispatch hooks for the targeted diagnostic above. They are
         // no-ops unless an MCP caller has armed this exact entity.
@@ -3415,6 +3419,9 @@ namespace OloEngine
             std::array<DecalVisibilityFrame, 2> DecalVisibilityFrames{};
             DecalVisibilityObservation LastDecalVisibilityObservation{};
             i32 LastDecalVisibilityEntity = -1;
+            // Frames since the last ObserveDecalVisibility call; the
+            // diagnostic disarms itself at kDecalVisibilityIdleFrames.
+            u32 DecalVisibilityIdleFrames = 0;
         };
 
         // One step of the world (ADR 0026). Opened by BeginFrame, or by a
