@@ -1,0 +1,54 @@
+{
+ "jobs": [
+  {
+   "id": 141581919179,
+   "run_id": 46337753529,
+   "name": "build",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-11-30T02:04:27Z",
+   "completed_at": "2026-11-30T02:47:05Z",
+   "workflow_name": "Windows"
+  },
+  {
+   "id": 141598789255,
+   "run_id": 46337753529,
+   "name": "Windows tests 1/3",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-11-30T02:47:08Z",
+   "completed_at": "2026-11-30T02:52:10Z",
+   "workflow_name": "Windows"
+  },
+  {
+   "id": 141598789273,
+   "run_id": 46337753529,
+   "name": "Windows tests 3/3",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-11-30T02:47:08Z",
+   "completed_at": "2026-11-30T02:51:48Z",
+   "workflow_name": "Windows"
+  },
+  {
+   "id": 141598789297,
+   "run_id": 46337753529,
+   "name": "Windows tests 2/3",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-11-30T02:47:08Z",
+   "completed_at": "2026-11-30T02:52:02Z",
+   "workflow_name": "Windows"
+  },
+  {
+   "id": 141600374429,
+   "run_id": 46337753529,
+   "name": "Windows test shard coverage",
+   "status": "completed",
+   "conclusion": "success",
+   "started_at": "2026-11-30T02:52:13Z",
+   "completed_at": "2026-11-30T02:52:51Z",
+   "workflow_name": "Windows"
+  }
+ ]
+}

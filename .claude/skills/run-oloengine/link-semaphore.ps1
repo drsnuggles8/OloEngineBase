@@ -52,6 +52,19 @@
 
       OLO_LINK_SEMAPHORE_SLOTS     permits; default 2, <=0 disables the throttle
       OLO_LINK_SEMAPHORE_TIMEOUT   seconds to wait before linking anyway; default 1800
+      OLO_LINK_SEMAPHORE_NAMESPACE mutex name prefix; default OloEngine.Link.v2 (tests use their own)
+      OLO_LINK_BIG_TARGETS         comma-separated output names that link the whole static engine;
+                                   default OloEditor,OloRuntime,OloServer,OloEngine-Tests; empty
+                                   disables the big-link rule
+
+  ONE BIG LINK AT A TIME. Two permits were measured safe for the links of 2026-08 (avg 43.4 GiB,
+  max 55.3). The engine's final links have grown since: on 2026-11-30 one
+  `ninja OloEditor OloEngine-Tests` ran both at once, 16.5 + 11.8 GiB, beside another worktree's
+  build, and Claude Code's memory reaper killed other worktrees' builds three times that night
+  (#1890). Two of those links still fit the permit count, so the permits alone could not stop it.
+  A link whose output is one of OLO_LINK_BIG_TARGETS therefore also takes the single
+  "<namespace>.big" mutex, FIRST, so a big link waiting for its turn holds no ordinary permit and
+  small links keep flowing. Same ownership and fail-open rules as the permits.
 
   Used as a CMake linker launcher, not by hand -- see cmake/LinkSemaphore.cmake.
 #>
@@ -77,6 +90,33 @@ function Get-IntSetting([string] $Name, [int] $Default) {
 
 $slots   = Get-IntSetting 'OLO_LINK_SEMAPHORE_SLOTS'   2
 $timeout = Get-IntSetting 'OLO_LINK_SEMAPHORE_TIMEOUT' 1800
+$namespace = [Environment]::GetEnvironmentVariable('OLO_LINK_SEMAPHORE_NAMESPACE')
+if ([string]::IsNullOrWhiteSpace($namespace)) { $namespace = 'OloEngine.Link.v2' }
+
+# The link's output file: `/out:<path>` (lld-link, link.exe; CMake's vs_link_exe forwards it
+# after `--`) or `-o <path>`. Returns $null when the command names none.
+function Get-LinkOutput([object[]] $Tokens) {
+    $out = $null
+    for ($i = 0; $i -lt $Tokens.Count; $i++) {
+        $t = [string] $Tokens[$i]
+        if ($t -match '^[/-](?i:out):(.+)$') { $out = $Matches[1] }
+        elseif ($t -eq '-o' -and $i + 1 -lt $Tokens.Count) { $out = [string] $Tokens[$i + 1] }
+    }
+    return $out
+}
+
+# True when the output is one of OLO_LINK_BIG_TARGETS (default: everything that links the
+# whole static engine). Matching is on the file name without its extension, case-insensitive.
+function Test-BigLink([object[]] $Tokens) {
+    $raw = [Environment]::GetEnvironmentVariable('OLO_LINK_BIG_TARGETS')
+    if ($null -eq $raw) { $raw = 'OloEditor,OloRuntime,OloServer,OloEngine-Tests' }
+    $names = @($raw -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    if ($names.Count -eq 0) { return $false }
+    $out = Get-LinkOutput $Tokens
+    if (-not $out) { return $false }
+    $leaf = [System.IO.Path]::GetFileNameWithoutExtension(($out -replace '"', ''))
+    return [bool] ($names | Where-Object { $_ -ieq $leaf })
+}
 
 # WaitAny caps the handle count -- a limit the old single-semaphore design did not have,
 # so it must be handled rather than inherited. Past the cap the wait THROWS and we fall
@@ -94,6 +134,33 @@ if ($slots -gt 63) {
 
 $mutexes  = @()
 $acquired = -1          # index of the permit we hold; -1 = none
+$bigMutex = $null
+$bigHeld  = $false
+
+# The big-link mutex comes FIRST, before an ordinary permit: a big link waiting its turn then
+# holds nothing small links need. Same fail-open and abandonment rules as the permits below.
+if ($slots -gt 0 -and (Test-BigLink $cmd)) {
+    try {
+        $created = $false
+        $bigMutex = New-Object System.Threading.Mutex($false, "$namespace.big", ([ref] $created))
+        try {
+            $bigHeld = $bigMutex.WaitOne(0)
+            if (-not $bigHeld) {
+                Write-Host "[link-semaphore] another big link is running -- waiting (one engine-sized link at a time)"
+                $bigHeld = $bigMutex.WaitOne([TimeSpan]::FromSeconds($timeout))
+            }
+        } catch [System.Threading.AbandonedMutexException] {
+            $bigHeld = $true
+            Write-Host "[link-semaphore] reclaimed the big-link permit from a process that died holding it"
+        }
+        if (-not $bigHeld) {
+            Write-Host "[link-semaphore] timed out after ${timeout}s waiting for the big-link permit -- linking anyway (fail-open)"
+        }
+    } catch {
+        Write-Host "[link-semaphore] big-link permit unavailable ($($_.Exception.Message)) -- not serialising this link"
+        $bigHeld = $false
+    }
+}
 
 if ($slots -gt 0) {
     try {
@@ -102,7 +169,7 @@ if ($slots -gt 0) {
         # scope and needs no elevation.
         for ($i = 0; $i -lt $slots; $i++) {
             $created = $false
-            $mutexes += New-Object System.Threading.Mutex($false, "OloEngine.Link.v2.$i", ([ref] $created))
+            $mutexes += New-Object System.Threading.Mutex($false, "$namespace.$i", ([ref] $created))
         }
         # WaitAny takes the FIRST free permit rather than queueing on a particular one, so
         # permits stay interchangeable and no linker waits behind a specific slot.
@@ -167,6 +234,8 @@ try {
         try { $mutexes[$acquired].ReleaseMutex() } catch { }
     }
     foreach ($m in $mutexes) { try { $m.Dispose() } catch { } }
+    if ($bigHeld) { try { $bigMutex.ReleaseMutex() } catch { } }
+    if ($null -ne $bigMutex) { try { $bigMutex.Dispose() } catch { } }
 }
 
 exit $code

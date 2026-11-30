@@ -9,32 +9,64 @@ Subcommands:
                                      worktree's SESSIONS and the GPU window. --max-age reuses
                                      the GitHub/git half of a view at most that old (the olo-fleet
                                      mod's refresh); sessions, ledger and build lock stay live.
+                                     One refresh runs at a time (view.lock): a caller that loses
+                                     it shows the stale view and says so in `errors`.
                                      With --max-age a failing GitHub/git half falls back to the
-                                     last view, said in `errors`; without it, status fails
-  gpu claim <slug> --kind timing|correctness --minutes N
+                                     last view, said in `errors`; without it, status fails.
+                                     --no-save writes neither ledger.json nor snapshot.json and
+                                     takes no ledger lock: a promotion due now is shown, not made.
+                                     It may refresh the shared view.json cache (that is the cache's
+                                     job, one refresh at a time) but never the CI caches: only the
+                                     orchestrator's saving call reads new job logs or the history
+  gpu claim <slug> --kind timing|correctness --minutes MAX [--estimate N] [--pid P]
+            [--not-before HH:MM] [--shareable]
                                      take the GPU box, or join its queue. Exit 0 granted,
                                      3 queued, 4 refused (a timing claim outside 23:00-08:00)
   gpu release <slug>                 give the box up (or leave the queue); the next eligible
-                                     queued claim becomes the holder
+                                     queued claim becomes the holder. Exit 1 when <slug> has no
+                                     claim: nothing was released
+  gpu ack <slug>                     the promoted holder has seen it (any gpu command from its
+                                     worktree does this too)
+  gpu window --open-until HH:MM --reason TEXT | --close
+                                     the owner's one-night override of the timing window
   gpu status | gpu queue             who holds the box, and who waits
   launch <slug> [--dry-run]          start a background worker session in a standby worktree
          [--ignore-hold]
+  resume <slug> | --held-for KIND    resume a worker by its FULL session id (stopping a running
+         [--prompt TEXT] [--dry-run] copy first); exit 5 when it came back under a new id
+  pause <slug> | --all --reason R    hold and stop background workers (the usage limit)
+        [--kind usage] [--handoff-file F]
+  note <slug> --text T               record a message just sent, so status shows follow-through
   hold <slug> --after-pr N [N ...]   record a start condition: launch only once these PRs merged
        [--note TEXT]                 (--note alone records a hold only a person can clear)
   release <slug>                     drop a hold
+  overview [--json]                  one table: issues, model, session, PR, CI, threads, phase
+  backlog [--include-milestone]      issue_scores.py rank minus every issue in flight and, by
+                                     default, every milestone issue (#1891 item 15)
+  ci [show|history|rerun-infra [--apply]|nightly [--file]]
+                                     CI per PR, failures across PRs, red master and nightlies
+  coderabbit [slots|findings|posted <PR>]
+                                     the review reset and one review slot per waiting green PR;
+             [--json]                findings [--days N]: the weekly learning loop over resolved
+                                     findings; exit 3 (INCOMPLETE on stderr) = a partial count
   goal                               print the kickoff /goal (single source: start-work SKILL.md)
 
 State lives in <git-common-dir>/olo-fleet/, beside the build-lock files: never committed,
 shared by every worktree of the repository.
-  ledger.json    holds, launches and the GPU claim (written by hold / release / launch / gpu,
-                 under ledger.lock so two worktrees claiming at once do not lose a write)
+  ledger.json    holds, launches, the GPU claim, messages and CI re-runs (written by hold /
+                 release / launch / resume / pause / note / gpu / a saving status, under
+                 ledger.lock so two worktrees writing at once do not lose a write). Every key a
+                 newer fleet.py added is optional: an older ledger loads unchanged
   snapshot.json  the previous status, so the next one reports only what changed
   view.json      the last gathered status, for `status --max-age`; never diffed against
+  view.lock      held by the one caller refreshing view.json
+  ci_history.json, ci_logs.json   job-duration medians (daily) and parsed failed-job logs (once each)
 
-Read-only except for those two files, `launch` (starts a session, and may write the
-worktree's git-ignored .claude/settings.local.json, see ensure_mcp_approval) and nothing
-else: it never merges, closes, pushes or deletes. Run `git fetch --prune origin` first, as
-for worktree_status.py.
+Outward actions are explicit subcommands: `launch`, `resume` and `pause` start or stop sessions
+(launch may write the worktree's git-ignored .claude/settings.local.json, see
+ensure_mcp_approval), `ci rerun-infra --apply` re-runs a run and `ci nightly --file` files an
+issue. Everything else only reads. It never merges, closes, pushes or deletes. Run
+`git fetch --prune origin` first, as for worktree_status.py.
 """
 
 from __future__ import annotations
@@ -54,6 +86,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import worktree_status as ws  # noqa: E402  (the shared gate; same directory)
+import fleet_ci as ci  # noqa: E402  (GitHub Actions and CodeRabbit, #1892)
 
 START_WORK_SKILL = Path(".claude/skills/start-work/SKILL.md")
 LAUNCH_SETTLE_SECONDS = 60
@@ -178,7 +211,7 @@ def session_record(raw: dict | None) -> dict | None:
     if not raw:
         return None
     return {"name": raw.get("name"), "id": raw.get("id") or (raw.get("sessionId") or "")[:8],
-            "kind": raw.get("kind"), "status": session_status(raw),
+            "uuid": raw.get("sessionId"), "kind": raw.get("kind"), "status": session_status(raw),
             "raw_status": raw.get("status"), "raw_state": raw.get("state"), "waiting_for": raw.get("waitingFor")}
 
 
@@ -196,6 +229,135 @@ def hold_text(hold: dict) -> str:
     return "held" + (f", waits for {prs}" if prs else "") + (f": {hold['note']}" if hold.get("note") else "")
 
 
+# The 5-hour usage limit is what the capacity cap protects, so the cap counts what uses tokens:
+# a working or blocked session (a blocked one resumes work when answered), never an idle one
+# waiting on CI. A session counts by its model: a Fable session wrote ~350k output tokens/h on
+# 2026-11-29, several times an Opus one (#1891 item 11). The weights and the cap are the owner's
+# to change; orchestrate §3 holds the rule.
+CAPACITY_CAP = 6.0
+MODEL_WEIGHTS = {"fable": 3.0, "opus": 1.0, "sonnet": 1.0, "haiku": 0.5}
+
+
+def model_family(model: str | None) -> str | None:
+    """`claude-opus-5-5` -> `opus`."""
+    match = re.search(r"(fable|opus|sonnet|haiku)", model or "", re.IGNORECASE)
+    return match.group(1).lower() if match else None
+
+
+def capacity(cur: dict) -> dict:
+    """Task sessions by state, and the load the cap compares: the weights of working and blocked
+    sessions. A session whose model is unknown weighs 1 and is named in `unknown_model`."""
+    out = {"working": 0, "idle": 0, "blocked": 0, "load": 0.0, "cap": CAPACITY_CAP, "models": {}, "unknown_model": []}
+    for slug, tree in sorted(cur["worktrees"].items()):
+        session = tree.get("session")
+        if not session or tree.get("kind") != "feature":
+            continue
+        state = {"busy": "working"}.get(session["status"], session["status"])
+        if state not in ("working", "idle", "blocked"):
+            continue
+        out[state] += 1
+        family = model_family(tree.get("model"))
+        if family:
+            out["models"][family] = out["models"].get(family, 0) + 1
+        if state != "idle":
+            if not family:
+                out["unknown_model"].append(slug)
+            out["load"] += MODEL_WEIGHTS.get(family or "", 1.0)
+    return out
+
+
+def record_session(launch: dict, uuid: str) -> None:
+    """Point a launch record at the session `uuid`. The same session (the launch's own full id, or
+    its short id as the prefix: launch only saw the short one) keeps its model and effort; a
+    different session drops them, because they described the session launch started."""
+    same = launch_matches(launch, {"uuid": uuid}) and bool(launch.get("session_uuid") or launch.get("session_id"))
+    if not same:
+        launch.pop("model", None)
+        launch.pop("effort", None)
+        launch["adopted_at"] = now_iso()
+    launch.update(session_uuid=uuid, session_id=uuid[:8])
+
+
+def launch_matches(launch: dict, session: dict | None) -> bool:
+    """The ledger's launch describes this live session: its full id, or its short id as a prefix.
+    Another session in the same worktree (a worker started by hand) gets no borrowed model: its
+    model is unknown, and CAPACITY counts it as 1 and names it."""
+    if not session:
+        return True  # nothing live: the launch is the best description of the worktree
+    live = session.get("uuid") or session.get("id") or ""
+    if launch.get("session_uuid"):
+        return live == launch["session_uuid"]
+    return bool(launch.get("session_id")) and live.startswith(launch["session_id"])
+
+
+def capacity_line(c: dict) -> str:
+    models = ", ".join(f"{k} x{v}" for k, v in sorted(c["models"].items())) or "models unknown"
+    unknown = f"; model unknown for {', '.join(c['unknown_model'])} (counted as 1)" if c["unknown_model"] else ""
+    return (f"{c['working']} working, {c['idle']} idle, {c['blocked']} blocked; load {c['load']:g} of {c['cap']:g} "
+            f"(weights: {', '.join(f'{k} {v:g}' for k, v in MODEL_WEIGHTS.items())}; idle counts 0); {models}{unknown}")
+
+
+def message_evidence(msg: dict | None, record: dict, gpu: dict | None, now: datetime,
+                     view_taken_at: str | None = None) -> str | None:
+    """What the fleet can see of a worker acting on the orchestrator's last message (`fleet.py
+    note`). A successful SendMessage is not receipt (#1891 item 12), so the answer is computed from
+    the world: the worktree changed, the ledger shows the worker's own GPU action, or nothing yet.
+    The worktree comparison needs a view gathered after the note: a cached view from before it
+    would show the worker's earlier commits as follow-through."""
+    if not msg:
+        return None
+    try:
+        sent = parse_time(msg["sent_at"])
+    except (KeyError, TypeError, ValueError):
+        return "unknown (no send time)"
+    age = max(0, int((now - sent).total_seconds() // 60))
+    seen = []
+    try:
+        fresh = view_taken_at is None or parse_time(view_taken_at) > sent
+    except (TypeError, ValueError):
+        fresh = False
+    comparable = bool(msg.get("activity") and record.get("activity") and fresh)
+    if comparable and record["activity"] != msg["activity"]:
+        seen.append("worktree changed")
+    slug = msg.get("slug")
+    for entry in holders(gpu or {}) + list((gpu or {}).get("queue", [])):
+        if entry.get("slug") != slug:
+            continue
+        # Stamps the worker writes itself. A promoted holder's `since` is set by someone else's
+        # release, so it counts only for a claim granted at claim time.
+        stamps = [entry.get("acked_at"), entry.get("queued_at"), None if entry.get("promoted_at") else entry.get("since")]
+        if any(t and parse_time(t) > sent for t in stamps):
+            seen.append("GPU ledger action")
+    if seen:  # GPU evidence carries its own time stamps: shown even when the worktree can't be compared
+        verdict = "acted: " + ", ".join(seen) + ("" if comparable else "; worktree comparison unknown")
+    elif not comparable:
+        why = "the view predates the message" if msg.get("activity") and record.get("activity") else "no activity marker"
+        verdict = f"unknown ({why})"
+    else:
+        session = record.get("session") or {}
+        verdict = "no sign yet" + (" (session working)" if session.get("status") == "busy" else "")
+    text = msg.get("text", "")
+    short = text if len(text) <= 60 else text[:57] + "..."
+    return f'last message {age} min ago: "{short}" -> {verdict}'
+
+
+def project_dir_name(path: str) -> str:
+    """Claude Code's per-cwd transcript folder name: every non-alphanumeric becomes `-`."""
+    return re.sub(r"[^A-Za-z0-9]", "-", path.rstrip("\\/"))
+
+
+def find_session_uuid(short: str, worktree: str, projects_root: Path) -> str | None:
+    """A short id -> its full UUID, from the worktree's transcripts (`<uuid>.jsonl`). None unless
+    exactly one transcript starts with it: resuming a short id made a copy without the saved
+    model, effort and permission mode (#1890 item 8)."""
+    if not short:
+        return None
+    want = project_dir_name(worktree).lower()
+    dirs = [d for d in projects_root.glob("*") if d.is_dir() and d.name.lower() == want] if projects_root.is_dir() else []
+    found = {f.stem for d in dirs for f in d.glob(f"{short}*.jsonl")}
+    return found.pop() if len(found) == 1 else None
+
+
 def session_lines(cur: dict) -> list[str]:
     """One row per worktree: its session, and its hold whenever the ledger has one."""
     holds = cur.get("holds", {})
@@ -206,212 +368,176 @@ def session_lines(cur: dict) -> list[str]:
         hold = holds.get(slug)
         if session:
             line = f"{slug}: {label} ({session.get('kind')} '{session.get('name')}')"
+            if tree.get("model"):
+                line += f" {tree['model']}{' ' + tree['effort'] if tree.get('effort') else ''}"
             if label == "blocked":
                 line += f"; `claude attach {session.get('id') or session.get('name')}`"
             if hold:
                 line += f"; also {hold_text(hold)}"
         elif hold:
             line = f"{slug}: {hold_text(hold)}"
+        elif tree.get("baseline_for"):
+            line = f"{slug}: baseline for {tree['baseline_for']}"
         else:
             line = f"{slug}: none"
+        if tree.get("message"):
+            line += f"; {tree['message']}"
         lines.append(line)
     return lines
 
 
-# --- the GPU window -------------------------------------------------------------------------
-# One holder of the GPU box at a time, an ordered queue, and the owner's rule (2026-11-29): timing
-# and benchmark runs only between 23:00 and 08:00 local time; correctness runs any time. A
-# correctness run under ~15 min may still go without a claim while no OloEngine-Tests, OloEditor
-# or OloRuntime process runs. Every function takes `now` (an aware local datetime): the tests
-# inject the clock.
+# --- overview, baselines, backlog (#1891 items 13-15) --------------------------------------
 
-GPU_KINDS = ("timing", "correctness")
-TIMING_START_HOUR = 23
-TIMING_END_HOUR = 8
-GPU_GRANTED, GPU_QUEUED, GPU_REFUSED = 0, 3, 4  # exit codes; argparse already uses 2
+def issue_numbers(name: str | None) -> list[int]:
+    """The trailing issue numbers of a slug or branch: `foo-bar-1890-1891-1892` -> [1890, 1891, 1892]."""
+    match = re.search(r"((?:-\d{3,6})+)(?:-before)?$", name or "")
+    return [int(n) for n in re.findall(r"\d+", match.group(1))] if match else []
+
+
+def baseline_parent(name: str, feature_slugs: list[str]) -> str | None:
+    """A detached `OloEngine-<n...>-before` worktree's parent: the feature slug ending in the same
+    issue numbers. None when it is not a baseline or no live worktree carries those numbers."""
+    if not name.endswith("-before"):
+        return None
+    want = issue_numbers(name)
+    if not want:
+        return None
+    matches = [slug for slug in feature_slugs if issue_numbers(slug)[-len(want):] == want]
+    return matches[0] if len(matches) == 1 else None
+
+
+def label_baselines(snap: dict) -> None:
+    """Set `baseline_for` on each detached `*-before` worktree whose parent worktree is live. Local
+    and cheap, so a cached view from an older fleet.py gets it too."""
+    features = [slug for slug, r in snap["worktrees"].items() if r.get("kind") == "feature"]
+    for slug, record in snap["worktrees"].items():
+        if record.get("kind") == "detached" and slug.endswith("-before"):
+            record["baseline_for"] = baseline_parent(slug, features) or record.get("baseline_for")
+
+
+def baseline_rows(cur: dict, parent_prs: dict[str, dict]) -> list[str]:
+    """Cleanup rows for baselines whose parent PR merged (or whose parent worktree reads completed),
+    and a question for one whose parent PR closed unmerged. `parent_prs`: baseline slug ->
+    {"number", "state"} of the parent's PR, for a parent whose worktree is gone."""
+    rows = []
+    for slug, tree in sorted(cur["worktrees"].items()):
+        if tree.get("kind") != "detached" or not slug.endswith("-before"):
+            continue
+        parent = tree.get("baseline_for")
+        parent_tree = cur["worktrees"].get(parent) if parent else None
+        pr = parent_prs.get(slug)
+        if parent_tree and parent_tree.get("status") == "completed":
+            rows.append(f"baseline-cleanup {slug}: baseline for {parent}, which is merged ({parent_tree.get('landed')}); "
+                        f"`git worktree unlock` it, then /cleanup-worktree {slug}")
+        elif not parent_tree and pr and pr.get("state") == "MERGED":
+            rows.append(f"baseline-cleanup {slug}: its parent PR #{pr['number']} merged; `git worktree unlock` it, "
+                        f"then /cleanup-worktree {slug}")
+        elif not parent_tree and pr and pr.get("state") == "AMBIGUOUS":
+            rows.append(f"baseline-orphan {slug}: its issue numbers match several branches ({'; '.join(pr['candidates'])}); "
+                        "ask the user which one it belongs to before removing it")
+        elif not parent_tree and pr and pr.get("state") == "CLOSED":
+            rows.append(f"baseline-orphan {slug}: its parent PR #{pr['number']} closed UNMERGED; ask the user before removing it")
+    return rows
+
+
+def pr_phase(pr: dict | None, tree: dict) -> str:
+    """no PR / CI running / CI red / conflict / review / gate met. `gate met` is the machine half
+    of Phase 6 only: the PR body's matrix and bug sections are the worker's to show."""
+    if not pr:
+        if tree.get("kind") == "detached":
+            return "baseline" if tree.get("baseline_for") else "detached"
+        if tree.get("session"):
+            return "no PR"
+        return {"incomplete-standby": "standby", "completed": "merged"}.get(tree.get("status"), "no PR")
+    if pr.get("gate"):
+        return "gate met (machine half)"
+    if pr.get("mergeable") == "CONFLICTING":
+        return "conflict"
+    checks = pr.get("checks") or {}
+    if checks.get("failed"):
+        return "CI red"
+    if checks.get("pending"):
+        return "CI running"
+    return "review"
+
+
+def overview_rows(cur: dict) -> list[dict]:
+    rows = []
+    for slug, tree in sorted(cur["worktrees"].items()):
+        pr_num = tree.get("open_pr")
+        pr = cur.get("prs", {}).get(str(pr_num)) if pr_num else None
+        checks = (pr or {}).get("checks") or {}
+        rows.append({
+            "worktree": slug,
+            "issues": issue_numbers(slug) if tree.get("kind") == "feature" or tree.get("baseline_for") else [],
+            "model": tree.get("model"), "effort": tree.get("effort"),
+            "session": tree.get("session_state") or "none",
+            "pr": pr_num, "passed": len(checks.get("success", [])), "running": len(checks.get("pending", [])),
+            "failed": len(checks.get("failed", [])), "other": len(checks.get("other", [])),
+            "threads": (pr or {}).get("threads"), "phase": pr_phase(pr, tree),
+            "baseline_for": tree.get("baseline_for"),
+        })
+    return rows
+
+
+def overview_table(rows: list[dict]) -> str:
+    head = ["worktree", "issues", "model / effort", "session", "PR", "CI ok/run/red", "threads", "phase"]
+    body = []
+    for r in rows:
+        model = (r["model"] or "?").replace("claude-", "") + (f" {r['effort']}" if r["effort"] else "")
+        body.append([
+            r["worktree"] + (f" (baseline for {r['baseline_for']})" if r["baseline_for"] else ""),
+            " ".join(f"#{n}" for n in r["issues"]) or "-",
+            model if r["model"] or r["effort"] else "-",
+            r["session"],
+            f"#{r['pr']}" if r["pr"] else "-",
+            f"{r['passed']}/{r['running']}/{r['failed']}" + (f" +{r['other']}" if r["other"] else "") if r["pr"] else "-",
+            "?" if r["pr"] and r["threads"] is None else str(r["threads"] or 0) if r["pr"] else "-",
+            r["phase"],
+        ])
+    widths = [max(len(str(x)) for x in col) for col in zip(head, *body)]
+    lines = ["  ".join(str(x).ljust(w) for x, w in zip(row, widths)).rstrip() for row in [head, *body]]
+    lines.insert(1, "  ".join("-" * w for w in widths))
+    lines.append("CI ok/run/red counts checks; +N are NEUTRAL/SKIPPED/other (not SUCCESS). `gate met` is the machine half "
+                 "of Phase 6; the PR body's matrix and bug sections are the worker's to confirm.")
+    return "\n".join(lines)
+
+
+PR_CLAIM = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\b:?\s+#(\d{3,6})", re.IGNORECASE)
+
+
+def in_flight_numbers(worktree_names: list[str], branches: list[str], prs: list[dict], assigned: list[int]) -> dict[int, str]:
+    """Issue number -> what claims it, by the /start-work registry rules: a worktree, a branch
+    (local or origin/*), an open PR (its branch, and `#N` in its title or body) or an assignee."""
+    claims: dict[int, str] = {}
+    for name in worktree_names:
+        for n in issue_numbers(name):
+            claims.setdefault(n, f"worktree {name}")
+    for b in branches:
+        for n in issue_numbers(b.split("/", 1)[-1] if b.startswith(("origin/", "remotes/")) else b):
+            claims.setdefault(n, f"branch {b}")
+    for pr in prs:
+        title = [int(x) for x in re.findall(r"#(\d{3,6})", pr.get("title") or "")]
+        body = [int(x) for x in PR_CLAIM.findall(pr.get("body") or "")]  # a bare `#N` in a body is often context
+        for n in issue_numbers(pr.get("headRefName")) + title + body:
+            claims.setdefault(n, f"PR #{pr.get('number')}")
+    for n in assigned:
+        claims.setdefault(n, "assigned")
+    return claims
+
+
+# --- the GPU window: fleet_gpu.py (pure, unit-tested); fleet.py loads and saves the ledger -----
+
+from fleet_gpu import *  # noqa: E402,F401,F403  (re-exported: callers and tests use fleet.<name>)
+from fleet_gpu import (  # noqa: E402  (named for readers and linters)
+    GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_QUEUED, GPU_REFUSED, TIMING_END_HOUR, TIMING_START_HOUR,
+    active_window, empty_gpu, expire, gpu_ack, gpu_claim, gpu_events, gpu_lines, gpu_release, gpu_schedule,
+    gpu_standing, holders, is_empty, next_timing_start, open_window, parse_time, promote, timing_allowed,
+)
 
 
 def local_now() -> datetime:
     return datetime.now().astimezone().replace(microsecond=0)
-
-
-def parse_time(iso: str) -> datetime:
-    return datetime.fromisoformat(iso)
-
-
-def timing_window_end(now: datetime) -> datetime | None:
-    """08:00 ending the night `now` is in, or None in the daytime."""
-    if now.hour >= TIMING_START_HOUR:
-        return (now + timedelta(days=1)).replace(hour=TIMING_END_HOUR, minute=0, second=0, microsecond=0)
-    if now.hour < TIMING_END_HOUR:
-        return now.replace(hour=TIMING_END_HOUR, minute=0, second=0, microsecond=0)
-    return None
-
-
-def timing_allowed(now: datetime, minutes: int = 0) -> bool:
-    """A timing run may start at `now` only inside 23:00-08:00 and must also end by 08:00."""
-    end = timing_window_end(now)
-    return end is not None and now + timedelta(minutes=minutes) <= end
-
-
-def next_timing_start(now: datetime, minutes: int = 0) -> datetime:
-    """The earliest time at or after `now` a timing run of `minutes` fits in the night."""
-    if timing_allowed(now, minutes):
-        return now
-    start = now.replace(hour=TIMING_START_HOUR, minute=0, second=0, microsecond=0)
-    return start if start > now else start + timedelta(days=1)
-
-
-def empty_gpu() -> dict:
-    return {"holder": None, "queue": []}
-
-
-def claim_allowed(entry: dict, now: datetime) -> bool:
-    return entry["kind"] != "timing" or timing_allowed(now, int(entry["minutes"]))
-
-
-def claim_end(entry: dict) -> datetime:
-    return parse_time(entry["since"]) + timedelta(minutes=int(entry["minutes"]))
-
-
-def pick_next(queue: list[dict], now: datetime) -> int | None:
-    """The queue index promote() takes at `now`: the first claim allowed then, in queue order."""
-    return next((i for i, entry in enumerate(queue) if claim_allowed(entry, now)), None)
-
-
-def promote(gpu: dict, now: datetime) -> dict | None:
-    """With the box free, the first queued claim allowed right now becomes the holder. A timing
-    claim that no longer fits before 08:00 stays queued for the next night, and the correctness
-    claims behind it go first."""
-    if gpu.get("holder"):
-        return None
-    i = pick_next(gpu.get("queue", []), now)
-    if i is None:
-        return None
-    entry = gpu["queue"].pop(i)
-    holder = {"slug": entry["slug"], "kind": entry["kind"], "minutes": entry["minutes"],
-              "since": now.isoformat(), "queued_at": entry.get("queued_at")}
-    gpu["holder"] = holder
-    return holder
-
-
-def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime) -> tuple[int, str]:
-    """Mutates gpu. Returns (exit code, message). A holder's re-claim sets its time left to
-    `minutes` from now, keeping the original start."""
-    if kind not in GPU_KINDS:
-        raise ValueError(f"kind must be one of {GPU_KINDS}")
-    if minutes <= 0:
-        raise ValueError("minutes must be positive")
-    if kind == "timing" and not timing_allowed(now, minutes):
-        start = next_timing_start(now, minutes)
-        why = "would run past 08:00" if timing_window_end(now) else "is daytime"
-        if minutes > (TIMING_END_HOUR + 24 - TIMING_START_HOUR) * 60:
-            return GPU_REFUSED, f"refused: a {minutes}-min timing run is longer than the whole 23:00-08:00 night"
-        return GPU_REFUSED, (f"refused: timing runs only {TIMING_START_HOUR:02d}:00-{TIMING_END_HOUR:02d}:00 local and "
-                             f"this {minutes}-min run {why}; next allowed start {start:%Y-%m-%d %H:%M}. "
-                             "A correctness run may claim now.")
-    holder = gpu.get("holder")
-    if holder and holder["slug"] == slug:
-        elapsed = max(0, int((now - parse_time(holder["since"])).total_seconds() // 60))
-        holder.update(kind=kind, minutes=elapsed + minutes)
-        return GPU_GRANTED, f"granted: {slug} holds the GPU ({kind}), now until ~{claim_end(holder):%H:%M}"
-    queue = gpu.setdefault("queue", [])
-    for entry in queue:
-        if entry["slug"] == slug:
-            entry.update(kind=kind, minutes=minutes)
-            break
-    else:
-        queue.append({"slug": slug, "kind": kind, "minutes": minutes, "queued_at": now.isoformat()})
-    promoted = promote(gpu, now)
-    if promoted and promoted["slug"] == slug:
-        promoted.pop("queued_at", None)  # granted at once: a claim, not a promotion
-        return GPU_GRANTED, f"granted: {slug} holds the GPU ({kind}, {minutes} min); `fleet.py gpu release {slug}` when done"
-    holder = gpu["holder"]
-    pos = next(p for p, e in enumerate(gpu["queue"], start=1) if e["slug"] == slug)
-    start = next(s for e, s in gpu_schedule(gpu, now) if e["slug"] == slug)
-    behind = f"behind {holder['slug']} ({holder['kind']}, ends ~{claim_end(holder):%H:%M})" if holder else "for the night"
-    return GPU_QUEUED, (f"queued: {slug} is #{pos} {behind}, estimated start ~{start:%Y-%m-%d %H:%M}; "
-                        "`fleet.py gpu status` shows when it is yours")
-
-
-def gpu_release(gpu: dict, slug: str, now: datetime) -> str:
-    """Mutates gpu. The holder releasing hands the box to the next allowed claim."""
-    holder = gpu.get("holder")
-    if holder and holder["slug"] == slug:
-        gpu["holder"] = None
-        promoted = promote(gpu, now)
-        nxt = f"; {promoted['slug']} now holds it ({promoted['kind']})" if promoted else "; the box is free"
-        return f"released: {slug} gave up the GPU{nxt}"
-    queue = gpu.get("queue", [])
-    for i, entry in enumerate(queue):
-        if entry["slug"] == slug:
-            del queue[i]
-            return f"released: {slug} left the GPU queue"
-    return f"{slug} had no GPU claim"
-
-
-def gpu_schedule(gpu: dict, now: datetime) -> list[tuple[dict, datetime]]:
-    """Each queued claim with its estimated start, earliest first, by running promote()'s own
-    choice forward from the holder's end: correctness claims go when the box frees, a timing claim
-    when it fits in the night. An estimate from the claimed minutes, not a promise."""
-    holder = gpu.get("holder")
-    t = max(now, claim_end(holder)) if holder else now
-    waiting = list(gpu.get("queue", []))
-    out = []
-    while waiting:
-        i = pick_next(waiting, t)
-        if i is None:  # only timing claims left, none fitting now: jump to the earliest night start
-            t = min(next_timing_start(t, int(e["minutes"])) for e in waiting)
-            continue
-        entry = waiting.pop(i)
-        out.append((entry, t))
-        t = t + timedelta(minutes=int(entry["minutes"]))
-    return out
-
-
-def gpu_lines(gpu: dict, now: datetime) -> list[str]:
-    holder = gpu.get("holder")
-    lines = []
-    if holder:
-        left = int((claim_end(holder) - now).total_seconds() // 60)
-        when = f"~{left} min left" if left >= 0 else f"OVERDUE by {-left} min"
-        lines.append(f"holder {holder['slug']}: {holder['kind']}, {holder['minutes']} min from {holder['since']} ({when})")
-    else:
-        lines.append("holder: none (free)")
-    for pos, (entry, start) in enumerate(gpu_schedule(gpu, now), start=1):
-        lines.append(f"queue {pos}. {entry['slug']}: {entry['kind']}, {entry['minutes']} min, from ~{start:%Y-%m-%d %H:%M}")
-    return lines
-
-
-def gpu_events(prev: dict | None, cur: dict | None) -> list[str]:
-    prev, cur = prev or empty_gpu(), cur or empty_gpu()
-    ph, ch = prev.get("holder"), cur.get("holder")
-    events = []
-    prev_queued = {e["slug"] for e in prev.get("queue", [])}
-    cur_queued = {e["slug"] for e in cur.get("queue", [])}
-    same_holder = ph and ch and ph["slug"] == ch["slug"] and ph.get("since") == ch.get("since")
-    if ph and not same_holder:
-        events.append(f"gpu-released {ph['slug']} ({ph['kind']})")
-    if ch and not same_holder:
-        how = "gpu-promoted" if ch["slug"] in prev_queued or ch.get("queued_at") else "gpu-claimed"
-        events.append(f"{how} {ch['slug']}: {ch['kind']}, {ch['minutes']} min")
-    for slug in sorted(cur_queued - prev_queued):
-        entry = next(e for e in cur["queue"] if e["slug"] == slug)
-        events.append(f"gpu-queued {slug}: {entry['kind']}, {entry['minutes']} min")
-    promoted = ch["slug"] if ch and not same_holder else None
-    for slug in sorted(prev_queued - cur_queued - {promoted}):
-        events.append(f"gpu-left-queue {slug}")
-    return events
-
-
-def gpu_standing(gpu: dict | None, now: datetime) -> list[str]:
-    holder = (gpu or {}).get("holder")
-    if holder and claim_end(holder) < now:
-        over = int((now - claim_end(holder)).total_seconds() // 60)
-        waiting = len((gpu or {}).get("queue", []))
-        return [f"gpu-overdue {holder['slug']}: {holder['kind']} claim of {holder['minutes']} min is {over} min over"
-                f"{f', {waiting} queued behind it' if waiting else ''}; ask it, or `fleet.py gpu release {holder['slug']}`"]
-    return []
 
 
 def diff_events(prev: dict | None, cur: dict) -> list[str]:
@@ -459,7 +585,7 @@ def diff_events(prev: dict | None, cur: dict) -> list[str]:
     return events
 
 
-def standing_items(cur: dict, ledger: dict, now: datetime | None = None) -> list[str]:
+def standing_items(cur: dict, ledger: dict, now: datetime | None = None, alive=None) -> list[str]:
     """What still needs someone right now, whether or not it changed."""
     items: list[str] = []
     for slug, tree in sorted(cur["worktrees"].items()):
@@ -469,7 +595,11 @@ def standing_items(cur: dict, ledger: dict, now: datetime | None = None) -> list
         if session and session.get("status") == "blocked":
             why = f" ({session['waiting_for']})" if session.get("waiting_for") else ""
             items.append(f"blocked {slug}: session '{session['name']}' waits on a prompt{why}; `claude attach {session.get('id') or session['name']}`")
-        if tree["status"] == "incomplete-standby" and not session:
+        paused_hold = (ledger.get("holds", {}).get(slug) or {}).get("paused")
+        if not session and paused_hold:  # before standby: a worker paused before its first change still resumes
+            items.append(f"paused {slug}: {paused_hold.get('reason', '')} (since {paused_hold.get('at', '?')}); "
+                         f"`fleet.py resume {slug}` when it may run again")
+        elif tree["status"] == "incomplete-standby" and not session:
             hold = ledger.get("holds", {}).get(slug)
             if slug in cur.get("ready_to_launch", []):
                 items.append(f"launch {slug}: hold cleared; fleet.py launch {slug}")
@@ -497,7 +627,8 @@ def standing_items(cur: dict, ledger: dict, now: datetime | None = None) -> list
     for num, pr in sorted(cur["prs"].items(), key=lambda kv: int(kv[0])):
         if not pr.get("worktree"):
             items.append(f"pr-without-worktree #{num} ({pr['branch']})")
-    items.extend(gpu_standing(ledger.get("gpu"), now or parse_time(cur["taken_at"])))
+    items.extend(baseline_rows(cur, cur.get("baseline_prs", {})))
+    items.extend(gpu_standing(ledger.get("gpu"), now or parse_time(cur["taken_at"]), alive))
     return items
 
 
@@ -600,9 +731,64 @@ def ledger_lock(fdir: Path, timeout: float = 30.0):
 
 def save_ledger(fdir: Path, ledger: dict) -> None:
     """Write the ledger, dropping a GPU state with no holder and no queue: a free box leaves no key."""
-    if ledger.get("gpu") == empty_gpu():
+    if "gpu" in ledger and is_empty(ledger["gpu"]):
         ledger.pop("gpu")
     save(fdir / "ledger.json", ledger)
+
+
+def process_start(pid: int) -> str | None:
+    """A token for the process's start time, "" when it runs but the time is unreadable, None when
+    no such process runs. The token pins `--pid` claims against pid reuse."""
+    if pid <= 0:
+        return None
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return "" if ctypes.get_last_error() == 5 else None  # access denied: it exists
+        try:
+            code = wintypes.DWORD()
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != 259:  # STILL_ACTIVE
+                return None
+            times = [wintypes.FILETIME() for _ in range(4)]
+            if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+                return ""
+            return str((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime)
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        pass
+    try:
+        os.kill(pid, 0)
+        return ""
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        return ""
+
+
+def process_alive(pid: int, start: str | None) -> bool:
+    """Alive and the same process: a recorded start token that no longer matches is a reused pid."""
+    now = process_start(pid)
+    if now is None:
+        return False
+    return not (start and now and now != start)
+
+
+def current_slug(cwd: str | None = None) -> str | None:
+    """The fleet slug of the worktree this command runs in, or None outside one."""
+    top = ws.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, check=False)
+    branch = ws.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=cwd, check=False)
+    if top.returncode != 0 or not top.stdout.strip():
+        return None
+    head = branch.stdout.strip() if branch.returncode == 0 else ""
+    return slug_of({"branch": None if head in ("", "HEAD") else head, "path": top.stdout.strip()})
 
 
 def claude_exe() -> str:
@@ -633,7 +819,100 @@ def builds_running(cdir: Path) -> int:
     return held
 
 
-PR_FIELDS = "number,title,url,isDraft,headRefName,headRefOid,mergeable,statusCheckRollup"
+PR_FIELDS = "number,title,url,isDraft,headRefName,headRefOid,mergeable,statusCheckRollup,changedFiles"
+ROLLUP_KEEP = ("__typename", "name", "workflowName", "status", "conclusion", "startedAt", "detailsUrl")
+
+
+def gh_call(args: list[str]) -> object:
+    """`gh <args>` -> parsed JSON, or the text when it is not JSON (a job log). Raises on failure."""
+    result = ws.run(["gh", *args], check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"gh {' '.join(args[:2])} failed: {result.stderr.strip()[:200]}")
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        return result.stdout
+
+
+def coderabbit_comments(repo: str, number: int) -> list[dict]:
+    """The PR's first 100 issue comments: CodeRabbit's summary is among its first."""
+    data = gh_call(["api", f"repos/{repo}/issues/{number}/comments?per_page=100"])
+    return data if isinstance(data, list) else []
+
+
+def nightly_issues(repo: str) -> list[dict]:
+    data = gh_call(["issue", "list", "--repo", repo, "--state", "open", "--label", ci.NIGHTLY_LABEL, "--limit", "100",
+                    "--json", "number,title,body"])
+    return data if isinstance(data, list) else []
+
+
+def gather_ci_failures(fdir: Path, repo: str, prs: dict, runs: list[dict], deep: bool,
+                       runs_known: bool = True) -> tuple[list[dict], list[str]]:
+    """Every current failed job (open PRs, and master's red runs of the last 24 h) with what its log
+    says. Logs are parsed once and cached in ci_logs.json; only a deep gather (the orchestrator's
+    status) fetches new ones, at most ci.NEW_LOGS_PER_GATHER per call."""
+    cache = load(fdir / "ci_logs.json", {})
+    before_load = len(cache)
+    errors, current = [], []
+    for num, pr in prs.items():
+        for item in pr.get("rollup", []):
+            ref = ci.job_ref(item.get("detailsUrl"))
+            if ref and (item.get("conclusion") or "").upper() in FAILED_CONCLUSIONS - {"CANCELLED"}:
+                current.append({"source": f"#{num}", "run": ref[0], "job": ref[1],
+                                "check": ci.check_key(item.get("workflowName"), item.get("name"))})
+    since = datetime.now(timezone.utc) - ci.CROSS_PR_WINDOW
+    for run in runs:
+        if ci.is_red(run) and run["event"] in ("push", "schedule") and ci.parse_ts(run["created_at"]) >= since:
+            jobs = cache.get(f"run:{run['id']}")
+            if jobs is None and deep:
+                try:
+                    listed = (gh_call(["api", f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100"]) or {}).get("jobs", [])
+                    jobs = cache[f"run:{run['id']}"] = [{"id": j["id"], "name": j["name"]} for j in listed if j.get("conclusion") in ci.RED_CONCLUSIONS]
+                except RuntimeError as err:
+                    errors.append(str(err))
+            for j in jobs or []:
+                current.append({"source": "master", "run": run["id"], "job": j["id"], "check": ci.check_key(run["name"], j["name"])})
+    fetched = attempts = 0
+    for job in current:
+        key = str(job["job"])
+        if key not in cache and deep and attempts < ci.NEW_LOGS_PER_GATHER:
+            attempts += 1  # a failed download counts too: the limit bounds requests, not successes
+            try:
+                text = gh_call(["api", f"repos/{repo}/actions/jobs/{job['job']}/logs"])
+                cache[key] = ci.parse_job_log(text if isinstance(text, str) else json.dumps(text))
+                fetched += 1
+            except RuntimeError as err:
+                errors.append(str(err))  # left uncached: a later gather retries it
+        job.update(cache.get(key) or {"pending_log": True})
+    if deep:  # only the orchestrator's gather writes the shared cache, and only when it changed
+        before = len(cache)
+        listed_runs = {f"run:{r['id']}" for r in runs}
+        live_jobs = {str(j["job"]) for j in current}
+        cached_master_jobs = {str(j["id"]) for k, v in cache.items() if k.startswith("run:") for j in v}
+
+        def keep(key: str) -> bool:
+            """Judged only against a master listing that succeeded (a failed one is no evidence a
+            run or its jobs are gone): a run's job list while the listing still has the run, a
+            parsed log while its job is a current failure, the only time anything reads it."""
+            if key.startswith("run:"):
+                return key in listed_runs or not runs_known
+            return key in live_jobs or (not runs_known and key in cached_master_jobs)
+
+        added = len(cache) - before_load
+        cache = {k: v for k, v in cache.items() if keep(k)}
+        if added or len(cache) != before:
+            save(fdir / "ci_logs.json", cache)
+    return current, errors
+
+
+def ci_history(fdir: Path, refresh: bool, repo: str | None = None) -> dict:
+    """Job-duration samples (ci_history.json), refreshed when a day old and `refresh` allows it."""
+    history = load(fdir / "ci_history.json", {})
+    stamp = ci.parse_ts(history.get("taken_at"))
+    if refresh and repo and (not stamp or datetime.now(timezone.utc) - stamp > ci.HISTORY_MAX_AGE):
+        history = ci.gather_history(gh_call, repo)
+        save(fdir / "ci_history.json", history)
+    return history
 THREADS_QUERY = (
     "query($o:String!,$r:String!,$n:Int!,$endCursor:String){repository(owner:$o,name:$r){pullRequest(number:$n)"
     "{reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}"
@@ -681,13 +960,16 @@ def lock_status(cdir: Path) -> tuple[dict | None, str | None]:
     return {"slots": as_list(data.get("slots")), "queue": as_list(data.get("queue"))}, None
 
 
-def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None) -> dict:
-    """The expensive half: git per worktree and GitHub. `status --max-age` reuses it."""
+def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None, deep: bool = False) -> dict:
+    """The expensive half: git per worktree and GitHub. `status --max-age` reuses it. `deep` (the
+    orchestrator's status) may also fetch new failed-job logs and the daily CI history."""
+    sampled_from = datetime.now().astimezone().isoformat()  # before any worktree is read: the conservative view time
     trees = ws.list_worktrees(base)
     for tree in trees:
         ws.classify(tree, base, repo)
 
-    snap: dict = {"taken_at": now_iso(), "base": base, "worktrees": {}, "prs": {}, "closed_prs": {}, "errors": []}
+    snap: dict = {"taken_at": now_iso(), "sampled_from": sampled_from, "base": base, "worktrees": {}, "prs": {},
+                  "closed_prs": {}, "errors": []}
     branch_to_slug = {}
     for tree in trees:
         record = {k: getattr(tree, k) for k in ("path", "branch", "kind", "status", "landed", "open_pr", "has_handover")}
@@ -710,13 +992,41 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None) -> dict
             "checks": summarize_checks(pr.get("statusCheckRollup") or []),
             "threads": unresolved_threads(repo, pr["number"]),
             "worktree": branch_to_slug.get(pr["headRefName"]),
+            "files": pr.get("changedFiles"),
+            "rollup": [{k: item.get(k) for k in ROLLUP_KEEP} for item in pr.get("statusCheckRollup") or []],
         }
+        try:
+            entry["coderabbit"] = ci.coderabbit_state(coderabbit_comments(repo, pr["number"]))
+        except RuntimeError as err:
+            entry["coderabbit"] = {"state": "unknown", "reset": None, "updated_at": None}
+            snap["errors"].append(f"CodeRabbit comments of #{pr['number']}: {err}")
         entry["gate"], entry["gate_missing"] = gate_status(entry)
         snap["prs"][str(pr["number"])] = entry
 
     if prev:
         for num in prev.get("prs", {}).keys() - snap["prs"].keys():
             snap["closed_prs"][num] = pr_state(repo, int(num))
+
+    label_baselines(snap)
+    snap["baseline_prs"] = {}
+    orphans = [slug for slug, r in snap["worktrees"].items()
+               if r["kind"] == "detached" and slug.endswith("-before") and not r.get("baseline_for")]
+    if orphans:  # the parent's worktree is gone: find its PR by the issue numbers in its branch
+        recent = run_json(["gh", "pr", "list", "--repo", repo, "--state", "all", "--limit", "200",
+                           "--json", "number,headRefName,state"]) or []
+        for slug in orphans:
+            want = issue_numbers(slug)
+            if not want:  # `[-0:] == []` would match the first numberless branch: an unrelated PR
+                continue
+            hits = [pr for pr in recent if issue_numbers(pr["headRefName"])[-len(want):] == want]
+            branches = sorted({pr["headRefName"] for pr in hits})
+            if len(branches) > 1:  # two parents claim these numbers: never guess which one merged
+                snap["baseline_prs"][slug] = {"state": "AMBIGUOUS", "number": None,
+                                              "candidates": sorted(f"#{pr['number']} {pr['headRefName']} ({pr['state']})" for pr in hits)}
+            elif hits:  # one branch; of its PRs a merged one decides, else the newest
+                hit = next((pr for pr in hits if pr["state"] == "MERGED"), max(hits, key=lambda pr: pr["number"]))
+                snap["baseline_prs"][slug] = {"number": hit["number"], "state": hit["state"]}
+                snap["worktrees"][slug]["baseline_for"] = hit["headRefName"].removeprefix("feature/")
 
     merged: set[int] = set()
     for slug, hold in ledger.get("holds", {}).items():
@@ -727,6 +1037,26 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None) -> dict
         slug for slug, hold in ledger.get("holds", {}).items()
         if hold_cleared(hold, merged) and snap["worktrees"].get(slug, {}).get("status") == "incomplete-standby"
     )
+
+    runs_known = True
+    try:
+        snap["master_runs"] = ci.master_runs(gh_call, repo)
+    except RuntimeError as err:
+        snap["master_runs"], runs_known = [], False
+        snap["errors"].append(f"master runs unknown: {err}")
+    try:
+        snap["nightly_issues"] = nightly_issues(repo)
+    except RuntimeError as err:
+        snap["nightly_issues"] = None
+        snap["errors"].append(f"open {ci.NIGHTLY_LABEL} issues unknown: {err}")
+    fdir = fleet_dir(base)
+    snap["ci_failures"], ci_errors = gather_ci_failures(fdir, repo, snap["prs"], snap["master_runs"], deep, runs_known)
+    snap["errors"] += ci_errors
+    if deep:
+        try:
+            ci_history(fdir, refresh=True, repo=repo)
+        except RuntimeError as err:
+            snap["errors"].append(f"CI history refresh failed: {err}")
 
     since = (prev or {}).get("taken_at")
     snap["new_issues"] = []
@@ -751,12 +1081,19 @@ def attach_local(snap: dict, base: str, ledger: dict, prev: dict | None, live: l
         kept = by_cwd.get(key)
         if kept is None or rank.get(session_status(s), 3) < rank.get(session_status(kept), 3):
             by_cwd[key] = s
+    label_baselines(snap)
     paths = set()
     for slug, record in snap["worktrees"].items():
         paths.add(norm(record["path"]))
         record["session"] = session_record(by_cwd.get(norm(record["path"])))
         record["quiet_ticks"] = next_quiet_ticks((prev or {}).get("worktrees", {}).get(slug), record)
         record["session_state"] = session_label(record, ledger.get("holds", {}), slug)
+        launch = ledger.get("launches", {}).get(slug) or {}
+        matches = launch_matches(launch, record.get("session"))
+        record["model"], record["effort"] = (launch.get("model"), launch.get("effort")) if matches else (None, None)
+        msg = ledger.get("messages", {}).get(slug)
+        record["message"] = message_evidence({**msg, "slug": slug} if msg else None, record, ledger.get("gpu"), local_now(),
+                                             snap.get("sampled_from") or "1970-01-01T00:00:00+00:00")
     snap["holds"] = ledger.get("holds", {})
     snap["gpu"] = ledger.get("gpu") or empty_gpu()
     cdir = common_dir(base)
@@ -775,15 +1112,65 @@ def gather(base: str, repo: str, ledger: dict, prev: dict | None) -> dict:
 
 # --- subcommands ----------------------------------------------------------------------------
 
-def status_payload(prev: dict | None, cur: dict, ledger: dict, now: datetime) -> dict:
+def ci_report(cur: dict, ledger: dict, med: dict[str, float], now: datetime) -> dict:
+    """#1892 A and D from a snapshot: per-PR in-flight CI, then the rows that span PRs."""
+    tz = now.tzinfo
+    prs = {num: ci.pr_ci(pr.get("rollup") or [], med, now) for num, pr in cur.get("prs", {}).items()}
+    lines = [line for num, c in sorted(prs.items(), key=lambda kv: int(kv[0])) if (line := ci.ci_line(num, c, tz))]
+    failures = cur.get("ci_failures", [])
+    by_source: dict[str, list[str]] = {}
+    for f in failures:
+        by_source.setdefault(f["source"], []).extend(ci.signatures(f))
+    runs = cur.get("master_runs", [])
+    nightly = ci.nightly_rows(runs)
+    rows = ci.cross_pr_rows(by_source) + ci.master_red_rows(runs, {n["workflow"] for n in nightly})
+    issues = cur.get("nightly_issues")
+    for n in nightly:
+        first = n["first_red"] or n["latest"]
+        tracked = ci.tracking_issue(n, issues or [])
+        tail = (f"#{tracked['number']} tracks it" if tracked else
+                "`fleet.py ci nightly --file` files a scored issue" if issues is not None else
+                "the open nightly issues are unknown this tick: `ci nightly --file` checks again before filing")
+        rows.append(f"nightly-red {n['workflow']}: red on {' and '.join(n['days'])}, first red run {first['id']} "
+                    f"on {first['head_sha'][:9]}; {tail}")
+    rows += ci.nightly_green_rows(runs, issues or [])
+    logged = ledger.get("ci_reruns", {})
+    for f in failures:
+        if f.get("infra") and f["source"] != "master" and str(f["run"]) not in logged:
+            rows.append(f"ci-infra {f['source']} {f['check']}: infrastructure ({f['infra']}); `fleet.py ci rerun-infra --apply` re-runs it once")
+    pending = sum(1 for f in failures if f.get("pending_log"))
+    if not med:
+        lines.append("no CI history yet: finish estimates unknown until a saving `fleet.py status` (or `ci history`) records it")
+    if pending:
+        lines.append(f"{pending} failed job log(s) not read yet; the orchestrator's next status reads them")
+    return {"prs": prs, "lines": lines, "rows": rows}
+
+
+def coderabbit_report(cur: dict, now: datetime, posts: dict[str, str] | None = None) -> dict:
+    """`posts`: the ledger's coderabbit_posts (PR -> when `fleet.py coderabbit posted` recorded a
+    trigger), so slots stay 45 min apart across ticks and a triggered PR is not due again."""
+    states = {num: pr.get("coderabbit") or {} for num, pr in cur.get("prs", {}).items()}
+    open_posts = {n: t for n, t in (posts or {}).items() if n in cur.get("prs", {})}
+    plan = ci.slot_plan(cur.get("prs", {}), states, ci.repo_reset(states), now, open_posts)
+    plan["lines"] = ci.coderabbit_lines(plan, now, now.tzinfo)
+    plan["rows"] = ci.coderabbit_due_rows(plan, now)
+    return plan
+
+
+def status_payload(prev: dict | None, cur: dict, ledger: dict, now: datetime, alive=None, med: dict | None = None) -> dict:
     """What `status --json` prints. Pure: test_fleet.py pins its keys."""
+    ci_part = ci_report(cur, ledger, med or {}, now)
+    rabbit = coderabbit_report(cur, now, ledger.get("coderabbit_posts"))
     return {
         "version": STATUS_JSON_VERSION,
         "now": now.isoformat(),
         "previous": (prev or {}).get("taken_at"),
         "events": diff_events(prev, cur),
-        "standing": standing_items(cur, ledger, now),
+        "standing": standing_items(cur, ledger, now, alive) + ci_part["rows"] + rabbit["rows"],
         "sessions": session_lines(cur),
+        "capacity": capacity(cur),
+        "ci": ci_part,
+        "coderabbit": rabbit,
         "gpu": gpu_lines(cur.get("gpu") or empty_gpu(), now),
         "gpu_next": [{**entry, "start": start.isoformat()} for entry, start in gpu_schedule(cur.get("gpu") or empty_gpu(), now)],
         "snapshot": cur,
@@ -792,13 +1179,17 @@ def status_payload(prev: dict | None, cur: dict, ledger: dict, now: datetime) ->
 
 def format_status(payload: dict) -> str:
     """The text the orchestrator reads. The header, EVENTS and STANDING are unchanged from before
-    SESSIONS and GPU were added after them: a reader of the old output still finds its rows."""
+    SESSIONS, GPU and later sections were added after them: a reader of the old output still
+    finds its rows. New sections go at the end."""
     cur = payload["snapshot"]
     out = [f"fleet @ {cur['taken_at']}  (previous: {payload['previous'] or 'none'})  builds running: {cur['builds_running']}"]
     for title, rows, empty in (("EVENTS", payload["events"], "EVENTS: none (NO CHANGE)"),
                                ("STANDING", payload["standing"], "STANDING: none"),
                                ("SESSIONS", payload["sessions"], "SESSIONS: none"),
-                               ("GPU", payload["gpu"], "GPU: none")):
+                               ("GPU", payload["gpu"], "GPU: none"),
+                               ("CAPACITY", [capacity_line(payload["capacity"])] if "capacity" in payload else [], "CAPACITY: none"),
+                               ("CI", (payload.get("ci") or {}).get("lines", []), "CI: nothing running"),
+                               ("CODERABBIT", (payload.get("coderabbit") or {}).get("lines", []), "CODERABBIT: none")):
         out.append(f"{title}:" if rows else empty)
         out.extend(f"  {line}" for line in rows)
     return "\n".join(out)
@@ -835,36 +1226,146 @@ def local_worktrees(base: str) -> dict:
     return snap
 
 
-def cmd_status(args, base: str, repo: str) -> int:
-    fdir = fleet_dir(base)
-    now = local_now()
-    with ledger_lock(fdir):
-        ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+def load_ledger(fdir: Path) -> dict:
+    return load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+
+
+def ledger_for_status(fdir: Path, now: datetime, no_save: bool) -> tuple[dict, list[str]]:
+    """The ledger a status call shows. A queued claim waiting for a free box or for 23:00 is
+    promoted here, not only by a release, but only by a saving call. `--no-save` (the olo-fleet
+    mod's refresh, every session every 3 min) promotes a copy for display and never takes the
+    ledger lock or writes the file (#1890): the mod never acts, and a busy lock cannot fail it."""
+    if no_save:
+        ledger = load_ledger(fdir)  # save() replaces the file atomically, so an unlocked read is whole
         gpu = ledger.setdefault("gpu", empty_gpu())
-        # A queued claim waiting for a free box or for 23:00 is promoted here, not only by a release.
-        if promote(gpu, now):
+        notes = expire(gpu, now, process_alive)
+        promote(gpu, now)
+        return ledger, notes
+    with ledger_lock(fdir):
+        ledger = load_ledger(fdir)
+        gpu = ledger.setdefault("gpu", empty_gpu())
+        before = json.dumps(ledger, sort_keys=True)
+        notes = expire(gpu, now, process_alive)
+        promote(gpu, now)
+        if json.dumps(ledger, sort_keys=True) != before:
             save_ledger(fdir, ledger)
-    prev = load(fdir / "snapshot.json", {}) or None
-    cached = cached_view(fdir, args.max_age)
-    if cached:
-        cur = attach_local(cached, base, ledger, prev, sessions())
-    else:
+    return ledger, notes
+
+
+VIEW_LOCK_WAIT = 180.0  # seconds the orchestrator's call waits for a running refresh before gathering anyway
+
+
+@contextmanager
+def view_refresh_lock(fdir: Path, wait: float = 0.0):
+    """Yields True when this caller may gather the view, False when another refresh holds it.
+    Non-blocking by default: when the shared view expires, every session's mod refresh arrives
+    within the same minute, and before this lock each of them ran the full git + GitHub gather
+    (#1890). `wait` > 0 polls for it that long first (the orchestrator's serialized path)."""
+    deadline = time.monotonic() + wait
+    with open(fdir / "view.lock", "a+b") as handle:
+        won = _try_lock(handle)
+        while not won and time.monotonic() < deadline:
+            time.sleep(0.25)
+            won = _try_lock(handle)
         try:
-            remote = gather_remote(base, repo, ledger, prev)
+            yield won
+        finally:
+            if won:
+                _unlock(handle)
+
+
+def gather_view(fdir: Path, base: str, repo: str, ledger: dict, prev: dict | None, max_age: int | None,
+                deep: bool = False) -> dict:
+    """The git/GitHub half of a status: a fresh-enough cached view, or one gather at a time.
+
+    - `--max-age` (the mod and the report commands): a cached view at most that old is reused.
+      Past it, the caller that wins view.lock checks the cache again (a refresh may just have
+      finished), then gathers and caches. A loser never gathers: it serves the stale view, or with
+      none yet a git-only view, and says so.
+    - no `--max-age` (the orchestrator): waits for a running refresh (VIEW_LOCK_WAIT), then
+      gathers; a failure raises: a failing fleet.py is never a quiet tick. `deep` also fetches new
+      failed-job logs and the daily CI history; `status --no-save` never asks for it.
+    """
+    cached = cached_view(fdir, max_age)
+    if cached:
+        return cached
+    if not max_age:
+        with view_refresh_lock(fdir, VIEW_LOCK_WAIT) as won:
+            if not won:  # a failing fleet.py is never a quiet tick: the orchestrator says so and retries
+                raise RuntimeError(f"view.lock held for over {VIEW_LOCK_WAIT:.0f} s by another refresh; not gathering beside it")
+            remote = gather_remote(base, repo, ledger, prev, deep=deep)
+            save(fdir / "view.json", remote)
+            return remote
+    with view_refresh_lock(fdir) as won:
+        if not won:
+            stale = load_view(fdir)
+            if stale.get("worktrees"):
+                stale.setdefault("errors", []).append(
+                    f"refresh already running elsewhere; showing the view from {stale.get('taken_at')}")
+                return stale
+            local = local_worktrees(base)
+            local["errors"] = ["refresh already running elsewhere and no view yet; showing worktrees from git only, no PRs"]
+            return local
+        again = cached_view(fdir, max_age)
+        if again:
+            return again
+        try:
+            remote = gather_remote(base, repo, ledger, prev, deep=False)
         except Exception as err:  # noqa: BLE001  (gh offline or unauthenticated, a git failure)
-            if not args.max_age:
-                raise  # the orchestrator's call: a failing fleet.py is never a quiet tick
             stale = load_view(fdir)
             remote = stale if stale.get("worktrees") else local_worktrees(base)
             note = f"the view from {stale['taken_at']}" if stale.get("worktrees") else "worktrees from git only, no PRs"
             remote["errors"] = [f"git/GitHub half failed ({str(err).strip()[:200]}); showing {note}"]
-            cur = attach_local(remote, base, ledger, prev, sessions())
-        else:
-            cur = attach_local(remote, base, ledger, prev, sessions())
-            save(fdir / "view.json", cur)
-    payload = status_payload(prev, cur, ledger, now)
+            return remote
+        save(fdir / "view.json", remote)
+        return remote
+
+
+def session_id_updates(cur: dict, ledger: dict) -> dict[str, tuple[dict, str]]:
+    """slug -> (the launch record as status read it, the full id of the background session running
+    in its worktree), where the ledger records another (or only a short) id. A saving status writes
+    these, so `resume` and `pause` start from the session that actually runs."""
+    updates = {}
+    for slug, tree in cur["worktrees"].items():
+        session = tree.get("session") or {}
+        uuid = session.get("uuid")
+        if session.get("kind") != "background" or not uuid or slug not in ledger.get("launches", {}):
+            continue
+        if ledger["launches"][slug].get("session_uuid") != uuid:
+            updates[slug] = (dict(ledger["launches"][slug]), uuid)
+    return updates
+
+
+def record_session_ids(fdir: Path, updates: dict[str, tuple[dict, str]]) -> None:
+    """Compare and swap: a launch that changed since status read it (a `resume` recorded a newer
+    session meanwhile) is left alone, so a stale observation never overwrites a newer id."""
+    if not updates:
+        return
+    with ledger_lock(fdir):
+        ledger = load_ledger(fdir)
+        changed = False
+        for slug, (expected, uuid) in updates.items():
+            launch = ledger.get("launches", {}).get(slug)
+            if launch is None or launch != expected:
+                continue
+            record_session(launch, uuid)  # keeps model/effort only for the session launch started
+            changed = True
+        if changed:
+            save_ledger(fdir, ledger)
+
+
+def cmd_status(args, base: str, repo: str) -> int:
+    fdir = fleet_dir(base)
+    now = local_now()
+    ledger, expired = ledger_for_status(fdir, now, args.no_save)
+    prev = load(fdir / "snapshot.json", {}) or None
+    remote = gather_view(fdir, base, repo, ledger, prev, args.max_age, deep=not args.max_age and not args.no_save)
+    cur = attach_local(remote, base, ledger, prev, sessions())
+    payload = status_payload(prev, cur, ledger, now, process_alive, ci.medians(ci_history(fdir, False).get("samples", {})))
+    payload["events"] += expired  # why a claim ended: a crashed --pid run is not a normal release
     if not args.no_save:
         save(fdir / "snapshot.json", cur)
+        record_session_ids(fdir, session_id_updates(cur, ledger))
     print(json.dumps(payload, indent=2) if args.json else format_status(payload))
     for err in cur.get("errors", []):
         print(f"warning: {err}", file=sys.stderr)
@@ -954,25 +1455,574 @@ def cmd_launch(args, base: str, repo: str) -> int:
         print(f"launch failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
         return 1
 
-    state = "?"
+    state, uuid = "?", None
     deadline = time.monotonic() + LAUNCH_SETTLE_SECONDS
     while time.monotonic() < deadline:
         time.sleep(5)
-        mine = [s for s in sessions() if (s.get("id") or "").startswith(session_id) or s.get("name") == slug]
+        mine = [s for s in sessions() if ((s.get("id") or s.get("sessionId") or "").startswith(session_id)
+                                          and norm(s.get("cwd", "")) == norm(tree.path))]
         state = session_status(mine[0]) if mine else "not listed"
-        if state in ("blocked", "busy"):
+        uuid = uuid or (mine[0].get("sessionId") if mine else None)
+        if state in ("blocked", "busy") and uuid:
             break
+    uuid = uuid or find_session_uuid(session_id, tree.path, CLAUDE_PROJECTS)
     with ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
         ledger.setdefault("launches", {})[slug] = {
             "session_id": session_id, "launched_at": now_iso(), "model": model, "effort": effort,
         }
+        if uuid:
+            ledger["launches"][slug]["session_uuid"] = uuid
         ledger.get("holds", {}).pop(slug, None)
         save(fdir / "ledger.json", ledger)
-    print(f"session {session_id} state after launch: {state}")
+    print(f"session {session_id} state after launch: {state}; full id {uuid or 'NOT FOUND: `fleet.py resume` will look it up again'}")
     if state == "blocked":
         print(f"BLOCKED at startup: a dialog waits for a person. `claude attach {session_id}` to answer it.")
         return 2
+    return 0
+
+
+CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
+RESUME_SETTLE_SECONDS = 60
+RESUMED_AS_NEW_ID = 5
+FULL_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")  # `resume` exit code: it runs, but under another id (the ledger now has it)
+
+
+def worktree_for(base: str, slug: str) -> ws.Worktree | None:
+    return next((t for t in ws.list_worktrees(base) if slug_of({"branch": t.branch, "path": t.path}) == slug), None)
+
+
+def quick_activity(path: str) -> str:
+    """activity_marker for one worktree without the GitHub half of classify()."""
+    tree = ws.Worktree(path=path, head=ws.run(["git", "-C", path, "rev-parse", "HEAD"]).stdout.strip(), branch=None)
+    porcelain = ws.run(["git", "-C", path, "status", "--porcelain", "--untracked-files=all"]).stdout
+    for line in porcelain.splitlines():
+        name = line[3:].strip().strip('"').split(" -> ")[-1]
+        if not any(pat.search(name) for pat in ws.DISPOSABLE):
+            tree.wip_files.append(line)
+    return activity_marker(tree)
+
+
+def cmd_note(args, base: str, repo: str) -> int:
+    """Record the message the orchestrator just sent a worker, with the worktree's activity now,
+    so `status` can say whether anything happened since. It sends nothing."""
+    tree = worktree_for(base, args.slug)
+    if not tree:
+        print(f"refused: no worktree for {args.slug}", file=sys.stderr)
+        return 1
+    fdir = fleet_dir(base)
+    with ledger_lock(fdir):
+        ledger = load_ledger(fdir)
+        activity = quick_activity(tree.path)
+        # Stamped AFTER its own sample, at full precision: a view must have started reading the
+        # worktree strictly after this to count as evidence (see message_evidence).
+        ledger.setdefault("messages", {})[args.slug] = {"text": args.text, "activity": activity,
+                                                        "sent_at": datetime.now().astimezone().isoformat()}
+        save_ledger(fdir, ledger)
+    print(f"noted the message to {args.slug}; `status` reports what changes after it")
+    return 0
+
+
+def git_last_commit(path: str) -> str:
+    out = ws.run(["git", "-C", path, "log", "-1", "--format=%h %s"], check=False)
+    return out.stdout.strip() if out.returncode == 0 else "?"
+
+
+def pause_targets(base: str, live: list[dict], slugs: list[str] | None) -> tuple[list[tuple[str, ws.Worktree, dict]], list[str]]:
+    """(slug, worktree, background session) to stop, and the sessions that cannot be: an
+    interactive window is the user's to close."""
+    by_cwd: dict[str, list[dict]] = {}
+    for s in live:  # several sessions can share a cwd: keep them all
+        by_cwd.setdefault(norm(s.get("cwd", "")), []).append(s)
+    stop, skipped = [], []
+    for tree in ws.list_worktrees(base):
+        slug = slug_of({"branch": tree.branch, "path": tree.path})
+        if not (tree.branch or "").startswith("feature/") or (slugs is not None and slug not in slugs):
+            continue
+        here = by_cwd.get(norm(tree.path), [])
+        if not here and slugs is not None:
+            skipped.append(f"{slug}: no live session")
+        for session in here:
+            if session.get("kind") == "background":
+                stop.append((slug, tree, session))
+            else:
+                skipped.append(f"{slug}: interactive session '{session.get('name')}': ask the user to stop it")
+    return stop, skipped
+
+
+def cmd_pause(args, base: str, repo: str) -> int:
+    """Stop background workers (the 5-hour usage limit) and hold each with what resume needs."""
+    if not args.all and not args.slug:
+        print("refused: name a slug or pass --all", file=sys.stderr)
+        return 1
+    handoff = Path(args.handoff_file).read_text(encoding="utf-8").strip() if args.handoff_file else ""
+    stop, skipped = pause_targets(base, sessions(), None if args.all else [args.slug])
+    fdir = fleet_dir(base)
+    now = local_now().isoformat()
+    failed = 0
+    for slug, tree, session in stop:
+        uuid = session.get("sessionId")
+        with ledger_lock(fdir):
+            ledger = load_ledger(fdir)
+            ledger.setdefault("holds", {})[slug] = {
+                "after_prs": [], "note": f"paused: {args.reason}", "since": now,
+                "paused": {"reason": args.reason, "kind": args.kind, "at": now, "session_uuid": uuid,
+                           "session_id": session.get("id") or (uuid or "")[:8],
+                           "last_commit": git_last_commit(tree.path), "handoff": handoff},
+            }
+            if uuid:
+                record_session(ledger.setdefault("launches", {}).setdefault(slug, {}), uuid)
+            save_ledger(fdir, ledger)
+        result = subprocess.run([claude_exe(), "stop", session.get("id") or uuid], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace")
+        if result.returncode != 0:
+            failed += 1
+            print(f"{slug}: held, but `claude stop` failed (exit {result.returncode}): {result.stderr.strip()[:200]}",
+                  file=sys.stderr)
+        else:
+            print(f"paused {slug}: stopped {session.get('id')} (full id {uuid}), last commit {git_last_commit(tree.path)}")
+    for line in skipped:
+        print(f"not paused {line}")
+    return 1 if failed else 0
+
+
+def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handover: str | None,
+                projects_root: Path, session: str | None = None) -> dict:
+    """What `resume` will do, decided without side effects: the full UUID to resume (never a
+    short id), the running background session to stop first (resuming a running session made a
+    copy), and the model and effort to pass. Raises ValueError when it cannot be done safely."""
+    launch = ledger.get("launches", {}).get(slug) or {}
+    paused = (ledger.get("holds", {}).get(slug) or {}).get("paused") or {}
+    here = [s for s in live if norm(s.get("cwd", "")) == norm(worktree)]
+    interactive = [s for s in here if s.get("kind") != "background"]
+    if interactive:
+        raise ValueError(f"an interactive session runs in {worktree} ('{interactive[0].get('name')}'): the user's window")
+    running = here[0] if here else None
+    short = launch.get("session_id") or paused.get("session_id")
+    uuid = launch.get("session_uuid") or paused.get("session_uuid")
+    note = None
+    if running and running.get("sessionId"):
+        # The session running in the worktree IS the conversation, whatever the ledger says: on
+        # 2026-11-30 the ledger still held abad362d while its resume, 46c67165, ran there, and
+        # resuming the ledger's id would have stopped the live one and revived the old one.
+        if uuid and uuid != running["sessionId"] or short and not running["sessionId"].startswith(short):
+            note = f"the ledger had {uuid or short}; resuming the session that runs there"
+        uuid = running["sessionId"]
+    if session and not FULL_UUID.fullmatch(session):
+        raise ValueError(f"--session {session} is not a full session UUID; a short id resumes as a copy without "
+                         "the saved model, effort and permission mode")
+    if session:  # the user named the full id: it wins over the ledger, never over a running session
+        if running and running.get("sessionId") and running["sessionId"] != session:
+            raise ValueError(f"--session {session} is not the session running in {worktree} ({running['sessionId']})")
+        uuid = session
+    if not uuid and short:
+        uuid = find_session_uuid(short, worktree, projects_root)
+    if not uuid:
+        raise ValueError(f"no full session id for {slug} (ledger short id {short or 'none'}); "
+                         "find `<uuid>.jsonl` under ~/.claude/projects/<worktree>/ and pass --session")
+    model, effort = launch.get("model"), launch.get("effort")
+    if not (model and effort) and handover:
+        model, effort = parse_model_effort(handover) or (model, effort)
+    if not (model and effort):
+        raise ValueError(f"no model/effort for {slug} in the ledger or HANDOVER.md")
+    stop = running.get("id") or running.get("sessionId") if running else None
+    plan = {"uuid": uuid, "stop": stop, "model": model, "effort": effort}
+    if note:
+        plan["note"] = note
+    return plan
+
+
+def resume_one(base: str, slug: str, args) -> int:
+    tree = worktree_for(base, slug)
+    if not tree:
+        print(f"refused: no worktree for {slug}", file=sys.stderr)
+        return 1
+    fdir = fleet_dir(base)
+    handover = Path(tree.path) / "HANDOVER.md"
+    try:
+        plan = resume_plan(slug, load_ledger(fdir), sessions(), tree.path,
+                           handover.read_text(encoding="utf-8") if handover.is_file() else None, CLAUDE_PROJECTS,
+                           getattr(args, "session", None))
+    except ValueError as err:
+        print(f"refused {slug}: {err}", file=sys.stderr)
+        return 1
+    prompt = args.prompt or (Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file else None)
+    cmd = [claude_exe(), "--bg", "--resume", plan["uuid"], "-n", slug, "--model", plan["model"], "--effort", plan["effort"],
+           "--permission-mode", "auto"] + ([prompt] if prompt else [])
+    stopping = f"; stopping running session {plan['stop']} first" if plan["stop"] else ""
+    print(f"resume {slug}: {plan['uuid']} ({plan['model']}, {plan['effort']}), cwd {tree.path}{stopping}")
+    if plan.get("note"):
+        print(f"NOTE: {plan['note']}")
+    if args.dry_run:
+        print("dry run: would run claude", " ".join(cmd[1:12]), "<prompt>" if prompt else "")
+        return 0
+    if plan["stop"]:
+        stopped = subprocess.run([claude_exe(), "stop", plan["stop"]], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace")
+        deadline = time.monotonic() + 60
+        still = True
+        while time.monotonic() < deadline:
+            still = any(norm(s.get("cwd", "")) == norm(tree.path) for s in sessions())
+            if not still:
+                break
+            time.sleep(2)
+        if still or stopped.returncode != 0:  # resuming a session that may still run makes a copy: keep the hold
+            print(f"refused {slug}: session {plan['stop']} did not stop (claude stop exit {stopped.returncode}: "
+                  f"{stopped.stderr.strip()[:160]}); nothing was resumed and the hold stays", file=sys.stderr)
+            return 1
+    result = subprocess.run(cmd, cwd=tree.path, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    print(result.stdout.strip())
+    short = parse_launch_id(result.stdout)
+    if result.returncode != 0 or not short:
+        print(f"resume failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
+        return 1
+    new_uuid = None
+    deadline = time.monotonic() + RESUME_SETTLE_SECONDS
+    while time.monotonic() < deadline and not new_uuid:
+        time.sleep(3)
+        new_uuid = next((s.get("sessionId") for s in sessions() if (s.get("id") or "").startswith(short)), None)
+    new_uuid = new_uuid or find_session_uuid(short, tree.path, CLAUDE_PROJECTS)
+    with ledger_lock(fdir):
+        ledger = load_ledger(fdir)
+        launch = ledger.setdefault("launches", {}).setdefault(slug, {})
+        launch.update(session_id=short, model=plan["model"], effort=plan["effort"], resumed_at=now_iso())
+        if new_uuid:
+            launch["session_uuid"] = new_uuid
+        elif not plan["uuid"].startswith(short):
+            launch.pop("session_uuid", None)  # it came back as another session whose full id is unknown yet
+        dropped = ledger.get("holds", {}).pop(slug, None)
+        save_ledger(fdir, ledger)
+    if dropped:
+        print(f"released the hold: {hold_text(dropped)}")
+    if new_uuid == plan["uuid"] or (not new_uuid and plan["uuid"].startswith(short)):
+        print(f"resumed {slug} as {plan['uuid']} (same session)")
+        return 0
+    known = "The ledger now records the new id." if new_uuid else \
+        "Its full id is not known yet: the next saving `fleet.py status` records it from the running session."
+    print(f"NOTE: {slug} came back as a NEW id {new_uuid or short} (resumed {plan['uuid']}). On 2026-11-30 such a "
+          f"session kept its full history; check `claude logs {short}`. {known}")
+    return RESUMED_AS_NEW_ID
+
+
+def cmd_resume(args, base: str, repo: str) -> int:
+    if args.held_for:
+        ledger = load_ledger(fleet_dir(base))
+        slugs = sorted(s for s, h in ledger.get("holds", {}).items() if (h.get("paused") or {}).get("kind") == args.held_for)
+        if not slugs:
+            print(f"no worktree is paused for {args.held_for!r}")
+            return 0
+        if args.session:
+            print("refused: --session names ONE conversation; it cannot go with --held-for", file=sys.stderr)
+            return 1
+        codes = {slug: resume_one(base, slug, args) for slug in slugs}
+        words = {0: "resumed", RESUMED_AS_NEW_ID: "resumed under a NEW id", 1: "FAILED (still paused)"}
+        for slug, code in codes.items():
+            print(f"  {slug}: {words.get(code, f'exit {code}')}")
+        return 1 if 1 in codes.values() else RESUMED_AS_NEW_ID if RESUMED_AS_NEW_ID in codes.values() else 0
+    if not args.slug:
+        print("refused: name a slug or pass --held-for KIND", file=sys.stderr)
+        return 1
+    return resume_one(base, args.slug, args)
+
+
+def cmd_overview(args, base: str, repo: str) -> int:
+    """One table of every worktree (#1891 item 13). Read-only: the ledger is read, never written
+    or promoted; the shared view.json cache may be refreshed, as by the mod."""
+    fdir = fleet_dir(base)
+    ledger = load_ledger(fdir)
+    prev = load(fdir / "snapshot.json", {}) or None
+    cur = attach_local(gather_view(fdir, base, repo, ledger, prev, args.max_age), base, ledger, prev, sessions())
+    for slug, tree in cur["worktrees"].items():  # a worktree no `launch` started: its HANDOVER says
+        handover = Path(tree["path"]) / "HANDOVER.md"
+        if not tree.get("model") and handover.is_file():
+            tree["model"], tree["effort"] = parse_model_effort(handover.read_text(encoding="utf-8")) or (None, None)
+    rows = overview_rows(cur)
+    print(json.dumps(rows, indent=2) if args.json else overview_table(rows))
+    for err in cur.get("errors", []):
+        print(f"warning: {err}", file=sys.stderr)
+    return 0
+
+
+def git_branches(base: str) -> list[str]:
+    out = ws.run(["git", "-C", base, "branch", "-a", "--format=%(refname:short)"]).stdout
+    return [b.strip() for b in out.splitlines() if b.strip()]
+
+
+def cmd_backlog(args, base: str, repo: str) -> int:
+    """The ranked backlog minus everything in flight (#1891 item 15): issue_scores.py rank with
+    --exclude built from the /start-work registry. A registry source that fails is printed as
+    INCOMPLETE, never silently treated as claiming nothing."""
+    gaps = []
+
+    def source(label, fn, default):
+        try:
+            return fn()
+        except Exception as err:  # noqa: BLE001
+            gaps.append(f"{label}: {str(err).strip()[:160]}")
+            return default
+
+    names = [slug_of({"branch": t.branch, "path": t.path}) for t in ws.list_worktrees(base)]
+    branches = source("git branch -a", lambda: git_branches(base), [])
+    def capped(label: str, rows: list, limit: int) -> list:
+        if len(rows) >= limit:
+            gaps.append(f"{label}: {limit} rows, the listing's limit: more may exist and are not excluded")
+        return rows
+
+    prs = capped("gh pr list", source("gh pr list", lambda: run_json(
+        ["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "500", "--json", "number,title,body,headRefName"]) or [], []), 500)
+    assigned = [i["number"] for i in capped("gh issue list --assignee *", source("gh issue list --assignee *", lambda: run_json(
+        ["gh", "issue", "list", "--repo", repo, "--state", "open", "--assignee", "*", "--limit", "1000", "--json", "number"]) or [], []), 1000)]
+    claims = in_flight_numbers(names, branches, prs, assigned)
+    print(f"in flight, excluded ({len(claims)}): " + ", ".join(f"#{n} ({why})" for n, why in sorted(claims.items())))
+    # #1891 item 15 asks for the NON-milestone backlog: milestone issues are the north-star plan,
+    # picked by its own rules. --include-milestone shows them too.
+    milestoned: dict[int, str] = {}
+    if not getattr(args, "include_milestone", False):
+        listed = capped("gh issue list (milestones)", source("gh issue list (milestones)", lambda: run_json(
+            ["gh", "issue", "list", "--repo", repo, "--state", "open", "--limit", "2000", "--json", "number,milestone"]) or [], []), 2000)
+        milestoned = {i["number"]: (i.get("milestone") or {}).get("title", "?") for i in listed if i.get("milestone")}
+        names_ = sorted({m for m in milestoned.values()})
+        print(f"milestone issues, excluded ({len(milestoned)}; --include-milestone keeps them): {', '.join(names_) or 'none'}")
+    for gap in gaps:
+        print(f"INCOMPLETE registry, this source failed: {gap}")
+    cmd = [sys.executable, str(Path(base) / "scripts" / "issue_scores.py"), "rank"]
+    excluded = sorted(set(claims) | set(milestoned))
+    if excluded:
+        cmd += ["--exclude", *map(str, excluded)]
+    sys.stdout.flush()
+    return subprocess.run(cmd, cwd=base).returncode or (3 if gaps else 0)
+
+
+def current_view(base: str, repo: str, max_age: int | None) -> tuple[Path, dict, dict]:
+    """A read-only status picture for the report commands: (fleet dir, ledger, snapshot)."""
+    fdir = fleet_dir(base)
+    ledger = load_ledger(fdir)
+    prev = load(fdir / "snapshot.json", {}) or None
+    return fdir, ledger, attach_local(gather_view(fdir, base, repo, ledger, prev, max_age), base, ledger, prev, sessions())
+
+
+def cmd_ci(args, base: str, repo: str) -> int:
+    """#1892 A and D: the CI section, and the two outward actions the orchestrate skill §0 allows."""
+    if args.ci_cmd == "history":
+        history = ci_history(fleet_dir(base), refresh=True, repo=repo)
+        med = ci.medians(history.get("samples", {}))
+        print(f"CI history from {history.get('taken_at')}: {len(med)} job medians")
+        for key, value in sorted(med.items()):
+            print(f"  {value:7.1f} min  {key}")
+        return 0
+    fdir, ledger, cur = current_view(base, repo, args.max_age)
+    now = local_now()
+    report = ci_report(cur, ledger, ci.medians(ci_history(fdir, False).get("samples", {})), now)
+    if args.ci_cmd == "rerun-infra":
+        return ci_rerun_infra(fdir, repo, cur, ledger, args.apply)
+    if args.ci_cmd == "nightly":
+        return ci_nightly(repo, cur, args.file)
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        for line in report["lines"] or ["nothing running"]:
+            print(line)
+        for row in report["rows"]:
+            print(f"STANDING {row}")
+    return 0
+
+
+def ci_rerun_infra(fdir: Path, repo: str, cur: dict, ledger: dict, apply: bool) -> int:
+    """Re-run, once, each PR run whose failed job's log reads as infrastructure (#1892 D)."""
+    jobs = [f for f in cur.get("ci_failures", []) if f.get("infra") and f["source"] != "master"]
+    runs = {}
+    for run_id in {f["run"] for f in jobs}:
+        try:
+            runs[run_id] = gh_call(["api", f"repos/{repo}/actions/runs/{run_id}"])
+        except RuntimeError as err:
+            print(f"warning: run {run_id}: {err}", file=sys.stderr)
+    logged = ledger.get("ci_reruns", {})
+    todo = ci.rerun_candidates(jobs, runs, logged)
+    # A completed run already past attempt 1 (its worker re-ran it) is not ours to re-run: log it as
+    # skipped, so its ci-infra row clears instead of returning every tick.
+    skipped = {str(r): f"attempt {run.get('run_attempt')}" for r, run in runs.items()
+               if str(r) not in logged and run.get("status") == "completed" and int(run.get("run_attempt", 1)) > 1}
+    if skipped and apply:
+        with ledger_lock(fdir):
+            fresh = load_ledger(fdir)
+            for run_id, why in skipped.items():
+                fresh.setdefault("ci_reruns", {})[run_id] = {"at": local_now().isoformat(), "skipped": why}
+            save_ledger(fdir, fresh)
+    for run_id, why in skipped.items():
+        print(f"{'skipped' if apply else 'would skip'} run {run_id}: already re-run ({why}); the worker triages it")
+    if not todo:
+        print("no infrastructure failure to re-run")
+        return 0
+    failed = 0
+    for job in {j["run"]: j for j in todo}.values():
+        line = f"{job['source']} run {job['run']} ({job['check']}): {job['infra']}"
+        if not apply:
+            print(f"would re-run {line}")
+            continue
+        result = ws.run(["gh", "run", "rerun", str(job["run"]), "--failed", "--repo", repo], check=False)
+        if result.returncode != 0:
+            print(f"re-run FAILED for {line}: {result.stderr.strip()[:200]}", file=sys.stderr)
+            failed += 1
+            continue
+        with ledger_lock(fdir):
+            fresh = load_ledger(fdir)
+            fresh.setdefault("ci_reruns", {})[str(job["run"])] = {"at": local_now().isoformat(), "pr": job["source"],
+                                                                 "check": job["check"], "infra": job["infra"]}
+            save_ledger(fdir, fresh)
+        print(f"re-ran {line}")
+    return 1 if failed else 0
+
+
+def ci_nightly(repo: str, cur: dict, file: bool) -> int:
+    """Two red nights in a row -> one scored issue per workflow, unless one is already open."""
+    records = ci.nightly_rows(cur.get("master_runs", []))
+    if not records:
+        print("no nightly is red two nights in a row")
+        return 0
+    failed = 0
+    for record in records:
+        title = ci.nightly_title(record["workflow"])
+        failures = sorted({sig for f in cur.get("ci_failures", []) if f["source"] == "master" and f["run"] == record["latest"]["id"]
+                           for sig in ci.signatures(f)})
+        print(f"{record['workflow']}: red on {' and '.join(record['days'])}" + (f"; {', '.join(failures)}" if failures else ""))
+        if not file:
+            continue
+        tracked = ci.tracking_issue(record, nightly_issues(repo))
+        if tracked:
+            print(f"  already tracked: #{tracked['number']} {tracked['title']}")
+            continue
+        body = fleet_dir(cur["base"]) / f"nightly-{re.sub(r'[^A-Za-z0-9]+', '-', record['workflow'])}.md"
+        body.write_text(ci.nightly_issue_body(record, failures), encoding="utf-8")
+        result = ws.run(["gh", "issue", "create", "--repo", repo, "--title", title, "--label", ci.NIGHTLY_LABEL,
+                         "--body-file", str(body)], check=False)
+        print(f"  {result.stdout.strip() or result.stderr.strip()}")
+        failed += result.returncode != 0
+    return 1 if failed else 0
+
+
+FINDINGS_QUERY = (
+    "query($o:String!,$r:String!,$n:Int!,$after:String){repository(owner:$o,name:$r){pullRequest(number:$n)"
+    "{reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor}"
+    "nodes{isResolved path comments(first:1){nodes{author{login} body}}}}}}}"
+)
+FINDINGS_PR_LIMIT = 300
+
+
+def pr_threads(repo: str, number: int) -> list[dict]:
+    """Every review thread of one PR, page by page (a big PR has more than 100)."""
+    owner, name = repo.split("/", 1)
+    nodes, after, seen = [], None, set()
+    while True:
+        args = ["api", "graphql", "-f", f"query={FINDINGS_QUERY}", "-F", f"o={owner}", "-F", f"r={name}", "-F", f"n={number}"]
+        if after:
+            args += ["-f", f"after={after}"]
+        data = gh_call(args)
+        if not isinstance(data, dict):
+            raise RuntimeError(f"review threads of #{number}: gh printed no JSON object")
+        if data.get("errors"):
+            raise RuntimeError(f"review threads of #{number}: {str(data['errors'])[:160]}")
+        page = (((data.get("data") or {}).get("repository") or {}).get("pullRequest") or {}).get("reviewThreads")
+        if not isinstance(page, dict):
+            raise RuntimeError(f"review threads of #{number}: no pullRequest.reviewThreads in the reply")
+        nodes += page.get("nodes") or []
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            return nodes
+        after = info.get("endCursor")
+        if not after or after in seen:  # a next page without a new cursor would fetch the same page forever
+            raise RuntimeError(f"review threads of #{number}: hasNextPage without a new cursor")
+        seen.add(after)
+
+
+def coderabbit_findings(repo: str, days: int) -> tuple[list[tuple[int, str, dict]], int, list[str]]:
+    """(PR, path, finding) for every RESOLVED CodeRabbit thread on PRs merged in the last `days`,
+    the number of PRs read, and what could not be read (said, never dropped)."""
+    since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
+    merged = gh_call(["pr", "list", "--repo", repo, "--state", "merged", "--search", f"merged:>={since}",
+                      "--limit", str(FINDINGS_PR_LIMIT + 1), "--json", "number,mergedAt"])
+    if not isinstance(merged, list):
+        raise RuntimeError("merged PR listing: gh printed no JSON array")
+    errors = []
+    if len(merged) > FINDINGS_PR_LIMIT:  # keep the most recently merged, not search order
+        merged = sorted(merged, key=lambda pr: pr.get("mergedAt") or "", reverse=True)[:FINDINGS_PR_LIMIT]
+        errors.append(f"more than {FINDINGS_PR_LIMIT} merged PRs in the window: only {FINDINGS_PR_LIMIT} are counted; use fewer --days")
+    rows, read = [], 0
+    for pr in merged:
+        try:
+            threads = pr_threads(repo, pr["number"])
+        except RuntimeError as err:
+            errors.append(f"#{pr['number']}: {err}")
+            continue
+        read += 1
+        for t in threads:
+            first = ((t.get("comments") or {}).get("nodes") or [{}])[0]
+            if t.get("isResolved") and (first.get("author") or {}).get("login") in ("coderabbitai", "coderabbitai[bot]"):
+                f = ci.finding(first.get("body") or "")
+                if f:
+                    rows.append((pr["number"], t.get("path") or "", f))
+    return rows, read, errors
+
+
+def area_function(base: str) -> tuple[object, str | None]:
+    """(issue_scores.area_of, None), or a top-directory fallback and why the area map failed."""
+    scripts = str(Path(base) / "scripts")
+    if scripts not in sys.path:
+        sys.path.append(scripts)
+    try:
+        import issue_scores  # noqa: PLC0415
+        return issue_scores.area_of, None
+    except Exception as err:  # noqa: BLE001
+        return (lambda path: path.replace("\\", "/").split("/", 1)[0] or None,
+                f"scripts/issue_scores.py did not import ({type(err).__name__}: {err}); areas are top directories instead")
+
+
+def cmd_coderabbit(args, base: str, repo: str) -> int:
+    """#1892 E and #1891 item 16: the repository-wide reset and one slot per waiting green PR;
+    `findings`: the weekly count of resolved findings and what recurs on 3+ PRs."""
+    if args.action == "findings":
+        days = 7 if args.days is None else args.days
+        if days < 1:
+            print(f"refused: --days {days}: the window is at least one day", file=sys.stderr)
+            return 1
+        try:
+            rows, prs, errors = coderabbit_findings(repo, days)
+        except RuntimeError as err:
+            print(f"coderabbit findings failed: {err}", file=sys.stderr)
+            return 1
+        area_of, area_error = area_function(base)
+        errors += [area_error] if area_error else []
+        recurring = ci.recurring_findings(rows, area_of)
+        if args.json:
+            print(json.dumps({"findings": len(rows), "prs": prs, "recurring": recurring, "errors": errors}, indent=2))
+        else:
+            for line in ci.findings_report(rows, recurring, days, prs):
+                print(line)
+        for err in errors:
+            print(f"INCOMPLETE: {err}", file=sys.stderr)
+        return 3 if errors else 0
+    if args.days is not None:
+        print("refused: --days applies to `coderabbit findings` only", file=sys.stderr)
+        return 1
+    if args.action == "posted":
+        if not args.pr:
+            print("refused: `coderabbit posted <PR>`", file=sys.stderr)
+            return 1
+        fdir = fleet_dir(base)
+        with ledger_lock(fdir):
+            ledger = load_ledger(fdir)
+            ledger.setdefault("coderabbit_posts", {})[str(args.pr)] = local_now().isoformat()
+            save_ledger(fdir, ledger)
+        print(f"recorded an `@coderabbitai review` on #{args.pr}: the next slot is {ci.CODERABBIT_SLOT_MINUTES} min on")
+        return 0
+    _, ledger, cur = current_view(base, repo, args.max_age)
+    plan = coderabbit_report(cur, local_now(), ledger.get("coderabbit_posts"))
+    if args.json:
+        print(json.dumps(plan, indent=2))
+    else:
+        for line in plan["lines"]:
+            print(line)
+        for row in plan["rows"]:
+            print(f"STANDING {row}")
     return 0
 
 
@@ -1001,30 +2051,98 @@ def cmd_release(args, base: str, repo: str) -> int:
     return 0
 
 
+def next_clock_time(hhmm: str, now: datetime) -> datetime:
+    """`23:00` -> the next 23:00 at or after now (local)."""
+    match = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", hhmm.strip())
+    if not match:
+        raise ValueError(f"expected HH:MM, got {hhmm!r}")
+    t = now.replace(hour=int(match[1]), minute=int(match[2]), second=0, microsecond=0)
+    return t if t >= now else t + timedelta(days=1)
+
+
+def holder_slugs(gpu: dict) -> list[tuple[str, str | None]]:
+    return [(h["slug"], h.get("since")) for h in holders(gpu)]
+
+
+def claim_options(args, now: datetime) -> dict:
+    """`gpu claim`'s optional flags -> gpu_claim keywords. Raises ValueError on a bad one."""
+    kw: dict = {"estimate": args.estimate, "shareable": args.shareable}
+    if args.estimate is not None and args.estimate > args.minutes:
+        raise ValueError("--estimate must not exceed --minutes/--max")
+    if args.not_before:
+        kw["not_before_at"] = next_clock_time(args.not_before, now)
+    if args.pid is not None:
+        start = process_start(args.pid)
+        if start is None:
+            raise ValueError(f"--pid {args.pid}: no such process runs")
+        kw.update(pid=args.pid, pid_start=start)
+    return kw
+
+
+def gpu_command(gpu: dict, args, now: datetime, kw: dict) -> tuple[int, str | None]:
+    """The one subcommand's change to the GPU state (status and queue change nothing)."""
+    if args.gpu_cmd == "claim":
+        return gpu_claim(gpu, args.slug, args.kind, args.minutes, now, **kw)
+    if args.gpu_cmd == "release":
+        return gpu_release(gpu, args.slug, now)
+    if args.gpu_cmd == "ack":
+        if gpu_ack(gpu, args.slug, now):
+            return 0, f"acknowledged: {args.slug} holds the GPU"
+        if args.slug in {h["slug"] for h in holders(gpu)}:
+            return 0, f"{args.slug} holds the GPU; nothing to acknowledge"
+        return GPU_NO_CLAIM, f"{args.slug} does not hold the GPU; nothing to acknowledge"
+    if args.gpu_cmd == "window":
+        if args.close:
+            return 0, "timing window override closed" if gpu.pop("window", None) else "no override was open"
+        message = open_window(gpu, next_clock_time(args.open_until, now), args.reason or "", now)
+        promote(gpu, now)
+        return 0, message
+    return 0, None
+
+
 def cmd_gpu(args, base: str, repo: str) -> int:
     fdir = fleet_dir(base)
     now = local_now()
-    code, message = 0, None
+    me = current_slug()
+    out: list[str] = []
+    try:
+        kw = claim_options(args, now) if args.gpu_cmd == "claim" else {}
+    except ValueError as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 1
     with ledger_lock(fdir):
-        ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+        ledger = load_ledger(fdir)
         gpu = ledger.setdefault("gpu", empty_gpu())
-        promoted = promote(gpu, now)
-        if args.gpu_cmd == "claim":
-            code, message = gpu_claim(gpu, args.slug, args.kind, args.minutes, now)
-        elif args.gpu_cmd == "release":
-            message = gpu_release(gpu, args.slug, now)
-        if promoted or args.gpu_cmd in ("claim", "release"):
+        before = json.dumps(ledger, sort_keys=True)
+        out += expire(gpu, now, process_alive)
+        held_before = holder_slugs(gpu)
+        promote(gpu, now)
+        try:
+            code, message = gpu_command(gpu, args, now, kw)
+        except ValueError as err:
+            code, message = 1, f"refused: {err}"
+        if me and gpu_ack(gpu, me, now):  # any `gpu` command from the holder's own worktree acknowledges
+            out.append(f"acknowledged: {me} holds the GPU")
+        for slug, since in holder_slugs(gpu):
+            if (slug, since) not in held_before and not (args.gpu_cmd == "claim" and slug == args.slug):
+                out.append(f"promoted: {slug} now holds the GPU")
+        if json.dumps(ledger, sort_keys=True) != before:
             save_ledger(fdir, ledger)
-    if promoted:
-        print(f"promoted: {promoted['slug']} now holds the GPU ({promoted['kind']})")
+    for line in out:
+        print(line)
     if message:
-        print(message, file=sys.stderr if code == GPU_REFUSED else sys.stdout)
+        print(message, file=sys.stderr if code in (GPU_REFUSED, GPU_NO_CLAIM) else sys.stdout)
     if args.gpu_cmd in ("status", "queue"):
         lines = gpu_lines(gpu, now)
-        for line in lines if args.gpu_cmd == "status" else lines[1:] or ["queue: empty"]:
+        if args.gpu_cmd == "queue":
+            lines = [line for line in lines if line.startswith("queue ")] or ["queue: empty"]
+        for line in lines:
             print(line)
-        window = "open now" if timing_allowed(now) else f"opens {next_timing_start(now):%H:%M}"
-        print(f"timing window: {TIMING_START_HOUR:02d}:00-{TIMING_END_HOUR:02d}:00 local, {window}")
+        window = active_window(gpu, now)
+        state = "open now" if timing_allowed(now, 0, window) else f"opens {next_timing_start(now, 0, window):%H:%M}"
+        print(f"timing window: {TIMING_START_HOUR:02d}:00-{TIMING_END_HOUR:02d}:00 local, {state}")
+        for row in gpu_standing(gpu, now, process_alive):
+            print(f"STANDING {row}")
     return code
 
 
@@ -1059,24 +2177,81 @@ def main() -> int:
     p = sub.add_parser("release")
     p.add_argument("slug")
     sub.add_parser("goal")
+    p = sub.add_parser("overview", help="one table: worktree, issues, model, session, PR, CI, threads, phase")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--max-age", type=int, default=150, metavar="SECONDS",
+                   help="reuse a gathered view at most this old (default 150, as the mod)")
+    p = sub.add_parser("backlog", help="issue_scores.py rank minus every issue in flight (the /start-work registry) "
+                                       "and, unless --include-milestone, every milestone issue")
+    p.add_argument("--include-milestone", action="store_true")
+    p = sub.add_parser("ci", help="per-PR CI stage, finish estimate and push cost; cross-PR, master and nightly rows")
+    csub = p.add_subparsers(dest="ci_cmd")
+    for name in ("show", "rerun-infra", "nightly"):
+        c = csub.add_parser(name)
+        c.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
+        c.add_argument("--json", action="store_true")
+    csub.choices["rerun-infra"].add_argument("--apply", action="store_true", help="re-run each infrastructure failure once")
+    csub.choices["nightly"].add_argument("--file", action="store_true", help="file a scored issue per red nightly not yet filed")
+    csub.add_parser("history", help="refresh the job-duration medians now")
+    p = sub.add_parser("coderabbit", help="the review reset and one @coderabbitai review slot per waiting green PR")
+    p.add_argument("action", nargs="?", choices=("slots", "findings", "posted"), default="slots",
+                   help="findings: resolved CodeRabbit findings of recently merged PRs, and what recurs; "
+                        "posted <PR>: record an `@coderabbitai review` just posted")
+    p.add_argument("pr", nargs="?", type=int)
+    p.add_argument("--days", type=int, help="findings only: the window of merged PRs (default 7)")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
+    p = sub.add_parser("note", help="record the message just sent a worker, so status can show whether it acted")
+    p.add_argument("slug")
+    p.add_argument("--text", required=True)
+    p = sub.add_parser("pause", help="stop background workers and hold them (the 5-hour usage limit)")
+    p.add_argument("slug", nargs="?")
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--reason", required=True)
+    p.add_argument("--kind", default="manual", help="what resume --held-for matches, e.g. usage")
+    p.add_argument("--handoff-file", help="the worker's handoff (last commit, works, doesn't, next) to keep with the hold")
+    p = sub.add_parser("resume", help="resume a worker by its FULL session id, stopping a running copy first")
+    p.add_argument("slug", nargs="?")
+    p.add_argument("--held-for", metavar="KIND", help="resume every worktree paused with --kind KIND")
+    p.add_argument("--prompt")
+    p.add_argument("--prompt-file")
+    p.add_argument("--session", help="the full session UUID, when the ledger has none")
+    p.add_argument("--dry-run", action="store_true")
     p = sub.add_parser("gpu", help="the GPU window: one holder, a queue, timing only 23:00-08:00 local")
     gsub = p.add_subparsers(dest="gpu_cmd", required=True)
     g = gsub.add_parser("claim")
     g.add_argument("slug")
     g.add_argument("--kind", choices=GPU_KINDS, required=True)
-    g.add_argument("--minutes", type=int, required=True)
+    g.add_argument("--minutes", "--max", dest="minutes", type=int, required=True,
+                   help="the most the run may take: gpu-overdue and the 08:00 rule use it")
+    g.add_argument("--estimate", type=int, help="what the run is expected to take: the queue estimates use it")
+    g.add_argument("--not-before", metavar="HH:MM", help="queue now, eligible from the next HH:MM")
+    g.add_argument("--pid", type=int, help="the claim ends by itself when this process exits")
+    g.add_argument("--shareable", action="store_true",
+                   help="correctness only: may share the box with one other shareable correctness claim")
     g = gsub.add_parser("release")
     g.add_argument("slug")
+    g = gsub.add_parser("ack", help="the holder's worker has seen it holds the box (any `gpu` command from its worktree does too)")
+    g.add_argument("slug")
+    g = gsub.add_parser("window", help="the owner's one-night override: timing claims may start before 23:00")
+    g.add_argument("--open-until", metavar="HH:MM")
+    g.add_argument("--reason")
+    g.add_argument("--close", action="store_true")
     gsub.add_parser("status")
     gsub.add_parser("queue")
     args = parser.parse_args()
-    if args.cmd == "gpu" and args.gpu_cmd == "claim" and args.minutes <= 0:
-        parser.error("--minutes must be positive")
+    if args.cmd == "gpu" and args.gpu_cmd == "claim" and (args.minutes <= 0 or (args.estimate is not None and args.estimate <= 0)):
+        parser.error("--minutes and --estimate must be positive")
+    if args.cmd == "gpu" and args.gpu_cmd == "window" and not args.close and not (args.open_until and args.reason):
+        parser.error("gpu window needs --open-until HH:MM and --reason, or --close")
 
+    if args.cmd == "ci" and not args.ci_cmd:
+        args.ci_cmd, args.max_age, args.json = "show", 150, False
     base = ws.base_repo()
     repo = ws.owner_repo(base)
     handler = {"status": cmd_status, "launch": cmd_launch, "hold": cmd_hold, "release": cmd_release, "goal": cmd_goal,
-               "gpu": cmd_gpu}
+               "gpu": cmd_gpu, "note": cmd_note, "pause": cmd_pause, "resume": cmd_resume,
+               "overview": cmd_overview, "backlog": cmd_backlog, "ci": cmd_ci, "coderabbit": cmd_coderabbit}
     return handler[args.cmd](args, base, repo)
 
 
