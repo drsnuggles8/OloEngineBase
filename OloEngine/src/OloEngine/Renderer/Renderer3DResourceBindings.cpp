@@ -85,9 +85,14 @@ namespace OloEngine
             s_Data.LastDecalVisibilityObservation = observation;
         }
 
+        // Idle: stop drawing and reading for it, but keep the last sample,
+        // so a caller that comes back later still gets what was seen (and
+        // re-arms it by asking).
         if (s_Data.DecalVisibilityTarget >= 0 && ++s_Data.DecalVisibilityIdleFrames >= kDecalVisibilityIdleFrames)
         {
-            StopObservingDecalVisibility();
+            s_Data.DecalVisibilityTarget = -1;
+            s_Data.DecalVisibilityFrames = {};
+            s_Data.DecalVisibilityIdleFrames = 0;
             return;
         }
 
