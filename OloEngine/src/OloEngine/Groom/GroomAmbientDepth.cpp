@@ -13,6 +13,7 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <span>
 #include <vector>
 
 namespace OloEngine::GroomAmbientDepth
@@ -46,6 +47,10 @@ namespace OloEngine::GroomAmbientDepth
             glm::vec3 BoundsMin{ 0.0f };
             glm::vec3 BoundsMax{ 0.0f };
             f32 VoxelLength = 0.0f;
+            // A ray's longest walk through the grid at one voxel a step: its
+            // diagonal. The walk ends where the ray leaves the bounds; this only
+            // keeps a ray that never does (a NaN) from spinning.
+            i32 MaxSteps = 0;
 
             explicit DensityGrid(const GroomCoatShadow::DensityVolume& volume) noexcept
                 : Density(&volume.Density), Dimensions(volume.Dimensions), BoundsMin(volume.BoundsMin),
@@ -53,6 +58,7 @@ namespace OloEngine::GroomAmbientDepth
             {
                 const glm::vec3 voxel = volume.VoxelSize();
                 VoxelLength = std::min({ voxel.x, voxel.y, voxel.z });
+                MaxSteps = static_cast<i32>(std::ceil(glm::length(glm::vec3(Dimensions)))) + 2;
             }
 
             [[nodiscard]] f32 Sample(const glm::vec3& position) const noexcept
@@ -89,9 +95,8 @@ namespace OloEngine::GroomAmbientDepth
             };
             [[nodiscard]] Column Along(const glm::vec3& origin, const glm::vec3& direction) const noexcept
             {
-                static constexpr i32 kMaxSteps = 256;
                 Column column;
-                for (i32 i = 0; i < kMaxSteps; ++i)
+                for (i32 i = 0; i < MaxSteps; ++i)
                 {
                     const f32 t = (static_cast<f32>(i) + 0.5f) * VoxelLength;
                     const glm::vec3 position = origin + (direction * t);
@@ -149,7 +154,6 @@ namespace OloEngine::GroomAmbientDepth
         constexpr f32 kSkinUnder = 0.75f;
         // The ray is tested every this many voxels, from one step out.
         constexpr f32 kSkinStepVoxels = 1.0f;
-        constexpr i32 kSkinMaxSteps = 256;
 
         struct SkinSums
         {
@@ -238,7 +242,7 @@ namespace OloEngine::GroomAmbientDepth
             glm::vec3 BoundsMin{ 0.0f };
             f32 PatchLength = 0.0f;
             f32 VoxelLength = 0.0f;
-            std::vector<Plane> Planes;
+            TArray<Plane> Planes;
 
             // The plane of the patch `position` is in, or null where none
             // fitted or the position is outside every patch.
@@ -249,10 +253,7 @@ namespace OloEngine::GroomAmbientDepth
                 {
                     return nullptr;
                 }
-                const Plane& plane = Planes[(static_cast<sizet>(cell.z) * static_cast<sizet>(Dimensions.y) +
-                                             static_cast<sizet>(cell.y)) *
-                                                static_cast<sizet>(Dimensions.x) +
-                                            static_cast<sizet>(cell.x)];
+                const Plane& plane = Planes[((cell.z * Dimensions.y) + cell.y) * Dimensions.x + cell.x];
                 return glm::dot(plane.Normal, plane.Normal) > 0.25f ? &plane : nullptr;
             }
 
@@ -270,7 +271,11 @@ namespace OloEngine::GroomAmbientDepth
                 const f32 step = kSkinStepVoxels * VoxelLength;
                 const glm::vec3 lo = BoundsMin;
                 const glm::vec3 hi = BoundsMin + (glm::vec3(Dimensions) * PatchLength);
-                for (i32 i = 1; i <= kSkinMaxSteps; ++i)
+                // The patch grid's diagonal, in steps: the ray has left it by
+                // then (and returns below when it does).
+                const i32 maxSteps =
+                    static_cast<i32>(std::ceil(glm::length(glm::vec3(Dimensions)) * (PatchLength / step))) + 2;
+                for (i32 i = 1; i <= maxSteps; ++i)
                 {
                     const glm::vec3 position = origin + (direction * (step * static_cast<f32>(i)));
                     if (glm::any(glm::lessThan(position, lo)) || glm::any(glm::greaterThan(position, hi)))
@@ -290,7 +295,7 @@ namespace OloEngine::GroomAmbientDepth
         // the volume was binned from. The patches cover the volume's bounds and
         // one patch beyond on every side, so a ray leaving a coat that ends at
         // its roots still finds the plane it left through.
-        void FitSkin(const GroomAsset& groom, const std::vector<glm::vec3>& shaped,
+        void FitSkin(const GroomAsset& groom, std::span<const glm::vec3> shaped,
                      const GroomCoatShadow::DensityVolume& volume, Skin& skin, BakeStats& stats)
         {
             const glm::vec3 voxel = volume.VoxelSize();
@@ -300,20 +305,20 @@ namespace OloEngine::GroomAmbientDepth
             skin.Dimensions =
                 glm::ivec3(glm::ceil((volume.BoundsMax - volume.BoundsMin) / skin.PatchLength)) + glm::ivec3(2);
             const glm::ivec3 dims = skin.Dimensions;
+            // Patches are two voxels across, of a grid of at most 256 a side:
+            // their count is far inside an i32.
             const auto index = [&](const glm::ivec3& p)
             {
-                return (static_cast<sizet>(p.z) * static_cast<sizet>(dims.y) + static_cast<sizet>(p.y)) *
-                           static_cast<sizet>(dims.x) +
-                       static_cast<sizet>(p.x);
+                return ((p.z * dims.y) + p.y) * dims.x + p.x;
             };
-            const sizet patchCount =
-                static_cast<sizet>(dims.x) * static_cast<sizet>(dims.y) * static_cast<sizet>(dims.z);
+            const i32 patchCount = dims.x * dims.y * dims.z;
 
             // Relative to the skin's corner, in f64: the moments of a patch of
             // roots metres from the origin cancel badly otherwise.
             const glm::dvec3 origin(skin.BoundsMin);
             const f64 inversePatch = 1.0 / static_cast<f64>(skin.PatchLength);
-            std::vector<SkinSums> sums(patchCount);
+            TArray<SkinSums> sums;
+            sums.SetNum(patchCount);
             const u32 curveCount = groom.GetCurveCount();
             for (u32 curve = 0; curve < curveCount; ++curve)
             {
@@ -342,7 +347,7 @@ namespace OloEngine::GroomAmbientDepth
                 }
             }
 
-            skin.Planes.assign(patchCount, Skin::Plane{});
+            skin.Planes.Init(Skin::Plane{}, patchCount);
             const f64 voxelLength = static_cast<f64>(skin.VoxelLength);
             for (i32 pz = 0; pz < dims.z; ++pz)
             {
@@ -552,6 +557,14 @@ namespace OloEngine::GroomAmbientDepth
             outReason = "ambient depth march step and segment budget must be positive";
             return false;
         }
+        // A weight of 0 is the plain mean over directions. A negative one would
+        // weight a direction the body stops (transmittance 0) infinitely.
+        if (!std::isfinite(settings.DirectionWeight) || settings.DirectionWeight < 0.0f)
+        {
+            outReason = std::format("ambient depth direction weight {} is not a finite, non-negative number",
+                                    settings.DirectionWeight);
+            return false;
+        }
 
         const u32 curveCount = groom.GetCurveCount();
         const u32 pointCount = groom.GetPointCount();
@@ -567,7 +580,9 @@ namespace OloEngine::GroomAmbientDepth
 
         // The strands as the build draws them at rest, as far as the asset
         // alone says: each group's length applied from the root.
-        std::vector<glm::vec3> shaped(points.size());
+        TArray<glm::vec3> shapedPoints;
+        shapedPoints.SetNumUninitialized(static_cast<i32>(points.size()));
+        const std::span<glm::vec3> shaped(shapedPoints.GetData(), points.size());
         u64 totalSegments = 0;
         for (u32 curve = 0; curve < curveCount; ++curve)
         {
@@ -598,8 +613,8 @@ namespace OloEngine::GroomAmbientDepth
 
         GroomCoatShadow::DensityVolume volume;
         {
-            std::vector<GroomCoatShadow::CoatSegment> segments;
-            segments.reserve(static_cast<sizet>(totalSegments / stats.Stride) + 64u);
+            TArray<GroomCoatShadow::CoatSegment> segments;
+            segments.Reserve(static_cast<i32>(totalSegments / stats.Stride) + 64);
             for (u32 curve = 0; curve < curveCount; curve += stats.Stride)
             {
                 const u32 first = groom.GetCurveFirstPoint(curve);
@@ -616,7 +631,7 @@ namespace OloEngine::GroomAmbientDepth
                     segment.B = shaped[first + i + 1u];
                     segment.RadiusA = widths[first + i] * radiusScale;
                     segment.RadiusB = widths[first + i + 1u] * radiusScale;
-                    segments.push_back(segment);
+                    segments.Add(segment);
                 }
             }
 
@@ -624,7 +639,9 @@ namespace OloEngine::GroomAmbientDepth
             volumeSettings.Resolution = settings.Resolution;
             volumeSettings.RadiusExtent = 1.0f / static_cast<f32>(stats.Stride);
             GroomCoatShadow::DensityVolumeBuildStats volumeStats;
-            if (!GroomCoatShadow::BuildDensityVolume(segments, volumeSettings, volume, &volumeStats))
+            const std::span<const GroomCoatShadow::CoatSegment> binned(segments.GetData(),
+                                                                       static_cast<sizet>(segments.Num()));
+            if (!GroomCoatShadow::BuildDensityVolume(binned, volumeSettings, volume, &volumeStats))
             {
                 outReason = "the groom's segments bin into no density volume";
                 return false;
@@ -640,10 +657,17 @@ namespace OloEngine::GroomAmbientDepth
 
         outCodes.SetNumZeroed(static_cast<i32>(pointCount));
         u16* const codes = outCodes.GetData();
-        std::vector<f32> curveTau(curveCount, 0.0f);
-        std::vector<f32> curveTransmittance(curveCount, 0.0f);
-        std::vector<f32> curveLength(curveCount, 0.0f);
-        std::vector<u32> curveInsideBody(curveCount, 0u);
+        // One slot a curve, written by the curve's own task and summed after.
+        struct CurveSums
+        {
+            f32 Tau = 0.0f;
+            f32 Transmittance = 0.0f;
+            f32 Length = 0.0f;
+            u32 InsideBody = 0;
+        };
+        TArray<CurveSums> curveSumStorage;
+        curveSumStorage.SetNum(static_cast<i32>(curveCount));
+        const std::span<CurveSums> curveSums(curveSumStorage.GetData(), curveCount);
 
         const u32 directions = settings.Directions;
         const f32 stepVoxels = settings.StepVoxels;
@@ -665,8 +689,7 @@ namespace OloEngine::GroomAmbientDepth
                             // misjudges a curved skin) would be stopped in
                             // every direction. Counted, and cooked as if no body
                             // were there: too bright is the loud failure.
-                            const bool bodyAround = !skin.IsUnder(position);
-                            insideBody += bodyAround ? 0u : 1u;
+                            const bool underSkin = skin.IsUnder(position);
                             const u32 before = p > 0u ? p - 1u : 0u;
                             const u32 after = p + 1u < count ? p + 1u : count - 1u;
                             glm::vec3 tangent = shaped[first + after] - shaped[first + before];
@@ -681,33 +704,63 @@ namespace OloEngine::GroomAmbientDepth
                             glm::vec3 v;
                             PerpendicularFrame(tangent, u, v);
 
-                            VisibilityMean mean;
-                            mean.Weight = static_cast<f64>(settings.DirectionWeight);
-                            // What occludes the point, and how far off it lies,
-                            // over the directions it is seen from.
-                            f64 occluderFibre = 0.0;
-                            f64 occluderMoment = 0.0;
-                            for (u32 d = 0; d < directions; ++d)
+                            // What the point sees over its directions, with the
+                            // body in the way or without it: the visibility
+                            // mean, and what occludes the point and how far off
+                            // it lies, over the directions it is seen from.
+                            struct Seen
                             {
-                                const f32 angle =
-                                    glm::two_pi<f32>() * static_cast<f32>(d) / static_cast<f32>(directions);
-                                const glm::vec3 direction = (u * std::cos(angle)) + (v * std::sin(angle));
-                                // Into the body: no sky that way, and no eye.
-                                if (bodyAround && skin.Stops(position, direction))
+                                VisibilityMean Mean;
+                                f64 OccluderFibre = 0.0;
+                                f64 OccluderMoment = 0.0;
+                                u32 Stopped = 0;
+                            };
+                            const auto look = [&](bool withBody)
+                            {
+                                Seen seen;
+                                seen.Mean.Weight = static_cast<f64>(settings.DirectionWeight);
+                                for (u32 d = 0; d < directions; ++d)
                                 {
-                                    mean.AddTransmittance(0.0);
-                                    continue;
+                                    const f32 angle =
+                                        glm::two_pi<f32>() * static_cast<f32>(d) / static_cast<f32>(directions);
+                                    const glm::vec3 direction = (u * std::cos(angle)) + (v * std::sin(angle));
+                                    // Into the body: no sky that way, and no eye.
+                                    if (withBody && skin.Stops(position, direction))
+                                    {
+                                        seen.Mean.AddTransmittance(0.0);
+                                        ++seen.Stopped;
+                                        continue;
+                                    }
+                                    const f64 transmittance =
+                                        std::exp(-ReferencePerCrossing() *
+                                                 GroomCoatShadow::SampleDensityVolume(volume, position, direction, true,
+                                                                                      stepVoxels));
+                                    seen.Mean.AddTransmittance(transmittance);
+                                    const DensityGrid::Column column = grid.Along(position, direction);
+                                    const f64 weight = std::pow(transmittance, seen.Mean.Weight);
+                                    seen.OccluderFibre += weight * column.Fibre;
+                                    seen.OccluderMoment += weight * column.Moment;
                                 }
-                                const f64 transmittance =
-                                    std::exp(-ReferencePerCrossing() *
-                                             GroomCoatShadow::SampleDensityVolume(volume, position, direction, true,
-                                                                                  stepVoxels));
-                                mean.AddTransmittance(transmittance);
-                                const DensityGrid::Column column = grid.Along(position, direction);
-                                const f64 seen = std::pow(transmittance, mean.Weight);
-                                occluderFibre += seen * column.Fibre;
-                                occluderMoment += seen * column.Moment;
+                                return seen;
+                            };
+                            Seen seen = look(!underSkin);
+                            // STOPPED EVERY WAY, from above the skin: a root in
+                            // a fold, or beside a patch whose plane misjudges
+                            // the skin there. It has a sky all the same (along
+                            // its own strand, where the cook does not look), and
+                            // a fully occluded point with nothing around it to
+                            // set a resolve length would be a black speck at
+                            // every coat-shadow LOD. So it is cooked as a point
+                            // under the skin is, and counted with them.
+                            const bool enclosed = !underSkin && seen.Stopped == directions;
+                            if (enclosed)
+                            {
+                                seen = look(false);
                             }
+                            insideBody += (underSkin || enclosed) ? 1u : 0u;
+                            const VisibilityMean& mean = seen.Mean;
+                            const f64 occluderFibre = seen.OccluderFibre;
+                            const f64 occluderMoment = seen.OccluderMoment;
                             const f32 tau = mean.Tau();
                             // THE RESOLVE LENGTH: twice the mean distance of the
                             // fibre that occludes this point. A march whose step
@@ -726,20 +779,18 @@ namespace OloEngine::GroomAmbientDepth
                             transmittanceSum += std::exp(-ReferencePerCrossing() * static_cast<f64>(tau));
                             lengthSum += static_cast<f64>(resolveLength);
                         }
-                        curveTau[curve] = static_cast<f32>(tauSum);
-                        curveTransmittance[curve] = static_cast<f32>(transmittanceSum);
-                        curveLength[curve] = static_cast<f32>(lengthSum);
-                        curveInsideBody[curve] = insideBody;
+                        curveSums[curve] = CurveSums{ static_cast<f32>(tauSum), static_cast<f32>(transmittanceSum),
+                                                      static_cast<f32>(lengthSum), insideBody };
                     });
 
         // Summed in curve order, after the tasks: the stats are then the same
         // whatever the task count.
         for (u32 curve = 0; curve < curveCount; ++curve)
         {
-            stats.MeanTau += static_cast<f64>(curveTau[curve]);
-            stats.MeanTransmittance += static_cast<f64>(curveTransmittance[curve]);
-            stats.MeanResolveLength += static_cast<f64>(curveLength[curve]);
-            stats.PointsInsideBody += curveInsideBody[curve];
+            stats.MeanTau += static_cast<f64>(curveSums[curve].Tau);
+            stats.MeanTransmittance += static_cast<f64>(curveSums[curve].Transmittance);
+            stats.MeanResolveLength += static_cast<f64>(curveSums[curve].Length);
+            stats.PointsInsideBody += curveSums[curve].InsideBody;
         }
         stats.Points = pointCount;
         stats.MeanTau /= static_cast<f64>(pointCount);

@@ -3079,6 +3079,31 @@ namespace OloEngine::Tests
                 EXPECT_GT(k.Coverage, kCoverageFloor) << "the card tier lost coverage";
                 EXPECT_LT(k.Coverage, kCoverageCeiling) << "the card tier ballooned the coat";
             }
+            // AND UNDER THE SUN ALONE, AT THE BAR THEY HAD. The 15% above is the
+            // ambient arm's; the same two cells under a black sky are the
+            // direct-light ladder this case was written for, and stay at 10%.
+            if (s == &m_ShortCoat)
+            {
+                SCOPED_TRACE("SunOnly");
+                const Ref<TextureCubemap> black = MakeUniformSkyCubemap(glm::vec3(0.0f));
+                ASSERT_TRUE(black);
+                Entity blackSky = GetScene().CreateEntity("BlackSky");
+                SetUniformSkyEnvironment(blackSky, black);
+                for (const Stop& stop : { handoverStop, farStop })
+                {
+                    SCOPED_TRACE(stop.Name);
+                    const Kept k = keep(*s, stop, "ConvergedShadowSunOnly", false);
+                    if (HasFatalFailure())
+                    {
+                        break;
+                    }
+                    EXPECT_EQ(k.On.Representation, GroomRepresentation::Card);
+                    expectEnergyNear(*s, k, cardEnergy(*s, k), kEnergyTolerance,
+                                     "under the sun alone the card tier does not keep the coat");
+                }
+                GetScene().DestroyEntity(blackSky);
+                ASSERT_FALSE(HasFatalFailure());
+            }
             shadow = shippedShadow;
             lod.m_ShadowSteps = shippedShadowSteps;
         }
@@ -3342,6 +3367,8 @@ namespace OloEngine::Tests
         };
         // [coat][stop: hand-over, far][direction]
         std::array<std::array<std::array<Reference, 4>, 2>, 2> references{};
+        // [coat][stop]: the strands under dual scattering, from the open side.
+        std::array<std::array<f64, 2>, 2> dualReferences{};
         for (sizet i = 0; i < 2u; ++i)
         {
             SubjectRig& s = i == 0u ? m_LongCoat : m_ShortCoat;
@@ -3364,6 +3391,16 @@ namespace OloEngine::Tests
                                 s.Tag.c_str(), kSkyStops[2u + stop].Name, kSkyDirections[dir].Name, r.Strands, r.Cards);
                     std::fflush(stdout);
                 }
+                f64 renderMs = 0.0;
+                f64 readbackMs = 0.0;
+                s.Coat.GetComponent<GroomCoatShadowComponent>().m_MultipleScattering = true;
+                dualReferences[i][stop] =
+                    MeasureSkyArm(s, kSkyStops[2u + stop], kSkyDirections[0], false, renderMs, readbackMs).Shadow;
+                s.Coat.GetComponent<GroomCoatShadowComponent>().m_MultipleScattering = false;
+                std::printf("[groom-animals] sky shadow reference %s %s Side, dual scattering: on a converged volume "
+                            "the strands keep %.3f of the sky\n",
+                            s.Tag.c_str(), kSkyStops[2u + stop].Name, dualReferences[i][stop]);
+                std::fflush(stdout);
             }
             s.Coat.GetComponent<GroomCoatShadowComponent>() = shippedShadow;
             s.Coat.GetComponent<GroomLodComponent>().m_ShadowSteps = shippedShadowSteps;
@@ -3452,6 +3489,123 @@ namespace OloEngine::Tests
             }
         }
         SetPath(RenderingPath::Forward);
+
+        // DUAL SCATTERING, the shipped default (the fixture's coats take the
+        // single-scattering branch; see the converged case). The cooked depth
+        // is the VIEWER SIDE's: R, TRT and half the residual. The far half --
+        // the march behind the fibre, TT and the other half -- still reads the
+        // shipped volume, from the drawn tube. So the tiers are held here with
+        // that half in the frame, from each coat's open side at both card
+        // stops on every path, and on Forward the strands against their
+        // converged volume under the same branch.
+        for (const RenderingPath path : { RenderingPath::Forward, RenderingPath::Deferred, RenderingPath::ForwardPlus })
+        {
+            const char* pathName = path == RenderingPath::Forward    ? "Forward"
+                                   : path == RenderingPath::Deferred ? "Deferred"
+                                                                     : "ForwardPlus";
+            SCOPED_TRACE(pathName);
+            SetPath(path);
+            std::printf("[groom-animals] shipped sky shadow dual scattering, path %s\n", pathName);
+            for (sizet i = 0; i < 2u; ++i)
+            {
+                SubjectRig& s = i == 0u ? m_LongCoat : m_ShortCoat;
+                SCOPED_TRACE(s.Name);
+                SCOPED_TRACE("DualScattering");
+                for (sizet stop = 0; stop < 2u; ++stop)
+                {
+                    SCOPED_TRACE(kSkyStops[2u + stop].Name);
+                    auto& shadow = s.Coat.GetComponent<GroomCoatShadowComponent>();
+                    shadow.m_MultipleScattering = true;
+                    const SkyCell c = MeasureSkyCell(s, kSkyStops[2u + stop], kSkyDirections[0], "shipped sky shadow");
+                    shadow.m_MultipleScattering = false;
+                    ASSERT_FALSE(HasFatalFailure());
+                    HoldSkyCell(s, c, false);
+                    ASSERT_FALSE(HasFatalFailure());
+                    if (path == RenderingPath::Forward)
+                    {
+                        ASSERT_GT(dualReferences[i][stop], 0.0);
+                        std::printf("[groom-animals] shipped sky shadow %s %s Side, dual scattering: strands %.3f of "
+                                    "their converged %.3f\n",
+                                    s.Tag.c_str(), kSkyStops[2u + stop].Name, c.OffShadow / dualReferences[i][stop],
+                                    dualReferences[i][stop]);
+                        std::fflush(stdout);
+                        EXPECT_NEAR(c.OffShadow / dualReferences[i][stop], 1.0, kReferenceTolerance)
+                            << "under dual scattering the strands at the shipped coat-shadow LOD do not keep the sky "
+                               "their converged volume gives them";
+                    }
+                }
+            }
+        }
+        SetPath(RenderingPath::Forward);
+    }
+
+    // =========================================================================
+    // What the cooked depth costs the GroomPass (#1815). A REPORT, read as an
+    // A/B across two runs of this case: one as built, one with master's
+    // GroomStrand.glsl in its place (the shader is a runtime asset, and
+    // master's reads no cooked depth and marches every fragment). Where the
+    // gate is fully open neither march runs, so the stops the shipped
+    // coat-shadow LOD does not resolve should cost no more than they did.
+    // The frame is the fixture's own: the sun on, both horses frozen.
+    // =========================================================================
+    TEST_F(GroomAnimalsAcceptanceEvidenceTest, ReportsTheGroomPassCostAtTheShippedShadowLod)
+    {
+        SetPath(RenderingPath::Forward);
+        (void)PlayFromStart(30);
+        for (SubjectRig* subject : Subjects())
+        {
+            subject->Body.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+        }
+
+        static constexpr u32 kFrames = 60;
+        const u32 settleFrames = Renderer3D::GetRendererSettings().GroomLodCrossFadeFrames + 16u;
+        for (SubjectRig* s : { &m_LongCoat, &m_ShortCoat })
+        {
+            SCOPED_TRACE(s->Name);
+            ASSERT_FALSE(s->Grown.Groom->GetPointAmbientDepth().IsEmpty()) << s->Name << " cooked no ambient depth";
+            auto& lod = s->Coat.GetComponent<GroomLodComponent>();
+            for (const SkyStop& stop : kSkyStops)
+            {
+                // The ladder's own tier at each stop, and every strand at the
+                // stops where the ladder draws something else.
+                for (const bool ladder : { true, false })
+                {
+                    if (!ladder && std::string_view(stop.Name) == "Near")
+                    {
+                        continue;
+                    }
+                    const View view = SkyView(*s, stop, kSkyDirections[0]);
+                    const glm::vec3 d = glm::normalize(view.Target - view.Eye);
+                    EditorCamera camera(view.Fov, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 400.0f);
+                    camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+                    camera.SetPose(view.Eye, std::atan2(d.x, -d.z), std::asin(std::clamp(-d.y, -1.0f, 1.0f)));
+                    lod.m_Enabled = ladder;
+                    RunEditorFrames(camera, settleFrames);
+                    f64 gpuSum = 0.0;
+                    u32 gpuValid = 0;
+                    for (u32 f = 0; f < kFrames; ++f)
+                    {
+                        RunEditorFrames(camera, 1);
+                        for (const auto& timing : GPUPassTimerPool::GetInstance().GetLastFrameTimings().Passes)
+                        {
+                            if (timing.Name == "GroomPass" && timing.IsValid())
+                            {
+                                gpuSum += timing.Sample.GpuMs;
+                                ++gpuValid;
+                            }
+                        }
+                    }
+                    lod.m_Enabled = true;
+                    const GroomStrandRequest* req = RequestFor(*s);
+                    ASSERT_NE(req, nullptr);
+                    EXPECT_GT(gpuValid, 0u) << "the GroomPass must be timed on this box";
+                    std::printf("[groom-animals] groom pass cost %s %s %s: %.3f ms over %u samples\n", s->Tag.c_str(),
+                                stop.Name, ladder ? "ladder" : "strands",
+                                gpuValid > 0u ? gpuSum / static_cast<f64>(gpuValid) : -1.0, gpuValid);
+                    std::fflush(stdout);
+                }
+            }
+        }
     }
 
     // =========================================================================

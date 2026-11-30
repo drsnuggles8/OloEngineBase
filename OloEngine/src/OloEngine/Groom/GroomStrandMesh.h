@@ -315,6 +315,13 @@ namespace OloEngine
         /// explicable instead of looking broken.
         bool SegmentBudgetLimited = false;
 
+        /// True when the curve set carries a cooked ambient depth and this build
+        /// left it out, because the entity's coat draws other fibre than the
+        /// cook measured (GroomCoatDrawsTheAssetsFibre, #1815). Every vertex then
+        /// carries "not cooked" and the coat is shadowed by the volume march
+        /// alone, on every tier.
+        bool AmbientDepthWithheld = false;
+
         /// Curves skipped because they carry fewer than two points. A cooked
         /// groom cannot contain one (GroomLimits::MinPointsPerCurve), so a
         /// non-zero count here means the caller was handed something that did

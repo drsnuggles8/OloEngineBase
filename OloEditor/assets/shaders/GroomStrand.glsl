@@ -1736,7 +1736,9 @@ OloGroomShading oloGroomShadeFibre()
 		// mean, which is the lock share below already taken, so the share
 		// fades out with the march it corrects. A converged volume's step is
 		// under every resolve length, the gate is 0 and this block is the march
-		// alone. Fully gated, neither march runs.
+		// alone. Fully gated, neither the viewer-side march nor the lock's
+		// runs. The cooked depth is the VIEWER SIDE's: under dual scattering
+		// the far half below still marches the volume behind the fibre.
 		float ambientGate = 0.0;
 		if (u_GroomCoatModes.x != OLO_GROOM_COAT_MODE_NONE && (u_GroomFibreModes.w & OLO_GROOM_SUBSTITUTE_NO_MARCH) == 0)
 		{

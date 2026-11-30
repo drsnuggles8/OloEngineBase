@@ -26,6 +26,12 @@
 //     well: VisibilityMean, at the weight BakeSettings::DirectionWeight was
 //     measured to.
 //
+//     THE MARCH IS THE SHADER'S OWN (GroomCoatShadow::SampleDensityVolume),
+//     its step bound included: a ray with more than 32 voxels of volume ahead
+//     is stepped at its span over kMaxCoatMarchSteps, not at half a voxel. The
+//     converged frame the tiers are judged against is bounded the same way,
+//     so the cooked depth is that frame's answer, not a finer one's.
+//
 //     THE BODY IS REBUILT FROM THE ROOTS. A groom carries no body, and around
 //     a fibre lying on the skin half the directions point into it: with
 //     nothing there they read as open sky, and a root came out shallower than
@@ -197,9 +203,9 @@ namespace OloEngine
             glm::ivec3 Dimensions{ 0 };
             f32 VoxelLength = 0.0f;
             /// The body rebuilt from the roots: the root patches that fitted a
-            /// plane, out of those that hold a root, and the points that start
-            /// under the skin and are cooked without a body rather than fully
-            /// occluded.
+            /// plane, out of those that hold a root, and the points cooked
+            /// without a body rather than fully occluded: the ones that start
+            /// under the skin, and the ones it stops in every direction.
             u32 SkinPatches = 0;
             u32 RootPatches = 0;
             u32 PointsInsideBody = 0;
@@ -211,8 +217,10 @@ namespace OloEngine
 
         /// One code per point of `groom`'s base curves, in point order. The
         /// groom's per-group coat description (density, width, length) is
-        /// applied, as the strand build applies it; the entity's own coat
-        /// component is not known here and is not.
+        /// applied, as the strand build applies it under an active coat that
+        /// overrides nothing. The entity's own coat component is not known
+        /// here: a build whose coat draws other fibre leaves the codes out of
+        /// its stream (GroomCoatDrawsTheAssetsFibre).
         ///
         /// Pure and deterministic: the same groom and settings give the same
         /// codes whatever the task count.

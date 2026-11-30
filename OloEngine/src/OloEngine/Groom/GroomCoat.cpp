@@ -274,6 +274,41 @@ namespace OloEngine
         return index < JitterScales.size() ? JitterScales[index] : 1.0f;
     }
 
+    bool GroomCoatDrawsTheAssetsFibre(const GroomCoatContext* coat) noexcept
+    {
+        if (coat == nullptr)
+        {
+            return true;
+        }
+        // "1" as an author types it; a NaN is not it.
+        const auto isOne = [](f32 value)
+        {
+            return std::abs(value - 1.0f) <= 1.0e-6f;
+        };
+        if (!coat->IsActive())
+        {
+            for (const GroomCoatGroupDesc& group : coat->Groups)
+            {
+                if (!isOne(group.Density) || !isOne(group.Length) || !isOne(group.Width))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+        const GroomCoatSettings& settings = *coat->Settings;
+        const u32 everyRole = (1u << GroomCoatRoleCount) - 1u;
+        if ((settings.RoleVisibilityMask & everyRole) != everyRole || settings.RegionMap)
+        {
+            return false;
+        }
+        const auto keeps = [&isOne](const GroomCoatRoleOverride& role)
+        {
+            return isOne(role.Density) && isOne(role.Length) && isOne(role.Width);
+        };
+        return keeps(settings.Undercoat) && keeps(settings.Guard);
+    }
+
     GroomCoatStrandParams IdentityGroomCoatStrandParams() noexcept
     {
         return GroomCoatStrandParams{};

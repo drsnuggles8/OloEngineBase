@@ -1236,21 +1236,6 @@ namespace OloEngine
                                                path.string(), reason));
         }
 
-        // ── The cooked card level (issue #1252) ─────────────────────────────
-        //
-        // AFTER canonicalisation, because the level's source map indexes the
-        // base groom's curves and the reorder renumbers them. (GroomCooker's
-        // Canonicalize remaps the map when it does reorder, so building either
-        // side of it is correct — but building it here means the level is a
-        // function of the FINAL ordering and the cook has nothing to fix up,
-        // which is one fewer thing to be right about.)
-        //
-        // A FAILED BUILD IS NOT A FAILED IMPORT, and the reason is logged by
-        // name rather than swallowed: the commonest cause is a groom whose
-        // strands are too few or too evenly spread for the cell to cluster
-        // anything, which is a fact about the groom. The asset then simply
-        // never leaves the strand tier, and both the inspector and
-        // GroomLodFallbackReason::LevelNotCooked say so out loud.
         // ── The cooked ambient depth (issue #1815) ──────────────────────────
         //
         // BEFORE the card level, whose points take their members' depth. A
@@ -1278,6 +1263,21 @@ namespace OloEngine
             }
         }
 
+        // ── The cooked card level (issue #1252) ─────────────────────────────
+        //
+        // AFTER canonicalisation, because the level's source map indexes the
+        // base groom's curves and the reorder renumbers them. (GroomCooker's
+        // Canonicalize remaps the map when it does reorder, so building either
+        // side of it is correct — but building it here means the level is a
+        // function of the FINAL ordering and the cook has nothing to fix up,
+        // which is one fewer thing to be right about.)
+        //
+        // A FAILED BUILD IS NOT A FAILED IMPORT, and the reason is logged by
+        // name rather than swallowed: the commonest cause is a groom whose
+        // strands are too few or too evenly spread for the cell to cluster
+        // anything, which is a fact about the groom. The asset then simply
+        // never leaves the strand tier, and both the inspector and
+        // GroomLodFallbackReason::LevelNotCooked say so out loud.
         if (options.BuildCardLod)
         {
             GroomLodLevel cardLevel;

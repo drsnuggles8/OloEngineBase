@@ -705,6 +705,15 @@ namespace OloEngine
     bool GroomLodBuilder::BakeAmbientDepth(GroomAsset& groom, const GroomAmbientDepth::BakeSettings& settings,
                                            std::string& outReason, GroomAmbientDepth::BakeStats* outStats)
     {
+        // A level's depth is pooled from the base's at the time it was built.
+        // Baking under one would leave it with the old base's, or with none.
+        if (!groom.GetLodLevels().empty())
+        {
+            outReason = std::format("the groom already carries {} LOD level(s), whose ambient depth is pooled from the "
+                                    "base's: bake the base first, then build its levels again",
+                                    groom.GetLodLevels().size());
+            return false;
+        }
         TArray<u16> codes;
         if (!GroomAmbientDepth::Bake(groom, settings, codes, outReason, outStats))
         {

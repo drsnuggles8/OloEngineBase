@@ -14,11 +14,14 @@
 //   * the gate: closed while the march step is no longer than the resolve
 //     length, open from twice it, and closed for a point that is not cooked;
 //   * the cook: a root under a coat is deeper than a tip above it, a denser
-//     coat is deeper, a thicker coat resolves at a longer step, and the result
-//     is a function of the groom;
-//   * a card takes its members' visibility-weighted mean, exactly;
+//     coat is deeper, a thicker coat resolves at a longer step, a point the
+//     rebuilt skin stops every way is not cooked black, and the result is a
+//     function of the groom;
+//   * a card takes its members' visibility-weighted mean, exactly, and a base
+//     is not baked again under the levels pooled from it;
 //   * the code reaches the vertex stream, the cooked file and a reordered
-//     groom unchanged.
+//     groom unchanged, and stays out of the stream of a coat whose entity
+//     settings draw other fibre than the cook measured.
 //
 // The picture is GroomAnimalsAcceptanceEvidenceTest's
 // TheCookedDepthHoldsTheSkyAtTheShippedShadowLod; the shader twin's parity is
@@ -36,6 +39,7 @@
 
 #include "GroomStrandFixture.h"
 
+#include <glm/gtc/constants.hpp>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -45,6 +49,8 @@
 #include <limits>
 #include <span>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 using namespace OloEngine;
@@ -489,6 +495,64 @@ TEST(GroomAmbientDepth, TheCookIsAFunctionOfTheGroom)
     EXPECT_NEAR(subsetStats.MeanTau / firstStats.MeanTau, 1.0, 0.15);
 }
 
+// A hollow ball with its hair growing inward: every direction around every
+// strand ends at the far wall, which the rebuilt skin stops. The first cook
+// handed such a point zero visibility in every direction, which is the full
+// tau code at the shortest resolve length: black at every coat-shadow LOD,
+// from a point that has a sky along its own strand. It is cooked as a point
+// under the skin is, without the body, and counted with them.
+TEST(GroomAmbientDepth, APointTheSkinStopsEveryWayIsCookedWithoutTheBody)
+{
+    constexpr u32 kStrands = 6000;
+    constexpr f32 kRadius = 0.2f;
+    constexpr f32 kLength = 0.03f;
+    GroomBuilder builder;
+    u16 group = 0;
+    std::string reason;
+    ASSERT_TRUE(builder.AddGroup("lining", group, reason)) << reason;
+    std::array<glm::vec3, 4> points{};
+    const std::array<f32, 4> widths{ 1.0e-3f, 1.0e-3f, 1.0e-3f, 1.0e-3f };
+    const f32 golden = glm::pi<f32>() * (3.0f - std::sqrt(5.0f));
+    for (u32 i = 0; i < kStrands; ++i)
+    {
+        // A Fibonacci sphere: even roots, no pole.
+        const f32 y = 1.0f - 2.0f * (static_cast<f32>(i) + 0.5f) / static_cast<f32>(kStrands);
+        const f32 ring = std::sqrt(std::max(0.0f, 1.0f - (y * y)));
+        const f32 angle = golden * static_cast<f32>(i);
+        const glm::vec3 outward{ ring * std::cos(angle), y, ring * std::sin(angle) };
+        for (sizet p = 0; p < points.size(); ++p)
+        {
+            const f32 t = static_cast<f32>(p) / static_cast<f32>(points.size() - 1u);
+            points[p] = outward * (kRadius - (kLength * t));
+        }
+        GroomCurveInput input;
+        input.Points = points;
+        input.Widths = widths;
+        input.RootUV = { static_cast<f32>(i) / static_cast<f32>(kStrands), 0.5f * (y + 1.0f) };
+        input.GroupId = group;
+        ASSERT_TRUE(builder.AddCurve(input, reason)) << reason;
+    }
+    Ref<GroomAsset> groom = builder.Build(reason);
+    ASSERT_TRUE(groom) << reason;
+
+    GroomAmbientDepth::BakeStats stats;
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason, &stats)) << reason;
+    ASSERT_GT(stats.SkinPatches * 2u, stats.RootPatches) << "the ball's wall must fit planes for the case to hold";
+    // Stopped every way, nearly all of them (a patch that fitted no plane
+    // leaves its neighbours a way out).
+    EXPECT_GT(stats.PointsInsideBody * 10u, stats.Points * 8u)
+        << stats.PointsInsideBody << " of " << stats.Points << " points were cooked without the body";
+    // And none of those is black: a sparse lining 3 cm deep hardly shadows.
+    EXPECT_LT(stats.MeanTau, 0.25 * static_cast<f64>(GroomAmbientDepth::kMaxTau));
+    EXPECT_GT(stats.MeanTransmittance, 0.5);
+    u32 black = 0;
+    for (const u16 code : groom->GetPointAmbientDepth())
+    {
+        black += GroomAmbientDepth::Tau(code) > 0.9f * GroomAmbientDepth::kMaxTau ? 1u : 0u;
+    }
+    EXPECT_LT(black * 50u, stats.Points) << black << " of " << stats.Points << " points cooked black";
+}
+
 TEST(GroomAmbientDepth, TheCookRefusesSettingsItCannotHonourAndLeavesTheGroomAlone)
 {
     const LawnSettings lawn;
@@ -496,12 +560,17 @@ TEST(GroomAmbientDepth, TheCookRefusesSettingsItCannotHonourAndLeavesTheGroomAlo
     Ref<GroomAsset> groom = MakeLawn(lawn, reason);
     ASSERT_TRUE(groom) << reason;
 
-    std::vector<GroomAmbientDepth::BakeSettings> refused(5, TestBake());
+    std::vector<GroomAmbientDepth::BakeSettings> refused(7, TestBake());
     refused[0].Resolution = 2u;
     refused[1].Resolution = 100000u;
     refused[2].Directions = 0u;
     refused[3].StepVoxels = std::numeric_limits<f32>::quiet_NaN();
     refused[4].MaxSegments = 0u;
+    // A NaN weight makes every direction's weight NaN and a negative one
+    // weights a direction the body stops infinitely: either way the whole coat
+    // would cook black, and the bake would say it succeeded.
+    refused[5].DirectionWeight = std::numeric_limits<f32>::quiet_NaN();
+    refused[6].DirectionWeight = -1.0f;
     for (sizet i = 0; i < refused.size(); ++i)
     {
         reason.clear();
@@ -603,7 +672,7 @@ TEST(GroomAmbientDepth, ACardLevelOfAGroomWithNoneCookedCarriesNoneAndSaysSo)
     // the depth exists to remove.
     reason.clear();
     EXPECT_FALSE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason));
-    EXPECT_NE(reason.find("before building its levels"), std::string::npos) << reason;
+    EXPECT_NE(reason.find("then build its levels again"), std::string::npos) << reason;
     EXPECT_TRUE(groom->GetPointAmbientDepth().IsEmpty());
     // And the other way round: a level cooked from a baked base does not
     // attach to a groom whose base has none.
@@ -620,6 +689,20 @@ TEST(GroomAmbientDepth, ACardLevelOfAGroomWithNoneCookedCarriesNoneAndSaysSo)
         EXPECT_FALSE(GroomLodBuilder::AttachLodLevels(*unbaked, { pooled }, reason));
         EXPECT_NE(reason.find("ambient depth"), std::string::npos) << reason;
         EXPECT_TRUE(unbaked->GetLodLevels().empty());
+
+        // NOR IS A BASE BAKED AGAIN UNDER LEVELS POOLED FROM IT. Base and level
+        // both carry a depth, so "both or neither" would let it through, and
+        // the cards would keep the mean of codes their strands no longer have.
+        ASSERT_TRUE(GroomLodBuilder::AttachLodLevels(*baked, { pooled }, reason)) << reason;
+        const std::vector<u16> before(baked->GetPointAmbientDepth().begin(), baked->GetPointAmbientDepth().end());
+        GroomAmbientDepth::BakeSettings other = TestBake();
+        other.DirectionWeight = 1.0f;
+        reason.clear();
+        EXPECT_FALSE(GroomLodBuilder::BakeAmbientDepth(*baked, other, reason));
+        EXPECT_NE(reason.find("then build its levels again"), std::string::npos) << reason;
+        EXPECT_TRUE(std::equal(before.begin(), before.end(), baked->GetPointAmbientDepth().begin(),
+                               baked->GetPointAmbientDepth().end()))
+            << "a refused bake changed the groom";
     }
 
     // A level cooked at some points and not at others is refused by name.
@@ -682,6 +765,94 @@ TEST(GroomAmbientDepth, EveryCornerOfTheStreamCarriesItsPointsCode)
             ASSERT_EQ(static_cast<u16>(corner[0].Coords.y), codes[static_cast<i32>(first + i)]);
         }
     }
+}
+
+// The cook measured the asset's own coat. An entity that hides a role, thins
+// one or binds a region map draws other fibre, and its strands would stay as
+// dark as the dense coat: such a build leaves the cooked depth out of the
+// stream (the gate then stays closed and the march shades the coat), and says
+// so in its stats.
+TEST(GroomAmbientDepth, ACoatThatDrawsOtherFibreThanTheCookSawCarriesNoCookedDepth)
+{
+    LawnSettings lawn;
+    lawn.Side = 12;
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason)) << reason;
+
+    const auto build = [&](const GroomCoatSettings& settings, std::span<const GroomCoatGroupDesc> groups,
+                           bool& outWithheld)
+    {
+        const GroomCoatContext coat{ &settings, groups };
+        std::vector<GroomStrandVertex> vertices;
+        std::vector<u32> indices;
+        const GroomStrandMeshStats stats = BuildGroomStrandMesh(GroomBuildSource::FromAsset(*groom),
+                                                                GroomStrandBuildSettings{}, vertices, indices, nullptr,
+                                                                &coat);
+        outWithheld = stats.AmbientDepthWithheld;
+        u32 cooked = 0;
+        for (const GroomStrandVertex& vertex : vertices)
+        {
+            cooked += std::bit_cast<u32>(vertex.Coords.y) != 0u ? 1u : 0u;
+        }
+        EXPECT_FALSE(vertices.empty());
+        return std::pair<u32, u32>{ cooked, static_cast<u32>(vertices.size()) };
+    };
+    const std::vector<GroomCoatGroupDesc>& assetGroups = groom->GetGroupCoats();
+    bool withheld = false;
+
+    // THE COAT THE COOK SAW: active, nothing overridden. Jitter keeps it (a
+    // strand varies about its own value).
+    GroomCoatSettings asCooked;
+    asCooked.Enabled = true;
+    asCooked.LengthJitter = 0.2f;
+    asCooked.ShadeJitter = 0.1f;
+    auto [cookedCorners, corners] = build(asCooked, assetGroups, withheld);
+    EXPECT_EQ(cookedCorners, corners);
+    EXPECT_FALSE(withheld);
+    EXPECT_TRUE(GroomCoatDrawsTheAssetsFibre(nullptr));
+
+    // An inactive coat applies no group description, which here asks for none.
+    GroomCoatSettings inactive;
+    std::tie(cookedCorners, corners) = build(inactive, assetGroups, withheld);
+    EXPECT_EQ(cookedCorners, corners);
+    EXPECT_FALSE(withheld);
+
+    // ...and is other fibre when a group does ask: the cook thinned it, the
+    // inactive build draws every strand.
+    std::vector<GroomCoatGroupDesc> thinnedGroups(1);
+    thinnedGroups[0].Density = 0.5f;
+    std::tie(cookedCorners, corners) = build(inactive, thinnedGroups, withheld);
+    EXPECT_EQ(cookedCorners, 0u);
+    EXPECT_TRUE(withheld);
+
+    // Each lever that changes the fibre, one at a time.
+    std::vector<GroomCoatSettings> others(5, asCooked);
+    others[0].RoleVisibilityMask &= ~(1u << static_cast<u32>(GroomCoatRole::Undercoat));
+    others[1].Undercoat.Density = 0.45f;
+    others[2].Guard.Length = 1.3f;
+    others[3].Guard.Width = 1.35f;
+    const std::array<u8, 4> white{ 255, 255, 255, 255 };
+    others[4].RegionMap = GroomRegionMap::FromRGBA8(1, 1, white);
+    ASSERT_TRUE(others[4].RegionMap);
+    for (sizet i = 0; i < others.size(); ++i)
+    {
+        SCOPED_TRACE(i);
+        std::tie(cookedCorners, corners) = build(others[i], assetGroups, withheld);
+        EXPECT_EQ(cookedCorners, 0u) << "a coat drawing other fibre kept the depth cooked for the asset's";
+        EXPECT_TRUE(withheld);
+    }
+
+    // A groom that cooked none has nothing to withhold.
+    Ref<GroomAsset> uncooked = MakeLawn(lawn, reason);
+    ASSERT_TRUE(uncooked) << reason;
+    const GroomCoatContext coat{ &others[1], uncooked->GetGroupCoats() };
+    std::vector<GroomStrandVertex> vertices;
+    std::vector<u32> indices;
+    EXPECT_FALSE(BuildGroomStrandMesh(GroomBuildSource::FromAsset(*uncooked), GroomStrandBuildSettings{}, vertices,
+                                      indices, nullptr, &coat)
+                     .AmbientDepthWithheld);
 }
 
 TEST(GroomAmbientDepth, TheCodesFollowTheirCurvesThroughCanonicalisation)

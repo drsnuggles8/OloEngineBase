@@ -161,9 +161,13 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     `u16` (`Pack`; `.ologroom` v6, section 11 and an array after each level's coverage growth):
 
     - **tau**: the fibre crossings between the point and the open sky, from a march of a converged
-      volume of the groom (128^3, half-voxel steps, rule 7's reference) along eight directions around
+      volume of the groom (128^3, half-voxel steps: the guide's rule 8) along eight directions around
       the strand. A fragment a view shows is one that view sees well, so the directions are averaged
       weighted by the cube of what each sees (`BakeSettings::DirectionWeight`, measured below).
+      The march is the shader's own (`GroomCoatShadow::SampleDensityVolume`), its 64-step bound
+      included: a ray with more than 32 voxels of volume ahead is stepped at its span over 64. The
+      converged frame the tiers are judged on is bounded the same way, so the cooked depth is that
+      frame's answer and not a finer one.
     - **resolve length**: twice the mean distance of the fibre that occludes the point, over the same
       directions at the same weights: the march step whose first midpoint sample lands past that
       fibre. Never under one voxel of the cook's grid.
@@ -175,7 +179,10 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     roots, oriented by the hair's first segments, and a direction whose ray goes under the plane of a
     patch it passes counts for nothing. Planes, not body voxels: the volume is the coat's bounds, which
     end at the roots of a scalp or a lawn, so a shell under the skin had no voxel to mark. A patch that
-    is not a plane (a thin leg, an ear with roots on both faces) gets none.
+    is not a plane (a thin leg, an ear with roots on both faces) gets none. A point that starts under
+    its plane, or that the planes stop in every direction (a root in a fold), is cooked without them
+    and counted (`BakeStats::PointsInsideBody`): fully occluded, with nothing around it to set a
+    resolve length, it would be a black speck at every coat-shadow LOD.
 
     **A card point takes its members' mean**, weighted by what each member sees (`VisibilityMean`, in
     `GroomLodBuilder::BuildCardLevel`): rule 10's visibility-weighted mean, taken over the real
@@ -187,18 +194,29 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     length, open from twice it. A converged volume's step is half a voxel of the cook's grid and no
     resolve length is shorter than a voxel, so a converged cell never takes the cooked term
     (`NoResolveLengthIsShorterThanTheGridItWasCookedOn`). Per fragment and continuous, so it draws no
-    seam across a coat the way rule 10's size gate did. Fully open, neither march runs.
+    seam across a coat the way rule 10's size gate did. Fully open, the viewer-side march and the
+    lock's do not run.
 
     **The code rides in `GroomStrandVertex::Coords.y`**, which was a copy of `Side` that no shader
     read: the vertex is sixteen floats on the Vulkan pull path and has no spare lane. The vertex stage
     unpacks it and only the decoded pair interpolates. Zero means "not cooked" and closes the gate, so
     a groom built in memory without `GroomLodBuilder::BakeAmbientDepth` shades as before. The bake
     goes BEFORE `BuildCardLevel`: `GroomAsset::Validate` holds the base and its levels to one answer,
-    so a level built first cannot be attached to a baked base, nor a base baked under it.
+    so a level built first cannot be attached to a baked base, and `BakeAmbientDepth` refuses a groom
+    that already carries levels (theirs would stay pooled from the old base).
 
-    **What it does not know.** The cook sees the asset at rest: each group's coat density, width and
-    length, but not an entity's `GroomCoatComponent` jitter, not the pose and not the simulation. The
-    shader scales tau by the groom's width scale. The far half (rule 10's table) still marches.
+    **It is the depth of the coat the cook saw, and only that coat takes it.** The cook sees the asset
+    at rest with each group's own density, width and length. An entity whose `GroomCoatComponent`
+    hides a role, moves the undercoat's or the guard hair's density, length or width, or binds a
+    region map draws other fibre: hide the undercoat and the strands left would stay as dark as the
+    dense coat. Its build leaves the code out of the stream (`GroomCoatDrawsTheAssetsFibre`), says so
+    (`GroomStrandMeshStats::AmbientDepthWithheld`), and that coat keeps the march on every tier, as
+    does an inactive coat on a groom whose groups ask for anything. Jitter keeps the depth (a strand
+    varies about its own value); the pose and the simulation are not known. The shader scales tau by
+    the groom's width scale.
+
+    **It is the viewer side's.** Under dual scattering the far half (the march behind the fibre, TT
+    and half the residual; rule 10's table) still reads the shipped volume from the drawn tube.
 
     **Measured** (`GroomAnimalsAcceptanceEvidenceTest.TheCookedDepthHoldsTheSkyAtTheShippedShadowLod`:
     sun off, uniform sky, the shipped coat-shadow settings, GL Forward; directions Side, FrontQuarter,

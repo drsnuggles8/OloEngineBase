@@ -721,6 +721,9 @@ namespace OloEngine
                                 OnSegment&& onSegment)
         {
             const GroomCurveView& groom = source.Curves;
+            // Asked of the caller's coat, before the card tier's copy of it:
+            // the question is what the entity authored.
+            const bool coatDrawsTheAssetsFibre = GroomCoatDrawsTheAssetsFibre(coat);
             GroomCoatContext cardCoat;
             std::vector<f32> jitterScales;
             coat = CardTierCoat(source, coat, cardCoat, jitterScales);
@@ -742,8 +745,11 @@ namespace OloEngine
             const auto& points = groom.GetPoints();
             const auto& widths = groom.GetPointWidths();
             // A span of another length is not this curve set's: read as none
-            // rather than indexed.
-            const bool ambientDepthCooked = !points.empty() && source.AmbientDepth.size() == points.size();
+            // rather than indexed. And a depth cooked from other fibre than this
+            // build draws is not this coat's: left out, and said so.
+            const bool ambientDepthPresent = !points.empty() && source.AmbientDepth.size() == points.size();
+            const bool ambientDepthCooked = ambientDepthPresent && coatDrawsTheAssetsFibre;
+            stats.AmbientDepthWithheld = ambientDepthPresent && !coatDrawsTheAssetsFibre;
 
             // Each role widened by the inverse of what its own stride kept
             // (#1428), so the coverage each role carries survives the step and

@@ -129,6 +129,11 @@ this change must be re-imported**; the failure is a readable version error rathe
 mis-parsing section 9 as section 10, and `GroomLodRoundTripTest` pins that refusal. The committed
 reference grooms under `OloEditor/assets/Grooms/` were regenerated with the change.
 
+Version 6 (#1815) added section 11, the cooked ambient depth, and an array of it after each level's
+coverage growth. All thirteen committed grooms were cooked again through their own generators; a
+section-by-section diff showed nothing else in them moved
+([groom-card-coverage-details.md](groom-card-coverage-details.md#the-cooked-ambient-depth-1815)).
+
 ## What a wrong LOD looks like, and which counter names it
 
 | Symptom | Counter that says so |
