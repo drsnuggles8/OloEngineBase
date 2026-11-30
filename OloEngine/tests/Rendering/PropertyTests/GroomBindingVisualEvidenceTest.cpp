@@ -40,25 +40,17 @@
 //   4. A refused binding is visible as a REFUSAL rather than as a bind-posed
 //      coat with nothing said about it.
 //
-// WHAT THESE CAPTURES DO NOT SHOW, AND IT IS A FIXTURE LIMIT RATHER THAN A
-// FEATURE ONE: the BODY does not appear in them. A runtime-built primitive
-// MeshSource given a Skeleton and a SkeletonComponent is not picked up by the
-// animated submission path, so the frames are the coat against an empty
-// background. It was investigated and not fixed here: the deformation itself is
-// fully evidenced without it (the A/B pair differs by tens of thousands of
-// pixels, and the strand lengths are measured on the CPU from the very
-// transforms the frame was built from), and the "coat on a visible, animating
-// body" picture comes from the live editor on an imported skinned character —
-// which the Vulkan cells need anyway, since no headless fixture can produce
-// them. What is lost here is the depth-correct-against-the-body view, which is
-// #1246's criterion and is already covered by GroomStrandVisualEvidenceTest.
+// THE BODY IS IN THE CAPTURES ON BOTH BACKENDS. It was missing from the GL ones
+// until #1839 found why: the body is a MeshPrimitives sphere, built static
+// before the fixture gives it a skeleton, and MeshSource::SetSkeleton did not
+// invalidate that build, so GL drew it with no bone stream (every vertex
+// collapsed) while Vulkan, which does not read those attributes, drew it posed.
+// SetSkeleton now invalidates the build, BuildSkinnedBody's Build() lays the
+// array out for skinning, and the fixture asserts the bone stream exists.
 //
-// FOR THE SAME REASON THE THREE PATH CAPTURES ARE BYTE-IDENTICAL. With only the
-// coat in frame, and the strand pass being one path-agnostic forward-style pass
-// by design (#1246), Forward, Forward+ and Deferred produce the same pixels
-// here. The per-path assertion that carries weight is therefore
+// The per-path assertion that carries weight is still
 // GroomRenderStats::GroomsDeformed on each path, not a pixel difference between
-// them; the files are still named per path so an unrun cell is a missing file.
+// them; the files are named per path so an unrun cell is a missing file.
 //
 // Classification: L8 / golden image (full GL pipeline + RGBA8 readback + PNG).
 // =============================================================================
@@ -2225,12 +2217,14 @@ namespace OloEngine::Tests
         Entity twin = GetScene().CreateEntity("GroomLeavesMidPreparation");
         twin.AddComponent<GroomComponent>(m_GroomEntity.GetComponent<GroomComponent>());
         twin.AddComponent<GroomBindingComponent>(m_GroomEntity.GetComponent<GroomBindingComponent>());
+        // On the worker path from the twin's first frame: a coat remembers the
+        // tier it drew only there, and with none to keep it builds inline.
+        auto& twinGroom = twin.GetComponent<GroomComponent>();
+        HeldWorker restore{ *pass, &twinGroom, twinGroom.m_MaxRenderStrands };
         run(2u);
         ASSERT_EQ(PassStats().GroomsGpuDeformed, 2u);
         ASSERT_EQ(PassStats().Memory.RestStreams, 1u) << "the two wearers share one stream";
 
-        auto& twinGroom = twin.GetComponent<GroomComponent>();
-        HeldWorker restore{ *pass, &twinGroom, twinGroom.m_MaxRenderStrands };
         Tasks::FTaskEvent gate("GroomRestPreparationDeparture");
         pass->SetStreamingStartGate(gate);
         twinGroom.m_MaxRenderStrands /= 2u;

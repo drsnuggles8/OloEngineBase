@@ -22,7 +22,12 @@ the hook residency streaming already uses to put a coat on its floor, so everyth
 (deformation, cross-fade, demotion, stats) sees the tier the coat actually draws. A fading coat's
 outgoing copy is skipped: it draws the tier being left. When the request is rewritten to that
 same tier, Scene's existing "both tiers on the same floor" check drops the partner, so the
-cross-fade starts once the new stream exists.
+cross-fade starts once the new stream exists. The pass also marks the request it kept
+(`GroomStrandRequest::RestStreamHeld`): Scene then drops the partner whatever the two builds say,
+and keeps the coat's fade state on the kept tier even on a frame whose hand-over was refused for
+want of a slot, so the hand-over is decided when the new tier exists. The kept request carries the
+coat settings that tier was built with: a coat slider being dragged changes the digest, and the old
+stream's pose segments must not be built from the new coat.
 
 **Why the residency queue.** `FRepresentationLoadQueue` already runs CPU preparation on task
 workers with cancellation, a start gate for tests and staging accounting, and
@@ -82,7 +87,9 @@ its worker returns. The one frame of grace is for a frame with several views, wh
 not draw the coat may run before the one that does. Pending streams never enter `m_RestStreams`,
 so the cache budget, the memory walk and #1660's demotions count only streams that exist. At most
 two preparations exist at once, from the queue to the frame that builds them (each holds its whole
-vertex array until then), and one prepared stream is built a frame. The tier a coat keeps is
+vertex array until then), and one prepared stream is built a frame. The drawn tiers and the
+pending preparations are keyed by entity, like #1660's demotions, so `DropWorldCache` drops them on
+a scene switch. The tier a coat keeps is
 re-found by its representation each frame and used only if it is the same LOD level, so a level
 vector replaced under the groom never hands the request a freed pointer.
 
