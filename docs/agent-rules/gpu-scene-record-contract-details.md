@@ -218,9 +218,11 @@ reset. `Upload()` publishes it as a by-address buffer (a fresh allocation per ch
 emissive table), and `GetLiveLightListLane(maxLights)` is the `uvec4` every consumer's params block
 carries: xy address, z reachable count, w live lights past the bound. Slots stay stable, so a
 reservoir that names a slot across frames still resolves it; only the draw goes through the list.
-ReSTIR PT pays for that once per light-set change: its NEE shift replays the selection random
-number, the group count has moved, and that frame's NEE shifts are refused. DI stores the slot in
-its reservoir and is unaffected.
+ReSTIR PT pays for that once per light-set change. Its NEE shift replays the selection random
+number against the current list and refuses the shift when the slot at the replayed position is
+not the stored identity (`p.Endpoint.Identity.x != slot` in `ReSTIRPTTransport.glsl`). That also
+covers a change that keeps the count, such as `[0, 1]` becoming `[1, 2]`. DI stores the slot in its
+reservoir and is unaffected.
 Pinned by `GPUScene.LiveLightSlotsHoldTheCurrentLightsWhateverEarlierScenesLeft` and
 `ReSTIRLiveLightEvidenceTest.LightsAnEarlierSceneHadDoNotChangeTheFrame`, which measured 0 px of drift
 with the list and fails with the slot range published in its place.

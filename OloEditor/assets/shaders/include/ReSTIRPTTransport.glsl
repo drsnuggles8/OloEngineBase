@@ -54,10 +54,10 @@ PTVertex PTFromHit(OloRtHit hit, vec3 view)
 // One group per LIVE light plus one for all emissive triangles. Live, not
 // slots (issue #1897): the slot table keeps every light an earlier scene left,
 // and counting those dead slots diluted every draw. The cost, accepted: on the
-// frame a light is added or removed the group count changes, so a replayed
-// selection lands on a different light and that frame's NEE shifts are
-// refused (counted). The slot-range draw kept them only by sampling lights
-// that no longer exist.
+// frame the live set changes, the replayed list position names a different
+// slot than the stored identity, so that frame's NEE shifts are refused
+// (counted), whether or not the count changed. The slot-range draw kept them
+// only by sampling lights that no longer exist.
 uint PTGroups()
 {
     return OloLiveLightCount(u_LightList) + (u_EmissiveTable.z > 0u ? 1u : 0u);

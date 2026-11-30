@@ -504,10 +504,13 @@ namespace OloEngine
         {
             if (!m_LiveLightListDirty)
                 return;
-            m_LiveLightListDirty = false;
+            // Cleared only once a list is published: a failed allocation keeps
+            // it pending, so the next Upload retries instead of leaving the new
+            // lights unreachable until the light set changes again.
             if (m_LiveLightSlots.IsEmpty())
             {
                 m_LiveLightListBuffer.Reset();
+                m_LiveLightListDirty = false;
                 return;
             }
             const RendererMemoryOwnerScope memoryOwner("GPUScene", MemoryLifetime::Persistent);
@@ -519,6 +522,7 @@ namespace OloEngine
             }
             buffer->SetData(m_LiveLightSlots.GetData(), bytes);
             m_LiveLightListBuffer = std::move(buffer);
+            m_LiveLightListDirty = false;
         }
 
         Impl()
