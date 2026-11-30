@@ -54,6 +54,7 @@
 #include "OloEngine/Groom/GroomCasterPose.h"
 #include "OloEngine/Groom/GroomCoatShadowTechnique.h"
 #include "OloEngine/Groom/GroomGpuDeformation.h"
+#include "OloEngine/Groom/GroomPreparedCoatVolume.h"
 #include "OloEngine/Groom/GroomStrandMesh.h"
 #include "OloEngine/Groom/GroomSoftIntersection.h"
 #include "OloEngine/Groom/GroomStrandRequest.h"
@@ -339,6 +340,19 @@ namespace OloEngine
             u64 LastPrepareMicroseconds = 0;
             u32 LastUploadFrames = 0;
             u64 LastIntegrateMicroseconds = 0;
+            // A coat's rest volume baked on a worker at a tier change (#1895).
+            /// Coats this frame drawing the volume their previous tier baked
+            /// while the worker bakes theirs.
+            u32 CoatsOnPreviousVolume = 0;
+            /// Coat volumes queued, running or prepared.
+            u32 CoatVolumesInFlight = 0;
+            u32 CoatVolumesStarted = 0;   ///< this frame
+            u32 CoatVolumesPublished = 0; ///< this frame
+            u64 CoatVolumesCancelled = 0;
+            u64 CoatVolumesFailed = 0;
+            /// The last one installed: its worker time, and its main-thread time.
+            u64 LastCoatPrepareMicroseconds = 0;
+            u64 LastCoatInstallMicroseconds = 0;
         };
         RestPreparationStats RestPreparation;
         /// Rest streams whose pose segments were built this frame: once per
@@ -1207,6 +1221,13 @@ namespace OloEngine
             /// CoatVolume and CoatBody are its textures, the ring is empty and
             /// CoatBytes is zero: the bytes are the shared bake's, counted once.
             Ref<SharedCoatVolume> CoatShared;
+            /// CoatShared is the coat's PREVIOUS tier's rest bake, drawn while
+            /// a worker bakes this tier's (#1895): drawable, never this tier's
+            /// own, so the entry still needs a bake.
+            bool CoatBorrowed = false;
+            /// The frame tick it was last counted as drawing a borrowed volume:
+            /// counted once a frame, however many views draw it.
+            u64 CoatBorrowedTick = 0;
             /// The rest body's content hash (SharedCoatVolumeKey::
             /// BodySurfaceHash), kept for the surface it was taken from: a coat
             /// waiting for its bake asks for its key every frame, and hashing
@@ -1665,9 +1686,12 @@ namespace OloEngine
 
         // `body`, for a rest bake over a bound surface (#1533), is marked into
         // the volume after the coat; see GroomCoatShadow::MarkBodyInDensityVolume.
+        /// `prepared`: a volume a worker binned and packed (#1895), installed
+        /// in place of binning `segments` here.
         bool BakeCoatVolume(CacheEntry& entry, std::span<const GroomCoatShadow::CoatSegment> segments,
                             u32 resolution, bool ring, u32* outOccupiedVoxels = nullptr,
-                            const GroomDeformationInputs* body = nullptr, f32 radiusExtent = 1.0f);
+                            const GroomDeformationInputs* body = nullptr, f32 radiusExtent = 1.0f,
+                            FPreparedCoatVolume* prepared = nullptr);
 
         /// The CPU path's rebuilt stream for the groom being processed, reused
         /// across draws so a bound coat does not allocate it twice. Empty on the
@@ -1778,7 +1802,56 @@ namespace OloEngine
         TArray<Ref<RestWalk>> m_RestWalks;
         u64 m_RestWalkUsedTick = 0;
         /// The rest walk `request` draws, found or walked.
+        /// The kept walk for this request's budget, or null; a new one, not yet
+        /// kept; and keeping one, under the walks' byte bound (#1895 shares
+        /// them with a worker's rest bake).
+        [[nodiscard]] RestWalk* FindRestWalk(const GroomStrandRequest& request, bool authored);
+        [[nodiscard]] Ref<RestWalk> MakeRestWalk(const GroomStrandRequest& request, bool authored) const;
+        void KeepRestWalk(const Ref<RestWalk>& walk);
         RestWalk& AcquireRestWalk(const GroomStrandRequest& request, const GroomCoatContext& coat);
+
+        // ── A coat's rest volume baked on a worker (#1895) ─────────────────
+        //
+        // A coat baked at rest that changes tier draws its previous tier's
+        // shared bake (CacheEntry::CoatBorrowed) while a worker walks, bins
+        // and packs the new tier's (PrepareGroomRestCoatVolume); the frame it
+        // lands marks the body, uploads and publishes it.
+        struct CoatPreparation
+        {
+            Ref<FPreparedCoatVolume> Prepared;
+            /// The kept walk the job read (its segments), or null: then the
+            /// worker walked, and the walk comes back with the volume.
+            Ref<RestWalk> Walk;
+            u64 StagingTicket = 0;
+            u64 LastWanted = 0;
+            bool Failed = false;
+        };
+        /// By the bake's key (CoatPreparationKey): herd mates changing to one
+        /// tier wait on one preparation.
+        std::unordered_map<u64, CoatPreparation> m_CoatPreparations;
+        /// Each coat's (ticket's) shared rest bake as last drawn: what a tier
+        /// change draws while its own bakes.
+        struct CoatDonor
+        {
+            Ref<SharedCoatVolume> Volume;
+            u64 LastWanted = 0;
+        };
+        std::unordered_map<u64, CoatDonor> m_CoatDonors;
+        u32 m_CoatInstallsThisFrame = 0;
+        static constexpr u32 kCoatPreparationsInFlight = 2;
+        static constexpr u32 kCoatInstallsPerFrame = 1;
+        /// Frames a coat's donor outlives its last draw: a tier change takes
+        /// it the frame it happens, and held longer it would keep an old
+        /// bake's bytes in the cache.
+        static constexpr u64 kCoatDonorIdleTicks = 2;
+        [[nodiscard]] static u64 CoatPreparationKey(const SharedCoatVolumeKey& key) noexcept;
+        [[nodiscard]] static constexpr u64 CoatPreparationLoadKey(u64 key) noexcept
+        {
+            return key ^ 0x1895434f41545650ull; // its own range in the shared load queue
+        }
+        [[nodiscard]] u32 CoatPreparationsInFlight() const;
+        void PruneCoatPreparations();
+        void ReleaseCoatPreparations();
         /// Drops every walk whose asset only the walk still holds.
         void PruneRestWalks();
 

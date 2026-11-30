@@ -292,6 +292,10 @@ namespace OloEngine::Benchmark
         u32 GroomRestStreamsBuiltInline = 0;
         u32 GroomRestStreamsPublished = 0;
         u32 GroomCoatsOnPreviousTier = 0;
+        // A coat's rest volume baked on a worker at a tier change (#1895):
+        // installed this frame, and coats drawing the previous tier's meanwhile.
+        u32 GroomCoatVolumesPublished = 0;
+        u32 GroomCoatsOnPreviousVolume = 0;
         u64 VegetationCanonicalCpuBytes = 0;
         u64 VegetationPinnedGpuBytes = 0;
         u64 VegetationOptionalGpuBytes = 0;
@@ -352,6 +356,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomRestStreamsBuiltInline)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomRestStreamsPublished)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomCoatsOnPreviousTier)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatVolumesPublished)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatsOnPreviousVolume)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationCanonicalCpuBytes)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationPinnedGpuBytes)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationOptionalGpuBytes)> &&

@@ -263,6 +263,37 @@ the order they landed:
 - With rules 4 and 11, no hitch is the coat volume's, and after +8 the largest pose bake is
   0.7-4 ms a frame.
 
+## A tier change's rest bake on a worker (#1895)
+
+A coat that changes tier gets a new cache entry (the key carries the strand budget), and a coat
+baked at rest then has no volume of its own: it baked one at once, on the main thread. On the
+acceptance scene, after #1839 moved the tier's strand stream to a worker, that bake was the
+largest cost left in the frame: 83-152 ms (`coatBakeUs`), mostly the walk through the coat
+authoring, the binning and the packing. Marking the body is cached per body and was about 5 ms.
+
+**What runs where.** `PrepareGroomRestCoatVolume` (`Groom/GroomPreparedCoatVolume.h`) reads only
+the immutable asset and copied settings: it walks (`WalkGroomRestCoat`, the function
+`AcquireRestWalk` uses too) unless the pass already keeps that walk, takes the subset rule 4
+allows, scales the radii, bins and packs (`PackGroomCoatVolume`, which the inline bake also calls).
+The pass installs it through `BakeCoatVolume(..., prepared)`: the body, the textures, the upload,
+the occupancy it learns, and the shared bake herd mates then take.
+
+**What the coat draws meanwhile.** `m_CoatDonors` holds each coat's own shared rest bake as last
+drawn (two frames, then let go). The new tier's entry attaches it (`AttachSharedCoatVolume`) and
+marks itself `CoatBorrowed`, so it still needs a bake and waits on that volume at its own
+resolution, counted in `DrawnFromDeferredVolume`. A rest bake is never rewritten in place, so
+drawing another tier's is safe on both backends. A pose bake's ring is rewritten in place and
+follows the drawn pose; it stays inline under rules 9-10.
+
+**Bounds.** Two preparations in flight, one installed a frame, keyed by what the bake reads (the
+body excluded), so herd mates changing to one tier wait on one. A preparation no coat asked for
+this frame or the last is cancelled. A failed one is said once and baked inline from then on.
+
+**Pinned by** `GroomPreparationDecisionTest` (the decision, on the CPU, and the worker's bake
+byte-equal to the inline recipe with and without a kept walk) and
+`GroomRestPreparationEvidenceTest.ACoatBakedAtRestChangingTierDrawsItsPreviousVolumeUntilTheWorkerHasBakedTheNext`
+(GL and Vulkan, three paths).
+
 ## Not done, and why
 
 - **Multithreaded binning.** After the subset it is 4.8 ms for three coats. Order-independent

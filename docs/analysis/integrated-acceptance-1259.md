@@ -586,7 +586,7 @@ machine was in interactive use (a game at 41% GPU), so a live re-run would have 
 | ShadowPass: the head's hair in the VSM local layers (17–24 ms) and the VSM sun's 4–7 ms over CSM (coats in the clip levels, per-level foliage cull) | every VSM cell | #1838 |
 | bound-coat deformation and strand-pass CPU at the horses | coats-closeup, both backends | #1588 |
 | REST strand geometry built on the main thread as a coat arrives (283–436 ms frame) | coats-closeup, population-dolly | #1839, fixed: a coat keeps its tier while a worker prepares the next. Editor max 346–354 → 186–194 ms at coats-closeup, 291–297 → 212 ms at population-dolly ([details](../agent-rules/groom-gpu-strand-deformation-details.md#a-rest-stream-built-off-the-main-thread-1839)) |
-| the coat-volume bake in the frame a coat changes tier (83–152 ms), what #1839 left | coats-closeup, population-dolly | #1895 |
+| the coat-volume bake in the frame a coat changes tier (83–152 ms), what #1839 left | coats-closeup, population-dolly | #1895, fixed: a coat baked at rest draws its previous tier's volume while a worker bakes the next ([rule 12](../agent-rules/groom-coat-bake-cost.md)) |
 | GL FoliagePass 3–6× the Vulkan cost at the outdoor cameras | GL, outdoor | #1840 |
 | hybrid: TLAS withheld, so no ray is traced, and 27–82 ms more CPU than Deferred, producer not attributed | Vulkan hybrid | #1870 |
 | editor capture stalls of 10–14 min (2 of 14 attempts) | Vulkan editor host | #1871 |

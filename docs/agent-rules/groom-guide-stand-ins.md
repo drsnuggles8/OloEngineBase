@@ -56,7 +56,8 @@ per-role guide budget (`GroomSimulationComponent::m_MaxGuides*`), or the simulat
    `deformBuildUs`, `deformUploadUs`, `casterPoseUs`, `deformedPoseUs` and `coatBakeUs` in
    `measurement-streaming.jsonl` beside the brackets; `restUploadUs`, `restPublished`,
    `restBuiltInline` and `coatsOnPreviousTier` say where a tier change's rest stream was built
-   (#1839).
+   (#1839); `coatVolumesPublished` and `coatsOnPreviousVolume` say the same of its coat volume
+   (#1895).
 
 ## How it was found
 

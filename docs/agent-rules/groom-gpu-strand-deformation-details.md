@@ -72,7 +72,8 @@ order:
 | GL test host | population-dolly | 223, 237 ms | 230, 251 ms | coat bakes, as before: the REST builds were never its max |
 
 The REST walk is gone from every slow frame (`deformBuildUs` 81-106 ms → 18-36 ms). What is left
-at a tier change is the coat volume's bake for the new tier, #1895.
+at a tier change was the coat volume's bake for the new tier; #1895 moved it to a worker too
+([groom-coat-bake-cost.md](groom-coat-bake-cost.md) rule 12).
 
 **What stays inline, and why.** A coat's first build has no tier to keep. It stays #1591's staged
 build: one new rest stream a frame, and the coat is neither drawn nor cast until it is built, which

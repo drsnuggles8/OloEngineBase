@@ -700,6 +700,8 @@ namespace OloEngine::Benchmark
             sample.GroomRestStreamsBuiltInline = frame.RestPreparation.BuiltInline;
             sample.GroomRestStreamsPublished = frame.RestPreparation.Published;
             sample.GroomCoatsOnPreviousTier = frame.RestPreparation.CoatsOnPreviousTier;
+            sample.GroomCoatVolumesPublished = frame.RestPreparation.CoatVolumesPublished;
+            sample.GroomCoatsOnPreviousVolume = frame.RestPreparation.CoatsOnPreviousVolume;
         }
         const auto view = scene.GetAllEntitiesWith<FoliageComponent>();
         for (auto entity : view)
@@ -1377,7 +1379,9 @@ namespace OloEngine::Benchmark
                                             { "restUploadUs", frame.GroomRestUploadMicroseconds },
                                             { "restBuiltInline", frame.GroomRestStreamsBuiltInline },
                                             { "restPublished", frame.GroomRestStreamsPublished },
-                                            { "coatsOnPreviousTier", frame.GroomCoatsOnPreviousTier } };
+                                            { "coatsOnPreviousTier", frame.GroomCoatsOnPreviousTier },
+                                            { "coatVolumesPublished", frame.GroomCoatVolumesPublished },
+                                            { "coatsOnPreviousVolume", frame.GroomCoatsOnPreviousVolume } };
                 streamingFrame["vegetation"] = { { "canonicalCpuBytes", frame.VegetationCanonicalCpuBytes },
                                                  { "pinnedGpuBytes", frame.VegetationPinnedGpuBytes },
                                                  { "optionalGpuBytes", frame.VegetationOptionalGpuBytes },

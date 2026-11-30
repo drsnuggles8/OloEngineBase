@@ -1,5 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Passes/GroomRenderPass.h"
+
+#include "OloEngine/Groom/GroomPreparationDecision.h"
 #include "OloEngine/Groom/GroomSoftIntersection.h"
 
 #include "OloEngine/Core/PerformanceProfiler.h"
@@ -251,6 +253,7 @@ namespace OloEngine
             entry.CoatDriftVoxels = 0.0f;
             entry.CoatBodyVoxels = 0;
             entry.CoatBakedWithSurface = false;
+            entry.CoatBorrowed = false;
         }
 
         [[nodiscard]] BufferLayout StrandVertexLayout()
@@ -2242,12 +2245,9 @@ namespace OloEngine
         return true;
     }
 
-    GroomRenderPass::RestWalk& GroomRenderPass::AcquireRestWalk(const GroomStrandRequest& request,
-                                                                const GroomCoatContext& coat)
+    GroomRenderPass::RestWalk* GroomRenderPass::FindRestWalk(const GroomStrandRequest& request, bool authored)
     {
-        m_RestWalkUsedTick = m_CacheTick;
         const u32 compensationBits = std::bit_cast<u32>(request.Build.MaxWidthCompensation);
-        const bool authored = coat.IsActive();
         for (Ref<RestWalk>& walk : m_RestWalks)
         {
             if (walk->Authored == authored && walk->Handle == static_cast<u64>(request.Handle) &&
@@ -2257,18 +2257,21 @@ namespace OloEngine
                 walk->MaxWidthCompensationBits == compensationBits && walk->CoatDigest == request.Build.CoatDigest &&
                 walk->StreamingKey == request.StreamingKey && walk->GuidesOnly == request.Build.GuidesOnly)
             {
-                walk->UsedTick = m_CacheTick;
-                ++m_Stats.CoatShadow.RestWalksReused;
-                return *walk;
+                return walk.Raw();
             }
         }
+        return nullptr;
+    }
 
+    Ref<GroomRenderPass::RestWalk> GroomRenderPass::MakeRestWalk(const GroomStrandRequest& request,
+                                                                 bool authored) const
+    {
         auto walk = Ref<RestWalk>::Create();
         walk->Handle = static_cast<u64>(request.Handle);
         walk->Asset = request.Groom;
         walk->MaxStrands = request.Build.MaxStrands;
         walk->MaxSegments = request.Build.MaxSegments;
-        walk->MaxWidthCompensationBits = compensationBits;
+        walk->MaxWidthCompensationBits = std::bit_cast<u32>(request.Build.MaxWidthCompensation);
         walk->CoatDigest = request.Build.CoatDigest;
         walk->StreamingKey = request.StreamingKey;
         walk->GuidesOnly = request.Build.GuidesOnly;
@@ -2276,46 +2279,11 @@ namespace OloEngine
         walk->CurveCount = request.Groom->GetCurveCount();
         walk->PointCount = request.Groom->GetPointCount();
         walk->UsedTick = m_CacheTick;
-        OLO_PERF_SCOPE_AUTO("Groom::CoatRestWalk");
-        if (authored)
-        {
-            (void)BuildGroomRestCentrelines(*request.Groom, request.Build, &coat, m_RestCentrelines);
-            walk->Segments.Reserve(static_cast<i32>(m_RestCentrelines.size()));
-            for (const GroomRestCentreline& line : m_RestCentrelines)
-            {
-                // The walk's radii carry the coat's width and each role's stride
-                // compensation; the request's width scale is applied per bake.
-                walk->Segments.Add(GroomCoatShadow::CoatSegment{ line.P0, line.P1, line.Radius0, line.Radius1 });
-            }
-        }
-        else
-        {
-            GroomCoatShadow::CoatSampleSettings sampleSettings;
-            sampleSettings.MaxStrands = request.Build.MaxStrands;
-            sampleSettings.MaxSegments = request.Build.MaxSegments;
-            // COMPENSATED AS THE DRAWN COAT IS (#1428). A bound coat's bake reads
-            // the drawn stream, whose radii carry the LOD's width compensation,
-            // so it stores the coat's fibre area at every LOD step; this samples
-            // the asset at its own uniform stride, so it takes the same
-            // compensation for that stride, under the same cap. With no LOD the
-            // cap is 1: a coat AUTHORED sparse through m_MaxRenderStrands is drawn
-            // sparse and shadows sparse (rule 3 of groom-coat-self-shadowing.md).
-            // The request's width scale is applied per bake, not here.
-            const u32 curves = request.Groom->GetCurveCount();
-            const u32 sampleStride = curves > request.Build.MaxStrands && request.Build.MaxStrands > 0u
-                                         ? (curves + request.Build.MaxStrands - 1u) / request.Build.MaxStrands
-                                         : 1u;
-            sampleSettings.WidthScale =
-                GroomRoleWidthCompensation(curves, sampleStride, request.Build.MaxWidthCompensation);
-            sampleSettings.GuidesOnly = request.Build.GuidesOnly;
-            // IDENTITY, not the model matrix: the bake is in OBJECT space so a
-            // coat that moves reuses it. GroomStrand.glsl transforms the shading
-            // point back through u_GroomCoatWorldToObject.
-            std::vector<GroomCoatShadow::CoatSegment>& sampled = m_CoatSegments;
-            (void)GroomCoatShadow::BuildCoatSegments(*request.Groom, glm::mat4(1.0f), sampleSettings, sampled);
-            walk->Segments.Append(sampled.data(), static_cast<i32>(sampled.size()));
-        }
+        return walk;
+    }
 
+    void GroomRenderPass::KeepRestWalk(const Ref<RestWalk>& walk)
+    {
         // At least kRestWalksAlwaysKept, past that as many as fit
         // kRestWalkBytes, the least recently used out first.
         u64 keptBytes = walk->Bytes();
@@ -2337,6 +2305,26 @@ namespace OloEngine
             m_RestWalks.RemoveAt(oldest);
         }
         m_RestWalks.Add(walk);
+    }
+
+    GroomRenderPass::RestWalk& GroomRenderPass::AcquireRestWalk(const GroomStrandRequest& request,
+                                                                const GroomCoatContext& coat)
+    {
+        m_RestWalkUsedTick = m_CacheTick;
+        const bool authored = coat.IsActive();
+        if (RestWalk* found = FindRestWalk(request, authored))
+        {
+            found->UsedTick = m_CacheTick;
+            ++m_Stats.CoatShadow.RestWalksReused;
+            return *found;
+        }
+        Ref<RestWalk> walk = MakeRestWalk(request, authored);
+        {
+            OLO_PERF_SCOPE_AUTO("Groom::CoatRestWalk");
+            // The same walk a worker makes for a coat changing tier (#1895).
+            WalkGroomRestCoat(*request.Groom, request.Build, &coat, m_RestCentrelines, m_CoatSegments, walk->Segments);
+        }
+        KeepRestWalk(walk);
         return *walk;
     }
 
@@ -2391,33 +2379,43 @@ namespace OloEngine
 
     bool GroomRenderPass::BakeCoatVolume(CacheEntry& entry, std::span<const GroomCoatShadow::CoatSegment> segments,
                                          u32 resolution, bool ring, u32* outOccupiedVoxels,
-                                         const GroomDeformationInputs* body, f32 radiusExtent)
+                                         const GroomDeformationInputs* body, f32 radiusExtent,
+                                         FPreparedCoatVolume* prepared)
     {
-        if (segments.empty())
+        if (prepared == nullptr && segments.empty())
         {
             return false;
         }
 
-        GroomCoatShadow::DensityVolumeSettings volumeSettings;
-        volumeSettings.Resolution = resolution;
-        volumeSettings.RadiusExtent = radiusExtent;
-        GroomCoatShadow::DensityVolume& volume = m_CoatVolumeScratch;
+        // A worker's volume (#1895) is installed as binned; the body below is
+        // marked into it here, as into one binned now.
+        GroomCoatShadow::DensityVolume& volume = prepared != nullptr ? prepared->Volume : m_CoatVolumeScratch;
         m_BakeScratchUsedTick = m_CacheTick;
-        GroomCoatShadow::DensityVolumeBuildStats volumeStats;
-        const auto binStart = std::chrono::steady_clock::now();
-        bool binned = false;
+        if (prepared == nullptr)
         {
-            OLO_PERF_SCOPE_AUTO("Groom::CoatBin");
-            binned = GroomCoatShadow::BuildDensityVolume(segments, volumeSettings, volume, &volumeStats);
+            GroomCoatShadow::DensityVolumeSettings volumeSettings;
+            volumeSettings.Resolution = resolution;
+            volumeSettings.RadiusExtent = radiusExtent;
+            GroomCoatShadow::DensityVolumeBuildStats volumeStats;
+            const auto binStart = std::chrono::steady_clock::now();
+            bool binned = false;
+            {
+                OLO_PERF_SCOPE_AUTO("Groom::CoatBin");
+                binned = GroomCoatShadow::BuildDensityVolume(segments, volumeSettings, volume, &volumeStats);
+            }
+            m_Stats.CoatShadow.BakeBinMicroseconds += MicrosecondsSince(binStart);
+            if (!binned)
+            {
+                return false;
+            }
+            if (outOccupiedVoxels != nullptr)
+            {
+                *outOccupiedVoxels = volumeStats.OccupiedVoxels;
+            }
         }
-        m_Stats.CoatShadow.BakeBinMicroseconds += MicrosecondsSince(binStart);
-        if (!binned)
+        else if (outOccupiedVoxels != nullptr)
         {
-            return false;
-        }
-        if (outOccupiedVoxels != nullptr)
-        {
-            *outOccupiedVoxels = volumeStats.OccupiedVoxels;
+            *outOccupiedVoxels = prepared->OccupiedVoxels;
         }
 
         // THE BODY (#1533), for a rest bake over a bound surface: marked where
@@ -2561,51 +2559,30 @@ namespace OloEngine
         // density is a fibre area per volume, a few hundred at most on every
         // coat measured; a volume whose density would overflow a half keeps
         // the RGBA32F path rather than uploading infinities.
-        const sizet voxels = static_cast<sizet>(volume.Dimensions.x) * static_cast<sizet>(volume.Dimensions.y) *
-                             static_cast<sizet>(volume.Dimensions.z);
-        const auto packStart = std::chrono::steady_clock::now();
         bool half = false;
         const void* texels = nullptr;
         sizet texelBytes = 0;
+        if (prepared != nullptr)
         {
-            // The scope ends with the packing: the texture's creation and upload
-            // below are the upload stage's, not the pack's, in the CPU scope ring.
-            OLO_PERF_SCOPE_AUTO("Groom::CoatPack");
-            constexpr f32 kLargestHalf = 65504.0f;
-            f32 densest = 0.0f;
-            for (const f32 density : volume.Density)
-            {
-                densest = std::max(densest, density);
-            }
-            half = densest < kLargestHalf;
-            if (half)
-            {
-                m_CoatPackHalf.resize(voxels * 4u);
-                for (sizet i = 0; i < voxels; ++i)
-                {
-                    m_CoatPackHalf[i * 4u + 0u] = glm::packHalf1x16(volume.Direction[i].x);
-                    m_CoatPackHalf[i * 4u + 1u] = glm::packHalf1x16(volume.Direction[i].y);
-                    m_CoatPackHalf[i * 4u + 2u] = glm::packHalf1x16(volume.Direction[i].z);
-                    m_CoatPackHalf[i * 4u + 3u] = glm::packHalf1x16(volume.Density[i]);
-                }
-                texels = m_CoatPackHalf.data();
-                texelBytes = m_CoatPackHalf.size() * sizeof(u16);
-            }
-            else
-            {
-                m_CoatPackFloat.resize(voxels * 4u);
-                for (sizet i = 0; i < voxels; ++i)
-                {
-                    m_CoatPackFloat[i * 4u + 0u] = volume.Direction[i].x;
-                    m_CoatPackFloat[i * 4u + 1u] = volume.Direction[i].y;
-                    m_CoatPackFloat[i * 4u + 2u] = volume.Direction[i].z;
-                    m_CoatPackFloat[i * 4u + 3u] = volume.Density[i];
-                }
-                texels = m_CoatPackFloat.data();
-                texelBytes = m_CoatPackFloat.size() * sizeof(f32);
-            }
+            // Packed on the worker, by the same function.
+            half = prepared->Half;
+            texels = prepared->Texels();
+            texelBytes = prepared->TexelBytes();
         }
-        m_Stats.CoatShadow.BakePackMicroseconds += MicrosecondsSince(packStart);
+        else
+        {
+            const auto packStart = std::chrono::steady_clock::now();
+            {
+                // The scope ends with the packing: the texture's creation and upload
+                // below are the upload stage's, not the pack's, in the CPU scope ring.
+                OLO_PERF_SCOPE_AUTO("Groom::CoatPack");
+                half = PackGroomCoatVolume(volume, m_CoatPackHalf, m_CoatPackFloat);
+            }
+            texels = half ? static_cast<const void*>(m_CoatPackHalf.data())
+                          : static_cast<const void*>(m_CoatPackFloat.data());
+            texelBytes = half ? m_CoatPackHalf.size() * sizeof(u16) : m_CoatPackFloat.size() * sizeof(f32);
+            m_Stats.CoatShadow.BakePackMicroseconds += MicrosecondsSince(packStart);
+        }
 
         Texture3DSpecification spec;
         spec.Width = static_cast<u32>(volume.Dimensions.x);
@@ -3011,7 +2988,7 @@ namespace OloEngine
         const bool needsRebuild = !entry.CoatVolume || !bakeSourceMatches || entry.CoatResolution != resolution ||
                                   entry.CoatLodStep != lodStep ||
                                   !Math::BitwiseEqual(entry.CoatWidthScale, request.WidthScale) || poseMoved ||
-                                  coatChanged || bodyArrived || policyChanged;
+                                  coatChanged || bodyArrived || policyChanged || entry.CoatBorrowed;
         const bool aboveFloor = resolution >= request.CoatLod.MinResolution;
 
         // ── One rest bake for every coat that would bake it (#1594) ──────
@@ -3040,6 +3017,8 @@ namespace OloEngine
             if (const Ref<SharedCoatVolume> shared = FindSharedCoatVolume(shareKey, restBody))
             {
                 AttachSharedCoatVolume(entry, shared, residentVolumes);
+                // This tier's own bake, a herd mate's: no longer borrowed (#1895).
+                entry.CoatBorrowed = false;
                 // Waiting for a bake of its own, it no longer needs one.
                 m_CoatRebuildBudget.Withdraw(ticket);
                 entry.CoatLodStep = lodStep;
@@ -3086,7 +3065,123 @@ namespace OloEngine
         const bool wantsBake = needsRebuild && !attached && aboveFloor && bakeableWidth;
         bool deferred = false;
         bool settleGranted = false;
-        if (wantsBake)
+
+        // ── A tier change's rest bake, on a worker (#1895) ────────────────
+        //
+        // A coat baked at rest that changes tier has a new entry and no volume
+        // of its own, and baking it here was 83-152 ms of the frame the tier
+        // first drew. While the coat's previous tier's shared bake is still
+        // held (m_CoatDonors), the entry draws that -- the same coat at rest,
+        // a little denser or sparser -- and a worker walks, bins and packs
+        // this tier's. The frame it lands marks the body (cached per body),
+        // uploads and publishes it, and herd mates take it from there. A coat
+        // with no previous bake (an arrival) bakes here, as before; so does
+        // one the worker failed, said.
+        bool onWorker = false;
+        FPreparedCoatVolume* preparedVolume = nullptr;
+        Ref<RestWalk> preparedWalk;
+        u64 preparationKey = 0;
+        u64 installMicroseconds = 0; // the bake's main-thread time, when it installs one
+        if (wantsBake && shareable)
+        {
+            const auto donor = m_CoatDonors.find(ticket);
+            preparationKey = CoatPreparationKey(shareKey);
+            auto preparation = m_CoatPreparations.find(preparationKey);
+            // Decided in one pure function (GroomPreparationDecision.h), which
+            // GroomPreparationDecisionTest pins on the CPU.
+            GroomCoatPreparationState state;
+            state.OnWorker = m_RestPreparationOnWorker;
+            state.RestBake = true;
+            state.HasOwnVolume = entry.CoatVolume != nullptr && !entry.CoatBorrowed;
+            state.HasPreviousVolume = entry.CoatBorrowed || (donor != m_CoatDonors.end() && donor->second.Volume);
+            state.PreparationExists = preparation != m_CoatPreparations.end();
+            state.PreparationFailed = state.PreparationExists && preparation->second.Failed;
+            state.PreparationLanded = state.PreparationExists && preparation->second.Prepared;
+            state.InstallGranted = m_CoatInstallsThisFrame < kCoatInstallsPerFrame;
+            state.InFlight = CoatPreparationsInFlight();
+            state.InFlightCap = kCoatPreparationsInFlight;
+            if (state.PreparationExists)
+            {
+                preparation->second.LastWanted = m_RestResolveTick;
+            }
+            switch (DecideGroomCoatPreparation(state))
+            {
+                case GroomCoatPreparationAction::BakeHere:
+                    break; // an arrival, a coat with a volume of its own, or one the worker failed
+                case GroomCoatPreparationAction::InstallNow:
+                    // Landed: installed below, one a frame.
+                    onWorker = true;
+                    preparedVolume = preparation->second.Prepared.Raw();
+                    preparedWalk = preparation->second.Walk;
+                    ++m_CoatInstallsThisFrame;
+                    break;
+                case GroomCoatPreparationAction::WaitOnBorrowed:
+                    onWorker = true;
+                    break;
+                case GroomCoatPreparationAction::StartAndBorrow:
+                {
+                    onWorker = true;
+                    const GroomCoatContext coatContext{ &request.Coat, request.Groom->GetGroupCoats() };
+                    GroomRestCoatBakeJob job;
+                    job.Groom = request.Groom;
+                    job.Build = request.Build;
+                    job.Coat = request.Coat;
+                    job.Resolution = resolution;
+                    job.WidthScale = request.WidthScale;
+                    job.SegmentsPerOccupiedVoxel = m_CoatRebakePolicy.BakeSegmentsPerOccupiedVoxel;
+                    Ref<RestWalk> kept;
+                    if (RestWalk* found = FindRestWalk(request, coatContext.IsActive()))
+                    {
+                        // The kept walk's segments, read where they are: a walk
+                        // is never rewritten once made, and this holds it.
+                        kept = Ref<RestWalk>(found);
+                        job.WalkOwner = kept;
+                        job.Walked = { found->Segments.GetData(), static_cast<sizet>(found->Segments.Num()) };
+                        job.WalkOccupiedVoxels = found->OccupiedVoxels;
+                        job.WalkOccupancyResolution = found->OccupancyResolution;
+                    }
+                    const u64 voxels = static_cast<u64>(resolution) * resolution * resolution;
+                    FRepresentationDescriptor descriptor;
+                    descriptor.CpuBytes = FAssetByteSize::Estimate(
+                        voxels * (sizeof(f32) + sizeof(glm::vec3) + 4u * sizeof(u16)) +
+                        (kept ? 0u
+                              : static_cast<u64>(request.Build.MaxSegments) * sizeof(GroomCoatShadow::CoatSegment)));
+                    descriptor.DiskBytes = FAssetByteSize::Actual(0);
+                    descriptor.UploadBytes = voxels * 4u * sizeof(u16);
+                    descriptor.GpuBytes = descriptor.UploadBytes;
+                    const ERepresentationRequestResult queued =
+                        m_StreamingLoads.Request(CoatPreparationLoadKey(preparationKey), descriptor,
+                                                 [job = std::move(job)]()
+                                                 { return PrepareGroomRestCoatVolume(job).As<FRepresentationPayload>(); });
+                    if (queued == ERepresentationRequestResult::Queued ||
+                        queued == ERepresentationRequestResult::AlreadyPending)
+                    {
+                        CoatPreparation& added = m_CoatPreparations[preparationKey];
+                        added.Walk = std::move(kept);
+                        added.LastWanted = m_RestResolveTick;
+                        ++m_RestPreparationStats.CoatVolumesStarted;
+                        OLO_CORE_TRACE("GroomRenderPass: baking a coat's rest volume for its next tier ({} voxels "
+                                       "across) on a worker; the coat draws its previous tier's until it lands",
+                                       resolution);
+                    }
+                    else
+                    {
+                        onWorker = false; // refused (stopped, or a host's staging budget): baked here
+                    }
+                    break;
+                }
+            }
+            // What it draws meanwhile: the previous tier's bake. Taken only
+            // once the bake is the worker's, so a refused one keeps nothing it
+            // would rebake over.
+            if (onWorker && !entry.CoatBorrowed)
+            {
+                AttachSharedCoatVolume(entry, donor->second.Volume, residentVolumes);
+                entry.CoatBorrowed = true;
+            }
+        }
+
+        if (wantsBake && !onWorker)
         {
             if (poseMoved)
             {
@@ -3113,6 +3208,19 @@ namespace OloEngine
             else
             {
                 deferred = !m_CoatRebuildBudget.Request(ticket);
+            }
+        }
+        else if (onWorker)
+        {
+            // Not the count budget's: the worker bakes it, and the frame it
+            // lands pays only the body, the upload and the publish. Until then
+            // it waits on the volume it borrowed.
+            m_CoatRebuildBudget.Withdraw(ticket);
+            deferred = preparedVolume == nullptr;
+            if (deferred && entry.CoatBorrowedTick != m_RestResolveTick)
+            {
+                entry.CoatBorrowedTick = m_RestResolveTick;
+                ++m_RestPreparationStats.CoatsOnPreviousVolume;
             }
         }
 
@@ -3175,7 +3283,7 @@ namespace OloEngine
             }
             // A bake the budget granted that will not run gives its grant back
             // and keeps the coat's place at the front of the queue.
-            if (wantsBake && (heldBack || !admitted))
+            if (wantsBake && !onWorker && (heldBack || !admitted))
             {
                 m_CoatRebuildBudget.Refund(ticket, poseMoved);
                 if (settleGranted)
@@ -3242,27 +3350,56 @@ namespace OloEngine
                     {
                         return;
                     }
-                    restWalk = &AcquireRestWalk(request, coat);
-                    const std::span<const GroomCoatShadow::CoatSegment> walked{
-                        restWalk->Segments.GetData(), static_cast<sizet>(restWalk->Segments.Num())
-                    };
-                    restStride = GroomCoatShadow::CoatBakeSubsetStride(
-                        walked.size(),
-                        GroomCoatShadow::EstimateCoatOccupiedVoxels(restWalk->OccupiedVoxels,
-                                                                    restWalk->OccupancyResolution, resolution),
-                        m_CoatRebakePolicy.BakeSegmentsPerOccupiedVoxel);
-                    (void)GroomCoatShadow::SubsampleCoatSegments(walked, restStride, segments);
-                    // The request's scale is the per-groom unit lever, applied
-                    // once, as the pose bake does.
-                    for (GroomCoatShadow::CoatSegment& segment : segments)
+                    if (preparedVolume != nullptr)
                     {
-                        segment.RadiusA *= request.WidthScale;
-                        segment.RadiusB *= request.WidthScale;
+                        // Walked, subsampled and binned on a worker (#1895).
+                        // A walk it made is kept, as one made here would be.
+                        if (preparedVolume->Walked)
+                        {
+                            if (RestWalk* found = FindRestWalk(request, coat.IsActive()))
+                            {
+                                restWalk = found;
+                            }
+                            else
+                            {
+                                Ref<RestWalk> walk = MakeRestWalk(request, coat.IsActive());
+                                walk->Segments = std::move(preparedVolume->Walk);
+                                KeepRestWalk(walk);
+                                restWalk = walk.Raw();
+                            }
+                        }
+                        else
+                        {
+                            restWalk = preparedWalk.Raw();
+                        }
+                        restStride = preparedVolume->Stride;
+                        restExtent = preparedVolume->RadiusExtent;
+                        emitted = preparedVolume->Emitted;
                     }
-                    restExtent = segments.size() < walked.size() && !walked.empty()
-                                     ? static_cast<f32>(segments.size()) / static_cast<f32>(walked.size())
-                                     : 1.0f;
-                    emitted = static_cast<u32>(segments.size());
+                    else
+                    {
+                        restWalk = &AcquireRestWalk(request, coat);
+                        const std::span<const GroomCoatShadow::CoatSegment> walked{
+                            restWalk->Segments.GetData(), static_cast<sizet>(restWalk->Segments.Num())
+                        };
+                        restStride = GroomCoatShadow::CoatBakeSubsetStride(
+                            walked.size(),
+                            GroomCoatShadow::EstimateCoatOccupiedVoxels(restWalk->OccupiedVoxels,
+                                                                        restWalk->OccupancyResolution, resolution),
+                            m_CoatRebakePolicy.BakeSegmentsPerOccupiedVoxel);
+                        (void)GroomCoatShadow::SubsampleCoatSegments(walked, restStride, segments);
+                        // The request's scale is the per-groom unit lever, applied
+                        // once, as the pose bake does.
+                        for (GroomCoatShadow::CoatSegment& segment : segments)
+                        {
+                            segment.RadiusA *= request.WidthScale;
+                            segment.RadiusB *= request.WidthScale;
+                        }
+                        restExtent = segments.size() < walked.size() && !walked.empty()
+                                         ? static_cast<f32>(segments.size()) / static_cast<f32>(walked.size())
+                                         : 1.0f;
+                        emitted = static_cast<u32>(segments.size());
+                    }
                 }
                 m_Stats.CoatShadow.BakeSegmentMicroseconds += MicrosecondsSince(segmentStart);
 
@@ -3279,9 +3416,11 @@ namespace OloEngine
                             entry.CoatFullPoseSegments > drawnPose.size()
                         ? static_cast<f32>(drawnPose.size()) / static_cast<f32>(entry.CoatFullPoseSegments)
                         : (deformed ? 1.0f : restExtent);
-                if (emitted > 0 &&
-                    BakeCoatVolume(entry, segments, resolution, deformed, &occupiedVoxels, restBody, radiusExtent))
+                if (emitted > 0 && BakeCoatVolume(entry, segments, resolution, deformed, &occupiedVoxels, restBody,
+                                                  radiusExtent, preparedVolume))
                 {
+                    // This tier's own bake now (#1895).
+                    entry.CoatBorrowed = false;
                     entry.CoatLodStep = lodStep;
                     entry.CoatWidthScale = request.WidthScale;
                     entry.CoatBakedPerVoxelBits = perVoxelBits;
@@ -3336,9 +3475,10 @@ namespace OloEngine
                         // bake's does.
                         if (restWalk != nullptr)
                         {
+                            // `emitted`, not `segments`: a worker's bake leaves those empty.
                             const GroomCoatShadow::CoatOccupancy learned = GroomCoatShadow::UpdateCoatOccupancy(
                                 { restWalk->OccupiedVoxels, restWalk->OccupancyResolution }, occupiedVoxels, resolution,
-                                restStride, segments.size(), m_CoatRebakePolicy.BakeSegmentsPerOccupiedVoxel);
+                                restStride, emitted, m_CoatRebakePolicy.BakeSegmentsPerOccupiedVoxel);
                             restWalk->OccupiedVoxels = learned.Voxels;
                             restWalk->OccupancyResolution = learned.Resolution;
                         }
@@ -3366,6 +3506,7 @@ namespace OloEngine
 
                 const u64 bakeMicroseconds = MicrosecondsSince(bakeStart);
                 m_Stats.CoatShadow.BakeMicroseconds += bakeMicroseconds;
+                installMicroseconds = bakeMicroseconds;
                 // Charged to the frame's bake budget, and the price this coat's
                 // next drift rebake is asked at (#1818). At least 1 us, so a
                 // measured coat is never mistaken for an unmeasured one.
@@ -3396,6 +3537,40 @@ namespace OloEngine
             {
                 OLO_PERF_SCOPE_AUTO("Groom::CoatBake::Rest");
                 bake();
+            }
+        }
+        if (preparedVolume != nullptr)
+        {
+            // Installed, or refused by the resident budget (then it waits on
+            // its borrowed volume and asks again: kept for the next frame).
+            const auto spent = m_CoatPreparations.find(preparationKey);
+            if (spent != m_CoatPreparations.end() && !heldBack)
+            {
+                spent->second.Prepared = nullptr;
+                m_StreamingLoads.ReleaseStaging(std::exchange(spent->second.StagingTicket, 0u));
+                if (!entry.CoatBorrowed)
+                {
+                    ++m_RestPreparationStats.CoatVolumesPublished;
+                    m_RestPreparationStats.LastCoatPrepareMicroseconds = preparedVolume->Microseconds;
+                    m_RestPreparationStats.LastCoatInstallMicroseconds = installMicroseconds;
+                    OLO_CORE_TRACE("GroomRenderPass: installed a coat's rest volume baked on a worker in {:.1f} ms, "
+                                   "{:.1f} ms of it on the main thread ({} voxels across)",
+                                   static_cast<f64>(preparedVolume->Microseconds) / 1000.0,
+                                   static_cast<f64>(installMicroseconds) / 1000.0, resolution);
+                    m_StreamingLoads.ClearFailure(CoatPreparationLoadKey(preparationKey));
+                    m_CoatPreparations.erase(spent);
+                }
+                else
+                {
+                    // It did not install (nothing emitted, or a texture that
+                    // could not be made): baked here from the next frame, as
+                    // before, and said -- not prepared again and again.
+                    spent->second.Failed = true;
+                    ++m_RestPreparationStats.CoatVolumesFailed;
+                    OLO_CORE_WARN("GroomRenderPass: a coat's rest volume baked on a worker could not be installed; "
+                                  "it is baked on the main thread instead");
+                }
+                preparedVolume = nullptr;
             }
         }
         if (settleGranted && driftVoxels > 0.0f)
@@ -3432,6 +3607,14 @@ namespace OloEngine
         // used to be is a plausible-looking wrong picture; a fully lit one is
         // visibly "this did not run".
         inputs.RepresentationStale = deformed && GroomCoatShadow::CoatBakeIsStale(driftVoxels, m_CoatRebakePolicy);
+        // The coat's own rest bake, drawn: what its next tier change draws
+        // while that tier's bakes on a worker (#1895).
+        if (shareable && entry.CoatShared && !entry.CoatBorrowed && inputs.RepresentationReady)
+        {
+            CoatDonor& donor = m_CoatDonors[ticket];
+            donor.Volume = entry.CoatShared;
+            donor.LastWanted = m_RestResolveTick;
+        }
         const GroomCoatShadowDecision decision = SelectGroomCoatShadow(inputs);
         if (waits && decision.Effective != GroomCoatShadowTechnique::None)
         {
