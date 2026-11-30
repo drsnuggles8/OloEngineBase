@@ -445,7 +445,8 @@ namespace OloEngine
             return nullptr;
         }
 
-        if (!s_Data.WaterShader)
+        const ContentRoute route = SelectWaterRoute();
+        if (!route.Program)
         {
             return nullptr;
         }
@@ -471,7 +472,7 @@ namespace OloEngine
 
         cmd->vertexArrayID = vertexArrayID;
         cmd->indexCount = indexCount;
-        cmd->shaderRendererID = s_Data.WaterShader->GetRHIHandle();
+        cmd->shaderRendererID = route.Program->GetRHIHandle();
         cmd->modelTransform = modelTransform;
         cmd->normalMatrix = glm::transpose(glm::inverse(modelTransform));
 
