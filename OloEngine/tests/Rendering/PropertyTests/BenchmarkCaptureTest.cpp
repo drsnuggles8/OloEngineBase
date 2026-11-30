@@ -46,6 +46,7 @@
 #include "OloEngine/Renderer/Debug/GLStateGuard.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
 #include "OloEngine/Renderer/Renderer.h"
+#include "OloEngine/Renderer/Passes/GroomRenderPass.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Shadow/ShadowMap.h"
 #include "OloEngine/Scene/Components.h"
@@ -165,6 +166,18 @@ TEST(BenchmarkCapture, RunWhenRequested)
     ScopedMockClock mockClock(manifest->StartTimeSeconds);
 
     OloEngine::Tests::EnsureProcessRendererInitialized();
+    // An explicit A/B lever for #1839/#1895, test-binary-only like the delay
+    // above: the same binary with a coat's tier change built inline, as it was
+    // before those, so a timing difference is the worker path's alone and not
+    // anything else the branch carries. It changes when work runs, never what.
+    if (Env::Get("OLO_BENCH_INLINE_GROOM_PREPARATION"))
+    {
+        if (GroomRenderPass* pass = Renderer3D::GetGroomRenderPass())
+        {
+            pass->SetRestPreparationOnWorker(false);
+            std::printf("[BenchmarkCapture] A/B: a coat's tier change is built inline (worker path off)\n");
+        }
+    }
     // The editor's Application starts the task scheduler's workers; this host
     // is a test with no Application, alone in its process (a capture tool run
     // filters to it), so nothing else does. Without them every ParallelFor in

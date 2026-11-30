@@ -2304,6 +2304,11 @@ namespace OloEngine
                 }
             }
             keptBytes -= m_RestWalks[oldest]->Bytes();
+            OLO_CORE_TRACE("GroomRenderPass: a kept rest walk ({} strands, {:.1f} MiB) is let go for the walks' "
+                           "{} MiB bound",
+                           m_RestWalks[oldest]->MaxStrands,
+                           static_cast<f64>(m_RestWalks[oldest]->Bytes()) / (1024.0 * 1024.0),
+                           kRestWalkBytes / (1024ull * 1024ull));
             m_RestWalks.RemoveAt(oldest);
         }
         m_RestWalks.Add(walk);
@@ -2324,7 +2329,12 @@ namespace OloEngine
         {
             OLO_PERF_SCOPE_AUTO("Groom::CoatRestWalk");
             // The same walk a worker makes for a coat changing tier (#1895).
+            const auto walkStart = std::chrono::steady_clock::now();
             WalkGroomRestCoat(*request.Groom, request.Build, &coat, m_RestCentrelines, m_CoatSegments, walk->Segments);
+            OLO_CORE_TRACE("GroomRenderPass: walked a coat at rest on the main thread ({} strands, {} segments) in "
+                           "{:.1f} ms",
+                           request.Build.MaxStrands, walk->Segments.Num(),
+                           static_cast<f64>(MicrosecondsSince(walkStart)) / 1000.0);
         }
         KeepRestWalk(walk);
         return *walk;
@@ -3461,6 +3471,12 @@ namespace OloEngine
                             GroomCoatShadow::EstimateCoatOccupiedVoxels(restWalk->OccupiedVoxels,
                                                                         restWalk->OccupancyResolution, resolution),
                             m_CoatRebakePolicy.BakeSegmentsPerOccupiedVoxel);
+                        OLO_CORE_TRACE("GroomRenderPass: a rest bake on the main thread ({} strands, {} voxels across, "
+                                       "stride {}; held {}{}, a previous tier's {})",
+                                       request.Build.MaxStrands, resolution, restStride,
+                                       entry.CoatVolume ? "a volume" : "no volume",
+                                       entry.CoatBorrowed ? " (borrowed)" : "",
+                                       m_CoatDonors.contains(ticket) ? "known" : "unknown");
                         (void)GroomCoatShadow::SubsampleCoatSegments(walked, restStride, segments);
                         // The request's scale is the per-groom unit lever, applied
                         // once, as the pose bake does.
