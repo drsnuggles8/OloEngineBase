@@ -17,6 +17,7 @@
 #include <cmath>
 #include <map>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -166,13 +167,14 @@ TEST(VirtualClusterCullParity, GpuSelectionMatchesCpuReferenceAtEveryThreshold)
     };
     // std::string key, not const char*: identical string literals are not guaranteed to be pooled
     // into the same pointer, and a pointer-keyed map would then silently look up nothing.
-    std::map<std::pair<std::string, f32>, sizet> selectedCounts;
+    std::map<std::tuple<f32, std::string, f32>, sizet> selectedCounts;
 
     const f32 thresholds[] = { 0.5f, 2.0f, 8.0f, 32.0f };
+    const f32 viewportHeights[] = { 1080.0f, 713.0f };
     // The native 1080 and an odd height, the rendered height under a dynamic
     // render scale (#1822): the cull sizes its projected error by the height
     // it is given, so its cut must match the CPU reference at either.
-    for (f32 const kViewportHeight : { 1080.0f, 713.0f })
+    for (f32 const viewportHeight : viewportHeights)
         for (const FlagCase& flagCase : flagCases)
             for (f32 const thresholdPixels : thresholds)
             {
@@ -211,7 +213,7 @@ TEST(VirtualClusterCullParity, GpuSelectionMatchesCpuReferenceAtEveryThreshold)
                 // configuration it means to test.
                 UBOStructures::VirtualClusterCullUBO cullParams{};
                 cullParams.InstanceIndex = 0;
-                cullParams.ViewportHeight = kViewportHeight;
+                cullParams.ViewportHeight = viewportHeight;
                 cullParams.SwRasterThresholdPixels = 0.0f;
                 cullParamsUBO->SetData(&cullParams, sizeof(cullParams));
                 cullParamsUBO->Bind();
@@ -226,7 +228,7 @@ TEST(VirtualClusterCullParity, GpuSelectionMatchesCpuReferenceAtEveryThreshold)
                     // The CPU reference works in threshold units of [0..1] screen
                     // height; the GPU works in pixels — divide to match.
                     if (!vm.IsClusterSelectedProjected(c, cameraPosition, kZNear, projectionScale,
-                                                       thresholdPixels / kViewportHeight))
+                                                       thresholdPixels / viewportHeight))
                     {
                         continue;
                     }
@@ -243,7 +245,7 @@ TEST(VirtualClusterCullParity, GpuSelectionMatchesCpuReferenceAtEveryThreshold)
                     }
                     expected.push_back(c);
                 }
-                selectedCounts[{ std::string(flagCase.Name), thresholdPixels }] = expected.size();
+                selectedCounts[{ viewportHeight, std::string(flagCase.Name), thresholdPixels }] = expected.size();
 
                 VirtualDrawArgs args{};
                 argsBuffer->GetData(&args, sizeof(args), 0);
@@ -296,22 +298,27 @@ TEST(VirtualClusterCullParity, GpuSelectionMatchesCpuReferenceAtEveryThreshold)
     // rejects nothing there — measured, 5 vs 5 clusters at 8px and 3 vs 3 at 32px. The
     // contract is: exempting the cone can only ADD clusters (never remove), and it must add
     // some at a fine cut, where the leaf clusters have tight cones and half of them face away.
-    u32 thresholdsWhereConeCullBites = 0;
-    for (f32 const thresholdPixels : thresholds)
+    // Checked at each viewport height on its own, so neither height's sweep stands in for the other's.
+    for (f32 const viewportHeight : viewportHeights)
     {
-        sizet const oneSided = selectedCounts[{ std::string("one-sided"), thresholdPixels }];
-        sizet const twoSided = selectedCounts[{ std::string("two-sided"), thresholdPixels }];
-        EXPECT_GE(twoSided, oneSided) << "at threshold " << thresholdPixels
-                                      << "px the TWO-SIDED instance selected FEWER clusters (" << twoSided << ") than "
-                                      << "the one-sided one (" << oneSided
-                                      << ") — skipping the cone test can only ever ADD survivors";
-        thresholdsWhereConeCullBites += (twoSided > oneSided) ? 1u : 0u;
+        u32 thresholdsWhereConeCullBites = 0;
+        for (f32 const thresholdPixels : thresholds)
+        {
+            sizet const oneSided = selectedCounts[{ viewportHeight, std::string("one-sided"), thresholdPixels }];
+            sizet const twoSided = selectedCounts[{ viewportHeight, std::string("two-sided"), thresholdPixels }];
+            EXPECT_GE(twoSided, oneSided) << "at " << viewportHeight << " px high, threshold " << thresholdPixels
+                                          << "px the TWO-SIDED instance selected FEWER clusters (" << twoSided << ") than "
+                                          << "the one-sided one (" << oneSided
+                                          << ") — skipping the cone test can only ever ADD survivors";
+            thresholdsWhereConeCullBites += (twoSided > oneSided) ? 1u : 0u;
+        }
+        EXPECT_GT(thresholdsWhereConeCullBites, 0u)
+            << "the normal-cone rejection culled NOTHING at any threshold on this fixture, so the kFlagTwoSided "
+               "exemption is untested — the cull shader could ignore the flag entirely and every assertion above would "
+               "still pass. An icosphere seen from outside MUST have back-facing leaf clusters; if it no longer does, "
+               "the cone bounds or the fixture have changed and this test needs re-pointing. Viewport height: "
+            << viewportHeight;
     }
-    EXPECT_GT(thresholdsWhereConeCullBites, 0u)
-        << "the normal-cone rejection culled NOTHING at any threshold on this fixture, so the kFlagTwoSided "
-           "exemption is untested — the cull shader could ignore the flag entirely and every assertion above would "
-           "still pass. An icosphere seen from outside MUST have back-facing leaf clusters; if it no longer does, "
-           "the cone bounds or the fixture have changed and this test needs re-pointing.";
 
     // GL hygiene (issue #485): leave no dangling bindings for later tests.
     for (u32 slot = ShaderBindingLayout::SSBO_VIRTUAL_CLUSTERS; slot <= ShaderBindingLayout::SSBO_VIRTUAL_VERTICES; ++slot)
