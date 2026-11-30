@@ -67,7 +67,9 @@ namespace
                (static_cast<sizet>(groom.GetPointCount()) * GroomAmbientDepth::kCodeBytes);
     }
 
-    [[nodiscard]] CookedCoat MakeCoatWithCards()
+    // `bakeAmbientDepth` cooks the base's ambient depth (#1815) before the
+    // card level, which then pools it, as the importer does.
+    [[nodiscard]] CookedCoat MakeCoatWithCards(bool bakeAmbientDepth = false)
     {
         CookedCoat coat;
         auto source = Tests::GroomStrandFixture::MakePelt(2000u, 4u);
@@ -87,6 +89,16 @@ namespace
             return coat;
         }
 
+        if (bakeAmbientDepth)
+        {
+            GroomAmbientDepth::BakeSettings bake;
+            bake.Resolution = 64; // a Debug-sized cook of a small pelt
+            if (!GroomLodBuilder::BakeAmbientDepth(*pelt, bake, reason))
+            {
+                ADD_FAILURE() << "ambient depth cook failed: " << reason;
+                return coat;
+            }
+        }
         GroomCardSettings settings;
         if (!GroomLodBuilder::BuildCardLevel(*pelt, settings, coat.Level, reason, nullptr))
         {
@@ -171,6 +183,9 @@ TEST(GroomLodRoundTrip, AFileFromBeforeThisChangeIsRefusedByVersionAndSaysSo)
     OloGroomFormat::FileHeader header{};
     std::memcpy(&header, bytes.data(), sizeof(header));
     ASSERT_EQ(header.Version, OloGroomFormat::CurrentVersion);
+    // Version 6 is the cook with a two-byte ambient depth (#1815's branch,
+    // before #1898): its section 11 is two thirds the size, so read as version
+    // 7 it would be refused as a truncated section, not by version.
     header.Version = OloGroomFormat::CurrentVersion - 1u;
     std::memcpy(bytes.data(), &header, sizeof(header));
 
@@ -374,6 +389,84 @@ TEST(GroomLodRoundTrip, AChecksumValidFileWithACorruptCoverageGrowthIsRejectedBy
     reason.clear();
     EXPECT_TRUE(GroomSerializer::DecodeFromBytes(clean.data(), clean.size(), control, reason)) << reason;
     EXPECT_TRUE(control);
+}
+
+TEST(GroomLodRoundTrip, AChecksumValidFileWithACorruptAmbientDepthIsRejectedByTheDECODER)
+{
+    // #1815 / #1898: section 11 is three bytes a point (tau, far tau, the
+    // resolve length's code 1..127), and the strand pass reads the code back by
+    // its bits with no bound of its own. A file that arrives with a length
+    // byte past the last code, or with one point not cooked among cooked ones,
+    // must be refused at load and say what it refused.
+    const CookedCoat coat = MakeCoatWithCards(true);
+    ASSERT_TRUE(coat.Groom);
+    const TArray<GroomAmbientDepth::Code>& codes = coat.Groom->GetPointAmbientDepth();
+    ASSERT_EQ(static_cast<u32>(codes.Num()), coat.Groom->GetPointCount());
+    ASSERT_FALSE(coat.Level.PointAmbientDepth.IsEmpty()) << "the card level did not pool the base's depth";
+
+    std::vector<u8> bytes;
+    std::string reason;
+    ASSERT_TRUE(GroomCooker::CookToBytes(*coat.Groom, bytes, reason)) << reason;
+    OloGroomFormat::FileHeader header{};
+    std::memcpy(&header, bytes.data(), sizeof(header));
+    std::vector<u8> payload = ZlibSection::Decompress(
+        bytes.data() + sizeof(header), bytes.size() - sizeof(header), header.UncompressedPayloadSize,
+        OloGroomFormat::MaxUncompressedPayloadSize, "GroomLodRoundTripTest");
+    ASSERT_EQ(payload.size(), header.UncompressedPayloadSize);
+
+    // Section 11 ends the payload: the last point's three bytes are its last
+    // three. Asserted against the code in memory, so a layout change fails
+    // here and not by patching the wrong bytes.
+    const sizet lastCode = payload.size() - GroomAmbientDepth::kCodeBytes;
+    const GroomAmbientDepth::Code last = codes.Last();
+    ASSERT_EQ(payload[lastCode + 0u], static_cast<u8>(last & 0xFFu));
+    ASSERT_EQ(payload[lastCode + 1u], static_cast<u8>((last >> 8u) & 0xFFu));
+    ASSERT_EQ(payload[lastCode + 2u], static_cast<u8>(GroomAmbientDepth::ResolveCode(last)));
+    ASSERT_GE(payload[lastCode + 2u], 1u);
+
+    const auto forge = [&](u8 lengthByte)
+    {
+        std::vector<u8> patched = payload;
+        patched[lastCode + 2u] = lengthByte;
+        std::vector<u8> recompressed = ZlibSection::Compress(patched.data(), patched.size(), "GroomLodRoundTripTest");
+        OloGroomFormat::FileHeader forgedHeader = header;
+        forgedHeader.Checksum = Hash::CRC32(recompressed.data(), recompressed.size());
+        forgedHeader.UncompressedPayloadSize = patched.size();
+        std::vector<u8> forged(sizeof(forgedHeader) + recompressed.size());
+        std::memcpy(forged.data(), &forgedHeader, sizeof(forgedHeader));
+        std::memcpy(forged.data() + sizeof(forgedHeader), recompressed.data(), recompressed.size());
+        return forged;
+    };
+    // 0 under depth bytes is a point not cooked in an array that is; 128 and
+    // 255 are past the last length code.
+    for (const u8 corrupt : { u8{ 0 }, u8{ 128 }, u8{ 255 } })
+    {
+        const std::vector<u8> forged = forge(corrupt);
+        Ref<GroomAsset> reloaded;
+        reason.clear();
+        EXPECT_FALSE(GroomSerializer::DecodeFromBytes(forged.data(), forged.size(), reloaded, reason))
+            << static_cast<u32>(corrupt);
+        EXPECT_EQ(reloaded, nullptr);
+        EXPECT_NE(reason.find("ambient depth"), std::string::npos) << "the refusal did not name it: " << reason;
+    }
+    // The control: the same forging with the original byte loads, and every
+    // code comes back as it was cooked, base and level.
+    const std::vector<u8> clean = forge(payload[lastCode + 2u]);
+    Ref<GroomAsset> control;
+    reason.clear();
+    ASSERT_TRUE(GroomSerializer::DecodeFromBytes(clean.data(), clean.size(), control, reason)) << reason;
+    ASSERT_TRUE(control);
+    ASSERT_EQ(control->GetPointAmbientDepth().Num(), codes.Num());
+    for (i32 p = 0; p < codes.Num(); ++p)
+    {
+        ASSERT_EQ(control->GetPointAmbientDepth()[p], codes[p]) << "base point " << p;
+    }
+    ASSERT_EQ(control->GetLodLevels().size(), 1u);
+    ASSERT_EQ(control->GetLodLevels()[0].PointAmbientDepth.Num(), coat.Level.PointAmbientDepth.Num());
+    for (i32 p = 0; p < coat.Level.PointAmbientDepth.Num(); ++p)
+    {
+        ASSERT_EQ(control->GetLodLevels()[0].PointAmbientDepth[p], coat.Level.PointAmbientDepth[p]) << "card point " << p;
+    }
 }
 
 TEST(GroomLodRoundTrip, AGroomWithNoLevelsStillRoundTrips)

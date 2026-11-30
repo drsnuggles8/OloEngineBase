@@ -46,9 +46,13 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <limits>
+#include <sstream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -610,6 +614,44 @@ TEST(GroomAmbientDepth, TheFarSideRunsOnThroughTheBodyToTheCoatBehindIt)
     // The views of the tip are stopped by the slab all the same: a second coat
     // under it does not deepen what the tip sees of the sky.
     EXPECT_NEAR(nearBoth, nearTop, 0.05 + (0.1 * nearTop));
+}
+
+// THE OTHER HALF OF THAT CONTRACT is the shader's: the cooked far depth stands
+// for the march behind a fibre, and it is the coat through the whole volume
+// only because that march never counts the body (`countBody` false; the body
+// texel answers for the body, and GroomCoatBodyPropertyTests'
+// AMarchThatDoesNotCountTheBodyIsBitIdentical pins that such a march reads no
+// body). A far-half march that started counting the body would stop at it,
+// and the cooked depth would then darken every coat that holds one by the
+// coat on the animal's other side. Pinned by text, at exact counts: the one
+// far-half march, with `false`; the one read of the cooked far depth, into
+// that march's blend.
+TEST(GroomAmbientDepth, TheFarHalfMarchesTheCoatAloneAsTheCookedFarDepthAssumes)
+{
+    const auto path = std::filesystem::path{ OLO_TEST_EDITOR_ROOT } / "assets" / "shaders" / "GroomStrand.glsl";
+    std::ifstream file(path, std::ios::binary);
+    ASSERT_TRUE(file.is_open()) << "cannot open " << path.string();
+    std::ostringstream buffer;
+    buffer << file.rdbuf();
+    const std::string source = buffer.str();
+    ASSERT_GT(source.size(), 10000u) << "GroomStrand.glsl is implausibly short; the counts below would pass on a "
+                                        "truncated read";
+    const auto count = [&source](std::string_view token)
+    {
+        sizet found = 0;
+        for (sizet at = source.find(token); at != std::string::npos; at = source.find(token, at + token.size()))
+        {
+            ++found;
+        }
+        return found;
+    };
+    EXPECT_EQ(count("oloGroomCoatTauAndBody(behindDir,"), 1u) << "the far half has one march";
+    EXPECT_EQ(count("oloGroomCoatTauAndBody(behindDir, false, behindBodyTau)"), 1u)
+        << "the far-half march counts the body; the cooked far depth (the coat through the whole volume) no longer "
+           "stands for it";
+    EXPECT_EQ(count("v_AmbientDepth.z"), 1u) << "the cooked far depth is read once";
+    EXPECT_EQ(count("oloGroomAmbientDepthBlend(behindTau, v_AmbientDepth.z, u_GroomRampWidth.y, ambientGate)"), 1u)
+        << "the cooked far depth must blend into the far-half march, under the viewer side's gate";
 }
 
 TEST(GroomAmbientDepth, TheBodyUnderACurvedPeltIsRebuiltFromItsRoots)
