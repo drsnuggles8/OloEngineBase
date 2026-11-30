@@ -1511,8 +1511,8 @@ def resume_one(base: str, slug: str, args) -> int:
     prompt = args.prompt or (Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file else None)
     cmd = [claude_exe(), "--bg", "--resume", plan["uuid"], "-n", slug, "--model", plan["model"], "--effort", plan["effort"],
            "--permission-mode", "auto"] + ([prompt] if prompt else [])
-    print(f"resume {slug}: {plan['uuid']} ({plan['model']}, {plan['effort']}), cwd {tree.path}"
-          f"{f'; stopping running session {plan['stop']} first' if plan['stop'] else ''}")
+    stopping = f"; stopping running session {plan['stop']} first" if plan["stop"] else ""
+    print(f"resume {slug}: {plan['uuid']} ({plan['model']}, {plan['effort']}), cwd {tree.path}{stopping}")
     if plan.get("note"):
         print(f"NOTE: {plan['note']}")
     if args.dry_run:
