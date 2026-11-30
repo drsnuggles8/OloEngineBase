@@ -264,6 +264,15 @@ namespace OloEngine::Tests
         SnowEjectaSystem::Reset();
         FoliageInteractionField::Reset();
 
+        // A bound coat changing tier builds its next rest stream in that frame
+        // here, not on a worker while it keeps its last tier (#1839): a test
+        // comparing repeat captures of a walking coat needs the change on a
+        // fixed frame, not on whichever frame the workers finished. The worker
+        // path is the default everywhere else; GroomRestPreparationEvidenceTest
+        // turns it on and asserts it.
+        if (auto* groomPass = Renderer3D::GetGroomRenderPass())
+            groomPass->SetRestPreparationOnWorker(false);
+
         m_Scene = Scene::Create();
         // Rendering is OFF by default: the cheap smoke tests only need the
         // cross-subsystem tick to run post-init. Subclasses that want the
@@ -279,6 +288,10 @@ namespace OloEngine::Tests
 
     void RendererAttachedTest::TearDown()
     {
+        // Back to the default a host that is not this fixture runs with.
+        if (auto* groomPass = Renderer3D::GetGroomRenderPass())
+            groomPass->SetRestPreparationOnWorker(true);
+
         // GPU WORK ISSUED OUTSIDE A FRAME IS A FAILURE IN THE VULKAN PROCESS.
         // The backend drops a draw, clear, dispatch or blit that arrives while
         // no frame is recording, and says so once per process. Whatever that

@@ -720,6 +720,21 @@ namespace OloEngine
         // gate, and blocks until running preparations return.
         void ReleaseStreamingStaging();
 
+        /// Whether a coat already drawn prepares its next tier's rest stream on
+        /// a task worker and keeps its tier meanwhile (#1839), the default, or
+        /// builds it inline in the frame it changes tier. The inline build is
+        /// for hosts that need a tier change on a fixed frame: an evidence
+        /// test comparing repeat captures of a walking coat cannot depend on
+        /// how busy the workers were.
+        void SetRestPreparationOnWorker(bool enabled) noexcept
+        {
+            m_RestPreparationOnWorker = enabled;
+        }
+        [[nodiscard]] bool IsRestPreparationOnWorker() const noexcept
+        {
+            return m_RestPreparationOnWorker;
+        }
+
         /// When a DEFORMED coat's volume is rebuilt (#1426). Engine-wide rather
         /// than per groom: it trades CPU time against shadow lag, which is a
         /// budget decision like the cache's, not an authored look. Sanitised on
@@ -1430,6 +1445,7 @@ namespace OloEngine
         /// BeginStreamingFrame: a frame with several views uploads once.
         u64 m_RestUploadBudgetLeft = 0;
         bool m_ReportedRestPreparationRefusal = false;
+        bool m_RestPreparationOnWorker = true;
 
       public:
         /// Rest streams prepared at once, from the queue to the frame that

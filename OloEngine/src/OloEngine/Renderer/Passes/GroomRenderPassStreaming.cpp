@@ -573,7 +573,8 @@ namespace OloEngine
     {
         // Only a coat drawn through a shared rest stream. A fading coat's
         // outgoing copy draws the tier it is leaving, which is built.
-        if (!m_GpuDeformation || !request.Groom || !request.Binding || request.IsCrossFadeSecondary())
+        if (!m_RestPreparationOnWorker || !m_GpuDeformation || !request.Groom || !request.Binding ||
+            request.IsCrossFadeSecondary())
         {
             return;
         }

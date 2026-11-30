@@ -2051,18 +2051,24 @@ namespace OloEngine::Tests
         }
 
         // The worker gate and the coat's budget, restored however a test exits.
-        // A coat the test destroys is let go first (`Groom = nullptr`).
+        // A coat the test destroys is let go first (`Groom = nullptr`). It also
+        // turns on the worker path RendererAttachedTest turns off for every
+        // other suite, and turns it off again.
         struct HeldWorker
         {
             GroomRenderPass& Pass;
             GroomComponent* Groom = nullptr;
             u32 Budget = 0;
             HeldWorker(GroomRenderPass& pass, GroomComponent* groom, u32 budget)
-                : Pass(pass), Groom(groom), Budget(budget) {}
+                : Pass(pass), Groom(groom), Budget(budget)
+            {
+                Pass.SetRestPreparationOnWorker(true);
+            }
             HeldWorker(const HeldWorker&) = delete;
             HeldWorker& operator=(const HeldWorker&) = delete;
             ~HeldWorker()
             {
+                Pass.SetRestPreparationOnWorker(false);
                 Pass.SetStreamingStartGate(std::nullopt);
                 if (Groom != nullptr)
                 {
