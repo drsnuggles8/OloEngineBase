@@ -157,8 +157,8 @@ namespace OloEngine::MCP::RenderExplain
         //   no_scene, entity_missing, not_renderable, geometry_missing,
         //   decal_no_receiver, decal_texture_missing, component_hidden,
         //   degenerate_scale, shader_compile_error, not_submitted,
-        //   draw_not_issued, zero_fragments, behind_camera, outside_frustum,
-        //   should_be_visible.
+        //   draw_not_issued, zero_fragments, decal_sample_stale, behind_camera,
+        //   outside_frustum, should_be_visible.
         std::string ReasonCode;
         // One-line human explanation of the primary reason.
         std::string Summary;
@@ -381,6 +381,19 @@ namespace OloEngine::MCP::RenderExplain
                 checks.push_back("[ok] at least one decal fragment survived");
             else
                 checks.push_back("[warn] surviving decal fragments were not observed");
+        }
+
+        // A decal whose only draw evidence is a sample from before its query
+        // stopped for idleness has no current answer: no verdict about this
+        // frame is drawn from it. This call re-armed the query.
+        if (e.IsDecal && e.DecalSampleRetained)
+        {
+            verdict.ReasonCode = "decal_sample_stale";
+            verdict.Visible = false;
+            verdict.Summary = "Every other check passes, but the decal's draw results are from an earlier frame (its query "
+                              "had stopped while idle). This call re-armed it: ask again after a frame for a verdict about "
+                              "the current one.";
+            return verdict;
         }
 
         // Everything observable checks out.

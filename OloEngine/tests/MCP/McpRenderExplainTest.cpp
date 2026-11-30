@@ -248,6 +248,18 @@ TEST(McpRenderExplain, ARetainedDecalSampleIsReportedAsEarlierAndNotUsed)
     const WhyNotVisibleVerdict v = ExplainWhyNotVisible(in);
     EXPECT_TRUE(HasCheckContaining(v, "from an earlier frame"));
     EXPECT_FALSE(HasCheckContaining(v, "[ok] at least one decal fragment survived"));
+    // No verdict about the current frame: not "should be on screen".
+    EXPECT_EQ("decal_sample_stale", v.ReasonCode);
+    EXPECT_FALSE(v.Visible);
+    EXPECT_NE(std::string::npos, v.Summary.find("ask again")) << v.Summary;
+    EXPECT_EQ(std::string::npos, v.Summary.find("should be on screen")) << v.Summary;
+
+    // A current sample (after a completed frame) keeps the normal verdict.
+    in.Entity.DecalSampleRetained = false;
+    in.Entity.SubmissionKnown = true;
+    in.Entity.DrawIssuedKnown = true;
+    in.Entity.FragmentResultKnown = true;
+    EXPECT_NE("decal_sample_stale", ExplainWhyNotVisible(in).ReasonCode);
 }
 
 TEST(McpRenderExplain, ForwardAndTransparentDecalsIgnoreModeSpecificTextureSlots)
