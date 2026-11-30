@@ -36,6 +36,16 @@ namespace OloEngine
         // targets known (see ForwardOverlayRenderPass).
         if (board.Scene.SceneColor.IsValid())
             builder.DeclareContentDraws(board.Scene.SceneColor, DrawContentLane::Water);
+        // ...and Water_Depth, which the surface-depth capture swaps in, into
+        // this pass's own depth-only target (the underwater fog's input).
+        // Ahead of the work check too: declared after it, Water_Depth was
+        // requested in the frame the first water surface drew, and that draw
+        // created it on the draw thread (#1886).
+        if (m_WaterDepthFB)
+        {
+            Renderer3D::DeclareWaterDepthDraws(
+                builder, DrawTargetSignature::FromSpecification(m_WaterDepthFB->GetSpecification()));
+        }
 
         if (!HasSubmittedCommands())
             return;
@@ -57,14 +67,6 @@ namespace OloEngine
                 builder.WriteNewVersion(board.Scene.SceneColor, RGWriteUsage::RenderTarget, waterSceneColorVersionTag);
             builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
         }
-        // ...and Water_Depth, which the surface-depth capture swaps in, into
-        // this pass's own depth-only target (the underwater fog's input).
-        if (m_WaterDepthFB)
-        {
-            Renderer3D::DeclareWaterDepthDraws(
-                builder, DrawTargetSignature::FromSpecification(m_WaterDepthFB->GetSpecification()));
-        }
-
         if (board.Scene.SceneColorTexture.IsValid())
         {
             m_SelectedSceneColorTexture = board.Scene.SceneColorTexture;
