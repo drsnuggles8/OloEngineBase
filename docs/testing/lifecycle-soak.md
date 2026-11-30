@@ -13,7 +13,7 @@ renderer-level operations over a scene built in code.
   have no GPU, so there it skips and only `LifecycleSoakStats.*` runs; the AMD nightly's default
   filter includes it. It is not in `vulkan_scene_filter.txt`: on lavapipe every pipeline compiles
   cold at its first draw, the soak draws three render paths and two tiers every cycle, and one
-  path's cold render of a Sandbox scene already took 26 minutes there (`EnginePipelineSeedTest`).
+  path's cold render of a Sandbox scene already took 26 minutes there (`EnginePipelineColdSessionTest`).
 - **Long soak:** [scripts/lifecycle-soak.ps1](../../scripts/lifecycle-soak.ps1), a reproducible
   invocation, not a scheduled job (the owner declined a scheduled run on the RTX dev box on
   2026-10-18).

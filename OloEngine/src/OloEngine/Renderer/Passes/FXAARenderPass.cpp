@@ -51,6 +51,9 @@ namespace OloEngine
                 return;
 
             SetPrimaryOutputFramebufferHandle(outputHandle);
+            // Draw declarations (#1669): PostProcess_FXAA into the FXAA colour target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(outputHandle))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_FXAAShader);
             SetPrimaryOutputTextureHandle(
                 builder.CreateFramebufferAttachmentView(std::string(ResourceNames::FXAAColorTexture) + "@" +
                                                             std::string(fxaaVersionTag),

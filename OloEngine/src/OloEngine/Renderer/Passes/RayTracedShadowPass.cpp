@@ -125,6 +125,9 @@ namespace OloEngine
             builder.Write(m_SelectedSignalFramebuffer, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto signalRead =
                 builder.Read(m_SelectedSignalFramebuffer, RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): the shadow trace shader into the shadow signal target (draw buffers 0u, 1u).
+            if (const auto targets = builder.DrawTargetsOf(m_SelectedSignalFramebuffer))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u }), m_TraceShader);
         }
 
         if (blackboard.Scratch.RayTracedShadowResolved.IsValid())
@@ -134,6 +137,9 @@ namespace OloEngine
             builder.Write(m_SelectedResolvedFramebuffer, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto resolvedRead =
                 builder.Read(m_SelectedResolvedFramebuffer, RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): the shadow temporal resolve shader into the resolved target (draw buffers 0u, 1u).
+            if (const auto targets = builder.DrawTargetsOf(m_SelectedResolvedFramebuffer))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u }), m_ResolveShader);
             // Next frame's history comes from the RESOLVED buffer, never from
             // the filtered mask: re-accumulating an already spatially blurred
             // signal compounds the blur every frame until the penumbra swallows
@@ -150,6 +156,9 @@ namespace OloEngine
             return;
 
         SetPrimaryOutputFramebufferHandle(outputHandle);
+        // Draw declarations (#1669): the shadow spatial filter shader into the shadow mask target (draw buffers 0u).
+        if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_FilterShader);
         SetPrimaryOutputTextureHandle(builder.CreateFramebufferAttachmentView(
             std::string(ResourceNames::RayTracedShadowMaskTexture) + "@" + std::string(versionTag), outputHandle, 0u));
         blackboard.Shadows.RayTracedShadowMaskTexture = GetPrimaryOutputTextureHandle();

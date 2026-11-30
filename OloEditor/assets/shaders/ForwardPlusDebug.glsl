@@ -1,12 +1,30 @@
 #type vertex
 #version 460 core
 
+#ifdef OLO_VULKAN
+// #691 (ADR 0011 §5): on the Vulkan backend vertex data is PULLED through
+// binding 57, and a pipeline there has no vertex input state. The stream is
+// Renderer3D's fullscreen quad: 12 bytes, a vec3 position and nothing else
+// (three floats a vertex, not the five of the fullscreen triangle). The GL
+// branch below is untouched.
+layout(std430, binding = 57) readonly buffer OloVertexPull
+{
+    float v[];
+} b_Vertices;
+
+void main()
+{
+    int base = gl_VertexIndex * 3;
+    gl_Position = vec4(b_Vertices.v[base + 0], b_Vertices.v[base + 1], b_Vertices.v[base + 2], 1.0);
+}
+#else
 layout(location = 0) in vec3 a_Position;
 
 void main()
 {
     gl_Position = vec4(a_Position, 1.0);
 }
+#endif
 
 #type fragment
 #version 460 core

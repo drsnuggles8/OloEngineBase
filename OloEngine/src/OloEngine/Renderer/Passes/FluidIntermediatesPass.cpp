@@ -127,6 +127,18 @@ namespace OloEngine
         };
         publishTarget(kSmoothedDepthTargetName, m_DepthTexA, RGResourceFormat::R32Float, m_Width, m_Height);
         publishTarget(kThicknessTargetName, m_ThicknessTex, RGResourceFormat::RG16Float, m_Width, m_Height);
+
+        // Draw declarations (#1669): the two splat programs into this pass's
+        // own raw-handle framebuffers. Each has one colour texture; the depth
+        // splat also has the splat depth texture. Declared once the targets
+        // exist (they are created with the first frame that draws).
+        if (m_DepthTexA.IsValid() && m_SplatZTex.IsValid())
+        {
+            builder.DeclareDraw(DrawTargetSignature::ForColorTexture(m_DepthTexA).WithDepthTexture(m_SplatZTex),
+                                m_DepthSplatShader);
+        }
+        if (m_ThicknessTex.IsValid())
+            builder.DeclareDraw(DrawTargetSignature::ForColorTexture(m_ThicknessTex), m_ThicknessShader);
     }
 
     void FluidIntermediatesPass::Execute(RGCommandContext& context)

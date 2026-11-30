@@ -139,6 +139,8 @@ add_executable(OloEngine-Tests
 		Groom/GroomCoatShadowSelectionTest.cpp
 		# The strand cache's over-budget warning is said on change, not every frame (#1431).
 		Groom/GroomCacheBudgetWarningTest.cpp
+		# The strand cache holds its budget by demoting the farthest strand coats to cards (#1660).
+		Groom/GroomCacheDemotionsTest.cpp
 		# Coat groups, roles and coat variation (#1251). The role table's survival
 		# through the cook, the per-role budget that keeps the silhouette, and the
 		# pose-independence that makes a regional map stay attached.
@@ -544,6 +546,7 @@ add_executable(OloEngine-Tests
 		# #1345: PSO precaching without a device: the request ledger's miss
 		# classification and counters, the PSO manifest round trip, and the
 		# pipeline-key separation (incompatible configurations never share a key).
+		Rendering/PipelineDeclarationContractTest.cpp
 		Rendering/PipelinePrecacheContractTest.cpp
 		# #691 Phase 7 Stage 1.2: the buffer/texture factory arms on a REAL
 		# device — arena-versioned UBO addresses, texture upload/readback with
@@ -999,7 +1002,7 @@ add_executable(OloEngine-Tests
 		# driven as CAMERA MOTION, which is the only shape in which "does not
 		# thrash" has a truth value.
 		Rendering/PropertyTests/AcceptanceSceneEvidenceTest.cpp
-		Rendering/PropertyTests/EnginePipelineSeedTest.cpp
+		Rendering/PropertyTests/EnginePipelineColdSessionTest.cpp
 		Rendering/PropertyTests/AnimalBudgetVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomViewCullTest.cpp
 		Rendering/PropertyTests/GroomLodVisualEvidenceTest.cpp
@@ -1099,6 +1102,8 @@ add_executable(OloEngine-Tests
 		# Cross-test backend guard (issue #1693): fails a test that leaves the
 		# API selector or the RenderCommand facade off the process's backend.
 		Rendering/PropertyTests/RendererBackendCheck.cpp
+		Rendering/PropertyTests/PipelineDeclarationCheck.cpp
+		Rendering/PropertyTests/PipelineDeclarationCoverageTest.cpp
 		Rendering/PropertyTests/GLErrorStateCheckTest.cpp
 		Rendering/PropertyTests/RendererStateCheckTest.cpp
 		Rendering/PropertyTests/RendererBackendCheckTest.cpp
@@ -2229,7 +2234,7 @@ set(OLO_MESH_CACHE_TESTS
 # decodes its cooked coats -- the Samoyed's pair is ~170 MB -- so under the sanitizers
 # one case is a large fraction of a shared suite entry's budget. Per case, it is not.
 set(OLO_HEAVY_TESTS
-	"*VisualEvidence*:*Evidence*:*VisualTest*:*GpuContract*:*GPUContract*:*Benchmark*:*PerfProbe*:*Perf.*:PathTracer*:ReSTIRDIOracle.*:ReSTIRGIOracle.*:DDGIReferenceParity*:DriftSailingTest.*:SailTest.*:CPUFluidSolver.*:FluidCouplingTest.*:GaussianSplat*:VulkanPassSuite.*:VulkanParallelRecordingDevice.*:AssetSceneLoad.*:RuntimeAssetPackTest.*:ProceduralSkyBake*:StarNestSkyBake*:ModelLoadDeterminism.*:VirtualGeometry*:OceanFFT*:LightmapBleedRoom.*:LightmapInstancedBleedRoom.*:AutoMeshLODScene.*:DeferredOccludedInstanceFieldScene.*:ModelComponentGPUSceneScene.*:GPUSceneRasterMigrationScene.*:SubmeshMaterialPathParity.*:ShaderDebugDraw*:TerrainGPUPick*:TerrainGPUQuadtree*:TwoSidedShadowCast.*:McpHeadlessAttachTest.*:SceneRenders3D.*:WorldTransformPropagation*:RenderPathDrift.*:BindlessShaderPipeline.*:GPUScene.*:GPUSceneAntiDuplicationRatchet.*:DebugLevers.*:FunctionalTestFixtureCoverage.*:FlockingViaSceneTickTest.*:ShaderUBOSizeConsistency.*:ShaderReflectionBinding.*:ShaderCrossConsistency.*:GroomCoverageComparison.*:GroomCoverageStability.*:GroomFibreEnergyTest.*:GroomCoatShadowComparison.*:GroomCoatShadowReference.*:GroomLodShellTier.*:GroomLodComparisonHumanScalp.*:GroomLodComparisonLongCoat.*:GroomLodComparisonShortCoat.*:AllRowsAllArms/CrossPathLightingMatrix.*:BsdfSamplingDistribution*:BsdfMutationDetectionTest.*:BsdfIdentityOracleTest.*:*ShippedGroomBinding*:EnginePipelineSeed*")
+	"*VisualEvidence*:*Evidence*:*VisualTest*:*GpuContract*:*GPUContract*:*Benchmark*:*PerfProbe*:*Perf.*:PathTracer*:ReSTIRDIOracle.*:ReSTIRGIOracle.*:DDGIReferenceParity*:DriftSailingTest.*:SailTest.*:CPUFluidSolver.*:FluidCouplingTest.*:GaussianSplat*:VulkanPassSuite.*:VulkanParallelRecordingDevice.*:AssetSceneLoad.*:RuntimeAssetPackTest.*:ProceduralSkyBake*:StarNestSkyBake*:ModelLoadDeterminism.*:VirtualGeometry*:OceanFFT*:LightmapBleedRoom.*:LightmapInstancedBleedRoom.*:AutoMeshLODScene.*:DeferredOccludedInstanceFieldScene.*:ModelComponentGPUSceneScene.*:GPUSceneRasterMigrationScene.*:SubmeshMaterialPathParity.*:ShaderDebugDraw*:TerrainGPUPick*:TerrainGPUQuadtree*:TwoSidedShadowCast.*:McpHeadlessAttachTest.*:SceneRenders3D.*:WorldTransformPropagation*:RenderPathDrift.*:BindlessShaderPipeline.*:GPUScene.*:GPUSceneAntiDuplicationRatchet.*:DebugLevers.*:FunctionalTestFixtureCoverage.*:FlockingViaSceneTickTest.*:ShaderUBOSizeConsistency.*:ShaderReflectionBinding.*:ShaderCrossConsistency.*:GroomCoverageComparison.*:GroomCoverageStability.*:GroomFibreEnergyTest.*:GroomCoatShadowComparison.*:GroomCoatShadowReference.*:GroomLodShellTier.*:GroomLodComparisonHumanScalp.*:GroomLodComparisonLongCoat.*:GroomLodComparisonShortCoat.*:AllRowsAllArms/CrossPathLightingMatrix.*:BsdfSamplingDistribution*:BsdfMutationDetectionTest.*:BsdfIdentityOracleTest.*:*ShippedGroomBinding*:EnginePipelineColdSession*")
 
 # --olo-* flags for every ctest-launched test process (a CMake list, so
 # `-DOLO_TESTS_CTEST_ARGS=--olo-gl-backend=none` is one flag and
@@ -2265,16 +2270,33 @@ if(OLO_WITH_VULKAN)
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
 	set_tests_properties(OloEngine-Tests_VulkanScene PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600)
 
-	# THE ENGINE PSO SEED GUARD (#1650): the same --olo-rhi=vulkan process, for
-	# EnginePipelineSeedTest alone. Not in vulkan_scene_filter.txt, because a
-	# software ICD compiles every pipeline at its first draw and one path's cold
-	# render of the acceptance scene took 26 minutes on lavapipe; its cold-render
-	# cases skip on a software device and run on hardware (every local ctest).
-	add_test(NAME OloEngine-Tests_VulkanPipelineSeed
-		COMMAND OloEngine-Tests --olo-rhi=vulkan "--gtest_filter=EnginePipelineSeedTest.*" ${_olo_vk_scene_args}
+	# THE COLD-SESSION GUARD (#1650, #1669): the same --olo-rhi=vulkan process, for
+	# EnginePipelineColdSessionTest alone: a first session with no manifest, on the
+	# Sandbox project's own scenes, draws nothing nobody requested. Not in
+	# vulkan_scene_filter.txt, because a software ICD compiles every pipeline at its
+	# first draw and one path's cold render of the acceptance scene took 26 minutes
+	# on lavapipe; its cold-render cases skip on a software device and run on
+	# hardware (every local ctest).
+	add_test(NAME OloEngine-Tests_VulkanPipelineColdSession
+		COMMAND OloEngine-Tests --olo-rhi=vulkan "--gtest_filter=EnginePipelineColdSessionTest.*" ${_olo_vk_scene_args}
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
-	set_tests_properties(OloEngine-Tests_VulkanPipelineSeed PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600
+	set_tests_properties(OloEngine-Tests_VulkanPipelineColdSession PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600
 		RESOURCE_LOCK "olo_sandbox_registry")
+
+	# PIPELINES FROM PASS DECLARATIONS (#1669): the same --olo-rhi=vulkan process, for
+	# the PipelineDeclarationCoverageTest cases that restart the session cold with no
+	# manifest (every path under CSM and VSM, and every configuration change). They
+	# skip on a software device for the reason the cold-session guard does: a cold restart
+	# drops every created pipeline, and lavapipe compiles each again at its first
+	# draw, in this case and in every suite after it. The suite's other cases (the
+	# negative control, new content, the #1651 skip gate) restart nothing and are in
+	# vulkan_scene_filter.txt.
+	add_test(NAME OloEngine-Tests_VulkanPipelineDeclarations
+		COMMAND OloEngine-Tests --olo-rhi=vulkan
+			"--gtest_filter=AllPaths/PipelineDeclarationColdStart.*:AllChanges/PipelineDeclarationConfigurationChange.*"
+			${_olo_vk_scene_args}
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
+	set_tests_properties(OloEngine-Tests_VulkanPipelineDeclarations PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 1800)
 
 	# THE LIFECYCLE SOAK (#1796): the same --olo-rhi=vulkan process, for LifecycleSoak.*
 	# alone. It loads the real Sandbox project (so it shares the registry lock with the
@@ -2287,6 +2309,18 @@ if(OLO_WITH_VULKAN)
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
 	set_tests_properties(OloEngine-Tests_VulkanLifecycleSoak PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600
 		RESOURCE_LOCK "olo_sandbox_registry")
+
+	# EVERY SCENE SUITE AS A FIRST SESSION (#1669): the scene filter again, with
+	# OLO_PSO_COLD_PER_TEST=1. Each test starts with no created pipeline and no
+	# manifest (PipelineDeclarationCheck) and fails on a never-requested one, so
+	# each suite is the cold-start cell of the content it renders. Hardware only,
+	# for the seed guard's reason; the listener ignores the variable on a software
+	# device, where this entry is then the plain scene filter a second time.
+	add_test(NAME OloEngine-Tests_VulkanSceneColdPerTest
+		COMMAND OloEngine-Tests --olo-rhi=vulkan "--gtest_filter=${OLO_VK_SCENE_FILTER}" ${_olo_vk_scene_args}
+		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
+	set_tests_properties(OloEngine-Tests_VulkanSceneColdPerTest PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 3600
+		ENVIRONMENT "OLO_PSO_COLD_PER_TEST=1")
 
 	# THE HEAVY SCENE SUITES: the same --olo-rhi=vulkan process, for the Drift island
 	# and terrain-shadow suites lavapipe cannot afford. Measured on the PR #1761 run,
@@ -2324,7 +2358,7 @@ gtest_discover_tests(OloEngine-Tests
 # AssetRegistry.oar back afterwards (ScopedFileRestore): each snapshots the file
 # before its EditorAssetManager rewrites it, so two of them at once can each
 # restore the other's rewrite. One lock serialises them, with
-# OloEngine-Tests_VulkanPipelineSeed above.
+# OloEngine-Tests_VulkanPipelineColdSession above.
 set(OLO_SANDBOX_REGISTRY_TESTS "AcceptanceSceneTest.*:LifecycleSoak.*")
 gtest_discover_tests(OloEngine-Tests
 	WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor

@@ -26,6 +26,23 @@
 #type vertex
 #version 450 core
 
+#ifdef OLO_VULKAN
+// #691 (ADR 0011 §5): on the Vulkan backend vertex data is PULLED through
+// binding 57, and a pipeline there has no vertex input state. The stream is
+// the fullscreen triangle's 20-byte {vec3 position, vec2 uv}: five floats a
+// vertex, of which this stage needs the position. The GL branch below is
+// untouched.
+layout(std430, binding = 57) readonly buffer OloVertexPull
+{
+    float v[];
+} b_Vertices;
+
+void main()
+{
+    int base = gl_VertexIndex * 5;
+    gl_Position = vec4(b_Vertices.v[base + 0], b_Vertices.v[base + 1], b_Vertices.v[base + 2], 1.0);
+}
+#else
 layout(location = 0) in vec3 a_Position;
 layout(location = 1) in vec2 a_TexCoord;
 
@@ -33,6 +50,7 @@ void main()
 {
     gl_Position = vec4(a_Position, 1.0);
 }
+#endif
 
 #type fragment
 #version 450 core

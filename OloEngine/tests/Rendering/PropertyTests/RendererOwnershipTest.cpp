@@ -57,6 +57,8 @@
 
 #include <glad/gl.h>
 
+#include "PipelineDeclarationCheck.h"
+
 #include <algorithm>
 #include <array>
 #include <span>
@@ -502,6 +504,9 @@ namespace OloEngine::Tests
     // behind; the same sequence holds there.
     TEST_F(RendererOwnership, ARefusedReadDoesNotTakeTheBindingFromTheNextProgram)
     {
+        // The tone mapper below is this test's own copy, drawn into this
+        // test's own target: a pipeline no pass declares and nobody requests.
+        const PipelineDeclarationCheck::ScopedTestOwnedDraws ownDraws{ "PostProcess_ToneMap" };
         RenderMovingFrames(1);
         RunInFrame([]
                    {

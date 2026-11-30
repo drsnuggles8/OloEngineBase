@@ -331,7 +331,7 @@ namespace OloEngine
         FramebufferSpecification fbSpec;
         fbSpec.Width = mipWidth;
         fbSpec.Height = mipHeight;
-        fbSpec.Attachments = { FramebufferTextureFormat::RGBA32F, FramebufferTextureFormat::Depth };
+        fbSpec.Attachments = CubemapBakeAttachments();
         auto framebuffer = Framebuffer::Create(fbSpec);
 
         for (u32 i = 0; i < 6; ++i)
@@ -377,7 +377,7 @@ namespace OloEngine
         FramebufferSpecification fbSpec;
         fbSpec.Width = texture->GetWidth();
         fbSpec.Height = texture->GetHeight();
-        fbSpec.Attachments = { FramebufferTextureFormat::RG32F, FramebufferTextureFormat::Depth };
+        fbSpec.Attachments = LutBakeAttachments();
 
         auto framebuffer = Framebuffer::Create(fbSpec);
 

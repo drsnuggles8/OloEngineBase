@@ -53,6 +53,9 @@ namespace OloEngine
             return;
 
         SetPrimaryOutputFramebufferHandle(outputHandle);
+        // Draw declarations (#1669): PostProcess_SSAOApply into the AO-apply colour target (draw buffers 0u).
+        if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_SSAOApplyShader);
         SetPrimaryOutputTextureHandle(
             builder.CreateFramebufferAttachmentView(std::string(ResourceNames::AOApplyColorTexture) + "@" +
                                                         std::string(aoApplyVersionTag),

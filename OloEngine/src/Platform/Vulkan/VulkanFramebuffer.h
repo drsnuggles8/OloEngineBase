@@ -57,6 +57,14 @@ namespace OloEngine
         // see m_DepthArrayViews for what goes wrong without it.)
         static void ReleaseCachedDepthViewsForImage(VkImage image);
 
+        // The VkFormat an attachment declared as `format` is created with
+        // (VK_FORMAT_UNDEFINED for None). The one mapping CreateAttachments
+        // uses, exposed so a pipeline requested from a pass's DECLARED targets
+        // (issue #1669) names the same format the draw later records from the
+        // live image; a second copy of this table would let the two drift, and
+        // every drifted request would be a never-requested miss at the draw.
+        [[nodiscard]] static VkFormat AttachmentVkFormat(FramebufferTextureFormat format);
+
         // Publish / clear this framebuffer as the current render target
         // through VulkanBindingState; the dynamic-rendering scope consumes the
         // selection lazily at the next draw or clear.

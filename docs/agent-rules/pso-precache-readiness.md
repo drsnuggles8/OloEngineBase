@@ -4,7 +4,9 @@ The rules for the request/readiness contract behind Vulkan pipeline creation (#1
 [VulkanPipelineBuilder](../../OloEngine/src/Platform/Vulkan/VulkanPipelineBuilder.h) owns the
 pipelines and the request ledger,
 [VulkanPipelinePrecache](../../OloEngine/src/Platform/Vulkan/VulkanPipelinePrecache.h) decides what to
-request and when, and `olo_perf_pipeline_readiness` reports both.
+request and when, and `olo_perf_pipeline_readiness` reports both. What a pass has to declare so its
+pipelines are requested without history, and when a mesh waits for one, is in
+[pso-pass-declarations.md](pso-pass-declarations.md).
 
 ## Rules
 
@@ -22,15 +24,15 @@ request and when, and `olo_perf_pipeline_readiness` reports both.
    blend is missing. The render **resolution is not an input**: viewport and scissor are
    `*_WITH_COUNT` dynamic state. Adding a baked axis means adding it to the key, or two
    incompatible configurations share a pipeline (`VulkanPipelineKey.*` pins the separation).
-3. **Requests come from the PSO manifest crossed with the shaders that exist.** The manifest
-   ([PipelineManifest.h](../../OloEngine/src/OloEngine/Renderer/PipelineManifest.h)) records each key
-   a draw had to create, against the shader's name, stage mask and the configuration tag published
-   at the time. A prepared pipeline's draw refreshes its entry too, once per recording epoch (a new
-   session or a new selected configuration), so a key that keeps hitting stays recently seen and
-   learns every configuration it is drawn under. A shader is requested against all its entries the moment its modules exist
+3. **Requests come from pass declarations first, and from the PSO manifest for what no pass
+   declares.** Every draw inside a render-graph pass is declared by its pass and requested when the
+   frame graph is compiled ([pso-pass-declarations.md](pso-pass-declarations.md)); a compute
+   pipeline, whose key has no targets, is requested the moment its shader exists. The manifest
+   ([PipelineManifest.h](../../OloEngine/src/OloEngine/Renderer/PipelineManifest.h)) covers the rest:
+   it records each key a draw had to create, against the shader's name, stage mask and the
+   configuration tag published at the time, and a prepared pipeline's draw refreshes its entry once
+   per recording epoch. A shader is requested against all its entries the moment its modules exist
    (construction, hot reload): the selected configuration's entries first, the others after them.
-   Construction is the content hook; there is no per-pass derivation, because the renderer picks
-   shaders in three layers (submit, dispatch, each pass's `Execute`) and a mirror of that would drift.
 4. **A setting that changes a pass's attachment formats or sample count belongs in the
    configuration tag.** `MakePipelineConfigurationTag` (path, G-Buffer samples, upscaled or native,
    temporal upscale, OIT) is published from `RenderPipeline::CompileFrameGraph`. A setting left out
@@ -57,8 +59,9 @@ request and when, and `olo_perf_pipeline_readiness` reports both.
    synchronous work. A shader the manifest has no entry for under the selected configuration is
    *unknown*, never ready. Its first draw is a counted never-requested miss, recorded, and requested
    ahead from the next session on. The fallback for a draw that arrives first is synchronous
-   creation, timed and named `Vulkan::PipelineBlockingCreate` in the CPU scope ring; a draw is never
-   skipped.
+   creation, timed and named `Vulkan::PipelineBlockingCreate` in the CPU scope ring. Only a mesh
+   component under the skip policy waits instead
+   ([pso-pass-declarations.md](pso-pass-declarations.md) rule 7).
 8. **Preparation is budgeted per frame and runs outside every recording region.**
    `VulkanPipelinePrecache::Tick` runs on the render thread after the frame fence and hands the
    workers `OLO_VK_PSO_PRECACHE_JOBS_PER_FRAME` starts (default 4; `OLO_VK_PSO_PRECACHE_WORKERS`
@@ -79,30 +82,28 @@ request and when, and `olo_perf_pipeline_readiness` reports both.
     `olo_perf_pipeline_readiness` (`reset: true` opens a window), and read the frame-time tail from
     the CPU scope ring. `OLO_VK_PSO_PRECACHE=0` is the A/B: no requests, so every first use is a
     synchronous creation.
-11. **A packaged game ships the manifest as a seed.** Build Game saves the live manifest, then
-    stages the engine seed (rule 12) merged with the machine's `pso_manifest.yaml` as
-    `assets/PipelineManifest.yaml` (`StagePipelineManifest`), so a package built on a machine that
-    never drew on Vulkan still carries the engine's keys. Only an application
-    session reads and writes the machine manifest; a test that builds a `VulkanContext` does not. The runtime merges it under its own
-    manifest and requests keys for the shaders its cooked content creates. A seed entry whose shader
-    is not in the build is never requested, and neither is one whose targets this device cannot
-    create (an attachment format without the attachment feature, a sample count, colour count or
-    patch size over the device limits): it is logged once per device and counted as
-    `unsupportedSignatures`.
-12. **When `EnginePipelineSeedTest` fails, run `python scripts/regenerate-pipeline-seed.py` and commit
-    the diff.** `OloEditor/assets/PipelineManifest.yaml` is the checked-in engine seed (#1650): the
-    keys the Sandbox start scene and the #1259 acceptance scene draw cold on Forward, Forward+ and
-    Deferred under CSM and VSM. Each scene is opened through `SceneTransition::ApplySceneRenderSettings`
-    (its own settings plus the project's quality tier), as the editor and runtime open it: a seed
-    recorded under a bare fixture's struct defaults (no GTAO, bloom, FXAA or wind) missed 15 keys live.
-    The editor (cwd `OloEditor/`) reads it as its shipped manifest, so a first session on a machine
-    requests those keys before its first frame. The guard renders the same scene cold from the seed in
-    the `--olo-rhi=vulkan` ctest entry `OloEngine-Tests_VulkanPipelineSeed`, on hardware only (lavapipe
-    compiles each pipeline at its first draw: one path took 26 min), and fails, naming each key, when a draw needs one the seed lacks: a
-    new pass, shader or attachment format changes the keys. Never hand-edit the file; the test also
-    rejects one that is not in its normalized form. A shipped manifest that does not parse is logged
-    as an error, not a warning. Configurations the seed does not cover (MSAA, upscaling) and content
-    outside the engine's scenes are still learned per machine (rule 3); declaring them per pass is #1669.
+11. **A packaged game ships the build machine's manifest as a lead-time seed.** Build Game saves the
+    live manifest, then stages the machine's `pso_manifest.yaml` as `assets/PipelineManifest.yaml`
+    (`StagePipelineManifest`); a machine that never drew on Vulkan stages none, and the package
+    then requests from its pass declarations alone. Only an application session reads and writes
+    the machine manifest; a test that builds a `VulkanContext` does not. The runtime merges the
+    shipped file under its own manifest and requests keys for the shaders its cooked content
+    creates. An entry whose shader is not in the build is never requested, and neither is one whose
+    targets this device cannot create (an attachment format without the attachment feature, a
+    sample count, colour count or patch size over the device limits): it is logged once per device
+    and counted as `unsupportedSignatures`. A shipped manifest that does not parse is logged as an
+    error, not a warning.
+12. **There is no checked-in engine seed; when `EnginePipelineColdSessionTest` fails, add the
+    declaration it names.** A first session (empty `OLO_SHADER_CACHE_DIR`, no manifest) requests
+    every pipeline from pass declarations, submitted content and the declared bakes
+    ([pso-pass-declarations.md](pso-pass-declarations.md)). The guard renders the Sandbox start
+    scene and the #1259 acceptance scene cold with no manifest, on Forward, Forward+ and Deferred
+    under CSM and VSM, each opened through `SceneTransition::ApplySceneRenderSettings` as the
+    editor and runtime open it, and fails on any never-requested pipeline. It runs in the
+    `--olo-rhi=vulkan` ctest entry `OloEngine-Tests_VulkanPipelineColdSession`, on hardware only
+    (lavapipe compiles each pipeline at its first draw: one path took 26 min). The seed of #1650,
+    a manifest recorded from these scenes and regenerated by hand, was removed once that render
+    reached zero without it.
 
 ## Where it lives
 
@@ -113,5 +114,5 @@ request and when, and `olo_perf_pipeline_readiness` reports both.
   `VulkanPipelinePrecache.*` (collection, workers, readiness). Lifecycle in `VulkanContext`: `Start`
   after device bring-up, `Tick` after the frame fence, `Stop` before `ReleaseAll`.
 - Tests: `PipelinePrecacheContractTest.cpp` (device-free), `VulkanShaderPipeline.*` precache cases
-  (device), `McpPipelineReadinessTest.cpp`, `EnginePipelineSeedTest.cpp` (the engine seed, its own
-  Vulkan ctest entry), `GameBuildPipelineTest.PipelineManifest*` (staging).
+  (device), `McpPipelineReadinessTest.cpp`, `EnginePipelineColdSessionTest.cpp` (a first session
+  with no manifest, its own Vulkan ctest entry), `GameBuildPipelineTest.PipelineManifest*` (staging).

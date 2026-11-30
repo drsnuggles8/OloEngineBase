@@ -5,8 +5,12 @@
 #include "Platform/Vulkan/VulkanPipelinePrecache.h"
 #include "OloEngine/Core/DebugLevers.h"
 #include "OloEngine/Core/FileSystem.h"
+#include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
+#include "Platform/Vulkan/VulkanBufferResources.h"
 #include "Platform/Vulkan/VulkanComputeShader.h"
 #include "Platform/Vulkan/VulkanDevice.h"
+#include "Platform/Vulkan/VulkanFramebuffer.h"
+#include "Platform/Vulkan/VulkanImageInfoRegistry.h"
 #include "Platform/Vulkan/VulkanShader.h"
 
 #include <algorithm>
@@ -85,9 +89,9 @@ namespace OloEngine
         // unreadable or malformed one is logged and ignored — the manifest is
         // an optimisation, and a broken one must cost a cold start, never a
         // failed launch. A SHIPPED manifest that does not parse whole is an
-        // error, not a warning (#1650): it is the engine seed or a packaged
-        // seed, both produced by our own tooling, and losing it silently would
-        // bring every first-session hitch back with nothing but a warning line.
+        // error, not a warning (#1650): Build Game wrote it, so a broken one is
+        // our tooling's fault, and losing it silently would cost every first
+        // launch its lead time with nothing but a warning line.
         void LoadInto(PipelineManifest& manifest, const std::filesystem::path& path, const ManifestSource source)
         {
             const char* what = source == ManifestSource::Shipped ? "shipped manifest" : "manifest";
@@ -103,8 +107,8 @@ namespace OloEngine
             {
                 if (source == ManifestSource::Shipped)
                 {
-                    OLO_CORE_ERROR("[Vulkan/PSO] {} {} ignored: {} — regenerate it with `{}`", what, path.string(),
-                                   error, PipelineManifest::kSeedRegenerationCommand);
+                    OLO_CORE_ERROR("[Vulkan/PSO] {} {} ignored: {}. Build Game stages it; build the package again",
+                                   what, path.string(), error);
                 }
                 else
                 {
@@ -117,9 +121,9 @@ namespace OloEngine
                              : std::string{};
             if (rejected > 0 && source == ManifestSource::Shipped)
             {
-                OLO_CORE_ERROR("[Vulkan/PSO] {} {}: {} pipeline key(s){} — regenerate it with `{}`", what,
-                               path.string(), parsed->GetEntryCount(), dropped,
-                               PipelineManifest::kSeedRegenerationCommand);
+                OLO_CORE_ERROR("[Vulkan/PSO] {} {}: {} pipeline key(s){}. Build Game stages it; build the package "
+                               "again",
+                               what, path.string(), parsed->GetEntryCount(), dropped);
             }
             else
             {
@@ -147,8 +151,8 @@ namespace OloEngine
             m_Persist = options.LoadAndSaveManifest;
             if (m_Persist)
             {
-                // The editor runs from OloEditor/, so this one path is the
-                // checked-in engine seed there and the staged seed in a package.
+                // The manifest Build Game staged beside a package's assets.
+                // The editor, run from OloEditor/, has no file there.
                 LoadInto(m_Manifest, std::filesystem::path(PipelineManifest::kPackagedSeedPath), ManifestSource::Shipped);
                 LoadInto(m_Manifest, PipelineManifest::MachineFilePath(), ManifestSource::Machine);
             }
@@ -204,6 +208,19 @@ namespace OloEngine
         m_LastFrameTags.Empty();
         m_PublishFrame = 0;
         m_TagLastSeen.clear();
+        // What the previous session's render pipelines declared and what
+        // content it submitted describe that session: a new one is told again
+        // (every frame publishes, and the epoch makes content note itself
+        // again), exactly as a new process would be.
+        m_DeclaredSources.clear();
+        m_Content.clear();
+        ++m_DeclarationGeneration;
+        m_ContentEpoch.fetch_add(1, std::memory_order_relaxed);
+        for (auto& [shader, tracked] : m_Graphics)
+        {
+            tracked.DeclaredKeys.Empty();
+            tracked.LaneKeysReadyGeneration = 0;
+        }
         std::lock_guard recordLock(m_RecordMutex);
         m_RecordTag = {};
         m_PendingRecords.Empty();
@@ -293,6 +310,23 @@ namespace OloEngine
         // Keys recorded since the last Tick count too.
         DrainPendingRecordsLocked();
         auto& builder = VulkanPipelineBuilder::Get();
+        if (compute != nullptr)
+        {
+            // A compute pipeline's key is the shader and its layout, nothing
+            // else: there are no targets to learn from a draw or a declaration,
+            // so it is requested the moment the shader exists (#1669), with or
+            // without a manifest entry.
+            if (const auto key = builder.RequestCompute(tracked.ShaderKey, compute->GetModule(),
+                                                        compute->GetRootDataLayout(), tracked.Name.ToView(),
+                                                        PipelineRequestPriority::Selected);
+                key.has_value())
+            {
+                tracked.SelectedKeys.Add(*key);
+                tracked.HasSelectedEntries = true;
+            }
+            m_ReadinessDirty = true;
+            return;
+        }
         // EntriesFor's pointers stay valid while m_Mutex is held: only Record
         // (also under m_Mutex) grows the manifest.
         // Selected-configuration entries first, the others speculatively after.
@@ -309,12 +343,7 @@ namespace OloEngine
             const bool selected = isSelected(entry);
             const auto priority = selected ? PipelineRequestPriority::Selected : PipelineRequestPriority::Speculative;
             std::optional<VulkanPipelineBuilder::Key> key;
-            if (compute != nullptr)
-            {
-                key = builder.RequestCompute(tracked.ShaderKey, compute->GetModule(), compute->GetRootDataLayout(),
-                                             tracked.Name.ToView(), priority);
-            }
-            else if (graphics != nullptr)
+            if (graphics != nullptr)
             {
                 if (!IsSupportedOnDeviceLocked(entry->Signature))
                 {
@@ -432,6 +461,7 @@ namespace OloEngine
         {
             RequestFromManifest(tracked, nullptr, const_cast<VulkanComputeShader*>(shader));
         }
+        RequestAllDeclarationsLocked();
     }
 
     void VulkanPipelinePrecache::OnShaderReady(VulkanShader& shader)
@@ -448,6 +478,10 @@ namespace OloEngine
         tracked.Compute = false;
         tracked.DeclaredReady = false;
         RequestFromManifest(tracked, &shader, nullptr);
+        // A shader built after its pass declared it (a lazy load, a material's
+        // custom shader compiled later) is requested against those targets now.
+        ++m_DeclarationGeneration;
+        RequestFromDeclarations(tracked, shader);
     }
 
     void VulkanPipelinePrecache::OnShaderReloaded(VulkanShader& shader,
@@ -461,6 +495,11 @@ namespace OloEngine
         tracked.Compute = false;
         tracked.DeclaredReady = false; // InvalidateShader cleared the ledger's claim with the entries
         RequestFromManifest(tracked, &shader, nullptr);
+        // The declared keys first, so the rebuilt pipelines stay DECLARED in
+        // the ledger (the re-requests of the invalidated keys below are then
+        // duplicates of these where a pass declares them).
+        ++m_DeclarationGeneration;
+        RequestFromDeclarations(tracked, shader);
         if (!m_Started || Levers::VulkanPsoPrecache() == Levers::Tristate::Off)
         {
             return;
@@ -484,7 +523,432 @@ namespace OloEngine
     {
         std::lock_guard lock(m_Mutex);
         m_Graphics.erase(&shader);
+        // Its address can be the next shader's: forget what content said about it.
+        m_Content.erase(&shader);
+        ++m_DeclarationGeneration;
         m_ReadinessDirty = true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Pass declarations (issue #1669)
+    // -------------------------------------------------------------------------
+
+    std::optional<VulkanRenderTargetDesc>
+    VulkanPipelinePrecache::ResolveTargetsLocked(const DrawTargetSignature& signature,
+                                                 const VkFormat backbufferFormat) const
+    {
+        VulkanRenderTargetDesc targets;
+        if (signature.Backbuffer)
+        {
+            // Exactly what EnsureRenderingScopeForDraw records for the
+            // swapchain image: one colour attachment, no depth, one sample.
+            if (backbufferFormat == VK_FORMAT_UNDEFINED)
+            {
+                return std::nullopt;
+            }
+            targets.ColorCount = 1;
+            targets.ColorFormats[0] = backbufferFormat;
+            targets.Samples = 1;
+            return targets;
+        }
+        targets.Samples = std::max(signature.Samples, 1u);
+        targets.ColorCount = std::min(signature.ColorCount, DrawTargetSignature::kMaxColorAttachments);
+        // The format of a texture named by handle, as the draw path reads it
+        // from the live image; VK_FORMAT_UNDEFINED when the texture is not live.
+        const auto formatOfTexture = [](const RHI::ResourceHandle texture) -> VkFormat
+        {
+            const u64 native = RHI::ResourceRegistry::Get().ResolveNativeForBackend(texture);
+            if (native == 0)
+            {
+                return VK_FORMAT_UNDEFINED;
+            }
+            const auto* info = VulkanImageInfoRegistry::Get().Lookup(reinterpret_cast<VkImage>(native));
+            return info != nullptr ? info->Format : VK_FORMAT_UNDEFINED;
+        };
+        for (u32 i = 0; i < targets.ColorCount; ++i)
+        {
+            if (signature.ColorTextures[i].IsValid())
+            {
+                // A texture attached by handle to a raw framebuffer.
+                targets.ColorFormats[i] = formatOfTexture(signature.ColorTextures[i]);
+                if (targets.ColorFormats[i] == VK_FORMAT_UNDEFINED)
+                {
+                    return std::nullopt;
+                }
+                continue;
+            }
+            // None is a location with no attachment: VK_FORMAT_UNDEFINED, as
+            // the draw path records a null image slot.
+            targets.ColorFormats[i] = VulkanFramebuffer::AttachmentVkFormat(signature.ColorFormats[i]);
+        }
+        if (signature.DepthTexture.IsValid())
+        {
+            // A layer of a texture the framebuffer does not own: the draw path
+            // reads the format from that image (AttachDepthTextureArrayLayer).
+            targets.DepthFormat = formatOfTexture(signature.DepthTexture);
+            if (targets.DepthFormat == VK_FORMAT_UNDEFINED)
+            {
+                return std::nullopt;
+            }
+        }
+        else
+        {
+            targets.DepthFormat = VulkanFramebuffer::AttachmentVkFormat(signature.DepthFormat);
+        }
+        return targets;
+    }
+
+    VulkanShader* VulkanPipelinePrecache::FindTrackedShaderLocked(const RHI::ResourceHandle shader) const
+    {
+        if (!shader.IsValid())
+        {
+            return nullptr;
+        }
+        const auto* entry = VulkanRootObjectRegistry::Get().Lookup(shader);
+        if (entry == nullptr || entry->Kind != VulkanRootObjectKind::Shader)
+        {
+            return nullptr;
+        }
+        auto* candidate = static_cast<VulkanShader*>(entry->Object);
+        return m_Graphics.contains(candidate) ? candidate : nullptr;
+    }
+
+    void VulkanPipelinePrecache::RequestFromDeclarations(Tracked& tracked, VulkanShader& shader)
+    {
+        tracked.DeclaredKeys.Empty();
+        tracked.LaneKeysReadyGeneration = 0;
+        if (!m_Started || Levers::VulkanPsoPrecache() == Levers::Tristate::Off || m_DeclaredSources.empty())
+        {
+            return;
+        }
+        const auto contentIt = m_Content.find(&shader);
+        const ContentShader* content = contentIt != m_Content.end() ? &contentIt->second : nullptr;
+        const Shader* identity = &shader;
+        auto& builder = VulkanPipelineBuilder::Get();
+        const auto requestInto = [&](const DrawTargetSignature& signature, const VkFormat backbufferFormat,
+                                     const u32 patchControlPoints, const PipelineRequestPriority priority,
+                                     const DrawContentKind kind, const bool fromLane)
+        {
+            const auto targets = ResolveTargetsLocked(signature, backbufferFormat);
+            if (!targets.has_value())
+            {
+                return;
+            }
+            const auto key = builder.RequestGraphics(shader, *targets, patchControlPoints, priority,
+                                                     PipelineRequestOrigin::Declaration);
+            if (!key.has_value())
+            {
+                return;
+            }
+            // Two passes (or two views) can declare the same key.
+            if (DeclaredKey* existing = tracked.DeclaredKeys.FindByPredicate([&key](const DeclaredKey& declared)
+                                                                             { return declared.PipelineKey == *key; });
+                existing != nullptr)
+            {
+                existing->Content = existing->Content | kind;
+                existing->FromLane = existing->FromLane || fromLane;
+                return;
+            }
+            tracked.DeclaredKeys.Add({ *key, kind, fromLane });
+        };
+        const auto request = [&](const DrawTargetSignature& signature, const u32 patchControlPoints,
+                                 const PipelineRequestPriority priority, const DrawContentKind kind, const bool fromLane)
+        {
+            if (!signature.Backbuffer)
+            {
+                requestInto(signature, VK_FORMAT_UNDEFINED, patchControlPoints, priority, kind, fromLane);
+                return;
+            }
+            // A draw into "the backbuffer" is drawn into whichever image a
+            // frame hands the API as one: every format seen so far.
+            for (u32 i = 0; i < m_BackbufferFormatCount; ++i)
+            {
+                requestInto(signature, m_BackbufferFormats[i], patchControlPoints, priority, kind, fromLane);
+            }
+        };
+        for (const auto& [source, declared] : m_DeclaredSources)
+        {
+            for (const DeclaredDraw& draw : declared.Draws)
+            {
+                if (draw.Program != nullptr)
+                {
+                    if (draw.Program == identity)
+                    {
+                        request(draw.Targets, draw.PatchControlPoints, PipelineRequestPriority::Selected, draw.Content,
+                                /*fromLane=*/false);
+                    }
+                }
+                else if (content != nullptr && HasAnyLane(content->Lanes, draw.Lane))
+                {
+                    // Content submitted this shader to the lane: its draw is in
+                    // the frame being built, so it goes ahead of the queue.
+                    request(draw.Targets, content->PatchControlPoints, PipelineRequestPriority::Urgent,
+                            DrawContentKind::None, /*fromLane=*/true);
+                }
+            }
+        }
+        m_ReadinessDirty = true;
+    }
+
+    void VulkanPipelinePrecache::RequestAllDeclarationsLocked()
+    {
+        for (auto& [shader, tracked] : m_Graphics)
+        {
+            RequestFromDeclarations(tracked, *const_cast<VulkanShader*>(shader));
+        }
+        if (m_Started && !m_DeclaredSources.empty() && Levers::VulkanPsoPrecache() != Levers::Tristate::Off)
+        {
+            // From here on a draw inside a pass is judged against what the
+            // passes declared. Not with the precache lever off: nothing is
+            // requested then (the A/B arm of pso-precache-readiness.md rule
+            // 10), so "no declaration requested this key" would be true of
+            // every draw and say nothing about the pass.
+            VulkanPipelineBuilder::Get().NoteDeclarationsPublished();
+        }
+        m_ReadinessDirty = true;
+    }
+
+    void VulkanPipelinePrecache::PublishDeclaredDraws(const u64 source,
+                                                      const std::span<const PipelineDrawDeclaration> draws, const u64 hash)
+    {
+        std::lock_guard lock(m_Mutex);
+        if (!m_Started)
+        {
+            return;
+        }
+        DeclaredSource& declared = m_DeclaredSources[source];
+        if (declared.Hash == hash && declared.Draws.Num() == static_cast<i32>(draws.size()))
+        {
+            // The steady state: nothing new to request. Unless some draws
+            // could not name their targets when they were published (a texture
+            // attached by handle whose image did not exist yet): those are
+            // looked at again now and then, and requested once they resolve.
+            if (declared.Unresolved == 0 || ++declared.PublishesSinceRetry < kUnresolvedRetryPublishes)
+            {
+                return;
+            }
+            declared.PublishesSinceRetry = 0;
+            const u32 unresolved = CountUnresolvedLocked(declared);
+            if (unresolved == declared.Unresolved)
+            {
+                return;
+            }
+            declared.Unresolved = unresolved;
+            ++m_DeclarationGeneration;
+            RequestAllDeclarationsLocked();
+            return;
+        }
+        declared.Draws.Empty();
+        declared.Draws.Reserve(static_cast<i32>(draws.size()));
+        for (const PipelineDrawDeclaration& draw : draws)
+        {
+            declared.Draws.Add({ draw.Program.Raw(), draw.Lane, draw.Content, draw.Targets, draw.PatchControlPoints });
+        }
+        declared.Hash = hash;
+        declared.PublishesSinceRetry = 0;
+        declared.Unresolved = CountUnresolvedLocked(declared);
+        if (declared.Unresolved > 0)
+        {
+            // Not silent: these draws are declared and request nothing until
+            // their textures exist, so their first use may still be a counted
+            // creation. Logged per changed set, never per frame.
+            OLO_CORE_WARN("[Vulkan/PSO] {} of {} declared draw(s) name a texture by handle that is not live yet; they "
+                          "are requested once it is (checked again every {} frames)",
+                          declared.Unresolved, declared.Draws.Num(), kUnresolvedRetryPublishes);
+        }
+        ++m_DeclarationGeneration;
+        RequestAllDeclarationsLocked();
+    }
+
+    u32 VulkanPipelinePrecache::CountUnresolvedLocked(const DeclaredSource& declared) const
+    {
+        u32 unresolved = 0;
+        for (const DeclaredDraw& draw : declared.Draws)
+        {
+            // The backbuffer is not a handle: its formats arrive through
+            // SetBackbufferFormat, which requests again by itself.
+            if (draw.Targets.Backbuffer)
+            {
+                continue;
+            }
+            const bool byHandle = draw.Targets.DepthTexture.IsValid() ||
+                                  std::ranges::any_of(draw.Targets.ColorTextures, [](const RHI::ResourceHandle texture)
+                                                      { return texture.IsValid(); });
+            if (byHandle && !ResolveTargetsLocked(draw.Targets, VK_FORMAT_UNDEFINED).has_value())
+            {
+                ++unresolved;
+            }
+        }
+        return unresolved;
+    }
+
+    void VulkanPipelinePrecache::RetireDeclaredDraws(const u64 source)
+    {
+        std::lock_guard lock(m_Mutex);
+        if (m_DeclaredSources.erase(source) == 0)
+        {
+            return;
+        }
+        ++m_DeclarationGeneration;
+        RequestAllDeclarationsLocked();
+    }
+
+    void VulkanPipelinePrecache::NoteContentShader(const DrawContentLane lanes, const RHI::ResourceHandle shader,
+                                                   const u32 patchControlPoints)
+    {
+        if (lanes == DrawContentLane::None || !shader.IsValid())
+        {
+            return;
+        }
+        std::lock_guard lock(m_Mutex);
+        if (!m_Started)
+        {
+            return;
+        }
+        const auto* entry = VulkanRootObjectRegistry::Get().Lookup(shader);
+        if (entry == nullptr || entry->Kind != VulkanRootObjectKind::Shader)
+        {
+            return;
+        }
+        auto* vulkanShader = static_cast<VulkanShader*>(entry->Object);
+        ContentShader& content = m_Content[vulkanShader];
+        const DrawContentLane merged = content.Lanes | lanes;
+        const u32 patch = patchControlPoints != 0 ? patchControlPoints : content.PatchControlPoints;
+        if (merged == content.Lanes && patch == content.PatchControlPoints)
+        {
+            return;
+        }
+        content.Lanes = merged;
+        content.PatchControlPoints = patch;
+        ++m_DeclarationGeneration;
+        // A shader not tracked yet (still compiling) is requested when
+        // OnShaderReady tracks it: the note above is what that reads.
+        if (const auto it = m_Graphics.find(vulkanShader); it != m_Graphics.end())
+        {
+            RequestFromDeclarations(it->second, *vulkanShader);
+        }
+    }
+
+    template<typename Filter>
+    PipelineContentState VulkanPipelinePrecache::StateOfDeclaredKeysLocked(const Tracked& tracked, Filter&& filter,
+                                                                           bool& any) const
+    {
+        const auto& builder = VulkanPipelineBuilder::Get();
+        for (const DeclaredKey& declared : tracked.DeclaredKeys)
+        {
+            if (!filter(declared))
+            {
+                continue;
+            }
+            any = true;
+            // A failed or invalidated key is not "compiling": nothing is
+            // working on it, and its draw retries synchronously (counted).
+            // Holding content back for it would hold it back for ever.
+            const auto state = builder.GetRequestState(declared.PipelineKey);
+            if (state == VulkanPipelineBuilder::RequestState::Queued ||
+                state == VulkanPipelineBuilder::RequestState::InFlight)
+            {
+                return PipelineContentState::Compiling;
+            }
+        }
+        return PipelineContentState::Ready;
+    }
+
+    PipelineContentState VulkanPipelinePrecache::GetContentState(const RHI::ResourceHandle shader)
+    {
+        std::lock_guard lock(m_Mutex);
+        if (!m_Started || Levers::VulkanPsoPrecache() == Levers::Tristate::Off)
+        {
+            return PipelineContentState::Unknown; // nothing is requested: every draw creates its own
+        }
+        VulkanShader* vulkanShader = FindTrackedShaderLocked(shader);
+        if (vulkanShader == nullptr)
+        {
+            return PipelineContentState::Unknown;
+        }
+        Tracked& tracked = m_Graphics.find(vulkanShader)->second;
+        if (tracked.LaneKeysReadyGeneration == m_DeclarationGeneration)
+        {
+            return PipelineContentState::Ready;
+        }
+        bool any = false;
+        const PipelineContentState state = StateOfDeclaredKeysLocked(
+            tracked, [](const DeclaredKey& declared)
+            { return declared.FromLane; },
+            any);
+        if (!any)
+        {
+            return PipelineContentState::Unknown;
+        }
+        if (state == PipelineContentState::Ready)
+        {
+            tracked.LaneKeysReadyGeneration = m_DeclarationGeneration;
+        }
+        return state;
+    }
+
+    PipelineContentState VulkanPipelinePrecache::GetDeclaredContentState(const DrawContentKind kinds)
+    {
+        std::lock_guard lock(m_Mutex);
+        const sizet index = std::to_underlying(kinds) & 3u;
+        if (!m_Started || index == 0 || Levers::VulkanPsoPrecache() == Levers::Tristate::Off)
+        {
+            return PipelineContentState::Ready;
+        }
+        const u64 completions = VulkanPipelineBuilder::Get().GetCompletions();
+        KindState& cached = m_KindStates[index];
+        // A created pipeline stays created within a generation, so Ready needs
+        // no second look; Compiling is asked again once something finished.
+        if (cached.Generation == m_DeclarationGeneration &&
+            (cached.State == PipelineContentState::Ready || cached.Completions == completions))
+        {
+            return cached.State;
+        }
+        PipelineContentState state = PipelineContentState::Ready;
+        for (const auto& [shader, tracked] : m_Graphics)
+        {
+            bool any = false;
+            if (StateOfDeclaredKeysLocked(
+                    tracked, [kinds](const DeclaredKey& declared)
+                    { return HasAnyKind(declared.Content, kinds); },
+                    any) == PipelineContentState::Compiling)
+            {
+                state = PipelineContentState::Compiling;
+                break;
+            }
+        }
+        cached = { m_DeclarationGeneration, completions, state };
+        return state;
+    }
+
+    void VulkanPipelinePrecache::SetBackbufferFormat(const VkFormat format)
+    {
+        if (format == VK_FORMAT_UNDEFINED)
+        {
+            return;
+        }
+        std::lock_guard lock(m_Mutex);
+        // Called for every backbuffer a frame sets (two per frame under HDR
+        // output), so a known format must cost one short scan and nothing
+        // else: re-requesting on every change of the LAST format re-requested
+        // every declaration twice a frame.
+        for (u32 i = 0; i < m_BackbufferFormatCount; ++i)
+        {
+            if (m_BackbufferFormats[i] == format)
+            {
+                return;
+            }
+        }
+        if (m_BackbufferFormatCount == kMaxBackbufferFormats)
+        {
+            return; // more formats than any session has; its draws create synchronously, counted
+        }
+        m_BackbufferFormats[m_BackbufferFormatCount++] = format;
+        ++m_DeclarationGeneration;
+        if (m_Started)
+        {
+            RequestAllDeclarationsLocked();
+        }
     }
 
     void VulkanPipelinePrecache::OnComputeShaderReady(VulkanComputeShader& shader)
@@ -751,7 +1215,7 @@ namespace OloEngine
         // larger burst later, so the per-frame cost stays bounded.
         {
             std::lock_guard workLock(m_WorkMutex);
-            m_Tokens = m_WorkerCount > 0 ? m_JobsPerFrame : 0u;
+            m_Tokens = (m_WorkerCount > 0 && !m_HoldWorkers) ? m_JobsPerFrame : 0u;
             m_LastFrameTick = std::chrono::steady_clock::now();
             m_LastGrant = m_LastFrameTick;
         }
@@ -775,7 +1239,7 @@ namespace OloEngine
                     // nothing waits for them, so loading gains no stall. While
                     // frames are coming, even slow ones, only Tick grants.
                     const auto now = std::chrono::steady_clock::now();
-                    if (m_Tokens == 0 && now - m_LastFrameTick >= kNoFrameThreshold &&
+                    if (m_Tokens == 0 && !m_HoldWorkers && now - m_LastFrameTick >= kNoFrameThreshold &&
                         now - m_LastGrant >= kLoadingRefillInterval)
                     {
                         m_Tokens = m_JobsPerFrame;
@@ -796,6 +1260,19 @@ namespace OloEngine
                 m_Tokens = 0;
             }
         }
+    }
+
+    void VulkanPipelinePrecache::HoldWorkersForTesting(const bool hold)
+    {
+        {
+            std::lock_guard workLock(m_WorkMutex);
+            m_HoldWorkers = hold;
+            if (hold)
+            {
+                m_Tokens = 0;
+            }
+        }
+        m_WorkCv.notify_all();
     }
 
     sizet VulkanPipelinePrecache::PrepareQueued(const sizet maxJobs)
@@ -836,11 +1313,12 @@ namespace OloEngine
         const auto evaluate = [&](Tracked& tracked)
         {
             ++r.TrackedShaders;
-            if (!tracked.HasSelectedEntries)
+            if (!tracked.HasSelectedEntries && tracked.DeclaredKeys.IsEmpty())
             {
-                // No claim: the manifest has never seen this shader drawn under
-                // the selected configuration (a claim made before the selection
-                // shrank past its last entry is withdrawn here).
+                // No claim: no pass declares this shader, and the manifest has
+                // never seen it drawn under the selected configuration (a claim
+                // made before the selection shrank past its last entry is
+                // withdrawn here).
                 if (tracked.DeclaredReady)
                 {
                     builder.DeclareShaderReady(tracked.ShaderKey, false);
@@ -851,13 +1329,24 @@ namespace OloEngine
             }
             u32 prepared = 0;
             u32 failed = 0;
-            for (const VulkanPipelineBuilder::Key& key : tracked.SelectedKeys)
+            const auto count = [&](const VulkanPipelineBuilder::Key& key)
             {
                 const auto state = builder.GetRequestState(key);
                 prepared += state == VulkanPipelineBuilder::RequestState::Ready ? 1u : 0u;
                 failed += state == VulkanPipelineBuilder::RequestState::Failed ? 1u : 0u;
+            };
+            for (const VulkanPipelineBuilder::Key& key : tracked.SelectedKeys)
+            {
+                count(key);
             }
-            const u32 requested = static_cast<u32>(tracked.SelectedKeys.Num());
+            // The declared keys are the selected configuration by definition:
+            // they are what the passes draw now. A key in both lists is
+            // counted on both sides of the comparison.
+            for (const DeclaredKey& declared : tracked.DeclaredKeys)
+            {
+                count(declared.PipelineKey);
+            }
+            const u32 requested = static_cast<u32>(tracked.SelectedKeys.Num() + tracked.DeclaredKeys.Num());
             const bool ready = claimsAllowed && prepared == requested;
             if (ready != tracked.DeclaredReady)
             {
@@ -907,6 +1396,18 @@ namespace OloEngine
         snapshot.UnsupportedSignatures = m_UnsupportedSignatures;
         snapshot.RenderReady = m_LastReadiness.RenderReady && stats.Queued == 0 && stats.InFlight == 0;
         snapshot.PendingShaders = m_LastReadiness.PendingShaders;
+        snapshot.DeclaredDraws = 0;
+        snapshot.DeclaredLaneTargets = 0;
+        for (const auto& [source, declared] : m_DeclaredSources)
+        {
+            snapshot.DeclaredDraws += static_cast<u32>(declared.Draws.Num());
+            for (const DeclaredDraw& draw : declared.Draws)
+            {
+                snapshot.DeclaredLaneTargets += draw.Program != nullptr ? 0u : 1u;
+            }
+        }
+        snapshot.ContentShaders = static_cast<u32>(m_Content.size());
+        snapshot.UndeclaredDraws = VulkanPipelineBuilder::Get().GetUndeclaredDraws();
     }
 
     void VulkanPipelinePrecache::ResetCounters()

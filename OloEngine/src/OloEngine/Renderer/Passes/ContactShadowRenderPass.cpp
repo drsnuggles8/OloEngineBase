@@ -60,6 +60,9 @@ namespace OloEngine
             return;
 
         SetPrimaryOutputFramebufferHandle(outputHandle);
+        // Draw declarations (#1669): PostProcess_ContactShadow into the contact-shadow colour target (draw buffers 0u).
+        if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_ContactShadowShader);
         SetPrimaryOutputTextureHandle(
             builder.CreateFramebufferAttachmentView(std::string(ResourceNames::ContactShadowColorTexture) + "@" +
                                                         std::string(contactShadowVersionTag),

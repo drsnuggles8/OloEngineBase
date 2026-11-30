@@ -77,6 +77,19 @@ namespace OloEngine
         {
             [[maybe_unused]] const auto depthTest = builder.Read(rasterDepth, RGReadUsage::RenderTargetRead);
         }
+
+        // Draw declarations (#1669): DecalRenderPass::ExecuteOnGBuffer replays
+        // the Decal stream's opaque decals, with their submitted Decal_GBuffer*
+        // programs, into the G-Buffer framebuffer Execute picks: the
+        // multisample one under per-sample lighting, the resolved one otherwise.
+        if (hasDecalWork)
+        {
+            if (const auto gbufferTarget = multisample ? board.GBuffer.MultisampleFramebuffer : board.GBuffer.ResolvedFramebuffer;
+                gbufferTarget.IsValid())
+            {
+                builder.DeclareContentDraws(gbufferTarget, DrawContentLane::Decal);
+            }
+        }
     }
 
     void DeferredOpaqueDecalPass::Execute(RGCommandContext& context)

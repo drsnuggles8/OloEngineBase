@@ -60,6 +60,9 @@ namespace OloEngine
             return;
 
         SetPrimaryOutputFramebufferHandle(outputHandle);
+        // Draw declarations (#1669): PostProcess_BloomComposite into the bloom colour target (draw buffers 0u).
+        if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_BloomCompositeShader);
         SetPrimaryOutputTextureHandle(
             builder.CreateFramebufferAttachmentView(std::string(ResourceNames::BloomColorTexture) + "@" +
                                                         std::string(bloomVersionTag),
@@ -82,6 +85,15 @@ namespace OloEngine
             builder.AllowSamePassReadWrite(blackboard.Scratch.BloomMips[i]);
             builder.Write(blackboard.Scratch.BloomMips[i], RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto mipRead = builder.Read(blackboard.Scratch.BloomMips[i], RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): threshold (mip 0 only), downsample and upsample into each bloom mip (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(blackboard.Scratch.BloomMips[i]))
+            {
+                const auto mipTargets = targets->WithDrawBuffers({ 0u });
+                if (i == 0)
+                    builder.DeclareDraw(mipTargets, m_BloomThresholdShader);
+                builder.DeclareDraw(mipTargets, m_BloomDownsampleShader);
+                builder.DeclareDraw(mipTargets, m_BloomUpsampleShader);
+            }
         }
     }
 

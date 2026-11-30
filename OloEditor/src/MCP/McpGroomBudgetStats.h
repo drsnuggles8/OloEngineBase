@@ -74,6 +74,15 @@ namespace OloEngine::MCP::GroomBudgetStats
         u64 CacheBudgetBytes = 0;
         u64 CacheOverBudgetBytes = 0;
         u32 CacheEvictions = 0;
+        // The budget enforced by demotion (#1660).
+        u32 CacheDemotedCoats = 0;
+        u32 CacheDemotions = 0;
+        u32 CacheDemotionReleases = 0;
+        u32 CacheUndemotable = 0;
+        u64 CacheUncoveredBytes = 0;
+        u64 CacheTransientBytes = 0;
+        u64 CachePendingBytes = 0;
+        u32 CacheDemotionsUnobeyed = 0;
         // What the pass holds, by allocation (#1533): LOGICAL bytes, not a
         // driver VRAM reading. The five GPU rows sum to CachedBytes (coat
         // volumes included); the CPU rows are retained host arrays by capacity
@@ -124,6 +133,12 @@ namespace OloEngine::MCP::GroomBudgetStats
         u32 CoatDrawnFromDeferredVolume = 0;
         u32 CoatRebuildsWaiting = 0;
         u32 CoatOldestRebuildWaitFrames = 0;
+        // The bake-time budget drift rebakes are paced by (#1818).
+        u64 CoatBakeBudgetMicroseconds = 0;
+        u32 CoatDriftRebakesDeferred = 0;
+        u32 CoatDriftRebakesForcedOverBudget = 0;
+        f32 CoatMaxDeferredDriftVoxels = 0.0f;
+        u32 CoatDriftRebakesSettled = 0;
 
         // ── Scene-shadow casting (#1323, #1533 E1) ─────────────────────
         u32 GroomsAskedToCast = 0;
@@ -214,6 +229,24 @@ namespace OloEngine::MCP::GroomBudgetStats
             { "budgetBytes", snapshot.CacheBudgetBytes },
             { "overBudgetBytes", snapshot.CacheOverBudgetBytes },
             { "evictions", snapshot.CacheEvictions },
+            // #1660: the budget holds by drawing the farthest strand-tier coats
+            // on cards. demotedCoats are drawn on cards for it now; demotions
+            // and demotionReleases are this frame's changes; undemotable counts
+            // strand-tier coats in use with no card level or LOD; and
+            // uncoveredBytes is the overage no demotion could cover -- the only
+            // case the log still says "over its budget".
+            { "demotedCoats", snapshot.CacheDemotedCoats },
+            { "demotions", snapshot.CacheDemotions },
+            { "demotionReleases", snapshot.CacheDemotionReleases },
+            { "undemotable", snapshot.CacheUndemotable },
+            { "uncoveredBytes", snapshot.CacheUncoveredBytes },
+            // An overage that demoted nobody this frame: covered by tiers
+            // fading out (pendingBytes), or not yet held long enough to.
+            { "transientBytes", snapshot.CacheTransientBytes },
+            { "pendingBytes", snapshot.CachePendingBytes },
+            // Demotions dropped because the coat still drew strands as its own
+            // tier: its producer did not demote it.
+            { "demotionsUnobeyed", snapshot.CacheDemotionsUnobeyed },
             { "memory",
               Json{
                   { "accounting", "logical bytes requested, not driver-reported VRAM; cpu rows by capacity" },
@@ -268,6 +301,15 @@ namespace OloEngine::MCP::GroomBudgetStats
             { "drawnFromDeferredVolume", snapshot.CoatDrawnFromDeferredVolume },
             { "rebuildsWaiting", snapshot.CoatRebuildsWaiting },
             { "oldestRebuildWaitFrames", snapshot.CoatOldestRebuildWaitFrames },
+            // #1818: the frame's bake-time budget; drift rebakes that waited
+            // on it (lagging at most the stale bound), those forced past the
+            // stale bound over it, and the worst drift a waiting coat carried.
+            { "bakeBudgetMicroseconds", snapshot.CoatBakeBudgetMicroseconds },
+            { "driftRebakesDeferred", snapshot.CoatDriftRebakesDeferred },
+            { "driftRebakesForcedOverBudget", snapshot.CoatDriftRebakesForcedOverBudget },
+            { "maxDeferredDriftVoxels", snapshot.CoatMaxDeferredDriftVoxels },
+            // A waiting coat that stopped moving bakes once to be exact again.
+            { "driftRebakesSettled", snapshot.CoatDriftRebakesSettled },
         };
 
         // What the coats cast into the scene's shadow maps. segmentsCast over

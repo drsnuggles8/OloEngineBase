@@ -153,6 +153,9 @@ namespace OloEngine
             builder.AllowSamePassReadWrite(m_SelectedSignalFramebuffer);
             builder.Write(m_SelectedSignalFramebuffer, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto signalRead = builder.Read(m_SelectedSignalFramebuffer, RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): the SSGI trace shader into the SSGI signal target (draw buffers 0u, 1u).
+            if (const auto targets = builder.DrawTargetsOf(m_SelectedSignalFramebuffer))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u }), m_SSGIShader);
             // Preserve the exact packed surface metadata sampled by this
             // resolve. Attachment 1 of the SIGNAL framebuffer, not the
             // full-resolution G-Buffer normal it used to be (#708): with a
@@ -179,6 +182,9 @@ namespace OloEngine
             builder.Write(m_SelectedPreBlurredFramebuffer, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto preBlurRead =
                 builder.Read(m_SelectedPreBlurredFramebuffer, RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): the SSGI pre-blur shader into the pre-blurred target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(m_SelectedPreBlurredFramebuffer))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_SSGIPreBlurShader);
         }
 
         if (blackboard.Scratch.SSGIDenoised.IsValid())
@@ -188,6 +194,9 @@ namespace OloEngine
             builder.Write(m_SelectedDenoisedFramebuffer, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto denoisedRead =
                 builder.Read(m_SelectedDenoisedFramebuffer, RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): the SSGI post-blur shader into the denoised target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(m_SelectedDenoisedFramebuffer))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_SSGIPostBlurShader);
         }
 
         if (blackboard.Scratch.SSGIResolved.IsValid())
@@ -198,6 +207,9 @@ namespace OloEngine
             builder.AllowSamePassReadWrite(m_SelectedResolvedFramebuffer);
             builder.Write(m_SelectedResolvedFramebuffer, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto resolvedRead = builder.Read(m_SelectedResolvedFramebuffer, RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): the SSGI temporal resolve shader into the resolved target (draw buffers 0u, 1u, 2u, 3u, 4u).
+            if (const auto targets = builder.DrawTargetsOf(m_SelectedResolvedFramebuffer))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u, 2u, 3u, 4u }), m_SSGIResolveShader);
             // Next-frame history: the graph copies the resolved signal into the
             // pipeline-owned SSGIHistory sink after this pass executes. It must
             // come from the RESOLVED buffer, not the composited output — the
@@ -214,6 +226,9 @@ namespace OloEngine
             return;
 
         SetPrimaryOutputFramebufferHandle(outputHandle);
+        // Draw declarations (#1669): the SSGI composite shader into the SSGI colour target (draw buffers 0u).
+        if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_SSGICompositeShader);
         SetPrimaryOutputTextureHandle(
             builder.CreateFramebufferAttachmentView(std::string(ResourceNames::SSGIColorTexture) + "@" +
                                                         std::string(ssgiVersionTag),

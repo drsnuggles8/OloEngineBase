@@ -2,7 +2,7 @@
 
 Read before touching `GroomRenderPass::{AcquireDrawnPose, AcquireCoatVolume, BakeCoatVolume}`,
 `GroomCoatShadow::{CoatBakeSubsetStride, SubsampleCoatSegments, CoatRebuildBudget}`,
-`GroomRenderPass::SharedCoatVolume`, `CoatRebakePolicy::{BakeSegmentsPerOccupiedVoxel, MaxRebuildsPerFrame}`,
+`GroomRenderPass::SharedCoatVolume`, `CoatRebakePolicy::{BakeSegmentsPerOccupiedVoxel, MaxRebuildsPerFrame, MaxBakeMillisecondsPerFrame}`,
 `VulkanTexture3D::SetData` or `VulkanRendererAPI::RecordStagedImageUpload`. Why a bound coat is baked from its drawn pose at
 all is in [groom-deformed-coat-self-shadowing.md](groom-deformed-coat-self-shadowing.md).
 
@@ -41,11 +41,16 @@ all is in [groom-deformed-coat-self-shadowing.md](groom-deformed-coat-self-shado
    [Details](groom-coat-bake-cost-details.md#the-rules)
 9. **At most `CoatRebakePolicy::MaxRebuildsPerFrame` bakes run a frame** (#1594), the oldest
    deferred coats first; a deferred coat draws the volume it holds, and every deferral is counted.
-   **A rebake due on drift is never deferred**: it is forced and spends the budget, or a walking
-   coat's shadow slides off it. `AMixedSceneRebuildsWithinTheBudgetAndNoWaitingCoatGoesUnshadowed` pins it.
+   **A rebake due on drift is never deferred by the count**: it is forced past it and spends it,
+   or a walking coat's shadow slides off it. **It is paced by cost** (#1818):
+   `CoatRebakePolicy::MaxBakeMillisecondsPerFrame` (4 ms) prices each coat at its last pose bake,
+   and one that would take the frame past it waits while its drift is within `StaleDriftVoxels`,
+   then bakes over budget. A waiting coat whose lag sets no new high for 8 frames (still, or
+   swaying in place) settles with one bake, or a coat costlier than the whole budget never gets
+   exact again. Waits, over-budget and settle bakes and the worst carried drift are counted.
+   `AMixedSceneRebuildsWithinTheBudgetAndNoWaitingCoatGoesUnshadowed` and
+   `ACostlyDriftRebakeWaitsWithinTheStaleBoundAndEveryWaitIsCounted` pin it.
    [Details](groom-coat-bake-cost-details.md#the-rules)
-   That paces a walking fox; it does not pace a coat that is huge and never still: the head's
-   hair bakes 864k segments (~115 ms with workers) on every frame it moves (#1818).
 
 10. **On Vulkan, a bake inside a frame records its upload on the frame's command buffer**
     (`VulkanRendererAPI::RecordStagedImageUpload`, #1594), never the blocking one-shot: a one-shot

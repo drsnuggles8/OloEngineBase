@@ -183,6 +183,13 @@ namespace OloEngine
         /// it is visible as a picture.
         HeldByHysteresis,
 
+        /// The apparent size asks for the strand tier and the coat is drawn on
+        /// cards: the strand cache is over its budget and this is one of the
+        /// farthest strand-tier coats, demoted so the budget holds (#1660;
+        /// GroomRenderPass::IsDemotedByCacheBudget). Counted and logged by the
+        /// pass; released, nearest first, once the cache has room for it.
+        StrandCacheBudget,
+
         /// The coat IS on the tier its size selects, but it got there by a hard
         /// switch: the hand-over wanted a dithered cross-fade (#1612) and the
         /// frame's cross-fade budget (RendererSettings::GroomLodMaxCrossFades)
@@ -210,6 +217,9 @@ namespace OloEngine
             case GroomLodFallbackReason::HeldByHysteresis:
                 return "a coarser representation is available and the request has not been stable "
                        "for the policy's hold; the coat is holding the tier it has";
+            case GroomLodFallbackReason::StrandCacheBudget:
+                return "the apparent size selects strands and the coat is drawn on cards: the strand cache is "
+                       "over its budget and this is one of its farthest strand-tier coats";
             case GroomLodFallbackReason::CrossFadeBudgetSpent:
                 return "the hand-over hard-switched: the frame's cross-fade budget was spent "
                        "(Renderer settings: groom LOD cross-fades at once)";

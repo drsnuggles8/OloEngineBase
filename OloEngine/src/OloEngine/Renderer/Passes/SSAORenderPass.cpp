@@ -68,12 +68,16 @@ namespace OloEngine
             builder.AllowSamePassReadWrite(blackboard.Scratch.SSAORaw);
             builder.Write(blackboard.Scratch.SSAORaw, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto rawRead = builder.Read(blackboard.Scratch.SSAORaw, RGReadUsage::RenderTargetRead);
+            // Draw declarations (#1669): the SSAO shader into the raw SSAO target (no draw-buffer list).
+            builder.DeclareDraw(blackboard.Scratch.SSAORaw, m_SSAOShader);
         }
 
         if (blackboard.Scratch.SSAOBlur.IsValid())
         {
             m_SelectedBlurFramebuffer = blackboard.Scratch.SSAOBlur;
             builder.Write(blackboard.Scratch.SSAOBlur, RGWriteUsage::RenderTarget);
+            // Draw declarations (#1669): the SSAO blur shader into the SSAO blur target (no draw-buffer list).
+            builder.DeclareDraw(blackboard.Scratch.SSAOBlur, m_SSAOBlurShader);
         }
 
         // Publish the pass-owned raw GL noise texture so it resolves through

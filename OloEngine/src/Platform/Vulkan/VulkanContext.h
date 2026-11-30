@@ -247,6 +247,10 @@ namespace OloEngine
         // Composition -> the published backbuffer (the acquired image). False,
         // recording nothing, while DisplayEncode.glsl is not Ready.
         [[nodiscard]] bool RecordDisplayEncode();
+        /// Creates the display encode's shader and declares its draw to the
+        /// pipeline precache; idempotent, called at the start of every frame
+        /// of an HDR mode and by the encode itself.
+        void PrepareDisplayEncode();
 
         GLFWwindow* m_WindowHandle;
         OffscreenTarget m_OffscreenTarget{};
