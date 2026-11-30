@@ -236,6 +236,35 @@ TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, FirstPersonBodyYawsWithTheLook)
         << "body facing did not follow the look yaw";
 }
 
+TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AParentedPlayerFacesItsLookAndItsMoveInWorldSpace)
+{
+    // The look yaw and the move direction are world facings, and the transform
+    // rotation is local to the parent: under a parent turned 90 degrees, writing
+    // the world yaw as the local rotation turned the body 90 degrees off both.
+    // Oracle: the drawn frame's -Z column.
+    Entity carrier = GetScene().CreateEntity("Carrier");
+    carrier.GetComponent<TransformComponent>().SetRotation(PlayerRigSystem::YawRotation(90.0f));
+    m_Player.SetParent(carrier);
+    const auto drawnForward = [this]()
+    { return glm::normalize(-glm::vec3(GetScene().ComputeWorldTransform(m_Player)[2])); };
+
+    Rig().m_YawBodyWithLook = true;
+    Rig().m_FaceMoveDirection = false;
+    Rig().m_YawDeg = 30.0f;
+    TickFor(0.2f, kFixedDt);
+    const glm::vec3 lookForward = PlayerRigSystem::YawRotation(30.0f) * glm::vec3(0.0f, 0.0f, -1.0f);
+    EXPECT_GT(glm::dot(drawnForward(), lookForward), 0.99f) << "the parented body does not face its look";
+
+    Rig().m_YawBodyWithLook = false;
+    Rig().m_FaceMoveDirection = true;
+    Rig().m_TurnRateDeg = 100000.0f;
+    Rig().m_YawDeg = 0.0f;
+    Rig().m_MoveInput = { 0.0f, 1.0f };
+    TickFor(0.2f, kFixedDt);
+    EXPECT_GT(glm::dot(drawnForward(), glm::vec3(0.0f, 0.0f, -1.0f)), 0.99f)
+        << "the parented body does not face its move direction (world -Z)";
+}
+
 TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AMirroredPlayerStillFacesTheLook)
 {
     // Issue #1831: the controller simulates in world space and a mirrored root
