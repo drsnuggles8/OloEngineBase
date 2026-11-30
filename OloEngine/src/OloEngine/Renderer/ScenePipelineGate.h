@@ -99,13 +99,15 @@ namespace OloEngine
 
     namespace ScenePipelineGate
     {
-        // 20 s. The cold first run of Drift on an RTX 4090 had its four late
-        // draws wait 0.08-0.40 s each (1.0 s together, issue #1886), and a
-        // whole cold session's pipelines compile in a few seconds there. The
-        // GTX 1660 KESTREL targets compiles several times slower; 20 s leaves
-        // about a factor of ten over the 4090's cold total for that and for a
-        // larger scene, and is still short enough that a pipeline that never
-        // finishes costs a player one long load rather than a hung game.
+        // 20 s. On an RTX 4090 the cold first run of Drift (empty shader and
+        // driver caches) had its four late draws wait 0.07-0.29 s each, and
+        // with the gate on it held 1.9-2.2 s before every pipeline the scene
+        // was found to draw with existed (issue #1886, measured 2026-11-30).
+        // The GTX 1660 KESTREL targets compiles several times slower; 20 s
+        // leaves about a factor of nine over the 4090's measured hold for
+        // that and for a larger scene, and is still short enough that a
+        // pipeline that never finishes costs a player one long load rather
+        // than a hung game.
         // OLO_SCENE_PIPELINE_GATE_TIMEOUT_S overrides it.
         inline constexpr f64 kDefaultTimeoutSeconds = 20.0;
 
