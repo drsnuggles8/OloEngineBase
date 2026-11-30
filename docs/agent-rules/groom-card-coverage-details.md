@@ -254,7 +254,12 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
 
     Cost: two bytes a point, 1.1 MB and 1.9 MB on the acceptance horses (546 k and 949 k points) and
     5-12% on a cooked file; the cook takes 0.5-1.6 s on those and bins the dogs' 7.7-9.1 M points from
-    every second strand.
+    every second strand. On the GPU the `GroomPass` reads +2.4% with the term
+    (`ReportsTheGroomPassCostAtTheShippedShadowLod`: GL Forward, 1280x720, both horses at four stops,
+    ladder and all-strands arms, the sum of per-cell medians over seven runs against six with
+    master's strand shader on the same binary, alternating). Two halves of one arm differ by 1.3-1.8%,
+    so that is at the measurement's floor: about 0.17 ms on a pass of 4-13 ms. The cells whose gate is
+    fully open skip both marches and are not measurably cheaper for it.
 
 ## Measured
 
