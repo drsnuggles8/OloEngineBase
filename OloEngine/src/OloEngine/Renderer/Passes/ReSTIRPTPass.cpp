@@ -18,10 +18,20 @@
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 
 #include <limits>
+#include <span>
 #include <string>
 
 namespace OloEngine
 {
+    namespace
+    {
+        // The live lights the transport's light draw reaches: OLO_LIGHT_MAX_SLOTS
+        // in include/LightSampling.glsl, which
+        // ReSTIRDIContract.SharedLightSamplingSlotBoundMatchesTheMultiLightUBO
+        // pins to this same constant.
+        constexpr u32 kReSTIRPTMaxLights = ShaderBindingLayout::MultiLightUBO::MAX_LIGHTS;
+    } // namespace
+
     ReSTIRPTPass::ReSTIRPTPass()
     {
         SetName("ReSTIRPTPass");
@@ -260,11 +270,16 @@ namespace OloEngine
                 return;
             }
         }
-        for (u32 i = 0; i < m_GPUScene->GetLightSlotCount(); ++i)
+        // Over the live light list (issue #1897). The bound is on the list
+        // position the shader's draw reaches; a walk over slots stood the tier
+        // down for good once a long process had pushed any live light's slot
+        // past 256, whatever the scene now held.
+        const std::span<const u32> liveLights = m_GPUScene->GetLiveLightSlots();
+        for (u32 position = 0; position < static_cast<u32>(liveLights.size()); ++position)
         {
-            if (const auto* light = m_GPUScene->GetLiveLightRecordBySlot(i); light != nullptr)
+            if (const auto* light = m_GPUScene->GetLiveLightRecordBySlot(liveLights[position]); light != nullptr)
             {
-                if (i >= 256u || light->Type == static_cast<u32>(GPUSceneLightType::SphereArea))
+                if (position >= kReSTIRPTMaxLights || light->Type == static_cast<u32>(GPUSceneLightType::SphereArea))
                 {
                     StandDown("unsupported finite-radius light or light slot bound");
                     return;
@@ -429,6 +444,7 @@ namespace OloEngine
                                                 RayTracing::kInstanceMaskAll, m_FrameIndex);
         params.SlotCounts = { m_GPUScene->GetInstanceSlotCount(), m_GPUScene->GetGeometrySlotCount(),
                               m_GPUScene->GetMaterialSlotCount(), m_GPUScene->GetLightSlotCount() };
+        params.LightList = m_GPUScene->GetLiveLightListLane(kReSTIRPTMaxLights);
         const u64 emitterAddress = m_EmissiveTable ? m_EmissiveTable->GetDeviceAddress() : 0u;
         const u32 emitterCount = emitterAddress != 0u ? m_EmissiveTable->GetTriangleCount() : 0u;
         const bool materialTextures = m_MaterialTextures && m_MaterialTextures->GetDeviceAddress() != 0u &&

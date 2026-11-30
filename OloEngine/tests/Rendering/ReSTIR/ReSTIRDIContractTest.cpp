@@ -812,10 +812,11 @@ namespace OloEngine::Tests
         const std::string source = ReadTextFile(path);
         ASSERT_FALSE(source.empty()) << path.string();
 
-        // 3 mat4 + 5 uvec4 + 3 vec4 = 192 + 80 + 48 = 320 bytes. It was 4 mat4
+        // 3 mat4 + 6 uvec4 + 3 vec4 = 192 + 96 + 48 = 336 bytes. It was 4 mat4
         // and 384 until the dead PrevViewProjection came out — see the block's
         // own comment; the temporal draw reprojects through the velocity plane.
-        EXPECT_EQ(sizeof(UBOStructures::ReSTIRDIUBO), 320u);
+        // The sixth uvec4 is the live light list (issue #1897).
+        EXPECT_EQ(sizeof(UBOStructures::ReSTIRDIUBO), 336u);
 
         const auto count = [&source](const char* type)
         {
@@ -824,7 +825,7 @@ namespace OloEngine::Tests
                 std::distance(std::sregex_iterator(source.begin(), source.end(), pattern), std::sregex_iterator()));
         };
         EXPECT_EQ(count("mat4"), 3u);
-        EXPECT_EQ(count("uvec4"), 5u);
+        EXPECT_EQ(count("uvec4"), 6u);
         EXPECT_EQ(count("vec4"), 3u);
 
         // The block must sit on UBO_RAY_TRACING: there is no free binding left

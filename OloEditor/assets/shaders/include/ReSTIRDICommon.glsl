@@ -103,7 +103,9 @@ vec3 OloReSTIRUnshadowedContribution(OloReSTIRSurface surface, OloLightSample li
     vec3 radiance = lightSample.Radiance;
     if (lightSample.Kind == OLO_LIGHT_SAMPLE_PUNCTUAL || lightSample.Kind == OLO_LIGHT_SAMPLE_SPHERE_AREA)
     {
-        if (lightSample.LightIndex >= min(u_SlotCounts.w, OLO_LIGHT_MAX_SLOTS))
+        // A slot bound, not a live count: a stored sample names a slot, and
+        // a slot past the list's reach is still a light (issue #1897).
+        if (lightSample.LightIndex >= u_SlotCounts.w)
             return vec3(0.0);
         const GPUSceneLight light = g_GPUSceneLights[lightSample.LightIndex];
         if (lightSample.Kind == OLO_LIGHT_SAMPLE_PUNCTUAL)
@@ -164,10 +166,11 @@ bool OloReSTIROwnsLight(GPUSceneLight light)
 
 // NO OloReSTIRCandidateCount() HERE ON PURPOSE. There was one; it counted the
 // OWNED lights plus the emissive triangles, it had no callers, and it was a trap
-// for the next one. The candidate sampler below draws uniformly over ALL light
-// slots plus the emissive triangles — rejections included, see its comment — so
-// a caller that reached for the "obvious" candidate count as the source density
-// would be off by exactly the ratio of owned slots to total slots, in a
+// for the next one. The candidate sampler below draws uniformly over ALL live
+// lights (the live light list, issue #1897) plus the emissive triangles —
+// rejections included, see its comment — so a caller that reached for the
+// "obvious" candidate count as the source density would be off by exactly the
+// ratio of owned lights to live lights, in a
 // direction that varies with how many directional lights the scene happens to
 // have. The density and the loop that produces it stay in one function.
 
@@ -186,7 +189,10 @@ bool OloReSTIRSampleCandidate(OloReSTIRSurface surface, float xiSelect, vec2 xiP
     lightSample = OloMakeEmptyLightSample();
     outSourcePdf = 0.0;
 
-    uint lights = min(u_SlotCounts.w, OLO_LIGHT_MAX_SLOTS);
+    // LIVE lights (issue #1897), drawn through the list: a draw over the slot
+    // range was diluted by every dead slot an earlier scene left behind, so
+    // the image depended on what had run before in the process.
+    uint lights = OloLiveLightCount(u_LightList);
     uint total = lights + u_EmissiveTable.z;
     if (total == 0u)
         return false;
@@ -201,12 +207,14 @@ bool OloReSTIRSampleCandidate(OloReSTIRSurface surface, float xiSelect, vec2 xiP
 
     if (index < lights)
     {
-        const GPUSceneLight light = g_GPUSceneLights[index];
-        // A slot this tier does not own is a REJECTED draw, not a skipped one:
-        // the caller still counts it toward M, which keeps the source density
-        // uniform over the whole slot range rather than over the owned subset.
-        // Compacting the range instead would need a per-frame remap table for a
-        // handful of slots.
+        // The sample names the GPU Scene SLOT, which stays stable across
+        // frames; the list position does not.
+        const uint slot = OloLiveLightSlot(u_LightList, index);
+        const GPUSceneLight light = g_GPUSceneLights[slot];
+        // A light this tier does not own (a directional one) is a REJECTED
+        // draw, not a skipped one: the caller still counts it toward M, which
+        // keeps the source density uniform over the live list rather than
+        // over the owned subset.
         if (!OloReSTIROwnsLight(light))
             return false;
 
@@ -224,7 +232,7 @@ bool OloReSTIRSampleCandidate(OloReSTIRSurface surface, float xiSelect, vec2 xiP
             if (!(t > 0.0))
                 return false;
             lightSample.Kind = OLO_LIGHT_SAMPLE_SPHERE_AREA;
-            lightSample.LightIndex = index;
+            lightSample.LightIndex = slot;
             lightSample.Position = surface.Position + l * t;
             // The outward normal at the sampled point on the sphere.
             lightSample.Normal = normalize(lightSample.Position - light.PositionAndRange.xyz);
@@ -243,7 +251,7 @@ bool OloReSTIRSampleCandidate(OloReSTIRSurface surface, float xiSelect, vec2 xiP
         // because the layout is versioned and shared with what comes after DI,
         // and because the Jacobian's delta-light arm is pinned against it.
         lightSample.Kind = OLO_LIGHT_SAMPLE_PUNCTUAL;
-        lightSample.LightIndex = index;
+        lightSample.LightIndex = slot;
         lightSample.Position = view.ShadowTarget;
         lightSample.Normal = vec3(0.0);
         lightSample.Radiance = view.Radiance;

@@ -191,3 +191,36 @@ version of this change missed the bake: it bounced white off instances that ever
 Pinned by `ReferenceSceneBuilderMaps.AnInstanceTintMultipliesTheBaseColourOfItsOwnInstanceOnly`,
 `SceneLightmapGather.InstanceReceiversCarryTheInstancesTint` and
 `SceneLightmapStaleness.TintingOneInstanceChangesTheKeyAndItsAlphaDoesNot`.
+
+## 9. A slot count is a high-water mark
+
+**Draw or walk lights through the live light list, never over the slot range.** A record table's
+`m_Slots` only grows. A killed slot waits `RetirementFrameCount` frames before it can be reused, and
+a scene switch kills every light in the same frame its successor's lights are acquired, so the new
+lights append past the old ones. Nothing truncates the table, and `ResetGPUScene` runs only on a mesh
+reload. So `GetLightSlotCount()` is the most lights any earlier scene in the process held, plus
+whatever churn it saw.
+
+ReSTIR DI's candidate draw, ReSTIR GI's bounce-vertex NEE and ReSTIR PT's NEE picked a light uniformly
+over that range and counted a dead slot as a rejected draw. That is unbiased in expectation, so no
+oracle test noticed, but the resampled image is not a function of the expectation alone: with M-caps,
+clamps and temporal and spatial reuse, a draw diluted eightfold produced a stronger, noisier, wider
+bounce. The DI+GI render-scale cell (4 lights) failed after the two virtual shadow map suites had left
+32 slots, and passed alone (#1897). The bisect first pointed at uninitialised memory and at the
+virtual mesh. Neither: switching off temporal or spatial reuse closed the gap, the slot count was 32
+against 4, and spawning then destroying 60 lights in the cell's own scene reproduced it with no other
+suite run. The walkers had the same root with a different symptom: the GPU path tracer's light loops,
+the sphere-light intersection and ReSTIR PT's engagement check stopped at slot 256, so a long process
+could leave live lights unreachable, and PT stood down for good.
+
+`GPUScene::GetLiveLightSlots()` is the ascending list of live slots, rebuilt at each commit and
+reset. `Upload()` publishes it as a by-address buffer (a fresh allocation per change, like the
+emissive table), and `GetLiveLightListLane(maxLights)` is the `uvec4` every consumer's params block
+carries: xy address, z reachable count, w live lights past the bound. Slots stay stable, so a
+reservoir that names a slot across frames still resolves it; only the draw goes through the list.
+ReSTIR PT pays for that once per light-set change: its NEE shift replays the selection random
+number, the group count has moved, and that frame's NEE shifts are refused. DI stores the slot in
+its reservoir and is unaffected.
+Pinned by `GPUScene.LiveLightSlotsHoldTheCurrentLightsWhateverEarlierScenesLeft` and
+`ReSTIRLiveLightEvidenceTest.LightsAnEarlierSceneHadDoNotChangeTheFrame`, which measured 0 px of drift
+with the list and fails with the slot range published in its place.

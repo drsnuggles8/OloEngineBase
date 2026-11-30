@@ -608,6 +608,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/RayTracedShadowVisualEvidenceTest.cpp
 		Rendering/PropertyTests/ReSTIRDIVisualEvidenceTest.cpp
 		Rendering/PropertyTests/ReSTIRGIVisualEvidenceTest.cpp
+		Rendering/PropertyTests/ReSTIRLiveLightEvidenceTest.cpp
 		# #1055: the GPU path tracer on a device that cannot trace — the path
 		# every CI runner takes. Drives the real pipeline on the GL fixture and
 		# demonstrates a byte-identical frame plus a named reason.

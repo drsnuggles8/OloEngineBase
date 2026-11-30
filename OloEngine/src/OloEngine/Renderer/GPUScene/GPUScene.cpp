@@ -470,6 +470,57 @@ namespace OloEngine
         bool m_UploadPending = false;
         GPUSceneFrameUpdate m_LastFrameUpdate;
 
+        // GPUScene::GetLiveLightSlots (issue #1897): the live light slots,
+        // ascending, and their by-address copy. Dirty when the list changed
+        // since the last Upload.
+        TArray<u32> m_LiveLightSlots;
+        Ref<StorageBuffer> m_LiveLightListBuffer;
+        bool m_LiveLightListDirty = false;
+
+        // After every commit or kill of the light table.
+        void RefreshLiveLightSlots()
+        {
+            TArray<u32> live;
+            live.Reserve(static_cast<i32>(m_Lights.m_Handles.size()));
+            const auto slotCount = static_cast<u32>(m_Lights.m_Slots.size());
+            for (u32 slot = 0; slot < slotCount; ++slot)
+            {
+                if (m_Lights.m_Slots[slot].m_Live)
+                    live.Add(slot);
+            }
+            const bool same = live.Num() == m_LiveLightSlots.Num() &&
+                              std::equal(live.GetData(), live.GetData() + live.Num(), m_LiveLightSlots.GetData());
+            if (!same)
+            {
+                m_LiveLightSlots = MoveTemp(live);
+                m_LiveLightListDirty = true;
+            }
+        }
+
+        // A changed list goes into a FRESH allocation, never an in-place
+        // write: a submitted frame may still read the previous one by address.
+        // The emissive and material texture tables keep the same discipline.
+        void UploadLiveLightList()
+        {
+            if (!m_LiveLightListDirty)
+                return;
+            m_LiveLightListDirty = false;
+            if (m_LiveLightSlots.IsEmpty())
+            {
+                m_LiveLightListBuffer.Reset();
+                return;
+            }
+            const RendererMemoryOwnerScope memoryOwner("GPUScene", MemoryLifetime::Persistent);
+            const auto bytes = static_cast<u32>(static_cast<sizet>(m_LiveLightSlots.Num()) * sizeof(u32));
+            auto buffer = StorageBuffer::Create(bytes, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicDraw);
+            if (!buffer)
+            {
+                throw std::runtime_error("GPUScene live light list allocation failed");
+            }
+            buffer->SetData(m_LiveLightSlots.GetData(), bytes);
+            m_LiveLightListBuffer = std::move(buffer);
+        }
+
         Impl()
         {
             m_Geometries.m_Binding = GPUSceneBindingLayout::Geometries;
@@ -699,6 +750,7 @@ namespace OloEngine
                                            const auto& slot)
             { return EncodeGPUSceneLight(input, origin, index, slot.m_Generation); },
             AlwaysCompatible{});
+        impl.RefreshLiveLightSlots();
 
         impl.m_Environments.CommitStaged(
             frameNumber,
@@ -810,6 +862,7 @@ namespace OloEngine
             stats.m_Materials.m_UploadBytes = impl.m_Materials.Upload(update.m_MaterialDirtyRanges, growthEvents);
         }
         stats.m_Lights.m_UploadBytes = impl.m_Lights.Upload(update.m_LightDirtyRanges, growthEvents);
+        impl.UploadLiveLightList();
         stats.m_Environments.m_UploadBytes =
             impl.m_Environments.Upload(update.m_EnvironmentDirtyRanges, growthEvents);
         {
@@ -849,6 +902,10 @@ namespace OloEngine
         Reset();
         m_Impl->ForEachTable([](auto& table)
                              { table.Shutdown(); });
+        m_Impl->m_LiveLightListBuffer.Reset();
+        // A later InitializeGPU starts with no buffer: republish whatever list
+        // the CPU side still holds.
+        m_Impl->m_LiveLightListDirty = !m_Impl->m_LiveLightSlots.IsEmpty();
         m_Impl->RefreshCapacityStats();
         m_Impl->m_UploadPending = false;
     }
@@ -1040,6 +1097,33 @@ namespace OloEngine
         return (record.Flags & GPUSceneLightFlagActive) != 0u ? &record : nullptr;
     }
 
+    std::span<const u32> GPUScene::GetLiveLightSlots() const
+    {
+        const auto& live = m_Impl->m_LiveLightSlots;
+        return { live.GetData(), static_cast<sizet>(live.Num()) };
+    }
+
+    u64 GPUScene::GetLiveLightListDeviceAddress() const
+    {
+        const auto& buffer = m_Impl->m_LiveLightListBuffer;
+        return buffer ? buffer->GetDeviceAddress() : 0u;
+    }
+
+    glm::uvec4 GPUScene::GetLiveLightListLane(u32 maxLights) const
+    {
+        const u64 address = GetLiveLightListDeviceAddress();
+        // The buffer is published by Upload(); between an EndExtraction that
+        // changed the list and that Upload, the address names the previous
+        // list, so the count must come from the same publication. An absent
+        // buffer is zero reachable lights, never a count with no list.
+        const u32 published = address != 0u && m_Impl->m_LiveLightListBuffer
+                                  ? m_Impl->m_LiveLightListBuffer->GetSize() / static_cast<u32>(sizeof(u32))
+                                  : 0u;
+        const u32 reachable = std::min(published, maxLights);
+        return { static_cast<u32>(address & 0xFFFFFFFFull), static_cast<u32>(address >> 32u), reachable,
+                 published - reachable };
+    }
+
     const glm::vec3& GPUScene::GetRenderOrigin() const
     {
         return m_Impl->m_RenderOrigin;
@@ -1050,6 +1134,7 @@ namespace OloEngine
         auto& impl = *m_Impl;
         impl.ForEachTable([frameNumber = impl.m_FrameNumber](auto& table)
                           { table.ResetLive(frameNumber); });
+        impl.RefreshLiveLightSlots();
 
         impl.m_OwnerToken = 0;
         impl.m_HasOwner = false;

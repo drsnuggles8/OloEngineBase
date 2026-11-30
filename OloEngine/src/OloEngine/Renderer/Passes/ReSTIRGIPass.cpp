@@ -29,12 +29,15 @@ namespace OloEngine
 {
     namespace
     {
-        // The shader-side loop bound on GPU Scene light slots (OLO_LIGHT_MAX_SLOTS
-        // in include/LightSampling.glsl). Live lights past it light the clustered
-        // frame and the path tracer, and are reachable by neither this tier's NEE
-        // draw at the bounce vertex nor its engagement criterion — so the clamp is
-        // applied in one place and both halves read the clamped number.
-        constexpr u32 kReSTIRGIMaxLightSlots = 256u;
+        // The live lights the shader's draw reaches: the first entries of the live
+        // light list (OLO_LIGHT_MAX_SLOTS in include/LightSampling.glsl, issue
+        // #1897). Live lights past it light the clustered frame and the path
+        // tracer, and are reachable by neither this tier's NEE draw at the bounce
+        // vertex nor its engagement criterion — so the clamp is applied in one
+        // place and both halves read the clamped number.
+        // ReSTIRDIContract.SharedLightSamplingSlotBoundMatchesTheMultiLightUBO pins
+        // the shader's define to this constant.
+        constexpr u32 kReSTIRGIMaxLightSlots = ShaderBindingLayout::MultiLightUBO::MAX_LIGHTS;
     } // namespace
 
     ReSTIRGIPass::ReSTIRGIPass()
@@ -251,16 +254,12 @@ namespace OloEngine
         u32 lightCount = 0;
         if (m_GPUScene != nullptr)
         {
-            // The same loop shape GpuPathTracerPass uses, and for the same reason:
-            // GetLightSlotCount() is a SLOT count, and a retired slot returns null
-            // — so a subtraction of the two counts would report retired slots as
-            // lights the shader cannot reach.
-            const u32 lightSlotCount = std::min(m_GPUScene->GetLightSlotCount(), kReSTIRGIMaxLightSlots);
-            for (u32 slot = 0; slot < lightSlotCount; ++slot)
-            {
-                if (m_GPUScene->GetLiveLightRecordBySlot(slot) != nullptr)
-                    ++lightCount;
-            }
+            // The live lights the shader's draw reaches: the first
+            // kReSTIRGIMaxLightSlots entries of the live list (issue #1897). A
+            // walk over slots below the bound missed every live light a long
+            // process had pushed past it, and could stand the tier down as
+            // having no lights in a lit scene.
+            lightCount = std::min(static_cast<u32>(m_GPUScene->GetLiveLightSlots().size()), kReSTIRGIMaxLightSlots);
         }
         const u32 emissiveTriangles =
             (m_EmissiveTable != nullptr && m_EmissiveTable->GetDeviceAddress() != 0u)
@@ -491,9 +490,11 @@ namespace OloEngine
                                                 // tiers disagree about what blocks light.
                                                 RayTracing::kInstanceMaskShadowCaster, m_FrameIndex);
 
-        const u32 lightSlots = std::min(m_GPUScene->GetLightSlotCount(), kReSTIRGIMaxLightSlots);
+        // .w is the light SLOT bound; which light a draw picks comes from the
+        // live list (issue #1897).
         params.SlotCounts = glm::uvec4(m_GPUScene->GetInstanceSlotCount(), m_GPUScene->GetGeometrySlotCount(),
-                                       m_GPUScene->GetMaterialSlotCount(), lightSlots);
+                                       m_GPUScene->GetMaterialSlotCount(), m_GPUScene->GetLightSlotCount());
+        params.LightList = m_GPUScene->GetLiveLightListLane(kReSTIRGIMaxLightSlots);
 
         const u64 emissiveAddress = m_EmissiveTable != nullptr ? m_EmissiveTable->GetDeviceAddress() : 0u;
         const u32 emissiveCount = (emissiveAddress != 0u) ? m_EmissiveTable->GetTriangleCount() : 0u;

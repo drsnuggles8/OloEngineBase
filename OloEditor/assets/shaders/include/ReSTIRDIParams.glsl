@@ -30,7 +30,7 @@ layout(std140, binding = 65) uniform ReSTIRDIParams
     // xy = TLAS device address, z = instance mask, w = frame index (the sampler
     // decorrelator; a fixed value makes a run reproducible).
     uvec4 u_TlasAddressAndFrame;
-    // x = instance slots, y = geometry slots, z = material slots, w = LIVE light slots
+    // x = instance slots, y = geometry slots, z = material slots, w = light slots
     uvec4 u_SlotCounts;
     // xy = emissive table device address, z = triangle count, w = flags (OLO_RESTIR_FLAG_*)
     uvec4 u_EmissiveTable;
@@ -47,6 +47,10 @@ layout(std140, binding = 65) uniform ReSTIRDIParams
     // y = max ray distance; z = max radiance clamp (<= 0 off); w = debug view.
     vec4 u_EstimatorParams;
     vec4 u_ScreenParams; // x = width, y = height, z = 1/width, w = 1/height
+    // GPUScene::GetLiveLightListLane (issue #1897): xy = live light list
+    // address, z = live lights reachable, w = live lights past the bound.
+    // Every light draw and light walk indexes this list (LightSampling.glsl).
+    uvec4 u_LightList;
 };
 
 #define OLO_RESTIR_FLAG_HISTORY_VALID 1u

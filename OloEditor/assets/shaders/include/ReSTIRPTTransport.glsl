@@ -51,9 +51,16 @@ PTVertex PTFromHit(OloRtHit hit, vec3 view)
         PTCount(12u);
     return v;
 }
+// One group per LIVE light plus one for all emissive triangles. Live, not
+// slots (issue #1897): the slot table keeps every light an earlier scene left,
+// and counting those dead slots diluted every draw. The cost, accepted: on the
+// frame a light is added or removed the group count changes, so a replayed
+// selection lands on a different light and that frame's NEE shifts are
+// refused (counted). The slot-range draw kept them only by sampling lights
+// that no longer exist.
 uint PTGroups()
 {
-    return min(u_SlotCounts.w, OLO_LIGHT_MAX_SLOTS) + (u_EmissiveTable.z > 0u ? 1u : 0u);
+    return OloLiveLightCount(u_LightList) + (u_EmissiveTable.z > 0u ? 1u : 0u);
 }
 float PTPower(float a, float b)
 {
@@ -96,11 +103,14 @@ bool PTNEE(inout PTPath p, bool resample)
     if (groups == 0u)
         return false;
     float selector = p.Endpoint.Randoms.x * float(groups);
-    uint slot = min(uint(selector), groups - 1u);
+    uint pick = min(uint(selector), groups - 1u);
     float mass = 1.0 / float(groups);
-    uint lightCount = min(u_SlotCounts.w, OLO_LIGHT_MAX_SLOTS);
-    if (slot < lightCount)
+    uint lightCount = OloLiveLightCount(u_LightList);
+    if (pick < lightCount)
     {
+        // The identity is the GPU Scene SLOT, so a replay against a frame whose
+        // live set changed lands on a different slot and is refused below.
+        uint slot = OloLiveLightSlot(u_LightList, pick);
         GPUSceneLight light = g_GPUSceneLights[slot];
         if ((light.Flags & OLO_GPU_SCENE_LIGHT_ACTIVE) == 0u)
             return false;

@@ -41,11 +41,39 @@
 // reach 2^32 entries, so the bound is not a limit in practice.
 #define OLO_LIGHT_MAX_EMISSIVE_SEARCH 32u
 
-// The GPU Scene light slots any loop here will walk, with a runtime break at
-// the live count. Same reason: a uniform-driven bound cannot be unrolled.
+// The live lights any loop or draw here reaches, with a runtime break at the
+// live count. Same reason: a uniform-driven bound cannot be unrolled.
 // GpuPathTracer.glsl's OLO_PT_MAX_LIGHTS is the same number and is pinned to
 // kGpuPathTracerMaxLights by GpuPathTracerContractTest.
 #define OLO_LIGHT_MAX_SLOTS 256u
+
+// ---------------------------------------------------------------------------
+// The live light list (issue #1897)
+// ---------------------------------------------------------------------------
+
+// GPUScene::GetLiveLightSlots, by device address: the slots of the live
+// lights, ascending. Every draw of one light at random and every walk over the
+// lights goes through this list, never through [0, light slot count). The slot
+// table only grows, so that range holds every light an earlier scene in the
+// process left behind, and drawing uniformly over it made the estimate depend
+// on what ran before. The caller's lane is GPUScene::GetLiveLightListLane:
+// xy = list address, z = live lights reachable, w = live lights past the bound.
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer OloLiveLightList
+{
+    uint Slots[];
+};
+
+// How many list entries a draw or a walk may use.
+uint OloLiveLightCount(uvec4 lightList)
+{
+    return min(lightList.z, OLO_LIGHT_MAX_SLOTS);
+}
+
+// The GPU Scene light slot at `position` (< OloLiveLightCount) in the list.
+uint OloLiveLightSlot(uvec4 lightList, uint position)
+{
+    return OloLiveLightList(lightList.xy).Slots[position];
+}
 
 // PathTracer.cpp's kEpsilon (ReferenceBRDF.h) — the punctual-light early-outs
 // mirror calculateLightContribution's, so the two agree on which lights

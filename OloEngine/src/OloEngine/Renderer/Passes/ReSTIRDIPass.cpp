@@ -28,11 +28,13 @@ namespace OloEngine
 {
     namespace
     {
-        // The shader-side loop bound on GPU Scene light slots
-        // (OLO_LIGHT_MAX_SLOTS in include/LightSampling.glsl). Live lights past
-        // it light the clustered frame and the path tracer but not this tier, so
-        // the clamp is COUNTED rather than merely applied.
-        constexpr u32 kReSTIRDIMaxLightSlots = 256u;
+        // The live lights the shader's draw reaches: the first entries of the
+        // live light list (OLO_LIGHT_MAX_SLOTS in include/LightSampling.glsl,
+        // issue #1897). Live lights past it light the clustered frame and the
+        // path tracer but not this tier, so the bound is COUNTED rather than
+        // merely applied. ReSTIRDIContract.SharedLightSamplingSlotBoundMatchesTheMultiLightUBO
+        // pins the shader's define to this constant.
+        constexpr u32 kReSTIRDIMaxLightSlots = ShaderBindingLayout::MultiLightUBO::MAX_LIGHTS;
     } // namespace
 
     ReSTIRDIPass::ReSTIRDIPass()
@@ -233,14 +235,13 @@ namespace OloEngine
         // it cannot actually sample.
         if (m_GPUScene != nullptr)
         {
-            // The same loop shape GpuPathTracerPass uses, and for the same
-            // reason: GetLightSlotCount() is a SLOT count, and a retired slot
-            // returns null — so a subtraction of the two counts would report
-            // retired slots as lights the shader cannot reach.
-            const u32 lightSlotCount = m_GPUScene->GetLightSlotCount();
-            for (u32 slot = 0; slot < lightSlotCount; ++slot)
+            // Over the LIVE light list, in the order the shader draws from it
+            // (issue #1897): the list position, not the slot, is what the
+            // shader's bound cuts off.
+            const std::span<const u32> liveLights = m_GPUScene->GetLiveLightSlots();
+            for (u32 position = 0; position < static_cast<u32>(liveLights.size()); ++position)
             {
-                const GPUSceneLight* light = m_GPUScene->GetLiveLightRecordBySlot(slot);
+                const GPUSceneLight* light = m_GPUScene->GetLiveLightRecordBySlot(liveLights[position]);
                 if (light == nullptr)
                     continue;
                 // Directional lights are NOT this tier's — the clustered loop
@@ -251,7 +252,9 @@ namespace OloEngine
                 // engage the tier for lights it will not touch.
                 if (light->Type == std::to_underlying(GPUSceneLightType::Directional))
                     continue;
-                if (slot >= kReSTIRDIMaxLightSlots)
+                // Past the draw's bound, or at a slot the reservoir's identity
+                // lane cannot name (see the lane below).
+                if (position >= kReSTIRDIMaxLightSlots || !ReSTIR::IsEncodableLightIndex(liveLights[position]))
                     ++m_Stats.LightsBeyondShaderBound;
                 else if (light->Type == std::to_underlying(GPUSceneLightType::SphereArea))
                     ++m_Stats.SphereAreaLights;
@@ -456,9 +459,24 @@ namespace OloEngine
                                                 // shadow tier.
                                                 RayTracing::kInstanceMaskShadowCaster, m_FrameIndex);
 
-        const u32 lightSlots = std::min(m_GPUScene->GetLightSlotCount(), kReSTIRDIMaxLightSlots);
+        // .w is the light SLOT bound a stored sample is checked against; which
+        // light a draw picks comes from the live list (issue #1897).
         params.SlotCounts = glm::uvec4(m_GPUScene->GetInstanceSlotCount(), m_GPUScene->GetGeometrySlotCount(),
-                                       m_GPUScene->GetMaterialSlotCount(), lightSlots);
+                                       m_GPUScene->GetMaterialSlotCount(), m_GPUScene->GetLightSlotCount());
+        // A sample names its light by SLOT in the identity lane, which carries at
+        // most ReSTIR::kMaxEncodableLightIndex; a larger slot would alias onto a
+        // smaller one. The list is ascending, so the encodable lights are a
+        // prefix of it and the reachable count stops there. Counted with the
+        // bound above as LightsBeyondShaderBound.
+        {
+            glm::uvec4 lightList = m_GPUScene->GetLiveLightListLane(kReSTIRDIMaxLightSlots);
+            const std::span<const u32> liveLights = m_GPUScene->GetLiveLightSlots();
+            const auto encodable = static_cast<u32>(
+                std::upper_bound(liveLights.begin(), liveLights.end(), ReSTIR::kMaxEncodableLightIndex) -
+                liveLights.begin());
+            lightList.z = std::min(lightList.z, encodable);
+            params.LightList = lightList;
+        }
 
         const u64 emissiveAddress = m_EmissiveTable != nullptr ? m_EmissiveTable->GetDeviceAddress() : 0u;
         const u32 rawEmissiveCount = (emissiveAddress != 0u) ? m_EmissiveTable->GetTriangleCount() : 0u;
