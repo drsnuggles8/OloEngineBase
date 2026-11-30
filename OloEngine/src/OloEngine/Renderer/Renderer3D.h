@@ -2101,6 +2101,10 @@ namespace OloEngine
         {
             return s_Data.FlatNormalTexture;
         }
+        // The deferred G-Buffer decal program for a mode: the one DrawDecal
+        // submits and DeferredOpaqueDecalPass declares (#1669). A mode whose
+        // own variant did not load falls back to the albedo one.
+        [[nodiscard]] static Ref<Shader> GetDecalGBufferShader(DrawDecalCommand::DecalMode mode);
         static Ref<UniformBuffer> GetDecalUBO()
         {
             return CommandDispatch::ResolveRecordingUpload(ShaderBindingLayout::UBO_DECAL, s_Data.DecalUBO);

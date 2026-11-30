@@ -3,6 +3,8 @@
 
 #include "OloEngine/Renderer/Passes/DecalRenderPass.h"
 #include "OloEngine/Renderer/RGBuilder.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/ResourceHandle.h"
 
@@ -79,15 +81,27 @@ namespace OloEngine
         }
 
         // Draw declarations (#1669): DecalRenderPass::ExecuteOnGBuffer replays
-        // the Decal stream's opaque decals, with their submitted Decal_GBuffer*
-        // programs, into the G-Buffer framebuffer Execute picks: the
-        // multisample one under per-sample lighting, the resolved one otherwise.
+        // the Decal stream's opaque decals into the G-Buffer framebuffer Execute
+        // picks (the multisample one under per-sample lighting, the resolved one
+        // otherwise), each mode with its own program and its own attachment
+        // list. The pipeline is keyed by that list, so each mode is declared
+        // with the same DecalGBufferDrawAttachments the pass draws with; the
+        // whole framebuffer is a target no decal draws into.
         if (hasDecalWork)
         {
             if (const auto gbufferTarget = multisample ? board.GBuffer.MultisampleFramebuffer : board.GBuffer.ResolvedFramebuffer;
                 gbufferTarget.IsValid())
             {
-                builder.DeclareContentDraws(gbufferTarget, DrawContentLane::Decal);
+                if (const auto targets = builder.DrawTargetsOf(gbufferTarget))
+                {
+                    for (const auto mode : { DrawDecalCommand::DecalMode::Albedo, DrawDecalCommand::DecalMode::Normal,
+                                             DrawDecalCommand::DecalMode::RMA, DrawDecalCommand::DecalMode::Emissive })
+                    {
+                        const auto attachments = DecalGBufferDrawAttachments(mode);
+                        if (const Ref<Shader> shader = Renderer3D::GetDecalGBufferShader(mode))
+                            builder.DeclareDraw(targets->WithDrawBuffers(std::span<const u32>(attachments)), shader);
+                    }
+                }
             }
         }
     }
