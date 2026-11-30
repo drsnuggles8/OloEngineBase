@@ -104,7 +104,8 @@ line means a registry source failed and the exclusions are partial).
 | `baseline-orphan` row | Its parent PR closed unmerged. Ask the user before removing the baseline. |
 | `ci-cross-pr` row | One failure on several PRs or on master: run one `ci-triage` pass on the newest, then message every affected worker with the verdict. |
 | `master-red` row | Message the workers about to merge master: don't merge until it is green, or merge the named last-green sha. A red push run you can't explain goes in the notification. |
-| `nightly-red` row | `fleet.py ci nightly --file` (§0), then list the issue in the notification. |
+| `nightly-red` row | Ending "#N tracks it": nothing (the red-streak bot or an earlier `--file` filed it). Otherwise `fleet.py ci nightly --file` (§0), then list the issue in the notification. |
+| `nightly-green` row | A tracked nightly is green again: recommend closing that issue in the notification. Closing is the user's. |
 | `ci-infra` row | `fleet.py ci rerun-infra --apply` (§0). It re-runs each run once and logs it; a second infra failure is the worker's to triage. |
 | `coderabbit-due` row | Post one `@coderabbitai review` on that PR (`gh pr comment N --body "@coderabbitai review"`), message its worker, `note` it. |
 | `coderabbit-too-many-files` row | CodeRabbit skips a PR over 100 files: tell the worker to review locally and say so in its self-review comment. |
