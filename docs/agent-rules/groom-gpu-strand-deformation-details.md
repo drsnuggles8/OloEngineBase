@@ -88,7 +88,7 @@ its worker returns. The one frame of grace is for a frame with several views, wh
 not draw the coat may run before the one that does. Pending streams never enter `m_RestStreams`,
 so the cache budget, the memory walk and #1660's demotions count only streams that exist. At most
 two preparations exist at once, from the queue to the frame that builds them (each holds its whole
-vertex array until then), and one prepared stream is built a frame. The drawn tiers and the
+vertex array until then), and one prepared stream is built a frame. A coat whose preparation the queue refuses for want of staging keeps its tier and asks again; only a stopped or failed queue builds the new tier inline. The drawn tiers and the
 pending preparations are keyed by entity, like #1660's demotions, so `DropWorldCache` drops them on
 a scene switch. The tier a coat keeps is
 re-found by its representation each frame and used only if it is the same LOD level, so a level

@@ -698,9 +698,11 @@ namespace OloEngine
                 return;
             case GroomRestPreparationAction::IntegrateNow:
                 // Its vertices are on the GPU: AcquireRestStream builds the rest
-                // of its buffers this frame, once for every coat that asks.
+                // of its buffers this frame, once for every coat that asks. Not
+                // remembered as drawn yet: if this frame's draw does not take it,
+                // the tier the coat drew is still the one a later crossing keeps.
+                // The next frame finds it resident and remembers it then.
                 m_RestIntegrationsGranted.insert(key);
-                remember();
                 return;
             case GroomRestPreparationAction::StartAndKeepTier:
             {
@@ -727,11 +729,27 @@ namespace OloEngine
                                                                              influence, withPoseSegments)
                                                      .As<FRepresentationPayload>();
                                              });
+                if (queued == ERepresentationRequestResult::StagingBudget)
+                {
+                    // The staging a host set is full: the coat keeps the tier it
+                    // drew and asks again next frame, as residency streaming's
+                    // floor does. Building it here would be the frame this exists
+                    // to remove.
+                    if (!m_ReportedRestPreparationRefusal)
+                    {
+                        m_ReportedRestPreparationRefusal = true;
+                        OLO_CORE_WARN("GroomRenderPass: a bound coat's REST strand geometry waits for worker staging "
+                                      "(the staging budget is full); the coat keeps the tier it drew (further "
+                                      "refusals not logged)");
+                    }
+                    break;
+                }
                 if (queued != ERepresentationRequestResult::Queued &&
                     queued != ERepresentationRequestResult::AlreadyPending)
                 {
-                    // The queue refused it (stopped, or a staging budget a host
-                    // set): built inline as before, and said once.
+                    // The queue cannot take work (stopped, or failed): built
+                    // inline as before, and said once -- kept on its last tier,
+                    // the coat would never change tier again.
                     if (!m_ReportedRestPreparationRefusal)
                     {
                         m_ReportedRestPreparationRefusal = true;
@@ -787,7 +805,11 @@ namespace OloEngine
     GroomRenderPass::TakenRestPreparation GroomRenderPass::TakeRestPreparation(const GroomStrandRequest& request, u64 key)
     {
         const auto found = m_RestPreparations.find(key);
-        if (found == m_RestPreparations.end() || !found->second.Prepared || !found->second.UploadedVertices)
+        // Only under this frame's grant (ResolveRestPreparation): a coat with no
+        // tier to keep reaching a stream another coat prepared would otherwise
+        // build a second prepared stream in a frame that allows one.
+        if (found == m_RestPreparations.end() || !found->second.Prepared || !found->second.UploadedVertices ||
+            !m_RestIntegrationsGranted.contains(key))
         {
             return {};
         }

@@ -2124,6 +2124,12 @@ namespace OloEngine::Tests
             std::vector<u8> before;
             Capture(TestRenderBackend::EvidenceName("GroomRestPreparationBefore") + cell, eye, 0.0f, 0.10f, before);
             ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            // The floor a match is held to: the same settled frame, captured
+            // again through the same path.
+            std::vector<u8> beforeAgain;
+            Capture("", eye, 0.0f, 0.10f, beforeAgain);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            const u32 floor = DifferingPixels(before, beforeAgain);
             const GroomRenderStats settled = PassStats();
             ASSERT_EQ(settled.GroomsGpuDeformed, 1u);
             ASSERT_EQ(settled.RestPreparation.InFlight, 0u);
@@ -2183,14 +2189,16 @@ namespace OloEngine::Tests
             EXPECT_EQ(settledAfter.GroomsGpuDeformed, 1u);
             const u32 afterDiffers = DifferingPixels(before, after);
             std::printf("[groom-rest-preparation] %s: %u -> %u strands drawn; pending frame differs from the settled "
-                        "one in %u px, the new tier in %u px; built %u frame(s) after the gate opened, worker %.1f ms, "
-                        "main thread %.1f ms\n",
-                        path.Name, settled.StrandsDrawn, settledAfter.StrandsDrawn, pendingDiffers, afterDiffers, waited,
+                        "one in %u px (repeat floor %u), the new tier in %u px; built %u frame(s) after the gate "
+                        "opened, worker %.1f ms, main thread %.1f ms\n",
+                        path.Name, settled.StrandsDrawn, settledAfter.StrandsDrawn, pendingDiffers, floor, afterDiffers,
+                        waited,
                         static_cast<f64>(published.RestPreparation.LastPrepareMicroseconds) / 1000.0,
                         static_cast<f64>(published.RestPreparation.LastIntegrateMicroseconds) / 1000.0);
             // The waiting frame is the old tier, drawn whole: no hole where the
             // coat was, nothing new.
-            EXPECT_LE(pendingDiffers, afterDiffers) << "the waiting frame looks less like the coat it kept than the new tier does";
+            EXPECT_LE(pendingDiffers, floor) << "the waiting frame is not the coat it kept, within the repeat floor";
+            EXPECT_GT(afterDiffers, floor) << "the new tier is not visible past the repeat floor: this proves nothing";
         }
     }
 
@@ -2305,6 +2313,10 @@ namespace OloEngine::Tests
             std::vector<u8> after;
             Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationAfter") + cell, eye, 0.0f, 0.10f, after);
             ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            std::vector<u8> afterAgain;
+            Capture("", eye, 0.0f, 0.10f, afterAgain);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            const u32 floor = DifferingPixels(after, afterAgain);
             const GroomRenderStats settledAfter = PassStats();
             EXPECT_EQ(settledAfter.RestPreparation.CoatVolumesInFlight, 0u);
             EXPECT_EQ(settledAfter.RestPreparation.CoatsOnPreviousVolume, 0u);
@@ -2329,7 +2341,10 @@ namespace OloEngine::Tests
                         path.Name, settled.StrandsDrawn, settledAfter.StrandsDrawn, pendingDiffers, tierDiffers, waited,
                         static_cast<f64>(installed.RestPreparation.LastCoatPrepareMicroseconds) / 1000.0,
                         static_cast<f64>(installed.RestPreparation.LastCoatInstallMicroseconds) / 1000.0);
-            EXPECT_LE(pendingDiffers, tierDiffers) << "the waiting frame is not the coat on its new tier";
+            EXPECT_LE(pendingDiffers, floor) << "the waiting frame is not the coat on its new tier, within the "
+                                                "repeat floor ("
+                                             << floor << " px)";
+            EXPECT_GT(tierDiffers, floor) << "the tier change is not visible past the repeat floor: this proves nothing";
         }
     }
 

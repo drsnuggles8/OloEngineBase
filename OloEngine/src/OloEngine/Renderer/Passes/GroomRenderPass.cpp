@@ -3944,11 +3944,13 @@ namespace OloEngine
             m_CacheBytes -= std::min(m_CacheBytes, it->second.Bytes);
             it = m_Cache.erase(it);
         }
-        PruneRestStreams();
-        PruneSharedCoatVolumes();
-        // Their next tiers' preparations, and the tiers they drew (#1839).
+        // Their next tiers' preparations, the tiers they drew (#1839) and the
+        // coat volumes a tier change would draw (#1895) -- before the prune
+        // below, or a donor keeps an old bake listed for the next scene.
         ReleaseRestPreparations();
         m_DrawnTiers.clear();
+        PruneRestStreams();
+        PruneSharedCoatVolumes();
         // The coats waiting for a rebuild are gone with them, and their walks,
         // and the coats the budget demoted (#1660).
         m_CoatRebuildBudget.Clear();
