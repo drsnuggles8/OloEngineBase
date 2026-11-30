@@ -194,6 +194,13 @@ def cross_pr_rows(failures: dict[str, list[str]]) -> list[str]:
 
 # --- D: master and the nightlies ----------------------------------------------------------
 
+RED_CONCLUSIONS = ("failure", "timed_out")  # red for master and the nightlies; cancelled/skipped are neither
+
+
+def is_red(run: dict) -> bool:
+    return run.get("conclusion") in RED_CONCLUSIONS
+
+
 def completed_runs(runs: list[dict], events: tuple[str, ...]) -> dict[str, list[dict]]:
     """workflow name -> completed, not-cancelled master runs of these events, newest first."""
     out: dict[str, list[dict]] = {}
@@ -208,7 +215,7 @@ def first_red(history: list[dict]) -> dict | None:
     """The oldest failure in the run of failures that ends at the newest run (newest-first input)."""
     first = None
     for r in history:
-        if r["conclusion"] != "failure":
+        if not is_red(r):
             break
         first = r
     return first
@@ -223,9 +230,9 @@ def nightly_rows(runs: list[dict]) -> list[dict]:
         for r in history:  # newest first: keep each day's newest run
             by_day.setdefault(r["created_at"][:10], r)
         days = sorted(by_day, reverse=True)[:2]
-        if len(days) == 2 and all(by_day[d]["conclusion"] == "failure" for d in days):
-            first = first_red(history)
-            out.append({"workflow": name, "days": sorted(days), "first_red": first, "latest": history[0]})
+        if len(days) == 2 and all(is_red(by_day[d]) for d in days):
+            nightly = [by_day[d] for d in sorted(by_day, reverse=True)]  # each night's newest run, newest first
+            out.append({"workflow": name, "days": sorted(days), "first_red": first_red(nightly), "latest": history[0]})
     return out
 
 
@@ -235,7 +242,7 @@ def master_red_rows(runs: list[dict], nightly_names: set[str]) -> list[str]:
     rows = []
     for name, history in sorted(completed_runs(runs, ("push", "schedule")).items()):
         latest = history[0]
-        if latest["conclusion"] != "failure" or (latest["event"] == "schedule" and name in nightly_names):
+        if not is_red(latest) or (latest["event"] == "schedule" and name in nightly_names):
             continue
         green = next((r for r in history if r["conclusion"] == "success"), None)
         rows.append(f"master-red {name}: the {latest['event']} run {latest['id']} on {latest['head_sha'][:9]} failed "
@@ -251,14 +258,19 @@ def workflow_file(record: dict) -> str:
     return (record["latest"].get("path") or "").rsplit("/", 1)[-1]
 
 
+def tracks(issue: dict, name: str, path: str) -> bool:
+    """Exactly this workflow: its file name as a whole token in the title or body (how the
+    red-streak bot names it), or the exact title `ci nightly --file` writes. A display name that
+    is a prefix of another's (`Vulkan`, `Vulkan Software Conformance`) never matches."""
+    text = f"{issue.get('title') or ''}\n{issue.get('body') or ''}"
+    if path and re.search(rf"(?<![\w.-]){re.escape(path)}(?![\w-]|\.\w)", text):  # a trailing full stop is fine
+        return True
+    return (issue.get("title") or "") == nightly_title(name)
+
+
 def tracking_issue(record: dict, issues: list[dict]) -> dict | None:
-    """An open `ci-nightly-red` issue for this workflow: by its file name in the body (how the
-    red-streak bot matches its own) or its display name in the title."""
-    name, path = record["workflow"], workflow_file(record)
-    for issue in issues:
-        if (path and path in (issue.get("body") or "")) or name in (issue.get("title") or ""):
-            return issue
-    return None
+    """The open `ci-nightly-red` issue for this workflow, if any."""
+    return next((i for i in issues if tracks(i, record["workflow"], workflow_file(record))), None)
 
 
 def nightly_green_rows(runs: list[dict], issues: list[dict]) -> list[str]:
@@ -267,10 +279,9 @@ def nightly_green_rows(runs: list[dict], issues: list[dict]) -> list[str]:
     latest = {name: history[0] for name, history in completed_runs(runs, ("schedule",)).items()}
     rows = []
     for issue in issues:
-        text = f"{issue.get('title', '')}\n{issue.get('body', '')}"
         for name, run in sorted(latest.items()):
             path = (run.get("path") or "").rsplit("/", 1)[-1]
-            if run["conclusion"] == "success" and ((path and path in text) or name in issue.get("title", "")):
+            if run["conclusion"] == "success" and tracks(issue, name, path):
                 rows.append(f"nightly-green #{issue['number']}: {name} was green on {run['created_at'][:10]} "
                             f"(run {run['id']}); recommend closing #{issue['number']} in the notification")
                 break
@@ -343,18 +354,22 @@ def coderabbit_state(comments: list[dict]) -> dict:
         return {"state": "skipped-files", "files": int(m.group(1)), "reset": None, "updated_at": updated}
     if LIMITED_MARK in body or "Review limit reached" in body:
         reset = None
-        if (m := RESET.search(body)) and (m.group(1) or m.group(2)) and parse_ts(updated):
-            reset = (parse_ts(updated) + timedelta(hours=int(m.group(1) or 0), minutes=int(m.group(2) or 0))).isoformat()
+        try:
+            edited = parse_ts(updated)
+        except (TypeError, ValueError):
+            edited = None
+        if (m := RESET.search(body)) and (m.group(1) or m.group(2)) and edited:
+            reset = (edited + timedelta(hours=int(m.group(1) or 0), minutes=int(m.group(2) or 0))).isoformat()
         return {"state": "limited", "reset": reset, "updated_at": updated}
     return {"state": "reviewed", "reset": None, "updated_at": updated}
 
 
 def repo_reset(states: dict[str, dict]) -> dict | None:
     """The quota is one for the repository: the newest edited limited comment carries the reset."""
-    limited = [(s["updated_at"], num, s["reset"]) for num, s in states.items() if s.get("state") == "limited" and s.get("reset")]
+    limited = [(s.get("updated_at") or "", num, s.get("reset")) for num, s in states.items() if s.get("state") == "limited"]
     if not limited:
         return None
-    updated, num, reset = max(limited)
+    updated, num, reset = max(limited)  # the newest edit is the quota's current state, even when its time is unknown
     return {"reset": reset, "from_pr": num, "updated_at": updated}
 
 
@@ -364,12 +379,17 @@ def ci_green(checks: dict) -> bool:
     return not checks.get("pending") and not checks.get("failed") and not other and bool(checks.get("success"))
 
 
-def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None, now: datetime) -> dict:
+def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None, now: datetime,
+              posts: dict[str, str] | None = None) -> dict:
     """One `@coderabbitai review` per waiting PR, CODERABBIT_SLOT_MINUTES apart from the reset,
     only for a head whose CI is green (a review of a head that will change is wasted), PRs whose
     machine gate otherwise holds first. Over 100 files: CodeRabbit skips it, so no slot, a flag."""
-    start = max(now, datetime.fromisoformat(reset["reset"])) if reset else now
-    slots, waiting_ci, flags = [], [], []
+    posts = posts or {}
+    unknown = bool(reset) and not reset.get("reset")
+    start = max(now, datetime.fromisoformat(reset["reset"])) if reset and reset.get("reset") else now
+    if posts:  # 45 min after the last `@coderabbitai review` the orchestrator recorded, across ticks
+        start = max(start, max(datetime.fromisoformat(t) for t in posts.values()) + timedelta(minutes=CODERABBIT_SLOT_MINUTES))
+    slots, waiting_ci, flags, awaiting = [], [], [], []
     ready = []
     for num, pr in sorted(prs.items(), key=lambda kv: int(kv[0])):
         files = pr.get("files")
@@ -377,22 +397,35 @@ def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None,
             flags.append(f"coderabbit-too-many-files #{num}: {files} changed files (> {CODERABBIT_FILE_LIMIT} before "
                          ".coderabbit.yaml's path filters); expect a skip: review locally and say so")
             continue
-        if states.get(num, {}).get("state") != "limited":
+        state = states.get(num, {})
+        if state.get("state") != "limited":
+            continue
+        posted = posts.get(num)
+        if posted and (not state.get("updated_at") or parse_ts(state["updated_at"]) < datetime.fromisoformat(posted)):
+            awaiting.append(num)  # triggered after its last limited edit: CodeRabbit has not answered yet
             continue
         if not ci_green(pr.get("checks") or {}):
             waiting_ci.append(num)
             continue
         missing = [m for m in pr.get("gate_missing", []) if "coderabbit" not in m.lower() and "thread" not in m.lower()]
         ready.append((0 if not missing else 1, int(num), num))
+    if unknown:  # never turn an unknown reset into "now": list them, schedule nothing
+        return {"slots": [], "waiting_ci": waiting_ci, "flags": flags, "reset": reset, "awaiting": awaiting,
+                "unknown": [num for _, _, num in sorted(ready)]}
     for i, (_, _, num) in enumerate(sorted(ready)):
         slots.append({"pr": num, "at": (start + timedelta(minutes=CODERABBIT_SLOT_MINUTES * i)).isoformat()})
-    return {"slots": slots, "waiting_ci": waiting_ci, "flags": flags, "reset": reset}
+    return {"slots": slots, "waiting_ci": waiting_ci, "flags": flags, "reset": reset, "awaiting": awaiting, "unknown": []}
 
 
 def coderabbit_lines(plan: dict, now: datetime, local_tz) -> list[str]:
     lines = []
     reset = plan.get("reset")
-    if reset:
+    if reset and not reset.get("reset"):
+        lines.append(f"limited, reset time UNKNOWN (main comment of #{reset['from_pr']}, edited {reset['updated_at']}): "
+                     "no slot is scheduled; read that comment")
+        if plan.get("unknown"):
+            lines.append("limited, CI green, waiting for a known reset: " + ", ".join(f"#{n}" for n in plan["unknown"]))
+    elif reset:
         at = datetime.fromisoformat(reset["reset"]).astimezone(local_tz)
         when = f"reset {'passed' if at <= now else 'at'} {at:%H:%M}"
         lines.append(f"{when} (main comment of #{reset['from_pr']}, edited {reset['updated_at']})")
@@ -402,6 +435,8 @@ def coderabbit_lines(plan: dict, now: datetime, local_tz) -> list[str]:
         lines.append(f"slot #{s['pr']}: `@coderabbitai review` at ~{datetime.fromisoformat(s['at']).astimezone(local_tz):%H:%M}")
     if plan["waiting_ci"]:
         lines.append("limited, waiting for green CI first: " + ", ".join(f"#{n}" for n in plan["waiting_ci"]))
+    if plan.get("awaiting"):
+        lines.append("triggered, waiting for CodeRabbit's answer: " + ", ".join(f"#{n}" for n in plan["awaiting"]))
     return lines + plan["flags"]
 
 
@@ -409,8 +444,9 @@ def coderabbit_due_rows(plan: dict, now: datetime) -> list[str]:
     rows = []
     for s in plan["slots"]:
         if datetime.fromisoformat(s["at"]) <= now:
-            rows.append(f"coderabbit-due #{s['pr']}: its slot came (CI green, review limited); post one `@coderabbitai review` "
-                        f"and message the worker; the next slot is {CODERABBIT_SLOT_MINUTES} min later")
+            rows.append(f"coderabbit-due #{s['pr']}: its slot came (CI green, review limited); post one `@coderabbitai review`, "
+                        f"then `fleet.py coderabbit posted {s['pr']}`, and message the worker; the next slot is "
+                        f"{CODERABBIT_SLOT_MINUTES} min later")
             break  # one trigger per tick: the next slot is 45 min on
     return rows + plan["flags"]
 

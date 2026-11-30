@@ -58,12 +58,18 @@ class CapacityTest(unittest.TestCase):
         snap = {"taken_at": "2026-11-30T09:00:00+00:00", "prs": {}, "errors": [], "worktrees": {
             GROOM: {"path": GROOM_PATH, "branch": f"feature/{GROOM}", "kind": "feature", "status": "incomplete-dirty",
                     "activity": "a", "open_pr": None}}}
+        ledger = json.loads(json.dumps(LEDGER))
+        ledger["launches"][GROOM]["session_uuid"] = "5c1d7e20-" + "0" * 27  # the launch that started the live session
+        live = [{**r, "sessionId": "5c1d7e20-" + "0" * 27} if r.get("name") == GROOM else r for r in AGENTS]
         with (mock.patch.object(fleet, "common_dir", Path), mock.patch.object(fleet, "builds_running", lambda cdir: 0),
               mock.patch.object(fleet, "lock_status", lambda cdir: ({"slots": [], "queue": []}, None))):
-            cur = fleet.attach_local(snap, "C:/repos/Base", LEDGER, None, AGENTS)
+            cur = fleet.attach_local(json.loads(json.dumps(snap)), "C:/repos/Base", ledger, None, live)
+            other = fleet.attach_local(json.loads(json.dumps(snap)), "C:/repos/Base", LEDGER, None, AGENTS)
         self.assertEqual((cur["worktrees"][GROOM]["model"], cur["worktrees"][GROOM]["effort"]), ("claude-fable-5-2", "high"))
         self.assertTrue(any("claude-fable-5-2 high" in line for line in fleet.session_lines(cur)))
-        self.assertEqual(cur["worktrees"][GROOM]["session"]["uuid"][:8], "5c1d7e20")
+        # The ledger's launch (abad362d) did not start the live session (5c1d7e20): no borrowed model.
+        self.assertEqual(other["worktrees"][GROOM]["model"], None)
+        self.assertEqual(fleet.capacity(other)["unknown_model"], [GROOM])
 
 
 class SessionIdBackfillTest(unittest.TestCase):
@@ -71,7 +77,7 @@ class SessionIdBackfillTest(unittest.TestCase):
         cur = {"worktrees": {GROOM: {"session": {"kind": "background", "uuid": "46c67165-fd78-4a91-8f55-e644f59294ad"}},
                              "other": {"session": {"kind": "interactive", "uuid": "u"}}}}
         updates = fleet.session_id_updates(cur, LEDGER)
-        self.assertEqual(updates, {GROOM: "46c67165-fd78-4a91-8f55-e644f59294ad"})
+        self.assertEqual({k: v[1] for k, v in updates.items()}, {GROOM: "46c67165-fd78-4a91-8f55-e644f59294ad"})
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
             fleet.save(fdir / "ledger.json", LEDGER)
@@ -79,6 +85,17 @@ class SessionIdBackfillTest(unittest.TestCase):
             launch = fleet.load_ledger(fdir)["launches"][GROOM]
             self.assertEqual((launch["session_id"], launch["model"]), ("46c67165", "claude-fable-5-2"))
             self.assertEqual(fleet.session_id_updates(cur, fleet.load_ledger(fdir)), {}, "once")
+
+    def test_a_newer_resume_is_not_overwritten_by_a_stale_observation(self):
+        cur = {"worktrees": {GROOM: {"session": {"kind": "background", "uuid": "46c67165-fd78-4a91-8f55-e644f59294ad"}}}}
+        updates = fleet.session_id_updates(cur, LEDGER)  # status saw B while the ledger said A
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            newer = json.loads(json.dumps(LEDGER))
+            newer["launches"][GROOM].update(session_id="c0ffee00", session_uuid="c0ffee00-0000-0000-0000-000000000000")
+            fleet.save(fdir / "ledger.json", newer)  # a resume recorded C before status took the lock
+            fleet.record_session_ids(fdir, updates)
+            self.assertEqual(fleet.load_ledger(fdir)["launches"][GROOM]["session_id"], "c0ffee00")
 
 
 class MessageEvidenceTest(unittest.TestCase):

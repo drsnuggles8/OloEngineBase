@@ -192,12 +192,12 @@ def link_output(command: list[str]) -> str | None:
     """The link's output: `-o <path>`, `-o<path>`, or `/out:<path>` (lld-link). None when absent."""
     out = None
     for i, token in enumerate(command):
-        if token == "-o" and i + 1 < len(command):
+        if token[:5].lower() in ("/out:", "-out:"):  # before the `-o` prefix: `-out:X` is not `-o ut:X`
+            out = token[5:]
+        elif token == "-o" and i + 1 < len(command):
             out = command[i + 1]
         elif token.startswith("-o") and len(token) > 2 and not token.startswith("-o-"):
             out = token[2:]
-        elif token[:5].lower() in ("/out:", "-out:"):
-            out = token[5:]
     return out
 
 

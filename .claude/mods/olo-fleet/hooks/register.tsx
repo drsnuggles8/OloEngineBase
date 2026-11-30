@@ -14,7 +14,7 @@ import {
   prByBranch,
   prLine,
   slotLine,
-  slugOfBranch,
+  slugOf,
   statusLine,
   summaryMarkdown,
   transitions,
@@ -109,9 +109,10 @@ async function refresh($: EngineInterface, opts: { force?: boolean } = {}): Prom
   try {
     // fleet.py from the checkout this mod was loaded from, so the two always match.
     const script = `${$.plugin.root}/../../scripts/fleet.py`
-    const [status, branchOut] = await Promise.all([
+    const [status, branchOut, topOut] = await Promise.all([
       run($, ['python', script, 'status', '--json', '--no-save', '--max-age', String(SHARED_VIEW_MAX_AGE_S)], 120_000),
       run($, ['git', 'rev-parse', '--abbrev-ref', 'HEAD'], 5000),
+      run($, ['git', 'rev-parse', '--show-toplevel'], 5000),
     ])
     const previous = currentShape((await $.state.get(SNAPSHOT)).value)
     const now = await $.clock.now()
@@ -133,11 +134,14 @@ async function refresh($: EngineInterface, opts: { force?: boolean } = {}): Prom
     }
     await update($, snapshotAtom, () => snapshot)
 
-    $.ui.status(statusLine(snapshot, branchOut.ok ? branchOut.out.trim() : null, now))
+    const branch = branchOut.ok ? branchOut.out.trim() : null
+    const mySlug = slugOf(branch, topOut.ok ? topOut.out.trim() : null)
+    $.ui.status(statusLine(snapshot, branch, now, mySlug))
 
     // #1890 item 4: a promoted worker may not poll, so its own window says it holds the box.
-    const mySlug = slugOfBranch(branchOut.ok ? branchOut.out.trim() : null)
-    if (becameHolder(previous?.gpu, snapshot.gpu, mySlug)) {
+    // An unavailable previous view (fleet.py never answered) is no history: no stale toast from it.
+    const before = previous === null || previous.base === '' ? undefined : previous.gpu
+    if (becameHolder(before, snapshot.gpu, mySlug)) {
       const text = `This worktree now holds the GPU box (${snapshot.gpu.holder?.kind ?? '?'}): \`fleet.py gpu ack ${mySlug ?? ''}\`, then measure`
       $.ui.toast(text, { timeoutMs: 30_000 })
       void $.ui.notify(text, { title: 'OloEngine GPU' }).catch(() => undefined)

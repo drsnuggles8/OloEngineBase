@@ -561,22 +561,49 @@ class ViewRefreshStampedeTest(unittest.TestCase):
             self.assertEqual(payload["snapshot"]["worktrees"], {})
             self.assertEqual(fleet.load_view(fdir)["worktrees"], {})
 
-    def test_loser_without_any_view_gathers_itself(self):
+    def test_loser_without_any_view_shows_git_only_and_never_gathers(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
-            gather = mock.Mock(side_effect=lambda *a, **k: remote_snapshot())
-            with fleet.view_refresh_lock(fdir):
-                run_cmd_status(fdir, gather, no_save=True, max_age=150)
-            gather.assert_called_once()
+            gather = mock.Mock(side_effect=AssertionError("a loser gathered"))
+            git_only = {**remote_snapshot(), "worktrees": {"x": {"path": "C:/repos/x", "branch": "feature/x", "kind": "feature",
+                                                                 "status": "unknown", "activity": ""}}}
+            with fleet.view_refresh_lock(fdir), mock.patch.object(fleet, "local_worktrees", lambda base: json.loads(json.dumps(git_only))):
+                payload, _ = run_cmd_status(fdir, gather, no_save=True, max_age=150)
+            gather.assert_not_called()
+            self.assertIn("refresh already running elsewhere and no view yet", payload["snapshot"]["errors"][0])
 
-    def test_orchestrator_call_always_gathers(self):
+    def test_a_winner_rechecks_the_cache_a_finished_refresh_just_wrote(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
-            self.write_stale_view(fdir)
+            calls = {"n": 0}
+            real = fleet.cached_view
+
+            def cached(fdir_, max_age):  # stale at the first look, fresh after the lock (another refresh finished)
+                calls["n"] += 1
+                return None if calls["n"] == 1 else {**remote_snapshot(), "worktrees": {}}
+
+            gather = mock.Mock(side_effect=AssertionError("gathered twice"))
+            with mock.patch.object(fleet, "cached_view", cached):
+                run_cmd_status(fdir, gather, no_save=True, max_age=150)
+            gather.assert_not_called()
+            self.assertIs(fleet.cached_view, real)
+
+    def test_orchestrator_call_waits_for_a_refresh_then_gathers_deep(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            taken = self.write_stale_view(fdir)
             gather = mock.Mock(side_effect=lambda *a, **k: remote_snapshot())
-            with fleet.view_refresh_lock(fdir):
+            with fleet.view_refresh_lock(fdir), mock.patch.object(fleet, "VIEW_LOCK_WAIT", 0.3):
                 run_cmd_status(fdir, gather)
             gather.assert_called_once()
+            self.assertTrue(gather.call_args.kwargs["deep"])
+            self.assertEqual(fleet.load_view(fdir)["taken_at"], taken, "a caller that never won the lock does not cache")
+
+    def test_no_save_never_gathers_deep(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gather = mock.Mock(side_effect=lambda *a, **k: remote_snapshot())
+            run_cmd_status(Path(tmp), gather, no_save=True)
+            self.assertFalse(gather.call_args.kwargs["deep"])
 
 
 class GpuReleaseExitCodeTest(unittest.TestCase):

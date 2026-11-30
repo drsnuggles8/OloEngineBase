@@ -238,6 +238,7 @@ class BigLinkDetection(unittest.TestCase):
         self.assertTrue(link.is_big_link(['ld.lld', '-o', 'bin/OloEngine-Tests', 'a.o']))
         self.assertTrue(link.is_big_link(['lld-link.exe', '/nologo', '/out:bin\\Debug\\OloEditor.exe']))
         self.assertTrue(link.is_big_link(['c++', '-obin/OloServer']))
+        self.assertTrue(link.is_big_link(['lld-link', '-out:OloEditor.exe']), 'not read as `-o ut:OloEditor.exe`')
         self.assertFalse(link.is_big_link(['c++', '-o', 'bin/OloEngine-LuaScriptCore.so']))
         self.assertFalse(link.is_big_link(['c++', 'a.o']))
         with unittest.mock.patch.dict(os.environ, {'OLO_LINK_BIG_TARGETS': ''}):

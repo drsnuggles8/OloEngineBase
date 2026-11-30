@@ -216,9 +216,12 @@ export function holderLeft(holder: FleetGpuClaim, now: number): string {
   return left >= 0 ? `~${duration(left)} left` : `OVERDUE ${duration(-left)}`
 }
 
-/** The fleet slug of a branch: fleet.py's slug_of without the directory fallback. */
-export function slugOfBranch(branch: string | null): string | null {
-  return branch === null ? null : branch.replace(/^feature\//, '')
+/** fleet.py's slug_of: a `feature/` branch without the prefix, otherwise the worktree's directory name. */
+export function slugOf(branch: string | null, toplevel: string | null = null): string | null {
+  if (branch !== null && branch.startsWith('feature/')) {
+    return branch.slice('feature/'.length)
+  }
+  return toplevel === null || toplevel === '' ? null : baseName(toplevel)
 }
 
 /** `GPU: pso (correctness, ~1h10 left) · next: foliage timing 23:00`; `GPU: YOURS (…)` in the holder's worktree. */
@@ -247,7 +250,8 @@ export function lockLine(snapshot: FleetSnapshot): string {
 }
 
 /** The one-line status: this worktree's PR, the build lock, the GPU, then what needs someone. */
-export function statusLine(snapshot: FleetSnapshot, currentBranch: string | null, now: number): string {
+export function statusLine(snapshot: FleetSnapshot, currentBranch: string | null, now: number,
+  mySlug: string | null = slugOf(currentBranch)): string {
   if (snapshot.base === '') {
     // emptySnapshot: fleet.py never answered, so no lock, GPU or PR state is known.
     return `fleet: unavailable: ${(snapshot.errors[0] ?? 'fleet.py status failed').slice(0, 160)}`
@@ -259,7 +263,7 @@ export function statusLine(snapshot: FleetSnapshot, currentBranch: string | null
     parts.push(`PR #${mine.number} ${checkWord(mine.checks)}${threads}${ciText(mine)}`)
   }
   parts.push(lockLine(snapshot))
-  parts.push(gpuLine(snapshot.gpu, now, slugOfBranch(currentBranch)))
+  parts.push(gpuLine(snapshot.gpu, now, mySlug))
   const blocked = snapshot.worktrees.filter(w => w.sessionState === 'blocked').length
   if (blocked > 0) {
     parts.push(`${blocked} blocked session(s)`)

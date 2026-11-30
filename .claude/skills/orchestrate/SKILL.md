@@ -108,7 +108,7 @@ the exclusions are partial).
 | `nightly-red` row | Ending "#N tracks it": nothing (the red-streak bot or an earlier `--file` filed it). Otherwise `fleet.py ci nightly --file` (§0), then list the issue in the notification. |
 | `nightly-green` row | A tracked nightly is green again: recommend closing that issue in the notification. Closing is the user's. |
 | `ci-infra` row | `fleet.py ci rerun-infra --apply` (§0). It re-runs each run once and logs it; a second infra failure is the worker's to triage. |
-| `coderabbit-due` row | Post one `@coderabbitai review` on that PR (`gh pr comment N --body "@coderabbitai review"`), message its worker, `note` it. |
+| `coderabbit-due` row | Post one `@coderabbitai review` on that PR (`gh pr comment N --body "@coderabbitai review"`), then `fleet.py coderabbit posted N` (it keeps the next slot 45 min on and the PR from coming due again before CodeRabbit answers), message its worker, `note` it. A `reset time UNKNOWN` line schedules nothing: read that PR's main comment. |
 | `coderabbit-too-many-files` row | CodeRabbit skips a PR over 100 files: tell the worker to review locally and say so in its self-review comment. |
 | `pr-without-worktree` | Someone else's PR (a bot, a hand-made branch). Ignore it unless it touches a worker's files. |
 
@@ -194,7 +194,8 @@ keeps (`<git-common-dir>/olo-fleet/ledger.json`, `launches[slug].session_uuid`):
 
     python "$BASE/.claude/scripts/fleet.py" resume <slug>
 
-It stops a still-running copy first, resumes with the saved model, effort and permission mode, and
-checks the id it came back as. Never `claude --bg --resume <short id>`: that made a copy without the
+It stops a still-running copy first (and resumes nothing if it does not stop), resumes the full id
+with the launch's model and effort and `--permission-mode auto` (the fleet's mode; a stricter mode
+set by hand in that conversation does not carry over), and checks the id it came back as. Never `claude --bg --resume <short id>`: that made a copy without the
 saved model, effort and permission mode. Do not use `fleet.py launch`: a started worktree is no
 longer standby and is refused. For interactive windows, see `/resume-worktrees`.

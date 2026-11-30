@@ -14,7 +14,10 @@ Subcommands:
                                      With --max-age a failing GitHub/git half falls back to the
                                      last view, said in `errors`; without it, status fails.
                                      --no-save writes neither ledger.json nor snapshot.json and
-                                     takes no ledger lock: a promotion due now is shown, not made
+                                     takes no ledger lock: a promotion due now is shown, not made.
+                                     It may refresh the shared view.json cache (that is the cache's
+                                     job, one refresh at a time) but never the CI caches: only the
+                                     orchestrator's saving call reads new job logs or the history
   gpu claim <slug> --kind timing|correctness --minutes MAX [--estimate N] [--pid P]
             [--not-before HH:MM] [--shareable]
                                      take the GPU box, or join its queue. Exit 0 granted,
@@ -42,7 +45,8 @@ Subcommands:
                                      default, every milestone issue (#1891 item 15)
   ci [show|history|rerun-infra [--apply]|nightly [--file]]
                                      CI per PR, failures across PRs, red master and nightlies
-  coderabbit [slots|findings]        the review reset and one review slot per waiting green PR;
+  coderabbit [slots|findings|posted <PR>]
+                                     the review reset and one review slot per waiting green PR;
              [--days N] [--json]     findings: the weekly learning loop over resolved findings
   goal                               print the kickoff /goal (single source: start-work SKILL.md)
 
@@ -261,6 +265,18 @@ def capacity(cur: dict) -> dict:
     return out
 
 
+def launch_matches(launch: dict, session: dict | None) -> bool:
+    """The ledger's launch describes this live session: its full id, or its short id as a prefix.
+    Another session in the same worktree (a worker started by hand) gets no borrowed model: its
+    model is unknown, and CAPACITY counts it as 1 and names it."""
+    if not session:
+        return True  # nothing live: the launch is the best description of the worktree
+    live = session.get("uuid") or session.get("id") or ""
+    if launch.get("session_uuid"):
+        return live == launch["session_uuid"]
+    return bool(launch.get("session_id")) and live.startswith(launch["session_id"])
+
+
 def capacity_line(c: dict) -> str:
     models = ", ".join(f"{k} x{v}" for k, v in sorted(c["models"].items())) or "models unknown"
     unknown = f"; model unknown for {', '.join(c['unknown_model'])} (counted as 1)" if c["unknown_model"] else ""
@@ -268,10 +284,13 @@ def capacity_line(c: dict) -> str:
             f"(weights: {', '.join(f'{k} {v:g}' for k, v in MODEL_WEIGHTS.items())}; idle counts 0); {models}{unknown}")
 
 
-def message_evidence(msg: dict | None, record: dict, gpu: dict | None, now: datetime) -> str | None:
+def message_evidence(msg: dict | None, record: dict, gpu: dict | None, now: datetime,
+                     view_taken_at: str | None = None) -> str | None:
     """What the fleet can see of a worker acting on the orchestrator's last message (`fleet.py
     note`). A successful SendMessage is not receipt (#1891 item 12), so the answer is computed from
-    the world: the worktree changed, the ledger shows the worker's own GPU action, or nothing yet."""
+    the world: the worktree changed, the ledger shows the worker's own GPU action, or nothing yet.
+    The worktree comparison needs a view gathered after the note: a cached view from before it
+    would show the worker's earlier commits as follow-through."""
     if not msg:
         return None
     try:
@@ -280,7 +299,12 @@ def message_evidence(msg: dict | None, record: dict, gpu: dict | None, now: date
         return "unknown (no send time)"
     age = max(0, int((now - sent).total_seconds() // 60))
     seen = []
-    if msg.get("activity") and record.get("activity") and record["activity"] != msg["activity"]:
+    try:
+        fresh = view_taken_at is None or parse_time(view_taken_at) >= sent
+    except (TypeError, ValueError):
+        fresh = False
+    comparable = bool(msg.get("activity") and record.get("activity") and fresh)
+    if comparable and record["activity"] != msg["activity"]:
         seen.append("worktree changed")
     slug = msg.get("slug")
     for entry in holders(gpu or {}) + list((gpu or {}).get("queue", [])):
@@ -291,10 +315,11 @@ def message_evidence(msg: dict | None, record: dict, gpu: dict | None, now: date
         stamps = [entry.get("acked_at"), entry.get("queued_at"), None if entry.get("promoted_at") else entry.get("since")]
         if any(t and parse_time(t) > sent for t in stamps):
             seen.append("GPU ledger action")
-    if not msg.get("activity") or not record.get("activity"):
-        verdict = "unknown (no activity marker to compare)"
-    elif seen:
-        verdict = "acted: " + ", ".join(seen)
+    if seen:  # GPU evidence carries its own time stamps: shown even when the worktree can't be compared
+        verdict = "acted: " + ", ".join(seen) + ("" if comparable else "; worktree comparison unknown")
+    elif not comparable:
+        why = "the view predates the message" if msg.get("activity") and record.get("activity") else "no activity marker"
+        verdict = f"unknown ({why})"
     else:
         session = record.get("session") or {}
         verdict = "no sign yet" + (" (session working)" if session.get("status") == "busy" else "")
@@ -394,6 +419,9 @@ def baseline_rows(cur: dict, parent_prs: dict[str, dict]) -> list[str]:
         elif not parent_tree and pr and pr.get("state") == "MERGED":
             rows.append(f"baseline-cleanup {slug}: its parent PR #{pr['number']} merged; `git worktree unlock` it, "
                         f"then /cleanup-worktree {slug}")
+        elif not parent_tree and pr and pr.get("state") == "AMBIGUOUS":
+            rows.append(f"baseline-orphan {slug}: its issue numbers match several branches ({'; '.join(pr['candidates'])}); "
+                        "ask the user which one it belongs to before removing it")
         elif not parent_tree and pr and pr.get("state") == "CLOSED":
             rows.append(f"baseline-orphan {slug}: its parent PR #{pr['number']} closed UNMERGED; ask the user before removing it")
     return rows
@@ -554,7 +582,11 @@ def standing_items(cur: dict, ledger: dict, now: datetime | None = None, alive=N
         if session and session.get("status") == "blocked":
             why = f" ({session['waiting_for']})" if session.get("waiting_for") else ""
             items.append(f"blocked {slug}: session '{session['name']}' waits on a prompt{why}; `claude attach {session.get('id') or session['name']}`")
-        if tree["status"] == "incomplete-standby" and not session:
+        paused_hold = (ledger.get("holds", {}).get(slug) or {}).get("paused")
+        if not session and paused_hold:  # before standby: a worker paused before its first change still resumes
+            items.append(f"paused {slug}: {paused_hold.get('reason', '')} (since {paused_hold.get('at', '?')}); "
+                         f"`fleet.py resume {slug}` when it may run again")
+        elif tree["status"] == "incomplete-standby" and not session:
             hold = ledger.get("holds", {}).get(slug)
             if slug in cur.get("ready_to_launch", []):
                 items.append(f"launch {slug}: hold cleared; fleet.py launch {slug}")
@@ -563,10 +595,6 @@ def standing_items(cur: dict, ledger: dict, now: datetime | None = None, alive=N
                 items.append(f"held {slug}: waits for {why}")
             else:
                 items.append(f"launch {slug}: standby, no hold; fleet.py launch {slug}")
-        elif not session and (ledger.get("holds", {}).get(slug) or {}).get("paused"):
-            paused = ledger["holds"][slug]["paused"]
-            items.append(f"paused {slug}: {paused.get('reason', '')} (since {paused.get('at', '?')}); "
-                         f"`fleet.py resume {slug}` when it may run again")
         elif session and slug in ledger.get("holds", {}):
             # launch drops the hold; one beside a live session is stale or was set by hand.
             items.append(f"stale-hold {slug}: a session runs but the ledger still says "
@@ -821,31 +849,34 @@ def gather_ci_failures(fdir: Path, repo: str, prs: dict, runs: list[dict], deep:
                                 "check": ci.check_key(item.get("workflowName"), item.get("name"))})
     since = datetime.now(timezone.utc) - ci.CROSS_PR_WINDOW
     for run in runs:
-        if run["conclusion"] == "failure" and run["event"] in ("push", "schedule") and ci.parse_ts(run["created_at"]) >= since:
+        if ci.is_red(run) and run["event"] in ("push", "schedule") and ci.parse_ts(run["created_at"]) >= since:
             jobs = cache.get(f"run:{run['id']}")
             if jobs is None and deep:
                 try:
                     listed = (gh_call(["api", f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100"]) or {}).get("jobs", [])
-                    jobs = cache[f"run:{run['id']}"] = [{"id": j["id"], "name": j["name"]} for j in listed if j.get("conclusion") == "failure"]
+                    jobs = cache[f"run:{run['id']}"] = [{"id": j["id"], "name": j["name"]} for j in listed if j.get("conclusion") in ci.RED_CONCLUSIONS]
                 except RuntimeError as err:
                     errors.append(str(err))
             for j in jobs or []:
                 current.append({"source": "master", "run": run["id"], "job": j["id"], "check": ci.check_key(run["name"], j["name"])})
-    fetched = 0
+    fetched = attempts = 0
     for job in current:
         key = str(job["job"])
-        if key not in cache and deep and fetched < ci.NEW_LOGS_PER_GATHER:
+        if key not in cache and deep and attempts < ci.NEW_LOGS_PER_GATHER:
+            attempts += 1  # a failed download counts too: the limit bounds requests, not successes
             try:
                 text = gh_call(["api", f"repos/{repo}/actions/jobs/{job['job']}/logs"])
                 cache[key] = {**ci.parse_job_log(text if isinstance(text, str) else json.dumps(text)), "fetched_at": now_iso()}
                 fetched += 1
             except RuntimeError as err:
-                errors.append(str(err))
+                errors.append(str(err))  # left uncached: a later gather retries it
         job.update(cache.get(key) or {"pending_log": True})
     if deep:  # only the orchestrator's gather writes the shared cache, and only when it changed
         before = len(cache)
         listed_runs = {f"run:{r['id']}" for r in runs}
         live_jobs = {str(j["job"]) for j in current}
+        if not runs_known:  # the jobs of runs we keep stay live too, until a listing says they are gone
+            live_jobs |= {str(j["id"]) for k, v in cache.items() if k.startswith("run:") for j in v}
 
         def keep(key: str, value) -> bool:
             """A run's job list while master's listing still has the run (and only judged against
@@ -973,8 +1004,13 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None, deep: b
             want = issue_numbers(slug)
             if not want:  # `[-0:] == []` would match the first numberless branch: an unrelated PR
                 continue
-            hit = next((pr for pr in recent if issue_numbers(pr["headRefName"])[-len(want):] == want), None)
-            if hit:
+            hits = [pr for pr in recent if issue_numbers(pr["headRefName"])[-len(want):] == want]
+            branches = sorted({pr["headRefName"] for pr in hits})
+            if len(branches) > 1:  # two parents claim these numbers: never guess which one merged
+                snap["baseline_prs"][slug] = {"state": "AMBIGUOUS", "number": None,
+                                              "candidates": sorted(f"#{pr['number']} {pr['headRefName']} ({pr['state']})" for pr in hits)}
+            elif hits:  # one branch; of its PRs a merged one decides, else the newest
+                hit = next((pr for pr in hits if pr["state"] == "MERGED"), max(hits, key=lambda pr: pr["number"]))
                 snap["baseline_prs"][slug] = {"number": hit["number"], "state": hit["state"]}
                 snap["worktrees"][slug]["baseline_for"] = hit["headRefName"].removeprefix("feature/")
 
@@ -1039,9 +1075,11 @@ def attach_local(snap: dict, base: str, ledger: dict, prev: dict | None, live: l
         record["quiet_ticks"] = next_quiet_ticks((prev or {}).get("worktrees", {}).get(slug), record)
         record["session_state"] = session_label(record, ledger.get("holds", {}), slug)
         launch = ledger.get("launches", {}).get(slug) or {}
-        record["model"], record["effort"] = launch.get("model"), launch.get("effort")
+        matches = launch_matches(launch, record.get("session"))
+        record["model"], record["effort"] = (launch.get("model"), launch.get("effort")) if matches else (None, None)
         msg = ledger.get("messages", {}).get(slug)
-        record["message"] = message_evidence({**msg, "slug": slug} if msg else None, record, ledger.get("gpu"), local_now())
+        record["message"] = message_evidence({**msg, "slug": slug} if msg else None, record, ledger.get("gpu"), local_now(),
+                                             snap.get("taken_at"))
     snap["holds"] = ledger.get("holds", {})
     snap["gpu"] = ledger.get("gpu") or empty_gpu()
     cdir = common_dir(base)
@@ -1094,9 +1132,12 @@ def ci_report(cur: dict, ledger: dict, med: dict[str, float], now: datetime) -> 
     return {"prs": prs, "lines": lines, "rows": rows}
 
 
-def coderabbit_report(cur: dict, now: datetime) -> dict:
+def coderabbit_report(cur: dict, now: datetime, posts: dict[str, str] | None = None) -> dict:
+    """`posts`: the ledger's coderabbit_posts (PR -> when `fleet.py coderabbit posted` recorded a
+    trigger), so slots stay 45 min apart across ticks and a triggered PR is not due again."""
     states = {num: pr.get("coderabbit") or {} for num, pr in cur.get("prs", {}).items()}
-    plan = ci.slot_plan(cur.get("prs", {}), states, ci.repo_reset(states), now)
+    open_posts = {n: t for n, t in (posts or {}).items() if n in cur.get("prs", {})}
+    plan = ci.slot_plan(cur.get("prs", {}), states, ci.repo_reset(states), now, open_posts)
     plan["lines"] = ci.coderabbit_lines(plan, now, now.tzinfo)
     plan["rows"] = ci.coderabbit_due_rows(plan, now)
     return plan
@@ -1105,7 +1146,7 @@ def coderabbit_report(cur: dict, now: datetime) -> dict:
 def status_payload(prev: dict | None, cur: dict, ledger: dict, now: datetime, alive=None, med: dict | None = None) -> dict:
     """What `status --json` prints. Pure: test_fleet.py pins its keys."""
     ci_part = ci_report(cur, ledger, med or {}, now)
-    rabbit = coderabbit_report(cur, now)
+    rabbit = coderabbit_report(cur, now, ledger.get("coderabbit_posts"))
     return {
         "version": STATUS_JSON_VERSION,
         "now": now.isoformat(),
@@ -1197,13 +1238,21 @@ def ledger_for_status(fdir: Path, now: datetime, no_save: bool) -> tuple[dict, l
     return ledger, notes
 
 
+VIEW_LOCK_WAIT = 180.0  # seconds the orchestrator's call waits for a running refresh before gathering anyway
+
+
 @contextmanager
-def view_refresh_lock(fdir: Path):
+def view_refresh_lock(fdir: Path, wait: float = 0.0):
     """Yields True when this caller may gather the view, False when another refresh holds it.
-    Non-blocking: when the shared view expires, every session's mod refresh arrives within the
-    same minute, and before this lock each of them ran the full git + GitHub gather (#1890)."""
+    Non-blocking by default: when the shared view expires, every session's mod refresh arrives
+    within the same minute, and before this lock each of them ran the full git + GitHub gather
+    (#1890). `wait` > 0 polls for it that long first (the orchestrator's serialized path)."""
+    deadline = time.monotonic() + wait
     with open(fdir / "view.lock", "a+b") as handle:
         won = _try_lock(handle)
+        while not won and time.monotonic() < deadline:
+            time.sleep(0.25)
+            won = _try_lock(handle)
         try:
             yield won
         finally:
@@ -1211,44 +1260,56 @@ def view_refresh_lock(fdir: Path):
                 _unlock(handle)
 
 
-def gather_view(fdir: Path, base: str, repo: str, ledger: dict, prev: dict | None, max_age: int | None) -> dict:
+def gather_view(fdir: Path, base: str, repo: str, ledger: dict, prev: dict | None, max_age: int | None,
+                deep: bool = False) -> dict:
     """The git/GitHub half of a status: a fresh-enough cached view, or one gather at a time.
 
-    - `--max-age` (the mod): a cached view at most that old is reused. Past it, the caller that
-      wins view.lock gathers and caches; a loser serves the stale view and says so. A loser with
-      no view at all gathers itself rather than show nothing.
-    - no `--max-age` (the orchestrator): always gathers, and a failure raises: a failing fleet.py
-      is never a quiet tick. It caches the result only when no other refresh is writing.
+    - `--max-age` (the mod and the report commands): a cached view at most that old is reused.
+      Past it, the caller that wins view.lock checks the cache again (a refresh may just have
+      finished), then gathers and caches. A loser never gathers: it serves the stale view, or with
+      none yet a git-only view, and says so.
+    - no `--max-age` (the orchestrator): waits for a running refresh (VIEW_LOCK_WAIT), then
+      gathers; a failure raises: a failing fleet.py is never a quiet tick. `deep` also fetches new
+      failed-job logs and the daily CI history; `status --no-save` never asks for it.
     """
     cached = cached_view(fdir, max_age)
     if cached:
         return cached
+    if not max_age:
+        with view_refresh_lock(fdir, VIEW_LOCK_WAIT) as won:
+            remote = gather_remote(base, repo, ledger, prev, deep=deep)
+            if won:
+                save(fdir / "view.json", remote)
+            return remote
     with view_refresh_lock(fdir) as won:
-        if max_age and not won:
+        if not won:
             stale = load_view(fdir)
             if stale.get("worktrees"):
                 stale.setdefault("errors", []).append(
                     f"refresh already running elsewhere; showing the view from {stale.get('taken_at')}")
                 return stale
+            local = local_worktrees(base)
+            local["errors"] = ["refresh already running elsewhere and no view yet; showing worktrees from git only, no PRs"]
+            return local
+        again = cached_view(fdir, max_age)
+        if again:
+            return again
         try:
-            remote = gather_remote(base, repo, ledger, prev, deep=not max_age)
+            remote = gather_remote(base, repo, ledger, prev, deep=False)
         except Exception as err:  # noqa: BLE001  (gh offline or unauthenticated, a git failure)
-            if not max_age:
-                raise
             stale = load_view(fdir)
             remote = stale if stale.get("worktrees") else local_worktrees(base)
             note = f"the view from {stale['taken_at']}" if stale.get("worktrees") else "worktrees from git only, no PRs"
             remote["errors"] = [f"git/GitHub half failed ({str(err).strip()[:200]}); showing {note}"]
             return remote
-        if won:
-            save(fdir / "view.json", remote)
+        save(fdir / "view.json", remote)
         return remote
 
 
-def session_id_updates(cur: dict, ledger: dict) -> dict[str, str]:
-    """slug -> the full id of the background session running in its worktree, where the ledger
-    records another (or only a short) id. A saving status writes these, so `resume` and `pause`
-    start from the session that actually runs, not the one launch saw."""
+def session_id_updates(cur: dict, ledger: dict) -> dict[str, tuple[dict, str]]:
+    """slug -> (the launch record as status read it, the full id of the background session running
+    in its worktree), where the ledger records another (or only a short) id. A saving status writes
+    these, so `resume` and `pause` start from the session that actually runs."""
     updates = {}
     for slug, tree in cur["worktrees"].items():
         session = tree.get("session") or {}
@@ -1256,19 +1317,26 @@ def session_id_updates(cur: dict, ledger: dict) -> dict[str, str]:
         if session.get("kind") != "background" or not uuid or slug not in ledger.get("launches", {}):
             continue
         if ledger["launches"][slug].get("session_uuid") != uuid:
-            updates[slug] = uuid
+            updates[slug] = (dict(ledger["launches"][slug]), uuid)
     return updates
 
 
-def record_session_ids(fdir: Path, updates: dict[str, str]) -> None:
+def record_session_ids(fdir: Path, updates: dict[str, tuple[dict, str]]) -> None:
+    """Compare and swap: a launch that changed since status read it (a `resume` recorded a newer
+    session meanwhile) is left alone, so a stale observation never overwrites a newer id."""
     if not updates:
         return
     with ledger_lock(fdir):
         ledger = load_ledger(fdir)
-        for slug, uuid in updates.items():
-            launch = ledger.setdefault("launches", {}).setdefault(slug, {})
+        changed = False
+        for slug, (expected, uuid) in updates.items():
+            launch = ledger.get("launches", {}).get(slug)
+            if launch is None or launch != expected:
+                continue
             launch.update(session_uuid=uuid, session_id=uuid[:8])
-        save_ledger(fdir, ledger)
+            changed = True
+        if changed:
+            save_ledger(fdir, ledger)
 
 
 def cmd_status(args, base: str, repo: str) -> int:
@@ -1276,7 +1344,7 @@ def cmd_status(args, base: str, repo: str) -> int:
     now = local_now()
     ledger, expired = ledger_for_status(fdir, now, args.no_save)
     prev = load(fdir / "snapshot.json", {}) or None
-    remote = gather_view(fdir, base, repo, ledger, prev, args.max_age)
+    remote = gather_view(fdir, base, repo, ledger, prev, args.max_age, deep=not args.max_age and not args.no_save)
     cur = attach_local(remote, base, ledger, prev, sessions())
     payload = status_payload(prev, cur, ledger, now, process_alive, ci.medians(ci_history(fdir, False).get("samples", {})))
     payload["events"] += expired  # why a claim ended: a crashed --pid run is not a normal release
@@ -1376,7 +1444,8 @@ def cmd_launch(args, base: str, repo: str) -> int:
     deadline = time.monotonic() + LAUNCH_SETTLE_SECONDS
     while time.monotonic() < deadline:
         time.sleep(5)
-        mine = [s for s in sessions() if (s.get("id") or "").startswith(session_id) or s.get("name") == slug]
+        mine = [s for s in sessions() if ((s.get("id") or s.get("sessionId") or "").startswith(session_id)
+                                          and norm(s.get("cwd", "")) == norm(tree.path))]
         state = session_status(mine[0]) if mine else "not listed"
         uuid = uuid or (mine[0].get("sessionId") if mine else None)
         if state in ("blocked", "busy") and uuid:
@@ -1400,7 +1469,8 @@ def cmd_launch(args, base: str, repo: str) -> int:
 
 CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
 RESUME_SETTLE_SECONDS = 60
-RESUMED_AS_NEW_ID = 5  # `resume` exit code: it runs, but under another id (the ledger now has it)
+RESUMED_AS_NEW_ID = 5
+FULL_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")  # `resume` exit code: it runs, but under another id (the ledger now has it)
 
 
 def worktree_for(base: str, slug: str) -> ws.Worktree | None:
@@ -1520,6 +1590,9 @@ def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handov
         if uuid and uuid != running["sessionId"] or short and not running["sessionId"].startswith(short):
             note = f"the ledger had {uuid or short}; resuming the session that runs there"
         uuid = running["sessionId"]
+    if session and not FULL_UUID.fullmatch(session):
+        raise ValueError(f"--session {session} is not a full session UUID; a short id resumes as a copy without "
+                         "the saved model, effort and permission mode")
     if session:  # the user named the full id: it wins over the ledger, never over a running session
         if running and running.get("sessionId") and running["sessionId"] != session:
             raise ValueError(f"--session {session} is not the session running in {worktree} ({running['sessionId']})")
@@ -1566,10 +1639,19 @@ def resume_one(base: str, slug: str, args) -> int:
         print("dry run: would run claude", " ".join(cmd[1:12]), "<prompt>" if prompt else "")
         return 0
     if plan["stop"]:
-        subprocess.run([claude_exe(), "stop", plan["stop"]], capture_output=True, text=True)
+        stopped = subprocess.run([claude_exe(), "stop", plan["stop"]], capture_output=True, text=True,
+                                 encoding="utf-8", errors="replace")
         deadline = time.monotonic() + 60
-        while time.monotonic() < deadline and any(norm(s.get("cwd", "")) == norm(tree.path) for s in sessions()):
+        still = True
+        while time.monotonic() < deadline:
+            still = any(norm(s.get("cwd", "")) == norm(tree.path) for s in sessions())
+            if not still:
+                break
             time.sleep(2)
+        if still:  # resuming a still-running session makes a copy: stop here, keep the hold
+            print(f"refused {slug}: session {plan['stop']} did not stop (claude stop exit {stopped.returncode}: "
+                  f"{stopped.stderr.strip()[:160]}); nothing was resumed and the hold stays", file=sys.stderr)
+            return 1
     result = subprocess.run(cmd, cwd=tree.path, capture_output=True, text=True, encoding="utf-8", errors="replace")
     print(result.stdout.strip())
     short = parse_launch_id(result.stdout)
@@ -1588,6 +1670,8 @@ def resume_one(base: str, slug: str, args) -> int:
         launch.update(session_id=short, model=plan["model"], effort=plan["effort"], resumed_at=now_iso())
         if new_uuid:
             launch["session_uuid"] = new_uuid
+        elif not plan["uuid"].startswith(short):
+            launch.pop("session_uuid", None)  # it came back as another session whose full id is unknown yet
         dropped = ledger.get("holds", {}).pop(slug, None)
         save_ledger(fdir, ledger)
     if dropped:
@@ -1595,8 +1679,10 @@ def resume_one(base: str, slug: str, args) -> int:
     if new_uuid == plan["uuid"] or (not new_uuid and plan["uuid"].startswith(short)):
         print(f"resumed {slug} as {plan['uuid']} (same session)")
         return 0
+    known = "The ledger now records the new id." if new_uuid else \
+        "Its full id is not known yet: the next saving `fleet.py status` records it from the running session."
     print(f"NOTE: {slug} came back as a NEW id {new_uuid or short} (resumed {plan['uuid']}). On 2026-11-30 such a "
-          f"session kept its full history; check `claude logs {short}`. The ledger now records the new id.")
+          f"session kept its full history; check `claude logs {short}`. {known}")
     return RESUMED_AS_NEW_ID
 
 
@@ -1659,18 +1745,23 @@ def cmd_backlog(args, base: str, repo: str) -> int:
 
     names = [slug_of({"branch": t.branch, "path": t.path}) for t in ws.list_worktrees(base)]
     branches = source("git branch -a", lambda: git_branches(base), [])
-    prs = source("gh pr list", lambda: run_json(["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "100",
-                                                 "--json", "number,title,body,headRefName"]) or [], [])
-    assigned = source("gh issue list --assignee *", lambda: [i["number"] for i in run_json(
-        ["gh", "issue", "list", "--repo", repo, "--state", "open", "--assignee", "*", "--limit", "200", "--json", "number"]) or []], [])
+    def capped(label: str, rows: list, limit: int) -> list:
+        if len(rows) >= limit:
+            gaps.append(f"{label}: {limit} rows, the listing's limit: more may exist and are not excluded")
+        return rows
+
+    prs = capped("gh pr list", source("gh pr list", lambda: run_json(
+        ["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "500", "--json", "number,title,body,headRefName"]) or [], []), 500)
+    assigned = [i["number"] for i in capped("gh issue list --assignee *", source("gh issue list --assignee *", lambda: run_json(
+        ["gh", "issue", "list", "--repo", repo, "--state", "open", "--assignee", "*", "--limit", "1000", "--json", "number"]) or [], []), 1000)]
     claims = in_flight_numbers(names, branches, prs, assigned)
     print(f"in flight, excluded ({len(claims)}): " + ", ".join(f"#{n} ({why})" for n, why in sorted(claims.items())))
     # #1891 item 15 asks for the NON-milestone backlog: milestone issues are the north-star plan,
     # picked by its own rules. --include-milestone shows them too.
     milestoned: dict[int, str] = {}
     if not getattr(args, "include_milestone", False):
-        listed = source("gh issue list (milestones)", lambda: run_json(
-            ["gh", "issue", "list", "--repo", repo, "--state", "open", "--limit", "500", "--json", "number,milestone"]) or [], [])
+        listed = capped("gh issue list (milestones)", source("gh issue list (milestones)", lambda: run_json(
+            ["gh", "issue", "list", "--repo", repo, "--state", "open", "--limit", "2000", "--json", "number,milestone"]) or [], []), 2000)
         milestoned = {i["number"]: (i.get("milestone") or {}).get("title", "?") for i in listed if i.get("milestone")}
         names_ = sorted({m for m in milestoned.values()})
         print(f"milestone issues, excluded ({len(milestoned)}; --include-milestone keeps them): {', '.join(names_) or 'none'}")
@@ -1744,6 +1835,7 @@ def ci_rerun_infra(fdir: Path, repo: str, cur: dict, ledger: dict, apply: bool) 
     if not todo:
         print("no infrastructure failure to re-run")
         return 0
+    failed = 0
     for job in {j["run"]: j for j in todo}.values():
         line = f"{job['source']} run {job['run']} ({job['check']}): {job['infra']}"
         if not apply:
@@ -1752,6 +1844,7 @@ def ci_rerun_infra(fdir: Path, repo: str, cur: dict, ledger: dict, apply: bool) 
         result = ws.run(["gh", "run", "rerun", str(job["run"]), "--failed", "--repo", repo], check=False)
         if result.returncode != 0:
             print(f"re-run FAILED for {line}: {result.stderr.strip()[:200]}", file=sys.stderr)
+            failed += 1
             continue
         with ledger_lock(fdir):
             fresh = load_ledger(fdir)
@@ -1759,7 +1852,7 @@ def ci_rerun_infra(fdir: Path, repo: str, cur: dict, ledger: dict, apply: bool) 
                                                                  "check": job["check"], "infra": job["infra"]}
             save_ledger(fdir, fresh)
         print(f"re-ran {line}")
-    return 0
+    return 1 if failed else 0
 
 
 def ci_nightly(repo: str, cur: dict, file: bool) -> int:
@@ -1768,6 +1861,7 @@ def ci_nightly(repo: str, cur: dict, file: bool) -> int:
     if not records:
         print("no nightly is red two nights in a row")
         return 0
+    failed = 0
     for record in records:
         title = ci.nightly_title(record["workflow"])
         failures = sorted({sig for f in cur.get("ci_failures", []) if f["source"] == "master" and f["run"] == record["latest"]["id"]
@@ -1784,7 +1878,8 @@ def ci_nightly(repo: str, cur: dict, file: bool) -> int:
         result = ws.run(["gh", "issue", "create", "--repo", repo, "--title", title, "--label", ci.NIGHTLY_LABEL,
                          "--body-file", str(body)], check=False)
         print(f"  {result.stdout.strip() or result.stderr.strip()}")
-    return 0
+        failed += result.returncode != 0
+    return 1 if failed else 0
 
 
 FINDINGS_QUERY = (
@@ -1874,8 +1969,19 @@ def cmd_coderabbit(args, base: str, repo: str) -> int:
     if args.days is not None:
         print("refused: --days applies to `coderabbit findings` only", file=sys.stderr)
         return 1
-    _, _, cur = current_view(base, repo, args.max_age)
-    plan = coderabbit_report(cur, local_now())
+    if args.action == "posted":
+        if not args.pr:
+            print("refused: `coderabbit posted <PR>`", file=sys.stderr)
+            return 1
+        fdir = fleet_dir(base)
+        with ledger_lock(fdir):
+            ledger = load_ledger(fdir)
+            ledger.setdefault("coderabbit_posts", {})[str(args.pr)] = local_now().isoformat()
+            save_ledger(fdir, ledger)
+        print(f"recorded an `@coderabbitai review` on #{args.pr}: the next slot is {ci.CODERABBIT_SLOT_MINUTES} min on")
+        return 0
+    _, ledger, cur = current_view(base, repo, args.max_age)
+    plan = coderabbit_report(cur, local_now(), ledger.get("coderabbit_posts"))
     if args.json:
         print(json.dumps(plan, indent=2))
     else:
@@ -1931,7 +2037,7 @@ def claim_options(args, now: datetime) -> dict:
         raise ValueError("--estimate must not exceed --minutes/--max")
     if args.not_before:
         kw["not_before_at"] = next_clock_time(args.not_before, now)
-    if args.pid:
+    if args.pid is not None:
         start = process_start(args.pid)
         if start is None:
             raise ValueError(f"--pid {args.pid}: no such process runs")
@@ -2054,8 +2160,10 @@ def main() -> int:
     csub.choices["nightly"].add_argument("--file", action="store_true", help="file a scored issue per red nightly not yet filed")
     csub.add_parser("history", help="refresh the job-duration medians now")
     p = sub.add_parser("coderabbit", help="the review reset and one @coderabbitai review slot per waiting green PR")
-    p.add_argument("action", nargs="?", choices=("slots", "findings"), default="slots",
-                   help="findings: resolved CodeRabbit findings of recently merged PRs, and what recurs")
+    p.add_argument("action", nargs="?", choices=("slots", "findings", "posted"), default="slots",
+                   help="findings: resolved CodeRabbit findings of recently merged PRs, and what recurs; "
+                        "posted <PR>: record an `@coderabbitai review` just posted")
+    p.add_argument("pr", nargs="?", type=int)
     p.add_argument("--days", type=int, help="findings only: the window of merged PRs (default 7)")
     p.add_argument("--json", action="store_true")
     p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")

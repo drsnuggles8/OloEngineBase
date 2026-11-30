@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { FleetPr, FleetSnapshot } from '../types'
-import { becameHolder, currentShape, describeHolder, gpuLine, parseFleetStatus, statusLine, summaryMarkdown, transitions } from '../hooks/fleet'
+import { becameHolder, currentShape, describeHolder, gpuLine, parseFleetStatus, slugOf, statusLine, summaryMarkdown, transitions } from '../hooks/fleet'
 import { FLEET_STATUS } from './fleet-status.fixture'
 
 // The fixture was recorded at 12:50:13 local (+01:00): the holder claimed 10 min at 12:50.
@@ -90,6 +90,18 @@ test('#1890 item 4: the holder sees GPU: YOURS, and a promotion is detected once
   expect(becameHolder({ holder: null, next: [] }, snap.gpu, 'someone-else')).toBe(false)
   // A fresh session has no previous snapshot: a long-standing holder gets no stale toast.
   expect(becameHolder(undefined, snap.gpu, 'fleet-gpu-window-session-state-1884')).toBe(false)
+})
+
+test("the worktree's slug follows fleet.py's slug_of, directory fallback included", () => {
+  expect(slugOf('feature/pso', 'C:/repos/OloEngine-pso')).toBe('pso')
+  expect(slugOf('fix/pso', 'C:/repos/OloEngine-pso')).toBe('OloEngine-pso')
+  expect(slugOf('HEAD', 'C:\\repos\\OloEngine-1839-before')).toBe('OloEngine-1839-before')
+  expect(slugOf(null, null)).toBeNull()
+  // A holder on a non-feature branch still reads YOURS when the caller passes its slug.
+  const json = variant(raw => {
+    raw.snapshot.gpu.holder = { slug: 'OloEngine-pso', kind: 'correctness', minutes: 10, since: '2026-11-29T12:50:00+01:00' }
+  })
+  expect(statusLine(parseFleetStatus(json, NOW), 'fix/pso', NOW, 'OloEngine-pso')).toContain('GPU: YOURS (correctness')
 })
 
 test('a shareable co-holder sees GPU: YOURS too, and /fleet lists the sharer', () => {

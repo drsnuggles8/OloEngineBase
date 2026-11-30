@@ -251,6 +251,19 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
         raise ValueError("estimate must be positive and at most the max minutes")
     if shareable and kind != "correctness":
         raise ValueError("only a correctness claim can be shareable")
+    renewing = next((key for key in ("holder", "co_holder") if (gpu.get(key) or {}).get("slug") == slug), None)
+    if renewing:
+        # A holder's renewal changes its claim NOW: a --not-before cannot defer it, and it must not
+        # break a share (the other holder stays on the box).
+        if not_before_at and not_before_at > now:
+            return GPU_REFUSED, (f"refused: {slug} holds the GPU, and a renewal takes effect now; drop --not-before "
+                                 f"(or release, then claim with --not-before)")
+        other = gpu.get("co_holder" if renewing == "holder" else "holder")
+        if other and not can_share(other, {"kind": kind, "shareable": shareable}):
+            return GPU_REFUSED, (f"refused: {slug} shares the GPU with {other['slug']}; a renewal as {kind}"
+                                 f"{'' if shareable else ' without --shareable'} would end the share. Renew as a shareable "
+                                 "correctness claim, or release and claim again once the box is yours alone")
+        not_before_at = None
     if kind == "timing":
         if minutes > NIGHT_MINUTES:
             return GPU_REFUSED, f"refused: a {minutes}-min timing run is longer than the whole 23:00-08:00 night"

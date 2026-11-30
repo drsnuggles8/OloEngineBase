@@ -199,4 +199,4 @@ repos:
       entry: python -m unittest discover -s .claude/scripts -p "test_fleet*.py"
       language: system
       pass_filenames: false
-      files: '^(\.claude/scripts/((test_fleet\w*|fleet\w*|worktree_status)\.py|testdata/.*\.json)|\.claude/skills/start-work/SKILL\.md)$'
+      files: '^(\.claude/scripts/((test_fleet\w*|fleet\w*|worktree_status)\.py|testdata/.*\.(json|txt))|\.claude/skills/start-work/SKILL\.md)$'

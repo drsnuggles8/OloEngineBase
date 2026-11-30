@@ -135,7 +135,8 @@ Behaviour worth knowing:
   OloEditor, OloRuntime, OloServer and OloEngine-Tests links a single extra permit, so a
   `--target OloEditor OloEngine-Tests` build links them one after the other: on 2026-11-30 the two
   ran together (16.5 + 11.8 GiB) and the memory reaper killed other worktrees' builds three times.
-  Building one big target per lock call is still the cheaper habit.
+  It fails open like the other permits (a 30-min wait, an unavailable mutex), so building one big
+  target per lock call is still the cheaper habit.
 - Tests run the lock against a temporary directory: `-LockDir <dir>` (slots, queue, metrics) and
   `-LedgerPath <file>`; `scripts/test_build_lock.py` shows how.
 
