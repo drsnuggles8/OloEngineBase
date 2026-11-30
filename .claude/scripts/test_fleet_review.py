@@ -387,6 +387,56 @@ class CodeRabbitFollowUpTest(unittest.TestCase):
             self.assertIn(GROOM, fleet.load_ledger(fdir)["holds"])
 
 
+class CodeRabbitRound2Test(unittest.TestCase):
+    """CodeRabbit's second review of #1900 (860983ffd)."""
+
+    FULL = "46c67165-fd78-4a91-8f55-e644f59294ad"
+
+    def two_status_calls(self, launch: dict) -> dict:
+        """status sees the session, records its full id; the next status reads the ledger again."""
+        ledger = {"launches": {GROOM: dict(launch)}}
+        cur = {"worktrees": {GROOM: {"session": {"kind": "background", "uuid": self.FULL}}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            fleet.save(fdir / "ledger.json", ledger)
+            fleet.record_session_ids(fdir, fleet.session_id_updates(cur, ledger))
+            return fleet.load_ledger(fdir)["launches"][GROOM]
+
+    def test_the_same_sessions_full_id_keeps_its_model(self):
+        after = self.two_status_calls({"session_id": "46c67165", "model": "claude-fable-5-2", "effort": "high"})
+        self.assertEqual((after["session_uuid"], after["model"], after["effort"]), (self.FULL, "claude-fable-5-2", "high"))
+        self.assertTrue(fleet.launch_matches(after, {"uuid": self.FULL}))
+        cur = {"worktrees": {GROOM: {"kind": "feature", "session": {"status": "busy"}, "model": after["model"]}}}
+        self.assertEqual(fleet.capacity(cur)["load"], 3.0, "still a Fable worker, weight 3")
+
+    def test_a_different_session_drops_the_old_model(self):
+        after = self.two_status_calls({"session_id": "abad362d", "model": "claude-fable-5-2", "effort": "high"})
+        self.assertEqual(after["session_uuid"], self.FULL)
+        self.assertNotIn("model", after)
+        self.assertIn("adopted_at", after)
+
+    def test_pause_adopting_a_different_session_drops_the_old_model(self):
+        launch = {"session_id": "abad362d", "model": "claude-fable-5-2", "effort": "high"}
+        fleet.record_session(launch, self.FULL)
+        self.assertNotIn("model", launch)
+        same = {"session_id": "46c67165", "model": "claude-opus-5-5", "effort": "high"}
+        fleet.record_session(same, self.FULL)
+        self.assertEqual(same["model"], "claude-opus-5-5")
+
+    def test_a_malformed_edit_time_with_a_recorded_post_waits_not_crashes(self):
+        states = {"1": {"state": "limited", "reset": None, "updated_at": "garbage"}}
+        prs = {"1": {"checks": {"success": ["a"], "pending": [], "failed": [], "other": []}}}
+        plan = ci.slot_plan(prs, states, ci.repo_reset(states), datetime(2026, 11, 30, 9, tzinfo=timezone.utc),
+                            {"1": "2026-11-30T08:00:00+00:00"})
+        self.assertEqual((plan["awaiting"], plan["slots"]), (["1"], []))
+
+    def test_finish_is_written_in_the_local_zone(self):
+        rollup = [{"__typename": "CheckRun", "name": "build", "workflowName": "Windows", "status": "IN_PROGRESS",
+                   "startedAt": "2026-11-30T08:00:00Z"}]
+        report = ci.pr_ci(rollup, {"Windows / build": 73.6}, datetime(2026, 11, 30, 9, 30, tzinfo=LOCAL))
+        self.assertEqual(report["finish"], "2026-11-30T10:13:36+01:00", "08:00Z + 73.6 min, shown as the local 10:13")
+
+
 class ThirdReviewTest(unittest.TestCase):
     """The review of the CodeRabbit-fix commit."""
 

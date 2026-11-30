@@ -90,7 +90,9 @@ def pr_ci(rollup: list[dict], med: dict[str, float], now: datetime) -> dict:
             finish = end if finish is None or end > finish else finish
     running.sort(key=lambda r: -r["elapsed"])
     cost = running[0] if running else None
-    return {"running": running, "queued": len(queued), "finish": finish.isoformat() if finish else None,
+    # One offset for every estimate: a start from GitHub is UTC, `now` is local; consumers (the mod's
+    # clockTime) read the written hour, so write it in `now`'s zone.
+    return {"running": running, "queued": len(queued), "finish": finish.astimezone(now.tzinfo).isoformat() if finish else None,
             "unknown": sorted(unknown), "push_cost": cost["elapsed"] if cost else 0,
             "push_cost_check": cost["check"] if cost else None}
 
@@ -401,7 +403,11 @@ def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None,
         if state.get("state") != "limited":
             continue
         posted = posts.get(num)
-        if posted and (not state.get("updated_at") or parse_ts(state["updated_at"]) < datetime.fromisoformat(posted)):
+        try:
+            edited = parse_ts(state.get("updated_at"))
+        except (TypeError, ValueError):
+            edited = None  # unparseable is missing: the PR waits for CodeRabbit, it does not crash the plan
+        if posted and (not edited or edited < datetime.fromisoformat(posted)):
             awaiting.append(num)  # triggered after its last limited edit: CodeRabbit has not answered yet
             continue
         if not ci_green(pr.get("checks") or {}):

@@ -266,6 +266,18 @@ def capacity(cur: dict) -> dict:
     return out
 
 
+def record_session(launch: dict, uuid: str) -> None:
+    """Point a launch record at the session `uuid`. The same session (the launch's own full id, or
+    its short id as the prefix: launch only saw the short one) keeps its model and effort; a
+    different session drops them, because they described the session launch started."""
+    same = launch_matches(launch, {"uuid": uuid}) and bool(launch.get("session_uuid") or launch.get("session_id"))
+    if not same:
+        launch.pop("model", None)
+        launch.pop("effort", None)
+        launch["adopted_at"] = now_iso()
+    launch.update(session_uuid=uuid, session_id=uuid[:8])
+
+
 def launch_matches(launch: dict, session: dict | None) -> bool:
     """The ledger's launch describes this live session: its full id, or its short id as a prefix.
     Another session in the same worktree (a worker started by hand) gets no borrowed model: its
@@ -1337,11 +1349,7 @@ def record_session_ids(fdir: Path, updates: dict[str, tuple[dict, str]]) -> None
             launch = ledger.get("launches", {}).get(slug)
             if launch is None or launch != expected:
                 continue
-            launch.update(session_uuid=uuid, session_id=uuid[:8], adopted_at=now_iso())
-            # The launch's model and effort described the session it started, not this one: drop them,
-            # so CAPACITY counts it as unknown (and names it) instead of borrowing them every tick.
-            launch.pop("model", None)
-            launch.pop("effort", None)
+            record_session(launch, uuid)  # keeps model/effort only for the session launch started
             changed = True
         if changed:
             save_ledger(fdir, ledger)
@@ -1564,7 +1572,7 @@ def cmd_pause(args, base: str, repo: str) -> int:
                            "last_commit": git_last_commit(tree.path), "handoff": handoff},
             }
             if uuid:
-                ledger.setdefault("launches", {}).setdefault(slug, {})["session_uuid"] = uuid
+                record_session(ledger.setdefault("launches", {}).setdefault(slug, {}), uuid)
             save_ledger(fdir, ledger)
         result = subprocess.run([claude_exe(), "stop", session.get("id") or uuid], capture_output=True, text=True,
                                 encoding="utf-8", errors="replace")
