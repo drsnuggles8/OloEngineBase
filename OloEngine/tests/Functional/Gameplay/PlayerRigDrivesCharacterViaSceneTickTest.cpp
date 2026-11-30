@@ -265,6 +265,36 @@ TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AParentedPlayerFacesItsLookAndI
         << "the parented body does not face its move direction (world -Z)";
 }
 
+TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AParentedPlayerMovingRelativeToItsBodyKeepsItsHeading)
+{
+    // Body-relative movement walks along the body's drawn forward, and the
+    // move-facing turn aims at that same world direction, so holding forward
+    // changes nothing about the heading. Reading the LOCAL yaw as the movement
+    // yaw under a turned parent made each tick's target 90 degrees off the
+    // last, and the body kept turning.
+    Entity carrier = GetScene().CreateEntity("Carrier");
+    carrier.GetComponent<TransformComponent>().SetRotation(PlayerRigSystem::YawRotation(90.0f));
+    m_Player.SetParent(carrier);
+    const auto drawnForward = [this]()
+    { return glm::normalize(-glm::vec3(GetScene().ComputeWorldTransform(m_Player)[2])); };
+
+    Rig().m_YawBodyWithLook = false;
+    Rig().m_MoveRelativeToLook = false;
+    Rig().m_FaceMoveDirection = true;
+    Rig().m_TurnRateDeg = 720.0f;
+    Rig().m_MoveInput = { 0.0f, 1.0f };
+    TickFor(0.1f, kFixedDt);
+    const glm::vec3 heading = drawnForward();
+    const glm::vec3 start = GetScene().ComputeWorldTRS(m_Player).Position;
+    TickFor(1.0f, kFixedDt);
+    EXPECT_GT(glm::dot(drawnForward(), heading), 0.999f) << "holding forward turned the parented body";
+    glm::vec3 travelled = GetScene().ComputeWorldTRS(m_Player).Position - start;
+    travelled.y = 0.0f;
+    ASSERT_GT(glm::length(travelled), 1.0f) << "the player did not walk";
+    EXPECT_GT(glm::dot(glm::normalize(travelled), glm::normalize(glm::vec3(heading.x, 0.0f, heading.z))), 0.99f)
+        << "body-relative forward did not walk along the drawn forward";
+}
+
 TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AMirroredPlayerStillFacesTheLook)
 {
     // Issue #1831: the controller simulates in world space and a mirrored root

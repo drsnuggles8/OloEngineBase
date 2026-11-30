@@ -377,8 +377,18 @@ namespace OloEngine
             rig.m_LookInput = glm::vec2(0.0f);
 
             const f32 magnitude = MoveMagnitude(rig.m_MoveInput);
-            const f32 bodyYaw = rig.m_MoveRelativeToLook ? rig.m_YawDeg
-                                                         : YawDegreesFromRotation(transform.GetRotation());
+            // Both are WORLD yaws: the look yaw is one, and the body's is that of
+            // its drawn forward, not its local rotation (under a turned parent
+            // the two differ, and the move-facing branch below turns the body
+            // toward a world direction, so a local yaw here kept it turning).
+            f32 bodyYaw = rig.m_YawDeg;
+            if (!rig.m_MoveRelativeToLook)
+            {
+                const glm::vec3 drawnForward = -glm::vec3(scene->ComputeWorldTransform(entity)[2]);
+                bodyYaw = glm::dot(drawnForward, drawnForward) > kDegenerateLengthSq
+                              ? glm::degrees(std::atan2(-drawnForward.x, -drawnForward.z))
+                              : YawDegreesFromRotation(transform.GetRotation());
+            }
             const glm::vec3 wishDir = WishDirection(rig.m_MoveInput, bodyYaw);
 
             const f32 sprint = rig.m_SprintInput ? std::max(1.0f, rig.m_SprintMultiplier) : 1.0f;
