@@ -511,7 +511,9 @@ TEST(GroomAmbientDepth, APointTheSkinStopsEveryWayIsCookedWithoutTheBody)
     std::string reason;
     ASSERT_TRUE(builder.AddGroup("lining", group, reason)) << reason;
     std::array<glm::vec3, 4> points{};
-    const std::array<f32, 4> widths{ 1.0e-3f, 1.0e-3f, 1.0e-3f, 1.0e-3f };
+    // Fine hair: the lining is to be a coat that hardly shadows, so a black
+    // point can only be the skin's doing.
+    const std::array<f32, 4> widths{ 2.0e-4f, 2.0e-4f, 2.0e-4f, 2.0e-4f };
     const f32 golden = glm::pi<f32>() * (3.0f - std::sqrt(5.0f));
     for (u32 i = 0; i < kStrands; ++i)
     {
