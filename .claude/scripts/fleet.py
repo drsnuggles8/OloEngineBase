@@ -46,7 +46,7 @@ Subcommands:
   ci [show|history|rerun-infra [--apply]|nightly [--file]]
                                      CI per PR, failures across PRs, red master and nightlies
   coderabbit [slots|findings|posted <PR>]
-                                     the review reset and one review slot per waiting green PR;
+                                     the review reset and one review slot per limited PR, closest to merge first;
              [--json]                findings [--days N]: the weekly learning loop over resolved
                                      findings; exit 3 (INCOMPLETE on stderr) = a partial count
   goal                               print the kickoff /goal (single source: start-work SKILL.md)
@@ -2043,7 +2043,7 @@ def area_function(base: str) -> tuple[object, str | None]:
 
 
 def cmd_coderabbit(args, base: str, repo: str) -> int:
-    """#1892 E and #1891 item 16: the repository-wide reset and one slot per waiting green PR;
+    """#1892 E and #1891 item 16: the repository-wide reset and one slot per limited PR;
     `findings`: the weekly count of resolved findings and what recurs on 3+ PRs."""
     if args.action == "findings":
         days = 7 if args.days is None else args.days
@@ -2261,7 +2261,7 @@ def main() -> int:
     csub.choices["rerun-infra"].add_argument("--apply", action="store_true", help="re-run each infrastructure failure once")
     csub.choices["nightly"].add_argument("--file", action="store_true", help="file a scored issue per red nightly not yet filed")
     csub.add_parser("history", help="refresh the job-duration medians now")
-    p = sub.add_parser("coderabbit", help="the review reset and one @coderabbitai review slot per waiting green PR")
+    p = sub.add_parser("coderabbit", help="the review reset and one @coderabbitai review slot per limited PR, closest to merge first")
     p.add_argument("action", nargs="?", choices=("slots", "findings", "posted"), default="slots",
                    help="findings: resolved CodeRabbit findings of recently merged PRs, and what recurs; "
                         "posted <PR>: record an `@coderabbitai review` just posted")

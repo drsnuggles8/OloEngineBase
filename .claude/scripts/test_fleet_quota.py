@@ -157,19 +157,32 @@ class QuotaModelTest(unittest.TestCase):
                          at("16:27:24"), "a trigger the refusal answered does not push the slot")
 
     def test_a_skipped_check_does_not_rank_a_pr_behind(self):
-        self.assertEqual(ci.slot_blockers(["not SUCCESS: CodeRabbit=NEUTRAL, Steam=SKIPPED", "1 unresolved thread(s)"]), [])
-        self.assertEqual(ci.slot_blockers(["not SUCCESS: test (Linux, Debug)=SKIPPED", "failed: lint"]), ["failed: lint"],
-                         "the joined message is never split: ci_green decided the checks")
         green = {"checks": {"success": ["a"], "pending": [], "failed": [], "other": ["Steam=SKIPPED"]}}
         limited = {"state": "limited", "reset": "2026-11-30T09:00:00+00:00", "updated_at": "2026-11-30T08:40:00Z"}
-        prs = {"10": {**green, "gate_missing": ["failed: lint"]},
+        prs = {"10": {**green, "mergeable": "BLOCKED", "gate_missing": ["mergeable=BLOCKED"]},
                "11": {**green, "gate_missing": ["not SUCCESS: test (Linux, Debug)=SKIPPED"],
                       "checks": {**green["checks"], "other": ["test (Linux, Debug)=SKIPPED"]}},
                "12": {**green, "gate_missing": ["not SUCCESS: test (Linux, Debug)=STALE"],
                       "checks": {**green["checks"], "other": ["test (Linux, Debug)=STALE"]}}}
         plan = ci.slot_plan(prs, {"10": limited, "11": limited, "12": limited}, ci.repo_reset({"10": limited}), at("08:50:00"))
         self.assertEqual([s["pr"] for s in plan["slots"]], ["11", "10", "12"],
-                         "a comma-named SKIPPED check ranks first; a STALE one is not green, so last")
+                         "a comma-named SKIPPED check is green and ranks first; a STALE one is not green, so last")
+
+    def test_only_a_head_about_to_change_is_held(self):
+        def pr(failed=(), rollup=None, mergeable="MERGEABLE"):
+            entry = {"checks": {"success": ["a"], "pending": [], "failed": list(failed), "other": []}, "mergeable": mergeable}
+            return {**entry, "rollup": rollup} if rollup is not None else entry
+        prs = {"20": pr(failed=["Linux / build"], rollup=[{"name": "Linux / build", "conclusion": "FAILURE"}]),
+               "21": pr(failed=["Linux / build"], rollup=[{"name": "Linux / build", "conclusion": "TIMED_OUT"}]),
+               "22": pr(failed=["Windows / test"], rollup=[{"name": "Windows / test", "conclusion": "CANCELLED"}]),
+               "23": pr(failed=["CodeRabbit"], rollup=[{"name": "CodeRabbit", "conclusion": "FAILURE"}]),
+               "24": pr(mergeable="CONFLICTING"),
+               "25": pr()}
+        limited = {"state": "limited", "reset": "2026-11-30T09:00:00+00:00", "updated_at": "2026-11-30T08:40:00Z"}
+        plan = ci.slot_plan(prs, {n: limited for n in prs}, ci.repo_reset({"20": limited}), at("08:50:00"))
+        self.assertEqual(plan["ci_failed"], ["20 (failed: Linux / build)", "24 (merge conflict)"])
+        self.assertEqual([s["pr"] for s in plan["slots"]], ["23", "25", "21", "22"],
+                         "a re-run (TIMED_OUT, CANCELLED) keeps the head: last, not held; CodeRabbit's own check never holds")
 
     def test_malformed_history_records_are_dropped_not_fatal(self):
         bad = {"reviews": [{"pr": "1", "at": ""}, {"pr": "2", "at": "0001-01-01T00:00:00Z"}, {"pr": "3", "at": "soon"}, "x"],

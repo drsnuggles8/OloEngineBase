@@ -390,7 +390,8 @@ def ci_green(checks: dict) -> bool:
     has read (#1907)."""
     other = [c for c in checks.get("other", []) if not c.lower().startswith("coderabbit")
              and c.rsplit("=", 1)[-1].upper() not in DONE_CONCLUSIONS]
-    return not checks.get("pending") and not checks.get("failed") and not other and bool(checks.get("success"))
+    failed = [c for c in checks.get("failed", []) if not c.lower().startswith("coderabbit")]  # its own check, either list
+    return not checks.get("pending") and not failed and not other and bool(checks.get("success"))
 
 
 # --- E: the quota model from the review history (#1907) ------------------------------------
@@ -509,20 +510,30 @@ def first_slot(now: datetime, reset: dict | None, model: dict, posts: dict[str, 
     return start
 
 
-def slot_blockers(gate_missing: list[str]) -> list[str]:
-    """The machine gate's missing items that rank a PR behind others for a slot. Not CodeRabbit's
-    threads (the review is what it waits for), and not the `not SUCCESS:` item: slot_rank reads
-    the checks from the structured `checks` instead. The joined message is never split, because a
-    check name may hold a comma (`test (Linux, Debug)`)."""
-    return [item for item in gate_missing or [] if not item.startswith("not SUCCESS: ")
-            and "coderabbit" not in item.lower() and "thread" not in item.lower()]
+FIX_CONCLUSIONS = ("FAILURE", "ERROR")  # a check that needs a code fix; CANCELLED or TIMED_OUT re-run on the same head
+
+
+def head_will_change(pr: dict) -> str | None:
+    """Why this head will change before a review of it is worth anything: a merge conflict (the
+    merge push), or a check that needs a code fix. Not CodeRabbit's own check, and not CANCELLED
+    or TIMED_OUT, which re-run on the same head (slot_rank puts those last). The conclusion comes
+    from the rollup when the snapshot carries it; without one, every failed name counts."""
+    if pr.get("mergeable") == "CONFLICTING":
+        return "merge conflict"
+    failed = {n for n in (pr.get("checks") or {}).get("failed", []) if not n.lower().startswith("coderabbit")}
+    if pr.get("rollup") is not None:
+        failed = {i.get("name") for i in pr["rollup"]
+                  if i.get("name") in failed and (i.get("conclusion") or "").upper() in FIX_CONCLUSIONS}
+    return f"failed: {', '.join(sorted(failed))}" if failed else None
 
 
 def slot_rank(num: str, pr: dict) -> tuple:
-    """Closest to merge first: green CI (SKIPPED counts as done), then the fewest other gate
-    items missing, then the fewest checks still running, then the oldest PR."""
+    """Closest to merge first, from structured data only (the gate's joined messages are never
+    split: a check name may hold a comma): green CI (SKIPPED counts as done; a CANCELLED or
+    TIMED_OUT check is not), then MERGEABLE (not UNKNOWN or BLOCKED), then the fewest checks still
+    running, then the oldest PR. Threads do not count: the review is what they wait for."""
     checks = pr.get("checks") or {}
-    return (0 if ci_green(checks) else 1, len(slot_blockers(pr.get("gate_missing", []))),
+    return (0 if ci_green(checks) else 1, 0 if pr.get("mergeable", "MERGEABLE") == "MERGEABLE" else 1,
             len(checks.get("pending", [])), int(num))
 
 
@@ -530,8 +541,8 @@ def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None,
               posts: dict[str, str] | None = None, model: dict | None = None) -> dict:
     """One `@coderabbitai review` per limited PR, the model's gap apart from first_slot, closest to
     merge first (slot_rank). Every review of the hour is used: running CI does not hold a slot back
-    (the owner's rule, 2026-11-30), only a failed check does, because a fix push will change the
-    head and a review of it is wasted. Over 100 files: CodeRabbit skips it, so no slot, a flag."""
+    (the owner's rule, 2026-11-30), only head_will_change does: a review of a head about to change
+    is wasted. Over 100 files: CodeRabbit skips it, so no slot, a flag."""
     posts = posts or {}
     model = model or quota_model({})
     gap = timedelta(minutes=model["gap"])
@@ -556,8 +567,8 @@ def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None,
         if posted and (not edited or edited < datetime.fromisoformat(posted)):
             awaiting.append(num)  # triggered after its last limited edit: CodeRabbit has not answered yet
             continue
-        if (pr.get("checks") or {}).get("failed"):
-            ci_failed.append(num)  # its fix push will change the head: no review of this one
+        if why := head_will_change(pr):
+            ci_failed.append(f"{num} ({why})")  # its next push changes the head: no review of this one
             continue
         ready.append((slot_rank(num, pr), num))
     order = [num for _, num in sorted(ready)]
@@ -613,7 +624,7 @@ def coderabbit_lines(plan: dict, now: datetime, local_tz) -> list[str]:
     for s in plan["slots"]:
         lines.append(f"slot #{s['pr']}: `@coderabbitai review` at ~{clock(s['at'], local_tz)}")
     if plan["ci_failed"]:
-        lines.append("limited, a check failed (a fix push will change the head): " + ", ".join(f"#{n}" for n in plan["ci_failed"]))
+        lines.append("limited, its head will change first: " + ", ".join(f"#{n}" for n in plan["ci_failed"]))
     if plan.get("awaiting"):
         lines.append("triggered, waiting for CodeRabbit's answer: " + ", ".join(f"#{n}" for n in plan["awaiting"]))
     return lines + plan["flags"]
@@ -623,7 +634,7 @@ def coderabbit_due_rows(plan: dict, now: datetime) -> list[str]:
     rows = []
     for s in plan["slots"]:
         if datetime.fromisoformat(s["at"]) <= now:
-            rows.append(f"coderabbit-due #{s['pr']}: its slot came (review limited, no failed check); post one `@coderabbitai review`, "
+            rows.append(f"coderabbit-due #{s['pr']}: its slot came (review limited, head not about to change); post one `@coderabbitai review`, "
                         f"then `fleet.py coderabbit posted {s['pr']}`, and message the worker; the next slot is "
                         f"{post_gap(plan.get('model') or quota_model({}))} min after the trigger")
             break  # one trigger per tick: the next slot is a gap on

@@ -180,7 +180,7 @@ class CodeRabbitTest(unittest.TestCase):
 
     def test_slots_45_min_apart_closest_to_merge_first_failed_heads_wait(self):
         limited = {"state": "limited", "reset": "2026-11-30T09:00:00+00:00", "updated_at": "2026-11-30T08:40:00Z"}
-        prs = {"10": {"checks": self.checks(), "gate_missing": ["1 unresolved thread(s)", "failed: lint"]},
+        prs = {"10": {"checks": self.checks(), "mergeable": "BLOCKED", "gate_missing": ["mergeable=BLOCKED", "1 unresolved thread(s)"]},
                "11": {"checks": self.checks(other=["CodeRabbit=NEUTRAL"]), "gate_missing": ["not SUCCESS: CodeRabbit=NEUTRAL"]},
                "12": {"checks": self.checks(pending=["build"])},
                "15": {"checks": self.checks(failed=["build"])},
@@ -192,7 +192,7 @@ class CodeRabbitTest(unittest.TestCase):
         self.assertEqual([(s["pr"], s["at"]) for s in plan["slots"]],
                          [("11", "2026-11-30T09:00:00+00:00"), ("10", "2026-11-30T09:45:00+00:00"),
                           ("12", "2026-11-30T10:30:00+00:00")], "running CI ranks last but uses its slot")
-        self.assertEqual(plan["ci_failed"], ["15"], "a failed check means a fix push: no review of this head")
+        self.assertEqual(plan["ci_failed"], ["15 (failed: build)"], "a failed check means a fix push: no review of this head")
         self.assertTrue(plan["flags"][0].startswith("coderabbit-too-many-files #13: 156 changed files"))
         self.assertEqual(ci.coderabbit_due_rows(plan, datetime(2026, 11, 30, 8, 59, tzinfo=UTC)), plan["flags"])
         due = ci.coderabbit_due_rows(plan, datetime(2026, 11, 30, 9, 50, tzinfo=UTC))
