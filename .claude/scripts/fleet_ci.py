@@ -24,6 +24,7 @@ CODERABBIT_SLOT_MINUTES = 45  # the fallback gap while the review history has to
 CODERABBIT_FIT_MIN_PAIRS = 2  # refusals with a review before them that a fitted gap needs
 CODERABBIT_FIT_LOOKBACK = timedelta(minutes=120)  # a review this long before a refusal still explains it
 CODERABBIT_HISTORY_AGE = timedelta(hours=48)  # how long coderabbit_history.json keeps a review or a refusal
+CODERABBIT_MAX_GAP = 60  # min: a longer `reset - review` is not that review's window (see quota_model)
 CODERABBIT_FILE_LIMIT = 100
 CODERABBIT_LOGINS = ("coderabbitai[bot]", "coderabbitai")
 
@@ -451,19 +452,26 @@ def quota_model(history: dict) -> dict:
     review per hour counted from when a review starts, which the API does not show). Reviews per
     rolling 60 min are printed as evidence, not planned from: #1900's reviews ended at 12:32Z and
     13:25Z, 52 min apart, and still started an hour apart (the refusal between them named 13:19Z).
-    Fewer than CODERABBIT_FIT_MIN_PAIRS refusals with a review before them: the fallback gap."""
+    Fewer than CODERABBIT_FIT_MIN_PAIRS refusals with a review before them: the fallback gap.
+
+    A pair over CODERABBIT_MAX_GAP is set aside and printed, not fitted: an hour counted from a
+    review's start ends less than an hour after it ended, so a longer gap means the reset is not
+    that review's. The likely cause is CodeRabbit editing a still-limited main comment again
+    (#1900's was edited at 13:46Z with no review), which moves `updated_at` and the reset with it.
+    The plan never goes before the newest named reset either way."""
     reviews = sorted((parse_ts(r["at"]), r["pr"]) for r in history.get("reviews", []))
-    pairs = []
+    pairs, outliers = [], []
     for r in history.get("refusals", []):
         at, reset = parse_ts(r["at"]), datetime.fromisoformat(r["reset"])
         before = [(t, pr) for t, pr in reviews if t <= at and at - t <= CODERABBIT_FIT_LOOKBACK]
         if before and reset > before[-1][0]:
             t, pr = before[-1]
-            pairs.append({"refusal_pr": r["pr"], "refused_at": r["at"], "reset": r["reset"], "review_pr": pr,
-                          "review_at": t.isoformat(), "gap": round(minutes(reset - t), 1)})
+            pair = {"refusal_pr": r["pr"], "refused_at": r["at"], "reset": r["reset"], "review_pr": pr,
+                    "review_at": t.isoformat(), "gap": round(minutes(reset - t), 1)}
+            (outliers if pair["gap"] > CODERABBIT_MAX_GAP else pairs).append(pair)
     fitted = len(pairs) >= CODERABBIT_FIT_MIN_PAIRS
     gap = max(math.ceil(p["gap"]) for p in pairs) if fitted else CODERABBIT_SLOT_MINUTES
-    return {"gap": gap, "fitted": fitted, "pairs": pairs,
+    return {"gap": gap, "fitted": fitted, "pairs": pairs, "outliers": outliers,
             "rolling60": max_in_window([t for t, _ in reviews], timedelta(minutes=60)),
             "last_reviews": [{"pr": pr, "at": t.isoformat()} for t, pr in reviews[-3:]]}
 
@@ -532,6 +540,9 @@ def model_line(model: dict, local_tz) -> str:
     else:
         head = (f"model: the {model['gap']} min fallback ({len(model['pairs'])} refusal(s) with a review before them; "
                 f"{CODERABBIT_FIT_MIN_PAIRS} fit one)")
+    if model.get("outliers"):
+        head += "; set aside (over %d min, not that review's window): " % CODERABBIT_MAX_GAP + ", ".join(
+            f"#{p['refusal_pr']}'s refusal {p['gap']:g} after #{p['review_pr']}" for p in model["outliers"])
     last = ", ".join(f"#{r['pr']} {clock(r['at'], local_tz)}" for r in model.get("last_reviews", []))
     return (f"{head}; observed: at most {model.get('rolling60', 0)} review(s) ending in any rolling 60 min; "
             + (f"last reviews {last}" if last else "no review recorded"))

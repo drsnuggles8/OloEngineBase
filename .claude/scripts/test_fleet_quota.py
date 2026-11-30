@@ -135,6 +135,15 @@ class QuotaModelTest(unittest.TestCase):
         self.assertGreaterEqual(first, at("15:22:45"))
         self.assertEqual(datetime.fromisoformat(plan["slots"][1]["at"]) - first, timedelta(minutes=56))
 
+    def test_a_re_edited_limited_comment_is_set_aside_not_fitted(self):
+        now = at("17:00:00")
+        drifted = {"pr": "1904", "at": "2026-11-30T15:50:00+00:00", "reset": "2026-11-30T16:45:00+00:00"}  # 68 min after 15:37
+        history = ci.merge_history(recorded_history(at("16:00:00")), {}, [drifted], now)
+        model = ci.quota_model(history)
+        self.assertEqual(model["gap"], 56, "one drifted pair does not inflate the gap")
+        self.assertEqual([(p["refusal_pr"], p["review_pr"], p["gap"]) for p in model["outliers"]], [("1904", "1906", 68.0)])
+        self.assertIn("set aside (over 60 min, not that review's window)", ci.model_line(model, LOCAL))
+
     def test_thin_history_falls_back_to_45(self):
         history = ci.merge_history({}, {"1893": ["2026-11-30T14:34:07Z"]}, [ci.refusal("1893", state(1893))], at("15:00:00"))
         model = ci.quota_model(history)
