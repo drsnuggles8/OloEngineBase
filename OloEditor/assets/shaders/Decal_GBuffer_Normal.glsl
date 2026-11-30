@@ -138,8 +138,10 @@ void main()
     mat3 decalToWorld = inverse(mat3(u_InverseDecalTransform));
     // Unit axes: the decal's size scales these columns, and the edge-on test
     // below must not depend on it.
+    // V is made perpendicular to U: a decal under a sheared parent has skewed
+    // axes, and the edge-on rule below needs U and V perpendicular.
     vec3 decalU = normalize(decalToWorld[0]);
-    vec3 decalV = normalize(decalToWorld[2]);
+    vec3 decalV = normalize(decalToWorld[2] - decalU * dot(decalToWorld[2], decalU));
     vec3 decalW = normalize(decalToWorld[1]);
     // The decal's own handedness, +1 for an unmirrored transform (U x W = V).
     float handedness = dot(cross(decalU, decalW), decalV) >= 0.0 ? 1.0 : -1.0;
