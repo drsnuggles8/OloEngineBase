@@ -3086,6 +3086,7 @@ namespace OloEngine
         // one the worker failed, said.
         bool onWorker = false;
         FPreparedCoatVolume* preparedVolume = nullptr;
+        Ref<FPreparedCoatVolume> preparedHold; // keeps preparedVolume alive while it is read
         Ref<RestWalk> preparedWalk;
         u64 preparationKey = 0;
         u64 installMicroseconds = 0; // the bake's main-thread time, when it installs one
@@ -3100,7 +3101,11 @@ namespace OloEngine
             state.OnWorker = m_RestPreparationOnWorker;
             state.RestBake = true;
             state.HasOwnVolume = entry.CoatVolume != nullptr && !entry.CoatBorrowed;
-            state.HasPreviousVolume = entry.CoatBorrowed || (donor != m_CoatDonors.end() && donor->second.Volume);
+            // The previous tier's bake of THIS asset: a reload under the same
+            // handle lends nothing baked from other curves.
+            state.HasPreviousVolume = entry.CoatBorrowed ||
+                                      (donor != m_CoatDonors.end() && donor->second.Volume &&
+                                       donor->second.Volume->Asset == request.Groom);
             state.PreparationExists = preparation != m_CoatPreparations.end();
             state.PreparationFailed = state.PreparationExists && preparation->second.Failed;
             state.PreparationLanded = state.PreparationExists && preparation->second.Prepared;
@@ -3116,11 +3121,14 @@ namespace OloEngine
                 case GroomCoatPreparationAction::BakeHere:
                     break; // an arrival, a coat with a volume of its own, or one the worker failed
                 case GroomCoatPreparationAction::InstallNow:
-                    // Landed: installed below, one a frame.
+                    // Landed: installed below, one a frame (counted where it
+                    // installs, so a refused one leaves the slot to another).
                     onWorker = true;
-                    preparedVolume = preparation->second.Prepared.Raw();
+                    preparedHold = preparation->second.Prepared;
+                    preparedVolume = preparedHold.Raw();
+                    // A herd mate before it marked its own body into it.
+                    preparedVolume->Volume.Body.clear();
                     preparedWalk = preparation->second.Walk;
-                    ++m_CoatInstallsThisFrame;
                     break;
                 case GroomCoatPreparationAction::WaitOnBorrowed:
                     onWorker = true;
@@ -3139,6 +3147,8 @@ namespace OloEngine
                     Ref<RestWalk> kept;
                     if (RestWalk* found = FindRestWalk(request, coatContext.IsActive()))
                     {
+                        found->UsedTick = m_CacheTick;
+                        m_RestWalkUsedTick = m_CacheTick;
                         // The kept walk's segments, read where they are: a walk
                         // is never rewritten once made, and this holds it.
                         kept = Ref<RestWalk>(found);
@@ -3361,23 +3371,27 @@ namespace OloEngine
                     {
                         // Walked, subsampled and binned on a worker (#1895).
                         // A walk it made is kept, as one made here would be.
+                        m_RestWalkUsedTick = m_CacheTick;
                         if (preparedVolume->Walked)
                         {
                             if (RestWalk* found = FindRestWalk(request, coat.IsActive()))
                             {
-                                restWalk = found;
+                                preparedWalk = Ref<RestWalk>(found);
                             }
                             else
                             {
-                                Ref<RestWalk> walk = MakeRestWalk(request, coat.IsActive());
-                                walk->Segments = std::move(preparedVolume->Walk);
-                                KeepRestWalk(walk);
-                                restWalk = walk.Raw();
+                                preparedWalk = MakeRestWalk(request, coat.IsActive());
+                                preparedWalk->Segments = std::move(preparedVolume->Walk);
+                                KeepRestWalk(preparedWalk);
                             }
+                            // Kept now: a herd mate that installs it after this
+                            // reads the kept walk, not the moved-from segments.
+                            preparedVolume->Walked = false;
                         }
-                        else
+                        restWalk = preparedWalk.Raw();
+                        if (restWalk != nullptr)
                         {
-                            restWalk = preparedWalk.Raw();
+                            restWalk->UsedTick = m_CacheTick;
                         }
                         restStride = preparedVolume->Stride;
                         restExtent = preparedVolume->RadiusExtent;
@@ -3553,8 +3567,7 @@ namespace OloEngine
             const auto spent = m_CoatPreparations.find(preparationKey);
             if (spent != m_CoatPreparations.end() && !heldBack)
             {
-                spent->second.Prepared = nullptr;
-                m_StreamingLoads.ReleaseStaging(std::exchange(spent->second.StagingTicket, 0u));
+                ++m_CoatInstallsThisFrame;
                 if (!entry.CoatBorrowed)
                 {
                     ++m_RestPreparationStats.CoatVolumesPublished;
@@ -3564,11 +3577,17 @@ namespace OloEngine
                                    "{:.1f} ms of it on the main thread ({} voxels across)",
                                    static_cast<f64>(preparedVolume->Microseconds) / 1000.0,
                                    static_cast<f64>(installMicroseconds) / 1000.0, resolution);
-                    m_StreamingLoads.ClearFailure(CoatPreparationLoadKey(preparationKey));
-                    m_CoatPreparations.erase(spent);
+                    // Kept while a coat still asks for it: a herd mate on
+                    // another body installs the same bin and pack with its own
+                    // body (a mate on this body takes the shared bake just
+                    // published). PruneCoatPreparations lets it go.
+                    spent->second.Installed = true;
+                    spent->second.Walk = preparedWalk;
                 }
                 else
                 {
+                    spent->second.Prepared = nullptr;
+                    m_StreamingLoads.ReleaseStaging(std::exchange(spent->second.StagingTicket, 0u));
                     // It did not install (nothing emitted, or a texture that
                     // could not be made): baked here from the next frame, as
                     // before, and said -- not prepared again and again.
@@ -3603,7 +3622,9 @@ namespace OloEngine
         // stride change, and the stale bound below still refuses one that has
         // fallen too far behind. A coat holding nothing it can draw falls back
         // as not built.
-        const bool waits = deferred || heldBack;
+        // A coat still on its borrowed volume (#1895) draws it whatever this
+        // frame's install did: a failed one is baked inline from the next.
+        const bool waits = deferred || heldBack || entry.CoatBorrowed;
         if (waits && entry.CoatVolume != nullptr && entry.CoatBakedFromPose == deformed)
         {
             inputs.RepresentationReady = true;

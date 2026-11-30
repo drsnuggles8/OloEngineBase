@@ -1825,6 +1825,9 @@ namespace OloEngine
             u64 StagingTicket = 0;
             u64 LastWanted = 0;
             bool Failed = false;
+            /// Installed at least once: kept for herd mates on other bodies
+            /// (each marks its own body into it), no longer in flight.
+            bool Installed = false;
         };
         /// By the bake's key (CoatPreparationKey): herd mates changing to one
         /// tier wait on one preparation.

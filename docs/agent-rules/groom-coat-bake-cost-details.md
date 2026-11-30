@@ -286,7 +286,7 @@ drawing another tier's is safe on both backends. A pose bake's ring is rewritten
 follows the drawn pose; it stays inline under rules 9-10.
 
 **Bounds.** Two preparations in flight, one installed a frame, keyed by what the bake reads (the
-body excluded), so herd mates changing to one tier wait on one. A preparation no coat asked for
+body excluded), so herd mates changing to one tier wait on one. After its first install it is kept while a coat asks for it: a mate on another body installs the same bin and pack with its own body marked in, and a mate on the same body takes the shared bake that install published. The donor must be the coat's own asset, so a reload under the same handle lends nothing. A preparation no coat asked for
 this frame or the last is cancelled. A failed one is said once and baked inline from then on.
 
 **Pinned by** `GroomPreparationDecisionTest` (the decision, on the CPU, and the worker's bake

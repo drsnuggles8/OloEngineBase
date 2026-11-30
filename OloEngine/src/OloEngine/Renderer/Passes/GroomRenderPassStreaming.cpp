@@ -639,8 +639,10 @@ namespace OloEngine
             RestPreparation& entry = preparation->second;
             // Prepared from another groom or binding under the same handles (a
             // reload), or a hash collision: dropped, and prepared again.
+            // Or built another way meanwhile (a herd mate's first build): no
+            // coat will ever take it, and held it would count as in flight.
             if (entry.Groom != request.Groom || entry.Binding != request.Binding || entry.LodLevel != request.LodLevel ||
-                !(entry.Settings == request.Build))
+                !(entry.Settings == request.Build) || RestStreamResident(key, request.Binding.Raw(), request.Build))
             {
                 const u64 load = RestPreparationLoadKey(key);
                 if (m_StreamingLoads.IsPending(load))
@@ -948,9 +950,8 @@ namespace OloEngine
 
     u32 GroomRenderPass::CoatPreparationsInFlight() const
     {
-        return static_cast<u32>(
-            std::ranges::count_if(m_CoatPreparations, [](const auto& entry)
-                                  { return !entry.second.Failed; }));
+        return static_cast<u32>(std::ranges::count_if(m_CoatPreparations, [](const auto& entry)
+                                                      { return !entry.second.Failed && !entry.second.Installed; }));
     }
 
     void GroomRenderPass::PruneCoatPreparations()
@@ -969,7 +970,7 @@ namespace OloEngine
             {
                 (void)m_StreamingLoads.Cancel(load);
             }
-            m_RestPreparationStats.CoatVolumesCancelled += it->second.Failed ? 0u : 1u;
+            m_RestPreparationStats.CoatVolumesCancelled += it->second.Failed || it->second.Installed ? 0u : 1u;
             it->second.Prepared = nullptr;
             m_StreamingLoads.ReleaseStaging(std::exchange(it->second.StagingTicket, 0u));
             m_StreamingLoads.ClearFailure(load);
