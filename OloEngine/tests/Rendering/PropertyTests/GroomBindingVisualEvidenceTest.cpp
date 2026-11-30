@@ -2204,9 +2204,6 @@ namespace OloEngine::Tests
     TEST_F(GroomRestPreparationEvidenceTest, ACoatBakedAtRestChangingTierDrawsItsPreviousVolumeUntilTheWorkerHasBakedTheNext)
     {
         Tests::EnsureTaskSchedulerStarted();
-        // The long coat: the short one casts too little self-shadow at this
-        // view for a frame to tell one volume from another.
-        InstallCoat(kLongAnimalCoat);
         SetBodyPose(55.0f);
         SetBindingEnabled(true);
         AddRestBakedCoatShadow(m_GroomEntity);
@@ -2279,6 +2276,8 @@ namespace OloEngine::Tests
                 << "the coat did not draw its previous tier's volume";
             EXPECT_GE(newTier.CoatShadow.DrawnFromDeferredVolume, 1u)
                 << "the coat went unshadowed while its volume was baked";
+            EXPECT_EQ(newTier.CoatShadow.ShadowedGrooms, 1u) << "the coat fell back while its volume was baked";
+            EXPECT_EQ(newTier.CoatShadow.FallbackGrooms, 0u);
 
             std::vector<u8> pending;
             Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationPending") + cell, eye, 0.0f, 0.10f, pending,
@@ -2289,6 +2288,7 @@ namespace OloEngine::Tests
             EXPECT_EQ(held.RestPreparation.CoatsOnPreviousVolume, 1u);
             EXPECT_EQ(held.RestPreparation.CoatVolumesInFlight, 1u);
             EXPECT_GE(held.CoatShadow.DrawnFromDeferredVolume, 1u);
+            EXPECT_EQ(held.CoatShadow.ShadowedGrooms, 1u) << "the coat fell back while its volume was baked";
             EXPECT_NE(held.StrandsDrawn, settled.StrandsDrawn) << "the coat is not on its new tier yet";
 
             coatGate.Trigger();
@@ -2311,28 +2311,25 @@ namespace OloEngine::Tests
             EXPECT_EQ(settledAfter.CoatShadow.Rebuilds, 0u) << "the installed volume is rebaked every frame";
             EXPECT_EQ(settledAfter.GroomsGpuDeformed, 1u);
 
-            // The self-shadow shows in this frame: with it off, the settled new
-            // tier changes by more than the waiting frame differs from it. So
-            // the waiting frame was shadowed, by a volume close to its own --
-            // not unshadowed in both, which would also read 0 px.
-            auto& coatShadow = m_GroomEntity.GetComponent<GroomCoatShadowComponent>();
-            coatShadow.m_Enabled = false;
-            std::vector<u8> unshadowed;
-            Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationUnshadowed") + cell, eye, 0.0f, 0.10f,
-                    unshadowed);
-            coatShadow.m_Enabled = true;
-            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            // WHAT THE PIXELS CAN AND CANNOT SAY HERE. This fixture's strands do
+            // not answer the coat self-shadow: with it off the settled frame does
+            // not change (measured on GL: the long coat bit-identical on Forward
+            // and Deferred, the short one 0 px past the threshold on Deferred).
+            // So the waiting frame matching the settled one shows the coat
+            // drawn whole on its new tier, not which volume shaded it; that the
+            // borrowed volume was bound and sampled is ShadowedGrooms and
+            // DrawnFromDeferredVolume above. The bake itself is the inline bake's
+            // byte for byte (GroomPreparationDecisionTest).
             const u32 pendingDiffers = DifferingPixels(pending, after);
-            const u32 shadowDiffers = DifferingPixels(unshadowed, after);
+            const u32 tierDiffers = DifferingPixels(before, after);
             std::printf("[groom-coat-preparation] %s: %u -> %u strands; the waiting frame differs from the settled new "
-                        "tier in %u px, the unshadowed one in %u px; installed %u frame(s) after the gate opened, worker "
-                        "%.1f ms, main thread %.1f ms" "\n",
-                        path.Name, settled.StrandsDrawn, settledAfter.StrandsDrawn, pendingDiffers, shadowDiffers, waited,
+                        "tier in %u px, the old tier in %u px; installed %u frame(s) after the gate opened, worker "
+                        "%.1f ms, main thread %.1f ms"
+                        "\n",
+                        path.Name, settled.StrandsDrawn, settledAfter.StrandsDrawn, pendingDiffers, tierDiffers, waited,
                         static_cast<f64>(installed.RestPreparation.LastCoatPrepareMicroseconds) / 1000.0,
                         static_cast<f64>(installed.RestPreparation.LastCoatInstallMicroseconds) / 1000.0);
-            EXPECT_GT(shadowDiffers, pendingDiffers)
-                << "the waiting frame is no closer to its settled self than an unshadowed coat is: either the "
-                   "self-shadow does not show here, or the volume it borrowed shadows it unlike its own";
+            EXPECT_LE(pendingDiffers, tierDiffers) << "the waiting frame is not the coat on its new tier";
         }
     }
 

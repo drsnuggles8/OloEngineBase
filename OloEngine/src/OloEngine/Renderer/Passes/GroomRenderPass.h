@@ -1845,6 +1845,10 @@ namespace OloEngine
         /// bake's bytes in the cache.
         static constexpr u64 kCoatDonorIdleTicks = 2;
         [[nodiscard]] static u64 CoatPreparationKey(const SharedCoatVolumeKey& key) noexcept;
+        /// The coat's own key across its tiers: its entity and asset (see the
+        /// rebuild budget in AcquireCoatVolume), or the cache key for a request
+        /// with no entity.
+        [[nodiscard]] u64 CoatTicket(const GroomStrandRequest& request, const CacheEntry& entry) const;
         [[nodiscard]] static constexpr u64 CoatPreparationLoadKey(u64 key) noexcept
         {
             return key ^ 0x1895434f41545650ull; // its own range in the shared load queue

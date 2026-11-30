@@ -2748,6 +2748,13 @@ namespace OloEngine
         return true;
     }
 
+    u64 GroomRenderPass::CoatTicket(const GroomStrandRequest& request, const CacheEntry& entry) const
+    {
+        return request.EntityID >= 0 ? ((static_cast<u64>(static_cast<u32>(request.EntityID)) << 32u) ^
+                                        (static_cast<u64>(request.Handle) * 0x9E3779B97F4A7C15ull) ^ 0x1594ull)
+                                     : CacheKey(request, entry.GpuDeformed) ^ 0x1594ull;
+    }
+
     GroomRenderPass::CoatLodChoice GroomRenderPass::ChooseCoatLod(const GroomStrandRequest& request,
                                                                   const CacheEntry& entry) const
     {
@@ -2887,6 +2894,9 @@ namespace OloEngine
             // counted, so nothing leaked, but held -- until the coat itself
             // was evicted. Asking again bakes again, as a first request does.
             ReleaseCoatVolume(entry, m_CacheBytes);
+            // And the bake its next tier change would have drawn (#1895): held
+            // there, the volume it gave back stayed resident.
+            m_CoatDonors.erase(CoatTicket(request, entry));
             entry.CoatRequestedLodStep = 0;
             entry.CoatLodStableFrames = 0;
             inputs.ResolvedResolution = request.CoatLod.BaseResolution;
@@ -3005,10 +3015,7 @@ namespace OloEngine
         // coat keeps its place in the queue when its step or tier changes
         // while it waits. A request with no entity (a preview) falls back to
         // the cache key.
-        const u64 ticket = request.EntityID >= 0
-                               ? ((static_cast<u64>(static_cast<u32>(request.EntityID)) << 32u) ^
-                                  (static_cast<u64>(request.Handle) * 0x9E3779B97F4A7C15ull) ^ 0x1594ull)
-                               : CacheKey(request, entry.GpuDeformed) ^ 0x1594ull;
+        const u64 ticket = CoatTicket(request, entry);
         SharedCoatVolumeKey shareKey;
         bool attached = false;
         if (needsRebuild && shareable && aboveFloor)

@@ -279,7 +279,7 @@ The pass installs it through `BakeCoatVolume(..., prepared)`: the body, the text
 the occupancy it learns, and the shared bake herd mates then take.
 
 **What the coat draws meanwhile.** `m_CoatDonors` holds each coat's own shared rest bake as last
-drawn (two frames, then let go). The new tier's entry attaches it (`AttachSharedCoatVolume`) and
+drawn (two frames, then let go; at once when the coat stops asking for a shadow, or the volume it gave back would stay resident, which `ACoatVolumeIsCountedOnceAndGivenBackExactly` caught). The new tier's entry attaches it (`AttachSharedCoatVolume`) and
 marks itself `CoatBorrowed`, so it still needs a bake and waits on that volume at its own
 resolution, counted in `DrawnFromDeferredVolume`. A rest bake is never rewritten in place, so
 drawing another tier's is safe on both backends. A pose bake's ring is rewritten in place and
