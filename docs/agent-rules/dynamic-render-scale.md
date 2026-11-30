@@ -26,8 +26,10 @@ both backends. The bounds are `render / physical` per axis (`DRSUBOData`,
    reads as scale 1.0.
 3. **Constants the CPU builds from the screen size use the rendered extent.**
    GTAO and sphere-proxy AO divide `NDCToViewMul` by the bounds; the occlusion
-   cull's `HZBUVFactor` is multiplied by them, and a scale change drops the
-   retained pyramid; the Forward+ grid and the reflection-probe clusters tile
+   cull's `HZBUVFactor` is the corner the pyramid was built from
+   (`HZBGenerator::GetGeneratedUVFactor`), never this frame's bounds, so a
+   retained pyramid survives a scale change by any path, an upscale preset's
+   hold included; the Forward+ grid and the reflection-probe clusters tile
    the rendered extent (`SceneRenderPass` sizes both from the shaded target's
    active viewport every frame). A fragment's `gl_FragCoord` is in the
    corner, so a tile scale built from the storage size sends it to the wrong
