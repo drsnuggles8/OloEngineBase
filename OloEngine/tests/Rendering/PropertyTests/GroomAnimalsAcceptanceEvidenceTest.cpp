@@ -1948,8 +1948,13 @@ namespace OloEngine::Tests
         {
             const SkyStop& stop = kSkyStops[2];
             const View view = SkyView(s, stop, kSkyDirections[0]);
-            const u32 half = std::max(24u, static_cast<u32>(220.0f * 5.0f / stop.Distance));
-            const u32 scale = std::min(std::max(2u, 360u / half), 8u);
+            // THE WHOLE ANIMAL, mane and tail included: that is where a coat
+            // shadows the sky. The coverage case's crop is the barrel and the
+            // legs, whose sparse hair hardly does, and the first crops written
+            // here showed no difference between two shaders that measured 25%
+            // apart.
+            const u32 half = std::max(48u, static_cast<u32>(400.0f * 5.0f / stop.Distance));
+            const u32 scale = std::min(std::max(2u, 720u / half), 8u);
             auto& lod = s.Coat.GetComponent<GroomLodComponent>();
             for (const bool ladder : { true, false })
             {

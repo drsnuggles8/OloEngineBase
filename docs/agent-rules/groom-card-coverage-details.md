@@ -150,9 +150,9 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
 
 11. **Where the coat volume's march step is longer than the coat's resolve length, both tiers shadow
     the sky by a depth the cook measured, not by the march.** The ambient march samples the volume at
-    the midpoint of each step. Its first sample is half a step from the fragment, so it reads the coat
-    the fragment sits in only while half a step is shorter than the coat is deep. The shipped
-    coat-shadow LOD is 64^3 with three halvings and a three-voxel step: on a horse the step is 12 cm
+    the midpoint of each step. Its first sample is half a step from the fragment, so it counts the
+    fibre around the fragment only while half a step is shorter than that fibre is far. The shipped
+    coat-shadow LOD is 64^3 with three halvings and a three-voxel step: on a horse the step is 13 cm
     close up and half a metre at the hand-over, against a mane a few centimetres thick. What the march
     returns there is where its midpoints fell, and a strand bake (16^3) and a card bake (8^3) put them
     in different places. Rule 10 cannot help: its half-lock integral reads the same diluted voxel.
@@ -162,16 +162,22 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
 
     - **tau**: the fibre crossings between the point and the open sky, from a march of a converged
       volume of the groom (128^3, half-voxel steps, rule 7's reference) along eight directions around
-      the strand. The eye-facing normal is nearly the view direction, so a direction that sees the sky
-      well is one the point is seen from: the directions are averaged weighted by their own
-      transmittance, `sum(T^2) / sum(T)`, which also keeps a direction through the body (the cook has
-      no body) from counting for more than a viewer could see of it.
-    - **resolve length**: the cube edge at which the mean density around the point has fallen to half
-      of the finest grid's, from a pyramid of that volume. For a layer that is twice its thickness,
-      the step whose first midpoint sample leaves the layer. It is never under one voxel of the cook's
-      grid.
+      the strand. A fragment a view shows is one that view sees well, so the directions are averaged
+      weighted by the cube of what each sees (`BakeSettings::DirectionWeight`, measured below).
+    - **resolve length**: twice the mean distance of the fibre that occludes the point, over the same
+      directions at the same weights: the march step whose first midpoint sample lands past that
+      fibre. Never under one voxel of the cook's grid.
 
-    **A card point takes its members' mean**, with the same weights (`VisibilityMean`, in
+    **The body is rebuilt from the roots.** A groom carries no body, and around a fibre lying on the
+    skin half the directions point into it. With nothing there they read as open sky: on the first
+    version a root cooked shallower than the strand above it, whatever the coat's density
+    (`ARootUnderACoatIsDeeperThanATipAboveIt`). The cook fits a plane to each two-voxel patch of
+    roots, oriented by the hair's first segments, and a direction whose ray goes under the plane of a
+    patch it passes counts for nothing. Planes, not body voxels: the volume is the coat's bounds, which
+    end at the roots of a scalp or a lawn, so a shell under the skin had no voxel to mark. A patch that
+    is not a plane (a thin leg, an ear with roots on both faces) gets none.
+
+    **A card point takes its members' mean**, weighted by what each member sees (`VisibilityMean`, in
     `GroomLodBuilder::BuildCardLevel`): rule 10's visibility-weighted mean, taken over the real
     members instead of over a volume. So the two tiers agree by construction wherever the cooked term
     is used, and the lock share fades out with the march it corrects.
@@ -190,11 +196,47 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     goes BEFORE `BuildCardLevel`: `GroomAsset::Validate` holds the base and its levels to one answer,
     so a level built first cannot be attached to a baked base, nor a base baked under it.
 
-    **What it does not know.** The cook sees the asset: each group's coat density, width and length,
-    but not an entity's `GroomCoatComponent` jitter, not the pose and not the simulation. The shader
-    scales tau by the groom's width scale. The far half (rule 10's table) still marches.
+    **What it does not know.** The cook sees the asset at rest: each group's coat density, width and
+    length, but not an entity's `GroomCoatComponent` jitter, not the pose and not the simulation. The
+    shader scales tau by the groom's width scale. The far half (rule 10's table) still marches.
 
-    MEASUREMENTS_1815
+    **Measured** (`GroomAnimalsAcceptanceEvidenceTest.TheCookedDepthHoldsTheSkyAtTheShippedShadowLod`:
+    sun off, uniform sky, the shipped coat-shadow settings, GL Forward; directions Side, FrontQuarter,
+    BackQuarter, Above; "march" is master's strand shader on the same binary). Card over strand sky
+    shadow:
+
+    | | march | cooked depth |
+    |---|---|---|
+    | short coat cards, hand-over (19 m) | 1.26 / 0.87 / 1.49 / 1.09 | 1.05 / 1.02 / 0.98 / 1.01 |
+    | short coat cards, far (32 m) | 1.25 / 0.85 / 0.91 / 1.09 | 1.09 / 1.01 / 1.00 / 1.00 |
+    | short coat, thinned Mid tier (14 m) | 0.80 / 0.88 / 0.70 / 0.86 | 1.01 / 1.00 / 0.98 / 0.98 |
+    | long coat cards, hand-over | 1.12 / 1.04 / 1.15 / 1.11 | 1.00 / 0.99 / 0.98 / 0.98 |
+    | long coat cards, far | 1.02 / 1.03 / 1.04 / 1.00 | 0.99 / 0.99 / 0.99 / 0.98 |
+    | long coat, thinned Mid tier | 0.93 / 0.99 / 0.87 / 0.91 | 0.98 / 0.98 / 1.00 / 0.99 |
+
+    Deferred and Forward+ read the short coat's eight card cells at 0.99-1.08 and 0.99-1.07.
+
+    Two tiers that agree can both be wrong (a constant would make them agree), so the same test holds
+    the strands at the shipped LOD against the strands on a converged volume, per view. Shipped over
+    converged, the sixteen card-stop cells: short coat 0.56-0.82 with the march, 0.92-0.99 cooked; long
+    coat 0.85-1.01 and 0.94-1.07. At the 5 m stop the strands keep 0.668 (long) and 0.575 (short) of
+    the sky, against 0.674 and 0.594 converged; the march read 0.730 and 0.628 there. The close-up
+    moves, toward its converged value: a 13 cm step does not resolve these coats at 5 m either.
+
+    The direction weight was chosen on that comparison (shipped over converged strands, long / short
+    coat): 0.86-0.95 / 0.90-0.94 at 1, **0.94-1.07 / 0.92-0.99 at 3**, 0.98-1.14 / 0.94-1.03 at 8,
+    1.00-1.17 / 0.95-1.06 at 32. The members' weight is the plain 1: at 0 the short coat's cards read
+    0.66-0.83 of their strands, at 0.5 0.83-0.95, at 1 0.97-1.08 (direction weight 8).
+
+    Under the sun and the flat fill (`TheCoatKeepsItsCoverageFromNearToFar`, which kept a black sky
+    until this rule): the short coat's shipped cells read 1.13-1.19 energy (1.22-1.34 with the march)
+    and the long coat's 1.01-1.04 seen energy (1.06-1.07). The short coat's CONVERGED cells read
+    1.10-1.13 under that light with either shader: its cards cover 18-19% more pixels than its strands
+    (rule 8a), which the sun's darker cards offset and ambient light does not (#1896).
+
+    Cost: two bytes a point, 1.1 MB and 1.9 MB on the acceptance horses (546 k and 949 k points) and
+    5-12% on a cooked file; the cook takes 0.5-1.6 s on those and bins the dogs' 7.7-9.1 M points from
+    every second strand.
 
 ## Measured
 

@@ -19,11 +19,12 @@
 //   * TAU, the ambient optical depth: the fibre crossings between the point and
 //     the open sky, as a CONVERGED volume march reads them (128^3, half-voxel
 //     steps: the reference groom-card-coverage.md rule 8 judges a
-//     representation on), over the directions around the strand, weighted by
-//     how well each direction sees the point. The eye-facing normal is nearly
+//     representation on), over the directions around the strand, weighted
+//     toward the ones that see the sky best. The eye-facing normal is nearly
 //     the view direction, so a direction that sees the sky well is one the
-//     point is seen from; the mean over views that see it is
-//     sum(T^2) / sum(T) (VisibilityMean).
+//     point is seen from, and a fragment a view shows is one that view sees
+//     well: VisibilityMean, at the weight BakeSettings::DirectionWeight was
+//     measured to.
 //
 //     THE BODY IS REBUILT FROM THE ROOTS. A groom carries no body, and around
 //     a fibre lying on the skin half the directions point into it: with
@@ -41,10 +42,11 @@
 //     samples at the midpoint of each step, so a longer step puts its first
 //     sample past the fibre it is there to count.
 //
-// A CARD'S VALUE IS ITS MEMBERS' (MemberPool): the same visibility-weighted
-// mean, over the strands the card stands for, at each point's parameter. That
-// is the card guide's rule 15 without a volume, so the two tiers agree by
-// construction wherever the cooked term is used.
+// A CARD'S VALUE IS ITS MEMBERS': their mean weighted by what each sees, over
+// the strands the card stands for, at each point's parameter
+// (GroomLodBuilder::BuildCardLevel). That is the card guide's rule 15 without a
+// volume, so the two tiers agree by construction wherever the cooked term is
+// used.
 //
 // THE GATE (Gate, twin of oloGroomAmbientDepthGate in GroomStrand.glsl): the
 // cooked depth replaces the march only where the march step is longer than the
