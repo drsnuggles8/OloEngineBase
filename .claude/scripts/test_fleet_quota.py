@@ -120,7 +120,7 @@ class QuotaModelTest(unittest.TestCase):
         states = {"1903": state(1903)}
         prs = {"1903": {"checks": fleet.summarize_checks(PR1903["statusCheckRollup"])}}
         plan = ci.slot_plan(prs, states, ci.repo_reset(states), now, model=ci.quota_model(history))
-        self.assertEqual([s["pr"] for s in plan["slots"]], ["1903"], "SKIPPED no longer holds it in waiting_ci")
+        self.assertEqual([s["pr"] for s in plan["slots"]], ["1903"], "SKIPPED is done: green, first")
         slot = datetime.fromisoformat(plan["slots"][0]["at"])
         self.assertGreaterEqual(slot, at("16:27:24"))
         self.assertEqual(slot, at("16:27:24"), "the refusal is newer than every review: its reset is exact, "
@@ -168,8 +168,8 @@ class QuotaModelTest(unittest.TestCase):
                "12": {**green, "gate_missing": ["not SUCCESS: test (Linux, Debug)=STALE"],
                       "checks": {**green["checks"], "other": ["test (Linux, Debug)=STALE"]}}}
         plan = ci.slot_plan(prs, {"10": limited, "11": limited, "12": limited}, ci.repo_reset({"10": limited}), at("08:50:00"))
-        self.assertEqual([s["pr"] for s in plan["slots"]], ["11", "10"], "a comma-named SKIPPED check ranks first")
-        self.assertEqual(plan["waiting_ci"], ["12"], "a comma-named STALE check is not green")
+        self.assertEqual([s["pr"] for s in plan["slots"]], ["11", "10", "12"],
+                         "a comma-named SKIPPED check ranks first; a STALE one is not green, so last")
 
     def test_malformed_history_records_are_dropped_not_fatal(self):
         bad = {"reviews": [{"pr": "1", "at": ""}, {"pr": "2", "at": "0001-01-01T00:00:00Z"}, {"pr": "3", "at": "soon"}, "x"],

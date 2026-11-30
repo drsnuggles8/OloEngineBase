@@ -510,26 +510,34 @@ def first_slot(now: datetime, reset: dict | None, model: dict, posts: dict[str, 
 
 
 def slot_blockers(gate_missing: list[str]) -> list[str]:
-    """The machine gate's missing items that rank a green PR behind others for a slot. Not
-    CodeRabbit's threads (the review is what it waits for), and not the `not SUCCESS:` item: slot_plan
-    only gets here once ci_green passed on the structured checks, so what that item still lists is
-    CodeRabbit's own check or a SKIPPED one. The joined message is never split, because a check
-    name may hold a comma (`test (Linux, Debug)`)."""
+    """The machine gate's missing items that rank a PR behind others for a slot. Not CodeRabbit's
+    threads (the review is what it waits for), and not the `not SUCCESS:` item: slot_rank reads
+    the checks from the structured `checks` instead. The joined message is never split, because a
+    check name may hold a comma (`test (Linux, Debug)`)."""
     return [item for item in gate_missing or [] if not item.startswith("not SUCCESS: ")
             and "coderabbit" not in item.lower() and "thread" not in item.lower()]
 
 
+def slot_rank(num: str, pr: dict) -> tuple:
+    """Closest to merge first: green CI (SKIPPED counts as done), then the fewest other gate
+    items missing, then the fewest checks still running, then the oldest PR."""
+    checks = pr.get("checks") or {}
+    return (0 if ci_green(checks) else 1, len(slot_blockers(pr.get("gate_missing", []))),
+            len(checks.get("pending", [])), int(num))
+
+
 def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None, now: datetime,
               posts: dict[str, str] | None = None, model: dict | None = None) -> dict:
-    """One `@coderabbitai review` per waiting PR, the model's gap apart from first_slot. Only for a
-    head whose CI is green (a review of a head that will change is wasted), PRs whose machine gate
-    otherwise holds first. Over 100 files: CodeRabbit skips it, so no slot, a flag."""
+    """One `@coderabbitai review` per limited PR, the model's gap apart from first_slot, closest to
+    merge first (slot_rank). Every review of the hour is used: running CI does not hold a slot back
+    (the owner's rule, 2026-11-30), only a failed check does, because a fix push will change the
+    head and a review of it is wasted. Over 100 files: CodeRabbit skips it, so no slot, a flag."""
     posts = posts or {}
     model = model or quota_model({})
     gap = timedelta(minutes=model["gap"])
     unknown = bool(reset) and not reset.get("reset")
     start = first_slot(now, reset, model, posts)
-    slots, waiting_ci, flags, awaiting = [], [], [], []
+    slots, ci_failed, flags, awaiting = [], [], [], []
     ready = []
     for num, pr in sorted(prs.items(), key=lambda kv: int(kv[0])):
         files = pr.get("files")
@@ -548,16 +556,17 @@ def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None,
         if posted and (not edited or edited < datetime.fromisoformat(posted)):
             awaiting.append(num)  # triggered after its last limited edit: CodeRabbit has not answered yet
             continue
-        if not ci_green(pr.get("checks") or {}):
-            waiting_ci.append(num)
+        if (pr.get("checks") or {}).get("failed"):
+            ci_failed.append(num)  # its fix push will change the head: no review of this one
             continue
-        ready.append((0 if not slot_blockers(pr.get("gate_missing", [])) else 1, int(num), num))
+        ready.append((slot_rank(num, pr), num))
+    order = [num for _, num in sorted(ready)]
     if unknown:  # never turn an unknown reset into "now": list them, schedule nothing
-        return {"slots": [], "waiting_ci": waiting_ci, "flags": flags, "reset": reset, "awaiting": awaiting,
-                "unknown": [num for _, _, num in sorted(ready)], "model": model}
-    for i, (_, _, num) in enumerate(sorted(ready)):
+        return {"slots": [], "ci_failed": ci_failed, "flags": flags, "reset": reset, "awaiting": awaiting,
+                "unknown": order, "model": model}
+    for i, num in enumerate(order):
         slots.append({"pr": num, "at": (start + gap * i).isoformat()})
-    return {"slots": slots, "waiting_ci": waiting_ci, "flags": flags, "reset": reset, "awaiting": awaiting, "unknown": [],
+    return {"slots": slots, "ci_failed": ci_failed, "flags": flags, "reset": reset, "awaiting": awaiting, "unknown": [],
             "model": model}
 
 
@@ -592,7 +601,7 @@ def coderabbit_lines(plan: dict, now: datetime, local_tz) -> list[str]:
         lines.append(f"limited, reset time UNKNOWN (main comment of #{reset['from_pr']}, edited {reset['updated_at']}): "
                      "no slot is scheduled; read that comment")
         if plan.get("unknown"):
-            lines.append("limited, CI green, waiting for a known reset: " + ", ".join(f"#{n}" for n in plan["unknown"]))
+            lines.append("limited, waiting for a known reset: " + ", ".join(f"#{n}" for n in plan["unknown"]))
     elif reset:
         at = datetime.fromisoformat(reset["reset"])
         when = f"reset {'passed' if at <= now else 'at'} {clock(at, local_tz)}"
@@ -603,8 +612,8 @@ def coderabbit_lines(plan: dict, now: datetime, local_tz) -> list[str]:
         lines.append(model_line(plan["model"], local_tz))
     for s in plan["slots"]:
         lines.append(f"slot #{s['pr']}: `@coderabbitai review` at ~{clock(s['at'], local_tz)}")
-    if plan["waiting_ci"]:
-        lines.append("limited, waiting for green CI first: " + ", ".join(f"#{n}" for n in plan["waiting_ci"]))
+    if plan["ci_failed"]:
+        lines.append("limited, a check failed (a fix push will change the head): " + ", ".join(f"#{n}" for n in plan["ci_failed"]))
     if plan.get("awaiting"):
         lines.append("triggered, waiting for CodeRabbit's answer: " + ", ".join(f"#{n}" for n in plan["awaiting"]))
     return lines + plan["flags"]
@@ -614,7 +623,7 @@ def coderabbit_due_rows(plan: dict, now: datetime) -> list[str]:
     rows = []
     for s in plan["slots"]:
         if datetime.fromisoformat(s["at"]) <= now:
-            rows.append(f"coderabbit-due #{s['pr']}: its slot came (CI green, review limited); post one `@coderabbitai review`, "
+            rows.append(f"coderabbit-due #{s['pr']}: its slot came (review limited, no failed check); post one `@coderabbitai review`, "
                         f"then `fleet.py coderabbit posted {s['pr']}`, and message the worker; the next slot is "
                         f"{post_gap(plan.get('model') or quota_model({}))} min after the trigger")
             break  # one trigger per tick: the next slot is a gap on

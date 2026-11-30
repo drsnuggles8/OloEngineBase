@@ -118,8 +118,10 @@ the exclusions are partial).
   **edits its main summary comment** (its first comment on the PR) to say "Next included review
   available in N minutes"; the reply to `@coderabbitai review` never carries the time. `fleet.py`
   reads the main comments (`updated_at` + N, the newest edit for the whole repository) and assigns
-  one `@coderabbitai review` per limited PR, only for heads whose CI is green (SKIPPED checks count
-  as done), PRs whose gate otherwise holds first (`fleet.py coderabbit`). The slots come from the
+  one `@coderabbitai review` per limited PR, closest to merge first: green CI (SKIPPED checks count
+  as done), then the fewest gate items missing, then the fewest checks running (`fleet.py
+  coderabbit`). Every hourly review is used: running CI does not hold a PR back, only a failed
+  check does (its fix push will change the head). The slots come from the
   **measured quota**, not a fixed gap: each status keeps the CodeRabbit reviews (the reviews API;
   yours also reads PRs merged in the last 24 h) and refusals of the last 48 h in
   `coderabbit_history.json`, and the gap is the largest `reset - the review before it`
