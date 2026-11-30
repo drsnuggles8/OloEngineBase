@@ -1740,8 +1740,18 @@ OloGroomShading oloGroomShadeFibre()
 		// alone. Fully gated, neither the viewer-side march nor the lock's
 		// runs. Under dual scattering the far half below takes its own cooked
 		// depth, the coat behind the fibre, under the same gate (#1898).
+		//
+		// NOT IN A VOLUME THAT HOLDS THE BODY (a rest bake over a bound
+		// surface). There the body texel and the forwarded light behind the
+		// fibre are read from the same coarse volume, and at the shipped
+		// coat-shadow LOD they let through more sky than converged; the
+		// march's own darkening cancelled that, and the cooked depth would not
+		// (short coat strands 1.24x their converged sky, against 1.07 with the
+		// march). Such a coat keeps the march until that term is fixed
+		// (groom-card-coverage-details.md rule 11).
 		float ambientGate = 0.0;
-		if (u_GroomCoatModes.x != OLO_GROOM_COAT_MODE_NONE && (u_GroomFibreModes.w & OLO_GROOM_SUBSTITUTE_NO_MARCH) == 0)
+		if (u_GroomCoatModes.x != OLO_GROOM_COAT_MODE_NONE && (u_GroomFibreModes.w & OLO_GROOM_SUBSTITUTE_NO_MARCH) == 0 &&
+		    !envBody)
 		{
 			ambientGate = oloGroomAmbientDepthGate(u_GroomCoatInvExtent.w, v_AmbientDepth.y);
 		}

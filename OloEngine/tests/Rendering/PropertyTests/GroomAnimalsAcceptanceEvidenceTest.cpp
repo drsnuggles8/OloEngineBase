@@ -3641,14 +3641,17 @@ namespace OloEngine::Tests
         }
         SetPath(RenderingPath::Forward);
 
-        // A REST BAKE THAT HOLDS THE BODY (#1898), under dual scattering. The
-        // march behind a fibre does not count the body in either bake mode,
-        // so the one cooked far depth serves this volume too; what differs is
-        // that the body texel now answers for the body and the far half also
-        // takes what the coat forwards. The benchmark scenes' coats and the
-        // fox fixture are rest bakes at a stepping coat-shadow LOD. Each
-        // coat's card stops from its open side, against its strands, and the
-        // strands against the same bake on a converged volume.
+        // A REST BAKE THAT HOLDS THE BODY, under dual scattering: the
+        // benchmark scenes' coats and the fox fixture, at a stepping
+        // coat-shadow LOD. Such a coat KEEPS THE MARCH (GroomStrand.glsl: the
+        // gate stays shut where the volume holds the body). Its body texel
+        // and forwarded light, read from the same coarse volume, let through
+        // more sky than converged, which only the march's own darkening
+        // cancels: with the cooked depth the short coat's strands read
+        // 1.24x their converged sky, with the march 1.05-1.07. Held here so
+        // the shut gate stays shut: each coat's card stops from its open
+        // side, against its strands, and the strands against the same bake on
+        // a converged volume.
         for (sizet i = 0; i < 2u; ++i)
         {
             SubjectRig& s = i == 0u ? m_LongCoat : m_ShortCoat;

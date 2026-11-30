@@ -232,6 +232,16 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     varies about its own value); the pose and the simulation are not known. The shader scales tau by
     the groom's width scale.
 
+    **A coat volume that holds the body keeps the march** (a rest bake over a bound surface: the
+    benchmark scenes' coats, the fox fixture). Its body texel and the light forwarded behind the
+    fibre are read from the same coarse volume, and at the shipped coat-shadow LOD they let through
+    more sky than converged; master's march darkened the coat by about as much, and the cooked depth
+    does not. Measured with the cooked depth on (dual scattering, Side view): the short coat's strands
+    1.245 / 1.238 of their converged sky at the hand-over / far stop, against 1.069 / 1.052 with the
+    march; with the body texel's shadow factors forced to 1 in both arms, 1.09-1.12 against 0.87. So
+    the gate stays shut where `oloGroomCoatHoldsBody()`, and rest bakes move to the cooked depth
+    together with a fix to that term (BODY_ISSUE).
+
     **The far half takes its own cooked depth under the same gate** (#1898). Left on the march it
     kept a share of the mismatch the near side lost: with only the near side cooked, the short coat's
     cards read 1.106-1.110 of its strands at the hand-over under dual scattering on the three paths
