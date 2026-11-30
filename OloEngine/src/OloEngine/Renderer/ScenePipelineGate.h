@@ -12,12 +12,19 @@
 // keeps its hitch on a cold cache).
 //
 // What "ready" means here:
+//   - the render passes have published their declarations (until they have,
+//     nothing the scene notes can be requested),
 //   - every program the scene was found to draw with (the routes the opening
 //     scene noted, Renderer3D::ContentRoute) has a compiled shader and no
-//     pipeline of it requested and not yet created, and
-//   - the backend has no pipeline queued or being created: that covers the
+//     pipeline of it requested and not yet created,
+//   - no DECLARED pipeline is queued or being created: that covers the
 //     pass-owned draws the frame graph declares (Water_Depth, the foliage and
-//     depth prepasses, the shadow casters) without naming them here.
+//     depth prepasses, the shadow casters) without naming them here, and
+//     leaves out what only the manifest asked for, which no frame of this
+//     scene may need, and
+//   - all of that held on two consecutive polls. A shader reports itself
+//     compiled a moment before the backend tracks it, and in that moment its
+//     content state reads Unknown; the next frame reads it Compiling.
 // A pipeline whose creation failed is not "compiling": its draw retries
 // synchronously, counted, so the gate does not wait for it for ever.
 //
@@ -39,7 +46,6 @@
 #include "OloEngine/Renderer/PipelineDrawDeclaration.h"
 
 #include <functional>
-#include <string>
 
 namespace OloEngine
 {
@@ -64,9 +70,9 @@ namespace OloEngine
     // What the gate reads in one poll.
     struct ScenePipelineGateSample
     {
-        bool HasPipelineObjects = false; ///< Vulkan with the precache running; false opens the gate at once.
-        u64 Queued = 0;                  ///< Pipelines requested and waiting for a worker.
-        u64 InFlight = 0;                ///< Pipelines being created now.
+        bool HasPipelineObjects = false;   ///< Vulkan with the precache running; false opens the gate at once.
+        bool DeclarationsPublished = true; ///< The render passes have published what they draw.
+        u64 DeclaredPending = 0;           ///< Declared pipelines requested and not created yet.
         TArray<ScenePipelineGateProgram> Programs;
     };
 
@@ -118,19 +124,20 @@ namespace OloEngine
         // True when the sample alone says nothing the scene draws with is
         // pending (the Open half of Decide, without the clock).
         [[nodiscard]] bool IsReady(const ScenePipelineGateSample& sample);
-        // "Terrain_PBR (compiling), Water (shader compiling); 3 queued, 2 in flight".
-        [[nodiscard]] std::string DescribePending(const ScenePipelineGateSample& sample);
+        // "Terrain_PBR (pipeline compiling), Water (shader compiling); 3 declared pipeline(s) not created yet".
+        [[nodiscard]] FString DescribePending(const ScenePipelineGateSample& sample);
     } // namespace ScenePipelineGate
 
     // One scene's wait: the clock, the frames held and the log lines around a
-    // run of Decide. Poll once per frame; the verdict sticks once it is not
-    // Hold, and the line saying so is written once.
+    // run of Decide. Poll once per frame; it opens on the second consecutive
+    // ready poll (a backend without pipeline objects: the first), the verdict
+    // sticks once it is not Hold, and the line saying so is written once.
     class ScenePipelineHold
     {
       public:
         using SampleFn = std::function<ScenePipelineGateSample()>;
 
-        ScenePipelineHold(std::string sceneName, SampleFn sample, f64 timeoutSeconds, f64 startSeconds);
+        ScenePipelineHold(FString sceneName, SampleFn sample, f64 timeoutSeconds, f64 startSeconds);
 
         ScenePipelineGateVerdict Poll(f64 nowSeconds);
 
@@ -146,18 +153,19 @@ namespace OloEngine
         {
             return m_HeldSeconds;
         }
-        [[nodiscard]] const std::string& GetSceneName() const
+        [[nodiscard]] const FString& GetSceneName() const
         {
             return m_SceneName;
         }
 
       private:
-        std::string m_SceneName;
+        FString m_SceneName;
         SampleFn m_Sample;
         f64 m_TimeoutSeconds = ScenePipelineGate::kDefaultTimeoutSeconds;
         f64 m_StartSeconds = 0.0;
         f64 m_HeldSeconds = 0.0;
         u32 m_FramesHeld = 0;
+        bool m_ReadyOnce = false; ///< The previous poll was ready; the next ready one opens.
         ScenePipelineGateVerdict m_Verdict = ScenePipelineGateVerdict::Hold;
     };
 

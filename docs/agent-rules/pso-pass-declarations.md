@@ -112,8 +112,9 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
 16. **The packaged runtime opens a scene only once its pipelines exist.** `OloRuntime` notes the
     routes of the scene it is opening (`NoteScenePipelineContent`: terrain, voxel terrain, foliage,
     water, each through the same `Renderer3D::Select*Route` its draw uses) and keeps the loading
-    screen, or the running scene on the same path, up until `ScenePipelineGate` reads nothing
-    compiling, queued or in flight, or 20 s pass (logged as an error naming what was pending). A new
+    screen, or a running scene with identical render settings, up until `ScenePipelineGate` reads no
+    scene program and no declared key pending on two polls, or 20 s pass (an error names what was
+    pending). Manifest-only requests do not hold it. A new
     kind of renderer-owned content gets a `Select*Route` and a line in `NoteScenePipelineContent`.
     The editor never waits; `OLO_SCENE_PIPELINE_GATE=1|0` and `OLO_SCENE_PIPELINE_GATE_TIMEOUT_S`
     override. Inert on OpenGL (#1886).

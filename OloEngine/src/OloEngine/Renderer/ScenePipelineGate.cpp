@@ -61,7 +61,7 @@ namespace OloEngine
         // as pending even there: but that only matters where pipelines exist.
         if (!sample.HasPipelineObjects)
             return true;
-        if (sample.Queued != 0 || sample.InFlight != 0)
+        if (!sample.DeclarationsPublished || sample.DeclaredPending != 0)
             return false;
         for (const ScenePipelineGateProgram& program : sample.Programs)
         {
@@ -79,7 +79,7 @@ namespace OloEngine
         return elapsedSeconds >= timeoutSeconds ? ScenePipelineGateVerdict::TimedOut : ScenePipelineGateVerdict::Hold;
     }
 
-    std::string ScenePipelineGate::DescribePending(const ScenePipelineGateSample& sample)
+    FString ScenePipelineGate::DescribePending(const ScenePipelineGateSample& sample)
     {
         std::string text;
         for (const ScenePipelineGateProgram& program : sample.Programs)
@@ -93,11 +93,13 @@ namespace OloEngine
         }
         if (text.empty())
             text = "no scene program";
-        text += std::format("; {} pipeline(s) queued, {} being created", sample.Queued, sample.InFlight);
-        return text;
+        if (!sample.DeclarationsPublished)
+            text += "; the render passes have not published their declarations";
+        text += std::format("; {} declared pipeline(s) not created yet", sample.DeclaredPending);
+        return FString(text);
     }
 
-    ScenePipelineHold::ScenePipelineHold(std::string sceneName, SampleFn sample, const f64 timeoutSeconds,
+    ScenePipelineHold::ScenePipelineHold(FString sceneName, SampleFn sample, const f64 timeoutSeconds,
                                          const f64 startSeconds)
         : m_SceneName(std::move(sceneName)), m_Sample(std::move(sample)), m_TimeoutSeconds(timeoutSeconds),
           m_StartSeconds(startSeconds)
@@ -112,6 +114,17 @@ namespace OloEngine
         const ScenePipelineGateSample sample = m_Sample ? m_Sample() : ScenePipelineGateSample{};
         const f64 elapsed = nowSeconds - m_StartSeconds;
         m_Verdict = ScenePipelineGate::Decide(sample, elapsed, m_TimeoutSeconds);
+        // A ready poll opens only after another: see the header. A backend
+        // without pipeline objects has nothing that could still be on its way.
+        if (m_Verdict == ScenePipelineGateVerdict::Open && sample.HasPipelineObjects && !m_ReadyOnce)
+        {
+            m_ReadyOnce = true;
+            m_Verdict = ScenePipelineGateVerdict::Hold;
+        }
+        else if (m_Verdict == ScenePipelineGateVerdict::Hold)
+        {
+            m_ReadyOnce = false;
+        }
         switch (m_Verdict)
         {
             case ScenePipelineGateVerdict::Hold:
@@ -123,7 +136,7 @@ namespace OloEngine
                 {
                     OLO_CORE_INFO("[Runtime] '{}': its pipelines are ready after {:.0f} ms ({} frame(s) held); "
                                   "presenting it",
-                                  m_SceneName, elapsed * 1000.0, m_FramesHeld);
+                                  m_SceneName.ToView(), elapsed * 1000.0, m_FramesHeld);
                 }
                 break;
             case ScenePipelineGateVerdict::TimedOut:
@@ -131,7 +144,8 @@ namespace OloEngine
                 OLO_CORE_ERROR("[Runtime] '{}': pipelines still not ready after {:.1f} s ({} frame(s) held); "
                                "presenting it anyway, so its first frames will wait on the draw thread. Pending: {}. "
                                "OLO_SCENE_PIPELINE_GATE_TIMEOUT_S sets the limit",
-                               m_SceneName, elapsed, m_FramesHeld, ScenePipelineGate::DescribePending(sample));
+                               m_SceneName.ToView(), elapsed, m_FramesHeld,
+                               ScenePipelineGate::DescribePending(sample).ToView());
                 break;
         }
         return m_Verdict;
@@ -145,8 +159,8 @@ namespace OloEngine
             readiness.Model == PipelineReadinessModel::VulkanPipelineObjects && readiness.PrecacheEnabled;
         if (!sample.HasPipelineObjects)
             return sample;
-        sample.Queued = readiness.Queued;
-        sample.InFlight = readiness.InFlight;
+        sample.DeclarationsPublished = readiness.DeclaredDraws > 0;
+        sample.DeclaredPending = readiness.DeclaredPending;
         for (const Ref<Shader>& shader : programs)
         {
             if (!shader)

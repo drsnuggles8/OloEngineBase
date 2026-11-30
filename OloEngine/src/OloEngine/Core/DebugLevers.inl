@@ -278,13 +278,13 @@ OLO_LEVER_TRISTATE(PsoSkipWhileCompiling, "OLO_PSO_SKIP_WHILE_COMPILING",
                    "created synchronously either way. Only a backend with pipeline objects (Vulkan) ever has one "
                    "compiling; OpenGL is unaffected.")
 OLO_LEVER_TRISTATE(ScenePipelineGate, "OLO_SCENE_PIPELINE_GATE",
-                   "Whether a scene being opened waits for its pipelines before it is presented (#1886). \"1\": the "
+                   "Whether OloRuntime waits for a scene's pipelines before presenting it (#1886). \"1\": the "
                    "loading screen (at startup) or the previous scene (on a switch) stays up until every program the "
-                   "new scene draws with (terrain, water, foliage) is created and no pipeline is queued or being "
-                   "created, bounded by OLO_SCENE_PIPELINE_GATE_TIMEOUT_S. \"0\": the scene is presented at once and "
-                   "its first frame creates what is missing on the draw thread. Unset keeps the application's "
-                   "default: OloRuntime waits, the editor does not. Only Vulkan has pipelines to wait for; on OpenGL "
-                   "the gate opens at once.")
+                   "new scene draws with (terrain, water, foliage) is created and no declared pipeline is queued or "
+                   "being created, bounded by OLO_SCENE_PIPELINE_GATE_TIMEOUT_S. \"0\": the scene is presented at "
+                   "once and its first frame creates what is missing on the draw thread. Unset: OloRuntime waits. "
+                   "Only OloRuntime opens scenes through the gate; the editor ignores this lever and always presents "
+                   "at once. Only Vulkan has pipelines to wait for; on OpenGL the gate opens at once.")
 OLO_LEVER_NUMBER(ScenePipelineGateTimeoutSeconds, "OLO_SCENE_PIPELINE_GATE_TIMEOUT_S", 0.5f, 600.0f,
                  "How long the scene pipeline gate (OLO_SCENE_PIPELINE_GATE) waits before it presents the scene anyway "
                  "and logs, as an error, which pipelines were still pending (#1886; default 20 s).")

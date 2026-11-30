@@ -96,6 +96,11 @@ namespace OloEngine::SceneTransition
         /// makes a shipped game draw on the path the scene was authored on.
         RenderingPath Path = RenderingPath::Forward;
 
+        // Exact identity: the runtime keeps the running scene on screen while
+        // the next one's pipelines compile only when both draw under the same
+        // settings (#1886).
+        bool operator==(const SceneRenderSettings&) const = default;
+
         [[nodiscard]] static SceneRenderSettings Capture(const Scene& scene);
         /// What the renderer currently draws with, quality tiering included.
         [[nodiscard]] static SceneRenderSettings CaptureRenderer();

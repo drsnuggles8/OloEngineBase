@@ -4,8 +4,9 @@
 // (ScenePipelineGate.h), driven with injected readiness states:
 //
 //   1. It holds while a program the scene draws with is still compiling, while
-//      its shader is still compiling, and while any pipeline is queued or being
-//      created; it opens when none is.
+//      its shader is still compiling, while any declared pipeline is queued or
+//      being created, and while the passes have published no declarations; it
+//      opens on the second consecutive poll that finds none of that.
 //   2. A pipeline nobody requested, or one whose creation failed, does not hold
 //      it: neither will ever finish, so waiting would only run into the timeout.
 //   3. On a backend with no pipeline objects (OpenGL) it opens on its first
@@ -155,17 +156,25 @@ TEST(ScenePipelineGateContract, HoldsWhileAProgramsShaderIsStillCompiling)
     EXPECT_EQ(ScenePipelineGate::Decide(sample, 0.5, kTimeout), ScenePipelineGateVerdict::Hold);
 }
 
-TEST(ScenePipelineGateContract, HoldsWhilePipelinesAreQueuedOrBeingCreated)
+TEST(ScenePipelineGateContract, HoldsWhileADeclaredPipelineIsNotCreated)
 {
     // Every scene program created, but a pass-owned pipeline (Water_Depth, a
     // prepass twin, a shadow caster) is still queued or in flight.
-    auto queued = VulkanSample({ Program("Terrain_PBR", PipelineContentState::Ready) });
-    queued.Queued = 1;
-    EXPECT_EQ(ScenePipelineGate::Decide(queued, 0.5, kTimeout), ScenePipelineGateVerdict::Hold);
+    auto sample = VulkanSample({ Program("Terrain_PBR", PipelineContentState::Ready) });
+    sample.DeclaredPending = 1;
+    EXPECT_EQ(ScenePipelineGate::Decide(sample, 0.5, kTimeout), ScenePipelineGateVerdict::Hold);
+}
 
-    auto inFlight = VulkanSample({ Program("Terrain_PBR", PipelineContentState::Ready) });
-    inFlight.InFlight = 2;
-    EXPECT_EQ(ScenePipelineGate::Decide(inFlight, 0.5, kTimeout), ScenePipelineGateVerdict::Hold);
+TEST(ScenePipelineGateContract, HoldsUntilThePassesHavePublishedTheirDeclarations)
+{
+    // Before the frame graph has published what it draws (a window that
+    // started at 0x0), nothing a scene notes can be requested: every program
+    // reads Unknown and nothing is pending. That is not "ready".
+    auto sample = VulkanSample({ Program("Terrain_PBR", PipelineContentState::Unknown) });
+    sample.DeclarationsPublished = false;
+    EXPECT_EQ(ScenePipelineGate::Decide(sample, 0.5, kTimeout), ScenePipelineGateVerdict::Hold);
+    EXPECT_NE(ScenePipelineGate::DescribePending(sample).ToView().find("have not published their declarations"),
+              std::string_view::npos);
 }
 
 TEST(ScenePipelineGateContract, OpensWhenEverythingTheSceneDrawsWithIsCreated)
@@ -197,15 +206,15 @@ TEST(ScenePipelineGateContract, ABackendWithoutPipelineObjectsOpensOnTheFirstPol
     ScenePipelineGateSample sample;
     sample.HasPipelineObjects = false;
     sample.Programs.Add(Program("Terrain_PBR", PipelineContentState::Compiling, /*shaderReady=*/false));
-    sample.Queued = 5;
+    sample.DeclaredPending = 5;
+    sample.DeclarationsPublished = false;
 
     u32 polls = 0;
     ScenePipelineHold hold(
-        "GL.olo", [&]
+        FString("GL.olo"), [&]
         {
             ++polls;
-            return sample;
-        },
+            return sample; },
         kTimeout, /*startSeconds=*/100.0);
     EXPECT_EQ(hold.Poll(100.0), ScenePipelineGateVerdict::Open);
     EXPECT_EQ(hold.GetFramesHeld(), 0u);
@@ -216,37 +225,59 @@ TEST(ScenePipelineGateContract, ABackendWithoutPipelineObjectsOpensOnTheFirstPol
 // The hold: frames, a sticky verdict, the log lines
 // ---------------------------------------------------------------------------
 
-TEST(ScenePipelineGateContract, TheHoldCountsHeldFramesAndOpensOnceTheProgramsAreCreated)
+TEST(ScenePipelineGateContract, TheHoldCountsHeldFramesAndOpensOnTheSecondReadyPoll)
 {
     PipelineContentState terrain = PipelineContentState::Compiling;
-    u64 queued = 3;
+    u64 declaredPending = 3;
     const auto source = [&]
     {
         auto sample = VulkanSample({ Program("Terrain_PBR", terrain) });
-        sample.Queued = queued;
+        sample.DeclaredPending = declaredPending;
         return sample;
     };
 
     LogCapture log;
-    ScenePipelineHold hold("Drift.olo", source, kTimeout, /*startSeconds=*/10.0);
+    ScenePipelineHold hold(FString("Drift.olo"), source, kTimeout, /*startSeconds=*/10.0);
     EXPECT_EQ(hold.Poll(10.0), ScenePipelineGateVerdict::Hold);
     EXPECT_EQ(hold.Poll(10.1), ScenePipelineGateVerdict::Hold);
-    queued = 0; // the queue drained; the terrain is still being created
+    declaredPending = 0; // the pass-owned pipelines exist; the terrain is still being created
     EXPECT_EQ(hold.Poll(10.2), ScenePipelineGateVerdict::Hold);
     EXPECT_EQ(hold.GetFramesHeld(), 3u);
 
     terrain = PipelineContentState::Ready;
+    EXPECT_EQ(hold.Poll(10.5), ScenePipelineGateVerdict::Hold) << "the first ready poll is confirmed by the next";
     EXPECT_EQ(hold.Poll(10.75), ScenePipelineGateVerdict::Open);
+    EXPECT_EQ(hold.GetFramesHeld(), 4u);
     EXPECT_NEAR(hold.GetHeldSeconds(), 0.75, 1e-9);
-    EXPECT_EQ(log.Count(spdlog::level::info, "'Drift.olo': its pipelines are ready after 750 ms (3 frame(s) held)"), 1u)
+    EXPECT_EQ(log.Count(spdlog::level::info, "'Drift.olo': its pipelines are ready after 750 ms (4 frame(s) held)"), 1u)
         << log.Find("Drift.olo");
 
     // Sticky: a later change (a reload compiling again) is not this hold's
     // business, and the line is written once.
     terrain = PipelineContentState::Compiling;
     EXPECT_EQ(hold.Poll(11.0), ScenePipelineGateVerdict::Open);
-    EXPECT_EQ(hold.GetFramesHeld(), 3u);
+    EXPECT_EQ(hold.GetFramesHeld(), 4u);
     EXPECT_EQ(log.Count(spdlog::level::info, "'Drift.olo': its pipelines are ready"), 1u);
+}
+
+TEST(ScenePipelineGateContract, AReadyPollThatTheNextOneContradictsDoesNotOpenIt)
+{
+    // A shader reports itself compiled a moment before the backend tracks it;
+    // in that moment its pipelines read Unknown (nothing requested) and the
+    // sample looks ready. The next frame reads them Compiling.
+    std::vector<PipelineContentState> states{ PipelineContentState::Unknown, PipelineContentState::Compiling,
+                                              PipelineContentState::Compiling, PipelineContentState::Ready,
+                                              PipelineContentState::Ready };
+    sizet poll = 0;
+    const auto source = [&]
+    { return VulkanSample({ Program("Water", states[std::min(poll++, states.size() - 1)]) }); };
+
+    ScenePipelineHold hold(FString("Race.olo"), source, kTimeout, /*startSeconds=*/0.0);
+    EXPECT_EQ(hold.Poll(0.0), ScenePipelineGateVerdict::Hold);
+    EXPECT_EQ(hold.Poll(0.1), ScenePipelineGateVerdict::Hold) << "the Unknown poll alone must not open it";
+    EXPECT_EQ(hold.Poll(0.2), ScenePipelineGateVerdict::Hold);
+    EXPECT_EQ(hold.Poll(0.3), ScenePipelineGateVerdict::Hold);
+    EXPECT_EQ(hold.Poll(0.4), ScenePipelineGateVerdict::Open);
 }
 
 // ---------------------------------------------------------------------------
@@ -261,13 +292,12 @@ TEST(ScenePipelineGateContract, AtTheTimeoutItOpensAnywayAndNamesWhatWasPending)
             VulkanSample({ Program("Terrain_PBR", PipelineContentState::Ready),
                            Program("Water", PipelineContentState::Compiling),
                            Program("Foliage_Impostor", PipelineContentState::Unknown, /*shaderReady=*/false) });
-        sample.Queued = 2;
-        sample.InFlight = 1;
+        sample.DeclaredPending = 3;
         return sample;
     };
 
     LogCapture log;
-    ScenePipelineHold hold("Stuck.olo", source, /*timeoutSeconds=*/5.0, /*startSeconds=*/0.0);
+    ScenePipelineHold hold(FString("Stuck.olo"), source, /*timeoutSeconds=*/5.0, /*startSeconds=*/0.0);
     EXPECT_EQ(hold.Poll(1.0), ScenePipelineGateVerdict::Hold);
     EXPECT_EQ(hold.Poll(4.999), ScenePipelineGateVerdict::Hold);
     EXPECT_EQ(log.Count(spdlog::level::err, "Stuck.olo"), 0u) << "nothing is logged while it holds";
@@ -280,7 +310,7 @@ TEST(ScenePipelineGateContract, AtTheTimeoutItOpensAnywayAndNamesWhatWasPending)
     EXPECT_NE(line.find("Water (pipeline compiling)"), std::string::npos) << line;
     EXPECT_NE(line.find("Foliage_Impostor (shader compiling)"), std::string::npos) << line;
     EXPECT_EQ(line.find("Terrain_PBR"), std::string::npos) << "a created program is not pending: " << line;
-    EXPECT_NE(line.find("2 pipeline(s) queued, 1 being created"), std::string::npos) << line;
+    EXPECT_NE(line.find("3 declared pipeline(s) not created yet"), std::string::npos) << line;
 
     // Once, not every frame after.
     EXPECT_EQ(hold.Poll(6.0), ScenePipelineGateVerdict::TimedOut);

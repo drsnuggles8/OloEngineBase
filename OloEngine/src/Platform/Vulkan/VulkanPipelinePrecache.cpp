@@ -1407,6 +1407,23 @@ namespace OloEngine
             }
         }
         snapshot.ContentShaders = static_cast<u32>(m_Content.size());
+        // What the live passes and the noted content are waiting for, without
+        // what only the manifest asked for (#1886): the scene pipeline gate
+        // must not hold a load until a whole manifest has compiled.
+        snapshot.DeclaredPending = 0;
+        const auto& builder = VulkanPipelineBuilder::Get();
+        for (const auto& [shader, tracked] : m_Graphics)
+        {
+            for (const DeclaredKey& declared : tracked.DeclaredKeys)
+            {
+                const auto state = builder.GetRequestState(declared.PipelineKey);
+                if (state == VulkanPipelineBuilder::RequestState::Queued ||
+                    state == VulkanPipelineBuilder::RequestState::InFlight)
+                {
+                    ++snapshot.DeclaredPending;
+                }
+            }
+        }
         snapshot.UndeclaredDraws = VulkanPipelineBuilder::Get().GetUndeclaredDraws();
     }
 

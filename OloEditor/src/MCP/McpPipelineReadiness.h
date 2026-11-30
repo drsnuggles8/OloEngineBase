@@ -80,6 +80,7 @@ namespace OloEngine::MCP::PipelineReadinessReport
                      { "declaredLaneTargets", r.DeclaredLaneTargets },
                      { "contentShaders", r.ContentShaders },
                      { "declaredRequests", r.Pipelines.DeclaredRequests },
+                     { "declaredPending", r.DeclaredPending },
                      { "undeclaredDraws", r.Pipelines.UndeclaredDraws },
                      { "undeclared", std::move(undeclared) } };
     }

@@ -259,7 +259,10 @@ namespace OloEngine
                 return;
             }
 
-            OLO_CORE_INFO("[Runtime] Game started successfully");
+            if (m_PendingScene)
+                OLO_CORE_INFO("[Runtime] Start scene loaded; it starts once its pipelines are ready");
+            else
+                OLO_CORE_INFO("[Runtime] Game started successfully");
         }
 
         // Restore project and player key bindings so rebinds persist across
@@ -358,6 +361,7 @@ namespace OloEngine
             // A scene still waiting for its pipelines never started: it is
             // only released.
             m_PendingScene.reset();
+            m_DeferredRequest.reset();
             // Tears the menu down before the scene it built into goes away.
             StopActiveScene();
             SaveGameManager::Shutdown();
@@ -444,13 +448,13 @@ namespace OloEngine
                 const std::string request = m_ActiveScene->GetPendingSceneLoad();
                 const std::string saveSlot = m_ActiveScene->GetPendingSceneLoadSaveSlot();
                 m_ActiveScene->ClearPendingSceneLoad();
-                if (!RefuseWhileOpening(request))
+                if (!DeferWhileOpening(request, saveSlot, /*reload=*/false))
                     SwitchScene(request, saveSlot);
             }
             else if (m_ActiveScene->GetPendingReload())
             {
                 m_ActiveScene->SetPendingReload(false);
-                if (!RefuseWhileOpening(m_ScenePath.string()))
+                if (!DeferWhileOpening({}, {}, /*reload=*/true))
                     ReloadScene();
             }
         }
@@ -778,15 +782,28 @@ namespace OloEngine
             return std::chrono::duration<f64>(std::chrono::steady_clock::now().time_since_epoch()).count();
         }
 
-        /// A scene script asked for a load or reload while another scene is
-        /// still waiting for its pipelines. The first request stands; this one
-        /// is dropped, and said so, instead of racing it.
-        [[nodiscard]] bool RefuseWhileOpening(const std::string& request) const
+        // A scene request a script made while another scene was still being
+        // opened: serviced once that one is running, so the player's last
+        // choice is where the game ends up.
+        struct DeferredSceneRequest
+        {
+            std::string Request;
+            std::string SaveSlot;
+            bool Reload = false;
+        };
+        std::optional<DeferredSceneRequest> m_DeferredRequest;
+
+        /// The running scene asked for a load or reload while another scene
+        /// is still waiting for its pipelines. Opening two at once would race,
+        /// so the request waits until the pending one is running; a later
+        /// request replaces an earlier one.
+        [[nodiscard]] bool DeferWhileOpening(const std::string& request, const std::string& saveSlot, const bool reload)
         {
             if (!m_PendingScene)
                 return false;
-            OLO_CORE_WARN("[Runtime] Scene request '{}' ignored: '{}' is still being opened (waiting for its pipelines)",
-                          request, m_PendingScene->Path.string());
+            OLO_CORE_INFO("[Runtime] Scene {} deferred until '{}' is running (it is waiting for its pipelines)",
+                          reload ? std::string("reload") : "switch to '" + request + "'", m_PendingScene->Path.string());
+            m_DeferredRequest = DeferredSceneRequest{ request, saveSlot, reload };
             return true;
         }
 
@@ -840,10 +857,10 @@ namespace OloEngine
         /// Under the scene pipeline gate (#1886) the scene's renderer-owned
         /// programs are requested now and it becomes the running scene on the
         /// first frame they are all created (PollPendingScene), or at the
-        /// timeout. On the running scene's rendering path the running scene
-        /// keeps running and presenting meanwhile; a scene on another path
-        /// changes the pipelines the running scene would need too, so that one
-        /// is stopped and the loading screen shown instead.
+        /// timeout. When both scenes draw under identical render settings the
+        /// running scene keeps running and presenting meanwhile; different
+        /// settings change the pipelines the running scene would need too, so
+        /// that one is stopped and the loading screen shown instead.
         [[nodiscard]] bool OpenScene(const std::filesystem::path& path, const std::string& saveSlot = {})
         {
             auto loaded = SceneTransition::LoadSceneFile(path, /*requirePrimaryCamera=*/true, saveSlot);
@@ -862,14 +879,21 @@ namespace OloEngine
             PendingScene pending;
             pending.LoadedScene = loaded.LoadedScene;
             pending.Path = path;
+            // The running scene can stay on screen only while the next one's
+            // pipelines are chosen under the settings the running one draws
+            // with: identical render settings (path, post-process stack,
+            // weather and the rest of SceneRenderSettings). Anything else
+            // changes the passes, so it changes what both scenes need.
             pending.KeepsPreviousScene =
-                m_ActiveScene && m_ActiveScene->GetRenderingPath() == loaded.LoadedScene->GetRenderingPath();
+                m_ActiveScene && SceneTransition::SceneRenderSettings::Capture(*m_ActiveScene) ==
+                                     SceneTransition::SceneRenderSettings::Capture(*loaded.LoadedScene);
             if (!pending.KeepsPreviousScene)
             {
                 if (m_ActiveScene)
                 {
-                    OLO_CORE_INFO("[Runtime] '{}' renders on the {} path and '{}' on the {} path: stopping '{}' and "
-                                  "showing the loading screen while the new scene's pipelines compile",
+                    OLO_CORE_INFO("[Runtime] '{}' ({} path) does not draw under the render settings of '{}' ({} path): "
+                                  "stopping '{}' and showing the loading screen while the new scene's pipelines "
+                                  "compile",
                                   path.string(), ToToken(loaded.LoadedScene->GetRenderingPath()),
                                   m_ScenePath.string(), ToToken(m_ActiveScene->GetRenderingPath()),
                                   m_ScenePath.string());
@@ -892,7 +916,7 @@ namespace OloEngine
             }
             const f64 timeout = ScenePipelineGate::GetTimeoutSeconds();
             pending.Hold.emplace(
-                path.string(), [programs]
+                FString(path.string()), [programs]
                 { return LiveScenePipelineSample(programs); },
                 timeout, NowSeconds());
             OLO_CORE_INFO("[Runtime] '{}': {} until its pipelines are ready (scene programs: {}; at most {:.0f} s)",
@@ -913,6 +937,16 @@ namespace OloEngine
             PendingScene pending = std::move(*m_PendingScene);
             m_PendingScene.reset();
             CommitScene(pending.LoadedScene, pending.Path, pending.RenderSettingsApplied);
+
+            if (m_DeferredRequest)
+            {
+                const DeferredSceneRequest deferred = std::move(*m_DeferredRequest);
+                m_DeferredRequest.reset();
+                if (deferred.Reload)
+                    ReloadScene();
+                else
+                    SwitchScene(deferred.Request, deferred.SaveSlot);
+            }
         }
 
         void StopActiveScene()
