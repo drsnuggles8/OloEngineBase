@@ -324,6 +324,143 @@ def session_lines(cur: dict) -> list[str]:
     return lines
 
 
+# --- overview, baselines, backlog (#1891 items 13-15) --------------------------------------
+
+def issue_numbers(name: str | None) -> list[int]:
+    """The trailing issue numbers of a slug or branch: `foo-bar-1890-1891-1892` -> [1890, 1891, 1892]."""
+    match = re.search(r"((?:-\d{3,6})+)(?:-before)?$", name or "")
+    return [int(n) for n in re.findall(r"\d+", match.group(1))] if match else []
+
+
+def baseline_parent(name: str, feature_slugs: list[str]) -> str | None:
+    """A detached `OloEngine-<n...>-before` worktree's parent: the feature slug ending in the same
+    issue numbers. None when it is not a baseline or no live worktree carries those numbers."""
+    if not name.endswith("-before"):
+        return None
+    want = issue_numbers(name)
+    if not want:
+        return None
+    matches = [slug for slug in feature_slugs if issue_numbers(slug)[-len(want):] == want]
+    return matches[0] if len(matches) == 1 else None
+
+
+def label_baselines(snap: dict) -> None:
+    """Set `baseline_for` on each detached `*-before` worktree whose parent worktree is live. Local
+    and cheap, so a cached view from an older fleet.py gets it too."""
+    features = [slug for slug, r in snap["worktrees"].items() if r.get("kind") == "feature"]
+    for slug, record in snap["worktrees"].items():
+        if record.get("kind") == "detached" and slug.endswith("-before"):
+            record["baseline_for"] = baseline_parent(slug, features) or record.get("baseline_for")
+
+
+def baseline_rows(cur: dict, parent_prs: dict[str, dict]) -> list[str]:
+    """Cleanup rows for baselines whose parent PR merged (or whose parent worktree reads completed),
+    and a question for one whose parent PR closed unmerged. `parent_prs`: baseline slug ->
+    {"number", "state"} of the parent's PR, for a parent whose worktree is gone."""
+    rows = []
+    for slug, tree in sorted(cur["worktrees"].items()):
+        if tree.get("kind") != "detached" or not slug.endswith("-before"):
+            continue
+        parent = tree.get("baseline_for")
+        parent_tree = cur["worktrees"].get(parent) if parent else None
+        pr = parent_prs.get(slug)
+        if parent_tree and parent_tree.get("status") == "completed":
+            rows.append(f"baseline-cleanup {slug}: baseline for {parent}, which is merged ({parent_tree.get('landed')}); "
+                        f"`git worktree unlock` it, then /cleanup-worktree {slug}")
+        elif not parent_tree and pr and pr.get("state") == "MERGED":
+            rows.append(f"baseline-cleanup {slug}: its parent PR #{pr['number']} merged; `git worktree unlock` it, "
+                        f"then /cleanup-worktree {slug}")
+        elif not parent_tree and pr and pr.get("state") == "CLOSED":
+            rows.append(f"baseline-orphan {slug}: its parent PR #{pr['number']} closed UNMERGED; ask the user before removing it")
+    return rows
+
+
+def pr_phase(pr: dict | None, tree: dict) -> str:
+    """no PR / CI running / CI red / conflict / review / gate met. `gate met` is the machine half
+    of Phase 6 only: the PR body's matrix and bug sections are the worker's to show."""
+    if not pr:
+        if tree.get("kind") == "detached":
+            return "baseline" if tree.get("baseline_for") else "detached"
+        if tree.get("session"):
+            return "no PR"
+        return {"incomplete-standby": "standby", "completed": "merged"}.get(tree.get("status"), "no PR")
+    if pr.get("gate"):
+        return "gate met (machine half)"
+    if pr.get("mergeable") == "CONFLICTING":
+        return "conflict"
+    checks = pr.get("checks") or {}
+    if checks.get("failed"):
+        return "CI red"
+    if checks.get("pending"):
+        return "CI running"
+    return "review"
+
+
+def overview_rows(cur: dict) -> list[dict]:
+    rows = []
+    for slug, tree in sorted(cur["worktrees"].items()):
+        pr_num = tree.get("open_pr")
+        pr = cur.get("prs", {}).get(str(pr_num)) if pr_num else None
+        checks = (pr or {}).get("checks") or {}
+        rows.append({
+            "worktree": slug,
+            "issues": issue_numbers(slug) if tree.get("kind") == "feature" or tree.get("baseline_for") else [],
+            "model": tree.get("model"), "effort": tree.get("effort"),
+            "session": tree.get("session_state") or "none",
+            "pr": pr_num, "passed": len(checks.get("success", [])), "running": len(checks.get("pending", [])),
+            "failed": len(checks.get("failed", [])), "other": len(checks.get("other", [])),
+            "threads": (pr or {}).get("threads"), "phase": pr_phase(pr, tree),
+            "baseline_for": tree.get("baseline_for"),
+        })
+    return rows
+
+
+def overview_table(rows: list[dict]) -> str:
+    head = ["worktree", "issues", "model / effort", "session", "PR", "CI ok/run/red", "threads", "phase"]
+    body = []
+    for r in rows:
+        model = (r["model"] or "?").replace("claude-", "") + (f" {r['effort']}" if r["effort"] else "")
+        body.append([
+            r["worktree"] + (f" (baseline for {r['baseline_for']})" if r["baseline_for"] else ""),
+            " ".join(f"#{n}" for n in r["issues"]) or "-",
+            model if r["model"] or r["effort"] else "-",
+            r["session"],
+            f"#{r['pr']}" if r["pr"] else "-",
+            f"{r['passed']}/{r['running']}/{r['failed']}" + (f" +{r['other']}" if r["other"] else "") if r["pr"] else "-",
+            "?" if r["pr"] and r["threads"] is None else str(r["threads"] or 0) if r["pr"] else "-",
+            r["phase"],
+        ])
+    widths = [max(len(str(x)) for x in col) for col in zip(head, *body)]
+    lines = ["  ".join(str(x).ljust(w) for x, w in zip(row, widths)).rstrip() for row in [head, *body]]
+    lines.insert(1, "  ".join("-" * w for w in widths))
+    lines.append("CI ok/run/red counts checks; +N are NEUTRAL/SKIPPED/other (not SUCCESS). `gate met` is the machine half "
+                 "of Phase 6; the PR body's matrix and bug sections are the worker's to confirm.")
+    return "\n".join(lines)
+
+
+PR_CLAIM = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\b:?\s+#(\d{3,6})", re.IGNORECASE)
+
+
+def in_flight_numbers(worktree_names: list[str], branches: list[str], prs: list[dict], assigned: list[int]) -> dict[int, str]:
+    """Issue number -> what claims it, by the /start-work registry rules: a worktree, a branch
+    (local or origin/*), an open PR (its branch, and `#N` in its title or body) or an assignee."""
+    claims: dict[int, str] = {}
+    for name in worktree_names:
+        for n in issue_numbers(name):
+            claims.setdefault(n, f"worktree {name}")
+    for b in branches:
+        for n in issue_numbers(b.split("/", 1)[-1] if b.startswith(("origin/", "remotes/")) else b):
+            claims.setdefault(n, f"branch {b}")
+    for pr in prs:
+        title = [int(x) for x in re.findall(r"#(\d{3,6})", pr.get("title") or "")]
+        body = [int(x) for x in PR_CLAIM.findall(pr.get("body") or "")]  # a bare `#N` in a body is often context
+        for n in issue_numbers(pr.get("headRefName")) + title + body:
+            claims.setdefault(n, f"PR #{pr.get('number')}")
+    for n in assigned:
+        claims.setdefault(n, "assigned")
+    return claims
+
+
 # --- the GPU window: fleet_gpu.py (pure, unit-tested); fleet.py loads and saves the ledger -----
 
 from fleet_gpu import *  # noqa: E402,F401,F403  (re-exported: callers and tests use fleet.<name>)
@@ -425,6 +562,7 @@ def standing_items(cur: dict, ledger: dict, now: datetime | None = None, alive=N
     for num, pr in sorted(cur["prs"].items(), key=lambda kv: int(kv[0])):
         if not pr.get("worktree"):
             items.append(f"pr-without-worktree #{num} ({pr['branch']})")
+    items.extend(baseline_rows(cur, cur.get("baseline_prs", {})))
     items.extend(gpu_standing(ledger.get("gpu"), now or parse_time(cur["taken_at"]), alive))
     return items
 
@@ -701,6 +839,20 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None) -> dict
         for num in prev.get("prs", {}).keys() - snap["prs"].keys():
             snap["closed_prs"][num] = pr_state(repo, int(num))
 
+    label_baselines(snap)
+    snap["baseline_prs"] = {}
+    orphans = [slug for slug, r in snap["worktrees"].items()
+               if r["kind"] == "detached" and slug.endswith("-before") and not r.get("baseline_for")]
+    if orphans:  # the parent's worktree is gone: find its PR by the issue numbers in its branch
+        recent = run_json(["gh", "pr", "list", "--repo", repo, "--state", "all", "--limit", "200",
+                           "--json", "number,headRefName,state"]) or []
+        for slug in orphans:
+            want = issue_numbers(slug)
+            hit = next((pr for pr in recent if issue_numbers(pr["headRefName"])[-len(want):] == want), None)
+            if hit:
+                snap["baseline_prs"][slug] = {"number": hit["number"], "state": hit["state"]}
+                snap["worktrees"][slug]["baseline_for"] = hit["headRefName"].removeprefix("feature/")
+
     merged: set[int] = set()
     for slug, hold in ledger.get("holds", {}).items():
         for n in hold.get("after_prs", []):
@@ -734,6 +886,7 @@ def attach_local(snap: dict, base: str, ledger: dict, prev: dict | None, live: l
         kept = by_cwd.get(key)
         if kept is None or rank.get(session_status(s), 3) < rank.get(session_status(kept), 3):
             by_cwd[key] = s
+    label_baselines(snap)
     paths = set()
     for slug, record in snap["worktrees"].items():
         paths.add(norm(record["path"]))
@@ -1264,6 +1417,59 @@ def cmd_resume(args, base: str, repo: str) -> int:
     return resume_one(base, args.slug, args)
 
 
+def cmd_overview(args, base: str, repo: str) -> int:
+    """One table of every worktree (#1891 item 13). Read-only: the ledger is read, never written
+    or promoted; the shared view.json cache may be refreshed, as by the mod."""
+    fdir = fleet_dir(base)
+    ledger = load_ledger(fdir)
+    prev = load(fdir / "snapshot.json", {}) or None
+    cur = attach_local(gather_view(fdir, base, repo, ledger, prev, args.max_age), base, ledger, prev, sessions())
+    for slug, tree in cur["worktrees"].items():  # a worktree no `launch` started: its HANDOVER says
+        handover = Path(tree["path"]) / "HANDOVER.md"
+        if not tree.get("model") and handover.is_file():
+            tree["model"], tree["effort"] = parse_model_effort(handover.read_text(encoding="utf-8")) or (None, None)
+    rows = overview_rows(cur)
+    print(json.dumps(rows, indent=2) if args.json else overview_table(rows))
+    for err in cur.get("errors", []):
+        print(f"warning: {err}", file=sys.stderr)
+    return 0
+
+
+def git_branches(base: str) -> list[str]:
+    out = ws.run(["git", "-C", base, "branch", "-a", "--format=%(refname:short)"]).stdout
+    return [b.strip() for b in out.splitlines() if b.strip()]
+
+
+def cmd_backlog(args, base: str, repo: str) -> int:
+    """The ranked backlog minus everything in flight (#1891 item 15): issue_scores.py rank with
+    --exclude built from the /start-work registry. A registry source that fails is printed as
+    INCOMPLETE, never silently treated as claiming nothing."""
+    gaps = []
+
+    def source(label, fn, default):
+        try:
+            return fn()
+        except Exception as err:  # noqa: BLE001
+            gaps.append(f"{label}: {str(err).strip()[:160]}")
+            return default
+
+    names = [slug_of({"branch": t.branch, "path": t.path}) for t in ws.list_worktrees(base)]
+    branches = source("git branch -a", lambda: git_branches(base), [])
+    prs = source("gh pr list", lambda: run_json(["gh", "pr", "list", "--repo", repo, "--state", "open", "--limit", "100",
+                                                 "--json", "number,title,body,headRefName"]) or [], [])
+    assigned = source("gh issue list --assignee *", lambda: [i["number"] for i in run_json(
+        ["gh", "issue", "list", "--repo", repo, "--state", "open", "--assignee", "*", "--limit", "200", "--json", "number"]) or []], [])
+    claims = in_flight_numbers(names, branches, prs, assigned)
+    print(f"in flight, excluded ({len(claims)}): " + ", ".join(f"#{n} ({why})" for n, why in sorted(claims.items())))
+    for gap in gaps:
+        print(f"INCOMPLETE registry, this source failed: {gap}")
+    cmd = [sys.executable, str(Path(base) / "scripts" / "issue_scores.py"), "rank"]
+    if claims:
+        cmd += ["--exclude", *map(str, sorted(claims))]
+    sys.stdout.flush()
+    return subprocess.run(cmd, cwd=base).returncode or (3 if gaps else 0)
+
+
 def cmd_hold(args, base: str, repo: str) -> int:
     if not args.after_pr and not args.note:
         print("refused: a hold needs --after-pr and/or --note", file=sys.stderr)
@@ -1415,6 +1621,11 @@ def main() -> int:
     p = sub.add_parser("release")
     p.add_argument("slug")
     sub.add_parser("goal")
+    p = sub.add_parser("overview", help="one table: worktree, issues, model, session, PR, CI, threads, phase")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--max-age", type=int, default=150, metavar="SECONDS",
+                   help="reuse a gathered view at most this old (default 150, as the mod)")
+    sub.add_parser("backlog", help="issue_scores.py rank minus every issue in flight (the /start-work registry)")
     p = sub.add_parser("note", help="record the message just sent a worker, so status can show whether it acted")
     p.add_argument("slug")
     p.add_argument("--text", required=True)
@@ -1462,7 +1673,8 @@ def main() -> int:
     base = ws.base_repo()
     repo = ws.owner_repo(base)
     handler = {"status": cmd_status, "launch": cmd_launch, "hold": cmd_hold, "release": cmd_release, "goal": cmd_goal,
-               "gpu": cmd_gpu, "note": cmd_note, "pause": cmd_pause, "resume": cmd_resume}
+               "gpu": cmd_gpu, "note": cmd_note, "pause": cmd_pause, "resume": cmd_resume,
+               "overview": cmd_overview, "backlog": cmd_backlog}
     return handler[args.cmd](args, base, repo)
 
 
