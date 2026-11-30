@@ -341,7 +341,8 @@ namespace OloEngine
         // waits for them. The ray-traced deform kernel loads where ray tracing
         // is armed (DeformedSurfaceCache::SetEnabled).
         {
-            constexpr u32 kPreloadedKernels = 11;
+            // One each for the three singletons, plus the shared sets.
+            constexpr u32 kPreloadedKernels = 3u + TerrainGPUQuadtree::kKernelCount + FoliageGPUCuller::kKernelCount;
             const auto preloadStart = std::chrono::steady_clock::now();
             u32 valid = 0;
             valid += CloudNoise::PreloadShader() ? 1u : 0u;

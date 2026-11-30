@@ -47,9 +47,10 @@ namespace OloEngine
         // only while it runs requested the pipeline in the scene's first frame,
         // after the packaged runtime's scene pipeline gate had opened.
         // The target is the graph's TAAColor, which RenderPipeline declares
-        // only while TAA runs: two kTargetFormat attachments, single-sampled. Named from that format list rather than from the
-        // resource, so the declaration exists before the first frame TAA runs
-        // (a scene can ask for it only once a stochastic groom appears).
+        // only while TAA runs: two kTargetFormat attachments,
+        // single-sampled. Named from that format rather than from the
+        // resource, so the declaration exists before the first frame TAA
+        // runs (a scene can ask for it only once a stochastic groom appears).
         {
             FramebufferSpecification taaTargets;
             const FramebufferTextureFormat format = RenderGraph::ToFramebufferFormat(kTargetFormat);

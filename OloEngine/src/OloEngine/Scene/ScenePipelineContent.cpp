@@ -60,20 +60,22 @@ namespace OloEngine
             const auto& foliage = foliageView.get<FoliageComponent>(entity);
             if (!foliage.m_Enabled)
                 continue;
-            // Its shadow casters: the layers' depth program, and the impostor
-            // card's for an impostor layer (AddFoliageShadowCaster notes both).
-            noteCaster(Renderer3D::GetFoliageDepthShader());
             for (const FoliageLayer& layer : foliage.m_Layers)
             {
                 if (!layer.Enabled)
                     continue;
                 bool billboard = false;
                 note(Renderer3D::SelectFoliageRoute(billboard));
+                // Its shadow casters (AddFoliageShadowCaster notes both): the
+                // layers' depth program, and the impostor card's.
+                if (layer.CastShadows)
+                    noteCaster(Renderer3D::GetFoliageDepthShader());
                 if (layer.UseImpostor)
                 {
                     bool impostor = true;
                     note(Renderer3D::SelectFoliageRoute(impostor));
-                    noteCaster(Renderer3D::GetFoliageImpostorDepthShader());
+                    if (layer.CastShadows)
+                        noteCaster(Renderer3D::GetFoliageImpostorDepthShader());
                 }
             }
         }

@@ -27,6 +27,7 @@ namespace OloEngine
             Ref<ComputeShader> Instance;
             Ref<ComputeShader> ScanBlocks;
             Ref<ComputeShader> Scatter;
+            Ref<ComputeShader> GroupVsm; ///< Optional: the clip-level variant (#1580).
         };
         SharedCullKernels s_CullKernels;
 
@@ -67,7 +68,8 @@ namespace OloEngine
         return ensure(s_CullKernels.Group, "assets/shaders/compute/FoliageGroupCull.comp") +
                ensure(s_CullKernels.Instance, "assets/shaders/compute/FoliageInstanceCull.comp") +
                ensure(s_CullKernels.ScanBlocks, "assets/shaders/compute/FoliageCullScanBlocks.comp") +
-               ensure(s_CullKernels.Scatter, "assets/shaders/compute/FoliageCullScatter.comp");
+               ensure(s_CullKernels.Scatter, "assets/shaders/compute/FoliageCullScatter.comp") +
+               ensure(s_CullKernels.GroupVsm, "assets/shaders/compute/FoliageGroupCullVsm.comp");
     }
 
     void FoliageGPUCuller::ReleaseSharedShaders()
@@ -115,7 +117,7 @@ namespace OloEngine
         // Optional (#1580): the clip-level variant only adds the dirty-page
         // test. Without it a clip level culls like any view -- every group in
         // its frustum -- which draws more and is still correct; said once.
-        m_GroupCullVsmShader = ComputeShader::Create("assets/shaders/compute/FoliageGroupCullVsm.comp");
+        m_GroupCullVsmShader = s_CullKernels.GroupVsm;
         if (!m_GroupCullVsmShader || !m_GroupCullVsmShader->IsValid())
         {
             OLO_CORE_ERROR("FoliageGPUCuller: FoliageGroupCullVsm.comp did not load -- virtual-shadow-map clip levels "

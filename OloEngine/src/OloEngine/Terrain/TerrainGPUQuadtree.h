@@ -161,7 +161,8 @@ namespace OloEngine
         // Created at renderer init (#1901) so their pipelines compile while a
         // scene loads instead of on the draw thread in the first frame a
         // GPU-driven terrain draws; released with the patch mesh. Returns how
-        // many of the four are valid.
+        // many of the kKernelCount are valid.
+        static constexpr u32 kKernelCount = 4;
         static u32 PreloadShaders();
         static void ReleaseSharedShaders();
 

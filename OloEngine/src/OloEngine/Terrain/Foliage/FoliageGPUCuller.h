@@ -86,8 +86,9 @@ namespace OloEngine
         // The four cull kernels, one set shared by every culler. Created at
         // renderer init (#1901) so their pipelines compile while a scene loads
         // instead of on the draw thread in the first frame foliage is culled.
-        // Returns how many are valid; an invalid one is created again on the
-        // next call.
+        // Returns how many of the kKernelCount are valid (the clip-level
+        // variant included); an invalid one is created again on the next call.
+        static constexpr u32 kKernelCount = 5;
         static u32 PreloadShaders();
         static void ReleaseSharedShaders();
 
