@@ -512,6 +512,7 @@ namespace OloEngine::RayTracing
                                           ? input.VelocityBound
                                           : VegetationPolicy::SnapshotVelocityBound(found->second.SnapshotVelocityBound, input.VelocityBound,
                                                                                     found->second.LastSeen + 1u >= m_Frame);
+            m_Stats.MaxScheduleVelocityBound = std::max(m_Stats.MaxScheduleVelocityBound, scheduleBound);
             const f32 ageLimit = VegetationPolicy::ProxyAgeLimit(scheduleBound, errorScale);
             bool proxy = !VegetationDiagnostics::GetForceDetailed() &&
                          input.DistanceToView > input.DetailedDistance && ageLimit > 0.0f;

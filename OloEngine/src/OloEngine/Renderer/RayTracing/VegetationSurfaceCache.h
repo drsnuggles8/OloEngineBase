@@ -230,6 +230,8 @@ namespace OloEngine::RayTracing
         u32 ResetParameters = 0u;
         u32 ResetProxyChange = 0u;
         u32 ResetHistory = 0u;
+        /// The largest schedule velocity bound queued this frame (#1870).
+        f32 MaxScheduleVelocityBound = 0.0f;
         u32 RefreshInvalid = 0u;
         u32 RefreshDue = 0u;
         /// The traced representation changed: plants entered or left the

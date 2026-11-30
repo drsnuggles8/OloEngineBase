@@ -80,7 +80,11 @@ refused it.
    snapshot's age by the largest bound seen since it was taken
    (`VegetationPolicy::SnapshotVelocityBound`), and a group that missed a frame may neither reuse nor
    hold, so a bound that falls when the actor leaves cannot serve a bent pose past the declared error. `refreshReasons` splits resets by cause
-   (`resetParameters`, `resetProxyChange`, `resetHistory`).
+   (`resetParameters`, `resetProxyChange`, `resetHistory`). A controlled capture's
+   `measurement-streaming.jsonl` carries an `rtVegetation` block per frame (withheld, casters
+   complete, recovery frames left, refusals, holds, refreshes, unrecorded builds, the largest
+   schedule bound): a once-a-second `olo_rt_scene_stats` poll cannot resolve a withhold that cycles
+   every 30 frames.
 
 ## Measured
 
