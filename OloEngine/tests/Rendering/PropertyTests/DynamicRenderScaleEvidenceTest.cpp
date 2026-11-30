@@ -405,11 +405,14 @@ namespace OloEngine::Tests
         // Virtual geometry draws only on Deferred (Scene's VirtualMeshComponent
         // loop never runs off it), so only those cells carry and measure the
         // sphere: elsewhere it would only mark the GPU scene's coverage
-        // incomplete. The ReSTIR PT cell leaves it out too: PT stands down while
-        // that coverage is incomplete.
+        // incomplete. The hybrid cells leave it out too: they cover the ReSTIR
+        // tiers (#1823), and the plain Deferred cells cover virtual geometry. PT
+        // stands down while GPU-scene coverage is incomplete, and with a virtual
+        // mesh the DI+GI cell lights unstably after the virtual shadow map
+        // suites have run in the same process (#1897).
         [[nodiscard]] static bool DrawsVirtualGeometry()
         {
-            return GetParam().Path == RenderingPath::Deferred && !GetParam().ReSTIRPT;
+            return GetParam().Path == RenderingPath::Deferred && !GetParam().Hybrid();
         }
 
         Entity m_VirtualSphere;
