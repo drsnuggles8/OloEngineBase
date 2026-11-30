@@ -82,6 +82,13 @@ namespace OloEngine
         /// The walk made here (empty when the job carried one), for the pass to keep.
         TArray<GroomCoatShadow::CoatSegment> Walk;
         bool Walked = false;
+        /// A pose bake's: the drawn pose it was binned from (the pass captures
+        /// it as the baked pose, so drift is measured against what was baked),
+        /// its subset stride and the full pose's segment count.
+        std::vector<GroomCoatShadow::CoatSegment> Pose;
+        bool FromPose = false;
+        u32 PoseStride = 1;
+        u64 FullPoseSegments = 0;
         u64 Microseconds = 0;
 
         [[nodiscard]] const void* Texels() const noexcept
@@ -99,4 +106,23 @@ namespace OloEngine
     /// when there is nothing to bake: no segments, a width scale that is not a
     /// positive finite number, or a volume that could not be binned.
     [[nodiscard]] Ref<FPreparedCoatVolume> PrepareGroomRestCoatVolume(const GroomRestCoatBakeJob& job);
+
+    /// A posed coat's first bake on a new tier (#1895): the drawn pose, copied
+    /// the frame it was asked for, with what the inline pose bake reads beside
+    /// it (GroomRenderPass::AcquireCoatVolume).
+    struct GroomPoseCoatBakeJob
+    {
+        std::vector<GroomCoatShadow::CoatSegment> Pose;
+        f32 WidthScale = 1.0f;
+        u32 Resolution = 0;
+        /// The subset's share of the full pose's segments (rule 7 of
+        /// groom-coat-bake-cost.md), 1 for a full bake.
+        f32 RadiusExtent = 1.0f;
+        u32 PoseStride = 1;
+        u64 FullPoseSegments = 0;
+    };
+
+    /// Turns the pose into segments at the width scale, bins and packs, as the
+    /// inline pose bake does. Null when nothing is emitted or binned.
+    [[nodiscard]] Ref<FPreparedCoatVolume> PrepareGroomPoseCoatVolume(GroomPoseCoatBakeJob job);
 } // namespace OloEngine

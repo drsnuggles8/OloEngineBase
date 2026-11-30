@@ -60,7 +60,8 @@ namespace OloEngine
         return GroomRestPreparationAction::KeepTier;
     }
 
-    /// A coat baked at rest that needs a volume of its own (#1895).
+    /// A coat that needs a self-shadow volume of its own (#1895): baked at
+    /// rest, or from its drawn pose.
     enum class GroomCoatPreparationAction : u8
     {
         BakeHere,       ///< baked on the main thread this frame, as before
@@ -72,9 +73,9 @@ namespace OloEngine
     struct GroomCoatPreparationState
     {
         bool OnWorker = true;
-        /// A rest bake (shared, never rewritten in place): the only kind a
-        /// worker bakes. A pose bake follows the drawn pose every frame.
-        bool RestBake = false;
+        /// A worker can make this bake: a rest bake (the walk is the asset's),
+        /// or a pose bake whose drawn pose this frame has (copied to the job).
+        bool WorkerCanBake = false;
         /// It holds no volume of its own: a new tier's entry. A coat whose own
         /// volume is merely out of date keeps drawing it under the count budget.
         bool HasOwnVolume = false;
@@ -91,7 +92,7 @@ namespace OloEngine
     [[nodiscard]] constexpr GroomCoatPreparationAction DecideGroomCoatPreparation(
         const GroomCoatPreparationState& state) noexcept
     {
-        if (!state.OnWorker || !state.RestBake || state.HasOwnVolume || !state.HasPreviousVolume)
+        if (!state.OnWorker || !state.WorkerCanBake || state.HasOwnVolume || !state.HasPreviousVolume)
         {
             return GroomCoatPreparationAction::BakeHere; // an arrival has nothing to draw meanwhile
         }

@@ -282,8 +282,14 @@ the occupancy it learns, and the shared bake herd mates then take.
 drawn (two frames, then let go; at once when the coat stops asking for a shadow, or the volume it gave back would stay resident, which `ACoatVolumeIsCountedOnceAndGivenBackExactly` caught). The new tier's entry attaches it (`AttachSharedCoatVolume`) and
 marks itself `CoatBorrowed`, so it still needs a bake and waits on that volume at its own
 resolution, counted in `DrawnFromDeferredVolume`. A rest bake is never rewritten in place, so
-drawing another tier's is safe on both backends. A pose bake's ring is rewritten in place and
-follows the drawn pose; it stays inline under rules 9-10.
+drawing another tier's is safe on both backends. **A posed coat** (the acceptance horses: `BakeAtRest` off) changes tier the same way: the job takes
+a copy of the pose drawn that frame, its subset stride and the full pose's segment count; the
+worker bins and packs it (`PrepareGroomPoseCoatVolume`); the install captures that pose as the
+baked one, so drift is measured against what was baked, and prices the next drift rebake at the
+worker's time, not the install's. Its previous tier's volume lives in that tier's ring, which is
+rewritten in place: the donor is kept by cache key (nothing holds the texture), and while the new
+tier draws it, `AcquireCoatVolume` marks the lender's slot bound each frame, so the lender's next
+bake writes another slot (rule 5). Drift rebakes stay inline under rules 9-10.
 
 **Bounds.** Two preparations in flight, one installed a frame, keyed by what the bake reads (the
 body excluded), so herd mates changing to one tier wait on one. After its first install it is kept while a coat asks for it: a mate on another body installs the same bin and pack with its own body marked in, and a mate on the same body takes the shared bake that install published. The donor must be the coat's own asset, so a reload under the same handle lends nothing. A preparation no coat asked for
@@ -291,7 +297,7 @@ this frame or the last is cancelled. A failed one is said once and baked inline 
 
 **Pinned by** `GroomPreparationDecisionTest` (the decision, on the CPU, and the worker's bake
 byte-equal to the inline recipe with and without a kept walk) and
-`GroomRestPreparationEvidenceTest.ACoatBakedAtRestChangingTierDrawsItsPreviousVolumeUntilTheWorkerHasBakedTheNext`
+`GroomRestPreparationEvidenceTest.ACoatChangingTierDrawsItsPreviousVolumeUntilTheWorkerHasBakedItsOwn`
 (GL and Vulkan, three paths).
 
 ## Not done, and why

@@ -43,7 +43,7 @@ namespace
     {
         GroomCoatPreparationState state;
         state.OnWorker = true;
-        state.RestBake = true;
+        state.WorkerCanBake = true;
         state.HasOwnVolume = false;
         state.HasPreviousVolume = true;
         state.InFlight = 0;
@@ -101,7 +101,7 @@ TEST(GroomPreparationDecision, NoFreeWorkerSlotKeepsTheTierWithoutStartingOrBuil
     EXPECT_EQ(DecideGroomRestPreparation(state), GroomRestPreparationAction::KeepTier);
 }
 
-TEST(GroomPreparationDecision, ARestBakedCoatChangingTierBakesOnAWorkerAndDrawsItsPreviousVolume)
+TEST(GroomPreparationDecision, ACoatChangingTierBakesOnAWorkerAndDrawsItsPreviousVolume)
 {
     // The case #1895 is about. Negative control: answering BakeHere here is
     // the inline bake, and this fails.
@@ -130,10 +130,10 @@ TEST(GroomPreparationDecision, ACoatVolumeIsBakedHereWhenNothingCouldBeDrawnMean
     EXPECT_EQ(DecideGroomCoatPreparation(arrival), GroomCoatPreparationAction::BakeHere)
         << "an arrival has no previous tier's volume to draw";
 
-    GroomCoatPreparationState pose = CoatCrossing();
-    pose.RestBake = false;
-    EXPECT_EQ(DecideGroomCoatPreparation(pose), GroomCoatPreparationAction::BakeHere)
-        << "a pose bake follows the drawn pose: the count and cost budgets pace it";
+    GroomCoatPreparationState noPose = CoatCrossing();
+    noPose.WorkerCanBake = false;
+    EXPECT_EQ(DecideGroomCoatPreparation(noPose), GroomCoatPreparationAction::BakeHere)
+        << "nothing a worker could bake from (a posed coat with no drawn pose this frame)";
 
     GroomCoatPreparationState own = CoatCrossing();
     own.HasOwnVolume = true;
@@ -281,4 +281,56 @@ TEST(GroomPreparedCoatVolume, AWidthScaleThatIsNotAPositiveNumberBakesNothing)
     EXPECT_FALSE(PrepareGroomRestCoatVolume(job));
     job.WidthScale = std::numeric_limits<f32>::quiet_NaN();
     EXPECT_FALSE(PrepareGroomRestCoatVolume(job));
+}
+
+TEST(GroomPreparedCoatVolume, AWorkerPoseBakeIsTheBakeTheMainThreadMakesAndKeepsItsPose)
+{
+    // A drawn pose stands in as the asset's segments: the bake reads only them.
+    const Tests::GroomStrandFixture::StrandCoat coat = Tests::GroomStrandFixture::MakePelt(400u, 8u);
+    ASSERT_TRUE(coat.Groom);
+    TArray<GroomCoatShadow::CoatSegment> walk;
+    std::vector<GroomRestCentreline> lines;
+    std::vector<GroomCoatShadow::CoatSegment> scratch;
+    WalkGroomRestCoat(*coat.Groom, GroomStrandBuildSettings{}, nullptr, lines, scratch, walk);
+    ASSERT_GT(walk.Num(), 0);
+    const std::vector<GroomCoatShadow::CoatSegment> pose(walk.GetData(), walk.GetData() + walk.Num());
+    constexpr u32 kResolution = 32u;
+    constexpr f32 kWidthScale = 1.25f;
+    constexpr f32 kExtent = 0.5f; // a half subset, as the pass passes it
+
+    GroomPoseCoatBakeJob job;
+    job.Pose = pose;
+    job.WidthScale = kWidthScale;
+    job.Resolution = kResolution;
+    job.RadiusExtent = kExtent;
+    job.PoseStride = 2u;
+    job.FullPoseSegments = pose.size() * 2u;
+    const Ref<FPreparedCoatVolume> worker = PrepareGroomPoseCoatVolume(std::move(job));
+    ASSERT_TRUE(worker);
+
+    // The inline pose bake (AcquireCoatVolume): segments from the pose at the
+    // width scale, binned on the full pose's grid, packed.
+    std::vector<GroomCoatShadow::CoatSegment> segments;
+    const u32 emitted = GroomCoatShadow::BuildCoatSegmentsFromPose(pose, kWidthScale, segments);
+    GroomCoatShadow::DensityVolumeSettings settings;
+    settings.Resolution = kResolution;
+    settings.RadiusExtent = kExtent;
+    GroomCoatShadow::DensityVolume volume;
+    GroomCoatShadow::DensityVolumeBuildStats stats;
+    ASSERT_TRUE(GroomCoatShadow::BuildDensityVolume(segments, settings, volume, &stats));
+    std::vector<u16> half;
+    std::vector<f32> full;
+    const bool isHalf = PackGroomCoatVolume(volume, half, full);
+
+    EXPECT_TRUE(worker->FromPose);
+    EXPECT_EQ(worker->Emitted, emitted);
+    EXPECT_EQ(worker->OccupiedVoxels, stats.OccupiedVoxels);
+    EXPECT_EQ(worker->PoseStride, 2u);
+    EXPECT_EQ(worker->FullPoseSegments, pose.size() * 2u);
+    ASSERT_EQ(worker->Half, isHalf);
+    ASSERT_EQ(worker->HalfTexels.size(), half.size());
+    EXPECT_EQ(std::memcmp(worker->HalfTexels.data(), half.data(), half.size() * sizeof(u16)), 0)
+        << "the worker's pose bake is not the main thread's";
+    ASSERT_EQ(worker->Pose.size(), pose.size()) << "the pose the install captures as baked is not the one binned";
+    EXPECT_EQ(std::memcmp(worker->Pose.data(), pose.data(), pose.size() * sizeof(GroomCoatShadow::CoatSegment)), 0);
 }

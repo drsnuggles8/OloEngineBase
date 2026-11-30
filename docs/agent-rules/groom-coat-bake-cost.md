@@ -61,11 +61,13 @@ all is in [groom-deformed-coat-self-shadowing.md](groom-deformed-coat-self-shado
 11. **A rest bake's walk is kept across resolutions and baked at the subset** (`AcquireRestWalk`,
     #1594): the walk does not depend on the grid, and the stride follows rule 4 from the walk's
     first full bake. [Details](groom-coat-bake-cost-details.md#the-rules)
-12. **A coat baked at rest that changes tier bakes its new volume on a worker** (#1895) and draws
-    its previous tier's shared bake meanwhile (`CacheEntry::CoatBorrowed`). The worker walks, bins
-    and packs (`PrepareGroomRestCoatVolume`); the frame it lands marks the body, uploads and
-    publishes, one a frame. An arrival, a pose bake and a coat with a volume of its own bake inline,
-    as before. `DecideGroomCoatPreparation` holds the decision.
+12. **A coat that changes tier bakes its new volume on a worker** (#1895) and draws its previous
+    tier's volume meanwhile (`CacheEntry::CoatBorrowed`). At rest the worker walks, bins and packs
+    (`PrepareGroomRestCoatVolume`); from the pose it bins and packs the pose drawn that frame
+    (`PrepareGroomPoseCoatVolume`), and the install captures that pose as the baked one. The frame
+    it lands marks the body, uploads and publishes, one a frame. A lent ring slot is marked bound so
+    its owner never rewrites it in place. An arrival, a drift rebake and a coat with a volume of its
+    own bake inline, as before. `DecideGroomCoatPreparation` holds the decision.
     [Details](groom-coat-bake-cost-details.md#a-tier-changes-rest-bake-on-a-worker-1895)
 
 ## Not done

@@ -296,6 +296,21 @@ namespace OloEngine::Benchmark
         // installed this frame, and coats drawing the previous tier's meanwhile.
         u32 GroomCoatVolumesPublished = 0;
         u32 GroomCoatsOnPreviousVolume = 0;
+        // What a frame's coat bakes were (#1895 timing): rebuilds, pose bakes,
+        // drift rebakes forced or settled, the largest subset strides, the
+        // stages' time, and the worker preparations in flight.
+        u32 GroomCoatRebuilds = 0;
+        u32 GroomCoatDeformedRebakes = 0;
+        u32 GroomCoatDriftForced = 0;
+        u32 GroomCoatDriftSettled = 0;
+        u32 GroomCoatMaxPoseStride = 0;
+        u32 GroomCoatMaxRestStride = 0;
+        u64 GroomCoatSegmentUs = 0;
+        u64 GroomCoatBinUs = 0;
+        u64 GroomCoatBodyUs = 0;
+        u64 GroomCoatUploadUs = 0;
+        u32 GroomCoatVolumesInFlight = 0;
+        u32 GroomCoatRestInFlight = 0;
         u64 VegetationCanonicalCpuBytes = 0;
         u64 VegetationPinnedGpuBytes = 0;
         u64 VegetationOptionalGpuBytes = 0;
@@ -373,6 +388,18 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomCoatsOnPreviousTier)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomCoatVolumesPublished)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomCoatsOnPreviousVolume)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatRebuilds)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatDeformedRebakes)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatDriftForced)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatDriftSettled)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatMaxPoseStride)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatMaxRestStride)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatSegmentUs)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatBinUs)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatBodyUs)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatUploadUs)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatVolumesInFlight)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatRestInFlight)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationCanonicalCpuBytes)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationPinnedGpuBytes)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationOptionalGpuBytes)> &&

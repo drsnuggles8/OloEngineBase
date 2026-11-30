@@ -96,7 +96,43 @@ namespace OloEngine
                static_cast<u64>(Volume.Direction.capacity()) * sizeof(glm::vec3) +
                static_cast<u64>(Volume.Body.capacity()) * sizeof(glm::u8vec4) +
                static_cast<u64>(HalfTexels.capacity()) * sizeof(u16) +
-               static_cast<u64>(FloatTexels.capacity()) * sizeof(f32) + static_cast<u64>(Walk.GetAllocatedSize());
+               static_cast<u64>(FloatTexels.capacity()) * sizeof(f32) + static_cast<u64>(Walk.GetAllocatedSize()) +
+               static_cast<u64>(Pose.capacity()) * sizeof(GroomCoatShadow::CoatSegment);
+    }
+
+    Ref<FPreparedCoatVolume> PrepareGroomPoseCoatVolume(GroomPoseCoatBakeJob job)
+    {
+        const auto start = std::chrono::steady_clock::now();
+        if (job.Pose.empty() || job.Resolution == 0u || !std::isfinite(job.WidthScale) || !(job.WidthScale > 0.0f))
+        {
+            return nullptr;
+        }
+        auto prepared = Ref<FPreparedCoatVolume>::Create();
+        std::vector<GroomCoatShadow::CoatSegment> segments;
+        prepared->Emitted = GroomCoatShadow::BuildCoatSegmentsFromPose(job.Pose, job.WidthScale, segments);
+        if (prepared->Emitted == 0u)
+        {
+            return nullptr;
+        }
+        GroomCoatShadow::DensityVolumeSettings settings;
+        settings.Resolution = job.Resolution;
+        settings.RadiusExtent = job.RadiusExtent;
+        GroomCoatShadow::DensityVolumeBuildStats stats;
+        if (!GroomCoatShadow::BuildDensityVolume(segments, settings, prepared->Volume, &stats))
+        {
+            return nullptr;
+        }
+        prepared->OccupiedVoxels = stats.OccupiedVoxels;
+        prepared->Half = PackGroomCoatVolume(prepared->Volume, prepared->HalfTexels, prepared->FloatTexels);
+        prepared->RadiusExtent = job.RadiusExtent;
+        prepared->Stride = job.PoseStride;
+        prepared->FromPose = true;
+        prepared->PoseStride = job.PoseStride;
+        prepared->FullPoseSegments = job.FullPoseSegments;
+        prepared->Pose = std::move(job.Pose);
+        prepared->Microseconds = static_cast<u64>(
+            std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - start).count());
+        return prepared;
     }
 
     Ref<FPreparedCoatVolume> PrepareGroomRestCoatVolume(const GroomRestCoatBakeJob& job)

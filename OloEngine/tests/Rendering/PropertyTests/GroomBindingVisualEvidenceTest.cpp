@@ -2202,19 +2202,20 @@ namespace OloEngine::Tests
         }
     }
 
-    // #1895: a coat baked at rest that changes tier gets a new cache entry and so
-    // a new rest bake, which was 83-152 ms of the frame its new tier first drew
-    // on the acceptance scene. It now draws its previous tier's volume while a
-    // worker walks, bins and packs the new one. The strand stream's walk and the
-    // coat's bake are held one after the other, so each waiting frame is seen.
-    // Negative control: with the bake left inline, the new tier's first frame
-    // counts a rebuild and starts no preparation.
-    TEST_F(GroomRestPreparationEvidenceTest, ACoatBakedAtRestChangingTierDrawsItsPreviousVolumeUntilTheWorkerHasBakedTheNext)
+    // #1895: a coat that changes tier gets a new cache entry and so a new coat
+    // volume, which was 83-152 ms of the frame its new tier first drew on the
+    // acceptance scene. It now draws its previous tier's volume while a worker
+    // bakes the new one -- walked, binned and packed for a coat baked at rest,
+    // binned and packed from the drawn pose for a posed one (the acceptance
+    // horses). The strand stream's walk and the coat's bake are held one after
+    // the other, so each waiting frame is seen. Negative control: with the bake
+    // left inline, the new tier's first frame counts a rebuild and starts no
+    // preparation.
+    TEST_F(GroomRestPreparationEvidenceTest, ACoatChangingTierDrawsItsPreviousVolumeUntilTheWorkerHasBakedItsOwn)
     {
         Tests::EnsureTaskSchedulerStarted();
         SetBodyPose(55.0f);
         SetBindingEnabled(true);
-        AddRestBakedCoatShadow(m_GroomEntity);
         GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
         ASSERT_NE(pass, nullptr);
         auto& groom = m_GroomEntity.GetComponent<GroomComponent>();
@@ -2243,108 +2244,116 @@ namespace OloEngine::Tests
             u32 Numerator;
             u32 Denominator;
         };
-        // A budget per path that no other case in this process builds, so each
-        // crossing is to a tier with no stream and no bake yet.
+        // A budget per kind and path that no other case in this process builds,
+        // so each crossing is to a tier with no stream and no bake yet.
         constexpr std::array<PathCase, 3> kPaths{ { { RenderingPath::Forward, "Forward", 3u, 4u },
                                                     { RenderingPath::ForwardPlus, "ForwardPlus", 3u, 8u },
                                                     { RenderingPath::Deferred, "Deferred", 3u, 16u } } };
-        for (const PathCase& path : kPaths)
+        for (const bool atRest : { true, false })
         {
-            SCOPED_TRACE(path.Name);
-            Renderer3D::GetRendererSettings().Path = path.Path;
-            Renderer3D::ApplyRendererSettings();
-            const std::string cell = path.Name;
+            SCOPED_TRACE(atRest ? "baked at rest" : "baked from its pose");
+            groom.m_MaxRenderStrands = fullBudget;
+            AddRestBakedCoatShadow(m_GroomEntity, false, atRest);
+            for (const PathCase& path : kPaths)
+            {
+                SCOPED_TRACE(path.Name);
+                Renderer3D::GetRendererSettings().Path = path.Path;
+                Renderer3D::ApplyRendererSettings();
+                const std::string cell = std::string(atRest ? "Rest_" : "Pose_") + path.Name;
+                const u32 denominator = atRest ? path.Denominator : path.Denominator * 5u;
 
-            std::vector<u8> before;
-            Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationBefore") + cell, eye, 0.0f, 0.10f, before);
-            ASSERT_FALSE(::testing::Test::HasFatalFailure());
-            const GroomRenderStats settled = PassStats();
-            ASSERT_EQ(settled.GroomsGpuDeformed, 1u);
-            ASSERT_GT(settled.CoatShadow.ResolutionInForce, 0u) << "the coat has no volume to begin with";
+                std::vector<u8> before;
+                Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationBefore") + cell, eye, 0.0f, 0.10f, before);
+                ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                const GroomRenderStats settled = PassStats();
+                ASSERT_EQ(settled.GroomsGpuDeformed, 1u);
+                ASSERT_GT(settled.CoatShadow.ResolutionInForce, 0u) << "the coat has no volume to begin with";
 
-            // The strand stream's walk, held: the coat keeps its tier (#1839).
-            Tasks::FTaskEvent streamGate("GroomCoatPreparationStream");
-            pass->SetStreamingStartGate(streamGate);
-            groom.m_MaxRenderStrands = std::max(1u, fullBudget * path.Numerator / path.Denominator);
-            RunEditorFramesOn(GetScene(), camera, 1);
-            ASSERT_EQ(PassStats().RestPreparation.Started, 1u) << "the new tier's stream was not sent to a worker";
+                // The strand stream's walk, held: the coat keeps its tier (#1839).
+                Tasks::FTaskEvent streamGate("GroomCoatPreparationStream");
+                pass->SetStreamingStartGate(streamGate);
+                groom.m_MaxRenderStrands = std::max(1u, fullBudget * path.Numerator / denominator);
+                RunEditorFramesOn(GetScene(), camera, 1);
+                ASSERT_EQ(PassStats().RestPreparation.Started, 1u) << "the new tier's stream was not sent to a worker";
 
-            // Released, with the coat's bake held from here: the frame the new
-            // tier first draws is the frame an inline bake paid for.
-            Tasks::FTaskEvent coatGate("GroomCoatPreparationBake");
-            streamGate.Trigger();
-            pass->SetStreamingStartGate(coatGate);
-            (void)runUntil([](const GroomRenderStats& stats)
-                           { return stats.RestPreparation.Published > 0u; });
-            const GroomRenderStats newTier = PassStats();
-            ASSERT_EQ(newTier.RestPreparation.Published, 1u) << "the new tier's stream was never built";
-            EXPECT_EQ(newTier.CoatShadow.Rebuilds, 0u) << "the new tier's coat volume was baked on the main thread";
-            EXPECT_EQ(newTier.RestPreparation.CoatVolumesStarted, 1u) << "the new tier's bake was not sent to a worker";
-            EXPECT_EQ(newTier.RestPreparation.CoatsOnPreviousVolume, 1u)
-                << "the coat did not draw its previous tier's volume";
-            EXPECT_GE(newTier.CoatShadow.DrawnFromDeferredVolume, 1u)
-                << "the coat went unshadowed while its volume was baked";
-            EXPECT_EQ(newTier.CoatShadow.ShadowedGrooms, 1u) << "the coat fell back while its volume was baked";
-            EXPECT_EQ(newTier.CoatShadow.FallbackGrooms, 0u);
+                // Released, with the coat's bake held from here: the frame the new
+                // tier first draws is the frame an inline bake paid for.
+                Tasks::FTaskEvent coatGate("GroomCoatPreparationBake");
+                streamGate.Trigger();
+                pass->SetStreamingStartGate(coatGate);
+                (void)runUntil([](const GroomRenderStats& stats)
+                               { return stats.RestPreparation.Published > 0u; });
+                const GroomRenderStats newTier = PassStats();
+                ASSERT_EQ(newTier.RestPreparation.Published, 1u) << "the new tier's stream was never built";
+                EXPECT_EQ(newTier.CoatShadow.Rebuilds, 0u) << "the new tier's coat volume was baked on the main thread";
+                EXPECT_EQ(newTier.RestPreparation.CoatVolumesStarted, 1u) << "the new tier's bake was not sent to a worker";
+                EXPECT_EQ(newTier.RestPreparation.CoatsOnPreviousVolume, 1u)
+                    << "the coat did not draw its previous tier's volume";
+                EXPECT_GE(newTier.CoatShadow.DrawnFromDeferredVolume, 1u)
+                    << "the coat went unshadowed while its volume was baked";
+                EXPECT_EQ(newTier.CoatShadow.ShadowedGrooms, 1u) << "the coat fell back while its volume was baked";
+                EXPECT_EQ(newTier.CoatShadow.FallbackGrooms, 0u);
 
-            std::vector<u8> pending;
-            Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationPending") + cell, eye, 0.0f, 0.10f, pending,
-                    true);
-            ASSERT_FALSE(::testing::Test::HasFatalFailure());
-            const GroomRenderStats held = PassStats();
-            EXPECT_EQ(held.CoatShadow.Rebuilds, 0u) << "a coat volume was baked while the worker was held";
-            EXPECT_EQ(held.RestPreparation.CoatsOnPreviousVolume, 1u);
-            EXPECT_EQ(held.RestPreparation.CoatVolumesInFlight, 1u);
-            EXPECT_GE(held.CoatShadow.DrawnFromDeferredVolume, 1u);
-            EXPECT_EQ(held.CoatShadow.ShadowedGrooms, 1u) << "the coat fell back while its volume was baked";
-            EXPECT_NE(held.StrandsDrawn, settled.StrandsDrawn) << "the coat is not on its new tier yet";
+                std::vector<u8> pending;
+                Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationPending") + cell, eye, 0.0f, 0.10f, pending,
+                        true);
+                ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                const GroomRenderStats held = PassStats();
+                EXPECT_EQ(held.CoatShadow.Rebuilds, 0u) << "a coat volume was baked while the worker was held";
+                EXPECT_EQ(held.RestPreparation.CoatsOnPreviousVolume, 1u);
+                EXPECT_EQ(held.RestPreparation.CoatVolumesInFlight, 1u);
+                EXPECT_GE(held.CoatShadow.DrawnFromDeferredVolume, 1u);
+                EXPECT_EQ(held.CoatShadow.ShadowedGrooms, 1u) << "the coat fell back while its volume was baked";
+                EXPECT_NE(held.StrandsDrawn, settled.StrandsDrawn) << "the coat is not on its new tier yet";
 
-            coatGate.Trigger();
-            pass->SetStreamingStartGate(std::nullopt);
-            const u32 waited =
-                runUntil([](const GroomRenderStats& stats)
-                         { return stats.RestPreparation.CoatVolumesPublished > 0u; });
-            const GroomRenderStats installed = PassStats();
-            EXPECT_EQ(installed.RestPreparation.CoatVolumesPublished, 1u) << "the worker's volume was never installed";
-            EXPECT_EQ(installed.CoatShadow.Rebuilds, 1u) << "installing is the one rebuild the tier makes";
-            EXPECT_GT(installed.RestPreparation.LastCoatPrepareMicroseconds, 0u);
-            EXPECT_EQ(installed.RestPreparation.CoatsOnPreviousVolume, 0u);
+                coatGate.Trigger();
+                pass->SetStreamingStartGate(std::nullopt);
+                const u32 waited =
+                    runUntil([](const GroomRenderStats& stats)
+                             { return stats.RestPreparation.CoatVolumesPublished > 0u; });
+                const GroomRenderStats installed = PassStats();
+                EXPECT_EQ(installed.RestPreparation.CoatVolumesPublished, 1u) << "the worker's volume was never installed";
+                EXPECT_EQ(installed.CoatShadow.Rebuilds, 1u) << "installing is the one rebuild the tier makes";
+                EXPECT_GT(installed.RestPreparation.LastCoatPrepareMicroseconds, 0u);
+                EXPECT_EQ(installed.RestPreparation.CoatsOnPreviousVolume, 0u);
 
-            std::vector<u8> after;
-            Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationAfter") + cell, eye, 0.0f, 0.10f, after);
-            ASSERT_FALSE(::testing::Test::HasFatalFailure());
-            std::vector<u8> afterAgain;
-            Capture("", eye, 0.0f, 0.10f, afterAgain);
-            ASSERT_FALSE(::testing::Test::HasFatalFailure());
-            const u32 floor = DifferingPixels(after, afterAgain);
-            const GroomRenderStats settledAfter = PassStats();
-            EXPECT_EQ(settledAfter.RestPreparation.CoatVolumesInFlight, 0u);
-            EXPECT_EQ(settledAfter.RestPreparation.CoatsOnPreviousVolume, 0u);
-            EXPECT_EQ(settledAfter.CoatShadow.Rebuilds, 0u) << "the installed volume is rebaked every frame";
-            EXPECT_EQ(settledAfter.GroomsGpuDeformed, 1u);
+                std::vector<u8> after;
+                Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationAfter") + cell, eye, 0.0f, 0.10f, after);
+                ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                std::vector<u8> afterAgain;
+                Capture("", eye, 0.0f, 0.10f, afterAgain);
+                ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                const u32 floor = DifferingPixels(after, afterAgain);
+                const GroomRenderStats settledAfter = PassStats();
+                EXPECT_EQ(settledAfter.RestPreparation.CoatVolumesInFlight, 0u);
+                EXPECT_EQ(settledAfter.RestPreparation.CoatsOnPreviousVolume, 0u);
+                EXPECT_EQ(settledAfter.CoatShadow.Rebuilds, 0u) << "the installed volume is rebaked every frame";
+                EXPECT_EQ(settledAfter.GroomsGpuDeformed, 1u);
 
-            // WHAT THE PIXELS CAN AND CANNOT SAY HERE. This fixture's strands do
-            // not answer the coat self-shadow: with it off the settled frame does
-            // not change (measured on GL: the long coat bit-identical on Forward
-            // and Deferred, the short one 0 px past the threshold on Deferred).
-            // So the waiting frame matching the settled one shows the coat
-            // drawn whole on its new tier, not which volume shaded it; that the
-            // borrowed volume was bound and sampled is ShadowedGrooms and
-            // DrawnFromDeferredVolume above. The bake itself is the inline bake's
-            // byte for byte (GroomPreparationDecisionTest).
-            const u32 pendingDiffers = DifferingPixels(pending, after);
-            const u32 tierDiffers = DifferingPixels(before, after);
-            std::printf("[groom-coat-preparation] %s: %u -> %u strands; the waiting frame differs from the settled new "
-                        "tier in %u px, the old tier in %u px; installed %u frame(s) after the gate opened, worker "
-                        "%.1f ms, main thread %.1f ms"
-                        "\n",
-                        path.Name, settled.StrandsDrawn, settledAfter.StrandsDrawn, pendingDiffers, tierDiffers, waited,
-                        static_cast<f64>(installed.RestPreparation.LastCoatPrepareMicroseconds) / 1000.0,
-                        static_cast<f64>(installed.RestPreparation.LastCoatInstallMicroseconds) / 1000.0);
-            EXPECT_LE(pendingDiffers, floor) << "the waiting frame is not the coat on its new tier, within the "
-                                                "repeat floor ("
-                                             << floor << " px)";
-            EXPECT_GT(tierDiffers, floor) << "the tier change is not visible past the repeat floor: this proves nothing";
+                // WHAT THE PIXELS CAN AND CANNOT SAY HERE. This fixture's strands do
+                // not answer the coat self-shadow: with it off the settled frame does
+                // not change (measured on GL: the long coat bit-identical on Forward
+                // and Deferred, the short one 0 px past the threshold on Deferred).
+                // So the waiting frame matching the settled one shows the coat
+                // drawn whole on its new tier, not which volume shaded it; that the
+                // borrowed volume was bound and sampled is ShadowedGrooms and
+                // DrawnFromDeferredVolume above. The bake itself is the inline bake's
+                // byte for byte (GroomPreparationDecisionTest).
+                const u32 pendingDiffers = DifferingPixels(pending, after);
+                const u32 tierDiffers = DifferingPixels(before, after);
+                std::printf("[groom-coat-preparation] %s %s: %u -> %u strands; the waiting frame differs from the settled new "
+                            "tier in %u px, the old tier in %u px; installed %u frame(s) after the gate opened, worker "
+                            "%.1f ms, main thread %.1f ms"
+                            "\n",
+                            atRest ? "rest" : "pose", path.Name, settled.StrandsDrawn, settledAfter.StrandsDrawn,
+                            pendingDiffers, tierDiffers, waited,
+                            static_cast<f64>(installed.RestPreparation.LastCoatPrepareMicroseconds) / 1000.0,
+                            static_cast<f64>(installed.RestPreparation.LastCoatInstallMicroseconds) / 1000.0);
+                EXPECT_LE(pendingDiffers, floor) << "the waiting frame is not the coat on its new tier, within the "
+                                                    "repeat floor ("
+                                                 << floor << " px)";
+                EXPECT_GT(tierDiffers, floor) << "the tier change is not visible past the repeat floor: this proves nothing";
+            }
         }
     }
 

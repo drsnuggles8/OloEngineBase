@@ -1225,6 +1225,10 @@ namespace OloEngine
             /// a worker bakes this tier's (#1895): drawable, never this tier's
             /// own, so the entry still needs a bake.
             bool CoatBorrowed = false;
+            /// The entry it borrowed an unshared (pose or rest) volume from, 0
+            /// for a shared bake: the lender's slot holding it is marked bound
+            /// each frame it is drawn, so the lender never rewrites it in place.
+            u64 CoatLenderKey = 0;
             /// The frame tick it was last counted as drawing a borrowed volume:
             /// counted once a frame, however many views draw it.
             u64 CoatBorrowedTick = 0;
@@ -1832,11 +1836,16 @@ namespace OloEngine
         /// By the bake's key (CoatPreparationKey): herd mates changing to one
         /// tier wait on one preparation.
         std::unordered_map<u64, CoatPreparation> m_CoatPreparations;
-        /// Each coat's (ticket's) shared rest bake as last drawn: what a tier
-        /// change draws while its own bakes.
+        /// Each coat's (ticket's) entry whose own volume it last drew: what a
+        /// tier change draws while its own bakes. By cache key, so nothing here
+        /// holds a texture (or the lender's ring could never be rewritten in
+        /// place); the asset's address and size say it is the same asset.
         struct CoatDonor
         {
-            Ref<SharedCoatVolume> Volume;
+            u64 CacheKey = 0;
+            const GroomAsset* Asset = nullptr;
+            u32 CurveCount = 0;
+            u32 PointCount = 0;
             u64 LastWanted = 0;
         };
         std::unordered_map<u64, CoatDonor> m_CoatDonors;
@@ -1848,6 +1857,15 @@ namespace OloEngine
         /// bake's bytes in the cache.
         static constexpr u64 kCoatDonorIdleTicks = 2;
         [[nodiscard]] static u64 CoatPreparationKey(const SharedCoatVolumeKey& key) noexcept;
+        /// A pose bake's: its entry's, at the grid, width and subset it bakes.
+        [[nodiscard]] static u64 PoseCoatPreparationKey(u64 cacheKey, u32 resolution, f32 widthScale,
+                                                        u32 poseStride) noexcept;
+        /// The coat's previous tier's entry, while it holds a drawable volume of
+        /// the kind this bake needs and is not `ownKey`; null otherwise.
+        [[nodiscard]] CacheEntry* FindCoatDonor(const GroomStrandRequest& request, u64 ticket, u64 ownKey,
+                                                bool fromPose);
+        /// `entry` draws `donor`'s volume until its own lands (CoatBorrowed).
+        void BorrowCoatVolume(CacheEntry& entry, CacheEntry& donor, u64 donorKey, u32& residentVolumes);
         /// The coat's own key across its tiers: its entity and asset (see the
         /// rebuild budget in AcquireCoatVolume), or the cache key for a request
         /// with no entity.

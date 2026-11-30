@@ -704,6 +704,18 @@ namespace OloEngine::Benchmark
             sample.GroomCoatsOnPreviousTier = frame.RestPreparation.CoatsOnPreviousTier;
             sample.GroomCoatVolumesPublished = frame.RestPreparation.CoatVolumesPublished;
             sample.GroomCoatsOnPreviousVolume = frame.RestPreparation.CoatsOnPreviousVolume;
+            sample.GroomCoatRebuilds = frame.CoatShadow.Rebuilds;
+            sample.GroomCoatDeformedRebakes = frame.CoatShadow.DeformedRebakes;
+            sample.GroomCoatDriftForced = frame.CoatShadow.DriftRebakesForcedOverBudget;
+            sample.GroomCoatDriftSettled = frame.CoatShadow.DriftRebakesSettled;
+            sample.GroomCoatMaxPoseStride = frame.CoatShadow.MaxBakeStride;
+            sample.GroomCoatMaxRestStride = frame.CoatShadow.MaxRestBakeStride;
+            sample.GroomCoatSegmentUs = frame.CoatShadow.BakeSegmentMicroseconds;
+            sample.GroomCoatBinUs = frame.CoatShadow.BakeBinMicroseconds;
+            sample.GroomCoatBodyUs = frame.CoatShadow.BakeBodyMicroseconds;
+            sample.GroomCoatUploadUs = frame.CoatShadow.BakeUploadMicroseconds;
+            sample.GroomCoatVolumesInFlight = frame.RestPreparation.CoatVolumesInFlight;
+            sample.GroomCoatRestInFlight = frame.RestPreparation.InFlight;
         }
         if (auto& rayTracing = Renderer3D::GetRayTracingScene(); rayTracing.IsAvailable())
         {
@@ -1399,7 +1411,19 @@ namespace OloEngine::Benchmark
                                             { "restPublished", frame.GroomRestStreamsPublished },
                                             { "coatsOnPreviousTier", frame.GroomCoatsOnPreviousTier },
                                             { "coatVolumesPublished", frame.GroomCoatVolumesPublished },
-                                            { "coatsOnPreviousVolume", frame.GroomCoatsOnPreviousVolume } };
+                                            { "coatsOnPreviousVolume", frame.GroomCoatsOnPreviousVolume },
+                                            { "coatRebuilds", frame.GroomCoatRebuilds },
+                                            { "coatPoseBakes", frame.GroomCoatDeformedRebakes },
+                                            { "coatDriftForced", frame.GroomCoatDriftForced },
+                                            { "coatDriftSettled", frame.GroomCoatDriftSettled },
+                                            { "coatMaxPoseStride", frame.GroomCoatMaxPoseStride },
+                                            { "coatMaxRestStride", frame.GroomCoatMaxRestStride },
+                                            { "coatSegmentUs", frame.GroomCoatSegmentUs },
+                                            { "coatBinUs", frame.GroomCoatBinUs },
+                                            { "coatBodyUs", frame.GroomCoatBodyUs },
+                                            { "coatUploadUs", frame.GroomCoatUploadUs },
+                                            { "coatVolumesInFlight", frame.GroomCoatVolumesInFlight },
+                                            { "restInFlight", frame.GroomCoatRestInFlight } };
                 streamingFrame["vegetation"] = { { "canonicalCpuBytes", frame.VegetationCanonicalCpuBytes },
                                                  { "pinnedGpuBytes", frame.VegetationPinnedGpuBytes },
                                                  { "optionalGpuBytes", frame.VegetationOptionalGpuBytes },

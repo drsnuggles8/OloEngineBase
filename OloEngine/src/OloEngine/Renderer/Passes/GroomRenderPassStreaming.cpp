@@ -979,6 +979,89 @@ namespace OloEngine
         return hash;
     }
 
+    u64 GroomRenderPass::PoseCoatPreparationKey(u64 cacheKey, u32 resolution, f32 widthScale, u32 poseStride) noexcept
+    {
+        u64 hash = 0x84222325cbf29ce4ull ^ cacheKey;
+        const auto mix = [&hash](u64 value)
+        {
+            hash ^= value + 0x9E3779B97F4A7C15ull + (hash << 6u) + (hash >> 2u);
+        };
+        mix(resolution);
+        mix(std::bit_cast<u32>(widthScale));
+        mix(poseStride);
+        mix(0x504f5345ull); // "POSE": never a rest bake's key
+        return hash;
+    }
+
+    GroomRenderPass::CacheEntry* GroomRenderPass::FindCoatDonor(const GroomStrandRequest& request, u64 ticket,
+                                                                u64 ownKey, bool fromPose)
+    {
+        const auto donor = m_CoatDonors.find(ticket);
+        if (donor == m_CoatDonors.end() || donor->second.CacheKey == ownKey ||
+            donor->second.Asset != request.Groom.Raw() ||
+            donor->second.CurveCount != request.Groom->GetCurveCount() ||
+            donor->second.PointCount != request.Groom->GetPointCount())
+        {
+            return nullptr;
+        }
+        const auto found = m_Cache.find(donor->second.CacheKey);
+        if (found == m_Cache.end())
+        {
+            return nullptr;
+        }
+        CacheEntry& lender = found->second;
+        // A volume of the kind this bake makes: a posed coat draws a pose bake,
+        // looked up where the strands are; a coat at rest draws a rest bake,
+        // looked up at each strand's bind point.
+        if (!lender.CoatVolume || lender.CoatBorrowed || lender.CoatBakedFromPose != fromPose)
+        {
+            return nullptr;
+        }
+        return &lender;
+    }
+
+    void GroomRenderPass::BorrowCoatVolume(CacheEntry& entry, CacheEntry& donor, u64 donorKey, u32& residentVolumes)
+    {
+        if (donor.CoatShared)
+        {
+            // A shared rest bake is never rewritten in place: held like a herd
+            // mate holds it.
+            AttachSharedCoatVolume(entry, donor.CoatShared, residentVolumes);
+            entry.CoatLenderKey = 0;
+        }
+        else
+        {
+            // The lender's own volume. Its bytes stay the lender's; the texture
+            // stays in the lender's ring, kept from an in-place rewrite while
+            // this draws it (AcquireCoatVolume marks the slot bound).
+            m_CacheBytes -= std::min(m_CacheBytes, entry.CoatBytes);
+            entry.CoatBytes = 0;
+            for (CacheEntry::CoatVolumeSlot& slot : entry.CoatRing)
+            {
+                slot = {};
+            }
+            entry.CoatSlot = 0;
+            entry.CoatShared = nullptr;
+            entry.CoatVolume = donor.CoatVolume;
+            entry.CoatBody = donor.CoatBody;
+            entry.CoatBoundsMin = donor.CoatBoundsMin;
+            entry.CoatBoundsMax = donor.CoatBoundsMax;
+            entry.CoatResolution = donor.CoatResolution;
+            entry.CoatVoxelSize = donor.CoatVoxelSize;
+            entry.CoatBodyVoxels = donor.CoatBodyVoxels;
+            entry.CoatBakedWithSurface = donor.CoatBakedWithSurface;
+            entry.CoatBakedFromPose = donor.CoatBakedFromPose;
+            // No drift is measured against another tier's segments: the borrowed
+            // volume is drawn as it is until this tier's lands.
+            std::vector<glm::vec3>().swap(entry.CoatBakedPose);
+            entry.CoatBakedFullSegments = 0;
+            entry.CoatDriftVoxels = 0.0f;
+            entry.CoatBuiltTick = donor.CoatBuiltTick;
+            entry.CoatLenderKey = donorKey;
+        }
+        entry.CoatBorrowed = true;
+    }
+
     u32 GroomRenderPass::CoatPreparationsInFlight() const
     {
         return static_cast<u32>(std::ranges::count_if(m_CoatPreparations, [](const auto& entry)

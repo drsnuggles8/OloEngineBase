@@ -57,7 +57,9 @@ per-role guide budget (`GroomSimulationComponent::m_MaxGuides*`), or the simulat
    `measurement-streaming.jsonl` beside the brackets; `restUploadUs`, `restPublished`,
    `restBuiltInline` and `coatsOnPreviousTier` say where a tier change's rest stream was built
    (#1839); `coatVolumesPublished` and `coatsOnPreviousVolume` say the same of its coat volume
-   (#1895).
+   (#1895), and `coatRebuilds`, `coatPoseBakes`, `coatDriftForced`, `coatDriftSettled`,
+   `coatMaxPoseStride`, `coatMaxRestStride`, `coatSegmentUs`, `coatBinUs`, `coatBodyUs`,
+   `coatUploadUs`, `coatVolumesInFlight` and `restInFlight` what that frame's coat bakes were.
 
 ## How it was found
 
