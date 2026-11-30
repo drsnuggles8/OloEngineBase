@@ -810,12 +810,23 @@ namespace OloEngine
         stream->Array = VertexArray::Create();
         stream->Array->AddVertexBuffer(stream->Vertices);
         stream->Array->SetIndexBuffer(stream->Indices);
-        if (prepared && prepared->Caster.IsUsable() && prepared->Influence == request.Influence)
+        // The worker's caster, re-posed per strand when this request's guide
+        // influence table is not the one the worker had: an eager scene
+        // resolves a simulated coat's table after the preparation was queued.
+        GroomPreparedCaster preparedCaster;
+        bool usePreparedCaster = false;
+        if (prepared && prepared->Caster.IsUsable())
         {
             // Moved out only of a worker payload this call owns; a residency
             // detail's payload is retained and may build its stream again.
-            stream->Caster = CreateCasterStream(stream->Vertices, preparedOnWorker ? std::move(prepared->Caster)
-                                                                                   : GroomPreparedCaster(prepared->Caster));
+            preparedCaster = preparedOnWorker ? std::move(prepared->Caster) : GroomPreparedCaster(prepared->Caster);
+            usePreparedCaster = prepared->Influence == request.Influence ||
+                                RepositionGroomCaster(preparedCaster, casterStrands, stream->RootCurves, binding,
+                                                      request.Influence.Raw());
+        }
+        if (usePreparedCaster)
+        {
+            stream->Caster = CreateCasterStream(stream->Vertices, std::move(preparedCaster));
         }
         // The posed bake's centrelines, walked by the worker too (#1839).
         if (preparedOnWorker && prepared->HasPoseSegments)

@@ -21,6 +21,11 @@ namespace OloEngine
     {
         GroomCasterOrder Order;
         GroomCasterPose Pose;
+        /// What the pose was built from beside the order, kept for a rest
+        /// stream so the pose can be built again for another guide influence
+        /// table (RepositionGroomCaster) without the stream's vertices.
+        std::vector<u32> StrandOrder;
+        std::vector<GroomCasterLocalBox> LocalBoxes;
         /// The longest strand's length along it (#1615).
         f32 MaxStrandLength = 0.0f;
 
@@ -34,7 +39,9 @@ namespace OloEngine
         [[nodiscard]] u64 CpuBytes() const noexcept
         {
             return static_cast<u64>(Order.Indices.capacity()) * sizeof(u32) +
-                   static_cast<u64>(Order.Runs.capacity()) * sizeof(GroomCasterRun) + Pose.CpuBytes();
+                   static_cast<u64>(Order.Runs.capacity()) * sizeof(GroomCasterRun) + Pose.CpuBytes() +
+                   static_cast<u64>(StrandOrder.capacity()) * sizeof(u32) +
+                   static_cast<u64>(LocalBoxes.capacity()) * sizeof(GroomCasterLocalBox);
         }
     };
 
@@ -54,7 +61,7 @@ namespace OloEngine
                                                                 const GroomRestStreamMeasures* measures)
     {
         GroomPreparedCaster prepared;
-        std::vector<u32> strandOrder;
+        std::vector<u32>& strandOrder = prepared.StrandOrder;
         prepared.Order = measures != nullptr
                              ? BuildGroomCasterOrder(std::span<const GroomCasterSegment>(measures->CasterSegments), indices,
                                                      strandFirstIndex, strands, &strandOrder)
@@ -69,17 +76,19 @@ namespace OloEngine
         {
             // A rest stream's vertices are each strand's points in its bind
             // frame: its boxes there are exact. A posed stream's are not.
-            std::vector<GroomCasterLocalBox> collected;
-            if (restStream && measures == nullptr)
+            if (restStream)
             {
-                collected = CollectGroomCasterLocalBoxes(vertices, indices, strandFirstIndex);
+                prepared.LocalBoxes = measures != nullptr
+                                          ? measures->LocalBoxes
+                                          : CollectGroomCasterLocalBoxes(vertices, indices, strandFirstIndex);
             }
-            const std::span<const GroomCasterLocalBox> localBoxes =
-                !restStream           ? std::span<const GroomCasterLocalBox>{}
-                : measures != nullptr ? std::span<const GroomCasterLocalBox>(measures->LocalBoxes)
-                                      : std::span<const GroomCasterLocalBox>(collected);
             prepared.Pose = BuildGroomCasterPose(prepared.Order.Runs, strandOrder, strands, strandCurves, *binding,
-                                                 localBoxes, influence);
+                                                 prepared.LocalBoxes, influence);
+        }
+        if (binding == nullptr || !restStream)
+        {
+            // Nothing re-poses a stream that is not a bound coat's rest stream.
+            std::vector<u32>().swap(prepared.StrandOrder);
         }
         for (const GroomCasterStrand& strand : strands)
         {
@@ -89,5 +98,25 @@ namespace OloEngine
             }
         }
         return prepared;
+    }
+
+    /// The pose of a prepared rest-stream caster built again for `influence`
+    /// (#1839): per strand, from the order and boxes it kept, so a request
+    /// whose guide influence table differs from the one the worker had need
+    /// not walk the stream's vertices. False when the caster kept nothing to
+    /// build it from.
+    [[nodiscard]] inline bool RepositionGroomCaster(GroomPreparedCaster& prepared,
+                                                    std::span<const GroomCasterStrand> strands,
+                                                    std::span<const u32> strandCurves,
+                                                    const GroomBindingAsset& binding,
+                                                    const GroomGuideInfluenceTable* influence)
+    {
+        if (!prepared.IsUsable() || prepared.StrandOrder.empty())
+        {
+            return false;
+        }
+        prepared.Pose = BuildGroomCasterPose(prepared.Order.Runs, prepared.StrandOrder, strands, strandCurves, binding,
+                                             prepared.LocalBoxes, influence);
+        return true;
     }
 } // namespace OloEngine
