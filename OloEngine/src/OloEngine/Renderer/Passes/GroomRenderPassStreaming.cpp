@@ -705,7 +705,7 @@ namespace OloEngine
                 entry.Settings = build;
                 entry.LastWanted = m_RestResolveTick;
                 ++m_RestPreparationStats.Started;
-                OLO_CORE_TRACE("GroomRenderPass: preparing REST strand geometry for bound groom {} ({} strands) on a "
+                OLO_CORE_TRACE("GroomRenderPass: preparing REST strand geometry for bound groom {} (at most {} strands) on a "
                                "worker; the coat draws the tier it drew until it is built",
                                static_cast<u64>(request.Handle), build.MaxStrands);
             }
