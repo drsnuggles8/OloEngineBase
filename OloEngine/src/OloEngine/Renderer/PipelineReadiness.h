@@ -253,7 +253,7 @@ namespace OloEngine
         u32 DeclaredDraws = 0;                          ///< Draws the live render pipelines declare now (shader x targets, and lane x targets).
         u32 DeclaredLaneTargets = 0;                    ///< Of those, content-lane declarations.
         u32 ContentShaders = 0;                         ///< Shaders content has submitted to a lane.
-        u64 DeclaredPending = 0;                        ///< Declared keys (passes and noted content) requested, not created yet (#1886).
+        u64 DeclaredPending = 0;                        ///< Declared keys (passes, noted content, live compute shaders) requested, not created yet (#1886).
         TArray<PipelineUndeclaredDraw> UndeclaredDraws; ///< Capped list behind Pipelines.UndeclaredDraws.
 
         // --- Skip while compiling (issue #1651) -------------------------------

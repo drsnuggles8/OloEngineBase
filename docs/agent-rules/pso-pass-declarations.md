@@ -113,7 +113,7 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
     routes of the scene it is opening (`NoteScenePipelineContent`: terrain, voxel terrain, foliage,
     water, each through the same `Renderer3D::Select*Route` its draw uses) and keeps the loading
     screen, or a running scene with identical render settings, up until `ScenePipelineGate` reads no
-    scene program and no declared key pending on two polls, or 20 s pass (an error names what was
+    scene program and no declared or compute key pending on two polls, or 20 s pass (an error names what was
     pending). Manifest-only requests do not hold it. A new
     kind of renderer-owned content gets a `Select*Route` and a line in `NoteScenePipelineContent`.
     The editor never waits; `OLO_SCENE_PIPELINE_GATE=1|0` and `OLO_SCENE_PIPELINE_GATE_TIMEOUT_S`
