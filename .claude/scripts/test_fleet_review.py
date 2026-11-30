@@ -437,6 +437,71 @@ class CodeRabbitRound2Test(unittest.TestCase):
         self.assertEqual(report["finish"], "2026-11-30T10:13:36+01:00", "08:00Z + 73.6 min, shown as the local 10:13")
 
 
+class SessionProvenanceEndToEndTest(unittest.TestCase):
+    """Two full saving `cmd_status` calls, and `cmd_pause` whose stop fails, through the commands."""
+
+    FULL = "46c67165-fd78-4a91-8f55-e644f59294ad"
+
+    def status(self, fdir: Path) -> dict:
+        snap = {"taken_at": fleet.now_iso(), "sampled_from": fleet.local_now().isoformat(), "prs": {}, "closed_prs": {},
+                "errors": [], "ready_to_launch": [], "new_issues": [],
+                "worktrees": {GROOM: {"path": GROOM_PATH, "branch": f"feature/{GROOM}", "kind": "feature",
+                                      "status": "incomplete-dirty", "activity": "a", "open_pr": None}}}
+        row = {"id": "46c67165", "sessionId": self.FULL, "cwd": GROOM_PATH, "kind": "background", "status": "busy",
+               "name": GROOM}
+        out = io.StringIO()
+        with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
+              mock.patch.object(fleet, "gather_remote", lambda *a, **k: json.loads(json.dumps(snap))),
+              mock.patch.object(fleet, "sessions", lambda: [row]), mock.patch.object(fleet, "common_dir", Path),
+              mock.patch.object(fleet, "builds_running", lambda cdir: 0),
+              mock.patch.object(fleet, "lock_status", lambda cdir: ({"slots": [], "queue": []}, None)),
+              mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO())):
+            fleet.cmd_status(mock.Mock(max_age=None, no_save=False, json=True), "C:/repos/Base", "o/r")
+        return json.loads(out.getvalue())
+
+    def ledger_with(self, fdir: Path, launch: dict) -> None:
+        fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {GROOM: launch}})
+
+    def test_the_same_session_keeps_its_model_across_two_saving_statuses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            self.ledger_with(fdir, {"session_id": "46c67165", "model": "claude-fable-5-2", "effort": "high"})
+            first, second = self.status(fdir), self.status(fdir)
+            self.assertEqual(fleet.load_ledger(fdir)["launches"][GROOM]["session_uuid"], self.FULL, "the first call backfilled it")
+            for payload in (first, second):
+                self.assertEqual((payload["capacity"]["load"], payload["capacity"]["unknown_model"]), (3.0, []))
+
+    def test_a_different_session_is_unknown_on_both_statuses(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            self.ledger_with(fdir, {"session_id": "abad362d", "model": "claude-fable-5-2", "effort": "high"})
+            first, second = self.status(fdir), self.status(fdir)
+            for payload in (first, second):
+                self.assertEqual((payload["capacity"]["load"], payload["capacity"]["unknown_model"]), (1.0, [GROOM]))
+            self.assertNotIn("model", fleet.load_ledger(fdir)["launches"][GROOM])
+
+    def test_pause_whose_stop_fails_leaves_no_borrowed_model(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            self.ledger_with(fdir, {"session_id": "abad362d", "model": "claude-fable-5-2", "effort": "high"})
+            row = {"id": "46c67165", "sessionId": self.FULL, "cwd": GROOM_PATH, "kind": "background", "name": GROOM}
+            trees = [ws.Worktree(path=GROOM_PATH, head="h", branch=f"feature/{GROOM}")]
+            err = io.StringIO()
+            with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch.object(fleet, "sessions", lambda: [row]),
+                  mock.patch.object(fleet.ws, "list_worktrees", lambda base: trees), mock.patch.object(fleet, "claude_exe", lambda: "claude"),
+                  mock.patch.object(fleet.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, "", "denied")),
+                  mock.patch.object(fleet, "git_last_commit", lambda path: "abc subject"),
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err)):
+                code = fleet.cmd_pause(mock.Mock(all=False, slug=GROOM, reason="usage", kind="usage", handoff_file=None), "B", "o/r")
+            self.assertEqual(code, 1)
+            self.assertIn("`claude stop` failed", err.getvalue())
+            launch = fleet.load_ledger(fdir)["launches"][GROOM]
+            self.assertEqual(launch["session_uuid"], self.FULL)
+            self.assertNotIn("model", launch, "the old launch's model described another session")
+            payload = self.status(fdir)  # the session still runs: it is counted, its model unknown
+            self.assertEqual((payload["capacity"]["load"], payload["capacity"]["unknown_model"]), (1.0, [GROOM]))
+
+
 class ThirdReviewTest(unittest.TestCase):
     """The review of the CodeRabbit-fix commit."""
 
