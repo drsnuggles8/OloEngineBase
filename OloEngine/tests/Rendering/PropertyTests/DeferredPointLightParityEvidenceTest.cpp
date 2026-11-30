@@ -856,11 +856,14 @@ namespace OloEngine::Tests
             f32 worstDegrees = 0.0f;
             for (sizet pixel = 0; pixel * 4u + 3u < plain.Rgba.size(); ++pixel)
             {
+                const glm::vec3 before = Decode(plain, pixel);
                 const glm::vec3 after = Decode(decaled, pixel);
-                if (Degrees(Decode(plain, pixel), after) < 20.0f)
+                if (Degrees(before, after) < 20.0f)
                     continue; // not under the decal: the tilt is 45 degrees
                 ++tilted;
-                const f32 degrees = Degrees(after, expected);
+                // A non-finite surface normal under the decal is wrong too,
+                // even where the decal's own output happens to be right.
+                const f32 degrees = Math::IsFinite(before) ? Degrees(after, expected) : 180.0f;
                 wrong += degrees > kBoundDegrees ? 1u : 0u;
                 worstDegrees = std::max(worstDegrees, degrees);
             }
