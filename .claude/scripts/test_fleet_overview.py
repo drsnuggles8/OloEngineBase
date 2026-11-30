@@ -124,10 +124,32 @@ class BacklogTest(unittest.TestCase):
               mock.patch.object(fleet, "git_branches", lambda base: []), mock.patch.object(fleet, "run_json", fake_run_json),
               mock.patch.object(fleet.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or subprocess.CompletedProcess(cmd, 0)),
               mock.patch("sys.stdout", out)):
-            code = fleet.cmd_backlog(mock.Mock(), "C:/repos/Base", "o/r")
+            code = fleet.cmd_backlog(mock.Mock(include_milestone=False), "C:/repos/Base", "o/r")
         self.assertEqual(code, 3)
         self.assertIn("INCOMPLETE registry, this source failed: gh issue list --assignee *: gh: HTTP 502", out.getvalue())
+        self.assertIn("INCOMPLETE registry, this source failed: gh issue list (milestones)", out.getvalue())
         self.assertEqual(ran[0][-3:], ["rank", "--exclude", "1890"])
+
+    def run_backlog(self, include_milestone: bool) -> tuple[list[str], str]:
+        def fake_run_json(args, cwd=None):
+            if "milestone" in ",".join(args):
+                return [{"number": 1753, "milestone": {"title": "KESTREL slice"}}, {"number": 1700, "milestone": None}]
+            return []
+
+        out, ran = io.StringIO(), []
+        with (mock.patch.object(fleet.ws, "list_worktrees", lambda base: []), mock.patch.object(fleet, "git_branches", lambda base: []),
+              mock.patch.object(fleet, "run_json", fake_run_json),
+              mock.patch.object(fleet.subprocess, "run", lambda cmd, **kw: ran.append(cmd) or subprocess.CompletedProcess(cmd, 0)),
+              mock.patch("sys.stdout", out)):
+            self.assertEqual(fleet.cmd_backlog(mock.Mock(include_milestone=include_milestone), "C:/repos/Base", "o/r"), 0)
+        return ran[0], out.getvalue()
+
+    def test_milestone_issues_are_left_out_unless_asked(self):
+        cmd, text = self.run_backlog(False)
+        self.assertEqual(cmd[-2:], ["--exclude", "1753"])
+        self.assertIn("milestone issues, excluded (1; --include-milestone keeps them): KESTREL slice", text)
+        cmd, _ = self.run_backlog(True)
+        self.assertEqual(cmd[-1], "rank")
 
 
 if __name__ == "__main__":

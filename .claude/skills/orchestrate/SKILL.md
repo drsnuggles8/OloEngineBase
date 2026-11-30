@@ -73,8 +73,9 @@ ticks, and do not act on a partial picture. Your `status` (no `--max-age`) also 
 the workers' status lines skip: it reads new failed-job logs and refreshes the CI history daily.
 
 When the user asks "what is everyone doing?", answer with `fleet.py overview`; for "what should we
-tackle next?", `fleet.py backlog` (the ranked backlog minus everything in flight; an `INCOMPLETE`
-line means a registry source failed and the exclusions are partial).
+tackle next?", `fleet.py backlog` (the ranked backlog minus everything in flight and minus milestone
+issues, which `--include-milestone` keeps; an `INCOMPLETE` line means a registry source failed and
+the exclusions are partial).
 
 ## 2. Playbook
 

@@ -38,7 +38,8 @@ Subcommands:
        [--note TEXT]                 (--note alone records a hold only a person can clear)
   release <slug>                     drop a hold
   overview [--json]                  one table: issues, model, session, PR, CI, threads, phase
-  backlog                            issue_scores.py rank minus every issue in flight
+  backlog [--include-milestone]      issue_scores.py rank minus every issue in flight and, by
+                                     default, every milestone issue (#1891 item 15)
   ci [show|history|rerun-infra [--apply]|nightly [--file]]
                                      CI per PR, failures across PRs, red master and nightlies
   coderabbit [slots|findings]        the review reset and one review slot per waiting green PR;
@@ -1662,11 +1663,21 @@ def cmd_backlog(args, base: str, repo: str) -> int:
         ["gh", "issue", "list", "--repo", repo, "--state", "open", "--assignee", "*", "--limit", "200", "--json", "number"]) or []], [])
     claims = in_flight_numbers(names, branches, prs, assigned)
     print(f"in flight, excluded ({len(claims)}): " + ", ".join(f"#{n} ({why})" for n, why in sorted(claims.items())))
+    # #1891 item 15 asks for the NON-milestone backlog: milestone issues are the north-star plan,
+    # picked by its own rules. --include-milestone shows them too.
+    milestoned: dict[int, str] = {}
+    if not getattr(args, "include_milestone", False):
+        listed = source("gh issue list (milestones)", lambda: run_json(
+            ["gh", "issue", "list", "--repo", repo, "--state", "open", "--limit", "500", "--json", "number,milestone"]) or [], [])
+        milestoned = {i["number"]: (i.get("milestone") or {}).get("title", "?") for i in listed if i.get("milestone")}
+        names_ = sorted({m for m in milestoned.values()})
+        print(f"milestone issues, excluded ({len(milestoned)}; --include-milestone keeps them): {', '.join(names_) or 'none'}")
     for gap in gaps:
         print(f"INCOMPLETE registry, this source failed: {gap}")
     cmd = [sys.executable, str(Path(base) / "scripts" / "issue_scores.py"), "rank"]
-    if claims:
-        cmd += ["--exclude", *map(str, sorted(claims))]
+    excluded = sorted(set(claims) | set(milestoned))
+    if excluded:
+        cmd += ["--exclude", *map(str, excluded)]
     sys.stdout.flush()
     return subprocess.run(cmd, cwd=base).returncode or (3 if gaps else 0)
 
@@ -1989,7 +2000,9 @@ def main() -> int:
     p.add_argument("--json", action="store_true")
     p.add_argument("--max-age", type=int, default=150, metavar="SECONDS",
                    help="reuse a gathered view at most this old (default 150, as the mod)")
-    sub.add_parser("backlog", help="issue_scores.py rank minus every issue in flight (the /start-work registry)")
+    p = sub.add_parser("backlog", help="issue_scores.py rank minus every issue in flight (the /start-work registry) "
+                                       "and, unless --include-milestone, every milestone issue")
+    p.add_argument("--include-milestone", action="store_true")
     p = sub.add_parser("ci", help="per-PR CI stage, finish estimate and push cost; cross-PR, master and nightly rows")
     csub = p.add_subparsers(dest="ci_cmd")
     for name in ("show", "rerun-infra", "nightly"):
