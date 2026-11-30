@@ -17127,54 +17127,30 @@ namespace OloEngine
                     if (!TryInvertWorldTransform(decalTransform, inverseDecalTransform))
                         continue;
 
-                    // Resolve albedo texture ID (fallback to white if none assigned).
-                    // Emissive-mode decals reuse the primary slot for the emissive
-                    // texture (DecalShader samples the same TEX_USER_0 binding).
-                    RHI::ResourceHandle albedoTextureID{};
-                    if (decal.m_Mode == DecalMode::Emissive)
+                    // Each mode samples one map. A decal with no loaded map of
+                    // its mode (none assigned, or one that failed to load) still
+                    // samples the slot, so it gets a neutral texture: a flat
+                    // normal for Normal mode, white for the others, so the
+                    // decal's colour is the albedo tint, the emission, or the
+                    // roughness, metallic and AO it writes. Left unbound, the
+                    // slot reads zero or whatever an earlier pass left there.
+                    // Emissive mode uses the primary slot (TEX_USER_0) for its
+                    // emissive map, never the albedo map: that would project the
+                    // diffuse colour into the emissive G-Buffer channel. Slots a
+                    // mode does not use stay 0 and the dispatcher skips them.
+                    const auto mapOrFallback = [](const Ref<Texture2D>& map, const Ref<Texture2D>& fallback)
                     {
-                        // Emissive-mode decals reuse the primary slot for the
-                        // emissive texture (DecalShader samples the same
-                        // TEX_USER_0 binding). With no emissive texture the
-                        // slot gets white, so the decal's colour is its
-                        // emission, as it is an untextured albedo decal's
-                        // tint. Never the albedo texture (it would project the
-                        // diffuse colour into the emissive G-Buffer channel),
-                        // and never nothing: the shader samples the slot
-                        // anyway, and an unbound slot holds an earlier pass's
-                        // texture.
-                        if (decal.m_EmissiveTexture)
-                            albedoTextureID = decal.m_EmissiveTexture->GetRHIHandle();
-                        else if (auto whiteTexture = Renderer3D::GetWhiteTexture())
-                            albedoTextureID = whiteTexture->GetRHIHandle();
-                    }
-                    else if (decal.m_AlbedoTexture)
-                    {
-                        albedoTextureID = decal.m_AlbedoTexture->GetRHIHandle();
-                    }
-                    else
-                    {
-                        auto whiteTexture = Renderer3D::GetWhiteTexture();
-                        if (whiteTexture)
-                        {
-                            albedoTextureID = whiteTexture->GetRHIHandle();
-                        }
-                    }
-
-                    // Normal / RMA textures, only in the matching mode (otherwise 0
-                    // and the dispatcher skips the bind). A decal of that mode with no
-                    // map still samples the slot, so it gets a neutral one: a flat
-                    // normal, or white so the colour carries roughness, metallic and
-                    // AO as it carries an untextured albedo decal's tint. Left
-                    // unbound, the slot read zero or an earlier pass's texture.
-                    const auto handleOf = [](const Ref<Texture2D>& texture)
-                    { return texture ? texture->GetRHIHandle() : RHI::NullResource; };
-                    RHI::ResourceHandle normalTextureID = RHI::NullResource;
-                    if (decal.m_Mode == DecalMode::Normal)
-                        normalTextureID = handleOf(decal.m_NormalTexture ? decal.m_NormalTexture : Renderer3D::GetFlatNormalTexture());
-                    RHI::ResourceHandle rmaTextureID = RHI::NullResource;
-                    if (decal.m_Mode == DecalMode::RMA)
-                        rmaTextureID = handleOf(decal.m_RMATexture ? decal.m_RMATexture : Renderer3D::GetWhiteTexture());
+                        const Ref<Texture2D>& texture = (map && map->IsLoaded()) ? map : fallback;
+                        return texture ? texture->GetRHIHandle() : RHI::NullResource;
+                    };
+                    const Ref<Texture2D> white = Renderer3D::GetWhiteTexture();
+                    const RHI::ResourceHandle albedoTextureID = mapOrFallback(
+                        decal.m_Mode == DecalMode::Emissive ? decal.m_EmissiveTexture : decal.m_AlbedoTexture, white);
+                    const RHI::ResourceHandle normalTextureID =
+                        decal.m_Mode == DecalMode::Normal ? mapOrFallback(decal.m_NormalTexture, Renderer3D::GetFlatNormalTexture())
+                                                          : RHI::NullResource;
+                    const RHI::ResourceHandle rmaTextureID =
+                        decal.m_Mode == DecalMode::RMA ? mapOrFallback(decal.m_RMATexture, white) : RHI::NullResource;
 
                     glm::vec4 decalParams = glm::vec4(
                         decal.m_FadeDistance, decal.m_NormalAngleThreshold, 0.0f, 0.0f);

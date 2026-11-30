@@ -235,6 +235,21 @@ TEST(McpRenderExplain, AMapLessDecalIsReportedOnlyWhenItsModeNeedsTheMap)
     EXPECT_NE("decal_texture_missing", ExplainWhyNotVisible(in).ReasonCode);
 }
 
+// A sample from before the decal query stopped for idleness describes an
+// earlier frame: the verdict says so and draws no conclusion from it.
+TEST(McpRenderExplain, ARetainedDecalSampleIsReportedAsEarlierAndNotUsed)
+{
+    WhyNotVisibleInput in = MakeVisibleDecal();
+    in.Entity.DecalSampleRetained = true;
+    in.Entity.SubmissionKnown = false;
+    in.Entity.DrawIssuedKnown = false;
+    in.Entity.ReceiverIntersectionKnown = false;
+    in.Entity.FragmentResultKnown = false;
+    const WhyNotVisibleVerdict v = ExplainWhyNotVisible(in);
+    EXPECT_TRUE(HasCheckContaining(v, "from an earlier frame"));
+    EXPECT_FALSE(HasCheckContaining(v, "[ok] at least one decal fragment survived"));
+}
+
 TEST(McpRenderExplain, ForwardAndTransparentDecalsIgnoreModeSpecificTextureSlots)
 {
     EXPECT_FALSE(DecalUsesModeSpecificTexture("Forward", false));

@@ -275,6 +275,9 @@ namespace OloEngine
             bool ReceiverIntersectsProjection = false;
             bool FragmentResultKnown = false;
             bool FragmentsSurvived = false;
+            // Kept from before the diagnostic stopped for idleness: describes
+            // an earlier frame, not the current one.
+            bool Retained = false;
         };
 
       public:

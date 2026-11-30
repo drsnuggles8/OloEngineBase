@@ -93,6 +93,7 @@ namespace OloEngine
             s_Data.DecalVisibilityTarget = -1;
             s_Data.DecalVisibilityFrames = {};
             s_Data.DecalVisibilityIdleFrames = 0;
+            s_Data.LastDecalVisibilityObservation.Retained = true;
             return;
         }
 

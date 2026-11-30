@@ -3875,13 +3875,18 @@ namespace OloEngine::MCP
                             const i32 entityHandle = static_cast<i32>(static_cast<entt::entity>(entity));
                             const Renderer3D::DecalVisibilityObservation observation =
                                 Renderer3D::ObserveDecalVisibility(entityHandle);
-                            f.SubmissionKnown = observation.HasSample;
+                            // A sample kept from before the query stopped for
+                            // idleness describes an earlier frame: reported as
+                            // such, and none of it counts as known now.
+                            const bool current = observation.HasSample && !observation.Retained;
+                            f.DecalSampleRetained = observation.HasSample && observation.Retained;
+                            f.SubmissionKnown = current;
                             f.Submitted = observation.Submitted;
-                            f.DrawIssuedKnown = observation.HasSample;
+                            f.DrawIssuedKnown = current;
                             f.DrawIssued = observation.DrawIssued;
-                            f.ReceiverIntersectionKnown = observation.ReceiverIntersectionKnown;
+                            f.ReceiverIntersectionKnown = current && observation.ReceiverIntersectionKnown;
                             f.ReceiverIntersectsProjection = observation.ReceiverIntersectsProjection;
-                            f.FragmentResultKnown = observation.FragmentResultKnown;
+                            f.FragmentResultKnown = current && observation.FragmentResultKnown;
                             f.FragmentsSurvived = observation.FragmentsSurvived;
 
                             const glm::vec3 safeSize = glm::max(decal.m_Size, glm::vec3(1.0e-4f));

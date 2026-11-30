@@ -82,6 +82,9 @@ namespace OloEngine::MCP::RenderExplain
         bool DrawIssued = false;
         bool FragmentResultKnown = false;
         bool FragmentsSurvived = false;
+        // The renderer only had a sample from before its decal query stopped
+        // for idleness: the handler leaves the facts above unknown.
+        bool DecalSampleRetained = false;
 
         // Geometry asset presence for the primary renderable. GeometryRequired is
         // false for renderables that need no asset (sprite/circle/text always draw
@@ -226,13 +229,13 @@ namespace OloEngine::MCP::RenderExplain
 
             if (e.DecalTextureRequired && !e.DecalTexturePresent)
             {
-                checks.push_back(std::string("[fail] the decal's mode needs a map and none is assigned") +
+                checks.push_back(std::string("[fail] the decal's mode needs a map and has no loaded one") +
                                  (e.DecalTextureSlot.empty() ? std::string() : std::string(" (") + e.DecalTextureSlot + ")"));
                 verdict.ReasonCode = "decal_texture_missing";
                 verdict.Summary = "The decal's active mode needs a map" +
                                   (e.DecalTextureSlot.empty() ? std::string() : std::string(" in ") + e.DecalTextureSlot) +
-                                  ", and none is assigned. The decal still draws, with a neutral texture in that slot, "
-                                  "so it changes nothing on screen.";
+                                  ", and none is loaded (none is assigned, or the assigned one failed to load). The decal "
+                                  "still draws, with a neutral texture in that slot, so it changes nothing on screen.";
                 return verdict;
             }
             if (e.DecalTextureRequired)
@@ -325,6 +328,9 @@ namespace OloEngine::MCP::RenderExplain
 
         if (e.IsDecal)
         {
+            if (e.DecalSampleRetained)
+                checks.push_back("[warn] the decal's draw results are from an earlier frame (its query had stopped while "
+                                 "idle) and are not used; this call re-armed it, so ask again for current ones");
             if (e.SubmissionKnown && !e.Submitted)
             {
                 checks.push_back("[fail] the scene did not submit this decal to the renderer");
