@@ -23,10 +23,9 @@ refused it.
    `VegetationPolicy::ChooseCastingTiers` admits every casting group at its cheapest complete tier,
    nearest first. For a mesh layer that tier is its card, the raster's own LOD past the mesh
    distance. An impostor layer has a card tier only when its card is the mesh's own bake
-   (`CastingHasCardTier`, `CardUsesMeshBake`): a quad with the layer albedo is not that plant. Before
-   #1870 no impostor layer had one, and the #1259 acceptance woodland traced every pine as its
-   20,888-vertex mesh out to 420 m (14–33 M vertices a refresh against 2 M a frame), so the shadow
-   TLAS was withheld at every camera. The plan then upgrades the nearest groups to the requested mesh while it fits. A group that fits at no
+   (`CastingHasCardTier`, `CardUsesMeshBake`): a quad with the layer albedo is not that plant
+   ([details](rt-quality-pressure-plans-a-complete-tier-details.md#impostor-layers-had-no-casting-card-tier)).
+   The plan then upgrades the nearest groups to the requested mesh while it fits. A group that fits at no
    tier is OUT: refused, counted under its pressure, and the casters are incomplete. That last case
    is the explicit technique fallback.
 2. **Charge work at its steady rate; leave the cut frame to the cache.** A tier's cost is its memory
@@ -68,29 +67,16 @@ refused it.
    [animation-clock-survives-unrendered-ticks.md](animation-clock-survives-unrendered-ticks.md)), and
    a clock that stands still keeps its last real step.
 
-9. **Schedule refreshes on a stable bound; judge a snapshot by the fastest bound since it was taken.**
-   The velocity bound includes the interaction field's bend rate, which moves every frame while an
-   actor walks through a layer. In a group's parameter hash it reset every group's history every
-   frame, and as the exact input to the reuse bucket it re-bucketed every proxy every frame; either
-   way the casters overran the frame budget and the shadow TLAS never got its recovery run (#1870,
-   the acceptance capture's walking herd). The schedule now reads the bound in quarter octaves,
-   rounded up, with hysteresis kept once per layer by the producer
-   (`VegetationPolicy::ScheduleVelocityBound`, `VegetationSurfaceInput::ScheduleVelocityBound`); the
-   plan charges that same value, so it pays for the cadence the cache keeps. Reuse and hold judge a
-   snapshot's age by the largest bound seen since it was taken
-   (`VegetationPolicy::SnapshotVelocityBound`), and a group that missed a frame may neither reuse nor
-   hold, so a bound that falls when the actor leaves cannot serve a bent pose past the declared error. `refreshReasons` splits resets by cause
-   (`resetParameters`, `resetProxyChange`, `resetHistory`). A controlled capture's
-   `measurement-streaming.jsonl` carries an `rtVegetation` block per frame (withheld, casters
-   complete, recovery frames left, refusals, holds, refreshes, unrecorded builds, the largest
-   schedule bound): a once-a-second `olo_rt_scene_stats` poll cannot resolve a withhold that cycles
-   every 30 frames. That record found the last cause: a proxy refreshed AT its deadline, so a refresh
-   the frame budget deferred by one frame could not be held and was refused, and each refusal withheld
-   the TLAS for `RecoveryFrames`. A proxy now refreshes two wind-clock steps early
-   (`VegetationPolicy::ProxyRefreshPeriod`: a refresh lands up to one step after its bucket edge, a
-   deferral adds one more), and the plan charges that period. The step is a SCHEDULE step
-   (`ScheduleFrameStep`: the longest recent step, falling only below half), kept by the plan and passed to
-   the cache: a period that moved with frame-time jitter would re-bucket every proxy every frame.
+9. **Schedule refreshes on a stable bound, early enough that a deferral can hold; judge a snapshot by
+   the fastest bound since it was taken.** A velocity bound that moves every frame (a walking actor's
+   bend rate) is never in a group's parameter hash: the producer keeps one hysteresis bound per layer
+   (`ScheduleVelocityBound`) and one schedule step (`ScheduleFrameStep`), and the plan charges and the
+   cache cuts its buckets on those same values. A proxy refreshes two steps before its deadline
+   (`ProxyRefreshPeriod`). Reuse and hold read the largest bound since the snapshot, stored before any
+   refusal (`SnapshotVelocityBound`); a group that missed a frame may neither reuse nor hold. To see a
+   withhold that cycles within a second, read the per-frame `rtVegetation` block of a controlled
+   capture's `measurement-streaming.jsonl`, not `olo_rt_scene_stats`
+   ([details](rt-quality-pressure-plans-a-complete-tier-details.md#refresh-schedules-under-a-walking-actor)).
 
 ## Measured
 

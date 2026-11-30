@@ -429,6 +429,17 @@ namespace OloEngine::RayTracing
             const u64 bytes = vertices * sizeof(Vertex) + indexCount * sizeof(u32) + plants * sizeof(FoliageInstanceData);
             auto found = m_Entries.find(key);
             const u64 oldBytes = found == m_Entries.end() ? 0u : found->second.Bytes;
+            // The fastest any plant could have moved since the snapshot (#1870),
+            // kept BEFORE any refusal below: a frame whose spike was refused or
+            // deferred must still count when a later, slower frame reuses or
+            // holds the snapshot. A group that missed a frame (not queued)
+            // gets +inf, which forbids both. A refresh below replaces it.
+            const f32 snapshotBound = found == m_Entries.end()
+                                          ? input.VelocityBound
+                                          : VegetationPolicy::SnapshotVelocityBound(found->second.SnapshotVelocityBound, input.VelocityBound,
+                                                                                    found->second.LastSeen + 1u >= m_Frame);
+            if (found != m_Entries.end())
+                found->second.SnapshotVelocityBound = snapshotBound;
             const auto refuse = [this, casts = input.CastShadows](VegetationPressure pressure)
             {
                 ++m_Stats.Refused;
@@ -506,13 +517,8 @@ namespace OloEngine::RayTracing
                                        ? VegetationPolicy::FarErrorScale(input.DistanceToView, VegetationDiagnostics::GetFarErrorReference())
                                        : 1.0f;
             // The schedule reads the producer's hysteresis bound, never under the
-            // quantized exact one; a snapshot is judged by the fastest bound
-            // since it was taken, and a missed frame forbids its reuse (#1870).
+            // quantized exact one (#1870).
             const f32 scheduleBound = std::max(input.ScheduleVelocityBound, VegetationPolicy::QuantizeVelocityBound(input.VelocityBound));
-            const f32 snapshotBound = found == m_Entries.end()
-                                          ? input.VelocityBound
-                                          : VegetationPolicy::SnapshotVelocityBound(found->second.SnapshotVelocityBound, input.VelocityBound,
-                                                                                    found->second.LastSeen + 1u >= m_Frame);
             m_Stats.MaxScheduleVelocityBound = std::max(m_Stats.MaxScheduleVelocityBound, scheduleBound);
             const f32 ageLimit = VegetationPolicy::ProxyAgeLimit(scheduleBound, errorScale);
             bool proxy = !VegetationDiagnostics::GetForceDetailed() &&
@@ -633,10 +639,7 @@ namespace OloEngine::RayTracing
             if (stale)
                 ++(input.CastShadows ? m_Stats.CadenceHolds : m_Stats.StaleReflectionSnapshots);
             if (reuse || stale)
-            {
                 ++m_Stats.SnapshotsReused;
-                entry.SnapshotVelocityBound = snapshotBound;
-            }
             else
             {
                 if (entry.Revision == std::numeric_limits<u32>::max())
