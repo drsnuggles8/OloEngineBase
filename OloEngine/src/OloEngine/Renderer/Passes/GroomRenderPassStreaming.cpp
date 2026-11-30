@@ -734,6 +734,7 @@ namespace OloEngine
         request.Lod.Representation = previous.Representation;
         request.Lod.VisibilityStep = previous.VisibilityStep;
         request.Lod.VisibilityFraction = previous.VisibilityFraction;
+        request.RestStreamHeld = true;
         // Named where nothing more fundamental already is: a hysteresis hold or
         // an uncooked level still explains the decision. A cross-fade refusal
         // does not survive -- this frame hands nothing over at all.
@@ -809,7 +810,7 @@ namespace OloEngine
             while (budget > 0u && entry.Upload->GetWrittenBytes() < totalBytes)
             {
                 const u64 written = entry.Upload->GetWrittenBytes();
-                const u32 chunk = static_cast<u32>(std::min<u64>(kChunkBytes, totalBytes - written));
+                const u32 chunk = static_cast<u32>(std::min<u64>({ kChunkBytes, totalBytes - written, budget }));
                 if (!entry.Upload->Append(bytes + written, chunk))
                 {
                     failed = true;

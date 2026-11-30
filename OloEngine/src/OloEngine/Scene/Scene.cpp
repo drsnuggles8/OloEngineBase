@@ -11867,9 +11867,14 @@ namespace OloEngine
                 // A streaming resolve can put both tiers on the same floor, and
                 // then there is nothing to fade between: the primary alone
                 // draws the coat, every fragment of it.
-                if (crossFadePartner.has_value() && crossFadePartner->LodLevel == request.LodLevel &&
-                    crossFadePartner->Lod.Representation == request.Lod.Representation &&
-                    crossFadePartner->Build == request.Build)
+                // ...and so can a coat the pass kept on the tier it drew while
+                // its next tier is prepared (#1839): the window must not run
+                // out on the kept tier and leave the new one to hard-switch in.
+                if (crossFadePartner.has_value() &&
+                    (request.RestStreamHeld ||
+                     (crossFadePartner->LodLevel == request.LodLevel &&
+                      crossFadePartner->Lod.Representation == request.Lod.Representation &&
+                      crossFadePartner->Build == request.Build)))
                 {
                     crossFadePartner.reset();
                 }

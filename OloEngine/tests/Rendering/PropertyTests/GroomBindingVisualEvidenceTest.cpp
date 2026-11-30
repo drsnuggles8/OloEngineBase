@@ -2272,4 +2272,73 @@ namespace OloEngine::Tests
         EXPECT_EQ(PassStats().RestPreparation.InFlight, 0u);
         EXPECT_EQ(RepresentationStreaming::Get().GetStats().StagingCpuBytes, 0u);
     }
+
+    // A coat whose LOD step changes cross-fades from the tier it leaves (#1612).
+    // Kept on that tier while the worker prepares the next one, it must not run
+    // the fade's window out on the kept tier and then switch hard: the fade
+    // waits, and runs once the new tier's stream exists.
+    TEST_F(GroomRestPreparationEvidenceTest, AKeptCoatsCrossFadeWaitsForItsNewTier)
+    {
+        Tests::EnsureTaskSchedulerStarted();
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
+        Renderer3D::ApplyRendererSettings();
+        ASSERT_GE(Renderer3D::GetRendererSettings().GroomLodCrossFadeFrames, 4u);
+        SetBodyPose(55.0f);
+        SetBindingEnabled(true);
+        GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
+        ASSERT_NE(pass, nullptr);
+        auto& groom = m_GroomEntity.GetComponent<GroomComponent>();
+        HeldWorker restore{ *pass, &groom, groom.m_MaxRenderStrands };
+        auto& lod = m_GroomEntity.AddComponent<GroomLodComponent>();
+        lod.m_Enabled = true;
+        lod.m_CardPixelSize = 0.5f; // strands only: the step is the hand-over
+        lod.m_MeshPixelSize = 0.5f;
+        lod.m_Hysteresis = 0.0f;
+        lod.m_HoldFrames = 0;
+        lod.m_VisibilitySteps = 4;
+        lod.m_SimulationSteps = 0;
+        lod.m_ShadowSteps = 0;
+        lod.m_VisibilityFullPixelSize = 1.0f; // any size is full detail
+        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.SetPose({ 0.0f, 0.9f, 4.6f }, 0.0f, 0.10f);
+        const auto run = [&](u32 frames)
+        { RunEditorFramesOn(GetScene(), camera, frames); };
+        run(24u);
+        const GroomRenderStats settled = PassStats();
+        ASSERT_EQ(settled.Lod.CrossFading, 0u);
+        ASSERT_EQ(settled.RestPreparation.InFlight, 0u);
+
+        Tasks::FTaskEvent gate("GroomRestPreparationCrossFade");
+        pass->SetStreamingStartGate(gate);
+        lod.m_VisibilityFullPixelSize = 16384.0f; // the same size is now a coarser step
+        const u32 fadeFrames = Renderer3D::GetRendererSettings().GroomLodCrossFadeFrames;
+        for (u32 frame = 0; frame < fadeFrames + 4u; ++frame)
+        {
+            run(1u);
+            const GroomRenderStats held = PassStats();
+            ASSERT_EQ(held.RestPreparation.CoatsOnPreviousTier, 1u) << "frame " << frame;
+            EXPECT_EQ(held.Lod.CrossFading, 0u) << "frame " << frame << ": the fade ran on the kept tier";
+            EXPECT_EQ(held.StrandsDrawn, settled.StrandsDrawn) << "frame " << frame;
+        }
+
+        gate.Trigger();
+        pass->SetStreamingStartGate(std::nullopt);
+        const auto deadline = std::chrono::steady_clock::now() + Tests::kLoadHookFailAfter;
+        while (PassStats().RestPreparation.Published == 0u && std::chrono::steady_clock::now() < deadline)
+        {
+            run(1u);
+        }
+        ASSERT_EQ(PassStats().RestPreparation.Published, 1u);
+        u32 fadingFrames = PassStats().Lod.CrossFading;
+        for (u32 frame = 0; frame < fadeFrames + 4u; ++frame)
+        {
+            run(1u);
+            fadingFrames += PassStats().Lod.CrossFading;
+        }
+        EXPECT_GT(fadingFrames, 0u) << "the coat switched to its new tier without the fade";
+        EXPECT_EQ(PassStats().Lod.CrossFading, 0u) << "the fade never finished";
+        EXPECT_LT(PassStats().StrandsDrawn, settled.StrandsDrawn) << "the coat never reached its coarser step";
+        m_GroomEntity.RemoveComponent<GroomLodComponent>();
+    }
 } // namespace OloEngine::Tests
