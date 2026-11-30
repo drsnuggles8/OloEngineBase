@@ -600,6 +600,7 @@ namespace OloEngine
             tier.VisibilityStep = request.Lod.VisibilityStep;
             tier.VisibilityFraction = request.Lod.VisibilityFraction;
             tier.Build = request.Build;
+            tier.Coat = request.Coat;
             tier.RestKey = key;
             tier.LastWanted = m_RestResolveTick;
         };
@@ -729,6 +730,10 @@ namespace OloEngine
         // and the build that stream was made with. The cross-fade (#1612)
         // starts when the new stream exists, from this tier.
         DrawnTier& previous = drawn->second;
+        if (previous.LastWanted != m_RestResolveTick)
+        {
+            ++m_RestPreparationStats.CoatsOnPreviousTier; // once a frame, however many views resolve it
+        }
         previous.LastWanted = m_RestResolveTick;
         request.LodLevel = previous.LodLevel;
         request.Lod.Representation = previous.Representation;
@@ -743,7 +748,7 @@ namespace OloEngine
             request.Lod.Reason = GroomLodFallbackReason::RestStreamPreparing;
         }
         request.Build = previous.Build;
-        ++m_RestPreparationStats.CoatsOnPreviousTier;
+        request.Coat = previous.Coat;
     }
 
     GroomRenderPass::TakenRestPreparation GroomRenderPass::TakeRestPreparation(const GroomStrandRequest& request, u64 key)

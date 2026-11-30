@@ -1483,6 +1483,10 @@ namespace OloEngine
             u32 VisibilityStep = 0;
             f32 VisibilityFraction = 1.0f;
             GroomStrandBuildSettings Build;
+            /// The coat the stream was built with: a coat setting being dragged
+            /// changes the digest, and the kept stream must not be read with
+            /// the new one (its pose segments would describe other strands).
+            GroomCoatSettings Coat;
             u64 RestKey = 0;
             u64 LastWanted = 0;
         };

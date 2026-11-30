@@ -11925,6 +11925,17 @@ namespace OloEngine
                 {
                     crossFadePartner.reset();
                 }
+                // A held coat hands nothing over yet, with or without a window
+                // this frame (#1839): a hand-over refused for want of a slot
+                // must not count as done, or the coat would hard-switch when
+                // its new tier lands even with slots free by then. Its state
+                // stays on the tier it draws, and the hand-over is decided again
+                // each frame until the new tier exists.
+                if (request.RestStreamHeld && !crossFadeOutgoing.has_value() && crossFadeDecidedHere)
+                {
+                    m_GroomCrossFadeRuntime[groomEntity.GetUUID()] = SettledGroomCrossFade(request.Lod);
+                    m_GroomLodFrameDecisions[groomEntity.GetUUID()].CrossFade = GroomCrossFadeDecision{};
+                }
                 if (crossFadeOutgoing.has_value() && !crossFadePartner.has_value())
                 {
                     request.CrossFadeRole = GroomCrossFadeRole::None;
