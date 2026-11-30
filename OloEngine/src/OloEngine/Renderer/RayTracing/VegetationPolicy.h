@@ -262,6 +262,22 @@ namespace OloEngine::RayTracing
             return std::abs(strength) * (trunkRate + branchRate + leafRate) * transformNorm;
         }
 
+        // A velocity bound as the cache reads it (#1870): rounded UP to a power
+        // of two, so it only ever grows (the error bound holds) and it changes
+        // only when the speed crosses an octave. The interaction field's
+        // bend rate moves every frame while an actor walks through a layer,
+        // and the cache's reuse bucket is floor(time / ageLimit + phase): an
+        // exact bound re-bucketed every proxy every frame, so every group
+        // refreshed every frame and the casters overran the frame budget.
+        // 0 stays 0 (a still layer) and a non-finite bound stays non-finite.
+        [[nodiscard]] static f32 QuantizeVelocityBound(f32 bound) noexcept
+        {
+            if (!std::isfinite(bound) || !(bound > 0.0f))
+                return bound;
+            const f32 octave = std::exp2(std::ceil(std::log2(bound)));
+            return octave >= bound ? octave : octave * 2.0f;
+        }
+
         // THE FAR CASTING ERROR BOUND (#1578, option 3). A proxy's shadow is
         // judged from the main eye, where a world error e at distance d spans
         // about e/d of the view: holding 0.25 m at 200 m is holding a sixteenth

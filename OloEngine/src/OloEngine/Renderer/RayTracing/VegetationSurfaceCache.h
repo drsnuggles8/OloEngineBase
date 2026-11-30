@@ -217,6 +217,12 @@ namespace OloEngine::RayTracing
         /// its deadline coming due. What the per-frame budget is spent on.
         u32 RefreshNew = 0u;
         u32 RefreshReset = 0u;
+        /// RefreshReset split by its cause, first match wins (#1870): the
+        /// material or wind parameters changed, the group switched between
+        /// proxy and detailed, or the wind/time history broke.
+        u32 ResetParameters = 0u;
+        u32 ResetProxyChange = 0u;
+        u32 ResetHistory = 0u;
         u32 RefreshInvalid = 0u;
         u32 RefreshDue = 0u;
         /// The traced representation changed: plants entered or left the

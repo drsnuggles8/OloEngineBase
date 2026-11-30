@@ -484,7 +484,11 @@ namespace OloEngine::RayTracing
             parameters.Mix(input.Wind.WindFlags.w);
             parameters.Mix(input.Wind.MeshParams);
             parameters.Mix(input.Wind.ImpostorParams1);
-            parameters.Mix(input.VelocityBound);
+            // Not the velocity bound (#1870): it sets how long a snapshot may
+            // be reused, which the reuse test below reads every frame, not
+            // what the geometry is. In the hash, an actor walking through a
+            // layer reset every group's history every frame -- the RT shadow
+            // and ReSTIR histories with it -- and the casters never completed.
             for (const auto& part : input.Parts)
             {
                 parameters.Mix(part.Material.m_BaseColorFactor);
@@ -526,9 +530,15 @@ namespace OloEngine::RayTracing
                                (unchangedTime || (proxy && found->second.SnapshotBucket == bucket &&
                                                   VegetationPolicy::CanReuseSnapshot(time, found->second.SnapshotTime, input.VelocityBound, true, errorScale)));
             if (!reuse)
+            {
                 ++(changed ? m_Stats.RefreshNew : reset              ? m_Stats.RefreshReset
                                               : !found->second.Valid ? m_Stats.RefreshInvalid
                                                                      : m_Stats.RefreshDue);
+                if (!changed && reset)
+                    ++(parametersChanged            ? m_Stats.ResetParameters
+                       : found->second.Proxy != proxy ? m_Stats.ResetProxyChange
+                                                      : m_Stats.ResetHistory);
+            }
             // A group whose refresh does not fit this frame (#1533, #1354):
             //  1. HOLDS its snapshot while that is inside the declared error
             //     bound (VegetationPolicy::CanHoldSnapshot): the proxies'

@@ -258,6 +258,29 @@ namespace OloEngine::Tests
         EXPECT_GT(after.Fallbacks, 0u);
     }
 
+    // The velocity bound the cache buckets by moves only in octaves, and only
+    // up (#1870): a walking actor's bend rate changed it every frame, and an
+    // exact bound re-bucketed every proxy group every frame.
+    TEST(VegetationPolicy, TheVelocityBoundMovesInOctavesAndOnlyUp)
+    {
+        EXPECT_EQ(VegetationPolicy::QuantizeVelocityBound(0.0f), 0.0f) << "a still layer stays still";
+        EXPECT_TRUE(std::isinf(VegetationPolicy::QuantizeVelocityBound(std::numeric_limits<f32>::infinity())));
+        for (const f32 bound : { 0.013f, 0.25f, 0.5f, 0.51f, 1.0f, 1.7f, 3.0f, 37.5f })
+        {
+            const f32 q = VegetationPolicy::QuantizeVelocityBound(bound);
+            EXPECT_GE(q, bound) << "a quantized bound under the real one breaks the declared error bound";
+            EXPECT_LT(q, bound * 2.0f + 1e-6f) << bound;
+            int exponent = 0;
+            const f32 mantissa = std::frexp(q, &exponent);
+            EXPECT_FLOAT_EQ(mantissa, 0.5f) << bound << " -> " << q << " is not a power of two";
+        }
+        // A bend rate drifting inside one octave leaves the bound, and so the
+        // reuse bucket, where it was.
+        const f32 octave = VegetationPolicy::QuantizeVelocityBound(1.2f);
+        for (const f32 drift : { 1.05f, 1.3f, 1.6f, 1.99f })
+            EXPECT_EQ(VegetationPolicy::QuantizeVelocityBound(drift), octave) << drift;
+    }
+
     // A tier's WORK is its full refresh times how often it refreshes in steady
     // state: every frame for a detailed group, once per error deadline for a
     // proxy. Charged at a full refresh every frame, the IntegratedRenderer
