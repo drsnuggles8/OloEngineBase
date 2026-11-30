@@ -56,7 +56,6 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
-#include <limits>
 #include <string>
 #include <vector>
 
@@ -692,8 +691,7 @@ namespace OloEngine::Tests
         (void)Renderer3D::ObserveDecalVisibility(normalDecalID);
         const Normals normalDecaled = CaptureNormals();
         const Renderer3D::DecalVisibilityObservation normalDrew = Renderer3D::ObserveDecalVisibility(normalDecalID);
-        // Re-targeted at an ID no decal carries, which disarms it (-1 is ignored).
-        (void)Renderer3D::ObserveDecalVisibility(std::numeric_limits<i32>::max());
+        Renderer3D::StopObservingDecalVisibility();
         ASSERT_FALSE(HasFatalFailure());
         GetScene().DestroyEntity(normalDecal);
 

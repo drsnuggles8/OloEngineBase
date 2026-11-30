@@ -2473,6 +2473,8 @@ namespace OloEngine
         // fragment survival use separate double-buffered ANY_SAMPLES_PASSED
         // queries around a texture-independent diagnostic draw and the real draw.
         [[nodiscard]] static DecalVisibilityObservation ObserveDecalVisibility(i32 entityID);
+        // Disarms it: no entity is observed and no earlier sample is kept.
+        static void StopObservingDecalVisibility();
 
         // Command-dispatch hooks for the targeted diagnostic above. They are
         // no-ops unless an MCP caller has armed this exact entity.
