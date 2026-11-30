@@ -766,7 +766,8 @@ namespace OloEngine::Tests
             {
                 ++footprint;
                 const f32 roughness = rmaDecaled.Rgba[pixel * 4u + 2u];
-                if (std::abs(roughness - kRoughness) > 0.01f)
+                // A NaN would pass the distance comparison, so it is wrong first.
+                if (!std::isfinite(roughness) || std::abs(roughness - kRoughness) > 0.01f)
                 {
                     ++rmaWrong;
                     if (std::abs(roughness - kRoughness) > std::abs(worstRoughness - kRoughness))
@@ -777,7 +778,13 @@ namespace OloEngine::Tests
             const glm::vec3 added(emissiveDecaled.Rgba[pixel * 4u] - plainEmissive.Rgba[pixel * 4u],
                                   emissiveDecaled.Rgba[pixel * 4u + 1u] - plainEmissive.Rgba[pixel * 4u + 1u],
                                   emissiveDecaled.Rgba[pixel * 4u + 2u] - plainEmissive.Rgba[pixel * 4u + 2u]);
-            if (glm::length(added) > 1.0e-3f)
+            if (!Math::IsFinite(added))
+            {
+                // A NaN would slip past the length test below; it is lit and wrong.
+                ++emitted;
+                ++emissionWrong;
+            }
+            else if (glm::length(added) > 1.0e-3f)
             {
                 ++emitted;
                 // The edge fade scales the emission, so only its direction is
