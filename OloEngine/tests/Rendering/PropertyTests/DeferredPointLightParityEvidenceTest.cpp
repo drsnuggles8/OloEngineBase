@@ -37,6 +37,7 @@
 #include "RenderPropertyTest.h"
 #include "TestRenderBackend.h"
 
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
@@ -619,8 +620,13 @@ namespace OloEngine::Tests
             return glm::normalize(v);
         }
 
+        // A non-finite normal (the NaN the decal frame once wrote) is as wrong as
+        // a normal can be: 180 degrees. A NaN angle would fail every comparison
+        // these tests make, counting as neither close nor turned.
         [[nodiscard]] static f32 Degrees(const glm::vec3& a, const glm::vec3& b)
         {
+            if (!Math::IsFinite(a) || !Math::IsFinite(b))
+                return 180.0f;
             return glm::degrees(std::acos(std::clamp(glm::dot(a, b), -1.0f, 1.0f)));
         }
 

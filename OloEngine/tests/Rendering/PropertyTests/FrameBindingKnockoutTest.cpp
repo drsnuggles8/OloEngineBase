@@ -170,14 +170,23 @@ namespace OloEngine::Tests
         }
 
         // Both frames of a failed comparison, rows as read back (bottom-up), so
-        // the lost feature can be seen rather than inferred from a count.
+        // the lost feature can be seen rather than inferred from a count. The
+        // name gets the backend suffix (TestRenderBackend::EvidenceName), so a
+        // GL and a Vulkan failure in one workspace keep both sets. A capture
+        // that came back short is skipped, not read past its end.
         void WriteFailureEvidence(const std::string& name, const std::vector<u8>& rgba)
         {
+            const sizet rowBytes = static_cast<sizet>(kSize) * 4u;
+            if (rgba.size() < rowBytes * kSize)
+            {
+                std::printf("[evidence] %s: capture has %zu bytes, not %zu; not written\n", name.c_str(), rgba.size(),
+                            rowBytes * kSize);
+                return;
+            }
             const std::filesystem::path dir = std::filesystem::path("assets") / "tests" / "visual";
             std::error_code ec;
             std::filesystem::create_directories(dir, ec);
-            const std::string file = (dir / (name + ".png")).string();
-            const sizet rowBytes = static_cast<sizet>(kSize) * 4u;
+            const std::string file = (dir / (TestRenderBackend::EvidenceName(name) + ".png")).string();
             std::vector<u8> topDown(rgba.size());
             for (u32 y = 0; y < kSize; ++y)
                 std::copy_n(rgba.data() + static_cast<sizet>(kSize - 1u - y) * rowBytes, rowBytes,
@@ -330,8 +339,9 @@ namespace OloEngine::Tests
             << " frames. A buffer this frame reads relies on the glBindBufferBase its constructor issued, so "
                "anything that clears or re-occupies its slot (a deleted buffer, another test) leaves its shaders "
                "reading zeroes for the rest of the process. Bind it where the frame uploads it, as "
-               "RenderPipeline::UploadExecutionState does for fog and motion blur. Compare FrameBindingKnockout_"
-            << path << "_Reference.png / _KnockedOut.png.";
+               "RenderPipeline::UploadExecutionState does for fog and motion blur. Compare "
+            << TestRenderBackend::EvidenceName(std::string("FrameBindingKnockout_") + path + "_Reference") << ".png / "
+            << TestRenderBackend::EvidenceName(std::string("FrameBindingKnockout_") + path + "_KnockedOut") << ".png.";
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, FrameBindingKnockout,
@@ -612,6 +622,7 @@ namespace OloEngine::Tests
             const bool reReadOk = ReadbackComposite(reread, w, h);
             std::vector<u8> again;
             Capture(again);
+            ASSERT_FALSE(HasFatalFailure());
             const u64 refusedAgain = BindingContract::ViolationCount() - refusedBefore - refused;
             std::printf("[#1836] %s miss: re-read %s, %llu px vs reference; next capture %llu refused, %llu px vs reference\n",
                         path, reReadOk ? "ok" : "failed", static_cast<unsigned long long>(Compare(reference, reread).Changed),
@@ -625,6 +636,7 @@ namespace OloEngine::Tests
             m_Poison.clear();
             std::vector<u8> clean;
             Capture(clean);
+            ASSERT_FALSE(HasFatalFailure());
             std::printf("[#1836] %s miss: clean capture %llu px vs reference, %llu px vs poisoned\n", path,
                         static_cast<unsigned long long>(Compare(reference, clean).Changed),
                         static_cast<unsigned long long>(Compare(poisoned, clean).Changed));
