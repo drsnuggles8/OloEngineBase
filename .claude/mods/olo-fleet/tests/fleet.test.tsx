@@ -88,6 +88,20 @@ test('#1890 item 4: the holder sees GPU: YOURS, and a promotion is detected once
   expect(becameHolder({ holder: null, next: [] }, snap.gpu, 'fleet-gpu-window-session-state-1884')).toBe(true)
   expect(becameHolder(snap.gpu, snap.gpu, 'fleet-gpu-window-session-state-1884')).toBe(false)
   expect(becameHolder({ holder: null, next: [] }, snap.gpu, 'someone-else')).toBe(false)
+  // A fresh session has no previous snapshot: a long-standing holder gets no stale toast.
+  expect(becameHolder(undefined, snap.gpu, 'fleet-gpu-window-session-state-1884')).toBe(false)
+})
+
+test('a shareable co-holder sees GPU: YOURS too, and /fleet lists the sharer', () => {
+  // Changed: a second --shareable correctness claim shares the box (fleet_gpu co_holder).
+  const json = variant(raw => {
+    ;(raw.snapshot.gpu as unknown as { co_holder: unknown }).co_holder = { slug: 'pso', kind: 'correctness', minutes: 20, since: '2026-11-29T12:52:00+01:00' }
+  })
+  const snap = parseFleetStatus(json, NOW)
+  expect(statusLine(snap, 'feature/pso', NOW)).toContain('GPU: YOURS, shared with fleet-gpu-window-session-state-1884 (correctness, ~17 min left)')
+  expect(statusLine(snap, 'master', NOW)).toContain('GPU: fleet-gpu-window-session-state-1884 + pso (correctness')
+  expect(becameHolder(parseFleetStatus(RECORDED, NOW).gpu, snap.gpu, 'pso')).toBe(true)
+  expect(summaryMarkdown(snap, NOW)).toContain('- sharing: pso, correctness, 20 min from 12:52 (~17 min left)')
 })
 
 test('#1891 item 11: the capacity line in /fleet', () => {

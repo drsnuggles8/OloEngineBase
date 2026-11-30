@@ -712,6 +712,24 @@ function Get-GpuTimingGate {
         try {
             if ([string] $claim.kind -ne 'timing') { continue }
             if ([string] $claim.slug -eq $mySlug) { continue }
+            # A `--pid` claim ends when that process exits (fleet.py releases it at its next
+            # saving call). Until then the ledger still names it, so check the process here: a
+            # crashed timing run must not hold every build off until its max runs out. The start
+            # token is the creation FILETIME fleet.py records, so a reused pid does not count.
+            if ($null -ne $claim.PSObject.Properties['pid'] -and $claim.pid) {
+                $running = $false
+                try {
+                    $proc = Get-Process -Id ([int] $claim.pid) -ErrorAction Stop
+                    $running = $true
+                    if ($null -ne $claim.PSObject.Properties['pid_start'] -and $claim.pid_start) {
+                        try { $running = ($proc.StartTime.ToFileTimeUtc().ToString() -eq [string] $claim.pid_start) } catch { $running = $true }
+                    }
+                } catch { $running = $false }
+                if (-not $running) {
+                    Write-GateNoteOnce "pidgone-$($claim.slug)" "[build-lock] the timing GPU claim by $($claim.slug) names process $($claim.pid), which has exited; not waiting for it (the next fleet.py status releases it)"
+                    continue
+                }
+            }
             # `since` is ISO-8601 text: ConvertFrom-Json may already have made it a DateTime.
             $since = if ($claim.since -is [DateTime]) { [DateTimeOffset] $claim.since } else { [DateTimeOffset]::Parse([string] $claim.since) }
             $end   = $since.AddMinutes([double] $claim.minutes)

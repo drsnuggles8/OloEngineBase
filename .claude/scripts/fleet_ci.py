@@ -244,11 +244,44 @@ def master_red_rows(runs: list[dict], nightly_names: set[str]) -> list[str]:
     return rows
 
 
+NIGHTLY_LABEL = "ci-nightly-red"  # the label scripts/nightly_red_streak.py files under; issue_scores counts it as Tier 1
+
+
+def workflow_file(record: dict) -> str:
+    return (record["latest"].get("path") or "").rsplit("/", 1)[-1]
+
+
+def tracking_issue(record: dict, issues: list[dict]) -> dict | None:
+    """An open `ci-nightly-red` issue for this workflow: by its file name in the body (how the
+    red-streak bot matches its own) or its display name in the title."""
+    name, path = record["workflow"], workflow_file(record)
+    for issue in issues:
+        if (path and path in (issue.get("body") or "")) or name in (issue.get("title") or ""):
+            return issue
+    return None
+
+
+def nightly_green_rows(runs: list[dict], issues: list[dict]) -> list[str]:
+    """An open nightly issue whose workflow's newest scheduled master run is green: closing it is
+    the user's, so it is a row recommending closure, never a close."""
+    latest = {name: history[0] for name, history in completed_runs(runs, ("schedule",)).items()}
+    rows = []
+    for issue in issues:
+        text = f"{issue.get('title', '')}\n{issue.get('body', '')}"
+        for name, run in sorted(latest.items()):
+            path = (run.get("path") or "").rsplit("/", 1)[-1]
+            if run["conclusion"] == "success" and ((path and path in text) or name in issue.get("title", "")):
+                rows.append(f"nightly-green #{issue['number']}: {name} was green on {run['created_at'][:10]} "
+                            f"(run {run['id']}); recommend closing #{issue['number']} in the notification")
+                break
+    return rows
+
+
 def nightly_issue_body(record: dict, failures: list[str]) -> str:
     first = record["first_red"] or record["latest"]
     lines = [
-        f"The scheduled **{record['workflow']}** run on `master` has been red on {' and '.join(record['days'])} "
-        f"(two nights in a row; filed by `fleet.py ci nightly --file`, #1892 part D).",
+        f"The scheduled **{record['workflow']}** (`{workflow_file(record) or '?'}`) run on `master` has been red on "
+        f"{' and '.join(record['days'])} (two nights in a row; filed by `fleet.py ci nightly --file`, #1892 part D).",
         "",
         f"- first red run in this streak: {first['id']} on `{first['head_sha'][:9]}` ({first['created_at']})",
         f"- latest red run: {record['latest']['id']} on `{record['latest']['head_sha'][:9]}`",
@@ -257,7 +290,7 @@ def nightly_issue_body(record: dict, failures: list[str]) -> str:
     ]
     lines += [f"- {f}" for f in failures]
     lines += ["", "<!-- olo-score:begin -->", "## Score", "```olo-score", "capability: 0", "craft: 0", "stability: 3",
-              "decay: 2", "effort: 2", "confidence: 0.5", "learning: 1", "fun: 0", "kano: must-be", "blocked_by: []",
+              "decay: 2", "effort: 2", "confidence: 0.5", "learning: 1", "fun: 0", "kano: table-stakes", "blocked_by: []",
               "blocks: []", 'areas: ["Tests/CI"]', f"scored: {datetime.now(timezone.utc):%Y-%m-%d}", "```",
               "<!-- olo-score:end -->"]
     return "\n".join(lines) + "\n"
@@ -451,6 +484,6 @@ def gather_history(gh, repo: str) -> dict:
 
 
 def master_runs(gh, repo: str) -> list[dict]:
-    keep = ("id", "name", "event", "status", "conclusion", "created_at", "head_sha", "run_attempt", "head_branch")
+    keep = ("id", "name", "path", "event", "status", "conclusion", "created_at", "head_sha", "run_attempt", "head_branch")
     runs = (gh(["api", f"repos/{repo}/actions/runs?branch=master&per_page=100"]) or {}).get("workflow_runs", [])
     return [{k: r.get(k) for k in keep} for r in runs]

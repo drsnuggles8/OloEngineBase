@@ -203,6 +203,15 @@ class BuildLockGpuTimingGate(unittest.TestCase):
     def test_a_correctness_claim_does_not_gate(self):
         self.run_gate({'slug': 'pso', 'kind': 'correctness'}, expect_wait=False)
 
+    def test_a_timing_claim_whose_pid_exited_does_not_gate(self):
+        log = self.run_gate({'slug': 'foliage', 'pid': 999_999_9, 'pid_start': '1'}, expect_wait=False)
+        self.assertIn('which has exited; not waiting for it', log)
+
+    def test_a_timing_claim_whose_pid_runs_still_gates(self):
+        me = subprocess.run(['pwsh', '-NoProfile', '-Command', f'(Get-Process -Id {os.getpid()}).StartTime.ToFileTimeUtc()'],
+                            capture_output=True, text=True, check=True).stdout.strip()
+        self.run_gate({'slug': 'foliage', 'pid': os.getpid(), 'pid_start': me}, expect_wait=True)
+
     def test_a_stale_timing_claim_is_named_and_skipped(self):
         stale = time.strftime('%Y-%m-%dT%H:%M:%S%z', time.localtime(time.time() - 3 * 3600))
         log = self.run_gate({'slug': 'foliage', 'since': stale}, expect_wait=False)

@@ -53,7 +53,7 @@ type RawPayload = {
     worktrees?: Record<string, RawWorktree>
     prs?: Record<string, RawPr>
     holds?: Record<string, { after_prs?: number[]; note?: string }>
-    gpu?: { holder?: RawClaim | null }
+    gpu?: { holder?: RawClaim | null; co_holder?: RawClaim | null }
     build_lock?: { slots?: FleetSlot[]; queue?: FleetWaiter[] } | null
     errors?: string[]
   }
@@ -115,8 +115,10 @@ export function parseFleetStatus(json: string, takenAt: number): FleetSnapshot {
     .sort((a, b) => a.number - b.number)
   const claim = (c: RawClaim, at: string | undefined): FleetGpuClaim => ({ slug: c.slug, kind: c.kind, minutes: c.minutes, at: at ?? '' })
   const holder = snap.gpu?.holder
+  const coHolder = snap.gpu?.co_holder
   const gpu: FleetGpu = {
     holder: holder === null || holder === undefined ? null : claim(holder, holder.since),
+    coHolder: coHolder === null || coHolder === undefined ? null : claim(coHolder, coHolder.since),
     next: (raw.gpu_next ?? []).map(c => claim(c, c.start)),
   }
   return {
@@ -221,8 +223,16 @@ export function slugOfBranch(branch: string | null): string | null {
 
 /** `GPU: pso (correctness, ~1h10 left) · next: foliage timing 23:00`; `GPU: YOURS (…)` in the holder's worktree. */
 export function gpuLine(gpu: FleetGpu, now: number, mySlug: string | null = null): string {
+  const sharer = gpu.coHolder ?? null
+  if (sharer !== null && sharer.slug === mySlug) {
+    // This worktree shares the box (two --shareable correctness claims): it is just as much its turn.
+    const head = `GPU: YOURS, shared with ${gpu.holder?.slug ?? '?'} (${sharer.kind}, ${holderLeft(sharer, now)})`
+    const next = gpu.next[0]
+    return next === undefined ? head : `${head} · next: ${next.slug} ${next.kind} ${clockTime(next.at)}`
+  }
   const who = gpu.holder !== null && gpu.holder.slug === mySlug ? 'YOURS' : gpu.holder?.slug
-  const head = gpu.holder === null ? 'GPU: free' : `GPU: ${who} (${gpu.holder.kind}, ${holderLeft(gpu.holder, now)})`
+  const shared = sharer !== null ? ` + ${sharer.slug}` : ''
+  const head = gpu.holder === null ? 'GPU: free' : `GPU: ${who}${shared} (${gpu.holder.kind}, ${holderLeft(gpu.holder, now)})`
   const next = gpu.next[0]
   return next === undefined ? head : `${head} · next: ${next.slug} ${next.kind} ${clockTime(next.at)}`
 }
@@ -283,7 +293,13 @@ export function capacityLine(c: FleetCapacity): string {
 
 /** True when this worktree just became the GPU holder: worth telling whoever watches it. */
 export function becameHolder(previous: FleetGpu | undefined, next: FleetGpu, mySlug: string | null): boolean {
-  return mySlug !== null && next.holder?.slug === mySlug && previous?.holder?.slug !== mySlug
+  // Without a previous snapshot (a fresh session) nothing is known to have changed: a holder of
+  // hours must not get a "you now hold it" toast every time its session restarts.
+  if (mySlug === null || previous === undefined) {
+    return false
+  }
+  const holds = (g: FleetGpu) => g.holder?.slug === mySlug || g.coHolder?.slug === mySlug
+  return holds(next) && !holds(previous)
 }
 
 export function prLine(pr: FleetPr): string {
@@ -367,6 +383,10 @@ export function gpuLines(gpu: FleetGpu, now: number, known = true): string[] {
       ? 'holder: none (free)'
       : `holder: ${gpu.holder.slug}, ${gpu.holder.kind}, ${gpu.holder.minutes} min from ${clockTime(gpu.holder.at)} (${holderLeft(gpu.holder, now)})`,
   ]
+  const sharer = gpu.coHolder ?? null
+  if (sharer !== null) {
+    lines.push(`sharing: ${sharer.slug}, ${sharer.kind}, ${sharer.minutes} min from ${clockTime(sharer.at)} (${holderLeft(sharer, now)})`)
+  }
   gpu.next.forEach((c, i) => lines.push(`${i + 1}. ${c.slug}: ${c.kind}, ${c.minutes} min, from ~${clockTime(c.at)}`))
   return lines
 }

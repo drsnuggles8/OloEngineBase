@@ -81,6 +81,8 @@ export type FleetGpuClaim = {
 
 export type FleetGpu = {
   holder: FleetGpuClaim | null
+  /** A second `--shareable` correctness claim sharing the box; absent from an older fleet.py. */
+  coHolder?: FleetGpuClaim | null
   next: FleetGpuClaim[]
 }
 
