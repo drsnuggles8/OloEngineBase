@@ -1903,7 +1903,9 @@ namespace OloEngine::Tests
         static constexpr f64 kSkyControlTolerance = 0.03;
         static constexpr f64 kSkyGrossFloor = 0.75;
         static constexpr f64 kSkyGrossCeiling = 1.40;
-        void HoldSkyCell(const SubjectRig& s, const SkyCell& c, bool control)
+        // `mustResolve`: the cell is an acceptance cell, so a measurement too
+        // noisy to hold the bar is a failure and not a gross-guard pass.
+        void HoldSkyCell(const SubjectRig& s, const SkyCell& c, bool control, bool mustResolve = false)
         {
             ASSERT_GT(c.OffShadow, 0.0) << "the coat must be visible to be measured";
             // A sky the coat does not occlude would pass any ratio: the
@@ -1932,6 +1934,9 @@ namespace OloEngine::Tests
             }
             EXPECT_NE(&s, &m_LongCoat) << "the long coat's sky shadow must be measurable: error " << 100.0 * c.Error
                                        << "%";
+            EXPECT_FALSE(mustResolve) << s.Name << ": this cell's bar is the acceptance bar and the measurement "
+                                      << "cannot hold it (error " << 100.0 * c.Error << "% against +-"
+                                      << 100.0 * kSkyShadowTolerance << "%)";
             std::printf("[groom-animals] sky shadow %.3f not measurable against +-%.2f (error %.1f%%): gross guard "
                         "only\n",
                         c.Shadow, kSkyShadowTolerance, 100.0 * c.Error);
@@ -3079,27 +3084,54 @@ namespace OloEngine::Tests
                 EXPECT_GT(k.Coverage, kCoverageFloor) << "the card tier lost coverage";
                 EXPECT_LT(k.Coverage, kCoverageCeiling) << "the card tier ballooned the coat";
             }
-            // AND UNDER THE SUN ALONE, AT THE BAR THEY HAD. The 15% above is the
-            // ambient arm's; the same two cells under a black sky are the
-            // direct-light ladder this case was written for, and stay at 10%.
-            if (s == &m_ShortCoat)
+            // AND UNDER THE SUN ALONE. A black sky leaves the coat its direct
+            // light and nothing else.
+            //   * The short coat's two converged cells, at the 10% they had
+            //     before the fill came in: the 15% above is the ambient arm's.
+            //   * Both coats' card cells on the SHIPPED volume, printed: the
+            //     cooked depth is an ambient term, so these read the same with
+            //     master's strand shader in place (the A/B that shows direct
+            //     light did not move), and are held to the shipped guard as
+            //     they were while the fixture's sky was black.
             {
                 SCOPED_TRACE("SunOnly");
                 const Ref<TextureCubemap> black = MakeUniformSkyCubemap(glm::vec3(0.0f));
                 ASSERT_TRUE(black);
                 Entity blackSky = GetScene().CreateEntity("BlackSky");
                 SetUniformSkyEnvironment(blackSky, black);
+                if (s == &m_ShortCoat)
+                {
+                    for (const Stop& stop : { handoverStop, farStop })
+                    {
+                        SCOPED_TRACE(stop.Name);
+                        const Kept k = keep(*s, stop, "ConvergedShadowSunOnly", false);
+                        if (HasFatalFailure())
+                        {
+                            break;
+                        }
+                        EXPECT_EQ(k.On.Representation, GroomRepresentation::Card);
+                        expectEnergyNear(*s, k, cardEnergy(*s, k), kEnergyTolerance,
+                                         "under the sun alone the card tier does not keep the coat");
+                    }
+                }
+                shadow = shippedShadow;
+                lod.m_ShadowSteps = shippedShadowSteps;
                 for (const Stop& stop : { handoverStop, farStop })
                 {
                     SCOPED_TRACE(stop.Name);
-                    const Kept k = keep(*s, stop, "ConvergedShadowSunOnly", false);
+                    if (HasFatalFailure())
+                    {
+                        break;
+                    }
+                    const Kept k = keep(*s, stop, "SunOnly", false);
                     if (HasFatalFailure())
                     {
                         break;
                     }
                     EXPECT_EQ(k.On.Representation, GroomRepresentation::Card);
-                    expectEnergyNear(*s, k, cardEnergy(*s, k), kEnergyTolerance,
-                                     "under the sun alone the card tier does not keep the coat");
+                    const f64 energy = cardEnergy(*s, k);
+                    EXPECT_GT(energy, kShippedEnergyFloor) << "under the sun alone the card tier lost the coat";
+                    EXPECT_LT(energy, kShippedEnergyCeiling) << "under the sun alone the card tier ballooned the coat";
                 }
                 GetScene().DestroyEntity(blackSky);
                 ASSERT_FALSE(HasFatalFailure());
@@ -3369,12 +3401,23 @@ namespace OloEngine::Tests
         std::array<std::array<std::array<Reference, 4>, 2>, 2> references{};
         // [coat][stop]: the strands under dual scattering, from the open side.
         std::array<std::array<f64, 2>, 2> dualReferences{};
+        // [coat]: the strands close up, from the open side.
+        std::array<f64, 2> nearReferences{};
         for (sizet i = 0; i < 2u; ++i)
         {
             SubjectRig& s = i == 0u ? m_LongCoat : m_ShortCoat;
             const GroomCoatShadowComponent shippedShadow = s.Coat.GetComponent<GroomCoatShadowComponent>();
             const u32 shippedShadowSteps = s.Coat.GetComponent<GroomLodComponent>().m_ShadowSteps;
             ConvergeCoatVolume(s);
+            {
+                f64 renderMs = 0.0;
+                f64 readbackMs = 0.0;
+                nearReferences[i] = MeasureSkyArm(s, kSkyStops[0], kSkyDirections[0], false, renderMs, readbackMs).Shadow;
+                std::printf("[groom-animals] sky shadow reference %s Near Side: on a converged volume the strands keep "
+                            "%.3f of the sky\n",
+                            s.Tag.c_str(), nearReferences[i]);
+                std::fflush(stdout);
+            }
             for (sizet stop = 0; stop < 2u; ++stop)
             {
                 for (sizet dir = 0; dir < kSkyDirections.size(); ++dir)
@@ -3434,8 +3477,26 @@ namespace OloEngine::Tests
                     }
                     const SkyCell c = MeasureSkyCell(s, stop, dir, "shipped sky shadow");
                     ASSERT_FALSE(HasFatalFailure());
-                    HoldSkyCell(s, c, control);
+                    HoldSkyCell(s, c, control, stop.Tier == GroomRepresentation::Card);
                     ASSERT_FALSE(HasFatalFailure());
+                    if (control)
+                    {
+                        // THE CLOSE-UP IS HELD TO ITS CONVERGED VALUE TOO. A
+                        // 13 cm step does not resolve a mane at 5 m either,
+                        // so the gate is partly open there and the close-up
+                        // moved when the cooked depth came in (the march read
+                        // 0.730 / 0.628 of the sky, long / short coat; the
+                        // converged volume gives 0.674 / 0.594). What it moved
+                        // to is what is pinned.
+                        ASSERT_GT(nearReferences[i], 0.0);
+                        std::printf("[groom-animals] shipped sky shadow %s Near Side: strands %.3f of their converged "
+                                    "%.3f\n",
+                                    s.Tag.c_str(), c.OffShadow / nearReferences[i], nearReferences[i]);
+                        std::fflush(stdout);
+                        EXPECT_NEAR(c.OffShadow / nearReferences[i], 1.0, kReferenceTolerance)
+                            << "close up, the strands at the shipped coat-shadow LOD do not keep the sky their "
+                               "converged volume gives them";
+                    }
                     if (stop.Tier == GroomRepresentation::Card)
                     {
                         const Reference& reference = references[i][stopIndex - 2u][dirIndex];
@@ -3456,9 +3517,7 @@ namespace OloEngine::Tests
             ASSERT_FALSE(HasFatalFailure());
         }
 
-        // THE OTHER TWO PATHS. The short coat is the one the shipped LOD
-        // failed, so every one of its card cells is held on each; the long
-        // coat's from its open side.
+        // THE OTHER TWO PATHS: every card cell of both coats on each.
         for (const RenderingPath path : { RenderingPath::Deferred, RenderingPath::ForwardPlus })
         {
             const char* pathName = path == RenderingPath::Deferred ? "Deferred" : "ForwardPlus";
@@ -3474,13 +3533,9 @@ namespace OloEngine::Tests
                     for (const SkyDirection& dir : kSkyDirections)
                     {
                         SCOPED_TRACE(dir.Name);
-                        if (s == &m_LongCoat && &dir != &kSkyDirections[0])
-                        {
-                            continue;
-                        }
                         const SkyCell c = MeasureSkyCell(*s, *stop, dir, "shipped sky shadow");
                         ASSERT_FALSE(HasFatalFailure());
-                        HoldSkyCell(*s, c, false);
+                        HoldSkyCell(*s, c, false, true);
                         ASSERT_FALSE(HasFatalFailure());
                     }
                 }
@@ -3519,7 +3574,7 @@ namespace OloEngine::Tests
                     const SkyCell c = MeasureSkyCell(s, kSkyStops[2u + stop], kSkyDirections[0], "shipped sky shadow");
                     shadow.m_MultipleScattering = false;
                     ASSERT_FALSE(HasFatalFailure());
-                    HoldSkyCell(s, c, false);
+                    HoldSkyCell(s, c, false, true);
                     ASSERT_FALSE(HasFatalFailure());
                     if (path == RenderingPath::Forward)
                     {
