@@ -288,6 +288,28 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(VegetationPolicy::ScheduleVelocityBound(start, 0.0f), 0.0f);
     }
 
+    // A snapshot is judged by the fastest its plants could have moved since it
+    // was taken (#1870): a bound that fell when an actor left must not let a
+    // bent pose outlive the declared error, and a group that missed a frame
+    // cannot know what ran through it.
+    TEST(VegetationPolicy, ASnapshotIsJudgedByTheFastestBoundSinceItWasTaken)
+    {
+        constexpr f32 taken = 10.0f;
+        const f32 bound = VegetationPolicy::SnapshotVelocityBound(8.0f, 0.5f, true);
+        EXPECT_FLOAT_EQ(bound, 8.0f) << "the running maximum survives the actor leaving";
+        const f32 age = 0.04f; // inside the 0.05 s cap, past 0.25 m / 8 m/s
+        EXPECT_TRUE(VegetationPolicy::CanHoldSnapshot(taken + age, taken, 0.5f, true))
+            << "precondition: judged by the fallen bound alone, the bent pose would be held";
+        EXPECT_FALSE(VegetationPolicy::CanHoldSnapshot(taken + age, taken, bound, true));
+        EXPECT_FALSE(VegetationPolicy::CanReuseSnapshot(taken + age, taken, bound, true));
+
+        const f32 gapped = VegetationPolicy::SnapshotVelocityBound(0.1f, 0.1f, false);
+        EXPECT_TRUE(std::isinf(gapped)) << "a missed frame leaves the history unknown";
+        EXPECT_FALSE(VegetationPolicy::CanHoldSnapshot(taken + 0.001f, taken, gapped, true));
+        EXPECT_FALSE(VegetationPolicy::CanReuseSnapshot(taken + 0.001f, taken, gapped, true));
+        EXPECT_FLOAT_EQ(VegetationPolicy::SnapshotVelocityBound(0.1f, 0.3f, true), 0.3f) << "a rise is taken at once";
+    }
+
     // A tier's WORK is its full refresh times how often it refreshes in steady
     // state: every frame for a detailed group, once per error deadline for a
     // proxy. Charged at a full refresh every frame, the IntegratedRenderer

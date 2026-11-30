@@ -295,6 +295,7 @@ namespace OloEngine
             input.CastShadows = layer.CastShadows;
             input.AccelerationBytes = estimatedAccelerationBytes;
             input.VelocityBound = velocityBound(layer);
+            input.ScheduleVelocityBound = layer.RayTracingScheduleBound;
             cache.Queue(std::move(input));
         };
         // What the cached split was taken from, besides the camera: every
@@ -369,9 +370,12 @@ namespace OloEngine
         f32 frameSeconds = 0.0f;
         for (const auto& layer : m_Layers)
         {
-            // The plan charges the cadence the cache schedules, which reads the
-            // bound in quarter octaves (VegetationPolicy::QuantizeVelocityBound, #1870).
-            const LayerRates rates{ RayTracing::VegetationPolicy::QuantizeVelocityBound(velocityBound(layer)), animationStep };
+            // One schedule bound per layer, with hysteresis (#1870): the plan
+            // charges it and every group of the layer is scheduled on it, so
+            // the plan pays for exactly the cadence the cache keeps.
+            layer.RayTracingScheduleBound = RayTracing::VegetationPolicy::ScheduleVelocityBound(layer.RayTracingScheduleBound,
+                                                                                                velocityBound(layer));
+            const LayerRates rates{ layer.RayTracingScheduleBound, animationStep };
             frameSeconds = std::max(frameSeconds, rates.Step);
             layerRates.Add(rates);
         }

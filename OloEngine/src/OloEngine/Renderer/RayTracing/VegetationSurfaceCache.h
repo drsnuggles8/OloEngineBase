@@ -60,6 +60,12 @@ namespace OloEngine::RayTracing
         f32 DistanceToView = 0.0f;
         f32 DetailedDistance = 0.0f;
         f32 VelocityBound = 0.0f;
+        /// The bound the group's refresh schedule reads (#1870): the
+        /// producer's per-layer VegetationPolicy::ScheduleVelocityBound, the
+        /// same value its casting plan charged. The cache schedules on the
+        /// larger of it and QuantizeVelocityBound(VelocityBound), so 0 (a
+        /// producer that keeps no schedule) is the quantized exact bound.
+        f32 ScheduleVelocityBound = 0.0f;
         bool HistoryContinuous = false;
         /// The layer's CastShadows (#1533). False stages the group's instances
         /// out of the shadow-caster mask lane, so shadow rays pass through what
@@ -118,6 +124,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::DistanceToView)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::DetailedDistance)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::VelocityBound)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::ScheduleVelocityBound)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::HistoryContinuous)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::CastShadows)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::AccelerationBytes)>::Value &&
@@ -322,8 +329,6 @@ namespace OloEngine::RayTracing
             u32 Revision = 0u;
             f32 SnapshotTime = 0.0f;
             i64 SnapshotBucket = 0;
-            // The schedule bound its bucket was cut with (hysteresis, #1870).
-            f32 ScheduleVelocityBound = 0.0f;
             // The fastest any plant could have moved since the snapshot was
             // taken: reuse and hold judge the snapshot's age by this, so a
             // bound that fell when an actor left cannot serve a bent pose

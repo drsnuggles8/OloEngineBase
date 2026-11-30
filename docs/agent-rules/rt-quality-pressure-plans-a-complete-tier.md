@@ -74,10 +74,12 @@ refused it.
    frame, and as the exact input to the reuse bucket it re-bucketed every proxy every frame; either
    way the casters overran the frame budget and the shadow TLAS never got its recovery run (#1870,
    the acceptance capture's walking herd). The schedule now reads the bound in quarter octaves,
-   rounded up, with per-group hysteresis (`VegetationPolicy::ScheduleVelocityBound`), and the plan
-   charges that same step. Reuse and hold judge a snapshot's age by the largest bound seen since it
-   was taken (`Entry::SnapshotVelocityBound`), so a bound that falls when the actor leaves cannot
-   serve a bent pose past the declared error. `refreshReasons` splits resets by cause
+   rounded up, with hysteresis kept once per layer by the producer
+   (`VegetationPolicy::ScheduleVelocityBound`, `VegetationSurfaceInput::ScheduleVelocityBound`); the
+   plan charges that same value, so it pays for the cadence the cache keeps. Reuse and hold judge a
+   snapshot's age by the largest bound seen since it was taken
+   (`VegetationPolicy::SnapshotVelocityBound`), and a group that missed a frame may neither reuse nor
+   hold, so a bound that falls when the actor leaves cannot serve a bent pose past the declared error. `refreshReasons` splits resets by cause
    (`resetParameters`, `resetProxyChange`, `resetHistory`).
 
 ## Measured

@@ -295,6 +295,19 @@ namespace OloEngine::RayTracing
             return previous;
         }
 
+        // The bound a snapshot's age is judged by (#1870): the fastest any of
+        // its plants could have moved since it was taken. A group seen every
+        // frame since keeps the running maximum; one that missed a frame
+        // cannot know what happened in it (a herd may have run through), so
+        // its snapshot may neither be reused nor held: +infinity, which both
+        // CanReuseSnapshot and CanHoldSnapshot refuse.
+        [[nodiscard]] static f32 SnapshotVelocityBound(f32 stored, f32 current, bool seenEveryFrame) noexcept
+        {
+            if (!seenEveryFrame || !std::isfinite(stored) || !std::isfinite(current))
+                return std::numeric_limits<f32>::infinity();
+            return std::max(stored, current);
+        }
+
         // THE FAR CASTING ERROR BOUND (#1578, option 3). A proxy's shadow is
         // judged from the main eye, where a world error e at distance d spans
         // about e/d of the view: holding 0.25 m at 200 m is holding a sixteenth

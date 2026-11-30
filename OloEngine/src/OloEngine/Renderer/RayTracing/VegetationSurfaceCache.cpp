@@ -154,7 +154,7 @@ namespace OloEngine::RayTracing
                 input.Parts.IsEmpty() ||
                 !std::isfinite(WindTime(input)) || !std::isfinite(input.DistanceToView) ||
                 !std::isfinite(input.DetailedDistance) || !std::isfinite(input.VelocityBound) ||
-                input.VelocityBound < 0.0f)
+                input.VelocityBound < 0.0f || !std::isfinite(input.ScheduleVelocityBound) || input.ScheduleVelocityBound < 0.0f)
                 return false;
             for (const auto& lane : { input.Wind.WindDirection, input.Wind.WindGust,
                                       input.Wind.WindWeights, input.Wind.WindFlags })
@@ -504,12 +504,14 @@ namespace OloEngine::RayTracing
             const f32 errorScale = input.CastShadows
                                        ? VegetationPolicy::FarErrorScale(input.DistanceToView, VegetationDiagnostics::GetFarErrorReference())
                                        : 1.0f;
-            // The schedule reads the bound with hysteresis in quarter octaves; a
-            // snapshot is judged by the fastest bound since it was taken (#1870).
-            const bool known = found != m_Entries.end();
-            const f32 scheduleBound = VegetationPolicy::ScheduleVelocityBound(known ? found->second.ScheduleVelocityBound : 0.0f,
-                                                                             input.VelocityBound);
-            const f32 snapshotBound = known ? std::max(found->second.SnapshotVelocityBound, input.VelocityBound) : input.VelocityBound;
+            // The schedule reads the producer's hysteresis bound, never under the
+            // quantized exact one; a snapshot is judged by the fastest bound
+            // since it was taken, and a missed frame forbids its reuse (#1870).
+            const f32 scheduleBound = std::max(input.ScheduleVelocityBound, VegetationPolicy::QuantizeVelocityBound(input.VelocityBound));
+            const f32 snapshotBound = found == m_Entries.end()
+                                          ? input.VelocityBound
+                                          : VegetationPolicy::SnapshotVelocityBound(found->second.SnapshotVelocityBound, input.VelocityBound,
+                                                                                    found->second.LastSeen + 1u >= m_Frame);
             const f32 ageLimit = VegetationPolicy::ProxyAgeLimit(scheduleBound, errorScale);
             bool proxy = !VegetationDiagnostics::GetForceDetailed() &&
                          input.DistanceToView > input.DetailedDistance && ageLimit > 0.0f;
@@ -616,7 +618,6 @@ namespace OloEngine::RayTracing
             entry.StateHash = state.Value;
             entry.ParameterHash = parameters.Value;
             entry.Proxy = proxy;
-            entry.ScheduleVelocityBound = scheduleBound;
             // A parameter edit or a wind discontinuity is a reset; a new or
             // changed group is one only if the signature below says so.
             m_Stats.HistoryReset |= parametersChanged || !input.HistoryContinuous;
