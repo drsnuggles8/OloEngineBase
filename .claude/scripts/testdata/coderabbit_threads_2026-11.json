@@ -1,0 +1,51 @@
+[
+ {
+  "pr": 1885,
+  "isResolved": true,
+  "path": ".claude/mods/olo-fleet/hooks/fleet.ts",
+  "author": "coderabbitai",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/amber-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Minor** · **Functional Correctness** · **Quick win**\n\n**Do not show the GPU as free when status is unavailable.**\n\nIf the first status request fails, `refresh` stores this snapshot. Both `/fleet` renderers then pass its GPU value to `gpuLines`, which prints `holder: none (free)`. No status request established that the GPU is free.\n\nUse the unavailable sentinel to show GPU state as unknown or suppress this section. Keep the free label for successful snapshots with no holder.\n\n<!-- ai-agent-prompt:start -->\n\n<details>\n<summary><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/bot-dark.svg\"><i"
+ },
+ {
+  "pr": 1885,
+  "isResolved": true,
+  "path": ".claude/mods/olo-fleet/hooks/fleet.ts",
+  "author": "coderabbitai",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/amber-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Minor** · **Functional Correctness** · **Quick win**\n\n**Show holds for worktrees that have a live session.**\n\n`sessionText` renders hold details only when `sessionState` is `held`. fleet.py assigns `held` only when no live session exists. For a worktree with an idle or busy session and an active hold, the row shows only the session state. The recorded `strand-cache-coat-budget-1660` fixture shows this case: the hold waits for PRs 1824 and 1828, but `/fleet` displays only `idle`. The fixture's standing list is empty, so no other row reports the hold.\n\nThe PR objectives require session and hold details for each worktree in `/fleet`. Keep the hold visible whenever `w.hold` is present"
+ },
+ {
+  "pr": 1885,
+  "isResolved": true,
+  "path": ".claude/scripts/fleet.py",
+  "author": "coderabbitai",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/amber-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Minor** · **Functional Correctness** · **Quick win**\n\n**Keep the most urgent session when several sessions share one `cwd`.**\n\nThe dict comprehension on this line keeps the last row for each normalized `cwd`. `.claude/scripts/testdata/claude_agents_2026-11-29.json` shows two live sessions in `c:\\repos\\OloEngineBaseBase`: `oloenginebasebase-09` (idle) and `orchestrator` (busy). If the earlier row is blocked and a later row in the same `cwd` is idle or busy, `session_record` receives the later row. `session_state`, `session_lines` and the `blocked` standing row then miss the prompt or usage-limit stop. This is the failure that `session_status` was changed to prevent.\n\nSelect one row"
+ },
+ {
+  "pr": 1882,
+  "isResolved": true,
+  "path": "OloEngine/src/OloEngine/Groom/CoatRebuildBudget.h",
+  "author": "coderabbitai",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/amber-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Minor** · **Functional Correctness** · **Quick win**\n\n**A drift-waiting coat keeps the head count reservation, so a queued coat can be refused while the wait lasts.**\n\nWhen `RequestDriftRebake` waits, it releases the coat's count reservation but leaves the coat at the front of the count queue (`CoatRebuildBudget.h:129-137`). `BeginFrame` then reserves that same coat again on the next frame. With one bake per frame, a second queued coat that requests before it is refused on every frame. No bake runs in those frames.\n\nThe wait ends when the head coat's drift exceeds `StaleDriftVoxels`, which forces a bake, or when the coat settles and receives its one settle bake. Until then, the se"
+ },
+ {
+  "pr": 1882,
+  "isResolved": true,
+  "path": "OloEngine/src/OloEngine/Groom/CoatRebuildBudget.h",
+  "author": "coderabbitai",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/major-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Major** · **Functional Correctness** · **Heavy lift**\n\n**A coat that stops after one settle can stay behind its pose indefinitely.**\n\n`CoatSettleTracker::Spent` becomes true after a settle bake. `OnBake` clears it only after an ordinary bake. No motion or stop transition clears it. A later movement that ends within the stale bound therefore cannot settle. For example, a coat that stops at 0.68 voxels of drift with a 115 ms bake cost waits, keeps its old volume, and stays at 0.68 voxels while still. The lag ends only when drift exceeds `StaleDriftVoxels` (2.0 voxels) or another ordinary bake runs. Stopping does not restore an exact volume, which `#1818` requires for a still coat.\n\n"
+ },
+ {
+  "pr": 1882,
+  "isResolved": true,
+  "path": "OloEngine/src/OloEngine/Groom/GroomCacheDemotions.h",
+  "author": "coderabbitai",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/major-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Major** · **Functional Correctness** · **Quick win**\n\n**Record all entries before selecting a coat for demotion.**\n\nIf one coat draws eligible entries of 40 MiB and 200 MiB, a 40 MiB overage stops this loop after the first entry. `State::StrandBytes` records only 40 MiB.\n\nWith 829 MiB resident, `Release` then admits that coat because `829 + 40 + 64` fits within 1024 MiB. Replacing 5 MiB of cards with both strand entries raises residency to 1064 MiB.\n\nAggregate all eligible entries per `EntityID` before selecting coats. Stop between coats, not between entries. This preserves the single-entry case and gives `Release` the complete charge.\n\n<!-- ai-agent-prompt:start -->\n\n<details>\n<s"
+ },
+ {
+  "pr": 1882,
+  "isResolved": true,
+  "path": "OloEngine/src/OloEngine/Groom/GroomCacheDemotions.h",
+  "author": "coderabbitai",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/major-16.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Major** · **Functional Correctness** · **Heavy lift**\n\n**Restoration admits a demoted coat using its split share, not the cost of rebuilding the shared entry.**\n\nWhen a shared cache entry is split across holders, each demoted coat stores only its share. `Release` then checks the restore against that share (`GroomCacheDemotions.h:220`). If the other holders leave and eviction removes the entry, the restore check can pass while the rebuild adds the full entry size. With 529 MiB resident, a coat holding a 300 MiB share passes the check, but rebuilding the 600 MiB entry takes the cache to about 1129 MiB, above the 1 GiB budget. The admission gate refuses a rebuild only when the cache "
+ }
+]
