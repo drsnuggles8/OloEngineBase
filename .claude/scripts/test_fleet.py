@@ -414,7 +414,7 @@ class StatusPayloadTest(unittest.TestCase):
         fleet.gpu_claim(gpu, "foliage", "correctness", 45, at(12))
         payload = fleet.status_payload(self.cur(fleet.empty_gpu()), self.cur(gpu), {"gpu": gpu}, at(12, 10))
         self.assertEqual(set(payload), {"version", "now", "previous", "events", "standing", "sessions", "gpu",
-                                        "gpu_next", "snapshot"})
+                                        "gpu_next", "snapshot", "capacity"})
         self.assertEqual(payload["version"], fleet.STATUS_JSON_VERSION)
         self.assertEqual(payload["gpu_next"][0]["slug"], "foliage")
         self.assertEqual(payload["gpu_next"][0]["start"], at(13, 10).isoformat())
@@ -425,7 +425,8 @@ class StatusPayloadTest(unittest.TestCase):
         payload = fleet.status_payload(self.cur(fleet.empty_gpu()), self.cur(fleet.empty_gpu()), {}, at(12))
         text = fleet.format_status(payload).splitlines()
         self.assertEqual(text[0], "fleet @ 2026-11-29T11:00:00+00:00  (previous: 2026-11-29T11:00:00+00:00)  builds running: 1")
-        self.assertEqual(text[1:], ["EVENTS: none (NO CHANGE)", "STANDING: none", "SESSIONS: none", "GPU:", "  holder: none (free)"])
+        self.assertEqual(text[1:6], ["EVENTS: none (NO CHANGE)", "STANDING: none", "SESSIONS: none", "GPU:", "  holder: none (free)"])
+        self.assertEqual(text[6], "CAPACITY:")
 
 
 class DegradedStatusTest(unittest.TestCase):

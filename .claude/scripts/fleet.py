@@ -184,7 +184,7 @@ def session_record(raw: dict | None) -> dict | None:
     if not raw:
         return None
     return {"name": raw.get("name"), "id": raw.get("id") or (raw.get("sessionId") or "")[:8],
-            "kind": raw.get("kind"), "status": session_status(raw),
+            "uuid": raw.get("sessionId"), "kind": raw.get("kind"), "status": session_status(raw),
             "raw_status": raw.get("status"), "raw_state": raw.get("state"), "waiting_for": raw.get("waitingFor")}
 
 
@@ -202,6 +202,100 @@ def hold_text(hold: dict) -> str:
     return "held" + (f", waits for {prs}" if prs else "") + (f": {hold['note']}" if hold.get("note") else "")
 
 
+# The 5-hour usage limit is what the capacity cap protects, so the cap counts what uses tokens:
+# a working or blocked session (a blocked one resumes work when answered), never an idle one
+# waiting on CI. A session counts by its model: a Fable session wrote ~350k output tokens/h on
+# 2026-11-29, several times an Opus one (#1891 item 11). The weights and the cap are the owner's
+# to change; orchestrate §3 holds the rule.
+CAPACITY_CAP = 6.0
+MODEL_WEIGHTS = {"fable": 3.0, "opus": 1.0, "sonnet": 1.0, "haiku": 0.5}
+
+
+def model_family(model: str | None) -> str | None:
+    """`claude-opus-5-5` -> `opus`."""
+    match = re.search(r"(fable|opus|sonnet|haiku)", model or "", re.IGNORECASE)
+    return match.group(1).lower() if match else None
+
+
+def capacity(cur: dict) -> dict:
+    """Task sessions by state, and the load the cap compares: the weights of working and blocked
+    sessions. A session whose model is unknown weighs 1 and is named in `unknown_model`."""
+    out = {"working": 0, "idle": 0, "blocked": 0, "load": 0.0, "cap": CAPACITY_CAP, "models": {}, "unknown_model": []}
+    for slug, tree in sorted(cur["worktrees"].items()):
+        session = tree.get("session")
+        if not session or tree.get("kind") != "feature":
+            continue
+        state = {"busy": "working"}.get(session["status"], session["status"])
+        if state not in ("working", "idle", "blocked"):
+            continue
+        out[state] += 1
+        family = model_family(tree.get("model"))
+        if family:
+            out["models"][family] = out["models"].get(family, 0) + 1
+        if state != "idle":
+            if not family:
+                out["unknown_model"].append(slug)
+            out["load"] += MODEL_WEIGHTS.get(family or "", 1.0)
+    return out
+
+
+def capacity_line(c: dict) -> str:
+    models = ", ".join(f"{k} x{v}" for k, v in sorted(c["models"].items())) or "models unknown"
+    unknown = f"; model unknown for {', '.join(c['unknown_model'])} (counted as 1)" if c["unknown_model"] else ""
+    return (f"{c['working']} working, {c['idle']} idle, {c['blocked']} blocked; load {c['load']:g} of {c['cap']:g} "
+            f"(weights: {', '.join(f'{k} {v:g}' for k, v in MODEL_WEIGHTS.items())}; idle counts 0); {models}{unknown}")
+
+
+def message_evidence(msg: dict | None, record: dict, gpu: dict | None, now: datetime) -> str | None:
+    """What the fleet can see of a worker acting on the orchestrator's last message (`fleet.py
+    note`). A successful SendMessage is not receipt (#1891 item 12), so the answer is computed from
+    the world: the worktree changed, the ledger shows the worker's own GPU action, or nothing yet."""
+    if not msg:
+        return None
+    try:
+        sent = parse_time(msg["sent_at"])
+    except (KeyError, TypeError, ValueError):
+        return "unknown (no send time)"
+    age = max(0, int((now - sent).total_seconds() // 60))
+    seen = []
+    if msg.get("activity") and record.get("activity") and record["activity"] != msg["activity"]:
+        seen.append("worktree changed")
+    slug = msg.get("slug")
+    for entry in holders(gpu or {}) + list((gpu or {}).get("queue", [])):
+        if entry.get("slug") != slug:
+            continue
+        stamps = [entry.get(k) for k in ("acked_at", "queued_at", "since")]
+        if any(t and parse_time(t) > sent for t in stamps):
+            seen.append("GPU ledger action")
+    if not msg.get("activity") or not record.get("activity"):
+        verdict = "unknown (no activity marker to compare)"
+    elif seen:
+        verdict = "acted: " + ", ".join(seen)
+    else:
+        session = record.get("session") or {}
+        verdict = "no sign yet" + (" (session working)" if session.get("status") == "busy" else "")
+    text = msg.get("text", "")
+    short = text if len(text) <= 60 else text[:57] + "..."
+    return f'last message {age} min ago: "{short}" -> {verdict}'
+
+
+def project_dir_name(path: str) -> str:
+    """Claude Code's per-cwd transcript folder name: every non-alphanumeric becomes `-`."""
+    return re.sub(r"[^A-Za-z0-9]", "-", path.rstrip("\\/"))
+
+
+def find_session_uuid(short: str, worktree: str, projects_root: Path) -> str | None:
+    """A short id -> its full UUID, from the worktree's transcripts (`<uuid>.jsonl`). None unless
+    exactly one transcript starts with it: resuming a short id made a copy without the saved
+    model, effort and permission mode (#1890 item 8)."""
+    if not short:
+        return None
+    want = project_dir_name(worktree).lower()
+    dirs = [d for d in projects_root.glob("*") if d.is_dir() and d.name.lower() == want] if projects_root.is_dir() else []
+    found = {f.stem for d in dirs for f in d.glob(f"{short}*.jsonl")}
+    return found.pop() if len(found) == 1 else None
+
+
 def session_lines(cur: dict) -> list[str]:
     """One row per worktree: its session, and its hold whenever the ledger has one."""
     holds = cur.get("holds", {})
@@ -212,14 +306,20 @@ def session_lines(cur: dict) -> list[str]:
         hold = holds.get(slug)
         if session:
             line = f"{slug}: {label} ({session.get('kind')} '{session.get('name')}')"
+            if tree.get("model"):
+                line += f" {tree['model']}{' ' + tree['effort'] if tree.get('effort') else ''}"
             if label == "blocked":
                 line += f"; `claude attach {session.get('id') or session.get('name')}`"
             if hold:
                 line += f"; also {hold_text(hold)}"
         elif hold:
             line = f"{slug}: {hold_text(hold)}"
+        elif tree.get("baseline_for"):
+            line = f"{slug}: baseline for {tree['baseline_for']}"
         else:
             line = f"{slug}: none"
+        if tree.get("message"):
+            line += f"; {tree['message']}"
         lines.append(line)
     return lines
 
@@ -302,6 +402,10 @@ def standing_items(cur: dict, ledger: dict, now: datetime | None = None, alive=N
                 items.append(f"held {slug}: waits for {why}")
             else:
                 items.append(f"launch {slug}: standby, no hold; fleet.py launch {slug}")
+        elif not session and (ledger.get("holds", {}).get(slug) or {}).get("paused"):
+            paused = ledger["holds"][slug]["paused"]
+            items.append(f"paused {slug}: {paused.get('reason', '')} (since {paused.get('at', '?')}); "
+                         f"`fleet.py resume {slug}` when it may run again")
         elif session and slug in ledger.get("holds", {}):
             # launch drops the hold; one beside a live session is stale or was set by hand.
             items.append(f"stale-hold {slug}: a session runs but the ledger still says "
@@ -636,6 +740,10 @@ def attach_local(snap: dict, base: str, ledger: dict, prev: dict | None, live: l
         record["session"] = session_record(by_cwd.get(norm(record["path"])))
         record["quiet_ticks"] = next_quiet_ticks((prev or {}).get("worktrees", {}).get(slug), record)
         record["session_state"] = session_label(record, ledger.get("holds", {}), slug)
+        launch = ledger.get("launches", {}).get(slug) or {}
+        record["model"], record["effort"] = launch.get("model"), launch.get("effort")
+        msg = ledger.get("messages", {}).get(slug)
+        record["message"] = message_evidence({**msg, "slug": slug} if msg else None, record, ledger.get("gpu"), local_now())
     snap["holds"] = ledger.get("holds", {})
     snap["gpu"] = ledger.get("gpu") or empty_gpu()
     cdir = common_dir(base)
@@ -663,6 +771,7 @@ def status_payload(prev: dict | None, cur: dict, ledger: dict, now: datetime, al
         "events": diff_events(prev, cur),
         "standing": standing_items(cur, ledger, now, alive),
         "sessions": session_lines(cur),
+        "capacity": capacity(cur),
         "gpu": gpu_lines(cur.get("gpu") or empty_gpu(), now),
         "gpu_next": [{**entry, "start": start.isoformat()} for entry, start in gpu_schedule(cur.get("gpu") or empty_gpu(), now)],
         "snapshot": cur,
@@ -671,13 +780,15 @@ def status_payload(prev: dict | None, cur: dict, ledger: dict, now: datetime, al
 
 def format_status(payload: dict) -> str:
     """The text the orchestrator reads. The header, EVENTS and STANDING are unchanged from before
-    SESSIONS and GPU were added after them: a reader of the old output still finds its rows."""
+    SESSIONS, GPU and later sections were added after them: a reader of the old output still
+    finds its rows. New sections go at the end."""
     cur = payload["snapshot"]
     out = [f"fleet @ {cur['taken_at']}  (previous: {payload['previous'] or 'none'})  builds running: {cur['builds_running']}"]
     for title, rows, empty in (("EVENTS", payload["events"], "EVENTS: none (NO CHANGE)"),
                                ("STANDING", payload["standing"], "STANDING: none"),
                                ("SESSIONS", payload["sessions"], "SESSIONS: none"),
-                               ("GPU", payload["gpu"], "GPU: none")):
+                               ("GPU", payload["gpu"], "GPU: none"),
+                               ("CAPACITY", [capacity_line(payload["capacity"])] if "capacity" in payload else [], "CAPACITY: none")):
         out.append(f"{title}:" if rows else empty)
         out.extend(f"  {line}" for line in rows)
     return "\n".join(out)
@@ -788,6 +899,32 @@ def gather_view(fdir: Path, base: str, repo: str, ledger: dict, prev: dict | Non
         return remote
 
 
+def session_id_updates(cur: dict, ledger: dict) -> dict[str, str]:
+    """slug -> the full id of the background session running in its worktree, where the ledger
+    records another (or only a short) id. A saving status writes these, so `resume` and `pause`
+    start from the session that actually runs, not the one launch saw."""
+    updates = {}
+    for slug, tree in cur["worktrees"].items():
+        session = tree.get("session") or {}
+        uuid = session.get("uuid")
+        if session.get("kind") != "background" or not uuid or slug not in ledger.get("launches", {}):
+            continue
+        if ledger["launches"][slug].get("session_uuid") != uuid:
+            updates[slug] = uuid
+    return updates
+
+
+def record_session_ids(fdir: Path, updates: dict[str, str]) -> None:
+    if not updates:
+        return
+    with ledger_lock(fdir):
+        ledger = load_ledger(fdir)
+        for slug, uuid in updates.items():
+            launch = ledger.setdefault("launches", {}).setdefault(slug, {})
+            launch.update(session_uuid=uuid, session_id=uuid[:8])
+        save_ledger(fdir, ledger)
+
+
 def cmd_status(args, base: str, repo: str) -> int:
     fdir = fleet_dir(base)
     now = local_now()
@@ -798,6 +935,7 @@ def cmd_status(args, base: str, repo: str) -> int:
     payload = status_payload(prev, cur, ledger, now, process_alive)
     if not args.no_save:
         save(fdir / "snapshot.json", cur)
+        record_session_ids(fdir, session_id_updates(cur, ledger))
     print(json.dumps(payload, indent=2) if args.json else format_status(payload))
     for err in cur.get("errors", []):
         print(f"warning: {err}", file=sys.stderr)
@@ -887,26 +1025,243 @@ def cmd_launch(args, base: str, repo: str) -> int:
         print(f"launch failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
         return 1
 
-    state = "?"
+    state, uuid = "?", None
     deadline = time.monotonic() + LAUNCH_SETTLE_SECONDS
     while time.monotonic() < deadline:
         time.sleep(5)
         mine = [s for s in sessions() if (s.get("id") or "").startswith(session_id) or s.get("name") == slug]
         state = session_status(mine[0]) if mine else "not listed"
-        if state in ("blocked", "busy"):
+        uuid = uuid or (mine[0].get("sessionId") if mine else None)
+        if state in ("blocked", "busy") and uuid:
             break
+    uuid = uuid or find_session_uuid(session_id, tree.path, CLAUDE_PROJECTS)
     with ledger_lock(fdir):
         ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
         ledger.setdefault("launches", {})[slug] = {
             "session_id": session_id, "launched_at": now_iso(), "model": model, "effort": effort,
         }
+        if uuid:
+            ledger["launches"][slug]["session_uuid"] = uuid
         ledger.get("holds", {}).pop(slug, None)
         save(fdir / "ledger.json", ledger)
-    print(f"session {session_id} state after launch: {state}")
+    print(f"session {session_id} state after launch: {state}; full id {uuid or 'NOT FOUND: `fleet.py resume` will look it up again'}")
     if state == "blocked":
         print(f"BLOCKED at startup: a dialog waits for a person. `claude attach {session_id}` to answer it.")
         return 2
     return 0
+
+
+CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
+RESUME_SETTLE_SECONDS = 60
+RESUMED_AS_NEW_ID = 5  # `resume` exit code: it runs, but under another id (the ledger now has it)
+
+
+def worktree_for(base: str, slug: str) -> ws.Worktree | None:
+    return next((t for t in ws.list_worktrees(base) if slug_of({"branch": t.branch, "path": t.path}) == slug), None)
+
+
+def quick_activity(path: str) -> str:
+    """activity_marker for one worktree without the GitHub half of classify()."""
+    tree = ws.Worktree(path=path, head=ws.run(["git", "-C", path, "rev-parse", "HEAD"]).stdout.strip(), branch=None)
+    porcelain = ws.run(["git", "-C", path, "status", "--porcelain", "--untracked-files=all"]).stdout
+    for line in porcelain.splitlines():
+        name = line[3:].strip().strip('"').split(" -> ")[-1]
+        if not any(pat.search(name) for pat in ws.DISPOSABLE):
+            tree.wip_files.append(line)
+    return activity_marker(tree)
+
+
+def cmd_note(args, base: str, repo: str) -> int:
+    """Record the message the orchestrator just sent a worker, with the worktree's activity now,
+    so `status` can say whether anything happened since. It sends nothing."""
+    tree = worktree_for(base, args.slug)
+    if not tree:
+        print(f"refused: no worktree for {args.slug}", file=sys.stderr)
+        return 1
+    fdir = fleet_dir(base)
+    with ledger_lock(fdir):
+        ledger = load_ledger(fdir)
+        ledger.setdefault("messages", {})[args.slug] = {"text": args.text, "sent_at": local_now().isoformat(),
+                                                        "activity": quick_activity(tree.path)}
+        save_ledger(fdir, ledger)
+    print(f"noted the message to {args.slug}; `status` reports what changes after it")
+    return 0
+
+
+def git_last_commit(path: str) -> str:
+    out = ws.run(["git", "-C", path, "log", "-1", "--format=%h %s"], check=False)
+    return out.stdout.strip() if out.returncode == 0 else "?"
+
+
+def pause_targets(base: str, live: list[dict], slugs: list[str] | None) -> tuple[list[tuple[str, ws.Worktree, dict]], list[str]]:
+    """(slug, worktree, background session) to stop, and the sessions that cannot be: an
+    interactive window is the user's to close."""
+    by_cwd = {norm(s.get("cwd", "")): s for s in live}
+    stop, skipped = [], []
+    for tree in ws.list_worktrees(base):
+        slug = slug_of({"branch": tree.branch, "path": tree.path})
+        if not (tree.branch or "").startswith("feature/") or (slugs is not None and slug not in slugs):
+            continue
+        session = by_cwd.get(norm(tree.path))
+        if not session:
+            if slugs is not None:
+                skipped.append(f"{slug}: no live session")
+            continue
+        if session.get("kind") != "background":
+            skipped.append(f"{slug}: interactive session '{session.get('name')}': ask the user to stop it")
+            continue
+        stop.append((slug, tree, session))
+    return stop, skipped
+
+
+def cmd_pause(args, base: str, repo: str) -> int:
+    """Stop background workers (the 5-hour usage limit) and hold each with what resume needs."""
+    if not args.all and not args.slug:
+        print("refused: name a slug or pass --all", file=sys.stderr)
+        return 1
+    handoff = Path(args.handoff_file).read_text(encoding="utf-8").strip() if args.handoff_file else ""
+    stop, skipped = pause_targets(base, sessions(), None if args.all else [args.slug])
+    fdir = fleet_dir(base)
+    now = local_now().isoformat()
+    failed = 0
+    for slug, tree, session in stop:
+        uuid = session.get("sessionId")
+        with ledger_lock(fdir):
+            ledger = load_ledger(fdir)
+            ledger.setdefault("holds", {})[slug] = {
+                "after_prs": [], "note": f"paused: {args.reason}", "since": now,
+                "paused": {"reason": args.reason, "kind": args.kind, "at": now, "session_uuid": uuid,
+                           "session_id": session.get("id") or (uuid or "")[:8],
+                           "last_commit": git_last_commit(tree.path), "handoff": handoff},
+            }
+            if uuid:
+                ledger.setdefault("launches", {}).setdefault(slug, {})["session_uuid"] = uuid
+            save_ledger(fdir, ledger)
+        result = subprocess.run([claude_exe(), "stop", session.get("id") or uuid], capture_output=True, text=True,
+                                encoding="utf-8", errors="replace")
+        if result.returncode != 0:
+            failed += 1
+            print(f"{slug}: held, but `claude stop` failed (exit {result.returncode}): {result.stderr.strip()[:200]}",
+                  file=sys.stderr)
+        else:
+            print(f"paused {slug}: stopped {session.get('id')} (full id {uuid}), last commit {git_last_commit(tree.path)}")
+    for line in skipped:
+        print(f"not paused {line}")
+    return 1 if failed else 0
+
+
+def resume_plan(slug: str, ledger: dict, live: list[dict], worktree: str, handover: str | None,
+                projects_root: Path) -> dict:
+    """What `resume` will do, decided without side effects: the full UUID to resume (never a
+    short id), the running background session to stop first (resuming a running session made a
+    copy), and the model and effort to pass. Raises ValueError when it cannot be done safely."""
+    launch = ledger.get("launches", {}).get(slug) or {}
+    paused = (ledger.get("holds", {}).get(slug) or {}).get("paused") or {}
+    here = [s for s in live if norm(s.get("cwd", "")) == norm(worktree)]
+    interactive = [s for s in here if s.get("kind") != "background"]
+    if interactive:
+        raise ValueError(f"an interactive session runs in {worktree} ('{interactive[0].get('name')}'): the user's window")
+    running = here[0] if here else None
+    short = launch.get("session_id") or paused.get("session_id")
+    uuid = launch.get("session_uuid") or paused.get("session_uuid")
+    note = None
+    if running and running.get("sessionId"):
+        # The session running in the worktree IS the conversation, whatever the ledger says: on
+        # 2026-11-30 the ledger still held abad362d while its resume, 46c67165, ran there, and
+        # resuming the ledger's id would have stopped the live one and revived the old one.
+        if uuid and uuid != running["sessionId"] or short and not running["sessionId"].startswith(short):
+            note = f"the ledger had {uuid or short}; resuming the session that runs there"
+        uuid = running["sessionId"]
+    if not uuid and short:
+        uuid = find_session_uuid(short, worktree, projects_root)
+    if not uuid:
+        raise ValueError(f"no full session id for {slug} (ledger short id {short or 'none'}); "
+                         "find `<uuid>.jsonl` under ~/.claude/projects/<worktree>/ and pass --session")
+    model, effort = launch.get("model"), launch.get("effort")
+    if not (model and effort) and handover:
+        model, effort = parse_model_effort(handover) or (model, effort)
+    if not (model and effort):
+        raise ValueError(f"no model/effort for {slug} in the ledger or HANDOVER.md")
+    stop = running.get("id") or running.get("sessionId") if running else None
+    plan = {"uuid": uuid, "stop": stop, "model": model, "effort": effort}
+    if note:
+        plan["note"] = note
+    return plan
+
+
+def resume_one(base: str, slug: str, args) -> int:
+    tree = worktree_for(base, slug)
+    if not tree:
+        print(f"refused: no worktree for {slug}", file=sys.stderr)
+        return 1
+    fdir = fleet_dir(base)
+    handover = Path(tree.path) / "HANDOVER.md"
+    try:
+        plan = resume_plan(slug, load_ledger(fdir), sessions(), tree.path,
+                           handover.read_text(encoding="utf-8") if handover.is_file() else None, CLAUDE_PROJECTS)
+    except ValueError as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 1
+    if getattr(args, "session", None):
+        plan["uuid"] = args.session
+    prompt = args.prompt or (Path(args.prompt_file).read_text(encoding="utf-8") if args.prompt_file else None)
+    cmd = [claude_exe(), "--bg", "--resume", plan["uuid"], "-n", slug, "--model", plan["model"], "--effort", plan["effort"],
+           "--permission-mode", "auto"] + ([prompt] if prompt else [])
+    print(f"resume {slug}: {plan['uuid']} ({plan['model']}, {plan['effort']}), cwd {tree.path}"
+          f"{f'; stopping running session {plan['stop']} first' if plan['stop'] else ''}")
+    if plan.get("note"):
+        print(f"NOTE: {plan['note']}")
+    if args.dry_run:
+        print("dry run: would run claude", " ".join(cmd[1:12]), "<prompt>" if prompt else "")
+        return 0
+    if plan["stop"]:
+        subprocess.run([claude_exe(), "stop", plan["stop"]], capture_output=True, text=True)
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and any(norm(s.get("cwd", "")) == norm(tree.path) for s in sessions()):
+            time.sleep(2)
+    result = subprocess.run(cmd, cwd=tree.path, capture_output=True, text=True, encoding="utf-8", errors="replace")
+    print(result.stdout.strip())
+    short = parse_launch_id(result.stdout)
+    if result.returncode != 0 or not short:
+        print(f"resume failed (exit {result.returncode}): {result.stderr.strip()}", file=sys.stderr)
+        return 1
+    new_uuid = None
+    deadline = time.monotonic() + RESUME_SETTLE_SECONDS
+    while time.monotonic() < deadline and not new_uuid:
+        time.sleep(3)
+        new_uuid = next((s.get("sessionId") for s in sessions() if (s.get("id") or "").startswith(short)), None)
+    new_uuid = new_uuid or find_session_uuid(short, tree.path, CLAUDE_PROJECTS)
+    with ledger_lock(fdir):
+        ledger = load_ledger(fdir)
+        launch = ledger.setdefault("launches", {}).setdefault(slug, {})
+        launch.update(session_id=short, model=plan["model"], effort=plan["effort"], resumed_at=now_iso())
+        if new_uuid:
+            launch["session_uuid"] = new_uuid
+        dropped = ledger.get("holds", {}).pop(slug, None)
+        save_ledger(fdir, ledger)
+    if dropped:
+        print(f"released the hold: {hold_text(dropped)}")
+    if new_uuid == plan["uuid"] or (not new_uuid and plan["uuid"].startswith(short)):
+        print(f"resumed {slug} as {plan['uuid']} (same session)")
+        return 0
+    print(f"NOTE: {slug} came back as a NEW id {new_uuid or short} (resumed {plan['uuid']}). On 2026-11-30 such a "
+          f"session kept its full history; check `claude logs {short}`. The ledger now records the new id.")
+    return RESUMED_AS_NEW_ID
+
+
+def cmd_resume(args, base: str, repo: str) -> int:
+    if args.held_for:
+        ledger = load_ledger(fleet_dir(base))
+        slugs = sorted(s for s, h in ledger.get("holds", {}).items() if (h.get("paused") or {}).get("kind") == args.held_for)
+        if not slugs:
+            print(f"no worktree is paused for {args.held_for!r}")
+            return 0
+        codes = [resume_one(base, slug, args) for slug in slugs]
+        return max(codes)
+    if not args.slug:
+        print("refused: name a slug or pass --held-for KIND", file=sys.stderr)
+        return 1
+    return resume_one(base, args.slug, args)
 
 
 def cmd_hold(args, base: str, repo: str) -> int:
@@ -1060,6 +1415,22 @@ def main() -> int:
     p = sub.add_parser("release")
     p.add_argument("slug")
     sub.add_parser("goal")
+    p = sub.add_parser("note", help="record the message just sent a worker, so status can show whether it acted")
+    p.add_argument("slug")
+    p.add_argument("--text", required=True)
+    p = sub.add_parser("pause", help="stop background workers and hold them (the 5-hour usage limit)")
+    p.add_argument("slug", nargs="?")
+    p.add_argument("--all", action="store_true")
+    p.add_argument("--reason", required=True)
+    p.add_argument("--kind", default="manual", help="what resume --held-for matches, e.g. usage")
+    p.add_argument("--handoff-file", help="the worker's handoff (last commit, works, doesn't, next) to keep with the hold")
+    p = sub.add_parser("resume", help="resume a worker by its FULL session id, stopping a running copy first")
+    p.add_argument("slug", nargs="?")
+    p.add_argument("--held-for", metavar="KIND", help="resume every worktree paused with --kind KIND")
+    p.add_argument("--prompt")
+    p.add_argument("--prompt-file")
+    p.add_argument("--session", help="the full session UUID, when the ledger has none")
+    p.add_argument("--dry-run", action="store_true")
     p = sub.add_parser("gpu", help="the GPU window: one holder, a queue, timing only 23:00-08:00 local")
     gsub = p.add_subparsers(dest="gpu_cmd", required=True)
     g = gsub.add_parser("claim")
@@ -1091,7 +1462,7 @@ def main() -> int:
     base = ws.base_repo()
     repo = ws.owner_repo(base)
     handler = {"status": cmd_status, "launch": cmd_launch, "hold": cmd_hold, "release": cmd_release, "goal": cmd_goal,
-               "gpu": cmd_gpu}
+               "gpu": cmd_gpu, "note": cmd_note, "pause": cmd_pause, "resume": cmd_resume}
     return handler[args.cmd](args, base, repo)
 
 
