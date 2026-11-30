@@ -1232,6 +1232,10 @@ namespace OloEngine
             /// The frame tick it was last counted as drawing a borrowed volume:
             /// counted once a frame, however many views draw it.
             u64 CoatBorrowedTick = 0;
+            /// The tick it began drawing a borrowed volume: a borrowed POSE bake
+            /// cannot be paired with this tier's segments to measure its drift,
+            /// so it is drawn for at most kBorrowedPoseTicks (then stale).
+            u64 CoatBorrowedSinceTick = 0;
             /// The rest body's content hash (SharedCoatVolumeKey::
             /// BodySurfaceHash), kept for the surface it was taken from: a coat
             /// waiting for its bake asks for its key every frame, and hashing
@@ -1843,7 +1847,8 @@ namespace OloEngine
         struct CoatDonor
         {
             u64 CacheKey = 0;
-            const GroomAsset* Asset = nullptr;
+            /// Held, so its address cannot be another asset's while this can match.
+            Ref<GroomAsset> Asset;
             u32 CurveCount = 0;
             u32 PointCount = 0;
             u64 LastWanted = 0;
@@ -1856,6 +1861,10 @@ namespace OloEngine
         /// it the frame it happens, and held longer it would keep an old
         /// bake's bytes in the cache.
         static constexpr u64 kCoatDonorIdleTicks = 2;
+        /// Frames a posed coat draws a borrowed pose bake before it is stale: a
+        /// worker lands in two or three, and this bounds a walking coat's
+        /// borrowed shadow to well under a second at the frame rates measured.
+        static constexpr u64 kBorrowedPoseTicks = 8;
         [[nodiscard]] static u64 CoatPreparationKey(const SharedCoatVolumeKey& key) noexcept;
         /// A pose bake's: its entry's, at the grid, width and subset it bakes.
         [[nodiscard]] static u64 PoseCoatPreparationKey(u64 cacheKey, u32 resolution, f32 widthScale,

@@ -998,7 +998,7 @@ namespace OloEngine
     {
         const auto donor = m_CoatDonors.find(ticket);
         if (donor == m_CoatDonors.end() || donor->second.CacheKey == ownKey ||
-            donor->second.Asset != request.Groom.Raw() ||
+            donor->second.Asset != request.Groom ||
             donor->second.CurveCount != request.Groom->GetCurveCount() ||
             donor->second.PointCount != request.Groom->GetPointCount())
         {
@@ -1060,6 +1060,7 @@ namespace OloEngine
             entry.CoatLenderKey = donorKey;
         }
         entry.CoatBorrowed = true;
+        entry.CoatBorrowedSinceTick = m_RestResolveTick;
     }
 
     u32 GroomRenderPass::CoatPreparationsInFlight() const

@@ -289,7 +289,11 @@ baked one, so drift is measured against what was baked, and prices the next drif
 worker's time, not the install's. Its previous tier's volume lives in that tier's ring, which is
 rewritten in place: the donor is kept by cache key (nothing holds the texture), and while the new
 tier draws it, `AcquireCoatVolume` marks the lender's slot bound each frame, so the lender's next
-bake writes another slot (rule 5). Drift rebakes stay inline under rules 9-10.
+bake writes another slot (rule 5); if the lender is evicted meanwhile, the borrower adopts the
+texture and its bytes. A borrowed pose bake cannot be paired with the new tier's segments, so its
+drift is unknown: it is drawn for at most `kBorrowedPoseTicks` (8) frames, then stale. The install
+measures the worker's pose against the pose drawn that frame rather than taking it as fresh, and a
+pose preparation is let go on install (it has no herd mates). Drift rebakes stay inline under rules 9-10.
 
 **Bounds.** Two preparations in flight, one installed a frame, keyed by what the bake reads (the
 body excluded), so herd mates changing to one tier wait on one. After its first install it is kept while a coat asks for it: a mate on another body installs the same bin and pack with its own body marked in, and a mate on the same body takes the shared bake that install published. The donor must be the coat's own asset, so a reload under the same handle lends nothing. A preparation no coat asked for

@@ -170,10 +170,26 @@ TEST(BenchmarkCapture, RunWhenRequested)
     // above: the same binary with a coat's tier change built inline, as it was
     // before those, so a timing difference is the worker path's alone and not
     // anything else the branch carries. It changes when work runs, never what.
+    // Put back however the test exits: the pass outlives it (the process-global
+    // leak class RendererAttachedTest guards against).
+    struct RestoreWorkerPath
+    {
+        GroomRenderPass* Pass = nullptr;
+        bool Was = true;
+        ~RestoreWorkerPath()
+        {
+            if (Pass != nullptr)
+            {
+                Pass->SetRestPreparationOnWorker(Was);
+            }
+        }
+    } restoreWorkerPath;
     if (Env::Get("OLO_BENCH_INLINE_GROOM_PREPARATION"))
     {
         if (GroomRenderPass* pass = Renderer3D::GetGroomRenderPass())
         {
+            restoreWorkerPath.Pass = pass;
+            restoreWorkerPath.Was = pass->IsRestPreparationOnWorker();
             pass->SetRestPreparationOnWorker(false);
             std::printf("[BenchmarkCapture] A/B: a coat's tier change is built inline (worker path off)\n");
         }
