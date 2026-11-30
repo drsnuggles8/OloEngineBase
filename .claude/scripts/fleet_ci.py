@@ -382,6 +382,55 @@ def coderabbit_due_rows(plan: dict, now: datetime) -> list[str]:
     return rows + plan["flags"]
 
 
+# --- E: the weekly learning loop over resolved CodeRabbit findings -----------------------------
+
+FINDING_TAG = re.compile(r"</picture>\s*([^*]+?)\*\*\s*·\s*\*\*([^*]+)\*\*(?:\s*·\s*\*\*([^*]+)\*\*)?")
+FINDING_TITLE = re.compile(r"\n\*\*([^*\n]+?)\*\*\s*\n")
+FINDINGS_MIN_PRS = 3
+
+
+def finding(body: str) -> dict | None:
+    """CodeRabbit's tag line `**<icon> Minor** · **Functional Correctness** · **Quick win**` and the
+    bold title under it. None for a comment without the tag (a reply, an older format)."""
+    tag = FINDING_TAG.search(body or "")
+    if not tag:
+        return None
+    title = FINDING_TITLE.search(body[tag.end():])
+    return {"severity": tag.group(1).strip(), "category": tag.group(2).strip(),
+            "effort": (tag.group(3) or "").strip(), "title": title.group(1).strip() if title else ""}
+
+
+def recurring_findings(rows: list[tuple[int, str, dict]], area_of, min_prs: int = FINDINGS_MIN_PRS) -> list[dict]:
+    """(PR, path, finding) of resolved threads -> each (category, area) seen on `min_prs` or more
+    PRs, most PRs first: a candidate `.coderabbit.yaml` path instruction or agent rule, so workers
+    get it right before review (#1892 E)."""
+    groups: dict[tuple[str, str], dict] = {}
+    for pr, path, f in rows:
+        key = (f["category"], area_of(path) or "other")
+        g = groups.setdefault(key, {"category": key[0], "area": key[1], "prs": set(), "count": 0, "examples": []})
+        g["prs"].add(pr)
+        g["count"] += 1
+        if f["title"] and len(g["examples"]) < 3:
+            g["examples"].append(f"#{pr} {path}: {f['title']}")
+    out = [{**g, "prs": sorted(g["prs"])} for g in groups.values() if len(g["prs"]) >= min_prs]
+    return sorted(out, key=lambda g: (-len(g["prs"]), -g["count"], g["category"], g["area"]))
+
+
+def findings_report(rows: list[tuple[int, str, dict]], recurring: list[dict], days: int, prs: int) -> list[str]:
+    by_category: dict[str, int] = {}
+    for _, _, f in rows:
+        by_category[f["category"]] = by_category.get(f["category"], 0) + 1
+    lines = [f"resolved CodeRabbit findings on {prs} PR(s) merged in the last {days} days: {len(rows)}"]
+    lines += [f"  {n:4d}  {cat}" for cat, n in sorted(by_category.items(), key=lambda kv: -kv[1])]
+    if not recurring:
+        lines.append(f"no (category, area) on {FINDINGS_MIN_PRS}+ PRs: nothing to propose")
+    for g in recurring:
+        lines.append(f"PROPOSE a .coderabbit.yaml path instruction or agent rule: {g['category']} in {g['area']}, "
+                     f"{g['count']} finding(s) on {len(g['prs'])} PRs ({', '.join(f'#{n}' for n in g['prs'])})")
+        lines += [f"    e.g. {e}" for e in g["examples"]]
+    return lines
+
+
 # --- gatherers (the `gh` callable returns parsed JSON for `gh api` JSON and text for logs) ------
 
 def gather_history(gh, repo: str) -> dict:

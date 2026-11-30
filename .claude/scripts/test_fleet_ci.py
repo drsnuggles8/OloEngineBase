@@ -203,6 +203,32 @@ class CodeRabbitTest(unittest.TestCase):
         self.assertEqual(ci.repo_reset(states)["from_pr"], "2")
 
 
+class FindingsTest(unittest.TestCase):
+    """E's learning loop: resolved findings counted by CodeRabbit's category and the code area."""
+
+    THREADS = json.loads((DATA / "coderabbit_threads_2026-11.json").read_text(encoding="utf-8"))
+
+    def test_the_tag_and_title_of_a_recorded_finding(self):
+        f = ci.finding(self.THREADS[0]["body"])
+        self.assertEqual((f["severity"], f["category"], f["effort"]), ("Minor", "Functional Correctness", "Quick win"))
+        self.assertEqual(f["title"], "Do not show the GPU as free when status is unavailable.")
+        self.assertIsNone(ci.finding("Thanks, fixed in abc123."))
+
+    def test_recurring_on_three_prs(self):
+        f = {"category": "Functional Correctness", "title": "t", "severity": "Minor", "effort": ""}
+        rows = [(1, "OloEngine/src/OloEngine/Renderer/A.cpp", f), (2, "OloEngine/src/OloEngine/Renderer/B.cpp", f),
+                (2, "OloEngine/src/OloEngine/Renderer/C.cpp", f), (3, "OloEngine/src/OloEngine/Renderer/D.cpp", f),
+                (4, ".claude/scripts/fleet.py", f)]
+        area = lambda p: "Renderer" if "/Renderer/" in p else None  # noqa: E731
+        out = ci.recurring_findings(rows, area)
+        self.assertEqual([(g["category"], g["area"], g["prs"], g["count"]) for g in out],
+                         [("Functional Correctness", "Renderer", [1, 2, 3], 4)])
+        report = ci.findings_report(rows, out, 7, 4)
+        self.assertTrue(any(line.startswith("PROPOSE a .coderabbit.yaml path instruction or agent rule: Functional Correctness in Renderer")
+                            for line in report))
+        self.assertIn("no (category, area) on 3+ PRs", "\n".join(ci.findings_report(rows[:1], [], 7, 1)))
+
+
 class StatusIntegrationTest(unittest.TestCase):
     """The CI and CODERABBIT sections in `status` from a snapshot carrying the recorded data."""
 
@@ -255,6 +281,19 @@ class StatusIntegrationTest(unittest.TestCase):
             again, _ = fleet.gather_ci_failures(Path(tmp), "o/r", prs, [], deep=True)
             self.assertEqual(len(calls), 1, "a log is fetched once")
             self.assertEqual(again[0]["tests"], ["A.B"])
+
+    def test_only_a_deep_gather_writes_the_cache_and_it_prunes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            stale = {"run:1": [{"id": 9, "name": "x"}], "9": {"tests": [], "fetched_at": "2026-10-01T00:00:00+00:00"}}
+            fleet.save(fdir / "ci_logs.json", stale)
+            before = (fdir / "ci_logs.json").stat().st_mtime_ns
+            with mock.patch.object(fleet, "gh_call", lambda args: self.fail("no fetch")):
+                fleet.gather_ci_failures(fdir, "o/r", {}, [], deep=False)
+            self.assertEqual((fdir / "ci_logs.json").stat().st_mtime_ns, before, "the mod's gather never writes it")
+            with mock.patch.object(fleet, "gh_call", lambda args: self.fail("no fetch")):
+                fleet.gather_ci_failures(fdir, "o/r", {}, [], deep=True)
+            self.assertEqual(fleet.load(fdir / "ci_logs.json", None), {}, "a run gone from master's listing and a 2-month-old log go")
 
 
 if __name__ == "__main__":
