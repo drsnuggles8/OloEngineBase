@@ -509,16 +509,14 @@ def first_slot(now: datetime, reset: dict | None, model: dict, posts: dict[str, 
     return start
 
 
-def slot_blockers(gate_missing: list[str], checks: dict) -> list[str]:
-    """The machine gate's missing items that rank a PR behind others for a slot: not CodeRabbit's
-    own check or threads (the review is what it waits for), not a SKIPPED check (ci_green). The
-    non-SUCCESS checks come from the structured `checks["other"]` (`name=CONCLUSION`), never from
-    splitting the gate's joined message: a check name may hold a comma (`test (Linux, Debug)`)."""
-    out = [item for item in gate_missing or [] if not item.startswith("not SUCCESS: ")
-           and "coderabbit" not in item.lower() and "thread" not in item.lower()]
-    other = [c for c in (checks or {}).get("other", []) if not c.lower().startswith("coderabbit")
-             and c.rsplit("=", 1)[-1].upper() not in DONE_CONCLUSIONS]
-    return out + ([f"not SUCCESS: {', '.join(other)}"] if other else [])
+def slot_blockers(gate_missing: list[str]) -> list[str]:
+    """The machine gate's missing items that rank a green PR behind others for a slot. Not
+    CodeRabbit's threads (the review is what it waits for), and not the `not SUCCESS:` item: slot_plan
+    only gets here once ci_green passed on the structured checks, so what that item still lists is
+    CodeRabbit's own check or a SKIPPED one. The joined message is never split, because a check
+    name may hold a comma (`test (Linux, Debug)`)."""
+    return [item for item in gate_missing or [] if not item.startswith("not SUCCESS: ")
+            and "coderabbit" not in item.lower() and "thread" not in item.lower()]
 
 
 def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None, now: datetime,
@@ -553,7 +551,7 @@ def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None,
         if not ci_green(pr.get("checks") or {}):
             waiting_ci.append(num)
             continue
-        ready.append((0 if not slot_blockers(pr.get("gate_missing", []), pr.get("checks") or {}) else 1, int(num), num))
+        ready.append((0 if not slot_blockers(pr.get("gate_missing", [])) else 1, int(num), num))
     if unknown:  # never turn an unknown reset into "now": list them, schedule nothing
         return {"slots": [], "waiting_ci": waiting_ci, "flags": flags, "reset": reset, "awaiting": awaiting,
                 "unknown": [num for _, _, num in sorted(ready)], "model": model}
@@ -581,7 +579,7 @@ def model_line(model: dict, local_tz) -> str:
                 f"{CODERABBIT_FIT_MIN_PAIRS} fit one)")
     if model.get("outliers"):
         head += "; set aside (over %d min, not that review's window): " % CODERABBIT_MAX_GAP + ", ".join(
-            f"#{p['refusal_pr']}'s refusal {p['gap']:g} after #{p['review_pr']}" for p in model["outliers"])
+            f"#{p['refusal_pr']}'s refusal {p.get('exact', p['gap']):.2f} after #{p['review_pr']}" for p in model["outliers"])
     last = ", ".join(f"#{r['pr']} {clock(r['at'], local_tz)}" for r in model.get("last_reviews", []))
     return (f"{head}; observed: at most {model.get('rolling60', 0)} review(s) ending in any rolling 60 min; "
             + (f"last reviews {last}" if last else "no review recorded"))

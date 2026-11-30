@@ -157,19 +157,19 @@ class QuotaModelTest(unittest.TestCase):
                          at("16:27:24"), "a trigger the refusal answered does not push the slot")
 
     def test_a_skipped_check_does_not_rank_a_pr_behind(self):
-        checks = {"other": ["CodeRabbit=NEUTRAL", "Steam=SKIPPED"]}
-        self.assertEqual(ci.slot_blockers(["not SUCCESS: CodeRabbit=NEUTRAL, Steam=SKIPPED", "1 unresolved thread(s)"], checks), [])
-        self.assertEqual(ci.slot_blockers(["not SUCCESS: Steam=SKIPPED, x=STALE", "failed: lint"],
-                                          {"other": ["Steam=SKIPPED", "x=STALE"]}),
-                         ["failed: lint", "not SUCCESS: x=STALE"])
-        comma = {"other": ["test (Linux, Debug)=SKIPPED"]}
-        self.assertEqual(ci.slot_blockers(["not SUCCESS: test (Linux, Debug)=SKIPPED"], comma), [],
-                         "a comma in a check name is not two checks")
+        self.assertEqual(ci.slot_blockers(["not SUCCESS: CodeRabbit=NEUTRAL, Steam=SKIPPED", "1 unresolved thread(s)"]), [])
+        self.assertEqual(ci.slot_blockers(["not SUCCESS: test (Linux, Debug)=SKIPPED", "failed: lint"]), ["failed: lint"],
+                         "the joined message is never split: ci_green decided the checks")
         green = {"checks": {"success": ["a"], "pending": [], "failed": [], "other": ["Steam=SKIPPED"]}}
         limited = {"state": "limited", "reset": "2026-11-30T09:00:00+00:00", "updated_at": "2026-11-30T08:40:00Z"}
-        prs = {"10": {**green, "gate_missing": ["failed: lint"]}, "11": {**green, "gate_missing": ["not SUCCESS: Steam=SKIPPED"]}}
-        plan = ci.slot_plan(prs, {"10": limited, "11": limited}, ci.repo_reset({"10": limited}), at("08:50:00"))
-        self.assertEqual([s["pr"] for s in plan["slots"]], ["11", "10"])
+        prs = {"10": {**green, "gate_missing": ["failed: lint"]},
+               "11": {**green, "gate_missing": ["not SUCCESS: test (Linux, Debug)=SKIPPED"],
+                      "checks": {**green["checks"], "other": ["test (Linux, Debug)=SKIPPED"]}},
+               "12": {**green, "gate_missing": ["not SUCCESS: test (Linux, Debug)=STALE"],
+                      "checks": {**green["checks"], "other": ["test (Linux, Debug)=STALE"]}}}
+        plan = ci.slot_plan(prs, {"10": limited, "11": limited, "12": limited}, ci.repo_reset({"10": limited}), at("08:50:00"))
+        self.assertEqual([s["pr"] for s in plan["slots"]], ["11", "10"], "a comma-named SKIPPED check ranks first")
+        self.assertEqual(plan["waiting_ci"], ["12"], "a comma-named STALE check is not green")
 
     def test_malformed_history_records_are_dropped_not_fatal(self):
         bad = {"reviews": [{"pr": "1", "at": ""}, {"pr": "2", "at": "0001-01-01T00:00:00Z"}, {"pr": "3", "at": "soon"}, "x"],
@@ -188,6 +188,7 @@ class QuotaModelTest(unittest.TestCase):
         model = ci.quota_model(history("2026-11-30T10:55:00+00:00", "2026-11-30T11:55:00+00:00", "2026-11-30T13:00:02+00:00"))
         self.assertEqual(([p["refusal_pr"] for p in model["outliers"]], model["gap"]), (["2"], 55),
                          "60 min 2 s is over the cap although it displays as 60.0")
+        self.assertIn("#2's refusal 60.03 after #2", ci.model_line(model, LOCAL), "the set-aside evidence shows why")
 
     def test_thin_history_falls_back_to_45(self):
         history = ci.merge_history({}, {"1893": ["2026-11-30T14:34:07Z"]}, [ci.refusal("1893", state(1893))], at("15:00:00"))
@@ -270,7 +271,21 @@ class GatherHistoryTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fleet, "gh_call", gh):
             fleet.gather_coderabbit_history(Path(tmp), "o/r", {}, True, errors, NOW)
         self.assertEqual(errors, [f"CodeRabbit history: the merged-PR listing hit its {fleet.MERGED_LISTING_LIMIT}-PR limit; "
-                                  "older merged PRs' reviews are missing"])
+                                  "some merged PRs' reviews may be missing"])
+
+    def test_a_malformed_merged_row_is_an_error_not_a_crash(self):
+        rows = ["x", {"number": 7}, {"number": 8, "mergedAt": "soon"}, {"number": 9, "mergedAt": "2026-11-30T15:00:00Z"}]
+        calls = []
+
+        def gh(args):
+            calls.append(args)
+            return rows if args[:2] == ["pr", "list"] else []
+        errors = []
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fleet, "gh_call", gh):
+            fleet.gather_coderabbit_history(Path(tmp), "o/r", {}, True, errors, NOW)
+        self.assertEqual(len(errors), 3, errors)
+        self.assertTrue(all("without a readable number or mergedAt" in e for e in errors))
+        self.assertEqual([c[-1] for c in calls[1:]][-1], "repos/o/r/pulls/9/reviews?per_page=100", "#9 is still read")
 
 
 if __name__ == "__main__":

@@ -872,10 +872,16 @@ def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, deep: bool, erro
             errors.append(f"CodeRabbit history: the merged-PR listing was not a list ({type(listed).__name__}); "
                           "their reviews are missing")
             listed = []
-        elif len(listed) >= MERGED_LISTING_LIMIT:
+        elif len(listed) >= MERGED_LISTING_LIMIT:  # the search is not sorted by merge time: any PR may be the one missing
             errors.append(f"CodeRabbit history: the merged-PR listing hit its {MERGED_LISTING_LIMIT}-PR limit; "
-                          "older merged PRs' reviews are missing")
-        merged = [str(pr["number"]) for pr in listed if (ci.safe_ts(pr.get("mergedAt")) or since) > since]
+                          "some merged PRs' reviews may be missing")
+        for pr in listed:
+            when = ci.safe_ts(pr.get("mergedAt")) if isinstance(pr, dict) else None
+            if not when or not isinstance(pr.get("number"), int):
+                errors.append(f"CodeRabbit history: a merged PR without a readable number or mergedAt ({str(pr)[:80]}); "
+                              "its reviews are missing")
+            elif when > since:
+                merged.append(str(pr["number"]))
     except RuntimeError as err:
         errors.append(f"CodeRabbit history: merged PRs unknown: {err}")
     for num in merged:
