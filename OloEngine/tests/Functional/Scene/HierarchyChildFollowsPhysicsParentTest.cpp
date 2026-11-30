@@ -759,6 +759,38 @@ TEST_F(MirroredRootPhysicsTest, ACarriedBodyUnderAMirroredCarrierKeepsTheSplitRo
         << "the carried body must follow the split of the frame it is drawn in";
 }
 
+TEST_F(MirroredRootPhysicsTest, ACarrierFlippedAtRuntimeRebuildsItsCarriedBodysShape)
+{
+    // Flipping the carrier's Scale.x mirrors the carried frame, and the
+    // carried body's split rotation moves by a half turn. A shape built for
+    // the old scale then sits rotated where it should be mirrored: with an
+    // offset collider the two disagree. Carried bodies skip the root path that
+    // rebuilds a shape on a scale change, so DriveCarriedBodies does it.
+    Entity carrier = GetScene().CreateEntity("Carrier flipped at runtime");
+    carrier.GetComponent<TransformComponent>().Translation = { 0.0f, 20.0f, 60.0f };
+    Entity cargo = GetScene().CreateEntity("Offset cargo");
+    cargo.GetComponent<TransformComponent>().Translation = { 0.0f, 20.0f, 60.0f };
+    const glm::vec3 offset(0.5f, 0.25f, 0.4f);
+    cargo.AddComponent<BoxCollider3DComponent>().m_Offset = offset;
+    Rigidbody3DComponent settings;
+    settings.m_Type = BodyType3D::Kinematic;
+    cargo.AddComponent<Rigidbody3DComponent>(settings);
+    ASSERT_TRUE(GetScene().AttachEntity(cargo, carrier, "", { 1.0f, 0.0f, 0.0f }, glm::quat(1.0f, 0.0f, 0.0f, 0.0f)));
+    const Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(cargo);
+    ASSERT_TRUE(body && body->IsValid());
+    RunFrames(3);
+
+    carrier.GetComponent<TransformComponent>().Scale = { -1.0f, 1.0f, 1.0f };
+    RunFrames(3);
+    EXPECT_TRUE(Math::BitwiseEqual(body->GetShapeScale(), GetScene().ComputeWorldTRS(cargo).Scale))
+        << "the carried body's shape must be rebuilt for the scale it has now";
+    TArray<PrimitiveColliderGizmo> gizmos;
+    body->CollectPrimitiveColliderGizmos(gizmos);
+    ASSERT_EQ(gizmos.Num(), 1);
+    const glm::vec3 drawn(GetScene().GetWorldTransform(cargo) * glm::vec4(offset, 1.0f));
+    EXPECT_NEAR(glm::length(gizmos[0].Center - drawn), 0.0f, 1.0e-4f) << "the collider sits where the mirrored mesh draws it";
+}
+
 TEST_F(MirroredRootPhysicsTest, ARuntimeSpriteFlipOnABox2DRootIsNoHalfTurn)
 {
     // The common 2D idiom: face left by negating Scale.x during play. Nothing
@@ -806,6 +838,33 @@ TEST_F(MirroredRootPhysicsTest, ARuntimeMirrorFlipOnAJoltRootRebuildsTheShape)
     ASSERT_EQ(gizmos.Num(), 1);
     const glm::vec3 drawn(GetScene().GetWorldTransform(root) * glm::vec4(offset, 1.0f));
     EXPECT_NEAR(glm::length(gizmos[0].Center - drawn), 0.0f, 1.0e-4f) << "the collider sits where the mirrored mesh draws it";
+}
+
+TEST_F(MirroredRootPhysicsTest, AScaleRebuildKeepsADynamicBodysAuthoredMass)
+{
+    // Jolt's SetShape recomputes mass from the new shape's density; the
+    // rebuild must put the authored mass back, or editing a dynamic body's
+    // scale (a mirror flip included) silently changes how it collides.
+    Entity root = GetScene().CreateEntity("Rescaled dynamic body");
+    root.GetComponent<TransformComponent>().Translation = { 70.0f, 50.0f, 0.0f };
+    root.AddComponent<BoxCollider3DComponent>();
+    Rigidbody3DComponent settings;
+    settings.m_Type = BodyType3D::Dynamic;
+    settings.m_Mass = 7.0f;
+    root.AddComponent<Rigidbody3DComponent>(settings);
+    Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(root);
+    ASSERT_TRUE(body && body->IsValid());
+    RunFrames(2);
+    ASSERT_NEAR(body->GetMass(), 7.0f, 1.0e-3f);
+
+    for (const glm::vec3 scale : { glm::vec3(2.0f, 2.0f, 2.0f), glm::vec3(-2.0f, 2.0f, 2.0f) })
+    {
+        root.GetComponent<TransformComponent>().Scale = scale;
+        RunFrames(2);
+        ASSERT_TRUE(Math::BitwiseEqual(body->GetShapeScale(), GetScene().ComputeWorldTRS(root).Scale))
+            << "the shape was not rebuilt, so this checks nothing";
+        EXPECT_NEAR(body->GetMass(), 7.0f, 1.0e-3f) << "the rebuild for scale " << scale.x << " lost the authored mass";
+    }
 }
 
 class PlanarColliderPlacementTest : public FunctionalTest

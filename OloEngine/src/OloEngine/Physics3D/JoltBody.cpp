@@ -967,8 +967,29 @@ namespace OloEngine
         const glm::vec3 scale = m_Entity.GetScene()->ComputeWorldTRS(m_Entity).Scale;
         if (JPH::Ref<JPH::Shape> shape = CreateShapeForBody())
         {
+            // SetShape recomputes the mass properties from the new shape's
+            // density, which drops the authored mass CreateBodySettings applied.
+            // Scale the new shape's mass properties to the authored mass, so the
+            // inertia follows the new shape and the mass stays authored.
             SetShape(shape);
             m_ShapeScale = scale;
+            if (IsDynamic() && m_Entity.HasComponent<Rigidbody3DComponent>())
+            {
+                const f32 mass = m_Entity.GetComponent<Rigidbody3DComponent>().m_Mass;
+                if (std::isfinite(mass) && mass > 0.0f)
+                {
+                    if (JPH::BodyLockWrite lock(GetBodyLockInterface(), m_BodyID); lock.Succeeded())
+                    {
+                        JPH::Body& body = lock.GetBody();
+                        if (JPH::MotionProperties* motion = body.GetMotionProperties())
+                        {
+                            JPH::MassProperties massProperties = body.GetShape()->GetMassProperties();
+                            massProperties.ScaleToMass(mass);
+                            motion->SetMassProperties(motion->GetAllowedDOFs(), massProperties);
+                        }
+                    }
+                }
+            }
         }
     }
 

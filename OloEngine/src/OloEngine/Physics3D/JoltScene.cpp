@@ -1866,6 +1866,14 @@ namespace OloEngine
                 ++it;
                 continue;
             }
+            // A carrier's scale edit changes the carried body's scale too, and
+            // a sign flip moves its split rotation by a half turn: the shape is
+            // rebuilt for the new scale first, as ApplyAuthoredBodyState does
+            // for a root (which skips carried bodies). Compared against the
+            // scale the rebuild itself stores, so it runs once per change.
+            if (const glm::vec3 scale = m_Scene->ComputeWorldTRS(static_cast<entt::entity>(*entity)).Scale;
+                Math::IsFinite(scale) && !Math::BitwiseEqual(scale, body->GetShapeScale()))
+                body->RebuildShapeForCurrentScale();
 
             if (carried.m_WarmupDrives > 0u)
             {
