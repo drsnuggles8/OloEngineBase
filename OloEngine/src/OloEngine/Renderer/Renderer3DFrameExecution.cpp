@@ -29,8 +29,8 @@ namespace OloEngine
         // scale 1.0, which the copy treats as no clamp.
         void ClampOcclusionHZBToRenderedCorner(HZBGenerator& hzb, u32 width, u32 height, glm::vec2 bounds)
         {
-            hzb.SetSourceExtent(static_cast<u32>(std::lround(static_cast<f32>(width) * bounds.x)),
-                                static_cast<u32>(std::lround(static_cast<f32>(height) * bounds.y)));
+            const glm::uvec2 extent = HZBGenerator::RenderedSourceExtent(width, height, bounds);
+            hzb.SetSourceExtent(extent.x, extent.y);
         }
     } // namespace
 

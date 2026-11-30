@@ -89,7 +89,6 @@ TEST(VirtualClusterCullParity, GpuSelectionMatchesCpuReferenceAtEveryThreshold)
 
     // Camera: unit sphere fully in view from 4 units away
     constexpr f32 kZNear = 0.1f;
-    constexpr f32 kViewportHeight = 1080.0f;
     glm::vec3 const cameraPosition{ 0.0f, 0.5f, 4.0f };
     CameraBlock camera;
     camera.Projection = glm::perspective(glm::radians(60.0f), 16.0f / 9.0f, kZNear, 100.0f);
@@ -170,119 +169,123 @@ TEST(VirtualClusterCullParity, GpuSelectionMatchesCpuReferenceAtEveryThreshold)
     std::map<std::pair<std::string, f32>, sizet> selectedCounts;
 
     const f32 thresholds[] = { 0.5f, 2.0f, 8.0f, 32.0f };
-    for (const FlagCase& flagCase : flagCases)
-        for (f32 const thresholdPixels : thresholds)
-        {
-            // Identity transform => world space == mesh space, uniform scale
-            VirtualInstanceGpuRecord instance;
-            instance.ClusterBase = 0;
-            instance.ClusterCount = clusterCount;
-            instance.GroupBase = 0;
-            instance.EntityID = 42;
-            instance.MaxScale = 1.0f;
-            instance.ErrorThresholdPixels = thresholdPixels;
-            instance.CommandBase = 0;
-            instance.Flags = flagCase.Flags;
-            instanceBuffer->SetData(&instance, sizeof(instance), 0);
-
-            VirtualDrawArgs const zeroArgs{};
-            argsBuffer->SetData(&zeroArgs, sizeof(zeroArgs), 0);
-
-            clusterBuffer->Bind();
-            groupBuffer->Bind();
-            instanceBuffer->Bind();
-            commandBuffer->Bind();
-            argsBuffer->Bind();
-            visibleBuffer->Bind();
-            groupStatesBuffer->Bind();
-            swListBuffer->Bind();
-            cameraUBO->Bind();
-
-            cullShader->Bind();
-            // The cull's parameters moved into the VirtualClusterCullParams
-            // std140 block at UBO_VIRTUAL_CLUSTER_CULL (issue #691 —
-            // GLSL-for-Vulkan forbids default-block uniforms). The block is
-            // value-initialised, so every control this parity case does not set
-            // (ortho mode, occlusion, the two-phase and debug flags) is a
-            // deterministic 0 — which is exactly the single-phase, no-occlusion
-            // configuration it means to test.
-            UBOStructures::VirtualClusterCullUBO cullParams{};
-            cullParams.InstanceIndex = 0;
-            cullParams.ViewportHeight = kViewportHeight;
-            cullParams.SwRasterThresholdPixels = 0.0f;
-            cullParamsUBO->SetData(&cullParams, sizeof(cullParams));
-            cullParamsUBO->Bind();
-            RenderCommand::DispatchCompute((clusterCount + 63u) / 64u, 1, 1);
-            RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage);
-
-            // CPU prediction: DAG cut (production reference) + frustum + cone
-            f32 const projectionScale = camera.Projection[1][1];
-            std::vector<u32> expected;
-            for (u32 c = 0; c < clusterCount; ++c)
+    // The native 1080 and an odd height, the rendered height under a dynamic
+    // render scale (#1822): the cull sizes its projected error by the height
+    // it is given, so its cut must match the CPU reference at either.
+    for (f32 const kViewportHeight : { 1080.0f, 713.0f })
+        for (const FlagCase& flagCase : flagCases)
+            for (f32 const thresholdPixels : thresholds)
             {
-                // The CPU reference works in threshold units of [0..1] screen
-                // height; the GPU works in pixels — divide to match.
-                if (!vm.IsClusterSelectedProjected(c, cameraPosition, kZNear, projectionScale,
-                                                   thresholdPixels / kViewportHeight))
+                // Identity transform => world space == mesh space, uniform scale
+                VirtualInstanceGpuRecord instance;
+                instance.ClusterBase = 0;
+                instance.ClusterCount = clusterCount;
+                instance.GroupBase = 0;
+                instance.EntityID = 42;
+                instance.MaxScale = 1.0f;
+                instance.ErrorThresholdPixels = thresholdPixels;
+                instance.CommandBase = 0;
+                instance.Flags = flagCase.Flags;
+                instanceBuffer->SetData(&instance, sizeof(instance), 0);
+
+                VirtualDrawArgs const zeroArgs{};
+                argsBuffer->SetData(&zeroArgs, sizeof(zeroArgs), 0);
+
+                clusterBuffer->Bind();
+                groupBuffer->Bind();
+                instanceBuffer->Bind();
+                commandBuffer->Bind();
+                argsBuffer->Bind();
+                visibleBuffer->Bind();
+                groupStatesBuffer->Bind();
+                swListBuffer->Bind();
+                cameraUBO->Bind();
+
+                cullShader->Bind();
+                // The cull's parameters moved into the VirtualClusterCullParams
+                // std140 block at UBO_VIRTUAL_CLUSTER_CULL (issue #691 —
+                // GLSL-for-Vulkan forbids default-block uniforms). The block is
+                // value-initialised, so every control this parity case does not set
+                // (ortho mode, occlusion, the two-phase and debug flags) is a
+                // deterministic 0 — which is exactly the single-phase, no-occlusion
+                // configuration it means to test.
+                UBOStructures::VirtualClusterCullUBO cullParams{};
+                cullParams.InstanceIndex = 0;
+                cullParams.ViewportHeight = kViewportHeight;
+                cullParams.SwRasterThresholdPixels = 0.0f;
+                cullParamsUBO->SetData(&cullParams, sizeof(cullParams));
+                cullParamsUBO->Bind();
+                RenderCommand::DispatchCompute((clusterCount + 63u) / 64u, 1, 1);
+                RenderCommand::MemoryBarrier(MemoryBarrierFlags::ShaderStorage);
+
+                // CPU prediction: DAG cut (production reference) + frustum + cone
+                f32 const projectionScale = camera.Projection[1][1];
+                std::vector<u32> expected;
+                for (u32 c = 0; c < clusterCount; ++c)
                 {
-                    continue;
+                    // The CPU reference works in threshold units of [0..1] screen
+                    // height; the GPU works in pixels — divide to match.
+                    if (!vm.IsClusterSelectedProjected(c, cameraPosition, kZNear, projectionScale,
+                                                       thresholdPixels / kViewportHeight))
+                    {
+                        continue;
+                    }
+                    const VirtualCluster& cluster = vm.Clusters[c];
+                    if (!frustum.IsSphereVisible(cluster.BoundsCenter, cluster.BoundsRadius))
+                    {
+                        continue;
+                    }
+                    // The cone test is SKIPPED for a two-sided instance: a two-sided material is
+                    // visible from behind, so "every triangle faces away" is not a reason to drop it.
+                    if (flagCase.ConeCullActive && ConeRejects(cluster, cameraPosition))
+                    {
+                        continue;
+                    }
+                    expected.push_back(c);
                 }
-                const VirtualCluster& cluster = vm.Clusters[c];
-                if (!frustum.IsSphereVisible(cluster.BoundsCenter, cluster.BoundsRadius))
+                selectedCounts[{ std::string(flagCase.Name), thresholdPixels }] = expected.size();
+
+                VirtualDrawArgs args{};
+                argsBuffer->GetData(&args, sizeof(args), 0);
+                ASSERT_EQ(args.TestedCount, clusterCount) << "threshold " << thresholdPixels;
+
+                std::vector<VirtualVisibleCluster> visible(args.DrawCount);
+                if (args.DrawCount > 0)
                 {
-                    continue;
+                    visibleBuffer->GetData(visible.data(), args.DrawCount * static_cast<u32>(sizeof(VirtualVisibleCluster)), 0);
                 }
-                // The cone test is SKIPPED for a two-sided instance: a two-sided material is
-                // visible from behind, so "every triangle faces away" is not a reason to drop it.
-                if (flagCase.ConeCullActive && ConeRejects(cluster, cameraPosition))
+
+                std::vector<u32> actual;
+                actual.reserve(visible.size());
+                for (const VirtualVisibleCluster& record : visible)
                 {
-                    continue;
+                    EXPECT_EQ(record.InstanceIndex, 0u);
+                    actual.push_back(record.ClusterIndex);
                 }
-                expected.push_back(c);
+                std::ranges::sort(actual);
+                std::ranges::sort(expected);
+                EXPECT_EQ(actual, expected) << "GPU cull selection diverged from the CPU reference for a " << flagCase.Name
+                                            << " instance at threshold " << thresholdPixels << "px (expected "
+                                            << expected.size() << " clusters, got " << actual.size()
+                                            << "). For a TWO-SIDED instance the normal-cone backface rejection must be "
+                                               "SKIPPED — kFlagTwoSided (bit 2) has to reach the cull shader and be honoured "
+                                               "there, or two-sided foliage loses every cluster whose triangles all face away.";
+
+                ASSERT_FALSE(expected.empty()) << "test setup must keep the mesh visible at threshold " << thresholdPixels;
+
+                // Command records must route each survivor's geometry window
+                std::vector<GpuDrawCommand> commands(args.DrawCount);
+                commandBuffer->GetData(commands.data(), args.DrawCount * static_cast<u32>(sizeof(GpuDrawCommand)), 0);
+                for (u32 slot = 0; slot < args.DrawCount; ++slot)
+                {
+                    const VirtualClusterGpuRecord& record = packed.Clusters[visible[slot].ClusterIndex];
+                    EXPECT_EQ(commands[slot].Count, record.IndexCount);
+                    EXPECT_EQ(commands[slot].InstanceCount, 1u);
+                    EXPECT_EQ(commands[slot].FirstIndex, record.IndexBase);
+                    EXPECT_EQ(commands[slot].BaseVertex, record.VertexBase);
+                    EXPECT_EQ(commands[slot].BaseInstance, slot);
+                }
             }
-            selectedCounts[{ std::string(flagCase.Name), thresholdPixels }] = expected.size();
-
-            VirtualDrawArgs args{};
-            argsBuffer->GetData(&args, sizeof(args), 0);
-            ASSERT_EQ(args.TestedCount, clusterCount) << "threshold " << thresholdPixels;
-
-            std::vector<VirtualVisibleCluster> visible(args.DrawCount);
-            if (args.DrawCount > 0)
-            {
-                visibleBuffer->GetData(visible.data(), args.DrawCount * static_cast<u32>(sizeof(VirtualVisibleCluster)), 0);
-            }
-
-            std::vector<u32> actual;
-            actual.reserve(visible.size());
-            for (const VirtualVisibleCluster& record : visible)
-            {
-                EXPECT_EQ(record.InstanceIndex, 0u);
-                actual.push_back(record.ClusterIndex);
-            }
-            std::ranges::sort(actual);
-            std::ranges::sort(expected);
-            EXPECT_EQ(actual, expected) << "GPU cull selection diverged from the CPU reference for a " << flagCase.Name
-                                        << " instance at threshold " << thresholdPixels << "px (expected "
-                                        << expected.size() << " clusters, got " << actual.size()
-                                        << "). For a TWO-SIDED instance the normal-cone backface rejection must be "
-                                           "SKIPPED — kFlagTwoSided (bit 2) has to reach the cull shader and be honoured "
-                                           "there, or two-sided foliage loses every cluster whose triangles all face away.";
-
-            ASSERT_FALSE(expected.empty()) << "test setup must keep the mesh visible at threshold " << thresholdPixels;
-
-            // Command records must route each survivor's geometry window
-            std::vector<GpuDrawCommand> commands(args.DrawCount);
-            commandBuffer->GetData(commands.data(), args.DrawCount * static_cast<u32>(sizeof(GpuDrawCommand)), 0);
-            for (u32 slot = 0; slot < args.DrawCount; ++slot)
-            {
-                const VirtualClusterGpuRecord& record = packed.Clusters[visible[slot].ClusterIndex];
-                EXPECT_EQ(commands[slot].Count, record.IndexCount);
-                EXPECT_EQ(commands[slot].InstanceCount, 1u);
-                EXPECT_EQ(commands[slot].FirstIndex, record.IndexBase);
-                EXPECT_EQ(commands[slot].BaseVertex, record.VertexBase);
-                EXPECT_EQ(commands[slot].BaseInstance, slot);
-            }
-        }
 
     // NON-VACUITY of the two-sided half: the cone cull must actually REJECT clusters somewhere
     // in this sweep, or "two-sided selects the same set" would be trivially true and the flag

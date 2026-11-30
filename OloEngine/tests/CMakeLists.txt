@@ -667,6 +667,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/Renderer2DCameraRelativeVisualEvidenceTest.cpp
 		Rendering/PropertyTests/PlanarReflectionVisualEvidenceTest.cpp
 		Rendering/PropertyTests/HZBGeneratorResizeTest.cpp
+		Rendering/HZBSourceExtentTest.cpp
 		Rendering/PropertyTests/GPUOcclusionCullGPUTest.cpp
 		Rendering/PropertyTests/ShaderDebugDrawGpuPushTest.cpp
 		Rendering/PropertyTests/ShaderDebugDrawVisualTest.cpp

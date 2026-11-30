@@ -9,6 +9,10 @@
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
 
+#include <glm/vec2.hpp>
+
+#include <cmath>
+
 namespace OloEngine
 {
     // @brief Generates a Hierarchical Z-Buffer (HZB) depth pyramid via compute.
@@ -79,6 +83,18 @@ namespace OloEngine
         {
             m_SourceExtentWidth = width;
             m_SourceExtentHeight = height;
+        }
+
+        // The rendered corner of a storage-sized source, from the render scale's
+        // bounds (render / storage per axis, RenderGraph::GetRenderScaleBounds).
+        // Rounding storage * bounds gives back the integer extent the graph
+        // floored the scale to (RenderGraph::GetRenderWidth/Height), for every
+        // storage size and scale (HZBSourceExtent.*), so the pyramid's corner
+        // is the G-Buffer's active viewport to the texel (#1822).
+        [[nodiscard]] static glm::uvec2 RenderedSourceExtent(u32 storageWidth, u32 storageHeight, glm::vec2 bounds)
+        {
+            return { static_cast<u32>(std::lround(static_cast<f32>(storageWidth) * bounds.x)),
+                     static_cast<u32>(std::lround(static_cast<f32>(storageHeight) * bounds.y)) };
         }
 
         // Bind a transient/external HZB texture for the current frame.
