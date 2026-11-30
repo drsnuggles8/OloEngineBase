@@ -15,32 +15,51 @@ Subcommands:
                                      last view, said in `errors`; without it, status fails.
                                      --no-save writes neither ledger.json nor snapshot.json and
                                      takes no ledger lock: a promotion due now is shown, not made
-  gpu claim <slug> --kind timing|correctness --minutes N
+  gpu claim <slug> --kind timing|correctness --minutes MAX [--estimate N] [--pid P]
+            [--not-before HH:MM] [--shareable]
                                      take the GPU box, or join its queue. Exit 0 granted,
                                      3 queued, 4 refused (a timing claim outside 23:00-08:00)
   gpu release <slug>                 give the box up (or leave the queue); the next eligible
                                      queued claim becomes the holder. Exit 1 when <slug> has no
                                      claim: nothing was released
+  gpu ack <slug>                     the promoted holder has seen it (any gpu command from its
+                                     worktree does this too)
+  gpu window --open-until HH:MM --reason TEXT | --close
+                                     the owner's one-night override of the timing window
   gpu status | gpu queue             who holds the box, and who waits
   launch <slug> [--dry-run]          start a background worker session in a standby worktree
          [--ignore-hold]
+  resume <slug> | --held-for KIND    resume a worker by its FULL session id (stopping a running
+         [--prompt TEXT] [--dry-run] copy first); exit 5 when it came back under a new id
+  pause <slug> | --all --reason R    hold and stop background workers (the usage limit)
+        [--kind usage] [--handoff-file F]
+  note <slug> --text T               record a message just sent, so status shows follow-through
   hold <slug> --after-pr N [N ...]   record a start condition: launch only once these PRs merged
        [--note TEXT]                 (--note alone records a hold only a person can clear)
   release <slug>                     drop a hold
+  overview [--json]                  one table: issues, model, session, PR, CI, threads, phase
+  backlog                            issue_scores.py rank minus every issue in flight
+  ci [show|history|rerun-infra [--apply]|nightly [--file]]
+                                     CI per PR, failures across PRs, red master and nightlies
+  coderabbit [--json]                the review reset and one review slot per waiting green PR
   goal                               print the kickoff /goal (single source: start-work SKILL.md)
 
 State lives in <git-common-dir>/olo-fleet/, beside the build-lock files: never committed,
 shared by every worktree of the repository.
-  ledger.json    holds, launches and the GPU claim (written by hold / release / launch / gpu,
-                 under ledger.lock so two worktrees claiming at once do not lose a write)
+  ledger.json    holds, launches, the GPU claim, messages and CI re-runs (written by hold /
+                 release / launch / resume / pause / note / gpu / a saving status, under
+                 ledger.lock so two worktrees writing at once do not lose a write). Every key a
+                 newer fleet.py added is optional: an older ledger loads unchanged
   snapshot.json  the previous status, so the next one reports only what changed
   view.json      the last gathered status, for `status --max-age`; never diffed against
   view.lock      held by the one caller refreshing view.json
+  ci_history.json, ci_logs.json   job-duration medians (daily) and parsed failed-job logs (once each)
 
-Read-only except for those two files, `launch` (starts a session, and may write the
-worktree's git-ignored .claude/settings.local.json, see ensure_mcp_approval) and nothing
-else: it never merges, closes, pushes or deletes. Run `git fetch --prune origin` first, as
-for worktree_status.py.
+Outward actions are explicit subcommands: `launch`, `resume` and `pause` start or stop sessions
+(launch may write the worktree's git-ignored .claude/settings.local.json, see
+ensure_mcp_approval), `ci rerun-infra --apply` re-runs a run and `ci nightly --file` files an
+issue. Everything else only reads. It never merges, closes, pushes or deletes. Run
+`git fetch --prune origin` first, as for worktree_status.py.
 """
 
 from __future__ import annotations

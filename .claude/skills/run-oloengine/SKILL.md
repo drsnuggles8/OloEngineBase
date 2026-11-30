@@ -123,6 +123,21 @@ Behaviour worth knowing:
   the older waiter. Everything fails **open** — an unreadable queue falls back to racing.
 - Serialising builds also reduces the per-user `mspdbsrv` contention that stalls `/Zi` compilation
   across every worktree.
+- **A timing GPU claim holds other worktrees' builds off.** While the fleet ledger
+  (`fleet.py gpu claim --kind timing`, [task-loop.md §2c](../../../docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it))
+  says another worktree holds the box for a timing run, the lock prints `waiting — a timing GPU
+  claim by <slug> holds the box until ~HH:MM`, steps out of the queue (so the holder's own build
+  can run) and rejoins at its original place when the claim ends. The wait does not count against
+  `-TimeoutMinutes`. The holder's own builds, correctness claims and a claim more than 30 min past
+  its max do not gate; an unreadable ledger warns and builds. `-IgnoreGpuClaim` only on the owner's
+  word. Compiles count as contention for a timing run: a link spoils its frame times (#1890).
+- **One engine-sized link at a time.** `link-semaphore.ps1` (the CMake linker launcher) gives
+  OloEditor, OloRuntime, OloServer and OloEngine-Tests links a single extra permit, so a
+  `--target OloEditor OloEngine-Tests` build links them one after the other: on 2026-11-30 the two
+  ran together (16.5 + 11.8 GiB) and the memory reaper killed other worktrees' builds three times.
+  Building one big target per lock call is still the cheaper habit.
+- Tests run the lock against a temporary directory: `-LockDir <dir>` (slots, queue, metrics) and
+  `-LedgerPath <file>`; `scripts/test_build_lock.py` shows how.
 
 Other notes:
 
