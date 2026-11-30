@@ -110,7 +110,8 @@ evaluates only the simulation's guides.
 
 ## Building a rest stream without a frame paying for it (#1839)
 
-14. **A coat already on screen never walks its next rest stream in a frame.** When its tier,
+14. **A coat already on screen does not walk its next rest stream in a frame** (only a stopped
+    or failed worker queue, or a stream larger than the whole staging budget, builds it inline). When its tier,
     strand budget or coat asks for a stream that is not built, `ResolveRestPreparation` sends the
     walk to a task worker (`PrepareGroomGeometry`, the residency queue's payload, which also builds
     the caster's order and pose) and rewrites the request to the tier the coat last drew, LOD reason

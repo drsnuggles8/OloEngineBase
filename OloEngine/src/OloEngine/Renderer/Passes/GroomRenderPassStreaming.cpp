@@ -721,15 +721,23 @@ namespace OloEngine
                 // the immutable asset, binding and influence table, and nothing of
                 // the entity, the scene or this pass. A coat destroyed meanwhile
                 // stops asking, and the preparation is dropped (PruneRestPreparations).
+                const FRepresentationDescriptor descriptor = DescribeGroomGeometry(request);
                 const ERepresentationRequestResult queued =
-                    m_StreamingLoads.Request(load, DescribeGroomGeometry(request),
+                    m_StreamingLoads.Request(load, descriptor,
                                              [groom, binding, level, build, coat, influence, withPoseSegments]()
                                              {
                                                  return PrepareGroomGeometry(groom, binding, level, build, coat,
                                                                              influence, withPoseSegments)
                                                      .As<FRepresentationPayload>();
                                              });
-                if (queued == ERepresentationRequestResult::StagingBudget)
+                // A stream larger than the whole staging budget never fits,
+                // however long it waits: built inline below, as a stopped queue's.
+                const u64 needs = descriptor.CpuBytes.GetBytes().value_or(0u);
+                const u64 queueBudget = m_StreamingLoads.GetStats().MaxStagingBytes;
+                const u64 hostBudget = RepresentationStreaming::Get().GetStats().MaxStagingCpuBytes;
+                const bool neverFits =
+                    (queueBudget != 0u && needs > queueBudget) || (hostBudget != 0u && needs > hostBudget);
+                if (queued == ERepresentationRequestResult::StagingBudget && !neverFits)
                 {
                     // The staging a host set is full: the coat keeps the tier it
                     // drew and asks again next frame, as residency streaming's
@@ -747,9 +755,10 @@ namespace OloEngine
                 if (queued != ERepresentationRequestResult::Queued &&
                     queued != ERepresentationRequestResult::AlreadyPending)
                 {
-                    // The queue cannot take work (stopped, or failed): built
-                    // inline as before, and said once -- kept on its last tier,
-                    // the coat would never change tier again.
+                    // The queue cannot take it (stopped, failed, or a stream
+                    // larger than its whole staging budget): built inline as
+                    // before, and said once -- kept on its last tier, the coat
+                    // would never change tier again.
                     if (!m_ReportedRestPreparationRefusal)
                     {
                         m_ReportedRestPreparationRefusal = true;
