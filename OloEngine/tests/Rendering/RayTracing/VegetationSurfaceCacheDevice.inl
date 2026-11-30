@@ -282,6 +282,100 @@ TEST_F(RayTracingDevice, AReflectionOnlyGroupOverTheFrameBudgetKeepsItsSnapshot)
     cache.Shutdown();
 }
 
+// #1870: a snapshot is judged by the fastest bound since it was taken, and a
+// frame whose spike was REFUSED still counts. A proxy caster is taken at a slow
+// bound; the next frame an actor passes (a fast bound), its refresh does not
+// fit and it is too old to hold at that bound, so it is refused; a frame later
+// the bound is slow again and the bucket has not moved. Judged by the stored
+// bound alone, that frame would reuse the pre-spike pose past the declared
+// error. (CodeRabbit on #1883: the running maximum was stored only on frames
+// the group was reused, held or refreshed.)
+TEST_F(RayTracingDevice, ARefusedSpikeStillJudgesTheSnapshotsReuse)
+{
+    ScopedVulkanRenderCommandSelection selection;
+    const std::array<Vertex, 4> vertices{
+        Vertex({ -0.5f, 0, 0 }, { 0, 1, 0 }, { 0, 0 }), Vertex({ 0.5f, 0, 0 }, { 0, 1, 0 }, { 1, 0 }),
+        Vertex({ 0.5f, 1, 0 }, { 0, 1, 0 }, { 1, 1 }), Vertex({ -0.5f, 1, 0 }, { 0, 1, 0 }, { 0, 1 })
+    };
+    RT::VegetationSurfaceInput plant;
+    plant.Owner = 41u;
+    plant.FirstPlantId = 17u;
+    plant.Rest = VertexBuffer::Create(vertices.data(), sizeof(vertices));
+    plant.VertexCount = 4u;
+    plant.Rows.Add({ glm::vec4(0, 0, 0, 1), glm::vec4(0, 1, 1, FoliageWindPhase(17u)), glm::vec4(1) });
+    plant.Parts.Add({ 0u, { 0u, 1u, 2u, 2u, 3u, 0u }, {} });
+    plant.DetailedDistance = 1.0f;
+    plant.DistanceToView = 2.0f; // a proxy
+    plant.HistoryContinuous = true;
+    plant.CastShadows = true;
+
+    constexpr f32 slow = 0.5f;
+    constexpr f32 fast = 8.0f;
+    const f32 errorScale = RT::VegetationPolicy::FarErrorScale(plant.DistanceToView, RT::VegetationDiagnostics::GetFarErrorReference());
+    const f32 slowLimit = RT::VegetationPolicy::ProxyAgeLimit(slow, errorScale);
+    const f32 fastLimit = RT::VegetationPolicy::ProxyAgeLimit(fast, errorScale);
+    ASSERT_LT(fastLimit, slowLimit);
+    // Inside one bucket of the slow period (no schedule step: the deadline).
+    const f64 phase = static_cast<f64>(FoliageWindPhase(17u)) / 6.2831853;
+    const f32 taken = static_cast<f32>((100.05 - phase) * static_cast<f64>(slowLimit));
+    const f32 spike = taken + 0.5f * (fastLimit + slowLimit) * 0.9f; // past the fast limit, inside the slow one
+    const f32 later = taken + 0.8f * slowLimit;
+    ASSERT_GE(spike - taken, fastLimit);
+    ASSERT_LT(later - taken, slowLimit);
+
+    // A new caster that takes the frame's whole triangle budget.
+    constexpr u32 hogPlants = 64u;
+    RT::VegetationSurfaceInput hog = plant;
+    hog.Owner = 42u;
+    hog.FirstPlantId = 18u;
+    hog.DistanceToView = 0.5f;
+    hog.Rows.Reset();
+    for (u32 p = 0u; p < hogPlants; ++p)
+        hog.Rows.Add({ glm::vec4(static_cast<f32>(p), 0, 0, 1), glm::vec4(0, 1, 1, 0), glm::vec4(1) });
+    hog.Parts.Reset();
+    RT::VegetationSurfacePart hogPart;
+    for (u32 triangle = 0u; triangle < RT::VegetationPolicy::TrianglesPerFrame / hogPlants; ++triangle)
+        for (const u32 corner : { 0u, 1u, 2u })
+            hogPart.Indices.Add(corner);
+    hog.Parts.Add(std::move(hogPart));
+
+    GPUScene scene;
+    RT::VegetationSurfaceCache cache;
+    cache.SetEnabled(true);
+    const auto extract = [&](std::initializer_list<const RT::VegetationSurfaceInput*> inputs)
+    {
+        cache.BeginFrame();
+        scene.BeginExtraction(41u, glm::vec3(0));
+        for (const RT::VegetationSurfaceInput* input : inputs)
+            cache.Queue(*input);
+        cache.FinishExtraction(scene);
+        static_cast<void>(scene.EndExtraction());
+    };
+
+    plant.Wind.Time = taken;
+    plant.VelocityBound = slow;
+    extract({ &plant });
+    ASSERT_EQ(cache.GetStats().ProxyGroups, 1u);
+    RecordAndSubmit([&]
+                    { EXPECT_GT(cache.Dispatch(), 0u); });
+
+    plant.Wind.Time = spike;
+    plant.VelocityBound = fast;
+    hog.Wind.Time = spike;
+    extract({ &plant, &hog });
+    ASSERT_EQ(cache.GetStats().Refused, 1u) << "precondition: the spike frame's refresh is refused, not held";
+    RecordAndSubmit([&]
+                    { cache.Dispatch(); });
+
+    plant.Wind.Time = later;
+    plant.VelocityBound = slow;
+    extract({ &plant });
+    EXPECT_EQ(cache.GetStats().SnapshotsReused, 0u)
+        << "the pre-spike snapshot was reused: the refused frame's bound was forgotten";
+    EXPECT_EQ(cache.GetStats().RefreshDue, 1u);
+    cache.Shutdown();
+}
+
 // #1533: the backend caps vegetation acceleration structures at
 // VegetationPolicy::AccelerationStructureBytes by dropping any build past it,
 // every frame. So the producer budgets the device's own size for each group:

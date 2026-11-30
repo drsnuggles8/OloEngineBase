@@ -28,8 +28,9 @@ namespace OloEngine
     // go to ForwardOverlayRenderPass (Renderer3DMeshSubmission.cpp).
     //
     // Foliage: on Forward and Forward+ FoliageRenderPass draws it after this
-    // pass, and with forward screen-space AO its depth-normal share runs before
-    // this pass in FoliagePrepassPass (#1474). On Deferred this pass draws it
+    // pass, and its depth-normal share runs before this pass in
+    // FoliagePrepassPass (#1474; with or without forward AO since #1840, so
+    // the colour draws shade each pixel about once). On Deferred this pass draws it
     // into the G-Buffer (SelectFoliageRenderStream in
     // Renderer3DSpecializedDraws.cpp). Decals: DecalRenderPass draws them after
     // this pass, except that on Deferred DeferredOpaqueDecalPass writes the

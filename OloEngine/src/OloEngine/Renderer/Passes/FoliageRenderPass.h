@@ -32,14 +32,18 @@ namespace OloEngine
         }
         void Execute(RGCommandContext& context) override;
 
-        // THE FOLIAGE SHARE OF THE FORWARD PREPASS (issue #1474), run by
-        // FoliagePrepassPass. With a forward screen-space AO buffer this frame,
-        // the foliage bucket is replayed depth + view normal
-        // (Foliage_*_DepthNormal.glsl) after the scene and GPU-driven prepasses
-        // and before the AO passes, and the AO depth copy is made again, so
-        // the AO buffer holds the leaves' own occlusion
-        // and Execute()'s colour draws can apply it to their ambient term.
-        // Without one this declares nothing and does nothing.
+        // THE FOLIAGE SHARE OF THE FORWARD PREPASS (issues #1474, #1840), run
+        // by FoliagePrepassPass on every Forward / Forward+ frame that draws
+        // foliage. The foliage bucket is replayed depth + view normal
+        // (the instanced program as its own prepass, the impostor's twin) after the scene and GPU-driven
+        // prepasses, so Execute()'s colour draws test LEqual without writing
+        // depth and shade each pixel about once. With a forward screen-space
+        // AO buffer this frame it also runs before the AO passes and makes the
+        // AO depth copy again, so the AO buffer holds the leaves' own
+        // occlusion. Without AO it was skipped before #1840, and the colour
+        // draws wrote depth from a discarding program: every blade behind the
+        // front one was shaded, 3-6x Vulkan's FoliagePass on the GL host,
+        // which ran without AO.
         void SetupForwardPrepass(RGBuilder& builder, FrameBlackboard& board);
         void ExecuteForwardPrepass(RGCommandContext& context, const Ref<Framebuffer>& sceneTarget);
 
@@ -64,6 +68,8 @@ namespace OloEngine
         // The prepass half's AO depth copy (#1474); SceneDepth and SceneNormals
         // are views of the scene target and need none (#1332).
         RGTextureHandle m_PrepassForwardAODepth;
+        // Whether SetupForwardPrepass declared the prepass this frame.
+        bool m_PrepassDeclared = false;
         // Whether this frame's forward prepass put every foliage draw's depth
         // in the scene target. Then the colour draws test against it without
         // writing, as ScenePass's do after its own prepass (see Execute).

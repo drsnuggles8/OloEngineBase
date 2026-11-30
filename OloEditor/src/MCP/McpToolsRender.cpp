@@ -10291,7 +10291,7 @@ namespace OloEngine::MCP
                                             .Prop("historyReset", Schema::Bool().Desc("The traced vegetation changed (plants in or out, a tier or time-resolution switch, lost wind history); the RT shadow and ReSTIR histories are reset. A regroup at the same tier is not a change (#1354)."))
                                             .Prop("groupsCreated", Schema::Int().Min(0).Desc("Groups first seen this frame: with groupsRetired, the churn a camera move causes by re-slicing plants, which is not a representation change by itself (#1354)."))
                                             .Prop("groupsRetired", Schema::Int().Min(0))
-                                            .Prop("refreshReasons", Schema::Object().Desc("Why each refreshed or refused group needed a refresh this frame: new (first sight or new content), reset, invalid (an unrecorded dispatch), due (its deadline)."))
+                                            .Prop("refreshReasons", Schema::Object().Desc("Why each refreshed or refused group needed a refresh this frame: new (first sight or new content), reset (split as resetParameters, resetProxyChange, resetHistory: wind or scene-clock continuity broke), invalid (an unrecorded dispatch), due (its deadline)."))
                                             .Prop("shadowReady", Schema::Bool())
                                             .Prop("tlasWithheld", Schema::Bool().Desc("A TLAS exists and vegetation readiness withholds it from reflections, ReSTIR GI and the path tracer: the explicit technique fallback (#1354)."))
                                             .Prop("shadowTlasWithheld", Schema::Bool().Desc("The same for ray-traced shadows and ReSTIR DI."))

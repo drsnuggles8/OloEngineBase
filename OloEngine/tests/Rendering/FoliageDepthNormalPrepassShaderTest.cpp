@@ -1,12 +1,18 @@
 // =============================================================================
 // FoliageDepthNormalPrepassShaderTest.cpp
 //
-// Issue #1474 put forward foliage in the forward depth-normal prepass through
-// two twin programs, Foliage_Instance_DepthNormal.glsl and
-// Foliage_Impostor_DepthNormal.glsl. FoliageRenderPass then draws the same
-// leaves with the colour programs at GL_LEQUAL, so each twin must carve exactly
-// its colour program's depth, or the colour pass loses edge fragments to depth
-// it did not write. That rests on four structural facts, pinned here:
+// Issue #1474 put forward foliage in the forward depth-normal prepass.
+// FoliageRenderPass then draws the same leaves with the colour programs at
+// GL_LEQUAL, so the prepass must carve exactly the colour draw's depth, or the
+// colour pass leaves pixels unshaded under depth it did not write.
+//
+// The INSTANCED program is its own prepass (#1840): a separate twin on
+// NVIDIA's GL text route compiled the shared invariant vertex stage a last bit
+// apart (gl-shader-route.md rule 6). Pinned below: it writes the view normal
+// and returns, on the prepass flag, only after all of its discards.
+//
+// The IMPOSTOR keeps its twin, Foliage_Impostor_DepthNormal.glsl, which rests
+// on four structural facts, pinned here:
 //
 //   * each twin's vertex stage is its colour program's shared include, with the
 //     same instance-forwarding define, and that include declares
@@ -104,7 +110,6 @@ namespace OloEngine::Tests
         };
 
         constexpr Twin kTwins[] = {
-            { "Foliage_Instance_DepthNormal.glsl", "Foliage_Instance.glsl", "FoliageInstanceVertexStage.glsl" },
             { "Foliage_Impostor_DepthNormal.glsl", "Foliage_Impostor.glsl", "FoliageImpostorVertexStage.glsl" },
         };
     } // namespace
@@ -159,16 +164,50 @@ namespace OloEngine::Tests
             EXPECT_TRUE(MentionsOutsideComments(stages.Fragment, "include/FoliageImpostorSampling.glsl")) << impostor;
             EXPECT_EQ(CountOutsideComments(stages.Fragment, "SampleImpostorCard()"), 1) << impostor;
         }
+    }
 
-        // The instance pair's three discards are the same three conditions.
-        const Stages prepass = Load("Foliage_Instance_DepthNormal.glsl");
+    // The instanced program as its own prepass (#1840): the prepass draw keeps
+    // exactly the fragments the colour draw keeps, because it returns only
+    // after every discard, and it stores the view normal the AO passes read.
+    TEST(FoliageDepthNormalPrepassShader, TheInstancedProgramIsItsOwnPrepass)
+    {
         const Stages colour = Load("Foliage_Instance.glsl");
-        for (const char* condition : { "foliageLodKeep(u_MeshParams.x > 0.5, v_MeshCoverage, gl_FragCoord.xy, v_InstanceSeed,",
-                                       "< v_AlphaCutoff)", "if (fadeFactor <= 0.0)" })
+        ASSERT_FALSE(colour.Fragment.empty());
+        EXPECT_EQ(CountOutsideComments(colour.Fragment, "layout(location = 2) out vec2 o_ViewNormal;"), 1)
+            << "the instanced program does not declare scene attachment 2's view normal";
+        EXPECT_EQ(CountOutsideComments(colour.Fragment, "o_ViewNormal = oloForwardViewNormalOutput(u_View,"), 1)
+            << "the instanced program does not encode through include/ViewNormalOutput.glsl";
+
+        // Two prepass branches: depth only (w > 1.5, before the surface is
+        // sampled) and depth + normal (w > 0.5, after the normal is written).
+        // Both must come after the LAST discard, or the colour draw drops a
+        // fragment the prepass kept, and both must return.
+        const std::string code = StripComments(colour.Fragment);
+        const sizet lastDiscard = code.rfind("discard;");
+        const sizet depthOnly = code.find("if (u_ImpostorParams1.w > 1.5)");
+        const sizet depthNormal = code.find("if (u_ImpostorParams1.w > 0.5)");
+        const sizet normal = code.find("o_ViewNormal = oloForwardViewNormalOutput(u_View,");
+        ASSERT_NE(lastDiscard, std::string::npos);
+        ASSERT_NE(depthOnly, std::string::npos) << "the instanced program has no depth-only prepass branch";
+        ASSERT_NE(depthNormal, std::string::npos) << "the instanced program has no depth-normal prepass branch";
+        EXPECT_GT(depthOnly, lastDiscard) << "the depth-only prepass returns before a discard the colour draw runs";
+        EXPECT_GT(depthNormal, lastDiscard) << "the depth-normal prepass returns before a discard the colour draw runs";
+        EXPECT_LT(depthOnly, depthNormal) << "the depth-only branch must come first: w = 2 also passes w > 0.5";
+        EXPECT_LT(normal, depthNormal) << "the depth-normal prepass returns before it writes the view normal";
+        for (const sizet branch : { depthOnly, depthNormal })
         {
-            EXPECT_EQ(CountOutsideComments(prepass.Fragment, condition), 1) << "twin: " << condition;
-            EXPECT_EQ(CountOutsideComments(colour.Fragment, condition), 1) << "colour: " << condition;
+            const sizet close = code.find('}', branch);
+            const sizet ret = code.find("return;", branch);
+            EXPECT_TRUE(ret != std::string::npos && ret < close) << "a prepass branch does not return";
         }
+        EXPECT_EQ(CountOutsideComments(colour.Fragment, "u_ImpostorParams1.w"), 2)
+            << "the prepass flag lane has another reader";
+
+        // The impostor's colour draw writes the same view normal its twin
+        // writes, so neither foliage colour program leaves attachment 2 undefined.
+        const Stages impostor = Load("Foliage_Impostor.glsl");
+        EXPECT_EQ(CountOutsideComments(impostor.Fragment, "layout(location = 2) out vec2 o_ViewNormal;"), 1);
+        EXPECT_EQ(CountOutsideComments(impostor.Fragment, "o_ViewNormal = oloForwardViewNormalOutput(u_View, N);"), 1);
     }
 
     TEST(FoliageDepthNormalPrepassShader, EachTwinWritesOnlyTheViewNormal)

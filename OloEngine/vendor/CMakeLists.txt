@@ -352,7 +352,7 @@ target_include_directories(stb_image INTERFACE "${CMAKE_CURRENT_BINARY_DIR}/stb_
 
 CPMAddPackage(NAME imgui
 	GITHUB_REPOSITORY ocornut/imgui
-	GIT_TAG 33d9ed0d6bdeaf2fdd1636b72d68c268e851033f  # docking @ 2026-06-05
+	GIT_TAG 144727fad6ded3055d388dadc4072c9c25ee1891  # docking @ 2026-06-05
 	GIT_SHALLOW FALSE
 	DOWNLOAD_ONLY YES)
 if(imgui_ADDED)
@@ -376,7 +376,7 @@ endif()
 
 CPMAddPackage(NAME imguizmo
 	GITHUB_REPOSITORY CedricGuillemet/ImGuizmo
-	GIT_TAG 105e4fde45e4e74aae8973d98750820ef7aca7e2  # master @ 2026-06-05
+	GIT_TAG 5b473bc30438dc128520b90b688745bca85c4a91  # master @ 2026-06-05
 	GIT_SHALLOW FALSE
 	DOWNLOAD_ONLY YES)
 if (imguizmo_ADDED)

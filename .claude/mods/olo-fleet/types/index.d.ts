@@ -41,6 +41,19 @@ export type FleetPr = {
   running: number
   /** Unresolved review threads; null when GitHub did not answer (never read as 0). */
   unresolved: number | null
+  /** fleet.py's estimated CI finish (ISO, from history medians); null or absent when unknown. */
+  finish?: string | null
+  /** Minutes of running CI a push now would throw away (the longest running check). */
+  pushCost?: number
+}
+
+export type FleetCapacity = {
+  working: number
+  idle: number
+  blocked: number
+  /** Working and blocked sessions weighted by model (fleet.py MODEL_WEIGHTS). */
+  load: number
+  cap: number
 }
 
 export type FleetSlot = {
@@ -68,6 +81,8 @@ export type FleetGpuClaim = {
 
 export type FleetGpu = {
   holder: FleetGpuClaim | null
+  /** A second `--shareable` correctness claim sharing the box; absent from an older fleet.py. */
+  coHolder?: FleetGpuClaim | null
   next: FleetGpuClaim[]
 }
 
@@ -83,6 +98,8 @@ export type FleetSnapshot = {
   /** `fleet.py status` STANDING rows: what needs someone now. */
   standing: string[]
   errors: string[]
+  /** Task sessions by state and their model-weighted load; absent from an older fleet.py. */
+  capacity?: FleetCapacity | null
 }
 
 declare module 'claude-code' {

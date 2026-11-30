@@ -24,9 +24,10 @@ Rules for how an OpenGL program reaches the driver (#1533, E2). Read before touc
    | the groom (`GroomStrand*`) | GroomPass 7.3 -> 9.0 ms, **slower** |
    | depth, depth-normal and G-Buffer foliage, mesh PBR, post passes | no change |
 
-   So the route is per shader, not global: the first two rows carry the token, and so do the
+   So the route is per shader, not global: the first two rows carried the token, and so did the
    depth-normal prepass twins of the first, which must share its route (rule 5) and cost the same on
-   either.
+   either. `Foliage_Instance` has since dropped its twin and is its own prepass (rule 6), on the text
+   route still; `Foliage_Impostor`, its twin and the terrain pair keep the token as well.
 
 3. **The text route emits only the resources a stage uses.** The GLSL front end counts every
    DECLARED uniform block against `GL_MAX_<stage>_UNIFORM_BLOCKS` (14 on NVIDIA), and the terrain's
@@ -49,10 +50,28 @@ Rules for how an OpenGL program reaches the driver (#1533, E2). Read before touc
    `Foliage_Instance_DepthNormal` on SPIR-V, NVIDIA's two front ends rounded the same position
    apart: with AO on (which runs the prepass) 30158 pixels of `AOFoliageParityTest`'s stand got
    brighter instead of darker, because the colour pass lost leaf fragments to the prepass's depth.
-   With both twins on the text route the count is 131. The pairs are `Foliage_Instance` /
-   `Foliage_Instance_DepthNormal`, `Foliage_Impostor` / `Foliage_Impostor_DepthNormal` and
-   `Terrain_PBR` / `Terrain_Depth`; `OpenGLShaderRouteTest` holds each pair to one route. Shadow
+   With both twins on the text route the count was 131 (rule 6). The pairs are `Foliage_Impostor` /
+   `Foliage_Impostor_DepthNormal` and `Terrain_PBR` / `Terrain_Depth`; `OpenGLShaderRouteTest` holds
+   each pair to one route. Shadow
    programs are not twins: a shadow map is never depth-tested against the main view.
+
+6. **On NVIDIA, one route is necessary but not sufficient: where a prepass leaves holes, make the
+   colour program its own prepass.** With `Foliage_Instance` and its twin both on the text route,
+   NVIDIA's GLSL front end still compiled their identical `invariant` vertex stage to positions a
+   last bit apart. The 131 pixels rule 5 measured were that, not noise: at scale it is 858 unshaded
+   pixels a frame on the foliage fixture and ~8.5 k at the #1259 acceptance coats-closeup, each a
+   leaf depth over a pixel no colour draw shaded, showing the clear colour until TAA hides it
+   (`FoliagePrepassContract.ForwardFoliageLeavesNoPixelUnshaded`). What was measured (#1840):
+   - consuming the colour program's extra varying (`v_PrevWorldPos`) in the twin: still 858;
+   - both programs on the SPIR-V route: 0 holes, but GL `FoliagePass` 21.9 + 4.4 ms prepass against
+     11.2 + 3.1 on the text route at the acceptance coats-closeup (identical text arms within
+     0.4 ms), which gives back the whole #1840 gain;
+   - the colour program drawn as its own prepass: 0 holes on the text route. That is the shipped
+     form: one program is one compiled vertex stage. The prepass draw sets
+     `FoliageUBO::ImpostorParams1.w` (2 depth only, 1 with the view normal), and the fragment stage
+     returns after its discards, before or after writing the view normal.
+
+   The impostor pair, also on the text route, measures 0 and keeps its twin.
 
 ## What was ruled out
 
