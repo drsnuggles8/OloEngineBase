@@ -151,7 +151,13 @@ void main()
     // 1 and at most one of them can vanish: the frame is built from the other,
     // and a vanished axis is never consulted, so neither NaN nor a sign that
     // follows rounding reaches the bump.
-    const float kEdgeOn = 1.0e-4; // squared sine: about 0.6 degrees
+    // Where the surface normal lies along U, U's projection has no direction,
+    // and around that point its direction turns through a full circle, so no
+    // single fallback frame matches it from every side. The threshold is
+    // therefore kept small: a squared sine of 1e-8 (about 0.006 degrees) is
+    // a projection of length 1e-4, still about a thousand times the rounding
+    // error of the subtraction above, so its direction is reliable.
+    const float kEdgeOn = 1.0e-8;
     vec3 uOnSurface = decalU - surfaceNormalWS * dot(decalU, surfaceNormalWS);
     vec3 vOnSurface = decalV - surfaceNormalWS * dot(decalV, surfaceNormalWS);
     vec3 tangentWS;
