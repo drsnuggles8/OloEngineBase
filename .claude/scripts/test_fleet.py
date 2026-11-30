@@ -220,11 +220,11 @@ class GpuWindowTest(unittest.TestCase):
         self.assertIn("#1 behind pso", message)
         self.assertEqual(fleet.gpu_claim(gpu, "mirrored", "correctness", 20, at(12, 6))[0], fleet.GPU_QUEUED)
         self.assertEqual(len(gpu["queue"]), 1, "a repeated claim updates its queue entry, it does not add one")
-        self.assertIn("mirrored now holds it", fleet.gpu_release(gpu, "pso", at(12, 30)))
+        self.assertIn("mirrored now holds it", fleet.gpu_release(gpu, "pso", at(12, 30))[1])
         self.assertEqual((gpu["holder"]["slug"], gpu["holder"]["minutes"], gpu["holder"]["since"]),
                          ("mirrored", 20, at(12, 30).isoformat()))
         self.assertEqual(gpu["queue"], [])
-        self.assertIn("the box is free", fleet.gpu_release(gpu, "mirrored", at(12, 50)))
+        self.assertIn("the box is free", fleet.gpu_release(gpu, "mirrored", at(12, 50))[1])
         self.assertIsNone(gpu["holder"])
 
     def test_holder_reclaim_is_granted_not_queued(self):
@@ -261,9 +261,9 @@ class GpuWindowTest(unittest.TestCase):
         gpu = fleet.empty_gpu()
         fleet.gpu_claim(gpu, "pso", "correctness", 30, at(12))
         fleet.gpu_claim(gpu, "x", "correctness", 30, at(12))
-        self.assertIn("left the GPU queue", fleet.gpu_release(gpu, "x", at(12, 1)))
+        self.assertIn("left the GPU queue", fleet.gpu_release(gpu, "x", at(12, 1))[1])
         self.assertEqual(gpu["holder"]["slug"], "pso")
-        self.assertIn("had no GPU claim", fleet.gpu_release(gpu, "nobody", at(12, 1)))
+        self.assertIn("had no GPU claim", fleet.gpu_release(gpu, "nobody", at(12, 1))[1])
 
     def test_schedule_follows_promote_a_timing_claim_waits_for_23_00(self):
         gpu = fleet.empty_gpu()
@@ -463,6 +463,144 @@ class DegradedStatusTest(unittest.TestCase):
     def test_orchestrator_path_still_fails(self):
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(RuntimeError):
             self.run_status(Path(tmp), None)
+
+
+def offline_status_patches(fdir: Path, gather):
+    """Every outside call cmd_status makes, replaced: the temp dir is the fleet dir, never the real one."""
+    return (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
+            mock.patch.object(fleet, "gather_remote", gather),
+            mock.patch.object(fleet, "sessions", lambda: []),
+            mock.patch.object(fleet, "common_dir", Path),
+            mock.patch.object(fleet, "builds_running", lambda cdir: 0),
+            mock.patch.object(fleet, "lock_status", lambda cdir: ({"slots": [], "queue": []}, None)))
+
+
+def remote_snapshot(taken_at: str | None = None) -> dict:
+    return {"taken_at": taken_at or fleet.now_iso(), "worktrees": {}, "prs": {}, "closed_prs": {}, "errors": [],
+            "ready_to_launch": [], "new_issues": []}
+
+
+def run_cmd_status(fdir: Path, gather, **kw) -> tuple[dict, str]:
+    args = mock.Mock(**{"max_age": None, "no_save": False, "json": True, **kw})
+    out, err = io.StringIO(), io.StringIO()
+    patches = offline_status_patches(fdir, gather)
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], \
+            mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
+        fleet.cmd_status(args, "C:/repos/Base", "o/r")
+    return json.loads(out.getvalue()), err.getvalue()
+
+
+class StatusNoSaveIsReadOnlyTest(unittest.TestCase):
+    """#1890 bug 1: the olo-fleet mod's `status --json --no-save` promoted a queued claim and
+    rewrote ledger.json. A read-only call shows the promotion and writes neither ledger nor snapshot."""
+
+    def test_no_save_shows_the_promotion_without_writing_the_ledger(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            queued = {"slug": "pso", "kind": "correctness", "minutes": 30, "queued_at": "2026-11-29T11:00:00+01:00"}
+            (fdir / "ledger.json").write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [queued]}}),
+                                              encoding="utf-8")
+            before = (fdir / "ledger.json").read_bytes()
+            payload, _ = run_cmd_status(fdir, lambda *a: remote_snapshot(), no_save=True)
+            self.assertEqual((fdir / "ledger.json").read_bytes(), before, "--no-save rewrote ledger.json")
+            self.assertFalse((fdir / "snapshot.json").exists(), "--no-save wrote snapshot.json")
+            self.assertTrue(payload["gpu"][0].startswith("holder pso: correctness"), payload["gpu"])
+
+    def test_no_save_does_not_wait_on_a_busy_ledger_lock(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            with fleet.ledger_lock(fdir), mock.patch.object(fleet, "ledger_lock", side_effect=AssertionError("took the lock")):
+                payload, _ = run_cmd_status(fdir, lambda *a: remote_snapshot(), no_save=True)
+            self.assertEqual(payload["gpu"], ["holder: none (free)"])
+
+    def test_a_saving_status_still_promotes_and_records_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            queued = {"slug": "pso", "kind": "correctness", "minutes": 30, "queued_at": "2026-11-29T11:00:00+01:00"}
+            (fdir / "ledger.json").write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [queued]}}),
+                                              encoding="utf-8")
+            run_cmd_status(fdir, lambda *a: remote_snapshot())
+            ledger = json.loads((fdir / "ledger.json").read_text(encoding="utf-8"))
+            self.assertEqual(ledger["gpu"]["holder"]["slug"], "pso")
+            self.assertTrue((fdir / "snapshot.json").exists())
+
+
+class ViewRefreshStampedeTest(unittest.TestCase):
+    """#1890 bug 2: when the shared view expired, every session's mod gathered from GitHub at once.
+    One refresh at a time: a caller that loses the refresh lock serves the stale view and says so."""
+
+    def write_stale_view(self, fdir: Path) -> str:
+        taken = (datetime.now(timezone.utc) - timedelta(minutes=10)).replace(microsecond=0).isoformat()
+        view = remote_snapshot(taken)
+        view["worktrees"] = {"x": {"path": "C:/repos/x", "branch": "feature/x", "kind": "feature",
+                                   "status": "incomplete-dirty", "activity": "a", "open_pr": None}}
+        fleet.save(fdir / "view.json", view)
+        return taken
+
+    def test_loser_serves_the_stale_view(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            taken = self.write_stale_view(fdir)
+            gather = mock.Mock(side_effect=AssertionError("a second gather ran during a refresh"))
+            with fleet.view_refresh_lock(fdir) as won:
+                self.assertTrue(won)
+                payload, _ = run_cmd_status(fdir, gather, no_save=True, max_age=150)
+            gather.assert_not_called()
+            self.assertEqual(list(payload["snapshot"]["worktrees"]), ["x"])
+            self.assertTrue(any(f"refresh already running elsewhere; showing the view from {taken}" in e
+                                for e in payload["snapshot"]["errors"]), payload["snapshot"]["errors"])
+
+    def test_winner_gathers_and_caches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            self.write_stale_view(fdir)
+            gather = mock.Mock(side_effect=lambda *a: remote_snapshot())
+            payload, _ = run_cmd_status(fdir, gather, no_save=True, max_age=150)
+            gather.assert_called_once()
+            self.assertEqual(payload["snapshot"]["worktrees"], {})
+            self.assertEqual(fleet.load_view(fdir)["worktrees"], {})
+
+    def test_loser_without_any_view_gathers_itself(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            gather = mock.Mock(side_effect=lambda *a: remote_snapshot())
+            with fleet.view_refresh_lock(fdir):
+                run_cmd_status(fdir, gather, no_save=True, max_age=150)
+            gather.assert_called_once()
+
+    def test_orchestrator_call_always_gathers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            self.write_stale_view(fdir)
+            gather = mock.Mock(side_effect=lambda *a: remote_snapshot())
+            with fleet.view_refresh_lock(fdir):
+                run_cmd_status(fdir, gather)
+            gather.assert_called_once()
+
+
+class GpuReleaseExitCodeTest(unittest.TestCase):
+    """#1890 bug 3: `gpu release <typo>` exited 0, and the worker believed it had let the box go."""
+
+    def test_unknown_slug_is_an_error(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "pso", "correctness", 30, at(12))
+        code, message = fleet.gpu_release(gpu, "psoo", at(12, 5))
+        self.assertEqual(code, fleet.GPU_NO_CLAIM)
+        self.assertNotEqual(code, 0)
+        self.assertIn("psoo had no GPU claim", message)
+        self.assertIn("holder is pso", message)
+        self.assertEqual(gpu["holder"]["slug"], "pso", "the real claim is untouched")
+
+    def test_cli_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            args = mock.Mock(gpu_cmd="release", slug="nobody")
+            err = io.StringIO()
+            with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch("sys.stdout", io.StringIO()),
+                  mock.patch("sys.stderr", err)):
+                code = fleet.cmd_gpu(args, "C:/repos/Base", "o/r")
+            self.assertEqual(code, fleet.GPU_NO_CLAIM)
+            self.assertIn("nobody had no GPU claim", err.getvalue())
 
 
 class LedgerLockAndFilesTest(unittest.TestCase):

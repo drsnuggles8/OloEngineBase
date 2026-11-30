@@ -9,13 +9,18 @@ Subcommands:
                                      worktree's SESSIONS and the GPU window. --max-age reuses
                                      the GitHub/git half of a view at most that old (the olo-fleet
                                      mod's refresh); sessions, ledger and build lock stay live.
+                                     One refresh runs at a time (view.lock): a caller that loses
+                                     it shows the stale view and says so in `errors`.
                                      With --max-age a failing GitHub/git half falls back to the
-                                     last view, said in `errors`; without it, status fails
+                                     last view, said in `errors`; without it, status fails.
+                                     --no-save writes neither ledger.json nor snapshot.json and
+                                     takes no ledger lock: a promotion due now is shown, not made
   gpu claim <slug> --kind timing|correctness --minutes N
                                      take the GPU box, or join its queue. Exit 0 granted,
                                      3 queued, 4 refused (a timing claim outside 23:00-08:00)
   gpu release <slug>                 give the box up (or leave the queue); the next eligible
-                                     queued claim becomes the holder
+                                     queued claim becomes the holder. Exit 1 when <slug> has no
+                                     claim: nothing was released
   gpu status | gpu queue             who holds the box, and who waits
   launch <slug> [--dry-run]          start a background worker session in a standby worktree
          [--ignore-hold]
@@ -30,6 +35,7 @@ shared by every worktree of the repository.
                  under ledger.lock so two worktrees claiming at once do not lose a write)
   snapshot.json  the previous status, so the next one reports only what changed
   view.json      the last gathered status, for `status --max-age`; never diffed against
+  view.lock      held by the one caller refreshing view.json
 
 Read-only except for those two files, `launch` (starts a session, and may write the
 worktree's git-ignored .claude/settings.local.json, see ensure_mcp_approval) and nothing
@@ -229,6 +235,7 @@ GPU_KINDS = ("timing", "correctness")
 TIMING_START_HOUR = 23
 TIMING_END_HOUR = 8
 GPU_GRANTED, GPU_QUEUED, GPU_REFUSED = 0, 3, 4  # exit codes; argparse already uses 2
+GPU_NO_CLAIM = 1  # `gpu release` of a slug that holds nothing
 
 
 def local_now() -> datetime:
@@ -334,20 +341,25 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime) -> t
                         "`fleet.py gpu status` shows when it is yours")
 
 
-def gpu_release(gpu: dict, slug: str, now: datetime) -> str:
-    """Mutates gpu. The holder releasing hands the box to the next allowed claim."""
+def gpu_release(gpu: dict, slug: str, now: datetime) -> tuple[int, str]:
+    """Mutates gpu. Returns (exit code, message). The holder releasing hands the box to the next
+    allowed claim. A slug with no claim is an error (GPU_NO_CLAIM): a typo would otherwise leave the
+    real claim held while its worker believes it let the box go (#1890)."""
     holder = gpu.get("holder")
     if holder and holder["slug"] == slug:
         gpu["holder"] = None
         promoted = promote(gpu, now)
         nxt = f"; {promoted['slug']} now holds it ({promoted['kind']})" if promoted else "; the box is free"
-        return f"released: {slug} gave up the GPU{nxt}"
+        return 0, f"released: {slug} gave up the GPU{nxt}"
     queue = gpu.get("queue", [])
     for i, entry in enumerate(queue):
         if entry["slug"] == slug:
             del queue[i]
-            return f"released: {slug} left the GPU queue"
-    return f"{slug} had no GPU claim"
+            return 0, f"released: {slug} left the GPU queue"
+    held = f"the holder is {holder['slug']}" if holder else "nobody holds the box"
+    queued = ", ".join(e["slug"] for e in queue)
+    return GPU_NO_CLAIM, (f"{slug} had no GPU claim ({held}{f'; queued: {queued}' if queued else ''}); "
+                          "nothing was released. Check the slug: `fleet.py gpu status`")
 
 
 def gpu_schedule(gpu: dict, now: datetime) -> list[tuple[dict, datetime]]:
@@ -835,33 +847,81 @@ def local_worktrees(base: str) -> dict:
     return snap
 
 
-def cmd_status(args, base: str, repo: str) -> int:
-    fdir = fleet_dir(base)
-    now = local_now()
+def load_ledger(fdir: Path) -> dict:
+    return load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+
+
+def ledger_for_status(fdir: Path, now: datetime, no_save: bool) -> dict:
+    """The ledger a status call shows. A queued claim waiting for a free box or for 23:00 is
+    promoted here, not only by a release, but only by a saving call. `--no-save` (the olo-fleet
+    mod's refresh, every session every 3 min) promotes a copy for display and never takes the
+    ledger lock or writes the file (#1890): the mod never acts, and a busy lock cannot fail it."""
+    if no_save:
+        ledger = load_ledger(fdir)  # save() replaces the file atomically, so an unlocked read is whole
+        promote(ledger.setdefault("gpu", empty_gpu()), now)
+        return ledger
     with ledger_lock(fdir):
-        ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
-        gpu = ledger.setdefault("gpu", empty_gpu())
-        # A queued claim waiting for a free box or for 23:00 is promoted here, not only by a release.
-        if promote(gpu, now):
+        ledger = load_ledger(fdir)
+        if promote(ledger.setdefault("gpu", empty_gpu()), now):
             save_ledger(fdir, ledger)
-    prev = load(fdir / "snapshot.json", {}) or None
-    cached = cached_view(fdir, args.max_age)
+    return ledger
+
+
+@contextmanager
+def view_refresh_lock(fdir: Path):
+    """Yields True when this caller may gather the view, False when another refresh holds it.
+    Non-blocking: when the shared view expires, every session's mod refresh arrives within the
+    same minute, and before this lock each of them ran the full git + GitHub gather (#1890)."""
+    with open(fdir / "view.lock", "a+b") as handle:
+        won = _try_lock(handle)
+        try:
+            yield won
+        finally:
+            if won:
+                _unlock(handle)
+
+
+def gather_view(fdir: Path, base: str, repo: str, ledger: dict, prev: dict | None, max_age: int | None) -> dict:
+    """The git/GitHub half of a status: a fresh-enough cached view, or one gather at a time.
+
+    - `--max-age` (the mod): a cached view at most that old is reused. Past it, the caller that
+      wins view.lock gathers and caches; a loser serves the stale view and says so. A loser with
+      no view at all gathers itself rather than show nothing.
+    - no `--max-age` (the orchestrator): always gathers, and a failure raises: a failing fleet.py
+      is never a quiet tick. It caches the result only when no other refresh is writing.
+    """
+    cached = cached_view(fdir, max_age)
     if cached:
-        cur = attach_local(cached, base, ledger, prev, sessions())
-    else:
+        return cached
+    with view_refresh_lock(fdir) as won:
+        if max_age and not won:
+            stale = load_view(fdir)
+            if stale.get("worktrees"):
+                stale.setdefault("errors", []).append(
+                    f"refresh already running elsewhere; showing the view from {stale.get('taken_at')}")
+                return stale
         try:
             remote = gather_remote(base, repo, ledger, prev)
         except Exception as err:  # noqa: BLE001  (gh offline or unauthenticated, a git failure)
-            if not args.max_age:
-                raise  # the orchestrator's call: a failing fleet.py is never a quiet tick
+            if not max_age:
+                raise
             stale = load_view(fdir)
             remote = stale if stale.get("worktrees") else local_worktrees(base)
             note = f"the view from {stale['taken_at']}" if stale.get("worktrees") else "worktrees from git only, no PRs"
             remote["errors"] = [f"git/GitHub half failed ({str(err).strip()[:200]}); showing {note}"]
-            cur = attach_local(remote, base, ledger, prev, sessions())
-        else:
-            cur = attach_local(remote, base, ledger, prev, sessions())
-            save(fdir / "view.json", cur)
+            return remote
+        if won:
+            save(fdir / "view.json", remote)
+        return remote
+
+
+def cmd_status(args, base: str, repo: str) -> int:
+    fdir = fleet_dir(base)
+    now = local_now()
+    ledger = ledger_for_status(fdir, now, args.no_save)
+    prev = load(fdir / "snapshot.json", {}) or None
+    remote = gather_view(fdir, base, repo, ledger, prev, args.max_age)
+    cur = attach_local(remote, base, ledger, prev, sessions())
     payload = status_payload(prev, cur, ledger, now)
     if not args.no_save:
         save(fdir / "snapshot.json", cur)
@@ -1012,13 +1072,13 @@ def cmd_gpu(args, base: str, repo: str) -> int:
         if args.gpu_cmd == "claim":
             code, message = gpu_claim(gpu, args.slug, args.kind, args.minutes, now)
         elif args.gpu_cmd == "release":
-            message = gpu_release(gpu, args.slug, now)
+            code, message = gpu_release(gpu, args.slug, now)
         if promoted or args.gpu_cmd in ("claim", "release"):
             save_ledger(fdir, ledger)
     if promoted:
         print(f"promoted: {promoted['slug']} now holds the GPU ({promoted['kind']})")
     if message:
-        print(message, file=sys.stderr if code == GPU_REFUSED else sys.stdout)
+        print(message, file=sys.stderr if code in (GPU_REFUSED, GPU_NO_CLAIM) else sys.stdout)
     if args.gpu_cmd in ("status", "queue"):
         lines = gpu_lines(gpu, now)
         for line in lines if args.gpu_cmd == "status" else lines[1:] or ["queue: empty"]:
