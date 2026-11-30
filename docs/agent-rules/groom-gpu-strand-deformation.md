@@ -117,7 +117,8 @@ evaluates only the simulation's guides.
     `RestStreamPreparing`. Its vertices then go to the GPU in staged chunks, 32 MiB a frame (one
     whole-buffer creation cost a frame 928 ms), and the frame that draws the new tier builds the rest. A first build has no tier
     to keep, so it stays #1591's staged inline build. Pending streams live outside `m_RestStreams`,
-    and one no coat asked for is dropped at the end of that frame. Why, and the measurements:
+    and one no coat asked for is dropped. `RendererAttachedTest` builds inline, so a walking coat's
+    tier changes on a fixed frame in repeat captures. Why, and the measurements:
     [details](groom-gpu-strand-deformation-details.md#a-rest-stream-built-off-the-main-thread-1839).
 
 ## Geometry cache pressure

@@ -30,11 +30,12 @@ workers with cancellation, a start gate for tests and staging accounting, and
 still did after a streamed preparation was walk every vertex again: the stream's reach and the
 caster's order and local boxes. The payload now carries those (`GroomPreparedCaster`, `MaxReach`,
 `MaxRadius`), built from the walk's own measures, so both residency streaming and this path
-integrate with buffer creation only. The caster's pose depends on the guide influence table; the
-payload keeps the table it used, and a request carrying another one rebuilds the pose on
-integration. So Scene resolves a simulated coat's table before `ResolveStreamingRequest` in eager
-scenes too: left to `SimulateGroomGuides`, which runs after it, the worker got none and every
-simulated coat's pose was rebuilt from the whole vertex array on the main thread.
+integrate with buffer creation only. The caster's pose depends on the guide influence table, which
+an eager scene resolves in `SimulateGroomGuides`, after the preparation was queued. The payload
+keeps the strand order and local boxes the pose was built from, so a request carrying another table
+re-poses per strand (`RepositionGroomCaster`) instead of walking the vertices. Resolving the table
+earlier in Scene was tried and reverted: the pass counts a coat as simulated when the request
+carries a table, and a zero guide budget then still counted as simulated.
 
 **Why the vertices are uploaded over several frames.** The first version built a prepared
 stream's vertex buffer with one `VertexBuffer::CreateImmutable` from the payload. In the
@@ -46,6 +47,27 @@ close). The inline build had always sent its vertices in 16 MiB chunks through t
 before anything is bound: on Vulkan an upload is a recorded copy, which a rendering scope cannot
 hold. The coat keeps its previous tier until the last chunk is sent, and the frame that draws the
 new tier builds only its index buffers and the caster.
+
+**The evidence suites build inline.** `RendererAttachedTest` turns the worker path off
+(`SetRestPreparationOnWorker(false)`) and back on at teardown. With it on, a walking coat's tier
+changes landed on whichever frame the workers finished, and repeat captures of the same frame of
+the walk differed (`ActiveVisualLeversChangeTheMovingLongCoat`'s repeat floor went from under 3 %
+to 8.8 %). `GroomRestPreparationEvidenceTest` turns it on and asserts the worker path on both
+backends and all three paths. The acceptance captures and the editor run it as shipped.
+
+**Measured.** Release, RTX 4090, `acceptance-deferred`, clean night runs with nothing else on the
+box (2026-11-30). Before is `aac1c0447`, after is this branch. Two runs per arm, in alternating
+order:
+
+| host | camera | max frame before | max frame after | what the after maximum is |
+|---|---|---:|---:|---|
+| Vulkan editor | coats-closeup | 346, 354 ms | 186, 194 ms | the tier change's frame: a 108-115 ms coat bake |
+| Vulkan editor | population-dolly | 291, 297 ms | 212, 212 ms | the tier change's frame: an 83-85 ms coat bake |
+| GL test host | coats-closeup | 430, 454 ms | 234, 254 ms | the tier change's frame: a 138-152 ms coat bake |
+| GL test host | population-dolly | 223, 237 ms | 230, 251 ms | coat bakes, as before: the REST builds were never its max |
+
+The REST walk is gone from every slow frame (`deformBuildUs` 81-106 ms → 18-36 ms). What is left
+at a tier change is the coat volume's bake for the new tier, #1895.
 
 **What stays inline, and why.** A coat's first build has no tier to keep. It stays #1591's staged
 build: one new rest stream a frame, and the coat is neither drawn nor cast until it is built, which
