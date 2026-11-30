@@ -805,7 +805,8 @@ def nightly_issues(repo: str) -> list[dict]:
     return data if isinstance(data, list) else []
 
 
-def gather_ci_failures(fdir: Path, repo: str, prs: dict, runs: list[dict], deep: bool) -> tuple[list[dict], list[str]]:
+def gather_ci_failures(fdir: Path, repo: str, prs: dict, runs: list[dict], deep: bool,
+                       runs_known: bool = True) -> tuple[list[dict], list[str]]:
     """Every current failed job (open PRs, and master's red runs of the last 24 h) with what its log
     says. Logs are parsed once and cached in ci_logs.json; only a deep gather (the orchestrator's
     status) fetches new ones, at most ci.NEW_LOGS_PER_GATHER per call."""
@@ -845,14 +846,14 @@ def gather_ci_failures(fdir: Path, repo: str, prs: dict, runs: list[dict], deep:
         before = len(cache)
         listed_runs = {f"run:{r['id']}" for r in runs}
         live_jobs = {str(j["job"]) for j in current}
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=14)).isoformat()
 
         def keep(key: str, value) -> bool:
-            """A run's job list while master's listing still has the run; a log while its job
-            fails now or for 14 days (the cross-PR window and the nightly streak need it)."""
+            """A run's job list while master's listing still has the run (and only judged against
+            a listing that succeeded: a failed one is no evidence a run is gone); a parsed log
+            while its job is still a current failure, the only time anything reads it."""
             if key.startswith("run:"):
-                return key in listed_runs
-            return key in live_jobs or value.get("fetched_at", "") >= cutoff
+                return key in listed_runs or not runs_known
+            return key in live_jobs
 
         added = len(cache) - before_load
         cache = {k: v for k, v in cache.items() if keep(k, v)}
@@ -987,10 +988,11 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None, deep: b
         if hold_cleared(hold, merged) and snap["worktrees"].get(slug, {}).get("status") == "incomplete-standby"
     )
 
+    runs_known = True
     try:
         snap["master_runs"] = ci.master_runs(gh_call, repo)
     except RuntimeError as err:
-        snap["master_runs"] = []
+        snap["master_runs"], runs_known = [], False
         snap["errors"].append(f"master runs unknown: {err}")
     try:
         snap["nightly_issues"] = nightly_issues(repo)
@@ -998,7 +1000,7 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None, deep: b
         snap["nightly_issues"] = None
         snap["errors"].append(f"open {ci.NIGHTLY_LABEL} issues unknown: {err}")
     fdir = fleet_dir(base)
-    snap["ci_failures"], ci_errors = gather_ci_failures(fdir, repo, snap["prs"], snap["master_runs"], deep)
+    snap["ci_failures"], ci_errors = gather_ci_failures(fdir, repo, snap["prs"], snap["master_runs"], deep, runs_known)
     snap["errors"] += ci_errors
     if deep:
         try:
@@ -1786,53 +1788,92 @@ def ci_nightly(repo: str, cur: dict, file: bool) -> int:
 
 
 FINDINGS_QUERY = (
-    "query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n)"
-    "{reviewThreads(first:100){nodes{isResolved path comments(first:1){nodes{author{login} body}}}}}}}"
+    "query($o:String!,$r:String!,$n:Int!,$after:String){repository(owner:$o,name:$r){pullRequest(number:$n)"
+    "{reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor}"
+    "nodes{isResolved path comments(first:1){nodes{author{login} body}}}}}}}"
 )
+FINDINGS_PR_LIMIT = 300
 
 
-def coderabbit_findings(repo: str, days: int) -> tuple[list[tuple[int, str, dict]], int]:
-    """(PR, path, finding) for every RESOLVED CodeRabbit thread on PRs merged in the last `days`."""
+def pr_threads(repo: str, number: int) -> list[dict]:
+    """Every review thread of one PR, page by page (a big PR has more than 100)."""
+    owner, name = repo.split("/", 1)
+    nodes, after = [], None
+    while True:
+        args = ["api", "graphql", "-f", f"query={FINDINGS_QUERY}", "-F", f"o={owner}", "-F", f"r={name}", "-F", f"n={number}"]
+        if after:
+            args += ["-f", f"after={after}"]
+        data = gh_call(args)
+        page = ((((data or {}).get("data") or {}).get("repository") or {}).get("pullRequest") or {}).get("reviewThreads") or {}
+        nodes += page.get("nodes", [])
+        info = page.get("pageInfo") or {}
+        if not info.get("hasNextPage"):
+            return nodes
+        after = info.get("endCursor")
+
+
+def coderabbit_findings(repo: str, days: int) -> tuple[list[tuple[int, str, dict]], int, list[str]]:
+    """(PR, path, finding) for every RESOLVED CodeRabbit thread on PRs merged in the last `days`,
+    the number of PRs read, and what could not be read (said, never dropped)."""
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
     merged = gh_call(["pr", "list", "--repo", repo, "--state", "merged", "--search", f"merged:>={since}",
-                      "--limit", "200", "--json", "number"]) or []
-    owner, name = repo.split("/", 1)
-    rows = []
+                      "--limit", str(FINDINGS_PR_LIMIT), "--json", "number"]) or []
+    errors = []
+    if len(merged) >= FINDINGS_PR_LIMIT:
+        errors.append(f"{FINDINGS_PR_LIMIT} merged PRs listed, the cap: older ones in the window are not counted; use fewer --days")
+    rows, read = [], 0
     for pr in merged:
-        data = gh_call(["api", "graphql", "-f", f"query={FINDINGS_QUERY}", "-F", f"o={owner}", "-F", f"r={name}",
-                        "-F", f"n={pr['number']}"])
-        threads = (((data or {}).get("data") or {}).get("repository") or {}).get("pullRequest", {}) or {}
-        for t in (threads.get("reviewThreads") or {}).get("nodes", []):
+        try:
+            threads = pr_threads(repo, pr["number"])
+        except RuntimeError as err:
+            errors.append(f"#{pr['number']}: {err}")
+            continue
+        read += 1
+        for t in threads:
             first = ((t.get("comments") or {}).get("nodes") or [{}])[0]
             if t.get("isResolved") and (first.get("author") or {}).get("login") in ("coderabbitai", "coderabbitai[bot]"):
                 f = ci.finding(first.get("body") or "")
                 if f:
                     rows.append((pr["number"], t.get("path") or "", f))
-    return rows, len(merged)
+    return rows, read, errors
 
 
-def area_function(base: str):
-    """issue_scores.area_of (one area map for the repository), or a top-directory fallback."""
+def area_function(base: str) -> tuple[object, str | None]:
+    """(issue_scores.area_of, None), or a top-directory fallback and why the area map failed."""
+    scripts = str(Path(base) / "scripts")
+    if scripts not in sys.path:
+        sys.path.append(scripts)
     try:
-        sys.path.insert(0, str(Path(base) / "scripts"))
         import issue_scores  # noqa: PLC0415
-        return issue_scores.area_of
-    except Exception:  # noqa: BLE001
-        return lambda path: path.replace("\\", "/").split("/", 1)[0] or None
+        return issue_scores.area_of, None
+    except Exception as err:  # noqa: BLE001
+        return (lambda path: path.replace("\\", "/").split("/", 1)[0] or None,
+                f"scripts/issue_scores.py did not import ({type(err).__name__}: {err}); areas are top directories instead")
 
 
 def cmd_coderabbit(args, base: str, repo: str) -> int:
     """#1892 E and #1891 item 16: the repository-wide reset and one slot per waiting green PR;
     `findings`: the weekly count of resolved findings and what recurs on 3+ PRs."""
     if args.action == "findings":
-        rows, prs = coderabbit_findings(repo, args.days)
-        recurring = ci.recurring_findings(rows, area_function(base))
+        try:
+            rows, prs, errors = coderabbit_findings(repo, args.days or 7)
+        except RuntimeError as err:
+            print(f"coderabbit findings failed: {err}", file=sys.stderr)
+            return 1
+        area_of, area_error = area_function(base)
+        errors += [area_error] if area_error else []
+        recurring = ci.recurring_findings(rows, area_of)
         if args.json:
-            print(json.dumps({"findings": len(rows), "prs": prs, "recurring": recurring}, indent=2))
+            print(json.dumps({"findings": len(rows), "prs": prs, "recurring": recurring, "errors": errors}, indent=2))
         else:
-            for line in ci.findings_report(rows, recurring, args.days, prs):
+            for line in ci.findings_report(rows, recurring, args.days or 7, prs):
                 print(line)
-        return 0
+        for err in errors:
+            print(f"INCOMPLETE: {err}", file=sys.stderr)
+        return 3 if errors else 0
+    if args.days is not None:
+        print("refused: --days applies to `coderabbit findings` only", file=sys.stderr)
+        return 1
     _, _, cur = current_view(base, repo, args.max_age)
     plan = coderabbit_report(cur, local_now())
     if args.json:
@@ -2015,7 +2056,7 @@ def main() -> int:
     p = sub.add_parser("coderabbit", help="the review reset and one @coderabbitai review slot per waiting green PR")
     p.add_argument("action", nargs="?", choices=("slots", "findings"), default="slots",
                    help="findings: resolved CodeRabbit findings of recently merged PRs, and what recurs")
-    p.add_argument("--days", type=int, default=7)
+    p.add_argument("--days", type=int, help="findings only: the window of merged PRs (default 7)")
     p.add_argument("--json", action="store_true")
     p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
     p = sub.add_parser("note", help="record the message just sent a worker, so status can show whether it acted")

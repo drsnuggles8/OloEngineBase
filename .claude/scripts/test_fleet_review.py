@@ -179,5 +179,62 @@ class ExpiredNotesTest(unittest.TestCase):
             self.assertIn("gpu-auto-released foliage: its process 4242 exited", events)
 
 
+class SecondReviewTest(unittest.TestCase):
+    """The re-review of the fix commits: the findings command and the log cache."""
+
+    TAG = ('<!-- coderabbit-ai-generated:v1 -->\n\n**<picture><img src="x"></picture> Minor** · **Functional Correctness**'
+           ' · **Quick win**\n\n')
+
+    def thread(self, title="**Fix it.**"):
+        return {"isResolved": True, "path": "OloEngine/src/OloEngine/Renderer/A.cpp",
+                "comments": {"nodes": [{"author": {"login": "coderabbitai"}, "body": self.TAG + title + "\n\nWhy."}]}}
+
+    def test_threads_are_paged_and_a_failing_pr_is_said_not_fatal(self):
+        pages = {None: {"nodes": [self.thread()] * 100, "pageInfo": {"hasNextPage": True, "endCursor": "c1"}},
+                 "c1": {"nodes": [self.thread()] * 30, "pageInfo": {"hasNextPage": False}}}
+
+        def gh(args):
+            if args[:2] == ["pr", "list"]:
+                return [{"number": 1}, {"number": 2}]
+            if "n=2" in args:
+                raise RuntimeError("gh api graphql failed: HTTP 502")
+            after = next((a.split("=", 1)[1] for a in args if a.startswith("after=")), None)
+            return {"data": {"repository": {"pullRequest": {"reviewThreads": pages[after]}}}}
+
+        with mock.patch.object(fleet, "gh_call", gh):
+            rows, read, errors = fleet.coderabbit_findings("o/r", 7)
+        self.assertEqual((len(rows), read), (130, 1), "both pages of #1 counted")
+        self.assertEqual(errors, ["#2: gh api graphql failed: HTTP 502"])
+
+    def test_the_cli_exits_3_and_names_what_it_could_not_read(self):
+        err, out = io.StringIO(), io.StringIO()
+        with (mock.patch.object(fleet, "coderabbit_findings", lambda repo, days: ([], 4, ["#2: boom"])),
+              mock.patch.object(fleet, "area_function", lambda base: ((lambda p: None), None)),
+              mock.patch("sys.stdout", out), mock.patch("sys.stderr", err)):
+            code = fleet.cmd_coderabbit(mock.Mock(action="findings", days=7, json=False), "C:/repos/Base", "o/r")
+        self.assertEqual(code, 3)
+        self.assertIn("INCOMPLETE: #2: boom", err.getvalue())
+
+    def test_days_with_slots_is_refused(self):
+        with mock.patch("sys.stderr", io.StringIO()):
+            self.assertEqual(fleet.cmd_coderabbit(mock.Mock(action="slots", days=30, json=False, max_age=150), "B", "o/r"), 1)
+
+    def test_a_title_is_never_taken_from_further_down(self):
+        body = self.TAG + "Prose without a bold title.\n\n<details>\n**Prompt for AI agents**\n</details>"
+        self.assertEqual(ci.finding(body)["title"], "")
+        self.assertEqual(ci.finding(self.TAG + "**Fix it.**\n")["title"], "Fix it.")
+
+    def test_a_failed_runs_listing_keeps_the_run_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            fleet.save(fdir / "ci_logs.json", {"run:1": [{"id": 9, "name": "x"}]})
+            with mock.patch.object(fleet, "gh_call", lambda args: self.fail("no fetch")):
+                fleet.gather_ci_failures(fdir, "o/r", {}, [], deep=True, runs_known=False)
+            self.assertIn("run:1", fleet.load(fdir / "ci_logs.json", {}))
+
+    def test_the_report_names_the_threshold_used(self):
+        self.assertIn("no (category, area) on 2+ PRs", "\n".join(ci.findings_report([], [], 7, 0, min_prs=2)))
+
+
 if __name__ == "__main__":
     unittest.main()

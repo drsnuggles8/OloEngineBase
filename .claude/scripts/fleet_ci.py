@@ -418,7 +418,7 @@ def coderabbit_due_rows(plan: dict, now: datetime) -> list[str]:
 # --- E: the weekly learning loop over resolved CodeRabbit findings -----------------------------
 
 FINDING_TAG = re.compile(r"</picture>\s*([^*]+?)\*\*\s*·\s*\*\*([^*]+)\*\*(?:\s*·\s*\*\*([^*]+)\*\*)?")
-FINDING_TITLE = re.compile(r"\n\*\*([^*\n]+?)\*\*\s*\n")
+FINDING_TITLE = re.compile(r"\s*\n\*\*([^*\n]+?)\*\*[ \t]*\n")  # matched right after the tag line
 FINDINGS_MIN_PRS = 3
 
 
@@ -428,7 +428,7 @@ def finding(body: str) -> dict | None:
     tag = FINDING_TAG.search(body or "")
     if not tag:
         return None
-    title = FINDING_TITLE.search(body[tag.end():])
+    title = FINDING_TITLE.match(body[tag.end():])
     return {"severity": tag.group(1).strip(), "category": tag.group(2).strip(),
             "effort": (tag.group(3) or "").strip(), "title": title.group(1).strip() if title else ""}
 
@@ -449,14 +449,15 @@ def recurring_findings(rows: list[tuple[int, str, dict]], area_of, min_prs: int 
     return sorted(out, key=lambda g: (-len(g["prs"]), -g["count"], g["category"], g["area"]))
 
 
-def findings_report(rows: list[tuple[int, str, dict]], recurring: list[dict], days: int, prs: int) -> list[str]:
+def findings_report(rows: list[tuple[int, str, dict]], recurring: list[dict], days: int, prs: int,
+                    min_prs: int = FINDINGS_MIN_PRS) -> list[str]:
     by_category: dict[str, int] = {}
     for _, _, f in rows:
         by_category[f["category"]] = by_category.get(f["category"], 0) + 1
     lines = [f"resolved CodeRabbit findings on {prs} PR(s) merged in the last {days} days: {len(rows)}"]
     lines += [f"  {n:4d}  {cat}" for cat, n in sorted(by_category.items(), key=lambda kv: -kv[1])]
     if not recurring:
-        lines.append(f"no (category, area) on {FINDINGS_MIN_PRS}+ PRs: nothing to propose")
+        lines.append(f"no (category, area) on {min_prs}+ PRs: nothing to propose")
     for g in recurring:
         lines.append(f"PROPOSE a .coderabbit.yaml path instruction or agent rule: {g['category']} in {g['area']}, "
                      f"{g['count']} finding(s) on {len(g['prs'])} PRs ({', '.join(f'#{n}' for n in g['prs'])})")
