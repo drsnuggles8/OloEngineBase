@@ -370,7 +370,7 @@ bool OloReSTIRSampleVisible(OloReSTIRSurface surface, OloLightSample lightSample
     float sphereT;
     return OloIntersectSphereLights(origin + direction * OLO_RESTIR_RAY_TMIN, direction,
                                     max(distance - 2.0 * OLO_RESTIR_RAY_TMIN, 0.0),
-                                    min(u_SlotCounts.w, OLO_LIGHT_MAX_SLOTS), sphereT) < 0;
+                                    u_LightList, sphereT) < 0;
 }
 
 #endif // OLO_RESTIR_DI_COMMON_GLSL

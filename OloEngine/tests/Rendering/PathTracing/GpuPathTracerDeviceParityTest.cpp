@@ -148,6 +148,7 @@ namespace OloEngine::Tests
             glm::vec4 ScreenParams{ 0.0f };
             glm::vec4 DebugParams{ 0.0f };
             glm::uvec4 MaterialTable{ 0u };
+            glm::uvec4 LightList{ 0u };
         };
         static_assert(sizeof(PathTracerParams) == sizeof(UBOStructures::RayTracingPathTracerUBO));
 
@@ -219,6 +220,7 @@ namespace OloEngine::Tests
             Ref<StorageBuffer> GeometrySsbo;
             Ref<StorageBuffer> MaterialSsbo;
             Ref<StorageBuffer> LightSsbo;
+            Ref<StorageBuffer> LiveLightListSsbo;
             Ref<StorageBuffer> EmissiveSsbo;
         };
 
@@ -440,6 +442,19 @@ namespace OloEngine::Tests
                 GPUSceneBindingLayout::Environments);
             if (!twin.InstanceSsbo || !twin.GeometrySsbo || !twin.MaterialSsbo || !twin.LightSsbo || !twin.EmissiveSsbo)
                 return false;
+            // The live light list the shader's light loops walk (issue #1897):
+            // every twin light is live, in slot order, as GPUScene publishes it.
+            if (!twin.Lights.empty())
+            {
+                std::vector<u32> live(twin.Lights.size());
+                for (u32 i = 0; i < static_cast<u32>(live.size()); ++i)
+                    live[i] = i;
+                twin.LiveLightListSsbo = StorageBuffer::Create(static_cast<u32>(live.size() * sizeof(u32)),
+                                                               StorageBuffer::kNoBinding);
+                if (!twin.LiveLightListSsbo || twin.LiveLightListSsbo->GetDeviceAddress() == 0u)
+                    return false;
+                twin.LiveLightListSsbo->SetData(live.data(), static_cast<u32>(live.size() * sizeof(u32)));
+            }
 
             twin.InstanceSsbo->SetData(twin.Instances.data(), static_cast<u32>(twin.Instances.size() * sizeof(GPUSceneInstance)));
             twin.GeometrySsbo->SetData(twin.Geometries.data(), static_cast<u32>(twin.Geometries.size() * sizeof(GPUSceneGeometry)));
@@ -798,6 +813,11 @@ namespace OloEngine::Tests
                                            static_cast<u32>(rig.Twin.Geometries.size()),
                                            static_cast<u32>(rig.Twin.Materials.size()),
                                            static_cast<u32>(rig.Twin.Lights.size()));
+            if (rig.Twin.LiveLightListSsbo)
+            {
+                const auto list = SplitAddress(rig.Twin.LiveLightListSsbo->GetDeviceAddress());
+                params.LightList = glm::uvec4(list.x, list.y, static_cast<u32>(rig.Twin.Lights.size()), 0u);
+            }
             const auto emissive = SplitAddress(rig.Twin.EmissiveSsbo->GetDeviceAddress());
             const u32 flags = kGpuPathTracerFlagNextEventEstimation | (historyIndex ? kGpuPathTracerFlagHistoryValid : 0u) |
                               (rig.Twin.Textured ? kGpuPathTracerFlagTextures : 0u);

@@ -345,16 +345,17 @@ namespace OloEngine
             return;
 
         // What the shader will see, counted from the same committed records.
-        // The shader's light loop stops at kGpuPathTracerMaxLights slots; a
-        // live light past that is counted separately, because it lights the
-        // raster frame and the CPU reference and not this tracer.
-        const u32 lightSlots = m_GPUScene->GetLightSlotCount();
-        for (u32 slot = 0; slot < lightSlots; ++slot)
+        // The shader's light loop walks the first kGpuPathTracerMaxLights
+        // entries of the live light list (issue #1897); a live light past that
+        // is counted separately, because it lights the raster frame and the
+        // CPU reference and not this tracer.
+        const std::span<const u32> liveLights = m_GPUScene->GetLiveLightSlots();
+        for (u32 position = 0; position < static_cast<u32>(liveLights.size()); ++position)
         {
-            const GPUSceneLight* light = m_GPUScene->GetLiveLightRecordBySlot(slot);
+            const GPUSceneLight* light = m_GPUScene->GetLiveLightRecordBySlot(liveLights[position]);
             if (light == nullptr)
                 continue;
-            if (slot >= kGpuPathTracerMaxLights)
+            if (position >= kGpuPathTracerMaxLights)
                 ++m_Stats.PunctualLightsBeyondShaderBound;
             else if (light->Type == std::to_underlying(GPUSceneLightType::SphereArea))
                 ++m_Stats.SphereAreaLights;
@@ -475,12 +476,13 @@ namespace OloEngine
         params.TlasAddress = glm::uvec4(static_cast<u32>(tlasAddress & 0xFFFFFFFFull),
                                         static_cast<u32>(tlasAddress >> 32u), RayTracing::kInstanceMaskAll,
                                         settings.Seed);
-        // The light slot count is clamped to the shader's loop bound; what the
-        // clamp cuts off is counted in PunctualLightsBeyondShaderBound.
+        // The light loops walk the live list (issue #1897), bounded at the
+        // shader's loop bound; what the bound cuts off is counted in
+        // PunctualLightsBeyondShaderBound. .w stays the slot bound.
         params.SlotCounts = active ? glm::uvec4(m_GPUScene->GetInstanceSlotCount(), m_GPUScene->GetGeometrySlotCount(),
-                                                m_GPUScene->GetMaterialSlotCount(),
-                                                std::min(m_GPUScene->GetLightSlotCount(), kGpuPathTracerMaxLights))
+                                                m_GPUScene->GetMaterialSlotCount(), m_GPUScene->GetLightSlotCount())
                                    : glm::uvec4(0u);
+        params.LightList = active ? m_GPUScene->GetLiveLightListLane(kGpuPathTracerMaxLights) : glm::uvec4(0u);
 
         const u64 emissiveAddress = (active && m_EmissiveTable != nullptr) ? m_EmissiveTable->GetDeviceAddress() : 0u;
         const u32 emissiveCount = (emissiveAddress != 0u) ? m_EmissiveTable->GetTriangleCount() : 0u;

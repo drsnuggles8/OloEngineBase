@@ -217,15 +217,20 @@ float OloSphereLightPointDistance(float distance, float radius, float cosTheta)
 // tier's visibility test sees spheres and another's does not, the two disagree
 // about what is lit, and the disagreement is the shape of a soft shadow rather
 // than an obvious artefact.
-int OloIntersectSphereLights(vec3 origin, vec3 direction, float tMax, uint lightCount, out float outT)
+//
+// Walks the live light list (issue #1897), so a sphere light whose slot lies
+// past OLO_LIGHT_MAX_SLOTS, which a long-lived process reaches, is still found.
+int OloIntersectSphereLights(vec3 origin, vec3 direction, float tMax, uvec4 lightList, out float outT)
 {
     int found = -1;
     outT = tMax;
+    const uint lightCount = OloLiveLightCount(lightList);
     for (uint i = 0u; i < OLO_LIGHT_MAX_SLOTS; ++i)
     {
         if (i >= lightCount)
             break;
-        const GPUSceneLight light = g_GPUSceneLights[i];
+        const uint slot = OloLiveLightSlot(lightList, i);
+        const GPUSceneLight light = g_GPUSceneLights[slot];
         if ((light.Flags & OLO_GPU_SCENE_LIGHT_ACTIVE) == 0u || light.Type != OLO_GPU_SCENE_LIGHT_SPHERE_AREA)
             continue;
         const float radius = light.DirectionAndRadius.w;
@@ -247,7 +252,7 @@ int OloIntersectSphereLights(vec3 origin, vec3 direction, float tMax, uint light
             t = -b + root;
         if (!(t > 0.0) || !(t < outT))
             continue;
-        found = int(i);
+        found = int(slot);
         outT = t;
     }
     return found;
