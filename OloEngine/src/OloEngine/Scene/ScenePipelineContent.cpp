@@ -14,13 +14,22 @@ namespace OloEngine
         if (!Renderer3D::IsInitialized())
             return programs;
 
-        const auto note = [&programs](const Renderer3D::ContentRoute& route)
+        const auto keep = [&programs](const Ref<Shader>& program)
+        {
+            if (program && !programs.Contains(program))
+                programs.Add(program);
+        };
+        const auto note = [&keep](const Renderer3D::ContentRoute& route)
         {
             if (!route.Program)
                 return;
             Renderer3D::NoteContentRoute(route);
-            if (!programs.Contains(route.Program))
-                programs.Add(route.Program);
+            keep(route.Program);
+        };
+        const auto noteCaster = [&keep](const Ref<Shader>& program)
+        {
+            Renderer3D::NoteShadowCasterProgram(program);
+            keep(program);
         };
 
         // Terrain: the heightfield patches (three control points on every
@@ -51,6 +60,9 @@ namespace OloEngine
             const auto& foliage = foliageView.get<FoliageComponent>(entity);
             if (!foliage.m_Enabled)
                 continue;
+            // Its shadow casters: the layers' depth program, and the impostor
+            // card's for an impostor layer (AddFoliageShadowCaster notes both).
+            noteCaster(Renderer3D::GetFoliageDepthShader());
             for (const FoliageLayer& layer : foliage.m_Layers)
             {
                 if (!layer.Enabled)
@@ -61,6 +73,7 @@ namespace OloEngine
                 {
                     bool impostor = true;
                     note(Renderer3D::SelectFoliageRoute(impostor));
+                    noteCaster(Renderer3D::GetFoliageImpostorDepthShader());
                 }
             }
         }

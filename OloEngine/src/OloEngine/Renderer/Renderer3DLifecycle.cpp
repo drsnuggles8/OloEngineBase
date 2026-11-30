@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Terrain/TerrainGPUQuadtree.h"
+#include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
 #include "OloEngine/Renderer/Renderer3DInternal.h"
 
 // Raw GL below is part of the issue #691 step-2 sweep backlog; the
@@ -140,6 +141,7 @@ namespace
         "assets/shaders/Foliage_Instance.glsl",
         "assets/shaders/Foliage_Instance_GBuffer.glsl",
         "assets/shaders/Foliage_Depth.glsl",
+        "assets/shaders/Foliage_Impostor_Depth.glsl",
         "assets/shaders/Foliage_Impostor.glsl",
         "assets/shaders/Foliage_Impostor_GBuffer.glsl",
         "assets/shaders/Foliage_Instance_DepthNormal.glsl",
@@ -332,20 +334,21 @@ namespace OloEngine
 
         // The compute kernels systems create on first use (the cloud noise
         // bake, the cloud and volumetric shadow generators, the GPU terrain
-        // LOD kernels) are created now (#1901): a kernel created in the frame
+        // LOD kernels, the foliage cull kernels) are created now (#1901): a kernel created in the frame
         // that dispatches it compiles its pipeline on the draw thread, after
         // the packaged runtime's scene pipeline gate has opened. Created here,
         // the precache workers compile them while a scene loads and the gate
         // waits for them. The ray-traced deform kernel loads where ray tracing
         // is armed (DeformedSurfaceCache::SetEnabled).
         {
-            constexpr u32 kPreloadedKernels = 7;
+            constexpr u32 kPreloadedKernels = 11;
             const auto preloadStart = std::chrono::steady_clock::now();
             u32 valid = 0;
             valid += CloudNoise::PreloadShader() ? 1u : 0u;
             valid += CloudShadowMap::PreloadShader() ? 1u : 0u;
             valid += VolumetricShadowMap::PreloadShader() ? 1u : 0u;
             valid += TerrainGPUQuadtree::PreloadShaders();
+            valid += FoliageGPUCuller::PreloadShaders();
             const f64 preloadMs =
                 std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - preloadStart).count();
             if (valid == kPreloadedKernels)
@@ -397,6 +400,7 @@ namespace OloEngine
         s_Data.FoliageShader = m_ShaderLibrary.Get("Foliage_Instance");
         s_Data.FoliageGBufferShader = m_ShaderLibrary.Get("Foliage_Instance_GBuffer");
         s_Data.FoliageDepthShader = m_ShaderLibrary.Get("Foliage_Depth");
+        s_Data.FoliageImpostorDepthShader = m_ShaderLibrary.Get("Foliage_Impostor_Depth");
         s_Data.FoliageImpostorShader = m_ShaderLibrary.Get("Foliage_Impostor");
         s_Data.FoliageImpostorGBufferShader = m_ShaderLibrary.Get("Foliage_Impostor_GBuffer");
         s_Data.FoliageDepthNormalShader = m_ShaderLibrary.Get("Foliage_Instance_DepthNormal");
@@ -892,6 +896,7 @@ namespace OloEngine
         // glDeleteVertexArrays at process exit against a dead context.
         TerrainGPUQuadtree::ReleaseSharedPatchMesh();
         TerrainGPUQuadtree::ReleaseSharedShaders();
+        FoliageGPUCuller::ReleaseSharedShaders();
 
         // Release the virtualized-geometry GPU pools (#629) while GL is alive.
         VirtualMeshRegistry::Get().Shutdown();
@@ -1052,6 +1057,7 @@ namespace OloEngine
         s_Data.FoliageShader.Reset();
         s_Data.FoliageGBufferShader.Reset();
         s_Data.FoliageDepthShader.Reset();
+        s_Data.FoliageImpostorDepthShader.Reset();
         s_Data.FoliageImpostorShader.Reset();
         s_Data.FoliageImpostorGBufferShader.Reset();
         s_Data.FoliageDepthNormalShader.Reset();

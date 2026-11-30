@@ -119,8 +119,8 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
     The editor never waits; `OLO_SCENE_PIPELINE_GATE=1|0` and `OLO_SCENE_PIPELINE_GATE_TIMEOUT_S`
     override. Inert on OpenGL (#1886). The gate sees only what exists when the scene opens, so a
     system that creates a compute kernel on first use preloads it in `Renderer3D::Init` (#1901:
-    the cloud, volumetric-shadow and terrain LOD kernels; the deform kernel where ray tracing is
-    armed), and a pass whose work depends on the running scene declares ahead of that check
+    the cloud, volumetric-shadow, terrain LOD and foliage cull kernels; the deform kernel where ray
+    tracing is armed), and a pass whose work depends on the running scene declares ahead of that check
     (rule 11: water depth, TAA, the cloudscape, skin diffusion, particles), naming a target that
     exists only while the pass runs from the format constant both it and `RenderPipeline` read.
 

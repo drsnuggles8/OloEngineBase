@@ -20,6 +20,16 @@ namespace OloEngine
 {
     namespace
     {
+        // The cull kernels every culler binds (see PreloadShaders).
+        struct SharedCullKernels
+        {
+            Ref<ComputeShader> Group;
+            Ref<ComputeShader> Instance;
+            Ref<ComputeShader> ScanBlocks;
+            Ref<ComputeShader> Scatter;
+        };
+        SharedCullKernels s_CullKernels;
+
         constexpr u32 kGroupWorkgroupSize = 64;
 
         // The dispatch-local halves of the binding set. 15/16/17 are the
@@ -46,6 +56,25 @@ namespace OloEngine
         }
     } // namespace
 
+    u32 FoliageGPUCuller::PreloadShaders()
+    {
+        const auto ensure = [](Ref<ComputeShader>& kernel, const char* path) -> u32
+        {
+            if (!kernel || !kernel->IsValid())
+                kernel = ComputeShader::Create(path);
+            return kernel && kernel->IsValid() ? 1u : 0u;
+        };
+        return ensure(s_CullKernels.Group, "assets/shaders/compute/FoliageGroupCull.comp") +
+               ensure(s_CullKernels.Instance, "assets/shaders/compute/FoliageInstanceCull.comp") +
+               ensure(s_CullKernels.ScanBlocks, "assets/shaders/compute/FoliageCullScanBlocks.comp") +
+               ensure(s_CullKernels.Scatter, "assets/shaders/compute/FoliageCullScatter.comp");
+    }
+
+    void FoliageGPUCuller::ReleaseSharedShaders()
+    {
+        s_CullKernels = {};
+    }
+
     void FoliageGPUCuller::EnsureInitialised()
     {
         if (m_Initialised || m_LoadFailed)
@@ -53,10 +82,13 @@ namespace OloEngine
             return;
         }
 
-        m_GroupCullShader = ComputeShader::Create("assets/shaders/compute/FoliageGroupCull.comp");
-        m_InstanceCullShader = ComputeShader::Create("assets/shaders/compute/FoliageInstanceCull.comp");
-        m_ScanCullBlocksShader = ComputeShader::Create("assets/shaders/compute/FoliageCullScanBlocks.comp");
-        m_ScatterCullShader = ComputeShader::Create("assets/shaders/compute/FoliageCullScatter.comp");
+        // Normally created at renderer init; a culler built without one (a
+        // test, a tool) creates them here.
+        (void)PreloadShaders();
+        m_GroupCullShader = s_CullKernels.Group;
+        m_InstanceCullShader = s_CullKernels.Instance;
+        m_ScanCullBlocksShader = s_CullKernels.ScanBlocks;
+        m_ScatterCullShader = s_CullKernels.Scatter;
 
         const bool ok = m_GroupCullShader && m_GroupCullShader->IsValid() &&
                         m_InstanceCullShader && m_InstanceCullShader->IsValid() &&

@@ -222,6 +222,12 @@ namespace OloEngine
             NoteStreamContent(route.Stream, route.Program->GetRHIHandle(), route.PatchControlPoints);
     }
 
+    void Renderer3D::NoteShadowCasterProgram(const Ref<Shader>& program)
+    {
+        if (program)
+            PipelineContentNotes::Note(DrawContentLane::ShadowCaster, program->GetRHIHandle());
+    }
+
     void Renderer3D::PredeclarePipelines()
     {
         if (s_Data.RGraph && s_Data.Pipeline && !s_Data.PhysicalFrame.InScene)

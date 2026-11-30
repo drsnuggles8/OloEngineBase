@@ -2082,6 +2082,13 @@ namespace OloEngine
         {
             return s_Data.FoliageDepthShader;
         }
+        // The impostor card's shadow-caster program, which a foliage renderer
+        // draws its impostor layers' casters with (#1901: one instance from
+        // init, so its pipeline can be requested before a scene's first frame).
+        static Ref<Shader> GetFoliageImpostorDepthShader()
+        {
+            return s_Data.FoliageImpostorDepthShader;
+        }
         static Ref<Shader> GetDecalShader()
         {
             return s_Data.DecalShader;
@@ -2540,6 +2547,10 @@ namespace OloEngine
         // Note a route's program against its stream, as submitting its draw
         // would; nothing for a null Program.
         static void NoteContentRoute(const ContentRoute& route);
+        // Note a shadow-caster program a content system hands the shadow pass
+        // with its caster (a foliage layer's depth program), as adding the
+        // caster would (AddFoliageShadowCaster).
+        static void NoteShadowCasterProgram(const Ref<Shader>& program);
 
         // --- Skip while a pipeline compiles (issue #1651) ---------------------
         // What a mesh component does when a pipeline one of its draws needs is
@@ -3755,6 +3766,7 @@ namespace OloEngine
             Ref<Shader> FoliageShader;
             Ref<Shader> FoliageGBufferShader; // Deferred: Foliage_Instance_GBuffer.glsl
             Ref<Shader> FoliageDepthShader;
+            Ref<Shader> FoliageImpostorDepthShader;
             Ref<Shader> FoliageImpostorShader; // Octahedral impostor card (issue #433)
             // Deferred sibling of the impostor card (#1225). Without it the
             // canopy draws after DeferredLightingPass and never reaches
