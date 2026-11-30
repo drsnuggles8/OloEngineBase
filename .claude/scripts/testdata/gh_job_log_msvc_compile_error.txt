@@ -1,0 +1,14 @@
+2026-11-30T04:53:57.5258735Z   RendererSettingsBootstrapTest.cpp
+2026-11-30T04:54:03.6681725Z   ReflectionProbeSelectionTest.cpp
+2026-11-30T04:54:04.7707551Z   ReflectionProbeDistanceFieldTest.cpp
+2026-11-30T04:54:05.9621710Z D:\a\OloEngineBase\OloEngineBase\OloEngine\tests\Rendering\ReflectionProbeDistanceFieldTest.cpp(675,39): error C2513: 'const OloEngine::ProbeDistanceLayers': no variable declared before '=' [D:\a\OloEngineBase\OloEngineBase\build\OloEngine\tests\OloEngine-Tests.vcxproj]
+2026-11-30T04:54:05.9625422Z   (compiling source file '../../../OloEngine/tests/Rendering/ReflectionProbeDistanceFieldTest.cpp')
+2026-11-30T04:54:05.9626361Z   
+2026-11-30T04:54:05.9628495Z D:\a\OloEngineBase\OloEngineBase\OloEngine\tests\Rendering\ReflectionProbeDistanceFieldTest.cpp(676,9): error C2143: syntax error: missing ')' before '.' [D:\a\OloEngineBase\OloEngineBase\build\OloEngine\tests\OloEngine-Tests.vcxproj]
+2026-11-30T04:54:05.9630514Z   (compiling source file '../../../OloEngine/tests/Rendering/ReflectionProbeDistanceFieldTest.cpp')
+2026-11-30T04:54:05.9631337Z   
+2026-11-30T04:54:05.9632907Z D:\a\OloEngineBase\OloEngineBase\OloEngine\tests\Rendering\ReflectionProbeDistanceFieldTest.cpp(676,9): error C2064: term does not evaluate to a function taking 0 arguments [D:\a\OloEngineBase\OloEngineBase\build\OloEngine\tests\OloEngine-Tests.vcxproj]
+2026-11-30T04:54:05.9635278Z   (compiling source file '../../../OloEngine/tests/Rendering/ReflectionProbeDistanceFieldTest.cpp')
+2026-11-30T08:14:25.1173891Z   DisplayOutputEvidenceTest.cpp
+2026-11-30T08:14:42.4468767Z   Generating Code...
+2026-11-30T08:15:45.8512044Z ##[error]Process completed with exit code 1.

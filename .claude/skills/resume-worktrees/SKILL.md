@@ -19,7 +19,7 @@ offers to re-open and nothing falls between the two. Candidates are every `incom
 except `incomplete-standby` ones (no session ever ran them: `fleet.py launch <slug>` starts one, see
 `/start-work` §5b) and worktrees whose worker ran in the background (they are in
 `<git-common-dir>/olo-fleet/ledger.json` under `launches`; resume those with
-`claude --bg --resume <session-id>` from the worktree, `/orchestrate` §6).
+`fleet.py resume <slug>`, which uses the full session id, `/orchestrate` §6).
 Skip `completed` ones (mention them so the user can run `/cleanup-worktree`) and every `detached`
 one (a baseline checkout holds no task).
 
