@@ -491,6 +491,22 @@ namespace OloEngine::Tests
             ExpectVec3Near(glm::vec3(after[column]), glm::vec3(before[column]), 1.0e-5f, "unchanged frame");
     }
 
+    TEST(WorldPoseContract, ACollapsedMirroredRootWritesTheRotationItReadsBack)
+    {
+        // Scale (-1, 0, 0) leaves one axis, so the split cannot decompose the
+        // root and ComputeWorldTRS reports the authored rotation. A write has
+        // to store that same rotation: converting through the split stored a
+        // half turn about Y that the reader never reports.
+        auto scene = Ref<Scene>::Create();
+        Entity root = scene->CreateEntity("Collapsed mirrored root");
+        Author(root, { 1.0f, 2.0f, 3.0f }, glm::quat(1.0f, 0.0f, 0.0f, 0.0f), { -1.0f, 0.0f, 0.0f });
+        for (const glm::quat wanted : { glm::quat(1.0f, 0.0f, 0.0f, 0.0f), glm::normalize(glm::quat(glm::vec3(0.1f, 0.7f, -0.2f))) })
+        {
+            ASSERT_TRUE(scene->TrySetWorldRotation(root, wanted));
+            ExpectSameRotation(scene->ComputeWorldTRS(root).Rotation, wanted, "read back");
+        }
+    }
+
     TEST(WorldPoseContract, ComputeIsValidBeforeTheFirstPropagationAndGetIsNot)
     {
         auto scene = Ref<Scene>::Create();

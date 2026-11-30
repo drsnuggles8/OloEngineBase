@@ -3635,8 +3635,19 @@ namespace OloEngine
             return false;
         // A zero axis is a collapse, not a mirror; a NaN keeps the authored
         // values, which placement consumers then refuse as non-finite.
-        const glm::vec3& scale = m_Registry.get<TransformComponent>(entity).Scale;
-        return !(scale.x < 0.0f || scale.y < 0.0f || scale.z < 0.0f);
+        const auto& local = m_Registry.get<TransformComponent>(entity);
+        const glm::vec3& scale = local.Scale;
+        if (!(scale.x < 0.0f || scale.y < 0.0f || scale.z < 0.0f))
+            return true;
+        // A mirrored root whose own matrix the split cannot decompose (fewer
+        // than two axes survive, e.g. Scale (-1, 0, 0)) is read back with its
+        // authored rotation (ComputeWorldTRS's fallback), so it is written with
+        // it too; converting through the split would store a rotation the
+        // reader never reports.
+        glm::vec3 unusedPosition;
+        glm::quat unusedRotation;
+        glm::vec3 unusedScale;
+        return !SplitWorldMatrix(local.GetTransform(), unusedPosition, unusedRotation, unusedScale, /*allowCollapsedAxis=*/true);
     }
 
     glm::mat4 Scene::GetAttachmentBasis(entt::entity entity, entt::entity parent) const
