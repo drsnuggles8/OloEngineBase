@@ -3832,40 +3832,40 @@ namespace OloEngine::MCP
                             const RenderingPath renderingPath = Renderer3D::GetRendererSettings().Path;
                             f.RenderingPath = RenderingPathName(renderingPath);
                             const auto& decal = entity.GetComponent<DecalComponent>();
+                            // A mode whose map is missing samples a neutral texture
+                            // (white, or a flat normal): RenderExplain::DecalModeNeedsItsMap
+                            // says which modes then change nothing. The fallback itself
+                            // is the renderer's, so it is present only once that exists.
+                            Ref<Texture2D> map;
+                            Ref<Texture2D> fallback = Renderer3D::GetWhiteTexture();
                             switch (decal.m_Mode)
                             {
                                 case DecalMode::Normal:
                                     f.DecalMode = "normal";
-                                    // Without a map the decal samples a flat normal:
-                                    // it draws, but leaves the surface as it was.
-                                    f.DecalTextureRequired = true;
-                                    f.DecalTexturePresent = static_cast<bool>(decal.m_NormalTexture);
                                     f.DecalTextureSlot = "normal";
+                                    map = decal.m_NormalTexture;
+                                    fallback = Renderer3D::GetFlatNormalTexture();
                                     break;
                                 case DecalMode::RMA:
                                     f.DecalMode = "rma";
-                                    // Without a map the slot falls back to white, so
-                                    // the decal's colour is its roughness, metallic and AO.
-                                    f.DecalTextureRequired = false;
-                                    f.DecalTexturePresent = true;
                                     f.DecalTextureSlot = "roughnessMetallicAO";
+                                    map = decal.m_RMATexture;
                                     break;
                                 case DecalMode::Emissive:
                                     f.DecalMode = "emissive";
-                                    // Without a map the slot falls back to white, so
-                                    // the decal's colour is its emission.
-                                    f.DecalTextureRequired = false;
-                                    f.DecalTexturePresent = true;
                                     f.DecalTextureSlot = "emissive";
+                                    map = decal.m_EmissiveTexture;
                                     break;
                                 case DecalMode::Albedo:
                                 default:
                                     f.DecalMode = "albedo";
-                                    // Albedo intentionally falls back to the renderer's white texture.
-                                    f.DecalTextureRequired = false;
-                                    f.DecalTexturePresent = true;
+                                    map = decal.m_AlbedoTexture;
                                     break;
                             }
+                            f.DecalTextureRequired = true;
+                            f.DecalTexturePresent = RenderExplain::DecalModeNeedsItsMap(f.DecalMode)
+                                                        ? static_cast<bool>(map)
+                                                        : static_cast<bool>(map) || static_cast<bool>(fallback);
 
                             // Forward and Forward+ route every authored mode
                             // through the transparent albedo-overlay shader.

@@ -37,6 +37,16 @@ namespace OloEngine::MCP::RenderExplain
         return renderingPath == "Deferred" && !transparent;
     }
 
+    // Whether a deferred decal of this mode ("albedo", "normal", "rma",
+    // "emissive") needs its own map to change anything on screen. Without one,
+    // albedo, RMA and emissive decals sample the renderer's white texture, so
+    // their colour is the value they write. A normal decal samples a flat
+    // normal: it draws, and leaves the surface as it was.
+    [[nodiscard]] inline bool DecalModeNeedsItsMap(std::string_view mode)
+    {
+        return mode == "normal";
+    }
+
     // The render-relevant facts about one entity, gathered from the live scene and
     // renderer on the main thread. Everything camera/bounds-derived is computed by
     // the handler so this header stays free of glm and the renderer.
@@ -208,16 +218,17 @@ namespace OloEngine::MCP::RenderExplain
 
             if (e.DecalTextureRequired && !e.DecalTexturePresent)
             {
-                checks.push_back(std::string("[fail] the decal's required texture slot is unavailable") +
+                checks.push_back(std::string("[fail] the decal's mode needs a map and none is assigned") +
                                  (e.DecalTextureSlot.empty() ? std::string() : std::string(" (") + e.DecalTextureSlot + ")"));
                 verdict.ReasonCode = "decal_texture_missing";
-                verdict.Summary = "The decal's active mode requires a resolved texture" +
+                verdict.Summary = "The decal's active mode needs a map" +
                                   (e.DecalTextureSlot.empty() ? std::string() : std::string(" in ") + e.DecalTextureSlot) +
-                                  ", but that slot is unavailable; its samples cannot produce a visible decal.";
+                                  ", and none is assigned. The decal still draws, with a neutral texture in that slot, "
+                                  "so it changes nothing on screen.";
                 return verdict;
             }
             if (e.DecalTextureRequired)
-                checks.push_back(std::string("[ok] the decal's required texture is available") +
+                checks.push_back(std::string("[ok] the decal's texture slot holds its map or a neutral fallback") +
                                  (e.DecalTextureSlot.empty() ? std::string() : std::string(" (") + e.DecalTextureSlot + ")"));
         }
 

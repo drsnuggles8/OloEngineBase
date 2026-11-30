@@ -16,6 +16,7 @@
 
 namespace
 {
+    using OloEngine::MCP::RenderExplain::DecalModeNeedsItsMap;
     using OloEngine::MCP::RenderExplain::DecalUsesModeSpecificTexture;
     using OloEngine::MCP::RenderExplain::EntityRenderFacts;
     using OloEngine::MCP::RenderExplain::ExplainWhyNotVisible;
@@ -193,6 +194,17 @@ TEST(McpRenderExplain, DecalMissingItsModeTextureIsNotGeometryMissing)
     const WhyNotVisibleVerdict v = ExplainWhyNotVisible(in);
     EXPECT_EQ("decal_texture_missing", v.ReasonCode);
     EXPECT_NE(std::string::npos, v.Summary.find("NormalTexture"));
+}
+
+// Without its map an albedo, RMA or emissive decal samples white, so its
+// colour is what it writes; a normal decal samples a flat normal and changes
+// nothing. Only the normal mode is reported as missing its map.
+TEST(McpRenderExplain, OnlyANormalDecalNeedsItsMapToChangeAnything)
+{
+    EXPECT_TRUE(DecalModeNeedsItsMap("normal"));
+    EXPECT_FALSE(DecalModeNeedsItsMap("albedo"));
+    EXPECT_FALSE(DecalModeNeedsItsMap("rma"));
+    EXPECT_FALSE(DecalModeNeedsItsMap("emissive"));
 }
 
 TEST(McpRenderExplain, ForwardAndTransparentDecalsIgnoreModeSpecificTextureSlots)
