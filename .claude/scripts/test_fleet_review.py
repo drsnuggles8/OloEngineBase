@@ -356,6 +356,46 @@ class CodeRabbitPr1900Test(unittest.TestCase):
             fleet.claim_options(args, datetime(2026, 11, 30, 9, tzinfo=LOCAL))
 
 
+class ThirdReviewTest(unittest.TestCase):
+    """The review of the CodeRabbit-fix commit."""
+
+    def test_a_page_without_a_new_cursor_is_an_error_not_a_loop(self):
+        page = {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [], "pageInfo": {"hasNextPage": True, "endCursor": None}}}}}}
+        with mock.patch.object(fleet, "gh_call", lambda args: page), self.assertRaisesRegex(RuntimeError, "without a new cursor"):
+            fleet.pr_threads("o/r", 1)
+        with mock.patch.object(fleet, "gh_call", lambda args: "not json"), self.assertRaisesRegex(RuntimeError, "no JSON object"):
+            fleet.pr_threads("o/r", 1)
+
+    def test_exactly_the_cap_is_complete(self):
+        def gh(args):
+            if args[:2] == ["pr", "list"]:
+                self.assertEqual(args[args.index("--limit") + 1], str(fleet.FINDINGS_PR_LIMIT + 1))
+                return [{"number": i} for i in range(fleet.FINDINGS_PR_LIMIT)]
+            return {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [], "pageInfo": {}}}}}}
+
+        with mock.patch.object(fleet, "gh_call", gh):
+            _, read, errors = fleet.coderabbit_findings("o/r", 7)
+        self.assertEqual((read, errors), (fleet.FINDINGS_PR_LIMIT, []))
+
+    def test_days_must_be_positive(self):
+        for days in (0, -3):
+            with mock.patch("sys.stderr", io.StringIO()) as err:
+                self.assertEqual(fleet.cmd_coderabbit(mock.Mock(action="findings", days=days, json=False), "B", "o/r"), 1)
+            self.assertIn("at least one day", err.getvalue())
+
+    def test_a_title_with_a_star_or_at_the_end_is_kept(self):
+        tag = "**<picture></picture> Minor** · **Functional Correctness** · **Quick win**\n\n"
+        self.assertEqual(ci.finding(tag + "**Use `a*b` here.**")["title"], "Use `a*b` here.")
+
+    def test_a_failed_runs_listing_prunes_no_log(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            fleet.save(fdir / "ci_logs.json", {"77": {"tests": ["A.B"]}})
+            with mock.patch.object(fleet, "gh_call", lambda args: self.fail("no fetch")):
+                fleet.gather_ci_failures(fdir, "o/r", {}, [], deep=True, runs_known=False)
+            self.assertIn("77", fleet.load(fdir / "ci_logs.json", {}))
+
+
 class SecondReviewTest(unittest.TestCase):
     """The re-review of the fix commits: the findings command and the log cache."""
 

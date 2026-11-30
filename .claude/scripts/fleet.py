@@ -47,7 +47,8 @@ Subcommands:
                                      CI per PR, failures across PRs, red master and nightlies
   coderabbit [slots|findings|posted <PR>]
                                      the review reset and one review slot per waiting green PR;
-             [--days N] [--json]     findings: the weekly learning loop over resolved findings
+             [--json]                findings [--days N]: the weekly learning loop over resolved
+                                     findings; exit 3 (INCOMPLETE on stderr) = a partial count
   goal                               print the kickoff /goal (single source: start-work SKILL.md)
 
 State lives in <git-common-dir>/olo-fleet/, beside the build-lock files: never committed,
@@ -866,7 +867,7 @@ def gather_ci_failures(fdir: Path, repo: str, prs: dict, runs: list[dict], deep:
             attempts += 1  # a failed download counts too: the limit bounds requests, not successes
             try:
                 text = gh_call(["api", f"repos/{repo}/actions/jobs/{job['job']}/logs"])
-                cache[key] = {**ci.parse_job_log(text if isinstance(text, str) else json.dumps(text)), "fetched_at": now_iso()}
+                cache[key] = ci.parse_job_log(text if isinstance(text, str) else json.dumps(text))
                 fetched += 1
             except RuntimeError as err:
                 errors.append(str(err))  # left uncached: a later gather retries it
@@ -875,19 +876,19 @@ def gather_ci_failures(fdir: Path, repo: str, prs: dict, runs: list[dict], deep:
         before = len(cache)
         listed_runs = {f"run:{r['id']}" for r in runs}
         live_jobs = {str(j["job"]) for j in current}
-        if not runs_known:  # the jobs of runs we keep stay live too, until a listing says they are gone
-            live_jobs |= {str(j["id"]) for k, v in cache.items() if k.startswith("run:") for j in v}
 
-        def keep(key: str, value) -> bool:
-            """A run's job list while master's listing still has the run (and only judged against
-            a listing that succeeded: a failed one is no evidence a run is gone); a parsed log
-            while its job is still a current failure, the only time anything reads it."""
+        def keep(key: str) -> bool:
+            """Judged only against a master listing that succeeded (a failed one is no evidence a
+            run or its jobs are gone): a run's job list while the listing still has the run, a
+            parsed log while its job is a current failure, the only time anything reads it."""
+            if not runs_known:
+                return True
             if key.startswith("run:"):
-                return key in listed_runs or not runs_known
+                return key in listed_runs
             return key in live_jobs
 
         added = len(cache) - before_load
-        cache = {k: v for k, v in cache.items() if keep(k, v)}
+        cache = {k: v for k, v in cache.items() if keep(k)}
         if added or len(cache) != before:
             save(fdir / "ci_logs.json", cache)
     return current, errors
@@ -1893,18 +1894,23 @@ FINDINGS_PR_LIMIT = 300
 def pr_threads(repo: str, number: int) -> list[dict]:
     """Every review thread of one PR, page by page (a big PR has more than 100)."""
     owner, name = repo.split("/", 1)
-    nodes, after = [], None
+    nodes, after, seen = [], None, set()
     while True:
         args = ["api", "graphql", "-f", f"query={FINDINGS_QUERY}", "-F", f"o={owner}", "-F", f"r={name}", "-F", f"n={number}"]
         if after:
             args += ["-f", f"after={after}"]
         data = gh_call(args)
-        page = ((((data or {}).get("data") or {}).get("repository") or {}).get("pullRequest") or {}).get("reviewThreads") or {}
-        nodes += page.get("nodes", [])
+        if not isinstance(data, dict):
+            raise RuntimeError(f"review threads of #{number}: gh printed no JSON object")
+        page = (((data.get("data") or {}).get("repository") or {}).get("pullRequest") or {}).get("reviewThreads") or {}
+        nodes += page.get("nodes") or []
         info = page.get("pageInfo") or {}
         if not info.get("hasNextPage"):
             return nodes
         after = info.get("endCursor")
+        if not after or after in seen:  # a next page without a new cursor would fetch the same page forever
+            raise RuntimeError(f"review threads of #{number}: hasNextPage without a new cursor")
+        seen.add(after)
 
 
 def coderabbit_findings(repo: str, days: int) -> tuple[list[tuple[int, str, dict]], int, list[str]]:
@@ -1912,10 +1918,11 @@ def coderabbit_findings(repo: str, days: int) -> tuple[list[tuple[int, str, dict
     the number of PRs read, and what could not be read (said, never dropped)."""
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
     merged = gh_call(["pr", "list", "--repo", repo, "--state", "merged", "--search", f"merged:>={since}",
-                      "--limit", str(FINDINGS_PR_LIMIT), "--json", "number"]) or []
+                      "--limit", str(FINDINGS_PR_LIMIT + 1), "--json", "number"]) or []
     errors = []
-    if len(merged) >= FINDINGS_PR_LIMIT:
-        errors.append(f"{FINDINGS_PR_LIMIT} merged PRs listed, the cap: older ones in the window are not counted; use fewer --days")
+    if len(merged) > FINDINGS_PR_LIMIT:
+        merged = merged[:FINDINGS_PR_LIMIT]
+        errors.append(f"more than {FINDINGS_PR_LIMIT} merged PRs in the window: only {FINDINGS_PR_LIMIT} are counted; use fewer --days")
     rows, read = [], 0
     for pr in merged:
         try:
@@ -1950,8 +1957,12 @@ def cmd_coderabbit(args, base: str, repo: str) -> int:
     """#1892 E and #1891 item 16: the repository-wide reset and one slot per waiting green PR;
     `findings`: the weekly count of resolved findings and what recurs on 3+ PRs."""
     if args.action == "findings":
+        days = 7 if args.days is None else args.days
+        if days < 1:
+            print(f"refused: --days {days}: the window is at least one day", file=sys.stderr)
+            return 1
         try:
-            rows, prs, errors = coderabbit_findings(repo, args.days or 7)
+            rows, prs, errors = coderabbit_findings(repo, days)
         except RuntimeError as err:
             print(f"coderabbit findings failed: {err}", file=sys.stderr)
             return 1
@@ -1961,7 +1972,7 @@ def cmd_coderabbit(args, base: str, repo: str) -> int:
         if args.json:
             print(json.dumps({"findings": len(rows), "prs": prs, "recurring": recurring, "errors": errors}, indent=2))
         else:
-            for line in ci.findings_report(rows, recurring, args.days or 7, prs):
+            for line in ci.findings_report(rows, recurring, days, prs):
                 print(line)
         for err in errors:
             print(f"INCOMPLETE: {err}", file=sys.stderr)

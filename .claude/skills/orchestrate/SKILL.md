@@ -123,7 +123,8 @@ the exclusions are partial).
   refusal has happened. Ignore billing lines in CodeRabbit's comments: "subscription is cancelled"
   was false here (2026-11-30).
   Once a week, `fleet.py coderabbit findings --days 7` counts the resolved findings of merged PRs
-  by CodeRabbit's category and code area. Each `PROPOSE` line (a category recurring on 3+ PRs in
+  by CodeRabbit's category and code area. Exit 3 with `INCOMPLETE` lines means some PRs could not
+  be read: the count is partial, say so in the notification. Each `PROPOSE` line (a category recurring on 3+ PRs in
   one area) goes in the notification as a candidate `.coderabbit.yaml` path instruction or agent
   rule; writing it is a feature worktree's job, picked by the user.
 - **GPU window** is ledger state: `fleet.py gpu claim <slug> --kind timing|correctness --minutes MAX
