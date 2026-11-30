@@ -14,22 +14,31 @@ Started with `/loop /orchestrate` (self-paced). Each firing is one **tick** (§1
 
 **By starting `/orchestrate`, the user pre-authorizes:**
 
-- `fleet.py status`, `hold` and `release`, and `git -C $BASE fetch --prune origin`.
+- `fleet.py status`, `overview`, `backlog`, `ci`, `coderabbit`, `hold`, `release` and `note`, and
+  `git -C $BASE fetch --prune origin`.
 - `fleet.py gpu release <slug>` for a GPU claim whose worktree has no live session, or whose worker
   says it is done. A live worker's overdue claim is the worker's to release: ask it.
 - `fleet.py launch <slug>` for a standby worktree whose hold cleared, or one the user queued.
+- `fleet.py resume <slug>` for a worker whose session died (a reboot, a crash) or that `pause`
+  stopped once the reason is gone (`resume --held-for usage` after the usage limit resets).
 - Messaging a worker (`SendMessage` to its session name) to **inform or unblock** it: a conflict,
-  a hold that cleared, a resource slot, a quiet-branch ping (§2).
-- Scheduling shared resources between workers (§3).
+  a hold that cleared, a resource slot, a quiet-branch ping (§2). Record each with `fleet.py note`.
+- Scheduling shared resources between workers (§3), including posting one `@coderabbitai review` on
+  a PR when `fleet.py` says its slot came (`coderabbit-due`).
+- `fleet.py ci rerun-infra --apply`: one re-run of a PR run whose failed job reads as infrastructure.
+- `fleet.py ci nightly --file`: one scored issue per nightly red two nights in a row (it skips a
+  workflow that already has an open one).
 - Cleaning up a worktree that `worktree_status.py` calls `completed`, by following
   [/cleanup-worktree](../cleanup-worktree/SKILL.md) §2–§5 for that slug. Its §4 evidence comments are
-  included; issue closures are not.
+  included; issue closures are not. A `baseline-cleanup` row's `*-before` worktree is included too.
 - `claude stop <id>` on a **background** worker whose PR merged, so its worktree can be removed. Its
   conversation is kept.
 
 **Ask the user first**, collected into one notification (§4): merging a PR, closing an issue, picking
-new work (`/start-work` stays the user's), `launch --ignore-hold`, every owner decision a worker
-or an issue raises, and anything `CLAUDE.md` gates.
+new work (`/start-work` stays the user's), `launch --ignore-hold`, `fleet.py pause` (unless the user
+gave a standing rule for it, such as "pause everyone at 90 % usage"), `gpu window` (the owner's word
+only), cancelling anyone's CI run, every owner decision a worker or an issue raises, and anything
+`CLAUDE.md` gates.
 
 **Never:** merge, close, push, force-push or edit files in a worker's tree. Never tell a worker to do
 a gated action, or anything this session would be refused (that is permission laundering). Never
@@ -45,20 +54,28 @@ asking for something only the user can grant goes into the next notification.
     python "$BASE/.claude/scripts/fleet.py" status
 
 `EVENTS` are what changed since the previous tick. `STANDING` is what still needs someone right now.
-`SESSIONS` (working, idle, blocked, held or none for each worktree) and `GPU` (the holder and the
-queue with estimated starts) follow as reference. Act on every event by §2, then end the tick with
-`ScheduleWakeup`:
+`SESSIONS` (working, idle, blocked, held, a baseline or none for each worktree, with its model and
+your last message's follow-through), `GPU` (the holder and the queue with estimated starts),
+`CAPACITY`, `CI` (each running PR's stage, finish estimate and push cost) and `CODERABBIT` (the
+review reset and slots) follow as reference. Act on every event and row by §2, then end the tick
+with `ScheduleWakeup`:
 
 - no events → `noop: true`, 1800 s;
 - events handled, nothing pending soon → `noop: false`, 1200–1800 s;
-- a result is due sooner (a CI run finishing, a reply you asked for) → about the time it needs, never
-  under 600 s. Workers wake you anyway: a peer message starts a turn.
+- a result is due sooner (a CI run finishing, a reply you asked for, a CodeRabbit slot) → about the
+  time it needs, never under 600 s. Workers wake you anyway: a peer message starts a turn.
 
 On the first tick of a session there are no events, only a `baseline` line. Treat every `STANDING`
 row as new, and if one needs the user, send them one notification.
 
 A failing `fleet.py` is never a quiet tick. Say what failed, notify the user if it persists for two
-ticks, and do not act on a partial picture.
+ticks, and do not act on a partial picture. Your `status` (no `--max-age`) also does the slow work
+the workers' status lines skip: it reads new failed-job logs and refreshes the CI history daily.
+
+When the user asks "what is everyone doing?", answer with `fleet.py overview`; for "what should we
+tackle next?", `fleet.py backlog` (the ranked backlog minus everything in flight and minus milestone
+issues, which `--include-milestone` keeps; an `INCOMPLETE` line means a registry source failed and
+the exclusions are partial).
 
 ## 2. Playbook
 
@@ -73,41 +90,77 @@ ticks, and do not act on a partial picture.
 | `ready-to-launch` / `launch` row | `fleet.py launch <slug>`, within the capacity rule (§3). Exit 2 means the session is blocked at startup: notify the user with the `claude attach` line. |
 | `blocked` row | A permission prompt, a dialog or the 5-hour usage limit stopped the session (`claude agents --json` shows `state: "blocked"` or `status: "waiting"`; `fleet.py` reports it on the first tick). Notify the user with the `claude attach` line. Never answer it yourself. |
 | `quiet` row | Message the worker: "Status? Last commit, what works, what doesn't, what you'd try next." If the next tick is still quiet with no reply, notify the user. |
+| `paused` row | `fleet.py pause` holds it with its full session id. `fleet.py resume <slug>` (or `resume --held-for usage`) once the reason is gone. Exit 5 means it came back under a new id: the ledger has it; check `claude logs <id>` shows its history. |
 | `stale-hold` row | A session runs in a worktree the ledger still holds. `launch` clears holds, so the hold was set by hand or outlived its reason. If the worker is past the start condition, `fleet.py release <slug>`. |
 | `held` row (note-only) | A person clears it. Ask in the next notification only when nothing else holds the worktree back. |
 | `new-issue` | Read it. Does it carry an `olo-score` block? Did a worker file it (`Not fixed in #…`)? Is it a decision? List it in the notification, with the decisions first. Picking work stays the user's. |
 | `builds-running: … -> 0` | Nothing for the GPU: workers claim the box with `fleet.py gpu` (§3). Zero held build slots is necessary for a quiet box, not sufficient: a GPU test sweep holds no slot. |
-| `gpu-claimed` / `gpu-promoted` | The named worker holds the box. Message the promoted one: it may not poll `gpu status`. |
-| `gpu-released` / `gpu-queued` / `gpu-left-queue` | Nothing. The ledger holds the order. |
+| `gpu-claimed` / `gpu-promoted` | The named worker holds the box. Its own status line says `GPU: YOURS`; message it anyway (`note` it), since it may not poll `gpu status`. |
+| `gpu-unacked` row | A promoted worker has not acknowledged in 10 min. Message it again; if the next tick still shows the row and the worktree is untouched, notify the user (the message may not have arrived). |
+| `gpu-released` / `gpu-queued` / `gpu-left-queue` / `gpu-window-*` | Nothing. The ledger holds the order. |
 | `gpu-overdue` row | Ask the holder whether its run is still going. If its worktree shows no session, `fleet.py gpu release <slug>` (§0). |
-| `cleanup` row | §0 cleanup, unless a session still lives in it. |
+| `gpu-process-gone` row | Its `--pid` exited: your next `status` releases it. Nothing to do. |
+| `gpu-timing-slips` row | The queue pushes a timing run past 08:00. Ask the claims ahead whether they can shorten, or tell the timing worker it moves to tomorrow night. |
+| `cleanup` / `baseline-cleanup` row | §0 cleanup, unless a session still lives in it. A baseline is `git worktree lock`ed: unlock it first. |
+| `baseline-orphan` row | Its parent PR closed unmerged. Ask the user before removing the baseline. |
+| `ci-cross-pr` row | One failure on several PRs or on master: run one `ci-triage` pass on the newest, then message every affected worker with the verdict. |
+| `master-red` row | Message the workers about to merge master: don't merge until it is green, or merge the named last-green sha. A red push run you can't explain goes in the notification. |
+| `nightly-red` row | Ending "#N tracks it": nothing (the red-streak bot or an earlier `--file` filed it). Otherwise `fleet.py ci nightly --file` (§0), then list the issue in the notification. |
+| `nightly-green` row | A tracked nightly is green again: recommend closing that issue in the notification. Closing is the user's. |
+| `ci-infra` row | `fleet.py ci rerun-infra --apply` (§0). It re-runs each run once and logs it; a second infra failure is the worker's to triage. |
+| `coderabbit-due` row | Post one `@coderabbitai review` on that PR (`gh pr comment N --body "@coderabbitai review"`), then `fleet.py coderabbit posted N` (it keeps the next slot 45 min on and the PR from coming due again before CodeRabbit answers), message its worker, `note` it. A `reset time UNKNOWN` line schedules nothing: read that PR's main comment. |
+| `coderabbit-too-many-files` row | CodeRabbit skips a PR over 100 files: tell the worker to review locally and say so in its self-review comment. |
 | `pr-without-worktree` | Someone else's PR (a bot, a hand-made branch). Ignore it unless it touches a worker's files. |
 
 ## 3. Shared resources and capacity
 
-- **CodeRabbit** has one review quota for the whole repository. After a "Review rate limited"
-  refusal, each PR gets one `@coderabbitai review` after the reset, with workers at least 45 min
-  apart. A push does not start a review once a refusal has happened. Assign the slots and message each
-  worker its time.
-- **GPU window** is ledger state: `fleet.py gpu claim <slug> --kind timing|correctness --minutes N`,
-  `gpu release`, `gpu status`. Workers claim for themselves
+- **CodeRabbit** has one review quota for the whole repository. After a refusal, CodeRabbit
+  **edits its main summary comment** (its first comment on the PR) to say "Next included review
+  available in N minutes"; the reply to `@coderabbitai review` never carries the time. `fleet.py`
+  reads the main comments (`updated_at` + N, the newest edit for the whole repository) and assigns
+  one `@coderabbitai review` per limited PR, 45 min apart, only for heads whose CI is green, PRs
+  whose gate otherwise holds first (`fleet.py coderabbit`). A push does not start a review once a
+  refusal has happened. Ignore billing lines in CodeRabbit's comments: "subscription is cancelled"
+  was false here (2026-11-30).
+  Once a week, `fleet.py coderabbit findings --days 7` counts the resolved findings of merged PRs
+  by CodeRabbit's category and code area. Exit 3 with `INCOMPLETE` lines means some PRs could not
+  be read: the count is partial, say so in the notification. Each `PROPOSE` line (a category recurring on 3+ PRs in
+  one area) goes in the notification as a candidate `.coderabbit.yaml` path instruction or agent
+  rule; writing it is a feature worktree's job, picked by the user.
+- **GPU window** is ledger state: `fleet.py gpu claim <slug> --kind timing|correctness --minutes MAX
+  [--estimate N] [--pid P] [--not-before HH:MM] [--shareable]`, `gpu release`, `gpu ack`,
+  `gpu status`. Workers claim for themselves
   ([task-loop.md §2c](../../../docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)).
   You read the holder and queue in the tick's `GPU` section, and the `olo-fleet` status line shows
   them.
-  - One holder at a time. A second claim joins the ordered queue, and the next allowed claim
-    becomes the holder on release.
+  - One holder at a time; two only when both are `--shareable` correctness claims (never beside a
+    timing claim). A second claim joins the queue, and the next allowed claim becomes the holder on
+    release. A saving `status` also promotes, and releases a `--pid` claim whose process exited.
   - **Timing and benchmark runs go only between 23:00 and 08:00 local time** (the owner's rule,
-    2026-11-29), start to finish. A timing claim that starts in the daytime or would run past 08:00
-    is refused. A queued timing claim that no longer fits waits for the next night, and the
-    correctness claims behind it go first.
+    2026-11-29), start to finish, and at night they go ahead of queued correctness claims. A timing
+    claim that starts in the daytime or would run past 08:00 is refused. On the owner's word only,
+    `fleet.py gpu window --open-until 08:00 --reason "<their words>"` opens the window early for
+    one night, so the runs are booked as timing.
   - Correctness runs claim at any time. One under ~15 min may skip the claim while no
     `OloEngine-Tests`, `OloEditor` or `OloRuntime` process runs.
-  - Compiles count as contention for a timing run: hold builds off while one holds the box.
-- **Capacity**: launch only while fewer than **6** task sessions are live. The build lock already
-  limits concurrent builds; the cap is for the 5-hour usage limit. The user may change it. Note
-  their number here when they do.
+  - Compiles count as contention for a timing run, and `build-lock.ps1` enforces it: while a timing
+    claim holds the box, other worktrees' builds wait. Don't message workers to hold builds.
+  - Plan a night with `--not-before`: workers claim in the evening, and the ledger starts each run
+    in turn without you waking at 23:00.
+- **Capacity**: launch only while the `CAPACITY` load stays at or under **6** after the new
+  session. Load counts working and blocked task sessions by model: Fable 3 (it wrote ~350k output
+  tokens/h on 2026-11-29), Opus and Sonnet 1, Haiku 0.5; an idle session waiting on CI counts 0.
+  The cap is for the 5-hour usage limit; the build lock already limits concurrent builds. The user
+  may change the numbers (`fleet.py` `CAPACITY_CAP`, `MODEL_WEIGHTS`). Note their number here when
+  they do.
 - **Order**: a hold (`fleet.py hold <slug> --after-pr N …`) records a start condition that a
   `HANDOVER.md` states in prose. Add one when you read such a condition and the ledger lacks it.
+- **Messages**: `SendMessage` reporting success is not receipt. After each message to a worker, run
+  `fleet.py note <slug> --text "<what you sent>"`; `SESSIONS` then shows whether its worktree
+  changed or it took a GPU ledger action since.
+- **CI**: the `CI` section gives each running PR's finish estimate and what a push now throws
+  away. Workers read the same numbers in their status line; tell a worker about to push into a
+  long-running run.
 
 ## 4. Telling the user
 
@@ -126,20 +179,24 @@ session directly, answer from the last `fleet.py status`. Run it again if the ti
 These are borrowed from open multi-agent projects (shwarm.org), fitted to this repository:
 
 - **The registry is the claim.** A worktree, branch, open PR or assigned issue claims its topic
-  (`/start-work` §2). Nothing else counts as a claim.
+  (`/start-work` §2). Nothing else counts as a claim. `fleet.py backlog` applies the same rules.
 - **The done test is fixed and checkable.** The Phase 6 gate, at an exact head sha. A push re-opens it.
 - **Results, not plans.** Ask workers for results and blockers, not intentions.
 - **The handoff format**, when a worker stops or is stopped: last commit, what works, what doesn't,
-  what to try next. Ask for it in the `quiet` ping and before `claude stop` on unfinished work.
+  what to try next. Ask for it in the `quiet` ping and before `claude stop` or `pause` on unfinished
+  work, and pass it to `pause --handoff-file` so it stays with the hold.
 - **Dead ends are written down.** Each one goes in *Filed, not fixed* with its reason, so the next
   worker doesn't repeat it.
 
 ## 6. Recovering after a reboot
 
-Background workers die with the machine. Their session ids are in
-`<git-common-dir>/olo-fleet/ledger.json` (`launches`). Resume each from its worktree:
+Background workers die with the machine. Resume each by its **full** session id, which the ledger
+keeps (`<git-common-dir>/olo-fleet/ledger.json`, `launches[slug].session_uuid`):
 
-    claude --bg --resume <session-id>
+    python "$BASE/.claude/scripts/fleet.py" resume <slug>
 
-Run it with the worktree as the working directory. Do not use `fleet.py launch`: a started worktree
-is no longer standby and is refused. For interactive windows, see `/resume-worktrees`.
+It stops a still-running copy first (and resumes nothing if it does not stop), resumes the full id
+with the launch's model and effort and `--permission-mode auto` (the fleet's mode; a stricter mode
+set by hand in that conversation does not carry over), and checks the id it came back as. Never `claude --bg --resume <short id>`: that made a copy without the
+saved model, effort and permission mode. Do not use `fleet.py launch`: a started worktree is no
+longer standby and is refused. For interactive windows, see `/resume-worktrees`.

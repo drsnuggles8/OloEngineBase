@@ -1,0 +1,62 @@
+{
+  "gpu": {
+    "holder": {
+      "kind": "correctness",
+      "minutes": 120,
+      "since": "2026-11-30T08:55:34+01:00",
+      "slug": "groom-short-coat-ambient-depth-1815"
+    },
+    "queue": []
+  },
+  "holds": {},
+  "launches": {
+    "cold-start-pipeline-loading-gate-1886": {
+      "effort": "medium",
+      "launched_at": "2026-11-30T07:04:18+00:00",
+      "model": "claude-opus-5-5",
+      "session_id": "fcc40c55"
+    },
+    "fleet-gpu-window-session-state-1884": {
+      "effort": "medium",
+      "launched_at": "2026-11-29T10:10:57+00:00",
+      "model": "claude-opus-5-5",
+      "session_id": "91d9003f"
+    },
+    "fleet-orchestrator-ledger-ci-review-1890-1891-1892": {
+      "effort": "high",
+      "launched_at": "2026-11-30T08:04:00+00:00",
+      "model": "claude-opus-5-5",
+      "session_id": "59e84963"
+    },
+    "foliage-cost-hybrid-tlas-gl-1870-1840": {
+      "effort": "medium",
+      "launched_at": "2026-11-28T18:47:22+00:00",
+      "model": "claude-opus-5-5",
+      "session_id": "caec1407"
+    },
+    "groom-rest-strand-build-off-main-thread-1839": {
+      "effort": "high",
+      "launched_at": "2026-11-29T15:20:29+00:00",
+      "model": "claude-opus-5-5",
+      "session_id": "069e0ad9"
+    },
+    "groom-short-coat-ambient-depth-1815": {
+      "effort": "high",
+      "launched_at": "2026-11-28T18:48:27+00:00",
+      "model": "claude-fable-5-2",
+      "session_id": "abad362d"
+    },
+    "mirrored-worldpose-and-parity-flakes-1831-1836-1874": {
+      "effort": "high",
+      "launched_at": "2026-11-29T09:22:00+00:00",
+      "model": "claude-opus-5-5",
+      "session_id": "2ebb319a"
+    },
+    "render-scale-probe-followups-1822-1823-1834": {
+      "effort": "high",
+      "launched_at": "2026-11-28T18:46:15+00:00",
+      "model": "claude-opus-5-5",
+      "session_id": "6401246d"
+    }
+  }
+}

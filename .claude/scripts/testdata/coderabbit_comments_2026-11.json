@@ -1,0 +1,42 @@
+[
+ {
+  "pr": 1873,
+  "id": 7242442000,
+  "user": {
+   "login": "coderabbitai[bot]"
+  },
+  "created_at": "2026-11-28T16:41:51Z",
+  "updated_at": "2026-11-28T17:16:07Z",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n\n> [!WARNING]\n> ##\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n\n> [!WARNING]\n> ## Review limit reached\n> \n> You've used all free OSS reviews for now. Wait for the free limit to reset to keep reviewing this public repository.\n> \n> **Next included review available in 20 minutes.**\n> \n> [Check out review usage here](https://app.coderabbit.ai/dashboard/review-capacity?orgId=cccbcbad-caa3-4425-86d7-6693fb37d450).\n> \n> <details>\n> <summary><strong>View limit details</strong></summary>\n> <dl>\n> <dd>\n> <br>\n> \n> **Limit details:** You\u00e2\u20ac\u2122ve used the included review currently available.\n> \n> [Learn how review limits work](https://docs.coderabbit.ai/management/rate-limits).\n> \n> **Review configuration:**\n> \n> <details>\n> <summary><strong><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/cog-dark.svg\"><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/cog.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Run configuration</strong></summary>\n> <dl>\n> <dd>\n> <br>\n> \n> - **Source mode**: Auto\n> - **Repository**: [drsnuggles8/OloEngineBase](<https://github.com/drsnuggles8/OloEngineBase>)\n> - **Branch**: [feature/kestrel-backlog-reconciliation](<https://github.com/drsnuggles8/OloEngineBase/tree/feature%2Fkestrel-backlog-reconciliation>)\n> - **File**: [.coderabbit.yaml](<https://github.com/drsnuggles8/OloEngineBase/blob/3aa26136bbe5ead0518e"
+ },
+ {
+  "pr": 1887,
+  "id": 7256846993,
+  "user": {
+   "login": "coderabbitai[bot]"
+  },
+  "created_at": "2026-11-29T13:50:56Z",
+  "updated_at": "2026-11-29T18:48:27Z",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n\n> [!IMPORTANT]\n> \n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n\n> [!IMPORTANT]\n> ## Review skipped\n> \n> Too many files!\n> \n> This PR contains 156 files, which is 56 over the limit of 100.\n> \n> To get a review, reduce the PR to 100 files or fewer by splitting it into smaller PRs or changing its base branch.\n> \n> Upgrade to a paid plan to raise the limit.\n> \n> This organization's CodeRabbit subscription is cancelled. Resubscribe in [Billing](https://app.coderabbit.ai/settings/billing?orgId=cccbcbad-caa3-4425-86d7-6693fb37d450) to continue reviews beyond the free-tier limit.\n> \n> [Check out review usage here](https://app.coderabbit.ai/dashboard/review-capacity?orgId=cccbcbad-caa3-4425-86d7-6693fb37d450).\n> \n> <details>\n> <summary><strong><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/cog-dark.svg\"><img src=\"https://storage.googleapis.com/coderabbit_public_assets/review-comment-icons-v1/cog.svg\" width=\"16\" height=\"16\" align=\"absmiddle\" alt=\"\"></picture> Run configuration</strong></summary>\n> <dl>\n> <dd>\n> <br>\n> \n> - **Source mode**: Auto\n> - **Repository**: [drsnuggles8/OloEngineBase](<https://github.com/drsnuggles8/OloEngineBase>)\n> - **Branch**: [feature/pso-pass-declarations-skip-draw-1669-1651](<https://github.com/drsnuggles8/OloEngineBase/tree/feature%2Fpso-pass-declarations-skip-draw-1669-1651>)\n> - **File**: [.coderabbit.yaml](<https://github.com/drsnuggles8/OloEngine"
+ },
+ {
+  "pr": 1893,
+  "id": 7264637029,
+  "user": {
+   "login": "coderabbitai[bot]"
+  },
+  "created_at": "2026-11-29T23:40:19Z",
+  "updated_at": "2026-11-30T06:39:01Z",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- review_stack_entry_start -->\n\n<a href=\"https://app.coderabbit.ai/change-stack/drsnuggles8/OloEngineBase/pull/1893?scope=ghh_OusAJGA4HG8ljoOV0wJvVx8NmnZIjc2DdjmxOu0xZWA&amp;cs_source=review_comment\"><picture><source media=\"(prefers-color-scheme: dark)\" srcset=\"https://storage.googleapis.com/coderabbit_public_assets/review-stack-buttons-v1/explain-change-dark.svg\"><source media=\"(prefers-color-scheme: light)\" srcset=\"https://storage.googleapis.com/coderabbit_public_assets/review-stack"
+ },
+ {
+  "pr": 1883,
+  "id": 7256241457,
+  "user": {
+   "login": "coderabbitai[bot]"
+  },
+  "created_at": "2026-11-29T13:02:15Z",
+  "updated_at": "2026-11-29T13:02:24Z",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated reply by CodeRabbit -->\n<!-- CodeRabbit review command invocation: v2:ce1315c449bba6821162e2e6317c8262a2485545e2e221b7a5b2a3dcbdcbee33 -->\n<details>\n<summary>Action not completed</summary>\n<dl>\n<dd>\n<br>\n\nReview rate limited.\n\n> Note: CodeRabbit is an incremental review system and does not re-review already reviewed commits. This command is applicable only when automatic reviews are paused.\n\n</dd>\n</dl>\n</details>"
+ }
+]
