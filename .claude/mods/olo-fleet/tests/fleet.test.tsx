@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 
 import type { FleetPr, FleetSnapshot } from '../types'
-import { currentShape, describeHolder, gpuLine, parseFleetStatus, statusLine, summaryMarkdown, transitions } from '../hooks/fleet'
+import { becameHolder, currentShape, describeHolder, gpuLine, parseFleetStatus, statusLine, summaryMarkdown, transitions } from '../hooks/fleet'
 import { FLEET_STATUS } from './fleet-status.fixture'
 
 // The fixture was recorded at 12:50:13 local (+01:00): the holder claimed 10 min at 12:50.
@@ -66,6 +66,37 @@ test("the issue's example shape: hours left, a timing claim queued for 23:00", (
     raw.gpu_next = []
   })
   expect(gpuLine(parseFleetStatus(free, NOW).gpu, NOW)).toBe('GPU: free')
+})
+
+test("#1892 A: this PR's running CI shows its finish and what a push now throws away", () => {
+  // Changed: PR #1883 running, with the `ci` section fleet.py adds (test_fleet_ci.py pins its values).
+  const json = variant(raw => {
+    ;(raw as unknown as { ci: unknown }).ci = { prs: { '1883': { finish: '2026-11-29T14:10:00+01:00', push_cost: 131 } } }
+  })
+  const snap = parseFleetStatus(json, NOW)
+  const p1883 = snap.prs.find(p => p.number === 1883)!
+  expect(statusLine(snap, p1883.branch, NOW)).toContain('PR #1883 running, 2 open thread(s), done ~14:10, a push now costs ~2h11')
+  expect(summaryMarkdown(snap, NOW)).toContain('CI running, 2 check(s) left, done ~14:10, a push now costs ~2h11')
+  // The recording predates the section: no finish, no cost, nothing invented.
+  const old = parseFleetStatus(RECORDED, NOW).prs.find(p => p.number === 1883)!
+  expect(statusLine({ ...snap, prs: [old] }, old.branch, NOW)).toContain('PR #1883 running, 2 open thread(s) ·')
+})
+
+test('#1890 item 4: the holder sees GPU: YOURS, and a promotion is detected once', () => {
+  const snap = parseFleetStatus(RECORDED, NOW)
+  expect(statusLine(snap, 'feature/fleet-gpu-window-session-state-1884', NOW)).toContain('GPU: YOURS (correctness, ~5 min left)')
+  expect(becameHolder({ holder: null, next: [] }, snap.gpu, 'fleet-gpu-window-session-state-1884')).toBe(true)
+  expect(becameHolder(snap.gpu, snap.gpu, 'fleet-gpu-window-session-state-1884')).toBe(false)
+  expect(becameHolder({ holder: null, next: [] }, snap.gpu, 'someone-else')).toBe(false)
+})
+
+test('#1891 item 11: the capacity line in /fleet', () => {
+  const json = variant(raw => {
+    ;(raw as unknown as { capacity: unknown }).capacity = { working: 7, idle: 0, blocked: 0, load: 9, cap: 6 }
+  })
+  const md = summaryMarkdown(parseFleetStatus(json, NOW), NOW)
+  expect(md).toContain('**Sessions**: 7 working, 0 idle, 0 blocked; load 9 of 6 (OVER the cap)')
+  expect(summaryMarkdown(parseFleetStatus(RECORDED, NOW), NOW)).not.toContain('**Sessions**')
 })
 
 test('a blocked session is counted in the status line and named with its attach id in /fleet', () => {

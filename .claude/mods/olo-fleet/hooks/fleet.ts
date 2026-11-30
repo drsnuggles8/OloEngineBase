@@ -3,6 +3,7 @@
 // one source of truth.
 
 import type {
+  FleetCapacity,
   FleetCheckState,
   FleetGpu,
   FleetGpuClaim,
@@ -40,10 +41,13 @@ type RawWorktree = {
   session_state?: string | null
 }
 type RawClaim = { slug: string; kind: string; minutes: number; since?: string; start?: string }
+type RawCi = { finish?: string | null; push_cost?: number }
 type RawPayload = {
   version?: number
   standing?: string[]
   gpu_next?: RawClaim[]
+  ci?: { prs?: Record<string, RawCi> }
+  capacity?: FleetCapacity | null
   snapshot?: {
     base?: string
     worktrees?: Record<string, RawWorktree>
@@ -92,6 +96,7 @@ export function parseFleetStatus(json: string, takenAt: number): FleetSnapshot {
       }
     })
     .sort((a, b) => a.name.localeCompare(b.name))
+  const ciByPr = raw.ci?.prs ?? {}
   const prs: FleetPr[] = Object.entries(snap.prs ?? {})
     .map(([num, p]) => ({
       number: Number(num),
@@ -104,6 +109,8 @@ export function parseFleetStatus(json: string, takenAt: number): FleetSnapshot {
       failing: p.checks?.failed ?? [],
       running: (p.checks?.pending ?? []).length,
       unresolved: typeof p.threads === 'number' ? p.threads : null,
+      finish: ciByPr[num]?.finish ?? null,
+      pushCost: ciByPr[num]?.push_cost ?? 0,
     }))
     .sort((a, b) => a.number - b.number)
   const claim = (c: RawClaim, at: string | undefined): FleetGpuClaim => ({ slug: c.slug, kind: c.kind, minutes: c.minutes, at: at ?? '' })
@@ -122,6 +129,7 @@ export function parseFleetStatus(json: string, takenAt: number): FleetSnapshot {
     gpu,
     standing: raw.standing ?? [],
     errors: snap.errors ?? [],
+    capacity: raw.capacity ?? null,
   }
 }
 
@@ -206,9 +214,15 @@ export function holderLeft(holder: FleetGpuClaim, now: number): string {
   return left >= 0 ? `~${duration(left)} left` : `OVERDUE ${duration(-left)}`
 }
 
-/** `GPU: pso (correctness, ~1h10 left) · next: foliage timing 23:00`. */
-export function gpuLine(gpu: FleetGpu, now: number): string {
-  const head = gpu.holder === null ? 'GPU: free' : `GPU: ${gpu.holder.slug} (${gpu.holder.kind}, ${holderLeft(gpu.holder, now)})`
+/** The fleet slug of a branch: fleet.py's slug_of without the directory fallback. */
+export function slugOfBranch(branch: string | null): string | null {
+  return branch === null ? null : branch.replace(/^feature\//, '')
+}
+
+/** `GPU: pso (correctness, ~1h10 left) · next: foliage timing 23:00`; `GPU: YOURS (…)` in the holder's worktree. */
+export function gpuLine(gpu: FleetGpu, now: number, mySlug: string | null = null): string {
+  const who = gpu.holder !== null && gpu.holder.slug === mySlug ? 'YOURS' : gpu.holder?.slug
+  const head = gpu.holder === null ? 'GPU: free' : `GPU: ${who} (${gpu.holder.kind}, ${holderLeft(gpu.holder, now)})`
   const next = gpu.next[0]
   return next === undefined ? head : `${head} · next: ${next.slug} ${next.kind} ${clockTime(next.at)}`
 }
@@ -232,10 +246,10 @@ export function statusLine(snapshot: FleetSnapshot, currentBranch: string | null
   const mine = snapshot.prs.find(p => p.branch === currentBranch)
   if (mine !== undefined) {
     const threads = mine.unresolved === null ? ', threads ?' : mine.unresolved > 0 ? `, ${mine.unresolved} open thread(s)` : ''
-    parts.push(`PR #${mine.number} ${checkWord(mine.checks)}${threads}`)
+    parts.push(`PR #${mine.number} ${checkWord(mine.checks)}${threads}${ciText(mine)}`)
   }
   parts.push(lockLine(snapshot))
-  parts.push(gpuLine(snapshot.gpu, now))
+  parts.push(gpuLine(snapshot.gpu, now, slugOfBranch(currentBranch)))
   const blocked = snapshot.worktrees.filter(w => w.sessionState === 'blocked').length
   if (blocked > 0) {
     parts.push(`${blocked} blocked session(s)`)
@@ -252,8 +266,28 @@ export function prByBranch(prs: readonly FleetPr[]): Map<string, FleetPr> {
   return new Map(prs.map(p => [p.branch, p]))
 }
 
+/** `, done ~10:40, a push now costs ~131 min` while CI runs (fleet.py's CI section); '' otherwise. */
+export function ciText(pr: FleetPr): string {
+  if (pr.checks !== 'PENDING') {
+    return ''
+  }
+  const done = pr.finish ? `, done ~${clockTime(pr.finish)}` : ''
+  const cost = (pr.pushCost ?? 0) > 0 ? `, a push now costs ~${duration(pr.pushCost ?? 0)}` : ''
+  return `${done}${cost}`
+}
+
+/** `7 working, 0 idle, 0 blocked; load 9 of 6`. */
+export function capacityLine(c: FleetCapacity): string {
+  return `${c.working} working, ${c.idle} idle, ${c.blocked} blocked; load ${c.load} of ${c.cap}${c.load > c.cap ? ' (OVER the cap)' : ''}`
+}
+
+/** True when this worktree just became the GPU holder: worth telling whoever watches it. */
+export function becameHolder(previous: FleetGpu | undefined, next: FleetGpu, mySlug: string | null): boolean {
+  return mySlug !== null && next.holder?.slug === mySlug && previous?.holder?.slug !== mySlug
+}
+
 export function prLine(pr: FleetPr): string {
-  const parts = [pr.checks === 'PENDING' && pr.running > 0 ? `CI running, ${pr.running} check(s) left` : `CI ${checkWord(pr.checks)}`]
+  const parts = [pr.checks === 'PENDING' && pr.running > 0 ? `CI running, ${pr.running} check(s) left${ciText(pr)}` : `CI ${checkWord(pr.checks)}`]
   if (pr.failing.length > 0) {
     parts.push(`failing: ${pr.failing.slice(0, 3).join(', ')}${pr.failing.length > 3 ? ', …' : ''}`)
   }
@@ -349,6 +383,9 @@ export function summaryMarkdown(snap: FleetSnapshot, now: number): string {
   }
   for (const p of orphanPrs(snap)) {
     lines.push(`- (no worktree) PR #${p.number} \`${p.branch}\`: ${prLine(p)}`)
+  }
+  if (snap.capacity) {
+    lines.push('', `**Sessions**: ${capacityLine(snap.capacity)}`)
   }
   if (snap.standing.length > 0) {
     lines.push('', '**Needs someone**', '')

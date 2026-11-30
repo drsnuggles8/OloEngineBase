@@ -3,6 +3,7 @@ import type { ElementTable, EngineInterface, Register } from 'claude-code'
 
 import type { FleetSnapshot } from '../types'
 import {
+  becameHolder,
   currentShape,
   emptySnapshot,
   gpuLines,
@@ -13,6 +14,7 @@ import {
   prByBranch,
   prLine,
   slotLine,
+  slugOfBranch,
   statusLine,
   summaryMarkdown,
   transitions,
@@ -132,6 +134,14 @@ async function refresh($: EngineInterface, opts: { force?: boolean } = {}): Prom
     await update($, snapshotAtom, () => snapshot)
 
     $.ui.status(statusLine(snapshot, branchOut.ok ? branchOut.out.trim() : null, now))
+
+    // #1890 item 4: a promoted worker may not poll, so its own window says it holds the box.
+    const mySlug = slugOfBranch(branchOut.ok ? branchOut.out.trim() : null)
+    if (becameHolder(previous?.gpu, snapshot.gpu, mySlug)) {
+      const text = `This worktree now holds the GPU box (${snapshot.gpu.holder?.kind ?? '?'}): \`fleet.py gpu ack ${mySlug ?? ''}\`, then measure`
+      $.ui.toast(text, { timeoutMs: 30_000 })
+      void $.ui.notify(text, { title: 'OloEngine GPU' }).catch(() => undefined)
+    }
 
     for (const t of transitions(previous?.prs, snapshot.prs)) {
       const text =
