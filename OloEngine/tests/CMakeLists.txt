@@ -282,6 +282,7 @@ add_executable(OloEngine-Tests
 		Rendering/VirtualGeometryPageStoreTest.cpp
 		Rendering/VirtualLightmapUVPackingTest.cpp
 		Rendering/VirtualMeshBuilderTest.cpp
+		Rendering/VirtualGeometryRenderScaleCutTest.cpp
 		Rendering/VirtualMeshCookIdentityTest.cpp
 		Rendering/VirtualMeshProxyTest.cpp
 		Rendering/VirtualClusterCullParityTest.cpp
