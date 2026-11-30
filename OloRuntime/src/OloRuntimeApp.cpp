@@ -919,14 +919,19 @@ namespace OloEngine
                 FString(path.string()), [programs]
                 { return LiveScenePipelineSample(programs); },
                 timeout, NowSeconds());
-            OLO_CORE_INFO("[Runtime] '{}': {} until its pipelines are ready (scene programs: {}; at most {:.0f} s)",
-                          path.string(), pending.KeepsPreviousScene ? "keeping the running scene up" : "loading screen up",
-                          names.empty() ? "none" : names, timeout);
+            const bool keepsPrevious = pending.KeepsPreviousScene;
             m_PendingScene = std::move(pending);
 
-            // A warm start (or a backend with no pipeline objects) is ready
-            // now: it becomes the running scene without a held frame.
+            // A backend with no pipeline objects (OpenGL) is ready now: it
+            // becomes the running scene without a held frame, and nothing
+            // about a wait is logged.
             PollPendingScene();
+            if (m_PendingScene)
+            {
+                OLO_CORE_INFO("[Runtime] '{}': {} until its pipelines are ready (scene programs: {}; at most {:.1f} s)",
+                              path.string(), keepsPrevious ? "keeping the running scene up" : "loading screen up",
+                              names.empty() ? "none" : names, timeout);
+            }
             return true;
         }
 
