@@ -195,7 +195,8 @@ class CodeRabbitTest(unittest.TestCase):
         due = ci.coderabbit_due_rows(plan, datetime(2026, 11, 30, 9, 50, tzinfo=UTC))
         self.assertTrue(due[0].startswith("coderabbit-due #11"), "one trigger per tick, the earliest slot")
         lines = ci.coderabbit_lines(plan, datetime(2026, 11, 30, 8, 50, tzinfo=UTC), LOCAL)
-        self.assertEqual(lines[0], "reset at 10:00 (main comment of #13, edited 2026-11-30T08:40:00Z)", "a tie: the highest PR")
+        self.assertEqual(lines[0], "reset at 10:00 (09:00Z): main comment of #13, edited 2026-11-30T08:40:00Z",
+                         "a tie: the highest PR; local time and Z")
 
     def test_repo_reset_takes_the_newest_edit(self):
         states = {"1": {"state": "limited", "reset": "2026-11-30T09:00:00+00:00", "updated_at": "2026-11-30T08:40:00Z"},

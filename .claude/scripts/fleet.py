@@ -61,6 +61,8 @@ shared by every worktree of the repository.
   view.json      the last gathered status, for `status --max-age`; never diffed against
   view.lock      held by the one caller refreshing view.json
   ci_history.json, ci_logs.json   job-duration medians (daily) and parsed failed-job logs (once each)
+  coderabbit_history.json         CodeRabbit's reviews and refusals of the last 48 h, the evidence the
+                                  review slots are planned from (written by the orchestrator's status)
 
 Outward actions are explicit subcommands: `launch`, `resume` and `pause` start or stop sessions
 (launch may write the worktree's git-ignored .claude/settings.local.json, see
@@ -840,6 +842,48 @@ def coderabbit_comments(repo: str, number: int) -> list[dict]:
     return data if isinstance(data, list) else []
 
 
+def coderabbit_reviews(repo: str, number: int) -> list[str]:
+    """When CodeRabbit's reviews of this PR ended (the PR reviews API, every page)."""
+    data = gh_call(["api", "--paginate", "--slurp", f"repos/{repo}/pulls/{number}/reviews?per_page=100"])
+    pages = data if isinstance(data, list) else []
+    return ci.review_times([r for page in pages if isinstance(page, list) for r in page])
+
+
+def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, deep: bool, errors: list[str]) -> dict:
+    """coderabbit_history.json merged with what this gather sees: the reviews of every open PR and
+    of every PR merged in the last 24 h, and the refusals their main comments name. Only a deep
+    gather (the orchestrator's status) writes the file, and only when it changed; every gather
+    plans from the merged picture."""
+    reviews: dict[str, list[str]] = {}
+    refusals = [r for num, pr in prs.items() if (r := ci.refusal(num, pr.get("coderabbit") or {}))]
+    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    try:
+        listed = gh_call(["pr", "list", "--repo", repo, "--state", "merged", "--limit", "30",
+                          "--search", f"merged:>={since:%Y-%m-%d}", "--json", "number,mergedAt"])
+        merged = [str(pr["number"]) for pr in (listed if isinstance(listed, list) else [])
+                  if (ci.parse_ts(pr.get("mergedAt")) or since) > since]
+    except RuntimeError as err:
+        merged = []
+        errors.append(f"CodeRabbit history: merged PRs unknown: {err}")
+    for num in merged:
+        try:
+            if r := ci.refusal(num, ci.coderabbit_state(coderabbit_comments(repo, int(num)))):
+                refusals.append(r)
+        except RuntimeError as err:
+            errors.append(f"CodeRabbit history: comments of #{num}: {err}")
+    for num in [*prs, *merged]:
+        try:
+            reviews[num] = coderabbit_reviews(repo, int(num))
+        except RuntimeError as err:
+            errors.append(f"CodeRabbit history: reviews of #{num}: {err}")
+    path = fdir / "coderabbit_history.json"
+    old = load(path, {})
+    history = ci.merge_history(old, reviews, refusals, datetime.now(timezone.utc))
+    if deep and history != {"reviews": old.get("reviews", []), "refusals": old.get("refusals", [])}:
+        save(path, history)
+    return history
+
+
 def nightly_issues(repo: str) -> list[dict]:
     data = gh_call(["issue", "list", "--repo", repo, "--state", "open", "--label", ci.NIGHTLY_LABEL, "--limit", "100",
                     "--json", "number,title,body"])
@@ -1052,6 +1096,7 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None, deep: b
     fdir = fleet_dir(base)
     snap["ci_failures"], ci_errors = gather_ci_failures(fdir, repo, snap["prs"], snap["master_runs"], deep, runs_known)
     snap["errors"] += ci_errors
+    snap["coderabbit_history"] = gather_coderabbit_history(fdir, repo, snap["prs"], deep, snap["errors"])
     if deep:
         try:
             ci_history(fdir, refresh=True, repo=repo)
@@ -1148,10 +1193,12 @@ def ci_report(cur: dict, ledger: dict, med: dict[str, float], now: datetime) -> 
 
 def coderabbit_report(cur: dict, now: datetime, posts: dict[str, str] | None = None) -> dict:
     """`posts`: the ledger's coderabbit_posts (PR -> when `fleet.py coderabbit posted` recorded a
-    trigger), so slots stay 45 min apart across ticks and a triggered PR is not due again."""
+    trigger), so slots stay a gap apart across ticks and a triggered PR is not due again. The gap
+    is the quota model fitted from the view's CodeRabbit history (#1907)."""
     states = {num: pr.get("coderabbit") or {} for num, pr in cur.get("prs", {}).items()}
     open_posts = {n: t for n, t in (posts or {}).items() if n in cur.get("prs", {})}
-    plan = ci.slot_plan(cur.get("prs", {}), states, ci.repo_reset(states), now, open_posts)
+    model = ci.quota_model(cur.get("coderabbit_history") or {})
+    plan = ci.slot_plan(cur.get("prs", {}), states, ci.repo_reset(states), now, open_posts, model)
     plan["lines"] = ci.coderabbit_lines(plan, now, now.tzinfo)
     plan["rows"] = ci.coderabbit_due_rows(plan, now)
     return plan
@@ -2012,7 +2059,8 @@ def cmd_coderabbit(args, base: str, repo: str) -> int:
             ledger = load_ledger(fdir)
             ledger.setdefault("coderabbit_posts", {})[str(args.pr)] = local_now().isoformat()
             save_ledger(fdir, ledger)
-        print(f"recorded an `@coderabbitai review` on #{args.pr}: the next slot is {ci.CODERABBIT_SLOT_MINUTES} min on")
+        gap = ci.quota_model(load(fdir / "coderabbit_history.json", {}))["gap"]
+        print(f"recorded an `@coderabbitai review` on #{args.pr}: the next slot is ~{gap} min on (the quota model)")
         return 0
     _, ledger, cur = current_view(base, repo, args.max_age)
     plan = coderabbit_report(cur, local_now(), ledger.get("coderabbit_posts"))
