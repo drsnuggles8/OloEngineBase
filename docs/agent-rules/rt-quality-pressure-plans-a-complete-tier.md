@@ -89,7 +89,7 @@ refused it.
    the TLAS for `RecoveryFrames`. A proxy now refreshes two wind-clock steps early
    (`VegetationPolicy::ProxyRefreshPeriod`: a refresh lands up to one step after its bucket edge, a
    deferral adds one more), and the plan charges that period. The step is a SCHEDULE step
-   (`ScheduleFrameStep`: quarter octaves, rounded up, with hysteresis), kept by the plan and passed to
+   (`ScheduleFrameStep`: the longest recent step, falling only below half), kept by the plan and passed to
    the cache: a period that moved with frame-time jitter would re-bucket every proxy every frame.
 
 ## Measured

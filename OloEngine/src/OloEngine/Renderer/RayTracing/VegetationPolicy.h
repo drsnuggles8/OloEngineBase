@@ -295,14 +295,21 @@ namespace OloEngine::RayTracing
             return previous;
         }
 
-        // The step a refresh schedule is cut on (#1870): the measured step in
-        // quarter octaves, rounded up (margin for a frame up to ~19 % longer
-        // than the last), rising at once and falling only below half, so
-        // jitter never moves the bucket grid and a hitch is forgotten as soon
-        // as frames are short again. Same rule as ScheduleVelocityBound.
+        // The step a refresh schedule is cut on (#1870): the longest recent
+        // step, exactly. It rises to any longer frame (margin for jitter) and
+        // falls only once a step is under half of it (a hitch is forgotten as
+        // soon as frames are short again), so after warm-up jitter no longer
+        // moves the bucket grid. Not rounded up: on a steady clock a rounded
+        // step cut the period under a whole number of frames, and the extra
+        // refreshes (+13 % at the acceptance dolly) overran the frame budget.
+        // A paused clock (no measured step) keeps it.
         [[nodiscard]] static f32 ScheduleFrameStep(f32 previous, f32 measured) noexcept
         {
-            return ScheduleVelocityBound(previous, measured);
+            if (!std::isfinite(measured) || !(measured > 0.0f))
+                return previous;
+            if (!std::isfinite(previous) || !(previous > 0.0f) || measured > previous || measured < previous * 0.5f)
+                return measured;
+            return previous;
         }
 
         // The bound a snapshot's age is judged by (#1870): the fastest any of

@@ -400,14 +400,17 @@ namespace OloEngine::Tests
 
         // The period is cut on a SCHEDULE step: frame-time jitter must not move
         // the bucket grid, and the plan charges the period the cache cuts.
-        f32 schedule = VegetationPolicy::ScheduleFrameStep(0.0f, step);
-        EXPECT_GE(schedule, step);
+        f32 schedule = VegetationPolicy::ScheduleFrameStep(0.0f, step * 1.1f);
+        EXPECT_FLOAT_EQ(schedule, step * 1.1f) << "the longest recent step, exactly";
+        EXPECT_FLOAT_EQ(VegetationPolicy::ScheduleFrameStep(schedule, 0.0f), schedule) << "a paused clock keeps it";
         const f32 firstPeriod = VegetationPolicy::ProxyRefreshPeriod(deadline, schedule);
-        for (const f32 jitter : { 0.97f, 1.03f, 0.9f, 1.1f, 1.0f })
+        for (const f32 jitter : { 0.97f, 1.03f, 0.9f, 1.1f, 1.0f, 0.6f })
         {
             schedule = VegetationPolicy::ScheduleFrameStep(schedule, step * jitter);
             EXPECT_FLOAT_EQ(VegetationPolicy::ProxyRefreshPeriod(deadline, schedule), firstPeriod) << jitter;
         }
+        EXPECT_FLOAT_EQ(VegetationPolicy::ScheduleFrameStep(schedule, step * 1.2f), step * 1.2f) << "a longer frame raises it";
+        EXPECT_FLOAT_EQ(VegetationPolicy::ScheduleFrameStep(12.0f * step, step), step) << "a hitch is forgotten at once";
         EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, bound * 0.5f, step, schedule),
                         step / VegetationPolicy::ProxyRefreshPeriod(VegetationPolicy::ProxyAgeLimit(bound * 0.5f), schedule));
     }
