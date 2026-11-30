@@ -550,6 +550,37 @@ pays 27–82 ms more CPU than Deferred at every camera (CPU p50 Hybrid against D
 records no CPU scopes (only `acceptance-live.py --scope-samples` does), and the live pass did not
 run, so which producer spends that time is not attributed here (October: `Vegetation::Queue`).
 
+### Follow-up: the hybrid shadow TLAS and the GL FoliagePass (#1870, #1840), 2026-11-29
+
+Measured live on the same machine after the fixes on `feature/foliage-cost-hybrid-tlas-gl-1870-1840`;
+the baseline numbers above are unchanged.
+
+* **#1870, why the TLAS was withheld.** `olo_rt_scene_stats` at every camera read `pressure:
+  frameWork` with casting vertex demand pinned at the 2.1 M-a-frame cap, while a complete scene
+  needed 14–33 M vertices a refresh. `Woodland Pines` is an impostor layer, and an impostor layer had
+  no casting card tier, so every pine out to 420 m went into the ray-traced scene as its 20,888-vertex
+  mesh. Clearing the layer's impostor flag in a scratch copy of the scene left 0 groups out at all
+  five cameras. A mesh-baked impostor layer now traces its card as the fallback tier
+  (`VegetationPolicy::CastingHasCardTier`). After: the shadow TLAS is published at all five cameras,
+  0 casting groups out, and `RayTracedShadowPass` records 0.46–1.35 ms (before 0.007–0.012 ms).
+* **#1870, the unread proxies.** While the TLAS is withheld the coat proxies are no longer built
+  (`GroomProxy::Deform/Pack/GpuStage`, 30–100 ms of the frame): forcing a withheld TLAS took
+  `Scene::OnUpdateEditor` from 86 to 44 ms at rapid-turn. With the TLAS published they are read, and
+  they still cost 16–52 ms of CPU at the herd cameras. `Vegetation::Queue` (18–36 ms) still runs on a
+  withheld frame: it is the plan that decides whether the casters are complete, and the TLAS comes
+  back only after that plan has been complete for `RecoveryFrames` frames.
+* **#1840, why GL cost 3–6× Vulkan.** The forward foliage depth prepass ran only with screen-space
+  AO. The GL test host runs without AO and the Vulkan editor took GTAO from its quality tier, so GL
+  drew the leaves in one pass from a discarding program and shaded every blade behind the front one.
+  It now runs on every forward frame. GL `FoliagePass` (p50 ms, interleaved, identical-arms control):
+  coats-closeup 25.3 to 11.0, population-dolly 17.1 to 7.1, rapid-turn 13.7 to 7.0, plus a
+  3.1–4.1 ms prepass. Vulkan with AO off had the same gap (10.4 to 4.0 + 1.4 ms) and is unchanged
+  with GTAO.
+* **#1840, what is left.** GL is still 2.0–2.6× Vulkan for the two foliage passes. At a quarter of
+  the pixels the GL prepass barely moves (3.1 to 2.8 ms at coats-closeup) and `FoliagePass` bottoms out
+  near 5.5 ms, against Vulkan's 1.1–1.7 and 2.5–3.1 ms: the residual is per-vertex work on GL, not
+  shading. Which part of the GL vertex path costs it is not yet named; #1840 stays open for it.
+
 ### Editor capture stalls
 
 Two of 14 Vulkan editor attempts stopped completing frames mid-capture for 10–14 minutes and were
@@ -586,8 +617,8 @@ machine was in interactive use (a game at 41% GPU), so a live re-run would have 
 | ShadowPass: the head's hair in the VSM local layers (17–24 ms) and the VSM sun's 4–7 ms over CSM (coats in the clip levels, per-level foliage cull) | every VSM cell | #1838 |
 | bound-coat deformation and strand-pass CPU at the horses | coats-closeup, both backends | #1588 |
 | REST strand geometry built on the main thread as a coat arrives (283–436 ms frame) | coats-closeup, population-dolly | #1839 |
-| GL FoliagePass 3–6× the Vulkan cost at the outdoor cameras | GL, outdoor | #1840 |
-| hybrid: TLAS withheld, so no ray is traced, and 27–82 ms more CPU than Deferred, producer not attributed | Vulkan hybrid | #1870 |
+| GL FoliagePass 3–6× the Vulkan cost at the outdoor cameras (now 2.0–2.6×, geometry-bound; see the follow-up above) | GL, outdoor | #1840 |
+| hybrid: TLAS withheld, so no ray is traced (fixed, see the follow-up above) | Vulkan hybrid | #1870 |
 | editor capture stalls of 10–14 min (2 of 14 attempts) | Vulkan editor host | #1871 |
 | no separable eyes or mouth | criterion 1 | #1402 |
 | Deferred dynamic scale; RT proxy for skinned virtual geometry | unreachable cells | #1537, #1525 |

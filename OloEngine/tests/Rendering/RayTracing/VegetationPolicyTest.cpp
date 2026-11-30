@@ -229,6 +229,87 @@ namespace OloEngine::Tests
         EXPECT_EQ(easy.Recovery.RefreshBuilds, 0u);
     }
 
+    // An impostor layer traces its card as the complete lower tier only when the
+    // card is the mesh's own bake (#1870). Without it, the #1259 acceptance
+    // woodland's pines went in as their 20,888-vertex mesh and the casters never
+    // fit a frame, so the shadow TLAS was withheld at every camera.
+    TEST(VegetationCastingPlan, AnImpostorLayerHasACardTierOnlyWhenItsCardIsTheMeshsBake)
+    {
+        EXPECT_TRUE(VegetationPolicy::CastingHasCardTier(false, true, false, false)) << "a mesh layer lost its card tier";
+        EXPECT_TRUE(VegetationPolicy::CastingHasCardTier(false, true, true, true)) << "a baked impostor card is this plant";
+        EXPECT_FALSE(VegetationPolicy::CastingHasCardTier(false, true, true, false))
+            << "a card from the layer's albedo is not this plant";
+        EXPECT_FALSE(VegetationPolicy::CastingHasCardTier(true, true, false, true)) << "a card group has no lower tier";
+        EXPECT_FALSE(VegetationPolicy::CastingHasCardTier(false, false, false, true)) << "no quad, no card";
+
+        // The acceptance woodland's shape: 1,300 pines in groups of 32, all due
+        // every frame (a 0.1 s editor frame against the 0.05 s proxy deadline).
+        constexpr u64 plants = 32u;
+        const GroupCost pine{ 1u, 1u, plants * 20888u, plants * 25146u, 3u };
+        const GroupCost card{ 1u, 1u, plants * 4u, plants * 2u, 1u };
+        std::vector<CastingCost> meshOnly(41u, CastingCost{ pine, {}, false, false });
+        std::vector<CastingCost> withCards(41u, CastingCost{ pine, card, true, false });
+        std::vector<Tier> tiers(41u);
+        const auto before = VegetationPolicy::ChooseCastingTiers(meshOnly, tiers);
+        EXPECT_GT(before.Out, 0u) << "the shape no longer reproduces the withheld casters";
+        const auto after = VegetationPolicy::ChooseCastingTiers(withCards, tiers);
+        EXPECT_EQ(after.Out, 0u) << "a pine was left out while its card fitted";
+        EXPECT_GT(after.Requested, 0u) << "the nearest pines should still trace as the mesh";
+        EXPECT_GT(after.Fallbacks, 0u);
+    }
+
+    // The velocity bound a refresh schedule reads (#1870): quarter octaves,
+    // rounded up, with hysteresis per group. A walking actor's bend rate moved
+    // the exact bound every frame, and a schedule on the exact bound
+    // re-bucketed every proxy group every frame.
+    TEST(VegetationPolicy, TheScheduleBoundMovesInQuarterOctavesWithHysteresis)
+    {
+        EXPECT_FLOAT_EQ(VegetationPolicy::QuantizeVelocityBound(0.0f), 0.0f) << "a still layer stays still";
+        EXPECT_TRUE(std::isinf(VegetationPolicy::QuantizeVelocityBound(std::numeric_limits<f32>::infinity())));
+        EXPECT_TRUE(std::isfinite(VegetationPolicy::QuantizeVelocityBound(3.0e38f))) << "a finite bound overflowed";
+        for (const f32 bound : { 0.013f, 0.25f, 0.5f, 0.51f, 1.0f, 1.7f, 3.0f, 37.5f })
+        {
+            const f32 q = VegetationPolicy::QuantizeVelocityBound(bound);
+            EXPECT_GE(q, bound) << "a schedule bound under the real one breaks the declared error bound";
+            EXPECT_LE(q, bound * 1.1893f) << bound << ": more than a quarter octave over";
+            const f32 quarters = std::log2(q) * 4.0f;
+            EXPECT_NEAR(quarters, std::round(quarters), 1e-3f) << bound << " -> " << q << " is not on the quarter-octave grid";
+        }
+
+        // Rises at once: a faster plant must refresh sooner.
+        const f32 start = VegetationPolicy::ScheduleVelocityBound(0.0f, 1.0f);
+        EXPECT_GE(VegetationPolicy::ScheduleVelocityBound(start, start * 1.01f), start * 1.01f);
+        // Holds while the bound swings below it, down to half.
+        for (const f32 swing : { 0.99f, 0.8f, 0.6f, 0.51f })
+            EXPECT_FLOAT_EQ(VegetationPolicy::ScheduleVelocityBound(start, start * swing), start) << swing;
+        // Falls once the bound is below half of it.
+        EXPECT_LT(VegetationPolicy::ScheduleVelocityBound(start, start * 0.3f), start * 0.5f);
+        // The plant at rest goes back to never-due.
+        EXPECT_FLOAT_EQ(VegetationPolicy::ScheduleVelocityBound(start, 0.0f), 0.0f);
+    }
+
+    // A snapshot is judged by the fastest its plants could have moved since it
+    // was taken (#1870): a bound that fell when an actor left must not let a
+    // bent pose outlive the declared error, and a group that missed a frame
+    // cannot know what ran through it.
+    TEST(VegetationPolicy, ASnapshotIsJudgedByTheFastestBoundSinceItWasTaken)
+    {
+        constexpr f32 taken = 10.0f;
+        const f32 bound = VegetationPolicy::SnapshotVelocityBound(8.0f, 0.5f, true);
+        EXPECT_FLOAT_EQ(bound, 8.0f) << "the running maximum survives the actor leaving";
+        const f32 age = 0.04f; // inside the 0.05 s cap, past 0.25 m / 8 m/s
+        EXPECT_TRUE(VegetationPolicy::CanHoldSnapshot(taken + age, taken, 0.5f, true))
+            << "precondition: judged by the fallen bound alone, the bent pose would be held";
+        EXPECT_FALSE(VegetationPolicy::CanHoldSnapshot(taken + age, taken, bound, true));
+        EXPECT_FALSE(VegetationPolicy::CanReuseSnapshot(taken + age, taken, bound, true));
+
+        const f32 gapped = VegetationPolicy::SnapshotVelocityBound(0.1f, 0.1f, false);
+        EXPECT_TRUE(std::isinf(gapped)) << "a missed frame leaves the history unknown";
+        EXPECT_FALSE(VegetationPolicy::CanHoldSnapshot(taken + 0.001f, taken, gapped, true));
+        EXPECT_FALSE(VegetationPolicy::CanReuseSnapshot(taken + 0.001f, taken, gapped, true));
+        EXPECT_FLOAT_EQ(VegetationPolicy::SnapshotVelocityBound(0.1f, 0.3f, true), 0.3f) << "a rise is taken at once";
+    }
+
     // A tier's WORK is its full refresh times how often it refreshes in steady
     // state: every frame for a detailed group, once per error deadline for a
     // proxy. Charged at a full refresh every frame, the IntegratedRenderer
@@ -280,15 +361,58 @@ namespace OloEngine::Tests
     }
 
     // The steady refresh rate: a detailed group every frame, a proxy once per
-    // deadline (0.25 m of motion), and nothing while the wind clock is paused.
+    // refresh period (two steps short of its 0.25 m deadline), and nothing
+    // while the wind clock is paused.
     TEST(VegetationCastingPlan, ARefreshRateFollowsTheProxyDeadline)
     {
         constexpr f32 velocity = 5.0f; // deadline 0.05 s
         EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(true, velocity, 0.01f), 1.0f);
-        EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, velocity, 0.0125f), 0.25f);
+        EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, velocity, 0.0125f), 0.5f);
         EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, velocity, 0.2f), 1.0f) << "a frame longer than the deadline refreshes every frame";
         EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, velocity, 0.0f), 0.0f);
         EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, std::numeric_limits<f32>::infinity(), 0.01f), 1.0f);
+    }
+
+    // A proxy refreshes two steps before its deadline (#1870). A refresh lands
+    // on the first frame after its bucket edge, so its snapshot is up to
+    // period + 1 step old, and up to period + 2 steps once the frame budget
+    // defers it a frame. At the deadline itself, every deferral was refused,
+    // and each refusal withheld the shadow TLAS for RecoveryFrames.
+    TEST(VegetationCastingPlan, AProxyRefreshesTwoStepsBeforeItsDeadlineSoADeferralHolds)
+    {
+        constexpr f32 step = 1.0f / 60.0f;
+        constexpr f32 deadline = 0.1f; // six steps
+        constexpr f32 bound = 5.0f;    // with a far-error scale of 2: 0.5 m / 5 m/s, the 0.1 s cap
+        constexpr f32 errorScale = 2.0f;
+        constexpr f32 taken = 3.0f;
+        const f32 period = VegetationPolicy::ProxyRefreshPeriod(deadline, step);
+        EXPECT_NEAR(period, deadline - 2.0f * step, 1e-6f);
+        // The worst deferred age under the old period (the deadline) and the new.
+        const f32 lateEdge = 0.9f * step; // the edge fell just after a frame
+        EXPECT_FALSE(VegetationPolicy::CanHoldSnapshot(taken + deadline + lateEdge, taken, bound, true, errorScale))
+            << "precondition: due at the deadline, a refresh deferred a frame cannot be held";
+        EXPECT_TRUE(VegetationPolicy::CanHoldSnapshot(taken + period + step + lateEdge, taken, bound, true, errorScale))
+            << "due two steps early, the same refresh deferred a frame holds";
+
+        EXPECT_NEAR(VegetationPolicy::ProxyRefreshPeriod(2.5f * step, step), step, 1e-6f) << "under three steps: every frame";
+        EXPECT_NEAR(VegetationPolicy::ProxyRefreshPeriod(0.5f * step, step), 0.5f * step, 1e-6f);
+        EXPECT_FLOAT_EQ(VegetationPolicy::ProxyRefreshPeriod(deadline, 0.0f), deadline) << "no measured step: the deadline";
+
+        // The period is cut on a SCHEDULE step: frame-time jitter must not move
+        // the bucket grid, and the plan charges the period the cache cuts.
+        f32 schedule = VegetationPolicy::ScheduleFrameStep(0.0f, step * 1.1f);
+        EXPECT_FLOAT_EQ(schedule, step * 1.1f) << "the longest recent step, exactly";
+        EXPECT_FLOAT_EQ(VegetationPolicy::ScheduleFrameStep(schedule, 0.0f), schedule) << "a paused clock keeps it";
+        const f32 firstPeriod = VegetationPolicy::ProxyRefreshPeriod(deadline, schedule);
+        for (const f32 jitter : { 0.97f, 1.03f, 0.9f, 1.1f, 1.0f, 0.6f })
+        {
+            schedule = VegetationPolicy::ScheduleFrameStep(schedule, step * jitter);
+            EXPECT_FLOAT_EQ(VegetationPolicy::ProxyRefreshPeriod(deadline, schedule), firstPeriod) << jitter;
+        }
+        EXPECT_FLOAT_EQ(VegetationPolicy::ScheduleFrameStep(schedule, step * 1.2f), step * 1.2f) << "a longer frame raises it";
+        EXPECT_FLOAT_EQ(VegetationPolicy::ScheduleFrameStep(12.0f * step, step), step) << "a hitch is forgotten at once";
+        EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, bound * 0.5f, step, schedule),
+                        step / VegetationPolicy::ProxyRefreshPeriod(VegetationPolicy::ProxyAgeLimit(bound * 0.5f), schedule));
     }
 
     // When even the cheapest complete tier does not fit, the casters cannot be

@@ -60,6 +60,16 @@ namespace OloEngine::RayTracing
         f32 DistanceToView = 0.0f;
         f32 DetailedDistance = 0.0f;
         f32 VelocityBound = 0.0f;
+        /// The bound the group's refresh schedule reads (#1870): the
+        /// producer's per-layer VegetationPolicy::ScheduleVelocityBound, the
+        /// same value its casting plan charged. The cache schedules on the
+        /// larger of it and QuantizeVelocityBound(VelocityBound), so 0 (a
+        /// producer that keeps no schedule) is the quantized exact bound.
+        f32 ScheduleVelocityBound = 0.0f;
+        /// The schedule step the refresh period is cut on
+        /// (VegetationPolicy::ScheduleFrameStep, #1870), the one the casting
+        /// plan charged. 0 refreshes at the deadline, with no deferral margin.
+        f32 ScheduleFrameStep = 0.0f;
         bool HistoryContinuous = false;
         /// The layer's CastShadows (#1533). False stages the group's instances
         /// out of the shadow-caster mask lane, so shadow rays pass through what
@@ -118,6 +128,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::DistanceToView)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::DetailedDistance)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::VelocityBound)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::ScheduleVelocityBound)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::ScheduleFrameStep)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::HistoryContinuous)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::CastShadows)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::AccelerationBytes)>::Value &&
@@ -217,6 +229,14 @@ namespace OloEngine::RayTracing
         /// its deadline coming due. What the per-frame budget is spent on.
         u32 RefreshNew = 0u;
         u32 RefreshReset = 0u;
+        /// RefreshReset split by its cause, first match wins (#1870): the
+        /// material or wind parameters changed, the group switched between
+        /// proxy and detailed, or the wind/time history broke.
+        u32 ResetParameters = 0u;
+        u32 ResetProxyChange = 0u;
+        u32 ResetHistory = 0u;
+        /// The largest schedule velocity bound queued this frame (#1870).
+        f32 MaxScheduleVelocityBound = 0.0f;
         u32 RefreshInvalid = 0u;
         u32 RefreshDue = 0u;
         /// The traced representation changed: plants entered or left the
@@ -316,6 +336,11 @@ namespace OloEngine::RayTracing
             u32 Revision = 0u;
             f32 SnapshotTime = 0.0f;
             i64 SnapshotBucket = 0;
+            // The fastest any plant could have moved since the snapshot was
+            // taken: reuse and hold judge the snapshot's age by this, so a
+            // bound that fell when an actor left cannot serve a bent pose
+            // past the declared error (#1870).
+            f32 SnapshotVelocityBound = 0.0f;
             bool Proxy = false;
             bool Valid = false;
         };

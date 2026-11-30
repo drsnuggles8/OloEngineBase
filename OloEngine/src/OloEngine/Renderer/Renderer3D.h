@@ -1993,12 +1993,11 @@ namespace OloEngine
             RHI::ResourceHandle DepthNormalSkinned{};
             RHI::ResourceHandle DepthNormalMaskStatic{};
             RHI::ResourceHandle DepthNormalMaskSkinned{};
-            // The forward foliage programs and their depth + view-normal
-            // prepass twins (issue #1474), swapped by DrawFoliageLayer while the
-            // forward prepass writes normals.
+            // The forward foliage programs and the impostor's depth +
+            // view-normal prepass twin (issue #1474). The instanced program is
+            // its own prepass (#1840; CommandDispatch::DrawFoliageLayer).
             RHI::ResourceHandle FoliageInstance{};
             RHI::ResourceHandle FoliageImpostor{};
-            RHI::ResourceHandle FoliageInstanceDepthNormal{};
             RHI::ResourceHandle FoliageImpostorDepthNormal{};
         };
         static DepthPrepassShaderIDs GetDepthPrepassShaderIDs()
@@ -2032,8 +2031,6 @@ namespace OloEngine
                 ids.FoliageInstance = s_Data.FoliageShader->GetRHIHandle();
             if (s_Data.FoliageImpostorShader)
                 ids.FoliageImpostor = s_Data.FoliageImpostorShader->GetRHIHandle();
-            if (s_Data.FoliageDepthNormalShader)
-                ids.FoliageInstanceDepthNormal = s_Data.FoliageDepthNormalShader->GetRHIHandle();
             if (s_Data.FoliageImpostorDepthNormalShader)
                 ids.FoliageImpostorDepthNormal = s_Data.FoliageImpostorDepthNormalShader->GetRHIHandle();
             return ids;
@@ -3733,10 +3730,9 @@ namespace OloEngine
             // GBufferAlbedo / GBufferNormal, so SSAO / SSGI / SSR see no
             // canopy occluder at all.
             Ref<Shader> FoliageImpostorGBufferShader;
-            // The forward depth-normal prepass twins of the instance and
-            // impostor programs (issue #1474): Foliage_Instance_DepthNormal.glsl,
-            // Foliage_Impostor_DepthNormal.glsl.
-            Ref<Shader> FoliageDepthNormalShader;
+            // The forward depth-normal prepass twin of the impostor program
+            // (issue #1474): Foliage_Impostor_DepthNormal.glsl. The instanced
+            // program is its own prepass (#1840).
             Ref<Shader> FoliageImpostorDepthNormalShader;
 
             // Water

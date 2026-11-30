@@ -145,6 +145,9 @@ namespace OloEngine::MCP::RayTracingStats
               Json{
                   { "new", vegetation.RefreshNew },
                   { "reset", vegetation.RefreshReset },
+                  { "resetParameters", vegetation.ResetParameters },
+                  { "resetProxyChange", vegetation.ResetProxyChange },
+                  { "resetHistory", vegetation.ResetHistory },
                   { "invalid", vegetation.RefreshInvalid },
                   { "due", vegetation.RefreshDue },
               } },
