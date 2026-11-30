@@ -4,6 +4,7 @@
 #include "OloEngine/Core/Base.h"
 
 #include <algorithm>
+#include <cmath>
 
 namespace OloEngine::GroomCoatShadow
 {
@@ -37,6 +38,17 @@ namespace OloEngine::GroomCoatShadow
     //
     // Keys are the caller's, one per COAT, so a coat keeps its place in the
     // queue when what it needs changes while it waits (another LOD step).
+    //
+    // THE COST CAP (#1818). PerFrame caps the NUMBER of bakes; it cannot tell
+    // a fox's 3 ms bake from a 1.7 M-segment head of hair's 115 ms one, and a
+    // forced drift rebake of that head was one full bake per frame, uncapped.
+    // So the frame also has a CPU time budget. Every bake that runs is charged
+    // its measured time (Spend), and a drift rebake asks RequestDriftRebake
+    // with its coat's last measured cost first: one that would take the frame
+    // past the budget waits -- its shadow lags, within the stale bound -- and
+    // is counted. Past the stale bound it bakes whatever it costs, and that is
+    // counted too. Nothing is queued for a drift wait: the coat asks again next
+    // frame with a larger drift.
     class CoatRebuildBudget
     {
       public:
@@ -53,6 +65,97 @@ namespace OloEngine::GroomCoatShadow
         [[nodiscard]] u32 PerFrame() const noexcept
         {
             return m_PerFrame;
+        }
+
+        /// CPU time the frame's bakes may take before a drift rebake waits,
+        /// in microseconds; 0 is no cost cap.
+        void SetCostBudgetMicroseconds(u64 budget) noexcept
+        {
+            m_CostBudget = budget;
+        }
+        [[nodiscard]] u64 CostBudgetMicroseconds() const noexcept
+        {
+            return m_CostBudget;
+        }
+
+        /// What a drift rebake does this frame (RequestDriftRebake).
+        enum class DriftRebake : u8
+        {
+            Bake,           ///< it fits what the frame has left: bake, forced past the count
+            BakeOverBudget, ///< past the stale bound: bake whatever it costs, counted
+            BakeSettled,    ///< still, lagging: bake once whatever it costs, counted
+            Wait,           ///< too costly and within the stale bound: draw the volume held, counted
+        };
+
+        /// A rebake due on drift for the coat `key`, priced at
+        /// `costMicroseconds` (its coat's last measured bake; 0 when it has
+        /// none yet, which is let through: its first bake is what prices it),
+        /// whose volume lags its pose by `driftVoxels`. Within
+        /// `staleDriftVoxels` a bake that does not fit waits; past it (or at a
+        /// NaN drift) it runs over budget. A bake that runs is forced past the
+        /// count (Force); the caller charges its time with Spend.
+        ///
+        /// `settled`: the coat has stopped moving while it waits (its drift did
+        /// not grow since an earlier frame). Its drift will then never reach
+        /// the stale bound, and a coat whose one bake costs more than the whole
+        /// budget -- the head's hair -- would draw its lagging volume for good:
+        /// measured live, a still head held 0.68 voxels of lag with the budget
+        /// unused. So a settled coat bakes once, whatever it costs, counted
+        /// apart (SettledThisFrame): one bake per stop, never one per frame.
+        [[nodiscard]] DriftRebake RequestDriftRebake(u64 key, u64 costMicroseconds, f32 driftVoxels,
+                                                     f32 staleDriftVoxels, bool settled = false)
+        {
+            if (m_CostBudget == 0u || costMicroseconds == 0u || m_Spent + costMicroseconds <= m_CostBudget)
+            {
+                Force(key);
+                return DriftRebake::Bake;
+            }
+            if (!(driftVoxels <= staleDriftVoxels))
+            {
+                Force(key);
+                ++m_ForcedOverCost;
+                m_OverCostKeys.Add(key);
+                return DriftRebake::BakeOverBudget;
+            }
+            // One settle bake a frame: coats that stopped together (a herd
+            // halting, a paused animation) settle on successive frames rather
+            // than all in one.
+            if (settled && m_Settled == 0u)
+            {
+                Force(key);
+                ++m_Settled;
+                m_SettledKeys.Add(key);
+                return DriftRebake::BakeSettled;
+            }
+            // Out of the count queue, as Force takes it: while its drift is due
+            // the coat asks only here, never through Request, so a queue place
+            // is useless to it -- and kept, BeginFrame reserved it again every
+            // frame and the reservation refused a queued coat for as long as
+            // the drift wait lasted.
+            Withdraw(key);
+            ++m_DriftDeferred;
+            m_MaxCarriedDrift = std::max(m_MaxCarriedDrift, driftVoxels);
+            return DriftRebake::Wait;
+        }
+
+        /// A settle bake granted this frame that did not bake (nothing to
+        /// bake, or the bake failed): it is not counted as a settle, and its
+        /// grant goes back to the frame, as Refund's does.
+        void SettleDidNotBake(u64 key)
+        {
+            if (const i32 settledKey = m_SettledKeys.Find(key); settledKey != INDEX_NONE)
+            {
+                m_SettledKeys.RemoveAtSwap(settledKey);
+                m_Settled -= m_Settled > 0u ? 1u : 0u;
+                m_Granted -= m_Granted > 0u ? 1u : 0u;
+                m_Forced -= m_Forced > 0u ? 1u : 0u;
+            }
+        }
+
+        /// Charges a bake that ran to the frame, by its measured time.
+        void Spend(u64 microseconds) noexcept
+        {
+            m_Spent += microseconds;
         }
 
         /// Starts the frame `frameId` names, from the pass tick `passTick`
@@ -87,6 +190,13 @@ namespace OloEngine::GroomCoatShadow
             m_Granted = 0;
             m_Deferred = 0;
             m_Forced = 0;
+            m_Spent = 0;
+            m_DriftDeferred = 0;
+            m_ForcedOverCost = 0;
+            m_OverCostKeys.Reset();
+            m_Settled = 0;
+            m_SettledKeys.Reset();
+            m_MaxCarriedDrift = 0.0f;
             return true;
         }
 
@@ -153,6 +263,18 @@ namespace OloEngine::GroomCoatShadow
             {
                 --m_Forced;
             }
+            // A bake forced past the stale bound over budget that does not run
+            // did not go over the budget either.
+            if (const i32 overCost = m_OverCostKeys.Find(key); overCost != INDEX_NONE)
+            {
+                m_OverCostKeys.RemoveAtSwap(overCost);
+                m_ForcedOverCost -= m_ForcedOverCost > 0u ? 1u : 0u;
+            }
+            if (const i32 settledKey = m_SettledKeys.Find(key); settledKey != INDEX_NONE)
+            {
+                m_SettledKeys.RemoveAtSwap(settledKey);
+                m_Settled -= m_Settled > 0u ? 1u : 0u;
+            }
             if (IndexOf(key) != INDEX_NONE)
             {
                 return;
@@ -174,10 +296,40 @@ namespace OloEngine::GroomCoatShadow
         {
             return m_Deferred;
         }
+        /// The cost cap's tallies since BeginFrame: bake time charged, drift
+        /// rebakes that waited, drift rebakes forced past the stale bound
+        /// over budget, and the largest drift a waiting coat carried.
+        [[nodiscard]] u64 SpentMicroseconds() const noexcept
+        {
+            return m_Spent;
+        }
+        [[nodiscard]] u32 DriftDeferredThisFrame() const noexcept
+        {
+            return m_DriftDeferred;
+        }
+        [[nodiscard]] u32 ForcedOverCostThisFrame() const noexcept
+        {
+            return m_ForcedOverCost;
+        }
+        /// Settle bakes (DriftRebake::BakeSettled) since BeginFrame.
+        [[nodiscard]] u32 SettledThisFrame() const noexcept
+        {
+            return m_Settled;
+        }
+        [[nodiscard]] f32 MaxCarriedDriftVoxels() const noexcept
+        {
+            return m_MaxCarriedDrift;
+        }
         /// Bakes still queued, and how many frames the oldest has waited.
         [[nodiscard]] u32 Waiting() const noexcept
         {
             return static_cast<u32>(m_Waiting.Num());
+        }
+        /// The physical frames this budget has started: the clock a coat's
+        /// settle count (CoatSettleTracker) runs on.
+        [[nodiscard]] u64 Frame() const noexcept
+        {
+            return m_Frame;
         }
         [[nodiscard]] u32 OldestWaitFrames() const noexcept
         {
@@ -212,9 +364,90 @@ namespace OloEngine::GroomCoatShadow
         u32 m_Deferred = 0;
         u32 m_Forced = 0;
         u32 m_UnservedReservations = 0;
+        u64 m_CostBudget = 0;
+        u64 m_Spent = 0;
+        u32 m_DriftDeferred = 0;
+        u32 m_ForcedOverCost = 0;
+        /// The frame's over-budget bakes, so a Refund can take one back.
+        TArray<u64> m_OverCostKeys;
+        u32 m_Settled = 0;
+        TArray<u64> m_SettledKeys;
+        f32 m_MaxCarriedDrift = 0.0f;
         u64 m_Frame = 0;
         u64 m_FrameId = 0;
         u64 m_FrameStartTick = 0;
         bool m_Started = false;
+    };
+
+    // WHEN A WAITING DRIFT REBAKE SETTLES (#1818).
+    //
+    // A coat whose one bake costs more than the frame's whole bake budget is
+    // never affordable, and once it stops moving its lag never reaches the
+    // stale bound either: measured live, a still head held 0.68 voxels of lag
+    // for good with the budget unused. So a waiting coat whose lag has set no
+    // new high (by more than kGrowthVoxels) for kFrames frames -- still, or
+    // swaying in place -- settles with ONE bake, whatever it costs.
+    //
+    // ONE PER STOP. After a settle bake a coat swaying in place may not settle
+    // again -- it keeps the lag of its own sway, under the stale bound, rather
+    // than paying an over-budget bake every few frames -- until it has made an
+    // ordinary bake (it fit the budget, or it passed the stale bound), or
+    // until it STOPS: its lag within kGrowthVoxels of where it was kFrames
+    // frames ago, every frame since. A sway changes its lag every frame; a coat
+    // that moved again and stopped within the stale bound holds it, and is
+    // exact again once still.
+    // The count restarts when the coat skipped a frame (not drawn, or not
+    // waiting) and when its settle bake was refused or failed, so it never
+    // carries a count across frames it was not watched.
+    struct CoatSettleTracker
+    {
+        static constexpr f32 kGrowthVoxels = 0.01f;
+        static constexpr u64 kFrames = 8;
+
+        f32 High = -1.0f;   ///< the waiting lag's highest, -1 when not counting
+        u64 HighFrame = 0;  ///< the frame that high was set
+        f32 Anchor = -1.0f; ///< the lag at StillFrame
+        u64 StillFrame = 0; ///< the frame its lag last moved away from Anchor
+        u64 SeenFrame = 0;  ///< the last frame it waited
+        bool Spent = false; ///< it settled since its last ordinary bake
+
+        /// A drift rebake due at `frame` with `driftVoxels` of lag, that may
+        /// wait. True when it should settle now.
+        [[nodiscard]] bool Observe(f32 driftVoxels, u64 frame) noexcept
+        {
+            const bool continuous = High >= 0.0f && (frame == SeenFrame || frame == SeenFrame + 1u);
+            if (!continuous || driftVoxels > High + kGrowthVoxels)
+            {
+                High = driftVoxels;
+                HighFrame = frame;
+            }
+            // Anchored, not frame to frame: a lag creeping up 0.005 voxel a
+            // frame is a slow walk, not a stop.
+            if (!continuous || std::abs(driftVoxels - Anchor) > kGrowthVoxels)
+            {
+                StillFrame = frame;
+                Anchor = driftVoxels;
+            }
+            SeenFrame = frame;
+            const bool stopped = frame >= StillFrame + kFrames;
+            return (!Spent && frame >= HighFrame + kFrames) || stopped;
+        }
+        /// The coat is not waiting on drift this frame.
+        void Reset() noexcept
+        {
+            High = -1.0f;
+        }
+        /// A settle granted at `frame` did not bake: count again from here.
+        void Restart(u64 frame) noexcept
+        {
+            HighFrame = frame;
+            StillFrame = frame;
+        }
+        /// A pose bake ran; `settle` says it was a settle bake.
+        void OnBake(bool settle) noexcept
+        {
+            High = -1.0f;
+            Spent = settle;
+        }
     };
 } // namespace OloEngine::GroomCoatShadow

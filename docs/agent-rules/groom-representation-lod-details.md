@@ -154,6 +154,48 @@ only the frame's first view keeps it. The pass also stages arriving bound coats:
 budget and holds entries eviction can free; a waiting coat is neither drawn nor cast, and
 `GroomRenderStats::GroomsAwaitingBuild` counts it. The same load now peaks at 7.5 GB / 3.5 GB.
 
+## The strand cache budget demotes only for an overage that stays
+
+The owner's decision on #1660 (2026-10-28): keep the 1 GiB budget, make each drawn coat cheaper, and
+if the coats a frame draws still need more, demote the farthest strand-tier coats to the next tier,
+each demotion counted and logged, instead of the old warning "every groom is still drawn".
+
+Measured on the acceptance scene before the change (Release, Vulkan, `acceptance-deferred` cameras,
+master `99a909178`): every camera settles INSIDE the budget, 879-971 MiB (strand vertices
+504-618 MiB, frame buffers 235-324 MiB), because #1591 and #1765 already removed what #1660 first
+measured. What still crossed it was the camera cut into the herd: for a few frames the long coat's
+full-detail rest stream (375 MiB) was built while tiers were still cross-fading out and the last
+camera's coats still drawn, up to 504 MiB over, back inside within a second.
+
+A first demotion that reacted to every overage made that worse: it demoted four coats at the camera
+that wanted strands and held them on cards for eight seconds, and still warned, because it charged a
+GPU-deformed coat only its frame buffer while 375 MiB of it was its shared rest stream. So:
+
+- each entry and rest stream drawn is a resource, keyed by its cache key, with who holds it as a
+  primary tier and who only as a fading one. A resource is credited, whole, only when demoting the
+  selected coats removes its last primary holder: a coat sharing an entry with a coat that stays
+  frees none of it, and a coat whose demotion frees nothing is not demoted. A coat is released only
+  when the cache has room for what its return costs: each resource it drew when demoted, whole,
+  unless another coat still draws it as its own tier (an estimate: on cards it draws no strand
+  entry to price from, and an allocation merely still cached may be a stale step's);
+- a resource only cross-fade outgoing tiers still hold (how a demoted coat's strands leave) counts
+  as already leaving (`CachePendingBytes`); one a primary tier also holds stays resident; a demoted
+  coat still drawing strands as its own tier was not demoted by its producer and is dropped,
+  counted in `CacheDemotionsUnobeyed`;
+- the step runs once per physical frame, from the first view's pass: the cache tick advances per
+  view, and a second view's eviction frees the first view's entries, so stepping per view reset
+  every hold; a later view's draws and its overage are kept for the next step;
+- the rest of the overage must hold `GroomCacheDemotions::kSustainFrames` (30) before the farthest
+  coats are demoted; a shorter one is `CacheTransientBytes`, logged once when it ends;
+- a demotion holds `kMinHoldFrames` (120) and is released one coat a frame, nearest first, when its
+  bytes fit with a sixteenth of the budget spare;
+- the "over its budget" warning is left for a sustained overage no demotion covers: a coat with no
+  card level or no representation LOD, or a streamed one (`CacheUndemotable`, `CacheUncoveredBytes`).
+
+`GroomCacheDemotionsTest` pins each of these. The CPU deform mirrors (`CpuDeformMirrorBytes`,
+445-607 MiB at those cameras) sit outside the budget and are both read: the records by the CPU pose
+evaluation the coat bake and the caster pose use, the byte image by every upload.
+
 ## Where the numbers are
 
 `docs/analysis/groom-representation-lod-1252.md` holds the measured comparison. Every number in it

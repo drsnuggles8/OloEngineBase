@@ -805,6 +805,113 @@ namespace OloEngine::Tests
     }
 
     // =========================================================================
+    // The strand cache's budget, by demotion (#1660)
+    // =========================================================================
+    //
+    // A coat close enough for strands, with the strand cache's budget below
+    // what its strands hold: once the overage has held for
+    // GroomCacheDemotions::kSustainFrames, the coat is drawn on cards, the
+    // demotion is counted and named as the reason, and the coat is still on
+    // screen. With the budget back, it returns to strands after the hold.
+    // Writes GroomCacheBudget[Off]_GL_<Path>.png.
+    TEST_F(GroomLodVisualEvidenceTest, AStrandCacheOverItsBudgetDrawsTheCoatOnCardsAndSaysSo)
+    {
+        struct PathCase
+        {
+            const char* Name;
+            RenderingPath Path;
+        };
+        const std::array<PathCase, 3> paths = { {
+            { "Forward", RenderingPath::Forward },
+            { "ForwardPlus", RenderingPath::ForwardPlus },
+            { "Deferred", RenderingPath::Deferred },
+        } };
+        // Twice the hand-over size: the coat's own ladder keeps it on strands.
+        constexpr f32 kNearPixelSize = kCardPixelSize * 2.0f;
+        struct BudgetRestore
+        {
+            u64 Previous = Renderer3D::SetGroomCacheBudgetBytes(1024ull * 1024ull * 1024ull);
+            ~BudgetRestore()
+            {
+                (void)Renderer3D::SetGroomCacheBudgetBytes(Previous);
+            }
+        } restore;
+        const auto onCards = [this]
+        { return PassStats().Lod.ByRepresentation[static_cast<sizet>(GroomRepresentation::Card)] == 1u; };
+        const u32 settle = 6u + Renderer3D::GetRendererSettings().GroomLodCrossFadeFrames;
+        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 4000.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.SetPose(glm::vec3(0.0f, 0.35f, EyeDistanceFor(kNearPixelSize)), 0.0f, 0.05f);
+
+        for (const PathCase& pathCase : paths)
+        {
+            Renderer3D::GetRendererSettings().Path = pathCase.Path;
+            Renderer3D::ApplyRendererSettings();
+            Lod().m_Enabled = true;
+            (void)Renderer3D::SetGroomCacheBudgetBytes(1024ull * 1024ull * 1024ull);
+
+            // The control: within the budget, on strands, nothing demoted.
+            std::vector<u8> strands;
+            Capture(std::string("GroomCacheBudgetOff_GL_") + pathCase.Name, kNearPixelSize, strands);
+            if (::testing::Test::HasFatalFailure())
+            {
+                return;
+            }
+            // The coat's own strand-tier bytes, not the cache's: an earlier
+            // case's entries are still resident until the eviction frees them.
+            const u64 strandBytes =
+                PassStats().Lod.BytesByRepresentation[static_cast<sizet>(GroomRepresentation::Strand)];
+            ASSERT_FALSE(onCards()) << pathCase.Name << ": the control is already on cards, so this decides nothing";
+            ASSERT_EQ(PassStats().CacheDemotedCoats, 0u);
+            ASSERT_GT(strandBytes, 0u);
+            const u32 coatStrands = CountCoatPixels(strands);
+            ASSERT_GT(coatStrands, 2000u) << pathCase.Name << ": the control frame has almost no coat in it";
+
+            // Half the strands' bytes: over budget on strands, and the card
+            // tier fits, so the coat stays demoted (a release needs room for
+            // its strands again).
+            (void)Renderer3D::SetGroomCacheBudgetBytes(strandBytes / 2u);
+            RunEditorFrames(camera, static_cast<u32>(GroomCacheDemotions::kSustainFrames) - 2u);
+            EXPECT_EQ(PassStats().CacheDemotedCoats, 0u)
+                << pathCase.Name << ": demoted before the overage had held kSustainFrames";
+            EXPECT_GT(PassStats().CacheTransientBytes, 0u) << pathCase.Name << ": the overage was not counted";
+            RunEditorFrames(camera, 4u + settle);
+
+            std::vector<u8> cards;
+            Capture(std::string("GroomCacheBudget_GL_") + pathCase.Name, kNearPixelSize, cards);
+            if (::testing::Test::HasFatalFailure())
+            {
+                return;
+            }
+            const GroomRenderStats& demoted = PassStats();
+            const u32 coatCards = CountCoatPixels(cards);
+            std::printf("[groom-cache-budget] %-11s strands %.2f MiB, budget %.2f MiB -> %s, %u demoted, cache %.2f MiB, "
+                        "coat px %u -> %u\n",
+                        pathCase.Name, static_cast<f64>(strandBytes) / 1048576.0,
+                        static_cast<f64>(strandBytes / 2u) / 1048576.0, onCards() ? "Card" : "Strand",
+                        demoted.CacheDemotedCoats, static_cast<f64>(demoted.CachedBytes) / 1048576.0, coatStrands,
+                        coatCards);
+            EXPECT_TRUE(onCards()) << pathCase.Name << ": the coat stayed on strands over its budget";
+            EXPECT_EQ(demoted.CacheDemotedCoats, 1u) << pathCase.Name << ": the demotion was not counted";
+            EXPECT_EQ(demoted.Lod.DominantFallbackReason(), GroomLodFallbackReason::StrandCacheBudget)
+                << pathCase.Name << ": the coat's reason does not name the budget";
+            EXPECT_LE(demoted.CachedBytes, strandBytes / 2u) << pathCase.Name << ": demoted, and still over budget";
+            EXPECT_EQ(demoted.CacheUncoveredBytes, 0u);
+            EXPECT_GT(coatCards, coatStrands / 2u) << pathCase.Name << ": the demoted coat vanished rather than "
+                                                                       "moved to cards";
+
+            // The budget back: after the hold, the coat has its strands again.
+            (void)Renderer3D::SetGroomCacheBudgetBytes(1024ull * 1024ull * 1024ull);
+            RunEditorFrames(camera, static_cast<u32>(GroomCacheDemotions::kMinHoldFrames) + settle);
+            EXPECT_FALSE(onCards()) << pathCase.Name << ": the coat was never given its strands back";
+            EXPECT_EQ(PassStats().CacheDemotedCoats, 0u);
+        }
+
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
+        Renderer3D::ApplyRendererSettings();
+    }
+
+    // =========================================================================
     // The global detail bias (#1616): the hand-over moves with the preset
     // =========================================================================
 
