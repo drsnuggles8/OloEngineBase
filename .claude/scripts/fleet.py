@@ -224,206 +224,18 @@ def session_lines(cur: dict) -> list[str]:
     return lines
 
 
-# --- the GPU window -------------------------------------------------------------------------
-# One holder of the GPU box at a time, an ordered queue, and the owner's rule (2026-11-29): timing
-# and benchmark runs only between 23:00 and 08:00 local time; correctness runs any time. A
-# correctness run under ~15 min may still go without a claim while no OloEngine-Tests, OloEditor
-# or OloRuntime process runs. Every function takes `now` (an aware local datetime): the tests
-# inject the clock.
+# --- the GPU window: fleet_gpu.py (pure, unit-tested); fleet.py loads and saves the ledger -----
 
-GPU_KINDS = ("timing", "correctness")
-TIMING_START_HOUR = 23
-TIMING_END_HOUR = 8
-GPU_GRANTED, GPU_QUEUED, GPU_REFUSED = 0, 3, 4  # exit codes; argparse already uses 2
-GPU_NO_CLAIM = 1  # `gpu release` of a slug that holds nothing
+from fleet_gpu import *  # noqa: E402,F401,F403  (re-exported: callers and tests use fleet.<name>)
+from fleet_gpu import (  # noqa: E402  (named for readers and linters)
+    GPU_GRANTED, GPU_KINDS, GPU_NO_CLAIM, GPU_QUEUED, GPU_REFUSED, TIMING_END_HOUR, TIMING_START_HOUR,
+    active_window, empty_gpu, expire, gpu_ack, gpu_claim, gpu_events, gpu_lines, gpu_release, gpu_schedule,
+    gpu_standing, holders, is_empty, next_timing_start, open_window, parse_time, promote, timing_allowed,
+)
 
 
 def local_now() -> datetime:
     return datetime.now().astimezone().replace(microsecond=0)
-
-
-def parse_time(iso: str) -> datetime:
-    return datetime.fromisoformat(iso)
-
-
-def timing_window_end(now: datetime) -> datetime | None:
-    """08:00 ending the night `now` is in, or None in the daytime."""
-    if now.hour >= TIMING_START_HOUR:
-        return (now + timedelta(days=1)).replace(hour=TIMING_END_HOUR, minute=0, second=0, microsecond=0)
-    if now.hour < TIMING_END_HOUR:
-        return now.replace(hour=TIMING_END_HOUR, minute=0, second=0, microsecond=0)
-    return None
-
-
-def timing_allowed(now: datetime, minutes: int = 0) -> bool:
-    """A timing run may start at `now` only inside 23:00-08:00 and must also end by 08:00."""
-    end = timing_window_end(now)
-    return end is not None and now + timedelta(minutes=minutes) <= end
-
-
-def next_timing_start(now: datetime, minutes: int = 0) -> datetime:
-    """The earliest time at or after `now` a timing run of `minutes` fits in the night."""
-    if timing_allowed(now, minutes):
-        return now
-    start = now.replace(hour=TIMING_START_HOUR, minute=0, second=0, microsecond=0)
-    return start if start > now else start + timedelta(days=1)
-
-
-def empty_gpu() -> dict:
-    return {"holder": None, "queue": []}
-
-
-def claim_allowed(entry: dict, now: datetime) -> bool:
-    return entry["kind"] != "timing" or timing_allowed(now, int(entry["minutes"]))
-
-
-def claim_end(entry: dict) -> datetime:
-    return parse_time(entry["since"]) + timedelta(minutes=int(entry["minutes"]))
-
-
-def pick_next(queue: list[dict], now: datetime) -> int | None:
-    """The queue index promote() takes at `now`: the first claim allowed then, in queue order."""
-    return next((i for i, entry in enumerate(queue) if claim_allowed(entry, now)), None)
-
-
-def promote(gpu: dict, now: datetime) -> dict | None:
-    """With the box free, the first queued claim allowed right now becomes the holder. A timing
-    claim that no longer fits before 08:00 stays queued for the next night, and the correctness
-    claims behind it go first."""
-    if gpu.get("holder"):
-        return None
-    i = pick_next(gpu.get("queue", []), now)
-    if i is None:
-        return None
-    entry = gpu["queue"].pop(i)
-    holder = {"slug": entry["slug"], "kind": entry["kind"], "minutes": entry["minutes"],
-              "since": now.isoformat(), "queued_at": entry.get("queued_at")}
-    gpu["holder"] = holder
-    return holder
-
-
-def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime) -> tuple[int, str]:
-    """Mutates gpu. Returns (exit code, message). A holder's re-claim sets its time left to
-    `minutes` from now, keeping the original start."""
-    if kind not in GPU_KINDS:
-        raise ValueError(f"kind must be one of {GPU_KINDS}")
-    if minutes <= 0:
-        raise ValueError("minutes must be positive")
-    if kind == "timing" and not timing_allowed(now, minutes):
-        start = next_timing_start(now, minutes)
-        why = "would run past 08:00" if timing_window_end(now) else "is daytime"
-        if minutes > (TIMING_END_HOUR + 24 - TIMING_START_HOUR) * 60:
-            return GPU_REFUSED, f"refused: a {minutes}-min timing run is longer than the whole 23:00-08:00 night"
-        return GPU_REFUSED, (f"refused: timing runs only {TIMING_START_HOUR:02d}:00-{TIMING_END_HOUR:02d}:00 local and "
-                             f"this {minutes}-min run {why}; next allowed start {start:%Y-%m-%d %H:%M}. "
-                             "A correctness run may claim now.")
-    holder = gpu.get("holder")
-    if holder and holder["slug"] == slug:
-        elapsed = max(0, int((now - parse_time(holder["since"])).total_seconds() // 60))
-        holder.update(kind=kind, minutes=elapsed + minutes)
-        return GPU_GRANTED, f"granted: {slug} holds the GPU ({kind}), now until ~{claim_end(holder):%H:%M}"
-    queue = gpu.setdefault("queue", [])
-    for entry in queue:
-        if entry["slug"] == slug:
-            entry.update(kind=kind, minutes=minutes)
-            break
-    else:
-        queue.append({"slug": slug, "kind": kind, "minutes": minutes, "queued_at": now.isoformat()})
-    promoted = promote(gpu, now)
-    if promoted and promoted["slug"] == slug:
-        promoted.pop("queued_at", None)  # granted at once: a claim, not a promotion
-        return GPU_GRANTED, f"granted: {slug} holds the GPU ({kind}, {minutes} min); `fleet.py gpu release {slug}` when done"
-    holder = gpu["holder"]
-    pos = next(p for p, e in enumerate(gpu["queue"], start=1) if e["slug"] == slug)
-    start = next(s for e, s in gpu_schedule(gpu, now) if e["slug"] == slug)
-    behind = f"behind {holder['slug']} ({holder['kind']}, ends ~{claim_end(holder):%H:%M})" if holder else "for the night"
-    return GPU_QUEUED, (f"queued: {slug} is #{pos} {behind}, estimated start ~{start:%Y-%m-%d %H:%M}; "
-                        "`fleet.py gpu status` shows when it is yours")
-
-
-def gpu_release(gpu: dict, slug: str, now: datetime) -> tuple[int, str]:
-    """Mutates gpu. Returns (exit code, message). The holder releasing hands the box to the next
-    allowed claim. A slug with no claim is an error (GPU_NO_CLAIM): a typo would otherwise leave the
-    real claim held while its worker believes it let the box go (#1890)."""
-    holder = gpu.get("holder")
-    if holder and holder["slug"] == slug:
-        gpu["holder"] = None
-        promoted = promote(gpu, now)
-        nxt = f"; {promoted['slug']} now holds it ({promoted['kind']})" if promoted else "; the box is free"
-        return 0, f"released: {slug} gave up the GPU{nxt}"
-    queue = gpu.get("queue", [])
-    for i, entry in enumerate(queue):
-        if entry["slug"] == slug:
-            del queue[i]
-            return 0, f"released: {slug} left the GPU queue"
-    held = f"the holder is {holder['slug']}" if holder else "nobody holds the box"
-    queued = ", ".join(e["slug"] for e in queue)
-    return GPU_NO_CLAIM, (f"{slug} had no GPU claim ({held}{f'; queued: {queued}' if queued else ''}); "
-                          "nothing was released. Check the slug: `fleet.py gpu status`")
-
-
-def gpu_schedule(gpu: dict, now: datetime) -> list[tuple[dict, datetime]]:
-    """Each queued claim with its estimated start, earliest first, by running promote()'s own
-    choice forward from the holder's end: correctness claims go when the box frees, a timing claim
-    when it fits in the night. An estimate from the claimed minutes, not a promise."""
-    holder = gpu.get("holder")
-    t = max(now, claim_end(holder)) if holder else now
-    waiting = list(gpu.get("queue", []))
-    out = []
-    while waiting:
-        i = pick_next(waiting, t)
-        if i is None:  # only timing claims left, none fitting now: jump to the earliest night start
-            t = min(next_timing_start(t, int(e["minutes"])) for e in waiting)
-            continue
-        entry = waiting.pop(i)
-        out.append((entry, t))
-        t = t + timedelta(minutes=int(entry["minutes"]))
-    return out
-
-
-def gpu_lines(gpu: dict, now: datetime) -> list[str]:
-    holder = gpu.get("holder")
-    lines = []
-    if holder:
-        left = int((claim_end(holder) - now).total_seconds() // 60)
-        when = f"~{left} min left" if left >= 0 else f"OVERDUE by {-left} min"
-        lines.append(f"holder {holder['slug']}: {holder['kind']}, {holder['minutes']} min from {holder['since']} ({when})")
-    else:
-        lines.append("holder: none (free)")
-    for pos, (entry, start) in enumerate(gpu_schedule(gpu, now), start=1):
-        lines.append(f"queue {pos}. {entry['slug']}: {entry['kind']}, {entry['minutes']} min, from ~{start:%Y-%m-%d %H:%M}")
-    return lines
-
-
-def gpu_events(prev: dict | None, cur: dict | None) -> list[str]:
-    prev, cur = prev or empty_gpu(), cur or empty_gpu()
-    ph, ch = prev.get("holder"), cur.get("holder")
-    events = []
-    prev_queued = {e["slug"] for e in prev.get("queue", [])}
-    cur_queued = {e["slug"] for e in cur.get("queue", [])}
-    same_holder = ph and ch and ph["slug"] == ch["slug"] and ph.get("since") == ch.get("since")
-    if ph and not same_holder:
-        events.append(f"gpu-released {ph['slug']} ({ph['kind']})")
-    if ch and not same_holder:
-        how = "gpu-promoted" if ch["slug"] in prev_queued or ch.get("queued_at") else "gpu-claimed"
-        events.append(f"{how} {ch['slug']}: {ch['kind']}, {ch['minutes']} min")
-    for slug in sorted(cur_queued - prev_queued):
-        entry = next(e for e in cur["queue"] if e["slug"] == slug)
-        events.append(f"gpu-queued {slug}: {entry['kind']}, {entry['minutes']} min")
-    promoted = ch["slug"] if ch and not same_holder else None
-    for slug in sorted(prev_queued - cur_queued - {promoted}):
-        events.append(f"gpu-left-queue {slug}")
-    return events
-
-
-def gpu_standing(gpu: dict | None, now: datetime) -> list[str]:
-    holder = (gpu or {}).get("holder")
-    if holder and claim_end(holder) < now:
-        over = int((now - claim_end(holder)).total_seconds() // 60)
-        waiting = len((gpu or {}).get("queue", []))
-        return [f"gpu-overdue {holder['slug']}: {holder['kind']} claim of {holder['minutes']} min is {over} min over"
-                f"{f', {waiting} queued behind it' if waiting else ''}; ask it, or `fleet.py gpu release {holder['slug']}`"]
-    return []
 
 
 def diff_events(prev: dict | None, cur: dict) -> list[str]:
@@ -471,7 +283,7 @@ def diff_events(prev: dict | None, cur: dict) -> list[str]:
     return events
 
 
-def standing_items(cur: dict, ledger: dict, now: datetime | None = None) -> list[str]:
+def standing_items(cur: dict, ledger: dict, now: datetime | None = None, alive=None) -> list[str]:
     """What still needs someone right now, whether or not it changed."""
     items: list[str] = []
     for slug, tree in sorted(cur["worktrees"].items()):
@@ -509,7 +321,7 @@ def standing_items(cur: dict, ledger: dict, now: datetime | None = None) -> list
     for num, pr in sorted(cur["prs"].items(), key=lambda kv: int(kv[0])):
         if not pr.get("worktree"):
             items.append(f"pr-without-worktree #{num} ({pr['branch']})")
-    items.extend(gpu_standing(ledger.get("gpu"), now or parse_time(cur["taken_at"])))
+    items.extend(gpu_standing(ledger.get("gpu"), now or parse_time(cur["taken_at"]), alive))
     return items
 
 
@@ -612,9 +424,64 @@ def ledger_lock(fdir: Path, timeout: float = 30.0):
 
 def save_ledger(fdir: Path, ledger: dict) -> None:
     """Write the ledger, dropping a GPU state with no holder and no queue: a free box leaves no key."""
-    if ledger.get("gpu") == empty_gpu():
+    if "gpu" in ledger and is_empty(ledger["gpu"]):
         ledger.pop("gpu")
     save(fdir / "ledger.json", ledger)
+
+
+def process_start(pid: int) -> str | None:
+    """A token for the process's start time, "" when it runs but the time is unreadable, None when
+    no such process runs. The token pins `--pid` claims against pid reuse."""
+    if pid <= 0:
+        return None
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        handle = kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return "" if ctypes.get_last_error() == 5 else None  # access denied: it exists
+        try:
+            code = wintypes.DWORD()
+            if kernel32.GetExitCodeProcess(handle, ctypes.byref(code)) and code.value != 259:  # STILL_ACTIVE
+                return None
+            times = [wintypes.FILETIME() for _ in range(4)]
+            if not kernel32.GetProcessTimes(handle, *(ctypes.byref(t) for t in times)):
+                return ""
+            return str((times[0].dwHighDateTime << 32) | times[0].dwLowDateTime)
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()[19]
+    except (OSError, IndexError):
+        pass
+    try:
+        os.kill(pid, 0)
+        return ""
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        return ""
+
+
+def process_alive(pid: int, start: str | None) -> bool:
+    """Alive and the same process: a recorded start token that no longer matches is a reused pid."""
+    now = process_start(pid)
+    if now is None:
+        return False
+    return not (start and now and now != start)
+
+
+def current_slug(cwd: str | None = None) -> str | None:
+    """The fleet slug of the worktree this command runs in, or None outside one."""
+    top = ws.run(["git", "rev-parse", "--show-toplevel"], cwd=cwd, check=False)
+    branch = ws.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=cwd, check=False)
+    if top.returncode != 0 or not top.stdout.strip():
+        return None
+    head = branch.stdout.strip() if branch.returncode == 0 else ""
+    return slug_of({"branch": None if head in ("", "HEAD") else head, "path": top.stdout.strip()})
 
 
 def claude_exe() -> str:
@@ -787,14 +654,14 @@ def gather(base: str, repo: str, ledger: dict, prev: dict | None) -> dict:
 
 # --- subcommands ----------------------------------------------------------------------------
 
-def status_payload(prev: dict | None, cur: dict, ledger: dict, now: datetime) -> dict:
+def status_payload(prev: dict | None, cur: dict, ledger: dict, now: datetime, alive=None) -> dict:
     """What `status --json` prints. Pure: test_fleet.py pins its keys."""
     return {
         "version": STATUS_JSON_VERSION,
         "now": now.isoformat(),
         "previous": (prev or {}).get("taken_at"),
         "events": diff_events(prev, cur),
-        "standing": standing_items(cur, ledger, now),
+        "standing": standing_items(cur, ledger, now, alive),
         "sessions": session_lines(cur),
         "gpu": gpu_lines(cur.get("gpu") or empty_gpu(), now),
         "gpu_next": [{**entry, "start": start.isoformat()} for entry, start in gpu_schedule(cur.get("gpu") or empty_gpu(), now)],
@@ -858,11 +725,17 @@ def ledger_for_status(fdir: Path, now: datetime, no_save: bool) -> dict:
     ledger lock or writes the file (#1890): the mod never acts, and a busy lock cannot fail it."""
     if no_save:
         ledger = load_ledger(fdir)  # save() replaces the file atomically, so an unlocked read is whole
-        promote(ledger.setdefault("gpu", empty_gpu()), now)
+        gpu = ledger.setdefault("gpu", empty_gpu())
+        expire(gpu, now, process_alive)
+        promote(gpu, now)
         return ledger
     with ledger_lock(fdir):
         ledger = load_ledger(fdir)
-        if promote(ledger.setdefault("gpu", empty_gpu()), now):
+        gpu = ledger.setdefault("gpu", empty_gpu())
+        before = json.dumps(ledger, sort_keys=True)
+        expire(gpu, now, process_alive)
+        promote(gpu, now)
+        if json.dumps(ledger, sort_keys=True) != before:
             save_ledger(fdir, ledger)
     return ledger
 
@@ -922,7 +795,7 @@ def cmd_status(args, base: str, repo: str) -> int:
     prev = load(fdir / "snapshot.json", {}) or None
     remote = gather_view(fdir, base, repo, ledger, prev, args.max_age)
     cur = attach_local(remote, base, ledger, prev, sessions())
-    payload = status_payload(prev, cur, ledger, now)
+    payload = status_payload(prev, cur, ledger, now, process_alive)
     if not args.no_save:
         save(fdir / "snapshot.json", cur)
     print(json.dumps(payload, indent=2) if args.json else format_status(payload))
@@ -1061,30 +934,98 @@ def cmd_release(args, base: str, repo: str) -> int:
     return 0
 
 
+def next_clock_time(hhmm: str, now: datetime) -> datetime:
+    """`23:00` -> the next 23:00 at or after now (local)."""
+    match = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", hhmm.strip())
+    if not match:
+        raise ValueError(f"expected HH:MM, got {hhmm!r}")
+    t = now.replace(hour=int(match[1]), minute=int(match[2]), second=0, microsecond=0)
+    return t if t >= now else t + timedelta(days=1)
+
+
+def holder_slugs(gpu: dict) -> list[tuple[str, str | None]]:
+    return [(h["slug"], h.get("since")) for h in holders(gpu)]
+
+
+def claim_options(args, now: datetime) -> dict:
+    """`gpu claim`'s optional flags -> gpu_claim keywords. Raises ValueError on a bad one."""
+    kw: dict = {"estimate": args.estimate, "shareable": args.shareable}
+    if args.estimate is not None and args.estimate > args.minutes:
+        raise ValueError("--estimate must not exceed --minutes/--max")
+    if args.not_before:
+        kw["not_before_at"] = next_clock_time(args.not_before, now)
+    if args.pid:
+        start = process_start(args.pid)
+        if start is None:
+            raise ValueError(f"--pid {args.pid}: no such process runs")
+        kw.update(pid=args.pid, pid_start=start)
+    return kw
+
+
+def gpu_command(gpu: dict, args, now: datetime, kw: dict) -> tuple[int, str | None]:
+    """The one subcommand's change to the GPU state (status and queue change nothing)."""
+    if args.gpu_cmd == "claim":
+        return gpu_claim(gpu, args.slug, args.kind, args.minutes, now, **kw)
+    if args.gpu_cmd == "release":
+        return gpu_release(gpu, args.slug, now)
+    if args.gpu_cmd == "ack":
+        if gpu_ack(gpu, args.slug, now):
+            return 0, f"acknowledged: {args.slug} holds the GPU"
+        if args.slug in {h["slug"] for h in holders(gpu)}:
+            return 0, f"{args.slug} holds the GPU; nothing to acknowledge"
+        return GPU_NO_CLAIM, f"{args.slug} does not hold the GPU; nothing to acknowledge"
+    if args.gpu_cmd == "window":
+        if args.close:
+            return 0, "timing window override closed" if gpu.pop("window", None) else "no override was open"
+        message = open_window(gpu, next_clock_time(args.open_until, now), args.reason or "", now)
+        promote(gpu, now)
+        return 0, message
+    return 0, None
+
+
 def cmd_gpu(args, base: str, repo: str) -> int:
     fdir = fleet_dir(base)
     now = local_now()
-    code, message = 0, None
+    me = current_slug()
+    out: list[str] = []
+    try:
+        kw = claim_options(args, now) if args.gpu_cmd == "claim" else {}
+    except ValueError as err:
+        print(f"refused: {err}", file=sys.stderr)
+        return 1
     with ledger_lock(fdir):
-        ledger = load(fdir / "ledger.json", {"holds": {}, "launches": {}})
+        ledger = load_ledger(fdir)
         gpu = ledger.setdefault("gpu", empty_gpu())
-        promoted = promote(gpu, now)
-        if args.gpu_cmd == "claim":
-            code, message = gpu_claim(gpu, args.slug, args.kind, args.minutes, now)
-        elif args.gpu_cmd == "release":
-            code, message = gpu_release(gpu, args.slug, now)
-        if promoted or args.gpu_cmd in ("claim", "release"):
+        before = json.dumps(ledger, sort_keys=True)
+        out += expire(gpu, now, process_alive)
+        held_before = holder_slugs(gpu)
+        promote(gpu, now)
+        try:
+            code, message = gpu_command(gpu, args, now, kw)
+        except ValueError as err:
+            code, message = 1, f"refused: {err}"
+        if me and gpu_ack(gpu, me, now):  # any `gpu` command from the holder's own worktree acknowledges
+            out.append(f"acknowledged: {me} holds the GPU")
+        for slug, since in holder_slugs(gpu):
+            if (slug, since) not in held_before and not (args.gpu_cmd == "claim" and slug == args.slug):
+                out.append(f"promoted: {slug} now holds the GPU")
+        if json.dumps(ledger, sort_keys=True) != before:
             save_ledger(fdir, ledger)
-    if promoted:
-        print(f"promoted: {promoted['slug']} now holds the GPU ({promoted['kind']})")
+    for line in out:
+        print(line)
     if message:
         print(message, file=sys.stderr if code in (GPU_REFUSED, GPU_NO_CLAIM) else sys.stdout)
     if args.gpu_cmd in ("status", "queue"):
         lines = gpu_lines(gpu, now)
-        for line in lines if args.gpu_cmd == "status" else lines[1:] or ["queue: empty"]:
+        if args.gpu_cmd == "queue":
+            lines = [line for line in lines if line.startswith("queue ")] or ["queue: empty"]
+        for line in lines:
             print(line)
-        window = "open now" if timing_allowed(now) else f"opens {next_timing_start(now):%H:%M}"
-        print(f"timing window: {TIMING_START_HOUR:02d}:00-{TIMING_END_HOUR:02d}:00 local, {window}")
+        window = active_window(gpu, now)
+        state = "open now" if timing_allowed(now, 0, window) else f"opens {next_timing_start(now, 0, window):%H:%M}"
+        print(f"timing window: {TIMING_START_HOUR:02d}:00-{TIMING_END_HOUR:02d}:00 local, {state}")
+        for row in gpu_standing(gpu, now, process_alive):
+            print(f"STANDING {row}")
     return code
 
 
@@ -1124,14 +1065,28 @@ def main() -> int:
     g = gsub.add_parser("claim")
     g.add_argument("slug")
     g.add_argument("--kind", choices=GPU_KINDS, required=True)
-    g.add_argument("--minutes", type=int, required=True)
+    g.add_argument("--minutes", "--max", dest="minutes", type=int, required=True,
+                   help="the most the run may take: gpu-overdue and the 08:00 rule use it")
+    g.add_argument("--estimate", type=int, help="what the run is expected to take: the queue estimates use it")
+    g.add_argument("--not-before", metavar="HH:MM", help="queue now, eligible from the next HH:MM")
+    g.add_argument("--pid", type=int, help="the claim ends by itself when this process exits")
+    g.add_argument("--shareable", action="store_true",
+                   help="correctness only: may share the box with one other shareable correctness claim")
     g = gsub.add_parser("release")
     g.add_argument("slug")
+    g = gsub.add_parser("ack", help="the holder's worker has seen it holds the box (any `gpu` command from its worktree does too)")
+    g.add_argument("slug")
+    g = gsub.add_parser("window", help="the owner's one-night override: timing claims may start before 23:00")
+    g.add_argument("--open-until", metavar="HH:MM")
+    g.add_argument("--reason")
+    g.add_argument("--close", action="store_true")
     gsub.add_parser("status")
     gsub.add_parser("queue")
     args = parser.parse_args()
-    if args.cmd == "gpu" and args.gpu_cmd == "claim" and args.minutes <= 0:
-        parser.error("--minutes must be positive")
+    if args.cmd == "gpu" and args.gpu_cmd == "claim" and (args.minutes <= 0 or (args.estimate is not None and args.estimate <= 0)):
+        parser.error("--minutes and --estimate must be positive")
+    if args.cmd == "gpu" and args.gpu_cmd == "window" and not args.close and not (args.open_until and args.reason):
+        parser.error("gpu window needs --open-until HH:MM and --reason, or --close")
 
     base = ws.base_repo()
     repo = ws.owner_repo(base)

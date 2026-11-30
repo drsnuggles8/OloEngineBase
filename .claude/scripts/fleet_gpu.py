@@ -1,0 +1,470 @@
+"""The GPU window: who holds the GPU box, who waits, and when each claim may start.
+
+The owner's rule (2026-11-29): timing and benchmark runs only between 23:00 and 08:00 local time,
+start to finish; correctness runs any time. A correctness run under ~15 min may still go without a
+claim while no OloEngine-Tests, OloEditor or OloRuntime process runs. Every function takes `now`
+(an aware local datetime) so the tests inject the clock, and none touches a file: fleet.py loads
+and saves the ledger around them.
+
+Ledger shape (`ledger["gpu"]`), every key past `holder`/`queue` optional so a ledger written by an
+older fleet.py loads unchanged, and an older fleet.py ignores what it does not know:
+
+    holder      the claim that has the box, or None
+    co_holder   a second claim sharing it; only two `shareable` correctness claims share (#1890 item 6)
+    queue       claims waiting, in arrival order
+    window      {"open_until", "opened_at", "reason"}: the owner's one-night override that opens
+                the timing window early (#1890 item 1)
+
+A claim: slug, kind, minutes (the MAX: gpu-overdue and the 08:00 rule use it), and optionally
+estimate (what the queue estimates use), not_before (not eligible before this time), pid +
+pid_start (the claim ends when that process exits), shareable, queued_at, and for a holder since,
+promoted_at (it became the holder by promotion, not at claim time) and acked_at (its worker has
+seen that).
+"""
+
+from __future__ import annotations
+
+from datetime import datetime, timedelta
+
+GPU_KINDS = ("timing", "correctness")
+TIMING_START_HOUR = 23
+TIMING_END_HOUR = 8
+NIGHT_MINUTES = (TIMING_END_HOUR + 24 - TIMING_START_HOUR) * 60
+GPU_GRANTED, GPU_QUEUED, GPU_REFUSED = 0, 3, 4  # exit codes; argparse already uses 2
+GPU_NO_CLAIM = 1  # `gpu release` / `gpu ack` of a slug that holds nothing
+UNACKED_PROMOTION_MINUTES = 10  # a promoted worker silent this long becomes a standing row
+
+
+def parse_time(iso: str) -> datetime:
+    return datetime.fromisoformat(iso)
+
+
+def empty_gpu() -> dict:
+    return {"holder": None, "queue": []}
+
+
+def is_empty(gpu: dict | None) -> bool:
+    """Nothing worth keeping: no holder, no co-holder, no queue and no override window."""
+    gpu = gpu or {}
+    return not (gpu.get("holder") or gpu.get("co_holder") or gpu.get("queue") or gpu.get("window"))
+
+
+def holders(gpu: dict) -> list[dict]:
+    return [h for h in (gpu.get("holder"), gpu.get("co_holder")) if h]
+
+
+def max_minutes(entry: dict) -> int:
+    return int(entry["minutes"])
+
+
+def estimate_minutes(entry: dict) -> int:
+    """The queue estimates use the estimate when the claim gave one, else the max."""
+    return int(entry.get("estimate") or entry["minutes"])
+
+
+# --- the timing window --------------------------------------------------------------------
+
+def active_window(gpu: dict | None, now: datetime) -> dict | None:
+    """The owner's override, when it covers `now`."""
+    window = (gpu or {}).get("window")
+    if not window:
+        return None
+    try:
+        opened, until = parse_time(window["opened_at"]), parse_time(window["open_until"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return window if opened <= now < until else None
+
+
+def timing_window_end(now: datetime, window: dict | None = None) -> datetime | None:
+    """When the timing window `now` is in closes, or None when `now` is outside it. An active
+    override (`window`, already checked with active_window) keeps it open until its own end."""
+    end = None
+    if now.hour >= TIMING_START_HOUR:
+        end = (now + timedelta(days=1)).replace(hour=TIMING_END_HOUR, minute=0, second=0, microsecond=0)
+    elif now.hour < TIMING_END_HOUR:
+        end = now.replace(hour=TIMING_END_HOUR, minute=0, second=0, microsecond=0)
+    if window:
+        until = parse_time(window["open_until"])
+        if until > now:
+            end = max(end, until) if end else until
+    return end
+
+
+def timing_allowed(now: datetime, minutes: int = 0, window: dict | None = None) -> bool:
+    """A timing run may start at `now` only inside the window, and must also end inside it."""
+    end = timing_window_end(now, window)
+    return end is not None and now + timedelta(minutes=minutes) <= end
+
+
+def next_timing_start(now: datetime, minutes: int = 0, window: dict | None = None) -> datetime:
+    """The earliest time at or after `now` a timing run of `minutes` fits in a night."""
+    if timing_allowed(now, minutes, window):
+        return now
+    start = now.replace(hour=TIMING_START_HOUR, minute=0, second=0, microsecond=0)
+    return start if start > now else start + timedelta(days=1)
+
+
+def window_at(gpu: dict, t: datetime) -> dict | None:
+    return active_window(gpu, t)
+
+
+# --- eligibility, promotion ---------------------------------------------------------------
+
+def not_before(entry: dict) -> datetime | None:
+    value = entry.get("not_before")
+    return parse_time(value) if value else None
+
+
+def claim_allowed(entry: dict, now: datetime, window: dict | None = None) -> bool:
+    nb = not_before(entry)
+    if nb and now < nb:
+        return False
+    return entry["kind"] != "timing" or timing_allowed(now, max_minutes(entry), window)
+
+
+def earliest_allowed(entry: dict, t: datetime, gpu: dict) -> datetime:
+    """The first time at or after `t` this claim is eligible: its not-before, then the night."""
+    t = max(t, not_before(entry) or t)
+    if entry["kind"] == "timing":
+        t = next_timing_start(t, max_minutes(entry), window_at(gpu, t))
+    return t
+
+
+def pick_next(queue: list[dict], now: datetime, window: dict | None = None) -> int | None:
+    """The queue index promote() takes at `now`. In the daytime, the first allowed claim in queue
+    order. At night a timing claim that fits goes before queued correctness claims, which can run
+    in the daytime while it cannot (#1890 item 2: a 150-min correctness claim queued ahead of three
+    timing runs would have pushed them to ~06:45)."""
+    allowed = [i for i, entry in enumerate(queue) if claim_allowed(entry, now, window)]
+    if not allowed:
+        return None
+    if timing_window_end(now, window) is not None:
+        timing = [i for i in allowed if queue[i]["kind"] == "timing"]
+        if timing:
+            return timing[0]
+    return allowed[0]
+
+
+def claim_end(entry: dict) -> datetime:
+    """When the claim's max runs out: the gpu-overdue line."""
+    return parse_time(entry["since"]) + timedelta(minutes=max_minutes(entry))
+
+
+def estimated_end(entry: dict, now: datetime) -> datetime:
+    """When the holder is expected to finish: its estimate, never earlier than now."""
+    return max(now, parse_time(entry["since"]) + timedelta(minutes=estimate_minutes(entry)))
+
+
+def can_share(holder: dict | None, entry: dict) -> bool:
+    """Two plain correctness sweeps may share the box (24 GB of VRAM, image comparisons rather than
+    times); never beside a timing claim, and only when both claims opted in with --shareable."""
+    return bool(holder and holder.get("shareable") and entry.get("shareable")
+                and holder["kind"] == "correctness" and entry["kind"] == "correctness")
+
+
+def _as_holder(entry: dict, now: datetime, promoted: bool) -> dict:
+    holder = {k: v for k, v in entry.items() if k != "queued_at"}
+    holder["since"] = now.isoformat()
+    if promoted:
+        holder["queued_at"] = entry.get("queued_at")
+        holder["promoted_at"] = now.isoformat()
+    return holder
+
+
+def promote(gpu: dict, now: datetime) -> dict | None:
+    """Fill the free places: with the box free, the claim pick_next() chooses becomes the holder;
+    beside a shareable holder, the first shareable correctness claim allowed now becomes the
+    co-holder. A timing claim that no longer fits before 08:00 stays queued for the next night,
+    and the correctness claims behind it go first. Returns the first claim promoted, or None."""
+    queue = gpu.setdefault("queue", [])
+    window = active_window(gpu, now)
+    first = None
+    if not gpu.get("holder") and gpu.get("co_holder"):
+        gpu["holder"], gpu["co_holder"] = gpu["co_holder"], None
+    if not gpu.get("holder"):
+        i = pick_next(queue, now, window)
+        if i is not None:
+            gpu["holder"] = first = _as_holder(queue.pop(i), now, promoted=True)
+    holder = gpu.get("holder")
+    if holder and not gpu.get("co_holder"):
+        i = next((i for i, e in enumerate(queue) if can_share(holder, e) and claim_allowed(e, now, window)), None)
+        if i is not None:
+            gpu["co_holder"] = _as_holder(queue.pop(i), now, promoted=True)
+            first = first or gpu["co_holder"]
+    if "co_holder" in gpu and not gpu["co_holder"]:
+        gpu.pop("co_holder")
+    return first
+
+
+def expire(gpu: dict, now: datetime, alive) -> list[str]:
+    """Drop what has ended by itself: a claim whose --pid process exited (`alive(pid, start)` says),
+    and an override window past its end. Returns one line per drop; the caller promotes after."""
+    notes = []
+    for key in ("holder", "co_holder"):
+        h = gpu.get(key)
+        if h and h.get("pid") and not alive(int(h["pid"]), h.get("pid_start")):
+            notes.append(f"gpu-auto-released {h['slug']}: its process {h['pid']} exited")
+            gpu[key] = None
+    if gpu.get("co_holder") is None:
+        gpu.pop("co_holder", None)
+    kept = []
+    for e in gpu.get("queue", []):
+        if e.get("pid") and not alive(int(e["pid"]), e.get("pid_start")):
+            notes.append(f"gpu-auto-released {e['slug']}: its process {e['pid']} exited while queued")
+        else:
+            kept.append(e)
+    gpu["queue"] = kept
+    window = gpu.get("window")
+    if window:
+        try:
+            ended = parse_time(window["open_until"]) <= now
+        except (KeyError, TypeError, ValueError):
+            ended = True
+        if ended:
+            notes.append(f"gpu-window-closed: the override until {window.get('open_until')} ended")
+            gpu.pop("window")
+    return notes
+
+
+# --- commands -----------------------------------------------------------------------------
+
+def _refusal(kind_minutes: int, start_at: datetime, window: dict | None, label: str) -> str:
+    end = timing_window_end(start_at, window)
+    why = f"would run past {end:%H:%M}" if end else "is daytime"
+    nxt = next_timing_start(start_at, kind_minutes, window)
+    return (f"refused: timing runs only {TIMING_START_HOUR:02d}:00-{TIMING_END_HOUR:02d}:00 local"
+            f"{' (or inside an owner window)' if window else ''} and this {kind_minutes}-min run {label}{why}; "
+            f"next allowed start {nxt:%Y-%m-%d %H:%M}. A correctness run may claim now.")
+
+
+def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, estimate: int | None = None,
+              not_before_at: datetime | None = None, pid: int | None = None, pid_start: str | None = None,
+              shareable: bool = False) -> tuple[int, str]:
+    """Mutates gpu. Returns (exit code, message). `minutes` is the max; `estimate` (<= max) is what
+    the queue estimates use. A holder's re-claim sets its time left from now, keeping its start."""
+    if kind not in GPU_KINDS:
+        raise ValueError(f"kind must be one of {GPU_KINDS}")
+    if minutes <= 0:
+        raise ValueError("minutes must be positive")
+    if estimate is not None and not 0 < estimate <= minutes:
+        raise ValueError("estimate must be positive and at most the max minutes")
+    if shareable and kind != "correctness":
+        raise ValueError("only a correctness claim can be shareable")
+    if kind == "timing":
+        if minutes > NIGHT_MINUTES:
+            return GPU_REFUSED, f"refused: a {minutes}-min timing run is longer than the whole 23:00-08:00 night"
+        start_at = max(now, not_before_at) if not_before_at else now
+        window = active_window(gpu, start_at)
+        if not timing_allowed(start_at, minutes, window):
+            label = f"from --not-before {start_at:%H:%M} " if not_before_at and not_before_at > now else ""
+            return GPU_REFUSED, _refusal(minutes, start_at, window, label)
+
+    fields = {"kind": kind, "minutes": minutes}
+    extras = {"estimate": estimate, "not_before": not_before_at.isoformat() if not_before_at else None,
+              "pid": pid, "pid_start": pid_start if pid else None, "shareable": shareable or None}
+
+    def apply(entry: dict, elapsed: int = 0) -> None:
+        entry.update(fields)
+        entry["minutes"] = elapsed + minutes
+        for key, value in extras.items():
+            if value is None:
+                entry.pop(key, None)
+            else:
+                entry[key] = value
+        if estimate is not None:
+            entry["estimate"] = elapsed + estimate
+
+    for key in ("holder", "co_holder"):
+        h = gpu.get(key)
+        if h and h["slug"] == slug:
+            elapsed = max(0, int((now - parse_time(h["since"])).total_seconds() // 60))
+            apply(h, elapsed)
+            h.pop("not_before", None)
+            role = "holds" if key == "holder" else "shares"
+            return GPU_GRANTED, f"granted: {slug} {role} the GPU ({kind}), now until ~{claim_end(h):%H:%M}"
+
+    queue = gpu.setdefault("queue", [])
+    entry = next((e for e in queue if e["slug"] == slug), None)
+    if entry is None:
+        entry = {"slug": slug, "queued_at": now.isoformat()}
+        queue.append(entry)
+    apply(entry)
+    promote(gpu, now)
+    for key, role in (("holder", "holds"), ("co_holder", "shares")):
+        h = gpu.get(key)
+        if h and h["slug"] == slug:
+            for k in ("queued_at", "promoted_at"):  # granted at once: a claim, not a promotion
+                h.pop(k, None)
+            return GPU_GRANTED, (f"granted: {slug} {role} the GPU ({kind}, {minutes} min"
+                                 f"{f', ~{estimate} expected' if estimate else ''}); `fleet.py gpu release {slug}` when done")
+    holder = gpu.get("holder")
+    pos = next(p for p, e in enumerate(gpu["queue"], start=1) if e["slug"] == slug)
+    start = next(s for e, s in gpu_schedule(gpu, now) if e["slug"] == slug)
+    if holder:
+        behind = f"behind {holder['slug']} ({holder['kind']}, expected to end ~{estimated_end(holder, now):%H:%M})"
+    elif not_before_at and not_before_at > now:
+        behind = f"until --not-before {not_before_at:%H:%M}"
+    else:
+        behind = "for the night"
+    return GPU_QUEUED, (f"queued: {slug} is #{pos} {behind}, estimated start ~{start:%Y-%m-%d %H:%M}; "
+                        "`fleet.py gpu status` shows when it is yours")
+
+
+def gpu_release(gpu: dict, slug: str, now: datetime) -> tuple[int, str]:
+    """Mutates gpu. Returns (exit code, message). The holder releasing hands the box to the next
+    allowed claim. A slug with no claim is an error (GPU_NO_CLAIM): a typo would otherwise leave the
+    real claim held while its worker believes it let the box go (#1890)."""
+    for key in ("holder", "co_holder"):
+        h = gpu.get(key)
+        if h and h["slug"] == slug:
+            gpu[key] = None
+            promoted = promote(gpu, now)
+            if "co_holder" in gpu and not gpu["co_holder"]:
+                gpu.pop("co_holder")
+            rest = [f"{x['slug']} now holds it ({x['kind']})" for x in holders(gpu) if x is promoted]
+            left = [f"{x['slug']} still {'holds' if x is gpu.get('holder') else 'shares'} it" for x in holders(gpu) if x is not promoted]
+            nxt = "; " + "; ".join(rest + left) if rest or left else "; the box is free"
+            return 0, f"released: {slug} gave up the GPU{nxt}"
+    queue = gpu.get("queue", [])
+    for i, entry in enumerate(queue):
+        if entry["slug"] == slug:
+            del queue[i]
+            return 0, f"released: {slug} left the GPU queue"
+    holder = gpu.get("holder")
+    held = f"the holder is {holder['slug']}" if holder else "nobody holds the box"
+    queued = ", ".join(e["slug"] for e in queue)
+    return GPU_NO_CLAIM, (f"{slug} had no GPU claim ({held}{f'; queued: {queued}' if queued else ''}); "
+                          "nothing was released. Check the slug: `fleet.py gpu status`")
+
+
+def gpu_ack(gpu: dict, slug: str, now: datetime) -> bool:
+    """The holder's worker has seen that it holds the box. True when that changed the ledger."""
+    for h in holders(gpu):
+        if h["slug"] == slug and h.get("promoted_at") and not h.get("acked_at"):
+            h["acked_at"] = now.isoformat()
+            return True
+    return False
+
+
+def open_window(gpu: dict, until: datetime, reason: str, now: datetime) -> str:
+    """The owner's override: timing claims may start now and run until `until` (one night)."""
+    if until <= now:
+        raise ValueError("--open-until must be in the future")
+    if until - now > timedelta(hours=24):
+        raise ValueError("an override lasts one night: --open-until must be within 24 h")
+    if not reason.strip():
+        raise ValueError("--reason is required: the override is the owner's word")
+    gpu["window"] = {"opened_at": now.isoformat(), "open_until": until.isoformat(), "reason": reason.strip()}
+    return f"timing window open now until {until:%Y-%m-%d %H:%M} ({reason.strip()})"
+
+
+# --- reading it ---------------------------------------------------------------------------
+
+def gpu_schedule(gpu: dict, now: datetime) -> list[tuple[dict, datetime]]:
+    """Each queued claim with its estimated start, earliest first, by running promote()'s own
+    choice forward from the holder's expected end (its estimate): correctness claims go when the
+    box frees, a timing claim when it fits in a night, a --not-before claim not before its time.
+    Sharing is ignored, so a shareable claim's start is an upper bound. An estimate, not a promise."""
+    current = holders(gpu)
+    t = max([now] + [estimated_end(h, now) for h in current])
+    waiting = list(gpu.get("queue", []))
+    out = []
+    while waiting:
+        i = pick_next(waiting, t, window_at(gpu, t))
+        if i is None:  # nothing eligible now: jump to the earliest time one becomes eligible
+            t = min(earliest_allowed(e, t, gpu) for e in waiting)
+            continue
+        entry = waiting.pop(i)
+        out.append((entry, t))
+        t = t + timedelta(minutes=estimate_minutes(entry))
+    return out
+
+
+def _claim_text(entry: dict) -> str:
+    parts = [entry["kind"], f"{max_minutes(entry)} min max" if entry.get("estimate") else f"{max_minutes(entry)} min"]
+    if entry.get("estimate"):
+        parts.append(f"~{entry['estimate']} expected")
+    if entry.get("shareable"):
+        parts.append("shareable")
+    if entry.get("pid"):
+        parts.append(f"ends with pid {entry['pid']}")
+    return ", ".join(parts)
+
+
+def gpu_lines(gpu: dict, now: datetime) -> list[str]:
+    lines = []
+    for key, label in (("holder", "holder"), ("co_holder", "sharing")):
+        h = gpu.get(key)
+        if h:
+            left = int((claim_end(h) - now).total_seconds() // 60)
+            when = f"~{left} min left" if left >= 0 else f"OVERDUE by {-left} min"
+            lines.append(f"{label} {h['slug']}: {_claim_text(h)} from {h['since']} ({when})")
+        elif key == "holder":
+            lines.append("holder: none (free)")
+    for pos, (entry, start) in enumerate(gpu_schedule(gpu, now), start=1):
+        nb = f", not before {not_before(entry):%H:%M}" if entry.get("not_before") else ""
+        lines.append(f"queue {pos}. {entry['slug']}: {_claim_text(entry)}{nb}, from ~{start:%Y-%m-%d %H:%M}")
+    window = active_window(gpu, now)
+    if window:
+        lines.append(f"timing window: owner override, open until {parse_time(window['open_until']):%Y-%m-%d %H:%M} ({window.get('reason', '')})")
+    return lines
+
+
+def gpu_events(prev: dict | None, cur: dict | None) -> list[str]:
+    prev, cur = prev or empty_gpu(), cur or empty_gpu()
+    events = []
+    prev_queued = {e["slug"] for e in prev.get("queue", [])}
+    cur_queued = {e["slug"] for e in cur.get("queue", [])}
+    promoted = set()
+    for key in ("holder", "co_holder"):
+        ph, ch = prev.get(key), cur.get(key)
+        same = ph and ch and ph["slug"] == ch["slug"] and ph.get("since") == ch.get("since")
+        if ph and not same and not any(ph["slug"] == h["slug"] and ph.get("since") == h.get("since") for h in holders(cur)):
+            events.append(f"gpu-released {ph['slug']} ({ph['kind']})")
+        if ch and not same and not any(ch["slug"] == h["slug"] and ch.get("since") == h.get("since") for h in holders(prev)):
+            how = "gpu-promoted" if ch["slug"] in prev_queued or ch.get("queued_at") else "gpu-claimed"
+            share = " (sharing)" if key == "co_holder" else ""
+            events.append(f"{how} {ch['slug']}{share}: {ch['kind']}, {ch['minutes']} min")
+            promoted.add(ch["slug"])
+    for slug in sorted(cur_queued - prev_queued):
+        entry = next(e for e in cur["queue"] if e["slug"] == slug)
+        events.append(f"gpu-queued {slug}: {entry['kind']}, {entry['minutes']} min")
+    for slug in sorted(prev_queued - cur_queued - promoted):
+        events.append(f"gpu-left-queue {slug}")
+    pw, cw = prev.get("window"), cur.get("window")
+    if cw and cw != pw:
+        events.append(f"gpu-window-opened until {cw.get('open_until')}: {cw.get('reason', '')}")
+    elif pw and not cw:
+        events.append("gpu-window-closed")
+    return events
+
+
+def gpu_standing(gpu: dict | None, now: datetime, alive=None) -> list[str]:
+    """Rows that need someone: an overdue claim (past its max), a promotion nobody acknowledged
+    for UNACKED_PROMOTION_MINUTES, a claim whose process exited (shown until a saving call drops
+    it), and a timing claim the queue pushes past tonight's window."""
+    gpu = gpu or empty_gpu()
+    rows = []
+    waiting = len(gpu.get("queue", []))
+    for h in holders(gpu):
+        if alive and h.get("pid") and not alive(int(h["pid"]), h.get("pid_start")):
+            rows.append(f"gpu-process-gone {h['slug']}: process {h['pid']} exited; the next saving `fleet.py status` "
+                        f"or `gpu` command releases the claim")
+            continue
+        if claim_end(h) < now:
+            over = int((now - claim_end(h)).total_seconds() // 60)
+            rows.append(f"gpu-overdue {h['slug']}: {h['kind']} claim of {h['minutes']} min is {over} min over"
+                        f"{f', {waiting} queued behind it' if waiting else ''}; ask it, or `fleet.py gpu release {h['slug']}`")
+        if h.get("promoted_at") and not h.get("acked_at"):
+            silent = int((now - parse_time(h["promoted_at"])).total_seconds() // 60)
+            if silent >= UNACKED_PROMOTION_MINUTES:
+                rows.append(f"gpu-unacked {h['slug']}: promoted {silent} min ago and its worker has not acknowledged; "
+                            f"message it (it may not poll), it acks with `fleet.py gpu ack {h['slug']}` or any `gpu` command")
+    tonight_start = next_timing_start(now, 0, active_window(gpu, now))
+    tonight_end = timing_window_end(tonight_start, active_window(gpu, tonight_start))
+    for entry, start in gpu_schedule(gpu, now):
+        if entry["kind"] == "timing" and tonight_end and start >= tonight_end and earliest_allowed(entry, now, gpu) < tonight_end:
+            rows.append(f"gpu-timing-slips {entry['slug']}: the queue ahead pushes its {entry['minutes']}-min timing run "
+                        f"past {tonight_end:%H:%M} to ~{start:%Y-%m-%d %H:%M}; reorder or shorten the claims ahead")
+    return rows
