@@ -356,6 +356,37 @@ class CodeRabbitPr1900Test(unittest.TestCase):
             fleet.claim_options(args, datetime(2026, 11, 30, 9, tzinfo=LOCAL))
 
 
+class CodeRabbitFollowUpTest(unittest.TestCase):
+    """CodeRabbit's follow-ups on the #1900 replies."""
+
+    def test_a_view_from_the_same_moment_as_the_note_is_no_evidence(self):
+        sent = datetime(2026, 11, 30, 9, 2, 0, 500000, tzinfo=LOCAL)
+        msg = {"slug": "w", "text": "t", "sent_at": sent.isoformat(), "activity": "B"}
+        self.assertIn("unknown (the view predates the message)",
+                      fleet.message_evidence(msg, {"activity": "A"}, None, sent, sent.isoformat()), "equal is not after")
+        later = (sent + timedelta(microseconds=1)).isoformat()
+        self.assertIn("acted: worktree changed", fleet.message_evidence(msg, {"activity": "A"}, None, sent, later))
+
+    def test_a_failed_stop_aborts_even_when_the_session_is_gone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            fleet.save(fdir / "ledger.json", {"holds": {GROOM: {"paused": {"kind": "usage"}}}, "launches": {GROOM: {
+                "session_uuid": "46c67165-fd78-4a91-8f55-e644f59294ad", "model": "m", "effort": "high"}}})
+            row = {"id": "46c67165", "sessionId": "46c67165-fd78-4a91-8f55-e644f59294ad", "cwd": GROOM_PATH, "kind": "background"}
+            listings = iter([[row]])  # listed for the plan, gone after the stop
+            calls = []
+            with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir),
+                  mock.patch.object(fleet, "worktree_for", lambda base, slug: ws.Worktree(path=GROOM_PATH, head="h", branch=f"feature/{GROOM}")),
+                  mock.patch.object(fleet, "sessions", lambda: next(listings, [])), mock.patch.object(fleet, "claude_exe", lambda: "claude"),
+                  mock.patch.object(fleet.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 1, "", "no")),
+                  mock.patch.object(fleet.time, "sleep", lambda s: None),
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
+                code = fleet.resume_one("C:/repos/Base", GROOM, mock.Mock(prompt=None, prompt_file=None, dry_run=False, session=None))
+            self.assertEqual(code, 1)
+            self.assertEqual([c[1] for c in calls], ["stop"], "never resumed")
+            self.assertIn(GROOM, fleet.load_ledger(fdir)["holds"])
+
+
 class ThirdReviewTest(unittest.TestCase):
     """The review of the CodeRabbit-fix commit."""
 

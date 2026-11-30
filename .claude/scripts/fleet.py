@@ -301,7 +301,7 @@ def message_evidence(msg: dict | None, record: dict, gpu: dict | None, now: date
     age = max(0, int((now - sent).total_seconds() // 60))
     seen = []
     try:
-        fresh = view_taken_at is None or parse_time(view_taken_at) >= sent
+        fresh = view_taken_at is None or parse_time(view_taken_at) > sent
     except (TypeError, ValueError):
         fresh = False
     comparable = bool(msg.get("activity") and record.get("activity") and fresh)
@@ -952,11 +952,13 @@ def lock_status(cdir: Path) -> tuple[dict | None, str | None]:
 def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None, deep: bool = False) -> dict:
     """The expensive half: git per worktree and GitHub. `status --max-age` reuses it. `deep` (the
     orchestrator's status) may also fetch new failed-job logs and the daily CI history."""
+    sampled_from = datetime.now().astimezone().isoformat()  # before any worktree is read: the conservative view time
     trees = ws.list_worktrees(base)
     for tree in trees:
         ws.classify(tree, base, repo)
 
-    snap: dict = {"taken_at": now_iso(), "base": base, "worktrees": {}, "prs": {}, "closed_prs": {}, "errors": []}
+    snap: dict = {"taken_at": now_iso(), "sampled_from": sampled_from, "base": base, "worktrees": {}, "prs": {},
+                  "closed_prs": {}, "errors": []}
     branch_to_slug = {}
     for tree in trees:
         record = {k: getattr(tree, k) for k in ("path", "branch", "kind", "status", "landed", "open_pr", "has_handover")}
@@ -1080,7 +1082,7 @@ def attach_local(snap: dict, base: str, ledger: dict, prev: dict | None, live: l
         record["model"], record["effort"] = (launch.get("model"), launch.get("effort")) if matches else (None, None)
         msg = ledger.get("messages", {}).get(slug)
         record["message"] = message_evidence({**msg, "slug": slug} if msg else None, record, ledger.get("gpu"), local_now(),
-                                             snap.get("taken_at"))
+                                             snap.get("sampled_from") or "1970-01-01T00:00:00+00:00")
     snap["holds"] = ledger.get("holds", {})
     snap["gpu"] = ledger.get("gpu") or empty_gpu()
     cdir = common_dir(base)
@@ -1278,9 +1280,10 @@ def gather_view(fdir: Path, base: str, repo: str, ledger: dict, prev: dict | Non
         return cached
     if not max_age:
         with view_refresh_lock(fdir, VIEW_LOCK_WAIT) as won:
+            if not won:  # a failing fleet.py is never a quiet tick: the orchestrator says so and retries
+                raise RuntimeError(f"view.lock held for over {VIEW_LOCK_WAIT:.0f} s by another refresh; not gathering beside it")
             remote = gather_remote(base, repo, ledger, prev, deep=deep)
-            if won:
-                save(fdir / "view.json", remote)
+            save(fdir / "view.json", remote)
             return remote
     with view_refresh_lock(fdir) as won:
         if not won:
@@ -1334,7 +1337,11 @@ def record_session_ids(fdir: Path, updates: dict[str, tuple[dict, str]]) -> None
             launch = ledger.get("launches", {}).get(slug)
             if launch is None or launch != expected:
                 continue
-            launch.update(session_uuid=uuid, session_id=uuid[:8])
+            launch.update(session_uuid=uuid, session_id=uuid[:8], adopted_at=now_iso())
+            # The launch's model and effort described the session it started, not this one: drop them,
+            # so CAPACITY counts it as unknown (and names it) instead of borrowing them every tick.
+            launch.pop("model", None)
+            launch.pop("effort", None)
             changed = True
         if changed:
             save_ledger(fdir, ledger)
@@ -1499,8 +1506,11 @@ def cmd_note(args, base: str, repo: str) -> int:
     fdir = fleet_dir(base)
     with ledger_lock(fdir):
         ledger = load_ledger(fdir)
-        ledger.setdefault("messages", {})[args.slug] = {"text": args.text, "sent_at": local_now().isoformat(),
-                                                        "activity": quick_activity(tree.path)}
+        activity = quick_activity(tree.path)
+        # Stamped AFTER its own sample, at full precision: a view must have started reading the
+        # worktree strictly after this to count as evidence (see message_evidence).
+        ledger.setdefault("messages", {})[args.slug] = {"text": args.text, "activity": activity,
+                                                        "sent_at": datetime.now().astimezone().isoformat()}
         save_ledger(fdir, ledger)
     print(f"noted the message to {args.slug}; `status` reports what changes after it")
     return 0
@@ -1649,7 +1659,7 @@ def resume_one(base: str, slug: str, args) -> int:
             if not still:
                 break
             time.sleep(2)
-        if still:  # resuming a still-running session makes a copy: stop here, keep the hold
+        if still or stopped.returncode != 0:  # resuming a session that may still run makes a copy: keep the hold
             print(f"refused {slug}: session {plan['stop']} did not stop (claude stop exit {stopped.returncode}: "
                   f"{stopped.stderr.strip()[:160]}); nothing was resumed and the hold stays", file=sys.stderr)
             return 1

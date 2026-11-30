@@ -588,16 +588,24 @@ class ViewRefreshStampedeTest(unittest.TestCase):
             gather.assert_not_called()
             self.assertIs(fleet.cached_view, real)
 
-    def test_orchestrator_call_waits_for_a_refresh_then_gathers_deep(self):
+    def test_orchestrator_call_fails_rather_than_gather_beside_a_refresh(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
             taken = self.write_stale_view(fdir)
             gather = mock.Mock(side_effect=lambda *a, **k: remote_snapshot())
-            with fleet.view_refresh_lock(fdir), mock.patch.object(fleet, "VIEW_LOCK_WAIT", 0.3):
+            with fleet.view_refresh_lock(fdir), mock.patch.object(fleet, "VIEW_LOCK_WAIT", 0.3),                     self.assertRaisesRegex(RuntimeError, "not gathering beside it"):
                 run_cmd_status(fdir, gather)
+            gather.assert_not_called()
+            self.assertEqual(fleet.load_view(fdir)["taken_at"], taken)
+
+    def test_orchestrator_call_gathers_deep_once_the_lock_is_free(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            self.write_stale_view(fdir)
+            gather = mock.Mock(side_effect=lambda *a, **k: remote_snapshot())
+            run_cmd_status(fdir, gather)
             gather.assert_called_once()
             self.assertTrue(gather.call_args.kwargs["deep"])
-            self.assertEqual(fleet.load_view(fdir)["taken_at"], taken, "a caller that never won the lock does not cache")
 
     def test_no_save_never_gathers_deep(self):
         with tempfile.TemporaryDirectory() as tmp:

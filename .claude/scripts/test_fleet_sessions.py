@@ -83,8 +83,13 @@ class SessionIdBackfillTest(unittest.TestCase):
             fleet.save(fdir / "ledger.json", LEDGER)
             fleet.record_session_ids(fdir, updates)
             launch = fleet.load_ledger(fdir)["launches"][GROOM]
-            self.assertEqual((launch["session_id"], launch["model"]), ("46c67165", "claude-fable-5-2"))
+            self.assertEqual(launch["session_id"], "46c67165")
+            self.assertNotIn("model", launch, "the old launch's model described another session")
+            self.assertIn("adopted_at", launch)
             self.assertEqual(fleet.session_id_updates(cur, fleet.load_ledger(fdir)), {}, "once")
+            # The next status matches the adopted id, and still borrows no model (#1900 thread on provenance).
+            self.assertTrue(fleet.launch_matches(launch, {"uuid": "46c67165-fd78-4a91-8f55-e644f59294ad"}))
+            self.assertIsNone(launch.get("model"))
 
     def test_a_newer_resume_is_not_overwritten_by_a_stale_observation(self):
         cur = {"worktrees": {GROOM: {"session": {"kind": "background", "uuid": "46c67165-fd78-4a91-8f55-e644f59294ad"}}}}
