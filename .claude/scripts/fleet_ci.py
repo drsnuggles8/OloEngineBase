@@ -403,40 +403,42 @@ def review_times(reviews: list[dict]) -> list[str]:
     review carries the review-status marker; a thread reply (an empty review) and a "Review
     continued from previous batch" part of the same review do not."""
     return sorted(r["submitted_at"] for r in reviews
-                  if (r.get("user") or {}).get("login") in CODERABBIT_LOGINS and r.get("submitted_at")
+                  if (r.get("user") or {}).get("login") in CODERABBIT_LOGINS and safe_ts(r.get("submitted_at"))
                   and REVIEW_MARK in (r.get("body") or ""))
+
+
+def safe_ts(value) -> datetime | None:
+    """parse_ts, with a malformed value (a hand-edited history file, a half-written record) as None."""
+    try:
+        return parse_ts(value) if isinstance(value, str) else None
+    except ValueError:
+        return None
 
 
 def refusal(num: str, state: dict) -> dict | None:
     """A limited main comment with a known reset -> one refusal record; None otherwise."""
-    if state.get("state") != "limited" or not state.get("reset") or not state.get("updated_at"):
+    if state.get("state") != "limited" or not safe_ts(state.get("reset")):
         return None
-    try:
-        at = parse_ts(state["updated_at"])
-    except (TypeError, ValueError):
-        return None
+    at = safe_ts(state.get("updated_at"))
     return {"pr": str(num), "at": at.isoformat(), "reset": state["reset"]} if at else None
 
 
 def merge_history(history: dict, reviews: dict[str, list[str]], refusals: list[dict], now: datetime) -> dict:
     """coderabbit_history.json + what one gather saw -> the union without duplicates, minus entries
-    older than CODERABBIT_HISTORY_AGE. A refusal stays after its PR's main comment is edited again
-    (a review replaces the limit text), which is why the history is kept at all."""
+    older than CODERABBIT_HISTORY_AGE or without a readable time. A refusal stays after its PR's
+    main comment is edited again (a review replaces the limit text): why the history is kept at all."""
     since = now - CODERABBIT_HISTORY_AGE
-    out = {"reviews": list(history.get("reviews", [])), "refusals": list(history.get("refusals", []))}
-    seen = {(r["pr"], parse_ts(r["at"])) for r in out["reviews"]}
-    for num, times in reviews.items():
-        for t in times:
-            if (str(num), parse_ts(t)) not in seen:
-                seen.add((str(num), parse_ts(t)))
-                out["reviews"].append({"pr": str(num), "at": parse_ts(t).isoformat()})
-    known = {(r["pr"], parse_ts(r["at"])) for r in out["refusals"]}
-    for r in refusals:
-        if (r["pr"], parse_ts(r["at"])) not in known:
-            known.add((r["pr"], parse_ts(r["at"])))
-            out["refusals"].append(r)
-    return {key: sorted((r for r in rows if parse_ts(r["at"]) >= since), key=lambda r: parse_ts(r["at"]))
-            for key, rows in out.items()}
+    incoming = {"reviews": [{"pr": str(num), "at": t} for num, times in reviews.items() for t in times],
+                "refusals": list(refusals)}
+    out = {}
+    for key in ("reviews", "refusals"):
+        rows: dict[tuple[str, datetime], dict] = {}
+        for r in [*(history.get(key) or []), *incoming[key]]:
+            at = safe_ts(r.get("at")) if isinstance(r, dict) else None
+            if at and at >= since and (key == "reviews" or safe_ts(r.get("reset"))):
+                rows.setdefault((str(r.get("pr")), at), {**r, "pr": str(r.get("pr")), "at": at.isoformat()})
+        out[key] = [rows[k] for k in sorted(rows, key=lambda k: k[1])]
+    return out
 
 
 def max_in_window(times: list[datetime], window: timedelta) -> int:
@@ -459,10 +461,14 @@ def quota_model(history: dict) -> dict:
     that review's. The likely cause is CodeRabbit editing a still-limited main comment again
     (#1900's was edited at 13:46Z with no review), which moves `updated_at` and the reset with it.
     The plan never goes before the newest named reset either way."""
-    reviews = sorted((parse_ts(r["at"]), r["pr"]) for r in history.get("reviews", []))
+    reviews = sorted((t, str(r.get("pr"))) for r in history.get("reviews") or []
+                     if isinstance(r, dict) and (t := safe_ts(r.get("at"))))
+    refusals = sorted((r for r in history.get("refusals") or []
+                       if isinstance(r, dict) and safe_ts(r.get("at")) and safe_ts(r.get("reset"))),
+                      key=lambda r: safe_ts(r["at"]))
     pairs, outliers = [], []
-    for r in history.get("refusals", []):
-        at, reset = parse_ts(r["at"]), datetime.fromisoformat(r["reset"])
+    for r in refusals:
+        at, reset = safe_ts(r["at"]), safe_ts(r["reset"])
         before = [(t, pr) for t, pr in reviews if t <= at and at - t <= CODERABBIT_FIT_LOOKBACK]
         if before and reset > before[-1][0]:
             t, pr = before[-1]
@@ -473,24 +479,59 @@ def quota_model(history: dict) -> dict:
     gap = max(math.ceil(p["gap"]) for p in pairs) if fitted else CODERABBIT_SLOT_MINUTES
     return {"gap": gap, "fitted": fitted, "pairs": pairs, "outliers": outliers,
             "rolling60": max_in_window([t for t, _ in reviews], timedelta(minutes=60)),
-            "last_reviews": [{"pr": pr, "at": t.isoformat()} for t, pr in reviews[-3:]]}
+            "last_reviews": [{"pr": pr, "at": t.isoformat()} for t, pr in reviews[-3:]],
+            "last_refusal": refusals[-1] if refusals else None}
+
+
+def post_gap(model: dict) -> int:
+    """Minutes after a recorded `@coderabbitai review` before the next slot. A trigger starts its
+    review, and the fitted quota counts an hour from a review's start, so a full CODERABBIT_MAX_GAP;
+    the fallback gap while nothing is fitted."""
+    return max(model["gap"], CODERABBIT_MAX_GAP) if model.get("fitted") else model["gap"]
+
+
+def first_slot(now: datetime, reset: dict | None, model: dict, posts: dict[str, str]) -> datetime:
+    """The earliest slot. Never before a named reset (the live newest one or the history's). The
+    newest event decides the rest: a refusal newer than every review and trigger names the exact
+    time (#1903: 16:27:24Z, where `last review + gap` said 16:33Z); a review that ended after it
+    adds the model's gap to its end; a trigger after it adds post_gap to the trigger."""
+    named = [t for r in (reset, model.get("last_refusal")) if r and (t := safe_ts(r.get("reset")))]
+    start = max([now, *named])
+    refused = max(filter(None, [safe_ts((reset or {}).get("updated_at")), safe_ts((model.get("last_refusal") or {}).get("at"))]),
+                  default=None)
+    last = safe_ts(model["last_reviews"][-1]["at"]) if model.get("last_reviews") else None
+    if last and (not refused or last > refused):  # any review uses the quota: a push's, a trigger's, a new PR's
+        start = max(start, last + timedelta(minutes=model["gap"]))
+    post = max((datetime.fromisoformat(t) for t in posts.values()), default=None)
+    if post and (not refused or post > refused):  # across ticks: the orchestrator's own last trigger
+        start = max(start, post + timedelta(minutes=post_gap(model)))
+    return start
+
+
+def slot_blockers(gate_missing: list[str]) -> list[str]:
+    """The machine gate's missing items that rank a PR behind others for a slot: not CodeRabbit's
+    own check or threads (the review is what it waits for), not a SKIPPED check (ci_green)."""
+    out = []
+    for item in gate_missing or []:
+        if item.startswith("not SUCCESS: "):
+            rest = [c for c in item.removeprefix("not SUCCESS: ").split(", ") if not c.lower().startswith("coderabbit")
+                    and c.rsplit("=", 1)[-1].upper() not in DONE_CONCLUSIONS]
+            out += [f"not SUCCESS: {', '.join(rest)}"] if rest else []
+        elif "coderabbit" not in item.lower() and "thread" not in item.lower():
+            out.append(item)
+    return out
 
 
 def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None, now: datetime,
               posts: dict[str, str] | None = None, model: dict | None = None) -> dict:
-    """One `@coderabbitai review` per waiting PR, the model's gap apart; the first no earlier than
-    the newest named reset, nor a gap after the last review or the last recorded trigger. Only
-    for a head whose CI is green (a review of a head that will change is wasted), PRs whose
-    machine gate otherwise holds first. Over 100 files: CodeRabbit skips it, so no slot, a flag."""
+    """One `@coderabbitai review` per waiting PR, the model's gap apart from first_slot. Only for a
+    head whose CI is green (a review of a head that will change is wasted), PRs whose machine gate
+    otherwise holds first. Over 100 files: CodeRabbit skips it, so no slot, a flag."""
     posts = posts or {}
     model = model or quota_model({})
     gap = timedelta(minutes=model["gap"])
     unknown = bool(reset) and not reset.get("reset")
-    start = max(now, datetime.fromisoformat(reset["reset"])) if reset and reset.get("reset") else now
-    if model.get("last_reviews"):  # any review uses the quota: a push's, a trigger's, a new PR's
-        start = max(start, datetime.fromisoformat(model["last_reviews"][-1]["at"]) + gap)
-    if posts:  # a gap after the last `@coderabbitai review` the orchestrator recorded, across ticks
-        start = max(start, max(datetime.fromisoformat(t) for t in posts.values()) + gap)
+    start = first_slot(now, reset, model, posts)
     slots, waiting_ci, flags, awaiting = [], [], [], []
     ready = []
     for num, pr in sorted(prs.items(), key=lambda kv: int(kv[0])):
@@ -513,8 +554,7 @@ def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None,
         if not ci_green(pr.get("checks") or {}):
             waiting_ci.append(num)
             continue
-        missing = [m for m in pr.get("gate_missing", []) if "coderabbit" not in m.lower() and "thread" not in m.lower()]
-        ready.append((0 if not missing else 1, int(num), num))
+        ready.append((0 if not slot_blockers(pr.get("gate_missing", [])) else 1, int(num), num))
     if unknown:  # never turn an unknown reset into "now": list them, schedule nothing
         return {"slots": [], "waiting_ci": waiting_ci, "flags": flags, "reset": reset, "awaiting": awaiting,
                 "unknown": [num for _, _, num in sorted(ready)], "model": model}
@@ -579,7 +619,7 @@ def coderabbit_due_rows(plan: dict, now: datetime) -> list[str]:
         if datetime.fromisoformat(s["at"]) <= now:
             rows.append(f"coderabbit-due #{s['pr']}: its slot came (CI green, review limited); post one `@coderabbitai review`, "
                         f"then `fleet.py coderabbit posted {s['pr']}`, and message the worker; the next slot is "
-                        f"{(plan.get('model') or quota_model({}))['gap']} min later")
+                        f"{post_gap(plan.get('model') or quota_model({}))} min after the trigger")
             break  # one trigger per tick: the next slot is a gap on
     return rows + plan["flags"]
 

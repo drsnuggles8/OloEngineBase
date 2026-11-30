@@ -122,7 +122,8 @@ class QuotaModelTest(unittest.TestCase):
         self.assertEqual([s["pr"] for s in plan["slots"]], ["1903"], "SKIPPED no longer holds it in waiting_ci")
         slot = datetime.fromisoformat(plan["slots"][0]["at"])
         self.assertGreaterEqual(slot, at("16:27:24"))
-        self.assertEqual(slot, at("16:33:00"), "#1906 ended 15:37:00Z + 56 min")
+        self.assertEqual(slot, at("16:27:24"), "the refusal is newer than every review: its reset is exact, "
+                                               "not #1906's 15:37:00Z + 56 min")
 
     def test_after_1893s_review_no_slot_before_its_reset(self):
         now = at("14:40:00")  # #1893 reviewed at 14:34:07Z, its push refused until 15:22:45Z
@@ -144,6 +145,33 @@ class QuotaModelTest(unittest.TestCase):
         self.assertEqual([(p["refusal_pr"], p["review_pr"], p["gap"]) for p in model["outliers"]], [("1904", "1906", 68.0)])
         self.assertIn("set aside (over 60 min, not that review's window)", ci.model_line(model, LOCAL))
 
+    def test_a_review_after_the_refusal_adds_the_gap_and_a_trigger_after_it_an_hour(self):
+        model = ci.quota_model(recorded_history(at("16:00:00")))
+        reset = {"reset": "2026-11-30T16:27:24+00:00", "updated_at": "2026-11-30T15:53:24Z", "from_pr": "1903"}
+        later = {**model, "last_reviews": [{"pr": "1904", "at": "2026-11-30T16:40:00+00:00"}]}
+        self.assertEqual(ci.first_slot(at("16:41:00"), reset, later, {}), at("17:36:00"), "16:40 + 56")
+        self.assertEqual(ci.first_slot(at("16:28:00"), reset, model, {"1903": "2026-11-30T16:28:00+00:00"}),
+                         at("17:28:00"), "the trigger started a review: an hour on")
+        self.assertEqual(ci.first_slot(at("15:55:00"), reset, model, {"1903": "2026-11-30T15:50:00+00:00"}),
+                         at("16:27:24"), "a trigger the refusal answered does not push the slot")
+
+    def test_a_skipped_check_does_not_rank_a_pr_behind(self):
+        self.assertEqual(ci.slot_blockers(["not SUCCESS: CodeRabbit=NEUTRAL, Steam=SKIPPED", "1 unresolved thread(s)"]), [])
+        self.assertEqual(ci.slot_blockers(["not SUCCESS: Steam=SKIPPED, x=STALE", "failed: lint"]),
+                         ["not SUCCESS: x=STALE", "failed: lint"])
+        green = {"checks": {"success": ["a"], "pending": [], "failed": [], "other": ["Steam=SKIPPED"]}}
+        limited = {"state": "limited", "reset": "2026-11-30T09:00:00+00:00", "updated_at": "2026-11-30T08:40:00Z"}
+        prs = {"10": {**green, "gate_missing": ["failed: lint"]}, "11": {**green, "gate_missing": ["not SUCCESS: Steam=SKIPPED"]}}
+        plan = ci.slot_plan(prs, {"10": limited, "11": limited}, ci.repo_reset({"10": limited}), at("08:50:00"))
+        self.assertEqual([s["pr"] for s in plan["slots"]], ["11", "10"])
+
+    def test_malformed_history_records_are_dropped_not_fatal(self):
+        bad = {"reviews": [{"pr": "1", "at": ""}, {"pr": "2", "at": "0001-01-01T00:00:00Z"}, {"pr": "3", "at": "soon"}, "x"],
+               "refusals": [{"pr": "4", "at": "2026-11-30T15:00:00Z", "reset": None}, {"pr": "5"}]}
+        self.assertEqual(ci.merge_history(bad, {}, [], at("16:00:00")), {"reviews": [], "refusals": []})
+        self.assertEqual(ci.quota_model(bad)["gap"], 45)
+        self.assertIsNone(ci.refusal("6", {"state": "limited", "reset": "2026-11-30T16:00:00+00:00", "updated_at": "0001-01-01T00:00:00Z"}))
+
     def test_thin_history_falls_back_to_45(self):
         history = ci.merge_history({}, {"1893": ["2026-11-30T14:34:07Z"]}, [ci.refusal("1893", state(1893))], at("15:00:00"))
         model = ci.quota_model(history)
@@ -163,14 +191,14 @@ class QuotaModelTest(unittest.TestCase):
                                             "(#1880 ended 08:24 (07:24Z), #1880's refusal named 09:19 (08:19Z): 55.1;"), lines[1])
         self.assertIn("observed: at most 2 review(s) ending in any rolling 60 min; last reviews "
                       "#1900 14:25 (13:25Z), #1893 15:34 (14:34Z), #1906 16:37 (15:37Z)", lines[1])
-        self.assertEqual(lines[2], "slot #1903: `@coderabbitai review` at ~17:33 (16:33Z)")
-        due = ci.coderabbit_due_rows(plan, at("16:34:00"))
-        self.assertTrue(due[0].endswith("the next slot is 56 min later"), due[0])
+        self.assertEqual(lines[2], "slot #1903: `@coderabbitai review` at ~17:27 (16:27Z)")
+        due = ci.coderabbit_due_rows(plan, at("16:28:00"))
+        self.assertTrue(due[0].endswith("the next slot is 60 min after the trigger"), due[0])
 
 
 class GatherHistoryTest(unittest.TestCase):
-    """The gatherer reads open and recently merged PRs; only the orchestrator's deep gather
-    writes coderabbit_history.json, and nothing here touches ledger.json."""
+    """Every gather reads open PRs' reviews and saves what is new; only the orchestrator's deep
+    gather reads the recently merged PRs. Nothing here touches ledger.json."""
 
     def gh(self, calls):
         def call(args):
@@ -185,7 +213,7 @@ class GatherHistoryTest(unittest.TestCase):
             return [c for c in RECORDED["comments"] if c["pr"] == num]
         return call
 
-    def test_deep_writes_shallow_does_not(self):
+    def test_every_gather_saves_only_deep_reads_merged_prs(self):
         prs = {"1903": {"coderabbit": state(1903)}}
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
@@ -194,14 +222,17 @@ class GatherHistoryTest(unittest.TestCase):
             calls, errors = [], []
             with mock.patch.object(fleet, "gh_call", self.gh(calls)):
                 shallow = fleet.gather_coderabbit_history(fdir, "o/r", prs, False, errors)
-            self.assertFalse((fdir / "coderabbit_history.json").exists(), "only the orchestrator writes the history")
+            self.assertEqual(fleet.load(fdir / "coderabbit_history.json", {}), shallow, "a refusal is saved when seen")
             self.assertEqual(errors, [])
-            self.assertNotIn("1800", {r["pr"] for r in shallow["reviews"]}, "merged before the 24 h window")
+            self.assertFalse([c for c in calls if c[:2] == ["pr", "list"]], "a shallow gather lists no merged PRs")
+            self.assertNotIn("1906", {r["pr"] for r in shallow["reviews"]})
             self.assertIn({"pr": "1903", "at": "2026-11-30T15:53:24+00:00", "reset": "2026-11-30T16:27:24+00:00"},
                           shallow["refusals"])
             with mock.patch.object(fleet, "gh_call", self.gh(calls)):
                 deep = fleet.gather_coderabbit_history(fdir, "o/r", prs, True, errors)
             self.assertEqual(fleet.load(fdir / "coderabbit_history.json", {}), deep)
+            self.assertIn({"pr": "1906", "at": "2026-11-30T15:37:00+00:00"}, deep["reviews"])
+            self.assertNotIn("1800", {r["pr"] for r in deep["reviews"]}, "merged before the 24 h window")
             self.assertEqual(((fdir / "ledger.json").read_bytes(), (fdir / "ledger.json").stat().st_mtime_ns), ledger_before)
 
     def test_a_failing_call_is_an_error_not_a_crash(self):

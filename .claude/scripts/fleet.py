@@ -62,7 +62,7 @@ shared by every worktree of the repository.
   view.lock      held by the one caller refreshing view.json
   ci_history.json, ci_logs.json   job-duration medians (daily) and parsed failed-job logs (once each)
   coderabbit_history.json         CodeRabbit's reviews and refusals of the last 48 h, the evidence the
-                                  review slots are planned from (written by the orchestrator's status)
+                                  review slots are planned from (written by a gather that saw something new)
 
 Outward actions are explicit subcommands: `launch`, `resume` and `pause` start or stop sessions
 (launch may write the worktree's git-ignored .claude/settings.local.json, see
@@ -850,20 +850,22 @@ def coderabbit_reviews(repo: str, number: int) -> list[str]:
 
 
 def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, deep: bool, errors: list[str]) -> dict:
-    """coderabbit_history.json merged with what this gather sees: the reviews of every open PR and
-    of every PR merged in the last 24 h, and the refusals their main comments name. Only a deep
-    gather (the orchestrator's status) writes the file, and only when it changed; every gather
-    plans from the merged picture."""
+    """coderabbit_history.json merged with what this gather sees: the reviews of every open PR (one
+    call each) and the refusals their main comments name (already read for the state). A deep
+    gather (the orchestrator's status) also reads the PRs merged in the last 24 h, a review there
+    used the quota too. Every gather saves what it saw, when it changed: a refusal is visible
+    only until the next review replaces the limit text. gather_remote runs under view.lock, so
+    two gathers never write the file at once."""
     reviews: dict[str, list[str]] = {}
     refusals = [r for num, pr in prs.items() if (r := ci.refusal(num, pr.get("coderabbit") or {}))]
     since = datetime.now(timezone.utc) - timedelta(hours=24)
+    merged: list[str] = []
     try:
         listed = gh_call(["pr", "list", "--repo", repo, "--state", "merged", "--limit", "30",
-                          "--search", f"merged:>={since:%Y-%m-%d}", "--json", "number,mergedAt"])
+                          "--search", f"merged:>={since:%Y-%m-%d}", "--json", "number,mergedAt"]) if deep else []
         merged = [str(pr["number"]) for pr in (listed if isinstance(listed, list) else [])
-                  if (ci.parse_ts(pr.get("mergedAt")) or since) > since]
+                  if (ci.safe_ts(pr.get("mergedAt")) or since) > since]
     except RuntimeError as err:
-        merged = []
         errors.append(f"CodeRabbit history: merged PRs unknown: {err}")
     for num in merged:
         try:
@@ -879,7 +881,7 @@ def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, deep: bool, erro
     path = fdir / "coderabbit_history.json"
     old = load(path, {})
     history = ci.merge_history(old, reviews, refusals, datetime.now(timezone.utc))
-    if deep and history != {"reviews": old.get("reviews", []), "refusals": old.get("refusals", [])}:
+    if history != {"reviews": old.get("reviews", []), "refusals": old.get("refusals", [])}:
         save(path, history)
     return history
 
@@ -2059,8 +2061,9 @@ def cmd_coderabbit(args, base: str, repo: str) -> int:
             ledger = load_ledger(fdir)
             ledger.setdefault("coderabbit_posts", {})[str(args.pr)] = local_now().isoformat()
             save_ledger(fdir, ledger)
-        gap = ci.quota_model(load(fdir / "coderabbit_history.json", {}))["gap"]
-        print(f"recorded an `@coderabbitai review` on #{args.pr}: the next slot is ~{gap} min on (the quota model)")
+        history = load_view(fdir).get("coderabbit_history") or load(fdir / "coderabbit_history.json", {})
+        print(f"recorded an `@coderabbitai review` on #{args.pr}: the next slot is ~{ci.post_gap(ci.quota_model(history))} "
+              "min on (the quota model of the last view)")
         return 0
     _, ledger, cur = current_view(base, repo, args.max_age)
     plan = coderabbit_report(cur, local_now(), ledger.get("coderabbit_posts"))
