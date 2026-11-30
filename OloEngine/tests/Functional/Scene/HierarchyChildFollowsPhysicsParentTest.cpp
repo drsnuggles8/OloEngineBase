@@ -774,9 +774,10 @@ TEST_F(MirroredRootPhysicsTest, ACarrierFlippedAtRuntimeRebuildsItsCarriedBodysS
     cargo.AddComponent<BoxCollider3DComponent>().m_Offset = offset;
     Rigidbody3DComponent settings;
     settings.m_Type = BodyType3D::Kinematic;
+    settings.m_Mass = 7.0f; // kept for when it is released and simulates
     cargo.AddComponent<Rigidbody3DComponent>(settings);
     ASSERT_TRUE(GetScene().AttachEntity(cargo, carrier, "", { 1.0f, 0.0f, 0.0f }, glm::quat(1.0f, 0.0f, 0.0f, 0.0f)));
-    const Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(cargo);
+    Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(cargo);
     ASSERT_TRUE(body && body->IsValid());
     RunFrames(3);
 
@@ -789,6 +790,62 @@ TEST_F(MirroredRootPhysicsTest, ACarrierFlippedAtRuntimeRebuildsItsCarriedBodysS
     ASSERT_EQ(gizmos.Num(), 1);
     const glm::vec3 drawn(GetScene().GetWorldTransform(cargo) * glm::vec4(offset, 1.0f));
     EXPECT_NEAR(glm::length(gizmos[0].Center - drawn), 0.0f, 1.0e-4f) << "the collider sits where the mirrored mesh draws it";
+    // Released, it simulates with the mass it was authored with: the rebuild
+    // while kinematic must not have left it the shape's density mass. (A mass
+    // is only readable on a dynamic body.)
+    body->SetBodyType(EBodyType::Dynamic);
+    EXPECT_NEAR(body->GetMass(), 7.0f, 1.0e-3f) << "the kinematic carried body's rebuild lost its authored mass";
+}
+
+TEST_F(MirroredRootPhysicsTest, ARotatingMirroredRootKeepsItsShape)
+{
+    // A mirrored root's WorldPose scale comes from the split's column lengths,
+    // which wobble in the last bits as the body turns. A bit-exact comparison
+    // would rebuild its shape on the frames they move; only a real scale
+    // change, or a sign flip, rebuilds it.
+    Entity root = GetScene().CreateEntity("Spinning mirrored root");
+    auto& transform = root.GetComponent<TransformComponent>();
+    transform.Translation = { 90.0f, 50.0f, 0.0f };
+    transform.Scale = { -1.3f, 0.7f, 1.1f };
+    root.AddComponent<BoxCollider3DComponent>().m_Offset = { 0.3f, 0.0f, 0.2f };
+    Rigidbody3DComponent settings;
+    settings.m_Type = BodyType3D::Dynamic;
+    settings.m_DisableGravity = true;
+    settings.m_InitialAngularVelocity = { 1.3f, 2.1f, -0.7f };
+    root.AddComponent<Rigidbody3DComponent>(settings);
+    Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(root);
+    ASSERT_TRUE(body && body->IsValid());
+    RunFrames(2);
+    const JPH::Shape* built = body->GetShape().GetPtr();
+    const glm::quat startRotation = body->GetRotation();
+    RunFrames(60);
+    ASSERT_LT(std::abs(glm::dot(body->GetRotation(), startRotation)), 0.999f) << "the body must have turned, or this checks nothing";
+    EXPECT_EQ(body->GetShape().GetPtr(), built) << "turning alone rebuilt the shape";
+}
+
+TEST_F(MirroredRootPhysicsTest, AnAxisLockedBodyStaysPutWhenAScaleRebuildMovesItsCenterOfMass)
+{
+    // The axis lock's anchor is relative to the body's centre of mass, and
+    // Jolt does not move it when a shape change moves the centre of mass. With
+    // an offset collider, doubling the scale doubles the offset: a stale
+    // anchor then pulls a fully locked body by the difference.
+    Entity root = GetScene().CreateEntity("Locked offset body");
+    root.GetComponent<TransformComponent>().Translation = { 100.0f, 50.0f, 0.0f };
+    root.AddComponent<BoxCollider3DComponent>().m_Offset = { 1.0f, 0.0f, 0.0f };
+    Rigidbody3DComponent settings;
+    settings.m_Type = BodyType3D::Dynamic;
+    settings.m_DisableGravity = true;
+    settings.m_LockedAxes = EActorAxis::Translation | EActorAxis::Rotation;
+    root.AddComponent<Rigidbody3DComponent>(settings);
+    Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(root);
+    ASSERT_TRUE(body && body->IsValid());
+    RunFrames(3);
+    const glm::vec3 before = body->GetPosition();
+
+    root.GetComponent<TransformComponent>().Scale = { 2.0f, 2.0f, 2.0f };
+    RunFrames(20);
+    ASSERT_TRUE(Math::BitwiseEqual(body->GetShapeScale(), glm::vec3(2.0f))) << "the shape was not rebuilt, so this checks nothing";
+    EXPECT_NEAR(glm::length(body->GetPosition() - before), 0.0f, 1.0e-3f) << "the locked body moved after its rebuild";
 }
 
 TEST_F(MirroredRootPhysicsTest, ARuntimeSpriteFlipOnABox2DRootIsNoHalfTurn)

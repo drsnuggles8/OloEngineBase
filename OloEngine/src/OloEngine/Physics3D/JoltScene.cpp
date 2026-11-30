@@ -270,10 +270,12 @@ namespace OloEngine
             const auto pose = m_Scene->ComputeWorldTRS(entity);
             const glm::vec3 position = pose.Position;
             const glm::quat rotation = pose.Rotation;
-            // A scale written since the shape was built (bit-exact: any edit
-            // differs in a bit) rebuilds it first, so a mirror flip's 180-degree
-            // split rotation below turns a mirrored shape, not the old one.
-            if (Math::IsFinite(pose.Scale) && !Math::BitwiseEqual(pose.Scale, body->GetShapeScale()))
+            // A scale written since the shape was built (a sign flip or a real
+            // change, not the rotation noise in a split's column lengths, see
+            // JoltBody::ShapeScaleDiffers) rebuilds it first, so a mirror flip's
+            // 180-degree split rotation below turns a mirrored shape, not the
+            // old one.
+            if (Math::IsFinite(pose.Scale) && body->ShapeScaleDiffers(pose.Scale))
                 body->RebuildShapeForCurrentScale();
             if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
                 !std::isfinite(rotation.w) || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z))
@@ -1872,7 +1874,7 @@ namespace OloEngine
             // for a root (which skips carried bodies). Compared against the
             // scale the rebuild itself stores, so it runs once per change.
             if (const glm::vec3 scale = m_Scene->ComputeWorldTRS(static_cast<entt::entity>(*entity)).Scale;
-                Math::IsFinite(scale) && !Math::BitwiseEqual(scale, body->GetShapeScale()))
+                Math::IsFinite(scale) && body->ShapeScaleDiffers(scale))
                 body->RebuildShapeForCurrentScale();
 
             if (carried.m_WarmupDrives > 0u)
