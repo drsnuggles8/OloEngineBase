@@ -3593,13 +3593,14 @@ namespace OloEngine::Tests
         // stops on every path, and on Forward the strands against their
         // converged volume under the same branch.
         //
-        // HELD TO 13%, NOT 10% (#1898). The half that still marches
-        // keeps a share of the mismatch the cooked depth removed from the
-        // other: the short coat's hand-over reads 1.106-1.110 on the three
-        // paths (1.147 with the march alone) and its far stop 1.08; the long
-        // coat 1.005 / 1.055. The strands themselves are where they belong:
-        // 0.94-1.08 of their converged value (the short coat's 0.76 before).
-        constexpr f64 kDualScatteringTolerance = 0.13;
+        // THE FAR HALF TAKES ITS OWN COOKED DEPTH (#1898), and is held to the
+        // tiers' 10%. With the far half left on its march it kept a share of
+        // the mismatch the near side lost: the short coat's hand-over read
+        // 1.106-1.110 on the three paths (1.147 with the march on both
+        // sides). With it cooked: 1.063-1.064, the far stop 1.076-1.080, the
+        // long coat 1.002-1.003; the strands 0.936-0.988 of their converged
+        // value (the short coat's 0.76 on master).
+        constexpr f64 kDualScatteringTolerance = kSkyShadowTolerance;
         for (const RenderingPath path : { RenderingPath::Forward, RenderingPath::Deferred, RenderingPath::ForwardPlus })
         {
             const char* pathName = path == RenderingPath::Forward    ? "Forward"
