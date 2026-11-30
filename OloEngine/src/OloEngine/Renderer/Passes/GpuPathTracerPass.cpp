@@ -177,6 +177,9 @@ namespace OloEngine
             return;
 
         SetPrimaryOutputFramebufferHandle(outputHandle);
+        // Draw declarations (#1669): the path-tracer shader into the path-tracer colour and AOV target (draw buffers 0u-5u).
+        if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u, 2u, 3u, 4u, 5u }), m_Shader);
         const auto viewName = [](std::string_view base)
         { return std::string(base) + "@" + std::string(kVersionTag); };
         SetPrimaryOutputTextureHandle(

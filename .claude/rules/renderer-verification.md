@@ -36,6 +36,12 @@ A value a scene writes lives in `RendererSceneState`, and a pass cache built fro
 overrides `RenderGraphNode::DropWorldCache`; both are dropped by `Renderer3D::ResetSceneState`
 ([cross-test-renderer-state-classification.md](../../docs/agent-rules/cross-test-renderer-state-classification.md)).
 
+A render pass declares every pipeline it draws with in its `Setup()` (`builder.DeclareDraw`,
+`builder.DeclareContentDraws`); an undeclared draw fails every test that makes it in the
+`--olo-rhi=vulkan` process, and a scene loop that submits a mesh component asks
+`Renderer3D::MeshPipelineGate` first:
+[pso-pass-declarations.md](../../docs/agent-rules/pso-pass-declarations.md).
+
 Do not report a rendering change done on unit tests alone. If you cannot inspect a frame, say so.
 If you reach for an `olo_*` tool that does not exist, add a one-line bullet to the open MCP tracker
 (#607) rather than working around it silently.

@@ -138,80 +138,49 @@ namespace OloEngine
         return true;
     }
 
-    PipelineManifestStaging StagePipelineManifest(const std::filesystem::path& engineSeed,
-                                                  const std::filesystem::path& machineManifest,
+    PipelineManifestStaging StagePipelineManifest(const std::filesystem::path& machineManifest,
                                                   const std::filesystem::path& destination)
     {
         PipelineManifestStaging result;
-        PipelineManifest merged;
-        std::optional<PipelineManifest> seed; // kept to attribute the written keys
-        bool anySource = false;
-        struct Source
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(machineManifest, ec))
         {
-            const std::filesystem::path* Path;
-            std::string* Problem;
-            bool IsSeed;
-        };
-        for (const auto& [path, problem, isSeed] : { Source{ &engineSeed, &result.SeedProblem, true },
-                                                     Source{ &machineManifest, &result.MachineProblem, false } })
-        {
-            std::error_code ec;
-            if (!std::filesystem::is_regular_file(*path, ec))
-            {
-                continue; // absent is normal: no seed in this checkout, or no Vulkan session yet
-            }
-            std::ifstream in(*path, std::ios::binary);
-            if (!in)
-            {
-                *problem = std::format("{} left out: unreadable", path->string());
-                continue;
-            }
-            std::ostringstream text;
-            text << in.rdbuf();
-            std::string reason;
-            sizet rejected = 0;
-            auto parsed = PipelineManifest::Parse(text.str(), &reason, &rejected);
-            if (!parsed.has_value())
-            {
-                *problem = std::format("{} left out: {}", path->string(), reason);
-                continue;
-            }
-            if (rejected > 0)
-            {
-                *problem = std::format("{}: {} invalid entr{} dropped", path->string(), rejected,
-                                       rejected == 1 ? "y" : "ies");
-            }
-            merged.Merge(*parsed);
-            if (isSeed)
-            {
-                seed = std::move(parsed);
-            }
-            anySource = true;
+            return result; // absent is normal: no Vulkan session on this machine yet
         }
-        if (!anySource)
+        std::ifstream in(machineManifest, std::ios::binary);
+        if (!in)
         {
+            result.Problem = std::format("{} left out: unreadable", machineManifest.string());
             return result;
+        }
+        std::ostringstream text;
+        text << in.rdbuf();
+        std::string reason;
+        sizet rejected = 0;
+        auto parsed = PipelineManifest::Parse(text.str(), &reason, &rejected);
+        if (!parsed.has_value())
+        {
+            result.Problem = std::format("{} left out: {}", machineManifest.string(), reason);
+            return result;
+        }
+        if (rejected > 0)
+        {
+            result.Problem = std::format("{}: {} invalid entr{} dropped", machineManifest.string(), rejected,
+                                         rejected == 1 ? "y" : "ies");
         }
 
         // The same bound a saved machine manifest keeps: the least recently
-        // seen go first, which drops seed keys no session has drawn before
-        // any key this machine drew.
-        merged.Trim();
+        // seen go first.
+        parsed->Trim();
         AtomicWriteOptions options;
         options.CreateParentDirectories = true;
-        if (!FileSystem::WriteFileAtomically(destination, merged.Serialize(), options))
+        if (!FileSystem::WriteFileAtomically(destination, parsed->Serialize(), options))
         {
             result.WriteError = std::format("could not write {}", destination.string());
             return result;
         }
         result.Written = true;
-        result.Keys = merged.GetEntryCount();
-        // Of what was WRITTEN (after the merge and the trim): the keys the
-        // seed holds, and the rest, which only this machine's manifest had.
-        // The two add up to Keys; a key in both files counts once, as a seed key.
-        result.MachineOnlyKeys =
-            seed.has_value() ? static_cast<sizet>(merged.EntriesMissingFrom(*seed).Num()) : result.Keys;
-        result.SeedKeys = result.Keys - result.MachineOnlyKeys;
+        result.Keys = parsed->GetEntryCount();
         return result;
     }
 
@@ -1387,46 +1356,37 @@ namespace OloEngine
             RenderCommand::SavePipelineManifest();
             const std::filesystem::path manifestDst =
                 outputDir / std::filesystem::path(PipelineManifest::kPackagedSeedPath);
-            const PipelineManifestStaging staged = StagePipelineManifest(
-                std::filesystem::path(PipelineManifest::kEngineSeedPath), PipelineManifest::MachineFilePath(),
-                manifestDst);
-            if (!staged.SeedProblem.empty())
-            {
-                // A file we ship: a broken one is our bug, and the package
-                // loses the first-session keys it could not read.
-                OLO_CORE_ERROR("[GameBuild] PSO manifest staging: the engine seed {} — regenerate it with `{}`",
-                               staged.SeedProblem, PipelineManifest::kSeedRegenerationCommand);
-            }
-            if (!staged.MachineProblem.empty())
+            const PipelineManifestStaging staged =
+                StagePipelineManifest(PipelineManifest::MachineFilePath(), manifestDst);
+            if (!staged.Problem.empty())
             {
                 // This machine's record (a crash mid-write, say): the package
                 // ships without what this machine had learned.
-                OLO_CORE_WARN("[GameBuild] PSO manifest staging: this machine's manifest {}", staged.MachineProblem);
+                OLO_CORE_WARN("[GameBuild] PSO manifest staging: this machine's manifest {}", staged.Problem);
             }
             if (!staged.WriteError.empty())
             {
-                // Optional content: a failed write costs first-launch hitches, not the build.
+                // Optional content: a failed write costs first-launch lead time, not the build.
                 OLO_CORE_WARN("[GameBuild] Could not stage the PSO manifest: {}", staged.WriteError);
             }
             else if (staged.Written)
             {
-                OLO_CORE_INFO("[GameBuild] Staged the PSO manifest: {} pipeline key(s) ({} in the engine seed, {} "
-                              "only in this machine's manifest) — the packaged runtime requests them before their first "
-                              "draw",
-                              staged.Keys, staged.SeedKeys, staged.MachineOnlyKeys);
+                OLO_CORE_INFO("[GameBuild] Staged the PSO manifest: {} pipeline key(s) this machine has drawn. The "
+                              "packaged runtime requests them while it loads, ahead of the declarations of its "
+                              "first frame",
+                              staged.Keys);
             }
-            else if (staged.SeedProblem.empty() && staged.MachineProblem.empty())
+            else if (staged.Problem.empty())
             {
-                OLO_CORE_WARN("[GameBuild] No PSO manifest staged: no engine seed at {} and none recorded on this "
-                              "machine — the packaged runtime discovers its pipelines on first use",
-                              PipelineManifest::kEngineSeedPath);
+                OLO_CORE_INFO("[GameBuild] No PSO manifest staged: none recorded on this machine. The packaged "
+                              "runtime requests its pipelines from its pass declarations");
             }
             else
             {
-                // Every source that exists was left out (reported above): say
+                // The manifest exists and was left out (reported above): say
                 // what that means for the package.
-                OLO_CORE_WARN("[GameBuild] No PSO manifest staged: no source could be read — the packaged runtime "
-                              "discovers its pipelines on first use");
+                OLO_CORE_WARN("[GameBuild] No PSO manifest staged: this machine's could not be read. The packaged "
+                              "runtime requests its pipelines from its pass declarations");
             }
         }
 

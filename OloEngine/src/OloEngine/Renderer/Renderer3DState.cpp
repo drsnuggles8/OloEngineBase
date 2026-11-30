@@ -6,6 +6,8 @@
 #include "OloEngine/Renderer/Occlusion/OcclusionCuller.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionQueryPool.h"
 #include "OloEngine/Renderer/Occlusion/OcclusionState.h"
+#include "OloEngine/Renderer/PipelineContentNotes.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
 
@@ -78,6 +80,20 @@ namespace OloEngine
     {
         if (auto shadowPass = s_Data.Pipeline->FrameCorePasses.Shadow; shadowPass)
         {
+            // The pass declarations' content hook (#1669) for the one shadow
+            // program content supplies: a foliage layer hands its own depth
+            // shader with the caster, so the shadow pass cannot declare it by
+            // name; it declares the lane, and this notes the shader.
+            if (depthShader)
+                PipelineContentNotes::Note(DrawContentLane::ShadowCaster, depthShader->GetRHIHandle());
+            // ...and the renderer's own program for its impostor layers, which
+            // it draws in place of the layer's shader (FoliageRenderer's shadow
+            // draw). The shadow pass declares the virtual-shadow-map override.
+            if (renderer != nullptr && renderer->GetImpostorDepthShader())
+            {
+                PipelineContentNotes::Note(DrawContentLane::ShadowCaster,
+                                           renderer->GetImpostorDepthShader()->GetRHIHandle());
+            }
             shadowPass->AddFoliageCaster(renderer, depthShader, time);
         }
     }
@@ -777,6 +793,15 @@ namespace OloEngine
         EnableDepthPrepass(ComputeSettingsDerivedDepthPrepass());
 
         fplus.SetDebugVisualization(settings.ForwardPlusDebugHeatmap);
+
+        // The pipelines the first frame under these settings draws with are
+        // requested now (#1669), from the passes' own declarations, instead of
+        // at that frame's first draws: a path switch, MSAA, a quality tier or a
+        // scene open reaches the backend's precache a frame (or a whole load)
+        // early. Between frames only: inside one the frame's own compile is
+        // about to do it with the submitted content in view.
+        if (s_Data.RGraph && s_Data.Pipeline && !s_Data.PhysicalFrame.InScene)
+            s_Data.Pipeline->PredeclareDraws(s_Data);
     }
 
     void Renderer3D::RequestRenderGraphRebuild()

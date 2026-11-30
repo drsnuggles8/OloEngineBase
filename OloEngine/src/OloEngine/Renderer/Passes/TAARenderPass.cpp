@@ -81,6 +81,9 @@ namespace OloEngine
                 return;
 
             SetPrimaryOutputFramebufferHandle(outputHandle);
+            // Draw declarations (#1669): PostProcess_TAA into the TAA colour target (draw buffers 0u, kHistoryAttachment).
+            if (const auto targets = builder.DrawTargetsOf(outputHandle))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, kHistoryAttachment }), m_TAAShader);
             SetPrimaryOutputTextureHandle(
                 builder.CreateFramebufferAttachmentView(std::string(ResourceNames::TAAColorTexture) + "@" +
                                                             std::string(taaVersionTag),

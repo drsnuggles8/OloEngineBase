@@ -68,6 +68,9 @@ namespace OloEngine
             builder.AllowSamePassReadWrite(blackboard.Scratch.CloudsRaw);
             builder.Write(blackboard.Scratch.CloudsRaw, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto cloudsRawRead = builder.Read(blackboard.Scratch.CloudsRaw, RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): the cloud raymarch shader into the raw clouds target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(blackboard.Scratch.CloudsRaw))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_RaymarchShader);
         }
 
         if (blackboard.Scratch.CloudsResolved.IsValid())
@@ -78,6 +81,9 @@ namespace OloEngine
             builder.AllowSamePassReadWrite(blackboard.Scratch.CloudsResolved);
             builder.Write(blackboard.Scratch.CloudsResolved, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto cloudsResolvedRead = builder.Read(blackboard.Scratch.CloudsResolved, RGReadUsage::ShaderSample);
+            // Draw declarations (#1669): the cloud temporal resolve shader into the resolved clouds target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(blackboard.Scratch.CloudsResolved))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_ResolveShader);
             // Next-frame temporal history: the graph copies the resolved
             // buffer into the pipeline-owned CloudsHistory sink after this
             // pass executes (TAA's RegisterHistoryTextureSink /
@@ -93,6 +99,9 @@ namespace OloEngine
                 return;
 
             SetPrimaryOutputFramebufferHandle(outputHandle);
+            // Draw declarations (#1669): the cloud composite shader into the clouds colour target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(outputHandle))
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_CompositeShader);
             SetPrimaryOutputTextureHandle(
                 builder.CreateFramebufferAttachmentView(std::string(ResourceNames::CloudsColorTexture) + "@" +
                                                             std::string(cloudsVersionTag),

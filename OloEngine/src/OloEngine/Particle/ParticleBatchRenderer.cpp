@@ -5,6 +5,7 @@
 #include "ParticleBatchRenderer.h"
 #include "OloEngine/Particle/GPUParticleSystem.h"
 #include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Renderer/RGBuilder.h"
 #include "OloEngine/Renderer/VertexArray.h"
 #include "OloEngine/Renderer/VertexBuffer.h"
 #include "OloEngine/Renderer/IndexBuffer.h"
@@ -488,6 +489,17 @@ namespace OloEngine
     void ParticleBatchRenderer::SetOITMode(bool enabled)
     {
         s_Data.UseOITShader = enabled;
+    }
+
+    void ParticleBatchRenderer::DeclareDraws(RGBuilder& builder, const DrawTargetSignature& targets, const bool oit)
+    {
+        // Every program a particle system can draw with: which of them a frame
+        // uses depends on the systems the scene callback renders, which no
+        // declaration input describes.
+        builder.DeclareDraw(targets, oit ? s_Data.ParticleShaderOIT : s_Data.ParticleShader);
+        builder.DeclareDraw(targets, oit ? s_Data.MeshParticleShaderOIT : s_Data.MeshParticleShader);
+        builder.DeclareDraw(targets, oit ? s_Data.TrailShaderOIT : s_Data.TrailShader);
+        builder.DeclareDraw(targets, oit ? s_Data.GPUBillboardShaderOIT : s_Data.GPUBillboardShader);
     }
 
     bool ParticleBatchRenderer::IsOITMode()

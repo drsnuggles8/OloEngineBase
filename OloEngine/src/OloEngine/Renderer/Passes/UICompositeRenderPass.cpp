@@ -1,8 +1,10 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Passes/UICompositeRenderPass.h"
+#include "OloEngine/Renderer/RGBuilder.h"
 #include "OloEngine/Renderer/RGCommandContext.h"
 #include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Renderer/Renderer.h"
+#include "OloEngine/Renderer/Renderer2D.h"
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
@@ -33,6 +35,15 @@ namespace OloEngine
             if (outputHandle.IsValid())
             {
                 SetPrimaryOutputFramebufferHandle(outputHandle);
+                // Draw declarations (#1669): FullscreenBlit into the UI composite colour target (draw buffers 0u).
+                if (const auto targets = builder.DrawTargetsOf(outputHandle))
+                {
+                    builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_BlitShader);
+                    // ...and the 2D / UI batches the per-frame callback flushes
+                    // into the same target, under the three-attachment draw
+                    // list Execute sets for them.
+                    Renderer2D::DeclareDraws(builder, targets->WithDrawBuffers({ 0u, 1u, 2u }));
+                }
                 SetPrimaryOutputTextureHandle(
                     builder.CreateFramebufferAttachmentView(std::string(ResourceNames::UICompositeTexture) + "@" +
                                                                 std::string(uiCompositeVersionTag),

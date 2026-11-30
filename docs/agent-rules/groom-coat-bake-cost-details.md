@@ -4,7 +4,7 @@
 
 Read before touching `GroomRenderPass::{AcquireDrawnPose, AcquireCoatVolume, BakeCoatVolume}`,
 `GroomCoatShadow::{CoatBakeSubsetStride, SubsampleCoatSegments, CoatRebuildBudget}`,
-`GroomRenderPass::SharedCoatVolume`, `CoatRebakePolicy::{BakeSegmentsPerOccupiedVoxel, MaxRebuildsPerFrame}`,
+`GroomRenderPass::SharedCoatVolume`, `CoatRebakePolicy::{BakeSegmentsPerOccupiedVoxel, MaxRebuildsPerFrame, MaxBakeMillisecondsPerFrame}`,
 `VulkanTexture3D::SetData` or `VulkanRendererAPI::RecordStagedImageUpload`. Why a bound coat is baked from its drawn pose at
 all is in [groom-deformed-coat-self-shadowing.md](groom-deformed-coat-self-shadowing.md).
 
@@ -97,7 +97,8 @@ all is in [groom-deformed-coat-self-shadowing.md](groom-deformed-coat-self-shado
    frames at 2 a frame (the log's "59 deferrals, at most 16 waiting at once", 8 frames). One a frame
    would leave those coats on their old volume for 16 frames, half a second, to save about one
    bake's 7-40 ms in each; four would put up to ~160 ms of bakes into a single frame, the hitch
-   the budget exists to cut. Drift rebakes are forced past it either way.
+   the budget exists to cut. Drift rebakes are forced past it either way (paced by the bake-time
+   budget instead, below).
    `GroomCoatShadow::CoatRebuildBudget` keeps the deferred coats in the order they were first
    deferred and reserves the budget for the oldest at each frame start; a newcomer bakes only with
    budget left after every unserved reservation, so a deferred coat is served within
@@ -132,6 +133,38 @@ all is in [groom-deformed-coat-self-shadowing.md](groom-deformed-coat-self-shado
    forced past the budget. Deferrals, the queue and its oldest wait are in
    `GroomCoatShadowStats`, `olo_groom_budget_stats.coatShadow` and the inspector, and a wave of
    deferrals is logged when it starts and when it drains.
+
+   **Drift rebakes are paced by cost, not forced unconditionally** (#1818). Forcing them assumed
+   the drift bound paces the cost, which holds for a walking fox whose bake is a few ms. It does
+   not hold for the acceptance scene's rigged head: 1.7 M drawn segments, 864k at the subset, whose
+   drift crosses 0.5 voxel (2.2 mm) every frame or two while it animates. That was one ~115 ms bake
+   (median, with task workers; 98% of it binning) on almost every frame, and `MaxRebuildsPerFrame`
+   caps the number of bakes, not their cost. So the frame also has a CPU bake budget,
+   `CoatRebakePolicy::MaxBakeMillisecondsPerFrame` (4 ms; 0 restores the unconditional force).
+   Every bake that runs is charged its measured time (`CoatRebuildBudget::Spend`), and a drift
+   rebake asks `RequestDriftRebake` with its coat's own last pose-bake time
+   (`CacheEntry::CoatLastPoseBakeMicroseconds`; an unmeasured coat is let through, its first bake
+   prices it). One that would take the frame past the budget waits, drawing the volume it holds,
+   while its drift stays within `StaleDriftVoxels` (2.0, about 9 mm on the head's hair), and past
+   that it bakes whatever it costs. The owner accepted the trade on 2026-11-27: the self-shadow
+   lags up to 2 voxels in motion and is exact again once still. "Exact again once still" needs one
+   more rule: a coat whose single bake costs more than the whole budget (the head's is 13-21 ms in
+   the Release editor) is never affordable, and once it stops moving its lag never reaches the
+   stale bound either. Measured live, a still head held 0.68 voxels of lag for good with the budget
+   unused. So a waiting coat whose lag has set no new high for `kCoatSettleFrames` (8) frames --
+   still, or swaying in place -- settles with one bake whatever it costs
+   (`DriftRebakesSettled`, `GroomCoatShadow::CoatSettleTracker`): one bake per stop, never one per
+   frame. A coat swaying in place may not settle again until it has made an ordinary bake (it keeps
+   its own sway's lag rather than paying an over-budget bake every few frames), but a coat that
+   moved again and STOPPED -- its lag unchanged for 8 frames -- settles again. At most one
+   coat settles a frame, the count runs on the budget's physical-frame clock and restarts when the
+   coat skipped a frame or its settle bake was refused. Waits
+   (`DriftRebakesDeferred`), over-budget bakes (`DriftRebakesForcedOverBudget`) and the worst
+   carried drift (`MaxDeferredDriftVoxels`) are in `GroomCoatShadowStats` and
+   `olo_groom_budget_stats.coatShadow`. `TheMovingCoatShadowFollowsTheWalk` holds the walk to the
+   stale bound under the shipped budget, and to the 0.5 bound with the budget off. Not taken:
+   baking moving coats at a coarser subset (density noise in motion) and parallel binning by
+   segment partition (the bake stops being bit-identical, and the cost stays per frame).
 
 10. **On Vulkan, a bake inside a frame records its upload on the frame's command buffer**
     (#1594). `VulkanTexture3D::SetData` used a blocking one-shot submit, which executes after every

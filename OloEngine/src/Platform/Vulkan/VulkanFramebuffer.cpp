@@ -210,6 +210,18 @@ namespace OloEngine
         }
     }
 
+    VkFormat VulkanFramebuffer::AttachmentVkFormat(const FramebufferTextureFormat format)
+    {
+        if (format == FramebufferTextureFormat::None)
+        {
+            return VK_FORMAT_UNDEFINED;
+        }
+        // makeAttachmentSpec below leaves TextureSpecification::SRGB at its
+        // default (false), and VulkanTexture2D maps (Format, SRGB) with this
+        // same function.
+        return VulkanUpload::ImageFormatToVkFormat(FramebufferFormatToImageFormat(format), TextureSpecification{}.SRGB);
+    }
+
     void VulkanFramebuffer::CreateAttachments()
     {
         // Replacing the Refs drops the old attachments — their destructors

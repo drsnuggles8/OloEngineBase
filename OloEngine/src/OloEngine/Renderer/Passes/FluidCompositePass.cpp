@@ -70,6 +70,8 @@ namespace OloEngine
         [[maybe_unused]] const auto sceneColorNew =
             builder.WriteNewVersion(board.Scene.SceneColor, RGWriteUsage::RenderTarget, fluidSceneColorVersionTag);
         builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
+        // Draw declarations (#1669): the fluid composite shader into the scene colour target (no draw-buffer list).
+        builder.DeclareDraw(sceneColorNew, m_CompositeShader);
 
         m_SelectedSceneColorTexture = board.Scene.SceneColorTexture;
         [[maybe_unused]] const auto sceneColorRead =

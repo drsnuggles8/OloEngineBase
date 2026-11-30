@@ -419,12 +419,26 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
+        // The Vulkan pipeline has no vertex input state: a mesh's geometry
+        // stream is PULLED from binding 57 by gl_VertexIndex (ADR 0011 §5,
+        // glsl-shaders.md rule 19). Attributes alone compiled and bound a
+        // pipeline there and drew nothing, so a shader-graph material was
+        // invisible on Vulkan while it rendered on OpenGL. Eight floats per
+        // vertex: position, normal, texture coordinate (Vertex.h), the same
+        // layout PBR_MultiLight.glsl pulls.
         return R"(#type vertex
 #version 460 core
 
+#ifdef OLO_VULKAN
+layout(std430, binding = 57) readonly buffer OloVertexPull
+{
+    float v[];
+} b_Vertices;
+#else
 layout(location = 0) in vec3 a_Position;
 layout(location = 1) in vec3 a_Normal;
 layout(location = 2) in vec2 a_TexCoord;
+#endif
 
 layout(std140, binding = 0) uniform CameraMatrices
 {
@@ -443,6 +457,12 @@ layout(location = 14) flat out int v_InstanceIndex;
 
 void main()
 {
+#ifdef OLO_VULKAN
+    int vertBase = gl_VertexIndex * 8;
+    vec3 a_Position = vec3(b_Vertices.v[vertBase + 0], b_Vertices.v[vertBase + 1], b_Vertices.v[vertBase + 2]);
+    vec3 a_Normal = vec3(b_Vertices.v[vertBase + 3], b_Vertices.v[vertBase + 4], b_Vertices.v[vertBase + 5]);
+    vec2 a_TexCoord = vec2(b_Vertices.v[vertBase + 6], b_Vertices.v[vertBase + 7]);
+#endif
     v_InstanceIndex = gl_InstanceIndex;
     vec4 worldPos = instances[gl_InstanceIndex].Transform * vec4(a_Position, 1.0);
     v_WorldPosition = worldPos.xyz;

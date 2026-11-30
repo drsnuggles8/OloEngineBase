@@ -371,6 +371,11 @@ namespace OloEngine::Tests
             // The forward prepass twins (issue #1474), on the same vertex stages.
             { "Foliage_Instance_DepthNormal.glsl", { ShaderBindingLayout::SSBO_VERTEX_PULL, ShaderBindingLayout::SSBO_BONE_PULL } },
             { "Foliage_Impostor_DepthNormal.glsl", { ShaderBindingLayout::SSBO_VERTEX_PULL, ShaderBindingLayout::SSBO_BONE_PULL } },
+            // The two debug overlays (#1669). Nothing drew them on Vulkan, so
+            // nothing built their pipelines, until their passes declared them:
+            // from then on the precache built one in every session.
+            { "ForwardPlusDebug.glsl", { ShaderBindingLayout::SSBO_VERTEX_PULL } },
+            { "VirtualDebugOverlay.glsl", { ShaderBindingLayout::SSBO_VERTEX_PULL } },
         };
 
         const fs::path root = SH::ResolveShaderRoot();

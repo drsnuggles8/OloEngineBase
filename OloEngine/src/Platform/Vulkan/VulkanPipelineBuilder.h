@@ -61,6 +61,7 @@
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
+#include "OloEngine/Renderer/PipelineReadiness.h"
 #include "OloEngine/Renderer/PipelineRequestLedger.h"
 #include "Platform/Vulkan/VulkanRendererAPI.h"
 #include "Platform/Vulkan/VulkanShader.h"
@@ -177,9 +178,17 @@ namespace OloEngine
         // failure), timed, logged for the first misses and counted always —
         // never silent — and recorded in the precache manifest so the next
         // session requests it before the draw.
+        //
+        // `passLabel` is the render-graph pass the draw is recorded in (the
+        // recording context's outermost debug label), empty outside the
+        // graph. With it, the FIRST use of a key that no pass declaration
+        // requested is counted as an undeclared draw and named in the log
+        // (issue #1669): the key's history in the manifest does not excuse the
+        // pass from declaring it.
         [[nodiscard]] VkPipeline GetOrCreateGraphics(VulkanShader& shader, const VulkanRootDataLayout& layout,
                                                      const VulkanRecordedPipelineState& state,
-                                                     const VulkanRenderTargetDesc& targets);
+                                                     const VulkanRenderTargetDesc& targets,
+                                                     std::string_view passLabel = {});
 
         // The compute sibling (#691): same mapping chain, same
         // VK_NULL_HANDLE layout + DESCRIPTOR_HEAP flag, no fixed-function
@@ -208,9 +217,12 @@ namespace OloEngine
         // Returns the key the request names (whether it was new or a
         // duplicate), or nullopt when no request could be formed (no device,
         // shader not ready).
+        // `origin` says whether a pass declaration asked (issue #1669) or the
+        // request only replays the manifest; see PipelineRequestOrigin.
         std::optional<Key> RequestGraphics(VulkanShader& shader, const VulkanRenderTargetDesc& targets,
                                            u32 patchControlPoints,
-                                           PipelineRequestPriority priority = PipelineRequestPriority::Selected);
+                                           PipelineRequestPriority priority = PipelineRequestPriority::Selected,
+                                           PipelineRequestOrigin origin = PipelineRequestOrigin::Manifest);
         std::optional<Key> RequestCompute(u64 shaderKey, VkShaderModule module, const VulkanRootDataLayout& layout,
                                           std::string_view shaderName,
                                           PipelineRequestPriority priority = PipelineRequestPriority::Selected);
@@ -253,6 +265,36 @@ namespace OloEngine
         };
         [[nodiscard]] RequestStats GetRequestStats() const;
         void ResetRequestCounters();
+
+        // A draw recorded inside a render-graph pass whose pipeline key no
+        // declaration requested (issue #1669). The first kMaxUndeclaredDrawsKept
+        // since the last ResetRequestCounters are kept by name, so a test or
+        // olo_perf_pipeline_readiness can say WHICH pass forgot WHICH shader
+        // into WHICH targets; the counter (PipelineRequestCounters::
+        // UndeclaredDraws) counts all of them.
+        static constexpr i32 kMaxUndeclaredDrawsKept = 64;
+        [[nodiscard]] TArray<PipelineUndeclaredDraw> GetUndeclaredDraws() const;
+        // Empty the kept names (the counter is untouched), so the next
+        // undeclared draws are named again. The test listener that fails a
+        // test for them calls it after reporting, or the first 64 of a run
+        // would be the only ones any later test could name.
+        void ClearUndeclaredDraws();
+        // The shaders whose draw created a pipeline nobody requested, since the
+        // counters were last reset (the first kMaxUndeclaredDrawsKept): what a
+        // cold-session check names when NeverRequested is not zero, inside a
+        // pass or outside one.
+        [[nodiscard]] TArray<FString> GetNeverRequestedShaders() const;
+        [[nodiscard]] u64 GetUndeclaredDrawTotal() const
+        {
+            return m_UndeclaredDrawTotal.load(std::memory_order_relaxed);
+        }
+        // The precache published a render pipeline's declarations: from here
+        // on an in-pass draw of an undeclared key is reported. (Until the first
+        // publication nothing can have been declared.) Cleared by ReleaseAll.
+        void NoteDeclarationsPublished();
+        // One line naming a key's targets (VkFormat numbers, sample count,
+        // patch size), for logs and test failures.
+        [[nodiscard]] static std::string DescribeTargets(const Key& key);
         // The completion counter alone: what the per-frame readiness check
         // compares against, without walking the ledger.
         [[nodiscard]] u64 GetCompletions() const;
@@ -408,12 +450,17 @@ namespace OloEngine
         [[nodiscard]] static CreateResult CreatePipeline(const CreateInputs& inputs, const Key& key,
                                                          VkPipelineCache cache);
 
-        // A hit: return the pipeline, counting a prepared pipeline's first use.
-        [[nodiscard]] VkPipeline LookUp(const Key& key);
+        // A hit: return the pipeline, counting a prepared pipeline's first use
+        // (and, inside a pass, whether a declaration had requested it).
+        [[nodiscard]] VkPipeline LookUp(const Key& key, std::string_view passLabel = {});
         // The miss path shared by graphics and compute: classify, create or
         // wait, publish. Called without the lock; `inputs` is the snapshot.
-        [[nodiscard]] VkPipeline ResolveMiss(const Key& key, const CreateInputs& inputs);
-        bool Request(const Key& key, CreateInputs inputs, PipelineRequestPriority priority);
+        [[nodiscard]] VkPipeline ResolveMiss(const Key& key, const CreateInputs& inputs, std::string_view passLabel = {});
+        bool Request(const Key& key, CreateInputs inputs, PipelineRequestPriority priority,
+                     PipelineRequestOrigin origin = PipelineRequestOrigin::Manifest);
+        // Lock held. Count and (for the first few) name an in-pass first use
+        // of `key` when no declaration requested it.
+        void NoteUseInPassLocked(const Key& key, std::string_view shaderName, std::string_view passLabel);
         // Run one creation the caller has claimed (lock NOT held), then publish.
         VkPipeline CreateAndPublish(const Key& key, const CreateInputs& inputs, u64 ticket, bool blocking,
                                     PipelineMissKind missKind);
@@ -430,6 +477,14 @@ namespace OloEngine
         u64 m_Completions = 0;
         std::atomic<u32> m_RecordEpoch{ 1 }; ///< Entries start at 0, so a session's first draw records.
         u32 m_LoggedMisses = 0;
+        TArray<PipelineUndeclaredDraw> m_UndeclaredDraws; ///< The first kMaxUndeclaredDrawsKept, for naming.
+        TArray<FString> m_NeverRequestedShaders;          ///< The first kMaxUndeclaredDrawsKept never-requested misses.
+        std::atomic<bool> m_DeclarationsPublished{ false };
+        // Every undeclared draw since the process started. Unlike the request
+        // counters, neither ResetRequestCounters nor ReleaseAll clears it, so
+        // a test that resets or restarts cannot hide one from the check that
+        // diffs it (PipelineDeclarationCheck).
+        std::atomic<u64> m_UndeclaredDrawTotal{ 0 };
         u32 m_FailNextCreations = 0;
         VkResult m_FailNextResult = VK_ERROR_UNKNOWN;
         CreationFailure m_LastCreationFailure;

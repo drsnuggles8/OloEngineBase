@@ -23,6 +23,18 @@ namespace OloEngine
 
         if (!m_RunsOnEveryPath && board.Config.Path != RenderingPath::Deferred)
             return;
+        // Draw declarations (#1669): this instance's stream, replayed with the
+        // submitted programs into the scene target (Execute restores the full
+        // draw list, so every attachment is in the signature). AHEAD of the
+        // work check: the pass has no work until something is rerouted to it,
+        // and the pipelines of the first thing that is are requested from the
+        // lane's targets, which must therefore be known before it arrives
+        // (the skip gate of #1651 reads them the same way).
+        if (board.Scene.SceneColor.IsValid())
+        {
+            builder.DeclareContentDraws(board.Scene.SceneColor, m_RunsOnEveryPath ? DrawContentLane::DebugOverlay
+                                                                                  : DrawContentLane::ForwardOverlay);
+        }
         if (!HasSubmittedCommands())
             return;
 

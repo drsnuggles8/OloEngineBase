@@ -6997,6 +6997,14 @@ namespace OloEngine::MCP
             snapshot.CacheBudgetBytes = groom.CacheBudgetBytes;
             snapshot.CacheOverBudgetBytes = groom.CacheOverBudgetBytes;
             snapshot.CacheEvictions = groom.CacheEvictions;
+            snapshot.CacheDemotedCoats = groom.CacheDemotedCoats;
+            snapshot.CacheDemotions = groom.CacheDemotions;
+            snapshot.CacheDemotionReleases = groom.CacheDemotionReleases;
+            snapshot.CacheUndemotable = groom.CacheUndemotable;
+            snapshot.CacheUncoveredBytes = groom.CacheUncoveredBytes;
+            snapshot.CacheTransientBytes = groom.CacheTransientBytes;
+            snapshot.CachePendingBytes = groom.CachePendingBytes;
+            snapshot.CacheDemotionsUnobeyed = groom.CacheDemotionsUnobeyed;
             snapshot.Memory.StrandVertexBytes = groom.Memory.StrandVertexBytes;
             snapshot.Memory.StrandIndexBytes = groom.Memory.StrandIndexBytes;
             snapshot.Memory.CasterIndexBytes = groom.Memory.CasterIndexBytes;
@@ -7046,6 +7054,11 @@ namespace OloEngine::MCP
             snapshot.CoatDrawnFromDeferredVolume = coat.DrawnFromDeferredVolume;
             snapshot.CoatRebuildsWaiting = coat.RebuildsWaiting;
             snapshot.CoatOldestRebuildWaitFrames = coat.OldestRebuildWaitFrames;
+            snapshot.CoatBakeBudgetMicroseconds = coat.BakeBudgetMicroseconds;
+            snapshot.CoatDriftRebakesDeferred = coat.DriftRebakesDeferred;
+            snapshot.CoatDriftRebakesForcedOverBudget = coat.DriftRebakesForcedOverBudget;
+            snapshot.CoatMaxDeferredDriftVoxels = coat.MaxDeferredDriftVoxels;
+            snapshot.CoatDriftRebakesSettled = coat.DriftRebakesSettled;
 
             const GroomShadowCasterStats& sceneShadow = groom.SceneShadow;
             snapshot.GroomsAskedToCast = sceneShadow.GroomsAskedToCast;
@@ -9975,6 +9988,11 @@ namespace OloEngine::MCP
                                             .Prop("drawnFromDeferredVolume", Schema::Int().Min(0))
                                             .Prop("rebuildsWaiting", Schema::Int().Min(0))
                                             .Prop("oldestRebuildWaitFrames", Schema::Int().Min(0))
+                                            .Prop("bakeBudgetMicroseconds", Schema::Int().Min(0))
+                                            .Prop("driftRebakesDeferred", Schema::Int().Min(0))
+                                            .Prop("driftRebakesForcedOverBudget", Schema::Int().Min(0))
+                                            .Prop("maxDeferredDriftVoxels", Schema::Number())
+                                            .Prop("driftRebakesSettled", Schema::Int().Min(0))
                                             .Prop("resolutionInForce", Schema::Int().Min(0))
                                             .Prop("residentBytes", Schema::Int().Min(0)))
                     .Prop("sceneShadow", Schema::Object()

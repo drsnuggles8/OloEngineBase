@@ -70,6 +70,12 @@ namespace OloEngine
         void AppendDeclarationInputs(RGDeclarationKey& key) const override
         {
             key.Add(HasPendingDraws());
+            // Setup() declares the splat and thickness draws BY HANDLE, and a
+            // resize recreates these textures: the identities are inputs, or
+            // the declaration names a dead texture (#1669).
+            key.Add(RHI::HashKey(m_DepthTexA));
+            key.Add(RHI::HashKey(m_SplatZTex));
+            key.Add(RHI::HashKey(m_ThicknessTex));
         }
         void Execute(RGCommandContext& context) override;
         void SetupFramebuffer(u32 width, u32 height) override;

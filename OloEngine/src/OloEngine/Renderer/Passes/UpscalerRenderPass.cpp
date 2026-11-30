@@ -53,6 +53,12 @@ namespace OloEngine
                 return;
 
             SetPrimaryOutputFramebufferHandle(outputHandle);
+            // Draw declarations (#1669): CAS and RCAS (chosen at Execute time) into the upscaler colour target (draw buffers 0u).
+            if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            {
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_CASShader);
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_RCASShader);
+            }
             SetPrimaryOutputTextureHandle(
                 builder.CreateFramebufferAttachmentView(std::string(ResourceNames::UpscalerColorTexture) + "@" +
                                                             std::string(upscalerVersionTag),

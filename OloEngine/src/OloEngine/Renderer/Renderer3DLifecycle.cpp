@@ -145,6 +145,7 @@ namespace
         "assets/shaders/Foliage_Instance_DepthNormal.glsl",
         "assets/shaders/Foliage_Impostor_DepthNormal.glsl",
         "assets/shaders/Impostor_Bake.glsl",
+        "assets/shaders/ReflectionProbe_Distance.glsl",
         "assets/shaders/Water.glsl",
         "assets/shaders/Water_Depth.glsl",
         "assets/shaders/Decal.glsl",
@@ -615,6 +616,12 @@ namespace OloEngine
         // Distance-impostor reflection probe arrays (issue #705)
         s_Data.ReflectionProbes.Init();
 
+        // The bakes draw outside the frame graph and a scene can bake its sky
+        // before the first graph is compiled: their pipelines are requested
+        // from here (#1669).
+        if (s_Data.Pipeline)
+            s_Data.Pipeline->PublishBakeDeclarations();
+
         OLO_CORE_INFO("Renderer3D initialization complete.");
     }
 
@@ -796,6 +803,7 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
         OLO_CORE_INFO("Shutting down Renderer3D.");
+        LogPipelineSkipSummary();
 
         // Flush any shaders still compiling asynchronously
         m_ShaderLibrary.FlushPendingShaders();
@@ -1187,5 +1195,13 @@ namespace OloEngine
 
         // Resize Forward+ light grid
         s_Data.ForwardPlus->Resize(width, height);
+
+        // The first size the graph gets is the first moment its targets can be
+        // described: publish what the passes draw now (#1669), so the workers
+        // have the time between here and the first frame. Only then: a later
+        // resize changes no pipeline key (the size is not part of one), and a
+        // compile per step of a dragged window edge would buy nothing.
+        if (s_Data.Pipeline && !s_Data.Pipeline->HasPublishedDeclarations())
+            PredeclarePipelines();
     }
 } // namespace OloEngine

@@ -5,6 +5,7 @@
 #include "Platform/Vulkan/VulkanDescriptorSlotCache.h"
 
 #include "Platform/Vulkan/VulkanDescriptorHeapBackend.h"
+#include "Platform/Vulkan/VulkanImageInfoRegistry.h"
 #include "Platform/Vulkan/VulkanResourceHeap.h"
 
 #include <shared_mutex>
@@ -115,6 +116,24 @@ namespace OloEngine
         if (entry == m_ImagesBySlot.end())
             return std::nullopt;
         return entry->second;
+    }
+
+    std::vector<VkImage> VulkanDescriptorSlotCache::ImagesOfSlotsNotRegistered() const
+    {
+        // Copied out first: the registry has its own lock, and nothing else
+        // takes it under this one.
+        std::vector<VkImage> images;
+        {
+            const std::shared_lock lock(m_Mutex);
+            images.reserve(m_ImagesBySlot.size());
+            for (const auto& [slot, binding] : m_ImagesBySlot)
+            {
+                images.push_back(binding.Image);
+            }
+        }
+        std::erase_if(images, [](const VkImage image)
+                      { return VulkanImageInfoRegistry::Get().Lookup(image) != nullptr; });
+        return images;
     }
 
     void VulkanDescriptorSlotCache::ReleaseSlotsForImage(VkImage image)

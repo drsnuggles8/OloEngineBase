@@ -543,6 +543,111 @@ namespace OloEngine::Tests
         EXPECT_EQ(heap.GetStats().TransientOverflowsHeld, 0u);
     }
 
+    // A backend's recorded frame does not end with the renderer's frame: the
+    // Vulkan display encode (#1353) draws after it, mints a view and
+    // publishes the heap. With the ring advanced by then, that view lands in
+    // the sub-ring of the frame submitted just before, which only the NEXT
+    // frame's fence wait proves retired, and the publish writes that frame's
+    // deferred poison under its running commands. The backend holds the reset
+    // across its recording; the renderer's hold releasing inside it performs
+    // nothing.
+    TEST_F(HeapFixture, ABackendFrameHoldKeepsTheRingUntilTheRecordingEnds)
+    {
+        SetUpHeap(/*persistent*/ 8u, /*transient*/ 4u, /*poison*/ true, /*frames*/ 2u);
+        auto& heap = RHI::DescriptorHeap::Get();
+        const RHI::ResourceHandle resource = MakeResource(49u);
+        using Holder = RHI::DescriptorHeap::FrameResetHolder;
+        const u32 subRingSlots = 4u;
+        const auto mint = [&heap, resource]
+        { return heap.CreateView(resource, RHI::ViewDesc{}, RHI::SamplerDesc{}, RHI::HeapSlotLifetime::FrameTransient); };
+
+        // The control, without the backend's hold: the frame before published a
+        // view, this frame's graph resets when it has executed, and the draw
+        // recorded after it is handed the earlier frame's slot and rewrites it.
+        const RHI::ViewHandle frameBefore = mint();
+        ASSERT_TRUE(frameBefore.IsValid());
+        heap.Flush();
+        heap.ResetFrameTransients();
+        heap.HoldFrameTransientReset(true); // Renderer3D::BeginFrame
+        ASSERT_TRUE(mint().IsValid());
+        heap.ResetFrameTransients();         // the graph has executed
+        heap.HoldFrameTransientReset(false); // Renderer3D::EndFrame
+        u32 uploads = Backend.Uploads;
+        const RHI::ViewHandle lateUnheld = mint();
+        heap.Flush();
+        ASSERT_TRUE(lateUnheld.IsValid());
+        EXPECT_EQ(lateUnheld.Index, frameBefore.Index)
+            << "the control no longer reproduces the fault this test's claim is measured against";
+        EXPECT_GT(Backend.Uploads, uploads);
+        heap.ResetFrameTransients();
+
+        // The same frame inside a backend recording.
+        const RHI::ViewHandle previousFrame = mint();
+        ASSERT_TRUE(previousFrame.IsValid());
+        heap.Flush();
+        heap.ResetFrameTransients();
+
+        heap.HoldFrameTransientReset(true, Holder::BackendFrame); // the recording begins
+        heap.HoldFrameTransientReset(true);                       // Renderer3D::BeginFrame
+        const RHI::ViewHandle graphView = mint();
+        ASSERT_TRUE(graphView.IsValid());
+        heap.Flush();
+        heap.ResetFrameTransients();         // the graph has executed
+        heap.HoldFrameTransientReset(false); // Renderer3D::EndFrame
+        EXPECT_TRUE(heap.IsLive(graphView)) << "the renderer's frame closing advanced the ring inside the recording";
+
+        const RHI::ViewHandle encodeView = mint(); // the display encode's input
+        ASSERT_TRUE(encodeView.IsValid());
+        EXPECT_EQ(encodeView.Index / subRingSlots, graphView.Index / subRingSlots)
+            << "a draw recorded after the graph allocates in the frame's own sub-ring";
+        EXPECT_NE(encodeView.Index / subRingSlots, previousFrame.Index / subRingSlots)
+            << "the draw was handed a slot of the frame that may still be executing";
+        heap.Flush();
+        const bool rewrotePreviousFrame = previousFrame.Index >= Backend.LastUploadFirstSlot &&
+                                          previousFrame.Index - Backend.LastUploadFirstSlot < Backend.LastUpload.size();
+        EXPECT_FALSE(rewrotePreviousFrame)
+            << "the encode's publish rewrote the previous frame's sub-ring under its running commands";
+
+        heap.HoldFrameTransientReset(false, Holder::BackendFrame); // the recording ends: one reset
+        EXPECT_FALSE(heap.IsLive(graphView));
+        EXPECT_FALSE(heap.IsLive(encodeView));
+        uploads = Backend.Uploads;
+        heap.Flush();
+        EXPECT_GT(Backend.Uploads, uploads) << "the one reset published nothing";
+        ASSERT_GE(previousFrame.Index, Backend.LastUploadFirstSlot);
+        ASSERT_LT(previousFrame.Index - Backend.LastUploadFirstSlot, Backend.LastUpload.size());
+        EXPECT_EQ(Backend.LastUpload[previousFrame.Index - Backend.LastUploadFirstSlot], FakeHeapBackend::kNull)
+            << "the previous frame's poison lands when the recording that followed it ends, a lap later";
+        const RHI::ViewHandle nextFrame = mint();
+        ASSERT_TRUE(nextFrame.IsValid());
+        EXPECT_EQ(nextFrame.Index, previousFrame.Index) << "the ring advanced once for the whole recording";
+
+        // A backend hold nobody reset under performs no reset when released,
+        // and the renderer's hold alone still performs its own.
+        heap.HoldFrameTransientReset(true, Holder::BackendFrame);
+        heap.HoldFrameTransientReset(false, Holder::BackendFrame);
+        EXPECT_TRUE(heap.IsLive(nextFrame));
+        heap.HoldFrameTransientReset(true);
+        heap.ResetFrameTransients();
+        EXPECT_TRUE(heap.IsLive(nextFrame));
+        heap.HoldFrameTransientReset(false);
+        EXPECT_FALSE(heap.IsLive(nextFrame));
+
+        // A backend holds for every frame it records, so an overflow under its
+        // hold alone is the ordinary sizing overflow, not the frame's view
+        // limit the renderer's bracket reports.
+        heap.HoldFrameTransientReset(true, Holder::BackendFrame);
+        for (u32 i = 0; i < subRingSlots; ++i)
+            ASSERT_TRUE(mint().IsValid());
+        const u64 overflowsBefore = heap.GetStats().TransientOverflows;
+        EXPECT_FALSE(mint().IsValid());
+        EXPECT_EQ(heap.GetStats().TransientOverflows, overflowsBefore + 1u);
+        EXPECT_EQ(heap.GetStats().TransientOverflowsHeld, 0u);
+        heap.ResetFrameTransients(); // the backend asks for the reset itself
+        heap.HoldFrameTransientReset(false, Holder::BackendFrame);
+        EXPECT_TRUE(mint().IsValid()) << "releasing the backend's hold did not perform the reset it asked for";
+    }
+
     TEST_F(HeapFixture, FrameResetAfterShutdownDoesNotAccessRetiredSubRings)
     {
         SetUpHeap(8u, 4u, true, 2u);
