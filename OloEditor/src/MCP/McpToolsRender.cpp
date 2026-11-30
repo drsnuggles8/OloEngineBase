@@ -3833,18 +3833,15 @@ namespace OloEngine::MCP
                             f.RenderingPath = RenderingPathName(renderingPath);
                             const auto& decal = entity.GetComponent<DecalComponent>();
                             // A mode whose map is missing samples a neutral texture
-                            // (white, or a flat normal): RenderExplain::DecalModeNeedsItsMap
-                            // says which modes then change nothing. The fallback itself
-                            // is the renderer's, so it is present only once that exists.
+                            // (white, or a flat normal); RenderExplain::DecalModeNeedsItsMap
+                            // says which modes then change nothing.
                             Ref<Texture2D> map;
-                            Ref<Texture2D> fallback = Renderer3D::GetWhiteTexture();
                             switch (decal.m_Mode)
                             {
                                 case DecalMode::Normal:
                                     f.DecalMode = "normal";
                                     f.DecalTextureSlot = "normal";
                                     map = decal.m_NormalTexture;
-                                    fallback = Renderer3D::GetFlatNormalTexture();
                                     break;
                                 case DecalMode::RMA:
                                     f.DecalMode = "rma";
@@ -3859,13 +3856,11 @@ namespace OloEngine::MCP
                                 case DecalMode::Albedo:
                                 default:
                                     f.DecalMode = "albedo";
+                                    f.DecalTextureSlot = "albedo";
                                     map = decal.m_AlbedoTexture;
                                     break;
                             }
-                            f.DecalTextureRequired = true;
-                            f.DecalTexturePresent = RenderExplain::DecalModeNeedsItsMap(f.DecalMode)
-                                                        ? static_cast<bool>(map)
-                                                        : static_cast<bool>(map) || static_cast<bool>(fallback);
+                            RenderExplain::SetDecalTextureFacts(f, f.DecalMode, map && map->IsLoaded());
 
                             // Forward and Forward+ route every authored mode
                             // through the transparent albedo-overlay shader.

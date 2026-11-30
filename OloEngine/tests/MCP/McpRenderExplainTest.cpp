@@ -20,6 +20,7 @@ namespace
     using OloEngine::MCP::RenderExplain::DecalUsesModeSpecificTexture;
     using OloEngine::MCP::RenderExplain::EntityRenderFacts;
     using OloEngine::MCP::RenderExplain::ExplainWhyNotVisible;
+    using OloEngine::MCP::RenderExplain::SetDecalTextureFacts;
     using OloEngine::MCP::RenderExplain::WhyNotVisibleInput;
     using OloEngine::MCP::RenderExplain::WhyNotVisibleVerdict;
 
@@ -205,6 +206,33 @@ TEST(McpRenderExplain, OnlyANormalDecalNeedsItsMapToChangeAnything)
     EXPECT_FALSE(DecalModeNeedsItsMap("albedo"));
     EXPECT_FALSE(DecalModeNeedsItsMap("rma"));
     EXPECT_FALSE(DecalModeNeedsItsMap("emissive"));
+}
+
+// The verdict a map-less decal of each mode gets through the facts the tool
+// handler builds: only the normal decal is reported, and its summary says it
+// draws but changes nothing.
+TEST(McpRenderExplain, AMapLessDecalIsReportedOnlyWhenItsModeNeedsTheMap)
+{
+    for (const char* mode : { "albedo", "rma", "emissive" })
+    {
+        WhyNotVisibleInput in = MakeVisibleDecal();
+        in.Entity.DecalMode = mode;
+        SetDecalTextureFacts(in.Entity, mode, false);
+        const WhyNotVisibleVerdict v = ExplainWhyNotVisible(in);
+        EXPECT_NE("decal_texture_missing", v.ReasonCode) << mode;
+    }
+
+    WhyNotVisibleInput in = MakeVisibleDecal();
+    in.Entity.DecalMode = "normal";
+    in.Entity.DecalTextureSlot = "normal";
+    SetDecalTextureFacts(in.Entity, "normal", false);
+    const WhyNotVisibleVerdict v = ExplainWhyNotVisible(in);
+    EXPECT_EQ("decal_texture_missing", v.ReasonCode);
+    EXPECT_NE(std::string::npos, v.Summary.find("changes nothing on screen")) << v.Summary;
+
+    // A loaded map clears it.
+    SetDecalTextureFacts(in.Entity, "normal", true);
+    EXPECT_NE("decal_texture_missing", ExplainWhyNotVisible(in).ReasonCode);
 }
 
 TEST(McpRenderExplain, ForwardAndTransparentDecalsIgnoreModeSpecificTextureSlots)

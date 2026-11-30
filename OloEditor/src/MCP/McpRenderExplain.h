@@ -123,6 +123,14 @@ namespace OloEngine::MCP::RenderExplain
         bool InFrustum = true;
     };
 
+    // The texture facts of a deferred decal of this mode: only a mode that
+    // needs its map requires one, and a map counts only once it is loaded.
+    inline void SetDecalTextureFacts(EntityRenderFacts& facts, std::string_view mode, bool mapLoaded)
+    {
+        facts.DecalTextureRequired = DecalModeNeedsItsMap(mode);
+        facts.DecalTexturePresent = !facts.DecalTextureRequired || mapLoaded;
+    }
+
     // Everything ExplainWhyNotVisible needs. The handler fills these from the live
     // scene/renderer; this function never touches the engine.
     struct WhyNotVisibleInput
@@ -228,7 +236,7 @@ namespace OloEngine::MCP::RenderExplain
                 return verdict;
             }
             if (e.DecalTextureRequired)
-                checks.push_back(std::string("[ok] the decal's texture slot holds its map or a neutral fallback") +
+                checks.push_back(std::string("[ok] the decal's map is loaded") +
                                  (e.DecalTextureSlot.empty() ? std::string() : std::string(" (") + e.DecalTextureSlot + ")"));
         }
 
