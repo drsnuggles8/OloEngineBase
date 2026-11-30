@@ -122,17 +122,18 @@ namespace OloEngine
         s_Data.m_Ready = true;
     }
 
-    void CloudShadowMap::PreloadShader()
+    bool CloudShadowMap::PreloadShader()
     {
         if (!s_Data.m_GenerateShader)
             s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
+        return s_Data.m_GenerateShader && s_Data.m_GenerateShader->IsValid();
     }
 
     void CloudShadowMap::Shutdown()
     {
         OLO_PROFILE_FUNCTION();
 
-        const bool hadState = s_Data.m_Texture.IsValid() || s_Data.m_GenerateShader || s_Data.m_CreationFailed;
+        const bool hadState = s_Data.m_Texture.IsValid() || s_Data.m_CreationFailed; // the shader is preloaded at init (#1901)
 
         if (s_Data.m_Texture.IsValid())
         {

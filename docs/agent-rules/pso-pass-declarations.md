@@ -121,7 +121,8 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
     system that creates a compute kernel on first use preloads it in `Renderer3D::Init` (#1901:
     the cloud, volumetric-shadow and terrain LOD kernels; the deform kernel where ray tracing is
     armed), and a pass whose work depends on the running scene declares ahead of that check
-    (rule 11: TAA, particles).
+    (rule 11: water depth, TAA, the cloudscape, skin diffusion, particles), naming a target that
+    exists only while the pass runs from the format constant both it and `RenderPipeline` read.
 
 ## Where it lives
 

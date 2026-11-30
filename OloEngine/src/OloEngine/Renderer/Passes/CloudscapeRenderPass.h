@@ -54,6 +54,12 @@ namespace OloEngine
     class CloudscapeRenderPass : public RenderGraphNode
     {
       public:
+        // The single attachment of the cloud targets (raymarch and resolve
+        // scratch, composite output). One list: RenderPipeline declares them
+        // with it, and the pass declares its draws from it before they exist
+        // (#1901).
+        static constexpr RGResourceFormat kTargetFormat = RGResourceFormat::RGBA16Float;
+
         CloudscapeRenderPass();
         ~CloudscapeRenderPass() override = default;
 

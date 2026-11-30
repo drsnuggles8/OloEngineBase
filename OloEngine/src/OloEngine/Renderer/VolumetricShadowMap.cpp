@@ -552,17 +552,18 @@ namespace OloEngine
         HeapBinding::FlushOffsets();
     }
 
-    void VolumetricShadowMap::PreloadShader()
+    bool VolumetricShadowMap::PreloadShader()
     {
         if (!s_Data.m_GenerateShader)
             s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
+        return s_Data.m_GenerateShader && s_Data.m_GenerateShader->IsValid();
     }
 
     void VolumetricShadowMap::Shutdown()
     {
         OLO_PROFILE_FUNCTION();
 
-        const bool hadState = s_Data.m_Volume || s_Data.m_GenerateShader || s_Data.m_CreationFailed;
+        const bool hadState = s_Data.m_Volume || s_Data.m_CreationFailed; // the shader is preloaded at init (#1901)
 
         if (s_Data.m_Volume)
         {

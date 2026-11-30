@@ -160,8 +160,9 @@ namespace OloEngine
         // The four LOD compute kernels, one set shared by every quadtree.
         // Created at renderer init (#1901) so their pipelines compile while a
         // scene loads instead of on the draw thread in the first frame a
-        // GPU-driven terrain draws; released with the patch mesh.
-        static void PreloadShaders();
+        // GPU-driven terrain draws; released with the patch mesh. Returns how
+        // many of the four are valid.
+        static u32 PreloadShaders();
         static void ReleaseSharedShaders();
 
         // The DrawElementsIndirectCommand the terrain draw sources its

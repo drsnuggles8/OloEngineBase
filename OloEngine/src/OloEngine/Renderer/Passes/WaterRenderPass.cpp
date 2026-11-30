@@ -40,11 +40,12 @@ namespace OloEngine
         // this pass's own depth-only target (the underwater fog's input).
         // Ahead of the work check too: declared after it, Water_Depth was
         // requested in the frame the first water surface drew, and that draw
-        // created it on the draw thread (#1886).
-        if (m_WaterDepthFB)
+        // created it on the draw thread (#1886). From the attachment list, so
+        // a pass set up at 0x0 (the target not built yet) declares it as well.
         {
-            Renderer3D::DeclareWaterDepthDraws(
-                builder, DrawTargetSignature::FromSpecification(m_WaterDepthFB->GetSpecification()));
+            FramebufferSpecification depthTargets;
+            depthTargets.Attachments = DepthCaptureAttachments();
+            Renderer3D::DeclareWaterDepthDraws(builder, DrawTargetSignature::FromSpecification(depthTargets));
         }
 
         if (!HasSubmittedCommands())
@@ -417,7 +418,7 @@ namespace OloEngine
             // depth target on both backends. The scene-MRT color attachments
             // this target used to mirror for Vulkan interface parity are
             // gone (#691).
-            depthSpec.Attachments = { FramebufferTextureFormat::ShadowDepth };
+            depthSpec.Attachments = DepthCaptureAttachments();
             m_WaterDepthFB = Framebuffer::Create(depthSpec);
         }
     }
@@ -438,7 +439,7 @@ namespace OloEngine
                 depthSpec.Width = width;
                 depthSpec.Height = height;
                 // Same layout as SetupFramebuffer above (see the comment there).
-                depthSpec.Attachments = { FramebufferTextureFormat::ShadowDepth };
+                depthSpec.Attachments = DepthCaptureAttachments();
                 m_WaterDepthFB = Framebuffer::Create(depthSpec);
             }
         }

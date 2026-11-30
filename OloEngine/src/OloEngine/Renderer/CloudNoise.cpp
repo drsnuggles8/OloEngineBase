@@ -130,10 +130,11 @@ namespace OloEngine
         }
     } // namespace
 
-    void CloudNoise::PreloadShader()
+    bool CloudNoise::PreloadShader()
     {
         if (!s_Data.m_GenerateShader)
             s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
+        return s_Data.m_GenerateShader && s_Data.m_GenerateShader->IsValid();
     }
 
     bool CloudNoise::EnsureGenerated()

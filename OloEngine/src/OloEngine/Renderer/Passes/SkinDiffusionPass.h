@@ -41,6 +41,11 @@ namespace OloEngine
     class SkinDiffusionPass : public RenderGraphNode
     {
       public:
+        // The single attachment of the diffusion scratch target. One list:
+        // RenderPipeline declares it with it, and the pass declares its draw
+        // from it before it exists (#1901).
+        static constexpr RGResourceFormat kScratchFormat = RGResourceFormat::RGBA16Float;
+
         SkinDiffusionPass();
         ~SkinDiffusionPass() override = default;
 

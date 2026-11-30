@@ -231,16 +231,20 @@ namespace OloEngine
         return m_NodeBoundsBuffer ? m_NodeBoundsBuffer->GetRHIHandle() : RHI::ResourceHandle{};
     }
 
-    void TerrainGPUQuadtree::PreloadShaders()
+    u32 TerrainGPUQuadtree::PreloadShaders()
     {
-        if (!s_Kernels.Select)
-            s_Kernels.Select = ComputeShader::Create("assets/shaders/compute/TerrainNodeSelect.comp");
-        if (!s_Kernels.Args)
-            s_Kernels.Args = ComputeShader::Create("assets/shaders/compute/TerrainCullArgs.comp");
-        if (!s_Kernels.LODMap)
-            s_Kernels.LODMap = ComputeShader::Create("assets/shaders/compute/TerrainLODMap.comp");
-        if (!s_Kernels.Seam)
-            s_Kernels.Seam = ComputeShader::Create("assets/shaders/compute/TerrainSeamMap.comp");
+        // An entry that failed is created again, so a quadtree built after the
+        // kernel was fixed retries it, as each did when it owned its own.
+        const auto ensure = [](Ref<ComputeShader>& kernel, const char* path) -> u32
+        {
+            if (!kernel || !kernel->IsValid())
+                kernel = ComputeShader::Create(path);
+            return kernel && kernel->IsValid() ? 1u : 0u;
+        };
+        return ensure(s_Kernels.Select, "assets/shaders/compute/TerrainNodeSelect.comp") +
+               ensure(s_Kernels.Args, "assets/shaders/compute/TerrainCullArgs.comp") +
+               ensure(s_Kernels.LODMap, "assets/shaders/compute/TerrainLODMap.comp") +
+               ensure(s_Kernels.Seam, "assets/shaders/compute/TerrainSeamMap.comp");
     }
 
     void TerrainGPUQuadtree::ReleaseSharedShaders()
@@ -257,7 +261,7 @@ namespace OloEngine
 
         // Normally created at renderer init; a quadtree built without one (a
         // test, a tool) creates them here.
-        PreloadShaders();
+        (void)PreloadShaders();
         m_SelectShader = s_Kernels.Select;
         m_ArgsShader = s_Kernels.Args;
         m_LODMapShader = s_Kernels.LODMap;

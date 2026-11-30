@@ -339,13 +339,26 @@ namespace OloEngine
         // waits for them. The ray-traced deform kernel loads where ray tracing
         // is armed (DeformedSurfaceCache::SetEnabled).
         {
+            constexpr u32 kPreloadedKernels = 7;
             const auto preloadStart = std::chrono::steady_clock::now();
-            CloudNoise::PreloadShader();
-            CloudShadowMap::PreloadShader();
-            VolumetricShadowMap::PreloadShader();
-            TerrainGPUQuadtree::PreloadShaders();
-            OLO_CORE_INFO("Renderer3D: created 7 first-use compute kernels at init in {:.1f} ms (#1901)",
-                          std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - preloadStart).count());
+            u32 valid = 0;
+            valid += CloudNoise::PreloadShader() ? 1u : 0u;
+            valid += CloudShadowMap::PreloadShader() ? 1u : 0u;
+            valid += VolumetricShadowMap::PreloadShader() ? 1u : 0u;
+            valid += TerrainGPUQuadtree::PreloadShaders();
+            const f64 preloadMs =
+                std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - preloadStart).count();
+            if (valid == kPreloadedKernels)
+            {
+                OLO_CORE_INFO("Renderer3D: created {} first-use compute kernels at init in {:.1f} ms (#1901)", valid,
+                              preloadMs);
+            }
+            else
+            {
+                OLO_CORE_ERROR("Renderer3D: {} of {} first-use compute kernels failed to compile at init ({:.1f} ms); "
+                               "the systems that use them report which when they first run (#1901)",
+                               kPreloadedKernels - valid, kPreloadedKernels, preloadMs);
+            }
         }
 
         s_Data.LightCubeShader = m_ShaderLibrary.Get("LightCube");

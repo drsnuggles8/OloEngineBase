@@ -3,6 +3,7 @@
 #include "OloEngine/Renderer/Passes/TAARenderPass.h"
 
 #include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/RGCommandContext.h"
 #include "OloEngine/Renderer/RenderCommand.h"
@@ -46,13 +47,13 @@ namespace OloEngine
         // only while it runs requested the pipeline in the scene's first frame,
         // after the packaged runtime's scene pipeline gate had opened.
         // The target is the graph's TAAColor, which RenderPipeline declares
-        // only while TAA runs: two RGBA16F attachments, single-sampled (the
-        // taaDesc there). Named from that format list rather than from the
+        // only while TAA runs: two kTargetFormat attachments, single-sampled. Named from that format list rather than from the
         // resource, so the declaration exists before the first frame TAA runs
         // (a scene can ask for it only once a stochastic groom appears).
         {
             FramebufferSpecification taaTargets;
-            taaTargets.Attachments = { FramebufferTextureFormat::RGBA16F, FramebufferTextureFormat::RGBA16F };
+            const FramebufferTextureFormat format = RenderGraph::ToFramebufferFormat(kTargetFormat);
+            taaTargets.Attachments = { format, format };
             builder.DeclareDraw(DrawTargetSignature::FromSpecification(taaTargets).WithDrawBuffers({ 0u, kHistoryAttachment }),
                                 m_TAAShader);
         }

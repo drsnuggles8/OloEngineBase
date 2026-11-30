@@ -4527,7 +4527,7 @@ namespace OloEngine
             const auto scratch = declareSceneBandOutput(
                 ResourceNames::SkinDiffusionScratch,
                 ResourceNames::SkinDiffusionScratchTexture,
-                RGResourceFormat::RGBA16Float);
+                SkinDiffusionPass::kScratchFormat);
             board.Post.SkinDiffusionScratch = scratch.Framebuffer;
             board.Post.SkinDiffusionScratchTexture = scratch.Texture;
         }
@@ -5495,8 +5495,8 @@ namespace OloEngine
             taaDesc.Kind = RGResourceHandle::Kind::Framebuffer;
             taaDesc.Width = postProcessWidth;
             taaDesc.Height = postProcessHeight;
-            taaDesc.Format = RGResourceFormat::RGBA16Float;
-            taaDesc.Attachments = { RGResourceFormat::RGBA16Float, RGResourceFormat::RGBA16Float };
+            taaDesc.Format = TAARenderPass::kTargetFormat;
+            taaDesc.Attachments = { TAARenderPass::kTargetFormat, TAARenderPass::kTargetFormat };
             taaDesc.DebugName = ResourceNames::TAAColor;
             board.Post.TAAColor = declareGraphOnlyFramebuffer(ResourceNames::TAAColor, taaDesc);
             board.Post.TAAColorTexture =
@@ -5515,7 +5515,7 @@ namespace OloEngine
             const auto cloudsOutput = declareGraphOnlyPostProcessOutput(
                 ResourceNames::CloudsColor,
                 ResourceNames::CloudsColorTexture,
-                RGResourceFormat::RGBA16Float);
+                CloudscapeRenderPass::kTargetFormat);
             board.Post.CloudsColor = cloudsOutput.Framebuffer;
             board.Post.CloudsColorTexture = cloudsOutput.Texture;
 
@@ -5524,7 +5524,7 @@ namespace OloEngine
             {
                 RGResourceDesc cloudsHalfDesc;
                 cloudsHalfDesc.Kind = RGResourceHandle::Kind::Framebuffer;
-                cloudsHalfDesc.Format = RGResourceFormat::RGBA16Float;
+                cloudsHalfDesc.Format = CloudscapeRenderPass::kTargetFormat;
                 cloudsHalfDesc.Width = (cloudsSpec.Width + 1u) / 2u;
                 cloudsHalfDesc.Height = (cloudsSpec.Height + 1u) / 2u;
                 cloudsHalfDesc.DebugName = ResourceNames::CloudsRaw;

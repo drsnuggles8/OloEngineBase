@@ -2,6 +2,7 @@
 #include "OloEngine/Renderer/Passes/SkinDiffusionPass.h"
 
 #include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/RGBuilder.h"
@@ -51,12 +52,12 @@ namespace OloEngine
         // Draw declarations ahead of the enable and input checks
         // (pso-pass-declarations.md rule 11, #1901): the diffusion runs once a
         // skin with an authored profile is drawn, which a scene does only after
-        // it starts. Its scratch target (one RGBA16F attachment, declared by
+        // it starts. Its scratch target (one kScratchFormat attachment, declared by
         // RenderPipeline only while it runs) is named from that format list;
         // the scene colour target always exists.
         {
             FramebufferSpecification scratchTargets;
-            scratchTargets.Attachments = { FramebufferTextureFormat::RGBA16F };
+            scratchTargets.Attachments = { RenderGraph::ToFramebufferFormat(kScratchFormat) };
             builder.DeclareDraw(DrawTargetSignature::FromSpecification(scratchTargets).WithDrawBuffers({ 0u }), m_Shader);
             if (const auto targets = builder.DrawTargetsOf(blackboard.Scene.SceneColor))
                 builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_Shader);
@@ -93,11 +94,6 @@ namespace OloEngine
         m_SceneColorFramebuffer = blackboard.Scene.SceneColor;
         SetPrimaryInputFramebufferHandle(blackboard.Scene.SceneColor);
         builder.Write(blackboard.Scene.SceneColor, RGWriteUsage::RenderTarget);
-        // Draw declarations (#1669): SkinDiffusion into the scratch target and into the scene colour target (draw buffers 0u).
-        if (const auto targets = builder.DrawTargetsOf(m_ScratchFramebuffer))
-            builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_Shader);
-        if (const auto targets = builder.DrawTargetsOf(blackboard.Scene.SceneColor))
-            builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_Shader);
     }
 
     void SkinDiffusionPass::Init(const FramebufferSpecification& spec)
