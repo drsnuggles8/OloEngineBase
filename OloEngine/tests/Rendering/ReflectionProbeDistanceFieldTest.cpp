@@ -692,11 +692,11 @@ namespace OloEngine
         // The premise: an unclamped 998.9 m surface rounds up to the sentinel.
         ASSERT_GE(throughHalf(998.9f), kProbeDistanceMissThreshold);
 
-        ProbeDistanceLayers const far = NormalizeProbeDistanceLayers(998.9f, 998.95f, 998.99f);
-        EXPECT_LT(throughHalf(far.Front), kProbeDistanceMissThreshold);
-        EXPECT_LT(throughHalf(far.Back), kProbeDistanceMissThreshold);
-        EXPECT_LT(throughHalf(far.Behind), kProbeDistanceMissThreshold);
-        EXPECT_LE(far.Front, far.Back);
+        ProbeDistanceLayers const farLayers = NormalizeProbeDistanceLayers(998.9f, 998.95f, 998.99f);
+        EXPECT_LT(throughHalf(farLayers.Front), kProbeDistanceMissThreshold);
+        EXPECT_LT(throughHalf(farLayers.Back), kProbeDistanceMissThreshold);
+        EXPECT_LT(throughHalf(farLayers.Behind), kProbeDistanceMissThreshold);
+        EXPECT_LE(farLayers.Front, farLayers.Back);
         // The clear value is still the sentinel after the upload.
         ProbeDistanceLayers const sky = NormalizeProbeDistanceLayers(kProbeDistanceFar, kProbeDistanceFar, kProbeDistanceFar);
         EXPECT_GE(throughHalf(sky.Front), kProbeDistanceMissThreshold);
