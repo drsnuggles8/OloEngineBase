@@ -56,6 +56,10 @@ The [archive](archive/README.md) is for tracing a decision's history. It never s
 - The [north star](../../../docs/process/north-star.md) controls the vertical slice's scope and its
   June 30, 2027 date. The full-game design is not an instruction to build every mechanic in the slice.
   ADR 0027 controls the engine/game boundary.
+- **Licensing:** everything under `OloEditor/KestrelProject/` is proprietary ([LICENSE](../LICENSE)); the
+  engine is BSD 4-Clause. Moving KESTREL code or content into `OloEngine/` (or anywhere outside this
+  directory) relicenses it, so do it only for generic engine work per ADR 0027 and name the move in the PR
+  body. Never copy third-party content in without recording its license beside it.
 - Agents may propose evidence-based design revisions; they may not change approved design, resolve an
   open question or promote a hypothesis or tunable to a requirement without the owner's approval
   ([V-16](validation/automated-balancing.md#v-16), [V-24](validation/playtesting.md#v-24)). That

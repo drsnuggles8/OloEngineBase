@@ -1,0 +1,33 @@
+KESTREL — proprietary license
+
+Copyright (c) 2026 drsnuggles8. All rights reserved.
+
+Scope: every file under OloEditor/KestrelProject/ in this repository
+(the KESTREL game: its source code and scripts, scenes, assets, data,
+design documents and other content), except where a file or a
+THIRD_PARTY notice in this directory names a different license.
+
+This content is NOT covered by the BSD 4-Clause License in the
+repository root. That license applies to the OloEngine engine and the
+rest of the repository only.
+
+No license is granted to copy, modify, merge, publish, distribute,
+sublicense, sell, or create derivative works of this content, in whole
+or in part, by any means, without prior written permission from the
+copyright holder. Viewing it in this public repository does not grant
+any such right.
+
+Third-party content placed under this directory keeps its own license,
+recorded beside it.
+
+THIS CONTENT IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION
+WITH THIS CONTENT OR ITS USE.
+
+Versions of this directory published before this file was added were
+distributed under the repository's BSD 4-Clause License; this file
+governs the directory from the commit that adds it onward.
+
+For permission requests, open an issue at
+https://github.com/drsnuggles8/OloEngineBase/issues.
