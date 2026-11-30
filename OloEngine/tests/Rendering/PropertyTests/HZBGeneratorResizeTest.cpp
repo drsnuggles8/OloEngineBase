@@ -306,6 +306,58 @@ namespace OloEngine::Tests
     //
     // Input: 64 x 64, rendered corner 32 x 32 at 0.5, margin at `margin`.
     // -----------------------------------------------------------------------
+    // The occlusion cull reads the retained pyramid a frame after it was built,
+    // and the render scale can change in between (Renderer3D::SetRenderScale,
+    // an upscale preset holding the scale at 1.0, a frozen culling camera). The
+    // reader maps FRAME uv through the corner the pyramid was BUILT from, which
+    // only a generate may change: a SetSourceExtent for the next generate must
+    // not move it (#1822).
+    TEST(HZBGeneratorResizeTest, TheGeneratedUVFactorIsTheBuiltCornerUntilTheNextGenerate)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        constexpr u32 kWidth = 100u; // a 128 x 64 pyramid
+        constexpr u32 kHeight = 60u;
+        TextureSpecification spec;
+        spec.Width = kWidth;
+        spec.Height = kHeight;
+        spec.Format = ImageFormat::R32F;
+        spec.GenerateMips = false;
+        Ref<Texture2D> sceneDepth = Texture2D::Create(spec);
+        ASSERT_TRUE(sceneDepth);
+        std::vector<f32> depth(static_cast<std::size_t>(kWidth) * kHeight, 0.5f);
+        sceneDepth->SetData(depth.data(), static_cast<u32>(depth.size() * sizeof(f32)));
+
+        HZBGenerator gen;
+        gen.Initialize();
+        gen.Resize(kWidth, kHeight);
+        ASSERT_EQ(gen.GetHZBWidth(), 128u);
+        ASSERT_EQ(gen.GetHZBHeight(), 64u);
+
+        // Built at half scale: the 50 x 30 corner.
+        gen.SetSourceExtent(50u, 30u);
+        gen.Generate(sceneDepth->GetRHIHandle());
+        EXPECT_FLOAT_EQ(gen.GetGeneratedUVFactor().x, 50.0f / 128.0f);
+        EXPECT_FLOAT_EQ(gen.GetGeneratedUVFactor().y, 30.0f / 64.0f);
+
+        // The scale changes before the read: the extent for the NEXT generate
+        // moves, the pyramid in hand does not.
+        gen.SetSourceExtent(75u, 45u);
+        EXPECT_FLOAT_EQ(gen.GetGeneratedUVFactor().x, 50.0f / 128.0f) << "a SetSourceExtent moved the built corner";
+        EXPECT_FLOAT_EQ(gen.GetGeneratedUVFactor().y, 30.0f / 64.0f) << "a SetSourceExtent moved the built corner";
+
+        gen.Generate(sceneDepth->GetRHIHandle());
+        EXPECT_FLOAT_EQ(gen.GetGeneratedUVFactor().x, 75.0f / 128.0f);
+        EXPECT_FLOAT_EQ(gen.GetGeneratedUVFactor().y, 45.0f / 64.0f);
+
+        // No extent: the whole source, the generator's own viewport factor.
+        gen.SetSourceExtent(0u, 0u);
+        gen.Generate(sceneDepth->GetRHIHandle());
+        EXPECT_FLOAT_EQ(gen.GetGeneratedUVFactor().x, gen.GetUVFactor().x);
+        EXPECT_FLOAT_EQ(gen.GetGeneratedUVFactor().y, gen.GetUVFactor().y);
+        gen.Shutdown();
+    }
+
     TEST(HZBGeneratorResizeTest, ASourceExtentKeepsTheUnrenderedMarginOutOfEveryLevel)
     {
         OLO_ENSURE_GPU_OR_SKIP();
