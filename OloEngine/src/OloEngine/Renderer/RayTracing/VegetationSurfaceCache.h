@@ -322,6 +322,13 @@ namespace OloEngine::RayTracing
             u32 Revision = 0u;
             f32 SnapshotTime = 0.0f;
             i64 SnapshotBucket = 0;
+            // The schedule bound its bucket was cut with (hysteresis, #1870).
+            f32 ScheduleVelocityBound = 0.0f;
+            // The fastest any plant could have moved since the snapshot was
+            // taken: reuse and hold judge the snapshot's age by this, so a
+            // bound that fell when an actor left cannot serve a bent pose
+            // past the declared error (#1870).
+            f32 SnapshotVelocityBound = 0.0f;
             bool Proxy = false;
             bool Valid = false;
         };

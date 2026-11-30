@@ -258,27 +258,34 @@ namespace OloEngine::Tests
         EXPECT_GT(after.Fallbacks, 0u);
     }
 
-    // The velocity bound the cache buckets by moves only in octaves, and only
-    // up (#1870): a walking actor's bend rate changed it every frame, and an
-    // exact bound re-bucketed every proxy group every frame.
-    TEST(VegetationPolicy, TheVelocityBoundMovesInOctavesAndOnlyUp)
+    // The velocity bound a refresh schedule reads (#1870): quarter octaves,
+    // rounded up, with hysteresis per group. A walking actor's bend rate moved
+    // the exact bound every frame, and a schedule on the exact bound
+    // re-bucketed every proxy group every frame.
+    TEST(VegetationPolicy, TheScheduleBoundMovesInQuarterOctavesWithHysteresis)
     {
-        EXPECT_EQ(VegetationPolicy::QuantizeVelocityBound(0.0f), 0.0f) << "a still layer stays still";
+        EXPECT_FLOAT_EQ(VegetationPolicy::QuantizeVelocityBound(0.0f), 0.0f) << "a still layer stays still";
         EXPECT_TRUE(std::isinf(VegetationPolicy::QuantizeVelocityBound(std::numeric_limits<f32>::infinity())));
+        EXPECT_TRUE(std::isfinite(VegetationPolicy::QuantizeVelocityBound(3.0e38f))) << "a finite bound overflowed";
         for (const f32 bound : { 0.013f, 0.25f, 0.5f, 0.51f, 1.0f, 1.7f, 3.0f, 37.5f })
         {
             const f32 q = VegetationPolicy::QuantizeVelocityBound(bound);
-            EXPECT_GE(q, bound) << "a quantized bound under the real one breaks the declared error bound";
-            EXPECT_LT(q, bound * 2.0f + 1e-6f) << bound;
-            int exponent = 0;
-            const f32 mantissa = std::frexp(q, &exponent);
-            EXPECT_FLOAT_EQ(mantissa, 0.5f) << bound << " -> " << q << " is not a power of two";
+            EXPECT_GE(q, bound) << "a schedule bound under the real one breaks the declared error bound";
+            EXPECT_LE(q, bound * 1.1893f) << bound << ": more than a quarter octave over";
+            const f32 quarters = std::log2(q) * 4.0f;
+            EXPECT_NEAR(quarters, std::round(quarters), 1e-3f) << bound << " -> " << q << " is not on the quarter-octave grid";
         }
-        // A bend rate drifting inside one octave leaves the bound, and so the
-        // reuse bucket, where it was.
-        const f32 octave = VegetationPolicy::QuantizeVelocityBound(1.2f);
-        for (const f32 drift : { 1.05f, 1.3f, 1.6f, 1.99f })
-            EXPECT_EQ(VegetationPolicy::QuantizeVelocityBound(drift), octave) << drift;
+
+        // Rises at once: a faster plant must refresh sooner.
+        const f32 start = VegetationPolicy::ScheduleVelocityBound(0.0f, 1.0f);
+        EXPECT_GE(VegetationPolicy::ScheduleVelocityBound(start, start * 1.01f), start * 1.01f);
+        // Holds while the bound swings below it, down to half.
+        for (const f32 swing : { 0.99f, 0.8f, 0.6f, 0.51f })
+            EXPECT_FLOAT_EQ(VegetationPolicy::ScheduleVelocityBound(start, start * swing), start) << swing;
+        // Falls once the bound is below half of it.
+        EXPECT_LT(VegetationPolicy::ScheduleVelocityBound(start, start * 0.3f), start * 0.5f);
+        // The plant at rest goes back to never-due.
+        EXPECT_FLOAT_EQ(VegetationPolicy::ScheduleVelocityBound(start, 0.0f), 0.0f);
     }
 
     // A tier's WORK is its full refresh times how often it refreshes in steady

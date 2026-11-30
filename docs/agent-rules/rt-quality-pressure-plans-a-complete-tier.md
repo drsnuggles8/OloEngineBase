@@ -68,6 +68,18 @@ refused it.
    [animation-clock-survives-unrendered-ticks.md](animation-clock-survives-unrendered-ticks.md)), and
    a clock that stands still keeps its last real step.
 
+9. **Schedule refreshes on a stable bound; judge a snapshot by the fastest bound since it was taken.**
+   The velocity bound includes the interaction field's bend rate, which moves every frame while an
+   actor walks through a layer. In a group's parameter hash it reset every group's history every
+   frame, and as the exact input to the reuse bucket it re-bucketed every proxy every frame; either
+   way the casters overran the frame budget and the shadow TLAS never got its recovery run (#1870,
+   the acceptance capture's walking herd). The schedule now reads the bound in quarter octaves,
+   rounded up, with per-group hysteresis (`VegetationPolicy::ScheduleVelocityBound`), and the plan
+   charges that same step. Reuse and hold judge a snapshot's age by the largest bound seen since it
+   was taken (`Entry::SnapshotVelocityBound`), so a bound that falls when the actor leaves cannot
+   serve a bent pose past the declared error. `refreshReasons` splits resets by cause
+   (`resetParameters`, `resetProxyChange`, `resetHistory`).
+
 ## Measured
 
 Vulkan, RTX 4090, Release editor, `Benchmark/IntegratedRenderer.olo` in Deferred with RT shadows (3

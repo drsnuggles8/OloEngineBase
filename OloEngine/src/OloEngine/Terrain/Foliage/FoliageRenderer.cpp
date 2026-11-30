@@ -142,9 +142,7 @@ namespace OloEngine
             if (const f32 bendRate = FoliageInteractionField::GetMaximumBendRate();
                 std::isfinite(bendRate) && std::isfinite(bound))
                 bound += bendRate * layer.InteractionResponse * transformNorm;
-            // In octaves (#1870): the bend rate moves every frame while an
-            // actor walks, and an exact bound re-bucketed every proxy.
-            return RayTracing::VegetationPolicy::QuantizeVelocityBound(bound);
+            return bound;
         };
         // Where a casting group stops refreshing every frame (#1354, and
         // queueGroup's DetailedDistance below).
@@ -371,7 +369,9 @@ namespace OloEngine
         f32 frameSeconds = 0.0f;
         for (const auto& layer : m_Layers)
         {
-            const LayerRates rates{ velocityBound(layer), animationStep };
+            // The plan charges the cadence the cache schedules, which reads the
+            // bound in quarter octaves (VegetationPolicy::QuantizeVelocityBound, #1870).
+            const LayerRates rates{ RayTracing::VegetationPolicy::QuantizeVelocityBound(velocityBound(layer)), animationStep };
             frameSeconds = std::max(frameSeconds, rates.Step);
             layerRates.Add(rates);
         }

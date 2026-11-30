@@ -262,20 +262,37 @@ namespace OloEngine::RayTracing
             return std::abs(strength) * (trunkRate + branchRate + leafRate) * transformNorm;
         }
 
-        // A velocity bound as the cache reads it (#1870): rounded UP to a power
-        // of two, so it only ever grows (the error bound holds) and it changes
-        // only when the speed crosses an octave. The interaction field's
-        // bend rate moves every frame while an actor walks through a layer,
-        // and the cache's reuse bucket is floor(time / ageLimit + phase): an
-        // exact bound re-bucketed every proxy every frame, so every group
-        // refreshed every frame and the casters overran the frame budget.
-        // 0 stays 0 (a still layer) and a non-finite bound stays non-finite.
+        // THE VELOCITY BOUND A REFRESH SCHEDULE READS (#1870). The cache's reuse
+        // bucket is floor(time / ageLimit + phase), and the bound moves every
+        // frame while an actor walks through a layer (the interaction field's
+        // bend rate is in it). Scheduled on the exact bound, every proxy
+        // re-bucketed, and so refreshed, every frame, and the casters overran
+        // the frame budget. So schedules read the bound in QUARTER OCTAVES,
+        // rounded UP (the error bound holds; at most 19 % sooner than needed),
+        // and the plan charges the same step so it pays for the cadence the
+        // cache keeps. 0 stays 0 (a still layer); a non-finite bound stays
+        // non-finite; the step never overflows a finite bound to infinity.
         [[nodiscard]] static f32 QuantizeVelocityBound(f32 bound) noexcept
         {
             if (!std::isfinite(bound) || !(bound > 0.0f))
                 return bound;
-            const f32 octave = std::exp2(std::ceil(std::log2(bound)));
-            return octave >= bound ? octave : octave * 2.0f;
+            const f32 quarters = std::ceil(std::log2(bound) * 4.0f);
+            f32 step = std::exp2(quarters * 0.25f);
+            if (step < bound)
+                step = std::exp2((quarters + 1.0f) * 0.25f);
+            return std::isfinite(step) ? std::max(step, bound) : bound;
+        }
+
+        // A group's schedule bound with hysteresis (#1870): it rises at once to
+        // the quantized exact bound (a faster plant must refresh sooner), and
+        // falls only once the exact bound is below half of it, so a bend rate
+        // swinging around a step does not move the bucket frame to frame.
+        [[nodiscard]] static f32 ScheduleVelocityBound(f32 previous, f32 exact) noexcept
+        {
+            if (!std::isfinite(exact) || !std::isfinite(previous) || !(previous > 0.0f) || exact > previous ||
+                exact < previous * 0.5f)
+                return QuantizeVelocityBound(exact);
+            return previous;
         }
 
         // THE FAR CASTING ERROR BOUND (#1578, option 3). A proxy's shadow is
