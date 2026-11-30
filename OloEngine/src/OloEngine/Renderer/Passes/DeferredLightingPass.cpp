@@ -355,6 +355,25 @@ namespace OloEngine
         {
             SetPrimaryInputFramebufferHandle(blackboard.Scene.SceneColor);
             builder.Write(blackboard.Scene.SceneColor, RGWriteUsage::RenderTarget);
+            // Draw declarations (#1669): lighting shader (plain and MSAA, chosen at Execute time) into the scene colour target (draw buffers 0u, 4u); the virtual debug overlay (0u) once loaded.
+            if (const auto targets = builder.DrawTargetsOf(blackboard.Scene.SceneColor))
+            {
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 4u }), m_Shader);
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 4u }), m_ShaderMSAA);
+                // The debug views this pass draws instead of, or over, the lit
+                // frame. Their shaders are loaded here, when the view is on,
+                // so that they can be declared: a shader first created inside
+                // Execute would be drawn before anything could request it.
+                // Keyed on the debug mode alone, which is a declaration input
+                // (VirtualGeometryPass); the viewport toggle is not one.
+                if (VirtualMeshRegistry::Get().GetDebugMode() != VirtualDebugMode::Off && !m_VirtualDebugOverlay)
+                {
+                    m_VirtualDebugOverlay = Shader::Create("assets/shaders/VirtualDebugOverlay.glsl");
+                }
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_VirtualDebugOverlay);
+                if (m_DebugChannel != 0u && m_ScenePass)
+                    builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_ScenePass->EnsureGBufferDebugShader(m_DebugChannel));
+            }
         }
 
         // The reflection tiers' input (issue #1325), written by a second draw of
@@ -363,6 +382,12 @@ namespace OloEngine
         {
             m_SelectedInputs.IndirectSpecular = blackboard.Post.IndirectSpecular;
             builder.Write(blackboard.Post.IndirectSpecular, RGWriteUsage::RenderTarget);
+            // Draw declarations (#1669): indirect-specular shader (plain and MSAA) into the indirect-specular target (draw buffers 0u, 1u).
+            if (const auto targets = builder.DrawTargetsOf(blackboard.Post.IndirectSpecular))
+            {
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u }), m_IndirectSpecularShader);
+                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u }), m_IndirectSpecularShaderMSAA);
+            }
         }
     }
 

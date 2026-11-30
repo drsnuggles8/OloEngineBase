@@ -69,6 +69,20 @@ namespace OloEngine
         // Utility to create cubemap from 6 face images
         static Ref<TextureCubemap> CreateCubemapFromFaces(std::span<const FString> facePaths);
 
+        // What the cubemap bakes (environment conversion, irradiance, prefilter,
+        // the sky bake) and the BRDF table bake draw into. One definition for
+        // the bake's framebuffer and for the pipeline declaration that requests
+        // its pipelines ahead of the bake (#1669): the declaration is a format
+        // list, so a second copy of this would drift from the bake unseen.
+        [[nodiscard]] static FramebufferAttachmentSpecification CubemapBakeAttachments()
+        {
+            return { FramebufferTextureFormat::RGBA32F, FramebufferTextureFormat::Depth };
+        }
+        [[nodiscard]] static FramebufferAttachmentSpecification LutBakeAttachments()
+        {
+            return { FramebufferTextureFormat::RG32F, FramebufferTextureFormat::Depth };
+        }
+
       private:
         // Render to cubemap helper. Serial, one pass per face by design — the
         // engine's single GL context rules out a multithreaded bake, and the

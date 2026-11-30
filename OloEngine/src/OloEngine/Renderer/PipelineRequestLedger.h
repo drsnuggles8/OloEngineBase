@@ -68,8 +68,21 @@ namespace OloEngine
 
     enum class PipelineRequestPriority : u8
     {
+        Urgent,      ///< A draw submitted this frame is about to use it (content noted at submit): prepared before everything.
         Selected,    ///< The selected rendering configuration: prepared first.
         Speculative, ///< Another configuration seen before (MSAA, path, upscale): prepared after.
+    };
+
+    // Who asked for a pipeline (issue #1669). A request that comes from a pass
+    // declaration (or from content noted at submit) marks its key DECLARED;
+    // one that only replays recorded history (the manifest) does not. A draw
+    // inside a render-graph pass whose key nobody declared is counted as an
+    // undeclared draw even when history happened to prepare it, so a pass
+    // cannot lean on a warm manifest instead of declaring what it draws.
+    enum class PipelineRequestOrigin : u8
+    {
+        Manifest,
+        Declaration,
     };
 
     // Counters since the last reset. Times are milliseconds of CPU wall time on
@@ -84,6 +97,8 @@ namespace OloEngine
         u64 TooLateInFlight = 0;
         u64 RetriedAfterFailure = 0;
         u64 ReadyClaimViolations = 0; ///< NeverRequested misses on a shader declared ready.
+        u64 DeclaredRequests = 0;     ///< Accepted requests that came from a pass declaration or noted content (#1669).
+        u64 UndeclaredDraws = 0;      ///< First uses, inside a render-graph pass, of a key no declaration requested (#1669).
         u64 PreparedCreations = 0;    ///< Pipelines a precache worker created.
         u64 BlockingCreations = 0;    ///< Pipelines a draw created synchronously.
         u64 FailedCreations = 0;      ///< Either path; the key is then Failed.
@@ -146,18 +161,22 @@ namespace OloEngine
         // Returns true when the request was accepted (a new key, or one whose
         // last creation failed and is retried).
         bool Request(const Key& key, u64 shaderKey, Payload payload,
-                     PipelineRequestPriority priority = PipelineRequestPriority::Selected)
+                     PipelineRequestPriority priority = PipelineRequestPriority::Selected,
+                     PipelineRequestOrigin origin = PipelineRequestOrigin::Manifest)
         {
+            const bool declared = origin == PipelineRequestOrigin::Declaration;
             if (const auto it = m_Entries.find(key); it != m_Entries.end() && it->second.Status != State::Failed)
             {
-                // A speculative request whose configuration became the selected
-                // one is promoted, once: queued a second time at the front
-                // priority. The speculative slot it leaves behind is skipped.
-                if (it->second.Status == State::Queued && priority == PipelineRequestPriority::Selected &&
-                    it->second.Priority == PipelineRequestPriority::Speculative)
+                // A declaration of a key that already exists (requested from
+                // history, or created by a draw) still declares it.
+                it->second.Declared = it->second.Declared || declared;
+                // A queued request asked for again at a more urgent priority is
+                // promoted, once per step: queued a second time in the more
+                // urgent queue. The slot it leaves behind is skipped.
+                if (it->second.Status == State::Queued && priority < it->second.Priority)
                 {
-                    it->second.Priority = PipelineRequestPriority::Selected;
-                    m_SelectedQueue.PushLast(key);
+                    it->second.Priority = priority;
+                    QueueFor(priority).PushLast(key);
                 }
                 ++m_Counters.DuplicateRequests;
                 return false;
@@ -166,19 +185,24 @@ namespace OloEngine
             entry.Status = State::Queued;
             entry.ShaderKey = shaderKey;
             entry.Prepared = true;
+            entry.Declared = entry.Declared || declared;
             entry.Priority = priority;
             entry.Data = std::move(payload);
-            (priority == PipelineRequestPriority::Selected ? m_SelectedQueue : m_SpeculativeQueue).PushLast(key);
+            QueueFor(priority).PushLast(key);
             ++m_Counters.Requests;
+            if (declared)
+            {
+                ++m_Counters.DeclaredRequests;
+            }
             return true;
         }
 
-        // The next queued request for a worker, selected configuration first.
-        // The entry moves to InFlight; the worker must Complete() it with the
-        // job's ticket.
+        // The next queued request for a worker: urgent, then the selected
+        // configuration, then the speculative ones. The entry moves to
+        // InFlight; the worker must Complete() it with the job's ticket.
         [[nodiscard]] std::optional<Job> TakeNextQueued()
         {
-            for (auto* queue : { &m_SelectedQueue, &m_SpeculativeQueue })
+            for (auto* queue : { &m_UrgentQueue, &m_SelectedQueue, &m_SpeculativeQueue })
             {
                 while (!queue->IsEmpty())
                 {
@@ -364,9 +388,26 @@ namespace OloEngine
         void Clear()
         {
             m_Entries.clear();
+            m_UrgentQueue.Empty();
             m_SelectedQueue.Empty();
             m_SpeculativeQueue.Empty();
             m_ReadyShaders.clear();
+        }
+
+        // Whether a pass declaration (or noted content) requested this key
+        // (issue #1669). False for a key only history requested, and for one a
+        // draw created with no request at all.
+        [[nodiscard]] bool IsDeclared(const Key& key) const
+        {
+            const auto it = m_Entries.find(key);
+            return it != m_Entries.end() && it->second.Declared;
+        }
+
+        // A draw inside a render-graph pass used, for the first time, a key no
+        // declaration requested.
+        void NoteUndeclaredDraw()
+        {
+            ++m_Counters.UndeclaredDraws;
         }
 
         // The collector's readiness claim for one shader; cleared by
@@ -440,12 +481,28 @@ namespace OloEngine
             State Status = State::Queued;
             u64 ShaderKey = 0;
             bool Prepared = false; ///< Created through a request rather than by a draw.
+            bool Declared = false; ///< Some request for it came from a declaration (#1669).
             PipelineRequestPriority Priority = PipelineRequestPriority::Selected;
             u64 Ticket = 0; ///< Which claim the in-flight creation belongs to.
             Payload Data{};
         };
 
+        [[nodiscard]] TDeque<Key>& QueueFor(const PipelineRequestPriority priority)
+        {
+            switch (priority)
+            {
+                case PipelineRequestPriority::Urgent:
+                    return m_UrgentQueue;
+                case PipelineRequestPriority::Selected:
+                    return m_SelectedQueue;
+                case PipelineRequestPriority::Speculative:
+                    break;
+            }
+            return m_SpeculativeQueue;
+        }
+
         std::unordered_map<Key, Entry, Hash> m_Entries;
+        TDeque<Key> m_UrgentQueue;
         TDeque<Key> m_SelectedQueue;
         TDeque<Key> m_SpeculativeQueue;
         std::unordered_set<u64> m_ReadyShaders;

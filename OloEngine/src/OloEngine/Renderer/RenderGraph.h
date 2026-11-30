@@ -1650,6 +1650,35 @@ namespace OloEngine
         // ComputeReachability() call. Reachability is recalculated in
         // BuildFrameGraph() and Execute().
         [[nodiscard]] bool IsPassReachable(std::string_view passName) const;
+
+      public:
+        // --- Draw declarations (issue #1669, PipelineDrawDeclaration.h) ------
+        // The specification a draw into this framebuffer resource sees: for an
+        // imported framebuffer the object's own, for a graph-owned one the
+        // specification the transient pool allocates from its descriptor
+        // (BuildFramebufferSpecification, the same call). A renamed version
+        // answers for the resource it renames. nullopt for a stale handle or a
+        // resource with neither an object nor a descriptor that names formats.
+        // Valid from PopulateBlackboard on, so a pass's Setup() can ask.
+        [[nodiscard]] std::optional<FramebufferSpecification> DescribeFramebuffer(RGFramebufferHandle handle) const;
+        [[nodiscard]] static FramebufferSpecification BuildFramebufferSpecification(const RGResourceDesc& desc,
+                                                                                    std::string_view resourceName = {});
+        // Appends every draw the passes of the last BuildFrameGraph declared,
+        // in execution order. A pass culled for lack of work is included: it
+        // declares what it will draw once work arrives.
+        void CollectDeclaredDraws(TArray<PipelineDrawDeclaration>& out) const;
+        // One pass's declared draws from the last build, or null. Test and
+        // debug introspection.
+        [[nodiscard]] const TArray64<PipelineDrawDeclaration>* GetDeclaredPassDraws(std::string_view passName) const;
+        // Hands the backend this graph's declared draws (RenderCommand::
+        // PublishDeclaredDraws, with this graph as the source). Execute() calls
+        // it, so every graph that runs is published, a test's or a tool's own
+        // included; a renderer calls it earlier, right after its compile, so
+        // the requests are made ahead of the frame. An unchanged set costs the
+        // backend one lookup.
+        void PublishDeclaredDraws();
+
+      private:
         [[nodiscard]] bool IsHistoryTextureResource(std::string_view resourceName) const;
         [[nodiscard]] bool IsImportedResource(std::string_view resourceName) const;
         [[nodiscard]] bool IsTransientResource(std::string_view resourceName) const;
@@ -1726,6 +1755,17 @@ namespace OloEngine
         // validated, but no physical planner (barrier, transient, registry,
         // submission) may see them.
         RGTransparentStringMap<TArray64<RGOutOfBandDeclaration>> m_PassOutOfBandDeclarations;
+        // The draws each pass declared in its Setup() (#1669). Like the
+        // out-of-band declarations, no physical planner reads them: they are
+        // what the pipeline hands the backend to request pipelines from.
+        RGTransparentStringMap<TArray64<PipelineDrawDeclaration>> m_PassDrawDeclarations;
+        // PublishDeclaredDraws' flattened copy of the above and its digest,
+        // rebuilt when a build changed the declarations.
+        TArray<PipelineDrawDeclaration> m_PublishedDraws;
+        u64 m_PublishedDrawsHash = 0;
+        bool m_PublishedDrawsDirty = true;
+        bool m_HasPublishedDraws = false;
+        void RetirePublishedDraws();
         RGTransparentStringMap<RGOutOfBandBoundary> m_OutOfBandBoundaries;
         RGOutOfBandLedger m_OutOfBandLedger;
         TArray64<FrameEpilogueRead> m_FrameEpilogueReads;

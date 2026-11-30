@@ -129,22 +129,6 @@ namespace OloEngine
         // runtime's working directory.
         static constexpr std::string_view kPackagedSeedPath = "assets/PipelineManifest.yaml";
 
-        // Where the ENGINE seed is checked in (issue #1650): the keys the
-        // engine's own scenes draw, so a first session on a machine requests
-        // them before its first frame. Relative to the editor's working
-        // directory, which makes it the same file as kPackagedSeedPath there:
-        // the editor reads it as its shipped manifest with no extra loading
-        // code, and Build Game merges it into the packaged seed. Regenerated
-        // by kSeedRegenerationCommand; EnginePipelineSeed.* keeps it current.
-        static constexpr std::string_view kEngineSeedPath = kPackagedSeedPath;
-        static constexpr std::string_view kSeedRegenerationCommand = "python scripts/regenerate-pipeline-seed.py";
-
-        // This manifest as a checked-in seed: every entry's LastSeenSession and
-        // the session counter zeroed, each entry's configurations sorted. With
-        // Serialize's ordering that makes the text a function of the keys and
-        // tags alone, so regenerating an unchanged seed is a zero diff.
-        [[nodiscard]] PipelineManifest NormalizedForSeed() const;
-
         // The entries a draw stamped in `session` (Record), as a manifest of
         // their own: what one session actually drew.
         [[nodiscard]] PipelineManifest SeenInSession(u64 session) const;

@@ -120,6 +120,14 @@ namespace OloEngine
         void SetupForwardPrepass(RGBuilder& builder, FrameBlackboard& board);
         void ExecuteForwardPrepass(RGCommandContext& context, const Ref<Framebuffer>& sceneTarget);
 
+        // The draw declarations of a Geometry-bucket replay into `target`
+        // (issue #1669): the stream's submitted programs, the depth-prepass
+        // twins and, with `forwardExtras`, what only the forward scene target
+        // sees (the view-normal twins, the Forward+ heatmap). Shared by this
+        // pass's Setup() and its forward prepass, and public so the passes
+        // that replay the same bucket elsewhere declare it the same way.
+        static void DeclareSceneBucketDraws(RGBuilder& builder, RGFramebufferHandle target, bool forwardExtras);
+
         // The forward paths' screen-space AO state for this frame:
         //   produced — an AO buffer is built this frame, so the prepass writes
         //              the view normals it needs and ScenePass reads it;
@@ -159,6 +167,10 @@ namespace OloEngine
         // Blit the requested G-Buffer channel into m_Target color[0] so the
         // editor viewport shows something meaningful before deferred lighting.
         void BlitGBufferDebug(u32 channel);
+        // The fullscreen shader BlitGBufferDebug draws `channel` with, created
+        // on first ask; null for a channel it blits without a shader. The
+        // lighting pass, inside which the blit is drawn, declares it (#1669).
+        [[nodiscard]] Ref<Shader> EnsureGBufferDebugShader(u32 channel);
 
         // Blit the forward scene FB's velocity attachment (slot 3, RGBA16F,
         // velocity in .rg) into colour[0] for visualisation in Forward / Forward+ paths.

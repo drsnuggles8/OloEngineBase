@@ -562,8 +562,14 @@ namespace OloEngine::MCP
             (void)host.MarshalRead([snapshot, reset]() -> Json
                                    {
                 *snapshot = RenderCommand::GetPipelineReadiness();
+                // The skip gate lives above the RHI (#1651): its counters and
+                // the policy in force come from the renderer, on every backend.
+                snapshot->Skips = Renderer3D::GetPipelineSkipStats();
                 if (reset)
+                {
                     RenderCommand::ResetPipelineReadinessCounters();
+                    Renderer3D::ResetPipelineSkipStats();
+                }
                 return Json::object(); });
             Json out = PipelineReadinessReport::ToJson(*snapshot);
             out["reset"] = reset;
@@ -1034,7 +1040,14 @@ namespace OloEngine::MCP
                 "failed creations; pipeline-cache hits from creation feedback; the request queue and per-frame "
                 "budget; and readiness per selected rendering configuration (renderReady, shaders still pending, "
                 "shaders the manifest does not know yet, and readyClaimViolations: draws that needed a pipeline for "
-                "a shader already declared ready). On every backend: shader source compiles, SPIR-V cache hits, "
+                "a shader already declared ready). declarations (#1669): how many draws the render passes declare, "
+                "how many requests came from them, and undeclaredDraws / undeclared: draws recorded inside a "
+                "render-graph pass whose pipeline no pass declared, each named by pass, shader and targets (the "
+                "pass must add an RGBuilder::DeclareDraw to its Setup). skips (#1651, every backend): the policy for "
+                "a mesh component whose pipeline is requested and still compiling (skip-component in a packaged "
+                "runtime, create-synchronously in the editor, OLO_PSO_SKIP_WHILE_COMPILING overrides), mesh-frames "
+                "skipped, distinct waits, how many meshes are waiting now and the longest waits by entity. "
+                "On every backend: shader source compiles, SPIR-V cache hits, "
                 "module creates, program links, program-binary hits and uses (a bind, a raw program fetch) that "
                 "forced an unfinished GL link. "
                 "OpenGL reports model opengl-program-link with pipelines null: it has no pipeline objects, and the "
@@ -1051,6 +1064,8 @@ namespace OloEngine::MCP
                                     .Prop("reset", Schema::Bool())
                                     .Prop("shaders", Schema::Object().Desc("Shader preparation counters, every backend."))
                                     .Prop("pipelines", Schema::NullableObject().Desc("Vulkan PSO counters; null on OpenGL."))
+                                    .Prop("declarations", Schema::NullableObject().Desc("Pass draw declarations and undeclared draws (Vulkan); null on OpenGL."))
+                                    .Prop("skips", Schema::Object().Desc("Skip-while-compiling gate: policy and counters, every backend."))
                                     .Prop("readiness", Schema::NullableObject().Desc("Vulkan readiness for the selected configuration; null on OpenGL."))
                                     .Prop("unmeasurable", Schema::Array(Schema::String()))
                                     .Required({ "status", "model", "shaders", "reset" });

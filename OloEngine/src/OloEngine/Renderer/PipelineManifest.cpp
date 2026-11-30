@@ -245,24 +245,6 @@ namespace OloEngine
         return sorted;
     }
 
-    PipelineManifest PipelineManifest::NormalizedForSeed() const
-    {
-        PipelineManifest seed;
-        seed.m_ByShader = m_ByShader;
-        for (auto& [identity, entries] : seed.m_ByShader)
-        {
-            for (PipelineManifestEntry& entry : entries)
-            {
-                entry.LastSeenSession = 0;
-                std::ranges::sort(entry.Configurations, [](const FString& a, const FString& b)
-                                  { return a.ToView() < b.ToView(); });
-            }
-        }
-        seed.m_Session = 0;
-        seed.m_Dirty = false;
-        return seed;
-    }
-
     PipelineManifest PipelineManifest::SeenInSession(const u64 session) const
     {
         PipelineManifest seen;

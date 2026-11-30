@@ -53,6 +53,9 @@ namespace OloEngine
             return;
 
         SetPrimaryOutputFramebufferHandle(outputHandle);
+        // Draw declarations (#1669): the depth/velocity upscale shader into the upscaled depth+velocity target (draw buffers 0u, 1u).
+        if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u, 1u }), m_Shader);
 
         // Publish the full-res depth/velocity as STABLE blackboard views. We do
         // NOT mutate blackboard.Scene.SceneDepth / SceneVelocity here — the

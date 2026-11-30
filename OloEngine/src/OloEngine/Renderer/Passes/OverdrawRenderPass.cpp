@@ -48,6 +48,20 @@ namespace OloEngine
             return;
 
         SetPrimaryOutputFramebufferHandle(outputHandle);
+        // Draw declarations (#1669): PostProcess_OverdrawHeatmap into the overdraw colour target (draw buffers 0u).
+        if (const auto targets = builder.DrawTargetsOf(outputHandle))
+            builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_HeatmapShader);
+        // The accumulation target is this pass's own framebuffer (one RGBA16F
+        // attachment, no depth; EnsureAccumFramebuffer). The scene's opaque
+        // bucket is replayed into it with the depth-only twins of the standard
+        // mesh programs; a draw that has no twin is skipped by the dispatcher
+        // (CommandDispatch, OverdrawActive), so no content lane is declared.
+        {
+            FramebufferSpecification accum;
+            accum.Attachments = { FramebufferTextureFormat::RGBA16F };
+            Renderer3D::DeclareDepthPrepassDraws(builder, DrawTargetSignature::FromSpecification(accum),
+                                                 /*withViewNormals=*/false);
+        }
         SetPrimaryOutputTextureHandle(
             builder.CreateFramebufferAttachmentView(std::string(ResourceNames::OverdrawColorTexture) + "@" +
                                                         std::string(overdrawVersionTag),
