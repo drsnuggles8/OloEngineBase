@@ -60,20 +60,28 @@ the walk differed (`ActiveVisualLeversChangeTheMovingLongCoat`'s repeat floor we
 to 8.8 %). `GroomRestPreparationEvidenceTest` turns it on and asserts the worker path on both
 backends and all three paths. The acceptance captures and the editor run it as shipped.
 
-**Measured.** Release, RTX 4090, `acceptance-deferred`, clean night runs with nothing else on the
-box (2026-11-30). Before is `aac1c0447`, after is this branch. Two runs per arm, in alternating
-order:
+**Measured.** Release, RTX 4090, `acceptance-deferred`, night runs on a quiet box (2026-11-30,
+`e8a58b67a`, with #1895's coat bakes on a worker too). Before is `aac1c0447`. Two runs per arm,
+alternating:
 
 | host | camera | max frame before | max frame after | what the after maximum is |
 |---|---|---:|---:|---|
-| Vulkan editor | coats-closeup | 346, 354 ms | 186, 194 ms | the tier change's frame: a 108-115 ms coat bake |
-| Vulkan editor | population-dolly | 291, 297 ms | 212, 212 ms | the tier change's frame: an 83-85 ms coat bake |
-| GL test host | coats-closeup | 430, 454 ms | 234, 254 ms | the tier change's frame: a 138-152 ms coat bake |
-| GL test host | population-dolly | 223, 237 ms | 230, 251 ms | coat bakes, as before: the REST builds were never its max |
+| Vulkan editor | coats-closeup | 337, 352 ms | 152, 161 ms | drift rebakes of the walking horses forced over the cost budget (#1818) |
+| Vulkan editor | population-dolly | 294, 292 ms | 82, 83 ms | a first rest-stream build |
+| GL test host | coats-closeup | 411, 413 ms | 272 ms | a coat's first build as it arrives (#1591, inline by design) |
+| GL test host | population-dolly | 223, 234 ms | 307 ms | arrivals' first builds and coat bakes (below) |
 
-The REST walk is gone from every slow frame (`deformBuildUs` 81-106 ms → 18-36 ms). What is left
-at a tier change was the coat volume's bake for the new tier; #1895 moved it to a worker too
-([groom-coat-bake-cost.md](groom-coat-bake-cost.md) rule 12).
+The second GL after run had its median doubled by something on the box and is not counted.
+
+**The GL population-dolly maximum is not the worker path's.** The same binary with the worker paths
+off (`OLO_BENCH_INLINE_GROOM_PREPARATION`, test binary only) reads 423 and 424 ms there and 287 ms
+with them on; coats-closeup 343-355 ms off, 155 ms on. What the before arm lacks is tier changes:
+this base demotes coats to cards for the strand cache's budget (#1660, rule 19 of
+[groom-representation-lod.md](groom-representation-lod.md)), 3-4 times a run, which `aac1c0447`
+predates. Each demotion and release is a tier change: with the worker paths off, dolly frame 54
+builds a rest stream inline (162 ms) and bakes a coat (77 ms), 423 ms; with them on, 50 ms. What
+stays in the after maxima is coats arriving (a first build, and a coat volume with nothing to draw
+meanwhile), inline by design.
 
 **What stays inline, and why.** A coat's first build has no tier to keep. It stays #1591's staged
 build: one new rest stream a frame, and the coat is neither drawn nor cast until it is built, which
