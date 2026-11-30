@@ -277,6 +277,17 @@ OLO_LEVER_TRISTATE(PsoSkipWhileCompiling, "OLO_PSO_SKIP_WHILE_COMPILING",
                    "the editor creates synchronously, a packaged runtime skips. A pipeline nobody requested is "
                    "created synchronously either way. Only a backend with pipeline objects (Vulkan) ever has one "
                    "compiling; OpenGL is unaffected.")
+OLO_LEVER_TRISTATE(ScenePipelineGate, "OLO_SCENE_PIPELINE_GATE",
+                   "Whether a scene being opened waits for its pipelines before it is presented (#1886). \"1\": the "
+                   "loading screen (at startup) or the previous scene (on a switch) stays up until every program the "
+                   "new scene draws with (terrain, water, foliage) is created and no pipeline is queued or being "
+                   "created, bounded by OLO_SCENE_PIPELINE_GATE_TIMEOUT_S. \"0\": the scene is presented at once and "
+                   "its first frame creates what is missing on the draw thread. Unset keeps the application's "
+                   "default: OloRuntime waits, the editor does not. Only Vulkan has pipelines to wait for; on OpenGL "
+                   "the gate opens at once.")
+OLO_LEVER_NUMBER(ScenePipelineGateTimeoutSeconds, "OLO_SCENE_PIPELINE_GATE_TIMEOUT_S", 0.5f, 600.0f,
+                 "How long the scene pipeline gate (OLO_SCENE_PIPELINE_GATE) waits before it presents the scene anyway "
+                 "and logs, as an error, which pipelines were still pending (#1886; default 20 s).")
 OLO_LEVER_INT(VulkanPsoPrecacheJobsPerFrame, "OLO_VK_PSO_PRECACHE_JOBS_PER_FRAME", 1,
               "How many requested pipelines the precache workers may START per frame (#1345; default 4). Work "
               "beyond the budget carries over to the next frame, so a large manifest spreads over frames "

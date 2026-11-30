@@ -60,7 +60,8 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
 9. **Only mesh components skip.** A fullscreen or post pass that skipped its draw would leave its
    output unwritten for the passes after it, and terrain, water, foliage, particles and grooms have
    no component-wide gate; their pipelines are requested (rules 1 and 3) and a draw that arrives
-   first creates synchronously, counted as requested too late.
+   first creates synchronously, counted as requested too late. The packaged runtime avoids that
+   draw with rule 16.
 10. **A test that observes compiling frames holds the workers and uses a shader nobody compiled.**
     `VulkanPipelinePrecache::HoldWorkersForTesting(true)` keeps a request queued until
     `PrepareQueued` creates it, so the number of waiting frames does not depend on the machine. A
@@ -108,6 +109,15 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
     publishes earlier, after its compile. With `OLO_VK_PSO_PRECACHE=0` nothing is requested and so
     nothing is judged undeclared.
 
+16. **The packaged runtime opens a scene only once its pipelines exist.** `OloRuntime` notes the
+    routes of the scene it is opening (`NoteScenePipelineContent`: terrain, voxel terrain, foliage,
+    water, each through the same `Renderer3D::Select*Route` its draw uses) and keeps the loading
+    screen, or the running scene on the same path, up until `ScenePipelineGate` reads nothing
+    compiling, queued or in flight, or 20 s pass (logged as an error naming what was pending). A new
+    kind of renderer-owned content gets a `Select*Route` and a line in `NoteScenePipelineContent`.
+    The editor never waits; `OLO_SCENE_PIPELINE_GATE=1|0` and `OLO_SCENE_PIPELINE_GATE_TIMEOUT_S`
+    override. Inert on OpenGL (#1886).
+
 ## Where it lives
 
 - Declarations: `RGBuilder::DeclareDraw` / `DeclareContentDraws`, collected and published by
@@ -117,6 +127,9 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
 - Vulkan: `VulkanPipelinePrecache::PublishDeclaredDraws`, `NoteContentShader`, `GetContentState`;
   `VulkanPipelineBuilder::NoteUseInPassLocked` counts the undeclared draws.
 - Gate: `Renderer3D::MeshPipelineGate`, `PipelineSkipLedger.h`, the mesh loops in `Scene.cpp`.
+- Scene gate (#1886): `ScenePipelineGate.*`, `Scene/ScenePipelineContent.*`, `OloRuntimeApp.cpp`
+  (`OpenScene`, `PollPendingScene`); tests `ScenePipelineGateContractTest.cpp` and
+  `PipelineSceneOpenedAhead` in `PipelineDeclarationCoverageTest.cpp`.
 - Tests: `PipelineDeclarationContractTest.cpp` (device-free), `PipelineDeclarationCheck.*` (the
   listener), `PipelineDeclarationCoverageTest.cpp` (cold start, configuration changes, new content,
   the negative control and the skip gate; its cold-restart cases run in the hardware-only ctest

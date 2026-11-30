@@ -1,0 +1,168 @@
+#pragma once
+
+// The packaged runtime's scene pipeline gate (issue #1886).
+//
+// A packaged game keeps its loading screen up (at startup), or keeps presenting
+// the scene it is leaving (on a scene switch), until the pipelines the scene it
+// is opening draws with are created. Terrain, water and foliage are not mesh
+// components, so the per-mesh skip of #1651 cannot hold them back, and on a
+// cold first run their draws used to wait hundreds of milliseconds on the draw
+// thread in the first frame of the scene. Decided 2026-11-29 on the issue:
+// this gate for the packaged runtime, nothing for the editor (whose first frame
+// keeps its hitch on a cold cache).
+//
+// What "ready" means here:
+//   - every program the scene was found to draw with (the routes the opening
+//     scene noted, Renderer3D::ContentRoute) has a compiled shader and no
+//     pipeline of it requested and not yet created, and
+//   - the backend has no pipeline queued or being created: that covers the
+//     pass-owned draws the frame graph declares (Water_Depth, the foliage and
+//     depth prepasses, the shadow casters) without naming them here.
+// A pipeline whose creation failed is not "compiling": its draw retries
+// synchronously, counted, so the gate does not wait for it for ever.
+//
+// Bounded: after the timeout the gate opens anyway and logs, as an error, what
+// was still pending. It never opens silently.
+//
+// Backends: only Vulkan has pipeline objects created off the draw thread. On
+// OpenGL (and the null backend) the gate opens on its first poll; it never
+// holds a frame there.
+//
+// The decision is a pure function of a sample (Decide), so a test drives it
+// with injected states; ScenePipelineHold adds the clock, the frame count and
+// the log lines; LiveScenePipelineSample reads the real backend.
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/PipelineDrawDeclaration.h"
+
+#include <functional>
+#include <string>
+
+namespace OloEngine
+{
+    class Shader;
+
+    // One program the gate waits for.
+    struct ScenePipelineGateProgram
+    {
+        FString Name;
+        bool ShaderReady = true; ///< The shader itself is compiled; until then nothing of it can be requested.
+        PipelineContentState State = PipelineContentState::Ready;
+    };
+
+    template<>
+    struct TIsTriviallyRelocatable<ScenePipelineGateProgram>
+    {
+        static constexpr bool Value = TIsTriviallyRelocatable_V<decltype(ScenePipelineGateProgram::Name)> &&
+                                      TIsTriviallyRelocatable_V<decltype(ScenePipelineGateProgram::ShaderReady)> &&
+                                      TIsTriviallyRelocatable_V<decltype(ScenePipelineGateProgram::State)>;
+    };
+
+    // What the gate reads in one poll.
+    struct ScenePipelineGateSample
+    {
+        bool HasPipelineObjects = false; ///< Vulkan with the precache running; false opens the gate at once.
+        u64 Queued = 0;                  ///< Pipelines requested and waiting for a worker.
+        u64 InFlight = 0;                ///< Pipelines being created now.
+        TArray<ScenePipelineGateProgram> Programs;
+    };
+
+    enum class ScenePipelineGateVerdict : u8
+    {
+        Hold,     ///< Keep the loading screen (or the previous scene) up.
+        Open,     ///< Everything the scene draws with is created: present it.
+        TimedOut, ///< Still pending at the timeout: present it anyway, and say what was pending.
+    };
+
+    [[nodiscard]] constexpr const char* ToString(const ScenePipelineGateVerdict verdict)
+    {
+        switch (verdict)
+        {
+            case ScenePipelineGateVerdict::Hold:
+                return "hold";
+            case ScenePipelineGateVerdict::Open:
+                return "open";
+            case ScenePipelineGateVerdict::TimedOut:
+                return "timed-out";
+        }
+        return "hold";
+    }
+
+    namespace ScenePipelineGate
+    {
+        // 20 s. The cold first run of Drift on an RTX 4090 had its four late
+        // draws wait 0.08-0.40 s each (1.0 s together, issue #1886), and a
+        // whole cold session's pipelines compile in a few seconds there. The
+        // GTX 1660 KESTREL targets compiles several times slower; 20 s leaves
+        // about a factor of ten over the 4090's cold total for that and for a
+        // larger scene, and is still short enough that a pipeline that never
+        // finishes costs a player one long load rather than a hung game.
+        // OLO_SCENE_PIPELINE_GATE_TIMEOUT_S overrides it.
+        inline constexpr f64 kDefaultTimeoutSeconds = 20.0;
+
+        // Whether a scene being opened waits for its pipelines: the lever
+        // OLO_SCENE_PIPELINE_GATE when it is set, the application's default
+        // otherwise. The engine's default is off (the editor's choice);
+        // OloRuntime turns it on.
+        [[nodiscard]] bool IsEnabled();
+        void SetEnabledByDefault(bool enabled);
+        [[nodiscard]] bool IsEnabledByDefault();
+        [[nodiscard]] f64 GetTimeoutSeconds();
+
+        // The decision for one sample. Pure.
+        [[nodiscard]] ScenePipelineGateVerdict Decide(const ScenePipelineGateSample& sample, f64 elapsedSeconds,
+                                                      f64 timeoutSeconds);
+        // True when the sample alone says nothing the scene draws with is
+        // pending (the Open half of Decide, without the clock).
+        [[nodiscard]] bool IsReady(const ScenePipelineGateSample& sample);
+        // "Terrain_PBR (compiling), Water (shader compiling); 3 queued, 2 in flight".
+        [[nodiscard]] std::string DescribePending(const ScenePipelineGateSample& sample);
+    } // namespace ScenePipelineGate
+
+    // One scene's wait: the clock, the frames held and the log lines around a
+    // run of Decide. Poll once per frame; the verdict sticks once it is not
+    // Hold, and the line saying so is written once.
+    class ScenePipelineHold
+    {
+      public:
+        using SampleFn = std::function<ScenePipelineGateSample()>;
+
+        ScenePipelineHold(std::string sceneName, SampleFn sample, f64 timeoutSeconds, f64 startSeconds);
+
+        ScenePipelineGateVerdict Poll(f64 nowSeconds);
+
+        [[nodiscard]] ScenePipelineGateVerdict GetVerdict() const
+        {
+            return m_Verdict;
+        }
+        [[nodiscard]] u32 GetFramesHeld() const
+        {
+            return m_FramesHeld;
+        }
+        [[nodiscard]] f64 GetHeldSeconds() const
+        {
+            return m_HeldSeconds;
+        }
+        [[nodiscard]] const std::string& GetSceneName() const
+        {
+            return m_SceneName;
+        }
+
+      private:
+        std::string m_SceneName;
+        SampleFn m_Sample;
+        f64 m_TimeoutSeconds = ScenePipelineGate::kDefaultTimeoutSeconds;
+        f64 m_StartSeconds = 0.0;
+        f64 m_HeldSeconds = 0.0;
+        u32 m_FramesHeld = 0;
+        ScenePipelineGateVerdict m_Verdict = ScenePipelineGateVerdict::Hold;
+    };
+
+    // The real backend's sample for `programs`: RenderCommand's pipeline
+    // readiness and per-program content state, and each shader's own
+    // compilation status.
+    [[nodiscard]] ScenePipelineGateSample LiveScenePipelineSample(const TArray<Ref<Shader>>& programs);
+} // namespace OloEngine
