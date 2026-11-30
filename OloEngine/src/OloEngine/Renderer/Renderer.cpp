@@ -8,6 +8,8 @@
 #include "OloEngine/Renderer/Renderer2D.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/ShaderWarmup.h"
+#include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
+#include "OloEngine/Terrain/TerrainGPUQuadtree.h"
 #include "OloEngine/Renderer/ShaderLibrary.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
 #include "OloEngine/Renderer/RendererMemoryOwners.h"
@@ -136,6 +138,12 @@ namespace OloEngine
         // is idempotent.
         MeshPrimitives::ReleaseSharedSources();
         MeshPrimitives::Shutdown();
+
+        // The terrain LOD and foliage cull kernels every quadtree and culler
+        // share (#1901). A tool or test that builds one without Renderer3D
+        // fills them too, and Renderer3D::Shutdown is skipped then. Idempotent.
+        TerrainGPUQuadtree::ReleaseSharedShaders();
+        FoliageGPUCuller::ReleaseSharedShaders();
 
         // The process-wide default font's two Slug atlas textures. Same class as the
         // triangle above and the same reason it belongs here rather than in

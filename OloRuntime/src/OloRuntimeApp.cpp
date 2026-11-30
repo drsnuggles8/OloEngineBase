@@ -767,8 +767,17 @@ namespace OloEngine
         // A scene loaded and waiting for its pipelines (#1886). With
         // KeepsPreviousScene the running scene goes on until it is ready;
         // without, nothing runs and the loading screen is drawn.
+        // What the gate waits for: the programs NoteScenePipelineContent
+        // found, once it could run. Shared with the hold's sampler.
+        struct PendingContent
+        {
+            TArray<Ref<Shader>> Programs;
+            bool Noted = false;
+        };
+
         struct PendingScene
         {
+            std::shared_ptr<PendingContent> Content;
             Ref<Scene> LoadedScene;
             std::filesystem::path Path;
             bool KeepsPreviousScene = false;
@@ -906,18 +915,28 @@ namespace OloEngine
                 pending.RenderSettingsApplied = true;
             }
 
-            const TArray<Ref<Shader>> programs = NoteScenePipelineContent(*pending.LoadedScene);
+            // Noted now when the renderer is up; otherwise (a window that
+            // started at 0x0, so no frame graph yet) on the first poll after
+            // it is, and the gate holds until then.
+            pending.Content = std::make_shared<PendingContent>();
+            NotePendingContent(pending);
             std::string names;
-            for (const Ref<Shader>& program : programs)
+            for (const Ref<Shader>& program : pending.Content->Programs)
             {
                 if (!names.empty())
                     names += ", ";
                 names += program->GetName();
             }
+            if (!pending.Content->Noted)
+                names = "noted once the renderer is up";
             const f64 timeout = ScenePipelineGate::GetTimeoutSeconds();
             pending.Hold.emplace(
-                FString(path.string()), [programs]
-                { return LiveScenePipelineSample(programs); },
+                FString(path.string()), [content = pending.Content]
+                {
+                    ScenePipelineGateSample sample = LiveScenePipelineSample(content->Programs);
+                    if (!content->Noted)
+                        sample.DeclarationsPublished = false; // nothing of the scene is requested yet
+                    return sample; },
                 timeout, NowSeconds());
             const bool keepsPrevious = pending.KeepsPreviousScene;
             m_PendingScene = std::move(pending);
@@ -935,9 +954,22 @@ namespace OloEngine
             return true;
         }
 
+        // Note the pending scene's renderer-owned content, once the renderer
+        // can request anything for it.
+        static void NotePendingContent(PendingScene& pending)
+        {
+            if (pending.Content->Noted || !Renderer3D::IsInitialized())
+                return;
+            pending.Content->Programs = NoteScenePipelineContent(*pending.LoadedScene);
+            pending.Content->Noted = true;
+        }
+
         void PollPendingScene()
         {
-            if (!m_PendingScene || m_PendingScene->Hold->Poll(NowSeconds()) == ScenePipelineGateVerdict::Hold)
+            if (!m_PendingScene)
+                return;
+            NotePendingContent(*m_PendingScene);
+            if (m_PendingScene->Hold->Poll(NowSeconds()) == ScenePipelineGateVerdict::Hold)
                 return;
             PendingScene pending = std::move(*m_PendingScene);
             m_PendingScene.reset();

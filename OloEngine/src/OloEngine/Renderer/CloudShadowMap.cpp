@@ -126,7 +126,12 @@ namespace OloEngine
     {
         if (!s_Data.m_GenerateShader)
             s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
-        return s_Data.m_GenerateShader && s_Data.m_GenerateShader->IsValid();
+        // A failed compile still returns an object. Not kept: the first use
+        // then creates it again (and reports a failure there), as it did
+        // before the preload existed.
+        if (s_Data.m_GenerateShader && !s_Data.m_GenerateShader->IsValid())
+            s_Data.m_GenerateShader = nullptr;
+        return s_Data.m_GenerateShader != nullptr;
     }
 
     void CloudShadowMap::Shutdown()

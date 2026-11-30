@@ -489,6 +489,11 @@ namespace OloEngine
         // first cull dispatch so a stripped-down embedded build that doesn't
         // ship the compute shaders can still drive the CPU path.
         s_Data.GPUFrustumCuller = Ref<GPUFrustumCuller>::Create();
+        // ...loaded now rather than at the first cull (#1901), so their
+        // pipelines compile while a scene loads. A build without the files
+        // gets the same null or invalid shaders the first cull would, and
+        // keeps the CPU path.
+        s_Data.GPUFrustumCuller->EnsureInitialised();
         s_Data.BoneMatricesUBO = UniformBuffer::Create(ShaderBindingLayout::AnimationUBO::GetSize(), ShaderBindingLayout::UBO_ANIMATION);
         s_Data.PrevBoneMatricesUBO = UniformBuffer::Create(ShaderBindingLayout::AnimationUBO::GetSize(), ShaderBindingLayout::UBO_ANIMATION_PREV);
         s_Data.TerrainUBO = UniformBuffer::Create(ShaderBindingLayout::TerrainUBO::GetSize(), ShaderBindingLayout::UBO_TERRAIN);
