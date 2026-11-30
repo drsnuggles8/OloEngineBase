@@ -178,11 +178,14 @@ class QuotaModelTest(unittest.TestCase):
                "23": pr(failed=["CodeRabbit"], rollup=[{"name": "CodeRabbit", "conclusion": "FAILURE"}]),
                "24": pr(mergeable="CONFLICTING"),
                "25": pr(),
-               "26": pr(failed=["external/build"], rollup=[{"context": "external/build", "state": "ERROR"}])}
+               "26": pr(failed=["external/build"], rollup=[{"context": "external/build", "state": "ERROR"}]),
+               "27": pr(failed=["external/build"], rollup=[{"name": None, "conclusion": None}])}
         limited = {"state": "limited", "reset": "2026-11-30T09:00:00+00:00", "updated_at": "2026-11-30T08:40:00Z"}
         plan = ci.slot_plan(prs, {n: limited for n in prs}, ci.repo_reset({"20": limited}), at("08:50:00"))
-        self.assertEqual(plan["ci_failed"], ["20 (failed: Linux / build)", "24 (merge conflict)", "26 (failed: external/build)"],
-                         "a StatusContext's state counts like a CheckRun's conclusion")
+        self.assertEqual(plan["ci_failed"], ["20 (failed: Linux / build)", "24 (merge conflict)", "26 (failed: external/build)",
+                                             "27 (failed: external/build)"],
+                         "a StatusContext's state counts like a CheckRun's conclusion; a rollup from before it kept "
+                         "`context` cannot place the name, so it still holds")
         self.assertEqual([s["pr"] for s in plan["slots"]], ["23", "25", "21", "22"],
                          "a re-run (TIMED_OUT, CANCELLED) keeps the head: last, not held; CodeRabbit's own check never holds")
 
@@ -230,8 +233,8 @@ class QuotaModelTest(unittest.TestCase):
 
 
 class GatherHistoryTest(unittest.TestCase):
-    """Every gather reads open PRs' reviews and the recently merged PRs (each merged PR once), and
-    saves what is new. Nothing here touches ledger.json."""
+    """Every gather reads open PRs' reviews and the recently merged PRs (each merged PR until its
+    merge is an hour old, then never again), and saves what is new. Nothing here touches ledger.json."""
 
     def gh(self, calls):
         def call(args):
@@ -260,16 +263,32 @@ class GatherHistoryTest(unittest.TestCase):
             self.assertIn({"pr": "1906", "at": "2026-11-30T15:37:00+00:00"}, first["reviews"],
                           "a PR reviewed and merged between orchestrator ticks is still counted")
             self.assertNotIn("1800", {r["pr"] for r in first["reviews"]}, "merged before the 24 h window")
-            self.assertEqual(first["merged_read"], {"1906": "2026-11-30T15:45:00+00:00"})
+            self.assertEqual(first["merged_read"], {}, "merged 16 min ago: a late review can still post")
             self.assertIn({"pr": "1903", "at": "2026-11-30T15:53:24+00:00", "reset": "2026-11-30T16:27:24+00:00"},
                           first["refusals"])
             calls.clear()
             with mock.patch.object(fleet, "gh_call", self.gh(calls)):
                 again = fleet.gather_coderabbit_history(fdir, "o/r", prs, errors, NOW)
             self.assertEqual(again, first)
+            self.assertIn("repos/o/r/pulls/1906/reviews?per_page=100", [c[-1] for c in calls], "not settled: read again")
+            with mock.patch.object(fleet, "gh_call", self.gh(calls)):
+                settled = fleet.gather_coderabbit_history(fdir, "o/r", prs, errors, at("17:00:00"))
+            self.assertEqual(settled["merged_read"], {"1906": "2026-11-30T15:45:00+00:00"}, "75 min after the merge")
+            calls.clear()
+            with mock.patch.object(fleet, "gh_call", self.gh(calls)):
+                fleet.gather_coderabbit_history(fdir, "o/r", prs, errors, at("17:10:00"))
             self.assertEqual([c[-1] for c in calls if c[:2] != ["pr", "list"]],
-                             ["repos/o/r/pulls/1903/reviews?per_page=100"], "#1906 is not read twice")
+                             ["repos/o/r/pulls/1903/reviews?per_page=100"], "a settled #1906 is not read again")
+            self.assertEqual(errors, [])
             self.assertEqual(((fdir / "ledger.json").read_bytes(), (fdir / "ledger.json").stat().st_mtime_ns), ledger_before)
+
+    def test_a_malformed_merged_read_is_dropped_not_fatal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fleet.save(Path(tmp) / "coderabbit_history.json", {"reviews": [], "refusals": [], "merged_read": ["1906"]})
+            with mock.patch.object(fleet, "gh_call", self.gh([])):
+                history = fleet.gather_coderabbit_history(Path(tmp), "o/r", {}, [], NOW)
+        self.assertEqual(history["merged_read"], {})
+        self.assertIn({"pr": "1906", "at": "2026-11-30T15:37:00+00:00"}, history["reviews"])
 
     def test_a_failing_call_is_an_error_not_a_crash(self):
         def gh(args):

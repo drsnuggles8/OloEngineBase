@@ -522,8 +522,10 @@ def head_will_change(pr: dict) -> str | None:
         return "merge conflict"
     failed = {n for n in (pr.get("checks") or {}).get("failed", []) if not n.lower().startswith("coderabbit")}
     if pr.get("rollup") is not None:  # a CheckRun has name/conclusion, a StatusContext context/state
+        seen = {i.get("name") or i.get("context") for i in pr["rollup"]}
         failed = {name for i in pr["rollup"] if (name := i.get("name") or i.get("context")) in failed
-                  and (i.get("conclusion") or i.get("state") or "").upper() in FIX_CONCLUSIONS}
+                  and (i.get("conclusion") or i.get("state") or "").upper() in FIX_CONCLUSIONS} | (failed - seen)
+        # a failed name the rollup cannot place (a view written before it kept `context`) holds too
     return f"failed: {', '.join(sorted(failed))}" if failed else None
 
 

@@ -859,8 +859,11 @@ def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, errors: list[str
 
     - the reviews of every open PR (one call each), and the refusals their main comments name
       (already read for the state);
-    - the PRs merged in the last 24 h (one listing): a review there used the quota too. Each merged
-      PR is read once (its comments and reviews), then recorded in `merged_read` and never again.
+    - the PRs merged in the last 24 h (one listing): a review there used the quota too. A merged
+      PR is read on every gather until its merge is CODERABBIT_MAX_GAP old (a review started
+      before the merge can post after it), then recorded in `merged_read` and never read again.
+      View refreshes are single-flight (view.lock, --max-age), so this is one listing per refresh
+      for the whole fleet, not one per session.
 
     Saved when it changed: a refusal is visible only until the next review replaces the limit
     text. gather_remote runs under view.lock, so two gathers never write the file at once. `now` is
@@ -868,7 +871,8 @@ def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, errors: list[str
     now = now or datetime.now(timezone.utc)
     path = fdir / "coderabbit_history.json"
     old = load(path, {})
-    merged_read = {n: t for n, t in (old.get("merged_read") or {}).items()
+    stored = old.get("merged_read")
+    merged_read = {str(n): t for n, t in (stored if isinstance(stored, dict) else {}).items()
                    if (when := ci.safe_ts(t)) and when >= now - ci.CODERABBIT_HISTORY_AGE}
     reviews: dict[str, list[str]] = {}
     refusals = [r for num, pr in prs.items() if (r := ci.refusal(num, pr.get("coderabbit") or {}))]
@@ -898,7 +902,8 @@ def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, errors: list[str
             if r := ci.refusal(num, ci.coderabbit_state(coderabbit_comments(repo, int(num)))):
                 refusals.append(r)
             reviews[num] = coderabbit_reviews(repo, int(num))
-            merged_read[num] = when  # read after its merge: nothing new can land on it
+            if now - datetime.fromisoformat(when) > timedelta(minutes=ci.CODERABBIT_MAX_GAP):
+                merged_read[num] = when  # settled: a review started before the merge has long posted
         except RuntimeError as err:
             errors.append(f"CodeRabbit history: merged #{num}: {err}")  # not marked read: the next gather retries
     for num in prs:
