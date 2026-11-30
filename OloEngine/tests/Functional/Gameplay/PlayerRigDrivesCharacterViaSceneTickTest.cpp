@@ -295,6 +295,33 @@ TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AParentedPlayerMovingRelativeTo
         << "body-relative forward did not walk along the drawn forward";
 }
 
+TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AParentedPlayerWithoutAControllerWalksAlongItsWorldWishDirection)
+{
+    // With no character controller the rig integrates the wish velocity into
+    // the transform itself. The velocity is world-space and the translation is
+    // the parent's: under a parent turned 90 degrees, adding one to the other
+    // walked the player 90 degrees off its look.
+    Entity carrier = GetScene().CreateEntity("Flycam carrier");
+    carrier.GetComponent<TransformComponent>().SetRotation(PlayerRigSystem::YawRotation(90.0f));
+    Entity flycam = GetScene().CreateEntity("Flycam");
+    flycam.SetParent(carrier);
+    PlayerRigComponent rig;
+    rig.m_UseDeviceInput = false;
+    rig.m_YawBodyWithLook = false;
+    rig.m_MoveRelativeToLook = true;
+    rig.m_YawDeg = 0.0f; // look along world -Z
+    rig.m_MoveInput = { 0.0f, 1.0f };
+    flycam.AddComponent<PlayerRigComponent>(rig);
+
+    const glm::vec3 start = GetScene().ComputeWorldTRS(flycam).Position;
+    TickFor(1.0f, kFixedDt);
+    const glm::vec3 travelled = GetScene().ComputeWorldTRS(flycam).Position - start;
+    ASSERT_GT(glm::length(travelled), 1.0f) << "the flycam did not move";
+    EXPECT_GT(glm::dot(glm::normalize(travelled), glm::vec3(0.0f, 0.0f, -1.0f)), 0.99f)
+        << "the flycam walked along (" << travelled.x << ", " << travelled.y << ", " << travelled.z
+        << "), not its look (world -Z)";
+}
+
 TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AMirroredPlayerStillFacesTheLook)
 {
     // Issue #1831: the controller simulates in world space and a mirrored root

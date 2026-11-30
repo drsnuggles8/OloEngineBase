@@ -438,8 +438,18 @@ namespace OloEngine
                 // still useful for a spectator/flycam-style player, and pulling
                 // in a physics dependency the entity never opted into would be
                 // worse than doing the obvious thing.
+                // The wish velocity is world-space and the translation is the
+                // parent's, so the step goes through the parent frame (the live
+                // world matrix without the entity's own local matrix).
                 if (Math::IsFinite(transform.Translation) && Math::IsFinite(wishVelocity))
-                    transform.Translation += wishVelocity * dt;
+                {
+                    glm::vec3 step = wishVelocity * dt;
+                    const glm::mat3 parent(scene->ComputeWorldTransform(entity) * glm::inverse(transform.GetTransform()));
+                    if (std::abs(glm::determinant(parent)) > kDegenerateLengthSq)
+                        step = glm::inverse(parent) * step;
+                    if (Math::IsFinite(step))
+                        transform.Translation += step;
+                }
             }
 
             // Jump is edge-triggered: consume it whether or not a controller
