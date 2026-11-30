@@ -157,9 +157,9 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     returns there is where its midpoints fell, and a strand bake (16^3) and a card bake (8^3) put them
     in different places. Rule 10 cannot help: its half-lock integral reads the same diluted voxel.
 
-    `GroomAmbientDepth` cooks four numbers per point of the base groom and of each card level, in one
-    four-byte code (`Pack`; `.ologroom` v6, section 11 and an array after each level's coverage
-    growth):
+    `GroomAmbientDepth` cooks three numbers per point of the base groom and of each card level, in
+    one code (`Pack`; `.ologroom` v7, three bytes a point, in section 11 and in an array after each
+    level's coverage growth):
 
     - **tau**: the fibre crossings between the point and the open sky, from a march of a converged
       volume of the groom (128^3, half-voxel steps: the guide's rule 8) along eight directions around
@@ -172,16 +172,15 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     - **resolve length**: twice the mean distance of the fibre that occludes the point, over the same
       directions at the same weights: the march step whose first midpoint sample lands past that
       fibre. Never under one voxel of the cook's grid.
-    - **two far taus** (#1898): the coat BEHIND the fibre, which lights TT and half the residual
-      under dual scattering. The far side of a view is the direction opposite it, so each is the
-      coat's crossings along every direction's opposite, at the same weights, and costs no march the
-      near side had not made. Two, because the march they stand for is two marches. A coat volume
-      with no body in it (the default pose bake) is marched on through the animal to the coat on
-      its other side: that far tau is the coat alone through the whole volume. One that holds the
-      body (a rest bake over a bound surface: the benchmark scenes' coats, the fox fixture) stops
-      at the body: that far tau is the coat as far as the rebuilt skin, and the body texel still
-      answers for the body. Either one in the other's place lights a coat through its own animal
-      or darkens it by a body already counted.
+    - **far tau** (#1898): the coat BEHIND the fibre, which lights TT and half the residual under
+      dual scattering. The far side of a view is the direction opposite it, so this is the coat's
+      crossings along every direction's opposite, at the same weights; it costs no march the near
+      side had not made. It is THE COAT ALONE, THROUGH THE WHOLE VOLUME, in either bake mode: the
+      shader's march behind a fibre never counts the body (`oloGroomCoatTauAndBody(..., false, ...)`;
+      `AMarchThatDoesNotCountTheBodyIsBitIdentical` pins it), so even in a volume that holds the body
+      it runs on through the animal to the coat on its other side, and the body texel answers for
+      the body. One depth therefore serves a pose bake and a rest bake alike
+      (`TheFarSideRunsOnThroughTheBodyToTheCoatBehindIt`).
 
     **The body is rebuilt from the roots.** A groom carries no body, and around a fibre lying on the
     skin half the directions point into it. With nothing there they read as open sky: on the first
@@ -210,13 +209,14 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
 
     **The code rides in `GroomStrandVertex::Coords.y`**, which was a copy of `Side` that no shader
     read: the vertex is sixteen floats on the Vulkan pull path and has no spare lane. It crosses as
-    the float's own bit pattern, and that is why the resolve length has seven bits and sits in the
-    exponent (`64 + code`, 65..191): a vertex pipeline may flush a denormal to zero and owes nobody a
-    NaN's payload, so every cooked code has to be a normal number, which leaves 31 of the 32 bits
-    (`TheCodeIsFourFieldsAndAlwaysANormalFloat`; the tint lane met the same thing). The length is
-    rounded UP to its code, twelve an octave from 1 mm, so a decoded length is never under the
-    cooked one and the gate never opens early. The vertex stage unpacks the bits and only the
-    decoded four interpolate. Zero means "not cooked" and closes the gate, so
+    the float's own bit pattern (tau in bits 0-7, far tau in 8-15), and that is why the resolve
+    length has seven bits and sits in the exponent (`64 + code`, 65..191): a vertex pipeline may
+    flush a denormal to zero and owes nobody a NaN's payload, so every cooked code has to be a
+    normal number (`TheCodeIsThreeFieldsAndAlwaysANormalFloat`; the tint lane met the same thing).
+    On disk a code is its three bytes (`FromBytes`). The length is rounded UP to its code, twelve an
+    octave from 1 mm, so up to the last code (1.4 m) a decoded length is never under the cooked one
+    and the gate never opens early. The vertex stage unpacks the bits and only the decoded three
+    interpolate. Zero means "not cooked" and closes the gate, so
     a groom built in memory without `GroomLodBuilder::BakeAmbientDepth` shades as before. The bake
     goes BEFORE `BuildCardLevel`: `GroomAsset::Validate` holds the base and its levels to one answer,
     so a level built first cannot be attached to a baked base, and `BakeAmbientDepth` refuses a groom
@@ -272,8 +272,8 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     1.10-1.13 under that light with either shader: its cards cover 18-19% more pixels than its strands
     (rule 8a), which the sun's darker cards offset and ambient light does not (#1896).
 
-    Cost: four bytes a point, 2.2 MB and 3.8 MB on the acceptance horses (546 k and 949 k points) and
-    36 MB on the largest committed coat (9.1 M points); the cook takes 0.5-1.6 s on the horses and
+    Cost: three bytes a point, 1.6 MB and 2.8 MB on the acceptance horses (546 k and 949 k points)
+    and 27 MB on the largest committed coat (9.1 M points); the cook takes 0.5-1.6 s on the horses and
     bins the dogs' 7.7-9.1 M points from every second strand. On the GPU, with the near side alone
     cooked, the `GroomPass` read +2.4% with the term
     (`ReportsTheGroomPassCostAtTheShippedShadowLod`: GL Forward, 1280x720, both horses at four stops,

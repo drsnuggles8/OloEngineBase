@@ -8,7 +8,7 @@
 namespace OloEngine
 {
     // ============================================================================
-    // .ologroom Binary Groom Format — Version 6 (issues #1232, #1251, #1252, #1533, #1558, #1815)
+    // .ologroom Binary Groom Format — Version 7 (issues #1232, #1251, #1252, #1533, #1558, #1815, #1898)
     //
     // The engine-native cooked groom. Produced from an Alembic ICurves archive
     // (or any other curve source) by GroomCooker::CookToBytes; read back by
@@ -98,9 +98,10 @@ namespace OloEngine
         // tint, curl, wave and stiffness scale (coat authoring v4, issue #1533);
         // version 5 appends each LOD level's per-point coverage growth after its
         // source map (GroomLodLevel::PointCoverageGrowth, issue #1558);
-        // version 6 adds section 11 and, after each LOD level's coverage
-        // growth, its per-point cooked ambient depth (GroomAmbientDepth, issue
-        // #1815).
+        // version 7 adds section 11 and, after each LOD level's coverage
+        // growth, its per-point cooked ambient depth, three bytes a point
+        // (GroomAmbientDepth, issues #1815 and #1898). Version 6 was the same
+        // with a two-byte code, on the branch that brought it only.
         // An older file is REJECTED BY VERSION rather than read without the new
         // section: a .ologroom is a derived artifact, so the minimum moves with
         // the current one and the fix is one re-import — the policy
