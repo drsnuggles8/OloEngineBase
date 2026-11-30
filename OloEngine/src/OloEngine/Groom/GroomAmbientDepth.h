@@ -36,9 +36,10 @@
 //     were behind them.
 //
 //   * RESOLVE LENGTH, the march step past which the volume no longer resolves
-//     the coat around the point: the cube edge at which the coat's mean
-//     density around the point has fallen to half. For a layer that is twice
-//     its thickness, which is the step whose first midpoint sample leaves it.
+//     the coat around the point: twice the mean distance of the fibre that
+//     occludes it, over the same directions at the same weights. A march
+//     samples at the midpoint of each step, so a longer step puts its first
+//     sample past the fibre it is there to count.
 //
 // A CARD'S VALUE IS ITS MEMBERS' (MemberPool): the same visibility-weighted
 // mean, over the strands the card stands for, at each point's parameter. That
@@ -140,6 +141,10 @@ namespace OloEngine
         // fixed order so a cook is reproducible.
         struct VisibilityMean
         {
+            /// The exponent on a sample's transmittance in its weight: 1 is the
+            /// visibility-weighted mean, 0 the plain mean, and a larger one
+            /// leans further toward the sample that sees the sky best.
+            f64 Weight = 1.0;
             f64 SumT = 0.0;
             f64 SumTT = 0.0;
             f64 SumLengthT = 0.0;
@@ -165,6 +170,16 @@ namespace OloEngine
             f32 StepVoxels = 0.5f;
             /// Directions around each strand point, evenly spread over the turn.
             u32 Directions = 8;
+            /// VisibilityMean::Weight over those directions. MEASURED, against
+            /// the converged march the cooked depth stands for: a fragment a
+            /// view shows is one that view sees well, so the depth it is drawn
+            /// with there leans toward its best direction's, past its mean over
+            /// the views that see it at all. The acceptance horses' strands at
+            /// the shipped coat-shadow LOD, over what their converged volume
+            /// gives them, eight views a coat: 0.86-0.95 at a weight of 1,
+            /// 0.92-1.07 at 3, 0.94-1.14 at 8, 0.95-1.17 at 32
+            /// (groom-card-coverage-details.md rule 11).
+            f32 DirectionWeight = 3.0f;
             /// The volume is binned from at most this many segments, a stride
             /// over curves whose radii carry what it dropped: a dog's 11M
             /// segments would be 350 MiB of scratch for a 128^3 grid that eight

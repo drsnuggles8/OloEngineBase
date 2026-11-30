@@ -37,55 +37,36 @@ namespace OloEngine::GroomAmbientDepth
             return -std::expm1(-static_cast<f64>(kReferenceKappa));
         }
 
-        // The density pyramid the resolve length is read from: level L holds the
-        // mean density over cubes of 2^L voxels, cells past the grid counted
-        // empty.
-        struct DensityPyramid
+        // The cook's volume as the resolve length reads it: the density alone,
+        // trilinear between voxel centres.
+        struct DensityGrid
         {
-            struct Level
-            {
-                glm::ivec3 Dimensions{ 0 };
-                std::vector<f32> Density;
-            };
-
-            // Level 0 is the volume's own array, not copied.
-            const std::vector<f32>* Base = nullptr;
-            glm::ivec3 BaseDimensions{ 0 };
-            std::vector<Level> Coarser;
+            const std::vector<f32>* Density = nullptr;
+            glm::ivec3 Dimensions{ 0 };
             glm::vec3 BoundsMin{ 0.0f };
+            glm::vec3 BoundsMax{ 0.0f };
             f32 VoxelLength = 0.0f;
 
-            [[nodiscard]] u32 LevelCount() const noexcept
+            explicit DensityGrid(const GroomCoatShadow::DensityVolume& volume) noexcept
+                : Density(&volume.Density), Dimensions(volume.Dimensions), BoundsMin(volume.BoundsMin),
+                  BoundsMax(volume.BoundsMax)
             {
-                return 1u + static_cast<u32>(Coarser.size());
+                const glm::vec3 voxel = volume.VoxelSize();
+                VoxelLength = std::min({ voxel.x, voxel.y, voxel.z });
             }
 
-            [[nodiscard]] const std::vector<f32>& Data(u32 level) const noexcept
+            [[nodiscard]] f32 Sample(const glm::vec3& position) const noexcept
             {
-                return level == 0u ? *Base : Coarser[level - 1u].Density;
-            }
-
-            [[nodiscard]] glm::ivec3 Dimensions(u32 level) const noexcept
-            {
-                return level == 0u ? BaseDimensions : Coarser[level - 1u].Dimensions;
-            }
-
-            // Trilinear between the cell centres of `level`, clamped at the
-            // grid's edge.
-            [[nodiscard]] f32 Sample(u32 level, const glm::vec3& position) const noexcept
-            {
-                const glm::ivec3 dims = Dimensions(level);
-                const std::vector<f32>& data = Data(level);
-                const f32 cell = VoxelLength * static_cast<f32>(1u << level);
-                const glm::vec3 local = ((position - BoundsMin) / cell) - glm::vec3(0.5f);
-                const glm::vec3 clamped = glm::clamp(local, glm::vec3(0.0f), glm::vec3(dims - glm::ivec3(1)));
+                const glm::vec3 local = ((position - BoundsMin) / VoxelLength) - glm::vec3(0.5f);
+                const glm::vec3 clamped = glm::clamp(local, glm::vec3(0.0f), glm::vec3(Dimensions - glm::ivec3(1)));
                 const glm::ivec3 lo = glm::ivec3(glm::floor(clamped));
-                const glm::ivec3 hi = glm::min(lo + glm::ivec3(1), dims - glm::ivec3(1));
+                const glm::ivec3 hi = glm::min(lo + glm::ivec3(1), Dimensions - glm::ivec3(1));
                 const glm::vec3 f = clamped - glm::vec3(lo);
+                const std::vector<f32>& data = *Density;
                 const auto at = [&](i32 x, i32 y, i32 z)
                 {
-                    return data[(static_cast<sizet>(z) * static_cast<sizet>(dims.y) + static_cast<sizet>(y)) *
-                                    static_cast<sizet>(dims.x) +
+                    return data[(static_cast<sizet>(z) * static_cast<sizet>(Dimensions.y) + static_cast<sizet>(y)) *
+                                    static_cast<sizet>(Dimensions.x) +
                                 static_cast<sizet>(x)];
                 };
                 const f32 x00 = glm::mix(at(lo.x, lo.y, lo.z), at(hi.x, lo.y, lo.z), f.x);
@@ -94,80 +75,37 @@ namespace OloEngine::GroomAmbientDepth
                 const f32 x11 = glm::mix(at(lo.x, hi.y, hi.z), at(hi.x, hi.y, hi.z), f.x);
                 return glm::mix(glm::mix(x00, x10, f.y), glm::mix(x01, x11, f.y), f.z);
             }
-        };
 
-        void BuildPyramid(const GroomCoatShadow::DensityVolume& volume, DensityPyramid& out)
-        {
-            out.Base = &volume.Density;
-            out.BaseDimensions = volume.Dimensions;
-            out.BoundsMin = volume.BoundsMin;
-            const glm::vec3 voxel = volume.VoxelSize();
-            out.VoxelLength = std::min({ voxel.x, voxel.y, voxel.z });
-            out.Coarser.clear();
-
-            glm::ivec3 dims = volume.Dimensions;
-            const std::vector<f32>* finer = &volume.Density;
-            while (std::max({ dims.x, dims.y, dims.z }) > 1)
+            // The fibre along a ray, and where it lies: the density's column
+            // from `origin` along the unit `direction` to the volume's edge, and
+            // its first moment about the origin. Their quotient is the mean
+            // distance of what occludes the origin that way. Isotropic, and at
+            // one voxel a step: a length for the gate, not a depth to shade by
+            // (that is GroomCoatShadow::SampleDensityVolume's).
+            struct Column
             {
-                DensityPyramid::Level level;
-                level.Dimensions = (dims + glm::ivec3(1)) / 2;
-                level.Density.assign(static_cast<sizet>(level.Dimensions.x) * static_cast<sizet>(level.Dimensions.y) *
-                                         static_cast<sizet>(level.Dimensions.z),
-                                     0.0f);
-                for (i32 z = 0; z < dims.z; ++z)
+                f64 Fibre = 0.0;
+                f64 Moment = 0.0;
+            };
+            [[nodiscard]] Column Along(const glm::vec3& origin, const glm::vec3& direction) const noexcept
+            {
+                static constexpr i32 kMaxSteps = 256;
+                Column column;
+                for (i32 i = 0; i < kMaxSteps; ++i)
                 {
-                    for (i32 y = 0; y < dims.y; ++y)
+                    const f32 t = (static_cast<f32>(i) + 0.5f) * VoxelLength;
+                    const glm::vec3 position = origin + (direction * t);
+                    if (glm::any(glm::lessThan(position, BoundsMin)) || glm::any(glm::greaterThan(position, BoundsMax)))
                     {
-                        for (i32 x = 0; x < dims.x; ++x)
-                        {
-                            const sizet src = (static_cast<sizet>(z) * static_cast<sizet>(dims.y) + static_cast<sizet>(y)) *
-                                                  static_cast<sizet>(dims.x) +
-                                              static_cast<sizet>(x);
-                            const sizet dst = (static_cast<sizet>(z / 2) * static_cast<sizet>(level.Dimensions.y) +
-                                               static_cast<sizet>(y / 2)) *
-                                                  static_cast<sizet>(level.Dimensions.x) +
-                                              static_cast<sizet>(x / 2);
-                            // An eighth each: a parent past the grid's edge has
-                            // fewer than eight children, and the missing ones
-                            // are empty space.
-                            level.Density[dst] += (*finer)[src] * 0.125f;
-                        }
+                        break;
                     }
+                    const f64 fibre = static_cast<f64>(Sample(position)) * static_cast<f64>(VoxelLength);
+                    column.Fibre += fibre;
+                    column.Moment += fibre * static_cast<f64>(t);
                 }
-                dims = level.Dimensions;
-                out.Coarser.push_back(std::move(level));
-                finer = &out.Coarser.back().Density;
+                return column;
             }
-        }
-
-        // The cube edge at which the mean density around `position` has fallen
-        // to half of what the finest level reads there, interpolated between
-        // levels in log2. Never under one voxel, which is all the grid can say
-        // of a coat thinner than it.
-        [[nodiscard]] f32 ResolveLengthAt(const DensityPyramid& pyramid, const glm::vec3& position) noexcept
-        {
-            const f32 fine = pyramid.Sample(0u, position);
-            if (!(fine > 0.0f))
-            {
-                return pyramid.VoxelLength;
-            }
-            const f32 half = 0.5f * fine;
-            f32 previous = fine;
-            const u32 levels = pyramid.LevelCount();
-            for (u32 level = 1u; level < levels; ++level)
-            {
-                const f32 here = pyramid.Sample(level, position);
-                if (here <= half)
-                {
-                    const f32 span = previous - here;
-                    const f32 fraction = span > 0.0f ? std::clamp((previous - half) / span, 0.0f, 1.0f) : 0.0f;
-                    return pyramid.VoxelLength * std::exp2(static_cast<f32>(level - 1u) + fraction);
-                }
-                previous = here;
-            }
-            // Dense to the top of the pyramid: the coat fills its own bounds.
-            return pyramid.VoxelLength * std::exp2(static_cast<f32>(levels - 1u));
-        }
+        };
 
         // Two unit axes perpendicular to `tangent`. The choice only turns which
         // direction is sampled first; the directions are evenly spread.
@@ -551,9 +489,12 @@ namespace OloEngine::GroomAmbientDepth
     {
         // Also a NaN, which fails the comparison: a sample that sees nothing.
         const f64 t = transmittance > 0.0 ? std::min(transmittance, 1.0) : 0.0;
-        SumT += t;
-        SumTT += t * t;
-        SumLengthT += resolveLength * t;
+        // SumT is the weights' sum and SumTT the weighted transmittances':
+        // t and t^2 at the default weight of 1.
+        const f64 weight = std::pow(t, Weight);
+        SumT += weight;
+        SumTT += weight * t;
+        SumLengthT += resolveLength * weight;
         SumLength += resolveLength;
         ++Count;
     }
@@ -691,10 +632,9 @@ namespace OloEngine::GroomAmbientDepth
             stats.SegmentsBinned = volumeStats.SegmentsBinned;
         }
 
-        DensityPyramid pyramid;
-        BuildPyramid(volume, pyramid);
+        const DensityGrid grid(volume);
         stats.Dimensions = volume.Dimensions;
-        stats.VoxelLength = pyramid.VoxelLength;
+        stats.VoxelLength = grid.VoxelLength;
         Skin skin;
         FitSkin(groom, shaped, volume, skin, stats);
 
@@ -742,6 +682,11 @@ namespace OloEngine::GroomAmbientDepth
                             PerpendicularFrame(tangent, u, v);
 
                             VisibilityMean mean;
+                            mean.Weight = static_cast<f64>(settings.DirectionWeight);
+                            // What occludes the point, and how far off it lies,
+                            // over the directions it is seen from.
+                            f64 occluderFibre = 0.0;
+                            f64 occluderMoment = 0.0;
                             for (u32 d = 0; d < directions; ++d)
                             {
                                 const f32 angle =
@@ -753,11 +698,29 @@ namespace OloEngine::GroomAmbientDepth
                                     mean.AddTransmittance(0.0);
                                     continue;
                                 }
-                                mean.Add(GroomCoatShadow::SampleDensityVolume(volume, position, direction, true,
-                                                                              stepVoxels));
+                                const f64 transmittance =
+                                    std::exp(-ReferencePerCrossing() *
+                                             GroomCoatShadow::SampleDensityVolume(volume, position, direction, true,
+                                                                                  stepVoxels));
+                                mean.AddTransmittance(transmittance);
+                                const DensityGrid::Column column = grid.Along(position, direction);
+                                const f64 seen = std::pow(transmittance, mean.Weight);
+                                occluderFibre += seen * column.Fibre;
+                                occluderMoment += seen * column.Moment;
                             }
                             const f32 tau = mean.Tau();
-                            const f32 resolveLength = ResolveLengthAt(pyramid, position);
+                            // THE RESOLVE LENGTH: twice the mean distance of the
+                            // fibre that occludes this point. A march whose step
+                            // is longer puts its first midpoint sample past that
+                            // fibre. Never under one voxel of this grid, which is
+                            // all it can say of a coat thinner than that, and
+                            // exactly that where nothing occludes the point: the
+                            // cooked depth is then zero, and a coarse march would
+                            // find only what dilution put in its way.
+                            const f32 resolveLength =
+                                occluderFibre > 0.0
+                                    ? std::max(static_cast<f32>(2.0 * occluderMoment / occluderFibre), grid.VoxelLength)
+                                    : grid.VoxelLength;
                             codes[first + p] = Pack(tau, resolveLength);
                             tauSum += static_cast<f64>(tau);
                             transmittanceSum += std::exp(-ReferencePerCrossing() * static_cast<f64>(tau));

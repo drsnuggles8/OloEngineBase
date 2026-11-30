@@ -293,6 +293,22 @@ TEST(GroomAmbientDepth, TheMeanWeighsEachSampleByHowWellItIsSeen)
     const f64 b = std::exp(-k * 1.5);
     EXPECT_NEAR(two.Tau(), -std::log(((a * a) + (b * b)) / (a + b)) / k, 1.0e-5);
 
+    // The weight is an exponent on each sample's transmittance: 0 is the plain
+    // mean of what the samples see, and a large one is the sample that sees the
+    // sky best (what the cook's directions take, BakeSettings::DirectionWeight).
+    GroomAmbientDepth::VisibilityMean plain;
+    plain.Weight = 0.0;
+    plain.Add(0.5);
+    plain.Add(1.5);
+    EXPECT_NEAR(plain.Tau(), -std::log(0.5 * (a + b)) / k, 1.0e-5);
+    GroomAmbientDepth::VisibilityMean best;
+    best.Weight = 64.0;
+    best.Add(0.5);
+    best.Add(1.5);
+    EXPECT_NEAR(best.Tau(), 0.5, 1.0e-3);
+    EXPECT_LT(best.Tau(), two.Tau());
+    EXPECT_LT(two.Tau(), plain.Tau());
+
     // Nothing sampled is no occlusion; everything buried past the weights'
     // reach is the deepest code, not a division by zero.
     EXPECT_FLOAT_EQ(GroomAmbientDepth::VisibilityMean{}.Tau(), 0.0f);
@@ -411,9 +427,10 @@ TEST(GroomAmbientDepth, ADenserCoatIsDeeperAndAThickerOneResolvesAtALongerStep)
     const f64 denseTau = InteriorMean(*denseGroom, 0u, TauOf);
     EXPECT_GT(denseTau, 1.3 * baseTau) << "twice the fibre is not deeper";
 
-    // The resolve length follows the coat's thickness: about twice a layer's,
-    // so three times the layer is clearly longer. Measured mid-strand, inside
-    // the layer.
+    // The resolve length is twice the mean distance of the fibre that occludes
+    // a point, over the directions it is seen from: of the order of the layer
+    // it sits in, and longer in a thicker one (less than in proportion, because
+    // the nearest fibre counts for most). Measured mid-strand, inside the layer.
     const u32 mid = base.PointsPerStrand / 2u;
     const f64 baseLength = InteriorMean(*baseGroom, mid, LengthOf);
     const f64 thickLength = InteriorMean(*thickGroom, mid, LengthOf);
@@ -422,7 +439,7 @@ TEST(GroomAmbientDepth, ADenserCoatIsDeeperAndAThickerOneResolvesAtALongerStep)
                 baseTau, denseTau, baseLength, base.Height, thickLength, thick.Height);
     EXPECT_GT(baseLength, 0.5 * static_cast<f64>(base.Height));
     EXPECT_LT(baseLength, 4.0 * static_cast<f64>(base.Height));
-    EXPECT_GT(thickLength, 1.8 * baseLength);
+    EXPECT_GT(thickLength, 1.3 * baseLength);
 }
 
 TEST(GroomAmbientDepth, NoResolveLengthIsShorterThanTheGridItWasCookedOn)

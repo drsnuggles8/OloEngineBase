@@ -1010,8 +1010,9 @@ namespace OloEngine::Tests
             // cards kept up to 1.6x its energy under ambient, because the march
             // that shadows it could not resolve the coat. The cooked ambient
             // depth (#1815) is what holds the two tiers together there now. The
-            // sky cases give this entity a uniform environment of their own.
-            m_Sky = scene.CreateEntity("Sky");
+            // sky cases add a uniform environment of their own (LightBySkyAlone);
+            // the scene itself has none, and neither has the live scene exported
+            // from it.
             {
                 // A primary runtime camera is what makes RunFrames render at
                 // all, and therefore what steps the animation and the solver.
@@ -1815,6 +1816,7 @@ namespace OloEngine::Tests
             m_Sun.GetComponent<DirectionalLightComponent>().m_Intensity = 0.0f;
             const Ref<TextureCubemap> sky = MakeUniformSkyCubemap(glm::vec3(1.0f));
             ASSERT_TRUE(sky);
+            m_Sky = GetScene().CreateEntity("Sky");
             SetUniformSkyEnvironment(m_Sky, sky);
         }
 
@@ -2917,11 +2919,15 @@ namespace OloEngine::Tests
         // volume (128^3, half-voxel march): there the card tier is the strand
         // tier within a few percent on both coats. At the SHIPPED coat-shadow
         // LOD the volume is 16^3 or coarser at the hand-over, and a coarse
-        // volume's error depends on the representation -- the long coat's
-        // cards read 1.2-1.3x the strands' energy there. That is the shadow
-        // LOD's accuracy, filed rather than fixed here because the fix spends
-        // shadow budget (#1508); the shipped cells hold a
-        // gross guard that the pre-#1428 card tier failed at every stop.
+        // volume's error depends on the representation. For the SUN that is
+        // the shadow LOD's accuracy, filed rather than fixed because the fix
+        // spends shadow budget (#1508), so the shipped cells hold a gross guard
+        // that the pre-#1428 card tier failed at every stop. For the AMBIENT
+        // term the fixture's flat fill adds, the cooked ambient depth holds the
+        // two tiers together (#1815, TheCookedDepthHoldsTheSkyAtTheShippedShadowLod):
+        // with it the shipped cells read 1.01-1.04 seen energy on the long coat
+        // and 1.13-1.19 energy on the short, where the march alone read
+        // 1.06-1.07 and 1.22-1.34.
         //
         // COVERAGE is bounded apart, wider on the high side: a card is as wide
         // as its members cover AVERAGED over the directions around it, and a
@@ -2956,6 +2962,7 @@ namespace OloEngine::Tests
         constexpr f64 kCoverageCeiling = 1.20;
         constexpr f64 kShippedEnergyFloor = 0.75;
         constexpr f64 kShippedEnergyCeiling = 1.40;
+        constexpr f64 kShortCoatAmbientEnergyTolerance = 0.15;
 
         // AN ENERGY BOUND IS ONLY AS GOOD AS THE MEASUREMENT (#1473). The short
         // coat at range is nearly black (mean linear luma ~0.0025 per pixel) and
@@ -3052,7 +3059,20 @@ namespace OloEngine::Tests
                 const Kept k = keep(*s, stop, "ConvergedShadow", false);
                 ASSERT_FALSE(HasFatalFailure());
                 EXPECT_EQ(k.On.Representation, GroomRepresentation::Card);
-                expectEnergyNear(*s, k, cardEnergy(*s, k), kEnergyTolerance, "the card tier does not keep the coat");
+                // THE SHORT COAT, UNDER AMBIENT LIGHT, IS HELD TO 15% (#1896). Its
+                // cards cover 18-19% more pixels than its strands (the coverage
+                // bound above; rule 8a of the card guide). Under the sun alone
+                // they are darker per pixel, which offset it: 1.028 / 0.964 while
+                // the fixture's sky was black. The flat fill has no such offset
+                // and the same cells read 1.126 / 1.104, with master's strand
+                // shader as with #1815's (a converged volume never takes the
+                // cooked depth). The coverage is what moved the energy, so it is
+                // held beside it.
+                const bool shortCoat = s == &m_ShortCoat;
+                expectEnergyNear(*s, k, cardEnergy(*s, k), shortCoat ? kShortCoatAmbientEnergyTolerance : kEnergyTolerance,
+                                 "the card tier does not keep the coat");
+                EXPECT_GT(k.Coverage, kCoverageFloor) << "the card tier lost coverage";
+                EXPECT_LT(k.Coverage, kCoverageCeiling) << "the card tier ballooned the coat";
             }
             shadow = shippedShadow;
             lod.m_ShadowSteps = shippedShadowSteps;
@@ -3306,50 +3326,65 @@ namespace OloEngine::Tests
         }
 
         // THE REFERENCE the cooked depth stands for: each coat's STRANDS on a
-        // converged volume, from its open side at both card stops. Measured
-        // first, then the coat is put back on its shipped volume.
+        // converged volume, at both card stops from every direction. Measured
+        // first, then the coat is put back on its shipped volume. The cards on
+        // the converged volume are measured beside them, for the record: which
+        // tier moved is the first question when a shipped cell misses.
         struct Reference
         {
-            f64 Handover = 0.0;
-            f64 Far = 0.0;
+            f64 Strands = 0.0;
+            f64 Cards = 0.0;
         };
-        std::array<Reference, 2> references;
+        // [coat][stop: hand-over, far][direction]
+        std::array<std::array<std::array<Reference, 4>, 2>, 2> references{};
         for (sizet i = 0; i < 2u; ++i)
         {
             SubjectRig& s = i == 0u ? m_LongCoat : m_ShortCoat;
             const GroomCoatShadowComponent shippedShadow = s.Coat.GetComponent<GroomCoatShadowComponent>();
             const u32 shippedShadowSteps = s.Coat.GetComponent<GroomLodComponent>().m_ShadowSteps;
             ConvergeCoatVolume(s);
-            f64 renderMs = 0.0;
-            f64 readbackMs = 0.0;
-            references[i].Handover =
-                MeasureSkyArm(s, kSkyStops[2], kSkyDirections[0], false, renderMs, readbackMs).Shadow;
-            references[i].Far = MeasureSkyArm(s, kSkyStops[3], kSkyDirections[0], false, renderMs, readbackMs).Shadow;
+            for (sizet stop = 0; stop < 2u; ++stop)
+            {
+                for (sizet dir = 0; dir < kSkyDirections.size(); ++dir)
+                {
+                    f64 renderMs = 0.0;
+                    f64 readbackMs = 0.0;
+                    Reference& r = references[i][stop][dir];
+                    r.Strands =
+                        MeasureSkyArm(s, kSkyStops[2u + stop], kSkyDirections[dir], false, renderMs, readbackMs).Shadow;
+                    r.Cards =
+                        MeasureSkyArm(s, kSkyStops[2u + stop], kSkyDirections[dir], true, renderMs, readbackMs).Shadow;
+                    std::printf("[groom-animals] sky shadow reference %s %s %s: on a converged volume the strands "
+                                "keep %.3f of the sky, the cards %.3f\n",
+                                s.Tag.c_str(), kSkyStops[2u + stop].Name, kSkyDirections[dir].Name, r.Strands, r.Cards);
+                    std::fflush(stdout);
+                }
+            }
             s.Coat.GetComponent<GroomCoatShadowComponent>() = shippedShadow;
             s.Coat.GetComponent<GroomLodComponent>().m_ShadowSteps = shippedShadowSteps;
             ASSERT_FALSE(HasFatalFailure());
-            std::printf("[groom-animals] sky shadow reference %s: converged strands keep %.3f of the sky at the "
-                        "hand-over, %.3f far\n",
-                        s.Tag.c_str(), references[i].Handover, references[i].Far);
-            std::fflush(stdout);
         }
 
         // THE STRANDS KEEP THEIR CONVERGED SKY. The bar is wider than a
         // tier's: the cooked depth is one number per point for every view of
-        // it, and the converged march it stands for is the one along this
-        // view's eye-facing normal.
-        constexpr f64 kReferenceTolerance = 0.20;
+        // it, cooked from the coat at rest, and the converged march it stands
+        // for is the one along this view's eye-facing normal through the coat
+        // as posed. Measured 0.92-1.07 over both coats, both stops and four
+        // directions (0.56-1.01 with the march alone).
+        constexpr f64 kReferenceTolerance = 0.12;
 
         for (sizet i = 0; i < 2u; ++i)
         {
             SubjectRig& s = i == 0u ? m_LongCoat : m_ShortCoat;
             SCOPED_TRACE(s.Name);
-            for (const SkyStop& stop : kSkyStops)
+            for (sizet stopIndex = 0; stopIndex < kSkyStops.size(); ++stopIndex)
             {
+                const SkyStop& stop = kSkyStops[stopIndex];
                 SCOPED_TRACE(stop.Name);
                 const bool control = std::string_view(stop.Name) == "Near";
-                for (const SkyDirection& dir : kSkyDirections)
+                for (sizet dirIndex = 0; dirIndex < kSkyDirections.size(); ++dirIndex)
                 {
+                    const SkyDirection& dir = kSkyDirections[dirIndex];
                     SCOPED_TRACE(dir.Name);
                     if (control && std::string_view(dir.Name) != "Side")
                     {
@@ -3359,15 +3394,17 @@ namespace OloEngine::Tests
                     ASSERT_FALSE(HasFatalFailure());
                     HoldSkyCell(s, c, control);
                     ASSERT_FALSE(HasFatalFailure());
-                    if (stop.Tier == GroomRepresentation::Card && &dir == &kSkyDirections[0])
+                    if (stop.Tier == GroomRepresentation::Card)
                     {
-                        const f64 reference = &stop == &kSkyStops[2] ? references[i].Handover : references[i].Far;
-                        ASSERT_GT(reference, 0.0);
-                        std::printf("[groom-animals] shipped sky shadow %s %s: strands keep %.3f of the sky, %.3f of "
-                                    "their converged %.3f\n",
-                                    s.Tag.c_str(), stop.Name, c.OffShadow, c.OffShadow / reference, reference);
+                        const Reference& reference = references[i][stopIndex - 2u][dirIndex];
+                        ASSERT_GT(reference.Strands, 0.0);
+                        ASSERT_GT(reference.Cards, 0.0);
+                        std::printf("[groom-animals] shipped sky shadow %s %s %s: strands %.3f of their converged "
+                                    "%.3f, cards %.3f of their converged %.3f\n",
+                                    s.Tag.c_str(), stop.Name, dir.Name, c.OffShadow / reference.Strands,
+                                    reference.Strands, c.OnShadow / reference.Cards, reference.Cards);
                         std::fflush(stdout);
-                        EXPECT_NEAR(c.OffShadow / reference, 1.0, kReferenceTolerance)
+                        EXPECT_NEAR(c.OffShadow / reference.Strands, 1.0, kReferenceTolerance)
                             << "at the shipped coat-shadow LOD the strands do not keep the sky their converged "
                                "volume gives them";
                     }
