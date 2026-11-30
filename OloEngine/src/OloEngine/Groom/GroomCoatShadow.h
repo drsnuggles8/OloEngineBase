@@ -64,6 +64,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Math/Math.h"
 
+#include <limits>
 #include <glm/glm.hpp>
 #include <glm/gtc/type_precision.hpp>
 
@@ -734,9 +735,14 @@ namespace OloEngine
         // march stops once the body's depth passes kBodyOpaqueTau, as the
         // shader's does. The twin of include/GroomCoatShadowCommon.glsl's
         // oloGroomCoatOpticalDepthAndBodyObject.
+        //
+        // `maxDistance`, when finite, ends the march that far from `origin`
+        // instead of at the volume's edge (#1898: the coat between a fibre and
+        // the skin behind it). The step count is then taken over that span.
         [[nodiscard]] f64 SampleDensityVolume(const DensityVolume& volume, const glm::vec3& origin,
                                               const glm::vec3& direction, bool anisotropic, f32 stepScale = 1.0f,
-                                              u32* outSteps = nullptr, f64* outBodyTau = nullptr);
+                                              u32* outSteps = nullptr, f64* outBodyTau = nullptr,
+                                              f32 maxDistance = std::numeric_limits<f32>::infinity());
 
         // ── The body inside the coat (#1533) ────────────────────────────────
         //

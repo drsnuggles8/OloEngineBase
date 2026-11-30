@@ -33,6 +33,7 @@
 
 #include "OloEngine/Asset/AssetSerializer.h"
 #include "OloEngine/Core/Hash.h"
+#include "OloEngine/Groom/GroomAmbientDepth.h"
 #include "OloEngine/Groom/GroomAsset.h"
 #include "OloEngine/Groom/GroomCooker.h"
 #include "OloEngine/Groom/GroomLodBuilder.h"
@@ -57,12 +58,13 @@ namespace
     };
 
     // What follows a single level's coverage growth in the payload since format
-    // v6 (#1815): the level's ambient depth (u16 a point), then section 11's
-    // frame and the base points' ambient depth (u16 a point).
+    // v6 (#1815, #1898): the level's ambient depth (four bytes a point), then
+    // section 11's frame and the base points' ambient depth (four bytes a
+    // point).
     [[nodiscard]] sizet BytesAfterCoverageGrowth(const GroomAsset& groom, const GroomLodLevel& level)
     {
-        return (level.Points.size() * sizeof(u16)) + sizeof(OloGroomFormat::SectionFrame) +
-               (static_cast<sizet>(groom.GetPointCount()) * sizeof(u16));
+        return (level.Points.size() * GroomAmbientDepth::kCodeBytes) + sizeof(OloGroomFormat::SectionFrame) +
+               (static_cast<sizet>(groom.GetPointCount()) * GroomAmbientDepth::kCodeBytes);
     }
 
     [[nodiscard]] CookedCoat MakeCoatWithCards()

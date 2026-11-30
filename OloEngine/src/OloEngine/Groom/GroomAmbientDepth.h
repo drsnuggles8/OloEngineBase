@@ -14,7 +14,7 @@
 // so the card tier kept up to 2.2x its strands' sky.
 //
 // WHAT IS COOKED, per point of the base groom and of every LOD level, in one
-// u16 (GroomAmbientDepth::Pack):
+// four-byte code (GroomAmbientDepth::Pack):
 //
 //   * TAU, the ambient optical depth: the fibre crossings between the point and
 //     the open sky, as a CONVERGED volume march reads them (128^3, half-voxel
@@ -48,6 +48,19 @@
 //     samples at the midpoint of each step, so a longer step puts its first
 //     sample past the fibre it is there to count.
 //
+//   * THE FAR TAUS (#1898), the coat BEHIND the fibre: under dual scattering
+//     TT and half the residual are lit from the far side. The far side of a
+//     direction is the opposite direction, so each is the coat's crossings
+//     along every direction's opposite, averaged at the SAME weights: the
+//     views that see the point, looking through it. Two of them, because the
+//     march they stand for is two different marches:
+//       - FAR TAU, for a coat volume that holds NO body (the default pose
+//         bake): the coat alone through the whole volume, on through the
+//         animal to the coat on its other side, as that march runs;
+//       - FAR TAU TO THE BODY, for one that holds it (a rest bake over a bound
+//         surface): the coat as far as the rebuilt skin stops the ray, as that
+//         march stops, with the body's own shadow left to the body texel.
+//
 // A CARD'S VALUE IS ITS MEMBERS': their mean weighted by what each sees, over
 // the strands the card stands for, at each point's parameter
 // (GroomLodBuilder::BuildCardLevel). That is the card guide's rule 15 without a
@@ -71,6 +84,7 @@
 
 #include <glm/glm.hpp>
 
+#include <bit>
 #include <span>
 #include <string>
 
@@ -83,47 +97,85 @@ namespace OloEngine
     {
         // ── The code ────────────────────────────────────────────────────────
         //
-        // u16: the low byte is tau, the high byte the resolve length. A high
-        // byte of zero means NOT COOKED, so a zeroed lane is the fallback and
-        // every cooked point has a non-zero code.
+        // Four bytes, and the bit pattern of the float lane that carries it to
+        // the GPU (GroomStrandVertex::Coords.y):
         //
-        // TAU is stored as 1 - exp(-tau), in 255 steps: what the shader makes
-        // of it is a transmittance, and this spends the codes evenly on that
-        // rather than on depths past which nothing is left. The last code is
-        // kMaxTau, where exp(-(1 - e^-4) tau) is 0.4% of the sky.
+        //   bits  0..7   tau, 255 steps
+        //   bits  8..15  far tau (a pose bake's), 255 steps
+        //   bits 16..22  far tau to the body (a rest bake's), 127 steps
+        //   bits 23..30  64 + the resolve length's code (1..127)
+        //   bit  31      0
         //
-        // RESOLVE LENGTH is logarithmic, sixteen codes an octave from 0.1 mm:
-        // code 255 is 6 m, and one code is 4.4%, far inside the gate's ramp.
+        // THE RESOLVE LENGTH SITS IN THE FLOAT'S EXPONENT, AND THAT IS WHY IT
+        // HAS SEVEN BITS. A lane is read back by bit pattern, but a vertex
+        // pipeline may flush a denormal to zero and a NaN has no bits a driver
+        // must keep (GroomCoat.h's PackGroomCoatTint met both). An exponent of
+        // 65..191 is always a normal number, so every cooked code survives,
+        // and that leaves 31 of the 32 bits. Zero, the float 0.0, is NOT
+        // COOKED: a zeroed lane is the fallback, and so is any exponent of 64
+        // or less.
+        //
+        // A TAU is stored as 1 - exp(-tau): what the shader makes of it is a
+        // transmittance, and this spends the codes evenly on that rather than
+        // on depths past which nothing is left. The last code is kMaxTau,
+        // where exp(-(1 - e^-4) tau) is 0.4% of the sky.
+        //
+        // THE RESOLVE LENGTH is logarithmic, twelve codes an octave from 1 mm:
+        // code 127 is 1.4 m. It is rounded UP to its code, so a decoded length
+        // is never under the cooked one (at most 6% over) and the gate it sets
+        // never opens early.
         inline constexpr f32 kMaxTau = 5.5f;
-        inline constexpr f32 kMinResolveLength = 1.0e-4f;
-        inline constexpr f32 kResolveCodesPerOctave = 16.0f;
+        inline constexpr f32 kMinResolveLength = 1.0e-3f;
+        inline constexpr f32 kResolveCodesPerOctave = 12.0f;
+        inline constexpr u32 kResolveCodeMax = 127;
+        inline constexpr u32 kFarToBodyCodeMax = 127;
+        inline constexpr u32 kLaneExponentBias = 64;
 
         /// The kappa the visibility weights are taken at: the engine's default
         /// (GroomCoatShadowComponent::m_Kappa). Tau itself is geometric and the
         /// shader applies the coat's own kappa to it.
         inline constexpr f32 kReferenceKappa = 4.0f;
 
-        [[nodiscard]] u8 EncodeTau(f32 tau) noexcept;
-        [[nodiscard]] f32 DecodeTau(u8 code) noexcept;
-        /// 1..255; never 0, which is the "not cooked" mark.
+        /// `steps` is the code's full scale: 255 for a byte, 127 for the seven
+        /// bits of the far tau to the body.
+        [[nodiscard]] u8 EncodeTau(f32 tau, u32 steps = 255) noexcept;
+        [[nodiscard]] f32 DecodeTau(u8 code, u32 steps = 255) noexcept;
+        /// 1..127; never 0, which is the "not cooked" mark.
         [[nodiscard]] u8 EncodeResolveLength(f32 length) noexcept;
         /// 0 for code 0.
         [[nodiscard]] f32 DecodeResolveLength(u8 code) noexcept;
 
-        [[nodiscard]] u16 Pack(f32 tau, f32 resolveLength) noexcept;
-        [[nodiscard]] constexpr bool IsCooked(u16 packed) noexcept
-        {
-            return (packed >> 8u) != 0u;
-        }
-        [[nodiscard]] f32 Tau(u16 packed) noexcept;
-        [[nodiscard]] f32 ResolveLength(u16 packed) noexcept;
+        using Code = u32;
+        /// What a code takes in a cooked file.
+        inline constexpr sizet kCodeBytes = sizeof(Code);
 
-        /// The value GroomStrandVertex::Coords.y carries: the code as a float,
-        /// exact (a u16 is far inside a float's 24 integer bits). The vertex
-        /// stage splits it back (oloGroomAmbientDepthUnpack).
-        [[nodiscard]] constexpr f32 ToVertexLane(u16 packed) noexcept
+        [[nodiscard]] Code Pack(f32 tau, f32 resolveLength, f32 farTau = 0.0f, f32 farTauToBody = 0.0f) noexcept;
+        [[nodiscard]] constexpr u32 ResolveCode(Code packed) noexcept
         {
-            return static_cast<f32>(packed);
+            const u32 exponent = (packed >> 23u) & 0xFFu;
+            return exponent > kLaneExponentBias ? exponent - kLaneExponentBias : 0u;
+        }
+        [[nodiscard]] constexpr bool IsCooked(Code packed) noexcept
+        {
+            return (packed >> 31u) == 0u && ResolveCode(packed) >= 1u && ResolveCode(packed) <= kResolveCodeMax;
+        }
+        /// True for zero and for every cooked code: nothing else is one.
+        [[nodiscard]] constexpr bool IsCode(Code packed) noexcept
+        {
+            return packed == 0u || IsCooked(packed);
+        }
+        [[nodiscard]] f32 Tau(Code packed) noexcept;
+        [[nodiscard]] f32 ResolveLength(Code packed) noexcept;
+        [[nodiscard]] f32 FarTau(Code packed) noexcept;
+        [[nodiscard]] f32 FarTauToBody(Code packed) noexcept;
+
+        /// The value GroomStrandVertex::Coords.y carries: the code's own bits.
+        /// A cooked code is a normal float, and zero is zero. The vertex stage
+        /// reads the bits back (oloGroomAmbientDepthUnpack); no arithmetic is
+        /// ever done on it as a float.
+        [[nodiscard]] constexpr f32 ToVertexLane(Code packed) noexcept
+        {
+            return std::bit_cast<f32>(packed);
         }
 
         // ── The gate and the blend (twins of GroomStrand.glsl's) ────────────
@@ -157,16 +209,26 @@ namespace OloEngine
             f64 SumTT = 0.0;
             f64 SumLengthT = 0.0;
             f64 SumLength = 0.0;
+            /// The far sides' transmittances, at the sample's own weight, and
+            /// unweighted for the mean no sample sees.
+            f64 SumFarT = 0.0;
+            f64 SumFar = 0.0;
+            f64 SumFarToBodyT = 0.0;
+            f64 SumFarToBody = 0.0;
             u32 Count = 0;
 
-            /// `resolveLength` rides along at the same weight (a card's is its
-            /// members' mean); pass 0 where there is none.
-            void Add(f64 tau, f64 resolveLength = 0.0) noexcept;
-            /// The same, for a sample whose transmittance is already known: a
-            /// direction the body stops as well as the coat.
-            void AddTransmittance(f64 transmittance, f64 resolveLength = 0.0) noexcept;
+            /// `resolveLength` and the far taus ride along at the same weight (a
+            /// card's are its members' means); pass 0 where there is none.
+            void Add(f64 tau, f64 resolveLength = 0.0, f64 farTau = 0.0, f64 farTauToBody = 0.0) noexcept;
+            /// The same, for a sample whose transmittances are already known:
+            /// a direction the body stops as well as the coat. A sample with
+            /// no far side passes 1, the open sky.
+            void AddTransmittance(f64 transmittance, f64 resolveLength = 0.0, f64 farTransmittance = 1.0,
+                                  f64 farToBodyTransmittance = 1.0) noexcept;
             [[nodiscard]] f32 Tau() const noexcept;
             [[nodiscard]] f32 ResolveLength() const noexcept;
+            [[nodiscard]] f32 FarTau() const noexcept;
+            [[nodiscard]] f32 FarTauToBody() const noexcept;
         };
 
         // ── The cook ────────────────────────────────────────────────────────
@@ -177,6 +239,7 @@ namespace OloEngine
             u32 Resolution = 128;
             f32 StepVoxels = 0.5f;
             /// Directions around each strand point, evenly spread over the turn.
+            /// An even count: each direction's far side is the one opposite it.
             u32 Directions = 8;
             /// VisibilityMean::Weight over those directions. MEASURED, against
             /// the converged march the cooked depth stands for: a fragment a
@@ -213,6 +276,8 @@ namespace OloEngine
             f64 MeanTau = 0.0;
             f64 MeanTransmittance = 0.0;
             f64 MeanResolveLength = 0.0;
+            f64 MeanFarTau = 0.0;
+            f64 MeanFarTauToBody = 0.0;
         };
 
         /// One code per point of `groom`'s base curves, in point order. The
@@ -224,22 +289,24 @@ namespace OloEngine
         ///
         /// Pure and deterministic: the same groom and settings give the same
         /// codes whatever the task count.
-        [[nodiscard]] bool Bake(const GroomAsset& groom, const BakeSettings& settings, TArray<u16>& outCodes,
+        [[nodiscard]] bool Bake(const GroomAsset& groom, const BakeSettings& settings, TArray<Code>& outCodes,
                                 std::string& outReason, BakeStats* outStats = nullptr);
 
-        /// A curve's cooked tau and resolve length at parameter `t` in [0, 1]
-        /// over control-point index (the parameter GroomLodBuilder's SampleCurve
-        /// and the strand vertex use), decoded and interpolated.
+        /// A curve's cooked depths and resolve length at parameter `t` in
+        /// [0, 1] over control-point index (the parameter GroomLodBuilder's
+        /// SampleCurve and the strand vertex use), decoded and interpolated.
         struct Sample
         {
             f32 Tau = 0.0f;
             f32 ResolveLength = 0.0f;
+            f32 FarTau = 0.0f;
+            f32 FarTauToBody = 0.0f;
         };
-        [[nodiscard]] Sample SampleCurve(std::span<const u16> curveCodes, f32 t) noexcept;
+        [[nodiscard]] Sample SampleCurve(std::span<const Code> curveCodes, f32 t) noexcept;
 
         /// True when `codes` is a whole cooked array: `pointCount` entries,
-        /// every one cooked. An empty array is not cooked and not corrupt; the
-        /// callers that accept one test for it first.
-        [[nodiscard]] bool ValidateCodes(std::span<const u16> codes, u64 pointCount, std::string& outReason);
+        /// every one a cooked code. An empty array is not cooked and not
+        /// corrupt; the callers that accept one test for it first.
+        [[nodiscard]] bool ValidateCodes(std::span<const Code> codes, u64 pointCount, std::string& outReason);
     } // namespace GroomAmbientDepth
 } // namespace OloEngine

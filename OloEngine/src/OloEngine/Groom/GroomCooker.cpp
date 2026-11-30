@@ -49,7 +49,7 @@ namespace OloEngine
                 // The cooked ambient depth (#1815) is per point and follows its
                 // curve; empty stays empty.
                 const bool hasAmbientDepth = !groom.m_PointAmbientDepth.IsEmpty();
-                TArray<u16> newAmbientDepth;
+                TArray<u32> newAmbientDepth;
                 std::vector<glm::vec2> newRootUVs;
                 std::vector<u16> newGroupIds;
                 std::vector<u8> newFlags;

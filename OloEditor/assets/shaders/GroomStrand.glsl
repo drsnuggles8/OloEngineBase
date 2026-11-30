@@ -194,7 +194,7 @@ layout(location = 14) out float v_LockRadius;
 // optical depth between it and the open sky, y the march step past which the
 // coat volume no longer resolves the coat around it; (0, 0) where the groom
 // cooked none. Only the unpacked pair may interpolate: the lane is a code.
-layout(location = 15) out vec2 v_AmbientDepth;
+layout(location = 15) out vec4 v_AmbientDepth;
 
 // The width bands of summed width `summed` cover when spread over a region
 // `span` wide (their extent plus one pixel), each drawn at alpha width/pixel
@@ -355,7 +355,7 @@ void main()
 		v_TubeRadius = 0.0;
 		v_Wetness = 0.0;
 		v_LockRadius = 0.0;
-		v_AmbientDepth = vec2(0.0);
+		v_AmbientDepth = vec4(0.0);
 		return;
 	}
 
@@ -707,7 +707,7 @@ layout(location = 11) flat in vec4 v_CoatRestFrame;
 layout(location = 12) in float v_TubeRadius;
 layout(location = 13) in float v_Wetness;
 layout(location = 14) in float v_LockRadius;
-layout(location = 15) in vec2 v_AmbientDepth;
+layout(location = 15) in vec4 v_AmbientDepth;
 
 // ONE block, on the shared PASS-LOCAL slot, declared IDENTICALLY in both
 // stages.
@@ -1737,8 +1737,8 @@ OloGroomShading oloGroomShadeFibre()
 		// fades out with the march it corrects. A converged volume's step is
 		// under every resolve length, the gate is 0 and this block is the march
 		// alone. Fully gated, neither the viewer-side march nor the lock's
-		// runs. The cooked depth is the VIEWER SIDE's: under dual scattering
-		// the far half below still marches the volume behind the fibre.
+		// runs. Under dual scattering the far half below takes its own cooked
+		// depth, the coat behind the fibre, under the same gate (#1898).
 		float ambientGate = 0.0;
 		if (u_GroomCoatModes.x != OLO_GROOM_COAT_MODE_NONE && (u_GroomFibreModes.w & OLO_GROOM_SUBSTITUTE_NO_MARCH) == 0)
 		{
@@ -1808,9 +1808,32 @@ OloGroomShading oloGroomShadeFibre()
 			// a converged volume, where master's shader read 1.094 and 1.296);
 			// this form reads 1.006 and 0.972
 			// (groom-card-coverage-details.md rule 10).
+			//
+			// WHERE THE MARCH CANNOT RESOLVE THE COAT, THE COOKED FAR DEPTH
+			// (#1898). The march behind the fibre has the viewer side's fault:
+			// its first midpoint lands past the coat it starts in, differently
+			// for a strand bake and a card bake. The cook measured the coat
+			// behind the point over the same views, so the same gate hands it
+			// over. TWO DEPTHS, because this march is two marches: through a
+			// volume that holds the body it stops at the body, and the cooked
+			// depth is the coat as far as the skin (the body texel below still
+			// answers for the body); through a volume of strands alone it runs
+			// on through the animal to the coat on its other side, and the
+			// cooked depth is the coat alone through the whole volume. Either
+			// one in the other's place lights a coat through its own animal or
+			// darkens it by a body the texel has already counted.
 			vec3 behindDir = -envDir;
 			float behindBodyTau = 0.0;
-			float behindTau = oloGroomCoatTauAndBody(behindDir, false, behindBodyTau);
+			float behindTau = 0.0;
+			if (ambientGate < 1.0)
+			{
+				behindTau = oloGroomCoatTauAndBody(behindDir, false, behindBodyTau);
+			}
+			if (ambientGate > 0.0)
+			{
+				float cookedBehind = envBody ? v_AmbientDepth.w : v_AmbientDepth.z;
+				behindTau = oloGroomAmbientDepthBlend(behindTau, cookedBehind, u_GroomRampWidth.y, ambientGate);
+			}
 			float behindShadow = oloGroomCoatTransmittance(behindTau, u_GroomCoatBoundsMin.w);
 			vec3 behindArriving = vec3(behindShadow);
 			if (envBody)

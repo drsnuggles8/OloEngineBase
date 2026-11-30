@@ -458,7 +458,7 @@ namespace OloEngine
         /// #1815), the base groom's or the level's. Empty for a curve set with
         /// none cooked, which the stream carries as 0 and the shader reads as
         /// "keep the march".
-        std::span<const u16> AmbientDepth{};
+        std::span<const u32> AmbientDepth{};
 
         [[nodiscard]] u32 SourceCurve(u32 curve) const noexcept
         {

@@ -54,7 +54,7 @@ namespace OloEngine
     //                            curve arrays in sections 1-6's order, then its
     //                            SourceCurves map (u32 * CurveCount), then its
     //                            PointCoverageGrowth (f32 * PointCount, #1558),
-    //                            then its PointAmbientDepth (u16 * PointCount,
+    //                            then its PointAmbientDepth (u32 * PointCount,
     //                            #1815; zeros for a level with none cooked).
     //                            Issue #1252. ZERO LEVELS IS THE COMMON CASE and is
     //                            written as a count of 0 with nothing after it,
@@ -62,7 +62,7 @@ namespace OloEngine
     //                            reader never has to decide whether a missing
     //                            section means "old file" or "no levels" — the
     //                            version already answers that.
-    //   Section 11 AmbientDepth — u16 * PointCount (issue #1815): each base
+    //   Section 11 AmbientDepth — u32 * PointCount (issues #1815, #1898): each base
     //                            point's cooked ambient depth
     //                            (GroomAmbientDepth::Pack). ALWAYS PointCount
     //                            entries: a groom with none cooked writes zeros,
@@ -200,7 +200,7 @@ namespace OloEngine
 
         // Section 10, one per level. The level's own curve arrays follow
         // immediately, in sections 1-6's order, then its u32 SourceCurves map,
-        // then its f32 PointCoverageGrowth, then its u16 PointAmbientDepth.
+        // then its f32 PointCoverageGrowth, then its u32 PointAmbientDepth codes.
         //
         // The level's counts are HERE rather than in the Info section because
         // they differ per level; the reader bounds each one against the payload

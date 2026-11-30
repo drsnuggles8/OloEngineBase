@@ -1600,7 +1600,7 @@ namespace OloEngine::GroomCoatShadow
     } // namespace
 
     f64 SampleDensityVolume(const DensityVolume& volume, const glm::vec3& origin, const glm::vec3& direction,
-                            bool anisotropic, f32 stepScale, u32* outSteps, f64* outBodyTau)
+                            bool anisotropic, f32 stepScale, u32* outSteps, f64* outBodyTau, f32 maxDistance)
     {
         if (outSteps != nullptr)
         {
@@ -1630,6 +1630,11 @@ namespace OloEngine::GroomCoatShadow
         if (!IntersectBox(origin, dir, volume.BoundsMin, volume.BoundsMax, tEnter, tExit))
         {
             return 0.0;
+        }
+        // A caller's own end of the ray (a NaN leaves the volume's).
+        if (maxDistance < tExit)
+        {
+            tExit = maxDistance;
         }
         if (tExit <= tEnter)
         {

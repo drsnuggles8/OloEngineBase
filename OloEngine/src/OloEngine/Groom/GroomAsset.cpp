@@ -60,7 +60,7 @@ namespace OloEngine
         bytes += static_cast<u64>(CurveFlags.size()) * sizeof(u8);
         bytes += static_cast<u64>(SourceCurves.size()) * sizeof(u32);
         bytes += static_cast<u64>(PointCoverageGrowth.Num()) * sizeof(f32);
-        bytes += static_cast<u64>(PointAmbientDepth.Num()) * sizeof(u16);
+        bytes += static_cast<u64>(PointAmbientDepth.Num()) * sizeof(u32);
         return bytes;
     }
 
@@ -86,8 +86,8 @@ namespace OloEngine
                bytesEqual(PointWidths, other.PointWidths) && bytesEqual(RootUVs, other.RootUVs) &&
                bytesEqual(std::span<const f32>(PointCoverageGrowth.GetData(), PointCoverageGrowth.Num()),
                           std::span<const f32>(other.PointCoverageGrowth.GetData(), other.PointCoverageGrowth.Num())) &&
-               bytesEqual(std::span<const u16>(PointAmbientDepth.GetData(), PointAmbientDepth.Num()),
-                          std::span<const u16>(other.PointAmbientDepth.GetData(), other.PointAmbientDepth.Num()));
+               bytesEqual(std::span<const u32>(PointAmbientDepth.GetData(), PointAmbientDepth.Num()),
+                          std::span<const u32>(other.PointAmbientDepth.GetData(), other.PointAmbientDepth.Num()));
     }
 
     bool GroomLodLevel::Validate(u32 baseCurveCount, u32 groupCount, std::string& outReason) const
@@ -259,7 +259,7 @@ namespace OloEngine
         bytes += static_cast<u64>(m_CurveOffsets.size()) * sizeof(u32);
         bytes += static_cast<u64>(m_Points.size()) * sizeof(glm::vec3);
         bytes += static_cast<u64>(m_PointWidths.size()) * sizeof(f32);
-        bytes += static_cast<u64>(m_PointAmbientDepth.Num()) * sizeof(u16);
+        bytes += static_cast<u64>(m_PointAmbientDepth.Num()) * sizeof(u32);
         bytes += static_cast<u64>(m_RootUVs.size()) * sizeof(glm::vec2);
         bytes += static_cast<u64>(m_CurveGroupIds.size()) * sizeof(u16);
         bytes += static_cast<u64>(m_CurveFlags.size()) * sizeof(u8);

@@ -1122,13 +1122,15 @@ namespace OloEngine::Tests
                     std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - bakeStart).count();
                 std::printf("[groom-animals] %s: ambient depth cooked for %u points in %.0f ms (%dx%dx%d grid, voxel "
                             "%.4f m, stride %u; body under %u of %u root patches, %u points inside it; mean tau %.3f, "
-                            "mean transmittance %.3f, mean resolve length %.4f m; %llu bytes)\n",
+                            "mean transmittance %.3f, mean resolve length %.4f m, mean far tau %.3f / %.3f to the body; %llu "
+                            "bytes cooked)\n",
                             name.c_str(), ambientStats.Points, bakeMs, ambientStats.Dimensions.x,
                             ambientStats.Dimensions.y, ambientStats.Dimensions.z, ambientStats.VoxelLength,
                             ambientStats.Stride, ambientStats.SkinPatches, ambientStats.RootPatches,
                             ambientStats.PointsInsideBody, ambientStats.MeanTau, ambientStats.MeanTransmittance,
-                            ambientStats.MeanResolveLength,
-                            static_cast<unsigned long long>(out.Grown.Groom->GetPointAmbientDepth().Num()) * sizeof(u16));
+                            ambientStats.MeanResolveLength, ambientStats.MeanFarTau, ambientStats.MeanFarTauToBody,
+                            static_cast<unsigned long long>(out.Grown.Groom->GetPointAmbientDepth().Num()) *
+                                GroomAmbientDepth::kCodeBytes);
 
                 GroomCardSettings cardSettings;
                 cardSettings.CellSize = 0.012f;
@@ -3638,6 +3640,60 @@ namespace OloEngine::Tests
             }
         }
         SetPath(RenderingPath::Forward);
+
+        // A REST BAKE THAT HOLDS THE BODY (#1898), under dual scattering. Its
+        // march behind a fibre stops at the body, where a pose bake's runs on
+        // through the animal, so its far half takes the OTHER cooked far depth
+        // (the coat as far as the skin). The benchmark scenes' coats and the
+        // fox fixture are rest bakes at a stepping coat-shadow LOD. Each
+        // coat's card stops from its open side, against its strands, and the
+        // strands against the same bake on a converged volume.
+        for (sizet i = 0; i < 2u; ++i)
+        {
+            SubjectRig& s = i == 0u ? m_LongCoat : m_ShortCoat;
+            SCOPED_TRACE(s.Name);
+            SCOPED_TRACE("RestBake");
+            auto& shadow = s.Coat.GetComponent<GroomCoatShadowComponent>();
+            auto& lod = s.Coat.GetComponent<GroomLodComponent>();
+            const GroomCoatShadowComponent shippedShadow = shadow;
+            const u32 shippedShadowSteps = lod.m_ShadowSteps;
+            for (sizet stop = 0; stop < 2u; ++stop)
+            {
+                SCOPED_TRACE(kSkyStops[2u + stop].Name);
+                f64 renderMs = 0.0;
+                f64 readbackMs = 0.0;
+                ConvergeCoatVolume(s);
+                shadow.m_BakeAtRest = true;
+                shadow.m_MultipleScattering = true;
+                const f64 reference =
+                    MeasureSkyArm(s, kSkyStops[2u + stop], kSkyDirections[0], false, renderMs, readbackMs).Shadow;
+                ASSERT_FALSE(HasFatalFailure());
+                ASSERT_GT(reference, 0.0);
+
+                shadow = shippedShadow;
+                lod.m_ShadowSteps = shippedShadowSteps;
+                shadow.m_BakeAtRest = true;
+                shadow.m_MultipleScattering = true;
+                const SkyCell c =
+                    MeasureSkyCell(s, kSkyStops[2u + stop], kSkyDirections[0], "shipped sky shadow, rest bake");
+                // The volume must hold the body, or this measured the pose
+                // bake's far depth a second time.
+                const u32 bodyVoxels = PassStats().CoatShadow.BodyVoxelsInForce;
+                shadow = shippedShadow;
+                lod.m_ShadowSteps = shippedShadowSteps;
+                ASSERT_FALSE(HasFatalFailure());
+                ASSERT_GT(bodyVoxels, 0u) << "the rest bake marked no body";
+                HoldSkyCell(s, c, false, true, kDualScatteringTolerance);
+                ASSERT_FALSE(HasFatalFailure());
+                std::printf("[groom-animals] shipped sky shadow %s %s Side, rest bake: strands %.3f of their converged "
+                            "%.3f (%u body voxels)\n",
+                            s.Tag.c_str(), kSkyStops[2u + stop].Name, c.OffShadow / reference, reference, bodyVoxels);
+                std::fflush(stdout);
+                EXPECT_NEAR(c.OffShadow / reference, 1.0, kReferenceTolerance)
+                    << "on a rest bake the strands at the shipped coat-shadow LOD do not keep the sky their "
+                       "converged volume gives them";
+            }
+        }
 
         // A DEMOTED COAT (#1660). A strand cache over its budget draws a coat
         // on cards CLOSER than its hand-over: here at the 14 m stop, where the

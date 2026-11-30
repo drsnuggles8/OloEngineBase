@@ -257,18 +257,22 @@ namespace OloEngine
         // point's parameter, each weighted by how well it is seen
         // (GroomAmbientDepth::VisibilityMean). Members in the builder's fixed
         // order, so the sum is a function of the groom.
-        [[nodiscard]] u16 PooledAmbientDepth(const GroomAsset& base, std::span<const Member> members, f32 t) noexcept
+        [[nodiscard]] GroomAmbientDepth::Code PooledAmbientDepth(const GroomAsset& base, std::span<const Member> members,
+                                                                 f32 t) noexcept
         {
-            const TArray<u16>& codes = base.GetPointAmbientDepth();
+            const TArray<GroomAmbientDepth::Code>& codes = base.GetPointAmbientDepth();
             GroomAmbientDepth::VisibilityMean mean;
             for (const Member& member : members)
             {
-                const std::span<const u16> curve{ codes.GetData() + base.GetCurveFirstPoint(member.Curve),
-                                                  base.GetCurvePointCount(member.Curve) };
+                const std::span<const GroomAmbientDepth::Code> curve{ codes.GetData() + base.GetCurveFirstPoint(member.Curve),
+                                                                      base.GetCurvePointCount(member.Curve) };
                 const GroomAmbientDepth::Sample sample = GroomAmbientDepth::SampleCurve(curve, t);
-                mean.Add(static_cast<f64>(sample.Tau), static_cast<f64>(sample.ResolveLength));
+                // The far sides ride at the member's own weight: what lies
+                // behind the members a viewer sees (#1898).
+                mean.Add(static_cast<f64>(sample.Tau), static_cast<f64>(sample.ResolveLength),
+                         static_cast<f64>(sample.FarTau), static_cast<f64>(sample.FarTauToBody));
             }
-            return GroomAmbientDepth::Pack(mean.Tau(), mean.ResolveLength());
+            return GroomAmbientDepth::Pack(mean.Tau(), mean.ResolveLength(), mean.FarTau(), mean.FarTauToBody());
         }
 
         // Central difference along a polyline's points, one-sided at the ends.
@@ -714,14 +718,14 @@ namespace OloEngine
                                     groom.GetLodLevels().size());
             return false;
         }
-        TArray<u16> codes;
+        TArray<GroomAmbientDepth::Code> codes;
         if (!GroomAmbientDepth::Bake(groom, settings, codes, outReason, outStats))
         {
             return false;
         }
         // Swapped in, validated, and swapped back out on failure, as
         // AttachLodLevels does and for its reason.
-        TArray<u16> previous = std::move(groom.m_PointAmbientDepth);
+        TArray<GroomAmbientDepth::Code> previous = std::move(groom.m_PointAmbientDepth);
         groom.m_PointAmbientDepth = std::move(codes);
         if (!groom.Validate(outReason))
         {

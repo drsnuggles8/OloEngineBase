@@ -264,30 +264,31 @@ namespace OloEngine::GroomAmbientDepth
                 return plane != nullptr && glm::dot(position - plane->Point, plane->Normal) < -(kSkinUnder * VoxelLength);
             }
 
-            // True when the ray from `origin` along the unit `direction` goes
-            // under the skin before it leaves the patches.
-            [[nodiscard]] bool Stops(const glm::vec3& origin, const glm::vec3& direction) const noexcept
+            // How far along the unit `direction` from `origin` the ray goes
+            // under the skin, or infinity when it leaves the patches first.
+            [[nodiscard]] f32 StopDistance(const glm::vec3& origin, const glm::vec3& direction) const noexcept
             {
                 const f32 step = kSkinStepVoxels * VoxelLength;
                 const glm::vec3 lo = BoundsMin;
                 const glm::vec3 hi = BoundsMin + (glm::vec3(Dimensions) * PatchLength);
                 // The patch grid's diagonal, in steps: the ray has left it by
-                // then (and returns below when it does).
+                // then (and breaks below when it does).
                 const i32 maxSteps =
                     static_cast<i32>(std::ceil(glm::length(glm::vec3(Dimensions)) * (PatchLength / step))) + 2;
                 for (i32 i = 1; i <= maxSteps; ++i)
                 {
-                    const glm::vec3 position = origin + (direction * (step * static_cast<f32>(i)));
+                    const f32 distance = step * static_cast<f32>(i);
+                    const glm::vec3 position = origin + (direction * distance);
                     if (glm::any(glm::lessThan(position, lo)) || glm::any(glm::greaterThan(position, hi)))
                     {
-                        return false;
+                        break;
                     }
                     if (IsUnder(position))
                     {
-                        return true;
+                        return distance;
                     }
                 }
-                return false;
+                return std::numeric_limits<f32>::infinity();
             }
         };
 
@@ -413,20 +414,22 @@ namespace OloEngine::GroomAmbientDepth
         }
     } // namespace
 
-    u8 EncodeTau(f32 tau) noexcept
+    u8 EncodeTau(f32 tau, u32 steps) noexcept
     {
         if (!(tau > 0.0f))
         {
             return 0u; // also a NaN: no occlusion is the loud failure
         }
+        const f64 scale = static_cast<f64>(std::clamp(steps, 1u, 255u));
         const f64 clamped = std::min(static_cast<f64>(tau), static_cast<f64>(kMaxTau));
-        const f64 code = std::round(255.0 * (-std::expm1(-clamped)) / TauCodeScale());
-        return static_cast<u8>(std::clamp(code, 0.0, 255.0));
+        const f64 code = std::round(scale * (-std::expm1(-clamped)) / TauCodeScale());
+        return static_cast<u8>(std::clamp(code, 0.0, scale));
     }
 
-    f32 DecodeTau(u8 code) noexcept
+    f32 DecodeTau(u8 code, u32 steps) noexcept
     {
-        const f64 q = (static_cast<f64>(code) / 255.0) * TauCodeScale();
+        const f64 scale = static_cast<f64>(std::clamp(steps, 1u, 255u));
+        const f64 q = (std::min(static_cast<f64>(code), scale) / scale) * TauCodeScale();
         return static_cast<f32>(-std::log1p(-q));
     }
 
@@ -438,11 +441,16 @@ namespace OloEngine::GroomAmbientDepth
         }
         if (!std::isfinite(length))
         {
-            return 255u;
+            return static_cast<u8>(kResolveCodeMax);
         }
-        const f64 code = 1.0 + std::round(static_cast<f64>(kResolveCodesPerOctave) *
-                                          std::log2(static_cast<f64>(length) / static_cast<f64>(kMinResolveLength)));
-        return static_cast<u8>(std::clamp(code, 1.0, 255.0));
+        // UP to the code: the length a fragment decodes is never under the one
+        // the cook measured. The epsilon keeps a length that IS a code's from
+        // climbing to the next on its own rounding (a float's error in the
+        // logarithm is about 1e-6 of a code; 1e-4 of one is 0.0006% of a length).
+        const f64 code = 1.0 + std::ceil((static_cast<f64>(kResolveCodesPerOctave) *
+                                          std::log2(static_cast<f64>(length) / static_cast<f64>(kMinResolveLength))) -
+                                         1.0e-4);
+        return static_cast<u8>(std::clamp(code, 1.0, static_cast<f64>(kResolveCodeMax)));
     }
 
     f32 DecodeResolveLength(u8 code) noexcept
@@ -451,23 +459,35 @@ namespace OloEngine::GroomAmbientDepth
         {
             return 0.0f;
         }
-        return kMinResolveLength * std::exp2(static_cast<f32>(code - 1u) / kResolveCodesPerOctave);
+        const u32 clamped = std::min(static_cast<u32>(code), kResolveCodeMax);
+        return kMinResolveLength * std::exp2(static_cast<f32>(clamped - 1u) / kResolveCodesPerOctave);
     }
 
-    u16 Pack(f32 tau, f32 resolveLength) noexcept
+    Code Pack(f32 tau, f32 resolveLength, f32 farTau, f32 farTauToBody) noexcept
     {
-        return static_cast<u16>((static_cast<u32>(EncodeResolveLength(resolveLength)) << 8u) |
-                                static_cast<u32>(EncodeTau(tau)));
+        return static_cast<Code>(EncodeTau(tau)) | (static_cast<Code>(EncodeTau(farTau)) << 8u) |
+               (static_cast<Code>(EncodeTau(farTauToBody, kFarToBodyCodeMax)) << 16u) |
+               ((kLaneExponentBias + static_cast<Code>(EncodeResolveLength(resolveLength))) << 23u);
     }
 
-    f32 Tau(u16 packed) noexcept
+    f32 Tau(Code packed) noexcept
     {
         return IsCooked(packed) ? DecodeTau(static_cast<u8>(packed & 0xFFu)) : 0.0f;
     }
 
-    f32 ResolveLength(u16 packed) noexcept
+    f32 ResolveLength(Code packed) noexcept
     {
-        return DecodeResolveLength(static_cast<u8>(packed >> 8u));
+        return IsCooked(packed) ? DecodeResolveLength(static_cast<u8>(ResolveCode(packed))) : 0.0f;
+    }
+
+    f32 FarTau(Code packed) noexcept
+    {
+        return IsCooked(packed) ? DecodeTau(static_cast<u8>((packed >> 8u) & 0xFFu)) : 0.0f;
+    }
+
+    f32 FarTauToBody(Code packed) noexcept
+    {
+        return IsCooked(packed) ? DecodeTau(static_cast<u8>((packed >> 16u) & 0x7Fu), kFarToBodyCodeMax) : 0.0f;
     }
 
     f32 Gate(f32 marchStep, f32 resolveLength) noexcept
@@ -485,15 +505,24 @@ namespace OloEngine::GroomAmbientDepth
         return glm::mix(marchedTau, cooked, std::clamp(gate, 0.0f, 1.0f));
     }
 
-    void VisibilityMean::Add(f64 tau, f64 resolveLength) noexcept
+    void VisibilityMean::Add(f64 tau, f64 resolveLength, f64 farTau, f64 farTauToBody) noexcept
     {
-        AddTransmittance(std::exp(-ReferencePerCrossing() * std::max(tau, 0.0)), resolveLength);
+        AddTransmittance(std::exp(-ReferencePerCrossing() * std::max(tau, 0.0)), resolveLength,
+                         std::exp(-ReferencePerCrossing() * std::max(farTau, 0.0)),
+                         std::exp(-ReferencePerCrossing() * std::max(farTauToBody, 0.0)));
     }
 
-    void VisibilityMean::AddTransmittance(f64 transmittance, f64 resolveLength) noexcept
+    void VisibilityMean::AddTransmittance(f64 transmittance, f64 resolveLength, f64 farTransmittance,
+                                          f64 farToBodyTransmittance) noexcept
     {
         // Also a NaN, which fails the comparison: a sample that sees nothing.
-        const f64 t = transmittance > 0.0 ? std::min(transmittance, 1.0) : 0.0;
+        const auto share = [](f64 value)
+        {
+            return value > 0.0 ? std::min(value, 1.0) : 0.0;
+        };
+        const f64 t = share(transmittance);
+        const f64 farSide = share(farTransmittance);
+        const f64 farToBody = share(farToBodyTransmittance);
         // SumT is the weights' sum and SumTT the weighted transmittances':
         // t and t^2 at the default weight of 1.
         const f64 weight = std::pow(t, Weight);
@@ -501,6 +530,10 @@ namespace OloEngine::GroomAmbientDepth
         SumTT += weight * t;
         SumLengthT += resolveLength * weight;
         SumLength += resolveLength;
+        SumFarT += weight * farSide;
+        SumFar += farSide;
+        SumFarToBodyT += weight * farToBody;
+        SumFarToBody += farToBody;
         ++Count;
     }
 
@@ -534,7 +567,37 @@ namespace OloEngine::GroomAmbientDepth
         return static_cast<f32>(SumLength / static_cast<f64>(Count));
     }
 
-    bool Bake(const GroomAsset& groom, const BakeSettings& settings, TArray<u16>& outCodes, std::string& outReason,
+    namespace
+    {
+        // The tau of a far side's mean transmittance: weighted where any
+        // sample is seen, the plain mean where none is.
+        [[nodiscard]] f32 FarMeanTau(f64 weighted, f64 plain, f64 weights, u32 count) noexcept
+        {
+            if (count == 0u)
+            {
+                return 0.0f;
+            }
+            const f64 mean = weights > 0.0 ? weighted / weights : plain / static_cast<f64>(count);
+            if (!(mean > 0.0))
+            {
+                return kMaxTau;
+            }
+            const f64 tau = -std::log(mean) / ReferencePerCrossing();
+            return static_cast<f32>(std::clamp(tau, 0.0, static_cast<f64>(kMaxTau)));
+        }
+    } // namespace
+
+    f32 VisibilityMean::FarTau() const noexcept
+    {
+        return FarMeanTau(SumFarT, SumFar, SumT, Count);
+    }
+
+    f32 VisibilityMean::FarTauToBody() const noexcept
+    {
+        return FarMeanTau(SumFarToBodyT, SumFarToBody, SumT, Count);
+    }
+
+    bool Bake(const GroomAsset& groom, const BakeSettings& settings, TArray<Code>& outCodes, std::string& outReason,
               BakeStats* outStats)
     {
         outCodes.Reset();
@@ -550,6 +613,14 @@ namespace OloEngine::GroomAmbientDepth
         {
             outReason = std::format("ambient depth direction count {} is outside [{}, {}]", settings.Directions,
                                     kMinDirections, kMaxDirections);
+            return false;
+        }
+        // Each direction's far side is the direction opposite it.
+        if ((settings.Directions % 2u) != 0u)
+        {
+            outReason = std::format("ambient depth direction count {} is odd: a direction's far side is the one "
+                                    "opposite it",
+                                    settings.Directions);
             return false;
         }
         if (!std::isfinite(settings.StepVoxels) || !(settings.StepVoxels > 0.0f) || settings.MaxSegments == 0u)
@@ -656,7 +727,7 @@ namespace OloEngine::GroomAmbientDepth
         FitSkin(groom, shaped, volume, skin, stats);
 
         outCodes.SetNumZeroed(static_cast<i32>(pointCount));
-        u16* const codes = outCodes.GetData();
+        Code* const codes = outCodes.GetData();
         // One slot a curve, written by the curve's own task and summed after.
         struct CurveSums
         {
@@ -664,6 +735,8 @@ namespace OloEngine::GroomAmbientDepth
             f32 Transmittance = 0.0f;
             f32 Length = 0.0f;
             u32 InsideBody = 0;
+            f32 FarTau = 0.0f;
+            f32 FarTauToBody = 0.0f;
         };
         TArray<CurveSums> curveSumStorage;
         curveSumStorage.SetNum(static_cast<i32>(curveCount));
@@ -678,6 +751,8 @@ namespace OloEngine::GroomAmbientDepth
                         const u32 first = groom.GetCurveFirstPoint(curve);
                         const u32 count = groom.GetCurvePointCount(curve);
                         f64 tauSum = 0.0;
+                        f64 farTauSum = 0.0;
+                        f64 farTauToBodySum = 0.0;
                         f64 transmittanceSum = 0.0;
                         f64 lengthSum = 0.0;
                         u32 insideBody = 0;
@@ -719,27 +794,57 @@ namespace OloEngine::GroomAmbientDepth
                             {
                                 Seen seen;
                                 seen.Mean.Weight = static_cast<f64>(settings.DirectionWeight);
+                                // Per direction: what reaches the point from
+                                // the sky that way (nothing where the body
+                                // stops the ray), what the COAT ALONE passes
+                                // along the whole ray, and what it passes as
+                                // far as the skin.
+                                std::array<f64, kMaxDirections> sky{};
+                                std::array<f64, kMaxDirections> coat{};
+                                std::array<f64, kMaxDirections> coatToBody{};
                                 for (u32 d = 0; d < directions; ++d)
                                 {
                                     const f32 angle =
                                         glm::two_pi<f32>() * static_cast<f32>(d) / static_cast<f32>(directions);
                                     const glm::vec3 direction = (u * std::cos(angle)) + (v * std::sin(angle));
+                                    coat[d] = std::exp(-ReferencePerCrossing() *
+                                                       GroomCoatShadow::SampleDensityVolume(volume, position, direction,
+                                                                                            true, stepVoxels));
+                                    const f32 stop = withBody ? skin.StopDistance(position, direction)
+                                                              : std::numeric_limits<f32>::infinity();
                                     // Into the body: no sky that way, and no eye.
-                                    if (withBody && skin.Stops(position, direction))
+                                    const bool stopped = std::isfinite(stop);
+                                    coatToBody[d] =
+                                        stopped ? std::exp(-ReferencePerCrossing() *
+                                                           GroomCoatShadow::SampleDensityVolume(volume, position,
+                                                                                                direction, true,
+                                                                                                stepVoxels, nullptr,
+                                                                                                nullptr, stop))
+                                                : coat[d];
+                                    sky[d] = stopped ? 0.0 : coat[d];
+                                    seen.Stopped += stopped ? 1u : 0u;
+                                    if (!stopped)
                                     {
-                                        seen.Mean.AddTransmittance(0.0);
-                                        ++seen.Stopped;
-                                        continue;
+                                        const DensityGrid::Column column = grid.Along(position, direction);
+                                        const f64 weight = std::pow(sky[d], seen.Mean.Weight);
+                                        seen.OccluderFibre += weight * column.Fibre;
+                                        seen.OccluderMoment += weight * column.Moment;
                                     }
-                                    const f64 transmittance =
-                                        std::exp(-ReferencePerCrossing() *
-                                                 GroomCoatShadow::SampleDensityVolume(volume, position, direction, true,
-                                                                                      stepVoxels));
-                                    seen.Mean.AddTransmittance(transmittance);
-                                    const DensityGrid::Column column = grid.Along(position, direction);
-                                    const f64 weight = std::pow(transmittance, seen.Mean.Weight);
-                                    seen.OccluderFibre += weight * column.Fibre;
-                                    seen.OccluderMoment += weight * column.Moment;
+                                }
+                                // THE FAR SIDE of a view from direction d is
+                                // the direction opposite it, read two ways
+                                // because two marches read it:
+                                //   * the coat alone through the whole volume,
+                                //     as a volume with no body in it is
+                                //     marched: on through the animal to the
+                                //     coat on its other side;
+                                //   * the coat as far as the skin, as a volume
+                                //     that holds the body is marched (the
+                                //     body's own shadow is the body texel's).
+                                for (u32 d = 0; d < directions; ++d)
+                                {
+                                    const u32 opposite = (d + (directions / 2u)) % directions;
+                                    seen.Mean.AddTransmittance(sky[d], 0.0, coat[opposite], coatToBody[opposite]);
                                 }
                                 return seen;
                             };
@@ -774,13 +879,19 @@ namespace OloEngine::GroomAmbientDepth
                                 occluderFibre > 0.0
                                     ? std::max(static_cast<f32>(2.0 * occluderMoment / occluderFibre), grid.VoxelLength)
                                     : grid.VoxelLength;
-                            codes[first + p] = Pack(tau, resolveLength);
+                            const f32 farTau = mean.FarTau();
+                            const f32 farTauToBody = mean.FarTauToBody();
+                            codes[first + p] = Pack(tau, resolveLength, farTau, farTauToBody);
                             tauSum += static_cast<f64>(tau);
+                            farTauSum += static_cast<f64>(farTau);
+                            farTauToBodySum += static_cast<f64>(farTauToBody);
                             transmittanceSum += std::exp(-ReferencePerCrossing() * static_cast<f64>(tau));
                             lengthSum += static_cast<f64>(resolveLength);
                         }
                         curveSums[curve] = CurveSums{ static_cast<f32>(tauSum), static_cast<f32>(transmittanceSum),
-                                                      static_cast<f32>(lengthSum), insideBody };
+                                                      static_cast<f32>(lengthSum), insideBody,
+                                                      static_cast<f32>(farTauSum),
+                                                      static_cast<f32>(farTauToBodySum) };
                     });
 
         // Summed in curve order, after the tasks: the stats are then the same
@@ -791,11 +902,15 @@ namespace OloEngine::GroomAmbientDepth
             stats.MeanTransmittance += static_cast<f64>(curveSums[curve].Transmittance);
             stats.MeanResolveLength += static_cast<f64>(curveSums[curve].Length);
             stats.PointsInsideBody += curveSums[curve].InsideBody;
+            stats.MeanFarTau += static_cast<f64>(curveSums[curve].FarTau);
+            stats.MeanFarTauToBody += static_cast<f64>(curveSums[curve].FarTauToBody);
         }
         stats.Points = pointCount;
         stats.MeanTau /= static_cast<f64>(pointCount);
         stats.MeanTransmittance /= static_cast<f64>(pointCount);
         stats.MeanResolveLength /= static_cast<f64>(pointCount);
+        stats.MeanFarTau /= static_cast<f64>(pointCount);
+        stats.MeanFarTauToBody /= static_cast<f64>(pointCount);
 
         if (outStats != nullptr)
         {
@@ -804,7 +919,7 @@ namespace OloEngine::GroomAmbientDepth
         return true;
     }
 
-    Sample SampleCurve(std::span<const u16> curveCodes, f32 t) noexcept
+    Sample SampleCurve(std::span<const Code> curveCodes, f32 t) noexcept
     {
         Sample out;
         if (curveCodes.empty())
@@ -818,10 +933,12 @@ namespace OloEngine::GroomAmbientDepth
         const f32 fraction = position - static_cast<f32>(lower);
         out.Tau = glm::mix(Tau(curveCodes[lower]), Tau(curveCodes[upper]), fraction);
         out.ResolveLength = glm::mix(ResolveLength(curveCodes[lower]), ResolveLength(curveCodes[upper]), fraction);
+        out.FarTau = glm::mix(FarTau(curveCodes[lower]), FarTau(curveCodes[upper]), fraction);
+        out.FarTauToBody = glm::mix(FarTauToBody(curveCodes[lower]), FarTauToBody(curveCodes[upper]), fraction);
         return out;
     }
 
-    bool ValidateCodes(std::span<const u16> codes, u64 pointCount, std::string& outReason)
+    bool ValidateCodes(std::span<const Code> codes, u64 pointCount, std::string& outReason)
     {
         if (static_cast<u64>(codes.size()) != pointCount)
         {
@@ -832,7 +949,9 @@ namespace OloEngine::GroomAmbientDepth
         {
             if (!IsCooked(codes[p]))
             {
-                outReason = std::format("ambient depth of point {} is not cooked in an array that claims to be", p);
+                outReason = codes[p] == 0u
+                                ? std::format("ambient depth of point {} is not cooked in an array that claims to be", p)
+                                : std::format("ambient depth of point {} is {:#010x}, which is not a code", p, codes[p]);
                 return false;
             }
         }

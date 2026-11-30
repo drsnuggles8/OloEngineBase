@@ -281,7 +281,7 @@ namespace OloEngine
         /// strand pass shadows the sky by where the coat volume's march step no
         /// longer resolves the coat. Empty means "not cooked" and the pass keeps
         /// its march; an array that is present is cooked at every point.
-        TArray<u16> PointAmbientDepth;
+        TArray<u32> PointAmbientDepth;
 
         /// Which tier this level serves.
         GroomRepresentation Representation = GroomRepresentation::Card;
@@ -418,7 +418,7 @@ namespace OloEngine
         // parallel to GetPoints(), SERIALIZED (section 11), or EMPTY for a groom
         // that never went through GroomLodBuilder::BakeAmbientDepth: the strand
         // pass then keeps its volume march at every coat-shadow LOD.
-        [[nodiscard]] const TArray<u16>& GetPointAmbientDepth() const noexcept
+        [[nodiscard]] const TArray<u32>& GetPointAmbientDepth() const noexcept
         {
             return m_PointAmbientDepth;
         }
@@ -582,7 +582,7 @@ namespace OloEngine
         std::vector<f32> m_PointWidths;  // PointCount — diameters
         // PointCount, or empty: cooked by GroomLodBuilder::BakeAmbientDepth
         // (#1815), reordered with the points by GroomCooker::Canonicalize.
-        TArray<u16> m_PointAmbientDepth;
+        TArray<u32> m_PointAmbientDepth;
         std::vector<glm::vec2> m_RootUVs; // CurveCount
         std::vector<u16> m_CurveGroupIds; // CurveCount
         std::vector<u8> m_CurveFlags;     // CurveCount — GroomCurveFlag bits

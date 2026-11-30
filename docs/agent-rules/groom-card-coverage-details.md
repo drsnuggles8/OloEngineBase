@@ -157,8 +157,9 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     returns there is where its midpoints fell, and a strand bake (16^3) and a card bake (8^3) put them
     in different places. Rule 10 cannot help: its half-lock integral reads the same diluted voxel.
 
-    `GroomAmbientDepth` cooks two numbers per point of the base groom and of each card level, in one
-    `u16` (`Pack`; `.ologroom` v6, section 11 and an array after each level's coverage growth):
+    `GroomAmbientDepth` cooks four numbers per point of the base groom and of each card level, in one
+    four-byte code (`Pack`; `.ologroom` v6, section 11 and an array after each level's coverage
+    growth):
 
     - **tau**: the fibre crossings between the point and the open sky, from a march of a converged
       volume of the groom (128^3, half-voxel steps: the guide's rule 8) along eight directions around
@@ -171,6 +172,16 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     - **resolve length**: twice the mean distance of the fibre that occludes the point, over the same
       directions at the same weights: the march step whose first midpoint sample lands past that
       fibre. Never under one voxel of the cook's grid.
+    - **two far taus** (#1898): the coat BEHIND the fibre, which lights TT and half the residual
+      under dual scattering. The far side of a view is the direction opposite it, so each is the
+      coat's crossings along every direction's opposite, at the same weights, and costs no march the
+      near side had not made. Two, because the march they stand for is two marches. A coat volume
+      with no body in it (the default pose bake) is marched on through the animal to the coat on
+      its other side: that far tau is the coat alone through the whole volume. One that holds the
+      body (a rest bake over a bound surface: the benchmark scenes' coats, the fox fixture) stops
+      at the body: that far tau is the coat as far as the rebuilt skin, and the body texel still
+      answers for the body. Either one in the other's place lights a coat through its own animal
+      or darkens it by a body already counted.
 
     **The body is rebuilt from the roots.** A groom carries no body, and around a fibre lying on the
     skin half the directions point into it. With nothing there they read as open sky: on the first
@@ -198,8 +209,14 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     lock's do not run.
 
     **The code rides in `GroomStrandVertex::Coords.y`**, which was a copy of `Side` that no shader
-    read: the vertex is sixteen floats on the Vulkan pull path and has no spare lane. The vertex stage
-    unpacks it and only the decoded pair interpolates. Zero means "not cooked" and closes the gate, so
+    read: the vertex is sixteen floats on the Vulkan pull path and has no spare lane. It crosses as
+    the float's own bit pattern, and that is why the resolve length has seven bits and sits in the
+    exponent (`64 + code`, 65..191): a vertex pipeline may flush a denormal to zero and owes nobody a
+    NaN's payload, so every cooked code has to be a normal number, which leaves 31 of the 32 bits
+    (`TheCodeIsFourFieldsAndAlwaysANormalFloat`; the tint lane met the same thing). The length is
+    rounded UP to its code, twelve an octave from 1 mm, so a decoded length is never under the
+    cooked one and the gate never opens early. The vertex stage unpacks the bits and only the
+    decoded four interpolate. Zero means "not cooked" and closes the gate, so
     a groom built in memory without `GroomLodBuilder::BakeAmbientDepth` shades as before. The bake
     goes BEFORE `BuildCardLevel`: `GroomAsset::Validate` holds the base and its levels to one answer,
     so a level built first cannot be attached to a baked base, and `BakeAmbientDepth` refuses a groom
@@ -215,8 +232,11 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     varies about its own value); the pose and the simulation are not known. The shader scales tau by
     the groom's width scale.
 
-    **It is the viewer side's.** Under dual scattering the far half (the march behind the fibre, TT
-    and half the residual; rule 10's table) still reads the shipped volume from the drawn tube.
+    **The far half takes its own cooked depth under the same gate** (#1898). Left on the march it
+    kept a share of the mismatch the near side lost: with only the near side cooked, the short coat's
+    cards read 1.106-1.110 of its strands at the hand-over under dual scattering on the three paths
+    (1.147 with the march on both sides; 1.056 under single scattering), its far stop 1.08, and the
+    long coat 1.005 / 1.055.
 
     **Measured** (`GroomAnimalsAcceptanceEvidenceTest.TheCookedDepthHoldsTheSkyAtTheShippedShadowLod`:
     sun off, uniform sky, the shipped coat-shadow settings, GL Forward; directions Side, FrontQuarter,
@@ -252,9 +272,10 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     1.10-1.13 under that light with either shader: its cards cover 18-19% more pixels than its strands
     (rule 8a), which the sun's darker cards offset and ambient light does not (#1896).
 
-    Cost: two bytes a point, 1.1 MB and 1.9 MB on the acceptance horses (546 k and 949 k points) and
-    5-12% on a cooked file; the cook takes 0.5-1.6 s on those and bins the dogs' 7.7-9.1 M points from
-    every second strand. On the GPU the `GroomPass` reads +2.4% with the term
+    Cost: four bytes a point, 2.2 MB and 3.8 MB on the acceptance horses (546 k and 949 k points) and
+    36 MB on the largest committed coat (9.1 M points); the cook takes 0.5-1.6 s on the horses and
+    bins the dogs' 7.7-9.1 M points from every second strand. On the GPU, with the near side alone
+    cooked, the `GroomPass` read +2.4% with the term
     (`ReportsTheGroomPassCostAtTheShippedShadowLod`: GL Forward, 1280x720, both horses at four stops,
     ladder and all-strands arms, the sum of per-cell medians over seven runs against six with
     master's strand shader on the same binary, alternating). Two halves of one arm differ by 1.3-1.8%,
