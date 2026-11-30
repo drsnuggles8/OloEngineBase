@@ -41,6 +41,21 @@ namespace OloEngine
                 RenderPipelineBuilderInternal::MakeCandidateBaseNames(ResourceNames::PostProcessColor, ResourceNames::PostProcessColorTexture),
             });
 
+        // Draw declarations ahead of the enable check (pso-pass-declarations.md
+        // rule 11, #1901). The cloudscape turns on from the scene's own state
+        // in the frame it first draws, and its three targets (the raymarch and
+        // resolve scratch, the composite output) are declared by RenderPipeline
+        // only while it runs. All three are one RGBA16F attachment,
+        // single-sampled, so each draw is named from that format list.
+        {
+            FramebufferSpecification cloudTargets;
+            cloudTargets.Attachments = { FramebufferTextureFormat::RGBA16F };
+            const DrawTargetSignature targets = DrawTargetSignature::FromSpecification(cloudTargets).WithDrawBuffers({ 0u });
+            builder.DeclareDraw(targets, m_RaymarchShader);
+            builder.DeclareDraw(targets, m_ResolveShader);
+            builder.DeclareDraw(targets, m_CompositeShader);
+        }
+
         if (!m_Enabled)
             return;
 

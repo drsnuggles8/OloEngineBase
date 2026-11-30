@@ -240,6 +240,8 @@ namespace OloEngine
 
     namespace
     {
+        constexpr const char* kGenerateShaderPath = "assets/shaders/compute/VolumetricShadow_Generate.comp";
+
         using VolumetricShadowMath::Bounds;
         using VolumetricShadowMath::BuildLightFrame;
         using VolumetricShadowMath::CascadeFit;
@@ -485,7 +487,7 @@ namespace OloEngine
             }
             if (!s_Data.m_GenerateShader)
             {
-                s_Data.m_GenerateShader = ComputeShader::Create("assets/shaders/compute/VolumetricShadow_Generate.comp");
+                s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
             }
 
             const bool volumeValid = s_Data.m_Volume && s_Data.m_Volume->GetRHIHandle().IsValid();
@@ -548,6 +550,12 @@ namespace OloEngine
                                                  s_Data.m_Volume->GetRHIHandle(),
                                                  RHI::HeapSlotLifetime::Persistent);
         HeapBinding::FlushOffsets();
+    }
+
+    void VolumetricShadowMap::PreloadShader()
+    {
+        if (!s_Data.m_GenerateShader)
+            s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
     }
 
     void VolumetricShadowMap::Shutdown()

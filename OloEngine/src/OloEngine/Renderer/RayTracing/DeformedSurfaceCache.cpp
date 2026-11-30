@@ -114,7 +114,15 @@ namespace OloEngine::RayTracing
             return;
         }
         m_Enabled = enabled;
-        if (!m_Enabled)
+        if (m_Enabled)
+        {
+            // Armed at renderer init: load the deform kernel now, so its
+            // pipeline compiles while a scene loads rather than on the draw
+            // thread in the first frame an animated surface is traced (#1901).
+            // A failure latches and is logged here instead of there.
+            (void)EnsureShader();
+        }
+        else
         {
             // Releasing rather than parking. The feature going away means the
             // RT device went away, and holding device buffers against a device

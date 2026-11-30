@@ -39,6 +39,24 @@ namespace OloEngine
                 RenderPipelineBuilderInternal::MakeCandidateBaseNames(ResourceNames::PostProcessColor, ResourceNames::PostProcessColorTexture),
             });
 
+        // Draw declarations (#1669): PostProcess_TAA into the TAA colour
+        // target (draw buffers 0u, kHistoryAttachment). Ahead of the enable
+        // check (pso-pass-declarations.md rule 11, #1901): whether TAA runs is
+        // decided per frame from the camera's jitter, so a declaration made
+        // only while it runs requested the pipeline in the scene's first frame,
+        // after the packaged runtime's scene pipeline gate had opened.
+        // The target is the graph's TAAColor, which RenderPipeline declares
+        // only while TAA runs: two RGBA16F attachments, single-sampled (the
+        // taaDesc there). Named from that format list rather than from the
+        // resource, so the declaration exists before the first frame TAA runs
+        // (a scene can ask for it only once a stochastic groom appears).
+        {
+            FramebufferSpecification taaTargets;
+            taaTargets.Attachments = { FramebufferTextureFormat::RGBA16F, FramebufferTextureFormat::RGBA16F };
+            builder.DeclareDraw(DrawTargetSignature::FromSpecification(taaTargets).WithDrawBuffers({ 0u, kHistoryAttachment }),
+                                m_TAAShader);
+        }
+
         if (!m_Enabled)
             return;
 
@@ -81,9 +99,6 @@ namespace OloEngine
                 return;
 
             SetPrimaryOutputFramebufferHandle(outputHandle);
-            // Draw declarations (#1669): PostProcess_TAA into the TAA colour target (draw buffers 0u, kHistoryAttachment).
-            if (const auto targets = builder.DrawTargetsOf(outputHandle))
-                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, kHistoryAttachment }), m_TAAShader);
             SetPrimaryOutputTextureHandle(
                 builder.CreateFramebufferAttachmentView(std::string(ResourceNames::TAAColorTexture) + "@" +
                                                             std::string(taaVersionTag),

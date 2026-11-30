@@ -330,6 +330,24 @@ namespace OloEngine
         // This blocks here until ALL shaders are Ready, keeping the window responsive.
         ShaderWarmup::RunWarmupScreen(m_ShaderLibrary, window);
 
+        // The compute kernels systems create on first use (the cloud noise
+        // bake, the cloud and volumetric shadow generators, the GPU terrain
+        // LOD kernels) are created now (#1901): a kernel created in the frame
+        // that dispatches it compiles its pipeline on the draw thread, after
+        // the packaged runtime's scene pipeline gate has opened. Created here,
+        // the precache workers compile them while a scene loads and the gate
+        // waits for them. The ray-traced deform kernel loads where ray tracing
+        // is armed (DeformedSurfaceCache::SetEnabled).
+        {
+            const auto preloadStart = std::chrono::steady_clock::now();
+            CloudNoise::PreloadShader();
+            CloudShadowMap::PreloadShader();
+            VolumetricShadowMap::PreloadShader();
+            TerrainGPUQuadtree::PreloadShaders();
+            OLO_CORE_INFO("Renderer3D: created 7 first-use compute kernels at init in {:.1f} ms (#1901)",
+                          std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - preloadStart).count());
+        }
+
         s_Data.LightCubeShader = m_ShaderLibrary.Get("LightCube");
         s_Data.QuadShader = m_ShaderLibrary.Get("Renderer3D_Quad");
         s_Data.PBRShader = m_ShaderLibrary.Get("PBR_MultiLight");
@@ -860,6 +878,7 @@ namespace OloEngine
         // is a process-wide static, so its Ref would otherwise run
         // glDeleteVertexArrays at process exit against a dead context.
         TerrainGPUQuadtree::ReleaseSharedPatchMesh();
+        TerrainGPUQuadtree::ReleaseSharedShaders();
 
         // Release the virtualized-geometry GPU pools (#629) while GL is alive.
         VirtualMeshRegistry::Get().Shutdown();

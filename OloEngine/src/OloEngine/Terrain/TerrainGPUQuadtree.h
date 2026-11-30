@@ -157,6 +157,12 @@ namespace OloEngine
         // process exit would delete a VAO against a dead context. Called from
         // Renderer3D::Shutdown alongside the other GPU pools.
         static void ReleaseSharedPatchMesh();
+        // The four LOD compute kernels, one set shared by every quadtree.
+        // Created at renderer init (#1901) so their pipelines compile while a
+        // scene loads instead of on the draw thread in the first frame a
+        // GPU-driven terrain draws; released with the patch mesh.
+        static void PreloadShaders();
+        static void ReleaseSharedShaders();
 
         // The DrawElementsIndirectCommand the terrain draw sources its
         // instance count from, and the visible-node list the vertex stage

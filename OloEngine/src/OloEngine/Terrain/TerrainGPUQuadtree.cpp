@@ -90,6 +90,16 @@ namespace OloEngine
         Ref<VertexArray> s_PatchMesh;
         u32 s_PatchIndexCount = 0;
 
+        // The LOD kernels every quadtree binds (see PreloadShaders).
+        struct SharedKernels
+        {
+            Ref<ComputeShader> Select;
+            Ref<ComputeShader> Args;
+            Ref<ComputeShader> LODMap;
+            Ref<ComputeShader> Seam;
+        };
+        SharedKernels s_Kernels;
+
         void BuildSharedPatchMesh()
         {
             constexpr u32 K = TerrainGPUQuadtree::kPatchGridResolution;
@@ -221,6 +231,23 @@ namespace OloEngine
         return m_NodeBoundsBuffer ? m_NodeBoundsBuffer->GetRHIHandle() : RHI::ResourceHandle{};
     }
 
+    void TerrainGPUQuadtree::PreloadShaders()
+    {
+        if (!s_Kernels.Select)
+            s_Kernels.Select = ComputeShader::Create("assets/shaders/compute/TerrainNodeSelect.comp");
+        if (!s_Kernels.Args)
+            s_Kernels.Args = ComputeShader::Create("assets/shaders/compute/TerrainCullArgs.comp");
+        if (!s_Kernels.LODMap)
+            s_Kernels.LODMap = ComputeShader::Create("assets/shaders/compute/TerrainLODMap.comp");
+        if (!s_Kernels.Seam)
+            s_Kernels.Seam = ComputeShader::Create("assets/shaders/compute/TerrainSeamMap.comp");
+    }
+
+    void TerrainGPUQuadtree::ReleaseSharedShaders()
+    {
+        s_Kernels = {};
+    }
+
     void TerrainGPUQuadtree::EnsureShaders()
     {
         if (m_ShadersLoaded || m_ShaderLoadFailed)
@@ -228,10 +255,13 @@ namespace OloEngine
             return;
         }
 
-        m_SelectShader = ComputeShader::Create("assets/shaders/compute/TerrainNodeSelect.comp");
-        m_ArgsShader = ComputeShader::Create("assets/shaders/compute/TerrainCullArgs.comp");
-        m_LODMapShader = ComputeShader::Create("assets/shaders/compute/TerrainLODMap.comp");
-        m_SeamShader = ComputeShader::Create("assets/shaders/compute/TerrainSeamMap.comp");
+        // Normally created at renderer init; a quadtree built without one (a
+        // test, a tool) creates them here.
+        PreloadShaders();
+        m_SelectShader = s_Kernels.Select;
+        m_ArgsShader = s_Kernels.Args;
+        m_LODMapShader = s_Kernels.LODMap;
+        m_SeamShader = s_Kernels.Seam;
 
         const bool ok = m_SelectShader && m_SelectShader->IsValid() &&
                         m_ArgsShader && m_ArgsShader->IsValid() &&

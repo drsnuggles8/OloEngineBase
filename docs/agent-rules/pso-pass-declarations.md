@@ -117,7 +117,11 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
     pending). Manifest-only requests do not hold it. A new
     kind of renderer-owned content gets a `Select*Route` and a line in `NoteScenePipelineContent`.
     The editor never waits; `OLO_SCENE_PIPELINE_GATE=1|0` and `OLO_SCENE_PIPELINE_GATE_TIMEOUT_S`
-    override. Inert on OpenGL (#1886).
+    override. Inert on OpenGL (#1886). The gate sees only what exists when the scene opens, so a
+    system that creates a compute kernel on first use preloads it in `Renderer3D::Init` (#1901:
+    the cloud, volumetric-shadow and terrain LOD kernels; the deform kernel where ray tracing is
+    armed), and a pass whose work depends on the running scene declares ahead of that check
+    (rule 11: TAA, particles).
 
 ## Where it lives
 

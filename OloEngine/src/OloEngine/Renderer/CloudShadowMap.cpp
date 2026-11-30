@@ -18,6 +18,8 @@ namespace OloEngine
 
     namespace
     {
+        constexpr const char* kGenerateShaderPath = "assets/shaders/compute/CloudShadow_Generate.comp";
+
         // Must match local_size_x/y in CloudShadow_Generate.comp
         constexpr u32 kLocalSize = 8;
 
@@ -53,7 +55,7 @@ namespace OloEngine
             }
             if (!s_Data.m_GenerateShader)
             {
-                s_Data.m_GenerateShader = ComputeShader::Create("assets/shaders/compute/CloudShadow_Generate.comp");
+                s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
             }
 
             const bool textureValid = s_Data.m_Texture.IsValid();
@@ -118,6 +120,12 @@ namespace OloEngine
         s_Data.m_Center = center;
         s_Data.m_WorldSize = worldSize;
         s_Data.m_Ready = true;
+    }
+
+    void CloudShadowMap::PreloadShader()
+    {
+        if (!s_Data.m_GenerateShader)
+            s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
     }
 
     void CloudShadowMap::Shutdown()

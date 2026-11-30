@@ -54,6 +54,12 @@ namespace OloEngine
         static void Update(const CloudscapeRenderState& state, const glm::vec3& cameraPosAbsolute);
 
         /// Release the texture/shader (and clear the failure latch). Safe to call twice.
+        // Create the generator compute shader now, at renderer init, so its
+        // pipeline compiles on the precache workers while a scene loads, not
+        // on the draw thread in the first frame that needs it (#1901). The
+        // first use finds it here. A failure is logged and left to that first
+        // use, which reports it as before.
+        static void PreloadShader();
         static void Shutdown();
 
         /// @return true after the first successful Update() dispatch.
