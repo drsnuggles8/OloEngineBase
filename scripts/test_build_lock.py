@@ -1,4 +1,5 @@
 """Exercise the real Windows build gate with OS handles in isolated Git repos."""
+import json
 import os
 from pathlib import Path
 import shutil
@@ -6,6 +7,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import unittest.mock
 
 WRAPPER = Path(__file__).resolve().parents[1] / '.claude/skills/run-oloengine/build-lock.ps1'
 
@@ -147,6 +149,142 @@ try {
                         process.wait()
                 for log in logs.values():
                     log.close()
+
+
+@unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows PowerShell gate')
+class BuildLockGpuTimingGate(unittest.TestCase):
+    """#1890: a timing GPU claim in the fleet ledger holds another worktree's build off; the
+    holder's own build, a correctness claim and a stale claim do not."""
+
+    def run_gate(self, claim, expect_wait, release_after=None):
+        with tempfile.TemporaryDirectory(prefix='olo-build-gate-') as temporary:
+            root = Path(temporary)
+            subprocess.run(['git', 'init', '-q', str(root)], check=True)
+            locks = root / 'locks'
+            ledger = locks / 'olo-fleet' / 'ledger.json'
+            ledger.parent.mkdir(parents=True)
+            slug = claim.pop('slug', 'foliage')
+            claim = {'slug': root.name if slug == '<me>' else slug, 'kind': 'timing', 'minutes': 60,
+                     'since': time.strftime('%Y-%m-%dT%H:%M:%S%z'), **claim}
+            claim['since'] = claim['since'][:-2] + ':' + claim['since'][-2:]  # +0100 -> +01:00, as fleet.py writes
+            ledger.write_text(json.dumps({'holds': {}, 'launches': {}, 'gpu': {'holder': claim, 'queue': []}}))
+            with (root / 'build.log').open('w') as log:
+                build = subprocess.Popen(['pwsh', '-NoProfile', '-File', str(WRAPPER), '-LockDir', str(locks),
+                                          '-MaxConcurrent', '1', '-Jobs', '-1', '-PollSeconds', '1', '-NoParentWatch',
+                                          '-Command', 'Set-Content started yes'], cwd=root, stdout=log, stderr=subprocess.STDOUT)
+                try:
+                    text = lambda: (root / 'build.log').read_text(errors='replace')  # noqa: E731
+                    if expect_wait:
+                        wait_for(lambda: 'timing GPU claim by' in text())
+                        time.sleep(3)  # three polls under the claim
+                        self.assertFalse((root / 'started').exists(), 'built while another worktree held a timing claim')
+                        self.assertFalse(any((locks / 'olo-build-queue').glob('*.json')),
+                                         'a gated waiter must step out of the queue so the holder can build')
+                        ledger.write_text(json.dumps({'holds': {}, 'launches': {}}))  # `fleet.py gpu release`
+                        wait_for(lambda: (root / 'started').exists())
+                        self.assertIn('rejoining the build queue', text())
+                    else:
+                        wait_for(lambda: (root / 'started').exists())
+                    self.assertEqual(build.wait(timeout=15), 0)
+                    return text()
+                finally:
+                    if build.poll() is None:
+                        build.kill()
+                        build.wait()
+
+    def test_another_worktrees_timing_claim_holds_the_build_until_released(self):
+        log = self.run_gate({'slug': 'foliage'}, expect_wait=True)
+        self.assertIn('held off', log.replace('holds the box', 'held off'))
+
+    def test_the_holders_own_build_runs(self):
+        log = self.run_gate({'slug': '<me>'}, expect_wait=False)
+        self.assertNotIn('timing GPU claim by', log)
+
+    def test_a_correctness_claim_does_not_gate(self):
+        self.run_gate({'slug': 'pso', 'kind': 'correctness'}, expect_wait=False)
+
+    def test_a_timing_claim_whose_pid_exited_does_not_gate(self):
+        log = self.run_gate({'slug': 'foliage', 'pid': 999_999_9, 'pid_start': '1'}, expect_wait=False)
+        self.assertIn('which has exited; not waiting for it', log)
+
+    def test_a_timing_claim_whose_pid_runs_still_gates(self):
+        me = subprocess.run(['pwsh', '-NoProfile', '-Command', f'(Get-Process -Id {os.getpid()}).StartTime.ToFileTimeUtc()'],
+                            capture_output=True, text=True, check=True).stdout.strip()
+        self.run_gate({'slug': 'foliage', 'pid': os.getpid(), 'pid_start': me}, expect_wait=True)
+
+    def test_a_stale_timing_claim_is_named_and_skipped(self):
+        stale = time.strftime('%Y-%m-%dT%H:%M:%S%z', time.localtime(time.time() - 3 * 3600))
+        log = self.run_gate({'slug': 'foliage', 'since': stale}, expect_wait=False)
+        self.assertIn('treating it as stale and building', log)
+
+
+LINK_WRAPPER = Path(__file__).resolve().parents[1] / '.claude/skills/run-oloengine/link-semaphore.ps1'
+LINK_PY = Path(__file__).resolve().parent / 'link-semaphore.py'
+
+
+def load_link_py():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('link_semaphore', LINK_PY)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class BigLinkDetection(unittest.TestCase):
+    """The POSIX wrapper's output parsing (the .ps1 is exercised by the process test below)."""
+
+    def test_outputs(self):
+        link = load_link_py()
+        self.assertTrue(link.is_big_link(['ld.lld', '-o', 'bin/OloEngine-Tests', 'a.o']))
+        self.assertTrue(link.is_big_link(['lld-link.exe', '/nologo', '/out:bin\\Debug\\OloEditor.exe']))
+        self.assertTrue(link.is_big_link(['c++', '-obin/OloServer']))
+        self.assertTrue(link.is_big_link(['lld-link', '-out:OloEditor.exe']), 'not read as `-o ut:OloEditor.exe`')
+        self.assertFalse(link.is_big_link(['c++', '-o', 'bin/OloEngine-LuaScriptCore.so']))
+        self.assertFalse(link.is_big_link(['c++', 'a.o']))
+        with unittest.mock.patch.dict(os.environ, {'OLO_LINK_BIG_TARGETS': ''}):
+            self.assertFalse(link.is_big_link(['ld.lld', '-o', 'bin/OloEngine-Tests']))
+
+
+@unittest.skipUnless(os.name == 'nt' and shutil.which('pwsh'), 'Windows link semaphore')
+class BigLinkSerialisation(unittest.TestCase):
+    """#1890: one `ninja OloEditor OloEngine-Tests` linked both at once (16.5 + 11.8 GiB) and the
+    memory reaper killed other worktrees' builds. Two big links never overlap; two small ones still do."""
+
+    def intervals(self, outputs):
+        with tempfile.TemporaryDirectory(prefix='olo-link-gate-') as temporary:
+            root = Path(temporary)
+            fake = root / 'fake-link.ps1'
+            fake.write_text("param($Tag)\n$s=(Get-Date).Ticks\nStart-Sleep -Milliseconds 2500\n"
+                            "\"$s $((Get-Date).Ticks)\" | Set-Content \"$Tag.span\"\n")
+            env = {**os.environ, 'OLO_LINK_SEMAPHORE_NAMESPACE': f'OloEngine.Link.test.{os.getpid()}.{time.time_ns()}',
+                   'OLO_LINK_SEMAPHORE_SLOTS': '2'}
+            procs = []
+            for i, out in enumerate(outputs):
+                procs.append(subprocess.Popen(['pwsh', '-NoProfile', '-File', str(LINK_WRAPPER), 'pwsh', '-NoProfile',
+                                               '-File', str(fake), f'link{i}', f'/out:bin\\Debug\\{out}'],
+                                              cwd=root, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True))
+                time.sleep(0.3)
+            logs = [p.communicate(timeout=60)[0] for p in procs]
+            self.assertEqual([p.returncode for p in procs], [0] * len(procs), logs)
+            spans = [tuple(int(x) for x in (root / f'link{i}.span').read_text().split()) for i in range(len(outputs))]
+            return spans, logs
+
+    @staticmethod
+    def overlap(a, b):
+        return a[0] < b[1] and b[0] < a[1]
+
+    def test_two_big_links_run_one_after_the_other(self):
+        (a, b), logs = self.intervals(['OloEditor.exe', 'OloEngine-Tests.exe'])
+        self.assertFalse(self.overlap(a, b), 'two engine-sized links overlapped')
+        self.assertIn('another big link is running', logs[1])
+
+    def test_two_small_links_still_overlap(self):
+        (a, b), _ = self.intervals(['OloEngine-LuaScriptCore.dll', 'GenerateBindings.exe'])
+        self.assertTrue(self.overlap(a, b), 'the big-link rule must not serialise ordinary links')
+
+    def test_a_small_link_runs_beside_a_big_one(self):
+        (a, b), _ = self.intervals(['OloEditor.exe', 'OloHeaderTool.exe'])
+        self.assertTrue(self.overlap(a, b))
 
 
 if __name__ == '__main__':

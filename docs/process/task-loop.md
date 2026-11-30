@@ -213,19 +213,34 @@ frame looks right. One live-verifier at a time: the editor and the GPU are share
 **Claim the box with `fleet.py gpu claim`; don't message the orchestrator for a slot.** The claim
 is ledger state every worktree, the orchestrator and the `olo-fleet` status line read:
 
-    python .claude/scripts/fleet.py gpu claim <slug> --kind timing|correctness --minutes N
-    python .claude/scripts/fleet.py gpu release <slug>     # the moment the run ends
+    python .claude/scripts/fleet.py gpu claim <slug> --kind timing|correctness --minutes MAX [--estimate N]
+    python .claude/scripts/fleet.py gpu release <slug>     # the moment the run ends (exit 1: you had no claim)
     python .claude/scripts/fleet.py gpu status             # who holds it, the queue, your start
 
 - **Timing and benchmark runs go only between 23:00 and 08:00 local time, start to finish.** A
   `--kind timing` claim that starts in the daytime, or whose `--minutes` would run past 08:00, is
   refused (exit 4) with the next allowed start. A daytime timing A/B is contended by the owner's
-  own use, and its numbers get thrown away.
+  own use, and its numbers get thrown away. Only an owner-opened window
+  (`gpu window --open-until HH:MM`, one night) starts it earlier; book a timing run as timing even
+  then, because the build lock holds other worktrees' builds off only for a timing claim.
 - **Correctness runs may claim at any time.** Exit 0 means the box is yours. Exit 3 means you're
-  queued: run `gpu status` later. You become the holder when the claim ahead of you releases.
-- **One holder at a time.** Release as soon as you finish. To run longer, claim again: the new
-  `--minutes` count from now. A claim held past its minutes becomes a `gpu-overdue` row for the
-  orchestrator.
+  queued: run `gpu status` later. You become the holder when the claim ahead of you releases. At
+  night a timing claim goes ahead of queued correctness claims.
+- **Give the max and the estimate.** `--minutes` (alias `--max`) is the most the run may take:
+  `gpu-overdue` and the 08:00 rule use it. `--estimate` is what you expect, and the queue's start
+  times use it. `--pid <test process>` ends the claim by itself when that process exits.
+  `--not-before HH:MM` queues now and becomes eligible then, so nobody has to stay awake for 23:00.
+  `--shareable` lets two plain correctness sweeps (image comparisons, no timings) share the box;
+  never for a flake hunt or anything timed.
+- **A promotion reaches you without polling.** When a release makes you the holder, the olo-fleet
+  status line reads `GPU: YOURS` and a toast says so. Your next `gpu` command from your worktree
+  acknowledges it (or `gpu ack <slug>`); a promotion unacknowledged for 10 min becomes a
+  `gpu-unacked` row for the orchestrator.
+- **One holder at a time** (two only when both claims are `--shareable`). Release as soon as you
+  finish. To run longer, claim again: the new `--minutes` count from now. A claim held past its
+  minutes becomes a `gpu-overdue` row for the orchestrator.
+- **While you hold a timing claim, other worktrees' builds wait** (`build-lock.ps1` reads the
+  ledger); your own builds still run. Release promptly: every queued build waits on you.
 - **A short correctness run may skip the claim** when it takes under ~15 min and no
   `OloEngine-Tests`, `OloEditor` or `OloRuntime` process runs. A full sweep or anything longer
   claims.
