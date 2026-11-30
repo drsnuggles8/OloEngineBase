@@ -41,6 +41,31 @@ namespace OloEngine
         static_assert(SelectFoliageRenderStream(RenderingPath::ForwardPlus, true) == FoliageStream::Foliage);
     } // namespace
 
+    Renderer3D::ContentRoute Renderer3D::SelectFoliageRoute(bool& impostor)
+    {
+        // Each card has a forward and a deferred program; pick the pair once.
+        const Ref<Shader>& forwardShader = impostor ? s_Data.FoliageImpostorShader : s_Data.FoliageShader;
+        const Ref<Shader>& deferredShader = impostor ? s_Data.FoliageImpostorGBufferShader : s_Data.FoliageGBufferShader;
+        const bool gBufferRouteReady = deferredShader && s_Data.Pipeline && s_Data.Pipeline->FrameCorePasses.Scene;
+        ContentRoute route;
+        route.Stream = SelectFoliageRenderStream(s_Data.Settings.Path, gBufferRouteReady);
+        const bool useGBufferVariant = route.Stream == RenderStreamType::Geometry;
+        route.Program = useGBufferVariant ? deferredShader : forwardShader;
+        if (!route.Program && impostor)
+        {
+            // Only reachable for the impostor: the billboard stands in.
+            impostor = false;
+            route.Program = useGBufferVariant ? s_Data.FoliageGBufferShader : s_Data.FoliageShader;
+        }
+        return route;
+    }
+
+    Renderer3D::ContentRoute Renderer3D::SelectWaterRoute()
+    {
+        // CommandDispatch::DrawWater records three control points per patch.
+        return ContentRoute{ .Program = s_Data.WaterShader, .Stream = RenderStreamType::Water, .PatchControlPoints = 3 };
+    }
+
     CommandPacket* Renderer3D::DrawDecal(
         const glm::mat4& decalTransform,
         const glm::mat4& inverseDecalTransform,
@@ -236,20 +261,15 @@ namespace OloEngine
         // (issue #1233). FoliageRenderer already only tags the card draw, so
         // this is a second lock rather than the decision.
         bool useImpostor = !isAuthoredMesh && impostor.Enabled && impostor.AlbedoAtlasID.IsValid();
-
-        // Each card has a forward and a deferred program; pick the pair once.
-        const Ref<Shader>& forwardShader = useImpostor ? s_Data.FoliageImpostorShader : s_Data.FoliageShader;
-        const Ref<Shader>& deferredShader = useImpostor ? s_Data.FoliageImpostorGBufferShader : s_Data.FoliageGBufferShader;
+        const bool impostorAsked = useImpostor;
 
         // Deferred routes through ScenePass (the G-Buffer FB) so foliage takes
         // part in the deferred lighting composite. The forward FoliagePass is
         // the fallback when the deferred program is missing — and that fallback
         // IS the #1225 symptom (a canopy absent from the G-Buffer, so SSAO /
         // SSGI / SSR see sky), so it is never silent.
-        const bool gBufferRouteReady = deferredShader && s_Data.Pipeline->FrameCorePasses.Scene;
-        const RenderStreamType targetStream = SelectFoliageRenderStream(s_Data.Settings.Path, gBufferRouteReady);
-        const bool useGBufferVariant = targetStream == RenderStreamType::Geometry;
-        if (s_Data.Settings.Path == RenderingPath::Deferred && !gBufferRouteReady)
+        const ContentRoute route = SelectFoliageRoute(useImpostor);
+        if (s_Data.Settings.Path == RenderingPath::Deferred && route.Stream != RenderStreamType::Geometry)
         {
             static std::atomic<bool> s_WarnedNoDeferredFoliage{ false };
             if (!s_WarnedNoDeferredFoliage.exchange(true, std::memory_order_relaxed))
@@ -257,25 +277,26 @@ namespace OloEngine
                 OLO_CORE_WARN("Renderer3D::DrawFoliageLayer: no deferred program for the {} ({}) — drawing it in the "
                               "forward FoliagePass, where it writes NO G-Buffer and SSAO/SSGI/SSR treat it as sky. "
                               "Further layers not logged.",
-                              useImpostor ? "impostor card" : "billboard",
-                              useImpostor ? "Foliage_Impostor_GBuffer" : "Foliage_Instance_GBuffer");
+                              impostorAsked ? "impostor card" : "billboard",
+                              impostorAsked ? "Foliage_Impostor_GBuffer" : "Foliage_Instance_GBuffer");
             }
         }
-
-        Ref<Shader> activeShader = useGBufferVariant ? deferredShader : forwardShader;
-        if (!activeShader)
+        if (impostorAsked && !useImpostor)
         {
-            // Only reachable for the impostor (the billboard's forward program
-            // was checked at the top). Draw the flat card rather than drop the
-            // layer, and say so once.
+            // The impostor program is missing: the flat card is drawn rather
+            // than the layer dropped, and that is said once.
             static std::atomic<bool> s_WarnedNoImpostorProgram{ false };
             if (!s_WarnedNoImpostorProgram.exchange(true, std::memory_order_relaxed))
             {
                 OLO_CORE_WARN("Renderer3D::DrawFoliageLayer: impostor program missing — drawing the flat billboard "
                               "instead. Further layers not logged.");
             }
-            useImpostor = false;
-            activeShader = useGBufferVariant ? s_Data.FoliageGBufferShader : s_Data.FoliageShader;
+        }
+        const RenderStreamType targetStream = route.Stream;
+        const Ref<Shader>& activeShader = route.Program;
+        if (!activeShader)
+        {
+            return;
         }
 
         // Frustum cull the entire layer using the precomputed bounding box.
