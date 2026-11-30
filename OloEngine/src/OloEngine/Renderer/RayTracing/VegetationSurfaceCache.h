@@ -66,6 +66,10 @@ namespace OloEngine::RayTracing
         /// larger of it and QuantizeVelocityBound(VelocityBound), so 0 (a
         /// producer that keeps no schedule) is the quantized exact bound.
         f32 ScheduleVelocityBound = 0.0f;
+        /// The schedule step the refresh period is cut on
+        /// (VegetationPolicy::ScheduleFrameStep, #1870), the one the casting
+        /// plan charged. 0 refreshes at the deadline, with no deferral margin.
+        f32 ScheduleFrameStep = 0.0f;
         bool HistoryContinuous = false;
         /// The layer's CastShadows (#1533). False stages the group's instances
         /// out of the shadow-caster mask lane, so shadow rays pass through what
@@ -125,6 +129,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::DetailedDistance)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::VelocityBound)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::ScheduleVelocityBound)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::ScheduleFrameStep)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::HistoryContinuous)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::CastShadows)>::Value &&
                                       TIsTriviallyRelocatable<decltype(RayTracing::VegetationSurfaceInput::AccelerationBytes)>::Value &&
@@ -368,9 +373,6 @@ namespace OloEngine::RayTracing
         bool m_PreviousLeftOut = false;
         VegetationBuildDebt m_BuildDebt;
         u64 m_Frame = 0u;
-        // The wind clock's last time and step (ProxyRefreshPeriod, #1870).
-        f32 m_LastWindTime = -1.0f;
-        f32 m_WindStep = 0.0f;
         u64 m_StagedBytes = 0u;
         VegetationSurfaceStats m_Stats;
         std::map<Key, Entry> m_Entries;

@@ -154,7 +154,8 @@ namespace OloEngine::RayTracing
                 input.Parts.IsEmpty() ||
                 !std::isfinite(WindTime(input)) || !std::isfinite(input.DistanceToView) ||
                 !std::isfinite(input.DetailedDistance) || !std::isfinite(input.VelocityBound) ||
-                input.VelocityBound < 0.0f || !std::isfinite(input.ScheduleVelocityBound) || input.ScheduleVelocityBound < 0.0f)
+                input.VelocityBound < 0.0f || !std::isfinite(input.ScheduleVelocityBound) || input.ScheduleVelocityBound < 0.0f ||
+                !std::isfinite(input.ScheduleFrameStep) || input.ScheduleFrameStep < 0.0f)
                 return false;
             for (const auto& lane : { input.Wind.WindDirection, input.Wind.WindGust,
                                       input.Wind.WindWeights, input.Wind.WindFlags })
@@ -416,19 +417,6 @@ namespace OloEngine::RayTracing
         m_Stats.CarriedBuilds = m_BuildDebt.Builds;
         m_BuildDebt = {};
         const bool shaderReady = m_Inputs.IsEmpty() || EnsureShader();
-        // The wind clock's step, kept across a frame that did not move it (a
-        // second view, a paused scene), as the casting plan measures it: the
-        // refresh period is two steps short of the deadline (#1870).
-        if (!m_Inputs.IsEmpty())
-        {
-            const f32 now = WindTime(m_Inputs[0]);
-            if (std::isfinite(now))
-            {
-                if (m_LastWindTime >= 0.0f && now > m_LastWindTime)
-                    m_WindStep = now - m_LastWindTime;
-                m_LastWindTime = now;
-            }
-        }
         for (const Order& next : order)
         {
             const auto& input = m_Inputs[static_cast<i32>(next.Index)];
@@ -532,7 +520,9 @@ namespace OloEngine::RayTracing
             // Shift the refresh grid by canonical identity to spread refits and
             // periodic full rebuilds; never shift the actual sampled wind time.
             const double phase = static_cast<double>(FoliageWindPhase(input.FirstPlantId)) / 6.2831853;
-            const double period = VegetationPolicy::ProxyRefreshPeriod(ageLimit, m_WindStep);
+            // Two schedule steps short of the deadline, on the step the plan
+            // charged (#1870): a deferred refresh can still be held.
+            const double period = VegetationPolicy::ProxyRefreshPeriod(ageLimit, input.ScheduleFrameStep);
             const double bucketValue = proxy ? std::floor(static_cast<double>(time) / period + phase) : 0.0;
             if (bucketValue < static_cast<double>(std::numeric_limits<i64>::min()) ||
                 bucketValue >= static_cast<double>(std::numeric_limits<i64>::max()))

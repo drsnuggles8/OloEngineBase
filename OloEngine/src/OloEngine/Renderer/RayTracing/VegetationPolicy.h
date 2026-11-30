@@ -295,6 +295,16 @@ namespace OloEngine::RayTracing
             return previous;
         }
 
+        // The step a refresh schedule is cut on (#1870): the measured step in
+        // quarter octaves, rounded up (margin for a frame up to ~19 % longer
+        // than the last), rising at once and falling only below half, so
+        // jitter never moves the bucket grid and a hitch is forgotten as soon
+        // as frames are short again. Same rule as ScheduleVelocityBound.
+        [[nodiscard]] static f32 ScheduleFrameStep(f32 previous, f32 measured) noexcept
+        {
+            return ScheduleVelocityBound(previous, measured);
+        }
+
         // The bound a snapshot's age is judged by (#1870): the fastest any of
         // its plants could have moved since it was taken. A group seen every
         // frame since keeps the running maximum; one that missed a frame
@@ -752,7 +762,10 @@ namespace OloEngine::RayTracing
         // bucket edge, so its snapshot is up to period + 1 step old, and up to
         // period + 2 steps once deferred by a frame: two steps short, a
         // deferred refresh still holds. A deadline under three steps
-        // refreshes every frame.
+        // refreshes every frame. `frameSeconds` is a SCHEDULE step
+        // (ScheduleFrameStep), never a raw measurement: the bucket grid is cut
+        // on this period, and a period that moved with frame-time jitter would
+        // re-bucket every proxy every frame.
         [[nodiscard]] static f32 ProxyRefreshPeriod(f32 deadline, f32 frameSeconds) noexcept
         {
             if (!std::isfinite(deadline) || !(deadline > 0.0f) || !std::isfinite(frameSeconds) || !(frameSeconds > 0.0f))
@@ -766,14 +779,17 @@ namespace OloEngine::RayTracing
         // clock refreshes nothing. Always at the declared bound: a far-error
         // scale only lets the cache reuse longer, never lowers what a plan
         // charges (FoliageRenderer's casting plan says why).
-        [[nodiscard]] static f32 RefreshRate(bool detailed, f32 velocityBound, f32 frameSeconds) noexcept
+        // `scheduleStep` is the step the cache cuts its period on
+        // (ScheduleFrameStep); a negative one means frameSeconds.
+        [[nodiscard]] static f32 RefreshRate(bool detailed, f32 velocityBound, f32 frameSeconds, f32 scheduleStep = -1.0f) noexcept
         {
             if (!std::isfinite(frameSeconds) || frameSeconds <= 0.0f)
                 return 0.0f;
             const f32 deadline = ProxyAgeLimit(velocityBound);
             if (detailed || !(deadline > 0.0f))
                 return 1.0f;
-            return std::min(frameSeconds / ProxyRefreshPeriod(deadline, frameSeconds), 1.0f);
+            const f32 step = scheduleStep < 0.0f ? frameSeconds : scheduleStep;
+            return std::min(frameSeconds / ProxyRefreshPeriod(deadline, step), 1.0f);
         }
 
         [[nodiscard]] static bool CanReuseSnapshot(f32 currentTime, f32 snapshotTime,

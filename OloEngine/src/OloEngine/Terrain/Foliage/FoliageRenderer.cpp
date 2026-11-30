@@ -296,6 +296,7 @@ namespace OloEngine
             input.AccelerationBytes = estimatedAccelerationBytes;
             input.VelocityBound = velocityBound(layer);
             input.ScheduleVelocityBound = layer.RayTracingScheduleBound;
+            input.ScheduleFrameStep = m_PlanScheduleStep;
             cache.Queue(std::move(input));
         };
         // What the cached split was taken from, besides the camera: every
@@ -358,6 +359,9 @@ namespace OloEngine
             return kept;
         };
         const f32 animationStep = stepSince(m_Time, m_PlanAnimationTime, m_PlanAnimationStep);
+        // The step the cache cuts its refresh period on, and the plan charges
+        // (VegetationPolicy::ScheduleFrameStep, #1870): stable under jitter.
+        m_PlanScheduleStep = RayTracing::VegetationPolicy::ScheduleFrameStep(m_PlanScheduleStep, animationStep);
         m_PlanAnimationTime = m_Time;
         // Per layer, once: the velocity bound and clock step.
         struct LayerRates
@@ -549,9 +553,9 @@ namespace OloEngine
                     // bound only lets the cache reuse and hold longer.
                     const LayerRates& rates = layerRates[static_cast<i32>(group.m_LayerIndex)];
                     candidate.Cost.RequestedRate = RayTracing::VegetationPolicy::RefreshRate(
-                        forceDetailed || nearest <= castingDetailedDistance(layer, mesh), rates.Velocity, rates.Step);
+                        forceDetailed || nearest <= castingDetailedDistance(layer, mesh), rates.Velocity, rates.Step, m_PlanScheduleStep);
                     candidate.Cost.FallbackRate = RayTracing::VegetationPolicy::RefreshRate(
-                        forceDetailed || nearest <= castingDetailedDistance(layer, false), rates.Velocity, rates.Step);
+                        forceDetailed || nearest <= castingDetailedDistance(layer, false), rates.Velocity, rates.Step, m_PlanScheduleStep);
                     candidate.Distance = nearest;
                     candidate.FirstRecord = static_cast<u32>(castingRecords.Num());
                     candidate.RecordCount = static_cast<u32>(slice.size());
@@ -594,7 +598,7 @@ namespace OloEngine
                     }
                     candidate.Distance = nearest;
                     candidate.Cost.RequestedRate = RayTracing::VegetationPolicy::RefreshRate(
-                        forceDetailed || nearest <= castingDetailedDistance(layer, false), rates.Velocity, rates.Step);
+                        forceDetailed || nearest <= castingDetailedDistance(layer, false), rates.Velocity, rates.Step, m_PlanScheduleStep);
                     candidate.Cost.FallbackRate = candidate.Cost.RequestedRate;
                     castingCandidates.Add(std::move(candidate)); });
         }

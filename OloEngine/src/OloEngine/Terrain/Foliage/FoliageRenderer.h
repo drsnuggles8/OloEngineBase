@@ -1024,6 +1024,8 @@ namespace OloEngine
         mutable f32 m_PlanAnimationTime = -1.0f;
         // The last step the clock actually took, kept while it stands still.
         mutable f32 m_PlanAnimationStep = 0.0f;
+        // The schedule step (VegetationPolicy::ScheduleFrameStep, #1870).
+        mutable f32 m_PlanScheduleStep = 0.0f;
 
         TArray<LayerRenderData> m_Layers;
         Ref<FFoliageCanonicalState> m_Canonical = Ref<FFoliageCanonicalState>::Create();

@@ -397,6 +397,19 @@ namespace OloEngine::Tests
         EXPECT_NEAR(VegetationPolicy::ProxyRefreshPeriod(2.5f * step, step), step, 1e-6f) << "under three steps: every frame";
         EXPECT_NEAR(VegetationPolicy::ProxyRefreshPeriod(0.5f * step, step), 0.5f * step, 1e-6f);
         EXPECT_FLOAT_EQ(VegetationPolicy::ProxyRefreshPeriod(deadline, 0.0f), deadline) << "no measured step: the deadline";
+
+        // The period is cut on a SCHEDULE step: frame-time jitter must not move
+        // the bucket grid, and the plan charges the period the cache cuts.
+        f32 schedule = VegetationPolicy::ScheduleFrameStep(0.0f, step);
+        EXPECT_GE(schedule, step);
+        const f32 firstPeriod = VegetationPolicy::ProxyRefreshPeriod(deadline, schedule);
+        for (const f32 jitter : { 0.97f, 1.03f, 0.9f, 1.1f, 1.0f })
+        {
+            schedule = VegetationPolicy::ScheduleFrameStep(schedule, step * jitter);
+            EXPECT_FLOAT_EQ(VegetationPolicy::ProxyRefreshPeriod(deadline, schedule), firstPeriod) << jitter;
+        }
+        EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, bound * 0.5f, step, schedule),
+                        step / VegetationPolicy::ProxyRefreshPeriod(VegetationPolicy::ProxyAgeLimit(bound * 0.5f), schedule));
     }
 
     // When even the cheapest complete tier does not fit, the casters cannot be

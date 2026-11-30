@@ -88,7 +88,9 @@ refused it.
    the frame budget deferred by one frame could not be held and was refused, and each refusal withheld
    the TLAS for `RecoveryFrames`. A proxy now refreshes two wind-clock steps early
    (`VegetationPolicy::ProxyRefreshPeriod`: a refresh lands up to one step after its bucket edge, a
-   deferral adds one more), and the plan charges that period.
+   deferral adds one more), and the plan charges that period. The step is a SCHEDULE step
+   (`ScheduleFrameStep`: quarter octaves, rounded up, with hysteresis), kept by the plan and passed to
+   the cache: a period that moved with frame-time jitter would re-bucket every proxy every frame.
 
 ## Measured
 
