@@ -15,21 +15,21 @@ namespace OloEngine
     /// A coat's REST strand stream for the tier it asks for (#1839).
     enum class GroomRestPreparationAction : u8
     {
-        BuildHere,           ///< drawn as asked: built (or resident) on the main thread
-        IntegrateNow,        ///< its prepared vertices are uploaded: the rest is built this frame
-        StartAndKeepTier,    ///< send the walk to a worker; draw the tier it drew
-        KeepTier             ///< a worker has it (or no slot is free): draw the tier it drew
+        BuildHere,        ///< drawn as asked: built (or resident) on the main thread
+        IntegrateNow,     ///< its prepared vertices are uploaded: the rest is built this frame
+        StartAndKeepTier, ///< send the walk to a worker; draw the tier it drew
+        KeepTier          ///< a worker has it (or no slot is free): draw the tier it drew
     };
 
     struct GroomRestPreparationState
     {
-        bool OnWorker = true;           ///< the worker path is on (tests may turn it off)
-        bool StreamResident = false;    ///< the tier's stream is already built
-        bool PreparationExists = false; ///< a worker has, or had, this stream
-        bool PreparationFailed = false; ///< ...and could not prepare it
+        bool OnWorker = true;             ///< the worker path is on (tests may turn it off)
+        bool StreamResident = false;      ///< the tier's stream is already built
+        bool PreparationExists = false;   ///< a worker has, or had, this stream
+        bool PreparationFailed = false;   ///< ...and could not prepare it
         bool PreparationUploaded = false; ///< ...and its vertices are on the GPU
         bool IntegrationGranted = false;  ///< this frame may still build one prepared stream
-        bool HasPreviousTier = false;   ///< the tier it drew is still built and still valid
+        bool HasPreviousTier = false;     ///< the tier it drew is still built and still valid
         u32 InFlight = 0;
         u32 InFlightCap = 0;
     };
@@ -63,10 +63,10 @@ namespace OloEngine
     /// A coat baked at rest that needs a volume of its own (#1895).
     enum class GroomCoatPreparationAction : u8
     {
-        BakeHere,            ///< baked on the main thread this frame, as before
-        InstallNow,          ///< the worker's volume landed: installed this frame
-        StartAndBorrow,      ///< send the bake to a worker; draw the previous tier's volume
-        WaitOnBorrowed       ///< a worker has it (or no slot is free): draw the previous tier's volume
+        BakeHere,       ///< baked on the main thread this frame, as before
+        InstallNow,     ///< the worker's volume landed: installed this frame
+        StartAndBorrow, ///< send the bake to a worker; draw the previous tier's volume
+        WaitOnBorrowed  ///< a worker has it (or no slot is free): draw the previous tier's volume
     };
 
     struct GroomCoatPreparationState
