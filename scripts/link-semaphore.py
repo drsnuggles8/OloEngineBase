@@ -59,6 +59,13 @@ same reason.
     OLO_LINK_SEMAPHORE_SLOTS     permits; default 2, <=0 disables the throttle
     OLO_LINK_SEMAPHORE_TIMEOUT   seconds to wait before linking anyway; default 1800
     OLO_LINK_SEMAPHORE_DIR       where the permit files live; default <tmp>/olo-link-semaphore
+    OLO_LINK_BIG_TARGETS         comma-separated output names that link the whole static engine;
+                                 default OloEditor,OloRuntime,OloServer,OloEngine-Tests; empty
+                                 disables the big-link rule
+
+ONE BIG LINK AT A TIME, as in the Windows script (#1890: two engine-sized links at once, 16.5 +
+11.8 GiB, inside the two-permit count). A link whose output is a big target first takes the single
+`big` permit file in the same directory, then an ordinary permit.
 
 The permit directory must be SHARED by everything that should contend. Both olo-ci
 runner slots run as the same user on one machine, so the default temp directory is
@@ -178,6 +185,60 @@ class Permit:
             self.fd = None
 
 
+DEFAULT_BIG_TARGETS = "OloEditor,OloRuntime,OloServer,OloEngine-Tests"
+
+
+def link_output(command: list[str]) -> str | None:
+    """The link's output: `-o <path>`, `-o<path>`, or `/out:<path>` (lld-link). None when absent."""
+    out = None
+    for i, token in enumerate(command):
+        if token == "-o" and i + 1 < len(command):
+            out = command[i + 1]
+        elif token.startswith("-o") and len(token) > 2 and not token.startswith("-o-"):
+            out = token[2:]
+        elif token[:5].lower() in ("/out:", "-out:"):
+            out = token[5:]
+    return out
+
+
+def is_big_link(command: list[str]) -> bool:
+    raw = os.environ.get("OLO_LINK_BIG_TARGETS")
+    names = {n.strip().lower() for n in (DEFAULT_BIG_TARGETS if raw is None else raw).split(",") if n.strip()}
+    out = link_output(command)
+    if not names or not out:
+        return False
+    stem = os.path.splitext(os.path.basename(out.replace("\\", "/")))[0].lower()
+    return stem in names
+
+
+def acquire_big(directory: str, timeout: float) -> int | None:
+    """The single big-link permit (an flock on `<directory>/big`), or None (fail-open)."""
+    if fcntl is None:
+        return None
+    try:
+        os.makedirs(directory, exist_ok=True)
+        fd = os.open(os.path.join(directory, "big"), os.O_CREAT | os.O_RDWR, 0o666)
+    except OSError as exc:
+        note(f"cannot open the big-link permit ({exc}) — not serialising this link")
+        return None
+    deadline = time.monotonic() + timeout
+    announced = False
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError:
+            pass
+        if time.monotonic() >= deadline:
+            note(f"timed out after {timeout:g}s waiting for the big-link permit — linking anyway (fail-open)")
+            os.close(fd)
+            return None
+        if not announced:
+            note("another big link is running — waiting (one engine-sized link at a time)")
+            announced = True
+        time.sleep(POLL_SECONDS)
+
+
 def run(command: list[str]) -> int:
     """Run the link and return an exit status that distinguishes every outcome.
 
@@ -223,12 +284,15 @@ def main(argv: list[str]) -> int:
     )
     timeout = env_number("OLO_LINK_SEMAPHORE_TIMEOUT", DEFAULT_TIMEOUT)
 
+    big = acquire_big(directory, timeout) if is_big_link(command) else None
     permit = Permit()
     try:
         permit.acquire(directory, slots, timeout)
         return run(command)
     finally:
         permit.close()
+        if big is not None:
+            os.close(big)  # releases the flock
 
 
 if __name__ == "__main__":

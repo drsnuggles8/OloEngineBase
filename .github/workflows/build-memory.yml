@@ -54,6 +54,7 @@ on:
       - 'scripts/measure-link.ps1'
       - 'scripts/test_measure_link.py'
       - '.claude/skills/run-oloengine/link-semaphore.ps1'
+      - 'scripts/link-semaphore.py'
       - '.claude/skills/run-oloengine/build-lock.ps1'
       - 'scripts/test_build_lock.py'
       - 'cmake/CompilerCache.cmake'

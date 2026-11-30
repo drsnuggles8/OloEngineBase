@@ -105,6 +105,21 @@
   Refuse a second concurrent build below this much free memory. Default 24, which leaves room
   for the measured two-linker working set (avg 43.4 GiB, max 55.3 of 64).
 
+.PARAMETER LockDir
+  Where the slot files, queue tickets, admission lock and metrics live. Default: the shared
+  git-common-dir. Tests pass a temporary directory so they never touch the live lock.
+
+.PARAMETER LedgerPath
+  The fleet ledger (.claude/scripts/fleet.py) read for a timing GPU claim. Default:
+  <LockDir or git-common-dir>/olo-fleet/ledger.json.
+
+.PARAMETER IgnoreGpuClaim
+  Build even while another worktree's timing GPU claim holds the box (see the GPU timing gate
+  in the script body). Only on the owner's word: a build beside a timing capture spoils it.
+
+.PARAMETER GpuGateGraceMinutes
+  A timing claim this far past its max no longer holds builds off. Default 30.
+
 .EXAMPLE
   pwsh -File build-lock.ps1 -Command 'cmake --build build --target OloEngine-Tests --config Debug --parallel 6'
 
@@ -132,7 +147,18 @@ param(
     [int] $MaxConcurrent = 2,
     # A second concurrent build is refused below this much free memory. 24 GiB leaves
     # room for the measured 2-linker working set (avg 43.4 GiB, max 55.3 of 64).
-    [int] $ConcurrentMinFreeGB = 24
+    [int] $ConcurrentMinFreeGB = 24,
+    # Where the slot files, queue, admission lock and metrics live. Default: the shared
+    # git-common-dir. The tests pass a temporary directory so they never touch the live lock.
+    [string] $LockDir = '',
+    # The fleet ledger read for a timing GPU claim (see "GPU timing gate" below). Default:
+    # <LockDir or git-common-dir>/olo-fleet/ledger.json.
+    [string] $LedgerPath = '',
+    # Build even while another worktree's timing claim holds the GPU box. Only on the owner's word.
+    [switch] $IgnoreGpuClaim,
+    # A timing claim this many minutes past its max no longer holds builds off: it is stale, and
+    # the orchestrator's gpu-overdue row is the place to resolve it.
+    [int] $GpuGateGraceMinutes = 30
 )
 
 Set-StrictMode -Version Latest
@@ -144,7 +170,11 @@ $commonDir = (git rev-parse --path-format=absolute --git-common-dir 2>$null)
 if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($commonDir)) {
     throw "not inside a git repository — cannot locate the shared lock directory"
 }
-$lockPath = Join-Path $commonDir.Trim() 'olo-build.lock'
+$commonDir = $commonDir.Trim()
+# $lockRoot holds every lock artefact; $commonDir stays the repository's (the ledger default).
+$lockRoot = if ($LockDir) { (New-Item -ItemType Directory -Force -Path $LockDir).FullName } else { $commonDir }
+if (-not $LedgerPath) { $LedgerPath = Join-Path (Join-Path $lockRoot 'olo-fleet') 'ledger.json' }
+$lockPath = Join-Path $lockRoot 'olo-build.lock'
 $me       = $PID
 $here     = (Get-Location).Path
 
@@ -161,7 +191,7 @@ if ($MaxConcurrent -lt 1) { $MaxConcurrent = 1 }
 $slotPaths = @($lockPath)
 if ($MaxConcurrent -gt 1) {
     foreach ($i in 1..($MaxConcurrent - 1)) {
-        $slotPaths += (Join-Path $commonDir.Trim() "olo-build.slot$i.lock")
+        $slotPaths += (Join-Path $lockRoot "olo-build.slot$i.lock")
     }
 }
 
@@ -169,12 +199,12 @@ if ($MaxConcurrent -gt 1) {
 # local ceiling. Reserve both historical slots for an exclusive request so an
 # older two-slot wrapper cannot join it before all worktrees update.
 function Get-KnownSlotPaths {
-    @($slotPaths + (Join-Path $commonDir.Trim() 'olo-build.slot1.lock') +
-      @(Get-ChildItem -LiteralPath $commonDir.Trim() -Filter 'olo-build.slot*.lock' |
+    @($slotPaths + (Join-Path $lockRoot 'olo-build.slot1.lock') +
+      @(Get-ChildItem -LiteralPath $lockRoot -Filter 'olo-build.slot*.lock' |
         Where-Object { $_.Name -match '^olo-build\.slot[0-9]+\.lock$' } |
         ForEach-Object { $_.FullName })) | Select-Object -Unique
 }
-$admissionPath = Join-Path $commonDir.Trim() 'olo-build.admission.lock'
+$admissionPath = Join-Path $lockRoot 'olo-build.admission.lock'
 
 # --- metrics ----------------------------------------------------------------
 # One JSONL line per build attempt, in the same shared directory as the lock so
@@ -186,7 +216,7 @@ $admissionPath = Join-Path $commonDir.Trim() 'olo-build.admission.lock'
 # Every failure here is swallowed. Instrumentation must never be able to fail a
 # build or, worse, prevent a release — so nothing in this section throws, and
 # the record is written on a best-effort basis only.
-$metricsPath = Join-Path $commonDir.Trim() 'olo-build-metrics.jsonl'
+$metricsPath = Join-Path $lockRoot 'olo-build-metrics.jsonl'
 
 function Write-BuildMetric([hashtable] $Record) {
     try {
@@ -362,7 +392,7 @@ function Get-FreeMemoryGB {
 # Everything here FAILS OPEN. An unreadable queue, a vanished ticket, a directory
 # we cannot create — all fall back to racing for the handle exactly as before.
 # A fairness layer must never be able to deadlock the thing it is scheduling.
-$queueDir        = Join-Path $commonDir.Trim() 'olo-build-queue'
+$queueDir        = Join-Path $lockRoot 'olo-build-queue'
 $myTicket        = $null
 $myEnqueuedTicks = 0
 $exclusiveWaiterAhead = $false   # set by Get-QueueAhead
@@ -379,22 +409,25 @@ function Get-MyStartTicks {
 # the ordering key came back locale-formatted to whole seconds — unsortable and
 # tie-prone. Integers survive the round trip untouched. `enqueuedText` is for
 # humans reading the file and is never used for logic.
-function Add-QueueTicket {
+function Add-QueueTicket([long] $KeepTicks = 0) {
+    # $KeepTicks re-enters the queue at the original arrival time: a waiter that stepped out
+    # while a timing GPU claim held builds off (see the GPU timing gate) keeps its place.
     try {
         if (-not (Test-Path $queueDir)) { New-Item -ItemType Directory -Path $queueDir -Force | Out-Null }
         $now  = Get-Date
+        $ticks = if ($KeepTicks -gt 0) { $KeepTicks } else { $now.Ticks }
         # Name sorts chronologically for humans; ordering is decided by the JSON.
         $path = Join-Path $queueDir ('{0}-{1}.json' -f $now.ToString('yyyyMMddHHmmssfff'), $me)
         $rec  = @{ pid           = $me
                    startTicks    = Get-MyStartTicks
-                   enqueuedTicks = $now.Ticks
-                   enqueuedText  = $now.ToString('o')
+                   enqueuedTicks = $ticks
+                   enqueuedText  = (New-Object DateTime $ticks).ToString('o')
                    worktree      = $here
                    priority      = [bool] $Priority
                    exclusive     = [bool] $exclusiveBuild
                    command       = $Command } | ConvertTo-Json -Compress
         Set-Content -LiteralPath $path -Value $rec -Encoding UTF8
-        $script:myEnqueuedTicks = $now.Ticks
+        $script:myEnqueuedTicks = $ticks
         return $path
     } catch { return $null }
 }
@@ -629,6 +662,73 @@ function Get-SlotHandle([string] $Path) {
     }
 }
 
+# --- GPU timing gate --------------------------------------------------------
+# Compiles count as contention for a timing run: a link eats the CPU time a GL host's frame
+# time includes, so a capture taken beside a build is thrown away. Until #1890 that rule was
+# enforced by the orchestrator messaging every worker, and a `builds-running: 1 -> 0` event
+# during a night's timing claim showed it leaking. So the lock reads the fleet ledger
+# (.claude/scripts/fleet.py, `gpu claim --kind timing`) and holds a build off while ANOTHER
+# worktree's timing claim holds the box. The holder's own builds still run: it chose to build.
+#
+# FAILS OPEN, LOUDLY. No ledger is the normal case (no claim). An unreadable ledger, or a claim
+# more than -GpuGateGraceMinutes past its max (stale: the orchestrator's gpu-overdue row is
+# where that is resolved), lets the build through and says so once. A gate that can stall
+# every worktree's build for a dead claim is worse than one contended capture.
+function Get-FleetSlug {
+    # Mirrors fleet.py slug_of: the branch without `feature/`, else the worktree directory name.
+    $branch = ''
+    try { $branch = (git -C $here rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim() } catch { }
+    if ($branch -like 'feature/*') { return $branch.Substring(8) }
+    $top = ''
+    try { $top = (git -C $here rev-parse --show-toplevel 2>$null | Out-String).Trim() } catch { }
+    if ($top) { return Split-Path -Leaf $top }
+    return Split-Path -Leaf $here
+}
+$mySlug = Get-FleetSlug
+$gpuGateNotes = @{}
+
+function Write-GateNoteOnce([string] $Key, [string] $Text) {
+    if (-not $script:gpuGateNotes.ContainsKey($Key)) {
+        Write-Host $Text
+        $script:gpuGateNotes[$Key] = $true
+    }
+}
+
+# The timing claim that holds builds off right now, or $null.
+function Get-GpuTimingGate {
+    if ($IgnoreGpuClaim) { return $null }
+    if (-not (Test-Path -LiteralPath $LedgerPath)) { return $null }
+    $ledger = $null
+    try { $ledger = Get-Content -LiteralPath $LedgerPath -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop }
+    catch {
+        Write-GateNoteOnce 'unreadable' "[build-lock] WARNING: the fleet ledger $LedgerPath is unreadable ($($_.Exception.Message)); building without the GPU timing gate"
+        return $null
+    }
+    if ($null -eq $ledger -or $null -eq $ledger.PSObject.Properties['gpu'] -or $null -eq $ledger.gpu) { return $null }
+    foreach ($key in 'holder', 'co_holder') {
+        if ($null -eq $ledger.gpu.PSObject.Properties[$key]) { continue }
+        $claim = $ledger.gpu.$key
+        if ($null -eq $claim) { continue }
+        try {
+            if ([string] $claim.kind -ne 'timing') { continue }
+            if ([string] $claim.slug -eq $mySlug) { continue }
+            # `since` is ISO-8601 text: ConvertFrom-Json may already have made it a DateTime.
+            $since = if ($claim.since -is [DateTime]) { [DateTimeOffset] $claim.since } else { [DateTimeOffset]::Parse([string] $claim.since) }
+            $end   = $since.AddMinutes([double] $claim.minutes)
+            $over  = ([DateTimeOffset]::Now - $end).TotalMinutes
+            if ($over -gt $GpuGateGraceMinutes) {
+                Write-GateNoteOnce "stale-$($claim.slug)" ("[build-lock] WARNING: the timing GPU claim by $($claim.slug) ended {0:HH:mm}, {1:N0} min ago; treating it as stale and building. `fleet.py gpu status` / the orchestrator's gpu-overdue row resolves it." -f $end.ToLocalTime(), $over)
+                continue
+            }
+            return [pscustomobject]@{ Slug = [string] $claim.slug; End = $end.ToLocalTime() }
+        } catch {
+            Write-GateNoteOnce 'badclaim' "[build-lock] WARNING: a GPU claim in $LedgerPath could not be read ($($_.Exception.Message)); building without the GPU timing gate"
+            return $null
+        }
+    }
+    return $null
+}
+
 # --- acquire ----------------------------------------------------------------
 $deadline  = (Get-Date).AddMinutes($TimeoutMinutes)
 $announced = $false
@@ -651,8 +751,33 @@ $admissionWarned = $false
 $myTicket          = Add-QueueTicket
 $queueAheadAtStart = Get-QueueAhead
 
+$gpuGateSlug     = $null   # the timing claim we are waiting behind, if any
+$gpuGatedSeconds = 0
+$keptTicks       = 0
+
 try {
     while ($null -eq $lock) {
+        # A waiter held off by a timing claim steps OUT of the queue: tickets ahead of the
+        # holder's own build would otherwise keep the one build that may run from running. It
+        # re-enters at its original arrival time once the claim ends. The wait does not count
+        # against -TimeoutMinutes: a night's timing run outlasts it, and that is not a wedge.
+        $gate = Get-GpuTimingGate
+        if ($null -ne $gate) {
+            if ($null -ne $script:myTicket) { $keptTicks = $script:myEnqueuedTicks; Remove-QueueTicket }
+            if ($gpuGateSlug -ne $gate.Slug) {
+                Write-Host ("[build-lock] waiting — a timing GPU claim by $($gate.Slug) holds the box until ~{0:HH:mm} (compiles count as contention for a timing run); this build starts when it is released. -IgnoreGpuClaim only on the owner's word." -f $gate.End)
+                $gpuGateSlug = $gate.Slug
+            }
+            $deadline = $deadline.AddSeconds($PollSeconds)
+            $gpuGatedSeconds += $PollSeconds
+            Start-Sleep -Seconds $PollSeconds
+            continue
+        }
+        if ($null -ne $gpuGateSlug) {
+            Write-Host "[build-lock] the timing GPU claim by $gpuGateSlug is over; rejoining the build queue at the original arrival time"
+            $gpuGateSlug = $null
+            $script:myTicket = Add-QueueTicket $keptTicks
+        }
         $ahead = Get-QueueAhead
         # The head of the queue attempts slot 0; the next $MaxConcurrent-1 waiters may
         # attempt a further slot. $null = the queue could not be trusted, so we race
@@ -884,7 +1009,8 @@ try {
                          free_gb_at_acquire  = $freeGbAtHold
                          free_gb_at_release  = (Get-FreeMemoryGB)
                          blocked_by_pid      = $blockedByPid
-                         blocked_by_worktree = $blockedByWorktree }
+                         blocked_by_worktree = $blockedByWorktree
+                         gpu_gate_s          = $gpuGatedSeconds }
 }
 
 # A cached tree that came back green still has to prove it recorded header dependencies.
