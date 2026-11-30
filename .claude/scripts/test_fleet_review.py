@@ -533,13 +533,47 @@ class ThirdReviewTest(unittest.TestCase):
         tag = "**<picture></picture> Minor** · **Functional Correctness** · **Quick win**\n\n"
         self.assertEqual(ci.finding(tag + "**Use `a*b` here.**")["title"], "Use `a*b` here.")
 
-    def test_a_failed_runs_listing_prunes_no_log(self):
+    def test_a_failed_runs_listing_keeps_master_logs_and_still_prunes_stale_pr_logs(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
-            fleet.save(fdir / "ci_logs.json", {"77": {"tests": ["A.B"]}})
+            fleet.save(fdir / "ci_logs.json", {"run:5": [{"id": 9, "name": "x"}], "9": {"tests": ["A.B"]}, "77": {"tests": ["C.D"]}})
             with mock.patch.object(fleet, "gh_call", lambda args: self.fail("no fetch")):
                 fleet.gather_ci_failures(fdir, "o/r", {}, [], deep=True, runs_known=False)
-            self.assertIn("77", fleet.load(fdir / "ci_logs.json", {}))
+            kept = fleet.load(fdir / "ci_logs.json", {})
+            self.assertIn("run:5", kept)
+            self.assertIn("9", kept, "a cached master run's log survives the outage")
+            self.assertNotIn("77", kept, "a PR job's log no current failure needs is judged as usual")
+
+    def test_a_graphql_error_or_a_missing_pr_is_an_error_not_zero_threads(self):
+        for reply in ({"data": {"repository": None}, "errors": [{"message": "Could not resolve"}]},
+                      {"data": {"repository": {"pullRequest": None}}}):
+            with mock.patch.object(fleet, "gh_call", lambda args, r=reply: r), self.assertRaises(RuntimeError):
+                fleet.pr_threads("o/r", 1)
+
+    def test_a_non_list_listing_is_reported_and_the_cap_keeps_the_newest(self):
+        with mock.patch.object(fleet, "gh_call", lambda args: "warning: text"), self.assertRaisesRegex(RuntimeError, "no JSON array"):
+            fleet.coderabbit_findings("o/r", 7)
+        base = datetime(2026, 11, 1, tzinfo=timezone.utc)  # unique merge times, listed in a shuffled order
+        listed = [{"number": i, "mergedAt": (base + timedelta(minutes=(i * 37) % 301)).strftime("%Y-%m-%dT%H:%M:%SZ")}
+                  for i in range(fleet.FINDINGS_PR_LIMIT + 1)]
+        seen = []
+
+        def gh(args):
+            if args[:2] == ["pr", "list"]:
+                return listed
+            seen.append(int(next(a for a in args if a.startswith("n=")).split("=")[1]))
+            return {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [], "pageInfo": {}}}}}}
+
+        with mock.patch.object(fleet, "gh_call", gh):
+            _, read, errors = fleet.coderabbit_findings("o/r", 30)
+        oldest = min(listed, key=lambda pr: pr["mergedAt"])["number"]
+        self.assertEqual(read, fleet.FINDINGS_PR_LIMIT)
+        self.assertNotIn(oldest, seen, "the PR left out is an oldest-merged one")
+        self.assertTrue(errors and errors[0].startswith("more than"))
+
+    def test_a_title_stops_at_its_closing_bold(self):
+        tag = "**<picture></picture> Minor** · **Functional Correctness** · **Quick win**\n\n"
+        self.assertEqual(ci.finding(tag + "**Guard:** check **null**\n")["title"], "")
 
 
 class SecondReviewTest(unittest.TestCase):

@@ -888,16 +888,15 @@ def gather_ci_failures(fdir: Path, repo: str, prs: dict, runs: list[dict], deep:
         before = len(cache)
         listed_runs = {f"run:{r['id']}" for r in runs}
         live_jobs = {str(j["job"]) for j in current}
+        cached_master_jobs = {str(j["id"]) for k, v in cache.items() if k.startswith("run:") for j in v}
 
         def keep(key: str) -> bool:
             """Judged only against a master listing that succeeded (a failed one is no evidence a
             run or its jobs are gone): a run's job list while the listing still has the run, a
             parsed log while its job is a current failure, the only time anything reads it."""
-            if not runs_known:
-                return True
             if key.startswith("run:"):
-                return key in listed_runs
-            return key in live_jobs
+                return key in listed_runs or not runs_known
+            return key in live_jobs or (not runs_known and key in cached_master_jobs)
 
         added = len(cache) - before_load
         cache = {k: v for k, v in cache.items() if keep(k)}
@@ -1920,7 +1919,11 @@ def pr_threads(repo: str, number: int) -> list[dict]:
         data = gh_call(args)
         if not isinstance(data, dict):
             raise RuntimeError(f"review threads of #{number}: gh printed no JSON object")
-        page = (((data.get("data") or {}).get("repository") or {}).get("pullRequest") or {}).get("reviewThreads") or {}
+        if data.get("errors"):
+            raise RuntimeError(f"review threads of #{number}: {str(data['errors'])[:160]}")
+        page = (((data.get("data") or {}).get("repository") or {}).get("pullRequest") or {}).get("reviewThreads")
+        if not isinstance(page, dict):
+            raise RuntimeError(f"review threads of #{number}: no pullRequest.reviewThreads in the reply")
         nodes += page.get("nodes") or []
         info = page.get("pageInfo") or {}
         if not info.get("hasNextPage"):
@@ -1936,10 +1939,12 @@ def coderabbit_findings(repo: str, days: int) -> tuple[list[tuple[int, str, dict
     the number of PRs read, and what could not be read (said, never dropped)."""
     since = (datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d")
     merged = gh_call(["pr", "list", "--repo", repo, "--state", "merged", "--search", f"merged:>={since}",
-                      "--limit", str(FINDINGS_PR_LIMIT + 1), "--json", "number"]) or []
+                      "--limit", str(FINDINGS_PR_LIMIT + 1), "--json", "number,mergedAt"])
+    if not isinstance(merged, list):
+        raise RuntimeError("merged PR listing: gh printed no JSON array")
     errors = []
-    if len(merged) > FINDINGS_PR_LIMIT:
-        merged = merged[:FINDINGS_PR_LIMIT]
+    if len(merged) > FINDINGS_PR_LIMIT:  # keep the most recently merged, not search order
+        merged = sorted(merged, key=lambda pr: pr.get("mergedAt") or "", reverse=True)[:FINDINGS_PR_LIMIT]
         errors.append(f"more than {FINDINGS_PR_LIMIT} merged PRs in the window: only {FINDINGS_PR_LIMIT} are counted; use fewer --days")
     rows, read = [], 0
     for pr in merged:

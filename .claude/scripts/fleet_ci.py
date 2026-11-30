@@ -460,7 +460,7 @@ def coderabbit_due_rows(plan: dict, now: datetime) -> list[str]:
 # --- E: the weekly learning loop over resolved CodeRabbit findings -----------------------------
 
 FINDING_TAG = re.compile(r"</picture>\s*([^*]+?)\*\*\s*·\s*\*\*([^*]+)\*\*(?:\s*·\s*\*\*([^*]+)\*\*)?")
-FINDING_TITLE = re.compile(r"\s*\n\*\*([^\n]+?)\*\*[ \t]*(?:\n|$)")  # right after the tag line; `*` inside is fine
+FINDING_TITLE = re.compile(r"\s*\n\*\*((?:[^*\n]|\*(?!\*))+?)\*\*[ \t]*(?:\n|$)")  # right after the tag; a lone `*` is fine
 FINDINGS_MIN_PRS = 3
 
 
