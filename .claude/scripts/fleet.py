@@ -849,22 +849,33 @@ def coderabbit_reviews(repo: str, number: int) -> list[str]:
     return ci.review_times([r for page in pages if isinstance(page, list) for r in page])
 
 
-def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, deep: bool, errors: list[str]) -> dict:
+MERGED_LISTING_LIMIT = 100  # PRs merged since yesterday's date; a full page is reported, never trusted
+
+
+def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, deep: bool, errors: list[str],
+                              now: datetime | None = None) -> dict:
     """coderabbit_history.json merged with what this gather sees: the reviews of every open PR (one
     call each) and the refusals their main comments name (already read for the state). A deep
     gather (the orchestrator's status) also reads the PRs merged in the last 24 h, a review there
     used the quota too. Every gather saves what it saw, when it changed: a refusal is visible
     only until the next review replaces the limit text. gather_remote runs under view.lock, so
-    two gathers never write the file at once."""
+    two gathers never write the file at once. `now` is the clock (tests pin it to the recording)."""
+    now = now or datetime.now(timezone.utc)
     reviews: dict[str, list[str]] = {}
     refusals = [r for num, pr in prs.items() if (r := ci.refusal(num, pr.get("coderabbit") or {}))]
-    since = datetime.now(timezone.utc) - timedelta(hours=24)
+    since = now - timedelta(hours=24)
     merged: list[str] = []
     try:
-        listed = gh_call(["pr", "list", "--repo", repo, "--state", "merged", "--limit", "30",
+        listed = gh_call(["pr", "list", "--repo", repo, "--state", "merged", "--limit", str(MERGED_LISTING_LIMIT),
                           "--search", f"merged:>={since:%Y-%m-%d}", "--json", "number,mergedAt"]) if deep else []
-        merged = [str(pr["number"]) for pr in (listed if isinstance(listed, list) else [])
-                  if (ci.safe_ts(pr.get("mergedAt")) or since) > since]
+        if not isinstance(listed, list):
+            errors.append(f"CodeRabbit history: the merged-PR listing was not a list ({type(listed).__name__}); "
+                          "their reviews are missing")
+            listed = []
+        elif len(listed) >= MERGED_LISTING_LIMIT:
+            errors.append(f"CodeRabbit history: the merged-PR listing hit its {MERGED_LISTING_LIMIT}-PR limit; "
+                          "older merged PRs' reviews are missing")
+        merged = [str(pr["number"]) for pr in listed if (ci.safe_ts(pr.get("mergedAt")) or since) > since]
     except RuntimeError as err:
         errors.append(f"CodeRabbit history: merged PRs unknown: {err}")
     for num in merged:
@@ -880,7 +891,7 @@ def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, deep: bool, erro
             errors.append(f"CodeRabbit history: reviews of #{num}: {err}")
     path = fdir / "coderabbit_history.json"
     old = load(path, {})
-    history = ci.merge_history(old, reviews, refusals, datetime.now(timezone.utc))
+    history = ci.merge_history(old, reviews, refusals, now)
     if history != {"reviews": old.get("reviews", []), "refusals": old.get("refusals", [])}:
         save(path, history)
     return history
