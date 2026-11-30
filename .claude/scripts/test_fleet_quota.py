@@ -177,10 +177,12 @@ class QuotaModelTest(unittest.TestCase):
                "22": pr(failed=["Windows / test"], rollup=[{"name": "Windows / test", "conclusion": "CANCELLED"}]),
                "23": pr(failed=["CodeRabbit"], rollup=[{"name": "CodeRabbit", "conclusion": "FAILURE"}]),
                "24": pr(mergeable="CONFLICTING"),
-               "25": pr()}
+               "25": pr(),
+               "26": pr(failed=["external/build"], rollup=[{"context": "external/build", "state": "ERROR"}])}
         limited = {"state": "limited", "reset": "2026-11-30T09:00:00+00:00", "updated_at": "2026-11-30T08:40:00Z"}
         plan = ci.slot_plan(prs, {n: limited for n in prs}, ci.repo_reset({"20": limited}), at("08:50:00"))
-        self.assertEqual(plan["ci_failed"], ["20 (failed: Linux / build)", "24 (merge conflict)"])
+        self.assertEqual(plan["ci_failed"], ["20 (failed: Linux / build)", "24 (merge conflict)", "26 (failed: external/build)"],
+                         "a StatusContext's state counts like a CheckRun's conclusion")
         self.assertEqual([s["pr"] for s in plan["slots"]], ["23", "25", "21", "22"],
                          "a re-run (TIMED_OUT, CANCELLED) keeps the head: last, not held; CodeRabbit's own check never holds")
 
@@ -228,8 +230,8 @@ class QuotaModelTest(unittest.TestCase):
 
 
 class GatherHistoryTest(unittest.TestCase):
-    """Every gather reads open PRs' reviews and saves what is new; only the orchestrator's deep
-    gather reads the recently merged PRs. Nothing here touches ledger.json."""
+    """Every gather reads open PRs' reviews and the recently merged PRs (each merged PR once), and
+    saves what is new. Nothing here touches ledger.json."""
 
     def gh(self, calls):
         def call(args):
@@ -244,7 +246,7 @@ class GatherHistoryTest(unittest.TestCase):
             return [c for c in RECORDED["comments"] if c["pr"] == num]
         return call
 
-    def test_every_gather_saves_only_deep_reads_merged_prs(self):
+    def test_every_gather_reads_a_merged_pr_once_and_saves(self):
         prs = {"1903": {"coderabbit": state(1903)}}
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
@@ -252,18 +254,21 @@ class GatherHistoryTest(unittest.TestCase):
             ledger_before = (fdir / "ledger.json").read_bytes(), (fdir / "ledger.json").stat().st_mtime_ns
             calls, errors = [], []
             with mock.patch.object(fleet, "gh_call", self.gh(calls)):
-                shallow = fleet.gather_coderabbit_history(fdir, "o/r", prs, False, errors, NOW)
-            self.assertEqual(fleet.load(fdir / "coderabbit_history.json", {}), shallow, "a refusal is saved when seen")
+                first = fleet.gather_coderabbit_history(fdir, "o/r", prs, errors, NOW)
+            self.assertEqual(fleet.load(fdir / "coderabbit_history.json", {}), first, "saved when seen")
             self.assertEqual(errors, [])
-            self.assertFalse([c for c in calls if c[:2] == ["pr", "list"]], "a shallow gather lists no merged PRs")
-            self.assertNotIn("1906", {r["pr"] for r in shallow["reviews"]})
+            self.assertIn({"pr": "1906", "at": "2026-11-30T15:37:00+00:00"}, first["reviews"],
+                          "a PR reviewed and merged between orchestrator ticks is still counted")
+            self.assertNotIn("1800", {r["pr"] for r in first["reviews"]}, "merged before the 24 h window")
+            self.assertEqual(first["merged_read"], {"1906": "2026-11-30T15:45:00+00:00"})
             self.assertIn({"pr": "1903", "at": "2026-11-30T15:53:24+00:00", "reset": "2026-11-30T16:27:24+00:00"},
-                          shallow["refusals"])
+                          first["refusals"])
+            calls.clear()
             with mock.patch.object(fleet, "gh_call", self.gh(calls)):
-                deep = fleet.gather_coderabbit_history(fdir, "o/r", prs, True, errors, NOW)
-            self.assertEqual(fleet.load(fdir / "coderabbit_history.json", {}), deep)
-            self.assertIn({"pr": "1906", "at": "2026-11-30T15:37:00+00:00"}, deep["reviews"])
-            self.assertNotIn("1800", {r["pr"] for r in deep["reviews"]}, "merged before the 24 h window")
+                again = fleet.gather_coderabbit_history(fdir, "o/r", prs, errors, NOW)
+            self.assertEqual(again, first)
+            self.assertEqual([c[-1] for c in calls if c[:2] != ["pr", "list"]],
+                             ["repos/o/r/pulls/1903/reviews?per_page=100"], "#1906 is not read twice")
             self.assertEqual(((fdir / "ledger.json").read_bytes(), (fdir / "ledger.json").stat().st_mtime_ns), ledger_before)
 
     def test_a_failing_call_is_an_error_not_a_crash(self):
@@ -271,7 +276,7 @@ class GatherHistoryTest(unittest.TestCase):
             raise RuntimeError("gh api failed: 502")
         errors = []
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fleet, "gh_call", gh):
-            history = fleet.gather_coderabbit_history(Path(tmp), "o/r", {"1903": {"coderabbit": state(1903)}}, True, errors, NOW)
+            history = fleet.gather_coderabbit_history(Path(tmp), "o/r", {"1903": {"coderabbit": state(1903)}}, errors, NOW)
         self.assertEqual(len(history["refusals"]), 1, "the live refusal still counts")
         self.assertEqual(len(errors), 2, "the merged listing and #1903's reviews")
 
@@ -282,7 +287,7 @@ class GatherHistoryTest(unittest.TestCase):
             return full if args[:2] == ["pr", "list"] else []
         errors = []
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fleet, "gh_call", gh):
-            fleet.gather_coderabbit_history(Path(tmp), "o/r", {}, True, errors, NOW)
+            fleet.gather_coderabbit_history(Path(tmp), "o/r", {}, errors, NOW)
         self.assertEqual(errors, [f"CodeRabbit history: the merged-PR listing hit its {fleet.MERGED_LISTING_LIMIT}-PR limit; "
                                   "some merged PRs' reviews may be missing"])
 
@@ -295,7 +300,7 @@ class GatherHistoryTest(unittest.TestCase):
             return rows if args[:2] == ["pr", "list"] else []
         errors = []
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fleet, "gh_call", gh):
-            fleet.gather_coderabbit_history(Path(tmp), "o/r", {}, True, errors, NOW)
+            fleet.gather_coderabbit_history(Path(tmp), "o/r", {}, errors, NOW)
         self.assertEqual(len(errors), 3, errors)
         self.assertTrue(all("without a readable number or mergedAt" in e for e in errors))
         self.assertEqual([c[-1] for c in calls[1:]][-1], "repos/o/r/pulls/9/reviews?per_page=100", "#9 is still read")

@@ -123,8 +123,8 @@ the exclusions are partial).
   review is used: running CI does not hold a PR back. Only a head about to change does, a check
   that ended FAILURE or ERROR or a merge conflict; a CANCELLED or TIMED_OUT check re-runs on the
   same head and only ranks the PR last. The slots come from the
-  **measured quota**, not a fixed gap: each status keeps the CodeRabbit reviews (the reviews API;
-  yours also reads PRs merged in the last 24 h) and refusals of the last 48 h in
+  **measured quota**, not a fixed gap: each status keeps the CodeRabbit reviews (the reviews API, open PRs
+  and, read once each, PRs merged in the last 24 h) and refusals of the last 48 h in
   `coderabbit_history.json`, and the gap is the largest `reset - the review before it`
   (2026-11-30: ~51-56 min after a review ends, i.e. one review per hour counted from when it
   starts); a pair over 60 min is set aside. The first slot is never before a named reset; a

@@ -521,9 +521,9 @@ def head_will_change(pr: dict) -> str | None:
     if pr.get("mergeable") == "CONFLICTING":
         return "merge conflict"
     failed = {n for n in (pr.get("checks") or {}).get("failed", []) if not n.lower().startswith("coderabbit")}
-    if pr.get("rollup") is not None:
-        failed = {i.get("name") for i in pr["rollup"]
-                  if i.get("name") in failed and (i.get("conclusion") or "").upper() in FIX_CONCLUSIONS}
+    if pr.get("rollup") is not None:  # a CheckRun has name/conclusion, a StatusContext context/state
+        failed = {name for i in pr["rollup"] if (name := i.get("name") or i.get("context")) in failed
+                  and (i.get("conclusion") or i.get("state") or "").upper() in FIX_CONCLUSIONS}
     return f"failed: {', '.join(sorted(failed))}" if failed else None
 
 

@@ -822,7 +822,8 @@ def builds_running(cdir: Path) -> int:
 
 
 PR_FIELDS = "number,title,url,isDraft,headRefName,headRefOid,mergeable,statusCheckRollup,changedFiles"
-ROLLUP_KEEP = ("__typename", "name", "workflowName", "status", "conclusion", "startedAt", "detailsUrl")
+ROLLUP_KEEP = ("__typename", "name", "context", "workflowName", "status", "conclusion", "state", "startedAt",
+               "detailsUrl")  # a StatusContext carries context/state where a CheckRun carries name/conclusion
 
 
 def gh_call(args: list[str]) -> object:
@@ -852,22 +853,30 @@ def coderabbit_reviews(repo: str, number: int) -> list[str]:
 MERGED_LISTING_LIMIT = 100  # PRs merged since yesterday's date; a full page is reported, never trusted
 
 
-def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, deep: bool, errors: list[str],
-                              now: datetime | None = None) -> dict:
-    """coderabbit_history.json merged with what this gather sees: the reviews of every open PR (one
-    call each) and the refusals their main comments name (already read for the state). A deep
-    gather (the orchestrator's status) also reads the PRs merged in the last 24 h, a review there
-    used the quota too. Every gather saves what it saw, when it changed: a refusal is visible
-    only until the next review replaces the limit text. gather_remote runs under view.lock, so
-    two gathers never write the file at once. `now` is the clock (tests pin it to the recording)."""
+def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, errors: list[str], now: datetime | None = None) -> dict:
+    """coderabbit_history.json merged with what this gather sees, on every gather (the mod's and a
+    report's included: a PR can open, be reviewed and merge between two orchestrator ticks):
+
+    - the reviews of every open PR (one call each), and the refusals their main comments name
+      (already read for the state);
+    - the PRs merged in the last 24 h (one listing): a review there used the quota too. Each merged
+      PR is read once (its comments and reviews), then recorded in `merged_read` and never again.
+
+    Saved when it changed: a refusal is visible only until the next review replaces the limit
+    text. gather_remote runs under view.lock, so two gathers never write the file at once. `now` is
+    the clock (tests pin it to the recording)."""
     now = now or datetime.now(timezone.utc)
+    path = fdir / "coderabbit_history.json"
+    old = load(path, {})
+    merged_read = {n: t for n, t in (old.get("merged_read") or {}).items()
+                   if (when := ci.safe_ts(t)) and when >= now - ci.CODERABBIT_HISTORY_AGE}
     reviews: dict[str, list[str]] = {}
     refusals = [r for num, pr in prs.items() if (r := ci.refusal(num, pr.get("coderabbit") or {}))]
     since = now - timedelta(hours=24)
-    merged: list[str] = []
+    merged: dict[str, str] = {}
     try:
         listed = gh_call(["pr", "list", "--repo", repo, "--state", "merged", "--limit", str(MERGED_LISTING_LIMIT),
-                          "--search", f"merged:>={since:%Y-%m-%d}", "--json", "number,mergedAt"]) if deep else []
+                          "--search", f"merged:>={since:%Y-%m-%d}", "--json", "number,mergedAt"])
         if not isinstance(listed, list):
             errors.append(f"CodeRabbit history: the merged-PR listing was not a list ({type(listed).__name__}); "
                           "their reviews are missing")
@@ -880,25 +889,26 @@ def gather_coderabbit_history(fdir: Path, repo: str, prs: dict, deep: bool, erro
             if not when or not isinstance(pr.get("number"), int):
                 errors.append(f"CodeRabbit history: a merged PR without a readable number or mergedAt ({str(pr)[:80]}); "
                               "its reviews are missing")
-            elif when > since:
-                merged.append(str(pr["number"]))
+            elif when > since and str(pr["number"]) not in merged_read:
+                merged[str(pr["number"])] = when.isoformat()
     except RuntimeError as err:
         errors.append(f"CodeRabbit history: merged PRs unknown: {err}")
-    for num in merged:
+    for num, when in merged.items():
         try:
             if r := ci.refusal(num, ci.coderabbit_state(coderabbit_comments(repo, int(num)))):
                 refusals.append(r)
+            reviews[num] = coderabbit_reviews(repo, int(num))
+            merged_read[num] = when  # read after its merge: nothing new can land on it
         except RuntimeError as err:
-            errors.append(f"CodeRabbit history: comments of #{num}: {err}")
-    for num in [*prs, *merged]:
+            errors.append(f"CodeRabbit history: merged #{num}: {err}")  # not marked read: the next gather retries
+    for num in prs:
         try:
             reviews[num] = coderabbit_reviews(repo, int(num))
         except RuntimeError as err:
             errors.append(f"CodeRabbit history: reviews of #{num}: {err}")
-    path = fdir / "coderabbit_history.json"
-    old = load(path, {})
-    history = ci.merge_history(old, reviews, refusals, now)
-    if history != {"reviews": old.get("reviews", []), "refusals": old.get("refusals", [])}:
+    history = {**ci.merge_history(old, reviews, refusals, now), "merged_read": dict(sorted(merged_read.items()))}
+    if history != {"reviews": old.get("reviews", []), "refusals": old.get("refusals", []),
+                   "merged_read": old.get("merged_read", {})}:
         save(path, history)
     return history
 
@@ -1115,7 +1125,7 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None, deep: b
     fdir = fleet_dir(base)
     snap["ci_failures"], ci_errors = gather_ci_failures(fdir, repo, snap["prs"], snap["master_runs"], deep, runs_known)
     snap["errors"] += ci_errors
-    snap["coderabbit_history"] = gather_coderabbit_history(fdir, repo, snap["prs"], deep, snap["errors"])
+    snap["coderabbit_history"] = gather_coderabbit_history(fdir, repo, snap["prs"], snap["errors"])
     if deep:
         try:
             ci_history(fdir, refresh=True, repo=repo)
