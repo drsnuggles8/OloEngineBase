@@ -3836,20 +3836,26 @@ namespace OloEngine::MCP
                             {
                                 case DecalMode::Normal:
                                     f.DecalMode = "normal";
+                                    // Without a map the decal samples a flat normal:
+                                    // it draws, but leaves the surface as it was.
                                     f.DecalTextureRequired = true;
                                     f.DecalTexturePresent = static_cast<bool>(decal.m_NormalTexture);
                                     f.DecalTextureSlot = "normal";
                                     break;
                                 case DecalMode::RMA:
                                     f.DecalMode = "rma";
-                                    f.DecalTextureRequired = true;
-                                    f.DecalTexturePresent = static_cast<bool>(decal.m_RMATexture);
+                                    // Without a map the slot falls back to white, so
+                                    // the decal's colour is its roughness, metallic and AO.
+                                    f.DecalTextureRequired = false;
+                                    f.DecalTexturePresent = true;
                                     f.DecalTextureSlot = "roughnessMetallicAO";
                                     break;
                                 case DecalMode::Emissive:
                                     f.DecalMode = "emissive";
-                                    f.DecalTextureRequired = true;
-                                    f.DecalTexturePresent = static_cast<bool>(decal.m_EmissiveTexture);
+                                    // Without a map the slot falls back to white, so
+                                    // the decal's colour is its emission.
+                                    f.DecalTextureRequired = false;
+                                    f.DecalTexturePresent = true;
                                     f.DecalTextureSlot = "emissive";
                                     break;
                                 case DecalMode::Albedo:
