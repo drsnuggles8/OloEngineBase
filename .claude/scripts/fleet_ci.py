@@ -1,0 +1,407 @@
+"""GitHub Actions and CodeRabbit across the fleet: #1892 parts A (a CI section per open PR), D
+(failures that span PRs, a red master, infrastructure re-runs, red nightlies) and E (CodeRabbit
+slots), with #1891 item 16 (the CodeRabbit reset time).
+
+Pure functions take the API data as arguments, so test_fleet_ci.py drives them with responses
+recorded on 2026-11-30 (testdata/). The gatherers at the bottom take a `gh` callable (argv ->
+parsed JSON or text) for the same reason. Nothing here posts, cancels or re-runs by itself:
+`fleet.py ci rerun-infra --apply` and `ci nightly --file` are the only outward actions, and the
+orchestrate skill §0 says when they are pre-authorized.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta, timezone
+from statistics import median
+
+HISTORY_MAX_AGE = timedelta(hours=24)
+HISTORY_RUNS_PER_WORKFLOW = 8
+CROSS_PR_WINDOW = timedelta(hours=24)
+NEW_LOGS_PER_GATHER = 5  # a job log is 2-30 MB: fetch a few new ones per gather, each once
+CODERABBIT_SLOT_MINUTES = 45
+CODERABBIT_FILE_LIMIT = 100
+CODERABBIT_LOGINS = ("coderabbitai[bot]", "coderabbitai")
+
+
+def parse_ts(value: str | None) -> datetime | None:
+    """GitHub's `2026-11-30T06:26:37Z`; its zero time `0001-01-01T00:00:00Z` means not yet."""
+    if not value or value.startswith("0001-"):
+        return None
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def minutes(delta: timedelta) -> float:
+    return delta.total_seconds() / 60
+
+
+# --- A: the CI section --------------------------------------------------------------------
+
+def check_key(workflow: str | None, name: str | None) -> str:
+    return f"{workflow} / {name}" if workflow else (name or "?")
+
+
+def job_ref(url: str | None) -> tuple[int, int] | None:
+    """(run id, job id) from a check's detailsUrl `.../actions/runs/<run>/job/<job>`."""
+    match = re.search(r"/actions/runs/(\d+)/job/(\d+)", url or "")
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def job_samples(workflow: str, jobs: list[dict]) -> dict[str, list[float]]:
+    """Successful jobs of one run -> {check key: [duration minutes]}."""
+    out: dict[str, list[float]] = {}
+    for job in jobs:
+        start, end = parse_ts(job.get("started_at")), parse_ts(job.get("completed_at"))
+        if job.get("conclusion") == "success" and start and end and end > start:
+            out.setdefault(check_key(workflow, job.get("name")), []).append(round(minutes(end - start), 1))
+    return out
+
+
+def medians(samples: dict[str, list[float]]) -> dict[str, float]:
+    return {key: round(median(values), 1) for key, values in samples.items() if values}
+
+
+def pr_ci(rollup: list[dict], med: dict[str, float], now: datetime) -> dict:
+    """One PR's in-flight CI from its statusCheckRollup: what runs, how far in, the estimated
+    finish from the history medians, and what a push now throws away. A push into a running run
+    cancels it (#1892: Windows runs were cancelled 79 min in on average)."""
+    running, queued, unknown = [], [], []
+    finish = None
+    for item in rollup or []:
+        if item.get("__typename") not in (None, "CheckRun"):
+            continue
+        status = (item.get("status") or "").upper()
+        if status == "COMPLETED" or not status:
+            continue
+        key = check_key(item.get("workflowName"), item.get("name"))
+        est = med.get(key)
+        start = parse_ts(item.get("startedAt"))
+        if status == "IN_PROGRESS" and start:
+            elapsed = round(minutes(now - start))
+            running.append({"check": key, "elapsed": elapsed, "median": est, "over": bool(est and elapsed > est)})
+            end = start + timedelta(minutes=est) if est else None
+        else:
+            queued.append({"check": key, "median": est})
+            end = now + timedelta(minutes=est) if est else None
+        if end is None:
+            unknown.append(key)
+        else:
+            end = max(end, now)
+            finish = end if finish is None or end > finish else finish
+    running.sort(key=lambda r: -r["elapsed"])
+    cost = running[0] if running else None
+    return {"running": running, "queued": len(queued), "finish": finish.isoformat() if finish else None,
+            "unknown": sorted(unknown), "push_cost": cost["elapsed"] if cost else 0,
+            "push_cost_check": cost["check"] if cost else None}
+
+
+def ci_line(number: str, ci: dict, local_tz) -> str | None:
+    """`#1893: 7 running, 0 queued; longest Windows / build 134/~167 min; done ~10:40; a push now
+    throws away ~134 min`. None when nothing runs."""
+    if not ci["running"] and not ci["queued"]:
+        return None
+    parts = [f"#{number}: {len(ci['running'])} running, {ci['queued']} queued"]
+    if ci["running"]:
+        top = ci["running"][0]
+        parts.append(f"longest {top['check']} {top['elapsed']}/{'~%g' % top['median'] if top['median'] else '?'} min"
+                     + (" (past its median)" if top.get("over") else ""))
+    if ci["finish"]:
+        parts.append(f"done ~{datetime.fromisoformat(ci['finish']).astimezone(local_tz):%H:%M}"
+                     + (f" (no history for {len(ci['unknown'])} check(s))" if ci["unknown"] else ""))
+    else:
+        parts.append("finish unknown (no history)")
+    if ci["push_cost"]:
+        parts.append(f"a push now throws away ~{ci['push_cost']} min ({ci['push_cost_check']})")
+    return "; ".join(parts)
+
+
+# --- D: reading a failed job's log --------------------------------------------------------
+
+INFRA_SIGNATURES = (
+    (re.compile(r"The runner has received a shutdown signal|lost communication with the server", re.I), "runner lost"),
+    (re.compile(r"The hosted runner encountered an error|The self-hosted runner .* went offline", re.I), "runner error"),
+    (re.compile(r"packages\.microsoft\.com.*\b403\b|\b403\b.*packages\.microsoft\.com", re.I), "apt 403 (packages.microsoft.com)"),
+    (re.compile(r"vcpkg.*(?:connection reset|disconnected|failed to download|could not resolve)", re.I), "vcpkg download"),
+    (re.compile(r"Could not resolve host|Temporary failure in name resolution|ECONNRESET", re.I), "network"),
+    (re.compile(r"No space left on device", re.I), "disk full"),
+)
+GTEST_FAILED = re.compile(r"\[  FAILED  \] ([A-Za-z_][\w/]*\.[\w/]+)(?: \(\d+ ms\))?\s*$")
+CTEST_FAILED = re.compile(r"^\s*\d+ - (\S+) \((?:Failed|Timeout|SEGFAULT|Subprocess aborted)\)")
+PY_FAILED = re.compile(r"^(?:FAIL|ERROR): (test\w+) \(([\w.]+)\)")
+COMPILE_ERROR = re.compile(r"([\w./\\-]+\.(?:cpp|h|hpp|c|cc|glsl|cs))[(:](\d+).*?\b(?:fatal )?error\b[ :]")
+STEP_TIMEOUT = re.compile(r"The action '(.+?)' has timed out after (\d+) minutes")
+GTEST_RUN = re.compile(r"\[ RUN      \] (\S+)")
+GTEST_DONE = re.compile(r"\[ {7}OK \] (\S+)|\[  FAILED  \] (\S+)|\[  SKIPPED \] (\S+)")
+STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z ")
+
+
+def parse_job_log(text: str) -> dict:
+    """What failed in one job: test names (gtest, ctest, unittest), compile errors by file, a step
+    timeout with the test that was running, and an infrastructure signature. Infrastructure counts
+    only when no test or compile failure explains the job."""
+    tests, compile_files, timeout, running = [], [], None, None
+    for raw in text.splitlines():
+        line = STAMP.sub("", raw)
+        if m := GTEST_FAILED.search(line):
+            if m.group(1) not in tests:
+                tests.append(m.group(1))
+        elif m := CTEST_FAILED.search(line) or PY_FAILED.search(line):
+            if m.re is CTEST_FAILED:
+                name = m.group(1)
+            else:  # Python 3.11+ prints the full id in the parentheses; older ones only the class path
+                name = m.group(2) if m.group(2).endswith("." + m.group(1)) else f"{m.group(2)}.{m.group(1)}"
+            if name not in tests:
+                tests.append(name)
+        if m := COMPILE_ERROR.search(line):
+            path = m.group(1).replace("\\", "/").rsplit("/OloEngineBase/", 1)[-1].lstrip("/")
+            if path not in compile_files:
+                compile_files.append(path)
+        if m := GTEST_RUN.search(line):
+            running = m.group(1)
+        elif (m := GTEST_DONE.search(line)) and running in m.groups():
+            running = None
+        if m := STEP_TIMEOUT.search(line):
+            timeout = {"step": m.group(1), "minutes": int(m.group(2)), "running": running}
+    infra = None
+    if not tests and not compile_files:
+        infra = next((label for pattern, label in INFRA_SIGNATURES if pattern.search(text)), None)
+    return {"tests": tests, "compile": compile_files, "timeout": timeout, "infra": infra}
+
+
+def signatures(parsed: dict) -> list[str]:
+    """Comparable failure names: `test X`, `compile X`, `timeout <step> (running X)`."""
+    out = [f"test {t}" for t in parsed.get("tests", [])] + [f"compile {f}" for f in parsed.get("compile", [])]
+    t = parsed.get("timeout")
+    if t:
+        out.append(f"timeout {t['step']}" + (f" (running {t['running']})" if t.get("running") else ""))
+    return out
+
+
+def cross_pr_rows(failures: dict[str, list[str]]) -> list[str]:
+    """`failures`: source (`#1893`, `master`) -> signatures from its failed jobs within the window.
+    A signature on two or more sources is one row: one ci-triage pass, every worker told."""
+    seen: dict[str, list[str]] = {}
+    for source, sigs in failures.items():
+        for sig in set(sigs):
+            seen.setdefault(sig, []).append(source)
+    rows = []
+    for sig, sources in sorted(seen.items()):
+        if len(sources) >= 2:
+            where = ", ".join(sorted(sources, key=lambda s: (s != "master", s)))
+            rows.append(f"ci-cross-pr {sig}: failing on {where}; run one ci-triage pass and message every affected worker")
+    return rows
+
+
+# --- D: master and the nightlies ----------------------------------------------------------
+
+def completed_runs(runs: list[dict], events: tuple[str, ...]) -> dict[str, list[dict]]:
+    """workflow name -> completed, not-cancelled master runs of these events, newest first."""
+    out: dict[str, list[dict]] = {}
+    for r in sorted(runs, key=lambda r: r["created_at"], reverse=True):
+        if r.get("head_branch", "master") == "master" and r["event"] in events and r["status"] == "completed" \
+                and r["conclusion"] not in ("cancelled", "skipped"):
+            out.setdefault(r["name"], []).append(r)
+    return out
+
+
+def first_red(history: list[dict]) -> dict | None:
+    """The oldest failure in the run of failures that ends at the newest run (newest-first input)."""
+    first = None
+    for r in history:
+        if r["conclusion"] != "failure":
+            break
+        first = r
+    return first
+
+
+def nightly_rows(runs: list[dict]) -> list[dict]:
+    """A scheduled master workflow red on its last two nights (different days) -> one record:
+    workflow, the red days, the first red run. Replaces the bot's one-red-run trigger (#1879)."""
+    out = []
+    for name, history in sorted(completed_runs(runs, ("schedule",)).items()):
+        by_day: dict[str, dict] = {}
+        for r in history:  # newest first: keep each day's newest run
+            by_day.setdefault(r["created_at"][:10], r)
+        days = sorted(by_day, reverse=True)[:2]
+        if len(days) == 2 and all(by_day[d]["conclusion"] == "failure" for d in days):
+            first = first_red(history)
+            out.append({"workflow": name, "days": sorted(days), "first_red": first, "latest": history[0]})
+    return out
+
+
+def master_red_rows(runs: list[dict], nightly_names: set[str]) -> list[str]:
+    """The newest completed push or scheduled master run of a workflow failed. A workflow the
+    nightly rule already reports is left to that row."""
+    rows = []
+    for name, history in sorted(completed_runs(runs, ("push", "schedule")).items()):
+        latest = history[0]
+        if latest["conclusion"] != "failure" or (latest["event"] == "schedule" and name in nightly_names):
+            continue
+        green = next((r for r in history if r["conclusion"] == "success"), None)
+        rows.append(f"master-red {name}: the {latest['event']} run {latest['id']} on {latest['head_sha'][:9]} failed "
+                    f"({latest['created_at'][:16]}Z); don't merge master into a branch until it is green"
+                    + (f", or merge {green['head_sha'][:9]} (its last green run)" if green else ""))
+    return rows
+
+
+def nightly_issue_body(record: dict, failures: list[str]) -> str:
+    first = record["first_red"] or record["latest"]
+    lines = [
+        f"The scheduled **{record['workflow']}** run on `master` has been red on {' and '.join(record['days'])} "
+        f"(two nights in a row; filed by `fleet.py ci nightly --file`, #1892 part D).",
+        "",
+        f"- first red run in this streak: {first['id']} on `{first['head_sha'][:9]}` ({first['created_at']})",
+        f"- latest red run: {record['latest']['id']} on `{record['latest']['head_sha'][:9]}`",
+        "",
+        "What failed, from the job logs:" if failures else "The job logs named no test, compile error or step timeout: triage by hand.",
+    ]
+    lines += [f"- {f}" for f in failures]
+    lines += ["", "<!-- olo-score:begin -->", "## Score", "```olo-score", "capability: 0", "craft: 0", "stability: 3",
+              "decay: 2", "effort: 2", "confidence: 0.5", "learning: 1", "fun: 0", "kano: must-be", "blocked_by: []",
+              "blocks: []", 'areas: ["Tests/CI"]', f"scored: {datetime.now(timezone.utc):%Y-%m-%d}", "```",
+              "<!-- olo-score:end -->"]
+    return "\n".join(lines) + "\n"
+
+
+def nightly_title(workflow: str) -> str:
+    return f"Nightly red: {workflow} has failed on master two nights in a row"
+
+
+# --- D: infrastructure re-runs ------------------------------------------------------------
+
+def rerun_candidates(failed_jobs: list[dict], runs: dict[int, dict], logged: dict) -> list[dict]:
+    """Failed jobs whose log reads as infrastructure, in a completed first-attempt run nobody has
+    re-run yet (a worker's own `gh run rerun --failed` makes the attempt 2, so it is skipped)."""
+    out = []
+    for job in failed_jobs:
+        run = runs.get(job["run"])
+        if not job.get("infra") or not run or str(job["run"]) in logged:
+            continue
+        if run.get("status") == "completed" and int(run.get("run_attempt", 1)) == 1:
+            out.append(job)
+    return out
+
+
+# --- E: CodeRabbit ------------------------------------------------------------------------
+
+RESET = re.compile(r"Next included review available in\s+(?:(\d+)\s*hours?)?\s*(?:,|and)?\s*(?:(\d+)\s*minutes?)?", re.I)
+SUMMARY_MARK = "auto-generated comment: summarize by coderabbit.ai"
+LIMITED_MARK = "auto-generated comment: rate limited by coderabbit.ai"
+TOO_MANY = re.compile(r"Too many files!.*?contains (\d+) files", re.S | re.I)
+
+
+def main_comment(comments: list[dict]) -> dict | None:
+    """CodeRabbit's first summary comment on the PR: it EDITS this one in place after a refused
+    trigger, and only this one carries the reset time (the reply to `@coderabbitai review` never
+    does: memory pushing-does-not-burn-a-coderabbit-slot)."""
+    mine = [c for c in comments if (c.get("user") or {}).get("login") in CODERABBIT_LOGINS and SUMMARY_MARK in (c.get("body") or "")]
+    return min(mine, key=lambda c: c["created_at"]) if mine else None
+
+
+def coderabbit_state(comments: list[dict]) -> dict:
+    """limited (with `reset` = updated_at + N, or None when the time is missing or unparseable),
+    skipped-files, reviewed, or none. Billing lines in the comment are ignored on purpose: its
+    "subscription is cancelled" line was false here (2026-11-30)."""
+    main = main_comment(comments)
+    if not main:
+        return {"state": "none", "reset": None, "updated_at": None}
+    body, updated = main.get("body") or "", main.get("updated_at")
+    if m := TOO_MANY.search(body):
+        return {"state": "skipped-files", "files": int(m.group(1)), "reset": None, "updated_at": updated}
+    if LIMITED_MARK in body or "Review limit reached" in body:
+        reset = None
+        if (m := RESET.search(body)) and (m.group(1) or m.group(2)) and parse_ts(updated):
+            reset = (parse_ts(updated) + timedelta(hours=int(m.group(1) or 0), minutes=int(m.group(2) or 0))).isoformat()
+        return {"state": "limited", "reset": reset, "updated_at": updated}
+    return {"state": "reviewed", "reset": None, "updated_at": updated}
+
+
+def repo_reset(states: dict[str, dict]) -> dict | None:
+    """The quota is one for the repository: the newest edited limited comment carries the reset."""
+    limited = [(s["updated_at"], num, s["reset"]) for num, s in states.items() if s.get("state") == "limited" and s.get("reset")]
+    if not limited:
+        return None
+    updated, num, reset = max(limited)
+    return {"reset": reset, "from_pr": num, "updated_at": updated}
+
+
+def ci_green(checks: dict) -> bool:
+    """The head's CI is done and green, CodeRabbit's own check aside (it reads NEUTRAL while limited)."""
+    other = [c for c in checks.get("other", []) if not c.lower().startswith("coderabbit")]
+    return not checks.get("pending") and not checks.get("failed") and not other and bool(checks.get("success"))
+
+
+def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None, now: datetime) -> dict:
+    """One `@coderabbitai review` per waiting PR, CODERABBIT_SLOT_MINUTES apart from the reset,
+    only for a head whose CI is green (a review of a head that will change is wasted), PRs whose
+    machine gate otherwise holds first. Over 100 files: CodeRabbit skips it, so no slot, a flag."""
+    start = max(now, datetime.fromisoformat(reset["reset"])) if reset else now
+    slots, waiting_ci, flags = [], [], []
+    ready = []
+    for num, pr in sorted(prs.items(), key=lambda kv: int(kv[0])):
+        files = pr.get("files")
+        if files and files > CODERABBIT_FILE_LIMIT:
+            flags.append(f"coderabbit-too-many-files #{num}: {files} changed files (> {CODERABBIT_FILE_LIMIT} before "
+                         ".coderabbit.yaml's path filters); expect a skip: review locally and say so")
+            continue
+        if states.get(num, {}).get("state") != "limited":
+            continue
+        if not ci_green(pr.get("checks") or {}):
+            waiting_ci.append(num)
+            continue
+        missing = [m for m in pr.get("gate_missing", []) if "coderabbit" not in m.lower() and "thread" not in m.lower()]
+        ready.append((0 if not missing else 1, int(num), num))
+    for i, (_, _, num) in enumerate(sorted(ready)):
+        slots.append({"pr": num, "at": (start + timedelta(minutes=CODERABBIT_SLOT_MINUTES * i)).isoformat()})
+    return {"slots": slots, "waiting_ci": waiting_ci, "flags": flags, "reset": reset}
+
+
+def coderabbit_lines(plan: dict, now: datetime, local_tz) -> list[str]:
+    lines = []
+    reset = plan.get("reset")
+    if reset:
+        at = datetime.fromisoformat(reset["reset"]).astimezone(local_tz)
+        when = f"reset {'passed' if at <= now else 'at'} {at:%H:%M}"
+        lines.append(f"{when} (main comment of #{reset['from_pr']}, edited {reset['updated_at']})")
+    else:
+        lines.append("no limited PR: no reset pending")
+    for s in plan["slots"]:
+        lines.append(f"slot #{s['pr']}: `@coderabbitai review` at ~{datetime.fromisoformat(s['at']).astimezone(local_tz):%H:%M}")
+    if plan["waiting_ci"]:
+        lines.append("limited, waiting for green CI first: " + ", ".join(f"#{n}" for n in plan["waiting_ci"]))
+    return lines + plan["flags"]
+
+
+def coderabbit_due_rows(plan: dict, now: datetime) -> list[str]:
+    rows = []
+    for s in plan["slots"]:
+        if datetime.fromisoformat(s["at"]) <= now:
+            rows.append(f"coderabbit-due #{s['pr']}: its slot came (CI green, review limited); post one `@coderabbitai review` "
+                        f"and message the worker; the next slot is {CODERABBIT_SLOT_MINUTES} min later")
+            break  # one trigger per tick: the next slot is 45 min on
+    return rows + plan["flags"]
+
+
+# --- gatherers (the `gh` callable returns parsed JSON for `gh api` JSON and text for logs) ------
+
+def gather_history(gh, repo: str) -> dict:
+    """Job-duration samples from the newest successful runs of each workflow (one runs listing,
+    then one jobs listing per sampled run: ~50 calls, once a day)."""
+    runs = (gh(["api", f"repos/{repo}/actions/runs?status=success&per_page=100"]) or {}).get("workflow_runs", [])
+    picked: dict[str, list[dict]] = {}
+    for r in runs:
+        if r["event"] in ("pull_request", "push", "schedule") and len(picked.setdefault(r["name"], [])) < HISTORY_RUNS_PER_WORKFLOW:
+            picked[r["name"]].append(r)
+    samples: dict[str, list[float]] = {}
+    for name, chosen in picked.items():
+        for r in chosen:
+            jobs = (gh(["api", f"repos/{repo}/actions/runs/{r['id']}/jobs?per_page=100"]) or {}).get("jobs", [])
+            for key, values in job_samples(name, jobs).items():
+                samples.setdefault(key, []).extend(values)
+    return {"taken_at": datetime.now(timezone.utc).replace(microsecond=0).isoformat(), "samples": samples}
+
+
+def master_runs(gh, repo: str) -> list[dict]:
+    keep = ("id", "name", "event", "status", "conclusion", "created_at", "head_sha", "run_attempt", "head_branch")
+    runs = (gh(["api", f"repos/{repo}/actions/runs?branch=master&per_page=100"]) or {}).get("workflow_runs", [])
+    return [{k: r.get(k) for k in keep} for r in runs]

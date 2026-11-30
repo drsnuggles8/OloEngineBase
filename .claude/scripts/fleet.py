@@ -60,6 +60,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import worktree_status as ws  # noqa: E402  (the shared gate; same directory)
+import fleet_ci as ci  # noqa: E402  (GitHub Actions and CodeRabbit, #1892)
 
 START_WORK_SKILL = Path(".claude/skills/start-work/SKILL.md")
 LAUNCH_SETTLE_SECONDS = 60
@@ -754,7 +755,75 @@ def builds_running(cdir: Path) -> int:
     return held
 
 
-PR_FIELDS = "number,title,url,isDraft,headRefName,headRefOid,mergeable,statusCheckRollup"
+PR_FIELDS = "number,title,url,isDraft,headRefName,headRefOid,mergeable,statusCheckRollup,changedFiles"
+ROLLUP_KEEP = ("__typename", "name", "workflowName", "status", "conclusion", "startedAt", "detailsUrl")
+
+
+def gh_call(args: list[str]) -> object:
+    """`gh <args>` -> parsed JSON, or the text when it is not JSON (a job log). Raises on failure."""
+    result = ws.run(["gh", *args], check=False)
+    if result.returncode != 0:
+        raise RuntimeError(f"gh {' '.join(args[:2])} failed: {result.stderr.strip()[:200]}")
+    try:
+        return json.loads(result.stdout)
+    except ValueError:
+        return result.stdout
+
+
+def coderabbit_comments(repo: str, number: int) -> list[dict]:
+    """The PR's first 100 issue comments: CodeRabbit's summary is among its first."""
+    data = gh_call(["api", f"repos/{repo}/issues/{number}/comments?per_page=100"])
+    return data if isinstance(data, list) else []
+
+
+def gather_ci_failures(fdir: Path, repo: str, prs: dict, runs: list[dict], deep: bool) -> tuple[list[dict], list[str]]:
+    """Every current failed job (open PRs, and master's red runs of the last 24 h) with what its log
+    says. Logs are parsed once and cached in ci_logs.json; only a deep gather (the orchestrator's
+    status) fetches new ones, at most ci.NEW_LOGS_PER_GATHER per call."""
+    cache = load(fdir / "ci_logs.json", {})
+    errors, current = [], []
+    for num, pr in prs.items():
+        for item in pr.get("rollup", []):
+            ref = ci.job_ref(item.get("detailsUrl"))
+            if ref and (item.get("conclusion") or "").upper() in FAILED_CONCLUSIONS - {"CANCELLED"}:
+                current.append({"source": f"#{num}", "run": ref[0], "job": ref[1],
+                                "check": ci.check_key(item.get("workflowName"), item.get("name"))})
+    since = datetime.now(timezone.utc) - ci.CROSS_PR_WINDOW
+    for run in runs:
+        if run["conclusion"] == "failure" and run["event"] in ("push", "schedule") and ci.parse_ts(run["created_at"]) >= since:
+            jobs = cache.get(f"run:{run['id']}")
+            if jobs is None and deep:
+                try:
+                    listed = (gh_call(["api", f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100"]) or {}).get("jobs", [])
+                    jobs = cache[f"run:{run['id']}"] = [{"id": j["id"], "name": j["name"]} for j in listed if j.get("conclusion") == "failure"]
+                except RuntimeError as err:
+                    errors.append(str(err))
+            for j in jobs or []:
+                current.append({"source": "master", "run": run["id"], "job": j["id"], "check": ci.check_key(run["name"], j["name"])})
+    fetched = 0
+    for job in current:
+        key = str(job["job"])
+        if key not in cache and deep and fetched < ci.NEW_LOGS_PER_GATHER:
+            try:
+                text = gh_call(["api", f"repos/{repo}/actions/jobs/{job['job']}/logs"])
+                cache[key] = {**ci.parse_job_log(text if isinstance(text, str) else json.dumps(text)), "fetched_at": now_iso()}
+                fetched += 1
+            except RuntimeError as err:
+                errors.append(str(err))
+        job.update(cache.get(key) or {"pending_log": True})
+    if fetched or any(k.startswith("run:") for k in cache):
+        save(fdir / "ci_logs.json", cache)
+    return current, errors
+
+
+def ci_history(fdir: Path, refresh: bool, repo: str | None = None) -> dict:
+    """Job-duration samples (ci_history.json), refreshed when a day old and `refresh` allows it."""
+    history = load(fdir / "ci_history.json", {})
+    stamp = ci.parse_ts(history.get("taken_at"))
+    if refresh and repo and (not stamp or datetime.now(timezone.utc) - stamp > ci.HISTORY_MAX_AGE):
+        history = ci.gather_history(gh_call, repo)
+        save(fdir / "ci_history.json", history)
+    return history
 THREADS_QUERY = (
     "query($o:String!,$r:String!,$n:Int!,$endCursor:String){repository(owner:$o,name:$r){pullRequest(number:$n)"
     "{reviewThreads(first:100,after:$endCursor){pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}"
@@ -802,8 +871,9 @@ def lock_status(cdir: Path) -> tuple[dict | None, str | None]:
     return {"slots": as_list(data.get("slots")), "queue": as_list(data.get("queue"))}, None
 
 
-def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None) -> dict:
-    """The expensive half: git per worktree and GitHub. `status --max-age` reuses it."""
+def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None, deep: bool = False) -> dict:
+    """The expensive half: git per worktree and GitHub. `status --max-age` reuses it. `deep` (the
+    orchestrator's status) may also fetch new failed-job logs and the daily CI history."""
     trees = ws.list_worktrees(base)
     for tree in trees:
         ws.classify(tree, base, repo)
@@ -831,7 +901,14 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None) -> dict
             "checks": summarize_checks(pr.get("statusCheckRollup") or []),
             "threads": unresolved_threads(repo, pr["number"]),
             "worktree": branch_to_slug.get(pr["headRefName"]),
+            "files": pr.get("changedFiles"),
+            "rollup": [{k: item.get(k) for k in ROLLUP_KEEP} for item in pr.get("statusCheckRollup") or []],
         }
+        try:
+            entry["coderabbit"] = ci.coderabbit_state(coderabbit_comments(repo, pr["number"]))
+        except RuntimeError as err:
+            entry["coderabbit"] = {"state": "unknown", "reset": None, "updated_at": None}
+            snap["errors"].append(f"CodeRabbit comments of #{pr['number']}: {err}")
         entry["gate"], entry["gate_missing"] = gate_status(entry)
         snap["prs"][str(pr["number"])] = entry
 
@@ -862,6 +939,20 @@ def gather_remote(base: str, repo: str, ledger: dict, prev: dict | None) -> dict
         slug for slug, hold in ledger.get("holds", {}).items()
         if hold_cleared(hold, merged) and snap["worktrees"].get(slug, {}).get("status") == "incomplete-standby"
     )
+
+    try:
+        snap["master_runs"] = ci.master_runs(gh_call, repo)
+    except RuntimeError as err:
+        snap["master_runs"] = []
+        snap["errors"].append(f"master runs unknown: {err}")
+    fdir = fleet_dir(base)
+    snap["ci_failures"], ci_errors = gather_ci_failures(fdir, repo, snap["prs"], snap["master_runs"], deep)
+    snap["errors"] += ci_errors
+    if deep:
+        try:
+            ci_history(fdir, refresh=True, repo=repo)
+        except RuntimeError as err:
+            snap["errors"].append(f"CI history refresh failed: {err}")
 
     since = (prev or {}).get("taken_at")
     snap["new_issues"] = []
@@ -915,16 +1006,55 @@ def gather(base: str, repo: str, ledger: dict, prev: dict | None) -> dict:
 
 # --- subcommands ----------------------------------------------------------------------------
 
-def status_payload(prev: dict | None, cur: dict, ledger: dict, now: datetime, alive=None) -> dict:
+def ci_report(cur: dict, ledger: dict, med: dict[str, float], now: datetime) -> dict:
+    """#1892 A and D from a snapshot: per-PR in-flight CI, then the rows that span PRs."""
+    tz = now.tzinfo
+    prs = {num: ci.pr_ci(pr.get("rollup") or [], med, now) for num, pr in cur.get("prs", {}).items()}
+    lines = [line for num, c in sorted(prs.items(), key=lambda kv: int(kv[0])) if (line := ci.ci_line(num, c, tz))]
+    failures = cur.get("ci_failures", [])
+    by_source: dict[str, list[str]] = {}
+    for f in failures:
+        by_source.setdefault(f["source"], []).extend(ci.signatures(f))
+    runs = cur.get("master_runs", [])
+    nightly = ci.nightly_rows(runs)
+    rows = ci.cross_pr_rows(by_source) + ci.master_red_rows(runs, {n["workflow"] for n in nightly})
+    rows += [f"nightly-red {n['workflow']}: red on {' and '.join(n['days'])}, first red run {(n['first_red'] or n['latest'])['id']} "
+             f"on {(n['first_red'] or n['latest'])['head_sha'][:9]}; `fleet.py ci nightly --file` files a scored issue (it skips one already open)"
+             for n in nightly]
+    logged = ledger.get("ci_reruns", {})
+    for f in failures:
+        if f.get("infra") and f["source"] != "master" and str(f["run"]) not in logged:
+            rows.append(f"ci-infra {f['source']} {f['check']}: infrastructure ({f['infra']}); `fleet.py ci rerun-infra --apply` re-runs it once")
+    pending = sum(1 for f in failures if f.get("pending_log"))
+    if not med:
+        lines.append("no CI history yet: finish estimates unknown until a saving `fleet.py status` (or `ci history`) records it")
+    if pending:
+        lines.append(f"{pending} failed job log(s) not read yet; the orchestrator's next status reads them")
+    return {"prs": prs, "lines": lines, "rows": rows}
+
+
+def coderabbit_report(cur: dict, now: datetime) -> dict:
+    states = {num: pr.get("coderabbit") or {} for num, pr in cur.get("prs", {}).items()}
+    plan = ci.slot_plan(cur.get("prs", {}), states, ci.repo_reset(states), now)
+    plan["lines"] = ci.coderabbit_lines(plan, now, now.tzinfo)
+    plan["rows"] = ci.coderabbit_due_rows(plan, now)
+    return plan
+
+
+def status_payload(prev: dict | None, cur: dict, ledger: dict, now: datetime, alive=None, med: dict | None = None) -> dict:
     """What `status --json` prints. Pure: test_fleet.py pins its keys."""
+    ci_part = ci_report(cur, ledger, med or {}, now)
+    rabbit = coderabbit_report(cur, now)
     return {
         "version": STATUS_JSON_VERSION,
         "now": now.isoformat(),
         "previous": (prev or {}).get("taken_at"),
         "events": diff_events(prev, cur),
-        "standing": standing_items(cur, ledger, now, alive),
+        "standing": standing_items(cur, ledger, now, alive) + ci_part["rows"] + rabbit["rows"],
         "sessions": session_lines(cur),
         "capacity": capacity(cur),
+        "ci": ci_part,
+        "coderabbit": rabbit,
         "gpu": gpu_lines(cur.get("gpu") or empty_gpu(), now),
         "gpu_next": [{**entry, "start": start.isoformat()} for entry, start in gpu_schedule(cur.get("gpu") or empty_gpu(), now)],
         "snapshot": cur,
@@ -941,7 +1071,9 @@ def format_status(payload: dict) -> str:
                                ("STANDING", payload["standing"], "STANDING: none"),
                                ("SESSIONS", payload["sessions"], "SESSIONS: none"),
                                ("GPU", payload["gpu"], "GPU: none"),
-                               ("CAPACITY", [capacity_line(payload["capacity"])] if "capacity" in payload else [], "CAPACITY: none")):
+                               ("CAPACITY", [capacity_line(payload["capacity"])] if "capacity" in payload else [], "CAPACITY: none"),
+                               ("CI", (payload.get("ci") or {}).get("lines", []), "CI: nothing running"),
+                               ("CODERABBIT", (payload.get("coderabbit") or {}).get("lines", []), "CODERABBIT: none")):
         out.append(f"{title}:" if rows else empty)
         out.extend(f"  {line}" for line in rows)
     return "\n".join(out)
@@ -1038,7 +1170,7 @@ def gather_view(fdir: Path, base: str, repo: str, ledger: dict, prev: dict | Non
                     f"refresh already running elsewhere; showing the view from {stale.get('taken_at')}")
                 return stale
         try:
-            remote = gather_remote(base, repo, ledger, prev)
+            remote = gather_remote(base, repo, ledger, prev, deep=not max_age)
         except Exception as err:  # noqa: BLE001  (gh offline or unauthenticated, a git failure)
             if not max_age:
                 raise
@@ -1085,7 +1217,7 @@ def cmd_status(args, base: str, repo: str) -> int:
     prev = load(fdir / "snapshot.json", {}) or None
     remote = gather_view(fdir, base, repo, ledger, prev, args.max_age)
     cur = attach_local(remote, base, ledger, prev, sessions())
-    payload = status_payload(prev, cur, ledger, now, process_alive)
+    payload = status_payload(prev, cur, ledger, now, process_alive, ci.medians(ci_history(fdir, False).get("samples", {})))
     if not args.no_save:
         save(fdir / "snapshot.json", cur)
         record_session_ids(fdir, session_id_updates(cur, ledger))
@@ -1470,6 +1602,110 @@ def cmd_backlog(args, base: str, repo: str) -> int:
     return subprocess.run(cmd, cwd=base).returncode or (3 if gaps else 0)
 
 
+def current_view(base: str, repo: str, max_age: int | None) -> tuple[Path, dict, dict]:
+    """A read-only status picture for the report commands: (fleet dir, ledger, snapshot)."""
+    fdir = fleet_dir(base)
+    ledger = load_ledger(fdir)
+    prev = load(fdir / "snapshot.json", {}) or None
+    return fdir, ledger, attach_local(gather_view(fdir, base, repo, ledger, prev, max_age), base, ledger, prev, sessions())
+
+
+def cmd_ci(args, base: str, repo: str) -> int:
+    """#1892 A and D: the CI section, and the two outward actions the orchestrate skill §0 allows."""
+    if args.ci_cmd == "history":
+        history = ci_history(fleet_dir(base), refresh=True, repo=repo)
+        med = ci.medians(history.get("samples", {}))
+        print(f"CI history from {history.get('taken_at')}: {len(med)} job medians")
+        for key, value in sorted(med.items()):
+            print(f"  {value:7.1f} min  {key}")
+        return 0
+    fdir, ledger, cur = current_view(base, repo, args.max_age)
+    now = local_now()
+    report = ci_report(cur, ledger, ci.medians(ci_history(fdir, False).get("samples", {})), now)
+    if args.ci_cmd == "rerun-infra":
+        return ci_rerun_infra(fdir, repo, cur, ledger, args.apply)
+    if args.ci_cmd == "nightly":
+        return ci_nightly(repo, cur, args.file)
+    if args.json:
+        print(json.dumps(report, indent=2))
+    else:
+        for line in report["lines"] or ["nothing running"]:
+            print(line)
+        for row in report["rows"]:
+            print(f"STANDING {row}")
+    return 0
+
+
+def ci_rerun_infra(fdir: Path, repo: str, cur: dict, ledger: dict, apply: bool) -> int:
+    """Re-run, once, each PR run whose failed job's log reads as infrastructure (#1892 D)."""
+    jobs = [f for f in cur.get("ci_failures", []) if f.get("infra") and f["source"] != "master"]
+    runs = {}
+    for run_id in {f["run"] for f in jobs}:
+        try:
+            runs[run_id] = gh_call(["api", f"repos/{repo}/actions/runs/{run_id}"])
+        except RuntimeError as err:
+            print(f"warning: run {run_id}: {err}", file=sys.stderr)
+    todo = ci.rerun_candidates(jobs, runs, ledger.get("ci_reruns", {}))
+    if not todo:
+        print("no infrastructure failure to re-run")
+        return 0
+    for job in {j["run"]: j for j in todo}.values():
+        line = f"{job['source']} run {job['run']} ({job['check']}): {job['infra']}"
+        if not apply:
+            print(f"would re-run {line}")
+            continue
+        result = ws.run(["gh", "run", "rerun", str(job["run"]), "--failed", "--repo", repo], check=False)
+        if result.returncode != 0:
+            print(f"re-run FAILED for {line}: {result.stderr.strip()[:200]}", file=sys.stderr)
+            continue
+        with ledger_lock(fdir):
+            fresh = load_ledger(fdir)
+            fresh.setdefault("ci_reruns", {})[str(job["run"])] = {"at": local_now().isoformat(), "pr": job["source"],
+                                                                 "check": job["check"], "infra": job["infra"]}
+            save_ledger(fdir, fresh)
+        print(f"re-ran {line}")
+    return 0
+
+
+def ci_nightly(repo: str, cur: dict, file: bool) -> int:
+    """Two red nights in a row -> one scored issue per workflow, unless one is already open."""
+    records = ci.nightly_rows(cur.get("master_runs", []))
+    if not records:
+        print("no nightly is red two nights in a row")
+        return 0
+    for record in records:
+        title = ci.nightly_title(record["workflow"])
+        failures = sorted({sig for f in cur.get("ci_failures", []) if f["source"] == "master" and f["run"] == record["latest"]["id"]
+                           for sig in ci.signatures(f)})
+        print(f"{record['workflow']}: red on {' and '.join(record['days'])}" + (f"; {', '.join(failures)}" if failures else ""))
+        if not file:
+            continue
+        existing = gh_call(["issue", "list", "--repo", repo, "--state", "open", "--search", f'"{title}" in:title',
+                            "--json", "number,title"]) or []
+        if any(i["title"] == title for i in existing):
+            print(f"  already filed: #{next(i['number'] for i in existing if i['title'] == title)}")
+            continue
+        body = fleet_dir(cur["base"]) / f"nightly-{re.sub(r'[^A-Za-z0-9]+', '-', record['workflow'])}.md"
+        body.write_text(ci.nightly_issue_body(record, failures), encoding="utf-8")
+        result = ws.run(["gh", "issue", "create", "--repo", repo, "--title", title, "--body-file", str(body)], check=False)
+        print(f"  {result.stdout.strip() or result.stderr.strip()}")
+    return 0
+
+
+def cmd_coderabbit(args, base: str, repo: str) -> int:
+    """#1892 E and #1891 item 16: the repository-wide reset and one slot per waiting green PR."""
+    _, _, cur = current_view(base, repo, args.max_age)
+    plan = coderabbit_report(cur, local_now())
+    if args.json:
+        print(json.dumps(plan, indent=2))
+    else:
+        for line in plan["lines"]:
+            print(line)
+        for row in plan["rows"]:
+            print(f"STANDING {row}")
+    return 0
+
+
 def cmd_hold(args, base: str, repo: str) -> int:
     if not args.after_pr and not args.note:
         print("refused: a hold needs --after-pr and/or --note", file=sys.stderr)
@@ -1626,6 +1862,18 @@ def main() -> int:
     p.add_argument("--max-age", type=int, default=150, metavar="SECONDS",
                    help="reuse a gathered view at most this old (default 150, as the mod)")
     sub.add_parser("backlog", help="issue_scores.py rank minus every issue in flight (the /start-work registry)")
+    p = sub.add_parser("ci", help="per-PR CI stage, finish estimate and push cost; cross-PR, master and nightly rows")
+    csub = p.add_subparsers(dest="ci_cmd")
+    for name in ("show", "rerun-infra", "nightly"):
+        c = csub.add_parser(name)
+        c.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
+        c.add_argument("--json", action="store_true")
+    csub.choices["rerun-infra"].add_argument("--apply", action="store_true", help="re-run each infrastructure failure once")
+    csub.choices["nightly"].add_argument("--file", action="store_true", help="file a scored issue per red nightly not yet filed")
+    csub.add_parser("history", help="refresh the job-duration medians now")
+    p = sub.add_parser("coderabbit", help="the review reset and one @coderabbitai review slot per waiting green PR")
+    p.add_argument("--json", action="store_true")
+    p.add_argument("--max-age", type=int, default=150, metavar="SECONDS")
     p = sub.add_parser("note", help="record the message just sent a worker, so status can show whether it acted")
     p.add_argument("slug")
     p.add_argument("--text", required=True)
@@ -1670,11 +1918,13 @@ def main() -> int:
     if args.cmd == "gpu" and args.gpu_cmd == "window" and not args.close and not (args.open_until and args.reason):
         parser.error("gpu window needs --open-until HH:MM and --reason, or --close")
 
+    if args.cmd == "ci" and not args.ci_cmd:
+        args.ci_cmd, args.max_age, args.json = "show", 150, False
     base = ws.base_repo()
     repo = ws.owner_repo(base)
     handler = {"status": cmd_status, "launch": cmd_launch, "hold": cmd_hold, "release": cmd_release, "goal": cmd_goal,
                "gpu": cmd_gpu, "note": cmd_note, "pause": cmd_pause, "resume": cmd_resume,
-               "overview": cmd_overview, "backlog": cmd_backlog}
+               "overview": cmd_overview, "backlog": cmd_backlog, "ci": cmd_ci, "coderabbit": cmd_coderabbit}
     return handler[args.cmd](args, base, repo)
 
 

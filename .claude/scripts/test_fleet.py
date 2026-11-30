@@ -414,7 +414,7 @@ class StatusPayloadTest(unittest.TestCase):
         fleet.gpu_claim(gpu, "foliage", "correctness", 45, at(12))
         payload = fleet.status_payload(self.cur(fleet.empty_gpu()), self.cur(gpu), {"gpu": gpu}, at(12, 10))
         self.assertEqual(set(payload), {"version", "now", "previous", "events", "standing", "sessions", "gpu",
-                                        "gpu_next", "snapshot", "capacity"})
+                                        "gpu_next", "snapshot", "capacity", "ci", "coderabbit"})
         self.assertEqual(payload["version"], fleet.STATUS_JSON_VERSION)
         self.assertEqual(payload["gpu_next"][0]["slug"], "foliage")
         self.assertEqual(payload["gpu_next"][0]["start"], at(13, 10).isoformat())
@@ -502,7 +502,7 @@ class StatusNoSaveIsReadOnlyTest(unittest.TestCase):
             (fdir / "ledger.json").write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [queued]}}),
                                               encoding="utf-8")
             before = (fdir / "ledger.json").read_bytes()
-            payload, _ = run_cmd_status(fdir, lambda *a: remote_snapshot(), no_save=True)
+            payload, _ = run_cmd_status(fdir, lambda *a, **k: remote_snapshot(), no_save=True)
             self.assertEqual((fdir / "ledger.json").read_bytes(), before, "--no-save rewrote ledger.json")
             self.assertFalse((fdir / "snapshot.json").exists(), "--no-save wrote snapshot.json")
             self.assertTrue(payload["gpu"][0].startswith("holder pso: correctness"), payload["gpu"])
@@ -511,7 +511,7 @@ class StatusNoSaveIsReadOnlyTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
             with fleet.ledger_lock(fdir), mock.patch.object(fleet, "ledger_lock", side_effect=AssertionError("took the lock")):
-                payload, _ = run_cmd_status(fdir, lambda *a: remote_snapshot(), no_save=True)
+                payload, _ = run_cmd_status(fdir, lambda *a, **k: remote_snapshot(), no_save=True)
             self.assertEqual(payload["gpu"], ["holder: none (free)"])
 
     def test_a_saving_status_still_promotes_and_records_it(self):
@@ -520,7 +520,7 @@ class StatusNoSaveIsReadOnlyTest(unittest.TestCase):
             queued = {"slug": "pso", "kind": "correctness", "minutes": 30, "queued_at": "2026-11-29T11:00:00+01:00"}
             (fdir / "ledger.json").write_text(json.dumps({"holds": {}, "launches": {}, "gpu": {"holder": None, "queue": [queued]}}),
                                               encoding="utf-8")
-            run_cmd_status(fdir, lambda *a: remote_snapshot())
+            run_cmd_status(fdir, lambda *a, **k: remote_snapshot())
             ledger = json.loads((fdir / "ledger.json").read_text(encoding="utf-8"))
             self.assertEqual(ledger["gpu"]["holder"]["slug"], "pso")
             self.assertTrue((fdir / "snapshot.json").exists())
@@ -555,7 +555,7 @@ class ViewRefreshStampedeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
             self.write_stale_view(fdir)
-            gather = mock.Mock(side_effect=lambda *a: remote_snapshot())
+            gather = mock.Mock(side_effect=lambda *a, **k: remote_snapshot())
             payload, _ = run_cmd_status(fdir, gather, no_save=True, max_age=150)
             gather.assert_called_once()
             self.assertEqual(payload["snapshot"]["worktrees"], {})
@@ -564,7 +564,7 @@ class ViewRefreshStampedeTest(unittest.TestCase):
     def test_loser_without_any_view_gathers_itself(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
-            gather = mock.Mock(side_effect=lambda *a: remote_snapshot())
+            gather = mock.Mock(side_effect=lambda *a, **k: remote_snapshot())
             with fleet.view_refresh_lock(fdir):
                 run_cmd_status(fdir, gather, no_save=True, max_age=150)
             gather.assert_called_once()
@@ -573,7 +573,7 @@ class ViewRefreshStampedeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
             self.write_stale_view(fdir)
-            gather = mock.Mock(side_effect=lambda *a: remote_snapshot())
+            gather = mock.Mock(side_effect=lambda *a, **k: remote_snapshot())
             with fleet.view_refresh_lock(fdir):
                 run_cmd_status(fdir, gather)
             gather.assert_called_once()
