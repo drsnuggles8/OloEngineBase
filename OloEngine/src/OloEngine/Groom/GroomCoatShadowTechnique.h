@@ -491,9 +491,10 @@ namespace OloEngine
         /// volume it already held (DrawnFromDeferredVolume) or, holding none,
         /// fell back as RepresentationNotBuilt.
         u32 RebuildsDeferred = 0;
-        /// Rebakes due on drift this frame, which the budget never defers (a
-        /// deferred one is a shadow sliding off a moving coat) and which spend
-        /// it; the only bakes that take a frame past RebuildBudget.
+        /// Rebakes due on drift this frame that ran: the count budget never
+        /// defers them (only the bake-time budget can, DriftRebakesDeferred,
+        /// and only within the stale bound) and they spend it; the only bakes
+        /// that take a frame past RebuildBudget.
         u32 RebuildsForced = 0;
         /// Coats shadowed this frame by a volume whose rebuild is deferred: a
         /// stale volume, counted so it is never silent.
@@ -502,6 +503,28 @@ namespace OloEngine
         /// waited. A number that climbs without bound is starvation.
         u32 RebuildsWaiting = 0;
         u32 OldestRebuildWaitFrames = 0;
+
+        // ── The bake-time budget (#1818) ────────────────────────────────
+
+        /// CoatRebakePolicy::MaxBakeMillisecondsPerFrame in force, in
+        /// microseconds; zero is no cost cap.
+        u64 BakeBudgetMicroseconds = 0;
+        /// Drift rebakes that waited this frame because their coat's last bake
+        /// would have taken the frame past the bake budget. Each drew the
+        /// volume it holds, lagging its pose by at most
+        /// CoatRebakePolicy::StaleDriftVoxels (MaxDeferredDriftVoxels).
+        u32 DriftRebakesDeferred = 0;
+        /// Drift rebakes forced this frame past the stale bound while they did
+        /// not fit the bake budget: the frames that go over it, counted. Also in
+        /// RebuildsForced.
+        u32 DriftRebakesForcedOverBudget = 0;
+        /// The largest drift, in voxels, a waiting coat carried this frame.
+        f32 MaxDeferredDriftVoxels = 0.0f;
+        /// Drift rebakes made this frame because a waiting coat stopped moving
+        /// (CoatRebuildBudget::DriftRebake::BakeSettled): its lag would never
+        /// reach the stale bound, so it bakes once, whatever it costs, and is
+        /// exact again. Also in RebuildsForced.
+        u32 DriftRebakesSettled = 0;
         /// Rest bakes this frame that took a kept walk (one an earlier bake of
         /// the same coat made, at this resolution or another) instead of
         /// walking the coat again; and
@@ -576,7 +599,12 @@ namespace OloEngine
                    DrawnFromDeferredVolume == other.DrawnFromDeferredVolume &&
                    RebuildsWaiting == other.RebuildsWaiting &&
                    OldestRebuildWaitFrames == other.OldestRebuildWaitFrames &&
-                   RestWalksReused == other.RestWalksReused && MaxRestBakeStride == other.MaxRestBakeStride;
+                   RestWalksReused == other.RestWalksReused && MaxRestBakeStride == other.MaxRestBakeStride &&
+                   BakeBudgetMicroseconds == other.BakeBudgetMicroseconds &&
+                   DriftRebakesDeferred == other.DriftRebakesDeferred &&
+                   DriftRebakesForcedOverBudget == other.DriftRebakesForcedOverBudget &&
+                   Math::BitwiseEqual(MaxDeferredDriftVoxels, other.MaxDeferredDriftVoxels) &&
+                   DriftRebakesSettled == other.DriftRebakesSettled;
         }
     };
 } // namespace OloEngine

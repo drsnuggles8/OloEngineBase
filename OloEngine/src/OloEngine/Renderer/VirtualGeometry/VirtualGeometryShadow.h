@@ -4,6 +4,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Renderer/PipelineDrawDeclaration.h"
 #include "OloEngine/Renderer/StorageBuffer.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
 
@@ -17,6 +18,8 @@
 
 namespace OloEngine
 {
+    class RGBuilder;
+
     // @brief Virtual-geometry shadow casting (issue #629).
     //
     // Called by ShadowRenderPass per shadow view — every CSM cascade AND every
@@ -167,6 +170,15 @@ namespace OloEngine
         // Requires PrepareViews (or RenderVirtualShadowMapLevels) to have run
         // this frame; returns false when there is no prepared frame to read.
         [[nodiscard]] bool CollectShadowCasterBounds(TArray64<ShadowCasterBounds>& out);
+
+        // The draw declarations of the virtual-geometry shadow raster (issue
+        // #1669): VirtualMeshShadowDepth into a cascade's targets and, when
+        // `vsmTargets` is given, VSM_VirtualMeshDepth into the virtual shadow
+        // map's. Both programs are loaded on first need; while a virtual mesh
+        // casts a shadow this loads them, so the declaration has a shader to
+        // name before the raster's first draw. Called by ShadowRenderPass::Setup.
+        void DeclareDraws(RGBuilder& builder, const DrawTargetSignature& cascadeTargets,
+                          const DrawTargetSignature* vsmTargets);
 
         // Releases the lazily-created shaders (Renderer3D::Shutdown).
         void Shutdown();

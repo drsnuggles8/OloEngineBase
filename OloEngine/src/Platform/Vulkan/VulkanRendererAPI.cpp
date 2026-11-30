@@ -2695,8 +2695,14 @@ namespace OloEngine
 
         const auto& layout = shader->GetRootDataLayout();
         const auto lookupStart = StartRecordingCost();
+        // The outermost debug label is the render-graph pass (the executor
+        // pushes it around Execute, and every parallel item copies the stack),
+        // which is what lets the builder name a pass that draws a key it
+        // never declared (#1669). Empty outside the graph.
+        const std::string_view passLabel =
+            ctx.DebugLabels.empty() ? std::string_view{} : std::string_view{ ctx.DebugLabels.front() };
         const VkPipeline pipeline =
-            VulkanPipelineBuilder::Get().GetOrCreateGraphics(*shader, layout, ctx.State, ctx.ScopeTargets);
+            VulkanPipelineBuilder::Get().GetOrCreateGraphics(*shader, layout, ctx.State, ctx.ScopeTargets, passLabel);
         ctx.PipelineLookupMs += RecordingCostMs(lookupStart);
         if (pipeline == VK_NULL_HANDLE)
         {
@@ -3938,6 +3944,9 @@ namespace OloEngine
         m_Backbuffer.Format = info->Format;
         m_Backbuffer.Width = width;
         m_Backbuffer.Height = height;
+        // A draw declared into the backbuffer (FinalPass) can be requested
+        // once its format is known (#1669); unchanged formats cost one compare.
+        VulkanPipelinePrecache::Get().SetBackbufferFormat(info->Format);
     }
 
     void VulkanRendererAPI::ClearFrameBackbuffer()
@@ -8404,6 +8413,38 @@ namespace OloEngine
     void VulkanRendererAPI::SavePipelineManifest()
     {
         VulkanPipelinePrecache::Get().SaveManifest();
+    }
+
+    void VulkanRendererAPI::PublishDeclaredDraws(const u64 source, const std::span<const PipelineDrawDeclaration> draws,
+                                                 const u64 hash)
+    {
+        VulkanPipelinePrecache::Get().PublishDeclaredDraws(source, draws, hash);
+    }
+
+    void VulkanRendererAPI::RetireDeclaredDraws(const u64 source)
+    {
+        VulkanPipelinePrecache::Get().RetireDeclaredDraws(source);
+    }
+
+    void VulkanRendererAPI::NoteContentShader(const DrawContentLane lanes, const RHI::ResourceHandle shader,
+                                              const u32 patchControlPoints)
+    {
+        VulkanPipelinePrecache::Get().NoteContentShader(lanes, shader, patchControlPoints);
+    }
+
+    u64 VulkanRendererAPI::GetPipelineContentEpoch() const
+    {
+        return VulkanPipelinePrecache::Get().GetContentEpoch();
+    }
+
+    PipelineContentState VulkanRendererAPI::GetContentPipelineState(const RHI::ResourceHandle shader) const
+    {
+        return VulkanPipelinePrecache::Get().GetContentState(shader);
+    }
+
+    PipelineContentState VulkanRendererAPI::GetDeclaredContentPipelineState(const DrawContentKind kinds) const
+    {
+        return VulkanPipelinePrecache::Get().GetDeclaredContentState(kinds);
     }
 
     void VulkanRendererAPI::RecordParallelOrdered(const u32 itemCount, const std::function<void(u32)>& body,

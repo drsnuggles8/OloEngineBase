@@ -51,6 +51,7 @@ namespace OloEngine
 
     RenderGraph::~RenderGraph()
     {
+        RetirePublishedDraws();
         if (RGOutOfBand::GetActiveLedger() == &m_OutOfBandLedger)
             RGOutOfBand::SetActiveLedger(nullptr);
     }

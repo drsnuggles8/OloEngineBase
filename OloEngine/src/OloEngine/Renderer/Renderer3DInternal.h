@@ -478,7 +478,11 @@ namespace OloEngine
         //      BuildFrameGraph(key), all keyed on that ONE key.
         // Under OLO_RG_VERIFY_DECLARATION_CACHE a frame that would have been
         // served from the cache is rebuilt and the two plans compared.
-        void CompileFrameGraph(Renderer3DData& data);
+        // `forExecution` false is the predeclare compile (PredeclareDraws): the
+        // declarations are compiled and published, and the per-frame execution
+        // state (global resource binds, persistent buffers, the debug-draw
+        // frame, the world step counter) is left alone, because no frame runs.
+        void CompileFrameGraph(Renderer3DData& data, bool forExecution = true);
         // The external temporal lineages (ReSTIR PT, froxel fog) around the
         // frame's execution (#1348): after CompileFrameGraph, after Execute.
         void BeginExternalLineages(Renderer3DData& data);
@@ -531,7 +535,41 @@ namespace OloEngine
             m_ReportedReSTIRDIVerdict = kNoReSTIRDIVerdict;
             m_ReportedReSTIRGIVerdict = kNoReSTIRGIVerdict;
             InvalidateBlackboardCache();
+            RetireDeclaredDraws();
         }
+
+        // ------------------------------------------------------------------
+        // Pass draw declarations (issue #1669)
+        // ------------------------------------------------------------------
+        // The draws the engine makes OUTSIDE the frame graph (the bakes),
+        // handed to the backend every frame beside the graph's own
+        // (RenderGraph::PublishDeclaredDraws; an unchanged set costs the
+        // backend one lookup). The backend requests the pipelines they name;
+        // nothing here depends on which backend that is.
+        [[nodiscard]] std::span<const PipelineDrawDeclaration> GetDeclaredDraws() const
+        {
+            return { m_DeclaredDraws.GetData(), static_cast<sizet>(m_DeclaredDraws.Num()) };
+        }
+        // Compile the frame graph for the settings in force and publish its
+        // declared draws WITHOUT rendering a frame: after a settings change or
+        // a scene open, so the pipelines the first frame under them needs are
+        // requested before that frame instead of during it. It runs the
+        // per-frame pass configuration (Setup() needs it) and uploads no
+        // execution state. Declaration inputs only a submitted frame knows
+        // (which render streams have work) are completed by that frame's own
+        // compile.
+        void PredeclareDraws(Renderer3DData& data);
+        // Whether this pipeline has published a compiled graph's declarations
+        // yet (the bake set alone, which Init publishes, does not count).
+        [[nodiscard]] bool HasPublishedDeclarations() const
+        {
+            return m_HasPublishedGraph;
+        }
+        // Hand the backend the bake declarations (built once; an unchanged
+        // set costs it one lookup). Needs no compiled graph.
+        void PublishBakeDeclarations();
+        // Forget what was published (the passes are going away).
+        void RetireDeclaredDraws();
 
         // PopulateBlackboard skips its body while the declaration key matches
         // the one it last populated from. Call this to force a full repopulate
@@ -585,6 +623,16 @@ namespace OloEngine
         u64 m_CompiledPlanDigest = 0;
         std::vector<RenderGraph::PlanDigestEntry> m_CompiledPlanEntries;
         FrameGraphDeclarationStats m_DeclarationStats;
+        // Lock-free bookkeeping of the render thread: the declared draws of the
+        // last compile and their digest (see GetDeclaredDraws).
+        void CollectAndPublishDeclaredDraws(RenderGraph& graph);
+        TArray<PipelineDrawDeclaration> m_DeclaredDraws;
+        u64 m_DeclaredDrawsHash = 0;
+        bool m_HasDeclaredDraws = false;
+        bool m_HasPublishedGraph = false;
+        // The declaration key PredeclareDraws last compiled for.
+        u64 m_PredeclaredKey = 0;
+        bool m_HasPredeclaredKey = false;
         bool m_HasSSGIEnableState = false;
         bool m_PreviousSSGIEnabled = false;
         // Tracked alongside the enable because the #708 half-resolution toggle
@@ -712,4 +760,8 @@ namespace OloEngine
         if (s_Data.ActiveView == active)
             fn();
     }
+    // One log line with the session's skip-while-compiling counts (#1651), if
+    // anything was skipped. Renderer3D::Shutdown calls it: a packaged runtime has
+    // no diagnostics server to ask. Defined in Renderer3DPipelineDeclarations.cpp.
+    void LogPipelineSkipSummary();
 } // namespace OloEngine

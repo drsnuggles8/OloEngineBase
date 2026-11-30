@@ -680,6 +680,185 @@ TEST(GroomCoatShadowSelection, TheRebuildQueueForgetsCoatsThatStopAskingAndShare
     EXPECT_EQ(budget.DeferredThisFrame(), 0u);
 }
 
+// THE BAKE-TIME BUDGET (#1818), acceptance: a drift rebake priced past what the
+// frame's bake budget has left waits while its drift is within the stale bound,
+// is forced past it (over budget, counted), and every wait and the drift it
+// carries is counted. The head's hair cost ~115 ms a bake and rebaked on almost
+// every frame it moved; a walking fox's few-ms bakes still fit beside it.
+TEST(GroomCoatShadowSelection, ACostlyDriftRebakeWaitsWithinTheStaleBoundAndEveryWaitIsCounted)
+{
+    using Decision = GroomCoatShadow::CoatRebuildBudget::DriftRebake;
+    GroomCoatShadow::CoatRebuildBudget budget;
+    budget.SetPerFrame(2u);
+    budget.SetCostBudgetMicroseconds(4000u);
+    constexpr u64 kHead = 1u;
+    constexpr u64 kHeadCost = 115000u;
+    constexpr u64 kFoxCost = 1500u;
+    constexpr f32 kStale = 2.0f;
+    constexpr f32 kDriftPerFrame = 0.6f; // past the 0.5 rebake bound every frame
+
+    u64 headPrice = 0u; // unmeasured until its first bake
+    f32 headDrift = 0.0f;
+    u32 headBakes = 0u;
+    u32 overBudgetFrames = 0u;
+    u32 waits = 0u;
+    for (u64 frame = 1u; frame <= 40u; ++frame)
+    {
+        budget.BeginFrame(frame, frame);
+        // Two foxes ask first, each due on drift, each priced at its last bake.
+        for (u64 fox = 10u; fox < 12u; ++fox)
+        {
+            ASSERT_EQ(budget.RequestDriftRebake(fox, kFoxCost, 0.6f, kStale), Decision::Bake) << "fox " << fox;
+            budget.Spend(kFoxCost);
+        }
+        headDrift += kDriftPerFrame;
+        const Decision head = budget.RequestDriftRebake(kHead, headPrice, headDrift, kStale);
+        if (head == Decision::Wait)
+        {
+            ++waits;
+            EXPECT_LE(headDrift, kStale) << "frame " << frame << ": a coat past the stale bound waited";
+            EXPECT_LE(budget.SpentMicroseconds(), 4000u) << "frame " << frame << " went over without a forced bake";
+            EXPECT_FLOAT_EQ(budget.MaxCarriedDriftVoxels(), headDrift) << "the carried drift went uncounted";
+            EXPECT_EQ(budget.DriftDeferredThisFrame(), 1u);
+            continue;
+        }
+        if (head == Decision::BakeOverBudget)
+        {
+            ++overBudgetFrames;
+            EXPECT_EQ(budget.ForcedOverCostThisFrame(), 1u) << "a forced bake over budget went uncounted";
+            EXPECT_GT(headDrift, kStale) << "frame " << frame << ": baked over budget inside the stale bound";
+        }
+        EXPECT_EQ(budget.ForcedThisFrame(), 3u) << "a drift rebake that ran is a forced bake";
+        budget.Spend(kHeadCost);
+        headPrice = kHeadCost;
+        headDrift = 0.0f;
+        ++headBakes;
+    }
+    // Unmeasured on frame 1, it bakes; afterwards it waits three frames (0.6,
+    // 1.2, 1.8 voxels) and bakes over budget on the fourth (2.4): one bake in
+    // four frames instead of one every frame.
+    EXPECT_EQ(headBakes, 10u);
+    EXPECT_EQ(overBudgetFrames, 9u);
+    EXPECT_EQ(waits, 30u);
+
+    // A drift rebake told to wait leaves the count queue, as a forced one does:
+    // while its drift is due it asks only through RequestDriftRebake, and kept
+    // in the queue it was reserved again every frame and refused another coat.
+    budget.SetPerFrame(1u);
+    budget.BeginFrame(50u, 50u);
+    ASSERT_TRUE(budget.Request(20u));
+    ASSERT_FALSE(budget.Request(21u)); // queued, and reserved next frame
+    budget.BeginFrame(51u, 51u);
+    budget.Spend(3000u);
+    EXPECT_EQ(budget.RequestDriftRebake(21u, 5000u, 1.0f, kStale), Decision::Wait);
+    EXPECT_TRUE(budget.Request(22u)) << "a drift wait's reservation refused another coat";
+    EXPECT_EQ(budget.Waiting(), 0u) << "a waiting drift rebake kept a queue place it never uses";
+    budget.BeginFrame(52u, 52u);
+    // A bake forced past the stale bound over budget that is then held back
+    // (Refund) did not go over the budget either.
+    ASSERT_EQ(budget.RequestDriftRebake(23u, 5000u, 2.5f, kStale), Decision::BakeOverBudget);
+    ASSERT_EQ(budget.ForcedOverCostThisFrame(), 1u);
+    budget.Refund(23u, true);
+    EXPECT_EQ(budget.ForcedOverCostThisFrame(), 0u) << "a refunded over-budget bake stayed counted";
+    budget.SetPerFrame(2u);
+
+    // A coat whose one bake costs more than the whole budget, and that has
+    // stopped moving: its lag never reaches the stale bound, so it would wait
+    // for good. Settled, it bakes once over budget, counted apart; a refund
+    // takes the count back.
+    budget.BeginFrame(60u, 60u);
+    ASSERT_EQ(budget.RequestDriftRebake(kHead, kHeadCost, 0.68f, kStale), Decision::Wait)
+        << "a moving coat within the stale bound should still wait";
+    budget.BeginFrame(61u, 61u);
+    EXPECT_EQ(budget.RequestDriftRebake(kHead, kHeadCost, 0.68f, kStale, true), Decision::BakeSettled);
+    EXPECT_EQ(budget.SettledThisFrame(), 1u);
+    EXPECT_EQ(budget.ForcedThisFrame(), 1u) << "a settle bake is a forced bake";
+    EXPECT_EQ(budget.DriftDeferredThisFrame(), 0u);
+    EXPECT_EQ(budget.ForcedOverCostThisFrame(), 0u) << "a settle bake is not a stale-bound bake";
+    // A second coat settling the same frame waits a frame: coats that stopped
+    // together settle on successive frames.
+    EXPECT_EQ(budget.RequestDriftRebake(kHead + 1u, kHeadCost, 0.68f, kStale, true), Decision::Wait)
+        << "two settle bakes in one frame";
+    budget.Refund(kHead, true);
+    EXPECT_EQ(budget.SettledThisFrame(), 0u) << "a refunded settle bake stayed counted";
+
+    // Zero is no cost cap: every drift rebake runs, as before #1818.
+    budget.SetCostBudgetMicroseconds(0u);
+    budget.BeginFrame(100u, 100u);
+    budget.Spend(1000000u);
+    EXPECT_EQ(budget.RequestDriftRebake(kHead, kHeadCost, 1.0f, kStale), Decision::Bake);
+    EXPECT_EQ(budget.DriftDeferredThisFrame(), 0u);
+}
+
+// WHEN A WAITING DRIFT REBAKE SETTLES (#1818): a coat that stops moving away
+// from its bake settles after CoatSettleTracker::kFrames frames, ONCE per stop;
+// one swaying in place does not settle again until an ordinary bake; a skipped
+// frame or a refused settle starts the count again.
+TEST(GroomCoatShadowSelection, AWaitingCoatThatStopsSettlesOncePerStop)
+{
+    using GroomCoatShadow::CoatSettleTracker;
+    constexpr u64 kFrames = CoatSettleTracker::kFrames;
+
+    // Moving away: a new high every frame, never settles.
+    CoatSettleTracker moving;
+    for (u64 f = 1u; f <= 4u * kFrames; ++f)
+        ASSERT_FALSE(moving.Observe(0.5f + 0.05f * static_cast<f32>(f), f)) << "a coat moving away settled, frame " << f;
+
+    // Stopped at 0.68 voxels: settles exactly kFrames frames after its high.
+    CoatSettleTracker still;
+    u64 frame = 100u;
+    for (u64 f = 0; f < kFrames; ++f, ++frame)
+        ASSERT_FALSE(still.Observe(0.68f, frame)) << "settled early, after " << f << " frames";
+    EXPECT_TRUE(still.Observe(0.68f, frame)) << "a still coat never settled";
+
+    // It baked (a settle bake): swaying in place afterwards, it waits.
+    still.OnBake(true);
+    for (u64 f = 1u; f <= 4u * kFrames; ++f)
+    {
+        const f32 sway = 0.55f + 0.1f * static_cast<f32>(f % 3u);
+        ASSERT_FALSE(still.Observe(sway, frame + f)) << "settled twice in one stop, frame " << f;
+    }
+    // ...but once it STOPS again (its lag unchanged for kFrames frames), it
+    // settles again: a coat that moved within the stale bound and stopped is
+    // exact again once still.
+    const u64 swayEnd = frame + 4u * kFrames;
+    for (u64 f = 1u; f <= kFrames; ++f)
+        ASSERT_FALSE(still.Observe(0.9f, swayEnd + f)) << "settled before it had been still for kFrames";
+    EXPECT_TRUE(still.Observe(0.9f, swayEnd + kFrames + 1u)) << "a coat that stopped again never settled";
+    frame = swayEnd + kFrames + 1u;
+
+    // An ordinary bake (it fit, or it passed the stale bound) lets it settle again.
+    still.OnBake(false);
+    frame += 10u * kFrames;
+    for (u64 f = 0; f < kFrames; ++f, ++frame)
+        (void)still.Observe(0.6f, frame);
+    EXPECT_TRUE(still.Observe(0.6f, frame)) << "a coat that moved and stopped again never settled";
+
+    // A lag creeping up 0.005 voxel a frame is a slow walk, not a stop: it never
+    // settles, before an earlier settle or after one.
+    for (const bool spent : { false, true })
+    {
+        CoatSettleTracker creeping;
+        creeping.Spent = spent;
+        for (u64 f = 0; f < 6u * kFrames; ++f)
+            ASSERT_FALSE(creeping.Observe(0.55f + 0.005f * static_cast<f32>(f), 400u + f))
+                << "a slow creep settled, frame " << f << (spent ? " (after a settle)" : "");
+    }
+
+    // A skipped frame (not drawn, not waiting) restarts the count.
+    CoatSettleTracker skipped;
+    for (u64 f = 0; f < kFrames - 1u; ++f)
+        (void)skipped.Observe(0.7f, 200u + f);
+    EXPECT_FALSE(skipped.Observe(0.7f, 200u + kFrames + 20u)) << "a count carried across unwatched frames";
+
+    // A settle refused (Restart) counts again from there.
+    CoatSettleTracker refused;
+    for (u64 f = 0; f <= kFrames; ++f)
+        (void)refused.Observe(0.7f, 300u + f);
+    refused.Restart(300u + kFrames);
+    EXPECT_FALSE(refused.Observe(0.7f, 301u + kFrames)) << "a refused settle asked again the next frame";
+}
+
 // A deferred pose bake keeps drawing its volume across a stride change (#1594),
 // so its drift has to be measurable across one: the full bake against the
 // subset pose and the subset bake against the full pose give the same answer as

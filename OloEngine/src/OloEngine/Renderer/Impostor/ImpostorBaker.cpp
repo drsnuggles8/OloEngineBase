@@ -232,11 +232,7 @@ namespace OloEngine
         FramebufferSpecification fbSpec;
         fbSpec.Width = atlasSize;
         fbSpec.Height = atlasSize;
-        fbSpec.Attachments = {
-            FramebufferTextureFormat::RGBA8,
-            FramebufferTextureFormat::RGBA8,
-            FramebufferTextureFormat::Depth
-        };
+        fbSpec.Attachments = BakeAttachments();
         auto framebuffer = Framebuffer::Create(fbSpec);
 
         auto bakeUBO = UniformBuffer::Create(sizeof(ImpostorBakeUBO), ShaderBindingLayout::UBO_IMPOSTOR_BAKE);

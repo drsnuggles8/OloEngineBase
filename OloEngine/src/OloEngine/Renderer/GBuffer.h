@@ -4,6 +4,7 @@
 #include "OloEngine/Renderer/RHI/RHITypes.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/PipelineDrawDeclaration.h"
 #include "OloEngine/Renderer/Shader.h"
 
 #include <array>
@@ -11,6 +12,8 @@
 
 namespace OloEngine
 {
+    class RGBuilder;
+
     // @brief 6-RT G-Buffer for the deferred renderer.
     //
     // Layout (matches the plan in /memories/session/plan.md and the slot
@@ -163,6 +166,13 @@ namespace OloEngine
         // lighting shader then samples the still-multisample colour
         // attachments per-sample. No-op when sampleCount == 1.
         void ResolveDepthOnly();
+
+        // The draw declarations of Resolve()'s two shader resolves (issue
+        // #1669): the flags lane and the depth + entity pair, each into the
+        // resolved framebuffer under the one-attachment draw list it sets.
+        // Loads the two programs when they are not loaded yet, so the pass can
+        // name them before the first resolve draws with them.
+        void DeclareResolveDraws(RGBuilder& builder, const DrawTargetSignature& resolvedTargets);
 
         // Renderer IDs per attachment — handy for binding as samplers in
         // DeferredLightingPass / OITResolvePass. These

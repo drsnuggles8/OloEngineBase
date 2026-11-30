@@ -4,6 +4,7 @@
 #include "OloEngine/Renderer/CaptureStateGuard.h"
 
 #include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/IBLPrecompute.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/RenderCommand.h"
@@ -82,7 +83,7 @@ namespace OloEngine::SkyBake
         FramebufferSpecification fbSpec;
         fbSpec.Width = face;
         fbSpec.Height = face;
-        fbSpec.Attachments = { FramebufferTextureFormat::RGBA32F, FramebufferTextureFormat::Depth };
+        fbSpec.Attachments = IBLPrecompute::CubemapBakeAttachments();
         auto framebuffer = Framebuffer::Create(fbSpec);
         if (!framebuffer)
         {

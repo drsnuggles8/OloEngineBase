@@ -283,6 +283,16 @@ namespace OloEngine
             /// groom-coat-bake-cost-details.md (rule 9) says how 2 was chosen.
             u32 MaxRebuildsPerFrame = 2;
 
+            /// CPU time the frame's coat bakes may take before a DRIFT rebake
+            /// waits (#1818), in milliseconds; zero is no cost cap (every drift
+            /// rebake is forced, as before #1818). A coat is priced by its own
+            /// last measured pose bake. A drift rebake that would take the
+            /// frame past this waits, drawing the volume it holds, while its
+            /// drift stays within StaleDriftVoxels, and bakes past it
+            /// whatever the budget says. A cost cap beside MaxRebuildsPerFrame,
+            /// which caps the count: groom-coat-bake-cost.md rule 9.
+            f32 MaxBakeMillisecondsPerFrame = 4.0f;
+
             /// Bit-exact per float, per cpp-coding-quality §2a: a defaulted
             /// operator== here would be a float `==`. Field by field rather
             /// than a whole-object memcmp, because the trailing bool leaves
@@ -293,7 +303,8 @@ namespace OloEngine
                        Math::BitwiseEqual(StaleDriftVoxels, other.StaleDriftVoxels) &&
                        RebakeOnDrift == other.RebakeOnDrift &&
                        Math::BitwiseEqual(BakeSegmentsPerOccupiedVoxel, other.BakeSegmentsPerOccupiedVoxel) &&
-                       MaxRebuildsPerFrame == other.MaxRebuildsPerFrame;
+                       MaxRebuildsPerFrame == other.MaxRebuildsPerFrame &&
+                       Math::BitwiseEqual(MaxBakeMillisecondsPerFrame, other.MaxBakeMillisecondsPerFrame);
             }
         };
 

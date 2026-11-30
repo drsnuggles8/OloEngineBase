@@ -50,6 +50,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Groom/CoatRebuildBudget.h"
+#include "OloEngine/Groom/GroomCacheDemotions.h"
 #include "OloEngine/Groom/GroomCasterPose.h"
 #include "OloEngine/Groom/GroomCoatShadowTechnique.h"
 #include "OloEngine/Groom/GroomGpuDeformation.h"
@@ -265,6 +266,28 @@ namespace OloEngine
         u32 CachedGrooms = 0;
         u32 CacheBuilds = 0;
         u32 CacheEvictions = 0;
+        /// The strand cache's budget enforced by demotion (#1660): the demotions
+        /// in force (a coat is drawn on cards from the frame after its
+        /// demotion is decided, so on that frame it still draws strands), the
+        /// coats demoted and
+        /// released by this frame's decision, the strand-tier coats drawn that
+        /// could not be demoted (no card level, or no representation LOD), and
+        /// the overage no demotion could cover -- the only case the pass still
+        /// logs "over its budget".
+        u32 CacheDemotedCoats = 0;
+        u32 CacheDemotions = 0;
+        u32 CacheDemotionReleases = 0;
+        u32 CacheUndemotable = 0;
+        u64 CacheUncoveredBytes = 0;
+        /// This frame's overage that demoted nobody: covered by tiers still
+        /// fading out (CachePendingBytes, the bytes of entries drawn as a
+        /// cross-fade's outgoing tier), or not yet held for
+        /// GroomCacheDemotions::kSustainFrames.
+        u64 CacheTransientBytes = 0;
+        u64 CachePendingBytes = 0;
+        /// Demotions dropped this frame because the coat still drew strands as
+        /// its own tier (its producer did not demote it).
+        u32 CacheDemotionsUnobeyed = 0;
         /// Bound coats with nothing in the strand cache that this frame did NOT
         /// build, and so did not draw or cast (#1591). An opened scene's coats
         /// are built a few a frame (GroomRenderPass::kFirstBuildsPerFrame, one
@@ -680,6 +703,23 @@ namespace OloEngine
         // gate, and blocks until running preparations return.
         void ReleaseStreamingStaging();
 
+        /// The demotions are built from the scene's coats and keyed by entity:
+        /// a scene switch drops them, or a coat of the next scene that reused
+        /// an entity ID would start on cards (#1660).
+        void DropWorldCache() override;
+        [[nodiscard]] bool HoldsWorldCache() const override
+        {
+            return m_CacheDemotions.Count() > 0u;
+        }
+
+        /// Whether the coat `entityID` is to be drawn on cards because the
+        /// strand cache is over its budget (#1660). Asked by the producer when
+        /// it picks the coat's tier; GroomCacheDemotions says how it is decided.
+        [[nodiscard]] bool IsDemotedByCacheBudget(i32 entityID) const noexcept
+        {
+            return m_CacheDemotions.IsDemoted(entityID);
+        }
+
         /// When a DEFORMED coat's volume is rebuilt (#1426). Engine-wide rather
         /// than per groom: it trades CPU time against shadow lag, which is a
         /// budget decision like the cache's, not an authored look. Sanitised on
@@ -1027,6 +1067,15 @@ namespace OloEngine
             /// How far the drawn coat is from CoatBakedPose THIS frame, in
             /// voxels, after any rebake. Zero for an undeformed coat.
             f32 CoatDriftVoxels = 0.0f;
+            /// What this coat's last POSE bake cost on the CPU, in
+            /// microseconds; zero before its first. The price its next drift
+            /// rebake is asked at against the frame's bake budget (#1818).
+            u64 CoatLastPoseBakeMicroseconds = 0;
+            /// The pose stride that bake ran at, so its cost is scaled to the
+            /// stride the next bake takes when the next one asks (#1818).
+            u32 CoatLastPoseBakeStride = 1;
+            /// When a waiting drift rebake settles (#1818).
+            GroomCoatShadow::CoatSettleTracker CoatSettle;
 
             /// A CARD-tier entry's fibre scale per drawn segment (#1428), from
             /// GroomCardFibreScales: per coat group, the base groom's fibre
@@ -1251,6 +1300,8 @@ namespace OloEngine
         /// start AcquireShadowCaster and Execute take when no BeginFrame did.
         void StartFrame();
         void EvictToBudget();
+        /// The budget's demotion step (#1660), after EvictToBudget's eviction.
+        void UpdateCacheDemotions();
         void FinishStreamingFrame();
         void CompleteStreamingUpload(u64 key, u64 uploadBytes, u64 uploadMicroseconds, u64 physicalBytes, u32 roots);
         void CompleteStreamingEntityUpload(u64 key, u64 physicalBytes, bool integrated);
@@ -1305,6 +1356,50 @@ namespace OloEngine
         u64 m_CacheBudgetBytes = 1024ull * 1024ull * 1024ull;
         u64 m_CacheBytes = 0;
         GroomCacheBudgetWarningGate m_CacheBudgetWarning;
+        /// The coats demoted to cards so the budget holds (#1660).
+        GroomCacheDemotions m_CacheDemotions;
+        /// One coat's draw of one entry since the last demotion step: an
+        /// unbound groom's herd mates share one entry, so what the demotion
+        /// needs is the coat's, not the entry's. Entries are validated against
+        /// the cache before they are read.
+        struct CacheDemotionDraw
+        {
+            const CacheEntry* Entry = nullptr;
+            i32 EntityID = -1;
+            f32 PixelSize = 0.0f;
+            bool StrandTier = false;
+            /// Drawn as a cross-fade's outgoing tier (#1612).
+            bool Fading = false;
+            /// A card level, representation LOD on, not streamed, not fading.
+            bool Demotable = false;
+            /// The physical frame it was drawn in, plus one, and the demotion
+            /// step count then (GroomCacheDemotions::Coat::Frame and Step).
+            u64 Frame = 0;
+            u64 Step = 0;
+        };
+        TArray<CacheDemotionDraw> m_CacheDemotionDraws;
+        /// The demotion step runs once per PHYSICAL frame (a pass runs once per
+        /// view): the frame index and pass tick it last ran at, and the frames
+        /// it has run, which is the clock its holds count in.
+        u64 m_CacheDemotionFrameIndex = 0;
+        u64 m_CacheDemotionPassTick = 0;
+        u64 m_CacheDemotionFrames = 0;
+        /// The most the cache held after eviction in any view since the last
+        /// step: a later view's overage counts in the next step.
+        u64 m_CacheDemotionPeakBytes = 0;
+        /// A demotion was made since the last transient line: the overage that
+        /// follows is the demotion taking effect, and the line says so.
+        bool m_CacheTransientFollowsDemotion = false;
+        /// The frame's demotion result, for the stats of its later views.
+        GroomCacheDemotions::Result m_CacheDemotionResult;
+        /// The demotion count last logged, so the log says it on change.
+        u32 m_CacheDemotionsLogged = 0;
+        /// A run of frames over budget that demoted nobody (fading tiers, a
+        /// camera cut's arrivals): its first tick (0 when none) and its peak,
+        /// said once when it ends.
+        u64 m_CacheTransientSinceTick = 0;
+        u64 m_CacheTransientPeakBytes = 0;
+        u64 m_CacheTransientPeakFadingBytes = 0;
 
         // ── Staged first builds (#1591) ───────────────────────────────────
         // A scene opens with every bound coat uncached. Built in one frame, the

@@ -46,29 +46,24 @@ namespace OloEngine
         std::string& errorMessage);
 
     /**
-     * @brief Stage the packaged PSO manifest: the engine seed merged with this machine's manifest.
+     * @brief Stage the packaged PSO manifest: this machine's manifest, as the package's seed.
      *
-     * The checked-in engine seed (issue #1650) holds the keys the engine's own scenes draw; the
-     * machine manifest holds what this machine's editor sessions drew (#1345). A packaged runtime
-     * reads one file, so the two are merged here: the seed's entries ship even when this machine
-     * has never drawn on Vulkan. Either source may be missing. A source that does not parse is
-     * left out and described in its own problem field (the build continues: a missing seed costs
-     * first-launch hitches, not the game); the two are separate because their fixes differ (the
-     * seed is regenerated in the engine repo, the machine file is this machine's record). The
-     * merge is trimmed to PipelineManifest::kDefaultMaxEntries, like a saved machine manifest.
+     * The machine manifest holds what this machine's editor sessions drew (#1345). A packaged
+     * runtime requests its pipelines from the pass declarations with no manifest at all (#1669);
+     * the staged file adds what a declaration cannot give a first launch, the lead time of a
+     * request made while the runtime is still loading, for the keys this machine has drawn. It is
+     * optional content: absent (no Vulkan session on this machine yet) stages nothing, and a file
+     * that does not parse is left out and described in Problem while the build continues. The
+     * staged file is trimmed to PipelineManifest::kDefaultMaxEntries, like a saved manifest.
      */
     struct PipelineManifestStaging
     {
-        bool Written = false;       ///< The destination was written (at least one source parsed).
-        sizet Keys = 0;             ///< Keys in the written file.
-        sizet SeedKeys = 0;         ///< Of Keys, those the engine seed holds (0: no seed was read).
-        sizet MachineOnlyKeys = 0;  ///< Of Keys, those only the machine manifest had; SeedKeys + this == Keys.
-        std::string SeedProblem;    ///< Non-empty: the engine seed exists but was left out or lost entries.
-        std::string MachineProblem; ///< Non-empty: the machine manifest exists but was left out or lost entries.
-        std::string WriteError;     ///< Non-empty: there was something to stage and the write failed.
+        bool Written = false;   ///< The destination was written (the manifest parsed).
+        sizet Keys = 0;         ///< Keys in the written file.
+        std::string Problem;    ///< Non-empty: the manifest exists but was left out or lost entries.
+        std::string WriteError; ///< Non-empty: there was something to stage and the write failed.
     };
     [[nodiscard]] PipelineManifestStaging StagePipelineManifest(
-        const std::filesystem::path& engineSeed,
         const std::filesystem::path& machineManifest,
         const std::filesystem::path& destination);
 

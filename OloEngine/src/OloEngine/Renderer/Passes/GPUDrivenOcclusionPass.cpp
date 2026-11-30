@@ -63,9 +63,17 @@ namespace OloEngine
             SetPrimaryInputFramebufferHandle(board.Scene.SceneColor);
             [[maybe_unused]] const auto sceneColorRead = builder.Read(board.Scene.SceneColor, RGReadUsage::RenderTargetRead);
             constexpr std::string_view occlusionVersionTag = "GPUDrivenOcclusionPass";
-            [[maybe_unused]] const auto sceneColorNew =
+            const auto sceneColorNew =
                 builder.WriteNewVersion(board.Scene.SceneColor, RGWriteUsage::RenderTarget, occlusionVersionTag);
             builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
+            // Draw declarations (#1669): the GPUOcclusion stream's submitted
+            // programs into the scene target, and the depth twins its prepass
+            // replay swaps the standard mesh programs for.
+            if (const auto targets = builder.DrawTargetsOf(sceneColorNew); targets.has_value())
+            {
+                builder.DeclareContentDraws(*targets, DrawContentLane::GPUOcclusion);
+                Renderer3D::DeclareDepthPrepassDraws(builder, *targets, /*withViewNormals=*/true);
+            }
         }
     }
 
@@ -234,7 +242,17 @@ namespace OloEngine
         // The prepass draws both phases, so it rebuilds the occlusion pyramid
         // in place exactly like the colour pass (#1331).
         if (m_PrepassForwardAODepth.IsValid())
+        {
             builder.WriteOutOfBand(RGOutOfBandBoundaries::OcclusionHZB);
+            // Draw declarations (#1669): the prepass replays this stream into
+            // the scene target with the depth + view-normal twins, and with
+            // the submitted program where the dispatcher has no twin for it.
+            if (const auto targets = builder.DrawTargetsOf(board.Scene.SceneColor); targets.has_value())
+            {
+                builder.DeclareContentDraws(*targets, DrawContentLane::GPUOcclusion);
+                Renderer3D::DeclareDepthPrepassDraws(builder, *targets, /*withViewNormals=*/true);
+            }
+        }
     }
 
     void GPUDrivenOcclusionPass::ExecuteForwardPrepass(RGCommandContext& context, const Ref<Framebuffer>& sceneTarget)
