@@ -295,6 +295,8 @@ namespace OloEngine
             input.CastShadows = layer.CastShadows;
             input.AccelerationBytes = estimatedAccelerationBytes;
             input.VelocityBound = velocityBound(layer);
+            input.ScheduleVelocityBound = layer.RayTracingScheduleBound;
+            input.ScheduleFrameStep = m_PlanScheduleStep;
             cache.Queue(std::move(input));
         };
         // What the cached split was taken from, besides the camera: every
@@ -357,6 +359,9 @@ namespace OloEngine
             return kept;
         };
         const f32 animationStep = stepSince(m_Time, m_PlanAnimationTime, m_PlanAnimationStep);
+        // The step the cache cuts its refresh period on, and the plan charges
+        // (VegetationPolicy::ScheduleFrameStep, #1870): stable under jitter.
+        m_PlanScheduleStep = RayTracing::VegetationPolicy::ScheduleFrameStep(m_PlanScheduleStep, animationStep);
         m_PlanAnimationTime = m_Time;
         // Per layer, once: the velocity bound and clock step.
         struct LayerRates
@@ -369,15 +374,25 @@ namespace OloEngine
         f32 frameSeconds = 0.0f;
         for (const auto& layer : m_Layers)
         {
-            const LayerRates rates{ velocityBound(layer), animationStep };
+            // One schedule bound per layer, with hysteresis (#1870): the plan
+            // charges it and every group of the layer is scheduled on it, so
+            // the plan pays for exactly the cadence the cache keeps.
+            layer.RayTracingScheduleBound = RayTracing::VegetationPolicy::ScheduleVelocityBound(layer.RayTracingScheduleBound,
+                                                                                                velocityBound(layer));
+            const LayerRates rates{ layer.RayTracingScheduleBound, animationStep };
             frameSeconds = std::max(frameSeconds, rates.Step);
             layerRates.Add(rates);
         }
         const bool forceDetailed = RayTracing::VegetationDiagnostics::GetForceDetailed();
         TArray<const FoliageInstanceRecord*> castingRecords;
-        // Keyed by registry cell, which a camera move does not re-slice.
-        const auto castingKey = [](u32 layerIndex, u32 cell)
-        { return RayTracing::VegetationPlantTerm(static_cast<u64>(cell) ^ (static_cast<u64>(layerIndex) << 48u)); };
+        // Keyed by registry cell, which a camera move does not re-slice, and by
+        // representation: a cell's mesh and impostor groups both have a card
+        // tier since #1870, and one's upgrade must not waive the other's margin.
+        const auto castingKey = [](u32 layerIndex, u32 cell, u32 representation)
+        {
+            return RayTracing::VegetationPlantTerm(static_cast<u64>(cell) ^ (static_cast<u64>(representation) << 40u) ^
+                                                   (static_cast<u64>(layerIndex) << 48u));
+        };
         // A tier's memory and the full refresh of it, in the backend's units:
         // one build per part, each over the group's whole vertex stream.
         const auto groupCost = [&](const LayerRenderData& layer, bool mesh, u64 plants) -> RayTracing::VegetationPolicy::GroupCost
@@ -514,20 +529,21 @@ namespace OloEngine
                         reflectionCandidates.Add(std::move(candidate));
                         continue;
                     }
-                    // A caster's complete lower-cost tier is its card: the
-                    // raster's own LOD past the mesh distance. An impostor
-                    // layer has none (its far LOD is the atlas, and a card
-                    // from the layer's albedo is not this plant).
+                    // A caster's complete lower-cost tier is its card, for an
+                    // impostor layer only when the card is the mesh's own
+                    // bake (VegetationPolicy::CastingHasCardTier, #1870).
                     CastingCandidate candidate;
                     candidate.LayerIndex = group.m_LayerIndex;
                     candidate.Representation = representation;
                     candidate.Cost.Requested = groupCost(layer, mesh, count);
-                    candidate.Cost.HasFallback = representation == 0u && layer.QuadVBO && !(layer.UseImpostor && layer.Impostor.IsValid());
+                    candidate.Cost.HasFallback = RayTracing::VegetationPolicy::CastingHasCardTier(
+                        representation == 2u, static_cast<bool>(layer.QuadVBO), layer.UseImpostor && layer.Impostor.IsValid(),
+                        layer.CardUsesMeshBake);
                     if (candidate.Cost.HasFallback)
                         candidate.Cost.Fallback = groupCost(layer, false, count);
                     candidate.FirstId = slice.front()->m_Id;
                     candidate.Cell = groupCell;
-                    candidate.Cost.WasRequested = m_CastingRequested.contains(castingKey(group.m_LayerIndex, groupCell));
+                    candidate.Cost.WasRequested = m_CastingRequested.contains(castingKey(group.m_LayerIndex, groupCell, representation));
                     // The steady refresh demand of each tier (RefreshRate), at
                     // the BASE error bound even with a far-error reference set:
                     // the cache refreshes on bucket boundaries, in bursts, so a
@@ -537,9 +553,9 @@ namespace OloEngine
                     // bound only lets the cache reuse and hold longer.
                     const LayerRates& rates = layerRates[static_cast<i32>(group.m_LayerIndex)];
                     candidate.Cost.RequestedRate = RayTracing::VegetationPolicy::RefreshRate(
-                        forceDetailed || nearest <= castingDetailedDistance(layer, mesh), rates.Velocity, rates.Step);
+                        forceDetailed || nearest <= castingDetailedDistance(layer, mesh), rates.Velocity, rates.Step, m_PlanScheduleStep);
                     candidate.Cost.FallbackRate = RayTracing::VegetationPolicy::RefreshRate(
-                        forceDetailed || nearest <= castingDetailedDistance(layer, false), rates.Velocity, rates.Step);
+                        forceDetailed || nearest <= castingDetailedDistance(layer, false), rates.Velocity, rates.Step, m_PlanScheduleStep);
                     candidate.Distance = nearest;
                     candidate.FirstRecord = static_cast<u32>(castingRecords.Num());
                     candidate.RecordCount = static_cast<u32>(slice.size());
@@ -582,7 +598,7 @@ namespace OloEngine
                     }
                     candidate.Distance = nearest;
                     candidate.Cost.RequestedRate = RayTracing::VegetationPolicy::RefreshRate(
-                        forceDetailed || nearest <= castingDetailedDistance(layer, false), rates.Velocity, rates.Step);
+                        forceDetailed || nearest <= castingDetailedDistance(layer, false), rates.Velocity, rates.Step, m_PlanScheduleStep);
                     candidate.Cost.FallbackRate = candidate.Cost.RequestedRate;
                     castingCandidates.Add(std::move(candidate)); });
         }
@@ -627,7 +643,7 @@ namespace OloEngine
                 {
                     case VegetationPolicy::CastingTier::Requested:
                         if (candidate.Cost.HasFallback)
-                            m_CastingRequested.insert(castingKey(candidate.LayerIndex, candidate.Cell));
+                            m_CastingRequested.insert(castingKey(candidate.LayerIndex, candidate.Cell, candidate.Representation));
                         queueGroup(layer, candidate.Representation, records, candidate.Cost.Requested.GeometryBytes,
                                    candidate.Cost.Requested.AccelerationBytes, candidate.Distance);
                         break;

@@ -304,6 +304,21 @@ namespace OloEngine::Benchmark
         u64 VegetationReloads = 0;
         u32 VegetationPendingLayers = 0;
         u32 VegetationFallbackLayers = 0;
+        // The ray-traced vegetation casters, per frame (#1870): why the shadow
+        // TLAS is withheld on a frame, which a once-a-second MCP poll cannot
+        // resolve. RtVegetationTracked is false where no RT scene runs.
+        bool RtVegetationTracked = false;
+        bool RtShadowTlasWithheld = false;
+        bool RtCastersComplete = false;
+        u32 RtShadowRecoveryRemaining = 0;
+        u32 RtRefused = 0;
+        u32 RtCadenceHolds = 0;
+        u32 RtRefreshNew = 0;
+        u32 RtRefreshDue = 0;
+        u32 RtRefreshReset = 0;
+        u32 RtFrameWorkGroups = 0;
+        u32 RtUnrecordedVegetationBuilds = 0;
+        f32 RtMaxScheduleVelocityBound = 0.0f;
         bool RegionStreamingActive = false;
         u32 LoadedRegions = 0;
         u32 PendingRegions = 0;
@@ -366,6 +381,18 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationReloads)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationPendingLayers)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationFallbackLayers)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtVegetationTracked)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtShadowTlasWithheld)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtCastersComplete)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtShadowRecoveryRemaining)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtRefused)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtCadenceHolds)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtRefreshNew)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtRefreshDue)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtRefreshReset)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtFrameWorkGroups)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtUnrecordedVegetationBuilds)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::RtMaxScheduleVelocityBound)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::RegionStreamingActive)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::LoadedRegions)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::PendingRegions)> &&

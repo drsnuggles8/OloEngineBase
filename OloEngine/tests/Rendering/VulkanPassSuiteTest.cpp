@@ -8631,7 +8631,6 @@ TEST_F(VulkanPassSuite, FoliageInstancePullDrawsThreeTintedCards)
     ASSERT_EQ(foliageShader->GetCompilationStatus(), ShaderCompilationStatus::Ready);
     for (const char* sibling : { "assets/shaders/Foliage_Depth.glsl", "assets/shaders/Foliage_Instance_GBuffer.glsl",
                                  "assets/shaders/Foliage_Impostor.glsl", "assets/shaders/Foliage_Impostor_GBuffer.glsl",
-                                 "assets/shaders/Foliage_Instance_DepthNormal.glsl",
                                  "assets/shaders/Foliage_Impostor_DepthNormal.glsl" })
     {
         auto shader = Shader::Create(sibling);

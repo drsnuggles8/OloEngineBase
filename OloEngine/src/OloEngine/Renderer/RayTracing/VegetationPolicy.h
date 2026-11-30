@@ -262,6 +262,69 @@ namespace OloEngine::RayTracing
             return std::abs(strength) * (trunkRate + branchRate + leafRate) * transformNorm;
         }
 
+        // THE VELOCITY BOUND A REFRESH SCHEDULE READS (#1870). The cache's reuse
+        // bucket is floor(time / ageLimit + phase), and the bound moves every
+        // frame while an actor walks through a layer (the interaction field's
+        // bend rate is in it). Scheduled on the exact bound, every proxy
+        // re-bucketed, and so refreshed, every frame, and the casters overran
+        // the frame budget. So schedules read the bound in QUARTER OCTAVES,
+        // rounded UP (the error bound holds; at most 19 % sooner than needed),
+        // and the plan charges the same step so it pays for the cadence the
+        // cache keeps. 0 stays 0 (a still layer); a non-finite bound stays
+        // non-finite; the step never overflows a finite bound to infinity.
+        [[nodiscard]] static f32 QuantizeVelocityBound(f32 bound) noexcept
+        {
+            if (!std::isfinite(bound) || !(bound > 0.0f))
+                return bound;
+            const f32 quarters = std::ceil(std::log2(bound) * 4.0f);
+            f32 step = std::exp2(quarters * 0.25f);
+            if (step < bound)
+                step = std::exp2((quarters + 1.0f) * 0.25f);
+            return std::isfinite(step) ? std::max(step, bound) : bound;
+        }
+
+        // A group's schedule bound with hysteresis (#1870): it rises at once to
+        // the quantized exact bound (a faster plant must refresh sooner), and
+        // falls only once the exact bound is below half of it, so a bend rate
+        // swinging around a step does not move the bucket frame to frame.
+        [[nodiscard]] static f32 ScheduleVelocityBound(f32 previous, f32 exact) noexcept
+        {
+            if (!std::isfinite(exact) || !std::isfinite(previous) || !(previous > 0.0f) || exact > previous ||
+                exact < previous * 0.5f)
+                return QuantizeVelocityBound(exact);
+            return previous;
+        }
+
+        // The step a refresh schedule is cut on (#1870): the longest recent
+        // step, exactly. It rises to any longer frame (margin for jitter) and
+        // falls only once a step is under half of it (a hitch is forgotten as
+        // soon as frames are short again), so after warm-up jitter no longer
+        // moves the bucket grid. Not rounded up: on a steady clock a rounded
+        // step cut the period under a whole number of frames, and the extra
+        // refreshes (+13 % at the acceptance dolly) overran the frame budget.
+        // A paused clock (no measured step) keeps it.
+        [[nodiscard]] static f32 ScheduleFrameStep(f32 previous, f32 measured) noexcept
+        {
+            if (!std::isfinite(measured) || !(measured > 0.0f))
+                return previous;
+            if (!std::isfinite(previous) || !(previous > 0.0f) || measured > previous || measured < previous * 0.5f)
+                return measured;
+            return previous;
+        }
+
+        // The bound a snapshot's age is judged by (#1870): the fastest any of
+        // its plants could have moved since it was taken. A group seen every
+        // frame since keeps the running maximum; one that missed a frame
+        // cannot know what happened in it (a herd may have run through), so
+        // its snapshot may neither be reused nor held: +infinity, which both
+        // CanReuseSnapshot and CanHoldSnapshot refuse.
+        [[nodiscard]] static f32 SnapshotVelocityBound(f32 stored, f32 current, bool seenEveryFrame) noexcept
+        {
+            if (!seenEveryFrame || !std::isfinite(stored) || !std::isfinite(current))
+                return std::numeric_limits<f32>::infinity();
+            return std::max(stored, current);
+        }
+
         // THE FAR CASTING ERROR BOUND (#1578, option 3). A proxy's shadow is
         // judged from the main eye, where a world error e at distance d spans
         // about e/d of the view: holding 0.25 m at 200 m is holding a sixteenth
@@ -315,6 +378,22 @@ namespace OloEngine::RayTracing
         [[nodiscard]] static constexpr bool TracesLayer(bool castsShadows, bool reflectionsReadVegetation)
         {
             return castsShadows || reflectionsReadVegetation;
+        }
+
+        // A CASTING mesh or impostor group's complete lower-cost tier is the
+        // layer's card (#1354): one quad per plant, the raster's own LOD past
+        // the mesh distance. An impostor layer has it only when that card is
+        // the mesh's own bake (FoliageRenderer's CardUsesMeshBake: the
+        // vegetation import's billboard of this plant). A card drawn from the
+        // layer's albedo is not this plant, so such a layer has no lower tier.
+        // Before #1870 no impostor layer had one: the #1259 acceptance
+        // woodland traced every pine as its 20,888-vertex mesh out to 420 m,
+        // 14-33 M vertices a refresh against 2 M a frame, and the shadow TLAS
+        // was withheld at every camera.
+        [[nodiscard]] static constexpr bool CastingHasCardTier(bool cardGroup, bool layerHasCard, bool impostorLayer,
+                                                               bool cardIsMeshBake) noexcept
+        {
+            return !cardGroup && layerHasCard && (!impostorLayer || cardIsMeshBake);
         }
 
         // THE REFLECTION-ONLY SHARE (#1533). A layer that casts no shadow is
@@ -681,20 +760,43 @@ namespace OloEngine::RayTracing
             return plan;
         }
 
+        // THE PROXY REFRESH PERIOD (#1870): TWO wind-clock steps short of the
+        // deadline. Refreshed at the deadline, a group the frame budget defers
+        // by one frame is past its declared error, cannot be held, and is
+        // refused, and one refusal withholds the shadow TLAS for
+        // RecoveryFrames: the acceptance capture lost the TLAS every 6 frames
+        // to two such groups. A refresh lands on the first frame after its
+        // bucket edge, so its snapshot is up to period + 1 step old, and up to
+        // period + 2 steps once deferred by a frame: two steps short, a
+        // deferred refresh still holds. A deadline under three steps
+        // refreshes every frame. `frameSeconds` is a SCHEDULE step
+        // (ScheduleFrameStep), never a raw measurement: the bucket grid is cut
+        // on this period, and a period that moved with frame-time jitter would
+        // re-bucket every proxy every frame.
+        [[nodiscard]] static f32 ProxyRefreshPeriod(f32 deadline, f32 frameSeconds) noexcept
+        {
+            if (!std::isfinite(deadline) || !(deadline > 0.0f) || !std::isfinite(frameSeconds) || !(frameSeconds > 0.0f))
+                return deadline;
+            return std::max(deadline - 2.0f * frameSeconds, std::min(deadline, frameSeconds));
+        }
+
         // How often a group refreshes in steady state, per frame: every frame
         // it is detailed (its wind is sampled each frame), else once per
-        // proxy deadline. `frameSeconds` is the wind clock's step; a paused
+        // proxy refresh period (ProxyRefreshPeriod). `frameSeconds` is the wind clock's step; a paused
         // clock refreshes nothing. Always at the declared bound: a far-error
         // scale only lets the cache reuse longer, never lowers what a plan
         // charges (FoliageRenderer's casting plan says why).
-        [[nodiscard]] static f32 RefreshRate(bool detailed, f32 velocityBound, f32 frameSeconds) noexcept
+        // `scheduleStep` is the step the cache cuts its period on
+        // (ScheduleFrameStep); a negative one means frameSeconds.
+        [[nodiscard]] static f32 RefreshRate(bool detailed, f32 velocityBound, f32 frameSeconds, f32 scheduleStep = -1.0f) noexcept
         {
             if (!std::isfinite(frameSeconds) || frameSeconds <= 0.0f)
                 return 0.0f;
             const f32 deadline = ProxyAgeLimit(velocityBound);
             if (detailed || !(deadline > 0.0f))
                 return 1.0f;
-            return std::min(frameSeconds / deadline, 1.0f);
+            const f32 step = scheduleStep < 0.0f ? frameSeconds : scheduleStep;
+            return std::min(frameSeconds / ProxyRefreshPeriod(deadline, step), 1.0f);
         }
 
         [[nodiscard]] static bool CanReuseSnapshot(f32 currentTime, f32 snapshotTime,

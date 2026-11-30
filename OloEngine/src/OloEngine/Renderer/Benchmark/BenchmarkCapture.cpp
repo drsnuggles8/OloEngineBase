@@ -20,6 +20,8 @@
 #include "OloEngine/Scene/Streaming/SceneStreamer.h"
 #include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
 #include "OloEngine/Renderer/Passes/GroomRenderPass.h"
+#include "OloEngine/Renderer/RayTracing/RayTracingScene.h"
+#include "OloEngine/Renderer/RayTracing/VegetationSurfaceCache.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 
 #include <nlohmann/json.hpp>
@@ -702,6 +704,22 @@ namespace OloEngine::Benchmark
             sample.GroomCoatsOnPreviousTier = frame.RestPreparation.CoatsOnPreviousTier;
             sample.GroomCoatVolumesPublished = frame.RestPreparation.CoatVolumesPublished;
             sample.GroomCoatsOnPreviousVolume = frame.RestPreparation.CoatsOnPreviousVolume;
+        }
+        if (auto& rayTracing = Renderer3D::GetRayTracingScene(); rayTracing.IsAvailable())
+        {
+            const auto& vegetation = Renderer3D::GetVegetationSurfaceCache().GetStats();
+            sample.RtVegetationTracked = true;
+            sample.RtShadowTlasWithheld = rayTracing.IsShadowTlasWithheld();
+            sample.RtCastersComplete = vegetation.CastersComplete;
+            sample.RtShadowRecoveryRemaining = rayTracing.GetVegetationRecovery().ShadowFramesRemaining;
+            sample.RtRefused = vegetation.Refused;
+            sample.RtCadenceHolds = vegetation.CadenceHolds;
+            sample.RtRefreshNew = vegetation.RefreshNew;
+            sample.RtRefreshDue = vegetation.RefreshDue;
+            sample.RtRefreshReset = vegetation.RefreshReset;
+            sample.RtFrameWorkGroups = vegetation.Pressure[static_cast<sizet>(RayTracing::VegetationPressure::FrameWork)];
+            sample.RtUnrecordedVegetationBuilds = rayTracing.GetVegetationBuildDebt().Builds;
+            sample.RtMaxScheduleVelocityBound = vegetation.MaxScheduleVelocityBound;
         }
         const auto view = scene.GetAllEntitiesWith<FoliageComponent>();
         for (auto entity : view)
@@ -1390,6 +1408,19 @@ namespace OloEngine::Benchmark
                                                  { "fallbackDraws", frame.VegetationFallbackLayers },
                                                  { "evictions", frame.VegetationEvictions },
                                                  { "reloads", frame.VegetationReloads } };
+                streamingFrame["rtVegetation"] = frame.RtVegetationTracked
+                                                     ? nlohmann::json{ { "shadowTlasWithheld", frame.RtShadowTlasWithheld },
+                                                                       { "castersComplete", frame.RtCastersComplete },
+                                                                       { "shadowRecoveryFramesRemaining", frame.RtShadowRecoveryRemaining },
+                                                                       { "refused", frame.RtRefused },
+                                                                       { "cadenceHolds", frame.RtCadenceHolds },
+                                                                       { "refreshNew", frame.RtRefreshNew },
+                                                                       { "refreshDue", frame.RtRefreshDue },
+                                                                       { "refreshReset", frame.RtRefreshReset },
+                                                                       { "frameWorkGroups", frame.RtFrameWorkGroups },
+                                                                       { "unrecordedVegetationBuilds", frame.RtUnrecordedVegetationBuilds },
+                                                                       { "maxScheduleVelocityBound", frame.RtMaxScheduleVelocityBound } }
+                                                     : nlohmann::json(nullptr);
                 streamingFrame["regions"] = frame.RegionStreamingActive
                                                 ? nlohmann::json{ { "loaded", frame.LoadedRegions }, { "pending", frame.PendingRegions }, { "evictions", frame.RegionEvictions } }
                                                 : nlohmann::json(nullptr);
