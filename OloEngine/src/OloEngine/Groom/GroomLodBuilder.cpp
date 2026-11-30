@@ -267,12 +267,12 @@ namespace OloEngine
                 const std::span<const GroomAmbientDepth::Code> curve{ codes.GetData() + base.GetCurveFirstPoint(member.Curve),
                                                                       base.GetCurvePointCount(member.Curve) };
                 const GroomAmbientDepth::Sample sample = GroomAmbientDepth::SampleCurve(curve, t);
-                // The far sides ride at the member's own weight: what lies
+                // The far side rides at the member's own weight: what lies
                 // behind the members a viewer sees (#1898).
                 mean.Add(static_cast<f64>(sample.Tau), static_cast<f64>(sample.ResolveLength),
-                         static_cast<f64>(sample.FarTau), static_cast<f64>(sample.FarTauToBody));
+                         static_cast<f64>(sample.FarTau));
             }
-            return GroomAmbientDepth::Pack(mean.Tau(), mean.ResolveLength(), mean.FarTau(), mean.FarTauToBody());
+            return GroomAmbientDepth::Pack(mean.Tau(), mean.ResolveLength(), mean.FarTau());
         }
 
         // Central difference along a polyline's points, one-sided at the ends.

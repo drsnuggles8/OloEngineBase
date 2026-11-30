@@ -1122,13 +1122,12 @@ namespace OloEngine::Tests
                     std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - bakeStart).count();
                 std::printf("[groom-animals] %s: ambient depth cooked for %u points in %.0f ms (%dx%dx%d grid, voxel "
                             "%.4f m, stride %u; body under %u of %u root patches, %u points inside it; mean tau %.3f, "
-                            "mean transmittance %.3f, mean resolve length %.4f m, mean far tau %.3f / %.3f to the body; %llu "
-                            "bytes cooked)\n",
+                            "mean transmittance %.3f, mean resolve length %.4f m, mean far tau %.3f; %llu bytes cooked)\n",
                             name.c_str(), ambientStats.Points, bakeMs, ambientStats.Dimensions.x,
                             ambientStats.Dimensions.y, ambientStats.Dimensions.z, ambientStats.VoxelLength,
                             ambientStats.Stride, ambientStats.SkinPatches, ambientStats.RootPatches,
                             ambientStats.PointsInsideBody, ambientStats.MeanTau, ambientStats.MeanTransmittance,
-                            ambientStats.MeanResolveLength, ambientStats.MeanFarTau, ambientStats.MeanFarTauToBody,
+                            ambientStats.MeanResolveLength, ambientStats.MeanFarTau,
                             static_cast<unsigned long long>(out.Grown.Groom->GetPointAmbientDepth().Num()) *
                                 GroomAmbientDepth::kCodeBytes);
 
@@ -3641,10 +3640,11 @@ namespace OloEngine::Tests
         }
         SetPath(RenderingPath::Forward);
 
-        // A REST BAKE THAT HOLDS THE BODY (#1898), under dual scattering. Its
-        // march behind a fibre stops at the body, where a pose bake's runs on
-        // through the animal, so its far half takes the OTHER cooked far depth
-        // (the coat as far as the skin). The benchmark scenes' coats and the
+        // A REST BAKE THAT HOLDS THE BODY (#1898), under dual scattering. The
+        // march behind a fibre does not count the body in either bake mode,
+        // so the one cooked far depth serves this volume too; what differs is
+        // that the body texel now answers for the body and the far half also
+        // takes what the coat forwards. The benchmark scenes' coats and the
         // fox fixture are rest bakes at a stepping coat-shadow LOD. Each
         // coat's card stops from its open side, against its strands, and the
         // strands against the same bake on a converged volume.
@@ -3677,7 +3677,7 @@ namespace OloEngine::Tests
                 const SkyCell c =
                     MeasureSkyCell(s, kSkyStops[2u + stop], kSkyDirections[0], "shipped sky shadow, rest bake");
                 // The volume must hold the body, or this measured the pose
-                // bake's far depth a second time.
+                // bake a second time.
                 const u32 bodyVoxels = PassStats().CoatShadow.BodyVoxelsInForce;
                 shadow = shippedShadow;
                 lod.m_ShadowSteps = shippedShadowSteps;

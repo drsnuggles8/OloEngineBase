@@ -136,33 +136,51 @@ namespace OloEngine
         }
 
         // A cooked ambient depth array (#1815, #1898) as the format stores it:
-        // always `pointCount` four-byte codes (GroomAmbientDepth::Pack), zeros
-        // (the "not cooked" code) for an empty in-memory array. Validate has
-        // already refused a present array of any other length.
+        // always `pointCount` codes of three bytes each (tau, far tau, the
+        // resolve length's code; GroomAmbientDepth::kCodeBytes), zeros (the
+        // "not cooked" code) for an empty in-memory array. Validate has already
+        // refused a present array of any other length, and a value that is not
+        // a code.
         void AppendAmbientDepth(std::vector<u8>& out, const TArray<u32>& codes, sizet pointCount)
         {
-            static_assert(GroomAmbientDepth::kCodeBytes == sizeof(u32));
-            if (static_cast<sizet>(codes.Num()) == pointCount)
+            const sizet first = out.size();
+            out.resize(first + (pointCount * GroomAmbientDepth::kCodeBytes), u8{ 0 });
+            if (static_cast<sizet>(codes.Num()) != pointCount)
             {
-                AppendBytes(out, codes.GetData(), pointCount * sizeof(u32));
                 return;
             }
-            out.insert(out.end(), pointCount * sizeof(u32), u8{ 0 });
+            u8* bytes = out.data() + first;
+            for (sizet p = 0; p < pointCount; ++p, bytes += GroomAmbientDepth::kCodeBytes)
+            {
+                const u32 code = codes[static_cast<i32>(p)];
+                bytes[0] = static_cast<u8>(code & 0xFFu);
+                bytes[1] = static_cast<u8>((code >> 8u) & 0xFFu);
+                bytes[2] = static_cast<u8>(GroomAmbientDepth::ResolveCode(code));
+            }
         }
 
         // The reader's half: `pointCount` codes, handed back EMPTY when none is
         // cooked so "not cooked" has one in-memory shape. The caller has bounded
-        // the byte count against the payload. A part-cooked array is kept as
-        // read; GroomAsset::Validate names it.
+        // the byte count against the payload. A part-cooked array, and a length
+        // byte past the last code, are kept as read; GroomAsset::Validate names
+        // them.
         [[nodiscard]] bool ReadAmbientDepth(BufferReader& reader, TArray<u32>& out, sizet pointCount)
         {
-            out.SetNumUninitialized(static_cast<i32>(pointCount));
-            if (pointCount != 0 && !reader.Read(out.GetData(), pointCount * sizeof(u32)))
+            TArray<u8> bytes;
+            bytes.SetNumUninitialized(static_cast<i32>(pointCount * GroomAmbientDepth::kCodeBytes));
+            if (pointCount != 0 && !reader.Read(bytes.GetData(), pointCount * GroomAmbientDepth::kCodeBytes))
             {
                 return false;
             }
-            const bool anyCooked = std::any_of(out.GetData(), out.GetData() + pointCount, [](u32 code)
-                                               { return code != 0u; });
+            out.SetNumUninitialized(static_cast<i32>(pointCount));
+            bool anyCooked = false;
+            const u8* in = bytes.GetData();
+            for (sizet p = 0; p < pointCount; ++p, in += GroomAmbientDepth::kCodeBytes)
+            {
+                const u32 code = GroomAmbientDepth::FromBytes(in[0], in[1], in[2]);
+                out[static_cast<i32>(p)] = code;
+                anyCooked = anyCooked || code != 0u;
+            }
             if (!anyCooked)
             {
                 out.Empty();

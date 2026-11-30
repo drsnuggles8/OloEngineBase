@@ -13,10 +13,10 @@
 //   bits  0..7   TAU, the ambient optical depth: the fibre crossings between
 //                the point and the open sky, as a converged volume march reads
 //                them
-//   bits  8..15  FAR TAU, the coat behind the fibre as a coat volume with no
-//                body in it is marched (#1898)
-//   bits 16..22  FAR TAU TO THE BODY, the coat behind the fibre as far as the
-//                skin: what a volume that holds the body is marched to
+//   bits  8..15  FAR TAU, the coat behind the fibre, through the whole volume
+//                (#1898): what the march behind a fibre reads, which never
+//                counts the body
+//   bits 16..22  zero
 //   bits 23..30  64 + the RESOLVE LENGTH's code (1..127): the march step past
 //                which the coat volume no longer resolves the coat around the
 //                point
@@ -27,7 +27,7 @@
 // "not cooked": no depths, a resolve length of zero, and the gate stays shut,
 // so the fragment keeps its march.
 //
-// UNPACK PER VERTEX, INTERPOLATE THE FOUR. The code is a bit pattern; only
+// UNPACK PER VERTEX, INTERPOLATE THE THREE. The code is a bit pattern; only
 // the decoded depths and length may cross the rasterizer.
 // =============================================================================
 
@@ -44,30 +44,29 @@ const float OLO_GROOM_AMBIENT_CODES_PER_OCTAVE = 12.0;
 const uint OLO_GROOM_AMBIENT_LENGTH_CODE_MAX = 127u;
 const uint OLO_GROOM_AMBIENT_EXPONENT_BIAS = 64u;
 
-// One code's tau, of `steps` steps full scale: GroomAmbientDepth::DecodeTau.
-float oloGroomAmbientDepthDecodeTau(uint tauCode, float steps)
+// One byte's tau: GroomAmbientDepth::DecodeTau.
+float oloGroomAmbientDepthDecodeTau(uint tauCode)
 {
-	return -log(1.0 - ((float(tauCode) / steps) * OLO_GROOM_AMBIENT_TAU_SCALE));
+	return -log(1.0 - ((float(tauCode) / 255.0) * OLO_GROOM_AMBIENT_TAU_SCALE));
 }
 
-// (tau, resolve length, far tau, far tau to the body) from the lane; zero
-// where nothing is cooked.
-vec4 oloGroomAmbientDepthUnpack(float lane)
+// (tau, resolve length, far tau) from the lane; zero where nothing is cooked.
+vec3 oloGroomAmbientDepthUnpack(float lane)
 {
 	uint bits = floatBitsToUint(lane);
 	uint exponent = (bits >> 23u) & 0xFFu;
-	// A sign bit, an exponent of 64 or less (zero, a denormal) and one past the
-	// last length code (infinity, a NaN) are none of them a cooked code.
-	if ((bits >> 31u) != 0u || exponent <= OLO_GROOM_AMBIENT_EXPONENT_BIAS ||
+	// A sign bit, the unused bits, an exponent of 64 or less (zero, a denormal)
+	// and one past the last length code (infinity, a NaN) are none of them a
+	// cooked code: GroomAmbientDepth::IsCooked.
+	if ((bits & 0x807F0000u) != 0u || exponent <= OLO_GROOM_AMBIENT_EXPONENT_BIAS ||
 	    exponent > (OLO_GROOM_AMBIENT_EXPONENT_BIAS + OLO_GROOM_AMBIENT_LENGTH_CODE_MAX))
 	{
-		return vec4(0.0);
+		return vec3(0.0);
 	}
 	float lengthCode = float(exponent - OLO_GROOM_AMBIENT_EXPONENT_BIAS);
 	float resolveLength = OLO_GROOM_AMBIENT_MIN_LENGTH * exp2((lengthCode - 1.0) / OLO_GROOM_AMBIENT_CODES_PER_OCTAVE);
-	return vec4(oloGroomAmbientDepthDecodeTau(bits & 0xFFu, 255.0), resolveLength,
-	            oloGroomAmbientDepthDecodeTau((bits >> 8u) & 0xFFu, 255.0),
-	            oloGroomAmbientDepthDecodeTau((bits >> 16u) & 0x7Fu, 127.0));
+	return vec3(oloGroomAmbientDepthDecodeTau(bits & 0xFFu), resolveLength,
+	            oloGroomAmbientDepthDecodeTau((bits >> 8u) & 0xFFu));
 }
 
 // How much of the cooked depth a fragment takes: 0 while the march step is no

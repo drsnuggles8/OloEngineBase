@@ -54,7 +54,7 @@ namespace OloEngine
     //                            curve arrays in sections 1-6's order, then its
     //                            SourceCurves map (u32 * CurveCount), then its
     //                            PointCoverageGrowth (f32 * PointCount, #1558),
-    //                            then its PointAmbientDepth (u32 * PointCount,
+    //                            then its PointAmbientDepth (3 bytes * PointCount,
     //                            #1815; zeros for a level with none cooked).
     //                            Issue #1252. ZERO LEVELS IS THE COMMON CASE and is
     //                            written as a count of 0 with nothing after it,
@@ -62,7 +62,7 @@ namespace OloEngine
     //                            reader never has to decide whether a missing
     //                            section means "old file" or "no levels" — the
     //                            version already answers that.
-    //   Section 11 AmbientDepth — u32 * PointCount (issues #1815, #1898): each base
+    //   Section 11 AmbientDepth — 3 bytes * PointCount (issues #1815, #1898): each base
     //                            point's cooked ambient depth
     //                            (GroomAmbientDepth::Pack). ALWAYS PointCount
     //                            entries: a groom with none cooked writes zeros,
@@ -115,8 +115,8 @@ namespace OloEngine
         // version error and must be re-imported. That is the deliberate cost of
         // this policy, and GroomLodRoundTripTest pins the refusal so the
         // failure is the readable one rather than a mis-parse.
-        constexpr u32 CurrentVersion = 6;
-        constexpr u32 MinSupportedVersion = 6; // == CurrentVersion, on purpose — see header comment
+        constexpr u32 CurrentVersion = 7;
+        constexpr u32 MinSupportedVersion = 7; // == CurrentVersion, on purpose — see header comment
 
         constexpr u32 FlagCompressed = 1; // Bit 0: payload is zlib-compressed
 
@@ -200,7 +200,7 @@ namespace OloEngine
 
         // Section 10, one per level. The level's own curve arrays follow
         // immediately, in sections 1-6's order, then its u32 SourceCurves map,
-        // then its f32 PointCoverageGrowth, then its u32 PointAmbientDepth codes.
+        // then its f32 PointCoverageGrowth, then its three-byte PointAmbientDepth codes.
         //
         // The level's counts are HERE rather than in the Info section because
         // they differ per level; the reader bounds each one against the payload

@@ -9,7 +9,7 @@
 // cook measured instead (GroomAmbientDepth.h). What ships on that is pinned
 // here, with no GPU:
 //
-//   * the code: what its four fields hold, that zero is "not cooked", and what a
+//   * the code: what its three fields hold, that zero is "not cooked", and what a
 //     corrupt input encodes to;
 //   * the gate: closed while the march step is no longer than the resolve
 //     length, open from twice it, and closed for a point that is not cooked;
@@ -166,11 +166,6 @@ namespace
     {
         return GroomAmbientDepth::FarTau(code);
     }
-
-    [[nodiscard]] f32 FarToBodyOf(GroomAmbientDepth::Code code)
-    {
-        return GroomAmbientDepth::FarTauToBody(code);
-    }
 } // namespace
 
 // ── The code ────────────────────────────────────────────────────────────────
@@ -195,61 +190,70 @@ TEST(GroomAmbientDepth, ZeroIsNotCookedAndEveryPackedCodeIsCooked)
     EXPECT_FLOAT_EQ(GroomAmbientDepth::Tau(GroomAmbientDepth::Pack(0.0f, 0.02f)), 0.0f);
 }
 
-// The two far taus (#1898) ride beside the first two fields without moving
-// them, and the whole code is the bit pattern of a NORMAL float: the lane that
+// The far tau (#1898) rides beside the first two fields without moving them,
+// and the whole code is the bit pattern of a NORMAL float: the lane that
 // carries it is read back by its bits, and a vertex pipeline may flush a
 // denormal to zero and owes nobody a NaN's payload.
-TEST(GroomAmbientDepth, TheCodeIsFourFieldsAndAlwaysANormalFloat)
+TEST(GroomAmbientDepth, TheCodeIsThreeFieldsAndAlwaysANormalFloat)
 {
-    const GroomAmbientDepth::Code all = GroomAmbientDepth::Pack(1.0f, 0.02f, 0.7f, 0.3f);
+    const GroomAmbientDepth::Code both = GroomAmbientDepth::Pack(1.0f, 0.02f, 0.7f);
     const GroomAmbientDepth::Code nearOnly = GroomAmbientDepth::Pack(1.0f, 0.02f);
-    EXPECT_FLOAT_EQ(GroomAmbientDepth::Tau(all), GroomAmbientDepth::Tau(nearOnly));
-    EXPECT_FLOAT_EQ(GroomAmbientDepth::ResolveLength(all), GroomAmbientDepth::ResolveLength(nearOnly));
-    EXPECT_NEAR(GroomAmbientDepth::FarTau(all), 0.7f, 0.01f);
-    // Seven bits: twice the step.
-    EXPECT_NEAR(GroomAmbientDepth::FarTauToBody(all), 0.3f, 0.02f);
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::Tau(both), GroomAmbientDepth::Tau(nearOnly));
+    EXPECT_FLOAT_EQ(GroomAmbientDepth::ResolveLength(both), GroomAmbientDepth::ResolveLength(nearOnly));
+    EXPECT_NEAR(GroomAmbientDepth::FarTau(both), 0.7f, 0.01f);
     EXPECT_FLOAT_EQ(GroomAmbientDepth::FarTau(nearOnly), 0.0f) << "a far side nobody gave is the open sky";
-    EXPECT_FLOAT_EQ(GroomAmbientDepth::FarTauToBody(nearOnly), 0.0f);
-    // Each far tau moves only itself.
-    EXPECT_EQ(GroomAmbientDepth::Pack(1.0f, 0.02f, 0.7f, 0.0f) ^ nearOnly, all & 0x0000FF00u);
-    EXPECT_EQ(GroomAmbientDepth::Pack(1.0f, 0.02f, 0.0f, 0.3f) ^ nearOnly, all & 0x007F0000u);
+    // The far tau moves only its own byte, and the two depths share one
+    // encoding: the same value is the same byte in either place.
+    EXPECT_EQ(both ^ nearOnly, both & 0x0000FF00u);
+    const GroomAmbientDepth::Code same = GroomAmbientDepth::Pack(0.7f, 0.02f, 0.7f);
+    EXPECT_EQ(same & 0xFFu, (same >> 8u) & 0xFFu);
 
     // Not cooked is not cooked, whatever sits in the other fields: an exponent
-    // of 64 or less (zero and every denormal among them), a sign bit, and an
-    // exponent past the last length code (infinity and every NaN).
-    for (const GroomAmbientDepth::Code notOne :
-         { 0x00ABCDEFu, 0x20000000u, (64u << 23u) | 0x00123456u, 0x80000000u | all, (192u << 23u), 0x7F800000u, 0x7FC00001u })
+    // of 64 or less (zero and every denormal among them), a sign bit, a set
+    // unused bit, and an exponent past the last length code (infinity and
+    // every NaN).
+    for (const GroomAmbientDepth::Code notOne : { 0x0000CDEFu, 0x20000000u, (64u << 23u) | 0x00003456u, 0x80000000u | both,
+                                                  0x00010000u | both, 0x00400000u | both, (192u << 23u), 0x7F800000u,
+                                                  0x7FC00001u })
     {
         EXPECT_FALSE(GroomAmbientDepth::IsCooked(notOne)) << std::hex << notOne;
         EXPECT_FALSE(GroomAmbientDepth::IsCode(notOne)) << std::hex << notOne;
         EXPECT_FLOAT_EQ(GroomAmbientDepth::Tau(notOne), 0.0f);
         EXPECT_FLOAT_EQ(GroomAmbientDepth::ResolveLength(notOne), 0.0f);
         EXPECT_FLOAT_EQ(GroomAmbientDepth::FarTau(notOne), 0.0f);
-        EXPECT_FLOAT_EQ(GroomAmbientDepth::FarTauToBody(notOne), 0.0f);
     }
     EXPECT_TRUE(GroomAmbientDepth::IsCode(0u));
     EXPECT_EQ(std::bit_cast<u32>(GroomAmbientDepth::ToVertexLane(0u)), 0u);
 
-    // Every corner of the code's range is a normal, positive float, and comes
-    // back from the lane bit for bit.
+    // Every corner of the code's range is a normal, positive float, comes
+    // back from the lane bit for bit, and from its three bytes on disk.
     for (const f32 tau : { 0.0f, 0.3f, 5.5f, 1000.0f })
     {
         for (const f32 length : { 0.0f, 1.0e-3f, 0.05f, 1000.0f })
         {
-            for (const f32 farTau : { 0.0f, 5.5f, 1000.0f })
+            for (const f32 farTau : { 0.0f, 0.3f, 5.5f, 1000.0f })
             {
-                const GroomAmbientDepth::Code code = GroomAmbientDepth::Pack(tau, length, farTau, farTau);
+                const GroomAmbientDepth::Code code = GroomAmbientDepth::Pack(tau, length, farTau);
                 ASSERT_TRUE(GroomAmbientDepth::IsCooked(code));
                 const f32 lane = GroomAmbientDepth::ToVertexLane(code);
                 ASSERT_TRUE(std::isnormal(lane)) << std::hex << code;
                 ASSERT_GT(lane, 0.0f);
                 ASSERT_EQ(std::bit_cast<u32>(lane), code);
+                ASSERT_EQ(GroomAmbientDepth::FromBytes(static_cast<u8>(code & 0xFFu), static_cast<u8>((code >> 8u) & 0xFFu),
+                                                       static_cast<u8>(GroomAmbientDepth::ResolveCode(code))),
+                          code);
             }
         }
     }
+    // Three zero bytes are the "not cooked" code; depth bytes over a length
+    // byte of zero are not a code, and neither is a length byte past the last.
+    EXPECT_EQ(GroomAmbientDepth::FromBytes(0u, 0u, 0u), 0u);
+    EXPECT_FALSE(GroomAmbientDepth::IsCode(GroomAmbientDepth::FromBytes(7u, 9u, 0u)));
+    EXPECT_FALSE(GroomAmbientDepth::IsCode(GroomAmbientDepth::FromBytes(7u, 9u, 128u)));
+    EXPECT_FALSE(GroomAmbientDepth::IsCode(GroomAmbientDepth::FromBytes(7u, 9u, 255u)));
 
     // A value that is not a code is refused by name.
-    std::array<GroomAmbientDepth::Code, 2> codes{ all, 0x7FC00001u };
+    std::array<GroomAmbientDepth::Code, 2> codes{ both, 0x7FC00001u };
     std::string reason;
     EXPECT_FALSE(GroomAmbientDepth::ValidateCodes(codes, codes.size(), reason));
     EXPECT_NE(reason.find("not a code"), std::string::npos) << reason;
@@ -257,7 +261,7 @@ TEST(GroomAmbientDepth, TheCodeIsFourFieldsAndAlwaysANormalFloat)
     reason.clear();
     EXPECT_FALSE(GroomAmbientDepth::ValidateCodes(codes, codes.size(), reason));
     EXPECT_NE(reason.find("not cooked"), std::string::npos) << reason;
-    codes[1] = all;
+    codes[1] = both;
     EXPECT_TRUE(GroomAmbientDepth::ValidateCodes(codes, codes.size(), reason)) << reason;
 }
 
@@ -282,20 +286,9 @@ TEST(GroomAmbientDepth, TheCodeKeepsATransmittanceWithinHalfAPercentAndNeverShor
     // Past the last code a depth saturates there, where 0.4% of the sky is left.
     EXPECT_FLOAT_EQ(GroomAmbientDepth::Tau(GroomAmbientDepth::Pack(1000.0f, 0.02f)), GroomAmbientDepth::kMaxTau);
 
-    // The far tau to the body has seven bits: within one percent of the sky.
-    f64 worstToBody = 0.0;
-    for (u32 i = 0; i <= 1100u; ++i)
-    {
-        const f32 tau = static_cast<f32>(i) * 0.005f;
-        const f32 decoded = GroomAmbientDepth::FarTauToBody(GroomAmbientDepth::Pack(0.0f, 0.02f, 0.0f, tau));
-        worstToBody = std::max(worstToBody, std::abs(std::exp(-perCrossing * static_cast<f64>(tau)) -
-                                                     std::exp(-perCrossing * static_cast<f64>(decoded))));
-    }
-    EXPECT_LT(worstToBody, 0.01);
-
-    // Twelve codes an octave from 1 mm to 1.4 m, rounded UP: a decoded length
-    // is never under the cooked one (the gate it sets never opens early) and
-    // at most one code, 5.9%, over it.
+    // Twelve codes an octave from 1 mm to 1.4 m, rounded UP: up to the last
+    // code a decoded length is never under the cooked one (the gate it sets
+    // never opens early) and at most one code, 5.9%, over it.
     for (f32 length = 1.0e-3f; length < 1.4f; length *= 1.0137f)
     {
         const f32 decoded = GroomAmbientDepth::ResolveLength(GroomAmbientDepth::Pack(0.5f, length));
@@ -309,7 +302,9 @@ TEST(GroomAmbientDepth, TheCodeKeepsATransmittanceWithinHalfAPercentAndNeverShor
         const f32 length = GroomAmbientDepth::DecodeResolveLength(static_cast<u8>(code));
         ASSERT_EQ(GroomAmbientDepth::EncodeResolveLength(length), code);
     }
-    // Under the range is the shortest code, past it the longest.
+    // Under the range is the shortest code. Past it is the longest, which is
+    // then SHORTER than the length cooked: only a cook whose voxel is over
+    // 1.4 m reaches it, a groom some 185 m across.
     EXPECT_FLOAT_EQ(GroomAmbientDepth::ResolveLength(GroomAmbientDepth::Pack(0.5f, 1.0e-5f)),
                     GroomAmbientDepth::kMinResolveLength);
     EXPECT_NEAR(GroomAmbientDepth::ResolveLength(GroomAmbientDepth::Pack(0.5f, 50.0f)), 1.449f, 0.01f);
@@ -328,9 +323,6 @@ TEST(GroomAmbientDepth, ACorruptInputEncodesToTheLoudFailure)
     EXPECT_EQ(GroomAmbientDepth::EncodeResolveLength(nan), 1u);
     EXPECT_EQ(GroomAmbientDepth::EncodeResolveLength(-1.0f), 1u);
     EXPECT_EQ(GroomAmbientDepth::EncodeResolveLength(inf), GroomAmbientDepth::kResolveCodeMax);
-    // The seven-bit tau saturates at its own full scale.
-    EXPECT_EQ(GroomAmbientDepth::EncodeTau(inf, GroomAmbientDepth::kFarToBodyCodeMax), 127u);
-    EXPECT_EQ(GroomAmbientDepth::EncodeTau(nan, GroomAmbientDepth::kFarToBodyCodeMax), 0u);
 }
 
 // ── The gate ────────────────────────────────────────────────────────────────
@@ -425,17 +417,9 @@ TEST(GroomAmbientDepth, TheMeanWeighsEachSampleByHowWellItIsSeen)
     // A sample the body stops is not seen from, so its far side counts for
     // nothing, and a mean nobody sees takes the plain mean of the far sides.
     GroomAmbientDepth::VisibilityMean blocked;
-    blocked.AddTransmittance(0.0, 0.0, 0.25, 0.5);
-    blocked.AddTransmittance(0.0, 0.0, 0.75, 1.0);
+    blocked.AddTransmittance(0.0, 0.0, 0.25);
+    blocked.AddTransmittance(0.0, 0.0, 0.75);
     EXPECT_NEAR(blocked.FarTau(), -std::log(0.5) / k, 1.0e-5);
-    // The far side to the body is a second mean at the same weights.
-    EXPECT_NEAR(blocked.FarTauToBody(), -std::log(0.75) / k, 1.0e-5);
-    GroomAmbientDepth::VisibilityMean twoToBody;
-    twoToBody.Add(0.5, 0.0, 2.0, 1.0);
-    twoToBody.Add(1.5, 0.0, 0.25, 0.125);
-    EXPECT_NEAR(twoToBody.FarTauToBody(), -std::log(((a * std::exp(-k * 1.0)) + (b * std::exp(-k * 0.125))) / (a + b)) / k,
-                1.0e-5);
-    EXPECT_FLOAT_EQ(twoToBody.FarTau(), twoFar.FarTau());
 
     // The weight is an exponent on each sample's transmittance: 0 is the plain
     // mean of what the samples see, and a large one is the sample that sees the
@@ -514,88 +498,118 @@ TEST(GroomAmbientDepth, ARootUnderACoatIsDeeperThanATipAboveIt)
     EXPECT_GT(tipFar, tipTau) << "a tip's far side is the coat under it";
     EXPECT_GT(tipFar, 1.5 * rootFar) << "a root's far side is the ground, with no coat in it";
     EXPECT_GT(stats.MeanFarTau, 0.0);
-    // Under a lawn there is no second coat, so the far side as far as the
-    // ground is the far side: the two depths agree (within their codes).
-    const f64 tipFarToBody = InteriorMean(*groom, lawn.PointsPerStrand - 1u, FarToBodyOf);
-    EXPECT_NEAR(tipFarToBody, tipFar, 0.05 + (0.1 * tipFar));
-    EXPECT_GT(stats.MeanFarTauToBody, 0.0);
 }
 
-// What the two far depths are for. A slab with a lawn on each face: behind a
-// tip of the top lawn lie its own coat, the slab, and the bottom lawn. A coat
-// volume with no body in it is marched straight through all three, and the
-// far tau is both coats; one that holds the body stops at the slab, and the
-// far tau to the body is the top coat alone.
-TEST(GroomAmbientDepth, ThroughABodyTheFarSideIsBothCoatsAndToTheBodyOne)
+// The far depth is the coat ALONE, through the whole volume: the march behind
+// a fibre never counts the body, in either bake mode, so it runs on through
+// the animal and finds the coat on its other side. A slab with a lawn on each
+// face: behind a tip of the top lawn lie its own coat, the slab, and the
+// bottom lawn. The rebuilt skin stops that tip's VIEWS (its near depth does
+// not see through the slab), and must not stop its far side.
+TEST(GroomAmbientDepth, TheFarSideRunsOnThroughTheBodyToTheCoatBehindIt)
 {
     constexpr u32 kSide = 40;
     constexpr f32 kExtent = 0.4f;
     constexpr f32 kHalfSlab = 0.03f;
     constexpr f32 kHeight = 0.03f;
     constexpr u32 kPoints = 5;
-    GroomBuilder builder;
-    u16 group = 0;
-    std::string reason;
-    ASSERT_TRUE(builder.AddGroup("pelt", group, reason)) << reason;
     const glm::vec3 lean = glm::normalize(glm::vec3(std::sqrt(3.0f), 1.0f, 0.0f));
     const f32 length = kHeight / lean.y;
-    std::array<glm::vec3, kPoints> points{};
-    const std::array<f32, kPoints> widths{ 1.0e-3f, 1.0e-3f, 1.0e-3f, 1.0e-3f, 1.0e-3f };
-    // Top curves first, then bottom: curve c of the top face is c of the groom.
-    for (const f32 face : { 1.0f, -1.0f })
+    // `faces` lawns on a slab: the top face alone, or both. Top curves first,
+    // so curve c of the top face is curve c of either groom.
+    const auto makeSlab = [&](u32 faces, std::string& reason) -> Ref<GroomAsset>
     {
-        for (u32 z = 0; z < kSide; ++z)
+        GroomBuilder builder;
+        u16 group = 0;
+        if (!builder.AddGroup("pelt", group, reason))
         {
-            for (u32 x = 0; x < kSide; ++x)
+            return nullptr;
+        }
+        std::array<glm::vec3, kPoints> points{};
+        const std::array<f32, kPoints> widths{ 1.0e-3f, 1.0e-3f, 1.0e-3f, 1.0e-3f, 1.0e-3f };
+        for (u32 f = 0; f < faces; ++f)
+        {
+            const f32 face = f == 0u ? 1.0f : -1.0f;
+            for (u32 z = 0; z < kSide; ++z)
             {
-                const glm::vec2 uv{ (static_cast<f32>(x) + 0.5f) / static_cast<f32>(kSide),
-                                    (static_cast<f32>(z) + 0.5f) / static_cast<f32>(kSide) };
-                const glm::vec3 root{ uv.x * kExtent, face * kHalfSlab, uv.y * kExtent };
-                for (u32 p = 0; p < kPoints; ++p)
+                for (u32 x = 0; x < kSide; ++x)
                 {
-                    const f32 t = static_cast<f32>(p) / static_cast<f32>(kPoints - 1u);
-                    points[p] = root + (glm::vec3(lean.x, face * lean.y, 0.0f) * (length * t));
+                    const glm::vec2 uv{ (static_cast<f32>(x) + 0.5f) / static_cast<f32>(kSide),
+                                        (static_cast<f32>(z) + 0.5f) / static_cast<f32>(kSide) };
+                    const glm::vec3 root{ uv.x * kExtent, face * kHalfSlab, uv.y * kExtent };
+                    for (u32 p = 0; p < kPoints; ++p)
+                    {
+                        const f32 t = static_cast<f32>(p) / static_cast<f32>(kPoints - 1u);
+                        points[p] = root + (glm::vec3(lean.x, face * lean.y, 0.0f) * (length * t));
+                    }
+                    GroomCurveInput input;
+                    input.Points = points;
+                    input.Widths = widths;
+                    input.RootUV = { uv.x, (face > 0.0f ? 0.0f : 0.5f) + (0.5f * uv.y) };
+                    input.GroupId = group;
+                    if (!builder.AddCurve(input, reason))
+                    {
+                        return nullptr;
+                    }
                 }
-                GroomCurveInput input;
-                input.Points = points;
-                input.Widths = widths;
-                input.RootUV = { uv.x, (face > 0.0f ? 0.0f : 0.5f) + (0.5f * uv.y) };
-                input.GroupId = group;
-                ASSERT_TRUE(builder.AddCurve(input, reason)) << reason;
             }
         }
-    }
-    Ref<GroomAsset> groom = builder.Build(reason);
-    ASSERT_TRUE(groom) << reason;
-
-    GroomAmbientDepth::BakeStats stats;
-    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason, &stats)) << reason;
-    ASSERT_GT(stats.SkinPatches * 2u, stats.RootPatches) << "both faces of the slab must fit planes";
-    EXPECT_EQ(stats.PointsInsideBody, 0u);
-
-    // The tips of the top face, away from the slab's edges.
-    const TArray<GroomAmbientDepth::Code>& codes = groom->GetPointAmbientDepth();
-    f64 farBoth = 0.0;
-    f64 farToBody = 0.0;
-    u32 count = 0;
-    for (u32 z = kSide / 4u; z < (3u * kSide) / 4u; ++z)
+        return builder.Build(reason);
+    };
+    // The mean far tau and near tau of the top face's tips, away from the
+    // slab's edges.
+    const auto topTips = [&](const GroomAsset& groom, f64& outFar, f64& outNear)
     {
-        for (u32 x = kSide / 4u; x < (3u * kSide) / 4u; ++x)
+        const TArray<GroomAmbientDepth::Code>& codes = groom.GetPointAmbientDepth();
+        outFar = 0.0;
+        outNear = 0.0;
+        u32 count = 0;
+        for (u32 z = kSide / 4u; z < (3u * kSide) / 4u; ++z)
         {
-            const u32 curve = (z * kSide) + x;
-            const GroomAmbientDepth::Code tip =
-                codes[static_cast<i32>(groom->GetCurveFirstPoint(curve) + groom->GetCurvePointCount(curve) - 1u)];
-            farBoth += static_cast<f64>(GroomAmbientDepth::FarTau(tip));
-            farToBody += static_cast<f64>(GroomAmbientDepth::FarTauToBody(tip));
-            ++count;
+            for (u32 x = kSide / 4u; x < (3u * kSide) / 4u; ++x)
+            {
+                const u32 curve = (z * kSide) + x;
+                const GroomAmbientDepth::Code tip =
+                    codes[static_cast<i32>(groom.GetCurveFirstPoint(curve) + groom.GetCurvePointCount(curve) - 1u)];
+                outFar += static_cast<f64>(GroomAmbientDepth::FarTau(tip));
+                outNear += static_cast<f64>(GroomAmbientDepth::Tau(tip));
+                ++count;
+            }
         }
-    }
-    farBoth /= static_cast<f64>(count);
-    farToBody /= static_cast<f64>(count);
-    std::printf("[groom-ambient-depth] slab: behind a top tip, far tau %.3f through both coats, %.3f to the body\n",
-                farBoth, farToBody);
-    EXPECT_GT(farToBody, 0.1) << "a tip has its own coat behind it";
-    EXPECT_GT(farBoth, 1.4 * farToBody) << "the far tau did not count the coat on the body's other side";
+        outFar /= static_cast<f64>(count);
+        outNear /= static_cast<f64>(count);
+    };
+
+    std::string reason;
+    Ref<GroomAsset> both = makeSlab(2u, reason);
+    ASSERT_TRUE(both) << reason;
+    Ref<GroomAsset> topOnly = makeSlab(1u, reason);
+    ASSERT_TRUE(topOnly) << reason;
+    // One grid for both, or the two cooks would differ by their voxels: the
+    // top-only groom is half as tall, so it is cooked at half the resolution
+    // along the same longest axis... which is x for both. The same setting
+    // gives the same voxel.
+    GroomAmbientDepth::BakeStats bothStats;
+    GroomAmbientDepth::BakeStats topStats;
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*both, TestBake(), reason, &bothStats)) << reason;
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*topOnly, TestBake(), reason, &topStats)) << reason;
+    ASSERT_NEAR(bothStats.VoxelLength, topStats.VoxelLength, 0.05f * topStats.VoxelLength);
+    ASSERT_GT(bothStats.SkinPatches * 2u, bothStats.RootPatches) << "both faces of the slab must fit planes";
+
+    f64 farBoth = 0.0;
+    f64 nearBoth = 0.0;
+    f64 farTop = 0.0;
+    f64 nearTop = 0.0;
+    topTips(*both, farBoth, nearBoth);
+    topTips(*topOnly, farTop, nearTop);
+    std::printf("[groom-ambient-depth] slab: behind a top tip, far tau %.3f with a coat on the other face, %.3f "
+                "without; near tau %.3f and %.3f\n",
+                farBoth, farTop, nearBoth, nearTop);
+    EXPECT_GT(farTop, 0.1) << "a tip has its own coat behind it";
+    EXPECT_GT(farBoth, 1.4 * farTop) << "the far tau did not count the coat on the body's other side";
+    // The views of the tip are stopped by the slab all the same: a second coat
+    // under it does not deepen what the tip sees of the sky.
+    EXPECT_NEAR(nearBoth, nearTop, 0.05 + (0.1 * nearTop));
 }
 
 TEST(GroomAmbientDepth, TheBodyUnderACurvedPeltIsRebuiltFromItsRoots)
@@ -868,14 +882,13 @@ TEST(GroomAmbientDepth, ACardTakesItsMembersVisibilityWeightedMean)
                                                                       groom->GetCurvePointCount(curve) };
                 const GroomAmbientDepth::Sample sample = GroomAmbientDepth::SampleCurve(codes, t);
                 expected.Add(static_cast<f64>(sample.Tau), static_cast<f64>(sample.ResolveLength),
-                             static_cast<f64>(sample.FarTau), static_cast<f64>(sample.FarTauToBody));
+                             static_cast<f64>(sample.FarTau));
                 plain += std::exp(-k * static_cast<f64>(sample.Tau));
                 ++members;
             }
             ASSERT_GT(members, 0u);
             const GroomAmbientDepth::Code code = level.PointAmbientDepth[static_cast<i32>(first + p)];
-            ASSERT_EQ(code, GroomAmbientDepth::Pack(expected.Tau(), expected.ResolveLength(), expected.FarTau(),
-                                                    expected.FarTauToBody()))
+            ASSERT_EQ(code, GroomAmbientDepth::Pack(expected.Tau(), expected.ResolveLength(), expected.FarTau()))
                 << "card " << card << " point " << p;
             pooledTransmittance += std::exp(-k * static_cast<f64>(GroomAmbientDepth::Tau(code)));
             plainTransmittance += plain / static_cast<f64>(members);
@@ -1185,7 +1198,8 @@ TEST(GroomAmbientDepth, TheCookedFileCarriesTheDepthOfTheGroomAndOfItsCards)
     EXPECT_FALSE(cardLevel->PointAmbientDepth.IsEmpty());
     EXPECT_TRUE(*cardLevel == level) << "the level's ambient depth did not survive the cook";
 
-    // The resident readout counts it: four bytes a point, base and level.
+    // The resident readout counts it: a u32 a point in memory, base and level
+    // (three bytes of it reach the file).
     Ref<GroomAsset> bare = MakeLawn(lawn, reason);
     ASSERT_TRUE(bare) << reason;
     GroomLodLevel bareLevel;

@@ -190,11 +190,12 @@ layout(location = 13) out float v_Wetness;
 // (#1558) that v_TubeRadius carries: what the ambient march measures a card's
 // lock by (oloGroomLockHalfTransmittance, #1625).
 layout(location = 14) out float v_LockRadius;
-// The point's COOKED ambient depth (#1815), unpacked here per vertex: x the
-// optical depth between it and the open sky, y the march step past which the
-// coat volume no longer resolves the coat around it; (0, 0) where the groom
-// cooked none. Only the unpacked pair may interpolate: the lane is a code.
-layout(location = 15) out vec4 v_AmbientDepth;
+// The point's COOKED ambient depth (#1815, #1898), unpacked here per vertex: x
+// the optical depth between it and the open sky, y the march step past which
+// the coat volume no longer resolves the coat around it, z the optical depth
+// of the coat behind it; zero where the groom cooked none. Only the unpacked
+// three may interpolate: the lane is a code.
+layout(location = 15) out vec3 v_AmbientDepth;
 
 // The width bands of summed width `summed` cover when spread over a region
 // `span` wide (their extent plus one pixel), each drawn at alpha width/pixel
@@ -355,7 +356,7 @@ void main()
 		v_TubeRadius = 0.0;
 		v_Wetness = 0.0;
 		v_LockRadius = 0.0;
-		v_AmbientDepth = vec4(0.0);
+		v_AmbientDepth = vec3(0.0);
 		return;
 	}
 
@@ -707,7 +708,7 @@ layout(location = 11) flat in vec4 v_CoatRestFrame;
 layout(location = 12) in float v_TubeRadius;
 layout(location = 13) in float v_Wetness;
 layout(location = 14) in float v_LockRadius;
-layout(location = 15) in vec4 v_AmbientDepth;
+layout(location = 15) in vec3 v_AmbientDepth;
 
 // ONE block, on the shared PASS-LOCAL slot, declared IDENTICALLY in both
 // stages.
@@ -1814,14 +1815,11 @@ OloGroomShading oloGroomShadeFibre()
 			// its first midpoint lands past the coat it starts in, differently
 			// for a strand bake and a card bake. The cook measured the coat
 			// behind the point over the same views, so the same gate hands it
-			// over. TWO DEPTHS, because this march is two marches: through a
-			// volume that holds the body it stops at the body, and the cooked
-			// depth is the coat as far as the skin (the body texel below still
-			// answers for the body); through a volume of strands alone it runs
+			// over. ONE DEPTH FOR BOTH BAKE MODES: this march never counts the
+			// body (`false` below), so in a volume that holds one it still runs
 			// on through the animal to the coat on its other side, and the
-			// cooked depth is the coat alone through the whole volume. Either
-			// one in the other's place lights a coat through its own animal or
-			// darkens it by a body the texel has already counted.
+			// cooked depth is that -- the coat alone through the whole volume.
+			// The body is the body texel's to answer for, here as before.
 			vec3 behindDir = -envDir;
 			float behindBodyTau = 0.0;
 			float behindTau = 0.0;
@@ -1831,8 +1829,7 @@ OloGroomShading oloGroomShadeFibre()
 			}
 			if (ambientGate > 0.0)
 			{
-				float cookedBehind = envBody ? v_AmbientDepth.w : v_AmbientDepth.z;
-				behindTau = oloGroomAmbientDepthBlend(behindTau, cookedBehind, u_GroomRampWidth.y, ambientGate);
+				behindTau = oloGroomAmbientDepthBlend(behindTau, v_AmbientDepth.z, u_GroomRampWidth.y, ambientGate);
 			}
 			float behindShadow = oloGroomCoatTransmittance(behindTau, u_GroomCoatBoundsMin.w);
 			vec3 behindArriving = vec3(behindShadow);

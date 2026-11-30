@@ -8,9 +8,9 @@
 //
 // THE CONTRACT THIS FILE DEFENDS
 // -------------------------------
-// The cook packs each point's ambient depth into a u16 (GroomAmbientDepth::
-// Pack); the strand stream carries it as a float lane and the vertex stage
-// unpacks it (oloGroomAmbientDepthUnpack). The fragment stage gates the cooked
+// The cook packs each point's ambient depth into one code (GroomAmbientDepth::
+// Pack); the strand stream carries it as a float lane's bit pattern and the
+// vertex stage unpacks it (oloGroomAmbientDepthUnpack). The fragment stage gates the cooked
 // depth against the coat volume's march step (oloGroomAmbientDepthGate) and
 // blends it with the march (oloGroomAmbientDepthBlend). Each has a hand-written
 // twin on the other side of the language boundary, and the CPU contract tests
@@ -91,7 +91,7 @@ namespace OloEngine::Tests
                 ReadbackRgbaFloat(m_OutputFB->GetColorAttachmentHandle(0), kWidth, kHeight, out);
             }
 
-            // Attachment 1: the far tau and its blend.
+            // Attachment 1: the far tau, its blend, and the two lanes that are not codes.
             void ReadFar(std::vector<f32>& out) const
             {
                 ReadbackRgbaFloat(m_OutputFB->GetColorAttachmentHandle(1), kWidth, kHeight, out);
@@ -111,13 +111,12 @@ namespace OloEngine::Tests
         }
 
         // The code at texel (x, y): tau code x, length code y (row 0 is an
-        // exponent of 64, "not cooked"), and far-tau codes that take every
+        // exponent of 64, "not cooked"), and a far-tau code that takes every
         // value on every row. Laid out as GroomAmbientDepth::Pack lays it out.
         [[nodiscard]] GroomAmbientDepth::Code ProbeCode(u32 x, u32 y)
         {
             const u32 farCode = ((x * 5u) + (y * 3u)) % 256u;
-            const u32 farToBodyCode = ((x * 7u) + (y * 11u)) % 128u;
-            return x | (farCode << 8u) | (farToBodyCode << 16u) | ((GroomAmbientDepth::kLaneExponentBias + y) << 23u);
+            return x | (farCode << 8u) | ((GroomAmbientDepth::kLaneExponentBias + y) << 23u);
         }
 
         [[nodiscard]] bool Near(f32 actual, f32 expected, f32 relative, f32 absolute)
@@ -141,7 +140,6 @@ namespace OloEngine::Tests
 
         u32 mismatches = 0;
         std::array<bool, 256> farCodeSeen{};
-        std::array<bool, 128> farToBodyCodeSeen{};
         for (u32 y = 0; y < kHeight; ++y)
         {
             for (u32 x = 0; x < kWidth; ++x)
@@ -149,40 +147,39 @@ namespace OloEngine::Tests
                 const sizet i = (static_cast<sizet>(y) * kWidth + x) * 4u;
                 const GroomAmbientDepth::Code code = ProbeCode(x, y);
                 farCodeSeen[(code >> 8u) & 0xFFu] = true;
-                farToBodyCodeSeen[(code >> 16u) & 0x7Fu] = true;
                 // The probe's codes are the cook's: what Pack would lay out
                 // from the decoded fields is the code again.
                 if (y > 0u)
                 {
                     ASSERT_TRUE(GroomAmbientDepth::IsCooked(code)) << x << ", " << y;
                     ASSERT_EQ(GroomAmbientDepth::Pack(GroomAmbientDepth::Tau(code), GroomAmbientDepth::ResolveLength(code),
-                                                      GroomAmbientDepth::FarTau(code),
-                                                      GroomAmbientDepth::FarTauToBody(code)),
+                                                      GroomAmbientDepth::FarTau(code)),
                               code)
                         << x << ", " << y;
                 }
                 const f32 tau = GroomAmbientDepth::Tau(code);
                 const f32 length = GroomAmbientDepth::ResolveLength(code);
                 const f32 farTau = GroomAmbientDepth::FarTau(code);
-                const f32 farToBody = GroomAmbientDepth::FarTauToBody(code);
                 if ((!Near(pixels[i], tau, 1.0e-5f, 1.0e-6f) || !Near(pixels[i + 1], length, 1.0e-5f, 1.0e-9f) ||
-                     !Near(farPixels[i], farTau, 1.0e-5f, 1.0e-6f) ||
-                     !Near(farPixels[i + 1], farToBody, 1.0e-5f, 1.0e-6f)) &&
+                     !Near(farPixels[i], farTau, 1.0e-5f, 1.0e-6f)) &&
                     mismatches++ < 8u)
                 {
                     ADD_FAILURE() << "code " << std::hex << code << std::dec << " (tau code " << x << ", length code "
                                   << y << "): shader unpacks (" << pixels[i] << ", " << pixels[i + 1] << ", "
-                                  << farPixels[i] << ", " << farPixels[i + 1] << "), the cook packed (" << tau << ", "
-                                  << length << ", " << farTau << ", " << farToBody << ")";
+                                  << farPixels[i] << "), the cook packed (" << tau << ", " << length << ", " << farTau
+                                  << ")";
                 }
+                // A set unused bit, or a sign bit, is not a code on either side.
+                ASSERT_FALSE(GroomAmbientDepth::IsCooked(code | 0x00010000u));
+                ASSERT_FALSE(GroomAmbientDepth::IsCooked(code | 0x80000000u));
+                ASSERT_EQ(farPixels[i + 2], 0.0f) << "the shader decoded a lane with an unused bit set, at " << x << ", "
+                                                  << y;
+                ASSERT_EQ(farPixels[i + 3], 0.0f) << "the shader decoded a negative lane, at " << x << ", " << y;
             }
         }
         EXPECT_TRUE(std::all_of(farCodeSeen.begin(), farCodeSeen.end(), [](bool seen)
                                 { return seen; }))
             << "the probe does not carry every far-tau code";
-        EXPECT_TRUE(std::all_of(farToBodyCodeSeen.begin(), farToBodyCodeSeen.end(), [](bool seen)
-                                { return seen; }))
-            << "the probe does not carry every far-tau-to-the-body code";
         EXPECT_EQ(mismatches, 0u) << mismatches << " of " << (kWidth * kHeight)
                                   << " codes decode differently in the shader: the coat shadows the sky by a depth "
                                      "the cook did not measure";
@@ -195,7 +192,6 @@ namespace OloEngine::Tests
             EXPECT_EQ(pixels[i], 0.0f) << x;
             EXPECT_EQ(pixels[i + 1], 0.0f) << x;
             EXPECT_EQ(farPixels[i], 0.0f) << x;
-            EXPECT_EQ(farPixels[i + 1], 0.0f) << x;
             EXPECT_EQ(pixels[i + 2], 0.0f) << "a point that is not cooked opened the gate at x = " << x;
         }
     }
@@ -228,20 +224,16 @@ namespace OloEngine::Tests
                                                               ProbeWidthScale(y), gate);
                 const f32 farBlend = GroomAmbientDepth::BlendTau(static_cast<f32>(x) / 64.0f,
                                                                  GroomAmbientDepth::FarTau(code), ProbeWidthScale(y), gate);
-                const f32 farToBodyBlend =
-                    GroomAmbientDepth::BlendTau(static_cast<f32>(x) / 64.0f, GroomAmbientDepth::FarTauToBody(code),
-                                                ProbeWidthScale(y), gate);
                 // The ramp's slope is 1 / length in step, so a relative error of
                 // 1e-5 in either is 2e-5 of the ratio at its knees.
                 if ((!Near(pixels[i + 2], gate, 0.0f, 1.0e-4f) || !Near(pixels[i + 3], blend, 1.0e-4f, 1.0e-4f) ||
-                     !Near(farPixels[i + 2], farBlend, 1.0e-4f, 1.0e-4f) ||
-                     !Near(farPixels[i + 3], farToBodyBlend, 1.0e-4f, 1.0e-4f)) &&
+                     !Near(farPixels[i + 1], farBlend, 1.0e-4f, 1.0e-4f)) &&
                     mismatches++ < 8u)
                 {
                     ADD_FAILURE() << "code " << std::hex << code << std::dec << " at march step " << ProbeMarchStep(x)
-                                  << ": shader gate " << pixels[i + 2] << " blend " << pixels[i + 3] << " far blends "
-                                  << farPixels[i + 2] << " / " << farPixels[i + 3] << ", C++ gate " << gate << " blend "
-                                  << blend << " far blends " << farBlend << " / " << farToBodyBlend;
+                                  << ": shader gate " << pixels[i + 2] << " blend " << pixels[i + 3] << " far blend "
+                                  << farPixels[i + 1] << ", C++ gate " << gate << " blend " << blend << " far blend "
+                                  << farBlend;
                 }
                 closed += gate <= 0.0f ? 1u : 0u;
                 open += gate >= 1.0f ? 1u : 0u;

@@ -58,8 +58,8 @@ namespace
     };
 
     // What follows a single level's coverage growth in the payload since format
-    // v6 (#1815, #1898): the level's ambient depth (four bytes a point), then
-    // section 11's frame and the base points' ambient depth (four bytes a
+    // v7 (#1815, #1898): the level's ambient depth (three bytes a point), then
+    // section 11's frame and the base points' ambient depth (three bytes a
     // point).
     [[nodiscard]] sizet BytesAfterCoverageGrowth(const GroomAsset& groom, const GroomLodLevel& level)
     {
