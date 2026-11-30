@@ -11,6 +11,7 @@
 #include "OloEngine/Renderer/DisplayOutput.h"
 #include "OloEngine/Renderer/HeapBindingSeam.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/PipelineDrawDeclaration.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/RGCommandContext.h"
 #include "OloEngine/Renderer/Shader.h"
@@ -18,7 +19,9 @@
 #include "OloEngine/Renderer/UniformBuffer.h"
 #include "OloEngine/Renderer/VertexArray.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
+#include "OloEngine/Renderer/RHI/RHIDescriptorHeap.h"
 #include "OloEngine/Renderer/RHI/RHIResourceRegistry.h"
+#include "Platform/Vulkan/VulkanBindingState.h"
 #include "Platform/Vulkan/VulkanBufferResources.h"
 #include "Platform/Vulkan/VulkanDevice.h"
 #include "Platform/Vulkan/VulkanFrameArena.h"
@@ -28,6 +31,8 @@
 #include "Platform/Vulkan/VulkanPipelineCache.h"
 #include "Platform/Vulkan/VulkanPipelinePrecache.h"
 #include "Platform/Vulkan/VulkanDescriptorHeapBackend.h"
+#include "Platform/Vulkan/VulkanDescriptorSlotCache.h"
+#include "Platform/Vulkan/VulkanImageLayoutTracker.h"
 #include "Platform/Vulkan/VulkanRendererAPI.h"
 #include "Platform/Vulkan/VulkanResourceHeap.h"
 #include "Platform/Vulkan/VulkanSamplerHeap.h"
@@ -145,6 +150,41 @@ namespace OloEngine
             OLO_CORE_ERROR("VulkanContext: the surface offers no SRGB_NONLINEAR format; SDR presents in colour space {} and will look wrong",
                            std::to_underlying(formats.at(0).colorSpace));
             return formats.at(0);
+        }
+
+        // True between BeginRecording and EndRecording of the frame this
+        // context records (see RecordedFrameBracket in the frame function).
+        bool s_FrameRecordingOpen = false;
+
+        // An image this context destroys itself, without the deferred-reclaim
+        // queue, retires its identity here. The image-info registry, the
+        // layout tracker, the binding mirror and the descriptor slot cache
+        // are keyed by the VkImage VALUE, and the driver hands a destroyed
+        // image's value to a later image. A slot left behind is a descriptor
+        // of the dead image under the new image's key: the first pass that
+        // samples the new one through an equal view reads the dead one
+        // (#1878). The queue does the same for every image it takes: the
+        // unbind when the image is enqueued (VulkanDeferredReclaim::Enqueue),
+        // the rest when it is destroyed (DestroyEntry).
+        //
+        // Freeing the slots at once is safe only because nothing can still
+        // index them: every caller has waited the device idle, and none runs
+        // inside a recording (the recreates sit before BeginRecording and
+        // after the submit, the destructor after the last frame).
+        void RetireImageIdentity(const VkImage image)
+        {
+            if (image == VK_NULL_HANDLE)
+            {
+                return;
+            }
+            OLO_CORE_ASSERT(!s_FrameRecordingOpen, "an image was destroyed while the frame that may index its slots is recording");
+            // Before the slots go: ClearImage finds the units through the slot
+            // cache's own lookup, and a unit left naming a freed slot would
+            // sample that slot's next tenant.
+            VulkanBindingState::Global().ClearImage(image);
+            VulkanImageInfoRegistry::Get().Unregister(image);
+            VulkanImageLayoutTracker::ForgetImageEverywhere(image);
+            VulkanDescriptorSlotCache::Get().ReleaseSlotsForImage(image);
         }
     } // namespace
 
@@ -264,6 +304,9 @@ namespace OloEngine
         RHI::ScopedResourceHandle CompositionHandle;
         Ref<Shader> DisplayEncodeShader;
         Ref<UniformBuffer> DisplayEncodeUBO;
+        /// What the display encode draws, for the pipeline precache.
+        std::array<PipelineDrawDeclaration, 1> DisplayEncodeDraws;
+        u64 DisplayEncodeDrawsHash = 0;
         /// DisplayEncode.glsl failed to compile: no HDR route this session.
         bool DisplayEncodeUnavailable = false;
     };
@@ -293,11 +336,14 @@ namespace OloEngine
         {
             vkDeviceWaitIdle(device);
 
+            // The display encode's declaration names its shader by pointer.
+            VulkanPipelinePrecache::Get().RetireDeclaredDraws(reinterpret_cast<u64>(&d));
             // Join the PSO workers and save the manifest before the pipelines
             // they create are released below (#1345).
             VulkanPipelinePrecache::Get().Stop();
             // The display encode's shader and UBO (#1353) retire through the
             // reclaim drains below like every other engine resource.
+            d.DisplayEncodeDraws[0] = {};
             d.DisplayEncodeShader.Reset();
             d.DisplayEncodeUBO.Reset();
 
@@ -812,10 +858,39 @@ namespace OloEngine
             d.CompositionView = VK_NULL_HANDLE;
         }
         d.CompositionHandle.Reset();
-        VulkanImageInfoRegistry::Get().Unregister(d.CompositionImage);
+        RetireImageIdentity(d.CompositionImage);
         TrackedVmaDestroyImage(d.Device.GetAllocator(), d.CompositionImage, d.CompositionAllocation);
         d.CompositionImage = VK_NULL_HANDLE;
         d.CompositionAllocation = VK_NULL_HANDLE;
+    }
+
+    void VulkanContext::PrepareDisplayEncode()
+    {
+        VulkanContextData& d = *m_Data;
+        if (!d.DisplayEncodeShader)
+        {
+            d.DisplayEncodeShader = Shader::Create("assets/shaders/DisplayEncode.glsl");
+            if (d.DisplayEncodeShader)
+            {
+                PipelineDrawDeclaration& draw = d.DisplayEncodeDraws[0];
+                draw.Pass = "DisplayEncode";
+                draw.Program = d.DisplayEncodeShader;
+                draw.Targets = DrawTargetSignature::ForBackbuffer();
+                d.DisplayEncodeDrawsHash = HashDrawDeclarations(d.DisplayEncodeDraws);
+            }
+        }
+        // The encode draws outside the frame graph, so it declares its own
+        // pipeline (#1669): into "the backbuffer", which is the acquired image
+        // for this one draw. Published on every frame of an HDR mode, like a
+        // graph's declarations on every Execute: an unchanged set costs the
+        // precache one lookup, and a session that started since (it forgets
+        // what was published) is told again. The request is made when the
+        // shader is ready, for every backbuffer format the frames published.
+        if (d.DisplayEncodeShader)
+        {
+            VulkanPipelinePrecache::Get().PublishDeclaredDraws(reinterpret_cast<u64>(&d), d.DisplayEncodeDraws,
+                                                               d.DisplayEncodeDrawsHash);
+        }
     }
 
     bool VulkanContext::RecordDisplayEncode()
@@ -824,10 +899,7 @@ namespace OloEngine
         // is the acquired image now, and the composition image is an ordinary
         // sampled texture (FinalizeBackbufferForPresent left it there).
         VulkanContextData& d = *m_Data;
-        if (!d.DisplayEncodeShader)
-        {
-            d.DisplayEncodeShader = Shader::Create("assets/shaders/DisplayEncode.glsl");
-        }
+        PrepareDisplayEncode();
         // Without its shader the encode would present a black frame over a
         // fully composed one. Not ready yet: skip the frame (the caller's clear
         // fallback runs). Failed: no HDR route this session; the next frame
@@ -872,7 +944,9 @@ namespace OloEngine
         d.DisplayEncodeUBO->Bind();
         d.DisplayEncodeShader->Bind();
         // FrameTransient: the composition image is replaced on every swapchain
-        // recreation, so no descriptor is memoised onto it.
+        // recreation, so no descriptor is memoised onto it. The slot comes from
+        // THIS frame's sub-ring: the frame recorder holds the ring's reset
+        // until the recording ends (see the hold beside BeginRecording).
         context.BindTextureOrHeapOffset(0, d.CompositionHandle.Get(), RHI::HeapSlotLifetime::FrameTransient);
         const auto fullscreen = MeshPrimitives::GetFullscreenTriangle();
         fullscreen->Bind();
@@ -908,7 +982,7 @@ namespace OloEngine
         d.SwapchainImageHandles.clear();
         for (VkImage image : d.SwapchainImages)
         {
-            VulkanImageInfoRegistry::Get().Unregister(image);
+            RetireImageIdentity(image);
         }
         d.SwapchainImages.clear();
         DestroyCompositionTarget();
@@ -1065,7 +1139,7 @@ namespace OloEngine
         d.SwapchainImageHandles.clear();
         for (VkImage image : d.SwapchainImages)
         {
-            VulkanImageInfoRegistry::Get().Unregister(image);
+            RetireImageIdentity(image);
             TrackedVmaDestroyImage(d.Device.GetAllocator(), image, d.OffscreenAllocation);
         }
         d.SwapchainImages.clear();
@@ -1913,6 +1987,34 @@ namespace OloEngine
         if (m_FrameRenderCallback)
         {
             auto& api = static_cast<VulkanRendererAPI&>(RenderCommand::GetRendererAPI());
+            // The descriptor ring advances once per RECORDED frame, when this
+            // bracket closes. The fence wait above proved slot FrameIndex's
+            // frame retired and nothing later: a render graph that advanced the
+            // ring when it finished would hand the display encode below the
+            // sub-ring of the frame submitted just before this one, and the
+            // encode's publish would write that frame's deferred poison and a
+            // new descriptor under its running commands. The bracket asks for
+            // the reset itself, so a frame in which no graph executed (a UI
+            // frame, whose encode still mints a view) advances the ring too.
+            // The heap is off unless OLO_RHI_BINDLESS turns it on, and a hold
+            // on a heap that mints nothing is inert.
+            const struct RecordedFrameBracket
+            {
+                RecordedFrameBracket()
+                {
+                    s_FrameRecordingOpen = true;
+                    RHI::DescriptorHeap::Get().HoldFrameTransientReset(true, RHI::DescriptorHeap::FrameResetHolder::BackendFrame);
+                }
+                ~RecordedFrameBracket()
+                {
+                    auto& heap = RHI::DescriptorHeap::Get();
+                    heap.ResetFrameTransients(); // remembered under the hold, performed once by the release
+                    heap.HoldFrameTransientReset(false, RHI::DescriptorHeap::FrameResetHolder::BackendFrame);
+                    s_FrameRecordingOpen = false;
+                }
+                RecordedFrameBracket(const RecordedFrameBracket&) = delete;
+                RecordedFrameBracket& operator=(const RecordedFrameBracket&) = delete;
+            } recordedFrameBracket;
             frame.QueryCompletion = api.BeginRecording(frame.Cmd);
             // Publish the acquired image as this recording's DEFAULT
             // framebuffer: FinalRenderPass's BindDefaultFramebuffer (GL's
@@ -1930,6 +2032,15 @@ namespace OloEngine
             const VkImageView backbufferView = composeForEncode ? d.CompositionView : d.SwapchainViews[imageIndex];
             const RHI::Access presentAccess = IsOffscreen() ? RHI::Access::TransferRead : RHI::Access::Present;
             api.SetFrameBackbuffer(backbufferHandle, backbufferView, d.SwapchainExtent.width, d.SwapchainExtent.height);
+            if (composeForEncode)
+            {
+                // Ahead of the frame it ends: the encode's shader compiles and
+                // its pipeline is requested while the frame is recorded, and
+                // the acquired image's format is a backbuffer format the
+                // precache has to know for that request.
+                VulkanPipelinePrecache::Get().SetBackbufferFormat(d.PresentFormat);
+                PrepareDisplayEncode();
+            }
             const GraphicsContext::FrameRenderTarget target{
                 backbufferHandle,
                 d.SwapchainExtent.width,

@@ -881,6 +881,14 @@ namespace OloEngine
             return m_PrevTime;
         }
 
+        // The program this renderer's impostor layers cast shadows with, or
+        // null while it has none. Renderer3D::AddFoliageShadowCaster notes it
+        // for the shadow pass's pipelines (#1669).
+        [[nodiscard]] const Ref<Shader>& GetImpostorDepthShader() const
+        {
+            return m_ImpostorDepthShader;
+        }
+
       private:
         // One drawable index range of a layer's geometry, with the material it
         // is drawn with (issue #1233). The card is a single part; an authored

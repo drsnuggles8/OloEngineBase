@@ -52,7 +52,11 @@ namespace OloEngine
             });
 
         if (blackboard.Post.Backbuffer.IsValid())
+        {
             builder.Write(blackboard.Post.Backbuffer, RGWriteUsage::RenderTarget);
+            // Draw declarations (#1669): FullscreenBlit into the backbuffer.
+            builder.DeclareDraw(DrawTargetSignature::ForBackbuffer(), m_BlitShader);
+        }
     }
 
     void FinalRenderPass::Init(const FramebufferSpecification& spec)

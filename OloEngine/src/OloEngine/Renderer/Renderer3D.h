@@ -2461,6 +2461,102 @@ namespace OloEngine
 
         static void SubmitRenderStreamPacket(RenderStreamType stream, CommandPacket* packet);
 
+        // --- Pipeline declarations: content (issue #1669) ---------------------
+        // The lane a render stream's submitted programs are declared under
+        // (PipelineDrawDeclaration.h): `1 << stream`.
+        [[nodiscard]] static constexpr DrawContentLane LaneOfStream(const RenderStreamType stream)
+        {
+            return static_cast<DrawContentLane>(1u << static_cast<u32>(stream));
+        }
+        // Tell the backend that `shader` is drawn by content submitted to
+        // `stream`, so it can be requested against every target a pass replays
+        // that stream into. SubmitRenderStreamPacket does this for every packet
+        // it takes; a path that fills a bucket another way (the parallel
+        // submission workers) calls it itself. Any thread; one thread-local
+        // compare for a shader this thread noted last.
+        static void NoteStreamContent(RenderStreamType stream, RHI::ResourceHandle shader, u32 patchControlPoints = 0);
+        // The program a draw packet binds as submitted, and the patch size it
+        // records (0 without tessellation). The null handle for a packet that
+        // binds none (state, clears) or whose command type this does not know.
+        [[nodiscard]] static RHI::ResourceHandle GetPacketProgram(const CommandPacket& packet, u32& patchControlPoints);
+        // Declaration helpers for the passes that replay a bucket with a
+        // program the dispatcher swaps in (the engine owns these shaders, the
+        // pass only knows its targets). Each tags what it declares with the
+        // mesh content it is drawn for, which is what the skip gate reads.
+        //  - the depth-only twins of the four standard mesh programs
+        //    (ResolveDepthPrepassShader), plus the depth + view-normal twins
+        //    the forward prepass uses while screen-space AO is live;
+        static void DeclareDepthPrepassDraws(RGBuilder& builder, const DrawTargetSignature& targets, bool withViewNormals);
+        //  - the forward foliage programs' depth + view-normal twins
+        //    (ResolveFoliageDepthNormalPrepassShader);
+        static void DeclareFoliagePrepassDraws(RGBuilder& builder, const DrawTargetSignature& targets);
+        //  - Water_Depth, which the water surface-depth capture swaps in.
+        static void DeclareWaterDepthDraws(RGBuilder& builder, const DrawTargetSignature& targets);
+
+        // Compile the active view's frame graph for the settings in force and
+        // hand its declared draws to the backend, without rendering a frame.
+        // ApplyRendererSettings does this; call it after changing a setting
+        // that never goes through there.
+        static void PredeclarePipelines();
+        // The draws the engine makes OUTSIDE the frame graph with shaders of
+        // its own: the environment bakes (cubemap conversion, irradiance,
+        // prefilter, BRDF table, procedural sky) and the impostor bake. They
+        // run once per scene load, into framebuffers whose formats are fixed,
+        // so they are declared from those formats with every view's passes.
+        static void AppendBakeDeclarations(TArray<PipelineDrawDeclaration>& out);
+        // The mesh programs every scene with a mesh draws with (the forward
+        // and G-Buffer PBR programs, static and skinned), noted as content
+        // before any mesh is submitted: their pipelines are then requested
+        // from the first published declarations, not from the first mesh.
+        static void NoteEngineContentPrograms();
+
+        // --- Skip while a pipeline compiles (issue #1651) ---------------------
+        // What a mesh component does when a pipeline one of its draws needs is
+        // requested and still compiling: the lever OLO_PSO_SKIP_WHILE_COMPILING
+        // when it is set, the application's default otherwise (the editor
+        // creates synchronously, a packaged runtime skips). A pipeline nobody
+        // requested is created synchronously, and counted, under either.
+        [[nodiscard]] static PipelineNotReadyPolicy GetPipelineNotReadyPolicy();
+        static void SetDefaultPipelineNotReadyPolicy(PipelineNotReadyPolicy policy);
+        [[nodiscard]] static PipelineNotReadyPolicy GetDefaultPipelineNotReadyPolicy();
+
+        // The gate one mesh component passes before ANY of its draws is
+        // submitted: main pass, shadow casters, GI casters, ray-tracing
+        // geometry. Deciding once, for the whole component, before the first
+        // submission is what keeps a mesh from appearing with a submesh
+        // missing, or with its shadow and without its body: every consumer
+        // sees the component or none does.
+        //
+        //   Renderer3D::MeshPipelineGate gate(entityID, /*skinned=*/false);
+        //   for (each submesh) gate.Require(material);
+        //   if (gate.ShouldSkip()) continue;   // counted; nothing submitted
+        //
+        // Under the synchronous policy (the editor's) every call returns at
+        // once and ShouldSkip() is false. Under the skip policy, Require notes
+        // the shader the material routes to (so it is requested now, ahead of
+        // its draw) and asks the backend whether its pipelines are created;
+        // the constructor asks the same of the pass-owned pipelines a mesh of
+        // this kind is drawn with (shadow casters, the depth prepass).
+        class MeshPipelineGate
+        {
+          public:
+            MeshPipelineGate(i32 entityID, bool skinned);
+            void Require(const Material& material);
+            // True when the component must be left out of this frame. Records
+            // the skip; call it once, after every Require.
+            [[nodiscard]] bool ShouldSkip();
+
+          private:
+            i32 m_EntityID = -1;
+            bool m_Skinned = false;
+            bool m_Active = false;    ///< The skip policy is in force.
+            bool m_Compiling = false; ///< Something this component needs is still compiling.
+        };
+
+        // The gate's counters since the last reset, and the policy in force.
+        [[nodiscard]] static PipelineSkipStats GetPipelineSkipStats();
+        static void ResetPipelineSkipStats();
+
         // Arms a one-entity decal diagnostic and returns the most recently
         // completed sample for that entity. Receiver intersection and final
         // fragment survival use separate double-buffered ANY_SAMPLES_PASSED

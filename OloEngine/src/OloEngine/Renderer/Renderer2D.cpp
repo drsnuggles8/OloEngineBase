@@ -11,6 +11,7 @@
 #include "OloEngine/Renderer/Shader.h"
 #include "OloEngine/Renderer/Buffer.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
+#include "OloEngine/Renderer/RGBuilder.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/SlugData.h"
 #include "OloEngine/Renderer/ShaderWarmup.h"
@@ -443,6 +444,17 @@ namespace OloEngine
         s_Data.TextVertexBufferPtr = s_Data.TextVertexBufferBase;
 
         s_Data.TextureSlotIndex = 1;
+    }
+
+    void Renderer2D::DeclareDraws(RGBuilder& builder, const DrawTargetSignature& targets)
+    {
+        // Which batches a frame flushes is decided by what the scene and the
+        // UI draw, which no declaration input describes: all five are declared.
+        builder.DeclareDraw(targets, s_Data.QuadShader);
+        builder.DeclareDraw(targets, s_Data.PolygonShader);
+        builder.DeclareDraw(targets, s_Data.CircleShader);
+        builder.DeclareDraw(targets, s_Data.LineShader);
+        builder.DeclareDraw(targets, s_Data.TextShader);
     }
 
     void Renderer2D::Flush()

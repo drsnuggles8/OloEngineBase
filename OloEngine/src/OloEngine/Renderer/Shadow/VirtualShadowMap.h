@@ -5,6 +5,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Renderer/Debug/StagedBufferReadback.h"
+#include "OloEngine/Renderer/PipelineDrawDeclaration.h"
 #include "OloEngine/Renderer/RHI/RHITypes.h"
 #include "OloEngine/Renderer/RGPreparedPass.h"
 #include "OloEngine/Renderer/RendererAPI.h"
@@ -21,11 +22,13 @@
 #include <glm/glm.hpp>
 #include <array>
 #include <functional>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
 namespace OloEngine
 {
+    class RGBuilder;
     struct ShadowMeshCaster;
     struct ShadowSkinnedCaster;
 
@@ -508,6 +511,18 @@ namespace OloEngine
         {
             return IsEnabledAndInitialized() && !m_Suppressed;
         }
+
+        // --- Draw declarations (issue #1669) ----------------------------------
+        // The targets every VSM caster draw has: the raster scope texture as
+        // the one colour attachment of the raster framebuffer, no depth (the
+        // fragment stage resolves the page table and writes the pool itself).
+        // nullopt until the raster framebuffer exists.
+        [[nodiscard]] std::optional<DrawTargetSignature> GetRasterDrawTargets() const;
+        // Declares this object's own caster programs (sun and local, static
+        // and skinned) into those targets, tagged with the mesh kind each is
+        // drawn for. The shadow pass, which runs the raster, calls it from its
+        // Setup() and adds the caster families it owns.
+        void DeclareRasterDraws(RGBuilder& builder, const DrawTargetSignature& targets) const;
         // IsActive() without the global shadow switch: the settings enable it
         // and initialisation produced every resource. This is what a caller
         // mirrors back as "VSM is on". The suppression is per frame and must not

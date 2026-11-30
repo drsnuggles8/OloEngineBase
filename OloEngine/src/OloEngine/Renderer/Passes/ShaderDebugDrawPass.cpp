@@ -44,9 +44,11 @@ namespace OloEngine
         [[maybe_unused]] const auto sceneColorRead =
             builder.Read(blackboard.Scene.SceneColor, RGReadUsage::RenderTargetRead);
         constexpr std::string_view debugDrawVersionTag = "ShaderDebugDrawPass";
-        [[maybe_unused]] const auto sceneColorNew =
+        const auto sceneColorNew =
             builder.WriteNewVersion(blackboard.Scene.SceneColor, RGWriteUsage::RenderTarget, debugDrawVersionTag);
         builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
+        // Draw declarations (#1669): DebugDrawPrimitives into the scene target.
+        builder.DeclareDraw(sceneColorNew, m_Shader);
     }
 
     void ShaderDebugDrawPass::Init(const FramebufferSpecification& spec)

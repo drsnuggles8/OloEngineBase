@@ -2828,6 +2828,33 @@ null block, and every single-ring test — `frames` defaults to 1.
 two-ring contract: alternation, immediate staleness, the untouched sub-ring in
 between, the one-lap poison.
 
+### (99a) The ring advances once per recorded backend frame, after the last draw of the recording
+
+A backend with frames in flight holds the reset across the whole recording of
+its frame: `VulkanContext` takes `HoldFrameTransientReset(true,
+FrameResetHolder::BackendFrame)` before the frame callback and releases it
+after `EndRecording`. The reset waits for both holders, so
+`Renderer3D::EndFrame` releasing the renderer's hold inside the recording
+performs nothing. A draw recorded after the frame callback takes its transient
+view from the recording's own sub-ring. The backend asks for the reset itself
+before it releases, so a recorded frame in which no graph executed advances the
+ring too. Every graph of the recording shares the one sub-ring, bracketed by
+the renderer or not; an overflow is counted as the frame's view limit
+(`TransientOverflowsHeld`) only under the renderer's hold.
+
+Rule 3 above is true only while nothing mints a transient view or publishes the
+heap between a reset and the next frame's fence wait. The HDR display encode
+(#1353) does both: it draws after the frame callback, binds the composition
+image `FrameTransient` and calls `FlushHeapOffsets`. With the ring already
+advanced, its view lands in the sub-ring of the frame submitted just before,
+and its publish writes that frame's deferred poison and the new descriptor
+under commands that can still be executing. This was found by reading the
+encode while tracing #1878 and has not been reproduced on a device: it needs
+the heap enabled (`OLO_RHI_BINDLESS`) in an HDR output mode, and the heap is
+off by default.
+`RHIDescriptorHeapTest.ABackendFrameHoldKeepsTheRingUntilTheRecordingEnds` pins
+the two-holder contract with the unheld sequence as its control.
+
 ## Amendments from issue #1181 (2026-09-13) — optional unified image layouts
 
 ### (100) Sampled and storage images share GENERAL when the device enables unified layouts

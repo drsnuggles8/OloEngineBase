@@ -698,6 +698,14 @@ namespace OloEngine
         void ResetPipelineReadinessCounters() override;
         void SetPipelineConfigurationTag(std::string_view tag) override;
         void SavePipelineManifest() override;
+        // Pass draw declarations (#1669) and content readiness (#1651):
+        // forwarded to VulkanPipelinePrecache.
+        void PublishDeclaredDraws(u64 source, std::span<const PipelineDrawDeclaration> draws, u64 hash) override;
+        void RetireDeclaredDraws(u64 source) override;
+        void NoteContentShader(DrawContentLane lanes, RHI::ResourceHandle shader, u32 patchControlPoints) override;
+        [[nodiscard]] u64 GetPipelineContentEpoch() const override;
+        [[nodiscard]] PipelineContentState GetContentPipelineState(RHI::ResourceHandle shader) const override;
+        [[nodiscard]] PipelineContentState GetDeclaredContentPipelineState(DrawContentKind kinds) const override;
         // The context the calling thread records on (main, or a running
         // item's). Backend-internal: the ImGui overlay and the texture
         // upload paths read the current command buffer through it.

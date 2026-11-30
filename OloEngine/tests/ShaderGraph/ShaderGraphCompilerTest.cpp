@@ -59,6 +59,32 @@ TEST_F(ShaderGraphCompilerTest, OutputContainsVertexAndFragmentSections)
     EXPECT_NE(result.ShaderSource.find("#type fragment"), std::string::npos);
 }
 
+// The Vulkan pipeline has no vertex input state, so a mesh vertex stage reads
+// its geometry stream from binding 57 by gl_VertexIndex there (glsl-shaders.md
+// rule 19). The template once declared attributes only: the material compiled,
+// its pipeline was created and bound, and it drew nothing on Vulkan. The pixel
+// check is AllPaths/PipelineDeclarationNewContent.AShaderGraphMaterialIsDrawnOnEveryBackend.
+TEST_F(ShaderGraphCompilerTest, VertexStagePullsItsVerticesOnVulkanAndKeepsAttributesOnOpenGL)
+{
+    BuildMinimalGraph();
+    auto result = compiler.Compile(graph);
+    ASSERT_TRUE(result.Success) << result.ErrorLog.ToView();
+    const std::string& source = result.ShaderSource;
+    const auto vulkanBranch = source.find("#ifdef OLO_VULKAN");
+    const auto pullBlock = source.find("layout(std430, binding = 57) readonly buffer OloVertexPull");
+    const auto attribute = source.find("layout(location = 0) in vec3 a_Position;");
+    const auto fragment = source.find("#type fragment");
+    ASSERT_NE(vulkanBranch, std::string::npos);
+    ASSERT_NE(pullBlock, std::string::npos);
+    ASSERT_NE(attribute, std::string::npos);
+    ASSERT_NE(fragment, std::string::npos);
+    EXPECT_LT(vulkanBranch, pullBlock);
+    EXPECT_LT(pullBlock, attribute) << "the attribute declarations belong to the #else branch";
+    EXPECT_LT(attribute, fragment);
+    // Eight floats a vertex: position, normal, texture coordinate.
+    EXPECT_NE(source.find("int vertBase = gl_VertexIndex * 8;"), std::string::npos);
+}
+
 TEST_F(ShaderGraphCompilerTest, OutputContainsMRTLayout)
 {
     BuildMinimalGraph();

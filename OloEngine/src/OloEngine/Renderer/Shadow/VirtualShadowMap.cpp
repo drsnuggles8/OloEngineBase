@@ -15,6 +15,7 @@
 #include "OloEngine/Renderer/MemoryBarrierFlags.h"
 #include "OloEngine/Renderer/Passes/ShadowRenderPass.h"
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
+#include "OloEngine/Renderer/RGBuilder.h"
 #include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RendererAPI.h"
 #include "OloEngine/Renderer/Shader.h"
@@ -389,6 +390,27 @@ namespace OloEngine
         m_LocalHeads.Reset();
         m_LocalLayerHighWater = 0;
         m_LocalLightsStarved = 0;
+    }
+
+    std::optional<DrawTargetSignature> VirtualShadowMap::GetRasterDrawTargets() const
+    {
+        if (!m_RasterFramebuffer.IsValid() || !m_RasterScope.IsValid())
+            return std::nullopt;
+        // The raster framebuffer is built from raw handles: the scope texture
+        // is its colour attachment 0 and it has no depth attachment.
+        return DrawTargetSignature::ForColorTexture(m_RasterScope);
+    }
+
+    void VirtualShadowMap::DeclareRasterDraws(RGBuilder& builder, const DrawTargetSignature& targets) const
+    {
+        // Tagged by mesh kind (#1651): a mesh component waits for the VSM
+        // caster programs it will be drawn with, as it does for the cascade ones.
+        const RGBuilder::DrawOptions forStatic{ .Content = DrawContentKind::StaticMesh };
+        const RGBuilder::DrawOptions forSkinned{ .Content = DrawContentKind::SkinnedMesh };
+        builder.DeclareDraw(targets, m_DepthShader, forStatic);
+        builder.DeclareDraw(targets, m_DepthLocalShader, forStatic);
+        builder.DeclareDraw(targets, m_DepthSkinnedShader, forSkinned);
+        builder.DeclareDraw(targets, m_DepthLocalSkinnedShader, forSkinned);
     }
 
     void VirtualShadowMap::Shutdown()

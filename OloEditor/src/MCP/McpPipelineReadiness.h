@@ -62,10 +62,54 @@ namespace OloEngine::MCP::PipelineReadinessReport
         };
     }
 
+    // What the render passes declared (#1669), and the draws that had no
+    // declaration behind them: a pass that draws a pipeline it never declared
+    // is named here, not left to be found as a hitch on a machine with no
+    // history.
+    [[nodiscard]] inline nlohmann::json DeclarationsToJson(const PipelineReadinessSnapshot& r)
+    {
+        using Json = nlohmann::json;
+        Json undeclared = Json::array();
+        for (const PipelineUndeclaredDraw& draw : r.UndeclaredDraws)
+        {
+            undeclared.push_back(Json{ { "pass", draw.Pass.ToView() },
+                                       { "shader", draw.Shader.ToView() },
+                                       { "targets", draw.Targets.ToView() } });
+        }
+        return Json{ { "declaredDraws", r.DeclaredDraws },
+                     { "declaredLaneTargets", r.DeclaredLaneTargets },
+                     { "contentShaders", r.ContentShaders },
+                     { "declaredRequests", r.Pipelines.DeclaredRequests },
+                     { "undeclaredDraws", r.Pipelines.UndeclaredDraws },
+                     { "undeclared", std::move(undeclared) } };
+    }
+
+    // The skip-while-compiling gate (#1651). Reported on every backend: the
+    // policy is the application's, and on a backend with no pipeline objects
+    // the counters simply stay at zero.
+    [[nodiscard]] inline nlohmann::json SkipsToJson(const PipelineSkipStats& s)
+    {
+        using Json = nlohmann::json;
+        Json longest = Json::array();
+        for (const PipelineSkippedMesh& mesh : s.LongestWaits)
+        {
+            longest.push_back(Json{ { "entity", mesh.EntityID }, { "framesSkipped", mesh.FramesSkipped } });
+        }
+        return Json{ { "policy", s.SkipWhileCompiling ? "skip-component" : "create-synchronously" },
+                     { "meshFramesSkipped", s.MeshFramesSkipped },
+                     { "meshesSkipped", s.MeshesSkipped },
+                     { "meshesWaitingNow", s.MeshesWaitingNow },
+                     { "maxFramesSkipped", s.MaxFramesSkipped },
+                     { "longestWaits", std::move(longest) } };
+    }
+
     [[nodiscard]] inline nlohmann::json ToJson(const PipelineReadinessSnapshot& r)
     {
         using Json = nlohmann::json;
-        Json out{ { "status", "ok" }, { "model", ToString(r.Model) }, { "shaders", ShadersToJson(r.Shaders) } };
+        Json out{ { "status", "ok" },
+                  { "model", ToString(r.Model) },
+                  { "shaders", ShadersToJson(r.Shaders) },
+                  { "skips", SkipsToJson(r.Skips) } };
         switch (r.Model)
         {
             case PipelineReadinessModel::VulkanPipelineObjects:
@@ -79,6 +123,7 @@ namespace OloEngine::MCP::PipelineReadinessReport
                                             { "failed", shader.Failed } });
                 }
                 out["pipelines"] = PipelinesToJson(r);
+                out["declarations"] = DeclarationsToJson(r);
                 out["readiness"] = Json{ { "configuration", r.ConfigurationTag.ToView() },
                                          { "renderReady", r.RenderReady },
                                          { "trackedShaders", r.TrackedShaders },
@@ -91,6 +136,7 @@ namespace OloEngine::MCP::PipelineReadinessReport
             }
             case PipelineReadinessModel::OpenGLProgramLink:
                 out["pipelines"] = nullptr;
+                out["declarations"] = nullptr;
                 out["note"] = "OpenGL has no pipeline objects: a program is ready when its link completes. "
                               "shaders.programLinks counts links issued, shaders.linksForcedAtUse the uses (a bind, "
                               "a raw program fetch) that had to wait for one (the GL form of a late request). The driver's own recompile on "
@@ -100,6 +146,7 @@ namespace OloEngine::MCP::PipelineReadinessReport
                 break;
             case PipelineReadinessModel::None:
                 out["pipelines"] = nullptr;
+                out["declarations"] = nullptr;
                 out["readiness"] = nullptr;
                 out["note"] = "No renderer backend prepares pipelines in this process.";
                 out["unmeasurable"] = Json::array();
