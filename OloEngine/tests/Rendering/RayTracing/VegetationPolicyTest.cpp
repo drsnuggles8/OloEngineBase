@@ -361,15 +361,42 @@ namespace OloEngine::Tests
     }
 
     // The steady refresh rate: a detailed group every frame, a proxy once per
-    // deadline (0.25 m of motion), and nothing while the wind clock is paused.
+    // refresh period (two steps short of its 0.25 m deadline), and nothing
+    // while the wind clock is paused.
     TEST(VegetationCastingPlan, ARefreshRateFollowsTheProxyDeadline)
     {
         constexpr f32 velocity = 5.0f; // deadline 0.05 s
         EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(true, velocity, 0.01f), 1.0f);
-        EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, velocity, 0.0125f), 0.25f);
+        EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, velocity, 0.0125f), 0.5f);
         EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, velocity, 0.2f), 1.0f) << "a frame longer than the deadline refreshes every frame";
         EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, velocity, 0.0f), 0.0f);
         EXPECT_FLOAT_EQ(VegetationPolicy::RefreshRate(false, std::numeric_limits<f32>::infinity(), 0.01f), 1.0f);
+    }
+
+    // A proxy refreshes two steps before its deadline (#1870). A refresh lands
+    // on the first frame after its bucket edge, so its snapshot is up to
+    // period + 1 step old, and up to period + 2 steps once the frame budget
+    // defers it a frame. At the deadline itself, every deferral was refused,
+    // and each refusal withheld the shadow TLAS for RecoveryFrames.
+    TEST(VegetationCastingPlan, AProxyRefreshesTwoStepsBeforeItsDeadlineSoADeferralHolds)
+    {
+        constexpr f32 step = 1.0f / 60.0f;
+        constexpr f32 deadline = 0.1f; // six steps
+        constexpr f32 bound = 5.0f;    // with a far-error scale of 2: 0.5 m / 5 m/s, the 0.1 s cap
+        constexpr f32 errorScale = 2.0f;
+        constexpr f32 taken = 3.0f;
+        const f32 period = VegetationPolicy::ProxyRefreshPeriod(deadline, step);
+        EXPECT_NEAR(period, deadline - 2.0f * step, 1e-6f);
+        // The worst deferred age under the old period (the deadline) and the new.
+        const f32 lateEdge = 0.9f * step; // the edge fell just after a frame
+        EXPECT_FALSE(VegetationPolicy::CanHoldSnapshot(taken + deadline + lateEdge, taken, bound, true, errorScale))
+            << "precondition: due at the deadline, a refresh deferred a frame cannot be held";
+        EXPECT_TRUE(VegetationPolicy::CanHoldSnapshot(taken + period + step + lateEdge, taken, bound, true, errorScale))
+            << "due two steps early, the same refresh deferred a frame holds";
+
+        EXPECT_NEAR(VegetationPolicy::ProxyRefreshPeriod(2.5f * step, step), step, 1e-6f) << "under three steps: every frame";
+        EXPECT_NEAR(VegetationPolicy::ProxyRefreshPeriod(0.5f * step, step), 0.5f * step, 1e-6f);
+        EXPECT_FLOAT_EQ(VegetationPolicy::ProxyRefreshPeriod(deadline, 0.0f), deadline) << "no measured step: the deadline";
     }
 
     // When even the cheapest complete tier does not fit, the casters cannot be

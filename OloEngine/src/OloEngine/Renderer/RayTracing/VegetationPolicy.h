@@ -743,9 +743,26 @@ namespace OloEngine::RayTracing
             return plan;
         }
 
+        // THE PROXY REFRESH PERIOD (#1870): TWO wind-clock steps short of the
+        // deadline. Refreshed at the deadline, a group the frame budget defers
+        // by one frame is past its declared error, cannot be held, and is
+        // refused, and one refusal withholds the shadow TLAS for
+        // RecoveryFrames: the acceptance capture lost the TLAS every 6 frames
+        // to two such groups. A refresh lands on the first frame after its
+        // bucket edge, so its snapshot is up to period + 1 step old, and up to
+        // period + 2 steps once deferred by a frame: two steps short, a
+        // deferred refresh still holds. A deadline under three steps
+        // refreshes every frame.
+        [[nodiscard]] static f32 ProxyRefreshPeriod(f32 deadline, f32 frameSeconds) noexcept
+        {
+            if (!std::isfinite(deadline) || !(deadline > 0.0f) || !std::isfinite(frameSeconds) || !(frameSeconds > 0.0f))
+                return deadline;
+            return std::max(deadline - 2.0f * frameSeconds, std::min(deadline, frameSeconds));
+        }
+
         // How often a group refreshes in steady state, per frame: every frame
         // it is detailed (its wind is sampled each frame), else once per
-        // proxy deadline. `frameSeconds` is the wind clock's step; a paused
+        // proxy refresh period (ProxyRefreshPeriod). `frameSeconds` is the wind clock's step; a paused
         // clock refreshes nothing. Always at the declared bound: a far-error
         // scale only lets the cache reuse longer, never lowers what a plan
         // charges (FoliageRenderer's casting plan says why).
@@ -756,7 +773,7 @@ namespace OloEngine::RayTracing
             const f32 deadline = ProxyAgeLimit(velocityBound);
             if (detailed || !(deadline > 0.0f))
                 return 1.0f;
-            return std::min(frameSeconds / deadline, 1.0f);
+            return std::min(frameSeconds / ProxyRefreshPeriod(deadline, frameSeconds), 1.0f);
         }
 
         [[nodiscard]] static bool CanReuseSnapshot(f32 currentTime, f32 snapshotTime,

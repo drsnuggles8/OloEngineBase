@@ -368,6 +368,9 @@ namespace OloEngine::RayTracing
         bool m_PreviousLeftOut = false;
         VegetationBuildDebt m_BuildDebt;
         u64 m_Frame = 0u;
+        // The wind clock's last time and step (ProxyRefreshPeriod, #1870).
+        f32 m_LastWindTime = -1.0f;
+        f32 m_WindStep = 0.0f;
         u64 m_StagedBytes = 0u;
         VegetationSurfaceStats m_Stats;
         std::map<Key, Entry> m_Entries;

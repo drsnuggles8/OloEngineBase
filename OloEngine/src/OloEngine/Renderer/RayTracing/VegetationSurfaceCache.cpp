@@ -416,6 +416,19 @@ namespace OloEngine::RayTracing
         m_Stats.CarriedBuilds = m_BuildDebt.Builds;
         m_BuildDebt = {};
         const bool shaderReady = m_Inputs.IsEmpty() || EnsureShader();
+        // The wind clock's step, kept across a frame that did not move it (a
+        // second view, a paused scene), as the casting plan measures it: the
+        // refresh period is two steps short of the deadline (#1870).
+        if (!m_Inputs.IsEmpty())
+        {
+            const f32 now = WindTime(m_Inputs[0]);
+            if (std::isfinite(now))
+            {
+                if (m_LastWindTime >= 0.0f && now > m_LastWindTime)
+                    m_WindStep = now - m_LastWindTime;
+                m_LastWindTime = now;
+            }
+        }
         for (const Order& next : order)
         {
             const auto& input = m_Inputs[static_cast<i32>(next.Index)];
@@ -519,7 +532,8 @@ namespace OloEngine::RayTracing
             // Shift the refresh grid by canonical identity to spread refits and
             // periodic full rebuilds; never shift the actual sampled wind time.
             const double phase = static_cast<double>(FoliageWindPhase(input.FirstPlantId)) / 6.2831853;
-            const double bucketValue = proxy ? std::floor(static_cast<double>(time) / ageLimit + phase) : 0.0;
+            const double period = VegetationPolicy::ProxyRefreshPeriod(ageLimit, m_WindStep);
+            const double bucketValue = proxy ? std::floor(static_cast<double>(time) / period + phase) : 0.0;
             if (bucketValue < static_cast<double>(std::numeric_limits<i64>::min()) ||
                 bucketValue >= static_cast<double>(std::numeric_limits<i64>::max()))
                 proxy = false;

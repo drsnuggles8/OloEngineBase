@@ -84,7 +84,11 @@ refused it.
    `measurement-streaming.jsonl` carries an `rtVegetation` block per frame (withheld, casters
    complete, recovery frames left, refusals, holds, refreshes, unrecorded builds, the largest
    schedule bound): a once-a-second `olo_rt_scene_stats` poll cannot resolve a withhold that cycles
-   every 30 frames.
+   every 30 frames. That record found the last cause: a proxy refreshed AT its deadline, so a refresh
+   the frame budget deferred by one frame could not be held and was refused, and each refusal withheld
+   the TLAS for `RecoveryFrames`. A proxy now refreshes two wind-clock steps early
+   (`VegetationPolicy::ProxyRefreshPeriod`: a refresh lands up to one step after its bucket edge, a
+   deferral adds one more), and the plan charges that period.
 
 ## Measured
 
