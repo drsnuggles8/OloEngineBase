@@ -289,8 +289,12 @@ baked one, so drift is measured against what was baked, and prices the next drif
 worker's time, not the install's. Its previous tier's volume lives in that tier's ring, which is
 rewritten in place: the donor is kept by cache key (nothing holds the texture), and while the new
 tier draws it, `AcquireCoatVolume` marks the lender's slot bound each frame, so the lender's next
-bake writes another slot (rule 5); if the lender is evicted meanwhile, the borrower adopts the
-texture and its bytes. A borrowed pose bake cannot be paired with the new tier's segments, so its
+bake writes another slot (rule 5). A slot a borrower still holds is never rewritten in place, however
+long since it was bound (the borrower reads it with the bounds it copied from that bake); a new
+texture goes into it instead. If the lender is evicted meanwhile, the borrower adopts the texture
+and its bytes. The pose is copied for the job only once the queue says its staging would admit it
+(`CanAdmitStaging`): under full staging the coat retries each frame and must not copy every segment
+each time. A borrowed pose bake cannot be paired with the new tier's segments, so its
 drift is unknown: it is drawn for at most `kBorrowedPoseTicks` (8) frames, then stale. The install
 measures the worker's pose against the pose drawn that frame rather than taking it as fresh, and a
 pose preparation is let go on install (it has no herd mates). Drift rebakes stay inline under rules 9-10.

@@ -16,8 +16,12 @@ caster's order and pose and the upload ran inside that one frame.
 is built: it drew it last frame. Drawing it a few frames longer shows nothing new and needs nothing
 built, where a coarse-stride prebuild would itself be a build in the crossing frame, and a card
 floor would be a visible step down before the step up. So `ResolveRestPreparation` rewrites the
-request to the tier recorded for that coat (`m_DrawnTiers`, by `ArrivalKey`): its representation,
-LOD level, visibility step and build settings. The rewrite happens in `ResolveStreamingRequest`,
+request to the tier recorded for that coat (`m_DrawnTiers`, by `ArrivalKey`; recorded each time
+the coat acquires a tier for its draw, a herd mate taking a stream another coat integrated too): its
+representation, LOD level, visibility and shadow steps and build settings. Only while that tier's
+stream is still built: one the cache evicted in the meantime leaves nothing to keep, and the new
+tier is then a first build (staged, inline) with the queue healthy -- an expected build, not a
+queue failure. The rewrite happens in `ResolveStreamingRequest`,
 the hook residency streaming already uses to put a coat on its floor, so everything downstream
 (deformation, cross-fade, demotion, stats) sees the tier the coat actually draws. A fading coat's
 outgoing copy is skipped: it draws the tier being left. When the request is rewritten to that
@@ -83,7 +87,8 @@ builds a rest stream inline (162 ms) and bakes a coat (77 ms), 423 ms; with them
 stays in the after maxima is coats arriving (a first build, and a coat volume with nothing to draw
 meanwhile), inline by design.
 
-**What stays inline, and why.** A coat's first build has no tier to keep. It stays #1591's staged
+**What stays inline, and why.** A coat's first build has no tier to keep, and neither has a coat
+whose previous tier's stream was evicted before it changed tier. It stays #1591's staged
 build: one new rest stream a frame, and the coat is neither drawn nor cast until it is built, which
 `GroomsAwaitingBuild` and the scene-load wait already account for. A worker preparation for it
 would change only when it appears.
@@ -94,11 +99,15 @@ for this frame or the last (the coat left, was destroyed, or changed tier again)
 queued one never runs and returns its staging at once, a running one is abandoned and reaped when
 its worker returns. The one frame of grace is for a frame with several views, where one that does
 not draw the coat may run before the one that does. Pending streams never enter `m_RestStreams`,
-so the cache budget, the memory walk and #1660's demotions count only streams that exist. At most
-two preparations exist at once, from the queue to the frame that builds them (each holds its whole
-vertex array until then), and one prepared stream is built a frame. A coat whose preparation the queue refuses for want of staging keeps its tier and asks again; only a stopped or failed queue, or a stream larger than the whole staging budget (the queue's or the host's: it would never fit, however long it waited), builds the new tier inline. The drawn tiers and the
-pending preparations are keyed by entity, like #1660's demotions, so `DropWorldCache` drops them on
-a scene switch. The tier a coat keeps is
+so the cache budget, the memory walk and #1660's demotions count only streams that exist. The pass
+tracks at most two preparations (`kRestPreparationsInFlight`, over its unfailed entries) from the
+queue to the frame that builds them (each holds its whole vertex array until then), and builds one
+prepared stream a frame. A running one it cancels leaves that count at once but keeps its task and
+staging until its worker returns, so for a while more workers than two may hold staging: the
+queue's and the host's staging budgets bound that, not this cap. A coat whose preparation the queue refuses for want of staging keeps its tier and asks again; only a stopped or failed queue, or a stream larger than the whole staging budget (the queue's or the host's: it would never fit, however long it waited), builds the new tier inline. The drawn tiers are keyed
+by wearer (`ArrivalKey`), like #1660's demotions; the preparations by stream (`RestStreamKey`), so
+two wearers asking for one stream share one preparation, which is cancelled only once neither asks
+for it. `DropWorldCache` drops both on a scene switch. The tier a coat keeps is
 re-found by its representation each frame and used only if it is the same LOD level, so a level
 vector replaced under the groom never hands the request a freed pointer.
 
