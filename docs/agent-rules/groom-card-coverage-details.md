@@ -179,8 +179,9 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
       shader's march behind a fibre never counts the body (`oloGroomCoatTauAndBody(..., false, ...)`;
       `AMarchThatDoesNotCountTheBodyIsBitIdentical` pins it), so even in a volume that holds the body
       it runs on through the animal to the coat on its other side, and the body texel answers for
-      the body. One depth therefore serves a pose bake and a rest bake alike
-      (`TheFarSideRunsOnThroughTheBodyToTheCoatBehindIt`).
+      the body. One depth therefore stands for both bake modes
+      (`TheFarSideRunsOnThroughTheBodyToTheCoatBehindIt`); today only a volume with no body in it
+      takes it, because a rest bake keeps the march (below, #1922).
 
     **The body is rebuilt from the roots.** A groom carries no body, and around a fibre lying on the
     skin half the directions point into it. With nothing there they read as open sky: on the first
@@ -240,7 +241,7 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     1.245 / 1.238 of their converged sky at the hand-over / far stop, against 1.069 / 1.052 with the
     march; with the body texel's shadow factors forced to 1 in both arms, 1.09-1.12 against 0.87. So
     the gate stays shut where `oloGroomCoatHoldsBody()`, and rest bakes move to the cooked depth
-    together with a fix to that term (BODY_ISSUE).
+    together with a fix to that term (#1922).
 
     **The far half takes its own cooked depth under the same gate** (#1898). Left on the march it
     kept a share of the mismatch the near side lost: with only the near side cooked, the short coat's

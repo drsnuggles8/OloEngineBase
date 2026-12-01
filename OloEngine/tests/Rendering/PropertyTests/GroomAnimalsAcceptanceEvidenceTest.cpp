@@ -3647,7 +3647,7 @@ namespace OloEngine::Tests
         // gate stays shut where the volume holds the body). Its body texel
         // and forwarded light, read from the same coarse volume, let through
         // more sky than converged, which only the march's own darkening
-        // cancels: with the cooked depth the short coat's strands read
+        // cancels (#1922): with the cooked depth the short coat's strands read
         // 1.24x their converged sky, with the march 1.05-1.07. Held here so
         // the shut gate stays shut: each coat's card stops from its open
         // side, against its strands, and the strands against the same bake on

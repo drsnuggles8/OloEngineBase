@@ -55,7 +55,9 @@
 //     the point, looking through it. THE COAT ALONE, THROUGH THE WHOLE VOLUME,
 //     body or no body: that is what the shader's march behind a fibre reads in
 //     either bake mode (it never counts the body; where the volume holds one,
-//     the body texel answers for it), so one depth serves both.
+//     the body texel answers for it), so one depth stands for both. (The
+//     shader takes the cooked terms only where the volume holds no body: a
+//     rest bake keeps the march, #1922.)
 //
 // A CARD'S VALUE IS ITS MEMBERS': their mean weighted by what each sees, over
 // the strands the card stands for, at each point's parameter

@@ -1748,7 +1748,7 @@ OloGroomShading oloGroomShadeFibre()
 		// march's own darkening cancelled that, and the cooked depth would not
 		// (short coat strands 1.24x their converged sky, against 1.07 with the
 		// march). Such a coat keeps the march until that term is fixed
-		// (groom-card-coverage-details.md rule 11).
+		// (#1922; groom-card-coverage-details.md rule 11).
 		float ambientGate = 0.0;
 		if (u_GroomCoatModes.x != OLO_GROOM_COAT_MODE_NONE && (u_GroomFibreModes.w & OLO_GROOM_SUBSTITUTE_NO_MARCH) == 0 &&
 		    !envBody)
