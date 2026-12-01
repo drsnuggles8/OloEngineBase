@@ -2298,7 +2298,7 @@ def report_grant(fdir: Path, checked: dict) -> int | None:
     with ledger_lock(fdir):
         gpu = load_ledger(fdir).get("gpu") or empty_gpu()
         still = next((h for h in holders(gpu) if build_check_key(h) == key), None)
-        if still is None:
+        if still is None or is_reserved(still):  # a reservation is a gap between runs, never a grant
             return None
         if claim_end(still) <= local_now():
             print(f"timed out waiting: {slug}'s claim ended at {claim_end(still):%H:%M} before the box was quiet. "
@@ -2342,7 +2342,12 @@ def wait_for_grant(fdir: Path, base: str, slug: str, deadline: float, poll: floa
         if mine is None and queued is None:
             print(f"{slug} no longer has a GPU claim (released, or its process exited); stopped waiting", file=sys.stderr)
             return GPU_NO_CLAIM
-        if mine is not None:
+        if mine is not None and is_reserved(mine):
+            # `release --hold-for` ran meanwhile: the run is over and builds_ahead() skips a
+            # reservation, so a grant now would claim a quiet box it never checked. Poll on: a new
+            # claim makes it active again and its builds are checked then.
+            state = f"{slug} is reserved between runs; `fleet.py gpu claim {slug} ...` to run again"
+        elif mine is not None:
             waits, error = live_holder_waits(base, gpu)
             if error:
                 print(f"WARNING: {error}: running builds unknown, so the grant does not wait for them", flush=True)
@@ -2366,7 +2371,7 @@ def wait_for_grant(fdir: Path, base: str, slug: str, deadline: float, poll: floa
         if state != said:
             print(f"waiting: {state}", flush=True)
             said = state
-        if mine is not None and time.monotonic() >= holder_deadline:
+        if mine is not None and holder_deadline is not None and time.monotonic() >= holder_deadline:
             print(f"timed out waiting: {state}. You still HOLD the box and its timing gate holds every other build "
                   f"off: `fleet.py gpu release {slug}` to give it up, or `fleet.py gpu extend {slug} --minutes N` "
                   "and wait again", file=sys.stderr)

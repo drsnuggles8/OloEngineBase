@@ -685,6 +685,26 @@ class ClaimWaitTest(unittest.TestCase):
                 self.assertIsNone(fleet.report_grant(fdir, checked))
                 self.assertEqual(fleet.report_grant(fdir, dict(gpu["holder"])), fleet.GPU_GRANTED)
 
+    def test_a_reservation_is_never_granted(self):
+        # CodeRabbit on #1923: builds_ahead() skips a reservation, so the build check proves
+        # nothing; the waiter polls on until the claim runs again or the reservation ends.
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            gpu = fleet.empty_gpu()
+            fleet.gpu_claim(gpu, "render", "correctness", 30, fleet.local_now())
+            fleet.gpu_release(gpu, "render", fleet.local_now(), hold_for=5)
+            fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+            with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+                self.assertIsNone(fleet.report_grant(fdir, dict(gpu["holder"])))
+            thread = self.release_later(fdir, "render")
+            out = io.StringIO()
+            with mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
+                code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 20, 0.05)
+            thread.join()
+            self.assertEqual(code, fleet.GPU_NO_CLAIM, "released while reserved: no grant at any point")
+            self.assertIn("is reserved between runs", out.getvalue())
+            self.assertNotIn("granted:", out.getvalue())
+
     def test_cli_claim_wait(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
