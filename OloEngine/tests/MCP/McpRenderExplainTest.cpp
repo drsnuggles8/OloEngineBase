@@ -16,9 +16,11 @@
 
 namespace
 {
+    using OloEngine::MCP::RenderExplain::DecalModeNeedsItsMap;
     using OloEngine::MCP::RenderExplain::DecalUsesModeSpecificTexture;
     using OloEngine::MCP::RenderExplain::EntityRenderFacts;
     using OloEngine::MCP::RenderExplain::ExplainWhyNotVisible;
+    using OloEngine::MCP::RenderExplain::SetDecalTextureFacts;
     using OloEngine::MCP::RenderExplain::WhyNotVisibleInput;
     using OloEngine::MCP::RenderExplain::WhyNotVisibleVerdict;
 
@@ -193,6 +195,71 @@ TEST(McpRenderExplain, DecalMissingItsModeTextureIsNotGeometryMissing)
     const WhyNotVisibleVerdict v = ExplainWhyNotVisible(in);
     EXPECT_EQ("decal_texture_missing", v.ReasonCode);
     EXPECT_NE(std::string::npos, v.Summary.find("NormalTexture"));
+}
+
+// Without its map an albedo, RMA or emissive decal samples white, so its
+// colour is what it writes; a normal decal samples a flat normal and changes
+// nothing. Only the normal mode is reported as missing its map.
+TEST(McpRenderExplain, OnlyANormalDecalNeedsItsMapToChangeAnything)
+{
+    EXPECT_TRUE(DecalModeNeedsItsMap("normal"));
+    EXPECT_FALSE(DecalModeNeedsItsMap("albedo"));
+    EXPECT_FALSE(DecalModeNeedsItsMap("rma"));
+    EXPECT_FALSE(DecalModeNeedsItsMap("emissive"));
+}
+
+// The verdict a map-less decal of each mode gets through the facts the tool
+// handler builds: only the normal decal is reported, and its summary says it
+// draws but changes nothing.
+TEST(McpRenderExplain, AMapLessDecalIsReportedOnlyWhenItsModeNeedsTheMap)
+{
+    for (const char* mode : { "albedo", "rma", "emissive" })
+    {
+        WhyNotVisibleInput in = MakeVisibleDecal();
+        in.Entity.DecalMode = mode;
+        SetDecalTextureFacts(in.Entity, mode, false);
+        const WhyNotVisibleVerdict v = ExplainWhyNotVisible(in);
+        EXPECT_NE("decal_texture_missing", v.ReasonCode) << mode;
+    }
+
+    WhyNotVisibleInput in = MakeVisibleDecal();
+    in.Entity.DecalMode = "normal";
+    in.Entity.DecalTextureSlot = "normal";
+    SetDecalTextureFacts(in.Entity, "normal", false);
+    const WhyNotVisibleVerdict v = ExplainWhyNotVisible(in);
+    EXPECT_EQ("decal_texture_missing", v.ReasonCode);
+    EXPECT_NE(std::string::npos, v.Summary.find("changes nothing on screen")) << v.Summary;
+
+    // A loaded map clears it.
+    SetDecalTextureFacts(in.Entity, "normal", true);
+    EXPECT_NE("decal_texture_missing", ExplainWhyNotVisible(in).ReasonCode);
+}
+
+// A sample from before the decal query stopped for idleness describes an
+// earlier frame: the verdict says so and draws no conclusion from it.
+TEST(McpRenderExplain, ARetainedDecalSampleIsReportedAsEarlierAndNotUsed)
+{
+    WhyNotVisibleInput in = MakeVisibleDecal();
+    in.Entity.DecalSampleRetained = true;
+    in.Entity.SubmissionKnown = false;
+    in.Entity.DrawIssuedKnown = false;
+    in.Entity.ReceiverIntersectionKnown = false;
+    in.Entity.FragmentResultKnown = false;
+    const WhyNotVisibleVerdict v = ExplainWhyNotVisible(in);
+    EXPECT_TRUE(HasCheckContaining(v, "from an earlier frame"));
+    EXPECT_FALSE(HasCheckContaining(v, "[ok] at least one decal fragment survived"));
+    // No verdict about the current frame: not "should be on screen".
+    EXPECT_EQ("decal_sample_stale", v.ReasonCode);
+    EXPECT_FALSE(v.Visible);
+    EXPECT_NE(std::string::npos, v.Summary.find("ask again")) << v.Summary;
+    EXPECT_EQ(std::string::npos, v.Summary.find("should be on screen")) << v.Summary;
+
+    // A current sample (after a completed frame) keeps the normal verdict.
+    in.Entity.DecalSampleRetained = false;
+    in.Entity.SubmissionKnown = true;
+    in.Entity.DrawIssuedKnown = true;
+    in.Entity.FragmentResultKnown = true;
+    EXPECT_NE("decal_sample_stale", ExplainWhyNotVisible(in).ReasonCode);
 }
 
 TEST(McpRenderExplain, ForwardAndTransparentDecalsIgnoreModeSpecificTextureSlots)

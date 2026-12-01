@@ -531,6 +531,399 @@ TEST_F(ParentedPhysicsPlacementTest, Box2DWritebackResumesWithAnInvertibleXYPare
     EXPECT_NEAR(world.y, native.y, 1.0e-4f);
 }
 
+// Issue #1831: a mirrored root takes the same world split as a mirrored
+// parented twin, so its body spawns at the twin's rotation, and writeback
+// converts that rotation back to the root's authored values, signs included.
+// Each case is a root and a parented twin authored at the same world pose,
+// as triggers (Jolt) or kinematic bodies (Box2D) so the overlap stays inert.
+class MirroredRootPhysicsTest : public FunctionalTest
+{
+  protected:
+    // The last case is the unmirrored control; (-1, -1, 1) is a rotation.
+    static constexpr std::array kScales{ glm::vec3(-1.0f, 1.0f, 1.0f), glm::vec3(1.0f, -1.0f, 2.0f), glm::vec3(1.0f, 1.0f, -1.0f),
+                                         glm::vec3(-1.0f, -1.0f, 1.0f), glm::vec3(1.0f, 1.0f, 1.0f) };
+
+    struct Twins
+    {
+        Entity Root;
+        Entity Child;
+        glm::vec3 Scale;
+    };
+
+    void BuildScene() override
+    {
+        for (sizet i = 0; i < kScales.size(); ++i)
+        {
+            m_Jolt[i] = Place(i, true);
+            m_Box2D[i] = Place(i, false);
+        }
+        EnablePhysics2D();
+        EnablePhysics3D();
+    }
+
+    Twins Place(sizet index, bool jolt)
+    {
+        const glm::vec3 at(-40.0f + 20.0f * static_cast<f32>(index), jolt ? 50.0f : 90.0f, 0.0f);
+        const glm::quat rotation = jolt ? glm::normalize(glm::quat(glm::vec3(0.3f, 0.6f, 0.2f))) : glm::quat(glm::vec3(0.0f, 0.0f, 0.4f));
+        const auto body = [&](const char* name)
+        {
+            Entity entity = GetScene().CreateEntity(name);
+            if (jolt)
+            {
+                entity.AddComponent<BoxCollider3DComponent>().m_Offset = { 0.5f, 0.25f, 0.0f };
+                Rigidbody3DComponent settings;
+                settings.m_Type = BodyType3D::Dynamic;
+                settings.m_DisableGravity = true;
+                settings.m_IsTrigger = true;
+                entity.AddComponent<Rigidbody3DComponent>(settings);
+            }
+            else
+            {
+                entity.AddComponent<BoxCollider2DComponent>().Offset = { 0.5f, 0.25f };
+                entity.AddComponent<Rigidbody2DComponent>().Type = Rigidbody2DComponent::BodyType::Kinematic;
+            }
+            return entity;
+        };
+        Entity carrier = GetScene().CreateEntity("Mirror carrier");
+        Twins twins{ body("Mirrored root"), body("Parented twin"), kScales[index] };
+        for (Entity authored : { carrier, twins.Root })
+        {
+            auto& transform = authored.GetComponent<TransformComponent>();
+            transform.Translation = at;
+            transform.SetRotation(rotation);
+            transform.Scale = kScales[index];
+        }
+        twins.Child.SetParent(carrier);
+        return twins;
+    }
+
+    static void ExpectSameMatrix(const glm::mat4& a, const glm::mat4& b, const char* what)
+    {
+        for (glm::length_t column = 0; column < 4; ++column)
+            EXPECT_NEAR(glm::length(glm::vec3(a[column] - b[column])), 0.0f, 1.0e-3f) << what << ", column " << column;
+    }
+
+    std::array<Twins, kScales.size()> m_Jolt;
+    std::array<Twins, kScales.size()> m_Box2D;
+};
+
+TEST_F(MirroredRootPhysicsTest, JoltRootSpawnsAtItsTwinsRotationAndWritesBackItsAuthoredValues)
+{
+    auto* physics = GetScene().GetPhysicsScene();
+    for (const Twins& twins : m_Jolt)
+    {
+        SCOPED_TRACE(::testing::Message() << "scale (" << twins.Scale.x << ", " << twins.Scale.y << ", " << twins.Scale.z << ")");
+        const Ref<JoltBody> root = physics->GetBody(twins.Root);
+        const Ref<JoltBody> child = physics->GetBody(twins.Child);
+        ASSERT_TRUE(root && child && root->IsValid() && child->IsValid());
+        EXPECT_NEAR(glm::length(root->GetPosition() - child->GetPosition()), 0.0f, 1.0e-4f);
+        EXPECT_NEAR(std::abs(glm::dot(root->GetRotation(), child->GetRotation())), 1.0f, 1.0e-5f) << "one split for both";
+        EXPECT_NEAR(std::abs(glm::dot(root->GetRotation(), GetScene().ComputeWorldTRS(twins.Root).Rotation)), 1.0f, 1.0e-5f);
+    }
+
+    // No motion: writeback leaves the authored values where they were.
+    std::array<TransformComponent, kScales.size()> authored;
+    for (sizet i = 0; i < kScales.size(); ++i)
+        authored[i] = m_Jolt[i].Root.GetComponent<TransformComponent>();
+    RunFrames(3);
+    for (sizet i = 0; i < kScales.size(); ++i)
+    {
+        SCOPED_TRACE(i);
+        const auto& now = m_Jolt[i].Root.GetComponent<TransformComponent>();
+        EXPECT_NEAR(glm::length(now.Translation - authored[i].Translation), 0.0f, 1.0e-4f);
+        EXPECT_NEAR(std::abs(glm::dot(now.GetRotation(), authored[i].GetRotation())), 1.0f, 1.0e-5f) << "the authored rotation";
+        EXPECT_TRUE(Math::BitwiseEqual(now.Scale, authored[i].Scale)) << "the authored signs";
+    }
+
+    // The same motion moves both twins alike, and the root keeps its signs.
+    std::array<glm::quat, kScales.size()> spawned;
+    for (sizet i = 0; i < kScales.size(); ++i)
+        spawned[i] = physics->GetBody(m_Jolt[i].Root)->GetRotation();
+    for (const Twins& twins : m_Jolt)
+    {
+        for (Entity entity : { twins.Root, twins.Child })
+        {
+            Ref<JoltBody> body = physics->GetBody(entity);
+            body->SetLinearVelocity({ 1.0f, 0.0f, 0.5f });
+            body->SetAngularVelocity({ 0.4f, 1.5f, -0.3f });
+        }
+    }
+    RunFrames(30);
+    for (sizet i = 0; i < kScales.size(); ++i)
+    {
+        const Twins& twins = m_Jolt[i];
+        SCOPED_TRACE(::testing::Message() << "scale (" << twins.Scale.x << ", " << twins.Scale.y << ", " << twins.Scale.z << ")");
+        const Ref<JoltBody> root = physics->GetBody(twins.Root);
+        ASSERT_LT(std::abs(glm::dot(root->GetRotation(), spawned[i])), 0.99f) << "the body must have turned";
+        // The written-back root draws exactly its body's pose, in the split's
+        // scale. Oracle: the body pose, rebuilt here, not the code under test.
+        const WorldPose pose = GetScene().ComputeWorldTRS(twins.Root);
+        const glm::mat4 fromBody = glm::translate(glm::mat4(1.0f), root->GetPosition()) * glm::mat4_cast(root->GetRotation()) *
+                                   glm::scale(glm::mat4(1.0f), pose.Scale);
+        ExpectSameMatrix(GetScene().GetWorldTransform(twins.Root), fromBody, "root draws its body");
+        // A child turning under a non-uniformly scaled carrier is sheared, so
+        // it stays the rigid root's twin only under a uniform-magnitude scale.
+        if (std::abs(std::abs(twins.Scale.x) - std::abs(twins.Scale.z)) < 1.0e-6f &&
+            std::abs(std::abs(twins.Scale.y) - std::abs(twins.Scale.z)) < 1.0e-6f)
+            ExpectSameMatrix(GetScene().GetWorldTransform(twins.Root), GetScene().GetWorldTransform(twins.Child), "root and twin");
+        EXPECT_TRUE(Math::BitwiseEqual(twins.Root.GetComponent<TransformComponent>().Scale, twins.Scale));
+    }
+}
+
+// A Box2D body angle is no WorldPose, and a root keeps its authored angle,
+// mirrored or not: the mirror lives in the signed collider offsets. So the
+// twins' body angles may differ by a half turn; what must agree is where each
+// collider sits in the world and where each draws after writeback.
+TEST_F(MirroredRootPhysicsTest, Box2DMirroredRootCollidesAndDrawsLikeItsTwinAndKeepsItsAuthoredValues)
+{
+    const auto native = [](Entity entity)
+    { return entity.GetComponent<Rigidbody2DComponent>().RuntimeBody; };
+    const auto colliderCentre = [&](Entity entity)
+    {
+        b2ShapeId shape;
+        EXPECT_EQ(b2Body_GetShapes(native(entity), &shape, 1), 1);
+        return b2Body_GetWorldPoint(native(entity), b2Shape_GetPolygon(shape).centroid);
+    };
+    for (const Twins& twins : m_Box2D)
+    {
+        SCOPED_TRACE(::testing::Message() << "scale (" << twins.Scale.x << ", " << twins.Scale.y << ", " << twins.Scale.z << ")");
+        ASSERT_TRUE(b2Body_IsValid(native(twins.Root)) && b2Body_IsValid(native(twins.Child)));
+        const b2Vec2 root = colliderCentre(twins.Root);
+        const b2Vec2 child = colliderCentre(twins.Child);
+        EXPECT_NEAR(root.x, child.x, 1.0e-4f) << "the offset collider sits in the same place";
+        EXPECT_NEAR(root.y, child.y, 1.0e-4f) << "the offset collider sits in the same place";
+        const b2Rot rootAngle = b2Body_GetRotation(native(twins.Root));
+        const f32 authoredAngle = twins.Root.GetComponent<TransformComponent>().GetRotationEuler().z;
+        // b2MakeRot's cosine and sine are an approximation of their own.
+        const b2Rot authoredRot = b2MakeRot(authoredAngle);
+        EXPECT_NEAR(rootAngle.c, authoredRot.c, 1.0e-5f) << "a root body takes the authored angle";
+        EXPECT_NEAR(rootAngle.s, authoredRot.s, 1.0e-5f) << "a root body takes the authored angle";
+    }
+
+    std::array<TransformComponent, kScales.size()> authored;
+    for (sizet i = 0; i < kScales.size(); ++i)
+        authored[i] = m_Box2D[i].Root.GetComponent<TransformComponent>();
+    RunFrames(3);
+    for (sizet i = 0; i < kScales.size(); ++i)
+    {
+        SCOPED_TRACE(i);
+        const auto& now = m_Box2D[i].Root.GetComponent<TransformComponent>();
+        EXPECT_NEAR(glm::length(now.Translation - authored[i].Translation), 0.0f, 1.0e-4f);
+        EXPECT_NEAR(std::abs(glm::dot(now.GetRotation(), authored[i].GetRotation())), 1.0f, 1.0e-5f) << "the authored rotation";
+        EXPECT_TRUE(Math::BitwiseEqual(now.Scale, authored[i].Scale)) << "the authored signs";
+    }
+
+    std::array<f32, kScales.size()> spawned;
+    for (sizet i = 0; i < kScales.size(); ++i)
+        spawned[i] = b2Rot_GetAngle(b2Body_GetRotation(native(m_Box2D[i].Root)));
+    for (const Twins& twins : m_Box2D)
+    {
+        for (Entity entity : { twins.Root, twins.Child })
+        {
+            b2Body_SetLinearVelocity(native(entity), { 1.0f, -0.5f });
+            b2Body_SetAngularVelocity(native(entity), 1.5f);
+        }
+    }
+    RunFrames(30);
+    for (sizet i = 0; i < kScales.size(); ++i)
+    {
+        const Twins& twins = m_Box2D[i];
+        SCOPED_TRACE(::testing::Message() << "scale (" << twins.Scale.x << ", " << twins.Scale.y << ", " << twins.Scale.z << ")");
+        const f32 turned = std::remainder(b2Rot_GetAngle(b2Body_GetRotation(native(twins.Root))) - spawned[i], glm::two_pi<f32>());
+        ASSERT_GT(std::abs(turned), 0.5f) << "the body must have turned";
+        ExpectSameMatrix(GetScene().GetWorldTransform(twins.Root), GetScene().GetWorldTransform(twins.Child), "root and twin");
+        EXPECT_TRUE(Math::BitwiseEqual(twins.Root.GetComponent<TransformComponent>().Scale, twins.Scale));
+    }
+}
+
+TEST_F(MirroredRootPhysicsTest, ACarriedBodyUnderAMirroredCarrierKeepsTheSplitRotation)
+{
+    // DriveCarriedBodies quat_cast the normalised world columns. For a
+    // mirrored frame that is no rotation at all: diag(-1, 1, 1) came out as
+    // identity while the body had spawned at the split's 180 degrees about Y.
+    Entity carrier = GetScene().CreateEntity("Mirrored carrier");
+    auto& frame = carrier.GetComponent<TransformComponent>();
+    frame.Translation = { 0.0f, 20.0f, 30.0f };
+    frame.SetRotation(glm::normalize(glm::quat(glm::vec3(0.0f, 0.5f, 0.0f))));
+    frame.Scale = { -1.0f, 1.0f, 1.0f };
+    Entity cargo = m_Jolt.back().Root; // an unmirrored body
+    ASSERT_TRUE(GetScene().AttachEntity(cargo, carrier, "", { 1.0f, 0.0f, 0.0f }, glm::quat(glm::vec3(0.0f, 0.0f, 0.3f))));
+    RunFrames(3);
+
+    const Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(cargo);
+    ASSERT_TRUE(body && body->IsValid());
+    const WorldPose drawn = GetScene().GetWorldTRS(cargo);
+    EXPECT_LT(drawn.Scale.z, 0.0f) << "the fixture must mirror the carried frame";
+    EXPECT_NEAR(glm::length(body->GetPosition() - drawn.Position), 0.0f, 1.0e-4f);
+    EXPECT_NEAR(std::abs(glm::dot(body->GetRotation(), drawn.Rotation)), 1.0f, 1.0e-5f)
+        << "the carried body must follow the split of the frame it is drawn in";
+}
+
+TEST_F(MirroredRootPhysicsTest, ACarrierFlippedAtRuntimeRebuildsItsCarriedBodysShape)
+{
+    // Flipping the carrier's Scale.x mirrors the carried frame, and the
+    // carried body's split rotation moves by a half turn. A shape built for
+    // the old scale then sits rotated where it should be mirrored: with an
+    // offset collider the two disagree. Carried bodies skip the root path that
+    // rebuilds a shape on a scale change, so DriveCarriedBodies does it.
+    Entity carrier = GetScene().CreateEntity("Carrier flipped at runtime");
+    carrier.GetComponent<TransformComponent>().Translation = { 0.0f, 20.0f, 60.0f };
+    Entity cargo = GetScene().CreateEntity("Offset cargo");
+    cargo.GetComponent<TransformComponent>().Translation = { 0.0f, 20.0f, 60.0f };
+    const glm::vec3 offset(0.5f, 0.25f, 0.4f);
+    cargo.AddComponent<BoxCollider3DComponent>().m_Offset = offset;
+    Rigidbody3DComponent settings;
+    settings.m_Type = BodyType3D::Kinematic;
+    settings.m_Mass = 7.0f; // kept for when it is released and simulates
+    cargo.AddComponent<Rigidbody3DComponent>(settings);
+    ASSERT_TRUE(GetScene().AttachEntity(cargo, carrier, "", { 1.0f, 0.0f, 0.0f }, glm::quat(1.0f, 0.0f, 0.0f, 0.0f)));
+    Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(cargo);
+    ASSERT_TRUE(body && body->IsValid());
+    RunFrames(3);
+
+    carrier.GetComponent<TransformComponent>().Scale = { -1.0f, 1.0f, 1.0f };
+    RunFrames(3);
+    EXPECT_TRUE(Math::BitwiseEqual(body->GetShapeScale(), GetScene().ComputeWorldTRS(cargo).Scale))
+        << "the carried body's shape must be rebuilt for the scale it has now";
+    TArray<PrimitiveColliderGizmo> gizmos;
+    body->CollectPrimitiveColliderGizmos(gizmos);
+    ASSERT_EQ(gizmos.Num(), 1);
+    const glm::vec3 drawn(GetScene().GetWorldTransform(cargo) * glm::vec4(offset, 1.0f));
+    EXPECT_NEAR(glm::length(gizmos[0].Center - drawn), 0.0f, 1.0e-4f) << "the collider sits where the mirrored mesh draws it";
+    // Released, it simulates with the mass it was authored with: the rebuild
+    // while kinematic must not have left it the shape's density mass. (A mass
+    // is only readable on a dynamic body.)
+    body->SetBodyType(EBodyType::Dynamic);
+    EXPECT_NEAR(body->GetMass(), 7.0f, 1.0e-3f) << "the kinematic carried body's rebuild lost its authored mass";
+}
+
+TEST_F(MirroredRootPhysicsTest, ARotatingMirroredRootKeepsItsShape)
+{
+    // A mirrored root's WorldPose scale comes from the split's column lengths,
+    // which wobble in the last bits as the body turns. A bit-exact comparison
+    // would rebuild its shape on the frames they move; only a real scale
+    // change, or a sign flip, rebuilds it.
+    Entity root = GetScene().CreateEntity("Spinning mirrored root");
+    auto& transform = root.GetComponent<TransformComponent>();
+    transform.Translation = { 90.0f, 50.0f, 0.0f };
+    transform.Scale = { -1.3f, 0.7f, 1.1f };
+    root.AddComponent<BoxCollider3DComponent>().m_Offset = { 0.3f, 0.0f, 0.2f };
+    Rigidbody3DComponent settings;
+    settings.m_Type = BodyType3D::Dynamic;
+    settings.m_DisableGravity = true;
+    settings.m_InitialAngularVelocity = { 1.3f, 2.1f, -0.7f };
+    root.AddComponent<Rigidbody3DComponent>(settings);
+    Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(root);
+    ASSERT_TRUE(body && body->IsValid());
+    RunFrames(2);
+    const JPH::Shape* built = body->GetShape().GetPtr();
+    const glm::quat startRotation = body->GetRotation();
+    RunFrames(60);
+    ASSERT_LT(std::abs(glm::dot(body->GetRotation(), startRotation)), 0.999f) << "the body must have turned, or this checks nothing";
+    EXPECT_EQ(body->GetShape().GetPtr(), built) << "turning alone rebuilt the shape";
+}
+
+TEST_F(MirroredRootPhysicsTest, AnAxisLockedBodyStaysPutWhenAScaleRebuildMovesItsCenterOfMass)
+{
+    // The axis lock's anchor is relative to the body's centre of mass, and
+    // Jolt does not move it when a shape change moves the centre of mass. With
+    // an offset collider, doubling the scale doubles the offset: a stale
+    // anchor then pulls a fully locked body by the difference.
+    Entity root = GetScene().CreateEntity("Locked offset body");
+    root.GetComponent<TransformComponent>().Translation = { 100.0f, 50.0f, 0.0f };
+    root.AddComponent<BoxCollider3DComponent>().m_Offset = { 1.0f, 0.0f, 0.0f };
+    Rigidbody3DComponent settings;
+    settings.m_Type = BodyType3D::Dynamic;
+    settings.m_DisableGravity = true;
+    settings.m_LockedAxes = EActorAxis::Translation | EActorAxis::Rotation;
+    root.AddComponent<Rigidbody3DComponent>(settings);
+    Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(root);
+    ASSERT_TRUE(body && body->IsValid());
+    RunFrames(3);
+    const glm::vec3 before = body->GetPosition();
+
+    root.GetComponent<TransformComponent>().Scale = { 2.0f, 2.0f, 2.0f };
+    RunFrames(20);
+    ASSERT_TRUE(Math::BitwiseEqual(body->GetShapeScale(), glm::vec3(2.0f))) << "the shape was not rebuilt, so this checks nothing";
+    EXPECT_NEAR(glm::length(body->GetPosition() - before), 0.0f, 1.0e-3f) << "the locked body moved after its rebuild";
+}
+
+TEST_F(MirroredRootPhysicsTest, ARuntimeSpriteFlipOnABox2DRootIsNoHalfTurn)
+{
+    // The common 2D idiom: face left by negating Scale.x during play. Nothing
+    // re-places the body, so a root must keep reading its authored angle; read
+    // through WorldPose's split, the flip came back as a half turn and the
+    // sprite stood upside down.
+    Entity sprite = m_Box2D.back().Root; // authored unmirrored
+    const b2BodyId body = sprite.GetComponent<Rigidbody2DComponent>().RuntimeBody;
+    ASSERT_TRUE(b2Body_IsValid(body));
+    b2Body_SetAngularVelocity(body, 0.5f);
+    RunFrames(5);
+    sprite.GetComponent<TransformComponent>().Scale.x = -1.0f;
+    RunFrames(5);
+
+    const f32 bodyAngle = b2Rot_GetAngle(b2Body_GetRotation(body));
+    const glm::quat expected(glm::vec3(0.0f, 0.0f, bodyAngle));
+    EXPECT_NEAR(std::abs(glm::dot(sprite.GetComponent<TransformComponent>().GetRotation(), expected)), 1.0f, 1.0e-5f)
+        << "the flipped sprite must keep the body's angle, not turn half over";
+    EXPECT_FLOAT_EQ(sprite.GetComponent<TransformComponent>().Scale.x, -1.0f);
+}
+
+TEST_F(MirroredRootPhysicsTest, ARuntimeMirrorFlipOnAJoltRootRebuildsTheShape)
+{
+    // A root's split rotation moves by a half turn about Y when a scale sign
+    // flips, so the authored-move check teleports the body. A shape built for
+    // the old scale would then be rotated where it should be mirrored: with a
+    // Z offset the two disagree. The shape is rebuilt for the new scale first.
+    Entity root = GetScene().CreateEntity("Flipped at runtime");
+    root.GetComponent<TransformComponent>().Translation = { 60.0f, 50.0f, 0.0f };
+    const glm::vec3 offset(0.5f, 0.25f, 0.4f);
+    root.AddComponent<BoxCollider3DComponent>().m_Offset = offset;
+    Rigidbody3DComponent settings;
+    settings.m_Type = BodyType3D::Kinematic;
+    root.AddComponent<Rigidbody3DComponent>(settings);
+    Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(root);
+    ASSERT_TRUE(body && body->IsValid());
+    RunFrames(2);
+
+    root.GetComponent<TransformComponent>().Scale = { -1.0f, 1.0f, 1.0f };
+    RunFrames(2);
+    EXPECT_TRUE(Math::BitwiseEqual(body->GetShapeScale(), GetScene().ComputeWorldTRS(root).Scale))
+        << "the shape must be rebuilt for the scale the entity has now";
+    TArray<PrimitiveColliderGizmo> gizmos;
+    body->CollectPrimitiveColliderGizmos(gizmos);
+    ASSERT_EQ(gizmos.Num(), 1);
+    const glm::vec3 drawn(GetScene().GetWorldTransform(root) * glm::vec4(offset, 1.0f));
+    EXPECT_NEAR(glm::length(gizmos[0].Center - drawn), 0.0f, 1.0e-4f) << "the collider sits where the mirrored mesh draws it";
+}
+
+TEST_F(MirroredRootPhysicsTest, AScaleRebuildKeepsADynamicBodysAuthoredMass)
+{
+    // Jolt's SetShape recomputes mass from the new shape's density; the
+    // rebuild must put the authored mass back, or editing a dynamic body's
+    // scale (a mirror flip included) silently changes how it collides.
+    Entity root = GetScene().CreateEntity("Rescaled dynamic body");
+    root.GetComponent<TransformComponent>().Translation = { 70.0f, 50.0f, 0.0f };
+    root.AddComponent<BoxCollider3DComponent>();
+    Rigidbody3DComponent settings;
+    settings.m_Type = BodyType3D::Dynamic;
+    settings.m_Mass = 7.0f;
+    root.AddComponent<Rigidbody3DComponent>(settings);
+    Ref<JoltBody> body = GetScene().GetPhysicsScene()->GetBody(root);
+    ASSERT_TRUE(body && body->IsValid());
+    RunFrames(2);
+    ASSERT_NEAR(body->GetMass(), 7.0f, 1.0e-3f);
+
+    for (const glm::vec3 scale : { glm::vec3(2.0f, 2.0f, 2.0f), glm::vec3(-2.0f, 2.0f, 2.0f) })
+    {
+        root.GetComponent<TransformComponent>().Scale = scale;
+        RunFrames(2);
+        ASSERT_TRUE(Math::BitwiseEqual(body->GetShapeScale(), GetScene().ComputeWorldTRS(root).Scale))
+            << "the shape was not rebuilt, so this checks nothing";
+        EXPECT_NEAR(body->GetMass(), 7.0f, 1.0e-3f) << "the rebuild for scale " << scale.x << " lost the authored mass";
+    }
+}
+
 class PlanarColliderPlacementTest : public FunctionalTest
 {
   protected:

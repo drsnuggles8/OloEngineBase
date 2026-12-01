@@ -1,5 +1,5 @@
 // Deferred-path normal-map decal. Writes into G-Buffer RT1 (octahedral
-// view-space normal + roughness + AO). The caller gates draw-buffers to
+// world-space normal + roughness + AO). The caller gates draw-buffers to
 // attachment 1 only and disables writes to zw via glColorMaski so the
 // underlying surface's roughness / AO are preserved.
 //
@@ -7,7 +7,8 @@
 // the only difference is the output: we sample a tangent-space normal map,
 // reconstruct a tangent frame from screen-space depth derivatives
 // (no per-vertex TBN is available from a decal proxy cube), transform
-// the tangent-space normal into view space, oct-encode, and output.
+// the tangent-space normal into world space, and encode it with the
+// G-Buffer's one encoder (include/GBufferNormalEncode.glsl).
 
 #type vertex
 #version 450 core
@@ -85,18 +86,10 @@ layout(binding = 11) uniform sampler2D u_DecalNormal;
 layout(binding = 19) uniform sampler2D u_SceneDepth;
 #endif
 
-// Oct encode to match PBR_GBuffer.glsl / DeferredLighting.glsl.
-vec2 OctWrap(vec2 v)
-{
-    return (1.0 - abs(v.yx)) * vec2(v.x >= 0.0 ? 1.0 : -1.0, v.y >= 0.0 ? 1.0 : -1.0);
-}
-
-vec2 EncodeOct(vec3 n)
-{
-    n /= (abs(n.x) + abs(n.y) + abs(n.z));
-    n.xy = (n.z >= 0.0) ? n.xy : OctWrap(n.xy);
-    return n.xy * 0.5 + 0.5;
-}
+// RT1 holds a WORLD-space octahedral pair in [-1, 1], the one every reader
+// decodes with OctDecodeGB. This shader once wrote a view-space pair remapped
+// to [0, 1], which the lighting pass read as a different normal (#1874).
+#include "include/GBufferNormalEncode.glsl"
 
 void main()
 {
@@ -106,6 +99,12 @@ void main()
     vec4 clipPos = vec4(screenUV * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
     vec4 worldPos4 = u_InverseViewProjection * clipPos;
     vec3 worldPos = worldPos4.xyz / worldPos4.w;
+
+    // Screen-space derivatives BEFORE any discard or return: in a quad that
+    // straddles the decal's edge, a lane that already left makes dFdx
+    // undefined on a driver that does not keep it as a helper.
+    vec3 dpdx = dFdx(worldPos);
+    vec3 dpdy = dFdy(worldPos);
 
     vec3 localPos = (u_InverseDecalTransform * vec4(worldPos, 1.0)).xyz;
 
@@ -120,25 +119,70 @@ void main()
     // Tangent-space normal (two-channel encoding safe even if blue channel is present).
     vec3 tangentNormal = texture(u_DecalNormal, decalUV).rgb * 2.0 - 1.0;
 
-    // Reconstruct a surface frame from screen-space derivatives of worldPos.
-    // This gives us a per-fragment TBN without relying on the decal cube
-    // geometry's normals (which are the cube faces, not the receiving surface).
-    vec3 dpdx = dFdx(worldPos);
-    vec3 dpdy = dFdy(worldPos);
+    // The receiving surface's normal, from the screen-space derivatives of
+    // worldPos (the decal cube's own normals are its faces, not the surface).
     vec3 surfaceNormalWS = normalize(cross(dpdx, dpdy));
+    // The cross product's sign follows the framebuffer's y axis, which points
+    // down on Vulkan: there the normal came out facing away from the camera
+    // and the decal flipped the surface (measured 180 degrees). A surface the
+    // decal lands on is visible, so its normal faces back along this pixel's
+    // view ray: toward the ray's near-plane point, which holds for an
+    // orthographic camera too, and lies in worldPos's space.
+    vec4 nearPoint = u_InverseViewProjection * vec4(clipPos.xy, -1.0, 1.0);
+    if (dot(surfaceNormalWS, nearPoint.xyz / nearPoint.w - worldPos) < 0.0)
+        surfaceNormalWS = -surfaceNormalWS;
 
-    vec3 tangentWS   = normalize(dpdx - surfaceNormalWS * dot(dpdx, surfaceNormalWS));
-    vec3 bitangentWS = cross(surfaceNormalWS, tangentWS);
+    // The tangent frame is the DECAL's: U runs along its local X and V along
+    // its local Z (decalUV = localPos.xz + 0.5), projected onto the surface.
+    // A frame from the screen's x axis turned the map with the camera.
+    mat3 decalToWorld = inverse(mat3(u_InverseDecalTransform));
+    // Unit axes: the decal's size scales these columns, and the edge-on test
+    // below must not depend on it.
+    // V is made perpendicular to U: a decal under a sheared parent has skewed
+    // axes, and the edge-on rule below needs U and V perpendicular.
+    vec3 decalU = normalize(decalToWorld[0]);
+    vec3 decalV = normalize(decalToWorld[2] - decalU * dot(decalToWorld[2], decalU));
+    vec3 decalW = normalize(decalToWorld[1]);
+    // The decal's own handedness, +1 for an unmirrored transform (U x W = V).
+    float handedness = dot(cross(decalU, decalW), decalV) >= 0.0 ? 1.0 : -1.0;
+    // A decal axis can lie along the surface normal (a surface the decal sees
+    // edge-on), and its projection is then zero or rounding noise. U and V are
+    // perpendicular unit vectors, so their squared projections sum to at least
+    // 1 and at most one of them can vanish: the frame is built from the other,
+    // and a vanished axis is never consulted, so neither NaN nor a sign that
+    // follows rounding reaches the bump.
+    // Where the surface normal lies along U, U's projection has no direction,
+    // and around that point its direction turns through a full circle, so no
+    // single fallback frame matches it from every side. The threshold is
+    // therefore kept small: a squared sine of 1e-8 (about 0.006 degrees) is
+    // a projection of length 1e-4, still about a thousand times the rounding
+    // error of the subtraction above, so its direction is reliable.
+    const float kEdgeOn = 1.0e-8;
+    vec3 uOnSurface = decalU - surfaceNormalWS * dot(decalU, surfaceNormalWS);
+    vec3 vOnSurface = decalV - surfaceNormalWS * dot(decalV, surfaceNormalWS);
+    vec3 tangentWS;
+    vec3 bitangentWS;
+    if (dot(uOnSurface, uOnSurface) > kEdgeOn)
+    {
+        tangentWS = normalize(uOnSurface);
+        bitangentWS = cross(tangentWS, surfaceNormalWS) * handedness;
+        // +V where V has a direction on the surface (a surface facing away
+        // from the decal's W sees the map from behind and keeps V's sense).
+        if (dot(vOnSurface, vOnSurface) > kEdgeOn && dot(bitangentWS, vOnSurface) < 0.0)
+            bitangentWS = -bitangentWS;
+    }
+    else
+    {
+        bitangentWS = normalize(vOnSurface);
+        tangentWS = cross(surfaceNormalWS, bitangentWS) * handedness;
+    }
 
     vec3 perturbedWS = normalize(
         tangentNormal.x * tangentWS +
         tangentNormal.y * bitangentWS +
         tangentNormal.z * surfaceNormalWS);
 
-    // Project into view space for octahedral encoding (G-Buffer stores VS normals).
-    vec3 perturbedVS = normalize((u_View * vec4(perturbedWS, 0.0)).xyz);
-
-    vec2 octEncoded = EncodeOct(perturbedVS);
+    vec2 octEncoded = octEncodeGB(perturbedWS);
 
     // Hard fade threshold: blending oct-encoded normals is mathematically
     // wrong, so discard outside the falloff region instead of blending.

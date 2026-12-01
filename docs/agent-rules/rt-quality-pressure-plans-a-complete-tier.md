@@ -22,8 +22,10 @@ refused it.
 1. **Plan casters like reflection-only groups, but complete.**
    `VegetationPolicy::ChooseCastingTiers` admits every casting group at its cheapest complete tier,
    nearest first. For a mesh layer that tier is its card, the raster's own LOD past the mesh
-   distance. An impostor layer has no card tier: a quad with the layer albedo is not that plant. The
-   plan then upgrades the nearest groups to the requested mesh while it fits. A group that fits at no
+   distance. An impostor layer has a card tier only when its card is the mesh's own bake
+   (`CastingHasCardTier`, `CardUsesMeshBake`): a quad with the layer albedo is not that plant
+   ([details](rt-quality-pressure-plans-a-complete-tier-details.md#impostor-layers-had-no-casting-card-tier)).
+   The plan then upgrades the nearest groups to the requested mesh while it fits. A group that fits at no
    tier is OUT: refused, counted under its pressure, and the casters are incomplete. That last case
    is the explicit technique fallback.
 2. **Charge work at its steady rate; leave the cut frame to the cache.** A tier's cost is its memory
@@ -64,6 +66,17 @@ refused it.
    `prevAnimationTime`, which a throttled editor re-seeded every frame (see
    [animation-clock-survives-unrendered-ticks.md](animation-clock-survives-unrendered-ticks.md)), and
    a clock that stands still keeps its last real step.
+
+9. **Schedule refreshes on a stable bound, early enough that a deferral can hold; judge a snapshot by
+   the fastest bound since it was taken.** A velocity bound that moves every frame (a walking actor's
+   bend rate) is never in a group's parameter hash: the producer keeps one hysteresis bound per layer
+   (`ScheduleVelocityBound`) and one schedule step (`ScheduleFrameStep`), and the plan charges and the
+   cache cuts its buckets on those same values. A proxy refreshes two steps before its deadline
+   (`ProxyRefreshPeriod`). Reuse and hold read the largest bound since the snapshot, stored before any
+   refusal (`SnapshotVelocityBound`); a group that missed a frame may neither reuse nor hold. To see a
+   withhold that cycles within a second, read the per-frame `rtVegetation` block of a controlled
+   capture's `measurement-streaming.jsonl`, not `olo_rt_scene_stats`
+   ([details](rt-quality-pressure-plans-a-complete-tier-details.md#refresh-schedules-under-a-walking-actor)).
 
 ## Measured
 

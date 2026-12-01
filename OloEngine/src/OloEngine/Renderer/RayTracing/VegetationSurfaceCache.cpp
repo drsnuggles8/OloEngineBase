@@ -154,7 +154,8 @@ namespace OloEngine::RayTracing
                 input.Parts.IsEmpty() ||
                 !std::isfinite(WindTime(input)) || !std::isfinite(input.DistanceToView) ||
                 !std::isfinite(input.DetailedDistance) || !std::isfinite(input.VelocityBound) ||
-                input.VelocityBound < 0.0f)
+                input.VelocityBound < 0.0f || !std::isfinite(input.ScheduleVelocityBound) || input.ScheduleVelocityBound < 0.0f ||
+                !std::isfinite(input.ScheduleFrameStep) || input.ScheduleFrameStep < 0.0f)
                 return false;
             for (const auto& lane : { input.Wind.WindDirection, input.Wind.WindGust,
                                       input.Wind.WindWeights, input.Wind.WindFlags })
@@ -428,6 +429,17 @@ namespace OloEngine::RayTracing
             const u64 bytes = vertices * sizeof(Vertex) + indexCount * sizeof(u32) + plants * sizeof(FoliageInstanceData);
             auto found = m_Entries.find(key);
             const u64 oldBytes = found == m_Entries.end() ? 0u : found->second.Bytes;
+            // The fastest any plant could have moved since the snapshot (#1870),
+            // kept BEFORE any refusal below: a frame whose spike was refused or
+            // deferred must still count when a later, slower frame reuses or
+            // holds the snapshot. A group that missed a frame (not queued)
+            // gets +inf, which forbids both. A refresh below replaces it.
+            const f32 snapshotBound = found == m_Entries.end()
+                                          ? input.VelocityBound
+                                          : VegetationPolicy::SnapshotVelocityBound(found->second.SnapshotVelocityBound, input.VelocityBound,
+                                                                                    found->second.LastSeen + 1u >= m_Frame);
+            if (found != m_Entries.end())
+                found->second.SnapshotVelocityBound = snapshotBound;
             const auto refuse = [this, casts = input.CastShadows](VegetationPressure pressure)
             {
                 ++m_Stats.Refused;
@@ -484,7 +496,11 @@ namespace OloEngine::RayTracing
             parameters.Mix(input.Wind.WindFlags.w);
             parameters.Mix(input.Wind.MeshParams);
             parameters.Mix(input.Wind.ImpostorParams1);
-            parameters.Mix(input.VelocityBound);
+            // Not the velocity bound (#1870): it sets how long a snapshot may
+            // be reused, which the reuse test below reads every frame, not
+            // what the geometry is. In the hash, an actor walking through a
+            // layer reset every group's history every frame -- the RT shadow
+            // and ReSTIR histories with it -- and the casters never completed.
             for (const auto& part : input.Parts)
             {
                 parameters.Mix(part.Material.m_BaseColorFactor);
@@ -500,13 +516,20 @@ namespace OloEngine::RayTracing
             const f32 errorScale = input.CastShadows
                                        ? VegetationPolicy::FarErrorScale(input.DistanceToView, VegetationDiagnostics::GetFarErrorReference())
                                        : 1.0f;
-            const f32 ageLimit = VegetationPolicy::ProxyAgeLimit(input.VelocityBound, errorScale);
+            // The schedule reads the producer's hysteresis bound, never under the
+            // quantized exact one (#1870).
+            const f32 scheduleBound = std::max(input.ScheduleVelocityBound, VegetationPolicy::QuantizeVelocityBound(input.VelocityBound));
+            m_Stats.MaxScheduleVelocityBound = std::max(m_Stats.MaxScheduleVelocityBound, scheduleBound);
+            const f32 ageLimit = VegetationPolicy::ProxyAgeLimit(scheduleBound, errorScale);
             bool proxy = !VegetationDiagnostics::GetForceDetailed() &&
                          input.DistanceToView > input.DetailedDistance && ageLimit > 0.0f;
             // Shift the refresh grid by canonical identity to spread refits and
             // periodic full rebuilds; never shift the actual sampled wind time.
             const double phase = static_cast<double>(FoliageWindPhase(input.FirstPlantId)) / 6.2831853;
-            const double bucketValue = proxy ? std::floor(static_cast<double>(time) / ageLimit + phase) : 0.0;
+            // Two schedule steps short of the deadline, on the step the plan
+            // charged (#1870): a deferred refresh can still be held.
+            const double period = VegetationPolicy::ProxyRefreshPeriod(ageLimit, input.ScheduleFrameStep);
+            const double bucketValue = proxy ? std::floor(static_cast<double>(time) / period + phase) : 0.0;
             if (bucketValue < static_cast<double>(std::numeric_limits<i64>::min()) ||
                 bucketValue >= static_cast<double>(std::numeric_limits<i64>::max()))
                 proxy = false;
@@ -524,11 +547,17 @@ namespace OloEngine::RayTracing
             const bool unchangedTime = !changed && Math::BitwiseEqual(time, found->second.SnapshotTime);
             const bool reuse = !reset && found->second.Valid &&
                                (unchangedTime || (proxy && found->second.SnapshotBucket == bucket &&
-                                                  VegetationPolicy::CanReuseSnapshot(time, found->second.SnapshotTime, input.VelocityBound, true, errorScale)));
+                                                  VegetationPolicy::CanReuseSnapshot(time, found->second.SnapshotTime, snapshotBound, true, errorScale)));
             if (!reuse)
+            {
                 ++(changed ? m_Stats.RefreshNew : reset              ? m_Stats.RefreshReset
                                               : !found->second.Valid ? m_Stats.RefreshInvalid
                                                                      : m_Stats.RefreshDue);
+                if (!changed && reset)
+                    ++(parametersChanged              ? m_Stats.ResetParameters
+                       : found->second.Proxy != proxy ? m_Stats.ResetProxyChange
+                                                      : m_Stats.ResetHistory);
+            }
             // A group whose refresh does not fit this frame (#1533, #1354):
             //  1. HOLDS its snapshot while that is inside the declared error
             //     bound (VegetationPolicy::CanHoldSnapshot): the proxies'
@@ -551,7 +580,7 @@ namespace OloEngine::RayTracing
                 const VegetationPressure pressure = m_Stats.CarriedBuilds > 0u ? VegetationPressure::BuildDebt : VegetationPressure::FrameWork;
                 VegetationPolicy::Accumulate(m_Stats.Recovery, { 0u, 0u, vertices * parts, indexCount / 3u, parts });
                 const bool holdable = !reset && found->second.Valid &&
-                                      VegetationPolicy::CanHoldSnapshot(time, found->second.SnapshotTime, input.VelocityBound, input.CastShadows, errorScale);
+                                      VegetationPolicy::CanHoldSnapshot(time, found->second.SnapshotTime, snapshotBound, input.CastShadows, errorScale);
                 CountPressure(pressure);
                 if (!holdable)
                 {
@@ -622,6 +651,7 @@ namespace OloEngine::RayTracing
                 ++entry.Revision;
                 entry.SnapshotTime = time;
                 entry.SnapshotBucket = bucket;
+                entry.SnapshotVelocityBound = input.VelocityBound;
                 entry.Valid = true;
                 m_Jobs.Add({ key, input.Wind,
                              MakeModelRelative(input.WorldTransform, scene.GetRenderOrigin()),
@@ -666,7 +696,7 @@ namespace OloEngine::RayTracing
             if (age > m_Stats.OldestSnapshotAge)
             {
                 m_Stats.OldestSnapshotAge = age;
-                m_Stats.OldestSnapshotError = age * input.VelocityBound;
+                m_Stats.OldestSnapshotError = age * entry.SnapshotVelocityBound;
             }
             // Order-free over plants: each plant's term scaled by an odd
             // factor naming its tier, so regrouping sums to the same value.

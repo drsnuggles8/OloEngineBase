@@ -172,6 +172,32 @@ namespace OloEngine
         // offset arrives as a RotatedTranslatedShape around its primitive.
         void SetShape(JPH::RefConst<JPH::Shape> shape);
         JPH::RefConst<JPH::Shape> GetShape() const;
+        // The entity's WorldPose scale the current shape was built for, and a
+        // rebuild for the scale it has now. A root whose scale changes at runtime,
+        // a mirror flip above all, needs both (issue #1831): its split rotation
+        // moves with the mirror, and a shape built for the old scale would be
+        // rotated where it should be mirrored.
+        [[nodiscard]] const glm::vec3& GetShapeScale() const
+        {
+            return m_ShapeScale;
+        }
+        // Whether `scale` is a different scale from the one the shape was built
+        // for: any sign flip, or a magnitude that moved by more than one part in
+        // 1e5. Not bit-exact, because a split scale comes from column lengths
+        // that wobble in the last bits as the rotation changes, and a mirrored
+        // or carried body would otherwise rebuild its shape on every frame it
+        // turns.
+        [[nodiscard]] bool ShapeScaleDiffers(const glm::vec3& scale) const
+        {
+            for (int axis = 0; axis < 3; ++axis)
+            {
+                if (std::signbit(scale[axis]) != std::signbit(m_ShapeScale[axis]) ||
+                    std::abs(scale[axis] - m_ShapeScale[axis]) > 1.0e-5f * std::max(1.0f, std::abs(m_ShapeScale[axis])))
+                    return true;
+            }
+            return false;
+        }
+        void RebuildShapeForCurrentScale();
         void CollectPrimitiveColliderGizmos(TArray<PrimitiveColliderGizmo>& out) const;
 
         // Activation
@@ -212,6 +238,7 @@ namespace OloEngine
         JPH::Ref<JPH::SixDOFConstraint> m_AxisLockConstraint = nullptr;
 
         // Cached properties
+        glm::vec3 m_ShapeScale{ 1.0f };
         EActorAxis m_LockedAxes = EActorAxis::None;
         bool m_GravityEnabled = true;
     };

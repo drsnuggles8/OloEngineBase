@@ -1184,6 +1184,11 @@ namespace OloEngine
         // passes, including for an entity created or reparented this tick.
         // Policy for shear and singular parents: Scene/Pose.h.
         [[nodiscard]] WorldPose ComputeWorldTRS(entt::entity entity) const;
+        // The same split, of the matrix the last PropagateWorldTransforms
+        // wrote (GetWorldTransform), for a consumer that follows what was
+        // drawn. Falls back to ComputeWorldTRS where that matrix holds no
+        // rotation.
+        [[nodiscard]] WorldPose GetWorldTRS(entt::entity entity) const;
         // Game-thread writes between propagation passes. A singular parent leaves the local pose intact.
         bool TrySetWorldPosition(entt::entity entity, const glm::vec3& position);
         bool TrySetWorldRotation(entt::entity entity, const glm::quat& rotation);
@@ -2471,6 +2476,11 @@ namespace OloEngine
         // entt::null ("no parent"), never a stale reference. One definition, so
         // the full sweep and the targeted recompose below cannot disagree.
         [[nodiscard]] entt::entity ResolveTransformParent(entt::entity entity) const;
+        // True for a root with no negative scale axis: its authored values are
+        // its world pose. Every other entity, a mirrored root included, takes
+        // the world split and writes back through it (issue #1831), with the
+        // identity as a root's parent frame.
+        [[nodiscard]] bool KeepsAuthoredWorldPose(entt::entity entity) const;
         [[nodiscard]] glm::mat4 ComputeParentWorldTransform(entt::entity entity, const JoltScene* physics = nullptr) const;
         [[nodiscard]] glm::mat4 ComputePhysicsAncestorTransform(entt::entity entity, const glm::mat4& parentWorld, const JoltScene& physics) const;
         [[nodiscard]] glm::mat4 GetAttachmentBasis(entt::entity entity, entt::entity parent) const;

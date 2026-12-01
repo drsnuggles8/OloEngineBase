@@ -7,6 +7,7 @@
 #include "OloEngine/Renderer/RHI/RHITypes.h"
 #include "OloEngine/Renderer/TerrainVTBindings.h"
 #include <glm/glm.hpp>
+#include <array>
 #include <type_traits>
 
 /*
@@ -1113,6 +1114,31 @@ namespace OloEngine
                 break;
         }
         return mask;
+    }
+
+    // The G-Buffer ATTACHMENTS each decal mode's draw writes: output location i
+    // writes attachment [i], RHI::NoAttachment elsewhere (one entry per G-Buffer
+    // attachment; RT4 entity id and RT5 lightmap irradiance are never a decal's).
+    // The same single-source rule as the channel mask: DecalRenderPass draws
+    // with it, and DeferredOpaqueDecalPass declares its pipelines with it
+    // (#1669), so the declared and the drawn targets cannot differ.
+    inline constexpr u32 kDecalGBufferAttachmentCount = 6u;
+    [[nodiscard]] constexpr std::array<u32, kDecalGBufferAttachmentCount>
+    DecalGBufferDrawAttachments(DrawDecalCommand::DecalMode mode) noexcept
+    {
+        constexpr u32 kNone = RHI::NoAttachment;
+        switch (mode)
+        {
+            case DrawDecalCommand::DecalMode::Normal:
+                return { kNone, 1u, kNone, kNone, kNone, kNone };
+            case DrawDecalCommand::DecalMode::RMA:
+                return { 0u, 1u, kNone, kNone, kNone, kNone };
+            case DrawDecalCommand::DecalMode::Emissive:
+                return { kNone, kNone, 2u, kNone, kNone, kNone };
+            case DrawDecalCommand::DecalMode::Albedo:
+            default:
+                return { 0u, kNone, kNone, kNone, kNone, kNone };
+        }
     }
 
     // Foliage instanced layer command — one command per foliage layer

@@ -268,7 +268,7 @@ namespace OloEngine
         // rendered from GPUOcclusion's bucket ahead of the AO passes.
         Ref<GPUDrivenOcclusionPrepassPass> GPUOcclusionPrepass;
         // ...and foliage's share of it (issue #1474), rendered from Foliage's
-        // bucket through the Foliage_*_DepthNormal programs.
+        // bucket: the instanced program as its own prepass, the impostor's twin.
         Ref<FoliagePrepassPass> FoliagePrepass;
         // The copies of SceneColor's depth and view normals for decals and
         // water, which sample them while drawing into SceneColor (issue #1332).
