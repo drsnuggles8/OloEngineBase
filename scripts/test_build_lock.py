@@ -219,6 +219,12 @@ class BuildLockGpuTimingGate(unittest.TestCase):
         # #1920 item 2: `gpu release --hold-for` keeps the holder, so the gap between runs is closed.
         self.run_gate({'slug': 'foliage', 'reserved_at': time.strftime('%Y-%m-%dT%H:%M:%S')}, expect_wait=True)
 
+    def test_an_ended_reservation_does_not_gate_even_inside_the_grace(self):
+        # #1920 review: a --hold-for reservation ends at its end; the 30-min stale grace is for runs.
+        ended = time.strftime('%Y-%m-%dT%H:%M:%S%z', time.localtime(time.time() - 61 * 60))
+        log = self.run_gate({'slug': 'foliage', 'since': ended, 'reserved_at': ended}, expect_wait=False)
+        self.assertIn('between its runs has ended', log)
+
     def test_a_side_claim_for_this_worktree_does_not_gate_its_builds(self):
         # #1920 item 5: `gpu claim <slug>-check --for <slug>` is the worktree's own claim.
         log = self.run_gate({'slug': '<me>-check', 'for': '<me>'}, expect_wait=False)

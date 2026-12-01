@@ -298,7 +298,7 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
     fields = {"kind": kind, "minutes": minutes}
     extras = {"estimate": estimate, "not_before": not_before_at.isoformat() if not_before_at else None,
               "pid": pid, "pid_start": pid_start if pid else None, "shareable": shareable or None,
-              "for": for_slug if for_slug and for_slug != slug else None, "reserved_at": None}
+              "reserved_at": None}
 
     def apply(entry: dict, elapsed: int = 0) -> None:
         entry.update(fields)
@@ -310,6 +310,12 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
                 entry[key] = value
         if estimate is not None:
             entry["estimate"] = elapsed + estimate
+        # `for` is kept unless given: a renewal from another directory (the base repo, a baseline
+        # worktree) must not turn a side claim into someone else's mid-run.
+        if for_slug == slug:
+            entry.pop("for", None)
+        elif for_slug:
+            entry["for"] = for_slug
 
     for key in ("holder", "co_holder"):
         h = gpu.get(key)
@@ -399,6 +405,9 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
             queued = any(e["slug"] == slug for e in gpu.get("queue", []))
             return GPU_NO_CLAIM, (f"{slug} {'is only queued' if queued else 'had no GPU claim'}: --hold-for keeps a held box; "
                                   "nothing was released")
+        if is_reserved(h):
+            return GPU_REFUSED, (f"refused: {slug} is already reserved until ~{claim_end(h):%H:%M}; a reservation bridges one "
+                                 f"gap and is not renewed. Claim for the next run, or `fleet.py gpu release {slug}`")
         refusal = _keep_for(gpu, h, hold_for, now, "reserving")
         if refusal:
             return refusal[0], refusal[1] + "; nothing was released (release without --hold-for)"
@@ -499,11 +508,19 @@ def builds_ahead(claim: dict, slots: list[dict], slug_of_path) -> list[dict]:
     if claim.get("kind") != "timing" or is_reserved(claim):
         return []
     me = owner(claim)
-    return [s for s in slots if s.get("held") and not (s.get("worktree") and slug_of_path(s["worktree"]) == me)]
+    ahead = []
+    for s in slots:
+        if not s.get("held"):
+            continue
+        slug = slug_of_path(s["worktree"]) if s.get("worktree") else None
+        if slug != me:
+            ahead.append({**s, "slug": slug})
+    return ahead
 
 
 def describe_builds(slots: list[dict]) -> str:
-    names = [f"{(s.get('worktree') or 'unknown worktree').replace(chr(92), '/').rstrip('/').rsplit('/', 1)[-1]}" for s in slots]
+    """Each build named by its worktree's slug: the lock records the build's cwd, often OloEditor/."""
+    names = [s.get("slug") or s.get("worktree") or "unknown worktree" for s in slots]
     return f"{len(slots)} build{'s' if len(slots) != 1 else ''} still running ({', '.join(names)})"
 
 

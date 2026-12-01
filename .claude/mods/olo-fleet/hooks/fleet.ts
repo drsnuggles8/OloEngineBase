@@ -40,7 +40,7 @@ type RawWorktree = {
   session?: RawSession | null
   session_state?: string | null
 }
-type RawClaim = { slug: string; kind: string; minutes: number; since?: string; start?: string; for?: string }
+type RawClaim = { slug: string; kind: string; minutes: number; since?: string; start?: string; for?: string; reserved_at?: string }
 type RawCi = { finish?: string | null; push_cost?: number }
 type RawPayload = {
   version?: number
@@ -115,7 +115,8 @@ export function parseFleetStatus(json: string, takenAt: number): FleetSnapshot {
     .sort((a, b) => a.number - b.number)
   // `for`: a side claim such as `<slug>-check` belongs to that worktree (#1920); absent from an older fleet.py.
   const claim = (c: RawClaim, at: string | undefined): FleetGpuClaim =>
-    ({ slug: c.slug, ...(c.for !== undefined ? { owner: c.for } : {}), kind: c.kind, minutes: c.minutes, at: at ?? '' })
+    ({ slug: c.slug, ...(c.for !== undefined ? { owner: c.for } : {}), ...(c.reserved_at ? { reserved: true } : {}),
+      kind: c.kind, minutes: c.minutes, at: at ?? '' })
   const holder = snap.gpu?.holder
   const coHolder = snap.gpu?.co_holder
   const gpu: FleetGpu = {
@@ -215,6 +216,10 @@ export function holderLeft(holder: FleetGpuClaim, now: number): string {
     return `${holder.minutes} min claimed`
   }
   const left = (since + holder.minutes * 60_000 - now) / 60_000
+  if (holder.reserved === true) {
+    // `gpu release --hold-for`: the box sits idle for the holder's next run, and ends by itself.
+    return `reserved between runs, ~${duration(Math.max(left, 0))} left`
+  }
   return left >= 0 ? `~${duration(left)} left` : `OVERDUE ${duration(-left)}`
 }
 

@@ -333,7 +333,7 @@ class BuildsAheadTest(unittest.TestCase):
     def test_another_worktrees_running_build_is_waited_for(self):
         claim = {"slug": "foliage", "kind": "timing", "minutes": 60, "since": at(23).isoformat()}
         running = slot("C:/repos/OloEngine-render/OloEditor")  # build-lock records its cwd, here a subdirectory
-        self.assertEqual(self.ahead(claim, [running]), [running])
+        self.assertEqual(self.ahead(claim, [running]), [{**running, "slug": "render"}], "named by its worktree, not its cwd")
         self.assertEqual(self.ahead(claim, [slot("C:/repos/OloEngine-render", held=False)]), [], "a free slot is no build")
 
     def test_the_owners_own_build_and_a_correctness_claim_wait_for_nothing(self):
@@ -343,6 +343,14 @@ class BuildsAheadTest(unittest.TestCase):
         self.assertEqual(self.ahead(side, [slot("C:/repos/OloEngine-foliage")]), [], "a side claim's worktree is the owner")
         self.assertEqual(self.ahead({**claim, "kind": "correctness"}, [slot("C:/repos/OloEngine-render")]), [])
 
+    def test_a_subdirectory_matches_whatever_the_hosts_separator(self):
+        # norm() folds a drive path the Windows way on Linux CI too; os.sep there is '/'.
+        for sep in ("\\", "/"):
+            with mock.patch.object(fleet.os, "sep", sep):
+                self.assertEqual(fleet.slug_for_path(r"c:\repos\OloEngine-foliage\OloEditor", TREES), "foliage")
+                self.assertEqual(fleet.slug_for_path("C:/repos/OloEngine-foliage/OloEditor", TREES), "foliage")
+                self.assertIsNone(fleet.slug_for_path("C:/repos/OloEngine-foliage-old", TREES), "a prefix is not a parent")
+
     def test_an_unreadable_holder_counts_as_someone_elses(self):
         claim = {"slug": "foliage", "kind": "timing", "minutes": 60, "since": at(23).isoformat()}
         self.assertEqual(len(self.ahead(claim, [slot(None), slot("C:/repos/elsewhere")])), 2)
@@ -350,9 +358,9 @@ class BuildsAheadTest(unittest.TestCase):
     def test_status_names_the_wait_on_the_holders_line(self):
         gpu = fleet.empty_gpu()
         fleet.gpu_claim(gpu, "foliage", "timing", 60, at(23))
-        waits = {"foliage": [slot("C:/repos/OloEngine-render")]}
+        waits = {"foliage": [{**slot("C:/repos/OloEngine-render/OloEditor"), "slug": "render"}]}
         line = fleet.gpu_lines(gpu, at(23, 5), waits)[0]
-        self.assertIn("WAITING for 1 build still running (OloEngine-render)", line)
+        self.assertIn("WAITING for 1 build still running (render)", line)
         self.assertNotIn("WAITING", fleet.gpu_lines(gpu, at(23, 5), {"foliage": []})[0])
 
     def test_status_payload_reads_the_snapshots_build_lock(self):
@@ -428,6 +436,15 @@ class ChainedRunsTest(unittest.TestCase):
         fleet.gpu_claim(gpu, "pso", "correctness", 30, at(7, 55, day=30))
         self.assertEqual(fleet.gpu_release(gpu, "pso", at(7, 56, day=30), hold_for=5)[0], fleet.GPU_NO_CLAIM, "only a holder reserves")
 
+    def test_a_reservation_is_not_renewed(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "groom", "timing", 40, at(23))
+        fleet.gpu_release(gpu, "groom", at(23, 10), hold_for=30)
+        code, message = fleet.gpu_release(gpu, "groom", at(23, 35), hold_for=30)
+        self.assertEqual(code, fleet.GPU_REFUSED, "30 min bridges one gap; repeating it would park the box")
+        self.assertIn("already reserved until ~23:40", message)
+        self.assertEqual(fleet.claim_end(gpu["holder"]), at(23, 40))
+
     def test_reservation_event(self):
         gpu = fleet.empty_gpu()
         fleet.gpu_claim(gpu, "groom", "timing", 40, at(23))
@@ -451,6 +468,32 @@ class SideClaimTest(unittest.TestCase):
         self.assertIn("ask worktree groom's session", rows[0])
         evidence = fleet.message_evidence({"sent_at": at(12, 5).isoformat(), "slug": "groom"}, {}, gpu, at(12, 12))
         self.assertIn("GPU ledger action", evidence)
+
+    def test_a_renewal_without_for_keeps_the_owner(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "pso-check", "timing", 30, at(23), for_slug="pso")
+        fleet.gpu_claim(gpu, "pso-check", "timing", 30, at(23, 20))  # renewed from the base repo: no inference there
+        self.assertEqual(gpu["holder"]["for"], "pso")
+        fleet.gpu_claim(gpu, "pso-check", "timing", 30, at(23, 25), for_slug="pso-check")
+        self.assertNotIn("for", gpu["holder"], "naming itself clears it")
+
+    def test_a_sibling_worktrees_claim_is_not_inferred_and_for_must_name_a_worktree(self):
+        args = mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=20, for_slug=None,
+                         slug="groom-short-coat-ambient-depth-1815")
+        trees = {"groom", "groom-short-coat-ambient-depth-1815"}
+        self.assertNotIn("for_slug", fleet.claim_options(args, at(12), me="groom", worktrees=trees))
+        args.slug, args.for_slug = "x-check", "nosuch"
+        with self.assertRaises(ValueError):
+            fleet.claim_options(args, at(12), me="groom", worktrees=trees)
+        args.for_slug = "groom"
+        self.assertEqual(fleet.claim_options(args, at(12), me=None, worktrees=trees)["for_slug"], "groom")
+
+    def test_ack_by_the_owner_of_an_acknowledged_side_claim_is_not_an_error(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "pso-check", "correctness", 30, at(12), for_slug="pso")
+        code, message = fleet.gpu_command(gpu, mock.Mock(gpu_cmd="ack", slug="pso"), at(12, 1), {})
+        self.assertEqual(code, 0, message)
+        self.assertIn("pso holds the GPU", message)
 
     def test_for_is_inferred_from_the_worktree_and_dropped_when_redundant(self):
         args = mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=20, for_slug=None, slug="groom-check")
@@ -575,12 +618,14 @@ class PromotionWaitsForRunningBuildsTest(unittest.TestCase):
                     with mock.patch("sys.stdout", out):
                         fleet.cmd_gpu(mock.Mock(gpu_cmd="status"), str(base), "")
                     self.assertIn("holder foliage: timing", out.getvalue())
-                    self.assertIn("WAITING for 1 build still running (OloEngine-render-scale)", out.getvalue())
-                    out = io.StringIO()
-                    with mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
-                        code = fleet.wait_for_grant(fdir, str(base), "foliage", time.monotonic() + 3, 0.2)
+                    self.assertIn("WAITING for 1 build still running (C:/repos/OloEngine-render-scale)", out.getvalue())
+                    out, err = io.StringIO(), io.StringIO()
+                    with (mock.patch("sys.stdout", out), mock.patch("sys.stderr", err),
+                          mock.patch.object(fleet, "BUILD_WAIT_MINUTES", 0.05)):
+                        code = fleet.wait_for_grant(fdir, str(base), "foliage", time.monotonic() + 3600, 0.2)
                     self.assertEqual(code, fleet.GPU_QUEUED, "no grant while another worktree's build runs")
                     self.assertIn("waiting: foliage holds the GPU; waiting for 1 build", out.getvalue())
+                    self.assertIn("You still HOLD the box", err.getvalue(), "a holder's timeout is not 'queued'")
                     (base / "done").touch()
                     self.assertEqual(build.wait(timeout=15), 0)
                     out = io.StringIO()

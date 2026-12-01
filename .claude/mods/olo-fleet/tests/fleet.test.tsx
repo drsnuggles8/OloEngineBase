@@ -131,6 +131,15 @@ test('#1920 item 5: a side claim --for this worktree reads as YOURS there, and o
   expect(statusLine(plain, 'feature/pso', NOW)).toContain('GPU: pso-check (correctness')
 })
 
+test('#1920 item 2: a reservation between chained runs reads as reserved, not as a run', () => {
+  const json = variant(raw => {
+    raw.snapshot.gpu.holder = { slug: 'pso', kind: 'timing', minutes: 20, since: '2026-11-29T12:52:00+01:00', reserved_at: '2026-11-29T12:54:00+01:00' } as typeof raw.snapshot.gpu.holder
+  })
+  const snap = parseFleetStatus(json, NOW)
+  expect(statusLine(snap, 'master', NOW)).toContain('GPU: pso (timing, reserved between runs, ~17 min left)')
+  expect(summaryMarkdown(snap, NOW)).toContain('(reserved between runs, ~17 min left)')
+})
+
 test('#1891 item 11: the capacity line in /fleet', () => {
   const json = variant(raw => {
     ;(raw as unknown as { capacity: unknown }).capacity = { working: 7, idle: 0, blocked: 0, load: 9, cap: 6 }

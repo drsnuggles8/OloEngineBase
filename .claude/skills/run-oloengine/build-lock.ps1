@@ -742,6 +742,12 @@ function Get-GpuTimingGate {
             $since = if ($claim.since -is [DateTime]) { [DateTimeOffset] $claim.since } else { [DateTimeOffset]::Parse([string] $claim.since) }
             $end   = $since.AddMinutes([double] $claim.minutes)
             $over  = ([DateTimeOffset]::Now - $end).TotalMinutes
+            # A `--hold-for` reservation ends at its end exactly (fleet.py drops it at its next
+            # saving call): no grace, or a 30-min reservation would hold builds off for 60.
+            if ($null -ne $claim.PSObject.Properties['reserved_at'] -and $claim.reserved_at -and $over -ge 0) {
+                Write-GateNoteOnce "reserved-$($claim.slug)" "[build-lock] the GPU reservation by $($claim.slug) between its runs has ended; not waiting for it"
+                continue
+            }
             if ($over -gt $GpuGateGraceMinutes) {
                 Write-GateNoteOnce "stale-$($claim.slug)" ("[build-lock] WARNING: the timing GPU claim by $($claim.slug) ended {0:HH:mm}, {1:N0} min ago; treating it as stale and building. `fleet.py gpu status` / the orchestrator's gpu-overdue row resolves it." -f $end.ToLocalTime(), $over)
                 continue
