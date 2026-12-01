@@ -678,7 +678,13 @@ namespace OloEngine::Benchmark
         return SnapshotMeasuredFrame(cameraId, index, frame.m_FrameTime);
     }
 
-    void SnapshotSceneStreaming(const Scene& scene, MeasuredFrame& sample)
+    u64 GroomFrameTick()
+    {
+        const auto* groom = Renderer3D::GetGroomRenderPass();
+        return groom != nullptr ? groom->GetFrameTick() : 0u;
+    }
+
+    void SnapshotSceneStreaming(const Scene& scene, MeasuredFrame& sample, u64 groomFrameTickBefore)
     {
         if (const auto* groom = Renderer3D::GetGroomRenderPass())
         {
@@ -689,7 +695,14 @@ namespace OloEngine::Benchmark
             sample.GroomPendingRequests = s.Pending;
             sample.GroomFallbackRequests = s.FallbackDraws;
             sample.GroomEvictions = s.Evictions;
-            const auto& frame = groom->GetStats();
+            // The per-frame work below is THIS frame's only if a groom frame ran
+            // during the measured render: one that drew no grooms leaves the
+            // stats describing the last one that did -- a warm-up bake, the first
+            // measured frame included -- and its row must not carry their bakes.
+            const bool groomFrameRan = groom->GetFrameTick() != groomFrameTickBefore;
+            static const std::remove_cvref_t<decltype(groom->GetStats())> s_NoGroomFrame{};
+            const auto& live = groom->GetStats();
+            const auto& frame = groomFrameRan ? live : s_NoGroomFrame;
             sample.GroomDeformUploadBytes = frame.DeformedUploadBytes;
             sample.GroomGuidePointsSent = frame.GuidePointsSent;
             sample.GroomGuidePointsExpanded = frame.GuidePointsExpanded;
@@ -697,6 +710,26 @@ namespace OloEngine::Benchmark
             sample.GroomDeformUploadMicroseconds = frame.DeformedUploadMicroseconds;
             sample.GroomCasterPoseMicroseconds = frame.CasterPoseMicroseconds;
             sample.GroomDeformedPoseMicroseconds = frame.DeformedPoseMicroseconds;
+            sample.GroomCoatBakeMicroseconds = frame.CoatShadow.BakeMicroseconds;
+            sample.GroomRestUploadMicroseconds = frame.RestPreparation.UploadMicroseconds;
+            sample.GroomRestStreamsBuiltInline = frame.RestPreparation.BuiltInline;
+            sample.GroomRestStreamsPublished = frame.RestPreparation.Published;
+            sample.GroomCoatsOnPreviousTier = frame.RestPreparation.CoatsOnPreviousTier;
+            sample.GroomCoatVolumesPublished = frame.RestPreparation.CoatVolumesPublished;
+            sample.GroomCoatsOnPreviousVolume = frame.RestPreparation.CoatsOnPreviousVolume;
+            sample.GroomCoatRebuilds = frame.CoatShadow.Rebuilds;
+            sample.GroomCoatDeformedRebakes = frame.CoatShadow.DeformedRebakes;
+            sample.GroomCoatDriftForced = frame.CoatShadow.DriftRebakesForcedOverBudget;
+            sample.GroomCoatDriftSettled = frame.CoatShadow.DriftRebakesSettled;
+            sample.GroomCoatMaxPoseStride = frame.CoatShadow.MaxBakeStride;
+            sample.GroomCoatMaxRestStride = frame.CoatShadow.MaxRestBakeStride;
+            sample.GroomCoatSegmentUs = frame.CoatShadow.BakeSegmentMicroseconds;
+            sample.GroomCoatBinUs = frame.CoatShadow.BakeBinMicroseconds;
+            sample.GroomCoatBodyUs = frame.CoatShadow.BakeBodyMicroseconds;
+            sample.GroomCoatUploadUs = frame.CoatShadow.BakeUploadMicroseconds;
+            // Gauges, not work: what is in flight, whichever frame last drew grooms.
+            sample.GroomCoatVolumesInFlight = live.RestPreparation.CoatVolumesInFlight;
+            sample.GroomCoatRestInFlight = live.RestPreparation.InFlight;
         }
         if (auto& rayTracing = Renderer3D::GetRayTracingScene(); rayTracing.IsAvailable())
         {
@@ -1385,7 +1418,26 @@ namespace OloEngine::Benchmark
                                             { "deformBuildUs", frame.GroomDeformBuildMicroseconds },
                                             { "deformUploadUs", frame.GroomDeformUploadMicroseconds },
                                             { "casterPoseUs", frame.GroomCasterPoseMicroseconds },
-                                            { "deformedPoseUs", frame.GroomDeformedPoseMicroseconds } };
+                                            { "deformedPoseUs", frame.GroomDeformedPoseMicroseconds },
+                                            { "coatBakeUs", frame.GroomCoatBakeMicroseconds },
+                                            { "restUploadUs", frame.GroomRestUploadMicroseconds },
+                                            { "restBuiltInline", frame.GroomRestStreamsBuiltInline },
+                                            { "restPublished", frame.GroomRestStreamsPublished },
+                                            { "coatsOnPreviousTier", frame.GroomCoatsOnPreviousTier },
+                                            { "coatVolumesPublished", frame.GroomCoatVolumesPublished },
+                                            { "coatsOnPreviousVolume", frame.GroomCoatsOnPreviousVolume },
+                                            { "coatRebuilds", frame.GroomCoatRebuilds },
+                                            { "coatPoseBakes", frame.GroomCoatDeformedRebakes },
+                                            { "coatDriftForced", frame.GroomCoatDriftForced },
+                                            { "coatDriftSettled", frame.GroomCoatDriftSettled },
+                                            { "coatMaxPoseStride", frame.GroomCoatMaxPoseStride },
+                                            { "coatMaxRestStride", frame.GroomCoatMaxRestStride },
+                                            { "coatSegmentUs", frame.GroomCoatSegmentUs },
+                                            { "coatBinUs", frame.GroomCoatBinUs },
+                                            { "coatBodyUs", frame.GroomCoatBodyUs },
+                                            { "coatUploadUs", frame.GroomCoatUploadUs },
+                                            { "coatVolumesInFlight", frame.GroomCoatVolumesInFlight },
+                                            { "restInFlight", frame.GroomCoatRestInFlight } };
                 streamingFrame["vegetation"] = { { "canonicalCpuBytes", frame.VegetationCanonicalCpuBytes },
                                                  { "pinnedGpuBytes", frame.VegetationPinnedGpuBytes },
                                                  { "optionalGpuBytes", frame.VegetationOptionalGpuBytes },

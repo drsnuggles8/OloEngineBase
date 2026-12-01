@@ -183,6 +183,43 @@ TEST_F(RepresentationStreamingTest, CancelCompletedWorkDropsItsPayloadAndReserva
     EXPECT_EQ(queue.GetStats().StagingBytes, 0u);
 }
 
+// CanAdmitStaging answers what Request would about staging, without reserving
+// any: a caller whose job is costly to build (a copied groom pose, #1895) asks
+// first and builds the job only to be queued. It sees the host's shared budget
+// and, as Request does, reaps an abandoned worker that has returned.
+TEST_F(RepresentationStreamingTest, CanAdmitStagingAnswersWhatRequestWouldWithoutReserving)
+{
+    FRepresentationLoadQueue queue;
+    EXPECT_TRUE(queue.CanAdmitStaging(Descriptor(60)));
+    EXPECT_EQ(RepresentationStreaming::Get().GetStats().StagingCpuBytes, 0u) << "asking reserved staging";
+    auto hook = Tests::MakeLoadHookState();
+    ASSERT_EQ(queue.Request(7, Descriptor(60), [hook]() -> Ref<FRepresentationPayload>
+                            {
+                                hook->Block();
+                                return Ref<TestRepresentationPayload>::Create(7); }),
+              ERepresentationRequestResult::Queued);
+    ASSERT_TRUE(hook->WorkerInside.WaitFor());
+
+    // 60 of the host's 80 held: 40 more does not fit, and Request agrees; 20 does.
+    EXPECT_FALSE(queue.CanAdmitStaging(Descriptor(40)));
+    EXPECT_EQ(queue.Request(8, Descriptor(40), []() -> Ref<FRepresentationPayload>
+                            { return Ref<TestRepresentationPayload>::Create(8); }),
+              ERepresentationRequestResult::StagingBudget);
+    EXPECT_TRUE(queue.CanAdmitStaging(Descriptor(20)));
+    FRepresentationLoadQueue other; // the host's budget is shared
+    EXPECT_FALSE(other.CanAdmitStaging(Descriptor(40)));
+
+    // Abandoned while running: still held until its worker returns, then the
+    // query reaps it as Request would.
+    EXPECT_EQ(queue.Cancel(7), EAssetLoadCancelResult::AbandonedInFlight);
+    EXPECT_FALSE(queue.CanAdmitStaging(Descriptor(40)));
+    hook->Release.Set();
+    ASSERT_TRUE(Until([&queue]
+                      { return queue.CanAdmitStaging(Descriptor(40)); }))
+        << "the returned worker's staging was never reaped";
+    EXPECT_EQ(queue.GetStats().StagingBytes, 0u);
+}
+
 TEST_F(RepresentationStreamingTest, RetrievedReadyPayloadStillConsumesSharedStaging)
 {
     FRepresentationLoadQueue queue;

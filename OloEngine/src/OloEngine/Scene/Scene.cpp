@@ -11967,11 +11967,27 @@ namespace OloEngine
                 // A streaming resolve can put both tiers on the same floor, and
                 // then there is nothing to fade between: the primary alone
                 // draws the coat, every fragment of it.
-                if (crossFadePartner.has_value() && crossFadePartner->LodLevel == request.LodLevel &&
-                    crossFadePartner->Lod.Representation == request.Lod.Representation &&
-                    crossFadePartner->Build == request.Build)
+                // ...and so can a coat the pass kept on the tier it drew while
+                // its next tier is prepared (#1839): the window must not run
+                // out on the kept tier and leave the new one to hard-switch in.
+                if (crossFadePartner.has_value() &&
+                    (request.RestStreamHeld ||
+                     (crossFadePartner->LodLevel == request.LodLevel &&
+                      crossFadePartner->Lod.Representation == request.Lod.Representation &&
+                      crossFadePartner->Build == request.Build)))
                 {
                     crossFadePartner.reset();
+                }
+                // A held coat hands nothing over yet, with or without a window
+                // this frame (#1839): a hand-over refused for want of a slot
+                // must not count as done, or the coat would hard-switch when
+                // its new tier lands even with slots free by then. Its state
+                // stays on the tier it draws, and the hand-over is decided again
+                // each frame until the new tier exists.
+                if (request.RestStreamHeld && !crossFadeOutgoing.has_value() && crossFadeDecidedHere)
+                {
+                    m_GroomCrossFadeRuntime[groomEntity.GetUUID()] = SettledGroomCrossFade(request.Lod);
+                    m_GroomLodFrameDecisions[groomEntity.GetUUID()].CrossFade = GroomCrossFadeDecision{};
                 }
                 if (crossFadeOutgoing.has_value() && !crossFadePartner.has_value())
                 {

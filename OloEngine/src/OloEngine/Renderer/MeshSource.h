@@ -311,9 +311,20 @@ namespace OloEngine
         {
             return m_Skeleton.get();
         }
+        // The vertex array's layout depends on it: a skinned one carries the
+        // bone stream at locations 3/4, a static one the UV2 stub at 3. So a
+        // skeleton attached after the first Build invalidates it, as a material
+        // change does, and the next Build lays the array out for skinning.
+        // Without that, a source built static and rigged afterwards drew on GL
+        // with no bone stream (every vertex collapsed), while Vulkan, which
+        // does not read these attributes, drew it posed.
         void SetSkeleton(Ref<Skeleton> skeleton)
         {
-            m_Skeleton = skeleton;
+            if (m_Skeleton != skeleton)
+            {
+                m_Skeleton = std::move(skeleton);
+                m_Built = false;
+            }
         }
         // The owning reference, for a derived source (an LOD level) that must share
         // the SAME skeleton as the mesh it was simplified from. GetSkeleton() hands

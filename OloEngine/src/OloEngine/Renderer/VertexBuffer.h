@@ -78,6 +78,11 @@ namespace OloEngine
         {
             return m_UploadMicroseconds;
         }
+        /// The bytes appended so far.
+        [[nodiscard]] u32 GetWrittenBytes() const
+        {
+            return m_Written;
+        }
 
       private:
         Ref<VertexBuffer> m_Destination;

@@ -263,6 +263,62 @@ the order they landed:
 - With rules 4 and 11, no hitch is the coat volume's, and after +8 the largest pose bake is
   0.7-4 ms a frame.
 
+## A tier change's rest bake on a worker (#1895)
+
+A coat that changes tier gets a new cache entry (the key carries the strand budget), and a coat
+baked at rest then has no volume of its own: it baked one at once, on the main thread. On the
+acceptance scene, after #1839 moved the tier's strand stream to a worker, that bake was the
+largest cost left in the frame: 83-152 ms (`coatBakeUs`), mostly the walk through the coat
+authoring, the binning and the packing. Marking the body is cached per body and was about 5 ms.
+
+**What runs where.** `PrepareGroomRestCoatVolume` (`Groom/GroomPreparedCoatVolume.h`) reads only
+the immutable asset and copied settings: it walks (`WalkGroomRestCoat`, the function
+`AcquireRestWalk` uses too) unless the pass already keeps that walk, takes the subset rule 4
+allows, scales the radii, bins and packs (`PackGroomCoatVolume`, which the inline bake also calls).
+The pass installs it through `BakeCoatVolume(..., prepared)`: the body, the textures, the upload,
+the occupancy it learns, and the shared bake herd mates then take.
+
+**What the coat draws meanwhile.** `m_CoatDonors` holds each coat's own shared rest bake as last
+drawn (two frames, then let go; at once when the coat stops asking for a shadow, or the volume it gave back would stay resident, which `ACoatVolumeIsCountedOnceAndGivenBackExactly` caught). The new tier's entry attaches it (`AttachSharedCoatVolume`) and
+marks itself `CoatBorrowed`, so it still needs a bake and waits on that volume at its own
+resolution, counted in `DrawnFromDeferredVolume`. A rest bake is never rewritten in place, so
+drawing another tier's is safe on both backends. **A posed coat** (the acceptance horses: `BakeAtRest` off) changes tier the same way: the job takes
+a copy of the pose drawn that frame, its subset stride and the full pose's segment count; the
+worker bins and packs it (`PrepareGroomPoseCoatVolume`); the install captures that pose as the
+baked one, so drift is measured against what was baked, and prices the next drift rebake at the
+worker's time, not the install's. Its previous tier's volume lives in that tier's ring, which is
+rewritten in place: the donor is kept by cache key (nothing holds the texture), and while the new
+tier draws it, `AcquireCoatVolume` marks the lender's slot bound each frame, so the lender's next
+bake writes another slot (rule 5). A slot a borrower still holds is never rewritten in place, however
+long since it was bound (the borrower reads it with the bounds it copied from that bake); a new
+texture goes into it instead. If the lender is evicted meanwhile, the borrower adopts the texture
+and its bytes. The pose is copied for the job only once the queue says its staging would admit it
+(`CanAdmitStaging`): under full staging the coat retries each frame and must not copy every segment
+each time. A borrowed pose bake cannot be paired with the new tier's segments, so its
+drift is unknown: it is drawn for at most `kBorrowedPoseTicks` (8) frames, then stale. The install
+measures the worker's pose against the pose drawn that frame rather than taking it as fresh, and a
+pose preparation is let go on install (it has no herd mates). Drift rebakes stay inline under rules 9-10.
+
+**Bounds.** Two preparations in flight, one installed a frame, keyed by what the bake reads (the
+body excluded), so herd mates changing to one tier wait on one. After its first install it is kept while a coat asks for it: a mate on another body installs the same bin and pack with its own body marked in, and a mate on the same body takes the shared bake that install published. The donor must be the coat's own asset, so a reload under the same handle lends nothing. A preparation no coat asked for
+this frame or the last is cancelled. A failed one is said once and baked inline from then on. A
+staging refusal bakes inline only when the request is larger than the whole staging budget
+(`CoatPreparationNeverFits`); a budget that is only full for now leaves the coat on its borrowed
+volume, asking again. A volume adopted from an evicted lender counts as the entry's own resident
+volume at the cap. Only a volume the coat may sample (ready, not stale) is recorded as a donor. A
+pose preparation records its binding object and is dropped when the binding under that handle is
+replaced; a rest preparation records none, since herd mates on other bodies share it.
+
+**Pinned by** `GroomPreparationDecisionTest` (the decision, on the CPU, and the worker's bake
+byte-equal to the inline recipe with and without a kept walk) and
+`GroomRestPreparationEvidenceTest.ACoatChangingTierDrawsItsPreviousVolumeUntilTheWorkerHasBakedItsOwn`
+(GL and Vulkan, three paths, rest and pose). Its coat wears a fibre material: coat shadowing
+attenuates lighting, and on the neutral ramp the shadow left the frame bit-identical, so no pixel
+could show which volume shaded it. Lit, each waiting frame is held, from two angles, against the
+same tier unshadowed: it must be at least half the shadow's footprint away from it. How near it
+comes to the settled frame depends on the tier gap: a pose cell crossing 3000 -> 429 strands borrows
+a volume seven times as dense and lands about as far from both.
+
 ## Not done, and why
 
 - **Multithreaded binning.** After the subset it is 4.8 ms for three coats. Order-independent

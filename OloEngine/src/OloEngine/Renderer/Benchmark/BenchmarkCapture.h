@@ -283,6 +283,34 @@ namespace OloEngine::Benchmark
         u64 GroomDeformUploadMicroseconds = 0;
         u64 GroomCasterPoseMicroseconds = 0;
         u64 GroomDeformedPoseMicroseconds = 0;
+        // The coat self-shadow volumes' bake time, and a bound coat's rest
+        // streams (#1839): prepared on a worker, then uploaded a share a frame
+        // and built in the frame the new tier is first drawn; or walked inline
+        // (a first build). What is left of a tier change on the main thread.
+        u64 GroomCoatBakeMicroseconds = 0;
+        u64 GroomRestUploadMicroseconds = 0;
+        u32 GroomRestStreamsBuiltInline = 0;
+        u32 GroomRestStreamsPublished = 0;
+        u32 GroomCoatsOnPreviousTier = 0;
+        // A coat's rest volume baked on a worker at a tier change (#1895):
+        // installed this frame, and coats drawing the previous tier's meanwhile.
+        u32 GroomCoatVolumesPublished = 0;
+        u32 GroomCoatsOnPreviousVolume = 0;
+        // What a frame's coat bakes were (#1895 timing): rebuilds, pose bakes,
+        // drift rebakes forced or settled, the largest subset strides, the
+        // stages' time, and the worker preparations in flight.
+        u32 GroomCoatRebuilds = 0;
+        u32 GroomCoatDeformedRebakes = 0;
+        u32 GroomCoatDriftForced = 0;
+        u32 GroomCoatDriftSettled = 0;
+        u32 GroomCoatMaxPoseStride = 0;
+        u32 GroomCoatMaxRestStride = 0;
+        u64 GroomCoatSegmentUs = 0;
+        u64 GroomCoatBinUs = 0;
+        u64 GroomCoatBodyUs = 0;
+        u64 GroomCoatUploadUs = 0;
+        u32 GroomCoatVolumesInFlight = 0;
+        u32 GroomCoatRestInFlight = 0;
         u64 VegetationCanonicalCpuBytes = 0;
         u64 VegetationPinnedGpuBytes = 0;
         u64 VegetationOptionalGpuBytes = 0;
@@ -353,6 +381,25 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomDeformUploadMicroseconds)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomCasterPoseMicroseconds)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::GroomDeformedPoseMicroseconds)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatBakeMicroseconds)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomRestUploadMicroseconds)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomRestStreamsBuiltInline)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomRestStreamsPublished)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatsOnPreviousTier)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatVolumesPublished)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatsOnPreviousVolume)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatRebuilds)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatDeformedRebakes)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatDriftForced)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatDriftSettled)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatMaxPoseStride)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatMaxRestStride)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatSegmentUs)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatBinUs)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatBodyUs)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatUploadUs)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatVolumesInFlight)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::GroomCoatRestInFlight)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationCanonicalCpuBytes)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationPinnedGpuBytes)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::VegetationOptionalGpuBytes)> &&
@@ -394,7 +441,11 @@ namespace OloEngine::Benchmark
 
     [[nodiscard]] MeasuredFrame SnapshotMeasuredFrame(std::string_view cameraId, u32 index, f64 renderCallMs);
     [[nodiscard]] MeasuredFrame SnapshotEditorMeasuredFrame(std::string_view cameraId, u32 index);
-    void SnapshotSceneStreaming(const Scene& scene, MeasuredFrame& sample);
+    /// The groom pass's frame tick, read before a measured render and handed to
+    /// SnapshotSceneStreaming after it: a render that drew no grooms leaves the
+    /// pass's stats describing an earlier frame, which that row must not carry.
+    [[nodiscard]] u64 GroomFrameTick();
+    void SnapshotSceneStreaming(const Scene& scene, MeasuredFrame& sample, u64 groomFrameTickBefore);
 
     struct AppliedConfiguration
     {

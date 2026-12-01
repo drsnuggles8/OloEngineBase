@@ -439,6 +439,11 @@ namespace OloEngine
         GroomCrossFadeRole CrossFadeRole = GroomCrossFadeRole::None;
         /// The incoming tier's share, t in (0, 1); 1 when not fading.
         f32 CrossFadeThreshold = 1.0f;
+        /// Set by GroomRenderPass::ResolveStreamingRequest when it kept the coat
+        /// on the tier it drew while its next tier's rest stream is prepared on
+        /// a worker (#1839). A cross-fade must not run its window on the kept
+        /// tier, so Scene closes it and starts it again when the coat changes.
+        bool RestStreamHeld = false;
 
         /// The PRIMARY's roots, for an Outgoing copy (#1612): a view of the
         /// heap block behind the primary's RootTransforms, which lives in the
@@ -583,6 +588,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::LodLevel)> &&
                                       TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::CrossFadeRole)> &&
                                       TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::CrossFadeThreshold)> &&
+                                      TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::RestStreamHeld)> &&
                                       TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::CrossFadeRootTransforms)> &&
                                       TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::StreamingKey)> &&
                                       TIsTriviallyRelocatable_V<decltype(GroomStrandRequest::StreamingEntityKey)> &&
@@ -646,6 +652,7 @@ namespace OloEngine
         partner.CrossFadeRootTransforms = primary.DrawnRoots();
         partner.CrossFadeRole = own.CrossFadeRole;
         partner.CrossFadeThreshold = own.CrossFadeThreshold;
+        partner.RestStreamHeld = own.RestStreamHeld;
         partner.Lod.Representation = own.Lod.Representation;
         partner.Lod.VisibilityStep = own.Lod.VisibilityStep;
         partner.Lod.VisibilityFraction = own.Lod.VisibilityFraction;

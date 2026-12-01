@@ -51,6 +51,7 @@
 #include <string>
 #include <stdexcept>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace OloEngine::MCP
@@ -507,14 +508,19 @@ namespace OloEngine::MCP
                 const Json traceStarted = host.MarshalRead([&host, measurement, measuredCamera, owns = traceGuard.Owns]() -> Json
                                                            {
                     *owns = RendererProfiler::GetInstance().BeginCompletedFrameTrace(
-                        [&host, measurement, measuredCamera, index = 0u, first = true](u64 frameId) mutable
+                        [&host, measurement, measuredCamera, index = 0u, first = true,
+                         groomTick = u64{ 0 }](u64 frameId) mutable
                         {
-                            // The first callback finalizes the pre-trace frame.
+                            // The first callback finalizes the pre-trace frame,
+                            // and the groom tick it ends on is the first
+                            // measured frame's "before".
                             if (first)
                             {
                                 first = false;
+                                groomTick = Benchmark::GroomFrameTick();
                                 return;
                             }
+                            const u64 groomTickBefore = std::exchange(groomTick, Benchmark::GroomFrameTick());
                             if (measurement->Frames.Num() >= 100000)
                             {
                                 measurement->TraceOverflow = true;
@@ -525,7 +531,7 @@ namespace OloEngine::MCP
                             if (host.Context().GetActiveScene)
                             {
                                 if (Ref<Scene> scene = host.Context().GetActiveScene())
-                                    Benchmark::SnapshotSceneStreaming(*scene, sample);
+                                    Benchmark::SnapshotSceneStreaming(*scene, sample, groomTickBefore);
                             }
                             measurement->Frames.Add(std::move(sample));
                         });

@@ -154,6 +154,8 @@ add_executable(OloEngine-Tests
 		# and the card cook's determinism and density conservation.
 		Groom/GroomLodContractTest.cpp
 		Groom/GroomStreamingTest.cpp
+		# What a coat changing tier hands a worker, and the worker's coat bake (#1839, #1895).
+		Groom/GroomPreparationDecisionTest.cpp
 		Rendering/FoliageStreamingPayloadTest.cpp
 		Groom/GroomRayTracingProxyTest.cpp
 		# ...and the cooked format's half: the level survives the cook byte for

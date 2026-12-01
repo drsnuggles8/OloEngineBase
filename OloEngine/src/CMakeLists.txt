@@ -237,6 +237,14 @@
 		# A bound coat's shadow caster runs re-posed every frame (#1533).
 		"OloEngine/Groom/GroomCasterPose.h"
 		"OloEngine/Groom/GroomCasterPose.cpp"
+		# Its order and pose, built on the CPU apart from its buffers so a worker
+		# can prepare them beside a rest stream (#1839).
+		"OloEngine/Groom/GroomPreparedCaster.h"
+		# A coat's rest volume walked, binned and packed on a worker (#1895).
+		"OloEngine/Groom/GroomPreparedCoatVolume.cpp"
+		"OloEngine/Groom/GroomPreparedCoatVolume.h"
+		# What a coat changing tier hands a worker, decided on the CPU (#1839, #1895).
+		"OloEngine/Groom/GroomPreparationDecision.h"
 		# The per-frame evaluations' retained scratch, owned by their callers and
 		# counted once in one ledger (#1533 review).
 		"OloEngine/Groom/GroomEvaluationScratch.h"
