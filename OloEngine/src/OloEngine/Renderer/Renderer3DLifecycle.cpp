@@ -1218,6 +1218,11 @@ namespace OloEngine
 
             SetupRenderGraph(width, height);
             s_Data.ForwardPlus->Initialize(width, height);
+            // The same first-size publish as below: returning before it left
+            // a 0x0 start with no pass declarations until its first frame, so
+            // nothing the scene draws could be requested ahead of it (#1906).
+            if (s_Data.Pipeline && !s_Data.Pipeline->HasPublishedDeclarations())
+                PredeclarePipelines();
             return; // Initialize already configured for width x height
         }
 
