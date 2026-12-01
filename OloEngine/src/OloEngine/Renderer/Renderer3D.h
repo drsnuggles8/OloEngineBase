@@ -275,6 +275,9 @@ namespace OloEngine
             bool ReceiverIntersectsProjection = false;
             bool FragmentResultKnown = false;
             bool FragmentsSurvived = false;
+            // Kept from before the diagnostic stopped for idleness: describes
+            // an earlier frame, not the current one.
+            bool Retained = false;
         };
 
       public:
@@ -1993,12 +1996,11 @@ namespace OloEngine
             RHI::ResourceHandle DepthNormalSkinned{};
             RHI::ResourceHandle DepthNormalMaskStatic{};
             RHI::ResourceHandle DepthNormalMaskSkinned{};
-            // The forward foliage programs and their depth + view-normal
-            // prepass twins (issue #1474), swapped by DrawFoliageLayer while the
-            // forward prepass writes normals.
+            // The forward foliage programs and the impostor's depth +
+            // view-normal prepass twin (issue #1474). The instanced program is
+            // its own prepass (#1840; CommandDispatch::DrawFoliageLayer).
             RHI::ResourceHandle FoliageInstance{};
             RHI::ResourceHandle FoliageImpostor{};
-            RHI::ResourceHandle FoliageInstanceDepthNormal{};
             RHI::ResourceHandle FoliageImpostorDepthNormal{};
         };
         static DepthPrepassShaderIDs GetDepthPrepassShaderIDs()
@@ -2032,8 +2034,6 @@ namespace OloEngine
                 ids.FoliageInstance = s_Data.FoliageShader->GetRHIHandle();
             if (s_Data.FoliageImpostorShader)
                 ids.FoliageImpostor = s_Data.FoliageImpostorShader->GetRHIHandle();
-            if (s_Data.FoliageDepthNormalShader)
-                ids.FoliageInstanceDepthNormal = s_Data.FoliageDepthNormalShader->GetRHIHandle();
             if (s_Data.FoliageImpostorDepthNormalShader)
                 ids.FoliageImpostorDepthNormal = s_Data.FoliageImpostorDepthNormalShader->GetRHIHandle();
             return ids;
@@ -2094,6 +2094,14 @@ namespace OloEngine
         {
             return s_Data.WhiteTexture;
         }
+        static Ref<Texture2D> GetFlatNormalTexture()
+        {
+            return s_Data.FlatNormalTexture;
+        }
+        // The deferred G-Buffer decal program for a mode: the one DrawDecal
+        // submits and DeferredOpaqueDecalPass declares (#1669). A mode whose
+        // own variant did not load falls back to the albedo one.
+        [[nodiscard]] static Ref<Shader> GetDecalGBufferShader(DrawDecalCommand::DecalMode mode);
         static Ref<UniformBuffer> GetDecalUBO()
         {
             return CommandDispatch::ResolveRecordingUpload(ShaderBindingLayout::UBO_DECAL, s_Data.DecalUBO);
@@ -2565,6 +2573,13 @@ namespace OloEngine
         // fragment survival use separate double-buffered ANY_SAMPLES_PASSED
         // queries around a texture-independent diagnostic draw and the real draw.
         [[nodiscard]] static DecalVisibilityObservation ObserveDecalVisibility(i32 entityID);
+        // Disarms it: no entity is observed and no earlier sample is kept.
+        // It also stops observing by itself after kDecalVisibilityIdleFrames
+        // frames with no ObserveDecalVisibility call, since every observed
+        // frame adds a diagnostic draw and a blocking query read; the last
+        // sample is kept for the caller's next call, which re-arms it.
+        static void StopObservingDecalVisibility();
+        static constexpr u32 kDecalVisibilityIdleFrames = 600;
 
         // Command-dispatch hooks for the targeted diagnostic above. They are
         // no-ops unless an MCP caller has armed this exact entity.
@@ -3505,6 +3520,9 @@ namespace OloEngine
             std::array<DecalVisibilityFrame, 2> DecalVisibilityFrames{};
             DecalVisibilityObservation LastDecalVisibilityObservation{};
             i32 LastDecalVisibilityEntity = -1;
+            // Frames since the last ObserveDecalVisibility call; the
+            // diagnostic disarms itself at kDecalVisibilityIdleFrames.
+            u32 DecalVisibilityIdleFrames = 0;
         };
 
         // One step of the world (ADR 0026). Opened by BeginFrame, or by a
@@ -3733,10 +3751,9 @@ namespace OloEngine
             // GBufferAlbedo / GBufferNormal, so SSAO / SSGI / SSR see no
             // canopy occluder at all.
             Ref<Shader> FoliageImpostorGBufferShader;
-            // The forward depth-normal prepass twins of the instance and
-            // impostor programs (issue #1474): Foliage_Instance_DepthNormal.glsl,
-            // Foliage_Impostor_DepthNormal.glsl.
-            Ref<Shader> FoliageDepthNormalShader;
+            // The forward depth-normal prepass twin of the impostor program
+            // (issue #1474): Foliage_Impostor_DepthNormal.glsl. The instanced
+            // program is its own prepass (#1840).
             Ref<Shader> FoliageImpostorDepthNormalShader;
 
             // Water
@@ -3752,7 +3769,8 @@ namespace OloEngine
             Ref<Shader> DecalGBufferRMAShader;
             Ref<Shader> DecalGBufferEmissiveShader;
             Ref<Mesh> DecalCubeMesh;
-            Ref<Texture2D> WhiteTexture; // 1x1 fallback for untextured decals
+            Ref<Texture2D> WhiteTexture;      // 1x1 fallback for untextured decals (albedo, RMA)
+            Ref<Texture2D> FlatNormalTexture; // 1x1 tangent-space (0,0,1) for a Normal decal with no map
 
             // The scene's render settings (snow, skin, fog, wind, weather) are
             // its publication and live in RendererSceneState (#1689). The

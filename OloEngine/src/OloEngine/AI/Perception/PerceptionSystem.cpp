@@ -128,10 +128,10 @@ namespace OloEngine
             const auto pose = scene->ComputeWorldTRS(perceiverId);
 
             // Eye position and look direction in world space. Forward is the
-            // entity's local -Z (engine convention; see EditorCamera / fly-cam).
-            const glm::quat orientation = pose.Rotation;
-            const glm::vec3 eye = pose.Position + (orientation * pc.EyeOffset);
-            const glm::vec3 forward = glm::normalize(orientation * glm::vec3(0.0f, 0.0f, -1.0f));
+            // entity's local -Z (engine convention; see EditorCamera / fly-cam),
+            // as drawn: a mirrored perceiver looks where its mesh faces (#1831).
+            const glm::vec3 eye = pose.Position + pose.Direction(pc.EyeOffset);
+            const glm::vec3 forward = glm::normalize(pose.Direction(glm::vec3(0.0f, 0.0f, -1.0f)));
 
             const UUID perceiverUUID = perceiver.GetUUID();
 

@@ -37,6 +37,16 @@ namespace OloEngine::MCP::RenderExplain
         return renderingPath == "Deferred" && !transparent;
     }
 
+    // Whether a deferred decal of this mode ("albedo", "normal", "rma",
+    // "emissive") needs its own map to change anything on screen. Without one,
+    // albedo, RMA and emissive decals sample the renderer's white texture, so
+    // their colour is the value they write. A normal decal samples a flat
+    // normal: it draws, and leaves the surface as it was.
+    [[nodiscard]] inline bool DecalModeNeedsItsMap(std::string_view mode)
+    {
+        return mode == "normal";
+    }
+
     // The render-relevant facts about one entity, gathered from the live scene and
     // renderer on the main thread. Everything camera/bounds-derived is computed by
     // the handler so this header stays free of glm and the renderer.
@@ -72,6 +82,9 @@ namespace OloEngine::MCP::RenderExplain
         bool DrawIssued = false;
         bool FragmentResultKnown = false;
         bool FragmentsSurvived = false;
+        // The renderer only had a sample from before its decal query stopped
+        // for idleness: the handler leaves the facts above unknown.
+        bool DecalSampleRetained = false;
 
         // Geometry asset presence for the primary renderable. GeometryRequired is
         // false for renderables that need no asset (sprite/circle/text always draw
@@ -113,6 +126,14 @@ namespace OloEngine::MCP::RenderExplain
         bool InFrustum = true;
     };
 
+    // The texture facts of a deferred decal of this mode: only a mode that
+    // needs its map requires one, and a map counts only once it is loaded.
+    inline void SetDecalTextureFacts(EntityRenderFacts& facts, std::string_view mode, bool mapLoaded)
+    {
+        facts.DecalTextureRequired = DecalModeNeedsItsMap(mode);
+        facts.DecalTexturePresent = !facts.DecalTextureRequired || mapLoaded;
+    }
+
     // Everything ExplainWhyNotVisible needs. The handler fills these from the live
     // scene/renderer; this function never touches the engine.
     struct WhyNotVisibleInput
@@ -136,8 +157,8 @@ namespace OloEngine::MCP::RenderExplain
         //   no_scene, entity_missing, not_renderable, geometry_missing,
         //   decal_no_receiver, decal_texture_missing, component_hidden,
         //   degenerate_scale, shader_compile_error, not_submitted,
-        //   draw_not_issued, zero_fragments, behind_camera, outside_frustum,
-        //   should_be_visible.
+        //   draw_not_issued, zero_fragments, decal_sample_stale, behind_camera,
+        //   outside_frustum, should_be_visible.
         std::string ReasonCode;
         // One-line human explanation of the primary reason.
         std::string Summary;
@@ -208,16 +229,17 @@ namespace OloEngine::MCP::RenderExplain
 
             if (e.DecalTextureRequired && !e.DecalTexturePresent)
             {
-                checks.push_back(std::string("[fail] the decal's required texture slot is unavailable") +
+                checks.push_back(std::string("[fail] the decal's mode needs a map and has no loaded one") +
                                  (e.DecalTextureSlot.empty() ? std::string() : std::string(" (") + e.DecalTextureSlot + ")"));
                 verdict.ReasonCode = "decal_texture_missing";
-                verdict.Summary = "The decal's active mode requires a resolved texture" +
+                verdict.Summary = "The decal's active mode needs a map" +
                                   (e.DecalTextureSlot.empty() ? std::string() : std::string(" in ") + e.DecalTextureSlot) +
-                                  ", but that slot is unavailable; its samples cannot produce a visible decal.";
+                                  ", and none is loaded (none is assigned, or the assigned one failed to load). The decal "
+                                  "still draws, with a neutral texture in that slot, so it changes nothing on screen.";
                 return verdict;
             }
             if (e.DecalTextureRequired)
-                checks.push_back(std::string("[ok] the decal's required texture is available") +
+                checks.push_back(std::string("[ok] the decal's map is loaded") +
                                  (e.DecalTextureSlot.empty() ? std::string() : std::string(" (") + e.DecalTextureSlot + ")"));
         }
 
@@ -306,6 +328,9 @@ namespace OloEngine::MCP::RenderExplain
 
         if (e.IsDecal)
         {
+            if (e.DecalSampleRetained)
+                checks.push_back("[warn] the decal's draw results are from an earlier frame (its query had stopped while "
+                                 "idle) and are not used; this call re-armed it, so ask again for current ones");
             if (e.SubmissionKnown && !e.Submitted)
             {
                 checks.push_back("[fail] the scene did not submit this decal to the renderer");
@@ -356,6 +381,19 @@ namespace OloEngine::MCP::RenderExplain
                 checks.push_back("[ok] at least one decal fragment survived");
             else
                 checks.push_back("[warn] surviving decal fragments were not observed");
+        }
+
+        // A decal whose only draw evidence is a sample from before its query
+        // stopped for idleness has no current answer: no verdict about this
+        // frame is drawn from it. This call re-armed the query.
+        if (e.IsDecal && e.DecalSampleRetained)
+        {
+            verdict.ReasonCode = "decal_sample_stale";
+            verdict.Visible = false;
+            verdict.Summary = "Every other check passes, but the decal's draw results are from an earlier frame (its query "
+                              "had stopped while idle). This call re-armed it: ask again after a frame for a verdict about "
+                              "the current one.";
+            return verdict;
         }
 
         // Everything observable checks out.

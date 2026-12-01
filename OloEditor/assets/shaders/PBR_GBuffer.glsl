@@ -398,15 +398,8 @@ layout(location = 3) out vec4 o_GBufferVelocity;  // RG16F       screen-space ve
 layout(location = 4) out int  o_GBufferEntityID;  // RED_INTEGER picking entity ID (blitted to SceneColor RT1 by DeferredLightingPass)
 layout(location = 5) out vec4 o_GBufferBakedGI;  // RGBA16F     baked lightmap irradiance E + coverage (issue #865)
 
-// Octahedral encode: unit normal -> [-1,1]^2.
-vec2 octEncodeGB(vec3 n)
-{
-    n /= (abs(n.x) + abs(n.y) + abs(n.z));
-    if (n.z < 0.0)
-        n.xy = (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0,
-                                        n.y >= 0.0 ? 1.0 : -1.0);
-    return n.xy;
-}
+// The G-Buffer normal encoder, shared by every writer (issue #1874).
+#include "include/GBufferNormalEncode.glsl"
 
 void main()
 {

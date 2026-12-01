@@ -23,6 +23,11 @@ namespace OloEngine
         m_Foliage->SetupForwardPrepass(builder, blackboard);
     }
 
+    void FoliagePrepassPass::AppendDeclarationInputs(RGDeclarationKey& key) const
+    {
+        key.Add(m_Foliage && m_Foliage->HasSubmittedCommands());
+    }
+
     void FoliagePrepassPass::Execute(RGCommandContext& context)
     {
         OLO_PROFILE_FUNCTION();

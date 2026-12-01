@@ -26,8 +26,10 @@ both backends. The bounds are `render / physical` per axis (`DRSUBOData`,
    reads as scale 1.0.
 3. **Constants the CPU builds from the screen size use the rendered extent.**
    GTAO and sphere-proxy AO divide `NDCToViewMul` by the bounds; the occlusion
-   cull's `HZBUVFactor` is multiplied by them, and a scale change drops the
-   retained pyramid; the Forward+ grid and the reflection-probe clusters tile
+   cull's `HZBUVFactor` is the corner the pyramid was built from
+   (`HZBGenerator::GetGeneratedUVFactor`), never this frame's bounds, so a
+   retained pyramid survives a scale change by any path, an upscale preset's
+   hold included; the Forward+ grid and the reflection-probe clusters tile
    the rendered extent (`SceneRenderPass` sizes both from the shaded target's
    active viewport every frame). A fragment's `gl_FragCoord` is in the
    corner, so a tile scale built from the storage size sends it to the wrong
@@ -58,15 +60,25 @@ both backends. The bounds are `render / physical` per axis (`DRSUBOData`,
    clamp that accepts `uv == bounds` reads the first unrendered texel through
    a texel fetch; history tests use `<`, and sampling clamps stop half a
    texel inside.
-8. **Not covered: virtual geometry**, which sizes its raster, cull and HZB from
-   the G-Buffer storage ([#1822](https://github.com/drsnuggles8/OloEngineBase/issues/1822)). It changes nothing at
-   scale 1.0.
+8. **Virtual geometry sizes every pixel count from the G-Buffer's active
+   viewport** ([#1822](https://github.com/drsnuggles8/OloEngineBase/issues/1822)): the hardware-raster viewport, the
+   cluster cull's `ViewportHeight` (projected-error LOD and the HW/SW split,
+   both phases) and the software raster's visibility buffer, which is
+   allocated at the rendered extent so its row stride, NDC-to-pixel mapping
+   and the resolve's `gl_FragCoord` lookup agree. The debug targets stay
+   storage-sized (the overlay reads them by `gl_FragCoord`). The occlusion
+   pyramid stays storage-sized too, and every build of it
+   (`Renderer3D::BuildCurrentOcclusionHZB`, `GenerateOcclusionHZB`) clamps its
+   mip-0 copy to the rendered corner with `HZBGenerator::SetSourceExtent`.
 
 ## How to check
 
-- `DynamicRenderScaleEvidenceTest`: two cubes and a point light's pool at
-  scales 1.0, 0.75 and 0.5 on Forward, Forward+, Deferred and Deferred MSAA 4,
-  in both test processes. Each subject must sit at native times the scale.
+- `DynamicRenderScaleEvidenceTest`: two cubes, a virtual-geometry sphere
+  (Deferred only) and a point light's pool at scales 1.0, 0.75 and 0.5 on
+  Forward, Forward+, Deferred and Deferred MSAA 4, in both test processes.
+  Each subject must sit at native times the scale.
+  `VirtualGeometryCutsItsClustersForTheRenderedPixels` pins the cluster cut:
+  at scale 0.5 a 1 px threshold selects exactly the native 2 px cut.
   The `DeferredReSTIRDIGI` and `DeferredReSTIRDIPT` cells run the hybrid tiers
   (Vulkan with hardware ray queries only, and outside the CI Vulkan filter).
   ReSTIR DI owns the pool's lamp there, and each tier must report itself active.

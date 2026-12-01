@@ -100,8 +100,9 @@ namespace OloEngine::Tests
         // route (rule 5): `invariant gl_Position` holds only within one
         // compiler, and with the foliage twins on different routes the forward
         // colour pass lost leaf fragments to the prepass's depth.
-        const std::array<std::pair<const char*, const char*>, 3> twins{ {
-            { "assets/shaders/Foliage_Instance.glsl", "assets/shaders/Foliage_Instance_DepthNormal.glsl" },
+        // The instanced foliage program has no twin: it is its own prepass
+        // (rule 6, #1840).
+        const std::array<std::pair<const char*, const char*>, 2> twins{ {
             { "assets/shaders/Foliage_Impostor.glsl", "assets/shaders/Foliage_Impostor_DepthNormal.glsl" },
             { "assets/shaders/Terrain_PBR.glsl", "assets/shaders/Terrain_Depth.glsl" },
         } };

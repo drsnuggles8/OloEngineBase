@@ -282,6 +282,7 @@ add_executable(OloEngine-Tests
 		Rendering/VirtualGeometryPageStoreTest.cpp
 		Rendering/VirtualLightmapUVPackingTest.cpp
 		Rendering/VirtualMeshBuilderTest.cpp
+		Rendering/VirtualGeometryRenderScaleCutTest.cpp
 		Rendering/VirtualMeshCookIdentityTest.cpp
 		Rendering/VirtualMeshProxyTest.cpp
 		Rendering/VirtualClusterCullParityTest.cpp
@@ -668,6 +669,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/Renderer2DCameraRelativeVisualEvidenceTest.cpp
 		Rendering/PropertyTests/PlanarReflectionVisualEvidenceTest.cpp
 		Rendering/PropertyTests/HZBGeneratorResizeTest.cpp
+		Rendering/HZBSourceExtentTest.cpp
 		Rendering/PropertyTests/GPUOcclusionCullGPUTest.cpp
 		Rendering/PropertyTests/ShaderDebugDrawGpuPushTest.cpp
 		Rendering/PropertyTests/ShaderDebugDrawVisualTest.cpp
@@ -1090,6 +1092,7 @@ add_executable(OloEngine-Tests
 		Rendering/PropertyTests/VideoOverlayVisualEvidenceTest.cpp
 		Rendering/PropertyTests/AutoExposureEvidenceTest.cpp
 		Rendering/PropertyTests/GLAttachmentBlendOpinionTest.cpp
+		Rendering/PropertyTests/GLCubeMapSeamlessTest.cpp
 		Rendering/PropertyTests/DecalOITLifecycleEvidenceTest.cpp
 		Rendering/PropertyTests/GPUReadbackStatsEvidenceTest.cpp
 		Rendering/PropertyTests/TestFailureCapture.cpp

@@ -3214,13 +3214,16 @@ namespace OloEngine
 
     WorldPose Scene::ComputeWorldTRS(entt::entity entity) const
     {
-        // A root's parent frame is the world, so its authored values are its
-        // world pose, bit for bit.
+        // A root's parent frame is the world, so an unmirrored root's authored
+        // values are its world pose, bit for bit. A mirrored root takes the
+        // same split as a parented entity (issue #1831): a composed matrix
+        // cannot say which axis was authored negative, so the split's one
+        // convention (the sign on Z) is the only one both can share.
         const auto& local = m_Registry.get<TransformComponent>(entity);
-        const entt::entity parent = ResolveTransformParent(entity);
-        if (parent == entt::null)
+        if (KeepsAuthoredWorldPose(entity))
             return WorldPose(local.Translation, local.GetRotation(), local.Scale);
 
+        const entt::entity parent = ResolveTransformParent(entity);
         const glm::mat4 world = ComputeWorldTransform(entity);
         glm::vec3 position;
         glm::quat rotation;
@@ -3231,18 +3234,35 @@ namespace OloEngine
         // Fewer than two axes survive (or the frame is not finite), so the
         // composed basis holds no rotation. The authored local rotation is in
         // the parent's frame, so compose the chain's rotations alone: the
-        // parent's world rotation, its bone's, then this entity's.
-        glm::quat chain = ComputeWorldTRS(parent).Rotation;
-        glm::vec3 unusedPosition;
-        glm::vec3 unusedScale;
-        if (glm::quat bone; SplitWorldMatrix(GetAttachmentBasis(entity, parent), unusedPosition, bone, unusedScale))
-            chain = chain * bone;
+        // parent's world rotation, its bone's, then this entity's. A root's
+        // chain is the identity.
+        glm::quat chain(1.0f, 0.0f, 0.0f, 0.0f);
+        if (parent != entt::null)
+        {
+            chain = ComputeWorldTRS(parent).Rotation;
+            glm::vec3 unusedPosition;
+            glm::vec3 unusedScale;
+            if (glm::quat bone; SplitWorldMatrix(GetAttachmentBasis(entity, parent), unusedPosition, bone, unusedScale))
+                chain = chain * bone;
+        }
         // Position and scale are the composed translation and column lengths.
         // A non-finite parent leaves them non-finite: placement consumers
         // check Math::IsFinite and refuse, rather than read a local value.
         return WorldPose(glm::vec3(world[3]),
                          glm::normalize(chain * local.GetRotation()),
                          { glm::length(glm::vec3(world[0])), glm::length(glm::vec3(world[1])), glm::length(glm::vec3(world[2])) });
+    }
+
+    WorldPose Scene::GetWorldTRS(entt::entity entity) const
+    {
+        if (KeepsAuthoredWorldPose(entity))
+            return ComputeWorldTRS(entity);
+        glm::vec3 position;
+        glm::quat rotation;
+        glm::vec3 scale;
+        if (SplitWorldMatrix(GetWorldTransform(entity), position, rotation, scale, /*allowCollapsedAxis=*/true))
+            return WorldPose(position, rotation, scale);
+        return ComputeWorldTRS(entity);
     }
 
     bool Scene::TrySetWorldPosition(entt::entity entity, const glm::vec3& position)
@@ -3267,7 +3287,7 @@ namespace OloEngine
     bool Scene::TrySetWorldRotation(entt::entity entity, const glm::quat& rotation)
     {
         auto& local = m_Registry.get<TransformComponent>(entity);
-        if (ResolveTransformParent(entity) == entt::null)
+        if (KeepsAuthoredWorldPose(entity))
         {
             local.SetRotation(rotation);
             return true;
@@ -3343,7 +3363,7 @@ namespace OloEngine
         const glm::vec3& position = worldPose.Position;
         const glm::quat& rotation = worldPose.Rotation;
         auto& local = m_Registry.get<TransformComponent>(entity);
-        if (ResolveTransformParent(entity) == entt::null)
+        if (KeepsAuthoredWorldPose(entity))
         {
             ReportPhysicsWriteback(entity, false);
             local.Translation = position;
@@ -3609,6 +3629,27 @@ namespace OloEngine
         return *parentEntity;
     }
 
+    bool Scene::KeepsAuthoredWorldPose(entt::entity entity) const
+    {
+        if (ResolveTransformParent(entity) != entt::null)
+            return false;
+        // A zero axis is a collapse, not a mirror; a NaN keeps the authored
+        // values, which placement consumers then refuse as non-finite.
+        const auto& local = m_Registry.get<TransformComponent>(entity);
+        const glm::vec3& scale = local.Scale;
+        if (!(scale.x < 0.0f || scale.y < 0.0f || scale.z < 0.0f))
+            return true;
+        // A mirrored root whose own matrix the split cannot decompose (fewer
+        // than two axes survive, e.g. Scale (-1, 0, 0)) is read back with its
+        // authored rotation (ComputeWorldTRS's fallback), so it is written with
+        // it too; converting through the split would store a rotation the
+        // reader never reports.
+        glm::vec3 unusedPosition;
+        glm::quat unusedRotation;
+        glm::vec3 unusedScale;
+        return !SplitWorldMatrix(local.GetTransform(), unusedPosition, unusedRotation, unusedScale, /*allowCollapsedAxis=*/true);
+    }
+
     glm::mat4 Scene::GetAttachmentBasis(entt::entity entity, entt::entity parent) const
     {
         if (const auto attachment = ResolveBoneAttachment(entity);
@@ -3625,10 +3666,14 @@ namespace OloEngine
     {
         const auto& local = m_Registry.get<TransformComponent>(entity);
         const glm::mat4 authored = parentWorld * Entity(entity, *this).GetLocalTransform();
+        // A mirrored root's Jolt body holds the split's rotation, so it converts
+        // back like a parented one does, against the identity (issue #1831).
+        // A Box2D body angle is no WorldPose: a root keeps its authored angle.
+        const bool split = !KeepsAuthoredWorldPose(entity);
         const bool parented = ResolveTransformParent(entity) != entt::null;
         const auto bodyMatrix = [&](const glm::vec3& position, const glm::quat& rotation)
         {
-            if (!parented)
+            if (!split)
                 return PhysicsPoseMatrix({ position, rotation, local.Scale });
             bool converted = false;
             if (auto pose = ToLocalPhysicsPose(parentWorld, position, rotation, local, &converted))
@@ -4733,6 +4778,8 @@ namespace OloEngine
                 b2Vec2 position = b2Body_GetPosition(rb2d.RuntimeBody);
                 b2Rot rotation = b2Body_GetRotation(rb2d.RuntimeBody);
 
+                // A root keeps its authored angle convention (see
+                // GetPhysics2DPlacement), so only a parented body converts.
                 if (ResolveTransformParent(e) != entt::null)
                 {
                     const glm::mat4 parentWorld = ComputeParentWorldTransform(e, m_JoltScene.get());
@@ -7066,7 +7113,7 @@ namespace OloEngine
                     parentVelocity = (pose.Position - psc.System.GetEmitterPosition()) / static_cast<f32>(ts);
                 }
 
-                psc.System.Update(ts, pose.Position, parentVelocity, pose.Rotation);
+                psc.System.Update(ts, pose.Position, parentVelocity, pose.Rotation, pose.AxisSigns());
 
                 // Process sub-emitter triggers for child systems
                 ProcessChildSubEmitters(psc, ts, pose.Position);
@@ -7717,7 +7764,7 @@ namespace OloEngine
                 }
                 const auto pose = ComputeWorldTRS(entity);
                 psc.System.UpdateLOD(camPos, pose.Position);
-                psc.System.Update(ts, pose.Position, glm::vec3(0.0f), pose.Rotation);
+                psc.System.Update(ts, pose.Position, glm::vec3(0.0f), pose.Rotation, pose.AxisSigns());
 
                 // Process sub-emitter triggers for child systems
                 ProcessChildSubEmitters(psc, ts, pose.Position);
@@ -8703,6 +8750,12 @@ namespace OloEngine
     {
         const auto& local = m_Registry.get<TransformComponent>(entity);
         f32 angle = local.GetRotationEuler().z;
+        // A root's body angle is its authored Z angle, mirrored or not, and the
+        // mirror lives in the signed offsets. That is not WorldPose's split
+        // (issue #1831), deliberately: a 2D body angle is no WorldPose, and a
+        // sprite flipped at runtime by negating Scale.x must not read as a
+        // half turn of a body nothing re-placed. A mirrored root and its
+        // parented twin still draw and collide in the same frame.
         if (ResolveTransformParent(entity) == entt::null)
         {
             const glm::mat2 offsetToBody(local.Scale.x, 0.0f, 0.0f, local.Scale.y);
@@ -17085,43 +17138,30 @@ namespace OloEngine
                     if (!TryInvertWorldTransform(decalTransform, inverseDecalTransform))
                         continue;
 
-                    // Resolve albedo texture ID (fallback to white if none assigned).
-                    // Emissive-mode decals reuse the primary slot for the emissive
-                    // texture (DecalShader samples the same TEX_USER_0 binding).
-                    RHI::ResourceHandle albedoTextureID{};
-                    if (decal.m_Mode == DecalMode::Emissive)
+                    // Each mode samples one map. A decal with no loaded map of
+                    // its mode (none assigned, or one that failed to load) still
+                    // samples the slot, so it gets a neutral texture: a flat
+                    // normal for Normal mode, white for the others, so the
+                    // decal's colour is the albedo tint, the emission, or the
+                    // roughness, metallic and AO it writes. Left unbound, the
+                    // slot reads zero or whatever an earlier pass left there.
+                    // Emissive mode uses the primary slot (TEX_USER_0) for its
+                    // emissive map, never the albedo map: that would project the
+                    // diffuse colour into the emissive G-Buffer channel. Slots a
+                    // mode does not use stay 0 and the dispatcher skips them.
+                    const auto mapOrFallback = [](const Ref<Texture2D>& map, const Ref<Texture2D>& fallback)
                     {
-                        // Emissive-mode decals reuse the primary slot for the
-                        // emissive texture (DecalShader samples the same
-                        // TEX_USER_0 binding). When no emissive texture is
-                        // assigned, leave the slot at 0 — do NOT fall back to
-                        // the albedo texture (it would project the diffuse
-                        // colour into the emissive G-Buffer channel, painting
-                        // unintended self-illumination onto the surface).
-                        if (decal.m_EmissiveTexture)
-                            albedoTextureID = decal.m_EmissiveTexture->GetRHIHandle();
-                    }
-                    else if (decal.m_AlbedoTexture)
-                    {
-                        albedoTextureID = decal.m_AlbedoTexture->GetRHIHandle();
-                    }
-                    else
-                    {
-                        auto whiteTexture = Renderer3D::GetWhiteTexture();
-                        if (whiteTexture)
-                        {
-                            albedoTextureID = whiteTexture->GetRHIHandle();
-                        }
-                    }
-
-                    // Optional normal / RMA textures. Only meaningful in the matching mode;
-                    // otherwise pass 0 and the dispatcher will skip the bind.
-                    RHI::ResourceHandle normalTextureID = (decal.m_Mode == DecalMode::Normal && decal.m_NormalTexture)
-                                                              ? decal.m_NormalTexture->GetRHIHandle()
-                                                              : RHI::NullResource;
-                    RHI::ResourceHandle rmaTextureID = (decal.m_Mode == DecalMode::RMA && decal.m_RMATexture)
-                                                           ? decal.m_RMATexture->GetRHIHandle()
-                                                           : RHI::NullResource;
+                        const Ref<Texture2D>& texture = (map && map->IsLoaded()) ? map : fallback;
+                        return texture ? texture->GetRHIHandle() : RHI::NullResource;
+                    };
+                    const Ref<Texture2D> white = Renderer3D::GetWhiteTexture();
+                    const RHI::ResourceHandle albedoTextureID = mapOrFallback(
+                        decal.m_Mode == DecalMode::Emissive ? decal.m_EmissiveTexture : decal.m_AlbedoTexture, white);
+                    const RHI::ResourceHandle normalTextureID =
+                        decal.m_Mode == DecalMode::Normal ? mapOrFallback(decal.m_NormalTexture, Renderer3D::GetFlatNormalTexture())
+                                                          : RHI::NullResource;
+                    const RHI::ResourceHandle rmaTextureID =
+                        decal.m_Mode == DecalMode::RMA ? mapOrFallback(decal.m_RMATexture, white) : RHI::NullResource;
 
                     glm::vec4 decalParams = glm::vec4(
                         decal.m_FadeDistance, decal.m_NormalAngleThreshold, 0.0f, 0.0f);

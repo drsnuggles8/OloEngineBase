@@ -1,8 +1,9 @@
 // =============================================================================
 // Foliage_Impostor_DepthNormal.glsl — the forward depth-normal prepass for the
-// octahedral impostor card (issue #1474). The instance card's twin is
-// Foliage_Instance_DepthNormal.glsl, which says why the forward prepass has to
-// draw foliage at all.
+// octahedral impostor card (issue #1474). The forward prepass draws foliage so
+// the screen-space AO buffer holds the leaves' own occlusion and the colour
+// draws skip the late depth test (#1840). The instanced program has no twin:
+// it is its own prepass (Foliage_Instance.glsl, gl-shader-route.md rule 6).
 //
 // Same coverage as Foliage_Impostor.glsl, by construction:
 //   * the vertex stage is the colour pass's own include, with
@@ -58,7 +59,7 @@ layout(location = 8) in float v_WindDisplacement;
 #define OLO_FOLIAGE_IMPOSTOR_ALPHA_BLENDED 1
 #include "include/FoliageImpostorSampling.glsl"
 
-// Scene attachment 2 only (see Foliage_Instance_DepthNormal.glsl).
+// Scene attachment 2 only: CommandDispatch opens it alone during the prepass.
 layout(location = 2) out vec2 o_ViewNormal;
 
 void main()

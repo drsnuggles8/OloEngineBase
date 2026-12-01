@@ -27,9 +27,12 @@
 #include "OloEngine/Core/FastRandom.h"
 #include "OloEngine/Particle/ParticleSystem.h"
 
+#include <algorithm>
 #include <bit>
+#include <cmath>
 #include <functional>
 #include <glm/glm.hpp>
+#include <glm/gtc/quaternion.hpp>
 #include <vector>
 
 using namespace OloEngine;
@@ -205,4 +208,44 @@ TEST(ParticleSystemDeterminism, DeriveSeedIsStableAndDistinct)
 
     // A zero UUID must not collapse to a degenerate seed equal to the run seed.
     EXPECT_NE(ParticleSystem::DeriveSeed(kRunSeed, 0), kRunSeed);
+}
+
+// A mirrored emitter mirrors its emission shape the way its frame is drawn
+// (issue #1831's WorldPose::AxisSigns). Same seed, so particle i of the
+// mirrored system is particle i of the plain one with the mirrored axes
+// negated, offset and velocity both. Before the fix the mirror never reached
+// the emitter, so the two streams were identical.
+TEST(ParticleSystemDeterminism, AMirroredEmitterMirrorsItsEmissionShape)
+{
+    const u64 seed = ParticleSystem::DeriveSeed(kRunSeed, kEntityUUID);
+    const glm::vec3 emitterPos{ 5.0f, 1.0f, -2.0f };
+    const glm::quat rotation = glm::normalize(glm::quat(glm::vec3(0.3f, -0.8f, 0.1f)));
+    const glm::vec3 mirror{ 1.0f, 1.0f, -1.0f };
+
+    ParticleSystem plain = MakeConfiguredSystem();
+    plain.SeedRandom(seed);
+    plain.Update(0.25f, emitterPos, glm::vec3(0.0f), rotation);
+    ParticleSystem mirrored = MakeConfiguredSystem();
+    mirrored.SeedRandom(seed);
+    mirrored.Update(0.25f, emitterPos, glm::vec3(0.0f), rotation, mirror);
+
+    ASSERT_GT(plain.GetAliveCount(), 5u);
+    ASSERT_EQ(plain.GetAliveCount(), mirrored.GetAliveCount());
+    // Into the emitter's frame, where the mirror is one sign per axis. Every
+    // module is off, so the frame's motion after spawn is linear and keeps
+    // the relation exact for positions as well as velocities.
+    const glm::quat inverse = glm::inverse(rotation);
+    f32 largestZ = 0.0f;
+    for (u32 i = 0; i < plain.GetAliveCount(); ++i)
+    {
+        const ParticlePool& a = plain.GetPool();
+        const ParticlePool& b = mirrored.GetPool();
+        const glm::vec3 velocity = inverse * a.m_Velocities[i];
+        EXPECT_NEAR(glm::distance(inverse * b.m_Velocities[i], mirror * velocity), 0.0f, 1.0e-4f) << "velocity of particle " << i;
+        EXPECT_NEAR(glm::distance(inverse * (b.m_Positions[i] - emitterPos), mirror * (inverse * (a.m_Positions[i] - emitterPos))), 0.0f,
+                    1.0e-4f)
+            << "position of particle " << i;
+        largestZ = std::max(largestZ, std::abs(velocity.z));
+    }
+    EXPECT_GT(largestZ, 0.5f) << "the sphere must emit along the mirrored axis, or the test sees no mirror";
 }

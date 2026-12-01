@@ -112,6 +112,46 @@ TEST_F(PerceptionDetectsTargetViaSceneTickTest, SeesTargetAheadAndDrivesBehavior
         << "BTCanSeeTarget did not let its child tick despite a visible target";
 }
 
+TEST_F(PerceptionDetectsTargetViaSceneTickTest, AMirroredWatcherLooksWhereItsMeshFacesAsRootAndAsChild)
+{
+    // Issue #1831: the sight cone follows the drawn -Z axis. A mirror is not
+    // a rotation, so WorldPose::Rotation alone points the cone backwards.
+    // Before the fix the X mirror looked backwards under a parent only, and
+    // the Z mirror looked backwards in both.
+    Entity carrier = GetScene().CreateEntity("Carrier");
+    for (const glm::vec3 mirror : { glm::vec3(-1.0f, 1.0f, 1.0f), glm::vec3(1.0f, 1.0f, -1.0f) })
+    {
+        for (const bool parented : { false, true })
+        {
+            SCOPED_TRACE(::testing::Message() << "mirror (" << mirror.x << ", " << mirror.y << ", " << mirror.z << ")"
+                                              << (parented ? " under a parent" : " as a root"));
+            auto& watcher = m_Watcher.GetComponent<TransformComponent>();
+            auto& frame = carrier.GetComponent<TransformComponent>();
+            if (parented)
+            {
+                m_Watcher.SetParent(carrier);
+                frame.Scale = mirror;
+                watcher.Scale = glm::vec3(1.0f);
+            }
+            else
+            {
+                m_Watcher.SetParent({});
+                watcher.Scale = mirror;
+            }
+            // The oracle is the drawn frame: the world matrix's -Z column.
+            const glm::vec3 drawnForward = glm::normalize(-glm::vec3(GetScene().ComputeWorldTransform(m_Watcher)[2]));
+
+            m_Intruder.GetComponent<TransformComponent>().Translation = 5.0f * drawnForward;
+            RunFrames(1);
+            EXPECT_TRUE(Perception().HasVisibleTarget) << "the watcher must see what its mesh faces";
+
+            m_Intruder.GetComponent<TransformComponent>().Translation = -5.0f * drawnForward;
+            RunFrames(1);
+            EXPECT_FALSE(Perception().HasVisibleTarget) << "the watcher must not see behind its mesh";
+        }
+    }
+}
+
 TEST_F(PerceptionDetectsTargetViaSceneTickTest, DoesNotSeeTargetOutOfRange)
 {
     m_Intruder.GetComponent<TransformComponent>().Translation = { 0.0f, 0.0f, -50.0f };

@@ -246,6 +246,10 @@ namespace OloEngine
         f32 WindSpeed = 1.0f;
         glm::vec4 WindWeights{ 0.0f };
         f32 InteractionResponse = 1.0f;
+        /// The ray-traced refresh schedule's velocity bound, with hysteresis
+        /// (VegetationPolicy::ScheduleVelocityBound, #1870). Advanced by the
+        /// casting plan; the plan and the cache both read it.
+        mutable f32 RayTracingScheduleBound = 0.0f;
         glm::vec3 BaseColor{ 1.0f };
         f32 AlphaCutoff = 0.5f;
         bool CastShadows = true; // FoliageLayer::CastShadows (#1533); RenderShadows skips a layer without it
@@ -381,6 +385,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::WindSpeed)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::WindWeights)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::InteractionResponse)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::RayTracingScheduleBound)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::BaseColor)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::AlphaCutoff)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::AlbedoTexture)>::Value &&
@@ -1027,6 +1032,8 @@ namespace OloEngine
         mutable f32 m_PlanAnimationTime = -1.0f;
         // The last step the clock actually took, kept while it stands still.
         mutable f32 m_PlanAnimationStep = 0.0f;
+        // The schedule step (VegetationPolicy::ScheduleFrameStep, #1870).
+        mutable f32 m_PlanScheduleStep = 0.0f;
 
         TArray<LayerRenderData> m_Layers;
         Ref<FFoliageCanonicalState> m_Canonical = Ref<FFoliageCanonicalState>::Create();

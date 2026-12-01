@@ -182,10 +182,16 @@ works too, but doubled the probe's GL Forward cost.
 the same distance, never from the occluder.** The probe's radiance in that
 direction is the occluder's, and the last visible point on the ray is usually
 a different surface (the corridor's mirror floor, which reflects the pillar).
-The march searches rings of directions around the hit and takes the first
-whose front distance is within tolerance of the hit's
-(`kProbeInpaintRingCount` and friends); with none, it falls back to the
-visible point stepped off the silhouette. Both are approximations: a
+The march searches rings of directions around the hit and blends every ring
+direction whose front distance is within tolerance of the hit's, weighted by
+`ProbeInpaintWeight` (1 at an exact match, 0 at the tolerance;
+`kProbeInpaintRingCount` and friends); with none, it falls back to the
+visible point stepped off the silhouette. Taking the first match in azimuth
+order switched between surfaces at similar distances from one pixel to the
+next and drew ghost lines across the hidden region, and stopping at the
+first ring with a match drew stepped lines where that ring changed (#1834).
+Blending every ring with a weight that fades at the tolerance lets a
+candidate enter and leave by its share. Both are approximations: a
 different surface at a similar distance passes the match, and the fallback
 is the last visible side of the ray. Sky texels never match.
 

@@ -146,7 +146,8 @@ namespace OloEngine
 
     void Renderer3D::DeclareFoliagePrepassDraws(RGBuilder& builder, const DrawTargetSignature& targets)
     {
-        builder.DeclareDraw(targets, s_Data.FoliageDepthNormalShader);
+        // The instanced program is its own prepass (#1840): its pipeline is
+        // the Foliage content lane's, declared by FoliageRenderPass::Setup.
         builder.DeclareDraw(targets, s_Data.FoliageImpostorDepthNormalShader);
     }
 
