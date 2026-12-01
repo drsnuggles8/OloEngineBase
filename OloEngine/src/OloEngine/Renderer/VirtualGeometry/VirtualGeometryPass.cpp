@@ -307,10 +307,25 @@ namespace OloEngine
         bool const msaa = gbuffer->GetSampleCount() > 1;
         bool const perSampleMSAA = m_PerSampleLighting && msaa;
 
+        // The pixels this frame actually draws (#1822). Under a dynamic render
+        // scale SceneRenderPass gives the G-Buffer the [0, render) corner of
+        // its storage every frame (dynamic-render-scale.md rule 4), and every
+        // pixel-count below follows that corner, not the storage: the
+        // hardware-raster viewport, the cull's projected-size LOD and HW/SW
+        // split, the software raster's NDC-to-pixel mapping and its
+        // visibility buffer, and the phase-2 pyramid's source extent. At
+        // scale 1.0 these equal the storage size.
+        u32 const renderWidth = gbuffer->GetFramebuffer()->GetActiveViewportWidth();
+        u32 const renderHeight = gbuffer->GetFramebuffer()->GetActiveViewportHeight();
+
         auto& registry = VirtualMeshRegistry::Get();
         if (!registry.PrepareFrame(Renderer3D::GetRenderOrigin()))
             return;
-        registry.EnsureVisbuffer(gbuffer->GetWidth(), gbuffer->GetHeight());
+        // Sized to the rendered corner, so the raster's row stride, its
+        // NDC-to-pixel mapping and the resolve's gl_FragCoord lookup all agree
+        // on one extent. The buffer only grows, so a scale change reallocates
+        // nothing once the native size has been seen.
+        registry.EnsureVisbuffer(renderWidth, renderHeight);
 
         // Streaming residency: consume last frame's page requests/touches and
         // upload/evict under the budget before this frame's cull consults the
@@ -511,7 +526,7 @@ namespace OloEngine
         // per-program uniform state gave only by accident, and is why phase 2
         // had to explicitly zero u_DebugDrawClusters below.
         cullParams = UBOStructures::VirtualClusterCullUBO{};
-        cullParams.ViewportHeight = static_cast<f32>(gbuffer->GetHeight());
+        cullParams.ViewportHeight = static_cast<f32>(renderHeight);
         cullParams.SwRasterThresholdPixels = swThresholdPixels;
         cullParams.Phase2 = 0;
         cullParams.WriteRejected = twoPhase ? 1 : 0;
@@ -562,7 +577,7 @@ namespace OloEngine
         // Replayed before phase 1 and again before phase 2 / the resolve, because
         // the mid-pass Hi-Z build and phase-2 cull rebind program, SSBOs and
         // textures in between (same discipline GPUDrivenOcclusionPass uses).
-        const auto bindDrawTarget = [&targetFB, &gbuffer]()
+        const auto bindDrawTarget = [&targetFB, renderWidth, renderHeight]()
         {
             targetFB->Bind();
             {
@@ -579,7 +594,8 @@ namespace OloEngine
             // none of these setters early-out on a cached value, they only gate
             // the profiler StateChanges counter. Same discipline as
             // GPUDrivenOcclusionPass.
-            RenderCommand::SetViewport(0, 0, gbuffer->GetWidth(), gbuffer->GetHeight());
+            // The rendered corner, the viewport Bind() applied (#1822).
+            RenderCommand::SetViewport(0, 0, renderWidth, renderHeight);
             RenderCommand::SetDepthTest(true);
             RenderCommand::SetDepthFunc(RHI::CompareOp::Less);
             RenderCommand::SetDepthMask(true);
@@ -758,7 +774,7 @@ namespace OloEngine
             bindCullResources();
             m_CullShader->Bind();
             cullParams = UBOStructures::VirtualClusterCullUBO{};
-            cullParams.ViewportHeight = static_cast<f32>(gbuffer->GetHeight());
+            cullParams.ViewportHeight = static_cast<f32>(renderHeight);
             cullParams.SwRasterThresholdPixels = swThresholdPixels;
             cullParams.Phase2 = 1;
             cullParams.WriteRejected = 0;

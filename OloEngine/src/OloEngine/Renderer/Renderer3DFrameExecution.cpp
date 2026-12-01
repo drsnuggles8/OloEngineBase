@@ -19,6 +19,21 @@
 
 namespace OloEngine
 {
+    namespace
+    {
+        // The rendered corner of a depth source under a dynamic render scale
+        // (#1822): the occlusion pyramid is storage-sized and the culls map
+        // frame uv into it through HZBUVFactor * bounds, so its mip-0 copy
+        // clamps to the corner and the unrendered margin, whatever it holds,
+        // never reduces into the frame's edge texels. The full extent at
+        // scale 1.0, which the copy treats as no clamp.
+        void ClampOcclusionHZBToRenderedCorner(HZBGenerator& hzb, u32 width, u32 height, glm::vec2 bounds)
+        {
+            const glm::uvec2 extent = HZBGenerator::RenderedSourceExtent(width, height, bounds);
+            hzb.SetSourceExtent(extent.x, extent.y);
+        }
+    } // namespace
+
     void Renderer3D::SetParticleRenderCallback(RenderCallback callback)
     {
         s_Data.Frame.PendingParticleRenderCallback = std::move(callback);
@@ -125,6 +140,8 @@ namespace OloEngine
             return;
         }
 
+        ClampOcclusionHZBToRenderedCorner(s_Data.OcclusionHZB, spec.Width, spec.Height,
+                                          s_Data.RGraph ? s_Data.RGraph->GetRenderScaleBounds() : glm::vec2(1.0f));
         s_Data.OcclusionHZB.Generate(depthTex);
         RGOutOfBand::Note(RGOutOfBandBoundaries::OcclusionHZB, RGOutOfBandAccess::Write);
         // Valid from here on — next frame's instance cull may sample it.
@@ -156,6 +173,8 @@ namespace OloEngine
         s_Data.OcclusionHZB.Resize(width, height);
         if (!s_Data.OcclusionHZB.IsValid())
             return inputs;
+        ClampOcclusionHZBToRenderedCorner(s_Data.OcclusionHZB, width, height,
+                                          s_Data.RGraph ? s_Data.RGraph->GetRenderScaleBounds() : glm::vec2(1.0f));
         s_Data.OcclusionHZB.Generate(depthTexture);
         RGOutOfBand::Note(RGOutOfBandBoundaries::OcclusionHZB, RGOutOfBandAccess::Write);
 
@@ -166,11 +185,12 @@ namespace OloEngine
         inputs.PrevViewProjection = s_Data.View.ViewProjectionMatrix;
         inputs.HZBSize = glm::vec2(static_cast<f32>(s_Data.OcclusionHZB.GetHZBWidth()),
                                    static_cast<f32>(s_Data.OcclusionHZB.GetHZBHeight()));
-        // The cull maps FRAME uv into the pyramid; under a dynamic render scale
-        // the frame fills only the [0, bounds) corner of the depth it was built
-        // from (#1537).
-        inputs.HZBUVFactor = s_Data.OcclusionHZB.GetUVFactor() *
-                             (s_Data.RGraph ? s_Data.RGraph->GetRenderScaleBounds() : glm::vec2(1.0f));
+        // The cull maps FRAME uv into the pyramid through the corner of the
+        // depth the pyramid was BUILT from (#1537), which the generator recorded:
+        // a scale change since then (SetRenderScale, an upscale preset holding
+        // the scale, a frozen culling camera) must not move it, or last frame's
+        // depth is tested through the new corner (#1822).
+        inputs.HZBUVFactor = s_Data.OcclusionHZB.GetGeneratedUVFactor();
         inputs.DepthBias = s_Data.HZBOcclusionDepthBias;
         return inputs;
     }
@@ -197,11 +217,12 @@ namespace OloEngine
         inputs.PrevViewProjection = MakeViewProjectionRelative(s_Data.View.CullPrevViewProjectionMatrix, s_Data.View.RenderOrigin);
         inputs.HZBSize = glm::vec2(static_cast<f32>(s_Data.OcclusionHZB.GetHZBWidth()),
                                    static_cast<f32>(s_Data.OcclusionHZB.GetHZBHeight()));
-        // The cull maps FRAME uv into the pyramid; under a dynamic render scale
-        // the frame fills only the [0, bounds) corner of the depth it was built
-        // from (#1537).
-        inputs.HZBUVFactor = s_Data.OcclusionHZB.GetUVFactor() *
-                             (s_Data.RGraph ? s_Data.RGraph->GetRenderScaleBounds() : glm::vec2(1.0f));
+        // The cull maps FRAME uv into the pyramid through the corner of the
+        // depth the pyramid was BUILT from (#1537), which the generator recorded:
+        // a scale change since then (SetRenderScale, an upscale preset holding
+        // the scale, a frozen culling camera) must not move it, or last frame's
+        // depth is tested through the new corner (#1822).
+        inputs.HZBUVFactor = s_Data.OcclusionHZB.GetGeneratedUVFactor();
         inputs.DepthBias = s_Data.HZBOcclusionDepthBias;
         return inputs;
     }

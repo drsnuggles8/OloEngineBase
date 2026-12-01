@@ -630,6 +630,19 @@ namespace OloEngine::Tests
             u32 Missing = 0; // reference more than 2 px inside, not rendered orange
             i32 MaxRightOvershoot = 0;
             u32 WorstRow = 0;
+            // Per row, how far the rendered reflection's left and right edges
+            // sit from the reference's (#1834): a texel stair-step is a run of
+            // rows whose edge holds still while the reference's moves on.
+            u32 EdgeRows = 0;
+            i32 MaxEdgeDeviation = 0;
+            u32 WorstEdgeRow = 0;
+            // Floor pixels whose mirror ray hits a surface the probe cannot see
+            // (the corridor behind the pillar), and how many horizontally
+            // adjacent pairs of them differ by more than 12/255 in a channel:
+            // the ghost lines and stepped diagonals of #1834. The surfaces
+            // there are flat and emissive, so the true image has almost none.
+            u32 HiddenPixels = 0;
+            u32 GhostJumps = 0;
         };
     } // namespace
 
@@ -638,6 +651,10 @@ namespace OloEngine::Tests
     {
       protected:
         Entity m_Probe;
+        // The pose captureArm renders and the mirror reference it measures against.
+        EditorCamera m_ArmCamera;
+        std::vector<MirrorPixel> m_ArmReference;
+        std::vector<u8> m_ArmHidden;
 
         [[nodiscard]] bool RunsInVulkanProcess() const override
         {
@@ -699,6 +716,68 @@ namespace OloEngine::Tests
             return camera;
         }
 
+        // Issue #1834's repro pose: low over the mirror floor, from (0, 0.6, 10)
+        // looking at (0, 0.2, -8). The floor's reflection rays leave nearly
+        // parallel, so long runs of pixels share a few distance texels.
+        [[nodiscard]] static EditorCamera GrazingCamera()
+        {
+            EditorCamera camera(60.0f, static_cast<f32>(kPillarWidth) / static_cast<f32>(kPillarHeight), 0.05f, 1000.0f);
+            camera.SetViewportSize(static_cast<f32>(kPillarWidth), static_cast<f32>(kPillarHeight));
+            camera.SetPose({ 0.0f, 0.6f, 10.0f }, 0.0f, std::atan2(0.4f, 18.0f));
+            return camera;
+        }
+
+        // Which floor pixels' mirror rays end on a surface hidden from the
+        // probe at (0, 2, 0) behind the pillar, rows top-down.
+        [[nodiscard]] static std::vector<u8> BuildHiddenMask(const EditorCamera& camera)
+        {
+            const glm::mat4 invViewProj = glm::inverse(camera.GetViewProjection());
+            const glm::vec3 eye = camera.GetPosition();
+            const glm::vec3 probe(0.0f, 2.0f, 0.0f);
+            const glm::vec3 roomMin(-3.125f, kFloorTop, -12.125f);
+            const glm::vec3 roomMax(3.125f, 4.375f, 12.125f);
+            std::vector<u8> out(static_cast<sizet>(kPillarWidth) * kPillarHeight, 0u);
+            for (u32 y = 0; y < kPillarHeight; ++y)
+            {
+                for (u32 x = 0; x < kPillarWidth; ++x)
+                {
+                    const f32 ndcX = ((static_cast<f32>(x) + 0.5f) / static_cast<f32>(kPillarWidth)) * 2.0f - 1.0f;
+                    const f32 ndcY = 1.0f - ((static_cast<f32>(y) + 0.5f) / static_cast<f32>(kPillarHeight)) * 2.0f;
+                    const glm::vec4 farPoint = invViewProj * glm::vec4(ndcX, ndcY, 1.0f, 1.0f);
+                    const glm::vec3 dir = glm::normalize(glm::vec3(farPoint) / farPoint.w - eye);
+                    if (dir.y >= 0.0f)
+                        continue;
+                    const f32 tFloor = (kFloorTop - eye.y) / dir.y;
+                    const glm::vec3 hit = eye + dir * tFloor;
+                    if (std::abs(hit.x) > 3.125f || std::abs(hit.z) > 12.125f)
+                        continue;
+                    const f32 tPillar = RayBox(eye, dir, kPillarMin, kPillarMax);
+                    if (tPillar >= 0.0f && tPillar < tFloor)
+                        continue;
+                    const glm::vec3 reflected(dir.x, -dir.y, dir.z);
+                    if (RayBox(hit, reflected, kPillarMin, kPillarMax) >= 0.0f)
+                        continue; // reflects the pillar itself
+                    // Where the mirror ray leaves the room (the slab exit).
+                    f32 tExit = 1.0e30f;
+                    for (int axis = 0; axis < 3; ++axis)
+                    {
+                        if (std::abs(reflected[axis]) < 1.0e-8f)
+                            continue;
+                        const f32 t0 = (roomMin[axis] - hit[axis]) / reflected[axis];
+                        const f32 t1 = (roomMax[axis] - hit[axis]) / reflected[axis];
+                        tExit = std::min(tExit, std::max(t0, t1));
+                    }
+                    const glm::vec3 surface = hit + reflected * tExit;
+                    const glm::vec3 toSurface = surface - probe;
+                    const f32 surfaceDistance = glm::length(toSurface);
+                    const f32 tBlock = RayBox(probe, toSurface / surfaceDistance, kPillarMin, kPillarMax);
+                    if (tBlock >= 0.0f && tBlock < surfaceDistance)
+                        out[static_cast<sizet>(y) * kPillarWidth + x] = 1u;
+                }
+            }
+            return out;
+        }
+
         // The geometric mirror reference, rows top-down.
         [[nodiscard]] static std::vector<MirrorPixel> BuildReference(const EditorCamera& camera)
         {
@@ -730,7 +809,8 @@ namespace OloEngine::Tests
             return out;
         }
 
-        [[nodiscard]] static SilhouetteMetrics Measure(const std::vector<MirrorPixel>& reference, const std::vector<u8>& rgba)
+        [[nodiscard]] static SilhouetteMetrics Measure(const std::vector<MirrorPixel>& reference, const std::vector<u8>& hidden,
+                                                       const std::vector<u8>& rgba)
         {
             const auto at = [&](i32 x, i32 y) -> MirrorPixel
             {
@@ -776,6 +856,61 @@ namespace OloEngine::Tests
                 {
                     m.MaxRightOvershoot = gotRight - refRight;
                     m.WorstRow = static_cast<u32>(y);
+                }
+            }
+
+            // Edge deviation, on rows where the reference's reflected pillar
+            // spans at least 3 px (a narrower row is the reflection's tip,
+            // where one pixel of coverage is a 100% swing) and the frame
+            // shows it at all: a row the frame drops is already Missing.
+            for (i32 y = 0; y < static_cast<i32>(kPillarHeight); ++y)
+            {
+                i32 refLeft = -1;
+                i32 refRight = -1;
+                i32 gotLeft = -1;
+                i32 gotRight = -1;
+                for (i32 x = 0; x < static_cast<i32>(kPillarWidth); ++x)
+                {
+                    const MirrorPixel kind = at(x, y);
+                    if (kind == MirrorPixel::Other)
+                        continue;
+                    if (kind == MirrorPixel::FloorPillar)
+                    {
+                        refLeft = refLeft < 0 ? x : refLeft;
+                        refRight = x;
+                    }
+                    if (IsOrange(&rgba[(static_cast<sizet>(y) * kPillarWidth + static_cast<sizet>(x)) * 4u]))
+                    {
+                        gotLeft = gotLeft < 0 ? x : gotLeft;
+                        gotRight = x;
+                    }
+                }
+                if (refLeft < 0 || refRight - refLeft < 2 || gotLeft < 0)
+                    continue;
+                ++m.EdgeRows;
+                const i32 deviation = std::max(std::abs(gotLeft - refLeft), std::abs(gotRight - refRight));
+                if (deviation > m.MaxEdgeDeviation)
+                {
+                    m.MaxEdgeDeviation = deviation;
+                    m.WorstEdgeRow = static_cast<u32>(y);
+                }
+            }
+
+            for (u32 y = 0; y < kPillarHeight; ++y)
+            {
+                for (u32 x = 0; x < kPillarWidth; ++x)
+                {
+                    const sizet i = static_cast<sizet>(y) * kPillarWidth + x;
+                    if (hidden[i] == 0u)
+                        continue;
+                    ++m.HiddenPixels;
+                    if (x + 1u >= kPillarWidth || hidden[i + 1u] == 0u)
+                        continue;
+                    i32 jump = 0;
+                    for (u32 c = 0; c < 3u; ++c)
+                        jump = std::max(jump, std::abs(static_cast<i32>(rgba[i * 4u + c]) - static_cast<i32>(rgba[(i + 1u) * 4u + c])));
+                    if (jump > 12)
+                        ++m.GhostJumps;
                 }
             }
             return m;
@@ -835,7 +970,10 @@ namespace OloEngine::Tests
         // does not; cyan: orange outside the reference), and measures it.
         const auto captureArm = [&](const std::string& arm, SilhouetteMetrics& out)
         {
-            RunEditorFrames(camera, 2u);
+            const std::vector<MirrorPixel>& armReference = m_ArmReference;
+            const std::vector<u8>& armHidden = m_ArmHidden;
+            const EditorCamera& armCamera = m_ArmCamera;
+            RunEditorFrames(armCamera, 2u);
             auto fb = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::UIComposite);
             if (!fb)
                 fb = Renderer3D::ResolveFrameGraphFramebuffer(ResourceNames::ToneMapColor);
@@ -853,19 +991,19 @@ namespace OloEngine::Tests
                 std::memcpy(top, bot, rowBytes);
                 std::memcpy(bot, tmp.data(), rowBytes);
             }
-            out = Measure(reference, rgba);
+            out = Measure(armReference, armHidden, rgba);
 
             std::vector<u8> overlay = rgba;
-            for (sizet i = 0; i < reference.size(); ++i)
+            for (sizet i = 0; i < armReference.size(); ++i)
             {
                 const bool orange = IsOrange(&rgba[i * 4u]);
-                if (reference[i] == MirrorPixel::FloorPillar && !orange)
+                if (armReference[i] == MirrorPixel::FloorPillar && !orange)
                 {
                     overlay[i * 4u + 0] = 255;
                     overlay[i * 4u + 1] = 0;
                     overlay[i * 4u + 2] = 255;
                 }
-                else if (reference[i] == MirrorPixel::Floor && orange)
+                else if (armReference[i] == MirrorPixel::Floor && orange)
                 {
                     overlay[i * 4u + 0] = 0;
                     overlay[i * 4u + 1] = 255;
@@ -883,8 +1021,13 @@ namespace OloEngine::Tests
             std::cout << "[PillarSilhouette] " << base << ": reference " << out.ReferencePixels
                       << " px, rendered orange " << out.RenderedPixels << " px, extra " << out.Extra << " px, missing "
                       << out.Missing << " px, max right overshoot " << out.MaxRightOvershoot << " px (row "
-                      << out.WorstRow << ")\n";
+                      << out.WorstRow << "), max edge deviation " << out.MaxEdgeDeviation << " px over "
+                      << out.EdgeRows << " rows (row " << out.WorstEdgeRow << "), ghost jumps " << out.GhostJumps
+                      << " over " << out.HiddenPixels << " hidden-surface px\n";
         };
+        m_ArmCamera = camera;
+        m_ArmReference = reference;
+        m_ArmHidden = BuildHiddenMask(camera);
 
         // Control: the same bake collapsed to its front layer (d1 = d2 = d0,
         // no gap anywhere), which is exactly the single-distance march this
@@ -934,6 +1077,18 @@ namespace OloEngine::Tests
         captureArm("ReflectionProbePillar", m);
         if (HasFatalFailure())
             return;
+
+        // The grazing pose (#1834), the layered field only.
+        SilhouetteMetrics grazing;
+        m_ArmCamera = GrazingCamera();
+        m_ArmReference = BuildReference(m_ArmCamera);
+        m_ArmHidden = BuildHiddenMask(m_ArmCamera);
+        captureArm("ReflectionProbePillarGrazing", grazing);
+        if (HasFatalFailure())
+            return;
+        m_ArmCamera = camera;
+        m_ArmReference = reference;
+        m_ArmHidden = BuildHiddenMask(camera);
 
         // Shading cost, reported, not asserted (a shared GPU box): the median
         // frame GPU time of each arm over interleaved rounds, the probe off as
@@ -991,6 +1146,10 @@ namespace OloEngine::Tests
         ::testing::Test::RecordProperty("MissingPixels", static_cast<int>(m.Missing));
         ::testing::Test::RecordProperty("MaxRightOvershoot", m.MaxRightOvershoot);
         ::testing::Test::RecordProperty("SingleLayerMaxRightOvershoot", single.MaxRightOvershoot);
+        ::testing::Test::RecordProperty("MaxEdgeDeviation", m.MaxEdgeDeviation);
+        ::testing::Test::RecordProperty("GrazingMaxEdgeDeviation", grazing.MaxEdgeDeviation);
+        ::testing::Test::RecordProperty("GhostJumps", static_cast<int>(m.GhostJumps));
+        ::testing::Test::RecordProperty("GrazingGhostJumps", static_cast<int>(grazing.GhostJumps));
 
         ASSERT_GT(m.ReferencePixels, 1000u) << "the reference has no pillar reflection: the camera or geometry moved";
         EXPECT_GT(single.MaxRightOvershoot, 15) << "control: the single-layer probe no longer stretches the pillar, so "
@@ -999,6 +1158,27 @@ namespace OloEngine::Tests
                                           << m.WorstRow << "). See " << base << "_MirrorDiff.png";
         EXPECT_LE(m.Extra, m.ReferencePixels / 50u) << "orange beyond the mirrored outline. See " << base << "_MirrorDiff.png";
         EXPECT_LE(m.Missing, m.ReferencePixels / 10u) << "the mirrored pillar has holes. See " << base << "_MirrorDiff.png";
+
+        // #1834: the floor that mirrors the corridor behind the pillar, which
+        // the probe cannot see, takes its radiance from the inpainting ring.
+        // The first match in azimuth order, and the first ring with a match,
+        // switched candidates between neighbouring pixels: on master 38% (issue
+        // camera) and 42% (grazing pose) of those pixels jump by more than
+        // 12/255 from their right neighbour, across flat emissive walls. The
+        // blend of every ring's matches leaves 16-18%; the bound sits between.
+        // The grazing pose's reflected edges are reported, not bounded: their
+        // 7 px worst row is a shortfall at the reflection's lower-left that
+        // master shows identically.
+        const std::string grazingBase = TestRenderBackend::EvidenceName("ReflectionProbePillarGrazing") + GetParam().Name;
+        ASSERT_GT(grazing.EdgeRows, 20u) << "the grazing reference has no pillar reflection: the camera or geometry moved";
+        EXPECT_LE(grazing.Extra, grazing.ReferencePixels / 50u)
+            << "orange beyond the mirrored outline. See " << grazingBase << "_MirrorDiff.png";
+        for (const auto& [pose, metrics] : { std::pair{ base, m }, std::pair{ grazingBase, grazing } })
+        {
+            ASSERT_GT(metrics.HiddenPixels, 500u) << pose << ": no floor mirrors the hidden corridor; the geometry moved";
+            EXPECT_LE(metrics.GhostJumps, metrics.HiddenPixels / 4u)
+                << pose << ": ghost lines across the corridor hidden behind the pillar. See " << pose << "_Front.png";
+        }
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, ReflectionProbePillarSilhouetteTest,
