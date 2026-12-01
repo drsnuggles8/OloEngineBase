@@ -642,7 +642,8 @@ namespace OloEngine
             return;
         }
         const u64 arrival = ArrivalKey(request);
-        const auto remember = [&] { RememberDrawnTier(request, key); };
+        const auto remember = [&]
+        { RememberDrawnTier(request, key); };
         auto preparation = m_RestPreparations.find(key);
         if (preparation != m_RestPreparations.end())
         {
