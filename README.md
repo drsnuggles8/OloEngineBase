@@ -33,6 +33,7 @@ Metallic and dielectric PBR spheres (a roughness sweep) reflecting a procedural 
 - [Code style & pre-commit hooks](#code-style--pre-commit-hooks)
 - [Documentation](#documentation)
 - [Influences & references](#influences--references)
+- [License](#license)
 
 ## Repository layout
 
@@ -270,3 +271,9 @@ Everything under [`docs/`](docs/) — start at [docs/README.md](docs/README.md) 
 - [Lumos](https://github.com/jmorton06/Lumos) — ideas for the OpenGL renderer and engine architecture.
 - [Arc](https://github.com/MohitSethi99/ArcGameEngine) — ideas for the audio engine.
 - [Molecular Matters Blog](https://blog.molecular-matters.com/2014/11/06/stateless-layered-multi-threaded-rendering-part-1/) — the multi-threaded render command queue architecture.
+
+## License
+
+The engine and the rest of this repository are licensed under the [BSD 4-Clause License](LICENSE).
+
+**KESTREL is not.** Everything under [`OloEditor/KestrelProject/`](OloEditor/KestrelProject/) is proprietary, all rights reserved: see [its LICENSE](OloEditor/KestrelProject/LICENSE). It is public to read, not to reuse.
