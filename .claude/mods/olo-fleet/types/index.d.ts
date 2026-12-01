@@ -73,6 +73,8 @@ export type FleetWaiter = {
 
 export type FleetGpuClaim = {
   slug: string
+  /** The worktree a side claim belongs to (`gpu claim --for`, #1920); absent when that is its own slug. */
+  owner?: string
   kind: string
   minutes: number
   /** ISO time with fleet.py's local offset: since (holder) or the estimated start (queued). */

@@ -670,6 +670,12 @@ function Get-SlotHandle([string] $Path) {
 # (.claude/scripts/fleet.py, `gpu claim --kind timing`) and holds a build off while ANOTHER
 # worktree's timing claim holds the box. The holder's own builds still run: it chose to build.
 #
+# The gate is read only while a build WAITS: a build that started before the claim was
+# promoted keeps its slot and compiles on into the run (#1920: twice on 2026-11-30). So the
+# holder waits for those instead: `fleet.py gpu status` names them on the holder's line, and
+# `fleet.py gpu claim ... --wait` returns only once they have ended. A holder that released
+# with `--hold-for` stays the holder, so this gate keeps holding builds off between its runs.
+#
 # FAILS OPEN, LOUDLY. No ledger is the normal case (no claim). An unreadable ledger, or a claim
 # more than -GpuGateGraceMinutes past its max (stale: the orchestrator's gpu-overdue row is
 # where that is resolved), lets the build through and says so once. A gate that can stall
@@ -712,6 +718,8 @@ function Get-GpuTimingGate {
         try {
             if ([string] $claim.kind -ne 'timing') { continue }
             if ([string] $claim.slug -eq $mySlug) { continue }
+            # A side claim (`gpu claim <slug>-check --for <slug>`, #1920) is its worktree's own.
+            if ($null -ne $claim.PSObject.Properties['for'] -and [string] $claim.for -eq $mySlug) { continue }
             # A `--pid` claim ends when that process exits (fleet.py releases it at its next
             # saving call). Until then the ledger still names it, so check the process here: a
             # crashed timing run must not hold every build off until its max runs out. The start

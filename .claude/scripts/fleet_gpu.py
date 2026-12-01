@@ -20,6 +20,12 @@ estimate (what the queue estimates use), not_before (not eligible before this ti
 pid_start (the claim ends when that process exits), shareable, queued_at, and for a holder since,
 promoted_at (it became the holder by promotion, not at claim time) and acked_at (its worker has
 seen that).
+
+Added by #1920, each optional: `for` (the worktree slug a side claim such as `<slug>-check`
+belongs to: its builds, its status line and its session are that worktree's), and `reserved_at`
+(the holder released with `--hold-for`: the box stays its own, idle, until `since + minutes`, so a
+chained run leaves no gap another worktree builds in). An older fleet.py reads a reservation as an
+ordinary holder, and an older build-lock.ps1 still holds builds off behind it.
 """
 
 from __future__ import annotations
@@ -33,6 +39,7 @@ NIGHT_MINUTES = (TIMING_END_HOUR + 24 - TIMING_START_HOUR) * 60
 GPU_GRANTED, GPU_QUEUED, GPU_REFUSED = 0, 3, 4  # exit codes; argparse already uses 2
 GPU_NO_CLAIM = 1  # `gpu release` / `gpu ack` of a slug that holds nothing
 UNACKED_PROMOTION_MINUTES = 10  # a promoted worker silent this long becomes a standing row
+HOLD_FOR_MAX_MINUTES = 30  # `release --hold-for`: a reservation between chained runs, not a parking spot
 
 
 def parse_time(iso: str) -> datetime:
@@ -51,6 +58,15 @@ def is_empty(gpu: dict | None) -> bool:
 
 def holders(gpu: dict) -> list[dict]:
     return [h for h in (gpu.get("holder"), gpu.get("co_holder")) if h]
+
+
+def owner(entry: dict) -> str:
+    """The worktree slug a claim belongs to: its `for`, else its own slug (#1920 item 5)."""
+    return entry.get("for") or entry["slug"]
+
+
+def is_reserved(entry: dict | None) -> bool:
+    return bool(entry and entry.get("reserved_at"))
 
 
 def max_minutes(entry: dict) -> int:
@@ -199,12 +215,16 @@ def promote(gpu: dict, now: datetime) -> dict | None:
 
 def expire(gpu: dict, now: datetime, alive) -> list[str]:
     """Drop what has ended by itself: a claim whose --pid process exited (`alive(pid, start)` says),
-    and an override window past its end. Returns one line per drop; the caller promotes after."""
+    a `release --hold-for` reservation past its end, and an override window past its end. Returns
+    one line per drop; the caller promotes after."""
     notes = []
     for key in ("holder", "co_holder"):
         h = gpu.get(key)
         if h and h.get("pid") and not alive(int(h["pid"]), h.get("pid_start")):
             notes.append(f"gpu-auto-released {h['slug']}: its process {h['pid']} exited")
+            gpu[key] = None
+        elif is_reserved(h) and claim_end(h) <= now:
+            notes.append(f"gpu-reservation-ended {h['slug']}: its --hold-for ran out at {claim_end(h):%H:%M} with no new claim")
             gpu[key] = None
     if gpu.get("co_holder") is None:
         gpu.pop("co_holder", None)
@@ -240,9 +260,11 @@ def _refusal(kind_minutes: int, start_at: datetime, window: dict | None, label: 
 
 def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, estimate: int | None = None,
               not_before_at: datetime | None = None, pid: int | None = None, pid_start: str | None = None,
-              shareable: bool = False) -> tuple[int, str]:
+              shareable: bool = False, for_slug: str | None = None) -> tuple[int, str]:
     """Mutates gpu. Returns (exit code, message). `minutes` is the max; `estimate` (<= max) is what
-    the queue estimates use. A holder's re-claim sets its time left from now, keeping its start."""
+    the queue estimates use. A holder's re-claim sets its time left from now, keeping its start, and
+    ends a `release --hold-for` reservation: the next run of a chain. `for_slug` names the worktree
+    a side claim belongs to (#1920 item 5)."""
     if kind not in GPU_KINDS:
         raise ValueError(f"kind must be one of {GPU_KINDS}")
     if minutes <= 0:
@@ -275,7 +297,8 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
 
     fields = {"kind": kind, "minutes": minutes}
     extras = {"estimate": estimate, "not_before": not_before_at.isoformat() if not_before_at else None,
-              "pid": pid, "pid_start": pid_start if pid else None, "shareable": shareable or None}
+              "pid": pid, "pid_start": pid_start if pid else None, "shareable": shareable or None,
+              "for": for_slug if for_slug and for_slug != slug else None, "reserved_at": None}
 
     def apply(entry: dict, elapsed: int = 0) -> None:
         entry.update(fields)
@@ -324,10 +347,69 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
                         "`fleet.py gpu status` shows when it is yours")
 
 
-def gpu_release(gpu: dict, slug: str, now: datetime) -> tuple[int, str]:
+def _elapsed(entry: dict, now: datetime) -> int:
+    return max(0, int((now - parse_time(entry["since"])).total_seconds() // 60))
+
+
+def _keep_for(gpu: dict, h: dict, minutes: int, now: datetime, what: str) -> tuple[int, str] | None:
+    """Refusal text when `h` may not keep the box `minutes` more from now, else None. A timing
+    claim stays inside the night (or the owner's window): past 08:00 it would hold every other
+    worktree's build off in the daytime."""
+    if minutes <= 0:
+        raise ValueError("minutes must be positive")
+    if h["kind"] == "timing":
+        window = active_window(gpu, now)
+        if not timing_allowed(now, minutes, window):
+            end = timing_window_end(now, window)
+            past = f"run past {end:%H:%M}" if end else "run in the daytime"
+            return GPU_REFUSED, (f"refused: {what} {h['slug']}'s timing claim by {minutes} min would {past}; "
+                                 f"timing runs stay inside {TIMING_START_HOUR:02d}:00-{TIMING_END_HOUR:02d}:00 or the owner's window")
+    return None
+
+
+def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime) -> tuple[int, str]:
+    """Mutates gpu. The holder keeps the box `minutes` more from now, with its kind and flags
+    (#1920 item 2: chained runs without a gap). Ends a reservation: the box is in use again."""
+    h = next((h for h in holders(gpu) if h["slug"] == slug), None)
+    if h is None:
+        return GPU_NO_CLAIM, f"{slug} does not hold the GPU; nothing to extend (`fleet.py gpu claim` it)"
+    refusal = _keep_for(gpu, h, minutes, now, "extending")
+    if refusal:
+        return refusal
+    h["minutes"] = _elapsed(h, now) + minutes
+    h.pop("estimate", None)  # the old estimate was for the old end; the extension's max is the new one
+    h.pop("reserved_at", None)
+    return GPU_GRANTED, f"extended: {slug} holds the GPU ({h['kind']}) until ~{claim_end(h):%H:%M}"
+
+
+def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None) -> tuple[int, str]:
     """Mutates gpu. Returns (exit code, message). The holder releasing hands the box to the next
     allowed claim. A slug with no claim is an error (GPU_NO_CLAIM): a typo would otherwise leave the
-    real claim held while its worker believes it let the box go (#1890)."""
+    real claim held while its worker believes it let the box go (#1890).
+
+    `hold_for` (#1920 item 2): the run is over but the next one in the chain starts within that
+    many minutes. The holder keeps the box, idle and marked reserved, until then: the queue waits
+    and a timing claim still holds other worktrees' builds off. Its next `gpu claim` (or `gpu
+    extend`) takes the box straight back; with neither, expire() releases it at the end."""
+    if hold_for is not None:
+        if not 0 < hold_for <= HOLD_FOR_MAX_MINUTES:
+            raise ValueError(f"--hold-for must be 1-{HOLD_FOR_MAX_MINUTES} min: a reservation bridges chained runs")
+        h = next((h for h in holders(gpu) if h["slug"] == slug), None)
+        if h is None:
+            queued = any(e["slug"] == slug for e in gpu.get("queue", []))
+            return GPU_NO_CLAIM, (f"{slug} {'is only queued' if queued else 'had no GPU claim'}: --hold-for keeps a held box; "
+                                  "nothing was released")
+        refusal = _keep_for(gpu, h, hold_for, now, "reserving")
+        if refusal:
+            return refusal[0], refusal[1] + "; nothing was released (release without --hold-for)"
+        h["minutes"] = _elapsed(h, now) + hold_for
+        h["reserved_at"] = now.isoformat()
+        for key in ("estimate", "pid", "pid_start"):  # the run that owned them is over
+            h.pop(key, None)
+        waiting = len(gpu.get("queue", []))
+        return 0, (f"reserved: {slug}'s run is over and the box stays its own until ~{claim_end(h):%H:%M}"
+                   f"{f' ({waiting} queued wait)' if waiting else ''}; `fleet.py gpu claim {slug} ...` takes it "
+                   f"straight back, `fleet.py gpu release {slug}` frees it now")
     for key in ("holder", "co_holder"):
         h = gpu.get(key)
         if h and h["slug"] == slug:
@@ -352,9 +434,10 @@ def gpu_release(gpu: dict, slug: str, now: datetime) -> tuple[int, str]:
 
 
 def gpu_ack(gpu: dict, slug: str, now: datetime) -> bool:
-    """The holder's worker has seen that it holds the box. True when that changed the ledger."""
+    """The holder's worker has seen that it holds the box. True when that changed the ledger.
+    `slug` is the claim's own slug or the worktree it is `for`."""
     for h in holders(gpu):
-        if h["slug"] == slug and h.get("promoted_at") and not h.get("acked_at"):
+        if slug in (h["slug"], h.get("for")) and h.get("promoted_at") and not h.get("acked_at"):
             h["acked_at"] = now.isoformat()
             return True
     return False
@@ -402,17 +485,41 @@ def _claim_text(entry: dict) -> str:
         parts.append("shareable")
     if entry.get("pid"):
         parts.append(f"ends with pid {entry['pid']}")
+    if entry.get("for"):
+        parts.append(f"for {entry['for']}")
     return ", ".join(parts)
 
 
-def gpu_lines(gpu: dict, now: datetime) -> list[str]:
+def builds_ahead(claim: dict, slots: list[dict], slug_of_path) -> list[dict]:
+    """The held build-lock slots a timing holder's run waits for (#1920 item 1): the lock gates a
+    build only when it STARTS, so one that started before the promotion keeps compiling into the
+    run. Every held slot not in the claim owner's worktree counts, and so does a held slot whose
+    holder record is unreadable: it may be anyone's. `slug_of_path(path)` maps a slot's worktree
+    to its fleet slug. A correctness claim waits for nothing, and neither does a reservation."""
+    if claim.get("kind") != "timing" or is_reserved(claim):
+        return []
+    me = owner(claim)
+    return [s for s in slots if s.get("held") and not (s.get("worktree") and slug_of_path(s["worktree"]) == me)]
+
+
+def describe_builds(slots: list[dict]) -> str:
+    names = [f"{(s.get('worktree') or 'unknown worktree').replace(chr(92), '/').rstrip('/').rsplit('/', 1)[-1]}" for s in slots]
+    return f"{len(slots)} build{'s' if len(slots) != 1 else ''} still running ({', '.join(names)})"
+
+
+def gpu_lines(gpu: dict, now: datetime, waits: dict[str, list[dict]] | None = None) -> list[str]:
+    """`waits` maps a holder's slug to the builds_ahead() its run waits for; None = not read."""
     lines = []
     for key, label in (("holder", "holder"), ("co_holder", "sharing")):
         h = gpu.get(key)
         if h:
             left = int((claim_end(h) - now).total_seconds() // 60)
             when = f"~{left} min left" if left >= 0 else f"OVERDUE by {-left} min"
-            lines.append(f"{label} {h['slug']}: {_claim_text(h)} from {h['since']} ({when})")
+            if is_reserved(h):
+                when = f"reserved between runs since {parse_time(h['reserved_at']):%H:%M}, ~{max(left, 0)} min left"
+            ahead = (waits or {}).get(h["slug"])
+            wait = f"; WAITING for {describe_builds(ahead)}: start the timed run once they end" if ahead else ""
+            lines.append(f"{label} {h['slug']}: {_claim_text(h)} from {h['since']} ({when}){wait}")
         elif key == "holder":
             lines.append("holder: none (free)")
     for pos, (entry, start) in enumerate(gpu_schedule(gpu, now), start=1):
@@ -440,6 +547,10 @@ def gpu_events(prev: dict | None, cur: dict | None) -> list[str]:
             share = " (sharing)" if key == "co_holder" else ""
             events.append(f"{how} {ch['slug']}{share}: {ch['kind']}, {ch['minutes']} min")
             promoted.add(ch["slug"])
+    prev_reserved = {h["slug"]: h.get("reserved_at") for h in holders(prev)}
+    for h in holders(cur):
+        if is_reserved(h) and prev_reserved.get(h["slug"]) != h["reserved_at"]:
+            events.append(f"gpu-reserved {h['slug']}: between runs until {claim_end(h):%H:%M}")
     for slug in sorted(cur_queued - prev_queued):
         entry = next(e for e in cur["queue"] if e["slug"] == slug)
         events.append(f"gpu-queued {slug}: {entry['kind']}, {entry['minutes']} min")
@@ -465,10 +576,13 @@ def gpu_standing(gpu: dict | None, now: datetime, alive=None) -> list[str]:
             rows.append(f"gpu-process-gone {h['slug']}: process {h['pid']} exited; the next saving `fleet.py status` "
                         f"or `gpu` command releases the claim")
             continue
+        if is_reserved(h):  # a reservation ends by itself at its end (expire): nothing to chase
+            continue
         if claim_end(h) < now:
             over = int((now - claim_end(h)).total_seconds() // 60)
+            ask = f"ask worktree {owner(h)}'s session" if h.get("for") else "ask it"
             rows.append(f"gpu-overdue {h['slug']}: {h['kind']} claim of {h['minutes']} min is {over} min over"
-                        f"{f', {waiting} queued behind it' if waiting else ''}; ask it, or `fleet.py gpu release {h['slug']}`")
+                        f"{f', {waiting} queued behind it' if waiting else ''}; {ask}, or `fleet.py gpu release {h['slug']}`")
         if h.get("promoted_at") and not h.get("acked_at"):
             silent = int((now - parse_time(h["promoted_at"])).total_seconds() // 60)
             if silent >= UNACKED_PROMOTION_MINUTES:

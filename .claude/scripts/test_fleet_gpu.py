@@ -8,8 +8,13 @@ from __future__ import annotations
 
 import io
 import json
+import os
+import shutil
+import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -309,6 +314,329 @@ class LedgerCompatibilityTest(unittest.TestCase):
         launches = json.loads(LEDGER_FIXTURE.read_text(encoding="utf-8"))["launches"]
         self.assertTrue(all(len(v["session_id"]) == 8 and "session_uuid" not in v for v in launches.values()),
                         "the fixture is the pre-#1890 shape: short ids only")
+
+
+def slot(worktree: str | None, held: bool = True) -> dict:
+    return {"name": "olo-build.lock", "held": held, "worktree": worktree, "command": "cmake --build build-cached"}
+
+
+TREES = [("C:/repos/OloEngine-foliage", "foliage"), ("C:/repos/OloEngine-render", "render")]
+
+
+class BuildsAheadTest(unittest.TestCase):
+    """#1920 item 1: the lock gates a build only when it starts, so builds from before a timing
+    promotion compiled on into the run (render-scale's, 17:15 and 18:06 on 2026-11-30)."""
+
+    def ahead(self, claim: dict, slots: list[dict]) -> list[dict]:
+        return fleet.builds_ahead(claim, slots, lambda p: fleet.slug_for_path(p, TREES))
+
+    def test_another_worktrees_running_build_is_waited_for(self):
+        claim = {"slug": "foliage", "kind": "timing", "minutes": 60, "since": at(23).isoformat()}
+        running = slot("C:/repos/OloEngine-render/OloEditor")  # build-lock records its cwd, here a subdirectory
+        self.assertEqual(self.ahead(claim, [running]), [running])
+        self.assertEqual(self.ahead(claim, [slot("C:/repos/OloEngine-render", held=False)]), [], "a free slot is no build")
+
+    def test_the_owners_own_build_and_a_correctness_claim_wait_for_nothing(self):
+        claim = {"slug": "foliage", "kind": "timing", "minutes": 60, "since": at(23).isoformat()}
+        self.assertEqual(self.ahead(claim, [slot("c:\\repos\\OloEngine-foliage\\OloEditor")]), [])
+        side = {**claim, "slug": "foliage-check", "for": "foliage"}
+        self.assertEqual(self.ahead(side, [slot("C:/repos/OloEngine-foliage")]), [], "a side claim's worktree is the owner")
+        self.assertEqual(self.ahead({**claim, "kind": "correctness"}, [slot("C:/repos/OloEngine-render")]), [])
+
+    def test_an_unreadable_holder_counts_as_someone_elses(self):
+        claim = {"slug": "foliage", "kind": "timing", "minutes": 60, "since": at(23).isoformat()}
+        self.assertEqual(len(self.ahead(claim, [slot(None), slot("C:/repos/elsewhere")])), 2)
+
+    def test_status_names_the_wait_on_the_holders_line(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "foliage", "timing", 60, at(23))
+        waits = {"foliage": [slot("C:/repos/OloEngine-render")]}
+        line = fleet.gpu_lines(gpu, at(23, 5), waits)[0]
+        self.assertIn("WAITING for 1 build still running (OloEngine-render)", line)
+        self.assertNotIn("WAITING", fleet.gpu_lines(gpu, at(23, 5), {"foliage": []})[0])
+
+    def test_status_payload_reads_the_snapshots_build_lock(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "foliage", "timing", 60, at(23))
+        cur = {"worktrees": {slug: {"path": path} for path, slug in TREES},
+               "build_lock": {"slots": [slot("C:/repos/OloEngine-render")], "queue": []}}
+        self.assertEqual(len(fleet.holder_waits(gpu, cur)["foliage"]), 1)
+        self.assertIsNone(fleet.holder_waits(gpu, {**cur, "build_lock": None}), "unread is not 'no builds'")
+
+
+class ChainedRunsTest(unittest.TestCase):
+    """#1920 item 2: #1904's worker released after run 2 (~23:10) and re-claimed at 23:15; in the
+    gap the ledger said `holder: none (free)` and another worktree built."""
+
+    def test_negative_control_a_plain_release_leaves_the_gap(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "groom", "timing", 40, at(23))
+        fleet.gpu_release(gpu, "groom", at(23, 10))
+        self.assertEqual(fleet.gpu_claim(gpu, "pso", "correctness", 30, at(23, 12))[0], fleet.GPU_GRANTED)
+
+    def test_hold_for_keeps_the_box_for_the_next_run(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "groom", "timing", 40, at(23), estimate=30, pid=123, pid_start="1")
+        code, message = fleet.gpu_release(gpu, "groom", at(23, 10), hold_for=10)
+        self.assertEqual(code, 0, message)
+        self.assertIn("box stays its own until ~23:20", message)
+        self.assertEqual(gpu["holder"]["kind"], "timing", "the build lock keeps holding builds off")
+        self.assertNotIn("pid", gpu["holder"], "the run's process is no longer the claim's end")
+        self.assertEqual(fleet.gpu_claim(gpu, "pso", "correctness", 30, at(23, 12))[0], fleet.GPU_QUEUED)
+        self.assertIn("reserved between runs since 23:10", fleet.gpu_lines(gpu, at(23, 12))[0])
+        self.assertEqual(fleet.gpu_standing(gpu, at(23, 12)), [])
+        code, message = fleet.gpu_claim(gpu, "groom", "timing", 40, at(23, 15))
+        self.assertEqual(code, fleet.GPU_GRANTED, message)
+        self.assertNotIn("reserved_at", gpu["holder"])
+        self.assertEqual(fleet.claim_end(gpu["holder"]), at(23, 55))
+        self.assertEqual([e["slug"] for e in gpu["queue"]], ["pso"])
+
+    def test_an_unused_reservation_ends_by_itself(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "groom", "timing", 40, at(23))
+        fleet.gpu_claim(gpu, "pso", "correctness", 30, at(23, 5))
+        fleet.gpu_release(gpu, "groom", at(23, 10), hold_for=5)
+        self.assertEqual(fleet.expire(gpu, at(23, 14), lambda pid, start: True), [])
+        notes = fleet.expire(gpu, at(23, 15), lambda pid, start: True)
+        self.assertEqual(notes, ["gpu-reservation-ended groom: its --hold-for ran out at 23:15 with no new claim"])
+        fleet.promote(gpu, at(23, 15))
+        self.assertEqual(gpu["holder"]["slug"], "pso")
+
+    def test_extend_keeps_the_box_and_stays_inside_the_night(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "groom", "timing", 30, at(23), estimate=20)
+        code, message = fleet.gpu_extend(gpu, "groom", 45, at(23, 25))
+        self.assertEqual(code, fleet.GPU_GRANTED, message)
+        self.assertEqual(fleet.claim_end(gpu["holder"]), at(0, 10, day=30))
+        self.assertEqual(fleet.gpu_claim(gpu, "pso", "correctness", 30, at(23, 40))[0], fleet.GPU_QUEUED)
+        late = fleet.empty_gpu()
+        fleet.gpu_claim(late, "groom", "timing", 30, at(7, day=30))
+        code, message = fleet.gpu_extend(late, "groom", 90, at(7, 20, day=30))
+        self.assertEqual(code, fleet.GPU_REFUSED)
+        self.assertIn("would run past 08:00", message)
+        self.assertEqual(fleet.gpu_extend(late, "other", 10, at(7, 20, day=30))[0], fleet.GPU_NO_CLAIM)
+
+    def test_hold_for_bounds_and_refusals(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "groom", "timing", 30, at(7, 30, day=30))
+        with self.assertRaises(ValueError):
+            fleet.gpu_release(gpu, "groom", at(7, 40, day=30), hold_for=fleet.HOLD_FOR_MAX_MINUTES + 1)
+        code, message = fleet.gpu_release(gpu, "groom", at(7, 55, day=30), hold_for=10)
+        self.assertEqual(code, fleet.GPU_REFUSED)
+        self.assertIn("nothing was released", message)
+        self.assertEqual(gpu["holder"]["slug"], "groom")
+        fleet.gpu_claim(gpu, "pso", "correctness", 30, at(7, 55, day=30))
+        self.assertEqual(fleet.gpu_release(gpu, "pso", at(7, 56, day=30), hold_for=5)[0], fleet.GPU_NO_CLAIM, "only a holder reserves")
+
+    def test_reservation_event(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "groom", "timing", 40, at(23))
+        prev = json.loads(json.dumps(gpu))
+        fleet.gpu_release(gpu, "groom", at(23, 10), hold_for=10)
+        self.assertEqual(fleet.gpu_events(prev, gpu), ["gpu-reserved groom: between runs until 23:20"])
+
+
+class SideClaimTest(unittest.TestCase):
+    """#1920 item 5: #1904's `<slug>-check` claim had no worktree, so it read as sessionless."""
+
+    def test_for_maps_a_side_claim_to_its_worktree(self):
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "pso", "correctness", 30, at(12))
+        fleet.gpu_claim(gpu, "groom-check", "correctness", 20, at(12), for_slug="groom")
+        fleet.gpu_release(gpu, "pso", at(12, 10))
+        self.assertEqual(fleet.owner(gpu["holder"]), "groom")
+        self.assertIn("for groom", fleet.gpu_lines(gpu, at(12, 11))[0])
+        self.assertTrue(fleet.gpu_ack(gpu, "groom", at(12, 11)), "a gpu command from groom's worktree acknowledges it")
+        rows = fleet.gpu_standing(gpu, at(12, 40))
+        self.assertIn("ask worktree groom's session", rows[0])
+        evidence = fleet.message_evidence({"sent_at": at(12, 5).isoformat(), "slug": "groom"}, {}, gpu, at(12, 12))
+        self.assertIn("GPU ledger action", evidence)
+
+    def test_for_is_inferred_from_the_worktree_and_dropped_when_redundant(self):
+        args = mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=20, for_slug=None, slug="groom-check")
+        self.assertEqual(fleet.claim_options(args, at(12), me="groom")["for_slug"], "groom")
+        self.assertNotIn("for_slug", fleet.claim_options(args, at(12), me="render"))
+        args.slug = "groom"
+        self.assertNotIn("for_slug", fleet.claim_options(args, at(12), me="groom"))
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "groom", "correctness", 20, at(12), for_slug="groom")
+        self.assertNotIn("for", gpu["holder"])
+
+
+class ClaimWaitTest(unittest.TestCase):
+    """#1920 item 4: #1893 sat 13 min on a 10-min claim; a 45-min claim expired unused."""
+
+    def setup_ledger(self, fdir: Path) -> None:
+        gpu = fleet.empty_gpu()
+        now = fleet.local_now()
+        fleet.gpu_claim(gpu, "pso", "correctness", 30, now)
+        fleet.gpu_claim(gpu, "render", "correctness", 30, now)
+        fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+
+    def release_later(self, fdir: Path, slug: str):
+        def run():
+            time.sleep(0.4)
+            with fleet.ledger_lock(fdir):
+                ledger = fleet.load_ledger(fdir)
+                fleet.gpu_release(ledger["gpu"], slug, fleet.local_now())
+                fleet.save_ledger(fdir, ledger)
+        thread = threading.Thread(target=run)
+        thread.start()
+        return thread
+
+    def test_wait_returns_on_promotion_and_acknowledges(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            self.setup_ledger(fdir)
+            thread = self.release_later(fdir, "pso")
+            out = io.StringIO()
+            with mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
+                code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 20, 0.05)
+            thread.join()
+            self.assertEqual(code, fleet.GPU_GRANTED)
+            self.assertEqual(out.getvalue().count("waiting: render is queued behind pso"), 1, "each state is said once")
+            self.assertIn("granted: render holds the GPU (correctness)", out.getvalue())
+            self.assertIn("acked_at", fleet.load_ledger(fdir)["gpu"]["holder"])
+
+    def test_wait_times_out_and_leaves_the_claim_queued(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            self.setup_ledger(fdir)
+            err = io.StringIO()
+            with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err):
+                code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 0.3, 0.05)
+            self.assertEqual(code, fleet.GPU_QUEUED)
+            self.assertIn("timed out waiting", err.getvalue())
+            self.assertEqual(fleet.load_ledger(fdir)["gpu"]["queue"][0]["slug"], "render")
+
+    def test_wait_stops_when_the_claim_is_gone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            self.setup_ledger(fdir)
+            thread = self.release_later(fdir, "render")
+            with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+                code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 20, 0.05)
+            thread.join()
+            self.assertEqual(code, fleet.GPU_NO_CLAIM)
+
+    def test_cli_claim_wait(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            self.setup_ledger(fdir)
+            thread = self.release_later(fdir, "pso")
+            args = mock.Mock(gpu_cmd="claim", slug="render", kind="correctness", minutes=30, estimate=None, not_before=None,
+                             pid=None, shareable=False, for_slug=None, wait=True, poll=0.05)
+            out = io.StringIO()
+            with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch.object(fleet, "current_slug", lambda: None),
+                  mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO())):
+                code = fleet.cmd_gpu(args, "C:/repos/Base", "o/r")
+            thread.join()
+            self.assertEqual(code, fleet.GPU_GRANTED)
+            self.assertIn("granted: render holds the GPU", out.getvalue())
+
+
+@unittest.skipUnless(os.name == "nt" and shutil.which("pwsh"), "the build lock's slots are Windows handles")
+class PromotionWaitsForRunningBuildsTest(unittest.TestCase):
+    """#1920 item 1 against the real lock-status.ps1: a temporary repository's lock directory with a
+    running fake build, and a timing claim promoted while it runs."""
+
+    def test_timing_holder_waits_until_the_build_ends(self):
+        night = datetime.now().astimezone().replace(hour=23, minute=30, second=0, microsecond=0)
+        with tempfile.TemporaryDirectory(prefix="olo-fleet-gpu-") as tmp:
+            base = Path(tmp) / "base"
+            subprocess.run(["git", "init", "-q", str(base)], check=True)
+            fdir = base / ".git" / "olo-fleet"
+            fdir.mkdir()
+            gpu = fleet.empty_gpu()
+            fleet.gpu_claim(gpu, "pso", "correctness", 30, night - timedelta(minutes=5))
+            fleet.gpu_claim(gpu, "foliage", "timing", 60, night - timedelta(minutes=1))
+            fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+            (base / "build.ps1").write_text(
+                "$lock=[IO.File]::Open('.git/olo-build.lock','OpenOrCreate','Write','Read')\n"
+                "try {\n"
+                " $d=[Text.Encoding]::UTF8.GetBytes((@{command='cmake --build build-cached';pid=$PID;"
+                "worktree='C:/repos/OloEngine-render-scale'}|ConvertTo-Json -Compress))\n"
+                " $lock.Write($d,0,$d.Length); $lock.Flush(); Set-Content ready yes\n"
+                " while (-not (Test-Path done)) { Start-Sleep -Milliseconds 50 }\n"
+                "} finally { $lock.Dispose() }\n")
+            build = subprocess.Popen(["pwsh", "-NoProfile", "-File", str(base / "build.ps1")], cwd=base)
+            try:
+                deadline = time.monotonic() + 30
+                while not (base / "ready").exists():
+                    self.assertLess(time.monotonic(), deadline, "the fake build never took the slot")
+                    time.sleep(0.05)
+                with (mock.patch.object(fleet, "local_now", lambda: night), mock.patch.object(fleet, "current_slug", lambda: None)):
+                    out = io.StringIO()
+                    args = mock.Mock(gpu_cmd="release", slug="pso", hold_for=None)
+                    with mock.patch("sys.stdout", out):
+                        self.assertEqual(fleet.cmd_gpu(args, str(base), ""), 0)
+                    self.assertIn("foliage now holds it (timing)", out.getvalue())
+                    out = io.StringIO()
+                    with mock.patch("sys.stdout", out):
+                        fleet.cmd_gpu(mock.Mock(gpu_cmd="status"), str(base), "")
+                    self.assertIn("holder foliage: timing", out.getvalue())
+                    self.assertIn("WAITING for 1 build still running (OloEngine-render-scale)", out.getvalue())
+                    out = io.StringIO()
+                    with mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
+                        code = fleet.wait_for_grant(fdir, str(base), "foliage", time.monotonic() + 3, 0.2)
+                    self.assertEqual(code, fleet.GPU_QUEUED, "no grant while another worktree's build runs")
+                    self.assertIn("waiting: foliage holds the GPU; waiting for 1 build", out.getvalue())
+                    (base / "done").touch()
+                    self.assertEqual(build.wait(timeout=15), 0)
+                    out = io.StringIO()
+                    with mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
+                        code = fleet.wait_for_grant(fdir, str(base), "foliage", time.monotonic() + 20, 0.2)
+                    self.assertEqual(code, fleet.GPU_GRANTED, out.getvalue())
+                    self.assertIn("no other worktree's build is running", out.getvalue())
+                    out = io.StringIO()
+                    with mock.patch("sys.stdout", out):
+                        fleet.cmd_gpu(mock.Mock(gpu_cmd="status"), str(base), "")
+                    self.assertNotIn("WAITING", out.getvalue())
+            finally:
+                (base / "done").touch()
+                if build.poll() is None:
+                    build.kill()
+                    build.wait()
+
+
+SCRIPTS = Path(__file__).resolve().parent
+
+
+class OutsideACheckoutTest(unittest.TestCase):
+    """#1920 item 3: `fleet.py gpu claim` from a directory that is not a git checkout died with a
+    git traceback. The script finds its own repository; with none at all it says so in one line.
+    Run on copies of the scripts in a temporary repository: the live ledger is never touched."""
+
+    def run_copy(self, root: Path, *argv: str) -> subprocess.CompletedProcess:
+        scripts = root / ".claude" / "scripts"
+        scripts.mkdir(parents=True)
+        for f in list(SCRIPTS.glob("*.py")) + list(SCRIPTS.glob("*.ps1")):
+            shutil.copy2(f, scripts / f.name)
+        outside = Path(tempfile.mkdtemp(prefix="olo-not-a-repo-"))
+        try:
+            env = {**os.environ, "GIT_CEILING_DIRECTORIES": str(outside.parent)}
+            return subprocess.run([sys.executable, str(scripts / "fleet.py"), *argv], cwd=outside, env=env,
+                                  capture_output=True, text=True, timeout=60)
+        finally:
+            shutil.rmtree(outside, ignore_errors=True)
+
+    def test_claim_from_outside_any_checkout_uses_the_scripts_repository(self):
+        with tempfile.TemporaryDirectory(prefix="olo-fleet-repo-") as tmp:
+            root = Path(tmp)
+            subprocess.run(["git", "init", "-q", str(root)], check=True)
+            result = self.run_copy(root, "gpu", "claim", "pso", "--kind", "correctness", "--minutes", "20")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("granted: pso holds the GPU", result.stdout)
+            ledger = json.loads((root / ".git" / "olo-fleet" / "ledger.json").read_text(encoding="utf-8"))
+            self.assertEqual(ledger["gpu"]["holder"]["slug"], "pso")
+
+    def test_no_repository_at_all_is_one_line(self):
+        with tempfile.TemporaryDirectory(prefix="olo-fleet-norepo-") as tmp:
+            result = self.run_copy(Path(tmp), "gpu", "status")
+            self.assertEqual(result.returncode, 1)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertEqual(len(result.stderr.strip().splitlines()), 1, result.stderr)
+            self.assertIn("cannot find the repository", result.stderr)
 
 
 if __name__ == "__main__":

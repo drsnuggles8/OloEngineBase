@@ -116,6 +116,21 @@ test('a shareable co-holder sees GPU: YOURS too, and /fleet lists the sharer', (
   expect(summaryMarkdown(snap, NOW)).toContain('- sharing: pso, correctness, 20 min from 12:52 (~17 min left)')
 })
 
+test('#1920 item 5: a side claim --for this worktree reads as YOURS there, and only there', () => {
+  const json = variant(raw => {
+    raw.snapshot.gpu.holder = { slug: 'pso-check', kind: 'correctness', minutes: 20, since: '2026-11-29T12:52:00+01:00', for: 'pso' } as typeof raw.snapshot.gpu.holder
+  })
+  const snap = parseFleetStatus(json, NOW)
+  expect(statusLine(snap, 'feature/pso', NOW)).toContain('GPU: YOURS (correctness, ~17 min left)')
+  expect(statusLine(snap, 'master', NOW)).toContain('GPU: pso-check (correctness')
+  expect(becameHolder(parseFleetStatus(RECORDED, NOW).gpu, snap.gpu, 'pso')).toBe(true)
+  // The control: without `for` the same claim is someone else's.
+  const plain = parseFleetStatus(variant(raw => {
+    raw.snapshot.gpu.holder = { slug: 'pso-check', kind: 'correctness', minutes: 20, since: '2026-11-29T12:52:00+01:00' }
+  }), NOW)
+  expect(statusLine(plain, 'feature/pso', NOW)).toContain('GPU: pso-check (correctness')
+})
+
 test('#1891 item 11: the capacity line in /fleet', () => {
   const json = variant(raw => {
     ;(raw as unknown as { capacity: unknown }).capacity = { working: 7, idle: 0, blocked: 0, load: 9, cap: 6 }

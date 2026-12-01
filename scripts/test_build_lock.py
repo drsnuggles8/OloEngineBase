@@ -163,8 +163,11 @@ class BuildLockGpuTimingGate(unittest.TestCase):
             locks = root / 'locks'
             ledger = locks / 'olo-fleet' / 'ledger.json'
             ledger.parent.mkdir(parents=True)
+            me = lambda value: value.replace('<me>', root.name)  # noqa: E731  (the worktree's fleet slug)
             slug = claim.pop('slug', 'foliage')
-            claim = {'slug': root.name if slug == '<me>' else slug, 'kind': 'timing', 'minutes': 60,
+            if 'for' in claim:
+                claim['for'] = me(claim['for'])
+            claim = {'slug': me(slug), 'kind': 'timing', 'minutes': 60,
                      'since': time.strftime('%Y-%m-%dT%H:%M:%S%z'), **claim}
             claim['since'] = claim['since'][:-2] + ':' + claim['since'][-2:]  # +0100 -> +01:00, as fleet.py writes
             ledger.write_text(json.dumps({'holds': {}, 'launches': {}, 'gpu': {'holder': claim, 'queue': []}}))
@@ -211,6 +214,19 @@ class BuildLockGpuTimingGate(unittest.TestCase):
         me = subprocess.run(['pwsh', '-NoProfile', '-Command', f'(Get-Process -Id {os.getpid()}).StartTime.ToFileTimeUtc()'],
                             capture_output=True, text=True, check=True).stdout.strip()
         self.run_gate({'slug': 'foliage', 'pid': os.getpid(), 'pid_start': me}, expect_wait=True)
+
+    def test_a_reservation_between_chained_runs_still_gates(self):
+        # #1920 item 2: `gpu release --hold-for` keeps the holder, so the gap between runs is closed.
+        self.run_gate({'slug': 'foliage', 'reserved_at': time.strftime('%Y-%m-%dT%H:%M:%S')}, expect_wait=True)
+
+    def test_a_side_claim_for_this_worktree_does_not_gate_its_builds(self):
+        # #1920 item 5: `gpu claim <slug>-check --for <slug>` is the worktree's own claim.
+        log = self.run_gate({'slug': '<me>-check', 'for': '<me>'}, expect_wait=False)
+        self.assertNotIn('timing GPU claim by', log)
+
+    def test_a_side_claim_without_for_gates_like_anyone_elses(self):
+        # The control for the test above: the `for` field is what lets the build through.
+        self.run_gate({'slug': '<me>-check'}, expect_wait=True)
 
     def test_a_stale_timing_claim_is_named_and_skipped(self):
         stale = time.strftime('%Y-%m-%dT%H:%M:%S%z', time.localtime(time.time() - 3 * 3600))
