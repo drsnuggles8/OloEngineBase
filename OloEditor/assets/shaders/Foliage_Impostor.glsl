@@ -35,6 +35,10 @@
 #version 460 core
 
 layout(location = 0) out vec4 FragColor;
+// Scene attachment 2: the octahedral view normal, the same value
+// Foliage_Impostor_DepthNormal.glsl writes in the forward prepass, so a forward
+// colour draw never leaves this output undefined (#1840).
+layout(location = 2) out vec2 o_ViewNormal;
 layout(location = 3) out vec4 o_Velocity;
 // Scene FB RT4: the diffuse half of a SKIN pixel's lighting, for the screen-space
 // diffusion pass (issue #1241). This surface never shades skin, so it writes the
@@ -81,6 +85,7 @@ layout(location = 3) in vec2 v_LodSeedFade; // (instance draw, thinning fade) â€
 // parameters and a constant thickness from the UBO, exactly as its deferred
 // sibling does.
 #include "include/FoliageSurface.glsl"
+#include "include/ViewNormalOutput.glsl"
 
 // Multi-Light UBO (binding 5) â€” THE FULL BLOCK, matching PBR_MultiLight.glsl and
 // Foliage_Instance.glsl. It used to be a four-int header plus Light[0]: a
@@ -156,6 +161,7 @@ void main()
     // The one shared rule for which way a leaf faces. Same function, same
     // argument order, same answer as the instance shaders.
     vec3 N = oloFoliageFaceNormal(geometricN, V);
+    o_ViewNormal = oloForwardViewNormalOutput(u_View, N);
 
     const float metallic = 0.0;
     const float ao = 1.0;

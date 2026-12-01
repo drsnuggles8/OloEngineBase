@@ -28,7 +28,7 @@ Issue #1797.
    | API | Reads | Valid |
    |---|---|---|
    | `ComputeWorldTRS`, `ComputeWorldTransform`, `ComputeWorldPosition` | the parent chain, composed now | always, including an entity created or reparented this tick |
-   | `GetWorldTransform`, `GetWorldPosition` | `WorldTransformComponent`, written by `PropagateWorldTransforms` | after this tick's propagation pass; before the first pass they return the **local** value |
+   | `GetWorldTransform`, `GetWorldPosition`, `GetWorldTRS` | `WorldTransformComponent`, written by `PropagateWorldTransforms` | after this tick's propagation pass; before the first pass they return the **local** value |
 
    Placement at spawn or between ticks (body creation, script teleports, editor tools) uses
    `Compute*`. Per-frame render and submission loops that run after propagation use `Get*`.
@@ -39,16 +39,37 @@ Issue #1797.
    needs the exact frame uses `ComputeWorldTransform`. Under a parent that collapses one axis, the
    two surviving axes still define the rotation. When fewer survive the basis holds no rotation,
    and `ComputeWorldTRS` composes the chain's rotations alone (parent world rotation, bone, local),
-   never the bare local rotation. A root keeps its authored values, signs included, so a mirrored
-   root and a mirrored parented twin rebuild the same frame from different rotation/scale pairs:
-   do not read a facing direction from `Rotation` alone on a mirrored entity.
-7. **A placement consumer refuses a non-finite pose.** A NaN or infinite parent frame leaves
+   never the bare local rotation.
+7. **One mirror convention: the sign on Z, for every entity (#1831).** A root with no negative scale
+   axis keeps its authored values bit for bit. Every other entity, a mirrored root included, goes
+   through the split (`Scene::KeepsAuthoredWorldPose` decides), so a mirrored root and its mirrored
+   parented twin report the same `Rotation` and `Scale`. Scale `(-1, 1, 1)` comes back as `(1, 1, -1)`
+   with 180° about Y. Two consequences:
+   - **A mirror is not a rotation.** For a mirrored frame `Rotation * (0, 0, 1)` points opposite the
+     drawn Z axis. A consumer that wants where the drawn frame points an axis (a facing, an eye
+     offset, an emission cone) uses `pose.Direction(axis)`, or `pose.AxisSigns()` beside the rotation;
+     perception, navigation and particle emission do.
+   - **A mirrored root's Jolt body holds the split's rotation.** Spawn, writeback
+     (`SetPhysicsWorldPose`), `TrySetWorldRotation` and the authored-move check in
+     `JoltScene::ApplyAuthoredBodyState` convert against the identity as the root's parent frame,
+     exactly as for a parented entity. Code that hands a solver an authored rotation, or compares a
+     body's rotation with `TransformComponent::GetRotation()`, is wrong for a mirrored root: use
+     `ComputeWorldTRS(entity).Rotation` (`PlayerRigSystem` and the combat respawn do). A root whose
+     scale changes at runtime gets its shape rebuilt for the new split scale
+     (`JoltBody::RebuildShapeForCurrentScale`), so a mirror flip mirrors the collider instead of
+     turning it. Saved scenes are unaffected; authored values never change.
+   - **A Box2D body angle is not a `WorldPose`.** A Box2D root keeps its authored Z angle, mirrored or
+     not, and the mirror lives in its signed collider offsets: a sprite flipped during play by
+     negating `Scale.x` must not read as a half turn of a body nothing re-placed. A mirrored root
+     and its parented twin may then hold body angles a half turn apart while their colliders and
+     drawn frames agree.
+8. **A placement consumer refuses a non-finite pose.** A NaN or infinite parent frame leaves
    `Position` and `Scale` non-finite. `JoltBody::CreateJoltBody` and
    `JoltCharacterController::Create` check `Math::IsFinite`, log, and create nothing.
-8. **Writeback under a singular parent leaves the local pose alone.** `TrySetWorldPosition` /
+9. **Writeback under a singular parent leaves the local pose alone.** `TrySetWorldPosition` /
    `TrySetWorldRotation` return `false`, and `SetPhysicsWorldPose` logs once through
    `ReportPhysicsWriteback`. Physics keeps world authority until the frame recovers (#1778).
-9. **Do not add a second propagation or cache.** `PropagateWorldTransforms` is the one hierarchy
+10. **Do not add a second propagation or cache.** `PropagateWorldTransforms` is the one hierarchy
    sweep. `WorldPose` is a 40-byte, trivially copyable value with the same layout as the struct it
    replaced, so the boundary adds no runtime work.
 

@@ -1413,15 +1413,26 @@ namespace OloEngine
         return program.IsValid() &&
                (program == ids.DepthNormalStatic || program == ids.DepthNormalSkinned ||
                 program == ids.DepthNormalMaskStatic || program == ids.DepthNormalMaskSkinned ||
-                program == ids.FoliageInstanceDepthNormal || program == ids.FoliageImpostorDepthNormal);
+                program == ids.FoliageImpostorDepthNormal);
     }
 
-    // The forward foliage programs' depth + view-normal twins (issue #1474),
-    // for FoliagePrepassPass's replay of the foliage bucket ahead of the
-    // screen-space AO passes. Only while the prepass writes normals: that is
-    // the one prepass the foliage bucket is replayed in, and the deferred
-    // Geometry-bucket prepass keeps the G-Buffer foliage program whole (see
-    // DrawFoliageLayer). A MISSING twin returns the null handle and the caller
+    // Whether this foliage draw is the instanced program serving as its own
+    // forward prepass (#1840): it writes the view normal of attachment 2 like
+    // a depth-normal twin, and the foliage UBO tells its fragment stage to
+    // stop there.
+    [[nodiscard]] static bool IsFoliageSelfPrepassDraw(RHI::ResourceHandle program)
+    {
+        return s_FrameData.DepthPrepassActive && program.IsValid() && program == s_FrameData.DepthPrepassShaders.FoliageInstance;
+    }
+
+    // The program FoliagePrepassPass's replay of the foliage bucket draws
+    // (issues #1474, #1840). The instanced program is its OWN prepass: one
+    // program is one compiled vertex stage, which is the only way the LEqual
+    // colour pass meets exactly the depth it wrote on NVIDIA's GL text route
+    // (gl-shader-route.md rule 6). The impostor swaps for its depth-normal
+    // twin, which measures exact there. Only the FORWARD programs are named:
+    // the deferred Geometry-bucket prepass keeps its G-Buffer foliage program
+    // whole (see DrawFoliageLayer). A MISSING impostor twin returns the null handle and the caller
     // skips the draw: the colour program cannot write the view normal, and its
     // depth over whatever normal the scene prepass left in attachment 2 would
     // pair a leaf's depth with the ground's normal. Skipped, foliage is out of
@@ -1429,13 +1440,11 @@ namespace OloEngine
     // surface behind it, which is said once rather than left to be found.
     [[nodiscard]] static RHI::ResourceHandle ResolveFoliageDepthNormalPrepassShader(RHI::ResourceHandle program)
     {
-        if (!s_FrameData.DepthPrepassActive || !s_FrameData.DepthPrepassWritesNormals)
+        if (!s_FrameData.DepthPrepassActive)
             return program;
         const auto& ids = s_FrameData.DepthPrepassShaders;
         RHI::ResourceHandle twin{};
-        if (program == ids.FoliageInstance)
-            twin = ids.FoliageInstanceDepthNormal;
-        else if (program == ids.FoliageImpostor)
+        if (program == ids.FoliageImpostor)
             twin = ids.FoliageImpostorDepthNormal;
         else
             return program;
@@ -1444,9 +1453,9 @@ namespace OloEngine
         static std::atomic<bool> s_WarnedMissingTwin{ false };
         if (!s_WarnedMissingTwin.exchange(true, std::memory_order_relaxed))
         {
-            OLO_CORE_WARN("CommandDispatch::DrawFoliageLayer: no Foliage_*_DepthNormal program is loaded, so foliage is left "
-                          "out of the forward prepass and forward foliage takes the screen-space AO of the surface behind "
-                          "it (issue #1474).");
+            OLO_CORE_WARN("CommandDispatch::DrawFoliageLayer: Foliage_Impostor_DepthNormal is not loaded, so impostor "
+                          "foliage is left out of the forward prepass and takes the screen-space AO of the surface "
+                          "behind it (issue #1474).");
         }
         return RHI::ResourceHandle{};
     }
@@ -3697,17 +3706,18 @@ namespace OloEngine
         // joined that bucket (#1225): ScenePass/DepthPrepass +0.085 ms median,
         // N=5, Debug, RTX 4090, ~720 cards.
         //
-        // FORWARD with screen-space AO live (issue #1474): FoliagePrepassPass
-        // replays the foliage bucket ahead of the AO passes, and the forward
-        // program swaps for its Foliage_*_DepthNormal twin, which writes the
-        // view normal of scene attachment 2 and nothing else. The twins
-        // reproduce the colour program's coverage exactly (the same vertex
-        // stage with `invariant gl_Position`, the same discards), or the
-        // LEqual colour pass would lose edge fragments.
+        // FORWARD (issues #1474, #1840): FoliagePrepassPass replays the
+        // foliage bucket after the scene prepass (and ahead of the AO passes
+        // when screen-space AO is live). The instanced program draws itself,
+        // flagged as the prepass (IsFoliageSelfPrepassDraw), and the impostor
+        // swaps for Foliage_Impostor_DepthNormal. Either way the prepass
+        // carves exactly the colour draw's coverage at exactly its depth, or
+        // the LEqual colour pass would leave pixels unshaded.
         const RHI::ResourceHandle shaderToBind = ResolveFoliageDepthNormalPrepassShader(cmd->shaderRendererID);
         if (!shaderToBind.IsValid())
-            return; // no twin: this layer stays out of the forward prepass (see the resolver)
-        ApplyPrepassViewNormalWrite(api, cmd->renderStateIndex, IsDepthNormalPrepassProgram(shaderToBind));
+            return; // no impostor twin: this layer stays out of the forward prepass (see the resolver)
+        const bool selfPrepass = IsFoliageSelfPrepassDraw(shaderToBind);
+        ApplyPrepassViewNormalWrite(api, cmd->renderStateIndex, selfPrepass || IsDepthNormalPrepassProgram(shaderToBind));
         if (Data().Cache.CurrentBoundShader != shaderToBind)
         {
             api.BindShaderProgram(shaderToBind);
@@ -3755,7 +3765,11 @@ namespace OloEngine
             foliageData.BaseColor = glm::vec4(glm::vec3(cmd->baseColor), ditherFrame);
             // Octahedral impostor params (issue #433) — zero on the billboard path.
             foliageData.ImpostorParams0 = glm::vec4(cmd->impostorFramesPerAxis, cmd->impostorHemi, cmd->impostorStartDistance, cmd->impostorBand);
-            foliageData.ImpostorParams1 = glm::vec4(cmd->impostorEnabled, cmd->impostorRadius, cmd->impostorParallaxScale, 0.0f);
+            // w: this draw is the instanced program's own forward prepass
+            // (#1840), 1 writing the view normal, 2 depth only.
+            const f32 selfPrepassMode = !selfPrepass ? 0.0f : (s_FrameData.DepthPrepassWritesNormals ? 1.0f : 2.0f);
+            foliageData.ImpostorParams1 = glm::vec4(cmd->impostorEnabled, cmd->impostorRadius, cmd->impostorParallaxScale,
+                                                    selfPrepassMode);
             // Authored plant mesh near field (issue #1233). The view position
             // rides the foliage UBO rather than being read from the camera one,
             // because the shadow pass's camera is the LIGHT — see

@@ -21,6 +21,10 @@ and the readiness claim they build on are in [pso-precache-readiness.md](pso-pre
    (`WithDrawBuffers`, and `PrepareFullscreenPass` selects `{0}` unless told otherwise), name a
    depth layer of a texture the framebuffer does not own with `WithDepthTexture`, and use
    `ForBackbuffer()` for the swapchain. A colour mask is dynamic state and is not part of the key.
+   A pass that changes its draw buffers per draw declares each list it draws with, read from the
+   same function its draws use: the deferred decal pass declares each mode's program against
+   `DecalGBufferDrawAttachments(mode)`, and declaring the lane against the whole G-Buffer matched
+   no decal draw.
 3. **A shader chosen by content is noted where the draw is submitted, never mirrored per pass.**
    `Renderer3D::SubmitRenderStreamPacket` notes each packet's program against its stream's lane
    (`Renderer3D::GetPacketProgram`), and the precache crosses the noted shaders with the lane's

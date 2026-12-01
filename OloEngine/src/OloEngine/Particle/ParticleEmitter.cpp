@@ -5,7 +5,8 @@
 
 namespace OloEngine
 {
-    u32 ParticleEmitter::Update(f32 dt, ParticlePool& pool, const glm::vec3& emitterPosition, f32 rateMultiplier, const glm::quat& emitterRotation, FastRandomPCG& rng)
+    u32 ParticleEmitter::Update(f32 dt, ParticlePool& pool, const glm::vec3& emitterPosition, f32 rateMultiplier, const glm::quat& emitterRotation,
+                                const glm::vec3& emitterMirror, FastRandomPCG& rng)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -24,7 +25,7 @@ namespace OloEngine
             u32 emitted = pool.Emit(rateCount);
             for (u32 i = 0; i < emitted; ++i)
             {
-                InitializeParticle(firstSlot + i, pool, emitterPosition, emitterRotation, rng);
+                InitializeParticle(firstSlot + i, pool, emitterPosition, emitterRotation, emitterMirror, rng);
             }
             totalEmitted += emitted;
         }
@@ -41,7 +42,7 @@ namespace OloEngine
                     u32 emitted = pool.Emit(burst.Count);
                     for (u32 i = 0; i < emitted; ++i)
                     {
-                        InitializeParticle(firstSlot + i, pool, emitterPosition, emitterRotation, rng);
+                        InitializeParticle(firstSlot + i, pool, emitterPosition, emitterRotation, emitterMirror, rng);
                     }
                     totalEmitted += emitted;
                 }
@@ -65,19 +66,21 @@ namespace OloEngine
                    { return a.Time < b.Time; });
     }
 
-    void ParticleEmitter::InitializeParticle(u32 index, ParticlePool& pool, const glm::vec3& emitterPosition, const glm::quat& emitterRotation, FastRandomPCG& rng) const
+    void ParticleEmitter::InitializeParticle(u32 index, ParticlePool& pool, const glm::vec3& emitterPosition, const glm::quat& emitterRotation,
+                                             const glm::vec3& emitterMirror, FastRandomPCG& rng) const
     {
         // Use combined sampler to ensure mesh shapes pick position+direction from the same triangle
         auto emission = SampleEmissionCombined(Shape, rng);
-        pool.m_Positions[index] = emitterPosition + emitterRotation * emission.Position;
+        pool.m_Positions[index] = emitterPosition + emitterRotation * (emitterMirror * emission.Position);
         // Seed prev position to spawn position so the first rendered frame
         // emits zero per-particle motion vector (avoids popping into view
         // with stale motion data left over from whichever particle
         // previously occupied this slot).
         pool.m_PrevPositions[index] = pool.m_Positions[index];
 
-        // Apply entity rotation so emission shapes orient with the entity
-        glm::vec3 dir = emitterRotation * emission.Direction;
+        // Apply the entity's rotation, and its mirror, so emission shapes
+        // orient with the entity as it is drawn.
+        glm::vec3 dir = emitterRotation * (emitterMirror * emission.Direction);
         f32 speed = InitialSpeed + rng.GetFloat32InRange(-SpeedVariance, SpeedVariance);
         glm::vec3 velocity = dir * std::max(speed, 0.0f);
         pool.m_Velocities[index] = velocity;

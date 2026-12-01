@@ -644,7 +644,7 @@ namespace OloEngine::Tests
                 << "no impostor draw, so Foliage_Impostor_DepthNormal went untested";
             EXPECT_TRUE(std::ranges::any_of(draws, [](const auto& draw)
                                             { return !draw.UseImpostor; }))
-                << "no instance draw, so Foliage_Instance_DepthNormal went untested";
+                << "no instance draw, so the instanced program's own prepass draw went untested";
         }
     };
 

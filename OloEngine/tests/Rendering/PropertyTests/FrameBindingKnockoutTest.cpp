@@ -59,6 +59,10 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Utils/PlatformUtils.h"
 
+#if OLO_WITH_VULKAN
+#include "Platform/Vulkan/VulkanRendererAPI.h"
+#endif
+
 #define GLFW_INCLUDE_NONE
 #include <glad/gl.h>
 #include <gtest/gtest.h>
@@ -67,6 +71,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <filesystem>
@@ -165,14 +170,23 @@ namespace OloEngine::Tests
         }
 
         // Both frames of a failed comparison, rows as read back (bottom-up), so
-        // the lost feature can be seen rather than inferred from a count.
+        // the lost feature can be seen rather than inferred from a count. The
+        // name gets the backend suffix (TestRenderBackend::EvidenceName), so a
+        // GL and a Vulkan failure in one workspace keep both sets. A capture
+        // that came back short is skipped, not read past its end.
         void WriteFailureEvidence(const std::string& name, const std::vector<u8>& rgba)
         {
+            const sizet rowBytes = static_cast<sizet>(kSize) * 4u;
+            if (rgba.size() < rowBytes * kSize)
+            {
+                std::printf("[evidence] %s: capture has %zu bytes, not %zu; not written\n", name.c_str(), rgba.size(),
+                            rowBytes * kSize);
+                return;
+            }
             const std::filesystem::path dir = std::filesystem::path("assets") / "tests" / "visual";
             std::error_code ec;
             std::filesystem::create_directories(dir, ec);
-            const std::string file = (dir / (name + ".png")).string();
-            const sizet rowBytes = static_cast<sizet>(kSize) * 4u;
+            const std::string file = (dir / (TestRenderBackend::EvidenceName(name) + ".png")).string();
             std::vector<u8> topDown(rgba.size());
             for (u32 y = 0; y < kSize; ++y)
                 std::copy_n(rgba.data() + static_cast<sizet>(kSize - 1u - y) * rowBytes, rowBytes,
@@ -325,8 +339,9 @@ namespace OloEngine::Tests
             << " frames. A buffer this frame reads relies on the glBindBufferBase its constructor issued, so "
                "anything that clears or re-occupies its slot (a deleted buffer, another test) leaves its shaders "
                "reading zeroes for the rest of the process. Bind it where the frame uploads it, as "
-               "RenderPipeline::UploadExecutionState does for fog and motion blur. Compare FrameBindingKnockout_"
-            << path << "_Reference.png / _KnockedOut.png.";
+               "RenderPipeline::UploadExecutionState does for fog and motion blur. Compare "
+            << TestRenderBackend::EvidenceName(std::string("FrameBindingKnockout_") + path + "_Reference") << ".png / "
+            << TestRenderBackend::EvidenceName(std::string("FrameBindingKnockout_") + path + "_KnockedOut") << ".png.";
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, FrameBindingKnockout,
@@ -376,6 +391,7 @@ namespace OloEngine::Tests
         }
 
         constexpr std::string_view kPoisonHook = "FramePredecessorPoison";
+        constexpr std::string_view kCensusHook = "FramePredecessorPoison.census";
     } // namespace
 
     class FramePredecessorPoison : public FrameBindingKnockout
@@ -505,14 +521,131 @@ namespace OloEngine::Tests
         ASSERT_FALSE(ShaderBindingLayout::IsPassScopedUBOBinding(kFramePublished[0]));
         PoisonAfterEveryPass(kFramePublished);
         ASSERT_FALSE(HasFatalFailure());
+
+        // What the poisoned capture did (issue #1836), from counters that only
+        // ever grow, so nothing here guesses at a reset:
+        //  * refused reads charged to the pass that made them: the poison hook
+        //    runs first after each pass and this one second;
+        //  * in the Vulkan process, draws prepared and dropped per shader (the
+        //    backend's draw census), diffed across the capture;
+        //  * whether occlusion culling, the one source of skipped draws, was on.
+        // On a miss, a lit pass with no refusals, a lit program with no
+        // prepared draws, or dropped draws, names the stale capture.
+        std::vector<std::pair<std::string, u64>> refusedByPass;
+        u64 refusedSoFar = BindingContract::ViolationCount();
+        {
+            RenderGraph* graph = ActiveGraph();
+            ASSERT_NE(graph, nullptr);
+            graph->AddPostPassHook(kCensusHook, [&refusedByPass, &refusedSoFar](std::string_view pass, RenderGraph&)
+                                   {
+                const u64 now = BindingContract::ViolationCount();
+                if (now > refusedSoFar)
+                {
+                    const auto it = std::find_if(refusedByPass.begin(), refusedByPass.end(), [pass](const auto& entry)
+                                                 { return entry.first == pass; });
+                    if (it != refusedByPass.end())
+                        it->second += now - refusedSoFar;
+                    else
+                        refusedByPass.emplace_back(std::string(pass), now - refusedSoFar);
+                }
+                refusedSoFar = now; });
+        }
+        // The graph is fetched again on the way out: a capture may replace it.
+        struct RemoveCensus
+        {
+            ~RemoveCensus()
+            {
+                if (RenderGraph* graph = ActiveGraph())
+                    graph->RemovePostPassHook(kCensusHook);
+            }
+        } removeCensus;
+
+#if OLO_WITH_VULKAN
+        auto* vulkan = dynamic_cast<VulkanRendererAPI*>(&RenderCommand::GetRendererAPI());
+        const auto drawsBefore = vulkan != nullptr ? vulkan->GetDrawCensus()
+                                                   : std::unordered_map<std::string, VulkanRendererAPI::DrawCensusEntry>{};
+#endif
+
         std::vector<u8> poisoned;
         Capture(poisoned);
         ASSERT_FALSE(HasFatalFailure());
 
+        std::string drawLine = "n/a on GL";
+#if OLO_WITH_VULKAN
+        if (vulkan != nullptr)
+        {
+            u64 prepared = 0;
+            u64 dropped = 0;
+            std::string droppedBy;
+            for (const auto& [shader, after] : vulkan->GetDrawCensus())
+            {
+                const auto before = drawsBefore.find(shader);
+                const u64 p = after.Prepared - (before != drawsBefore.end() ? before->second.Prepared : 0u);
+                const u64 d = after.Dropped - (before != drawsBefore.end() ? before->second.Dropped : 0u);
+                prepared += p;
+                dropped += d;
+                if (d > 0)
+                    droppedBy += " " + shader + "=" + std::to_string(d);
+            }
+            drawLine = std::to_string(prepared) + " prepared, " + std::to_string(dropped) + " dropped" +
+                       (droppedBy.empty() ? std::string() : " (" + droppedBy.substr(1) + ")");
+        }
+#endif
+        const auto& settings = Renderer3D::GetRendererSettings();
+        const bool occlusion = settings.OcclusionCullingEnabled || settings.HZBOcclusionCullingEnabled;
+        const auto printCensus = [&]()
+        {
+            std::string byPass;
+            for (const auto& [pass, count] : refusedByPass)
+                byPass += " " + pass + "=" + std::to_string(count);
+            std::printf("[#1836] %s refused by pass:%s; draws: %s; occlusion culling %s\n", path,
+                        byPass.empty() ? " none" : byPass.c_str(), drawLine.c_str(), occlusion ? "ON" : "off");
+        };
+        // Every run, so a repeat's passing iterations keep their numbers too.
+        printCensus();
+
         StateMachine::Coverage::RecordComparison("wrong-layout-occupant");
-        EXPECT_GT(BindingContract::ViolationCount() - refusedBefore, 0u)
-            << "on " << path << ", a buffer of another layout sat on a frame-published binding and no read of it was refused";
-        EXPECT_GT(Compare(reference, poisoned).Changed, 0u)
+        const u64 refused = BindingContract::ViolationCount() - refusedBefore;
+        const FrameDiff diff = Compare(reference, poisoned);
+        // The control's margin, printed on every run so a pass says how close
+        // it came (issue #1836).
+        std::printf("[#1836] %s light-list control: %llu refused reads, %llu px changed (max %u)\n", path,
+                    static_cast<unsigned long long>(refused), static_cast<unsigned long long>(diff.Changed), diff.MaxAbsDiff);
+        EXPECT_GT(refused, 0u) << "on " << path
+                               << ", a buffer of another layout sat on a frame-published binding and no read of it was refused";
+        if (diff.Changed == 0)
+        {
+            // Which capture is stale: the same image read again with no new
+            // frame, then one more capture with the poison still bound.
+            std::vector<u8> reread;
+            u32 w = 0, h = 0;
+            const bool reReadOk = ReadbackComposite(reread, w, h);
+            std::vector<u8> again;
+            Capture(again);
+            ASSERT_FALSE(HasFatalFailure());
+            const u64 refusedAgain = BindingContract::ViolationCount() - refusedBefore - refused;
+            std::printf("[#1836] %s miss: re-read %s, %llu px vs reference; next capture %llu refused, %llu px vs reference\n",
+                        path, reReadOk ? "ok" : "failed", static_cast<unsigned long long>(Compare(reference, reread).Changed),
+                        static_cast<unsigned long long>(refusedAgain),
+                        static_cast<unsigned long long>(Compare(reference, again).Changed));
+            // And a clean capture, poison removed: if it differs from the
+            // reference, the REFERENCE was the stale frame (lit late), and the
+            // poisoned frames matched it by both being unlit.
+            if (RenderGraph* graph = ActiveGraph())
+                graph->RemovePostPassHook(kPoisonHook);
+            m_Poison.clear();
+            std::vector<u8> clean;
+            Capture(clean);
+            ASSERT_FALSE(HasFatalFailure());
+            std::printf("[#1836] %s miss: clean capture %llu px vs reference, %llu px vs poisoned\n", path,
+                        static_cast<unsigned long long>(Compare(reference, clean).Changed),
+                        static_cast<unsigned long long>(Compare(poisoned, clean).Changed));
+            WriteFailureEvidence(std::string("FramePredecessorPoison_") + path + "_LightList_Reference", reference);
+            WriteFailureEvidence(std::string("FramePredecessorPoison_") + path + "_LightList_Poisoned", poisoned);
+            WriteFailureEvidence(std::string("FramePredecessorPoison_") + path + "_LightList_NextCapture", again);
+            WriteFailureEvidence(std::string("FramePredecessorPoison_") + path + "_LightList_Clean", clean);
+        }
+        EXPECT_GT(diff.Changed, 0u)
             << "on " << path << ", the frame did not change although its light list was replaced: this control would "
                                 "not notice a refused read either";
     }

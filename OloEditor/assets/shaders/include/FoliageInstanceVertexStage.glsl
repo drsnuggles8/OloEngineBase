@@ -108,12 +108,14 @@ layout(location = 7) out float v_MeshCoverage;
 // per-fragment coin flip rather than a partition.
 layout(location = 8) out float v_InstanceSeed;
 
-// THE FORWARD PREPASS CONTRACT (issue #1474). Foliage_Instance_DepthNormal.glsl
-// writes this stage's depth ahead of the screen-space AO passes, and
-// Foliage_Instance.glsl then re-tests it at GL_LEQUAL. The two are different
-// programs, so equal depth is a promise only `invariant` makes. Every includer
-// is on the raw-GLSL route with the colour pass (they all mention OLO_BINDLESS),
-// which glsl-shaders.md §7a-bis requires of an invariant group.
+// THE FORWARD PREPASS CONTRACT (issues #1474, #1840). Foliage_Instance.glsl
+// writes this stage's depth in its own prepass draw and re-tests it at
+// GL_LEQUAL in its colour draw: one program, one compiled vertex stage, so the
+// depth is equal by construction, as it is for the G-Buffer program, which
+// also draws itself in the deferred prepass. `invariant` stays as the
+// declaration glsl-shaders.md §7a-bis groups on, but it is not what keeps the
+// two draws equal: across two programs on NVIDIA's GL text route it did not
+// (gl-shader-route.md rule 6).
 invariant gl_Position;
 
 void main()

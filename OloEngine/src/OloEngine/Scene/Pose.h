@@ -33,9 +33,15 @@ namespace OloEngine
     //     a consumer that needs the exact affine frame uses
     //     Scene::ComputeWorldTransform.
     //   * Scale is the composed column lengths, with Z negated for a mirror.
-    //     A root keeps its authored values, signs included, so a mirrored root
-    //     and a mirrored parented twin rebuild the same frame from different
-    //     Rotation/Scale pairs.
+    //     One convention for every entity (issue #1831): a root with no
+    //     negative scale axis keeps its authored values bit for bit, and a
+    //     root with one goes through the same split as a parented entity, so a
+    //     mirrored root and its mirrored parented twin report the same
+    //     Rotation and Scale.
+    //   * A mirror is not a rotation: for a mirrored frame, Rotation * (0,0,1)
+    //     is the opposite of the drawn Z axis. A consumer that wants where the
+    //     drawn frame points an axis (a facing, an eye offset, an emission
+    //     cone) uses Direction(), not Rotation * axis.
     //   * Under a parent that collapses one axis, the two surviving axes still
     //     define Rotation. When fewer survive, the basis holds no rotation, so
     //     Rotation composes the chain's rotations alone.
@@ -56,6 +62,20 @@ namespace OloEngine
         glm::vec3 Position;
         glm::quat Rotation;
         glm::vec3 Scale;
+
+        // -1 on each axis the frame mirrors, +1 elsewhere (a collapsed axis
+        // counts as +1). Scene's split leaves only Z negative.
+        [[nodiscard]] glm::vec3 AxisSigns() const
+        {
+            return { Scale.x < 0.0f ? -1.0f : 1.0f, Scale.y < 0.0f ? -1.0f : 1.0f, Scale.z < 0.0f ? -1.0f : 1.0f };
+        }
+
+        // The world direction the drawn frame gives a local direction, without
+        // the axis lengths: Rotation * local unless the frame is mirrored.
+        [[nodiscard]] glm::vec3 Direction(const glm::vec3& local) const
+        {
+            return Rotation * (AxisSigns() * local);
+        }
 
       private:
         friend class Scene;

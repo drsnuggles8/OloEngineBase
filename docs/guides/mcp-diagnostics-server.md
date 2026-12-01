@@ -2610,6 +2610,14 @@ worked example:
 }
 ```
 
+**Decals** get their own facts. A deferred decal needs its own map only in Normal mode:
+without one it draws a flat normal and changes nothing, reported as `decal_texture_missing`.
+An Albedo, RMA or Emissive decal with no map samples white, so its colour is what it
+writes. A map counts only once it is loaded. The fragment result comes from a per-decal
+query that the first call arms and a later call reads. It stops by itself after 600 frames
+without a call, and keeps the last sample for the next call, which re-arms it. That kept sample is reported as from an earlier frame and draws no conclusion: with every other check passing, the verdict is `decal_sample_stale`, so ask again. A scene
+change drops it.
+
 Typical flow: `olo_scene_list_entities` to find the entity → `olo_render_why_not_visible`
 for the verdict → `olo_camera_frame_entity` + `olo_screenshot` when it returns
 `behind_camera` / `outside_frustum` / `should_be_visible`, or `olo_shader_get` when it

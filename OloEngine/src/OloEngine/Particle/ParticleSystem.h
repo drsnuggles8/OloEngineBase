@@ -59,7 +59,10 @@ namespace OloEngine
         // "Property Change" on every preview frame.
         [[nodiscard]] bool HasSameSettings(const ParticleSystem& other) const;
 
-        void Update(f32 dt, const glm::vec3& emitterPosition, const glm::vec3& parentVelocity = glm::vec3(0.0f), const glm::quat& emitterRotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f));
+        // emitterMirror is the emitter frame's axis signs (WorldPose::AxisSigns):
+        // a mirrored emitter mirrors its emission shape the way its frame is drawn.
+        void Update(f32 dt, const glm::vec3& emitterPosition, const glm::vec3& parentVelocity = glm::vec3(0.0f), const glm::quat& emitterRotation = glm::quat(1.0f, 0.0f, 0.0f, 0.0f),
+                    const glm::vec3& emitterMirror = glm::vec3(1.0f));
         void Reset();
 
         // Compute LOD spawn rate multiplier based on camera distance to emitter
@@ -292,8 +295,8 @@ namespace OloEngine
         bool m_RandomSeeded = false;
 
         void ProcessSubEmitterTriggers();
-        void UpdateInternal(f32 dt, const glm::vec3& emitterPosition, const glm::vec3& parentVelocity, const glm::quat& emitterRotation);
-        void UpdateGPU(f32 dt, const glm::vec3& emitterPosition, const glm::quat& emitterRotation, bool emissionAllowed);
+        void UpdateInternal(f32 dt, const glm::vec3& emitterPosition, const glm::vec3& parentVelocity, const glm::quat& emitterRotation, const glm::vec3& emitterMirror);
+        void UpdateGPU(f32 dt, const glm::vec3& emitterPosition, const glm::quat& emitterRotation, const glm::vec3& emitterMirror, bool emissionAllowed);
     };
     // Owned arrays/resources use independent heap storage; the remaining fields
     // are values or external pointers. No member retains the enclosing address.
