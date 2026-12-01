@@ -149,7 +149,20 @@ namespace OloEngine
         // same declaration GPUDrivenOcclusionPass's share makes.
         m_PrepassForwardAODepth = {};
         m_PrepassDeclared = false;
-        if (board.Config.Path == RenderingPath::Deferred || !HasSubmittedCommands() || !board.Scene.SceneColor.IsValid())
+        if (board.Config.Path == RenderingPath::Deferred || !board.Scene.SceneColor.IsValid())
+            return;
+
+        // Draw declarations (#1669): the prepass replays the foliage bucket
+        // into the scene target. The instanced program draws as its own
+        // prepass, the Foliage content lane FoliageRenderPass::Setup already
+        // declares on this target; the impostor swaps in its depth-normal twin.
+        // Ahead of the work check (pso-pass-declarations.md rule 11, #1886):
+        // declared after it, a scene's first impostor layer requested the twin
+        // in its own frame, after the packaged runtime's gate had opened.
+        if (const auto targets = builder.DrawTargetsOf(board.Scene.SceneColor); targets.has_value())
+            Renderer3D::DeclareFoliagePrepassDraws(builder, *targets);
+
+        if (!HasSubmittedCommands())
             return;
         ForwardPrepassShareExports exports;
         if (DeclareForwardPrepassShare(builder, board, exports))
@@ -169,13 +182,6 @@ namespace OloEngine
             return;
         }
         m_PrepassDeclared = true;
-
-        // Draw declarations (#1669): the prepass replays the foliage bucket
-        // into the scene target. The instanced program draws as its own
-        // prepass, the Foliage content lane FoliageRenderPass::Setup already
-        // declares on this target; the impostor swaps in its depth-normal twin.
-        if (const auto targets = builder.DrawTargetsOf(board.Scene.SceneColor); targets.has_value())
-            Renderer3D::DeclareFoliagePrepassDraws(builder, *targets);
     }
 
     void FoliageRenderPass::ExecuteForwardPrepass(RGCommandContext& context, const Ref<Framebuffer>& sceneTarget)
