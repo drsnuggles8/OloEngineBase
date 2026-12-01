@@ -33,6 +33,7 @@
 #include "OloEngine/Groom/GroomAsset.h"
 #include "OloEngine/Groom/GroomBuilder.h"
 #include "OloEngine/Groom/GroomCoat.h"
+#include "OloEngine/Groom/GroomCoatShadow.h"
 #include "OloEngine/Groom/GroomCooker.h"
 #include "OloEngine/Groom/GroomLodBuilder.h"
 #include "OloEngine/Groom/GroomStrandMesh.h"
@@ -78,6 +79,10 @@ namespace
         u32 PointsPerStrand = 5;
         u32 GroupCount = 1;
         bool Canonical = true;
+        // When non-zero, every second strand has this many points instead.
+        u32 ShortStrandPoints = 0;
+        // Strands added after the lawn's, in this order.
+        std::vector<std::vector<glm::vec3>> Extra;
     };
 
     [[nodiscard]] Ref<GroomAsset> MakeLawn(const LawnSettings& lawn, std::string& outReason)
@@ -93,18 +98,22 @@ namespace
         }
         const glm::vec3 lean = glm::normalize(glm::vec3(std::sqrt(3.0f), 1.0f, 0.0f)); // 60 degrees off +y
         const f32 length = lawn.Height / lean.y;
-        std::vector<glm::vec3> points(lawn.PointsPerStrand);
-        std::vector<f32> widths(lawn.PointsPerStrand, lawn.Diameter);
+        std::vector<glm::vec3> points;
+        std::vector<f32> widths;
         for (u32 z = 0; z < lawn.Side; ++z)
         {
             for (u32 x = 0; x < lawn.Side; ++x)
             {
+                const bool isShort = lawn.ShortStrandPoints != 0u && (((z * lawn.Side) + x) % 2u) == 1u;
+                const u32 pointCount = isShort ? lawn.ShortStrandPoints : lawn.PointsPerStrand;
+                points.resize(pointCount);
+                widths.assign(pointCount, lawn.Diameter);
                 const glm::vec2 uv{ (static_cast<f32>(x) + 0.5f) / static_cast<f32>(lawn.Side),
                                     (static_cast<f32>(z) + 0.5f) / static_cast<f32>(lawn.Side) };
                 const glm::vec3 root{ uv.x * lawn.Extent, 0.0f, uv.y * lawn.Extent };
-                for (u32 p = 0; p < lawn.PointsPerStrand; ++p)
+                for (u32 p = 0; p < pointCount; ++p)
                 {
-                    const f32 t = static_cast<f32>(p) / static_cast<f32>(lawn.PointsPerStrand - 1u);
+                    const f32 t = static_cast<f32>(p) / static_cast<f32>(pointCount - 1u);
                     points[p] = root + lean * (length * t);
                 }
                 GroomCurveInput input;
@@ -116,6 +125,19 @@ namespace
                 {
                     return nullptr;
                 }
+            }
+        }
+        for (const std::vector<glm::vec3>& strand : lawn.Extra)
+        {
+            GroomCurveInput input;
+            input.Points = strand;
+            const std::vector<f32> strandWidths(strand.size(), lawn.Diameter);
+            input.Widths = strandWidths;
+            input.RootUV = glm::vec2(0.5f);
+            input.GroupId = groups[0];
+            if (!builder.AddCurve(input, outReason))
+            {
+                return nullptr;
             }
         }
         Ref<GroomAsset> groom = builder.Build(outReason);
@@ -700,9 +722,10 @@ TEST(GroomAmbientDepth, ADenserCoatIsDeeperAndAThickerOneResolvesAtALongerStep)
     {
         Ref<GroomAsset> groom = MakeLawn(lawn, reason);
         EXPECT_TRUE(groom) << reason;
-        if (groom)
+        if (groom && !GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason))
         {
-            EXPECT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason)) << reason;
+            ADD_FAILURE() << "the bake failed: " << reason;
+            return Ref<GroomAsset>();
         }
         return groom;
     };
@@ -783,6 +806,105 @@ TEST(GroomAmbientDepth, TheCookIsAFunctionOfTheGroom)
     ASSERT_TRUE(GroomAmbientDepth::Bake(*groom, strided, subset, reason, &subsetStats)) << reason;
     EXPECT_GE(subsetStats.Stride, 3u);
     EXPECT_NEAR(subsetStats.MeanTau / firstStats.MeanTau, 1.0, 0.15);
+}
+
+// The budget is on the segments the stride submits, not on their mean: with
+// long and short strands alternating, every second strand is all long ones.
+TEST(GroomAmbientDepth, TheSegmentBudgetHoldsForStrandsOfUnevenLength)
+{
+    LawnSettings lawn;
+    lawn.PointsPerStrand = 9;
+    lawn.ShortStrandPoints = 2;
+    lawn.Canonical = false;
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+    const u32 segments = groom->GetPointCount() - groom->GetCurveCount();
+    GroomAmbientDepth::BakeSettings budget = TestBake();
+    budget.MaxSegments = segments / 2u; // a stride of 2 by the mean, 8 of 9 segments by the strands it keeps
+    TArray<GroomAmbientDepth::Code> codes;
+    GroomAmbientDepth::BakeStats stats;
+    ASSERT_TRUE(GroomAmbientDepth::Bake(*groom, budget, codes, reason, &stats)) << reason;
+    std::printf("[groom-ambient-depth] uneven strands: %u segments, budget %u, stride %u, %u binned\n", segments,
+                budget.MaxSegments, stats.Stride, stats.SegmentsBinned);
+    EXPECT_GT(stats.SegmentsBinned, 0u);
+    EXPECT_LE(stats.SegmentsBinned, budget.MaxSegments);
+}
+
+// A strand the stride drops can lie outside the box the kept ones span. Its
+// resolve length walks from where a ray enters the volume, as its tau does:
+// one floating 5 cm over a lawn sees the lawn at least that far below it, not
+// the one-voxel length of a walk that ended at its first step.
+TEST(GroomAmbientDepth, APointOutsideTheVolumeResolvesAtTheFibreItLooksAt)
+{
+    LawnSettings lawn;
+    lawn.Canonical = false;
+    const f32 above = 0.08f; // the lawn is 3 cm tall; the box's padding is 2 % of 0.4 m
+    std::vector<glm::vec3> stray;
+    for (u32 p = 0; p < lawn.PointsPerStrand; ++p)
+    {
+        stray.emplace_back(0.15f + (0.025f * static_cast<f32>(p)), above, 0.2f);
+    }
+    // The lawn is 1600 strands: a stride of 2 keeps the copy at 1600 and drops
+    // the stray at 1601.
+    std::vector<glm::vec3> copy = stray;
+    for (glm::vec3& point : copy)
+    {
+        point.y -= above;
+    }
+    lawn.Extra = { copy, stray };
+    std::string reason;
+    Ref<GroomAsset> groom = MakeLawn(lawn, reason);
+    ASSERT_TRUE(groom) << reason;
+    GroomAmbientDepth::BakeSettings strided = TestBake();
+    strided.MaxSegments = (groom->GetPointCount() - groom->GetCurveCount()) / 2u;
+    TArray<GroomAmbientDepth::Code> codes;
+    GroomAmbientDepth::BakeStats stats;
+    ASSERT_TRUE(GroomAmbientDepth::Bake(*groom, strided, codes, reason, &stats)) << reason;
+    ASSERT_EQ(stats.Stride, 2u);
+
+    const u32 strayCurve = groom->GetCurveCount() - 1u;
+    const u32 first = groom->GetCurveFirstPoint(strayCurve);
+    f64 length = 0.0;
+    f64 tau = 0.0;
+    for (u32 p = 0; p < lawn.PointsPerStrand; ++p)
+    {
+        length += static_cast<f64>(LengthOf(codes[static_cast<i32>(first + p)]));
+        tau += static_cast<f64>(TauOf(codes[static_cast<i32>(first + p)]));
+    }
+    length /= static_cast<f64>(lawn.PointsPerStrand);
+    tau /= static_cast<f64>(lawn.PointsPerStrand);
+    std::printf("[groom-ambient-depth] stray strand: resolve length %.4f m (voxel %.4f m), tau %.3f\n", length,
+                static_cast<f64>(stats.VoxelLength), tau);
+    EXPECT_GT(tau, 0.0);
+    EXPECT_GT(length, static_cast<f64>(above - lawn.Height));
+}
+
+// The march the bake shares with the coat-shadow twin bounds its step count
+// before it is an integer: a step scale of 1e-12 is the longest march (as 1e-3
+// is), not a count of 10^12 that no i32 holds.
+TEST(GroomAmbientDepth, ATinyMarchStepIsTheLongestMarchNotAnOverflow)
+{
+    GroomCoatShadow::CoatSegment segment;
+    segment.A = glm::vec3(-0.1f, 0.0f, 0.0f);
+    segment.B = glm::vec3(0.1f, 0.0f, 0.0f);
+    segment.RadiusA = 0.01f;
+    segment.RadiusB = 0.01f;
+    GroomCoatShadow::DensityVolumeSettings settings;
+    settings.Resolution = 16;
+    GroomCoatShadow::DensityVolume volume;
+    ASSERT_TRUE(GroomCoatShadow::BuildDensityVolume(std::span<const GroomCoatShadow::CoatSegment>(&segment, 1u),
+                                                    settings, volume));
+    const glm::vec3 origin(-0.09f, 0.0f, 0.0f);
+    const glm::vec3 along(1.0f, 0.0f, 0.0f);
+    u32 tinySteps = 0;
+    u32 smallSteps = 0;
+    const f64 tiny = GroomCoatShadow::SampleDensityVolume(volume, origin, along, false, 1.0e-12f, &tinySteps);
+    const f64 small = GroomCoatShadow::SampleDensityVolume(volume, origin, along, false, 1.0e-3f, &smallSteps);
+    EXPECT_EQ(tinySteps, static_cast<u32>(GroomCoatShadow::kMaxCoatMarchSteps));
+    EXPECT_EQ(smallSteps, static_cast<u32>(GroomCoatShadow::kMaxCoatMarchSteps));
+    EXPECT_GT(small, 0.0);
+    EXPECT_EQ(std::bit_cast<u64>(tiny), std::bit_cast<u64>(small));
 }
 
 // A hollow ball with its hair growing inward: every direction around every

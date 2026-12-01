@@ -93,10 +93,42 @@ namespace OloEngine::GroomAmbientDepth
                 f64 Fibre = 0.0;
                 f64 Moment = 0.0;
             };
+            //
+            // A point outside the volume (a strand the bake's stride dropped,
+            // past the box the kept ones span) walks from where the ray enters
+            // it, as GroomCoatShadow::SampleDensityVolume does; the moment stays
+            // about the point itself.
             [[nodiscard]] Column Along(const glm::vec3& origin, const glm::vec3& direction) const noexcept
             {
                 Column column;
-                for (i32 i = 0; i < MaxSteps; ++i)
+                i32 first = 0;
+                if (glm::any(glm::lessThan(origin, BoundsMin)) || glm::any(glm::greaterThan(origin, BoundsMax)))
+                {
+                    f32 tNear = 0.0f;
+                    f32 tFar = std::numeric_limits<f32>::max();
+                    for (i32 axis = 0; axis < 3; ++axis)
+                    {
+                        if (std::abs(direction[axis]) < 1.0e-12f)
+                        {
+                            if (origin[axis] < BoundsMin[axis] || origin[axis] > BoundsMax[axis])
+                            {
+                                return column;
+                            }
+                            continue;
+                        }
+                        const f32 a = (BoundsMin[axis] - origin[axis]) / direction[axis];
+                        const f32 b = (BoundsMax[axis] - origin[axis]) / direction[axis];
+                        tNear = std::max(tNear, std::min(a, b));
+                        tFar = std::min(tFar, std::max(a, b));
+                    }
+                    if (!(tNear <= tFar))
+                    {
+                        return column;
+                    }
+                    // The first step midpoint a hair inside the entry face.
+                    first = static_cast<i32>(std::ceil((tNear / VoxelLength) - 0.5f + 1.0e-3f));
+                }
+                for (i32 i = first; i < first + MaxSteps; ++i)
                 {
                     const f32 t = (static_cast<f32>(i) + 0.5f) * VoxelLength;
                     const glm::vec3 position = origin + (direction * t);
@@ -649,9 +681,29 @@ namespace OloEngine::GroomAmbientDepth
         // A stride over curves, whose kept radii carry the fibre of the ones it
         // dropped (GroomCoatShadow::SubsampleCoatSegments' rule): the volume
         // stores fibre area, and at this grid a subset fills it as well.
-        const u32 stride =
-            static_cast<u32>((totalSegments + static_cast<u64>(settings.MaxSegments) - 1u) / settings.MaxSegments);
-        stats.Stride = std::max(stride, 1u);
+        // The budget holds for the segments the stride really submits: curves
+        // of uneven length can put more than the mean's share on the kept ones,
+        // so the stride grows until they fit (or one curve is all it keeps).
+        const auto submittedAt = [&](u32 stride)
+        {
+            u64 submitted = 0;
+            for (u32 curve = 0; curve < curveCount; curve += stride)
+            {
+                const u32 count = groom.GetCurvePointCount(curve);
+                submitted += count > 1u ? count - 1u : 0u;
+            }
+            return submitted;
+        };
+        u32 stride = std::max(
+            static_cast<u32>((totalSegments + static_cast<u64>(settings.MaxSegments) - 1u) / settings.MaxSegments), 1u);
+        if (stride > 1u)
+        {
+            while (stride < curveCount && submittedAt(stride) > settings.MaxSegments)
+            {
+                ++stride;
+            }
+        }
+        stats.Stride = stride;
 
         GroomCoatShadow::DensityVolume volume;
         {

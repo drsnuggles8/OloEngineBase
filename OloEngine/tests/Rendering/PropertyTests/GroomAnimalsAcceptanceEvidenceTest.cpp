@@ -3775,7 +3775,9 @@ namespace OloEngine::Tests
     // master's reads no cooked depth and marches every fragment). Where the
     // gate is fully open neither march runs, so the stops the shipped
     // coat-shadow LOD does not resolve should cost no more than they did.
-    // The frame is the fixture's own: the sun on, both horses frozen.
+    // The frame is the fixture's own: the sun on, both horses frozen. Each
+    // cell is timed twice: under single scattering, the fixture's mode, and
+    // under dual scattering, the only mode whose far half marches (#1898).
     // =========================================================================
     TEST_F(GroomAnimalsAcceptanceEvidenceTest, ReportsTheGroomPassCostAtTheShippedShadowLod)
     {
@@ -3793,6 +3795,10 @@ namespace OloEngine::Tests
             SCOPED_TRACE(s->Name);
             ASSERT_FALSE(s->Grown.Groom->GetPointAmbientDepth().IsEmpty()) << s->Name << " cooked no ambient depth";
             auto& lod = s->Coat.GetComponent<GroomLodComponent>();
+            auto& coatShadow = s->Coat.GetComponent<GroomCoatShadowComponent>();
+            for (const bool dual : { false, true })
+            {
+            coatShadow.m_MultipleScattering = dual;
             for (const SkyStop& stop : kSkyStops)
             {
                 // The ladder's own tier at each stop, and every strand at the
@@ -3828,12 +3834,14 @@ namespace OloEngine::Tests
                     const GroomStrandRequest* req = RequestFor(*s);
                     ASSERT_NE(req, nullptr);
                     EXPECT_GT(gpuValid, 0u) << "the GroomPass must be timed on this box";
-                    std::printf("[groom-animals] groom pass cost %s %s %s: %.3f ms over %u samples\n", s->Tag.c_str(),
-                                stop.Name, ladder ? "ladder" : "strands",
+                    std::printf("[groom-animals] groom pass cost %s %s %s %s: %.3f ms over %u samples\n",
+                                s->Tag.c_str(), dual ? "dual" : "single", stop.Name, ladder ? "ladder" : "strands",
                                 gpuValid > 0u ? gpuSum / static_cast<f64>(gpuValid) : -1.0, gpuValid);
                     std::fflush(stdout);
                 }
             }
+            }
+            coatShadow.m_MultipleScattering = false;
         }
     }
 

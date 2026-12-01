@@ -181,7 +181,9 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
       it runs on through the animal to the coat on its other side, and the body texel answers for
       the body. One depth therefore stands for both bake modes
       (`TheFarSideRunsOnThroughTheBodyToTheCoatBehindIt`); today only a volume with no body in it
-      takes it, because a rest bake keeps the march (below, #1922).
+      takes it, because a volume that holds the body keeps the march (a rest bake over a bound
+      surface; below, #1922). A rest bake with no body marked, or with the body lever off, holds none
+      and takes it, as a pose bake does: the term #1922 is about is the body's.
 
     **The body is rebuilt from the roots.** A groom carries no body, and around a fibre lying on the
     skin half the directions point into it. With nothing there they read as open sky: on the first
