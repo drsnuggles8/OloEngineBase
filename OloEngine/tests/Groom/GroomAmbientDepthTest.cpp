@@ -72,10 +72,14 @@ namespace
     // ground, so a root and a tip would see the same lawn.
     struct LawnSettings
     {
-        u32 Side = 40;
+        // 28 x 28 strands 2 mm wide: the fibre area a square metre of a 40 x 40
+        // lawn of 1 mm strands has (to 2 %), in half the points a bake walks.
+        // A sanitizer build bakes some 340 times slower; at 40 x 40 the suite
+        // outran its TSan budget (#1925).
+        u32 Side = 28;
         f32 Extent = 0.4f;
         f32 Height = 0.03f;
-        f32 Diameter = 1.0e-3f;
+        f32 Diameter = 2.0e-3f;
         u32 PointsPerStrand = 5;
         u32 GroupCount = 1;
         bool Canonical = true;
@@ -534,7 +538,7 @@ TEST(GroomAmbientDepth, ARootUnderACoatIsDeeperThanATipAboveIt)
 // not see through the slab), and must not stop its far side.
 TEST(GroomAmbientDepth, TheFarSideRunsOnThroughTheBodyToTheCoatBehindIt)
 {
-    constexpr u32 kSide = 40;
+    constexpr u32 kSide = 28; // with 2 mm strands: a 40 x 40 lawn's fibre area (LawnSettings)
     constexpr f32 kExtent = 0.4f;
     constexpr f32 kHalfSlab = 0.03f;
     constexpr f32 kHeight = 0.03f;
@@ -552,7 +556,7 @@ TEST(GroomAmbientDepth, TheFarSideRunsOnThroughTheBodyToTheCoatBehindIt)
             return nullptr;
         }
         std::array<glm::vec3, kPoints> points{};
-        const std::array<f32, kPoints> widths{ 1.0e-3f, 1.0e-3f, 1.0e-3f, 1.0e-3f, 1.0e-3f };
+        const std::array<f32, kPoints> widths{ 2.0e-3f, 2.0e-3f, 2.0e-3f, 2.0e-3f, 2.0e-3f };
         for (u32 f = 0; f < faces; ++f)
         {
             const f32 face = f == 0u ? 1.0f : -1.0f;
@@ -683,8 +687,11 @@ TEST(GroomAmbientDepth, TheBodyUnderACurvedPeltIsRebuiltFromItsRoots)
     // fits the skin from the roots, patch by patch; on a curved body nearly
     // every patch must fit, hardly a point may start under a neighbour's
     // plane, and a root must come out deeper than its tip.
-    constexpr f32 kRootDiameter = 1.0e-3f; // a strand standing for a lock: real occlusion
-    auto pelt = Tests::GroomStrandFixture::MakePelt(12000u, 4u, 3u, 0.12f, 0.025f, kRootDiameter);
+    // A strand standing for a lock: real occlusion. 6000 of them 2 mm wide
+    // carry the fibre area of 12000 1 mm ones in half the points a bake walks
+    // (the sanitizer budget, as LawnSettings).
+    constexpr f32 kRootDiameter = 2.0e-3f;
+    auto pelt = Tests::GroomStrandFixture::MakePelt(6000u, 4u, 3u, 0.12f, 0.025f, kRootDiameter);
     ASSERT_TRUE(pelt.Groom) << pelt.FailureReason;
     std::string reason;
     GroomAmbientDepth::BakeStats stats;
@@ -800,11 +807,13 @@ TEST(GroomAmbientDepth, TheCookIsAFunctionOfTheGroom)
     // A segment budget under the groom's is a stride whose radii carry what it
     // dropped: the same coat, binned from a subset.
     GroomAmbientDepth::BakeSettings strided = TestBake();
-    strided.MaxSegments = (groom->GetPointCount() - groom->GetCurveCount()) / 3u;
+    // A stride of 2: at 3, the lawn's 2 mm strands keep too few, too thick,
+    // for the subset's mean transmittance to stand for the whole coat's.
+    strided.MaxSegments = (groom->GetPointCount() - groom->GetCurveCount()) / 2u;
     TArray<GroomAmbientDepth::Code> subset;
     GroomAmbientDepth::BakeStats subsetStats;
     ASSERT_TRUE(GroomAmbientDepth::Bake(*groom, strided, subset, reason, &subsetStats)) << reason;
-    EXPECT_GE(subsetStats.Stride, 3u);
+    EXPECT_GE(subsetStats.Stride, 2u);
     EXPECT_NEAR(subsetStats.MeanTau / firstStats.MeanTau, 1.0, 0.15);
 }
 
@@ -859,8 +868,8 @@ TEST(GroomAmbientDepth, APointOutsideTheVolumeResolvesAtTheFibreItLooksAt)
     {
         stray.emplace_back(0.15f + (0.025f * static_cast<f32>(p)), above, 0.2f);
     }
-    // The lawn is 1600 strands: a stride of 2 keeps the copy at 1600 and drops
-    // the stray at 1601.
+    // The lawn's strand count is even: a stride of 2 keeps the copy right
+    // after it and drops the stray after that.
     std::vector<glm::vec3> copy = stray;
     for (glm::vec3& point : copy)
     {
@@ -929,7 +938,7 @@ TEST(GroomAmbientDepth, ATinyMarchStepIsTheLongestMarchNotAnOverflow)
 // under the skin is, without the body, and counted with them.
 TEST(GroomAmbientDepth, APointTheSkinStopsEveryWayIsCookedWithoutTheBody)
 {
-    constexpr u32 kStrands = 6000;
+    constexpr u32 kStrands = 3000; // a lining that hardly shadows, at half the bake (the sanitizer budget)
     constexpr f32 kRadius = 0.2f;
     constexpr f32 kLength = 0.03f;
     GroomBuilder builder;
@@ -1022,7 +1031,7 @@ TEST(GroomAmbientDepth, ACardTakesItsMembersVisibilityWeightedMean)
     ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*groom, TestBake(), reason)) << reason;
 
     GroomCardSettings cards;
-    cards.CellSize = 0.1f; // 4 x 4 strands of ground a cell, two groups
+    cards.CellSize = 4.0f / static_cast<f32>(lawn.Side); // in root UV: 4 x 4 strands of ground a cell, two groups
     GroomLodLevel level;
     GroomCardBuildStats stats;
     ASSERT_TRUE(GroomLodBuilder::BuildCardLevel(*groom, cards, level, reason, &stats)) << reason;
