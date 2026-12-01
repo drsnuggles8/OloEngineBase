@@ -316,8 +316,9 @@ namespace OloEngine
         bool SegmentBudgetLimited = false;
 
         /// True when the curve set carries a cooked ambient depth and this build
-        /// left it out, because the entity's coat draws other fibre than the
-        /// cook measured (GroomCoatDrawsTheAssetsFibre, #1815). Every vertex then
+        /// left it out, because it draws other fibre than the cook measured: the
+        /// entity's coat (GroomCoatDrawsTheAssetsFibre) or a guides-only build
+        /// (#1815). Every vertex then
         /// carries "not cooked" and the coat is shadowed by the volume march
         /// alone, on every tier.
         bool AmbientDepthWithheld = false;

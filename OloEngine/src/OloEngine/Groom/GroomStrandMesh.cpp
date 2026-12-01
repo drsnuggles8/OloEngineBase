@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <functional>
@@ -747,9 +748,29 @@ namespace OloEngine
             // A span of another length is not this curve set's: read as none
             // rather than indexed. And a depth cooked from other fibre than this
             // build draws is not this coat's: left out, and said so.
+            // A guides-only build draws a handful of the strands the cook
+            // counted, over a coat volume binned from those few: the dense
+            // coat's depth would darken them far past either.
             const bool ambientDepthPresent = !points.empty() && source.AmbientDepth.size() == points.size();
-            const bool ambientDepthCooked = ambientDepthPresent && coatDrawsTheAssetsFibre;
-            stats.AmbientDepthWithheld = ambientDepthPresent && !coatDrawsTheAssetsFibre;
+            const bool drawsTheCookedFibre = coatDrawsTheAssetsFibre && !settings.GuidesOnly;
+            const bool ambientDepthCooked = ambientDepthPresent && drawsTheCookedFibre;
+            stats.AmbientDepthWithheld = ambientDepthPresent && !drawsTheCookedFibre;
+            if (stats.AmbientDepthWithheld)
+            {
+                // Said, once a process: a coat that quietly fell back to the
+                // march would bring back at range the card/strand mismatch the
+                // cook exists to remove, with nothing in the log to say why.
+                static std::atomic<bool> s_Reported{ false };
+                if (!s_Reported.exchange(true, std::memory_order_relaxed))
+                {
+                    OLO_CORE_INFO("GroomStrandMesh: a coat's cooked ambient depth is left out of its strand build ({}): "
+                                  "it shadows the sky by the coat volume's march alone. Reported once a process; "
+                                  "GroomStrandMeshStats::AmbientDepthWithheld says it per build (#1815)",
+                                  settings.GuidesOnly ? "a guides-only build"
+                                                      : "its GroomCoatComponent hides a role, overrides one, or binds a "
+                                                        "region map");
+                }
+            }
 
             // Each role widened by the inverse of what its own stride kept
             // (#1428), so the coverage each role carries survives the step and

@@ -1140,6 +1140,23 @@ TEST(GroomAmbientDepth, ACoatThatDrawsOtherFibreThanTheCookSawCarriesNoCookedDep
         EXPECT_TRUE(withheld);
     }
 
+    // A guides-only build draws a handful of the strands the cook counted,
+    // under the coat the cook saw: withheld all the same.
+    {
+        const GroomCoatContext coat{ &asCooked, assetGroups };
+        GroomStrandBuildSettings guidesOnly;
+        guidesOnly.GuidesOnly = true;
+        std::vector<GroomStrandVertex> vertices;
+        std::vector<u32> indices;
+        EXPECT_TRUE(BuildGroomStrandMesh(GroomBuildSource::FromAsset(*groom), guidesOnly, vertices, indices, nullptr,
+                                         &coat)
+                        .AmbientDepthWithheld);
+        for (const GroomStrandVertex& vertex : vertices)
+        {
+            ASSERT_EQ(std::bit_cast<u32>(vertex.Coords.y), 0u) << "a guides-only build carried the cooked depth";
+        }
+    }
+
     // A groom that cooked none has nothing to withhold.
     Ref<GroomAsset> uncooked = MakeLawn(lawn, reason);
     ASSERT_TRUE(uncooked) << reason;

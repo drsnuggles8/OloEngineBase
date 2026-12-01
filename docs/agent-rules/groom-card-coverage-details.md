@@ -229,8 +229,12 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     region map draws other fibre: hide the undercoat and the strands left would stay as dark as the
     dense coat. Its build leaves the code out of the stream (`GroomCoatDrawsTheAssetsFibre`), says so
     (`GroomStrandMeshStats::AmbientDepthWithheld`), and that coat keeps the march on every tier, as
-    does an inactive coat on a groom whose groups ask for anything. Jitter keeps the depth (a strand
-    varies about its own value); the pose and the simulation are not known. The shader scales tau by
+    does an inactive coat on a groom whose groups ask for anything, and a guides-only build. The first
+    such build in a process says so in the log. Jitter keeps the depth (a strand varies about its own
+    value). The cook bins each group's strands unclumped and uncurled, because a clump's cell and
+    seed are the entity's: the acceptance horses clump at 0.2-0.7 and still read 0.94-0.99 of their
+    converged sky, the converged volume binning the clumped strands as drawn. The pose and the
+    simulation are not known. The shader scales tau by
     the groom's width scale.
 
     **A coat volume that holds the body keeps the march** (a rest bake over a bound surface: the
