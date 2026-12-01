@@ -159,7 +159,11 @@ namespace OloEngine
             readiness.Model == PipelineReadinessModel::VulkanPipelineObjects && readiness.PrecacheEnabled;
         if (!sample.HasPipelineObjects)
             return sample;
-        sample.DeclarationsPublished = readiness.DeclaredDraws > 0;
+        // The frame graph's own declarations, not any: the boot progress frame
+        // and the environment bakes publish theirs at Init, before a graph
+        // that started at 0x0 has a pass. Only the graph's content passes
+        // declare lane targets.
+        sample.DeclarationsPublished = readiness.DeclaredLaneTargets > 0;
         sample.DeclaredPending = readiness.DeclaredPending;
         for (const Ref<Shader>& shader : programs)
         {

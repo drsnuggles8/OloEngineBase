@@ -71,7 +71,7 @@ namespace OloEngine
     struct ScenePipelineGateSample
     {
         bool HasPipelineObjects = false;   ///< Vulkan with the precache running; false opens the gate at once.
-        bool DeclarationsPublished = true; ///< The render passes have published what they draw.
+        bool DeclarationsPublished = true; ///< The frame graph's passes have published what they draw (lane targets declared).
         u64 DeclaredPending = 0;           ///< Declared pipelines requested and not created yet.
         TArray<ScenePipelineGateProgram> Programs;
     };
