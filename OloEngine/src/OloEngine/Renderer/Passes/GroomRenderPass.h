@@ -1420,6 +1420,11 @@ namespace OloEngine
         void PruneRestPreparations();
         void ReleaseRestPreparations();
         [[nodiscard]] u32 RestPreparationsInFlight() const;
+        /// Records the tier a coat draws, for its next crossing to keep.
+        void RememberDrawnTier(const GroomStrandRequest& request, u64 restKey);
+        /// A worker request larger than the whole staging budget (the queue's or
+        /// a host's) never fits, however long it waits.
+        [[nodiscard]] bool CoatPreparationNeverFits(const FRepresentationDescriptor& descriptor) const;
         [[nodiscard]] static constexpr u64 RestPreparationLoadKey(u64 restKey) noexcept
         {
             return restKey ^ 0x1839524553545052ull;
@@ -1836,6 +1841,10 @@ namespace OloEngine
             /// Installed at least once: kept for herd mates on other bodies
             /// (each marks its own body into it), no longer in flight.
             bool Installed = false;
+            /// A pose bake's binding object (null for a rest bake, which herd
+            /// mates share): a binding replaced under the same handle installs
+            /// nothing baked from the old one.
+            const GroomBindingAsset* Binding = nullptr;
         };
         /// By the bake's key (CoatPreparationKey): herd mates changing to one
         /// tier wait on one preparation.

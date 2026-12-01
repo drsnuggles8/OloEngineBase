@@ -590,6 +590,29 @@ namespace OloEngine
                found->second->Settings == build;
     }
 
+    void GroomRenderPass::RememberDrawnTier(const GroomStrandRequest& request, u64 restKey)
+    {
+        DrawnTier& tier = m_DrawnTiers[ArrivalKey(request)];
+        tier.Groom = request.Groom.Raw();
+        tier.Binding = request.Binding.Raw();
+        tier.LodLevel = request.LodLevel;
+        tier.Representation = request.Lod.Representation;
+        tier.VisibilityStep = request.Lod.VisibilityStep;
+        tier.VisibilityFraction = request.Lod.VisibilityFraction;
+        tier.Build = request.Build;
+        tier.Coat = request.Coat;
+        tier.RestKey = restKey;
+        tier.LastWanted = m_RestResolveTick;
+    }
+
+    bool GroomRenderPass::CoatPreparationNeverFits(const FRepresentationDescriptor& descriptor) const
+    {
+        const u64 needs = descriptor.CpuBytes.GetBytes().value_or(0u);
+        const u64 queueBudget = m_StreamingLoads.GetStats().MaxStagingBytes;
+        const u64 hostBudget = RepresentationStreaming::Get().GetStats().MaxStagingCpuBytes;
+        return (queueBudget != 0u && needs > queueBudget) || (hostBudget != 0u && needs > hostBudget);
+    }
+
     u32 GroomRenderPass::RestPreparationsInFlight() const
     {
         // Queued, running, prepared or uploading: each holds, or will hold, a
@@ -619,20 +642,7 @@ namespace OloEngine
             return;
         }
         const u64 arrival = ArrivalKey(request);
-        const auto remember = [&]
-        {
-            DrawnTier& tier = m_DrawnTiers[arrival];
-            tier.Groom = request.Groom.Raw();
-            tier.Binding = request.Binding.Raw();
-            tier.LodLevel = request.LodLevel;
-            tier.Representation = request.Lod.Representation;
-            tier.VisibilityStep = request.Lod.VisibilityStep;
-            tier.VisibilityFraction = request.Lod.VisibilityFraction;
-            tier.Build = request.Build;
-            tier.Coat = request.Coat;
-            tier.RestKey = key;
-            tier.LastWanted = m_RestResolveTick;
-        };
+        const auto remember = [&] { RememberDrawnTier(request, key); };
         auto preparation = m_RestPreparations.find(key);
         if (preparation != m_RestPreparations.end())
         {
@@ -699,9 +709,9 @@ namespace OloEngine
             case GroomRestPreparationAction::IntegrateNow:
                 // Its vertices are on the GPU: AcquireRestStream builds the rest
                 // of its buffers this frame, once for every coat that asks. Not
-                // remembered as drawn yet: if this frame's draw does not take it,
+                // remembered as drawn here: if this frame's draw does not take it,
                 // the tier the coat drew is still the one a later crossing keeps.
-                // The next frame finds it resident and remembers it then.
+                // AcquireRestStream remembers it once it is built for the draw.
                 m_RestIntegrationsGranted.insert(key);
                 return;
             case GroomRestPreparationAction::StartAndKeepTier:

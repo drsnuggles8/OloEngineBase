@@ -873,6 +873,10 @@ namespace OloEngine
             m_RestPreparationStats.LastPrepareMicroseconds = workerMicroseconds;
             m_RestPreparationStats.LastUploadFrames = uploadFrames;
             m_RestPreparationStats.LastIntegrateMicroseconds = mainThreadMicroseconds;
+            // Built for this frame's draw: the tier the coat now draws. Its next
+            // crossing may skip asking for it again (straight on to another tier
+            // that has to wait), and must then keep this one, not the one before.
+            RememberDrawnTier(request, key);
         }
         else if (!wasPrepared)
         {
@@ -3115,6 +3119,23 @@ namespace OloEngine
                                        : PoseCoatPreparationKey(ownKey, resolution, request.WidthScale,
                                                                 entry.CoatPoseStride);
             auto preparation = m_CoatPreparations.find(preparationKey);
+            // A pose bake made under another binding object with the same handle
+            // (a reload): nothing of it is installed; dropped, and baked again. A
+            // rest bake records none -- herd mates on other bodies share it.
+            if (preparation != m_CoatPreparations.end() && preparation->second.Binding != nullptr &&
+                preparation->second.Binding != request.Binding.Raw())
+            {
+                const u64 load = CoatPreparationLoadKey(preparationKey);
+                if (m_StreamingLoads.IsPending(load))
+                {
+                    (void)m_StreamingLoads.Cancel(load);
+                }
+                preparation->second.Prepared = nullptr;
+                m_StreamingLoads.ReleaseStaging(std::exchange(preparation->second.StagingTicket, 0u));
+                m_StreamingLoads.ClearFailure(load);
+                m_CoatPreparations.erase(preparation);
+                preparation = m_CoatPreparations.end();
+            }
             // Decided in one pure function (GroomPreparationDecision.h), which
             // GroomPreparationDecisionTest pins on the CPU.
             GroomCoatPreparationState state;
@@ -3183,17 +3204,22 @@ namespace OloEngine
                         if (queued == ERepresentationRequestResult::Queued ||
                             queued == ERepresentationRequestResult::AlreadyPending)
                         {
-                            m_CoatPreparations[preparationKey].LastWanted = m_RestResolveTick;
+                            CoatPreparation& added = m_CoatPreparations[preparationKey];
+                            added.LastWanted = m_RestResolveTick;
+                            added.Binding = request.Binding.Raw();
                             ++m_RestPreparationStats.CoatVolumesStarted;
                             OLO_CORE_TRACE("GroomRenderPass: baking a posed coat's volume for its next tier ({} voxels "
                                            "across, {} segments) on a worker; the coat draws its previous tier's "
                                            "until it lands",
                                            resolution, drawnPose.size());
                         }
-                        else
+                        else if (queued != ERepresentationRequestResult::StagingBudget ||
+                                 CoatPreparationNeverFits(descriptor))
                         {
-                            onWorker = false; // refused: baked here
+                            onWorker = false; // stopped, failed, or never fits: baked here
                         }
+                        // else: the staging is full for now -- it waits on the
+                        // volume it borrows, and asks again next frame.
                         break;
                     }
                     const GroomCoatContext coatContext{ &request.Coat, request.Groom->GetGroupCoats() };
@@ -3241,10 +3267,13 @@ namespace OloEngine
                                        "across) on a worker; the coat draws its previous tier's until it lands",
                                        resolution);
                     }
-                    else
+                    else if (queued != ERepresentationRequestResult::StagingBudget ||
+                             CoatPreparationNeverFits(descriptor))
                     {
-                        onWorker = false; // refused (stopped, or a host's staging budget): baked here
+                        onWorker = false; // stopped, failed, or never fits: baked here
                     }
+                    // else: the staging is full for now -- it waits on the
+                    // volume it borrows, and asks again next frame.
                     break;
                 }
             }
@@ -3326,8 +3355,11 @@ namespace OloEngine
         const bool sharesItsVolume = entry.CoatShared && entry.CoatShared->GetRefCount() > 2u;
         // A borrowed volume (#1895) is not this entry's: its own is admitted
         // like a newcomer's when it lands.
+        // Once its lender let it go (CoatLenderKey 0, unshared) it adopted it,
+        // and it is.
+        const bool chargedElsewhere = entry.CoatBorrowed && (entry.CoatLenderKey != 0u || entry.CoatShared);
         const bool alreadyResident =
-            entry.CoatVolume != nullptr && !entry.CoatBorrowed && !(sharesItsVolume && wantsBake);
+            entry.CoatVolume != nullptr && !chargedElsewhere && !(sharesItsVolume && wantsBake);
         bool heldBack = false;
         if (alreadyResident)
         {
@@ -3678,7 +3710,10 @@ namespace OloEngine
                         // One coat's own pose: nothing else installs it, and its
                         // later drift rebakes ask under the same key, which would
                         // keep the volume, the pose and the staging held for good.
+                        // Every reference goes before the staging it was counted in.
                         spent->second.Prepared = nullptr;
+                        preparedVolume = nullptr;
+                        preparedHold = nullptr;
                         m_StreamingLoads.ReleaseStaging(std::exchange(spent->second.StagingTicket, 0u));
                         m_StreamingLoads.ClearFailure(CoatPreparationLoadKey(preparationKey));
                         m_CoatPreparations.erase(spent);
@@ -3695,7 +3730,10 @@ namespace OloEngine
                 }
                 else
                 {
+                    const bool fromPose = preparedVolume->FromPose;
                     spent->second.Prepared = nullptr;
+                    preparedVolume = nullptr;
+                    preparedHold = nullptr;
                     m_StreamingLoads.ReleaseStaging(std::exchange(spent->second.StagingTicket, 0u));
                     // It did not install (nothing emitted, or a texture that
                     // could not be made): baked here from the next frame, as
@@ -3704,7 +3742,7 @@ namespace OloEngine
                     ++m_RestPreparationStats.CoatVolumesFailed;
                     OLO_CORE_WARN("GroomRenderPass: a coat's {} volume baked on a worker could not be installed; "
                                   "it is baked on the main thread instead",
-                                  preparedVolume->FromPose ? "posed" : "rest");
+                                  fromPose ? "posed" : "rest");
                 }
                 preparedVolume = nullptr;
             }
@@ -3755,7 +3793,7 @@ namespace OloEngine
         }
         // The coat's own volume, drawn: what its next tier change draws while
         // that tier's bakes on a worker (#1895).
-        if (entry.CoatVolume && !entry.CoatBorrowed && inputs.RepresentationReady)
+        if (entry.CoatVolume && !entry.CoatBorrowed && inputs.RepresentationReady && !inputs.RepresentationStale)
         {
             CoatDonor& donor = m_CoatDonors[ticket];
             donor.CacheKey = CacheKey(request, entry.GpuDeformed);

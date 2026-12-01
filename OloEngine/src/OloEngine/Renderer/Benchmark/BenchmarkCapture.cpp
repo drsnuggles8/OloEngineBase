@@ -689,7 +689,16 @@ namespace OloEngine::Benchmark
             sample.GroomPendingRequests = s.Pending;
             sample.GroomFallbackRequests = s.FallbackDraws;
             sample.GroomEvictions = s.Evictions;
-            const auto& frame = groom->GetStats();
+            // The per-frame work below is THIS frame's only if a groom frame ran:
+            // a frame that drew no grooms leaves the stats describing the last
+            // one that did (GetFrameTick), and its row must not carry their bakes.
+            static u64 s_LastGroomFrameTick = ~0ull;
+            const u64 groomTick = groom->GetFrameTick();
+            const bool groomFrameRan = groomTick != s_LastGroomFrameTick;
+            s_LastGroomFrameTick = groomTick;
+            static const std::remove_cvref_t<decltype(groom->GetStats())> s_NoGroomFrame{};
+            const auto& live = groom->GetStats();
+            const auto& frame = groomFrameRan ? live : s_NoGroomFrame;
             sample.GroomDeformUploadBytes = frame.DeformedUploadBytes;
             sample.GroomGuidePointsSent = frame.GuidePointsSent;
             sample.GroomGuidePointsExpanded = frame.GuidePointsExpanded;
@@ -714,8 +723,9 @@ namespace OloEngine::Benchmark
             sample.GroomCoatBinUs = frame.CoatShadow.BakeBinMicroseconds;
             sample.GroomCoatBodyUs = frame.CoatShadow.BakeBodyMicroseconds;
             sample.GroomCoatUploadUs = frame.CoatShadow.BakeUploadMicroseconds;
-            sample.GroomCoatVolumesInFlight = frame.RestPreparation.CoatVolumesInFlight;
-            sample.GroomCoatRestInFlight = frame.RestPreparation.InFlight;
+            // Gauges, not work: what is in flight, whichever frame last drew grooms.
+            sample.GroomCoatVolumesInFlight = live.RestPreparation.CoatVolumesInFlight;
+            sample.GroomCoatRestInFlight = live.RestPreparation.InFlight;
         }
         if (auto& rayTracing = Renderer3D::GetRayTracingScene(); rayTracing.IsAvailable())
         {
