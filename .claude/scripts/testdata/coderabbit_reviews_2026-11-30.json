@@ -1,0 +1,727 @@
+{
+ "recorded": "2026-11-30T16:01Z (trimmed bodies: marker and limit lines only)",
+ "reviews": [
+  {
+   "pr": 1876,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-28T21:43:14Z",
+   "commit_id": "715eb4efe2bd5cbf2ee8a2e4c16cf392cd180977",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1880,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T07:24:39Z",
+   "commit_id": "7bbeea2954b65c9576fa4d141fafb972e6119c36",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 1**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T08:40:19Z",
+   "commit_id": "535963f903488895e349ddf2fcee669ea697cdb7",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 14**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T12:16:23Z",
+   "commit_id": "2de03edea0b5c8b0b610e75a27be1690455286fa",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T12:16:33Z",
+   "commit_id": "2de03edea0b5c8b0b610e75a27be1690455286fa",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T12:16:34Z",
+   "commit_id": "2de03edea0b5c8b0b610e75a27be1690455286fa",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T12:16:45Z",
+   "commit_id": "2de03edea0b5c8b0b610e75a27be1690455286fa",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T12:16:52Z",
+   "commit_id": "2de03edea0b5c8b0b610e75a27be1690455286fa",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T12:16:59Z",
+   "commit_id": "2de03edea0b5c8b0b610e75a27be1690455286fa",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T12:17:07Z",
+   "commit_id": "2de03edea0b5c8b0b610e75a27be1690455286fa",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T16:14:42Z",
+   "commit_id": "2de03edea0b5c8b0b610e75a27be1690455286fa",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 6**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T16:55:29Z",
+   "commit_id": "66ee626b85ba56c53a8c13ccc0136b1cd018c30c",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T16:55:33Z",
+   "commit_id": "66ee626b85ba56c53a8c13ccc0136b1cd018c30c",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T16:58:27Z",
+   "commit_id": "66ee626b85ba56c53a8c13ccc0136b1cd018c30c",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T16:59:48Z",
+   "commit_id": "66ee626b85ba56c53a8c13ccc0136b1cd018c30c",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T18:21:47Z",
+   "commit_id": "8296c76af9404aae52fe867eecb6aa2a5fefbf8b",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 1**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T19:33:18Z",
+   "commit_id": "91dacde1d373d19a01fb0b1778c5ce820afe5ce8",
+   "body": ""
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T23:04:37Z",
+   "commit_id": "91dacde1d373d19a01fb0b1778c5ce820afe5ce8",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1882,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T02:17:35Z",
+   "commit_id": "48ef6bc40e74a810e1377c6c8e55bd02cf655707",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1883,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T09:38:24Z",
+   "commit_id": "f054cdfb723f64685d99a5bcc31d954310cf38a8",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 2**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1883,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T14:22:41Z",
+   "commit_id": "d4114b691d6be512568548bf7530a7191c32858b",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1883,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T19:25:03Z",
+   "commit_id": "f54b3d2b966ec667299e1583154d642b8195a93d",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1883,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T08:59:52Z",
+   "commit_id": "e4ffd8ee4f5633809b3f19b8639be5599b18302c",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 2**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1883,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:03:48Z",
+   "commit_id": "19d1dcc8417316ab052660ff0f85e5c7efc33915",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1885,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T12:30:28Z",
+   "commit_id": "5e3d19944f0d285122b1de5b7ff638341f97aa17",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 3**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1885,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T14:38:43Z",
+   "commit_id": "37f5165d466150d58c9ded4fc799bfa1891d7d38",
+   "body": ""
+  },
+  {
+   "pr": 1885,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-29T14:43:58Z",
+   "commit_id": "37f5165d466150d58c9ded4fc799bfa1891d7d38",
+   "body": ""
+  },
+  {
+   "pr": 1893,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T06:38:16Z",
+   "commit_id": "b3ef5f5c933af5064fa1b0fb7737125f913d1a9c",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 9**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1893,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T10:19:16Z",
+   "commit_id": "8d268bb122562560e73ce9e48effe577896cfd18",
+   "body": ""
+  },
+  {
+   "pr": 1893,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T10:19:16Z",
+   "commit_id": "8d268bb122562560e73ce9e48effe577896cfd18",
+   "body": ""
+  },
+  {
+   "pr": 1893,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T10:19:17Z",
+   "commit_id": "8d268bb122562560e73ce9e48effe577896cfd18",
+   "body": ""
+  },
+  {
+   "pr": 1893,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T10:19:17Z",
+   "commit_id": "8d268bb122562560e73ce9e48effe577896cfd18",
+   "body": ""
+  },
+  {
+   "pr": 1893,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T10:19:17Z",
+   "commit_id": "8d268bb122562560e73ce9e48effe577896cfd18",
+   "body": ""
+  },
+  {
+   "pr": 1893,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T10:19:17Z",
+   "commit_id": "8d268bb122562560e73ce9e48effe577896cfd18",
+   "body": ""
+  },
+  {
+   "pr": 1893,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T10:19:23Z",
+   "commit_id": "8d268bb122562560e73ce9e48effe577896cfd18",
+   "body": ""
+  },
+  {
+   "pr": 1893,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T10:19:27Z",
+   "commit_id": "8d268bb122562560e73ce9e48effe577896cfd18",
+   "body": ""
+  },
+  {
+   "pr": 1893,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T14:34:07Z",
+   "commit_id": "357026a64e989b5505301c4a49e44239b96587f0",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 6**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T10:06:55Z",
+   "commit_id": "03265a5f34ed0c64f6122f138f96aa58f2ad8cd8",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 34**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T10:08:04Z",
+   "commit_id": "03265a5f34ed0c64f6122f138f96aa58f2ad8cd8",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Review continued from previous batch...**"
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:55:23Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:55:28Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:55:32Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:55:35Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:55:37Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:55:45Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:55:49Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:55:55Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:55:56Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:56:02Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:56:16Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:56:17Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:57:07Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T11:57:10Z",
+   "commit_id": "831a5edd9bad16d744def061629eb34229b505de",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T12:32:45Z",
+   "commit_id": "860983ffdbc0b637f2ba54f6d59f1619eea337a3",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 3**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T12:36:19Z",
+   "commit_id": "860983ffdbc0b637f2ba54f6d59f1619eea337a3",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T12:36:37Z",
+   "commit_id": "860983ffdbc0b637f2ba54f6d59f1619eea337a3",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T12:37:08Z",
+   "commit_id": "860983ffdbc0b637f2ba54f6d59f1619eea337a3",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T12:43:21Z",
+   "commit_id": "805a8204848778e8c30f7238980b5eceda87c5aa",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T12:43:34Z",
+   "commit_id": "805a8204848778e8c30f7238980b5eceda87c5aa",
+   "body": ""
+  },
+  {
+   "pr": 1900,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T13:25:16Z",
+   "commit_id": "8cd166f7c81ca614b9a21c23a0037f5ce0502ebc",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  },
+  {
+   "pr": 1906,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "state": "COMMENTED",
+   "submitted_at": "2026-11-30T15:37:00Z",
+   "commit_id": "f9667105cdeb7a9d466d892f97bbaf13e6966dfd",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n**Actionable comments posted: 6**\n<!-- This is an auto-generated comment by CodeRabbit for review status -->"
+  }
+ ],
+ "comments": [
+  {
+   "pr": 1876,
+   "id": 7245311380,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "created_at": "2026-11-28T20:28:26Z",
+   "updated_at": "2026-11-28T21:43:17Z",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
+  },
+  {
+   "pr": 1880,
+   "id": 7252420954,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "created_at": "2026-11-29T07:21:18Z",
+   "updated_at": "2026-11-29T07:32:44Z",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n> ## Review limit reached\n> **Next included review available in 47 minutes.**\n<!-- end of auto-generated comment: rate limited by coderabbit.ai -->"
+  },
+  {
+   "pr": 1882,
+   "id": 7253138896,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "created_at": "2026-11-29T08:29:34Z",
+   "updated_at": "2026-11-30T02:17:39Z",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: review paused by coderabbit.ai -->\n<!-- end of auto-generated comment: review paused by coderabbit.ai -->"
+  },
+  {
+   "pr": 1883,
+   "id": 7253637254,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "created_at": "2026-11-29T09:15:03Z",
+   "updated_at": "2026-11-30T14:06:46Z",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: review paused by coderabbit.ai -->\n<!-- end of auto-generated comment: review paused by coderabbit.ai -->"
+  },
+  {
+   "pr": 1885,
+   "id": 7255638895,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "created_at": "2026-11-29T12:12:05Z",
+   "updated_at": "2026-11-29T17:10:28Z",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
+  },
+  {
+   "pr": 1887,
+   "id": 7256846993,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "created_at": "2026-11-29T13:50:56Z",
+   "updated_at": "2026-11-29T18:48:27Z",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n> Too many files!\n<!-- end of auto-generated comment: rate limited by coderabbit.ai -->"
+  },
+  {
+   "pr": 1893,
+   "id": 7264637029,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "created_at": "2026-11-29T23:40:19Z",
+   "updated_at": "2026-11-30T14:34:45Z",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n> ## Review limit reached\n> **Next included review available in 48 minutes.**\n<!-- end of auto-generated comment: rate limited by coderabbit.ai -->"
+  },
+  {
+   "pr": 1900,
+   "id": 7273722636,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "created_at": "2026-11-30T09:05:14Z",
+   "updated_at": "2026-11-30T13:46:23Z",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
+  },
+  {
+   "pr": 1903,
+   "id": 7276112759,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "created_at": "2026-11-30T10:48:49Z",
+   "updated_at": "2026-11-30T15:53:24Z",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n> ## Review limit reached\n> **Next included review available in 34 minutes.**\n<!-- end of auto-generated comment: rate limited by coderabbit.ai -->"
+  },
+  {
+   "pr": 1904,
+   "id": 7278590804,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "created_at": "2026-11-30T12:32:53Z",
+   "updated_at": "2026-11-30T12:32:53Z",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n> ## Review limit reached\n> **Next included review available in 47 minutes.**\n<!-- end of auto-generated comment: rate limited by coderabbit.ai -->"
+  },
+  {
+   "pr": 1906,
+   "id": 7283074096,
+   "user": {
+    "login": "coderabbitai[bot]"
+   },
+   "created_at": "2026-11-30T15:29:07Z",
+   "updated_at": "2026-11-30T15:37:06Z",
+   "body": "<!-- coderabbit-ai-generated:v1 -->\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->"
+  }
+ ]
+}
