@@ -550,6 +550,10 @@ add_executable(OloEngine-Tests
 		# classification and counters, the PSO manifest round trip, and the
 		# pipeline-key separation (incompatible configurations never share a key).
 		Rendering/PipelineDeclarationContractTest.cpp
+		# #1886: the packaged runtime's scene pipeline gate, with injected readiness.
+		Rendering/ScenePipelineGateContractTest.cpp
+		# #1906: the instanced GPU cull's routing with a kernel missing.
+		Rendering/GPUCullRoutingContractTest.cpp
 		Rendering/PipelinePrecacheContractTest.cpp
 		# #691 Phase 7 Stage 1.2: the buffer/texture factory arms on a REAL
 		# device — arena-versioned UBO addresses, texture upload/readback with
@@ -2290,7 +2294,8 @@ if(OLO_WITH_VULKAN)
 
 	# PIPELINES FROM PASS DECLARATIONS (#1669): the same --olo-rhi=vulkan process, for
 	# the PipelineDeclarationCoverageTest cases that restart the session cold with no
-	# manifest (every path under CSM and VSM, and every configuration change). They
+	# manifest (every path under CSM and VSM, every configuration change, and the #1886
+	# scene opened with its terrain, water and foliage requested ahead). They
 	# skip on a software device for the reason the cold-session guard does: a cold restart
 	# drops every created pipeline, and lavapipe compiles each again at its first
 	# draw, in this case and in every suite after it. The suite's other cases (the
@@ -2298,7 +2303,7 @@ if(OLO_WITH_VULKAN)
 	# vulkan_scene_filter.txt.
 	add_test(NAME OloEngine-Tests_VulkanPipelineDeclarations
 		COMMAND OloEngine-Tests --olo-rhi=vulkan
-			"--gtest_filter=AllPaths/PipelineDeclarationColdStart.*:AllChanges/PipelineDeclarationConfigurationChange.*"
+			"--gtest_filter=AllPaths/PipelineDeclarationColdStart.*:AllChanges/PipelineDeclarationConfigurationChange.*:AllPaths/PipelineSceneOpenedAhead.*"
 			${_olo_vk_scene_args}
 		WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}/OloEditor)
 	set_tests_properties(OloEngine-Tests_VulkanPipelineDeclarations PROPERTIES PROCESSORS 2 COST 100 TIMEOUT 1800)

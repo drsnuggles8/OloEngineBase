@@ -24,12 +24,16 @@
 #include "OloEngine/Scripting/Lua/LuaScriptEngine.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/RenderCommand.h"
+#include "OloEngine/Renderer/ScenePipelineGate.h"
+#include "OloEngine/Renderer/Shader.h"
+#include "OloEngine/Scene/ScenePipelineContent.h"
 #include "OloEngine/UI/RuntimeInputRebindMenu.h"
 #include "OloEngine/UI/UINavigationSystem.h"
 
 #include <filesystem>
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <optional>
 #include <imgui.h>
 #include <yaml-cpp/yaml.h>
@@ -207,6 +211,20 @@ namespace OloEngine
                                   ? "held back until its pipelines exist"
                                   : "drawn at once, its pipeline created on the draw thread");
 
+                // ...and it prefers a longer load to a first frame that waits
+                // for terrain, water or foliage pipelines on the draw thread
+                // (#1886, decided 2026-11-29): a scene being opened is held
+                // behind the loading screen, or the scene it replaces, until
+                // the pipelines it draws with exist, bounded by a timeout.
+                // The editor keeps its first-frame hitch.
+                // OLO_SCENE_PIPELINE_GATE overrides either for an A/B.
+                ScenePipelineGate::SetEnabledByDefault(true);
+                OLO_CORE_INFO("[PSO] a scene being opened is {} (the runtime's default is to wait, at most {:.0f} s; "
+                              "OLO_SCENE_PIPELINE_GATE=1|0 and OLO_SCENE_PIPELINE_GATE_TIMEOUT_S override)",
+                              ScenePipelineGate::IsEnabled() ? "presented once its pipelines exist"
+                                                             : "presented at once, its first frame creating what is missing",
+                              ScenePipelineGate::GetTimeoutSeconds());
+
                 // Always ensure proper initial resize — this must run even if
                 // Renderer3D was already initialized (e.g. via Renderer::Init
                 // with PreferredRenderer == Renderer3D).
@@ -231,16 +249,20 @@ namespace OloEngine
             UINavigationSystem::InstallDefaultMenuActions();
 
             // Load + start the runtime (physics, scripts, audio, animations).
-            // Shares ActivateScene with reload and script-driven scene switching
+            // Shares OpenScene with reload and script-driven scene switching
             // (issue #642), so the start scene is validated by exactly the same
-            // rules a switched-to scene is.
-            if (!ActivateScene(startScenePath))
+            // rules a switched-to scene is. Under the scene pipeline gate the
+            // start happens on the frame its pipelines are ready (#1886).
+            if (!OpenScene(startScenePath))
             {
                 Application::Get().Close();
                 return;
             }
 
-            OLO_CORE_INFO("[Runtime] Game started successfully");
+            if (m_PendingScene)
+                OLO_CORE_INFO("[Runtime] Start scene loaded; it starts once its pipelines are ready");
+            else
+                OLO_CORE_INFO("[Runtime] Game started successfully");
         }
 
         // Restore project and player key bindings so rebinds persist across
@@ -336,14 +358,12 @@ namespace OloEngine
 
         void OnDetach() override
         {
-            // Tear the menu down before the scene it built into goes away.
-            CloseRebindMenu();
-            if (m_ActiveScene)
-            {
-                NetworkManager::SetActiveScene(nullptr);
-                m_ActiveScene->OnRuntimeStop();
-                m_ActiveScene = nullptr;
-            }
+            // A scene still waiting for its pipelines never started: it is
+            // only released.
+            m_PendingScene.reset();
+            m_DeferredRequest.reset();
+            // Tears the menu down before the scene it built into goes away.
+            StopActiveScene();
             SaveGameManager::Shutdown();
         }
 
@@ -353,6 +373,23 @@ namespace OloEngine
             // background. Done before the early-out so async loads still complete while
             // no scene is active (e.g. during a load transition).
             AssetManager::SyncWithAssetThread();
+
+            // A Renderer3D::Init that ran at a 0x0 framebuffer leaves the frame
+            // graph unbuilt until a non-zero resize. With no running scene yet
+            // nothing below would make that call, and the pending scene's
+            // content cannot be noted without the graph, so it is made here as
+            // soon as the framebuffer has a size.
+            if (m_Is3DMode && Renderer3D::HasInitialized() && !Renderer3D::IsInitialized())
+            {
+                const auto& window = Application::Get().GetWindow();
+                if (const u32 w = window.GetFramebufferWidth(), h = window.GetFramebufferHeight(); w > 0 && h > 0)
+                    Renderer3D::OnWindowResize(w, h);
+            }
+
+            // A scene being opened under the pipeline gate (#1886) becomes the
+            // running one on the frame its pipelines are ready. Until then the
+            // loading screen stays up, or the scene it replaces keeps running.
+            PollPendingScene();
 
             if (!m_ActiveScene)
             {
@@ -370,7 +407,7 @@ namespace OloEngine
                 m_ViewportHeight = height;
                 m_ActiveScene->OnViewportResize(width, height);
 
-                if (m_Is3DMode && Renderer3D::IsInitialized())
+                if (m_Is3DMode && Renderer3D::HasInitialized())
                 {
                     Renderer3D::OnWindowResize(width, height);
                 }
@@ -423,13 +460,41 @@ namespace OloEngine
                 const std::string request = m_ActiveScene->GetPendingSceneLoad();
                 const std::string saveSlot = m_ActiveScene->GetPendingSceneLoadSaveSlot();
                 m_ActiveScene->ClearPendingSceneLoad();
-                SwitchScene(request, saveSlot);
+                if (!DeferWhileOpening(request, saveSlot, /*reload=*/false))
+                    SwitchScene(request, saveSlot);
             }
             else if (m_ActiveScene->GetPendingReload())
             {
                 m_ActiveScene->SetPendingReload(false);
-                ReloadScene();
+                if (!DeferWhileOpening({}, {}, /*reload=*/true))
+                    ReloadScene();
             }
+        }
+
+        void OnImGuiRender() override
+        {
+            // The loading screen of a scene held by the pipeline gate (#1886)
+            // with no previous scene to keep on screen: a plain full-window
+            // panel, so the player sees the game is loading rather than a
+            // frozen or empty window.
+            if (!m_PendingScene || m_ActiveScene)
+                return;
+            const ImGuiViewport* viewport = ImGui::GetMainViewport();
+            ImGui::SetNextWindowPos(viewport->Pos);
+            ImGui::SetNextWindowSize(viewport->Size);
+            ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.1f, 0.1f, 0.1f, 1.0f));
+            constexpr ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                               ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoInputs |
+                                               ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoNav;
+            if (ImGui::Begin("##RuntimeLoading", nullptr, flags))
+            {
+                constexpr const char* kText = "Loading...";
+                const ImVec2 size = ImGui::CalcTextSize(kText);
+                ImGui::SetCursorPos(ImVec2((viewport->Size.x - size.x) * 0.5f, (viewport->Size.y - size.y) * 0.5f));
+                ImGui::TextUnformatted(kText);
+            }
+            ImGui::End();
+            ImGui::PopStyleColor();
         }
 
         void OnEvent(Event& e) override
@@ -467,7 +532,7 @@ namespace OloEngine
             // Resize Renderer3D framebuffers — Application::OnWindowResize only
             // dispatches to the *preferred* renderer (Renderer2D), so we must
             // handle Renderer3D resize here explicitly.
-            if (m_Is3DMode && Renderer3D::IsInitialized())
+            if (m_Is3DMode && Renderer3D::HasInitialized())
             {
                 Renderer3D::OnWindowResize(width, height);
             }
@@ -711,10 +776,62 @@ namespace OloEngine
         std::filesystem::path m_InputActionsPath;
         std::filesystem::path m_SceneRoot;
 
+        // A scene loaded and waiting for its pipelines (#1886). With
+        // KeepsPreviousScene the running scene goes on until it is ready;
+        // without, nothing runs and the loading screen is drawn.
+        // What the gate waits for: the programs NoteScenePipelineContent
+        // found, once it could run. Shared with the hold's sampler.
+        struct PendingContent
+        {
+            TArray<Ref<Shader>> Programs;
+            bool Noted = false;
+        };
+
+        struct PendingScene
+        {
+            std::shared_ptr<PendingContent> Content;
+            Ref<Scene> LoadedScene;
+            std::filesystem::path Path;
+            bool KeepsPreviousScene = false;
+            bool RenderSettingsApplied = false;
+            std::optional<ScenePipelineHold> Hold;
+        };
+        std::optional<PendingScene> m_PendingScene;
+
+        [[nodiscard]] static f64 NowSeconds()
+        {
+            return std::chrono::duration<f64>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+
+        // A scene request a script made while another scene was still being
+        // opened: serviced once that one is running, so the player's last
+        // choice is where the game ends up.
+        struct DeferredSceneRequest
+        {
+            std::string Request;
+            std::string SaveSlot;
+            bool Reload = false;
+        };
+        std::optional<DeferredSceneRequest> m_DeferredRequest;
+
+        /// The running scene asked for a load or reload while another scene
+        /// is still waiting for its pipelines. Opening two at once would race,
+        /// so the request waits until the pending one is running; a later
+        /// request replaces an earlier one.
+        [[nodiscard]] bool DeferWhileOpening(const std::string& request, const std::string& saveSlot, const bool reload)
+        {
+            if (!m_PendingScene)
+                return false;
+            OLO_CORE_INFO("[Runtime] Scene {} deferred until '{}' is running (it is waiting for its pipelines)",
+                          reload ? std::string("reload") : "switch to '" + request + "'", m_PendingScene->Path.string());
+            m_DeferredRequest = DeferredSceneRequest{ request, saveSlot, reload };
+            return true;
+        }
+
         void ReloadScene()
         {
             OLO_CORE_INFO("[Runtime] Reloading scene: {}", m_ScenePath.string());
-            if (!ActivateScene(m_ScenePath))
+            if (!OpenScene(m_ScenePath))
             {
                 // A reload of the scene we are already running is a path we
                 // validated at load time, so a failure here means the file
@@ -745,19 +862,27 @@ namespace OloEngine
             }
 
             OLO_CORE_INFO("[Runtime] Switching scene: {} -> {}", m_ScenePath.string(), resolved.string());
-            if (!ActivateScene(resolved, saveSlot))
+            if (!OpenScene(resolved, saveSlot))
             {
                 OLO_CORE_ERROR("[Runtime] Staying on '{}'.", m_ScenePath.string());
             }
         }
 
-        /// Load `path` and make it the running scene — the shared body of both
-        /// reload and switch.
+        /// Load `path` and make it the running scene: the shared body of the
+        /// start scene, reload and switch.
         ///
         /// The new scene is deserialized and validated BEFORE the current one
         /// is stopped, so a bad target leaves the game running on the scene it
         /// already had instead of dropping it into a torn-down state.
-        [[nodiscard]] bool ActivateScene(const std::filesystem::path& path, const std::string& saveSlot = {})
+        ///
+        /// Under the scene pipeline gate (#1886) the scene's renderer-owned
+        /// programs are requested now and it becomes the running scene on the
+        /// first frame they are all created (PollPendingScene), or at the
+        /// timeout. When both scenes draw under identical render settings the
+        /// running scene keeps running and presenting meanwhile; different
+        /// settings change the pipelines the running scene would need too, so
+        /// that one is stopped and the loading screen shown instead.
+        [[nodiscard]] bool OpenScene(const std::filesystem::path& path, const std::string& saveSlot = {})
         {
             auto loaded = SceneTransition::LoadSceneFile(path, /*requirePrimaryCamera=*/true, saveSlot);
             if (!loaded)
@@ -766,35 +891,163 @@ namespace OloEngine
                 return false;
             }
 
-            // Close the rebind menu first — it holds a Scene* / entity handles into the scene
-            // we are about to destroy, which would dangle on the next OnUpdate.
-            CloseRebindMenu();
+            if (!m_Is3DMode || !ScenePipelineGate::IsEnabled())
+            {
+                CommitScene(loaded.LoadedScene, path, /*renderSettingsApplied=*/false);
+                return true;
+            }
 
+            PendingScene pending;
+            pending.LoadedScene = loaded.LoadedScene;
+            pending.Path = path;
+            // The running scene can stay on screen only while the next one's
+            // pipelines are chosen under the settings the running one draws
+            // with: identical render settings (path, post-process stack,
+            // weather and the rest of SceneRenderSettings). Anything else
+            // changes the passes, so it changes what both scenes need.
+            pending.KeepsPreviousScene =
+                m_ActiveScene && SceneTransition::SceneRenderSettings::Capture(*m_ActiveScene) ==
+                                     SceneTransition::SceneRenderSettings::Capture(*loaded.LoadedScene);
+            if (!pending.KeepsPreviousScene)
+            {
+                if (m_ActiveScene)
+                {
+                    OLO_CORE_INFO("[Runtime] '{}' ({} path) does not draw under the render settings of '{}' ({} path): "
+                                  "stopping '{}' and showing the loading screen while the new scene's pipelines "
+                                  "compile",
+                                  path.string(), ToToken(loaded.LoadedScene->GetRenderingPath()),
+                                  m_ScenePath.string(), ToToken(m_ActiveScene->GetRenderingPath()),
+                                  m_ScenePath.string());
+                    StopActiveScene();
+                }
+                // The routes below are chosen under the settings in force, so
+                // the new scene's settings go live first.
+                pending.LoadedScene->SetIs3DModeEnabled(m_Is3DMode);
+                SceneTransition::ApplySceneRenderSettings(*pending.LoadedScene);
+                pending.RenderSettingsApplied = true;
+            }
+
+            // Noted now when the renderer is up; otherwise (a window that
+            // started at 0x0, so no frame graph yet) on the first poll after
+            // it is, and the gate holds until then.
+            pending.Content = std::make_shared<PendingContent>();
+            NotePendingContent(pending);
+            std::string names;
+            for (const Ref<Shader>& program : pending.Content->Programs)
+            {
+                if (!names.empty())
+                    names += ", ";
+                names += program->GetName();
+            }
+            if (!pending.Content->Noted)
+                names = "noted once the renderer is up";
+            const f64 timeout = ScenePipelineGate::GetTimeoutSeconds();
+            pending.Hold.emplace(
+                FString(path.string()), [content = pending.Content]
+                {
+                    ScenePipelineGateSample sample = LiveScenePipelineSample(content->Programs);
+                    if (!content->Noted)
+                        sample.DeclarationsPublished = false; // nothing of the scene is requested yet
+                    return sample; },
+                timeout, NowSeconds());
+            const bool keepsPrevious = pending.KeepsPreviousScene;
+            m_PendingScene = std::move(pending);
+
+            // A backend with no pipeline objects (OpenGL) is ready now: it
+            // becomes the running scene without a held frame, and nothing
+            // about a wait is logged.
+            PollPendingScene();
+            if (m_PendingScene)
+            {
+                OLO_CORE_INFO("[Runtime] '{}': {} until its pipelines are ready (scene programs: {}; at most {:.1f} s)",
+                              path.string(), keepsPrevious ? "keeping the running scene up" : "loading screen up",
+                              names.empty() ? "none" : names, timeout);
+            }
+            return true;
+        }
+
+        // Note the pending scene's renderer-owned content, once the renderer
+        // can request anything for it.
+        static void NotePendingContent(PendingScene& pending)
+        {
+            if (pending.Content->Noted || !Renderer3D::IsInitialized())
+                return;
+            pending.Content->Programs = NoteScenePipelineContent(*pending.LoadedScene);
+            pending.Content->Noted = true;
+        }
+
+        void PollPendingScene()
+        {
+            if (!m_PendingScene)
+                return;
+            NotePendingContent(*m_PendingScene);
+            if (m_PendingScene->Hold->Poll(NowSeconds()) == ScenePipelineGateVerdict::Hold)
+                return;
+            PendingScene pending = std::move(*m_PendingScene);
+            m_PendingScene.reset();
+            CommitScene(pending.LoadedScene, pending.Path, pending.RenderSettingsApplied);
+
+            if (m_DeferredRequest)
+            {
+                const DeferredSceneRequest deferred = std::move(*m_DeferredRequest);
+                m_DeferredRequest.reset();
+                // The scene just started may already have asked for another
+                // (its OnRuntimeStart scripts ran in CommitScene). That request
+                // is newer, so it stands and OnUpdate services it; the older
+                // deferred one is dropped, and said so.
+                if (m_ActiveScene && (m_ActiveScene->HasPendingSceneLoad() || m_ActiveScene->GetPendingReload()))
+                {
+                    OLO_CORE_INFO("[Runtime] Deferred scene {} dropped: '{}' asked for a newer one as it started",
+                                  deferred.Reload ? std::string("reload") : "switch to '" + deferred.Request + "'",
+                                  m_ScenePath.string());
+                    return;
+                }
+                if (deferred.Reload)
+                    ReloadScene();
+                else
+                    SwitchScene(deferred.Request, deferred.SaveSlot);
+            }
+        }
+
+        void StopActiveScene()
+        {
+            // Close the rebind menu first: it holds a Scene* / entity handles
+            // into the scene about to be destroyed.
+            CloseRebindMenu();
+            if (!m_ActiveScene)
+                return;
+            // Unregister BEFORE the scene is released: the replication drivers
+            // hold a raw Scene*, and a tick between the swap and the
+            // re-registration would dereference the outgoing scene.
+            NetworkManager::SetActiveScene(nullptr);
+            m_ActiveScene->OnRuntimeStop();
+            m_ActiveScene = nullptr;
+        }
+
+        /// Make a loaded, validated scene the running one.
+        void CommitScene(const Ref<Scene>& scene, const std::filesystem::path& path, const bool renderSettingsApplied)
+        {
             // Reset time scale in case we were paused
             Application::Get().SetTimeScale(1.0f);
 
             // Stop before starting: ScriptEngine / LuaScriptEngine hold a single
             // process-wide scene context, so the outgoing scene must release it
             // before the incoming one claims it.
-            if (m_ActiveScene)
-            {
-                // Unregister BEFORE the scene is released: the replication drivers
-                // hold a raw Scene*, and a tick between the swap and the
-                // re-registration would dereference the outgoing scene.
-                NetworkManager::SetActiveScene(nullptr);
-                m_ActiveScene->OnRuntimeStop();
-            }
+            StopActiveScene();
 
-            m_ActiveScene = loaded.LoadedScene;
+            m_ActiveScene = scene;
             m_ScenePath = path;
 
             m_ActiveScene->SetIs3DModeEnabled(m_Is3DMode);
 
             // The scene's authored render settings with the project's quality tier
-            // on top — the seam the editor opens scenes through (#1563). Before
+            // on top: the seam the editor opens scenes through (#1563). Before
             // OnRuntimeStart, so a script or weather system starting this scene
             // overrides authored values rather than being overwritten by them.
-            SceneTransition::ApplySceneRenderSettings(*m_ActiveScene);
+            // Already live when the pipeline gate applied them to choose the
+            // scene's pipelines.
+            if (!renderSettingsApplied)
+                SceneTransition::ApplySceneRenderSettings(*m_ActiveScene);
 
             const auto& window = Application::Get().GetWindow();
             u32 w = window.GetFramebufferWidth();
@@ -812,7 +1065,6 @@ namespace OloEngine
             // to capture into / apply onto. Without this the whole loop early-outs
             // on a null scene, which is exactly how it stayed dead.
             NetworkManager::SetActiveScene(m_ActiveScene.get());
-            return true;
         }
     };
 

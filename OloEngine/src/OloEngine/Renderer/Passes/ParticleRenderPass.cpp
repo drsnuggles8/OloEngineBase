@@ -19,6 +19,27 @@ namespace OloEngine
         m_SelectedOITFramebuffer = {};
         m_SelectedSceneDepth = {};
 
+        // Draw declarations (#1669): the particle programs, their OIT
+        // variants into the shared OIT framebuffer or the plain ones into the
+        // scene target. Ahead of the work check (pso-pass-declarations.md rule
+        // 11, #1901): a scene's particle systems attach their render callback
+        // when they first run, so declared only after it the first particle
+        // draw requested its pipeline in that frame and created it on the draw
+        // thread.
+        if (m_OITEnabled)
+        {
+            if (blackboard.OIT.OITBuffer.IsValid())
+            {
+                if (const auto targets = builder.DrawTargetsOf(blackboard.OIT.OITBuffer); targets.has_value())
+                    ParticleBatchRenderer::DeclareDraws(builder, *targets, /*oit=*/true);
+            }
+        }
+        else if (blackboard.Scene.SceneColor.IsValid())
+        {
+            if (const auto targets = builder.DrawTargetsOf(blackboard.Scene.SceneColor); targets.has_value())
+                ParticleBatchRenderer::DeclareDraws(builder, *targets, /*oit=*/false);
+        }
+
         if (!HasRenderCallback())
             return;
 
@@ -71,13 +92,6 @@ namespace OloEngine
             if (blackboard.OIT.OITAccum.IsValid() || blackboard.OIT.OITRevealage.IsValid())
                 builder.DependsOnPass("OITPreparePass");
             builder.DependsOnPreviousWriter(ResourceNames::OITAccum);
-            // Draw declarations (#1669): the particle programs' OIT variants
-            // into the shared OIT framebuffer.
-            if (blackboard.OIT.OITBuffer.IsValid())
-            {
-                if (const auto targets = builder.DrawTargetsOf(blackboard.OIT.OITBuffer); targets.has_value())
-                    ParticleBatchRenderer::DeclareDraws(builder, *targets, /*oit=*/true);
-            }
         }
         else if (blackboard.Scene.SceneColor.IsValid())
         {
@@ -90,12 +104,9 @@ namespace OloEngine
             SetPrimaryInputFramebufferHandle(blackboard.Scene.SceneColor);
             [[maybe_unused]] const auto sceneColorRead = builder.Read(blackboard.Scene.SceneColor, RGReadUsage::RenderTargetRead);
             constexpr std::string_view particleSceneColorVersionTag = "ParticlePass";
-            const auto sceneColorNew =
+            [[maybe_unused]] const auto sceneColorNew =
                 builder.WriteNewVersion(blackboard.Scene.SceneColor, RGWriteUsage::RenderTarget, particleSceneColorVersionTag);
             builder.DependsOnPreviousWriter(ResourceNames::SceneColor);
-            // Draw declarations (#1669): the particle programs into the scene target.
-            if (const auto targets = builder.DrawTargetsOf(sceneColorNew); targets.has_value())
-                ParticleBatchRenderer::DeclareDraws(builder, *targets, /*oit=*/false);
         }
         else
         {

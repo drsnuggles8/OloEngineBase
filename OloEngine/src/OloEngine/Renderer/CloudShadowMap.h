@@ -53,6 +53,14 @@ namespace OloEngine
         //                           lives in absolute world space, issue #429).
         static void Update(const CloudscapeRenderState& state, const glm::vec3& cameraPosAbsolute);
 
+        // Create the generator compute shader now, at renderer init, so its
+        // pipeline compiles on the precache workers while a scene loads, not
+        // on the draw thread in the first frame that needs it (#1901). The
+        // first use finds it here. A failure is logged and left to that first
+        // use, which reports it as before.
+        // Returns whether it is valid.
+        static bool PreloadShader();
+
         /// Release the texture/shader (and clear the failure latch). Safe to call twice.
         static void Shutdown();
 

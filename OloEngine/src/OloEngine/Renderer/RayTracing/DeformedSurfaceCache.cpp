@@ -109,6 +109,16 @@ namespace OloEngine::RayTracing
 
     void DeformedSurfaceCache::SetEnabled(bool enabled)
     {
+        if (enabled)
+        {
+            // Armed at renderer init: load the deform kernel now, so its
+            // pipeline compiles while a scene loads rather than on the draw
+            // thread in the first frame an animated surface is traced (#1901).
+            // On every enabling call, not only a change: Shutdown drops the
+            // kernel and leaves the cache enabled, and the next Init arms it
+            // again. A failure latches and is logged here instead of there.
+            (void)EnsureShader();
+        }
         if (m_Enabled == enabled)
         {
             return;

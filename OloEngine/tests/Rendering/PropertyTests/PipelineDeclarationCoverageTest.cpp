@@ -30,6 +30,12 @@
 //     counted. Under the editor's policy the same component is drawn in its
 //     first frame, by a counted synchronous creation. PNG evidence of each
 //     stage goes to assets/tests/visual/.
+//   * SceneOpenedAhead (#1886): the routes NoteScenePipelineContent notes for
+//     a scene being opened are the keys its terrain, water and foliage draws
+//     use. Noted and created ahead, the frames that first draw them create
+//     nothing; not noted (the negative control), the same frames create their
+//     pipelines on the draw thread. This is what lets the packaged runtime's
+//     scene pipeline gate hold the loading screen for exactly those pipelines.
 //
 // Vulkan only: OpenGL has no pipeline objects. Every case skips in the GL
 // process, saying so. The cases that restart the session cold run on a
@@ -56,6 +62,7 @@
 #include "OloEngine/Renderer/PipelineReadiness.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
 #include "OloEngine/Renderer/QualityTiering.h"
+#include "OloEngine/Renderer/RenderCommand.h"
 #include "OloEngine/Renderer/RGBuilder.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
@@ -68,6 +75,9 @@
 #include "OloEngine/Renderer/Vertex.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/ScenePipelineContent.h"
+#include "OloEngine/Terrain/Foliage/FoliageRenderer.h"
+#include "OloEngine/Terrain/TerrainMaterial.h"
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanCapabilities.h"
@@ -1171,4 +1181,170 @@ namespace OloEngine::Tests
     INSTANTIATE_TEST_SUITE_P(AllPaths, PipelineSkipWhileCompiling, ::testing::ValuesIn(kPathCells),
                              [](const ::testing::TestParamInfo<PathCell>& info)
                              { return CellName(info.param); });
+
+    // -------------------------------------------------------------------------
+    // #1886: a scene's terrain, water and foliage pipelines, requested when the
+    // scene is opened
+    // -------------------------------------------------------------------------
+
+    class PipelineSceneOpenedAhead : public PipelineDeclarationCoverage,
+                                     public ::testing::WithParamInterface<RenderingPath>
+    {
+      protected:
+#if OLO_WITH_VULKAN
+        // The content a scene being opened brings: a flat meadow of card grass
+        // on the left half of the frame, a water surface on the right.
+        void AddTerrainWaterAndFoliage()
+        {
+            constexpr f32 kMeadowSize = 24.0f;
+            m_Meadow = GetScene().CreateEntity("Meadow");
+            m_Meadow.GetComponent<TransformComponent>().Translation = glm::vec3(-kMeadowSize, 0.02f, -0.5f * kMeadowSize);
+            auto& terrain = m_Meadow.AddComponent<TerrainComponent>();
+            terrain.m_WorldSizeX = kMeadowSize;
+            terrain.m_WorldSizeZ = kMeadowSize;
+            terrain.m_ProceduralEnabled = false; // with no heightmap: flat, at the entity's height
+            terrain.m_HeightScale = 1.0f;
+            terrain.m_CollisionEnabled = false;
+            terrain.m_Material = Ref<TerrainMaterial>::Create();
+            TerrainLayer turf;
+            turf.Name = "Turf";
+            turf.BaseColor = glm::vec3(0.32f, 0.3f, 0.26f);
+            turf.Roughness = 0.95f;
+            terrain.m_Material->AddLayer(turf);
+            terrain.m_AutoMaterial = true;
+            TerrainLayerRule everywhere;
+            everywhere.LayerIndex = 0;
+            everywhere.HeightBlend = 0.0f;
+            terrain.m_LayerRules.Add(everywhere);
+
+            auto& foliage = m_Meadow.AddComponent<FoliageComponent>();
+            foliage.m_Enabled = true;
+            FoliageLayer grass;
+            grass.Name = "Meadow";
+            grass.AlbedoPath = "assets/textures/grass.png";
+            grass.Density = 4.0f;
+            grass.SplatmapChannel = -1;
+            grass.MinSlopeAngle = 0.0f;
+            grass.MaxSlopeAngle = 70.0f;
+            grass.MinHeight = 0.5f;
+            grass.MaxHeight = 0.9f;
+            grass.ViewDistance = 30.0f;
+            grass.FadeStartDistance = 18.0f;
+            grass.UseAuthoredMesh = false;
+            grass.UseImpostor = false;
+            grass.BaseColor = glm::vec3(0.18f, 0.48f, 0.14f);
+            foliage.m_Layers.Add(grass);
+            foliage.m_NeedsRebuild = true;
+
+            Entity sea = GetScene().CreateEntity("Sea");
+            sea.GetComponent<TransformComponent>().Translation = glm::vec3(0.5f * kMeadowSize, -0.05f, 0.0f);
+            auto& water = sea.AddComponent<WaterComponent>();
+            water.m_WorldSizeX = kMeadowSize;
+            water.m_WorldSizeZ = kMeadowSize;
+            water.m_GridResolutionX = 32;
+            water.m_GridResolutionZ = 32;
+        }
+
+        // Frames until the meadow has published plants, and two more: every
+        // kind of content has then been drawn at least once.
+        void RunUntilEverythingIsDrawn()
+        {
+            constexpr u32 kMaxFrames = 240u;
+            for (u32 i = 0; i < kMaxFrames; ++i)
+            {
+                RunFrames(1);
+                const auto& foliage = m_Meadow.GetComponent<FoliageComponent>();
+                if (foliage.m_Renderer && !foliage.m_NeedsRebuild && !foliage.m_Renderer->IsRebuilding() &&
+                    foliage.m_Renderer->GetTotalInstanceCount() > 0u)
+                {
+                    RunFrames(2);
+                    return;
+                }
+            }
+            FAIL() << "the meadow published no plants in " << kMaxFrames << " frames";
+        }
+
+        // A cold session on `path` whose declarations are published (one
+        // frame of the scene without its terrain, water and foliage) and whose
+        // every request so far is created. The workers are then held: from
+        // here a request stays queued until something creates it.
+        void ColdSessionWithoutTheContent(const RenderingPath path)
+        {
+            Configure(path, /*vsm=*/false);
+            RestartColdWithNoManifest();
+            RunFrames(1);
+            CreateEverythingRequested();
+            VulkanPipelinePrecache::Get().HoldWorkersForTesting(true);
+        }
+
+        [[nodiscard]] static u64 CreatedByADraw(const PipelineRequestCounters& c)
+        {
+            return c.NeverRequested + c.TooLateQueued + c.TooLateInFlight;
+        }
+#endif
+        Entity m_Meadow;
+    };
+
+    TEST_P(PipelineSceneOpenedAhead, NotedWhenTheSceneIsOpenedItsFirstFramesCreateNothing)
+    {
+        OLO_VULKAN_PIPELINES_OR_SKIP();
+#if OLO_WITH_VULKAN
+        if (OnASoftwareDevice())
+            GTEST_SKIP() << kSoftwareDeviceSkip;
+        const std::string name = PathName(GetParam());
+        ColdSessionWithoutTheContent(GetParam());
+
+        AddTerrainWaterAndFoliage();
+        const TArray<Ref<Shader>> programs = NoteScenePipelineContent(GetScene());
+        ASSERT_GE(programs.Num(), 3) << name << ": terrain, foliage and water each route to a program";
+        for (const Ref<Shader>& program : programs)
+        {
+            EXPECT_EQ(RenderCommand::GetContentPipelineState(program->GetRHIHandle()), PipelineContentState::Compiling)
+                << name << ": " << program->GetName() << " was noted but nothing was requested for it";
+        }
+        CreateEverythingRequested();
+        for (const Ref<Shader>& program : programs)
+        {
+            EXPECT_EQ(RenderCommand::GetContentPipelineState(program->GetRHIHandle()), PipelineContentState::Ready)
+                << name << ": " << program->GetName();
+        }
+
+        const PipelineRequestCounters before = Counters();
+        ASSERT_NO_FATAL_FAILURE(RunUntilEverythingIsDrawn());
+        const PipelineRequestCounters after = Counters();
+        PrintCounters(name + " scene opened ahead", after);
+        EXPECT_GT(FirstUses(after), FirstUses(before)) << name << ": the content drew nothing new";
+        EXPECT_EQ(CreatedByADraw(after), CreatedByADraw(before))
+            << name << ": a terrain, water or foliage draw created its pipeline on the draw thread, so the route "
+            << "noted ahead was not the key the draw used. The [Vulkan/PSO] lines in the log name the shader";
+#endif
+    }
+
+    // The negative control: the same scene, the same frames, nothing noted
+    // ahead. Its draws are what requests their pipelines, too late.
+    TEST_P(PipelineSceneOpenedAhead, NotNotedItsFirstFramesCreateOnTheDrawThread)
+    {
+        OLO_VULKAN_PIPELINES_OR_SKIP();
+#if OLO_WITH_VULKAN
+        if (OnASoftwareDevice())
+            GTEST_SKIP() << kSoftwareDeviceSkip;
+        const std::string name = PathName(GetParam());
+        ColdSessionWithoutTheContent(GetParam());
+
+        AddTerrainWaterAndFoliage();
+        const PipelineRequestCounters before = Counters();
+        ASSERT_NO_FATAL_FAILURE(RunUntilEverythingIsDrawn());
+        const PipelineRequestCounters after = Counters();
+        PrintCounters(name + " scene not opened ahead", after);
+        // Terrain, foliage and water each draw at least one pipeline that
+        // nothing requested before its frame.
+        EXPECT_GE(CreatedByADraw(after) - CreatedByADraw(before), 3u) << name;
+#endif
+    }
+
+    INSTANTIATE_TEST_SUITE_P(AllPaths, PipelineSceneOpenedAhead,
+                             ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus,
+                                               RenderingPath::Deferred),
+                             [](const ::testing::TestParamInfo<RenderingPath>& info)
+                             { return std::string(PathName(info.param)); });
 } // namespace OloEngine::Tests

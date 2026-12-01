@@ -2082,6 +2082,13 @@ namespace OloEngine
         {
             return s_Data.FoliageDepthShader;
         }
+        // The impostor card's shadow-caster program, which a foliage renderer
+        // draws its impostor layers' casters with (#1901: one instance from
+        // init, so its pipeline can be requested before a scene's first frame).
+        static Ref<Shader> GetFoliageImpostorDepthShader()
+        {
+            return s_Data.FoliageImpostorDepthShader;
+        }
         static Ref<Shader> GetDecalShader()
         {
             return s_Data.DecalShader;
@@ -2520,6 +2527,38 @@ namespace OloEngine
         // before any mesh is submitted: their pipelines are then requested
         // from the first published declarations, not from the first mesh.
         static void NoteEngineContentPrograms();
+
+        // --- Content routes (issue #1886) --------------------------------------
+        // The program, stream and patch size a draw of each kind of renderer-
+        // owned scene content binds under the settings in force. The draws
+        // select through these, and so does the packaged runtime's scene
+        // pipeline gate, which notes the routes of the scene it is opening
+        // before that scene's first frame: one selection, so the key requested
+        // ahead is the key the draw derives. A null Program draws nothing.
+        struct ContentRoute
+        {
+            Ref<Shader> Program;
+            RenderStreamType Stream = RenderStreamType::Geometry;
+            u32 PatchControlPoints = 0;
+        };
+        // A terrain patch or voxel mesh drawn with the forward `shader` the
+        // scene passes: its G-Buffer sibling on Deferred, or the forward
+        // overlay when Deferred has no sibling for it.
+        [[nodiscard]] static ContentRoute SelectSurfaceRoute(const Ref<Shader>& shader, u32 patchControlPoints);
+        // A foliage layer's draw: the octahedral impostor card when `impostor`,
+        // the billboard card or authored mesh otherwise. `impostor` comes back
+        // false when the impostor program is missing and the billboard stands
+        // in (the draw says so once).
+        [[nodiscard]] static ContentRoute SelectFoliageRoute(bool& impostor);
+        // A water surface (three control points per patch).
+        [[nodiscard]] static ContentRoute SelectWaterRoute();
+        // Note a route's program against its stream, as submitting its draw
+        // would; nothing for a null Program.
+        static void NoteContentRoute(const ContentRoute& route);
+        // Note a shadow-caster program a content system hands the shadow pass
+        // with its caster (a foliage layer's depth program), as adding the
+        // caster would (AddFoliageShadowCaster).
+        static void NoteShadowCasterProgram(const Ref<Shader>& program);
 
         // --- Skip while a pipeline compiles (issue #1651) ---------------------
         // What a mesh component does when a pipeline one of its draws needs is
@@ -3745,6 +3784,7 @@ namespace OloEngine
             Ref<Shader> FoliageShader;
             Ref<Shader> FoliageGBufferShader; // Deferred: Foliage_Instance_GBuffer.glsl
             Ref<Shader> FoliageDepthShader;
+            Ref<Shader> FoliageImpostorDepthShader;
             Ref<Shader> FoliageImpostorShader; // Octahedral impostor card (issue #433)
             // Deferred sibling of the impostor card (#1225). Without it the
             // canopy draws after DeferredLightingPass and never reaches

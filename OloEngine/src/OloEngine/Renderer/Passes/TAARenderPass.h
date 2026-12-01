@@ -35,6 +35,11 @@ namespace OloEngine
     class TAARenderPass : public RenderGraphNode
     {
       public:
+        // The format of both attachments of the TAA colour target. One list:
+        // RenderPipeline declares the target with it, and the pass declares
+        // its draw from it before the target exists (#1901).
+        static constexpr RGResourceFormat kTargetFormat = RGResourceFormat::RGBA16Float;
+
         // The output framebuffer's attachments: 0 the frame the chain shows
         // (the resolve, sharpened), 1 the resolve before the sharpen, which
         // becomes next frame's `TAAHistory` (#1533).

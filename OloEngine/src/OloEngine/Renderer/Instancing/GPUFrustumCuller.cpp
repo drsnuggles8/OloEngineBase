@@ -98,7 +98,33 @@ namespace OloEngine
         // m_OcclusionCullShader stays null and Cull() keeps using the
         // frustum-only path even when occlusion inputs are supplied.
         m_OcclusionCullShader = ComputeShader::Create("assets/shaders/compute/InstanceOcclusionCull.comp");
+        // A failed compile (or a missing file) still returns an object on
+        // both backends. Neither is kept: the frustum kernel's absence routes
+        // instanced draws to the CPU cull (IsUsable), the occlusion kernel's
+        // to the frustum-only path, as the comments above intend.
+        if (m_CullShader && !m_CullShader->IsValid())
+        {
+            OLO_CORE_WARN("GPUFrustumCuller: InstanceFrustumCull.comp did not load; instanced draws cull on the CPU");
+            m_CullShader = nullptr;
+        }
+        if (m_OcclusionCullShader && !m_OcclusionCullShader->IsValid())
+        {
+            OLO_CORE_WARN("GPUFrustumCuller: InstanceOcclusionCull.comp did not load; GPU culling is frustum-only");
+            m_OcclusionCullShader = nullptr;
+        }
         m_Initialised = true;
+    }
+
+    bool GPUFrustumCuller::IsUsable()
+    {
+        EnsureInitialised();
+        return m_CullShader != nullptr;
+    }
+
+    bool GPUFrustumCuller::HasOcclusionKernel()
+    {
+        EnsureInitialised();
+        return m_OcclusionCullShader != nullptr;
     }
 
     void GPUFrustumCuller::BeginFrame()

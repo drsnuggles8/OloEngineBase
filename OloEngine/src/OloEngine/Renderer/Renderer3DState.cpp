@@ -744,7 +744,13 @@ namespace OloEngine
         const bool pathChanged = settings.Path != s_Data.ActiveGraphPath;
         const bool aoTechniqueChanged =
             s_Data.PostProcess.ActiveAOTechnique != s_Data.ActiveGraphAOTechnique;
-        if (s_Data.RGraph && (pathChanged || aoTechniqueChanged))
+        // ...and only once the graph's passes exist. An Init at a 0x0
+        // framebuffer leaves them unmade until the first non-zero resize,
+        // whose deferred SetupRenderGraph configures the graph for the
+        // settings in force then; configuring before that registered null
+        // passes and crashed (a packaged runtime opening its start scene
+        // from a window that started at 0x0, #1906).
+        if (s_Data.RGraph && IsInitialized() && (pathChanged || aoTechniqueChanged))
         {
             ConfigureRenderGraph(settings.Path);
         }

@@ -609,6 +609,25 @@ namespace OloEngine
         return nullptr;
     }
 
+    Renderer3D::ContentRoute Renderer3D::SelectSurfaceRoute(const Ref<Shader>& shader, const u32 patchControlPoints)
+    {
+        ContentRoute route{ .Program = shader, .Stream = RenderStreamType::Geometry, .PatchControlPoints = patchControlPoints };
+        if (!shader || s_Data.Settings.Path != RenderingPath::Deferred)
+            return route;
+        // Marching-cubes and packed-quad voxel draws have separate G-Buffer
+        // variants because their vertex stages differ; substituting the wrong
+        // one would feed a triangle-soup VAO to an instanced unpacking shader.
+        if (shader == s_Data.TerrainPBRShader && s_Data.TerrainGBufferShader)
+            route.Program = s_Data.TerrainGBufferShader;
+        else if (shader == s_Data.VoxelPBRShader && s_Data.VoxelGBufferShader)
+            route.Program = s_Data.VoxelGBufferShader;
+        else if (shader == s_Data.VoxelGreedyPBRShader && s_Data.VoxelGreedyGBufferShader)
+            route.Program = s_Data.VoxelGreedyGBufferShader;
+        else if (s_Data.Pipeline && s_Data.Pipeline->RenderStreamPasses.ForwardOverlay)
+            route.Stream = RenderStreamType::ForwardOverlay; // no G-Buffer sibling: shaded forward
+        return route;
+    }
+
     CommandPacket* Renderer3D::DrawTerrainPatch(
         RHI::ResourceHandle vaoID, u32 indexCount, u32 patchVertexCount,
         const Ref<Shader>& shader,
@@ -635,24 +654,12 @@ namespace OloEngine
             return nullptr;
         }
 
-        // In the deferred path, substitute the forward terrain shader with the
+        // In the deferred path the forward terrain shader is swapped for its
         // G-Buffer variant so terrain participates in the deferred composite
         // (full PBR evaluated once in DeferredLightingPass).
-        const bool deferredActive = (s_Data.Settings.Path == RenderingPath::Deferred);
-        Ref<Shader> activeShader = shader;
-        if (deferredActive)
-        {
-            if (shader == s_Data.TerrainPBRShader && s_Data.TerrainGBufferShader)
-                activeShader = s_Data.TerrainGBufferShader;
-            else if (shader == s_Data.VoxelPBRShader && s_Data.VoxelGBufferShader)
-                activeShader = s_Data.VoxelGBufferShader;
-            else
-            {
-                // No additional handling required.
-            }
-        }
-        const bool useGBufferVariant = deferredActive && (activeShader != shader);
-        const bool overlayRoute = deferredActive && !useGBufferVariant && s_Data.Pipeline->RenderStreamPasses.ForwardOverlay;
+        const ContentRoute route = SelectSurfaceRoute(shader, patchVertexCount);
+        const Ref<Shader>& activeShader = route.Program;
+        const bool overlayRoute = route.Stream == RenderStreamType::ForwardOverlay;
 
         CommandPacket* packet = overlayRoute
                                     ? CreateForwardOverlayDrawCall<DrawTerrainPatchCommand>()
@@ -753,25 +760,11 @@ namespace OloEngine
             return nullptr;
         }
 
-        // Substitute the matching voxel G-Buffer shader in the deferred path.
-        // Marching-cubes and packed-quad draws have separate G-Buffer variants
-        // because their vertex stages differ; substituting the wrong one would
-        // feed a triangle-soup VAO to an instanced unpacking shader.
-        const bool deferredActive = (s_Data.Settings.Path == RenderingPath::Deferred);
-        Ref<Shader> activeShader = shader;
-        if (deferredActive)
-        {
-            if (shader == s_Data.VoxelPBRShader && s_Data.VoxelGBufferShader)
-                activeShader = s_Data.VoxelGBufferShader;
-            else if (shader == s_Data.VoxelGreedyPBRShader && s_Data.VoxelGreedyGBufferShader)
-                activeShader = s_Data.VoxelGreedyGBufferShader;
-            else
-            {
-                // No additional handling required.
-            }
-        }
-        const bool useGBufferVariant = deferredActive && (activeShader != shader);
-        const bool overlayRoute = deferredActive && !useGBufferVariant && s_Data.Pipeline->RenderStreamPasses.ForwardOverlay;
+        // Substitute the matching voxel G-Buffer shader in the deferred path
+        // (SelectSurfaceRoute).
+        const ContentRoute route = SelectSurfaceRoute(shader, 0);
+        const Ref<Shader>& activeShader = route.Program;
+        const bool overlayRoute = route.Stream == RenderStreamType::ForwardOverlay;
 
         CommandPacket* packet = overlayRoute
                                     ? CreateForwardOverlayDrawCall<DrawVoxelMeshCommand>()

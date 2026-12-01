@@ -20,6 +20,14 @@ namespace OloEngine
     class WaterRenderPass : public CommandBufferRenderPass
     {
       public:
+        // The surface-depth capture target's attachments (Water_Depth draws
+        // into it). One list: the target is built from it and the draw is
+        // declared from it, also before the target exists (#1886).
+        [[nodiscard]] static FramebufferAttachmentSpecification DepthCaptureAttachments()
+        {
+            return { FramebufferTextureFormat::ShadowDepth };
+        }
+
         WaterRenderPass();
         ~WaterRenderPass() override = default;
 

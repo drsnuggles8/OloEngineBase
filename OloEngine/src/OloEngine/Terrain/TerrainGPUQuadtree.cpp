@@ -90,6 +90,16 @@ namespace OloEngine
         Ref<VertexArray> s_PatchMesh;
         u32 s_PatchIndexCount = 0;
 
+        // The LOD kernels every quadtree binds (see PreloadShaders).
+        struct SharedKernels
+        {
+            Ref<ComputeShader> Select;
+            Ref<ComputeShader> Args;
+            Ref<ComputeShader> LODMap;
+            Ref<ComputeShader> Seam;
+        };
+        SharedKernels s_Kernels;
+
         void BuildSharedPatchMesh()
         {
             constexpr u32 K = TerrainGPUQuadtree::kPatchGridResolution;
@@ -221,6 +231,27 @@ namespace OloEngine
         return m_NodeBoundsBuffer ? m_NodeBoundsBuffer->GetRHIHandle() : RHI::ResourceHandle{};
     }
 
+    u32 TerrainGPUQuadtree::PreloadShaders()
+    {
+        // An entry that failed is created again, so a quadtree built after the
+        // kernel was fixed retries it, as each did when it owned its own.
+        const auto ensure = [](Ref<ComputeShader>& kernel, const char* path) -> u32
+        {
+            if (!kernel || !kernel->IsValid())
+                kernel = ComputeShader::Create(path);
+            return kernel && kernel->IsValid() ? 1u : 0u;
+        };
+        return ensure(s_Kernels.Select, "assets/shaders/compute/TerrainNodeSelect.comp") +
+               ensure(s_Kernels.Args, "assets/shaders/compute/TerrainCullArgs.comp") +
+               ensure(s_Kernels.LODMap, "assets/shaders/compute/TerrainLODMap.comp") +
+               ensure(s_Kernels.Seam, "assets/shaders/compute/TerrainSeamMap.comp");
+    }
+
+    void TerrainGPUQuadtree::ReleaseSharedShaders()
+    {
+        s_Kernels = {};
+    }
+
     void TerrainGPUQuadtree::EnsureShaders()
     {
         if (m_ShadersLoaded || m_ShaderLoadFailed)
@@ -228,10 +259,13 @@ namespace OloEngine
             return;
         }
 
-        m_SelectShader = ComputeShader::Create("assets/shaders/compute/TerrainNodeSelect.comp");
-        m_ArgsShader = ComputeShader::Create("assets/shaders/compute/TerrainCullArgs.comp");
-        m_LODMapShader = ComputeShader::Create("assets/shaders/compute/TerrainLODMap.comp");
-        m_SeamShader = ComputeShader::Create("assets/shaders/compute/TerrainSeamMap.comp");
+        // Normally created at renderer init; a quadtree built without one (a
+        // test, a tool) creates them here.
+        (void)PreloadShaders();
+        m_SelectShader = s_Kernels.Select;
+        m_ArgsShader = s_Kernels.Args;
+        m_LODMapShader = s_Kernels.LODMap;
+        m_SeamShader = s_Kernels.Seam;
 
         const bool ok = m_SelectShader && m_SelectShader->IsValid() &&
                         m_ArgsShader && m_ArgsShader->IsValid() &&

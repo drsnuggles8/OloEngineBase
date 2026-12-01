@@ -46,6 +46,14 @@ namespace OloEngine
         // cheaply) until Shutdown() clears it.
         static bool EnsureGenerated();
 
+        // Create the generator compute shader now, at renderer init, so its
+        // pipeline compiles on the precache workers while a scene loads, not
+        // on the draw thread in the first frame that needs it (#1901). The
+        // first use finds it here. A failure is logged and left to that first
+        // use, which reports it as before.
+        // Returns whether it is valid.
+        static bool PreloadShader();
+
         /// Release textures/shader. Safe to call twice.
         static void Shutdown();
 

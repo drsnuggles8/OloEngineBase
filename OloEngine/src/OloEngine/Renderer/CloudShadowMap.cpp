@@ -18,6 +18,8 @@ namespace OloEngine
 
     namespace
     {
+        constexpr const char* kGenerateShaderPath = "assets/shaders/compute/CloudShadow_Generate.comp";
+
         // Must match local_size_x/y in CloudShadow_Generate.comp
         constexpr u32 kLocalSize = 8;
 
@@ -53,7 +55,7 @@ namespace OloEngine
             }
             if (!s_Data.m_GenerateShader)
             {
-                s_Data.m_GenerateShader = ComputeShader::Create("assets/shaders/compute/CloudShadow_Generate.comp");
+                s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
             }
 
             const bool textureValid = s_Data.m_Texture.IsValid();
@@ -120,11 +122,23 @@ namespace OloEngine
         s_Data.m_Ready = true;
     }
 
+    bool CloudShadowMap::PreloadShader()
+    {
+        if (!s_Data.m_GenerateShader)
+            s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
+        // A failed compile still returns an object. Not kept: the first use
+        // then creates it again (and reports a failure there), as it did
+        // before the preload existed.
+        if (s_Data.m_GenerateShader && !s_Data.m_GenerateShader->IsValid())
+            s_Data.m_GenerateShader = nullptr;
+        return s_Data.m_GenerateShader != nullptr;
+    }
+
     void CloudShadowMap::Shutdown()
     {
         OLO_PROFILE_FUNCTION();
 
-        const bool hadState = s_Data.m_Texture.IsValid() || s_Data.m_GenerateShader || s_Data.m_CreationFailed;
+        const bool hadState = s_Data.m_Texture.IsValid() || s_Data.m_CreationFailed; // the shader is preloaded at init (#1901)
 
         if (s_Data.m_Texture.IsValid())
         {

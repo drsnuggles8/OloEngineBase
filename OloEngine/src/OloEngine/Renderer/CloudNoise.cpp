@@ -19,6 +19,8 @@ namespace OloEngine
 
     namespace
     {
+        constexpr const char* kGenerateShaderPath = "assets/shaders/compute/CloudNoise_Generate.comp";
+
         constexpr u32 kBaseNoiseSize = 128;
         constexpr u32 kDetailNoiseSize = 32;
         constexpr u32 kWeatherMapSize = 512;
@@ -128,6 +130,18 @@ namespace OloEngine
         }
     } // namespace
 
+    bool CloudNoise::PreloadShader()
+    {
+        if (!s_Data.m_GenerateShader)
+            s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
+        // A failed compile still returns an object. Not kept: the first use
+        // then creates it again (and reports a failure there), as it did
+        // before the preload existed.
+        if (s_Data.m_GenerateShader && !s_Data.m_GenerateShader->IsValid())
+            s_Data.m_GenerateShader = nullptr;
+        return s_Data.m_GenerateShader != nullptr;
+    }
+
     bool CloudNoise::EnsureGenerated()
     {
         OLO_PROFILE_FUNCTION();
@@ -156,8 +170,9 @@ namespace OloEngine
         detailSpec.Depth = kDetailNoiseSize;
         s_Data.m_DetailNoise = Texture3D::Create(detailSpec);
 
-        // --- Generation compute shader ---
-        s_Data.m_GenerateShader = ComputeShader::Create("assets/shaders/compute/CloudNoise_Generate.comp");
+        // --- Generation compute shader (normally preloaded at init, #1901) ---
+        if (!s_Data.m_GenerateShader)
+            s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
 
         const bool texturesValid = s_Data.m_BaseNoise && s_Data.m_BaseNoise->GetRHIHandle().IsValid() &&
                                    s_Data.m_DetailNoise && s_Data.m_DetailNoise->GetRHIHandle().IsValid();

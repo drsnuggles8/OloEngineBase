@@ -3,6 +3,7 @@
 #include "OloEngine/Renderer/Passes/CloudscapeRenderPass.h"
 
 #include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/RGCommandContext.h"
 #include "OloEngine/Renderer/RenderCommand.h"
@@ -41,6 +42,21 @@ namespace OloEngine
                 RenderPipelineBuilderInternal::MakeCandidateBaseNames(ResourceNames::PostProcessColor, ResourceNames::PostProcessColorTexture),
             });
 
+        // Draw declarations ahead of the enable check (pso-pass-declarations.md
+        // rule 11, #1901). The cloudscape turns on from the scene's own state
+        // in the frame it first draws, and its three targets (the raymarch and
+        // resolve scratch, the composite output) are declared by RenderPipeline
+        // only while it runs. All three are one kTargetFormat attachment,
+        // single-sampled, so each draw is named from that format.
+        {
+            FramebufferSpecification cloudTargets;
+            cloudTargets.Attachments = { RenderGraph::ToFramebufferFormat(kTargetFormat) };
+            const DrawTargetSignature targets = DrawTargetSignature::FromSpecification(cloudTargets).WithDrawBuffers({ 0u });
+            builder.DeclareDraw(targets, m_RaymarchShader);
+            builder.DeclareDraw(targets, m_ResolveShader);
+            builder.DeclareDraw(targets, m_CompositeShader);
+        }
+
         if (!m_Enabled)
             return;
 
@@ -68,9 +84,6 @@ namespace OloEngine
             builder.AllowSamePassReadWrite(blackboard.Scratch.CloudsRaw);
             builder.Write(blackboard.Scratch.CloudsRaw, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto cloudsRawRead = builder.Read(blackboard.Scratch.CloudsRaw, RGReadUsage::ShaderSample);
-            // Draw declarations (#1669): the cloud raymarch shader into the raw clouds target (draw buffers 0u).
-            if (const auto targets = builder.DrawTargetsOf(blackboard.Scratch.CloudsRaw))
-                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_RaymarchShader);
         }
 
         if (blackboard.Scratch.CloudsResolved.IsValid())
@@ -81,9 +94,6 @@ namespace OloEngine
             builder.AllowSamePassReadWrite(blackboard.Scratch.CloudsResolved);
             builder.Write(blackboard.Scratch.CloudsResolved, RGWriteUsage::RenderTarget);
             [[maybe_unused]] const auto cloudsResolvedRead = builder.Read(blackboard.Scratch.CloudsResolved, RGReadUsage::ShaderSample);
-            // Draw declarations (#1669): the cloud temporal resolve shader into the resolved clouds target (draw buffers 0u).
-            if (const auto targets = builder.DrawTargetsOf(blackboard.Scratch.CloudsResolved))
-                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_ResolveShader);
             // Next-frame temporal history: the graph copies the resolved
             // buffer into the pipeline-owned CloudsHistory sink after this
             // pass executes (TAA's RegisterHistoryTextureSink /
@@ -99,9 +109,6 @@ namespace OloEngine
                 return;
 
             SetPrimaryOutputFramebufferHandle(outputHandle);
-            // Draw declarations (#1669): the cloud composite shader into the clouds colour target (draw buffers 0u).
-            if (const auto targets = builder.DrawTargetsOf(outputHandle))
-                builder.DeclareDraw(targets->WithDrawBuffers({ 0u }), m_CompositeShader);
             SetPrimaryOutputTextureHandle(
                 builder.CreateFramebufferAttachmentView(std::string(ResourceNames::CloudsColorTexture) + "@" +
                                                             std::string(cloudsVersionTag),

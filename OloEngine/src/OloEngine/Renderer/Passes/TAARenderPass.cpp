@@ -3,6 +3,7 @@
 #include "OloEngine/Renderer/Passes/TAARenderPass.h"
 
 #include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/RenderGraph.h"
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/RGCommandContext.h"
 #include "OloEngine/Renderer/RenderCommand.h"
@@ -38,6 +39,25 @@ namespace OloEngine
                 RenderPipelineBuilderInternal::MakeCandidateBaseNames(ResourceNames::BloomColor, ResourceNames::BloomColorTexture),
                 RenderPipelineBuilderInternal::MakeCandidateBaseNames(ResourceNames::PostProcessColor, ResourceNames::PostProcessColorTexture),
             });
+
+        // Draw declarations (#1669): PostProcess_TAA into the TAA colour
+        // target (draw buffers 0u, kHistoryAttachment). Ahead of the enable
+        // check (pso-pass-declarations.md rule 11, #1901): whether TAA runs is
+        // decided per frame from the camera's jitter, so a declaration made
+        // only while it runs requested the pipeline in the scene's first frame,
+        // after the packaged runtime's scene pipeline gate had opened.
+        // The target is the graph's TAAColor, which RenderPipeline declares
+        // only while TAA runs: two kTargetFormat attachments,
+        // single-sampled. Named from that format rather than from the
+        // resource, so the declaration exists before the first frame TAA
+        // runs (a scene can ask for it only once a stochastic groom appears).
+        {
+            FramebufferSpecification taaTargets;
+            const FramebufferTextureFormat format = RenderGraph::ToFramebufferFormat(kTargetFormat);
+            taaTargets.Attachments = { format, format };
+            builder.DeclareDraw(DrawTargetSignature::FromSpecification(taaTargets).WithDrawBuffers({ 0u, kHistoryAttachment }),
+                                m_TAAShader);
+        }
 
         if (!m_Enabled)
             return;
@@ -81,9 +101,6 @@ namespace OloEngine
                 return;
 
             SetPrimaryOutputFramebufferHandle(outputHandle);
-            // Draw declarations (#1669): PostProcess_TAA into the TAA colour target (draw buffers 0u, kHistoryAttachment).
-            if (const auto targets = builder.DrawTargetsOf(outputHandle))
-                builder.DeclareDraw(targets->WithDrawBuffers({ 0u, kHistoryAttachment }), m_TAAShader);
             SetPrimaryOutputTextureHandle(
                 builder.CreateFramebufferAttachmentView(std::string(ResourceNames::TAAColorTexture) + "@" +
                                                             std::string(taaVersionTag),

@@ -5,6 +5,7 @@
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Terrain/TerrainGPUQuadtree.h"
+#include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
 #include "OloEngine/Renderer/Renderer3DInternal.h"
 
 // Raw GL below is part of the issue #691 step-2 sweep backlog; the
@@ -140,6 +141,7 @@ namespace
         "assets/shaders/Foliage_Instance.glsl",
         "assets/shaders/Foliage_Instance_GBuffer.glsl",
         "assets/shaders/Foliage_Depth.glsl",
+        "assets/shaders/Foliage_Impostor_Depth.glsl",
         "assets/shaders/Foliage_Impostor.glsl",
         "assets/shaders/Foliage_Impostor_GBuffer.glsl",
         "assets/shaders/Foliage_Impostor_DepthNormal.glsl",
@@ -329,6 +331,39 @@ namespace OloEngine
         // This blocks here until ALL shaders are Ready, keeping the window responsive.
         ShaderWarmup::RunWarmupScreen(m_ShaderLibrary, window);
 
+        // The compute kernels systems create on first use (the cloud noise
+        // bake, the cloud and volumetric shadow generators, the GPU terrain
+        // LOD kernels, the foliage cull kernels) are created now (#1901): a kernel created in the frame
+        // that dispatches it compiles its pipeline on the draw thread, after
+        // the packaged runtime's scene pipeline gate has opened. Created here,
+        // the precache workers compile them while a scene loads and the gate
+        // waits for them. The ray-traced deform kernel loads where ray tracing
+        // is armed (DeformedSurfaceCache::SetEnabled).
+        {
+            // One each for the three singletons, plus the shared sets.
+            constexpr u32 kPreloadedKernels = 3u + TerrainGPUQuadtree::kKernelCount + FoliageGPUCuller::kKernelCount;
+            const auto preloadStart = std::chrono::steady_clock::now();
+            u32 valid = 0;
+            valid += CloudNoise::PreloadShader() ? 1u : 0u;
+            valid += CloudShadowMap::PreloadShader() ? 1u : 0u;
+            valid += VolumetricShadowMap::PreloadShader() ? 1u : 0u;
+            valid += TerrainGPUQuadtree::PreloadShaders();
+            valid += FoliageGPUCuller::PreloadShaders();
+            const f64 preloadMs =
+                std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - preloadStart).count();
+            if (valid == kPreloadedKernels)
+            {
+                OLO_CORE_INFO("Renderer3D: created {} first-use compute kernels at init in {:.1f} ms (#1901)", valid,
+                              preloadMs);
+            }
+            else
+            {
+                OLO_CORE_ERROR("Renderer3D: {} of {} first-use compute kernels failed to compile at init ({:.1f} ms); "
+                               "the systems that use them report which when they first run (#1901)",
+                               kPreloadedKernels - valid, kPreloadedKernels, preloadMs);
+            }
+        }
+
         s_Data.LightCubeShader = m_ShaderLibrary.Get("LightCube");
         s_Data.QuadShader = m_ShaderLibrary.Get("Renderer3D_Quad");
         s_Data.PBRShader = m_ShaderLibrary.Get("PBR_MultiLight");
@@ -365,6 +400,7 @@ namespace OloEngine
         s_Data.FoliageShader = m_ShaderLibrary.Get("Foliage_Instance");
         s_Data.FoliageGBufferShader = m_ShaderLibrary.Get("Foliage_Instance_GBuffer");
         s_Data.FoliageDepthShader = m_ShaderLibrary.Get("Foliage_Depth");
+        s_Data.FoliageImpostorDepthShader = m_ShaderLibrary.Get("Foliage_Impostor_Depth");
         s_Data.FoliageImpostorShader = m_ShaderLibrary.Get("Foliage_Impostor");
         s_Data.FoliageImpostorGBufferShader = m_ShaderLibrary.Get("Foliage_Impostor_GBuffer");
         s_Data.FoliageImpostorDepthNormalShader = m_ShaderLibrary.Get("Foliage_Impostor_DepthNormal");
@@ -465,6 +501,11 @@ namespace OloEngine
         // first cull dispatch so a stripped-down embedded build that doesn't
         // ship the compute shaders can still drive the CPU path.
         s_Data.GPUFrustumCuller = Ref<GPUFrustumCuller>::Create();
+        // ...loaded now rather than at the first cull (#1901), so their
+        // pipelines compile while a scene loads. A build without the files
+        // gets the same null or invalid shaders the first cull would, and
+        // keeps the CPU path.
+        s_Data.GPUFrustumCuller->EnsureInitialised();
         s_Data.BoneMatricesUBO = UniformBuffer::Create(ShaderBindingLayout::AnimationUBO::GetSize(), ShaderBindingLayout::UBO_ANIMATION);
         s_Data.PrevBoneMatricesUBO = UniformBuffer::Create(ShaderBindingLayout::AnimationUBO::GetSize(), ShaderBindingLayout::UBO_ANIMATION_PREV);
         s_Data.TerrainUBO = UniformBuffer::Create(ShaderBindingLayout::TerrainUBO::GetSize(), ShaderBindingLayout::UBO_TERRAIN);
@@ -872,6 +913,8 @@ namespace OloEngine
         // is a process-wide static, so its Ref would otherwise run
         // glDeleteVertexArrays at process exit against a dead context.
         TerrainGPUQuadtree::ReleaseSharedPatchMesh();
+        TerrainGPUQuadtree::ReleaseSharedShaders();
+        FoliageGPUCuller::ReleaseSharedShaders();
 
         // Release the virtualized-geometry GPU pools (#629) while GL is alive.
         VirtualMeshRegistry::Get().Shutdown();
@@ -1033,6 +1076,7 @@ namespace OloEngine
         s_Data.FoliageShader.Reset();
         s_Data.FoliageGBufferShader.Reset();
         s_Data.FoliageDepthShader.Reset();
+        s_Data.FoliageImpostorDepthShader.Reset();
         s_Data.FoliageImpostorShader.Reset();
         s_Data.FoliageImpostorGBufferShader.Reset();
         s_Data.FoliageImpostorDepthNormalShader.Reset();
@@ -1174,6 +1218,11 @@ namespace OloEngine
 
             SetupRenderGraph(width, height);
             s_Data.ForwardPlus->Initialize(width, height);
+            // The same first-size publish as below: returning before it left
+            // a 0x0 start with no pass declarations until its first frame, so
+            // nothing the scene draws could be requested ahead of it (#1906).
+            if (s_Data.Pipeline && !s_Data.Pipeline->HasPublishedDeclarations())
+                PredeclarePipelines();
             return; // Initialize already configured for width x height
         }
 

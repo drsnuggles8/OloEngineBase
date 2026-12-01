@@ -240,6 +240,8 @@ namespace OloEngine
 
     namespace
     {
+        constexpr const char* kGenerateShaderPath = "assets/shaders/compute/VolumetricShadow_Generate.comp";
+
         using VolumetricShadowMath::Bounds;
         using VolumetricShadowMath::BuildLightFrame;
         using VolumetricShadowMath::CascadeFit;
@@ -485,7 +487,7 @@ namespace OloEngine
             }
             if (!s_Data.m_GenerateShader)
             {
-                s_Data.m_GenerateShader = ComputeShader::Create("assets/shaders/compute/VolumetricShadow_Generate.comp");
+                s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
             }
 
             const bool volumeValid = s_Data.m_Volume && s_Data.m_Volume->GetRHIHandle().IsValid();
@@ -550,11 +552,23 @@ namespace OloEngine
         HeapBinding::FlushOffsets();
     }
 
+    bool VolumetricShadowMap::PreloadShader()
+    {
+        if (!s_Data.m_GenerateShader)
+            s_Data.m_GenerateShader = ComputeShader::Create(kGenerateShaderPath);
+        // A failed compile still returns an object. Not kept: the first use
+        // then creates it again (and reports a failure there), as it did
+        // before the preload existed.
+        if (s_Data.m_GenerateShader && !s_Data.m_GenerateShader->IsValid())
+            s_Data.m_GenerateShader = nullptr;
+        return s_Data.m_GenerateShader != nullptr;
+    }
+
     void VolumetricShadowMap::Shutdown()
     {
         OLO_PROFILE_FUNCTION();
 
-        const bool hadState = s_Data.m_Volume || s_Data.m_GenerateShader || s_Data.m_CreationFailed;
+        const bool hadState = s_Data.m_Volume || s_Data.m_CreationFailed; // the shader is preloaded at init (#1901)
 
         if (s_Data.m_Volume)
         {

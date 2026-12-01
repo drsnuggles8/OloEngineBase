@@ -49,6 +49,29 @@ namespace OloEngine
     // **Frame lifetime**: pool slots become available again at
     // `BeginFrame()`. Buffers stay allocated across frames; their sizes grow
     // monotonically with the largest submission seen so far.
+    // The two routing decisions an instanced submission makes about the GPU
+    // cull, as pure functions so a contract test pins them without a device
+    // or a missing shader file (#1906).
+    namespace GPUCullRouting
+    {
+        // GPU cull, or the CPU sphere loop: only with the frustum kernel
+        // loaded, and only for a batch at or over the threshold.
+        [[nodiscard]] constexpr bool UseGPUCull(const bool cullEnabled, const bool frustumKernelUsable,
+                                                const sizet instanceCount, const u32 threshold)
+        {
+            return cullEnabled && frustumKernelUsable && instanceCount >= static_cast<sizet>(threshold);
+        }
+
+        // Two-phase Hi-Z occlusion (either path's), or single-phase: never
+        // without the occlusion kernel, which alone writes the phase-2 draw's
+        // indirect command, and never with the culling camera frozen.
+        [[nodiscard]] constexpr bool UseTwoPhaseOcclusion(const bool hzbOcclusionEnabled, const bool cullingCameraFrozen,
+                                                          const bool occlusionKernelLoaded)
+        {
+            return hzbOcclusionEnabled && !cullingCameraFrozen && occlusionKernelLoaded;
+        }
+    } // namespace GPUCullRouting
+
     class GPUFrustumCuller : public RefCounted
     {
       public:
@@ -121,6 +144,15 @@ namespace OloEngine
         // sequence (which initialises shaders after Renderer3D::Init) doesn't
         // depend on this object's construction order.
         void EnsureInitialised();
+        // True when the frustum-cull kernel loaded. A build that ships
+        // without the compute shaders (or one whose compile failed) is not,
+        // and its instanced draws take the CPU cull instead of binding a
+        // kernel that cannot run.
+        [[nodiscard]] bool IsUsable();
+        // True when the Hi-Z occlusion kernel loaded too. Without it there is
+        // no phase 2 to recover phase 1's rejects, so a draw must not take the
+        // two-phase route: its phase-2 indirect command would never be written.
+        [[nodiscard]] bool HasOcclusionKernel();
 
         // Reset the pool cursor so the next `Cull()` gets slot 0. Buffers
         // remain allocated (lifetime = engine, not = frame). Also clears the

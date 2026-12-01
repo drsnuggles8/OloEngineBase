@@ -20,6 +20,17 @@ namespace OloEngine
 {
     namespace
     {
+        // The cull kernels every culler binds (see PreloadShaders).
+        struct SharedCullKernels
+        {
+            Ref<ComputeShader> Group;
+            Ref<ComputeShader> Instance;
+            Ref<ComputeShader> ScanBlocks;
+            Ref<ComputeShader> Scatter;
+            Ref<ComputeShader> GroupVsm; ///< Optional: the clip-level variant (#1580).
+        };
+        SharedCullKernels s_CullKernels;
+
         constexpr u32 kGroupWorkgroupSize = 64;
 
         // The dispatch-local halves of the binding set. 15/16/17 are the
@@ -46,6 +57,26 @@ namespace OloEngine
         }
     } // namespace
 
+    u32 FoliageGPUCuller::PreloadShaders()
+    {
+        const auto ensure = [](Ref<ComputeShader>& kernel, const char* path) -> u32
+        {
+            if (!kernel || !kernel->IsValid())
+                kernel = ComputeShader::Create(path);
+            return kernel && kernel->IsValid() ? 1u : 0u;
+        };
+        return ensure(s_CullKernels.Group, "assets/shaders/compute/FoliageGroupCull.comp") +
+               ensure(s_CullKernels.Instance, "assets/shaders/compute/FoliageInstanceCull.comp") +
+               ensure(s_CullKernels.ScanBlocks, "assets/shaders/compute/FoliageCullScanBlocks.comp") +
+               ensure(s_CullKernels.Scatter, "assets/shaders/compute/FoliageCullScatter.comp") +
+               ensure(s_CullKernels.GroupVsm, "assets/shaders/compute/FoliageGroupCullVsm.comp");
+    }
+
+    void FoliageGPUCuller::ReleaseSharedShaders()
+    {
+        s_CullKernels = {};
+    }
+
     void FoliageGPUCuller::EnsureInitialised()
     {
         if (m_Initialised || m_LoadFailed)
@@ -53,10 +84,13 @@ namespace OloEngine
             return;
         }
 
-        m_GroupCullShader = ComputeShader::Create("assets/shaders/compute/FoliageGroupCull.comp");
-        m_InstanceCullShader = ComputeShader::Create("assets/shaders/compute/FoliageInstanceCull.comp");
-        m_ScanCullBlocksShader = ComputeShader::Create("assets/shaders/compute/FoliageCullScanBlocks.comp");
-        m_ScatterCullShader = ComputeShader::Create("assets/shaders/compute/FoliageCullScatter.comp");
+        // Normally created at renderer init; a culler built without one (a
+        // test, a tool) creates them here.
+        (void)PreloadShaders();
+        m_GroupCullShader = s_CullKernels.Group;
+        m_InstanceCullShader = s_CullKernels.Instance;
+        m_ScanCullBlocksShader = s_CullKernels.ScanBlocks;
+        m_ScatterCullShader = s_CullKernels.Scatter;
 
         const bool ok = m_GroupCullShader && m_GroupCullShader->IsValid() &&
                         m_InstanceCullShader && m_InstanceCullShader->IsValid() &&
@@ -83,7 +117,7 @@ namespace OloEngine
         // Optional (#1580): the clip-level variant only adds the dirty-page
         // test. Without it a clip level culls like any view -- every group in
         // its frustum -- which draws more and is still correct; said once.
-        m_GroupCullVsmShader = ComputeShader::Create("assets/shaders/compute/FoliageGroupCullVsm.comp");
+        m_GroupCullVsmShader = s_CullKernels.GroupVsm;
         if (!m_GroupCullVsmShader || !m_GroupCullVsmShader->IsValid())
         {
             OLO_CORE_ERROR("FoliageGPUCuller: FoliageGroupCullVsm.comp did not load -- virtual-shadow-map clip levels "

@@ -72,6 +72,7 @@ TEST(McpPipelineReadiness, VulkanNamesUndeclaredDrawsAndCountsSkippedMeshes)
     snapshot.DeclaredLaneTargets = 9;
     snapshot.ContentShaders = 4;
     snapshot.Pipelines.DeclaredRequests = 131;
+    snapshot.DeclaredPending = 6;
     snapshot.Pipelines.UndeclaredDraws = 2;
     snapshot.UndeclaredDraws.Add({ FString("FXAAPass"), FString("PostProcess_FXAA"), FString("colour [37] depth 0 x1 patch 0") });
     snapshot.Skips.SkipWhileCompiling = true;
@@ -88,6 +89,7 @@ TEST(McpPipelineReadiness, VulkanNamesUndeclaredDrawsAndCountsSkippedMeshes)
     EXPECT_EQ(declarations["declaredLaneTargets"], 9);
     EXPECT_EQ(declarations["contentShaders"], 4);
     EXPECT_EQ(declarations["declaredRequests"], 131);
+    EXPECT_EQ(declarations["declaredPending"], 6);
     EXPECT_EQ(declarations["undeclaredDraws"], 2) << "The counter counts every one; the list is capped";
     ASSERT_EQ(declarations["undeclared"].size(), 1u);
     EXPECT_EQ(declarations["undeclared"][0]["pass"], "FXAAPass");

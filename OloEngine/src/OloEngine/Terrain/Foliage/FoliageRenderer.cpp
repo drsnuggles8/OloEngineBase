@@ -2134,6 +2134,11 @@ namespace OloEngine
         finishStage(m_RebuildTimings.AlphaCoverageMs);
         if (impostorAvailable)
         {
+            // The renderer's instance from init (#1901), whose pipeline the
+            // scene pipeline gate requests before a scene's first frame; a
+            // renderer built without one (a tool) creates its own.
+            if (!m_ImpostorDepthShader)
+                m_ImpostorDepthShader = Renderer3D::GetFoliageImpostorDepthShader();
             if (!m_ImpostorDepthShader)
                 m_ImpostorDepthShader = Shader::Create("assets/shaders/Foliage_Impostor_Depth.glsl");
             const f32 radius = FoliageImpostorBoundsRadius(renderData.Impostor.Radius);

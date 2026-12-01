@@ -1123,9 +1123,9 @@ namespace OloEngine
         // for the breakeven of dispatch+memory-barrier overhead vs the linear
         // CPU test) and can be raised at runtime via `s_Data.GPUCullThreshold`.
         const bool cullEnabled = s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled);
-        if (cullEnabled && s_Data.GPUFrustumCuller &&
-            transforms.size() >= static_cast<sizet>(s_Data.GPUCullThreshold) &&
-            mesh)
+        if (mesh && s_Data.GPUFrustumCuller &&
+            GPUCullRouting::UseGPUCull(cullEnabled, s_Data.GPUFrustumCuller->IsUsable(), transforms.size(),
+                                       s_Data.GPUCullThreshold))
         {
             // SubmitGPUCulledInstanced owns its shader routing and
             // ForwardOverlayPass submission end-to-end (overlay or not);
@@ -1683,7 +1683,10 @@ namespace OloEngine
         // instance the frozen camera occluded stays occluded, which is the
         // property the whole feature rests on. See
         // docs/agent-rules/two-phase-occlusion-culling.md.
-        const bool hzbOcclusion = IsHZBOcclusionCullingEnabled() && !IsCullingCameraFrozen();
+        // ...and never without the occlusion kernel: two-phase routes a phase-2
+        // draw whose indirect command only that kernel writes.
+        const bool hzbOcclusion = GPUCullRouting::UseTwoPhaseOcclusion(
+            IsHZBOcclusionCullingEnabled(), IsCullingCameraFrozen(), s_Data.GPUFrustumCuller->HasOcclusionKernel());
         const bool deferred = (GetRendererSettings().Path == RenderingPath::Deferred);
 
         // Two-phase GPU-driven occlusion (#431): Forward / Forward+ with
