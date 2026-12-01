@@ -126,6 +126,10 @@ namespace OloEngine
         // and its instanced draws take the CPU cull instead of binding a
         // kernel that cannot run.
         [[nodiscard]] bool IsUsable();
+        // True when the Hi-Z occlusion kernel loaded too. Without it there is
+        // no phase 2 to recover phase 1's rejects, so a draw must not take the
+        // two-phase route: its phase-2 indirect command would never be written.
+        [[nodiscard]] bool HasOcclusionKernel();
 
         // Reset the pool cursor so the next `Cull()` gets slot 0. Buffers
         // remain allocated (lifetime = engine, not = frame). Also clears the

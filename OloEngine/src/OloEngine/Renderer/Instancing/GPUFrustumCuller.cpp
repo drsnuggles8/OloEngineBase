@@ -121,6 +121,12 @@ namespace OloEngine
         return m_CullShader != nullptr;
     }
 
+    bool GPUFrustumCuller::HasOcclusionKernel()
+    {
+        EnsureInitialised();
+        return m_OcclusionCullShader != nullptr;
+    }
+
     void GPUFrustumCuller::BeginFrame()
     {
         m_NextSlot = 0;

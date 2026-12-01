@@ -1683,7 +1683,10 @@ namespace OloEngine
         // instance the frozen camera occluded stays occluded, which is the
         // property the whole feature rests on. See
         // docs/agent-rules/two-phase-occlusion-culling.md.
-        const bool hzbOcclusion = IsHZBOcclusionCullingEnabled() && !IsCullingCameraFrozen();
+        // ...and never without the occlusion kernel: two-phase routes a phase-2
+        // draw whose indirect command only that kernel writes.
+        const bool hzbOcclusion = IsHZBOcclusionCullingEnabled() && !IsCullingCameraFrozen() &&
+                                  s_Data.GPUFrustumCuller->HasOcclusionKernel();
         const bool deferred = (GetRendererSettings().Path == RenderingPath::Deferred);
 
         // Two-phase GPU-driven occlusion (#431): Forward / Forward+ with
