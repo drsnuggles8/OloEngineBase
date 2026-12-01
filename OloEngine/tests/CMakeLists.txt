@@ -550,6 +550,8 @@ add_executable(OloEngine-Tests
 		Rendering/PipelineDeclarationContractTest.cpp
 		# #1886: the packaged runtime's scene pipeline gate, with injected readiness.
 		Rendering/ScenePipelineGateContractTest.cpp
+		# #1906: the instanced GPU cull's routing with a kernel missing.
+		Rendering/GPUCullRoutingContractTest.cpp
 		Rendering/PipelinePrecacheContractTest.cpp
 		# #691 Phase 7 Stage 1.2: the buffer/texture factory arms on a REAL
 		# device — arena-versioned UBO addresses, texture upload/readback with
