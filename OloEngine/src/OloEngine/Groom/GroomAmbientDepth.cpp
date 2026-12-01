@@ -101,7 +101,9 @@ namespace OloEngine::GroomAmbientDepth
             [[nodiscard]] Column Along(const glm::vec3& origin, const glm::vec3& direction) const noexcept
             {
                 Column column;
-                i32 first = 0;
+                // Whole steps before the first midpoint, kept a float: a point far
+                // outside the volume is more steps away than an i32 holds.
+                f32 skipped = 0.0f;
                 if (glm::any(glm::lessThan(origin, BoundsMin)) || glm::any(glm::greaterThan(origin, BoundsMax)))
                 {
                     f32 tNear = 0.0f;
@@ -126,11 +128,11 @@ namespace OloEngine::GroomAmbientDepth
                         return column;
                     }
                     // The first step midpoint a hair inside the entry face.
-                    first = static_cast<i32>(std::ceil((tNear / VoxelLength) - 0.5f + 1.0e-3f));
+                    skipped = std::ceil((tNear / VoxelLength) - 0.5f + 1.0e-3f);
                 }
-                for (i32 i = first; i < first + MaxSteps; ++i)
+                for (i32 i = 0; i < MaxSteps; ++i)
                 {
-                    const f32 t = (static_cast<f32>(i) + 0.5f) * VoxelLength;
+                    const f32 t = (skipped + static_cast<f32>(i) + 0.5f) * VoxelLength;
                     const glm::vec3 position = origin + (direction * t);
                     if (glm::any(glm::lessThan(position, BoundsMin)) || glm::any(glm::greaterThan(position, BoundsMax)))
                     {
