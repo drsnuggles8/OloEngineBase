@@ -9,6 +9,10 @@
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Renderer/UniformBuffer.h"
 
+#include <glm/vec2.hpp>
+
+#include <cmath>
+
 namespace OloEngine
 {
     // @brief Generates a Hierarchical Z-Buffer (HZB) depth pyramid via compute.
@@ -81,6 +85,18 @@ namespace OloEngine
             m_SourceExtentHeight = height;
         }
 
+        // The rendered corner of a storage-sized source, from the render scale's
+        // bounds (render / storage per axis, RenderGraph::GetRenderScaleBounds).
+        // Rounding storage * bounds gives back the integer extent the graph
+        // floored the scale to (RenderGraph::GetRenderWidth/Height), for every
+        // storage size and scale (HZBSourceExtent.*), so the pyramid's corner
+        // is the G-Buffer's active viewport to the texel (#1822).
+        [[nodiscard]] static glm::uvec2 RenderedSourceExtent(u32 storageWidth, u32 storageHeight, glm::vec2 bounds)
+        {
+            return { static_cast<u32>(std::lround(static_cast<f32>(storageWidth) * bounds.x)),
+                     static_cast<u32>(std::lround(static_cast<f32>(storageHeight) * bounds.y)) };
+        }
+
         // Bind a transient/external HZB texture for the current frame.
         // When valid, Generate() writes into this texture instead of m_HZBTexture.
         void SetExternalHZBTexture(RHI::ResourceHandle texture, u32 mipCount = 0);
@@ -149,6 +165,18 @@ namespace OloEngine
             return m_UVFactor;
         }
 
+        // FRAME uv -> pyramid uv for the depth the pyramid was last generated
+        // from: that depth's rendered extent (SetSourceExtent, or the whole
+        // source) over the pyramid's size. A reader of the pyramid maps through
+        // this rather than through the render scale's current bounds, so a scale
+        // change between the generate and the read (Renderer3D::SetRenderScale,
+        // an upscale preset holding the scale, a frozen culling camera) still
+        // addresses the corner the depth is actually in (#1822).
+        [[nodiscard]] glm::vec2 GetGeneratedUVFactor() const
+        {
+            return m_GeneratedUVFactor;
+        }
+
       private:
         [[nodiscard]] static u32 NextPowerOfTwo(u32 v);
         void DispatchMipBatch(u32 startMip, u32 mipCount, RHI::ResourceHandle sceneDepthTexture);
@@ -173,5 +201,6 @@ namespace OloEngine
         u32 m_ViewportHeight = 0;
         u32 m_SourceExtentWidth = 0;
         u32 m_SourceExtentHeight = 0;
+        glm::vec2 m_GeneratedUVFactor{ 1.0f };
     };
 } // namespace OloEngine

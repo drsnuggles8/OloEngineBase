@@ -960,6 +960,48 @@ namespace OloEngine
         return bodyInterface.IsActive(m_BodyID);
     }
 
+    void JoltBody::RebuildShapeForCurrentScale()
+    {
+        if (m_BodyID.IsInvalid())
+            return;
+        const glm::vec3 scale = m_Entity.GetScene()->ComputeWorldTRS(m_Entity).Scale;
+        if (JPH::Ref<JPH::Shape> shape = CreateShapeForBody())
+        {
+            const JPH::RefConst<JPH::Shape> previous = GetShape();
+            const JPH::Vec3 previousCenterOfMass = previous ? previous->GetCenterOfMass() : JPH::Vec3::sZero();
+            // SetShape recomputes the mass properties from the new shape's
+            // density, which drops the authored mass CreateBodySettings applied.
+            // Scale the new shape's mass properties to the authored mass, so the
+            // inertia follows the new shape and the mass stays authored. Every
+            // body with motion properties keeps it, a kinematic one included:
+            // a carried body is kinematic while carried and dynamic again on
+            // release, and would otherwise come back with the density's mass.
+            SetShape(shape);
+            m_ShapeScale = scale;
+            if (m_Entity.HasComponent<Rigidbody3DComponent>())
+            {
+                const f32 mass = m_Entity.GetComponent<Rigidbody3DComponent>().m_Mass;
+                if (std::isfinite(mass) && mass > 0.0f)
+                {
+                    if (JPH::BodyLockWrite lock(GetBodyLockInterface(), m_BodyID); lock.Succeeded())
+                    {
+                        JPH::Body& body = lock.GetBody();
+                        if (JPH::MotionProperties* motion = body.GetMotionProperties())
+                        {
+                            JPH::MassProperties massProperties = body.GetShape()->GetMassProperties();
+                            massProperties.ScaleToMass(mass);
+                            motion->SetMassProperties(motion->GetAllowedDOFs(), massProperties);
+                        }
+                    }
+                }
+            }
+            // Jolt does not move a constraint's anchor when a shape change moves
+            // the body's centre of mass; the axis lock's anchor is relative to it.
+            if (m_AxisLockConstraint != nullptr)
+                m_AxisLockConstraint->NotifyShapeChanged(m_BodyID, shape->GetCenterOfMass() - previousCenterOfMass);
+        }
+    }
+
     JPH::Ref<JPH::Shape> JoltBody::CreateShapeForBody() const
     {
         JPH::Ref<JPH::Shape> shape = JoltShapes::CreateShapeForEntity(m_Entity);
@@ -1093,6 +1135,8 @@ namespace OloEngine
         {
             return; // Error already logged in CreateShapeForBody
         }
+
+        m_ShapeScale = pose.Scale;
 
         // Create body creation settings
         JPH::BodyCreationSettings bodySettings = CreateBodySettings(pose, rigidBodyComponent, shape);

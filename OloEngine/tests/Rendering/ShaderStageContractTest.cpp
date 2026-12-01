@@ -34,6 +34,7 @@
 #include <gtest/gtest.h>
 #include <spirv_cross/spirv_cross.hpp>
 
+#include "OloEngine/Renderer/Commands/RenderCommand.h"
 #include "OloEngine/Renderer/GBuffer.h"
 #include "OloEngine/Renderer/ShaderBindingLayout.h"
 #include "ShaderHarness.h"
@@ -43,6 +44,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace OloEngine::Tests
@@ -269,33 +271,29 @@ namespace OloEngine::Tests
     // -------------------------------------------------------------------------
     TEST(ShaderStageContract, DecalGBufferOutputLocationsMatchTheirDrawAttachmentMaps)
     {
-        struct DecalMode
+        struct DecalModeCase
         {
             const char* Shader;
+            DrawDecalCommand::DecalMode Mode;
             std::set<u32> ExpectedLocations;
-            // The map literal in DecalRenderPass.cpp, whitespace-stripped.
-            const char* MapSource;
             const char* Why;
         };
 
-        // kNone is RHI::NoAttachment — "this draw slot writes nowhere". Each map
-        // has one entry per G-Buffer attachment (GBuffer::Count), so these
-        // literals grow when the layout does — issue #865's RT5 (baked lightmap
-        // irradiance) added the sixth kNone. That is not incidental: a SHORT
-        // initializer list value-initializes the tail to 0, and 0 is attachment
-        // 0, not "nowhere" — so a map that silently lost an entry would route a
-        // decal's unwritten location 5 straight at RT0.
-        const DecalMode kModes[] = {
-            { "Decal_GBuffer.glsl", { 0u }, "drawAlbedoOnly={0,kNone,kNone,kNone,kNone,kNone}", "Albedo writes RT0 only" },
-            { "Decal_GBuffer_Normal.glsl", { 1u }, "drawNormalOnly={kNone,1,kNone,kNone,kNone,kNone}", "Normal writes RT1 only" },
-            { "Decal_GBuffer_RMA.glsl", { 0u, 1u }, "drawAlbedoAndNormal={0,1,kNone,kNone,kNone,kNone}", "RMA writes RT0.a and RT1.zw" },
-            { "Decal_GBuffer_Emissive.glsl", { 2u }, "drawEmissiveOnly={kNone,kNone,2,kNone,kNone,kNone}", "Emissive writes RT2 only" },
+        // The draw-attachment map is DecalGBufferDrawAttachments (RenderCommand.h),
+        // the one list DecalRenderPass draws with and DeferredOpaqueDecalPass
+        // declares its pipelines with; read from the function, not from source
+        // text. Location i of a mode writes attachment map[i], and a written
+        // location must be its own RT index (#770). One entry per G-Buffer
+        // attachment: a short list would value-initialize the tail to 0, which
+        // is attachment 0, not "nowhere".
+        const DecalModeCase kModes[] = {
+            { "Decal_GBuffer.glsl", DrawDecalCommand::DecalMode::Albedo, { 0u }, "Albedo writes RT0 only" },
+            { "Decal_GBuffer_Normal.glsl", DrawDecalCommand::DecalMode::Normal, { 1u }, "Normal writes RT1 only" },
+            { "Decal_GBuffer_RMA.glsl", DrawDecalCommand::DecalMode::RMA, { 0u, 1u }, "RMA writes RT0.a and RT1.zw" },
+            { "Decal_GBuffer_Emissive.glsl", DrawDecalCommand::DecalMode::Emissive, { 2u }, "Emissive writes RT2 only" },
         };
-
-        const fs::path passSource = ResolveRepoFile("OloEngine/src/OloEngine/Renderer/Passes/DecalRenderPass.cpp");
-        ASSERT_TRUE(fs::exists(passSource)) << "could not locate DecalRenderPass.cpp from cwd " << s_StartCwd.string();
-        const std::string passText = StripWhitespace(SH::ReadWholeFile(passSource));
-        ASSERT_FALSE(passText.empty());
+        static_assert(kDecalGBufferAttachmentCount == static_cast<u32>(std::to_underlying(GBuffer::Count)),
+                      "one decal draw-map entry per G-Buffer attachment");
 
         const fs::path root = SH::ResolveShaderRoot();
         ASSERT_FALSE(root.empty());
@@ -307,10 +305,18 @@ namespace OloEngine::Tests
         {
             SCOPED_TRACE(mode.Shader);
 
-            EXPECT_NE(passText.find(mode.MapSource), std::string::npos)
-                << "DecalRenderPass.cpp no longer contains the draw-attachment map '" << mode.MapSource
-                << "' this contract is written against (" << mode.Why
-                << "). If the map genuinely changed, update BOTH it and the shader's output location.";
+            const auto map = DecalGBufferDrawAttachments(mode.Mode);
+            std::set<u32> mapped;
+            for (u32 location = 0; location < map.size(); ++location)
+            {
+                if (map[location] == RHI::NoAttachment)
+                    continue;
+                EXPECT_EQ(map[location], location) << "location " << location << " must write its own RT index (" << mode.Why << ")";
+                mapped.insert(location);
+            }
+            EXPECT_EQ(mapped, mode.ExpectedLocations)
+                << "DecalGBufferDrawAttachments changed for this mode (" << mode.Why
+                << "). If it genuinely changed, update BOTH it and the shader's output location.";
 
             const fs::path path = root / mode.Shader;
             ASSERT_TRUE(fs::exists(path)) << path.generic_string();
@@ -492,6 +498,50 @@ namespace OloEngine::Tests
             }
             EXPECT_TRUE(sawFragmentStage);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // EveryGBufferNormalWriterSharesTheOneRoundingEncoder (issue #1874)
+    //
+    // RT1 is RGBA16F, and the target's own float-to-half conversion rounds
+    // toward zero on NVIDIA OpenGL. include/GBufferNormalEncode.glsl rounds
+    // the octahedral pair to the nearest half itself, so a stored normal is
+    // within half a step and unbiased. Nine writers once carried their own
+    // copy of the encoder; a new copy would silently skip the rounding. The
+    // writers' compile (the test above) proves each one finds a definition;
+    // this counts that there is exactly one, and that it still rounds.
+    // -------------------------------------------------------------------------
+    TEST(ShaderStageContract, EveryGBufferNormalWriterSharesTheOneRoundingEncoder)
+    {
+        const fs::path root = SH::ResolveShaderRoot();
+        ASSERT_FALSE(root.empty());
+
+        u32 scanned = 0;
+        std::vector<std::string> definitions;
+        for (const auto& entry : fs::recursive_directory_iterator(root))
+        {
+            if (!entry.is_regular_file() || entry.path().extension() != ".glsl")
+                continue;
+            ++scanned;
+            const std::string source = SH::ReadWholeFile(entry.path());
+            for (sizet at = source.find("vec2 octEncodeGB("); at != std::string::npos; at = source.find("vec2 octEncodeGB(", at + 1))
+                definitions.push_back(fs::relative(entry.path(), root).generic_string());
+        }
+        ASSERT_GT(scanned, 200u) << "the shader scan found almost nothing; is the shader root right?";
+        EXPECT_EQ(definitions, std::vector<std::string>{ "include/GBufferNormalEncode.glsl" })
+            << "octEncodeGB must have exactly one definition; a writer includes include/GBufferNormalEncode.glsl";
+
+        const std::string encoder = SH::ReadWholeFile(root / "include" / "GBufferNormalEncode.glsl");
+        const auto count = [&encoder](std::string_view needle)
+        {
+            u32 n = 0;
+            for (sizet at = encoder.find(needle); at != std::string::npos; at = encoder.find(needle, at + 1))
+                ++n;
+            return n;
+        };
+        EXPECT_EQ(count("return vec2(oloRoundToHalfFloat(n.x), oloRoundToHalfFloat(n.y));"), 1u)
+            << "the encoder must round both components to the half grid before the target converts them";
+        EXPECT_EQ(count("roundEven("), 1u) << "ties round to even, as an IEEE conversion would";
     }
 
     // -------------------------------------------------------------------------

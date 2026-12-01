@@ -379,6 +379,20 @@ namespace OloEngine
         s_Data.WhiteTexture = Texture2D::Create(TextureSpecification());
         u32 whiteTextureData = 0xffffffffU;
         s_Data.WhiteTexture->SetData(&whiteTextureData, sizeof(u32));
+        // A Normal-mode decal with no normal map samples this: the tangent-space
+        // normal (0, 0, 1), linear, so the decal leaves the surface normal alone
+        // instead of reading an unbound slot.
+        {
+            TextureSpecification flatSpec;
+            flatSpec.Width = 1;
+            flatSpec.Height = 1;
+            flatSpec.Format = ImageFormat::RGBA8;
+            flatSpec.SRGB = false;
+            flatSpec.GenerateMips = false;
+            s_Data.FlatNormalTexture = Texture2D::Create(flatSpec);
+            u8 flatNormal[4] = { 128, 128, 255, 255 };
+            s_Data.FlatNormalTexture->SetData(flatNormal, sizeof(flatNormal));
+        }
 
         // 1x1x1 white RGBA16F placeholder for TEX_LIGHTMAP (issue #868). The
         // lightmap sampler is a sampler2DArray, so the plain WhiteTexture can
@@ -971,6 +985,7 @@ namespace OloEngine
         s_Data.LineQuadMesh.Reset();
         s_Data.FullscreenQuadVAO.Reset();
         s_Data.WhiteTexture.Reset();
+        s_Data.FlatNormalTexture.Reset();
         s_Data.LightmapPlaceholderAtlas.Reset();
 
         // CommandDispatch's static mirror of the shared UBO / instance-buffer

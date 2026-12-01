@@ -149,11 +149,12 @@ int oloProbeClassify(vec3 originProbeSpace, vec3 dir, float t, float layer)
 // point seen in front of d0 for a hit the probe cannot see. Returns false on
 // a miss (the ray leaves through sky, or hits a hidden surface without ever
 // having seen the probe's side of its occluder).
-bool oloProbeRaymarch(vec3 originProbeSpace, vec3 dir, float dMax, float layer, out vec3 hitDirection,
-                      out vec3 radianceDirection)
+bool oloProbeRaymarch(vec3 originProbeSpace, vec3 dir, float dMax, float layer, float radianceLod,
+                      out vec3 hitDirection, out vec3 radiance)
 {
     hitDirection = vec3(0.0);
-    radianceDirection = vec3(0.0);
+    radiance = vec3(0.0);
+    vec3 radianceDirection = vec3(0.0);
     float tMax = (dMax + length(originProbeSpace)) * OLO_PROBE_MARCH_SLACK_REL + OLO_PROBE_MARCH_SLACK_ABS;
     float stepT = tMax / float(OLO_PROBE_MARCH_ITERATIONS * OLO_PROBE_MARCH_TAPS);
 
@@ -291,13 +292,21 @@ bool oloProbeRaymarch(vec3 originProbeSpace, vec3 dir, float dMax, float layer, 
     bool inpainted = false;
     if (occluded)
     {
-        // The hit surface itself, just outside the occluder: the nearest ring
-        // direction whose front distance matches the hit (mirrors the CPU
-        // reference).
+        // The hit surface itself, just outside the occluder: every ring
+        // direction whose front distance matches the hit, blended by how well
+        // it matches (#1834; mirrors ProbeInpaintWeight and the CPU
+        // reference's candidate set). Taking the first match in azimuth order
+        // flipped between surfaces at similar distances from one pixel to the
+        // next and drew ghost lines; stopping at the first ring with a match
+        // switched the whole candidate set where that ring changed and drew
+        // stepped lines along the switch. Every ring counts, and a weight that
+        // falls to zero at the tolerance lets a candidate fade in and out.
         vec3 axis = abs(hitDirection.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
         vec3 tangent = normalize(cross(hitDirection, axis));
         vec3 bitangent = cross(hitDirection, tangent);
-        for (int ring = 0; ring < OLO_PROBE_INPAINT_RING_COUNT && !inpainted; ++ring)
+        vec3 blended = vec3(0.0);
+        float weightSum = 0.0;
+        for (int ring = 0; ring < OLO_PROBE_INPAINT_RING_COUNT; ++ring)
         {
             float angle = OLO_PROBE_INPAINT_FIRST_RING * exp2(float(ring));
             // An oblique wall's distance changes with the angle off the hit.
@@ -308,13 +317,20 @@ bool oloProbeRaymarch(vec3 originProbeSpace, vec3 dir, float dMax, float layer, 
                 float phi = float(k) * (6.28318530718 / float(OLO_PROBE_INPAINT_AZIMUTHS));
                 vec3 candidate = hitDirection * cos(angle) + (tangent * cos(phi) + bitangent * sin(phi)) * sin(angle);
                 float candidateFront = oloProbeLayers(candidate, layer).x; // never a sky texel
-                if (candidateFront < OLO_PROBE_MISS_THRESHOLD && abs(candidateFront - hitRadius) <= tolerance)
+                float weight = candidateFront < OLO_PROBE_MISS_THRESHOLD
+                                   ? max(1.0 - abs(candidateFront - hitRadius) / tolerance, 0.0)
+                                   : 0.0;
+                if (weight > 0.0)
                 {
-                    radianceDirection = candidate;
-                    inpainted = true;
-                    break;
+                    blended += weight * textureLod(u_ProbeRadianceArray, vec4(candidate, layer), radianceLod).rgb;
+                    weightSum += weight;
                 }
             }
+        }
+        if (weightSum > 0.0)
+        {
+            radiance = blended / weightSum;
+            inpainted = true;
         }
     }
     if (occluded && !inpainted)
@@ -345,6 +361,10 @@ bool oloProbeRaymarch(vec3 originProbeSpace, vec3 dir, float dMax, float layer, 
                 radianceDirection = normalize(visibleDirection - drift * (OLO_PROBE_INPAINT_MARGIN / driftLength));
             }
         }
+    }
+    if (!inpainted)
+    {
+        radiance = textureLod(u_ProbeRadianceArray, vec4(radianceDirection, layer), radianceLod).rgb;
     }
     return true;
 }
@@ -411,13 +431,12 @@ vec4 oloSampleReflectionProbes(vec3 worldPos, vec3 N, vec3 R, float radianceLod,
 
         vec3 origin = (worldPos + N * OLO_PROBE_NORMAL_OFFSET) - probe.PositionRadius.xyz;
         vec3 hitDirection;
-        vec3 radianceDirection;
-        if (!oloProbeRaymarch(origin, R, probe.Params.z, probe.Params.w, hitDirection, radianceDirection))
+        vec3 radiance;
+        if (!oloProbeRaymarch(origin, R, probe.Params.z, probe.Params.w, radianceLod, hitDirection, radiance))
         {
             continue; // miss — this probe defers to the sky fallback
         }
 
-        vec3 radiance = textureLod(u_ProbeRadianceArray, vec4(radianceDirection, probe.Params.w), radianceLod).rgb;
         radianceSum += radiance * probe.Params.y * weight;
         weightSum += weight;
     }
