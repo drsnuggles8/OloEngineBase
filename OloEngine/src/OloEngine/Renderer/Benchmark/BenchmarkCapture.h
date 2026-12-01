@@ -441,7 +441,11 @@ namespace OloEngine::Benchmark
 
     [[nodiscard]] MeasuredFrame SnapshotMeasuredFrame(std::string_view cameraId, u32 index, f64 renderCallMs);
     [[nodiscard]] MeasuredFrame SnapshotEditorMeasuredFrame(std::string_view cameraId, u32 index);
-    void SnapshotSceneStreaming(const Scene& scene, MeasuredFrame& sample);
+    /// The groom pass's frame tick, read before a measured render and handed to
+    /// SnapshotSceneStreaming after it: a render that drew no grooms leaves the
+    /// pass's stats describing an earlier frame, which that row must not carry.
+    [[nodiscard]] u64 GroomFrameTick();
+    void SnapshotSceneStreaming(const Scene& scene, MeasuredFrame& sample, u64 groomFrameTickBefore);
 
     struct AppliedConfiguration
     {

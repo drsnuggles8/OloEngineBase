@@ -433,6 +433,7 @@ TEST(BenchmarkCapture, RunWhenRequested)
             Time::SetMockTime(manifest->StartTimeSeconds + static_cast<f32>(frameIndex) * dt);
             std::string entityMotionError;
             ASSERT_TRUE(Benchmark::ApplyEntityMotion(*scene, *manifest, frameIndex, entityMotionError)) << entityMotionError;
+            const u64 groomFrameTickBefore = Benchmark::GroomFrameTick();
             const auto begin = std::chrono::steady_clock::now();
             {
                 GLStateGuard guard("BenchmarkMeasurement", GLStateGuard::Policy::Restore);
@@ -444,7 +445,7 @@ TEST(BenchmarkCapture, RunWhenRequested)
             }
             const f64 renderCallMs = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - begin).count();
             auto sample = Benchmark::SnapshotMeasuredFrame(cameraSpec.Id.ToView(), i, renderCallMs);
-            Benchmark::SnapshotSceneStreaming(*scene, sample);
+            Benchmark::SnapshotSceneStreaming(*scene, sample, groomFrameTickBefore);
             runInfoMeasurement.Frames.Add(std::move(sample));
             ++frameIndex;
         }

@@ -80,6 +80,7 @@
 #include "OloEngine/Groom/GroomSurfaceFrame.h"
 #include "OloEngine/Groom/GroomVisibility.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Renderer/Benchmark/BenchmarkCapture.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
@@ -2418,6 +2419,135 @@ namespace OloEngine::Tests
                 }
             }
         }
+    }
+
+    // A pose bake made under a binding that is then replaced under the same
+    // handle (a reload) is not installed: the next frame drops it and bakes
+    // again under the new binding. The cache key carries the handle, not the
+    // binding object, so nothing else would tell them apart. Negative control:
+    // without the binding check the held preparation is kept (no restart).
+    TEST_F(GroomRestPreparationEvidenceTest, APoseBakeMadeUnderAReplacedBindingIsBakedAgain)
+    {
+        Tests::EnsureTaskSchedulerStarted();
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
+        Renderer3D::ApplyRendererSettings();
+        SetBodyPose(55.0f);
+        SetBindingEnabled(true);
+        GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
+        ASSERT_NE(pass, nullptr);
+        auto& groom = m_GroomEntity.GetComponent<GroomComponent>();
+        const u32 fullBudget = groom.m_MaxRenderStrands;
+        const HeldWorker restore{ *pass, &groom, fullBudget };
+        (void)AddRestBakedCoatShadow(m_GroomEntity, false, false);
+        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.SetPose({ 0.0f, 0.9f, 4.6f }, 0.0f, 0.10f);
+        const auto runUntil = [&](const auto& done)
+        {
+            const auto deadline = std::chrono::steady_clock::now() + Tests::kLoadHookFailAfter;
+            do
+            {
+                RunEditorFramesOn(GetScene(), camera, 1);
+            } while (!done(PassStats()) && std::chrono::steady_clock::now() < deadline);
+        };
+        RunEditorFrames(camera, 2);
+        ASSERT_GT(PassStats().CoatShadow.ResolutionInForce, 0u) << "the coat has no volume to begin with";
+
+        // The tier change, its stream released and its coat bake held, as in
+        // ACoatChangingTierDrawsItsPreviousVolumeUntilTheWorkerHasBakedItsOwn.
+        Tasks::FTaskEvent streamGate("GroomReloadedBindingStream");
+        pass->SetStreamingStartGate(streamGate);
+        groom.m_MaxRenderStrands = std::max(1u, fullBudget * 3u / 7u);
+        RunEditorFramesOn(GetScene(), camera, 1);
+        ASSERT_EQ(PassStats().RestPreparation.Started, 1u) << "the new tier's stream was not sent to a worker";
+        Tasks::FTaskEvent coatGate("GroomReloadedBindingBake");
+        streamGate.Trigger();
+        pass->SetStreamingStartGate(coatGate);
+        runUntil([](const GroomRenderStats& stats)
+                 { return stats.RestPreparation.Published > 0u; });
+        ASSERT_EQ(PassStats().RestPreparation.CoatVolumesStarted, 1u) << "the pose bake was not sent to a worker";
+
+        // The binding, cooked again and put under the same handle.
+        std::vector<u8> bytes;
+        GroomBindingBuildStats buildStats;
+        std::string reason;
+        Ref<GroomBindingAsset> cooked;
+        ASSERT_TRUE(GroomBindingCooker::CookPair(*m_Groom, BodyView(), "EvidenceBody", GroomBindingBuildSettings{}, bytes,
+                                                 cooked, buildStats, reason))
+            << reason;
+        Ref<GroomBindingAsset> replacement;
+        ASSERT_TRUE(GroomBindingSerializer::DecodeFromBytes(bytes.data(), bytes.size(), replacement, reason)) << reason;
+        // A reload keeps the handle; only the asset managers may set one, so the
+        // test reaches the protected setter through a derived class's member
+        // pointer (no engine API added for it).
+        struct HandleAccess : Asset
+        {
+            static void Set(Asset& asset, AssetHandle handle)
+            {
+                (asset.*(&HandleAccess::SetHandle))(handle);
+            }
+        };
+        HandleAccess::Set(*replacement, m_BindingHandle);
+        (void)AssetManager::AddMemoryOnlyAsset<GroomBindingAsset>(replacement);
+        m_Binding = replacement;
+
+        RunEditorFramesOn(GetScene(), camera, 1);
+        const GroomRenderStats reloaded = PassStats();
+        std::printf("[groom-coat-preparation] binding replaced: %u started, %u in flight, %u on the previous volume, "
+                    "%u rebuilds\n",
+                    static_cast<u32>(reloaded.RestPreparation.CoatVolumesStarted),
+                    static_cast<u32>(reloaded.RestPreparation.CoatVolumesInFlight),
+                    static_cast<u32>(reloaded.RestPreparation.CoatsOnPreviousVolume),
+                    static_cast<u32>(reloaded.CoatShadow.Rebuilds));
+        EXPECT_EQ(reloaded.RestPreparation.CoatVolumesStarted, 1u)
+            << "the pose bake made under the replaced binding was kept, not baked again";
+        EXPECT_EQ(reloaded.RestPreparation.CoatVolumesInFlight, 1u) << "more than the one new bake is in flight";
+
+        coatGate.Trigger();
+        pass->SetStreamingStartGate(std::nullopt);
+        runUntil([](const GroomRenderStats& stats)
+                 { return stats.RestPreparation.CoatVolumesPublished > 0u; });
+        const GroomRenderStats installed = PassStats();
+        EXPECT_EQ(installed.RestPreparation.CoatVolumesPublished, 1u) << "the new bake was never installed";
+        EXPECT_EQ(installed.RestPreparation.CoatVolumesFailed, 0u);
+        EXPECT_EQ(installed.CoatShadow.ShadowedGrooms, 1u);
+    }
+
+    // A benchmark row carries a frame's groom work only if that frame drew
+    // grooms: one that drew none leaves GetStats() describing the last that
+    // did -- a warm-up bake, before the first measured frame too -- and its row
+    // must report no rebuilds. Negative control: a tick the render did not
+    // start from (the once-per-process static it replaced) copies the bake.
+    TEST_F(GroomRestPreparationEvidenceTest, ABenchmarkRowCarriesNoGroomWorkFromAFrameThatDrewNoGrooms)
+    {
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Forward;
+        Renderer3D::ApplyRendererSettings();
+        SetBodyPose(55.0f);
+        SetBindingEnabled(true);
+        (void)AddRestBakedCoatShadow(m_GroomEntity);
+        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
+        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+        camera.SetPose({ 0.0f, 0.9f, 4.6f }, 0.0f, 0.10f);
+        const auto deadline = std::chrono::steady_clock::now() + Tests::kLoadHookFailAfter;
+        do
+        {
+            RunEditorFramesOn(GetScene(), camera, 1);
+        } while (PassStats().CoatShadow.Rebuilds == 0u && std::chrono::steady_clock::now() < deadline);
+        ASSERT_GT(PassStats().CoatShadow.Rebuilds, 0u) << "no warm-up frame baked the coat";
+
+        // The measured frame draws no grooms.
+        auto& groom = m_GroomEntity.GetComponent<GroomComponent>();
+        groom.m_RenderStrands = false;
+        const u64 before = Benchmark::GroomFrameTick();
+        RunEditorFramesOn(GetScene(), camera, 1);
+        groom.m_RenderStrands = true;
+        ASSERT_EQ(Benchmark::GroomFrameTick(), before) << "the frame drew grooms after all: this proves nothing";
+        ASSERT_GT(PassStats().CoatShadow.Rebuilds, 0u) << "the stats no longer describe the warm-up: this proves nothing";
+
+        Benchmark::MeasuredFrame sample;
+        Benchmark::SnapshotSceneStreaming(GetScene(), sample, before);
+        EXPECT_EQ(sample.GroomCoatRebuilds, 0u) << "the row carries the warm-up's coat bake";
+        EXPECT_EQ(sample.GroomCoatBakeMicroseconds, 0u) << "the row carries the warm-up's bake time";
     }
 
     TEST_F(GroomRestPreparationEvidenceTest, ACoatDestroyedWhileItsNextTierIsPreparedDropsThePreparation)

@@ -678,7 +678,13 @@ namespace OloEngine::Benchmark
         return SnapshotMeasuredFrame(cameraId, index, frame.m_FrameTime);
     }
 
-    void SnapshotSceneStreaming(const Scene& scene, MeasuredFrame& sample)
+    u64 GroomFrameTick()
+    {
+        const auto* groom = Renderer3D::GetGroomRenderPass();
+        return groom != nullptr ? groom->GetFrameTick() : 0u;
+    }
+
+    void SnapshotSceneStreaming(const Scene& scene, MeasuredFrame& sample, u64 groomFrameTickBefore)
     {
         if (const auto* groom = Renderer3D::GetGroomRenderPass())
         {
@@ -689,13 +695,11 @@ namespace OloEngine::Benchmark
             sample.GroomPendingRequests = s.Pending;
             sample.GroomFallbackRequests = s.FallbackDraws;
             sample.GroomEvictions = s.Evictions;
-            // The per-frame work below is THIS frame's only if a groom frame ran:
-            // a frame that drew no grooms leaves the stats describing the last
-            // one that did (GetFrameTick), and its row must not carry their bakes.
-            static u64 s_LastGroomFrameTick = ~0ull;
-            const u64 groomTick = groom->GetFrameTick();
-            const bool groomFrameRan = groomTick != s_LastGroomFrameTick;
-            s_LastGroomFrameTick = groomTick;
+            // The per-frame work below is THIS frame's only if a groom frame ran
+            // during the measured render: one that drew no grooms leaves the
+            // stats describing the last one that did -- a warm-up bake, the first
+            // measured frame included -- and its row must not carry their bakes.
+            const bool groomFrameRan = groom->GetFrameTick() != groomFrameTickBefore;
             static const std::remove_cvref_t<decltype(groom->GetStats())> s_NoGroomFrame{};
             const auto& live = groom->GetStats();
             const auto& frame = groomFrameRan ? live : s_NoGroomFrame;
