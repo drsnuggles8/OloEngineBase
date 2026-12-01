@@ -1022,13 +1022,14 @@ namespace OloEngine
             glm::mat4 InvProjection;        //  64 — clip -> view, for the depth reconstruction
             glm::mat4 View;                 // 128
             glm::uvec4 TlasAddressAndFrame; // 192 — xy = TLAS device address, z = instance mask, w = frame index
-            glm::uvec4 SlotCounts;          // 208 — x = instances, y = geometries, z = materials, w = LIVE lights
+            glm::uvec4 SlotCounts;          // 208 — x = instances, y = geometries, z = materials, w = light slots (a bound, not a count)
             glm::uvec4 EmissiveTable;       // 224 — xy = table address, z = triangle count, w = OLO_RESTIR_FLAG_*
             glm::uvec4 MaterialTable;       // 240 — xy = table address, z = record count, w = sampler heap offset
             glm::uvec4 ResamplingCounts;    // 256 — x = initial candidates, y = spatial neighbours, z = pass index, w = bias mode
             glm::vec4 ReuseParams;          // 272 — x = temporal M cap, y = spatial radius px, z = ray epsilon, w = normal bias
             glm::vec4 EstimatorParams;      // 288 — x = emissive area pdf, y = max ray distance, z = radiance clamp, w = debug view
             glm::vec4 ScreenParams;         // 304 — x = width, y = height, z = 1/width, w = 1/height
+            glm::uvec4 LightList;           // 320 — GPUScene::GetLiveLightListLane (#1897): xy = live light list address, z = reachable, w = past the bound
 
             static constexpr u32 GetSize()
             {
@@ -1036,8 +1037,8 @@ namespace OloEngine
             }
         };
         static_assert(sizeof(ReSTIRDIUBO) % 16 == 0, "ReSTIRDIUBO must be 16-byte aligned for std140");
-        static_assert(sizeof(ReSTIRDIUBO) == 320,
-                      "ReSTIRDIUBO std140 size drifted from the GLSL ReSTIRDIParams block (320 B)");
+        static_assert(sizeof(ReSTIRDIUBO) == 336,
+                      "ReSTIRDIUBO std140 size drifted from the GLSL ReSTIRDIParams block (336 B)");
 
         // ReSTIR GI (issue #1169, #979 Phase 3, second half) — the block all
         // FOUR reservoir draws share, mirroring the GLSL ReSTIRGIParams block in
@@ -1066,7 +1067,7 @@ namespace OloEngine
             glm::mat4 PrevInvView;          // 192
             glm::mat4 PrevInvProjection;    // 256
             glm::uvec4 TlasAddressAndFrame; // 320 — xy = TLAS device address, z = instance mask, w = frame index
-            glm::uvec4 SlotCounts;          // 336 — x = instances, y = geometries, z = materials, w = LIVE lights
+            glm::uvec4 SlotCounts;          // 336 — x = instances, y = geometries, z = materials, w = light slots (a bound, not a count)
             glm::uvec4 EmissiveTable;       // 352 — xy = table address, z = triangle count, w = OLO_RESTIR_GI_FLAG_*
             glm::uvec4 MaterialTable;       // 368 — xy = table address, z = record count, w = sampler heap offset
             glm::uvec4 ResamplingCounts;    // 384 — x = initial candidates, y = spatial neighbours, z = pass index, w = bias mode
@@ -1076,6 +1077,7 @@ namespace OloEngine
             glm::vec4 Environment;          // 448 — rgb = uniform environment radiance, a = environment cube intensity
             glm::vec4 PrevOriginDelta;      // 464 — xyz = previous render origin — this frame's (issue #429)
             glm::vec4 ScreenParams;         // 480 — x = width, y = height, z = 1/width, w = 1/height
+            glm::uvec4 LightList;           // 496 — GPUScene::GetLiveLightListLane (#1897): xy = live light list address, z = reachable, w = past the bound
 
             static constexpr u32 GetSize()
             {
@@ -1083,15 +1085,15 @@ namespace OloEngine
             }
         };
         static_assert(sizeof(ReSTIRGIUBO) % 16 == 0, "ReSTIRGIUBO must be 16-byte aligned for std140");
-        static_assert(sizeof(ReSTIRGIUBO) == 496,
-                      "ReSTIRGIUBO std140 size drifted from the GLSL ReSTIRGIParams block (496 B)");
+        static_assert(sizeof(ReSTIRGIUBO) == 512,
+                      "ReSTIRGIUBO std140 size drifted from the GLSL ReSTIRGIParams block (512 B)");
 
         struct RayTracingPathTracerUBO
         {
             glm::mat4 InvViewProjection; //   0 — clip -> render-relative world, GL clip convention
             glm::vec4 CameraPosition;    //  64 — xyz render-relative eye, w unused
             glm::uvec4 TlasAddress;      //  80 — xy = TLAS device address, z = instance mask, w = sampler seed
-            glm::uvec4 SlotCounts;       //  96 — x = instance, y = geometry, z = material, w = light slots
+            glm::uvec4 SlotCounts;       //  96 — x = instance, y = geometry, z = material, w = light slots (a bound, not a count)
             glm::uvec4 EmissiveTable;    // 112 — xy = table device address, z = triangle count, w = flags
             glm::uvec4 PathParams;       // 128 — x = max bounces, y = RR start, z = samples/frame, w = max samples
             glm::vec4 RayParams;         // 144 — x = ray epsilon, y = radiance clamp, z = max ray distance, w = env cube intensity
@@ -1099,6 +1101,7 @@ namespace OloEngine
             glm::vec4 ScreenParams;      // 176 — x = width, y = height, z = 1/width, w = 1/height
             glm::vec4 DebugParams;       // 192 — x = debug view, y = sample-count scale, z = variance scale, w pad
             glm::uvec4 MaterialTable;    // 208 — xy = material texture table device address, z = record count, w = sampler heap byte offset
+            glm::uvec4 LightList;        // 224 — GPUScene::GetLiveLightListLane (#1897): xy = live light list address, z = reachable, w = past the bound
 
             static constexpr u32 GetSize()
             {
@@ -1107,8 +1110,8 @@ namespace OloEngine
         };
         static_assert(sizeof(RayTracingPathTracerUBO) % 16 == 0,
                       "RayTracingPathTracerUBO must be 16-byte aligned for std140");
-        static_assert(sizeof(RayTracingPathTracerUBO) == 224,
-                      "RayTracingPathTracerUBO std140 size drifted from the GLSL RayTracingPathTracerParams block (224 B)");
+        static_assert(sizeof(RayTracingPathTracerUBO) == 240,
+                      "RayTracingPathTracerUBO std140 size drifted from the GLSL RayTracingPathTracerParams block (240 B)");
 
         // @brief Decal projection parameters
         struct DecalUBO

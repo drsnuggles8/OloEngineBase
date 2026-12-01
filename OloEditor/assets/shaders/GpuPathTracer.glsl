@@ -171,6 +171,7 @@ layout(std140, binding = 65) uniform RayTracingPathTracerParams
     vec4 u_ScreenParams;       // x = width, y = height, z = 1/width, w = 1/height
     vec4 u_DebugParams;        // x = debug view, y = sample-count display scale, z = variance display scale, w unused
     uvec4 u_MaterialTable;     // xy = material texture table device address, z = record count, w = sampler heap byte offset
+    uvec4 u_LightList;         // GPUScene::GetLiveLightListLane (#1897): xy = live light list address, z = reachable, w = past the bound
 };
 
 #define OLO_PT_FLAG_NEE 1u
@@ -225,6 +226,7 @@ layout(std140, binding = 65) uniform RayTracingPathTracerParams
 #define OLO_RT_HIT_TLAS_ADDRESS u_TlasAddress.xy
 #define OLO_RT_HIT_INSTANCE_MASK u_TlasAddress.z
 #define OLO_RT_HIT_SLOT_COUNTS u_SlotCounts
+#define OLO_RT_HIT_LIGHT_LIST u_LightList
 #define OLO_RT_HIT_MATERIAL_TABLE u_MaterialTable.xy
 #define OLO_RT_HIT_MATERIAL_COUNT u_MaterialTable.z
 #define OLO_RT_HIT_SAMPLER_HEAP u_MaterialTable.w
@@ -320,15 +322,18 @@ vec3 SampleDirectLighting(PtHit hit, vec3 geometricNormal, vec3 n, vec3 v, float
     vec3 direct = vec3(0.0);
 
     // Every punctual light, each with its own shadow ray: deterministic,
-    // low-variance, and consuming NO sampler dimension. u_SlotCounts.w is
-    // already clamped to OLO_PT_MAX_LIGHTS by the pass, which counts the live
-    // lights the clamp cut off (GpuPathTracerStats::PunctualLightsBeyondShaderBound).
-    const uint lightCount = u_SlotCounts.w;
+    // low-variance, and consuming NO sampler dimension. It walks the LIVE
+    // light list (issue #1897), not the slot range: the slot table keeps every
+    // light an earlier scene left, so a range walk paid for dead slots and,
+    // past OLO_PT_MAX_LIGHTS of them, stopped before reaching the live ones.
+    // The pass counts the live lights the bound cut off
+    // (GpuPathTracerStats::PunctualLightsBeyondShaderBound).
+    const uint lightCount = OloLiveLightCount(u_LightList);
     for (uint i = 0u; i < OLO_PT_MAX_LIGHTS; ++i)
     {
         if (i >= lightCount)
             break;
-        const GPUSceneLight light = g_GPUSceneLights[i];
+        const GPUSceneLight light = g_GPUSceneLights[OloLiveLightSlot(u_LightList, i)];
         if ((light.Flags & OLO_GPU_SCENE_LIGHT_ACTIVE) == 0u)
             continue;
 
@@ -434,12 +439,13 @@ vec3 SampleDirectLighting(PtHit hit, vec3 geometricNormal, vec3 n, vec3 v, float
     // ONE MIS-weighted sample per ACTIVE sphere light, in slot order, two
     // dimensions each — drawn before the validity test so every pixel spends
     // the same dimensions, in the order the CPU reference draws them (its
-    // light list holds exactly the active lights).
+    // light list holds exactly the active lights). The live list is in
+    // ascending slot order, so walking it keeps that order (issue #1897).
     for (uint i = 0u; i < OLO_PT_MAX_LIGHTS; ++i)
     {
         if (i >= lightCount)
             break;
-        const GPUSceneLight light = g_GPUSceneLights[i];
+        const GPUSceneLight light = g_GPUSceneLights[OloLiveLightSlot(u_LightList, i)];
         if ((light.Flags & OLO_GPU_SCENE_LIGHT_ACTIVE) == 0u || light.Type != OLO_GPU_SCENE_LIGHT_SPHERE_AREA)
             continue;
         const vec2 xi = oloPtGet2D(pathSampler);

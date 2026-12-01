@@ -68,6 +68,10 @@ layout(std140, binding = 65) uniform ReSTIRPTParams
     vec4 u_Screen;
     uvec4 u_Reuse;
     vec4 u_Debug;
+    // GPUScene::GetLiveLightListLane (issue #1897): xy = live light list
+    // address, z = live lights reachable, w = live lights past the bound.
+    // Every light draw and light walk indexes this list (LightSampling.glsl).
+    uvec4 u_LightList;
 };
 void PTCount(uint index)
 {

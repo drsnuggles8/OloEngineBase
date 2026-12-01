@@ -92,8 +92,11 @@ would leave the count claiming a converged image for a one-frame one.
 after the GPU Scene commit), so the verdict and the counters are fresh whether or not the graph
 culls the pass. `Execute` checks the target and reads the trace address again after the acceleration-structure build. If the build withheld the TLAS, the shader carries the history forward and the CPU records zero added samples. Two are easy to miss:
 `EmissiveTableNotGathered` (the setting flipped on between `BeginScene`, where the gather is decided,
-and `EndScene`; one frame is skipped) and `PunctualLightsBeyondShaderBound` (a live light at a slot
-past `OLO_PT_MAX_LIGHTS` lights the raster frame but not this tracer; counted).
+and `EndScene`; one frame is skipped) and `PunctualLightsBeyondShaderBound` (a live light past
+the first `OLO_PT_MAX_LIGHTS` entries of the live light list lights the raster frame but not this
+tracer; counted). The loops walk that list, not the slot range: the slot table only grows, so a
+range walk stopped short of live lights in a long process (#1897,
+[gpu-scene-record-contract §9](gpu-scene-record-contract-details.md#9-a-slot-count-is-a-high-water-mark)).
 
 A committed hit whose GPU Scene record is out of range or inactive (geometry the TLAS still holds
 but the tables no longer describe) is a hit on a black opaque surface, not a miss: a miss would

@@ -337,12 +337,12 @@ namespace OloEngine::ReSTIR
     // what the sample is. What is DI's is the ceiling below, because what the
     // identity lane's payload MEANS is a light index.
 
-    // The largest light index the identity lane can carry. Punctual and sphere
-    // lights cannot reach it (OLO_LIGHT_MAX_SLOTS is 256), but an emissive
-    // triangle index is a triangle count, and nothing about a two-million-
-    // triangle emissive set is absurd. So the pass REFUSES to publish a table it
-    // cannot address rather than encoding wrapped indices — see its use in
-    // ReSTIRDIPass.
+    // The largest light index the identity lane can carry. A punctual or sphere
+    // light's index is its GPU Scene SLOT (issue #1897), and the slot table only
+    // grows; an emissive triangle index is a triangle count, and nothing about a
+    // two-million-triangle emissive set is absurd. So the pass REFUSES to
+    // publish a light or a table it cannot address rather than encoding wrapped
+    // indices — see its uses in ReSTIRDIPass.
     inline constexpr u32 kMaxEncodableLightIndex = kMaxEncodablePayloadIndex;
 
     [[nodiscard]] inline bool IsEncodableLightIndex(u32 lightIndex)

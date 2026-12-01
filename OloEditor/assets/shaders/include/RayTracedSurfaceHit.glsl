@@ -20,7 +20,9 @@
 //
 //   OLO_RT_HIT_TLAS_ADDRESS        uvec2  — the acceleration structure
 //   OLO_RT_HIT_INSTANCE_MASK       uint   — the cull mask (low 8 bits used)
-//   OLO_RT_HIT_SLOT_COUNTS         uvec4  — x instances, y geometries, z materials, w LIVE light slots
+//   OLO_RT_HIT_SLOT_COUNTS         uvec4  — x instances, y geometries, z materials, w light slots
+//   OLO_RT_HIT_LIGHT_LIST          uvec4  — GPUScene::GetLiveLightListLane: xy list address,
+//                                          z live lights reachable (issue #1897)
 //   OLO_RT_HIT_MATERIAL_TABLE      uvec2  — MaterialTextureTable device address
 //   OLO_RT_HIT_MATERIAL_COUNT      uint   — records in that table
 //   OLO_RT_HIT_SAMPLER_HEAP        uint   — sampler heap byte offset
@@ -43,6 +45,9 @@
 
 #ifndef OLO_RT_HIT_TLAS_ADDRESS
 #error "RayTracedSurfaceHit.glsl: define OLO_RT_HIT_TLAS_ADDRESS before including it"
+#endif
+#ifndef OLO_RT_HIT_LIGHT_LIST
+#error "RayTracedSurfaceHit.glsl: define OLO_RT_HIT_LIGHT_LIST before including it"
 #endif
 
 // ---------------------------------------------------------------------------
@@ -349,7 +354,7 @@ bool OloRtTraceClosest(vec3 origin, vec3 direction, float tMax, out OloRtHit hit
     const bool hitGeometry = OloRtTraceClosestGeometry(origin, direction, tMax, hit);
     float sphereT;
     const int sphereLight = OloIntersectSphereLights(origin, direction, hitGeometry ? hit.Distance : tMax,
-                                                     OLO_RT_HIT_SLOT_COUNTS.w, sphereT);
+                                                     OLO_RT_HIT_LIGHT_LIST, sphereT);
     if (sphereLight < 0)
         return hitGeometry;
     hit.Hit = true;
@@ -400,7 +405,7 @@ bool OloRtIsOccluded(vec3 from, vec3 to, float epsilon)
         return false;
     float sphereT;
     return OloIntersectSphereLights(from + delta / dist * epsilon, delta / dist, dist - 2.0 * epsilon,
-                                    OLO_RT_HIT_SLOT_COUNTS.w, sphereT) >= 0;
+                                    OLO_RT_HIT_LIGHT_LIST, sphereT) >= 0;
 }
 
 #endif // OLO_RAY_TRACED_SURFACE_HIT_GLSL
