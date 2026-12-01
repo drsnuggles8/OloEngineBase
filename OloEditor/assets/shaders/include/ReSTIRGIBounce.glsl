@@ -99,7 +99,9 @@ vec3 OloGISampleCosineHemisphere(vec3 n, vec2 xi, out float pdf)
 vec3 OloGIVertexIrradiance(OloRtHit hit, vec3 vertexNormal, float epsilon, float normalBias,
                            float xiSelect, vec2 xiPoint)
 {
-    uint lights = min(u_SlotCounts.w, OLO_LIGHT_MAX_SLOTS);
+    // LIVE lights (issue #1897), drawn through the list: a draw over the slot
+    // range was diluted by every dead slot an earlier scene left behind.
+    uint lights = OloLiveLightCount(u_LightList);
     uint total = lights + u_EmissiveTable.z;
     if (total == 0u)
         return vec3(0.0);
@@ -116,12 +118,10 @@ vec3 OloGIVertexIrradiance(OloRtHit hit, vec3 vertexNormal, float epsilon, float
 
     if (index < lights)
     {
-        const GPUSceneLight light = g_GPUSceneLights[index];
-        // An inactive slot is a REJECTED draw, not a skipped one: the density
-        // stays uniform over the whole slot range rather than over the live
-        // subset, which is the same discipline OloReSTIRSampleCandidate keeps
-        // and for the same reason — compacting would need a per-frame remap
-        // table for a handful of slots.
+        const GPUSceneLight light = g_GPUSceneLights[OloLiveLightSlot(u_LightList, index)];
+        // The list holds live slots only; an inactive record is still a
+        // REJECTED draw rather than a skipped one, so the density stays
+        // uniform over the list.
         if ((light.Flags & OLO_GPU_SCENE_LIGHT_ACTIVE) == 0u)
             return vec3(0.0);
 

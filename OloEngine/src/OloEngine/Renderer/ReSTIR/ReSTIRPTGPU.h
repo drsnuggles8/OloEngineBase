@@ -60,15 +60,16 @@ namespace OloEngine::ReSTIR::PT
         glm::vec4 Params{};                // normal bias, ray epsilon, max distance, connection roughness
         glm::vec4 EstimatorParams{};       // emissive area PDF, environment cube intensity, clamp, radius px
         glm::vec4 Environment{};
-        glm::vec4 Screen{}; // width, height (pool extent), render-scale bounds xy (1, 1 unscaled)
-        glm::uvec4 Reuse{}; // temporal, spatial, valid history, epoch high
-        glm::vec4 Debug{};  // view, fixed seed, M cap, layout version
+        glm::vec4 Screen{};     // width, height (pool extent), render-scale bounds xy (1, 1 unscaled)
+        glm::uvec4 Reuse{};     // temporal, spatial, valid history, epoch high
+        glm::vec4 Debug{};      // view, fixed seed, M cap, layout version
+        glm::uvec4 LightList{}; // GPUScene::GetLiveLightListLane (#1897): list address xy, reachable, past the bound
     };
     static_assert(sizeof(VertexRecord) == 112);
     static_assert(sizeof(EndpointRecord) == 80);
     static_assert(sizeof(PathRecord) == 592);
     static_assert(offsetof(PathRecord, Endpoint) == 448);
     static_assert(offsetof(PathRecord, State) == 560);
-    static_assert(sizeof(Parameters) == 416);
+    static_assert(sizeof(Parameters) == 432);
     static_assert(offsetof(Parameters, SourceAddresses) == 256);
 } // namespace OloEngine::ReSTIR::PT

@@ -160,9 +160,9 @@ namespace OloEngine
         // that never holds still) and the image can never converge — a state
         // that would otherwise look like a merely noisy render.
         u32 ConsecutiveRestarts = 0;
-        // Live punctual lights at slots the shader's loop bound
-        // (kGpuPathTracerMaxLights) cannot reach. They light the raster frame
-        // and the CPU reference but not this tracer.
+        // Live punctual lights past the first kGpuPathTracerMaxLights entries of
+        // the live light list, which the shader's loops walk (issue #1897). They
+        // light the raster frame and the CPU reference but not this tracer.
         u32 PunctualLightsBeyondShaderBound = 0;
         // The emissive table holds triangles but has no device address on this
         // backend, so next-event estimation sees no area lights.
@@ -252,7 +252,7 @@ namespace OloEngine
     // The compile-time limits the shader's loops are bounded by — the
     // OLO_PT_MAX_* macros in GpuPathTracer.glsl, pinned equal by
     // GpuPathTracerContractTest. The pass clamps the settings to the first two
-    // before upload, and the light slot count to the third, counting what the
+    // before upload, and the live light count to the third, counting what the
     // clamp cut off; a value past them would silently trace less than asked.
     inline constexpr u32 kGpuPathTracerMaxBounces = 32u;
     inline constexpr u32 kGpuPathTracerMaxSamplesPerFrame = 64u;

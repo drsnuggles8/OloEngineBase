@@ -328,6 +328,7 @@ The logic is right, but when it runs or how long it lives is wrong.
 | [fixture-assets-outlive-the-case.md](fixture-assets-outlive-the-case.md) | The dog's cases left about 120 MB of registered assets each and crossed the 6 GB ceiling 24 cases in. |
 | [shared-temp-dir-test-isolation.md](shared-temp-dir-test-isolation.md) rule 14 | The AMD nightly crossed 6 GiB in a test that behaved identically to the green night; earlier evidence tests had left their projects, and gigabytes of assets, active. |
 | [cancel-a-load-by-removing-its-record.md](cancel-a-load-by-removing-its-record.md) | A cancelled load's result is dropped by removing its record. |
+| [gpu-scene-record-contract.md §9](gpu-scene-record-contract-details.md#9-a-slot-count-is-a-high-water-mark) | A ReSTIR frame changed with the lights earlier scenes in the process had: the light draw ran over a slot range that only grows. |
 | [two-phase-occlusion-culling.md](two-phase-occlusion-culling.md) | Pass order decides who still sees previous-frame depth. |
 | [virtual-shadow-map-page-cache.md](virtual-shadow-map-page-cache.md) | Clearing the LRU bit one step early evicts the whole cache every frame. |
 | [ccache-pch-result-key-collision.md](ccache-pch-result-key-collision.md) | Two runner slots write their `.pch` to one ccache result key. |

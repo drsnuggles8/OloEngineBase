@@ -5,6 +5,7 @@
 
 #include <memory>
 #include <array>
+#include <span>
 
 namespace OloEngine
 {
@@ -183,6 +184,28 @@ namespace OloEngine
         // unless the slot is live AND the record carries the Active flag.
         [[nodiscard]] u32 GetLightSlotCount() const;
         [[nodiscard]] const GPUSceneLight* GetLiveLightRecordBySlot(u32 slot) const;
+
+        // The LIVE light slots, ascending (issue #1897). A consumer that picks
+        // one light at random, or walks every light, goes through THIS list and
+        // never through [0, GetLightSlotCount()). The slot table only grows: a
+        // killed slot is reused only after its frames complete, so a new scene's
+        // lights append past the old scene's retiring ones, and the slot count
+        // is the process's high-water mark. ReSTIR DI, GI and PT drew a light
+        // uniformly over that range, so after a many-light scene every draw was
+        // diluted by dead slots and the image depended on which scenes had run
+        // earlier in the process. Rebuilt by EndExtraction and Reset; slots stay
+        // stable, so a reservoir that names a slot across frames still resolves.
+        [[nodiscard]] std::span<const u32> GetLiveLightSlots() const;
+        // The same list on the GPU, read by device address
+        // (OloLiveLightSlot in include/LightSampling.glsl), published by Upload(). Zero when the
+        // backend has no device addresses or no light is live. Resolve it every
+        // frame: a changed list is a fresh allocation.
+        [[nodiscard]] u64 GetLiveLightListDeviceAddress() const;
+        // The lane every light-list consumer's params block carries:
+        // xy = the list's device address, z = live lights the shader may reach
+        // (min(live, maxLights); 0 without a list), w = live lights past that
+        // bound. One helper, so the four passes cannot disagree about it.
+        [[nodiscard]] glm::uvec4 GetLiveLightListLane(u32 maxLights) const;
 
         // The camera-relative origin this frame's transforms were ENCODED
         // against (GPUScene.cpp's MakeModelRelative). A consumer that decodes

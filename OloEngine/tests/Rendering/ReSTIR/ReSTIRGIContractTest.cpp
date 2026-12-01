@@ -767,15 +767,15 @@ namespace OloEngine::Tests
                                   "u_PrevInvProjection", "u_TlasAddressAndFrame", "u_SlotCounts",
                                   "u_EmissiveTable", "u_MaterialTable", "u_ResamplingCounts",
                                   "u_ReuseParams", "u_EstimatorParams", "u_GIParams", "u_Environment",
-                                  "u_PrevOriginDelta", "u_ScreenParams" })
+                                  "u_PrevOriginDelta", "u_ScreenParams", "u_LightList" })
         {
             EXPECT_NE(source.find(lane), std::string::npos) << "missing lane " << lane;
         }
 
-        // Sixteen lanes: five mat4 (320 B), five uvec4 (80 B) and six vec4
+        // Seventeen lanes: five mat4 (320 B), six uvec4 (96 B) and six vec4
         // (96 B). The static_assert in ShaderBindingLayout.h pins the C++ side;
         // this is the half that notices when the GLSL block stops matching it.
-        EXPECT_EQ(UBOStructures::ReSTIRGIUBO::GetSize(), 496u);
+        EXPECT_EQ(UBOStructures::ReSTIRGIUBO::GetSize(), 512u);
 
         // THE PREVIOUS-FRAME PAIR IS READ, unlike the one #1140 deleted from the
         // DI block. If a change ever makes them dead, delete them the same way

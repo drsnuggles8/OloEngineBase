@@ -183,6 +183,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [ssbo-binding-cap-is-80-on-mesa.md](ssbo-binding-cap-is-80-on-mesa.md): every `SSBO_*` binding stays below 80, because Mesa exposes 80 storage-buffer binding points.
 - [gpu-scene-record-contract.md](gpu-scene-record-contract.md): a GPU-scene record changes in C++ and GLSL in one commit, and only an incompatible edit or a removal advances its generation.
 - [gpu-scene-record-contract.md §7](gpu-scene-record-contract-details.md#7-the-raster-consumer-a-draw-link-resolved-once-per-frame): a migrated draw carries a link to its record, resolved once after the commit.
+- [gpu-scene-record-contract.md §9](gpu-scene-record-contract-details.md#9-a-slot-count-is-a-high-water-mark): draw or walk lights through the live light list; a GPU Scene slot count is the process's high-water mark.
 - [animated-surface-records.md](animated-surface-records.md): a record's deformation history is copied verbatim from the producer that owns the palettes, never derived from the slot.
 - [stochastic-sampling-and-temporal-resolve.md](stochastic-sampling-and-temporal-resolve.md): blue noise is a claim about the error spectrum, the VNDF weight fails silently, and a resolve clips, not clamps.
 - [temporal-reactivity-separation.md](temporal-reactivity-separation.md): carry history rejection as three separated causes rather than one confidence.

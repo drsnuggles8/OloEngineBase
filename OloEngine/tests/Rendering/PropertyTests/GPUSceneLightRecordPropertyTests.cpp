@@ -8,7 +8,9 @@
 #include "OloEngine/Renderer/GPUScene/GPUScene.h"
 #include "Rendering/PropertyTests/GPUSceneRecordTestHelpers.h"
 
+#include <algorithm>
 #include <initializer_list>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -296,5 +298,71 @@ namespace OloEngine::Tests
         EXPECT_TRUE(SameVec4(sphere->ShapeParams, glm::vec4(0.0f)));
         EXPECT_EQ(sphere->Type, kSphereArea);
         EXPECT_EQ(sphere->Flags, static_cast<u32>(GPUSceneLightFlagActive));
+    }
+
+    // Issue #1897. The light slot table only grows: a scene that follows a
+    // many-light one appends its lights past the earlier scene's retiring
+    // slots, so [0, GetLightSlotCount()) is the process's high-water mark.
+    // ReSTIR DI, GI and PT drew a light uniformly over that range, which made
+    // the image depend on what ran earlier in the process. The live list is
+    // what they draw from now: exactly the current lights, in slot order.
+    TEST(GPUScene, LiveLightSlotsHoldTheCurrentLightsWhateverEarlierScenesLeft)
+    {
+        GPUScene scene;
+        const auto extract = [&scene](u64 firstEntity, u64 count, std::initializer_list<u64> skip = {})
+        {
+            scene.BeginExtraction(1, glm::vec3(0.0f));
+            for (u64 entity = firstEntity; entity < firstEntity + count; ++entity)
+            {
+                if (std::find(skip.begin(), skip.end(), entity) == skip.end())
+                    scene.ExtractLight({ .m_EntityId = entity, .m_Type = kPoint }, GPUSceneLightInput{});
+            }
+            (void)scene.EndExtraction();
+        };
+        const auto liveSlots = [&scene]()
+        {
+            const std::span<const u32> live = scene.GetLiveLightSlots();
+            return std::vector<u32>(live.begin(), live.end());
+        };
+
+        // The earlier, many-light scene.
+        extract(1000, 40);
+        ASSERT_EQ(scene.GetLightSlotCount(), 40u);
+        ASSERT_EQ(liveSlots().size(), 40u);
+
+        // The next scene's four lights land past the retiring forty...
+        extract(1, 4);
+        EXPECT_EQ(scene.GetLightSlotCount(), 44u) << "the premise: the slot range keeps the earlier scene's slots";
+        // ...and the list names exactly them, in slot order.
+        EXPECT_EQ(liveSlots(), (std::vector<u32>{ 40u, 41u, 42u, 43u }));
+        for (const u32 slot : scene.GetLiveLightSlots())
+            EXPECT_NE(scene.GetLiveLightRecordBySlot(slot), nullptr) << "slot " << slot;
+
+        // A light removed mid-scene leaves the list at once, its slot stays
+        // put for the others.
+        extract(1, 4, { 2 });
+        EXPECT_EQ(liveSlots(), (std::vector<u32>{ 40u, 42u, 43u }));
+
+        // A reset kills every record.
+        scene.Reset();
+        EXPECT_TRUE(scene.GetLiveLightSlots().empty());
+    }
+
+    // The lane a pass uploads never names lights without a list to find them
+    // in: before Upload() publishes one (here: no GPU at all), it is all zero.
+    TEST(GPUScene, LiveLightListLaneIsZeroUntilAListIsPublished)
+    {
+        GPUScene scene;
+        scene.BeginExtraction(1, glm::vec3(0.0f));
+        scene.ExtractLight({ .m_EntityId = 1, .m_Type = kPoint }, GPUSceneLightInput{});
+        (void)scene.EndExtraction();
+        ASSERT_EQ(scene.GetLiveLightSlots().size(), 1u);
+
+        EXPECT_EQ(scene.GetLiveLightListDeviceAddress(), 0u);
+        const glm::uvec4 lane = scene.GetLiveLightListLane(256u);
+        EXPECT_EQ(lane.x, 0u);
+        EXPECT_EQ(lane.y, 0u);
+        EXPECT_EQ(lane.z, 0u) << "a reachable count with no list to read it from";
+        EXPECT_EQ(lane.w, 0u);
     }
 } // namespace OloEngine::Tests

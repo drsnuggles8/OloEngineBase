@@ -51,9 +51,16 @@ PTVertex PTFromHit(OloRtHit hit, vec3 view)
         PTCount(12u);
     return v;
 }
+// One group per LIVE light plus one for all emissive triangles. Live, not
+// slots (issue #1897): the slot table keeps every light an earlier scene left,
+// and counting those dead slots diluted every draw. The cost, accepted: on the
+// frame the live set changes, the replayed list position names a different
+// slot than the stored identity, so that frame's NEE shifts are refused
+// (counted), whether or not the count changed. The slot-range draw kept them
+// only by sampling lights that no longer exist.
 uint PTGroups()
 {
-    return min(u_SlotCounts.w, OLO_LIGHT_MAX_SLOTS) + (u_EmissiveTable.z > 0u ? 1u : 0u);
+    return OloLiveLightCount(u_LightList) + (u_EmissiveTable.z > 0u ? 1u : 0u);
 }
 float PTPower(float a, float b)
 {
@@ -96,18 +103,26 @@ bool PTNEE(inout PTPath p, bool resample)
     if (groups == 0u)
         return false;
     float selector = p.Endpoint.Randoms.x * float(groups);
-    uint slot = min(uint(selector), groups - 1u);
+    uint pick = min(uint(selector), groups - 1u);
     float mass = 1.0 / float(groups);
-    uint lightCount = min(u_SlotCounts.w, OLO_LIGHT_MAX_SLOTS);
-    if (slot < lightCount)
+    uint lightCount = OloLiveLightCount(u_LightList);
+    if (pick < lightCount)
     {
+        // The identity is the GPU Scene SLOT, so a replay against a frame whose
+        // live set changed lands on a different slot and is refused below.
+        uint slot = OloLiveLightSlot(u_LightList, pick);
         GPUSceneLight light = g_GPUSceneLights[slot];
         if ((light.Flags & OLO_GPU_SCENE_LIGHT_ACTIVE) == 0u)
             return false;
         OloPunctualLightView view = OloViewPunctualLight(light, v.PositionRoughness.xyz, u_Params.z);
         if (!view.Valid)
             return false;
-        if (!resample && p.Endpoint.Identity.x != slot)
+        // A replay must land on the KIND it stored as well as the number: a
+        // light's identity is its slot and an emissive sample's is a triangle
+        // index, and a changed group count can turn one into the other with
+        // the same number. The stored kind is read before it is overwritten:
+        // 3 punctual, 4 directional.
+        if (!resample && (p.Endpoint.Identity.x != slot || p.Endpoint.PositionKind.w < 2.5))
             return false;
         p.Endpoint.PositionKind = vec4(view.ShadowTarget, view.Directional ? 4.0 : 3.0);
         p.Endpoint.RadianceDensity = vec4(view.Radiance, mass);
@@ -120,7 +135,8 @@ bool PTNEE(inout PTPath p, bool resample)
                                                         u_EstimatorParams.x, fract(selector), p.Endpoint.Randoms.yz);
         if (!s.Valid)
             return false;
-        if (!resample && p.Endpoint.Identity.x != s.TriangleIndex)
+        // The same kind check, for an emissive endpoint (kind 2).
+        if (!resample && (p.Endpoint.Identity.x != s.TriangleIndex || abs(p.Endpoint.PositionKind.w - 2.0) > 0.1))
             return false;
         p.Endpoint.PositionKind = vec4(s.Position, 2.0);
         p.Endpoint.NormalTwoSided = vec4(s.Normal, s.TwoSided ? 1.0 : 0.0);

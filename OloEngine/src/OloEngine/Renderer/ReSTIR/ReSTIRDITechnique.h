@@ -95,8 +95,9 @@ namespace OloEngine
         // per-pixel candidate budget, so resampling would enumerate the same set
         // the clustered loop already walks. See ReSTIRDIEngagePredicate.
         BelowEngagementThreshold,
-        // A live punctual / area light sits at a GPU Scene slot past the
-        // shaders' loop bound (kReSTIRDIMaxLightSlots). While this tier is live
+        // A live punctual / area light sits past the shaders' bound on the live
+        // light list (kReSTIRDIMaxLightSlots), or at a slot the reservoir's
+        // identity lane cannot name (issue #1897). While this tier is live
         // the deferred pass hands it every non-directional light and skips the
         // clustered tiles, so that light would light NOTHING; standing down
         // gives the whole frame back to the clustered path, which does reach it
@@ -372,7 +373,7 @@ namespace OloEngine
         bool GPUSceneAvailable = false;   ///< Instance / geometry / material / light tables are addressable.
         bool TargetsAvailable = false;    ///< The graph produced this frame's reservoir targets.
         bool HistoryLayoutMatches = true; ///< The history planes were written at kReservoirLayoutVersion.
-        u32 LightsBeyondShaderBound = 0;  ///< Live non-directional lights past kReSTIRDIMaxLightSlots.
+        u32 LightsBeyondShaderBound = 0;  ///< Live non-directional lights past kReSTIRDIMaxLightSlots in the live list, or unencodable.
         // Explicit backend; production fills this from RendererAPI::GetAPI().
         RendererSupport::Backend Api = RendererSupport::Backend::Vulkan;
 

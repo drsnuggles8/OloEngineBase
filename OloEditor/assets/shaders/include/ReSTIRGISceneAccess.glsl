@@ -38,6 +38,7 @@
 #define OLO_RT_HIT_TLAS_ADDRESS u_TlasAddressAndFrame.xy
 #define OLO_RT_HIT_INSTANCE_MASK u_TlasAddressAndFrame.z
 #define OLO_RT_HIT_SLOT_COUNTS u_SlotCounts
+#define OLO_RT_HIT_LIGHT_LIST u_LightList
 #define OLO_RT_HIT_MATERIAL_TABLE u_MaterialTable.xy
 #define OLO_RT_HIT_MATERIAL_COUNT u_MaterialTable.z
 #define OLO_RT_HIT_SAMPLER_HEAP u_MaterialTable.w
