@@ -297,12 +297,23 @@ pose preparation is let go on install (it has no herd mates). Drift rebakes stay
 
 **Bounds.** Two preparations in flight, one installed a frame, keyed by what the bake reads (the
 body excluded), so herd mates changing to one tier wait on one. After its first install it is kept while a coat asks for it: a mate on another body installs the same bin and pack with its own body marked in, and a mate on the same body takes the shared bake that install published. The donor must be the coat's own asset, so a reload under the same handle lends nothing. A preparation no coat asked for
-this frame or the last is cancelled. A failed one is said once and baked inline from then on.
+this frame or the last is cancelled. A failed one is said once and baked inline from then on. A
+staging refusal bakes inline only when the request is larger than the whole staging budget
+(`CoatPreparationNeverFits`); a budget that is only full for now leaves the coat on its borrowed
+volume, asking again. A volume adopted from an evicted lender counts as the entry's own resident
+volume at the cap. Only a volume the coat may sample (ready, not stale) is recorded as a donor. A
+pose preparation records its binding object and is dropped when the binding under that handle is
+replaced; a rest preparation records none, since herd mates on other bodies share it.
 
 **Pinned by** `GroomPreparationDecisionTest` (the decision, on the CPU, and the worker's bake
 byte-equal to the inline recipe with and without a kept walk) and
 `GroomRestPreparationEvidenceTest.ACoatChangingTierDrawsItsPreviousVolumeUntilTheWorkerHasBakedItsOwn`
-(GL and Vulkan, three paths).
+(GL and Vulkan, three paths, rest and pose). Its coat wears a fibre material: coat shadowing
+attenuates lighting, and on the neutral ramp the shadow left the frame bit-identical, so no pixel
+could show which volume shaded it. Lit, each waiting frame is held, from two angles, against the
+same tier unshadowed: it must be at least half the shadow's footprint away from it. How near it
+comes to the settled frame depends on the tier gap: a pose cell crossing 3000 -> 429 strands borrows
+a volume seven times as dense and lands about as far from both.
 
 ## Not done, and why
 

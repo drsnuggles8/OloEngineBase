@@ -42,7 +42,6 @@
 // PNGs exist so a reviewer can look at what they describe.
 // =============================================================================
 
-#include "../../TestAsyncLoadHooks.h"
 #include "../../TestOptions.h"
 
 #include "RendererAttachedTest.h"
@@ -74,13 +73,11 @@
 
 #include <algorithm>
 #include <array>
-#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -938,145 +935,5 @@ namespace OloEngine::Tests
                     scaledEffect, nativeEffect);
         EXPECT_GT(scaledDiffering, 1000u) << "the coat-shadow term stopped reaching the coat at a smaller target";
         EXPECT_LT(scaledEffect, 0.0) << "the coat-shadow term stopped darkening at a smaller target";
-    }
-
-    // ── 6. A coat changing tier is shaded by its previous volume meanwhile ──
-
-    // #1895: a coat that changes tier has its new volume baked on a worker and
-    // draws its previous tier's until it lands. The counters say the borrowed
-    // volume was bound (GroomBindingVisualEvidenceTest holds that on a bound
-    // coat); only pixels say the shader sampled it, and this coat answers its
-    // self-shadow (case 1). So each waiting frame is held against the settled
-    // new tier and the same tier unshadowed, from two angles: a borrowed volume
-    // that never reached the shader leaves the waiting frame the unshadowed
-    // coat. Negative control: with the coat decision forced inline, the
-    // crossing frame counts a rebuild and starts no preparation.
-    TEST_F(GroomCoatShadowVisualEvidenceTest, ACoatChangingTierIsShadedByItsPreviousVolumeWhileTheWorkerBakesItsOwn)
-    {
-        Tests::EnsureTaskSchedulerStarted();
-        GroomRenderPass* pass = Renderer3D::GetGroomRenderPass();
-        ASSERT_NE(pass, nullptr);
-        // Put back however the test exits: the pass outlives it.
-        struct HeldWorker
-        {
-            GroomRenderPass& Pass;
-            std::optional<Tasks::FTaskEvent> Gate;
-            explicit HeldWorker(GroomRenderPass& pass)
-                : Pass(pass)
-            {
-                Pass.SetRestPreparationOnWorker(true);
-            }
-            HeldWorker(const HeldWorker&) = delete;
-            HeldWorker& operator=(const HeldWorker&) = delete;
-            void Release()
-            {
-                Pass.SetStreamingStartGate(std::nullopt);
-                if (Gate)
-                {
-                    Gate->Trigger();
-                    Gate.reset();
-                }
-            }
-            ~HeldWorker()
-            {
-                Release();
-                Pass.SetRestPreparationOnWorker(false);
-            }
-        } held(*pass);
-
-        struct Angle
-        {
-            const char* Name;
-            glm::vec3 Eye;
-            f32 Yaw;
-            f32 Pitch;
-        };
-        const std::array<Angle, 2> angles{ { { "Front", glm::vec3(0.0f, 0.9f, 4.6f), 0.0f, 0.10f },
-                                             { "Side", glm::vec3(std::sin(1.2f) * 4.6f, 1.4f, std::cos(1.2f) * 4.6f),
-                                               1.2f, 0.25f } } };
-        struct PathCase
-        {
-            const char* Name;
-            RenderingPath Path;
-            u32 Budget; // a tier no earlier cell drew, so it has no volume yet
-        };
-        const std::array<PathCase, 3> paths = { { { "Forward", RenderingPath::Forward, 4500u },
-                                                  { "ForwardPlus", RenderingPath::ForwardPlus, 3000u },
-                                                  { "Deferred", RenderingPath::Deferred, 2000u } } };
-        EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
-        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
-        camera.SetPose(angles[0].Eye, angles[0].Yaw, angles[0].Pitch);
-
-        for (const PathCase& pathCase : paths)
-        {
-            SCOPED_TRACE(pathCase.Name);
-            Renderer3D::GetRendererSettings().Path = pathCase.Path;
-            Renderer3D::ApplyRendererSettings();
-            Coat().m_Enabled = true;
-            std::vector<u8> settle;
-            Capture({}, angles[0].Eye, angles[0].Yaw, angles[0].Pitch, settle);
-            ASSERT_FALSE(::testing::Test::HasFatalFailure());
-            ASSERT_EQ(CoatStats().ShadowedGrooms, 1u) << "the coat has no volume to begin with";
-
-            held.Gate.emplace("GroomCoatTierShaded");
-            pass->SetStreamingStartGate(*held.Gate);
-            Groom().m_MaxRenderStrands = pathCase.Budget;
-            RunEditorFrames(camera, 1);
-            const GroomRenderStats crossing = pass->GetStats();
-            EXPECT_EQ(crossing.CoatShadow.Rebuilds, 0u) << "the new tier's coat volume was baked on the main thread";
-            ASSERT_EQ(crossing.RestPreparation.CoatVolumesStarted, 1u) << "the new tier's bake was not sent to a worker";
-
-            std::array<std::vector<u8>, 2> waiting;
-            for (sizet a = 0; a < angles.size(); ++a)
-            {
-                Capture(std::string("GroomCoatTierWaiting_GL_") + pathCase.Name + "_" + angles[a].Name, angles[a].Eye,
-                        angles[a].Yaw, angles[a].Pitch, waiting[a]);
-                ASSERT_FALSE(::testing::Test::HasFatalFailure());
-                const GroomRenderStats stats = pass->GetStats();
-                EXPECT_EQ(stats.CoatShadow.Rebuilds, 0u) << "a coat volume was baked while the worker was held";
-                EXPECT_EQ(stats.RestPreparation.CoatsOnPreviousVolume, 1u) << "the coat did not draw the borrowed volume";
-                EXPECT_EQ(stats.RestPreparation.CoatVolumesInFlight, 1u);
-                EXPECT_EQ(stats.CoatShadow.ShadowedGrooms, 1u) << "the coat fell back while its volume was baked";
-            }
-
-            held.Release();
-            const auto deadline = std::chrono::steady_clock::now() + Tests::kLoadHookFailAfter;
-            do
-            {
-                RunEditorFrames(camera, 1);
-            } while (pass->GetStats().RestPreparation.CoatVolumesPublished == 0u &&
-                     std::chrono::steady_clock::now() < deadline);
-            ASSERT_EQ(pass->GetStats().RestPreparation.CoatVolumesPublished, 1u) << "the worker's volume was never installed";
-
-            std::array<std::vector<u8>, 2> settled;
-            for (sizet a = 0; a < angles.size(); ++a)
-            {
-                Capture(std::string("GroomCoatTierSettled_GL_") + pathCase.Name + "_" + angles[a].Name, angles[a].Eye,
-                        angles[a].Yaw, angles[a].Pitch, settled[a]);
-                ASSERT_FALSE(::testing::Test::HasFatalFailure());
-                EXPECT_EQ(CoatStats().ShadowedGrooms, 1u);
-            }
-            Coat().m_Enabled = false;
-            for (sizet a = 0; a < angles.size(); ++a)
-            {
-                std::vector<u8> unshadowed;
-                Capture(std::string("GroomCoatTierUnshadowed_GL_") + pathCase.Name + "_" + angles[a].Name,
-                        angles[a].Eye, angles[a].Yaw, angles[a].Pitch, unshadowed);
-                ASSERT_FALSE(::testing::Test::HasFatalFailure());
-                const u32 fromUnshadowed = CountDifferingPixels(waiting[a], unshadowed);
-                const u32 fromSettled = CountDifferingPixels(waiting[a], settled[a]);
-                const u32 shadowEffect = CountDifferingPixels(settled[a], unshadowed);
-                const f64 waitingLuma = CoatLuminance(waiting[a], unshadowed);
-                std::printf("[groom-coat] %s %s: the waiting frame differs from the unshadowed tier in %u px, from the "
-                            "settled tier in %u px (the shadow itself: %u px); luma against unshadowed %.0f\n",
-                            pathCase.Name, angles[a].Name, fromUnshadowed, fromSettled, shadowEffect, waitingLuma);
-                EXPECT_GT(fromUnshadowed, 2000u) << angles[a].Name
-                                                 << ": the waiting frame is the unshadowed coat -- the borrowed volume "
-                                                    "did not reach the shader";
-                EXPECT_LT(fromSettled, fromUnshadowed)
-                    << angles[a].Name << ": the waiting frame is nearer the unshadowed coat than the shaded one";
-                EXPECT_LT(waitingLuma, 0.0) << angles[a].Name << ": the borrowed volume did not darken the coat";
-            }
-        }
     }
 } // namespace OloEngine::Tests

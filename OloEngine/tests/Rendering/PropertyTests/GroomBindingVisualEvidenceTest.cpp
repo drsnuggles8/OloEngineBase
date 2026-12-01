@@ -76,6 +76,7 @@
 #include "OloEngine/Groom/GroomCoatShadow.h"
 #include "OloEngine/Groom/GroomCooker.h"
 #include "OloEngine/Groom/GroomDeformation.h"
+#include "OloEngine/Groom/GroomFibreScattering.h"
 #include "OloEngine/Groom/GroomSurfaceFrame.h"
 #include "OloEngine/Groom/GroomVisibility.h"
 #include "OloEngine/Project/Project.h"
@@ -2221,7 +2222,24 @@ namespace OloEngine::Tests
         auto& groom = m_GroomEntity.GetComponent<GroomComponent>();
         const u32 fullBudget = groom.m_MaxRenderStrands;
         const HeldWorker restore{ *pass, &groom, fullBudget };
+        // A fibre material, so the coat answers its self-shadow: coat shadowing
+        // attenuates LIGHTING, and the neutral ramp has none to attenuate
+        // (GroomCoatShadowVisualEvidenceTest's fixture). Without it the pixels
+        // could not tell a borrowed volume the shader sampled from one it never
+        // read -- off and on were bit-identical.
+        {
+            auto& fibre = m_GroomEntity.AddOrReplaceComponent<GroomFibreComponent>();
+            fibre.m_Enabled = true;
+            fibre.m_PigmentMode = static_cast<u8>(GroomFibrePigmentMode::Melanin);
+            fibre.m_Eumelanin = 0.1f;
+            fibre.m_Pheomelanin = 0.05f;
+            fibre.m_Intensity = 12.0f;
+        }
         const glm::vec3 eye{ 0.0f, 0.9f, 4.6f };
+        // A second angle, from the side and above, for every waiting frame.
+        const glm::vec3 side{ std::sin(1.2f) * 4.6f, 1.4f, std::cos(1.2f) * 4.6f };
+        constexpr f32 kSideYaw = -1.2f; // an eye at +x looks back with a negative yaw, as GroomBinding_GL_Forward_Side's
+        constexpr f32 kSidePitch = 0.25f;
         EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
         camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
         camera.SetPose(eye, 0.0f, 0.10f);
@@ -2305,6 +2323,13 @@ namespace OloEngine::Tests
                 EXPECT_GE(held.CoatShadow.DrawnFromDeferredVolume, 1u);
                 EXPECT_EQ(held.CoatShadow.ShadowedGrooms, 1u) << "the coat fell back while its volume was baked";
                 EXPECT_NE(held.StrandsDrawn, settled.StrandsDrawn) << "the coat is not on its new tier yet";
+                std::vector<u8> pendingSide;
+                Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationPendingSide") + cell, side, kSideYaw,
+                        kSidePitch, pendingSide, true);
+                ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                EXPECT_EQ(PassStats().CoatShadow.Rebuilds, 0u) << "a coat volume was baked while the worker was held";
+                EXPECT_EQ(PassStats().RestPreparation.CoatsOnPreviousVolume, 1u);
+                EXPECT_EQ(PassStats().CoatShadow.ShadowedGrooms, 1u);
 
                 coatGate.Trigger();
                 pass->SetStreamingStartGate(std::nullopt);
@@ -2330,15 +2355,10 @@ namespace OloEngine::Tests
                 EXPECT_EQ(settledAfter.CoatShadow.Rebuilds, 0u) << "the installed volume is rebaked every frame";
                 EXPECT_EQ(settledAfter.GroomsGpuDeformed, 1u);
 
-                // WHAT THE PIXELS CAN AND CANNOT SAY HERE. This fixture's strands do
-                // not answer the coat self-shadow: with it off the settled frame does
-                // not change (measured on GL: the long coat bit-identical on Forward
-                // and Deferred, the short one 0 px past the threshold on Deferred).
-                // So the waiting frame matching the settled one shows the coat
-                // drawn whole on its new tier, not which volume shaded it; that the
-                // borrowed volume was bound and sampled is ShadowedGrooms and
-                // DrawnFromDeferredVolume above. The bake itself is the inline bake's
-                // byte for byte (GroomPreparationDecisionTest).
+                // The waiting frame is the coat on its new tier, shaded by a
+                // volume a little denser or sparser than its own: near the
+                // settled frame, not equal to it. The bake itself is the inline
+                // bake's byte for byte (GroomPreparationDecisionTest).
                 const u32 pendingDiffers = DifferingPixels(pending, after);
                 const u32 tierDiffers = DifferingPixels(before, after);
                 std::printf("[groom-coat-preparation] %s %s: %u -> %u strands; the waiting frame differs from the settled new "
@@ -2349,10 +2369,53 @@ namespace OloEngine::Tests
                             pendingDiffers, tierDiffers, waited,
                             static_cast<f64>(installed.RestPreparation.LastCoatPrepareMicroseconds) / 1000.0,
                             static_cast<f64>(installed.RestPreparation.LastCoatInstallMicroseconds) / 1000.0);
-                EXPECT_LE(pendingDiffers, floor) << "the waiting frame is not the coat on its new tier, within the "
-                                                    "repeat floor ("
-                                                 << floor << " px)";
                 EXPECT_GT(tierDiffers, floor) << "the tier change is not visible past the repeat floor: this proves nothing";
+
+                // THE SHADER SAMPLED THE BORROWED VOLUME: each waiting frame, from
+                // both angles, is shaded -- at least half the shadow's own
+                // footprint away from the same tier unshadowed. A volume bound
+                // but never read leaves the waiting frame the unshadowed coat.
+                // How near it comes to the settled frame is the tier gap's, not
+                // the sampling's: a pose cell crossing 3000 -> 429 strands
+                // borrows a volume seven times as dense, about as far from the
+                // coat's own bake as from no shadow (measured on GL, Forward).
+                std::vector<u8> afterSide;
+                Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationAfterSide") + cell, side, kSideYaw,
+                        kSidePitch, afterSide);
+                ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                auto& coat = m_GroomEntity.GetComponent<GroomCoatShadowComponent>();
+                coat.m_Enabled = false;
+                std::vector<u8> unshadowed;
+                Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationUnshadowed") + cell, eye, 0.0f, 0.10f,
+                        unshadowed);
+                ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                std::vector<u8> unshadowedSide;
+                Capture(TestRenderBackend::EvidenceName("GroomCoatPreparationUnshadowedSide") + cell, side, kSideYaw,
+                        kSidePitch, unshadowedSide);
+                ASSERT_FALSE(::testing::Test::HasFatalFailure());
+                coat.m_Enabled = true;
+                struct View
+                {
+                    const char* Name;
+                    const std::vector<u8>* Waiting;
+                    const std::vector<u8>* Settled;
+                    const std::vector<u8>* Unshadowed;
+                };
+                for (const View& view : { View{ "front", &pending, &after, &unshadowed },
+                                          View{ "side", &pendingSide, &afterSide, &unshadowedSide } })
+                {
+                    const u32 shadow = DifferingPixels(*view.Settled, *view.Unshadowed);
+                    const u32 fromUnshadowed = DifferingPixels(*view.Waiting, *view.Unshadowed);
+                    const u32 fromSettled = DifferingPixels(*view.Waiting, *view.Settled);
+                    std::printf("[groom-coat-preparation] %s %s %s: the coat shadow moves %u px; the waiting frame "
+                                "differs from the unshadowed tier in %u px, from the shaded one in %u px\n",
+                                atRest ? "rest" : "pose", path.Name, view.Name, shadow, fromUnshadowed, fromSettled);
+                    EXPECT_GT(shadow, std::max(4u * floor, 200u))
+                        << view.Name << ": this coat does not answer its self-shadow here: the pixels prove nothing";
+                    EXPECT_GT(fromUnshadowed, std::max(4u * floor, shadow / 2u))
+                        << view.Name << ": the waiting frame is (nearly) the unshadowed coat -- the borrowed volume "
+                                        "did not reach the shader";
+                }
             }
         }
     }
