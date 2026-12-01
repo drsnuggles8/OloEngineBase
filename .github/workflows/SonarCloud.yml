@@ -81,7 +81,7 @@ jobs:
           arch: x64
 
       - name: Install Build Wrapper
-        uses: SonarSource/sonarqube-scan-action/install-build-wrapper@4d1dc0c91ee400dcf8a6dddf2f705ac36542e304 # v8.4.0
+        uses: SonarSource/sonarqube-scan-action/install-build-wrapper@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
 
       # Third-party deps come from the vcpkg manifest (issue #773). Ports are
       # restored from the Actions-backed binary cache — unlike sccache (disabled
@@ -139,7 +139,7 @@ jobs:
           path: ${{ steps.vcpkg.outputs.cache-path }}
 
       - name: SonarQube Scan
-        uses: SonarSource/sonarqube-scan-action@4d1dc0c91ee400dcf8a6dddf2f705ac36542e304 # v8.4.0
+        uses: SonarSource/sonarqube-scan-action@70bad232163b09d998ea0707ee80c0ec80798c16 # v8.5.1
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
           # Raise the scanner JVM heap. The C-family analysis of this 312k-LOC engine
