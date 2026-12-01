@@ -374,6 +374,18 @@ namespace OloEngine
             // no scene is active (e.g. during a load transition).
             AssetManager::SyncWithAssetThread();
 
+            // A Renderer3D::Init that ran at a 0x0 framebuffer leaves the frame
+            // graph unbuilt until a non-zero resize. With no running scene yet
+            // nothing below would make that call, and the pending scene's
+            // content cannot be noted without the graph, so it is made here as
+            // soon as the framebuffer has a size.
+            if (m_Is3DMode && Renderer3D::HasInitialized() && !Renderer3D::IsInitialized())
+            {
+                const auto& window = Application::Get().GetWindow();
+                if (const u32 w = window.GetFramebufferWidth(), h = window.GetFramebufferHeight(); w > 0 && h > 0)
+                    Renderer3D::OnWindowResize(w, h);
+            }
+
             // A scene being opened under the pipeline gate (#1886) becomes the
             // running one on the frame its pipelines are ready. Until then the
             // loading screen stays up, or the scene it replaces keeps running.
@@ -395,7 +407,7 @@ namespace OloEngine
                 m_ViewportHeight = height;
                 m_ActiveScene->OnViewportResize(width, height);
 
-                if (m_Is3DMode && Renderer3D::IsInitialized())
+                if (m_Is3DMode && Renderer3D::HasInitialized())
                 {
                     Renderer3D::OnWindowResize(width, height);
                 }
@@ -520,7 +532,7 @@ namespace OloEngine
             // Resize Renderer3D framebuffers — Application::OnWindowResize only
             // dispatches to the *preferred* renderer (Renderer2D), so we must
             // handle Renderer3D resize here explicitly.
-            if (m_Is3DMode && Renderer3D::IsInitialized())
+            if (m_Is3DMode && Renderer3D::HasInitialized())
             {
                 Renderer3D::OnWindowResize(width, height);
             }

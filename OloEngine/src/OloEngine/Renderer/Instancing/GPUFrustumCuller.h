@@ -121,6 +121,11 @@ namespace OloEngine
         // sequence (which initialises shaders after Renderer3D::Init) doesn't
         // depend on this object's construction order.
         void EnsureInitialised();
+        // True when the frustum-cull kernel loaded. A build that ships
+        // without the compute shaders (or one whose compile failed) is not,
+        // and its instanced draws take the CPU cull instead of binding a
+        // kernel that cannot run.
+        [[nodiscard]] bool IsUsable();
 
         // Reset the pool cursor so the next `Cull()` gets slot 0. Buffers
         // remain allocated (lifetime = engine, not = frame). Also clears the

@@ -1125,7 +1125,7 @@ namespace OloEngine
         const bool cullEnabled = s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled);
         if (cullEnabled && s_Data.GPUFrustumCuller &&
             transforms.size() >= static_cast<sizet>(s_Data.GPUCullThreshold) &&
-            mesh)
+            mesh && s_Data.GPUFrustumCuller->IsUsable())
         {
             // SubmitGPUCulledInstanced owns its shader routing and
             // ForwardOverlayPass submission end-to-end (overlay or not);
