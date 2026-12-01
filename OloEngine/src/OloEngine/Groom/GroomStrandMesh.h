@@ -108,7 +108,7 @@ namespace OloEngine
         /// took the one lane that carried nothing rather than widening it. Both
         /// corners at a point carry the same code; the vertex stage splits it
         /// (oloGroomAmbientDepthUnpack) and the rasterizer interpolates the
-        /// decoded pair, never the code.
+        /// decoded three (tau, resolve length, far tau), never the code.
         glm::vec2 Coords{ 0.0f };
 
         /// GroomSegmentIdentity(curve, segment), bit-cast to a float so it

@@ -251,7 +251,9 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
     kept a share of the mismatch the near side lost: with only the near side cooked, the short coat's
     cards read 1.106-1.110 of its strands at the hand-over under dual scattering on the three paths
     (1.147 with the march on both sides; 1.056 under single scattering), its far stop 1.08, and the
-    long coat 1.005 / 1.055.
+    long coat 1.005 / 1.055. With the far half cooked too: 1.063-1.064 at the hand-over, 1.076-1.080
+    at the far stop, the long coat 1.002-1.003; the strands 0.936-0.988 of their converged sky under
+    dual scattering, against 0.76 for the short coat with the march.
 
     **Measured** (`GroomAnimalsAcceptanceEvidenceTest.TheCookedDepthHoldsTheSkyAtTheShippedShadowLod`:
     sun off, uniform sky, the shipped coat-shadow settings, GL Forward; directions Side, FrontQuarter,
@@ -260,20 +262,21 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
 
     | | march | cooked depth |
     |---|---|---|
-    | short coat cards, hand-over (19 m) | 1.26 / 0.87 / 1.49 / 1.09 | 1.05 / 1.02 / 0.98 / 1.01 |
-    | short coat cards, far (32 m) | 1.25 / 0.85 / 0.91 / 1.09 | 1.09 / 1.01 / 1.00 / 1.00 |
-    | short coat, thinned Mid tier (14 m) | 0.80 / 0.88 / 0.70 / 0.86 | 1.01 / 1.00 / 0.98 / 0.98 |
+    | short coat cards, hand-over (19 m) | 1.26 / 0.87 / 1.49 / 1.09 | 1.06 / 1.02 / 0.99 / 1.02 |
+    | short coat cards, far (32 m) | 1.25 / 0.85 / 0.91 / 1.09 | 1.09 / 1.01 / 1.00 / 1.01 |
+    | short coat, thinned Mid tier (14 m) | 0.80 / 0.88 / 0.70 / 0.86 | 1.01 / 1.00 / 0.98 / 0.99 |
     | long coat cards, hand-over | 1.12 / 1.04 / 1.15 / 1.11 | 1.00 / 0.99 / 0.98 / 0.98 |
-    | long coat cards, far | 1.02 / 1.03 / 1.04 / 1.00 | 0.99 / 0.99 / 0.99 / 0.98 |
+    | long coat cards, far | 1.02 / 1.03 / 1.04 / 1.00 | 0.99 / 0.99 / 0.99 / 0.99 |
     | long coat, thinned Mid tier | 0.93 / 0.99 / 0.87 / 0.91 | 0.98 / 0.98 / 1.00 / 0.99 |
 
-    Deferred and Forward+ read the short coat's eight card cells at 0.99-1.08 and 0.99-1.07.
+    Deferred and Forward+ read the short coat's eight card cells at 1.00-1.09 and 1.00-1.08.
 
     Two tiers that agree can both be wrong (a constant would make them agree), so the same test holds
     the strands at the shipped LOD against the strands on a converged volume, per view. Shipped over
-    converged, the sixteen card-stop cells: short coat 0.56-0.82 with the march, 0.92-0.99 cooked; long
-    coat 0.85-1.01 and 0.94-1.07. At the 5 m stop the strands keep 0.668 (long) and 0.575 (short) of
-    the sky, against 0.674 and 0.594 converged; the march read 0.730 and 0.628 there. The close-up
+    converged, the sixteen card-stop cells: short coat 0.56-0.82 with the march, 0.93-0.99 cooked; long
+    coat 0.85-1.01 and 0.94-1.07. At the 5 m stop the strands keep 0.669 (long) and 0.576 (short) of
+    the sky, against 0.674 and 0.595 converged; the march read 0.730 and 0.628 there. The owner
+    accepted that move on 2026-11-30. The close-up
     moves, toward its converged value: a 13 cm step does not resolve these coats at 5 m either.
 
     The direction weight was chosen on that comparison (shipped over converged strands, long / short

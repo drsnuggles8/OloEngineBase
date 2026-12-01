@@ -1825,11 +1825,12 @@ OloGroomShading oloGroomShadeFibre()
 			// its first midpoint lands past the coat it starts in, differently
 			// for a strand bake and a card bake. The cook measured the coat
 			// behind the point over the same views, so the same gate hands it
-			// over. ONE DEPTH FOR BOTH BAKE MODES: this march never counts the
-			// body (`false` below), so in a volume that holds one it still runs
-			// on through the animal to the coat on its other side, and the
-			// cooked depth is that -- the coat alone through the whole volume.
-			// The body is the body texel's to answer for, here as before.
+			// over. ONE DEPTH STANDS FOR BOTH BAKE MODES: this march never
+			// counts the body (`false` below), so in a volume that holds one it
+			// still runs on through the animal to the coat on its other side,
+			// and the cooked depth is that -- the coat alone through the whole
+			// volume. Today only a volume with no body takes it: where one holds
+			// the body the gate above stays shut (#1922).
 			vec3 behindDir = -envDir;
 			float behindBodyTau = 0.0;
 			float behindTau = 0.0;
