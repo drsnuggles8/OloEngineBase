@@ -117,7 +117,12 @@ bool PTNEE(inout PTPath p, bool resample)
         OloPunctualLightView view = OloViewPunctualLight(light, v.PositionRoughness.xyz, u_Params.z);
         if (!view.Valid)
             return false;
-        if (!resample && p.Endpoint.Identity.x != slot)
+        // A replay must land on the KIND it stored as well as the number: a
+        // light's identity is its slot and an emissive sample's is a triangle
+        // index, and a changed group count can turn one into the other with
+        // the same number. The stored kind is read before it is overwritten:
+        // 3 punctual, 4 directional.
+        if (!resample && (p.Endpoint.Identity.x != slot || p.Endpoint.PositionKind.w < 2.5))
             return false;
         p.Endpoint.PositionKind = vec4(view.ShadowTarget, view.Directional ? 4.0 : 3.0);
         p.Endpoint.RadianceDensity = vec4(view.Radiance, mass);
@@ -130,7 +135,8 @@ bool PTNEE(inout PTPath p, bool resample)
                                                         u_EstimatorParams.x, fract(selector), p.Endpoint.Randoms.yz);
         if (!s.Valid)
             return false;
-        if (!resample && p.Endpoint.Identity.x != s.TriangleIndex)
+        // The same kind check, for an emissive endpoint (kind 2).
+        if (!resample && (p.Endpoint.Identity.x != s.TriangleIndex || abs(p.Endpoint.PositionKind.w - 2.0) > 0.1))
             return false;
         p.Endpoint.PositionKind = vec4(s.Position, 2.0);
         p.Endpoint.NormalTwoSided = vec4(s.Normal, s.TwoSided ? 1.0 : 0.0);
