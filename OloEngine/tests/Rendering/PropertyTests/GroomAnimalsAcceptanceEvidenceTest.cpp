@@ -3798,48 +3798,48 @@ namespace OloEngine::Tests
             auto& coatShadow = s->Coat.GetComponent<GroomCoatShadowComponent>();
             for (const bool dual : { false, true })
             {
-            coatShadow.m_MultipleScattering = dual;
-            for (const SkyStop& stop : kSkyStops)
-            {
-                // The ladder's own tier at each stop, and every strand at the
-                // stops where the ladder draws something else.
-                for (const bool ladder : { true, false })
+                coatShadow.m_MultipleScattering = dual;
+                for (const SkyStop& stop : kSkyStops)
                 {
-                    if (!ladder && std::string_view(stop.Name) == "Near")
+                    // The ladder's own tier at each stop, and every strand at the
+                    // stops where the ladder draws something else.
+                    for (const bool ladder : { true, false })
                     {
-                        continue;
-                    }
-                    const View view = SkyView(*s, stop, kSkyDirections[0]);
-                    const glm::vec3 d = glm::normalize(view.Target - view.Eye);
-                    EditorCamera camera(view.Fov, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 400.0f);
-                    camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
-                    camera.SetPose(view.Eye, std::atan2(d.x, -d.z), std::asin(std::clamp(-d.y, -1.0f, 1.0f)));
-                    lod.m_Enabled = ladder;
-                    RunEditorFrames(camera, settleFrames);
-                    f64 gpuSum = 0.0;
-                    u32 gpuValid = 0;
-                    for (u32 f = 0; f < kFrames; ++f)
-                    {
-                        RunEditorFrames(camera, 1);
-                        for (const auto& timing : GPUPassTimerPool::GetInstance().GetLastFrameTimings().Passes)
+                        if (!ladder && std::string_view(stop.Name) == "Near")
                         {
-                            if (timing.Name == "GroomPass" && timing.IsValid())
+                            continue;
+                        }
+                        const View view = SkyView(*s, stop, kSkyDirections[0]);
+                        const glm::vec3 d = glm::normalize(view.Target - view.Eye);
+                        EditorCamera camera(view.Fov, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 400.0f);
+                        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+                        camera.SetPose(view.Eye, std::atan2(d.x, -d.z), std::asin(std::clamp(-d.y, -1.0f, 1.0f)));
+                        lod.m_Enabled = ladder;
+                        RunEditorFrames(camera, settleFrames);
+                        f64 gpuSum = 0.0;
+                        u32 gpuValid = 0;
+                        for (u32 f = 0; f < kFrames; ++f)
+                        {
+                            RunEditorFrames(camera, 1);
+                            for (const auto& timing : GPUPassTimerPool::GetInstance().GetLastFrameTimings().Passes)
                             {
-                                gpuSum += timing.Sample.GpuMs;
-                                ++gpuValid;
+                                if (timing.Name == "GroomPass" && timing.IsValid())
+                                {
+                                    gpuSum += timing.Sample.GpuMs;
+                                    ++gpuValid;
+                                }
                             }
                         }
+                        lod.m_Enabled = true;
+                        const GroomStrandRequest* req = RequestFor(*s);
+                        ASSERT_NE(req, nullptr);
+                        EXPECT_GT(gpuValid, 0u) << "the GroomPass must be timed on this box";
+                        std::printf("[groom-animals] groom pass cost %s %s %s %s: %.3f ms over %u samples\n",
+                                    s->Tag.c_str(), dual ? "dual" : "single", stop.Name, ladder ? "ladder" : "strands",
+                                    gpuValid > 0u ? gpuSum / static_cast<f64>(gpuValid) : -1.0, gpuValid);
+                        std::fflush(stdout);
                     }
-                    lod.m_Enabled = true;
-                    const GroomStrandRequest* req = RequestFor(*s);
-                    ASSERT_NE(req, nullptr);
-                    EXPECT_GT(gpuValid, 0u) << "the GroomPass must be timed on this box";
-                    std::printf("[groom-animals] groom pass cost %s %s %s %s: %.3f ms over %u samples\n",
-                                s->Tag.c_str(), dual ? "dual" : "single", stop.Name, ladder ? "ladder" : "strands",
-                                gpuValid > 0u ? gpuSum / static_cast<f64>(gpuValid) : -1.0, gpuValid);
-                    std::fflush(stdout);
                 }
-            }
             }
             coatShadow.m_MultipleScattering = false;
         }

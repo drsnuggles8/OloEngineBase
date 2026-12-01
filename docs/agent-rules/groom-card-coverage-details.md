@@ -294,14 +294,15 @@ rules are in [groom-representation-lod.md](groom-representation-lod.md).
 
     Cost: three bytes a point, 1.6 MB and 2.8 MB on the acceptance horses (546 k and 949 k points)
     and 27 MB on the largest committed coat (9.1 M points); the cook takes 0.5-1.6 s on the horses and
-    bins the dogs' 7.7-9.1 M points from every second strand. On the GPU, with both halves cooked, the
-    `GroomPass` read +3.4% with the term (108.79 ms against 105.21 ms;
-    `ReportsTheGroomPassCostAtTheShippedShadowLod`: GL Forward, 1280x720, both horses at four stops,
-    ladder and all-strands arms, the sum of per-cell medians over six runs against six with master's
-    strand shader on the same binary, alternating, 2026-12-01). Odd against even runs of one arm
-    differ by 1.4-2.2%, so the term costs about 1-2% beyond that spread: 0.1-0.3 ms on a pass of
-    4-15 ms. Single cells swing 8-11% either way. The cells whose gate is fully open skip the
-    marches and are not measurably cheaper for it.
+    bins the dogs' 7.7-9.1 M points from every second strand. On the GPU the `GroomPass` read -0.5% with
+    the term under single scattering (97.21 ms against 97.68 ms) and +1.7% under dual scattering,
+    the only mode whose far half marches (89.85 ms against 88.31 ms)
+    (`ReportsTheGroomPassCostAtTheShippedShadowLod`: GL Forward, 1280x720, both horses at four stops,
+    ladder and all-strands arms, each mode's sum of per-cell medians over six runs against six with
+    master's strand shader on the same binary, arm order alternating, 2026-12-01). Odd against even
+    runs of one arm differ by 0.5-1.3%: the term costs nothing measurable under single scattering
+    and about 1.5% (0.1 ms on a pass of 4-10 ms) under dual. Single cells swing up to 8% either way.
+    The cells whose gate is fully open skip the marches and are not measurably cheaper for it.
 
 ## Measured
 
