@@ -4,8 +4,9 @@ Copyright (c) 2026 drsnuggles8. All rights reserved.
 
 Scope: every file under OloEditor/KestrelProject/ in this repository
 (the KESTREL game: its source code and scripts, scenes, assets, data,
-design documents and other content), except where a file or a
-THIRD_PARTY notice in this directory names a different license.
+design documents and other content), except content whose license is
+recorded otherwise: a notice in the file itself, an adjacent LICENSE or
+NOTICE file, or a THIRD_PARTY entry in this directory.
 
 This content is NOT covered by the BSD 4-Clause License in the
 repository root. That license applies to the OloEngine engine and the
@@ -18,7 +19,7 @@ copyright holder. Viewing it in this public repository does not grant
 any such right.
 
 Third-party content placed under this directory keeps its own license,
-recorded beside it.
+recorded beside it as above.
 
 THIS CONTENT IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
 OR IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY

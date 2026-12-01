@@ -28,6 +28,13 @@ of three classifications, recorded in `HANDOVER.md` under *Design context*:
   documents. *Design context* is the one line `Design context: mechanical doc edit`; follow
   [Editing these documents](#editing-these-documents).
 
+**Licensing applies to every KESTREL task, including engine-only and mechanical ones.** Everything under
+`OloEditor/KestrelProject/` is proprietary ([LICENSE](../LICENSE)); the rest of the repository is BSD
+4-Clause. Moving KESTREL-owned code or content into `OloEngine/` (or anywhere outside this directory)
+puts it under BSD, so do it only for generic engine work per ADR 0027, and name the move in the PR body.
+Third-party content keeps its own license wherever it moves: record that license beside it (a file-level
+notice, an adjacent `LICENSE`/`NOTICE` file, or a `THIRD_PARTY` entry), and never copy it in without one.
+
 Engine-only and mechanical tasks owe no *Design validation* section and need not read further than
 this. **A task that is not a KESTREL task reads none of this** and has no *Design context* section.
 
@@ -56,10 +63,6 @@ The [archive](archive/README.md) is for tracing a decision's history. It never s
 - The [north star](../../../docs/process/north-star.md) controls the vertical slice's scope and its
   June 30, 2027 date. The full-game design is not an instruction to build every mechanic in the slice.
   ADR 0027 controls the engine/game boundary.
-- **Licensing:** everything under `OloEditor/KestrelProject/` is proprietary ([LICENSE](../LICENSE)); the
-  engine is BSD 4-Clause. Moving KESTREL code or content into `OloEngine/` (or anywhere outside this
-  directory) relicenses it, so do it only for generic engine work per ADR 0027 and name the move in the PR
-  body. Never copy third-party content in without recording its license beside it.
 - Agents may propose evidence-based design revisions; they may not change approved design, resolve an
   open question or promote a hypothesis or tunable to a requirement without the owner's approval
   ([V-16](validation/automated-balancing.md#v-16), [V-24](validation/playtesting.md#v-24)). That
