@@ -829,6 +829,20 @@ TEST(GroomAmbientDepth, TheSegmentBudgetHoldsForStrandsOfUnevenLength)
                 budget.MaxSegments, stats.Stride, stats.SegmentsBinned);
     EXPECT_GT(stats.SegmentsBinned, 0u);
     EXPECT_LE(stats.SegmentsBinned, budget.MaxSegments);
+
+    // A curve longer than the whole budget fits at no stride, and is binned
+    // whole or not at all: the cook refuses it rather than overrun the budget.
+    LawnSettings single;
+    single.Side = 1;
+    single.PointsPerStrand = 9;
+    single.Canonical = false;
+    Ref<GroomAsset> one = MakeLawn(single, reason);
+    ASSERT_TRUE(one) << reason;
+    GroomAmbientDepth::BakeSettings tight = TestBake();
+    tight.MaxSegments = 6;
+    reason.clear();
+    EXPECT_FALSE(GroomAmbientDepth::Bake(*one, tight, codes, reason, &stats));
+    EXPECT_NE(reason.find("segment budget"), std::string::npos) << reason;
 }
 
 // A strand the stride drops can lie outside the box the kept ones span. Its

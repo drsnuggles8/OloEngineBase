@@ -702,8 +702,20 @@ namespace OloEngine::GroomAmbientDepth
             {
                 ++stride;
             }
+            // A curve longer than the whole budget fits at no stride: a curve
+            // is binned whole or not at all, so the cook refuses it.
+            if (submittedAt(stride) > settings.MaxSegments)
+            {
+                outReason = std::format("a curve of the groom has more segments than the ambient depth segment "
+                                        "budget {}",
+                                        settings.MaxSegments);
+                return false;
+            }
         }
         stats.Stride = stride;
+        // Each kept curve carries the fibre of the curves its stride dropped:
+        // the stride's worth, but never more curves than the groom has.
+        const f32 carried = static_cast<f32>(std::min(stride, curveCount));
 
         GroomCoatShadow::DensityVolume volume;
         {
@@ -716,8 +728,7 @@ namespace OloEngine::GroomAmbientDepth
                 const GroomCoatGroupDesc desc = groom.GetGroupCoat(groupIds[curve]);
                 // Density is the share of the group's strands a build keeps and
                 // Width a factor on each one's diameter: both are fibre area.
-                const f32 radiusScale = 0.5f * SanitizedScale(desc.Width) * SanitizedScale(desc.Density) *
-                                        static_cast<f32>(stats.Stride);
+                const f32 radiusScale = 0.5f * SanitizedScale(desc.Width) * SanitizedScale(desc.Density) * carried;
                 for (u32 i = 0; i + 1u < count; ++i)
                 {
                     GroomCoatShadow::CoatSegment segment;
@@ -731,7 +742,7 @@ namespace OloEngine::GroomAmbientDepth
 
             GroomCoatShadow::DensityVolumeSettings volumeSettings;
             volumeSettings.Resolution = settings.Resolution;
-            volumeSettings.RadiusExtent = 1.0f / static_cast<f32>(stats.Stride);
+            volumeSettings.RadiusExtent = 1.0f / carried;
             GroomCoatShadow::DensityVolumeBuildStats volumeStats;
             const std::span<const GroomCoatShadow::CoatSegment> binned(segments.GetData(),
                                                                        static_cast<sizet>(segments.Num()));
