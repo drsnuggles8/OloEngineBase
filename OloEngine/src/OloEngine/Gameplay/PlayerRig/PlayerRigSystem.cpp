@@ -135,6 +135,27 @@ namespace OloEngine
             // writes its rotation, via YawRotation below.
             return EntityFacing::YawDegrees(rotation, ForwardConvention::MinusZ);
         }
+
+        // The local yaw (the transform's own) whose DRAWN forward points along
+        // a world direction. The look yaw and the move direction are world
+        // facings; the transform rotation is local to the parent and is applied
+        // before the entity's own scale, so a parent's rotation and a negative
+        // Scale.z both have to be undone (issue #1831). A root with positive
+        // Scale.z gets the plain world yaw back.
+        [[nodiscard]] f32 LocalYawFacing(const Scene& scene, entt::entity entity, const TransformComponent& transform,
+                                         const glm::vec3& worldForward)
+        {
+            // The parent frame (attachment socket included): the live world
+            // matrix with the entity's own local matrix taken off.
+            const glm::mat3 parent(scene.ComputeWorldTransform(entity) * glm::inverse(transform.GetTransform()));
+            glm::vec3 local = worldForward;
+            if (std::abs(glm::determinant(parent)) > kDegenerateLengthSq)
+                local = glm::inverse(parent) * worldForward;
+            // YawRotation(yaw) * (0, 0, -1) = (-sin, 0, -cos); with Scale.z < 0
+            // the drawn forward is +Z, (sin, 0, cos).
+            return transform.Scale.z < 0.0f ? glm::degrees(std::atan2(local.x, local.z))
+                                            : glm::degrees(std::atan2(-local.x, -local.z));
+        }
     } // namespace
 
     // =========================================================================
@@ -356,8 +377,18 @@ namespace OloEngine
             rig.m_LookInput = glm::vec2(0.0f);
 
             const f32 magnitude = MoveMagnitude(rig.m_MoveInput);
-            const f32 bodyYaw = rig.m_MoveRelativeToLook ? rig.m_YawDeg
-                                                         : YawDegreesFromRotation(transform.GetRotation());
+            // Both are WORLD yaws: the look yaw is one, and the body's is that of
+            // its drawn forward, not its local rotation (under a turned parent
+            // the two differ, and the move-facing branch below turns the body
+            // toward a world direction, so a local yaw here kept it turning).
+            f32 bodyYaw = rig.m_YawDeg;
+            if (!rig.m_MoveRelativeToLook)
+            {
+                const glm::vec3 drawnForward = -glm::vec3(scene->ComputeWorldTransform(entity)[2]);
+                bodyYaw = glm::dot(drawnForward, drawnForward) > kDegenerateLengthSq
+                              ? glm::degrees(std::atan2(-drawnForward.x, -drawnForward.z))
+                              : YawDegreesFromRotation(transform.GetRotation());
+            }
             const glm::vec3 wishDir = WishDirection(rig.m_MoveInput, bodyYaw);
 
             const f32 sprint = rig.m_SprintInput ? std::max(1.0f, rig.m_SprintMultiplier) : 1.0f;
@@ -407,8 +438,18 @@ namespace OloEngine
                 // still useful for a spectator/flycam-style player, and pulling
                 // in a physics dependency the entity never opted into would be
                 // worse than doing the obvious thing.
+                // The wish velocity is world-space and the translation is the
+                // parent's, so the step goes through the parent frame (the live
+                // world matrix without the entity's own local matrix).
                 if (Math::IsFinite(transform.Translation) && Math::IsFinite(wishVelocity))
-                    transform.Translation += wishVelocity * dt;
+                {
+                    glm::vec3 step = wishVelocity * dt;
+                    const glm::mat3 parent(scene->ComputeWorldTransform(entity) * glm::inverse(transform.GetTransform()));
+                    if (std::abs(glm::determinant(parent)) > kDegenerateLengthSq)
+                        step = glm::inverse(parent) * step;
+                    if (Math::IsFinite(step))
+                        transform.Translation += step;
+                }
             }
 
             // Jump is edge-triggered: consume it whether or not a controller
@@ -416,26 +457,28 @@ namespace OloEngine
             rig.m_JumpInput = false;
 
             // ── Body facing ──────────────────────────────────────────────────
+            // The look yaw and the move direction are WORLD facings. The
+            // transform gets the local yaw whose drawn forward points that way,
+            // and the controller, which simulates in world space, gets that
+            // transform's world split (issue #1831: a mirrored or parented rig
+            // is not a plain yaw there).
             if (rig.m_YawBodyWithLook)
             {
-                const glm::quat bodyRotation = YawRotation(rig.m_YawDeg);
+                const glm::vec3 lookForward = YawRotation(rig.m_YawDeg) * glm::vec3(0.0f, 0.0f, -1.0f);
+                transform.SetRotation(YawRotation(LocalYawFacing(*scene, entity, transform, lookForward)));
                 if (controller)
-                    controller->SetRotation(bodyRotation);
-                else
-                    transform.SetRotation(bodyRotation);
+                    controller->SetRotation(scene->ComputeWorldTRS(entity).Rotation);
             }
             else if (rig.m_FaceMoveDirection && glm::dot(wishDir, wishDir) > kDegenerateLengthSq)
             {
-                // The yaw whose forward (-Z) points along wishDir — the same
-                // inverse YawDegreesFromRotation uses.
-                const f32 targetYaw = glm::degrees(std::atan2(-wishDir.x, -wishDir.z));
+                // Turned in the transform's own (local) yaw, toward the local
+                // yaw whose drawn forward points along wishDir.
+                const f32 targetYaw = LocalYawFacing(*scene, entity, transform, wishDir);
                 const f32 currentYaw = YawDegreesFromRotation(transform.GetRotation());
                 const f32 newYaw = TurnTowardsYaw(currentYaw, targetYaw, rig.m_TurnRateDeg, dt);
-                const glm::quat bodyRotation = YawRotation(newYaw);
+                transform.SetRotation(YawRotation(newYaw));
                 if (controller)
-                    controller->SetRotation(bodyRotation);
-                else
-                    transform.SetRotation(bodyRotation);
+                    controller->SetRotation(scene->ComputeWorldTRS(entity).Rotation);
             }
         }
 

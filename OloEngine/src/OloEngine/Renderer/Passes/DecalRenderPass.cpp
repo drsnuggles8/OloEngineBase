@@ -444,19 +444,19 @@ namespace OloEngine
         // nowhere". It exists precisely for these lists: it is not an attachment
         // index, and both backends need it (GL_NONE / VK_ATTACHMENT_UNUSED).
         constexpr sizet kGBufferCount = static_cast<sizet>(std::to_underlying(GBuffer::Count));
-        constexpr u32 kNone = RHI::NoAttachment;
         //
-        // RT5 (baked lightmap irradiance, issue #865) is kNone in every decal
-        // MODE — a decal changes surface albedo, normal and RMA, none of which
-        // alter the baked indirect irradiance already stored for the geometry
-        // underneath — but it IS present in `fullDrawBufs`, which is the RESTORE
-        // set handed back to later passes, not a decal configuration. Every entry
-        // must be spelled out: a short initializer list value-initializes the tail
-        // to 0, which is not "writes nowhere", it is "writes attachment 0".
-        const std::array<u32, kGBufferCount> drawAlbedoOnly = { 0, kNone, kNone, kNone, kNone, kNone };
-        const std::array<u32, kGBufferCount> drawNormalOnly = { kNone, 1, kNone, kNone, kNone, kNone };
-        const std::array<u32, kGBufferCount> drawAlbedoAndNormal = { 0, 1, kNone, kNone, kNone, kNone };
-        const std::array<u32, kGBufferCount> drawEmissiveOnly = { kNone, kNone, 2, kNone, kNone, kNone };
+        // RT5 (baked lightmap irradiance, issue #865) is NoAttachment in every
+        // decal MODE — a decal changes surface albedo, normal and RMA, none of
+        // which alter the baked indirect irradiance already stored for the
+        // geometry underneath — but it IS present in `fullDrawBufs`, which is the
+        // RESTORE set handed back to later passes, not a decal configuration.
+        // The per-mode lists live in DecalGBufferDrawAttachments (RenderCommand.h),
+        // which DeferredOpaqueDecalPass also declares its pipelines with.
+        static_assert(kDecalGBufferAttachmentCount == kGBufferCount, "one decal draw-map entry per G-Buffer attachment");
+        const std::array<u32, kGBufferCount> drawAlbedoOnly = DecalGBufferDrawAttachments(DrawDecalCommand::DecalMode::Albedo);
+        const std::array<u32, kGBufferCount> drawNormalOnly = DecalGBufferDrawAttachments(DrawDecalCommand::DecalMode::Normal);
+        const std::array<u32, kGBufferCount> drawAlbedoAndNormal = DecalGBufferDrawAttachments(DrawDecalCommand::DecalMode::RMA);
+        const std::array<u32, kGBufferCount> drawEmissiveOnly = DecalGBufferDrawAttachments(DrawDecalCommand::DecalMode::Emissive);
         const std::array<u32, kGBufferCount> fullDrawBufs = { 0, 1, 2, 3, 4, 5 };
 
         bool anyTransparentQueued = false;

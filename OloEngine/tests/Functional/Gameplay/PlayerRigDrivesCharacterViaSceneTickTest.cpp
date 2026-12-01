@@ -235,3 +235,109 @@ TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, FirstPersonBodyYawsWithTheLook)
     EXPECT_GT(glm::dot(bodyForward, lookForward), 0.99f)
         << "body facing did not follow the look yaw";
 }
+
+TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AParentedPlayerFacesItsLookAndItsMoveInWorldSpace)
+{
+    // The look yaw and the move direction are world facings, and the transform
+    // rotation is local to the parent: under a parent turned 90 degrees, writing
+    // the world yaw as the local rotation turned the body 90 degrees off both.
+    // Oracle: the drawn frame's -Z column.
+    Entity carrier = GetScene().CreateEntity("Carrier");
+    carrier.GetComponent<TransformComponent>().SetRotation(PlayerRigSystem::YawRotation(90.0f));
+    m_Player.SetParent(carrier);
+    const auto drawnForward = [this]()
+    { return glm::normalize(-glm::vec3(GetScene().ComputeWorldTransform(m_Player)[2])); };
+
+    Rig().m_YawBodyWithLook = true;
+    Rig().m_FaceMoveDirection = false;
+    Rig().m_YawDeg = 30.0f;
+    TickFor(0.2f, kFixedDt);
+    const glm::vec3 lookForward = PlayerRigSystem::YawRotation(30.0f) * glm::vec3(0.0f, 0.0f, -1.0f);
+    EXPECT_GT(glm::dot(drawnForward(), lookForward), 0.99f) << "the parented body does not face its look";
+
+    Rig().m_YawBodyWithLook = false;
+    Rig().m_FaceMoveDirection = true;
+    Rig().m_TurnRateDeg = 100000.0f;
+    Rig().m_YawDeg = 0.0f;
+    Rig().m_MoveInput = { 0.0f, 1.0f };
+    TickFor(0.2f, kFixedDt);
+    EXPECT_GT(glm::dot(drawnForward(), glm::vec3(0.0f, 0.0f, -1.0f)), 0.99f)
+        << "the parented body does not face its move direction (world -Z)";
+}
+
+TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AParentedPlayerMovingRelativeToItsBodyKeepsItsHeading)
+{
+    // Body-relative movement walks along the body's drawn forward, and the
+    // move-facing turn aims at that same world direction, so holding forward
+    // changes nothing about the heading. Reading the LOCAL yaw as the movement
+    // yaw under a turned parent made each tick's target 90 degrees off the
+    // last, and the body kept turning.
+    Entity carrier = GetScene().CreateEntity("Carrier");
+    carrier.GetComponent<TransformComponent>().SetRotation(PlayerRigSystem::YawRotation(90.0f));
+    m_Player.SetParent(carrier);
+    const auto drawnForward = [this]()
+    { return glm::normalize(-glm::vec3(GetScene().ComputeWorldTransform(m_Player)[2])); };
+
+    Rig().m_YawBodyWithLook = false;
+    Rig().m_MoveRelativeToLook = false;
+    Rig().m_FaceMoveDirection = true;
+    Rig().m_TurnRateDeg = 720.0f;
+    Rig().m_MoveInput = { 0.0f, 1.0f };
+    TickFor(0.1f, kFixedDt);
+    const glm::vec3 heading = drawnForward();
+    const glm::vec3 start = GetScene().ComputeWorldTRS(m_Player).Position;
+    TickFor(1.0f, kFixedDt);
+    EXPECT_GT(glm::dot(drawnForward(), heading), 0.999f) << "holding forward turned the parented body";
+    glm::vec3 travelled = GetScene().ComputeWorldTRS(m_Player).Position - start;
+    travelled.y = 0.0f;
+    ASSERT_GT(glm::length(travelled), 1.0f) << "the player did not walk";
+    EXPECT_GT(glm::dot(glm::normalize(travelled), glm::normalize(glm::vec3(heading.x, 0.0f, heading.z))), 0.99f)
+        << "body-relative forward did not walk along the drawn forward";
+}
+
+TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AParentedPlayerWithoutAControllerWalksAlongItsWorldWishDirection)
+{
+    // With no character controller the rig integrates the wish velocity into
+    // the transform itself. The velocity is world-space and the translation is
+    // the parent's: under a parent turned 90 degrees, adding one to the other
+    // walked the player 90 degrees off its look.
+    Entity carrier = GetScene().CreateEntity("Flycam carrier");
+    carrier.GetComponent<TransformComponent>().SetRotation(PlayerRigSystem::YawRotation(90.0f));
+    Entity flycam = GetScene().CreateEntity("Flycam");
+    flycam.SetParent(carrier);
+    PlayerRigComponent rig;
+    rig.m_UseDeviceInput = false;
+    rig.m_YawBodyWithLook = false;
+    rig.m_MoveRelativeToLook = true;
+    rig.m_YawDeg = 0.0f; // look along world -Z
+    rig.m_MoveInput = { 0.0f, 1.0f };
+    flycam.AddComponent<PlayerRigComponent>(rig);
+
+    const glm::vec3 start = GetScene().ComputeWorldTRS(flycam).Position;
+    TickFor(1.0f, kFixedDt);
+    const glm::vec3 travelled = GetScene().ComputeWorldTRS(flycam).Position - start;
+    ASSERT_GT(glm::length(travelled), 1.0f) << "the flycam did not move";
+    EXPECT_GT(glm::dot(glm::normalize(travelled), glm::vec3(0.0f, 0.0f, -1.0f)), 0.99f)
+        << "the flycam walked along (" << travelled.x << ", " << travelled.y << ", " << travelled.z
+        << "), not its look (world -Z)";
+}
+
+TEST_F(PlayerRigDrivesCharacterViaSceneTickTest, AMirroredPlayerStillFacesTheLook)
+{
+    // Issue #1831: the controller simulates in world space and a mirrored root
+    // writes back through the split, so the rig hands the controller the
+    // authored yaw's world split, not the yaw itself. Before, a player authored
+    // with Scale.x = -1 ended up facing away from its look. Oracle: the drawn
+    // frame's -Z column, independent of the split.
+    m_Player.GetComponent<TransformComponent>().Scale = { -1.0f, 1.0f, 1.0f };
+    for (const f32 yaw : { 90.0f, -35.0f })
+    {
+        SCOPED_TRACE(yaw);
+        Rig().m_YawDeg = yaw;
+        TickFor(0.2f, kFixedDt);
+        const glm::vec3 drawnForward = glm::normalize(-glm::vec3(GetScene().ComputeWorldTransform(m_Player)[2]));
+        const glm::vec3 lookForward = PlayerRigSystem::YawRotation(yaw) * glm::vec3(0.0f, 0.0f, -1.0f);
+        EXPECT_GT(glm::dot(drawnForward, lookForward), 0.99f) << "the mirrored body does not face its look";
+        EXPECT_FLOAT_EQ(m_Player.GetComponent<TransformComponent>().Scale.x, -1.0f) << "authored sign kept";
+    }
+}

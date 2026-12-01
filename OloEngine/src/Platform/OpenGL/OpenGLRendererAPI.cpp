@@ -112,6 +112,11 @@ namespace OloEngine
         SetDepthFunc(RHI::CompareOp::Less);
         glEnable(GL_LINE_SMOOTH);
 
+        // Seamless cube maps, which Vulkan always is: without this a linear
+        // cube read near a face edge clamps to that face, so prefiltered IBL
+        // and probe radiance show a seam on GL that the Vulkan frame has not.
+        glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS);
+
         // Validate that the GPU supports enough combined texture units for our highest binding slot.
         // OLO_CORE_VERIFY evaluates the condition in all configurations (including Release)
         // and triggers a debugger break when the check fails.

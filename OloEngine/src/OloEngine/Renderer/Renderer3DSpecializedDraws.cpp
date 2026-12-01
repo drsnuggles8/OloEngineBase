@@ -41,6 +41,27 @@ namespace OloEngine
         static_assert(SelectFoliageRenderStream(RenderingPath::ForwardPlus, true) == FoliageStream::Foliage);
     } // namespace
 
+    Ref<Shader> Renderer3D::GetDecalGBufferShader(DrawDecalCommand::DecalMode mode)
+    {
+        Ref<Shader> variant;
+        switch (mode)
+        {
+            case DrawDecalCommand::DecalMode::Normal:
+                variant = s_Data.DecalGBufferNormalShader;
+                break;
+            case DrawDecalCommand::DecalMode::RMA:
+                variant = s_Data.DecalGBufferRMAShader;
+                break;
+            case DrawDecalCommand::DecalMode::Emissive:
+                variant = s_Data.DecalGBufferEmissiveShader;
+                break;
+            case DrawDecalCommand::DecalMode::Albedo:
+            default:
+                break;
+        }
+        return variant ? variant : s_Data.DecalGBufferShader;
+    }
+
     CommandPacket* Renderer3D::DrawDecal(
         const glm::mat4& decalTransform,
         const glm::mat4& inverseDecalTransform,
@@ -106,35 +127,7 @@ namespace OloEngine
         const bool deferredPath = !transparent &&
                                   s_Data.Settings.Path == RenderingPath::Deferred &&
                                   s_Data.DecalGBufferShader != nullptr;
-        Ref<Shader> decalShader = s_Data.DecalShader;
-        if (deferredPath)
-        {
-            switch (mode)
-            {
-                case DrawDecalCommand::DecalMode::Normal:
-                    if (s_Data.DecalGBufferNormalShader)
-                        decalShader = s_Data.DecalGBufferNormalShader;
-                    else
-                        decalShader = s_Data.DecalGBufferShader;
-                    break;
-                case DrawDecalCommand::DecalMode::RMA:
-                    if (s_Data.DecalGBufferRMAShader)
-                        decalShader = s_Data.DecalGBufferRMAShader;
-                    else
-                        decalShader = s_Data.DecalGBufferShader;
-                    break;
-                case DrawDecalCommand::DecalMode::Emissive:
-                    if (s_Data.DecalGBufferEmissiveShader)
-                        decalShader = s_Data.DecalGBufferEmissiveShader;
-                    else
-                        decalShader = s_Data.DecalGBufferShader;
-                    break;
-                case DrawDecalCommand::DecalMode::Albedo:
-                default:
-                    decalShader = s_Data.DecalGBufferShader;
-                    break;
-            }
-        }
+        const Ref<Shader> decalShader = deferredPath ? GetDecalGBufferShader(mode) : s_Data.DecalShader;
 
         cmd->vertexArrayID = va->GetRHIHandle();
         cmd->indexCount = s_Data.DecalCubeMesh->GetIndexCount();

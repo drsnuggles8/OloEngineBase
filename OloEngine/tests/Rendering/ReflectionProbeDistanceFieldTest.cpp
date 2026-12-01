@@ -25,6 +25,7 @@
 #include <glm/gtc/packing.hpp>
 
 #include <algorithm>
+#include <iostream>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -377,6 +378,25 @@ namespace OloEngine
         {
             return ParseGlslDefine(src, name);
         };
+
+        // The hidden-hit blend (#1834) is a loop shape, not a constant: every
+        // ring runs (no early exit on a match), and the radiance is the weight
+        // sum's blend. Counted, so a partial revert to the first match fails.
+        auto const occurrences = [&src](std::string_view needle)
+        {
+            sizet count = 0;
+            for (sizet at = src.find(needle); at != std::string::npos; at = src.find(needle, at + needle.size()))
+            {
+                ++count;
+            }
+            return count;
+        };
+        EXPECT_EQ(occurrences("for (int ring = 0; ring < OLO_PROBE_INPAINT_RING_COUNT; ++ring)"), 1u);
+        EXPECT_EQ(occurrences("OLO_PROBE_INPAINT_RING_COUNT &&"), 0u) << "the ring loop stops early again";
+        EXPECT_EQ(occurrences("max(1.0 - abs(candidateFront - hitRadius) / tolerance, 0.0)"), 1u)
+            << "the GLSL weight no longer mirrors ProbeInpaintWeight";
+        EXPECT_EQ(occurrences("blended += weight * textureLod(u_ProbeRadianceArray, vec4(candidate, layer), radianceLod).rgb;"), 1u);
+        EXPECT_EQ(occurrences("radiance = blended / weightSum;"), 1u);
         // A loop count must be a whole number, not just truncate to one.
         auto const defineCount = [&defineValue](std::string_view name) -> u32
         {
@@ -672,11 +692,11 @@ namespace OloEngine
         // The premise: an unclamped 998.9 m surface rounds up to the sentinel.
         ASSERT_GE(throughHalf(998.9f), kProbeDistanceMissThreshold);
 
-        ProbeDistanceLayers const far = NormalizeProbeDistanceLayers(998.9f, 998.95f, 998.99f);
-        EXPECT_LT(throughHalf(far.Front), kProbeDistanceMissThreshold);
-        EXPECT_LT(throughHalf(far.Back), kProbeDistanceMissThreshold);
-        EXPECT_LT(throughHalf(far.Behind), kProbeDistanceMissThreshold);
-        EXPECT_LE(far.Front, far.Back);
+        ProbeDistanceLayers const farLayers = NormalizeProbeDistanceLayers(998.9f, 998.95f, 998.99f);
+        EXPECT_LT(throughHalf(farLayers.Front), kProbeDistanceMissThreshold);
+        EXPECT_LT(throughHalf(farLayers.Back), kProbeDistanceMissThreshold);
+        EXPECT_LT(throughHalf(farLayers.Behind), kProbeDistanceMissThreshold);
+        EXPECT_LE(farLayers.Front, farLayers.Back);
         // The clear value is still the sentinel after the upload.
         ProbeDistanceLayers const sky = NormalizeProbeDistanceLayers(kProbeDistanceFar, kProbeDistanceFar, kProbeDistanceFar);
         EXPECT_GE(throughHalf(sky.Front), kProbeDistanceMissThreshold);
@@ -716,5 +736,70 @@ namespace OloEngine
         ProbeDistanceLayers const s = single->SampleLayersNearest({ 1.0f, 0.0f, 0.0f }, 0);
         EXPECT_FLOAT_EQ(s.Back, 7.0f);
         EXPECT_FLOAT_EQ(s.Behind, 7.0f);
+    }
+
+    // ---- A hidden hit blends every ring's matches (issue #1834) ----
+
+    TEST(ReflectionProbeRaymarch, InpaintWeightFallsLinearlyToZeroAtTheTolerance)
+    {
+        EXPECT_FLOAT_EQ(ProbeInpaintWeight(0.0f, 0.6f), 1.0f);
+        EXPECT_FLOAT_EQ(ProbeInpaintWeight(0.3f, 0.6f), 0.5f);
+        EXPECT_FLOAT_EQ(ProbeInpaintWeight(0.6f, 0.6f), 0.0f);
+        EXPECT_FLOAT_EQ(ProbeInpaintWeight(2.0f, 0.6f), 0.0f);
+        EXPECT_FLOAT_EQ(ProbeInpaintWeight(0.0f, 0.0f), 0.0f);
+    }
+
+    TEST(ReflectionProbeRaymarch, AHiddenHitBlendsEveryRingSoNeighbouringRaysDoNotFlipSurfaces)
+    {
+        // An occluder 4 m out along -Z (0.05 rad wide, the wall 10 m behind
+        // it) in a room whose wall is 10 m away and whose floor, below
+        // u.y = -0.03, is 10.3 m away: two surfaces at similar distances, both
+        // within the ring's match tolerance. Rays start in the occluder's gap
+        // and hit the hidden wall; sweeping them down moves the hit's ring
+        // across the floor boundary. Taking the first match in azimuth order
+        // switches surface outright between neighbouring rays (the ghost
+        // lines); the blend moves by one candidate's share at a time.
+        const auto room = [](const glm::vec3& u) -> ProbeDistanceLayers
+        {
+            if (std::acos(std::clamp(-u.z, -1.0f, 1.0f)) < 0.05f)
+            {
+                return { 4.0f, 4.5f, 10.0f };
+            }
+            f32 const d = u.y < -0.03f ? 10.3f : 10.0f;
+            return { d, d, d };
+        };
+        const auto isWall = [](const glm::vec3& u)
+        { return u.y < -0.03f ? 0.0f : 1.0f; };
+
+        f32 firstMatchJump = 0.0f;
+        f32 blendJump = 0.0f;
+        f32 previousFirst = -1.0f;
+        f32 previousBlend = -1.0f;
+        u32 rays = 0;
+        for (f32 slope = -0.06f; slope <= 0.09f; slope += 0.0025f)
+        {
+            glm::vec3 const p0(0.0f, 0.0f, -6.0f);
+            glm::vec3 const dir = glm::normalize(glm::vec3(0.0f, -slope, -1.0f));
+            auto const result = RaymarchProbeDistanceField(p0, dir, 10.3f, room);
+            ASSERT_TRUE(result.Hit) << "slope " << slope;
+            ASSERT_TRUE(result.Occluded) << "slope " << slope;
+            ASSERT_GT(result.InpaintCount, 0u) << "slope " << slope;
+
+            // What the shader shades with, and what the first match took.
+            f32 const blend = ProbeHitRadiance(result, isWall);
+            f32 const first = isWall(result.InpaintDirections[0]);
+            if (previousBlend >= 0.0f)
+            {
+                firstMatchJump = std::max(firstMatchJump, std::abs(first - previousFirst));
+                blendJump = std::max(blendJump, std::abs(blend - previousBlend));
+            }
+            previousFirst = first;
+            previousBlend = blend;
+            ++rays;
+        }
+        std::cout << "[Inpaint] " << rays << " rays: first-match max jump " << firstMatchJump << ", blend max jump "
+                  << blendJump << "\n";
+        EXPECT_GE(firstMatchJump, 1.0f) << "control: the first match never switched surface, so this sweep sees nothing";
+        EXPECT_LE(blendJump, 0.3f) << "the blend still switches surface between neighbouring rays";
     }
 } // namespace OloEngine

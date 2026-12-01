@@ -62,6 +62,13 @@ on:
         description: 'scene-suite gtest filter override (empty = the nightly filter)'
         type: string
         default: ''
+      scene_gtest_repeat:
+        # Diagnostic only (#1836): runs the scene step's cases this many times
+        # in one process, to measure the rate of a nondeterministic failure.
+        # Pair it with a narrow scene_gtest_filter. Empty is one run.
+        description: 'scene-suite --gtest_repeat count (empty = 1)'
+        type: string
+        default: ''
       ray_query_off:
         # Negative control for the ray-query gate (#1294): sets the engine's
         # OLO_VULKAN_NO_RAY_TRACING lever, so every L7 case skips at its
@@ -571,11 +578,17 @@ jobs:
           # The scene filter selects CrowdVisualEvidence.*, including its four opt-in cases.
           OLO_CROWD_MATRIX: '1'
           OLO_SCENE_FILTER_OVERRIDE: ${{ inputs.scene_gtest_filter }}
+          OLO_SCENE_REPEAT: ${{ inputs.scene_gtest_repeat }}
         run: |
           $filter = if ($env:OLO_SCENE_FILTER_OVERRIDE) { $env:OLO_SCENE_FILTER_OVERRIDE } else { (Get-Content ..\OloEngine\tests\vulkan_scene_filter.txt -Raw).Trim() }
           $exe = "..\build\OloEngine\tests\$env:BUILD_TYPE\OloEngine-Tests.exe"
           $common = '--olo-rhi=vulkan', '--olo-require-vulkan', '--olo-golden-vendor=lavapipe', '--olo-perf-machine=ci-lavapipe-windows', '--gtest_catch_exceptions=1'
-          & $exe @common "--gtest_filter=$filter" --gtest_output=xml:..\test_results\vulkan_scene.xml
+          $repeat = @()
+          if ($env:OLO_SCENE_REPEAT) {
+            if ($env:OLO_SCENE_REPEAT -notmatch '^[1-9][0-9]{0,3}$') { Write-Error "scene_gtest_repeat must be a count from 1 to 9999, got '$env:OLO_SCENE_REPEAT'"; exit 1 }
+            $repeat = @("--gtest_repeat=$env:OLO_SCENE_REPEAT")
+          }
+          & $exe @common @repeat "--gtest_filter=$filter" --gtest_output=xml:..\test_results\vulkan_scene.xml
           exit $LASTEXITCODE
 
       # The scene suite's MISSING-EXECUTION GATE, the L7 gate's twin: every case
@@ -645,4 +658,6 @@ jobs:
             OloEditor/assets/tests/golden/*.diff.png
             OloEditor/assets/tests/golden/lavapipe/*.actual.png
             OloEditor/assets/tests/golden/lavapipe/*.diff.png
+            OloEditor/assets/tests/visual/FramePredecessorPoison_*.png
+            OloEditor/assets/tests/visual/FrameBindingKnockout_*.png
           if-no-files-found: ignore

@@ -6,6 +6,8 @@
 
 #include <glm/glm.hpp>
 
+#include <algorithm>
+
 namespace OloEngine
 {
     static constexpr u32 MAX_MIP_BATCH_SIZE = 4;
@@ -143,6 +145,17 @@ namespace OloEngine
         {
             RenderCommand::SetTextureSampling(hzb, SamplingDesc());
             m_SamplingStatedFor = hzb;
+        }
+
+        // The extent this generate reads, per axis: the rendered corner when an
+        // extent is set, else the whole source. Readers of the pyramid map
+        // through it (GetGeneratedUVFactor) until the next generate.
+        const u32 builtWidth = m_SourceExtentWidth != 0u ? std::min(m_SourceExtentWidth, m_ViewportWidth) : m_ViewportWidth;
+        const u32 builtHeight = m_SourceExtentHeight != 0u ? std::min(m_SourceExtentHeight, m_ViewportHeight) : m_ViewportHeight;
+        if (m_HZBWidth != 0u && m_HZBHeight != 0u)
+        {
+            m_GeneratedUVFactor = glm::vec2(static_cast<f32>(builtWidth) / static_cast<f32>(m_HZBWidth),
+                                            static_cast<f32>(builtHeight) / static_cast<f32>(m_HZBHeight));
         }
 
         m_HZBShader->Bind();
