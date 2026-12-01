@@ -633,6 +633,32 @@ class ClaimWaitTest(unittest.TestCase):
                 code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 20, 0.05)
             self.assertEqual(code, fleet.GPU_NO_CLAIM)
 
+    def test_the_grant_is_reported_while_the_ledger_lock_is_held(self):
+        # CodeRabbit on #1923: the ownership check and the grant report must be one locked step,
+        # so no release can land between them. Probe the lock from another handle at the moment
+        # the grant line is written.
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            gpu = fleet.empty_gpu()
+            fleet.gpu_claim(gpu, "render", "correctness", 30, fleet.local_now())
+            fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+            seen = []
+
+            class Probe(io.StringIO):
+                def write(self, text):
+                    if text.startswith("granted:"):
+                        with open(fdir / "ledger.lock", "a+b") as other:
+                            free = fleet._try_lock(other)
+                            if free:
+                                fleet._unlock(other)
+                        seen.append(free)
+                    return super().write(text)
+
+            with mock.patch("sys.stdout", Probe()), mock.patch("sys.stderr", io.StringIO()):
+                code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 20, 0.05)
+            self.assertEqual(code, fleet.GPU_GRANTED)
+            self.assertEqual(seen, [False], "the grant line is written while this process holds the ledger lock")
+
     def test_cli_claim_wait(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)

@@ -2281,12 +2281,25 @@ def wait_deadline(args, now: datetime) -> float:
     return time.monotonic() + (start - now).total_seconds() + args.minutes * 60
 
 
-def held_claim(fdir: Path, slug: str, since: str | None) -> dict | None:
-    """`slug`'s holder entry, read under the ledger lock, when it is still the same claim (same
-    `since`), else None."""
+def report_grant(fdir: Path, slug: str, since: str | None) -> int | None:
+    """The final step of `--wait`, all under the ledger lock: re-read the ledger, and report the
+    grant only while the same claim (same `since`) holds the box and has not ended. Every release,
+    expiry and promotion takes this lock, so none can land between the check and the report.
+    Returns the exit code, or None when the claim no longer holds the box (the caller polls on)."""
     with ledger_lock(fdir):
         gpu = load_ledger(fdir).get("gpu") or empty_gpu()
-    return next((h for h in holders(gpu) if h["slug"] == slug and h.get("since") == since), None)
+        still = next((h for h in holders(gpu) if h["slug"] == slug and h.get("since") == since), None)
+        if still is None:
+            return None
+        if claim_end(still) <= local_now():
+            print(f"timed out waiting: {slug}'s claim ended at {claim_end(still):%H:%M} before the box was quiet. "
+                  f"You still HOLD it: `fleet.py gpu extend {slug} --minutes N` and wait again, or "
+                  f"`fleet.py gpu release {slug}`", file=sys.stderr, flush=True)
+            return GPU_QUEUED
+        quiet = "; no other worktree's build is running" if still["kind"] == "timing" else ""
+        print(f"granted: {slug} holds the GPU ({still['kind']}) until ~{claim_end(still):%H:%M}{quiet}; "
+              f"`fleet.py gpu release {slug}` when done", flush=True)
+        return GPU_GRANTED
 
 
 def wait_for_grant(fdir: Path, base: str, slug: str, deadline: float, poll: float, sleep=time.sleep) -> int:
@@ -2328,18 +2341,10 @@ def wait_for_grant(fdir: Path, base: str, slug: str, deadline: float, poll: floa
             if not ahead:
                 # The build check ran outside the ledger lock: confirm under it that the claim
                 # still holds the box (a release or expiry may have promoted someone else).
-                still = held_claim(fdir, slug, mine.get("since"))
-                if still is None:
-                    continue  # the next poll reports what became of it
-                if claim_end(still) <= local_now():
-                    print(f"timed out waiting: {slug}'s claim ended at {claim_end(still):%H:%M} before the box was quiet. "
-                          f"You still HOLD it: `fleet.py gpu extend {slug} --minutes N` and wait again, or "
-                          f"`fleet.py gpu release {slug}`", file=sys.stderr)
-                    return GPU_QUEUED
-                quiet = "; no other worktree's build is running" if mine["kind"] == "timing" else ""
-                print(f"granted: {slug} holds the GPU ({mine['kind']}) until ~{claim_end(mine):%H:%M}{quiet}; "
-                      f"`fleet.py gpu release {slug}` when done", flush=True)
-                return GPU_GRANTED
+                code = report_grant(fdir, slug, mine.get("since"))
+                if code is None:
+                    continue  # it no longer holds the box: the next poll reports what became of it
+                return code
             state = f"{slug} holds the GPU; waiting for {describe_builds(ahead)} (new builds are held off)"
             if holder_deadline is None:
                 left = max(0.0, (claim_end(mine) - local_now()).total_seconds())
