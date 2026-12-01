@@ -68,6 +68,7 @@
 #include "OloEngine/Renderer/Debug/RendererMemoryReport.h"
 
 #include <array>
+#include <functional>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -746,6 +747,15 @@ namespace OloEngine
         {
             m_StreamingLoads.SetStartGate(std::move(gate));
         }
+        /// TEST ONLY: called on the worker once a rest-stream preparation is
+        /// running (past the queue's Queued -> Running check), before it reads
+        /// anything. A test blocks in it to hold a preparation mid-run -- a
+        /// start gate holds it queued instead, and a queued cancellation never
+        /// runs at all. Taken by each preparation as it is requested.
+        void SetRestPreparationRunningHook(std::function<void()> hook)
+        {
+            m_RestPreparationRunningHook = std::move(hook);
+        }
         // The pass outlives a scene. A detail load cancelled while its worker runs
         // keeps its shared staging until the worker returns, and a load that
         // completed without being integrated keeps it until the next frame's
@@ -1422,6 +1432,10 @@ namespace OloEngine
         [[nodiscard]] u32 RestPreparationsInFlight() const;
         /// Records the tier a coat draws, for its next crossing to keep.
         void RememberDrawnTier(const GroomStrandRequest& request, u64 restKey);
+        /// RememberDrawnTier for a coat the worker path serves (ResolveRestPreparation's
+        /// own test), called once a tier is acquired for its draw. A grant no
+        /// coat acquires records nothing.
+        void RememberAcquiredTier(const GroomStrandRequest& request, u64 restKey);
         /// A worker request larger than the whole staging budget (the queue's or
         /// a host's) never fits, however long it waits.
         [[nodiscard]] bool CoatPreparationNeverFits(const FRepresentationDescriptor& descriptor) const;
@@ -1516,6 +1530,10 @@ namespace OloEngine
             GroomRepresentation Representation = GroomRepresentation::Strand;
             u32 VisibilityStep = 0;
             f32 VisibilityFraction = 1.0f;
+            /// The shadow step it drew with: a held card tier takes none (the
+            /// card branch of GroomLod), and the incoming strand decision's step
+            /// would bake the held volume coarser, which is a rebuild.
+            u32 ShadowStep = 0;
             GroomStrandBuildSettings Build;
             /// The coat the stream was built with: a coat setting being dragged
             /// changes the digest, and the kept stream must not be read with
@@ -1536,6 +1554,7 @@ namespace OloEngine
         u64 m_RestUploadBudgetLeft = 0;
         bool m_ReportedRestPreparationRefusal = false;
         bool m_RestPreparationOnWorker = true;
+        std::function<void()> m_RestPreparationRunningHook; // SetRestPreparationRunningHook
 
       public:
         /// Rest streams prepared at once, from the queue to the frame that

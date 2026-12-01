@@ -97,6 +97,12 @@ namespace OloEngine
         void SetStagingBudget(u64 bytes);
         ERepresentationRequestResult Request(u64 key, const FRepresentationDescriptor& descriptor,
                                              std::function<Ref<FRepresentationPayload>()> work);
+        // Whether Request would find staging for this descriptor now -- the
+        // queue's budget and the host's -- without reserving any. Admission
+        // runs on the calling thread, so the answer holds until the next
+        // Request or release: a caller whose job is costly to build (a copied
+        // pose) asks first and builds it only to be queued.
+        [[nodiscard]] bool CanAdmitStaging(const FRepresentationDescriptor& descriptor);
         EAssetLoadCancelResult Cancel(u64 key);
         [[nodiscard]] bool IsPending(u64 key) const;
         [[nodiscard]] bool HasFailed(u64 key) const;
@@ -116,6 +122,7 @@ namespace OloEngine
         void SetStartGate(std::optional<Tasks::FTaskEvent> gate);
 
       private:
+        [[nodiscard]] bool QueueStagingFits(const FRepresentationDescriptor& descriptor) const;
         struct FReservation
         {
             FRepresentationDescriptor Descriptor;
@@ -210,6 +217,7 @@ namespace OloEngine
         void SetRetiringGpuBytesProvider(std::function<u64()> provider);
         void SetStagingBudget(u64 bytes);
         [[nodiscard]] std::optional<u64> ReserveStaging(const FAssetByteSize& bytes);
+        [[nodiscard]] bool CanReserveStaging(const FAssetByteSize& bytes) const;
         void ReleaseStaging(u64 ticket);
         // Measured creation/upload CPU wall cost, separate from admission
         // estimates and from CPU preparation (which includes source I/O).

@@ -599,10 +599,20 @@ namespace OloEngine
         tier.Representation = request.Lod.Representation;
         tier.VisibilityStep = request.Lod.VisibilityStep;
         tier.VisibilityFraction = request.Lod.VisibilityFraction;
+        tier.ShadowStep = request.Lod.ShadowStep;
         tier.Build = request.Build;
         tier.Coat = request.Coat;
         tier.RestKey = restKey;
         tier.LastWanted = m_RestResolveTick;
+    }
+
+    void GroomRenderPass::RememberAcquiredTier(const GroomStrandRequest& request, u64 restKey)
+    {
+        if (m_RestPreparationOnWorker && m_GpuDeformation && request.Groom && request.Binding &&
+            !request.IsCrossFadeSecondary())
+        {
+            RememberDrawnTier(request, restKey);
+        }
     }
 
     bool GroomRenderPass::CoatPreparationNeverFits(const FRepresentationDescriptor& descriptor) const
@@ -735,8 +745,13 @@ namespace OloEngine
                 const FRepresentationDescriptor descriptor = DescribeGroomGeometry(request);
                 const ERepresentationRequestResult queued =
                     m_StreamingLoads.Request(load, descriptor,
-                                             [groom, binding, level, build, coat, influence, withPoseSegments]()
+                                             [groom, binding, level, build, coat, influence, withPoseSegments,
+                                              running = m_RestPreparationRunningHook]()
                                              {
+                                                 if (running)
+                                                 {
+                                                     running();
+                                                 }
                                                  return PrepareGroomGeometry(groom, binding, level, build, coat,
                                                                              influence, withPoseSegments)
                                                      .As<FRepresentationPayload>();
@@ -810,6 +825,7 @@ namespace OloEngine
         request.Lod.Representation = previous.Representation;
         request.Lod.VisibilityStep = previous.VisibilityStep;
         request.Lod.VisibilityFraction = previous.VisibilityFraction;
+        request.Lod.ShadowStep = previous.ShadowStep;
         request.RestStreamHeld = true;
         // Named where nothing more fundamental already is: a hysteresis hold or
         // an uncooked level still explains the decision. A cross-fade refusal
@@ -879,6 +895,8 @@ namespace OloEngine
                     OLO_CORE_WARN("GroomRenderPass: a prepared REST strand stream of {} bytes cannot be one vertex "
                                   "buffer; the coat is built on the main thread instead, which refuses it too",
                                   totalBytes);
+                    entry.Prepared = nullptr; // never read again: its staging goes now
+                    m_StreamingLoads.ReleaseStaging(std::exchange(entry.StagingTicket, 0u));
                     continue;
                 }
                 entry.Upload.emplace(static_cast<u32>(totalBytes), kChunkBytes);
@@ -908,8 +926,14 @@ namespace OloEngine
             if (failed)
             {
                 // Said by the upload; the coat is built the old way instead.
+                // The payload is never read again (the next resolve builds
+                // inline), so it and its staging go now: held, they would
+                // refuse other requests until the record is pruned. The failed
+                // record stays, so the next request still builds inline.
                 entry.Upload.reset();
                 entry.Failed = true;
+                entry.Prepared = nullptr;
+                m_StreamingLoads.ReleaseStaging(std::exchange(entry.StagingTicket, 0u));
                 ++m_RestPreparationStats.Failed;
             }
             m_RestPreparationStats.UploadedBytes += sent;

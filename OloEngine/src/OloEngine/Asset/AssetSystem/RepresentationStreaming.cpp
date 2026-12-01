@@ -44,8 +44,7 @@ namespace OloEngine
             return ERepresentationRequestResult::Failed;
 
         const auto bytes = descriptor.CpuBytes.GetBytes();
-        if ((!bytes && m_MaxStagingBytes != 0) || (m_MaxStagingBytes != 0 && GetStats().UnknownStagingCount != 0) ||
-            !Fits(m_StagingBytes, bytes.value_or(0), m_MaxStagingBytes))
+        if (!QueueStagingFits(descriptor))
         {
             ++m_RejectedForStaging;
             return ERepresentationRequestResult::StagingBudget;
@@ -78,6 +77,19 @@ namespace OloEngine
                                                                              payload ? payload->GetIOStats() : std::nullopt);
                            return payload; }, m_StartGate);
         return ERepresentationRequestResult::Queued;
+    }
+
+    bool FRepresentationLoadQueue::QueueStagingFits(const FRepresentationDescriptor& descriptor) const
+    {
+        const auto bytes = descriptor.CpuBytes.GetBytes();
+        return !((!bytes && m_MaxStagingBytes != 0) || (m_MaxStagingBytes != 0 && GetStats().UnknownStagingCount != 0) ||
+                 !Fits(m_StagingBytes, bytes.value_or(0), m_MaxStagingBytes));
+    }
+
+    bool FRepresentationLoadQueue::CanAdmitStaging(const FRepresentationDescriptor& descriptor)
+    {
+        ReapAbandoned(); // as Request does first: a returned abandoned worker frees its staging
+        return QueueStagingFits(descriptor) && RepresentationStreaming::Get().CanReserveStaging(descriptor.CpuBytes);
     }
 
     EAssetLoadCancelResult FRepresentationLoadQueue::Cancel(u64 key)
@@ -381,12 +393,18 @@ namespace OloEngine
         m_Stats.MaxStagingCpuBytes = bytes;
     }
 
+    bool FRepresentationStreamingBudget::CanReserveStaging(const FAssetByteSize& bytes) const
+    {
+        const auto known = bytes.GetBytes();
+        return !(m_NextStagingTicket == 0 || (!known && m_Stats.MaxStagingCpuBytes != 0) ||
+                 (m_Stats.UnknownStagingCount != 0 && m_Stats.MaxStagingCpuBytes != 0) ||
+                 !Fits(m_Stats.StagingCpuBytes, known.value_or(0), m_Stats.MaxStagingCpuBytes));
+    }
+
     std::optional<u64> FRepresentationStreamingBudget::ReserveStaging(const FAssetByteSize& bytes)
     {
         const auto known = bytes.GetBytes();
-        if (m_NextStagingTicket == 0 || (!known && m_Stats.MaxStagingCpuBytes != 0) ||
-            (m_Stats.UnknownStagingCount != 0 && m_Stats.MaxStagingCpuBytes != 0) ||
-            !Fits(m_Stats.StagingCpuBytes, known.value_or(0), m_Stats.MaxStagingCpuBytes))
+        if (!CanReserveStaging(bytes))
         {
             ++m_Stats.DeniedForStaging;
             return std::nullopt;

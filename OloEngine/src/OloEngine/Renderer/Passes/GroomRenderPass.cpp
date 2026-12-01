@@ -611,6 +611,9 @@ namespace OloEngine
             const Ref<GroomRestStream>& found = it->second;
             if (found && found->Binding == request.Binding && found->Settings == request.Build)
             {
+                // Every coat that acquires a tier draws it: a herd mate taking
+                // the stream another coat just integrated records it too.
+                RememberAcquiredTier(request, key);
                 return found;
             }
             // Forgotten by the map, not freed: an entity may still hold it this
@@ -873,15 +876,15 @@ namespace OloEngine
             m_RestPreparationStats.LastPrepareMicroseconds = workerMicroseconds;
             m_RestPreparationStats.LastUploadFrames = uploadFrames;
             m_RestPreparationStats.LastIntegrateMicroseconds = mainThreadMicroseconds;
-            // Built for this frame's draw: the tier the coat now draws. Its next
-            // crossing may skip asking for it again (straight on to another tier
-            // that has to wait), and must then keep this one, not the one before.
-            RememberDrawnTier(request, key);
         }
         else if (!wasPrepared)
         {
             ++m_RestPreparationStats.BuiltInline;
         }
+        // Built for this frame's draw: the tier the coat now draws. Its next
+        // crossing may skip asking for it again (straight on to another tier
+        // that has to wait), and must then keep this one, not the one before.
+        RememberAcquiredTier(request, key);
         OLO_CORE_TRACE("GroomRenderPass: built REST strand geometry for bound groom {} — {} of {} strands (stride {}), "
                        "{} segments, {:.2f} MiB, deformed on the GPU and shared by every entity wearing it; mean "
                        "radius {:.1f} um; {} in {:.1f} ms, {:.1f} ms of it on the main thread{}",
@@ -2639,10 +2642,31 @@ namespace OloEngine
             return have.Width == spec.Width && have.Height == spec.Height && have.Depth == spec.Depth &&
                    have.Format == spec.Format;
         };
+        // A SLOT A BORROWER HOLDS (#1895) is never rewritten in place, however
+        // long since it was bound: the borrower draws it with the bounds it
+        // copied from that bake and would read the new texels with them. A new
+        // texture into the slot is safe -- the borrower keeps its own Ref, and
+        // adopts it once its lender no longer holds it. Scanned only when a
+        // bake installs, a few a frame at most.
+        const auto lent = [this](const CacheEntry::CoatVolumeSlot& slot)
+        {
+            if (!slot.Texture)
+            {
+                return false;
+            }
+            for (const auto& [otherKey, other] : m_Cache)
+            {
+                if (other.CoatBorrowed && other.CoatLenderKey != 0u && other.CoatVolume == slot.Texture)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
         u32 target = kCoatVolumeRing;
         for (u32 i = 0; i < kCoatVolumeRing && target == kCoatVolumeRing; ++i)
         {
-            if (!readable(entry.CoatRing[i]) && fits(entry.CoatRing[i]))
+            if (!readable(entry.CoatRing[i]) && !lent(entry.CoatRing[i]) && fits(entry.CoatRing[i]))
             {
                 target = i;
             }
@@ -3177,6 +3201,26 @@ namespace OloEngine
                     onWorker = true;
                     if (!shareable)
                     {
+                        const u64 voxels = static_cast<u64>(resolution) * resolution * resolution;
+                        FRepresentationDescriptor descriptor;
+                        descriptor.CpuBytes = FAssetByteSize::Estimate(
+                            voxels * (sizeof(f32) + sizeof(glm::vec3) + 4u * sizeof(u16)) +
+                            2u * static_cast<u64>(drawnPose.size()) * sizeof(GroomCoatShadow::CoatSegment));
+                        descriptor.DiskBytes = FAssetByteSize::Actual(0);
+                        descriptor.UploadBytes = voxels * 4u * sizeof(u16);
+                        descriptor.GpuBytes = descriptor.UploadBytes;
+                        // Asked BEFORE the pose is copied: under full staging a
+                        // refused job would copy every segment again each frame
+                        // it retries, on the render thread, for nothing.
+                        if (!m_StreamingLoads.IsPending(CoatPreparationLoadKey(preparationKey)) &&
+                            !m_StreamingLoads.CanAdmitStaging(descriptor))
+                        {
+                            if (CoatPreparationNeverFits(descriptor))
+                            {
+                                onWorker = false; // larger than the whole staging budget: baked here
+                            }
+                            break; // full for now: it waits on the volume it borrows
+                        }
                         // The pose this frame drew, copied: the job owns it, and
                         // the install captures it as the baked pose.
                         GroomPoseCoatBakeJob job;
@@ -3189,14 +3233,6 @@ namespace OloEngine
                                                ? static_cast<f32>(drawnPose.size()) /
                                                      static_cast<f32>(entry.CoatFullPoseSegments)
                                                : 1.0f;
-                        const u64 voxels = static_cast<u64>(resolution) * resolution * resolution;
-                        FRepresentationDescriptor descriptor;
-                        descriptor.CpuBytes = FAssetByteSize::Estimate(
-                            voxels * (sizeof(f32) + sizeof(glm::vec3) + 4u * sizeof(u16)) +
-                            2u * static_cast<u64>(drawnPose.size()) * sizeof(GroomCoatShadow::CoatSegment));
-                        descriptor.DiskBytes = FAssetByteSize::Actual(0);
-                        descriptor.UploadBytes = voxels * 4u * sizeof(u16);
-                        descriptor.GpuBytes = descriptor.UploadBytes;
                         const ERepresentationRequestResult queued = m_StreamingLoads.Request(
                             CoatPreparationLoadKey(preparationKey), descriptor,
                             [job = std::move(job)]() mutable
