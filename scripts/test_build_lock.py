@@ -230,6 +230,11 @@ class BuildLockGpuTimingGate(unittest.TestCase):
         log = self.run_gate({'slug': '<me>-check', 'for': '<me>'}, expect_wait=False)
         self.assertNotIn('timing GPU claim by', log)
 
+    def test_a_claim_named_like_this_worktree_but_for_another_gates(self):
+        # CodeRabbit on #1923: `gpu claim <me> --for render` is render's claim, so this
+        # worktree's builds wait like anyone else's.
+        self.run_gate({'slug': '<me>', 'for': 'render'}, expect_wait=True)
+
     def test_a_side_claim_without_for_gates_like_anyone_elses(self):
         # The control for the test above: the `for` field is what lets the build through.
         self.run_gate({'slug': '<me>-check'}, expect_wait=True)

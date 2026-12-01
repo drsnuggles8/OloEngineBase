@@ -659,6 +659,19 @@ class ClaimWaitTest(unittest.TestCase):
             self.assertEqual(code, fleet.GPU_GRANTED)
             self.assertEqual(seen, [False], "the grant line is written while this process holds the ledger lock")
 
+    def test_a_renewal_to_another_kind_is_not_granted_on_the_old_check(self):
+        # CodeRabbit on #1923: correctness renewed as timing keeps `since`; the build check made
+        # for the correctness claim must not grant the timing one.
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            gpu = fleet.empty_gpu()
+            fleet.gpu_claim(gpu, "render", "correctness", 30, fleet.local_now())
+            fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+            since = gpu["holder"]["since"]
+            with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+                self.assertIsNone(fleet.report_grant(fdir, "render", since, "timing"))
+                self.assertEqual(fleet.report_grant(fdir, "render", since, "correctness"), fleet.GPU_GRANTED)
+
     def test_cli_claim_wait(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)

@@ -2281,14 +2281,17 @@ def wait_deadline(args, now: datetime) -> float:
     return time.monotonic() + (start - now).total_seconds() + args.minutes * 60
 
 
-def report_grant(fdir: Path, slug: str, since: str | None) -> int | None:
+def report_grant(fdir: Path, slug: str, since: str | None, kind: str) -> int | None:
     """The final step of `--wait`, all under the ledger lock: re-read the ledger, and report the
-    grant only while the same claim (same `since`) holds the box and has not ended. Every release,
-    expiry and promotion takes this lock, so none can land between the check and the report.
-    Returns the exit code, or None when the claim no longer holds the box (the caller polls on)."""
+    grant only while the same claim (same `since`, and the `kind` the build check was made for)
+    holds the box and has not ended. Every release, expiry, promotion and renewal takes this lock,
+    so none can land between the check and the report. A renewal from correctness to timing keeps
+    `since`, and a timing claim must wait for builds a correctness one did not. Returns the exit
+    code, or None when the claim no longer holds the box as checked (the caller polls on)."""
     with ledger_lock(fdir):
         gpu = load_ledger(fdir).get("gpu") or empty_gpu()
-        still = next((h for h in holders(gpu) if h["slug"] == slug and h.get("since") == since), None)
+        still = next((h for h in holders(gpu)
+                      if h["slug"] == slug and h.get("since") == since and h["kind"] == kind), None)
         if still is None:
             return None
         if claim_end(still) <= local_now():
@@ -2341,7 +2344,7 @@ def wait_for_grant(fdir: Path, base: str, slug: str, deadline: float, poll: floa
             if not ahead:
                 # The build check ran outside the ledger lock: confirm under it that the claim
                 # still holds the box (a release or expiry may have promoted someone else).
-                code = report_grant(fdir, slug, mine.get("since"))
+                code = report_grant(fdir, slug, mine.get("since"), mine["kind"])
                 if code is None:
                     continue  # it no longer holds the box: the next poll reports what became of it
                 return code

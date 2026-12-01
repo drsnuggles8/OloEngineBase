@@ -717,9 +717,12 @@ function Get-GpuTimingGate {
         if ($null -eq $claim) { continue }
         try {
             if ([string] $claim.kind -ne 'timing') { continue }
-            if ([string] $claim.slug -eq $mySlug) { continue }
-            # A side claim (`gpu claim <slug>-check --for <slug>`, #1920) is its worktree's own.
-            if ($null -ne $claim.PSObject.Properties['for'] -and [string] $claim.for -eq $mySlug) { continue }
+            # The claim's owner: its `for` when it has one (a side claim, `gpu claim <slug>-check
+            # --for <slug>`, #1920), else its slug, as fleet_gpu.owner(). Only the owner's builds
+            # run: a claim `pso --for render` is render's, so pso is another worktree here.
+            $owner = [string] $claim.slug
+            if ($null -ne $claim.PSObject.Properties['for'] -and $claim.for) { $owner = [string] $claim.for }
+            if ($owner -eq $mySlug) { continue }
             # A `--pid` claim ends when that process exits (fleet.py releases it at its next
             # saving call). Until then the ledger still names it, so check the process here: a
             # crashed timing run must not hold every build off until its max runs out. The start
