@@ -3832,34 +3832,35 @@ namespace OloEngine::MCP
                             const RenderingPath renderingPath = Renderer3D::GetRendererSettings().Path;
                             f.RenderingPath = RenderingPathName(renderingPath);
                             const auto& decal = entity.GetComponent<DecalComponent>();
+                            // A mode whose map is missing samples a neutral texture
+                            // (white, or a flat normal); RenderExplain::DecalModeNeedsItsMap
+                            // says which modes then change nothing.
+                            Ref<Texture2D> map;
                             switch (decal.m_Mode)
                             {
                                 case DecalMode::Normal:
                                     f.DecalMode = "normal";
-                                    f.DecalTextureRequired = true;
-                                    f.DecalTexturePresent = static_cast<bool>(decal.m_NormalTexture);
                                     f.DecalTextureSlot = "normal";
+                                    map = decal.m_NormalTexture;
                                     break;
                                 case DecalMode::RMA:
                                     f.DecalMode = "rma";
-                                    f.DecalTextureRequired = true;
-                                    f.DecalTexturePresent = static_cast<bool>(decal.m_RMATexture);
                                     f.DecalTextureSlot = "roughnessMetallicAO";
+                                    map = decal.m_RMATexture;
                                     break;
                                 case DecalMode::Emissive:
                                     f.DecalMode = "emissive";
-                                    f.DecalTextureRequired = true;
-                                    f.DecalTexturePresent = static_cast<bool>(decal.m_EmissiveTexture);
                                     f.DecalTextureSlot = "emissive";
+                                    map = decal.m_EmissiveTexture;
                                     break;
                                 case DecalMode::Albedo:
                                 default:
                                     f.DecalMode = "albedo";
-                                    // Albedo intentionally falls back to the renderer's white texture.
-                                    f.DecalTextureRequired = false;
-                                    f.DecalTexturePresent = true;
+                                    f.DecalTextureSlot = "albedo";
+                                    map = decal.m_AlbedoTexture;
                                     break;
                             }
+                            RenderExplain::SetDecalTextureFacts(f, f.DecalMode, map && map->IsLoaded());
 
                             // Forward and Forward+ route every authored mode
                             // through the transparent albedo-overlay shader.
@@ -3874,13 +3875,18 @@ namespace OloEngine::MCP
                             const i32 entityHandle = static_cast<i32>(static_cast<entt::entity>(entity));
                             const Renderer3D::DecalVisibilityObservation observation =
                                 Renderer3D::ObserveDecalVisibility(entityHandle);
-                            f.SubmissionKnown = observation.HasSample;
+                            // A sample kept from before the query stopped for
+                            // idleness describes an earlier frame: reported as
+                            // such, and none of it counts as known now.
+                            const bool current = observation.HasSample && !observation.Retained;
+                            f.DecalSampleRetained = observation.HasSample && observation.Retained;
+                            f.SubmissionKnown = current;
                             f.Submitted = observation.Submitted;
-                            f.DrawIssuedKnown = observation.HasSample;
+                            f.DrawIssuedKnown = current;
                             f.DrawIssued = observation.DrawIssued;
-                            f.ReceiverIntersectionKnown = observation.ReceiverIntersectionKnown;
+                            f.ReceiverIntersectionKnown = current && observation.ReceiverIntersectionKnown;
                             f.ReceiverIntersectsProjection = observation.ReceiverIntersectsProjection;
-                            f.FragmentResultKnown = observation.FragmentResultKnown;
+                            f.FragmentResultKnown = current && observation.FragmentResultKnown;
                             f.FragmentsSurvived = observation.FragmentsSurvived;
 
                             const glm::vec3 safeSize = glm::max(decal.m_Size, glm::vec3(1.0e-4f));

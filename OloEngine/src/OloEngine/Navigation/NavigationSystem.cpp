@@ -253,8 +253,12 @@ namespace OloEngine
                 const glm::vec2 wanted(toTarget.x, toTarget.z);
                 if (glm::dot(wanted, wanted) > EPSILON * EPSILON)
                 {
-                    const glm::quat rotation = scene->ComputeWorldTRS(e).Rotation;
-                    const glm::vec3 forward = rotation * glm::vec3(0.0f, 0.0f, 1.0f);
+                    // The drawn +Z: a mirrored agent walks the way its mesh
+                    // faces (#1831). Turning the world rotation about world up
+                    // turns that axis by the same yaw.
+                    const WorldPose pose = scene->ComputeWorldTRS(e);
+                    const glm::quat rotation = pose.Rotation;
+                    const glm::vec3 forward = pose.Direction(glm::vec3(0.0f, 0.0f, 1.0f));
                     const f32 currentYaw = std::atan2(forward.x, forward.z);
                     const f32 wantedYaw = std::atan2(wanted.x, wanted.y);
                     const f32 delta = std::remainder(wantedYaw - currentYaw, glm::two_pi<f32>());

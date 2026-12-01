@@ -33,6 +33,7 @@ namespace OloEngine
         }
 
         s_Data.DecalVisibilityTarget = entityID;
+        s_Data.DecalVisibilityIdleFrames = 0;
         if (auto& active = s_Data.DecalVisibilityFrames[s_Data.DecalVisibilityWriteBuffer];
             !active.Submitted && !active.DrawIssued && !active.ReceiverQueryIssued && !active.QueryIssued)
             active.EntityID = entityID;
@@ -40,6 +41,17 @@ namespace OloEngine
         if (s_Data.LastDecalVisibilityEntity == entityID)
             return s_Data.LastDecalVisibilityObservation;
         return {};
+    }
+
+    void Renderer3D::StopObservingDecalVisibility()
+    {
+        // The query objects stay: they are the renderer's, created once and
+        // released with it. Only the target and what was seen of it go.
+        s_Data.DecalVisibilityTarget = -1;
+        s_Data.DecalVisibilityFrames = {};
+        s_Data.LastDecalVisibilityEntity = -1;
+        s_Data.LastDecalVisibilityObservation = {};
+        s_Data.DecalVisibilityIdleFrames = 0;
     }
 
     void Renderer3D::AdvanceDecalVisibilityFrame()
@@ -52,23 +64,37 @@ namespace OloEngine
             observation.HasSample = true;
             observation.Submitted = completed.Submitted;
             observation.DrawIssued = completed.DrawIssued;
-            if (completed.ReceiverQueryIssued && s_Data.DecalVisibilityQueriesInitialized)
+            // This targeted diagnostic deliberately permits the readback to
+            // block. It is armed only by olo_render_why_not_visible and the
+            // query belongs to the frame that just completed. An unreadable
+            // query leaves its answer unknown rather than reading as zero.
+            u64 samples = 0;
+            if (completed.ReceiverQueryIssued && s_Data.DecalVisibilityQueriesInitialized &&
+                RenderCommand::TryGetQueryResultU64(s_Data.DecalReceiverIntersectionQueries[completedIndex], samples))
             {
                 observation.ReceiverIntersectionKnown = true;
-                observation.ReceiverIntersectsProjection =
-                    RenderCommand::GetQueryResultU32(s_Data.DecalReceiverIntersectionQueries[completedIndex]) != 0u;
+                observation.ReceiverIntersectsProjection = samples != 0u;
             }
-            if (completed.QueryIssued && s_Data.DecalVisibilityQueriesInitialized)
+            if (completed.QueryIssued && s_Data.DecalVisibilityQueriesInitialized &&
+                RenderCommand::TryGetQueryResultU64(s_Data.DecalVisibilityQueries[completedIndex], samples))
             {
-                // This targeted diagnostic deliberately permits the readback to
-                // block. It is armed only by olo_render_why_not_visible and the
-                // query belongs to the frame that just completed.
                 observation.FragmentResultKnown = true;
-                observation.FragmentsSurvived =
-                    RenderCommand::GetQueryResultU32(s_Data.DecalVisibilityQueries[completedIndex]) != 0u;
+                observation.FragmentsSurvived = samples != 0u;
             }
             s_Data.LastDecalVisibilityEntity = completed.EntityID;
             s_Data.LastDecalVisibilityObservation = observation;
+        }
+
+        // Idle: stop drawing and reading for it, but keep the last sample,
+        // so a caller that comes back later still gets what was seen (and
+        // re-arms it by asking).
+        if (s_Data.DecalVisibilityTarget >= 0 && ++s_Data.DecalVisibilityIdleFrames >= kDecalVisibilityIdleFrames)
+        {
+            s_Data.DecalVisibilityTarget = -1;
+            s_Data.DecalVisibilityFrames = {};
+            s_Data.DecalVisibilityIdleFrames = 0;
+            s_Data.LastDecalVisibilityObservation.Retained = true;
+            return;
         }
 
         s_Data.DecalVisibilityWriteBuffer = 1u - completedIndex;

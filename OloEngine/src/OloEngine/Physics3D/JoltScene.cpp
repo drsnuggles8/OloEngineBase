@@ -7,6 +7,7 @@
 #include "Physics3DSystem.h" // Physics3DSystem::GetSettings() - single source of truth for PhysicsSettings (issue #523)
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scripting/VisualScript/VisualScriptSystem.h"
 #include "OloEngine/Scene/Components.h"
@@ -263,9 +264,19 @@ namespace OloEngine
             {
                 continue;
             }
-            const auto& transform = entity.GetComponent<TransformComponent>();
-            const glm::vec3 position = transform.Translation;
-            const glm::quat rotation = transform.GetRotation();
+            // The world pose, not the authored rotation: a mirrored root's body
+            // holds the split's rotation (issue #1831), so comparing the
+            // authored one would see a move every frame and teleport it there.
+            const auto pose = m_Scene->ComputeWorldTRS(entity);
+            const glm::vec3 position = pose.Position;
+            const glm::quat rotation = pose.Rotation;
+            // A scale written since the shape was built (a sign flip or a real
+            // change, not the rotation noise in a split's column lengths, see
+            // JoltBody::ShapeScaleDiffers) rebuilds it first, so a mirror flip's
+            // 180-degree split rotation below turns a mirrored shape, not the
+            // old one.
+            if (Math::IsFinite(pose.Scale) && body->ShapeScaleDiffers(pose.Scale))
+                body->RebuildShapeForCurrentScale();
             if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
                 !std::isfinite(rotation.w) || !std::isfinite(rotation.x) || !std::isfinite(rotation.y) || !std::isfinite(rotation.z))
             {
@@ -1844,18 +1855,27 @@ namespace OloEngine
             }
 
             // The pose the renderer draws: composed under the carrier (and its bone)
-            // by the last PropagateWorldTransforms.
-            const glm::mat4 world = m_Scene->GetWorldTransform(static_cast<entt::entity>(*entity));
-            const glm::vec3 position = glm::vec3(world[3]);
-            const glm::mat3 basis(glm::normalize(glm::vec3(world[0])), glm::normalize(glm::vec3(world[1])),
-                                  glm::normalize(glm::vec3(world[2])));
-            const glm::quat rotation = glm::normalize(glm::quat_cast(basis));
+            // by the last PropagateWorldTransforms, split the way the body was
+            // spawned. A quat_cast of the normalised columns is no rotation for
+            // a mirrored or sheared frame: diag(-1, 1, 1) came out as identity
+            // while the body was created at the split's 180 degrees about Y.
+            const WorldPose pose = m_Scene->GetWorldTRS(static_cast<entt::entity>(*entity));
+            const glm::vec3 position = pose.Position;
+            const glm::quat rotation = glm::normalize(pose.Rotation);
             if (!std::isfinite(position.x) || !std::isfinite(position.y) || !std::isfinite(position.z) ||
                 !std::isfinite(rotation.w))
             {
                 ++it;
                 continue;
             }
+            // A carrier's scale edit changes the carried body's scale too, and
+            // a sign flip moves its split rotation by a half turn: the shape is
+            // rebuilt for the new scale first, as ApplyAuthoredBodyState does
+            // for a root (which skips carried bodies). Compared against the
+            // scale the rebuild itself stores, so it runs once per change.
+            if (const glm::vec3 scale = m_Scene->ComputeWorldTRS(static_cast<entt::entity>(*entity)).Scale;
+                Math::IsFinite(scale) && body->ShapeScaleDiffers(scale))
+                body->RebuildShapeForCurrentScale();
 
             if (carried.m_WarmupDrives > 0u)
             {

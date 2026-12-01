@@ -251,16 +251,19 @@ namespace OloEngine
             }
             if (JoltScene* physics = scene->GetPhysicsScene(); physics != nullptr)
             {
+                // The spawn is authored; the solvers simulate in world space and
+                // get its world split (issue #1831: a mirrored or parented player).
+                const WorldPose spawn = scene->ComputeWorldTRS(player);
                 if (Ref<JoltCharacterController> controller = physics->GetCharacterController(player))
                 {
-                    controller->SetTranslation(spawnPoint);
-                    controller->SetRotation(rotation);
+                    controller->SetTranslation(spawn.Position);
+                    controller->SetRotation(spawn.Rotation);
                     controller->SetLinearVelocity(glm::vec3(0.0f));
                     controller->SetAngularVelocity(glm::vec3(0.0f));
                 }
                 if (Ref<JoltBody> body = physics->GetBody(player))
                 {
-                    body->SetTransform(spawnPoint, rotation);
+                    body->SetTransform(spawn.Position, spawn.Rotation);
                     body->SetLinearVelocity(glm::vec3(0.0f));
                     body->SetAngularVelocity(glm::vec3(0.0f));
                 }
