@@ -445,6 +445,31 @@ class ChainedRunsTest(unittest.TestCase):
         self.assertIn("already reserved until ~23:40", message)
         self.assertEqual(fleet.claim_end(gpu["holder"]), at(23, 40))
 
+    def test_a_reservation_admits_no_sharer(self):
+        # CodeRabbit on #1923: a reserved shareable holder must not take a co-holder.
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "pso", "correctness", 30, at(12), shareable=True)
+        fleet.gpu_release(gpu, "pso", at(12, 20), hold_for=10)
+        self.assertEqual(fleet.gpu_claim(gpu, "render", "correctness", 20, at(12, 21), shareable=True)[0], fleet.GPU_QUEUED)
+        self.assertNotIn("co_holder", gpu)
+        fleet.gpu_claim(gpu, "pso", "correctness", 30, at(12, 25), shareable=True)  # the next run: sharing as before
+        fleet.promote(gpu, at(12, 25))
+        self.assertEqual(gpu["co_holder"]["slug"], "render")
+
+    def test_extension_and_reservation_end_at_least_n_minutes_from_now(self):
+        # CodeRabbit on #1923: rounding the elapsed time down cut up to 59 s off.
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "groom", "timing", 40, at(23))
+        late = at(23) + timedelta(seconds=59)
+        fleet.gpu_release(gpu, "groom", late, hold_for=1)
+        self.assertGreaterEqual(fleet.claim_end(gpu["holder"]), late + timedelta(minutes=1))
+        fleet.gpu_extend(gpu, "groom", 5, late)
+        self.assertGreaterEqual(fleet.claim_end(gpu["holder"]), late + timedelta(minutes=5))
+        edge = fleet.empty_gpu()
+        fleet.gpu_claim(edge, "groom", "timing", 30, at(7, 20, day=30))
+        code, _ = fleet.gpu_extend(edge, "groom", 40, at(7, 20, day=30) + timedelta(seconds=30))
+        self.assertEqual(code, fleet.GPU_REFUSED, "the stored end (08:01) is what must fit, not now + 40")
+
     def test_reservation_event(self):
         gpu = fleet.empty_gpu()
         fleet.gpu_claim(gpu, "groom", "timing", 40, at(23))
@@ -481,7 +506,9 @@ class SideClaimTest(unittest.TestCase):
         args = mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=20, for_slug=None,
                          slug="groom-short-coat-ambient-depth-1815")
         trees = {"groom", "groom-short-coat-ambient-depth-1815"}
-        self.assertNotIn("for_slug", fleet.claim_options(args, at(12), me="groom", worktrees=trees))
+        kw = fleet.claim_options(args, at(12), me="groom", worktrees=trees)
+        self.assertNotIn("for_slug", kw)
+        self.assertNotIn("inferred_for", kw)
         args.slug, args.for_slug = "x-check", "nosuch"
         with self.assertRaises(ValueError):
             fleet.claim_options(args, at(12), me="groom", worktrees=trees)
@@ -497,13 +524,23 @@ class SideClaimTest(unittest.TestCase):
 
     def test_for_is_inferred_from_the_worktree_and_dropped_when_redundant(self):
         args = mock.Mock(estimate=None, shareable=False, not_before=None, pid=None, minutes=20, for_slug=None, slug="groom-check")
-        self.assertEqual(fleet.claim_options(args, at(12), me="groom")["for_slug"], "groom")
-        self.assertNotIn("for_slug", fleet.claim_options(args, at(12), me="render"))
+        self.assertEqual(fleet.claim_options(args, at(12), me="groom")["inferred_for"], "groom")
+        self.assertNotIn("inferred_for", fleet.claim_options(args, at(12), me="render"))
         args.slug = "groom"
-        self.assertNotIn("for_slug", fleet.claim_options(args, at(12), me="groom"))
+        self.assertNotIn("inferred_for", fleet.claim_options(args, at(12), me="groom"))
         gpu = fleet.empty_gpu()
         fleet.gpu_claim(gpu, "groom", "correctness", 20, at(12), for_slug="groom")
         self.assertNotIn("for", gpu["holder"])
+
+    def test_an_inferred_owner_never_replaces_an_explicit_one(self):
+        # CodeRabbit on #1923: `pso-check --for render` from pso, renewed from pso without --for.
+        gpu = fleet.empty_gpu()
+        fleet.gpu_claim(gpu, "pso-check", "correctness", 30, at(12), for_slug="render")
+        fleet.gpu_claim(gpu, "pso-check", "correctness", 30, at(12, 10), inferred_for="pso")
+        self.assertEqual(gpu["holder"]["for"], "render")
+        fresh = fleet.empty_gpu()
+        fleet.gpu_claim(fresh, "pso-check", "correctness", 30, at(12), inferred_for="pso")
+        self.assertEqual(fresh["holder"]["for"], "pso", "a claim without an owner takes the inferred one")
 
 
 class ClaimWaitTest(unittest.TestCase):
@@ -560,6 +597,40 @@ class ClaimWaitTest(unittest.TestCase):
             with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
                 code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 20, 0.05)
             thread.join()
+            self.assertEqual(code, fleet.GPU_NO_CLAIM)
+
+    def test_no_grant_for_a_claim_that_has_ended(self):
+        # CodeRabbit on #1923: a holder past its claim end got exit 0 once no build was ahead.
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            gpu = fleet.empty_gpu()
+            fleet.gpu_claim(gpu, "render", "correctness", 10, fleet.local_now() - timedelta(minutes=20))
+            fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+            err = io.StringIO()
+            with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", err):
+                code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 20, 0.05)
+            self.assertEqual(code, fleet.GPU_QUEUED)
+            self.assertIn("You still HOLD it", err.getvalue())
+
+    def test_a_grant_is_confirmed_under_the_ledger_lock(self):
+        # CodeRabbit on #1923: the build check runs outside the lock; a release in that window
+        # must not end in a grant.
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            gpu = fleet.empty_gpu()
+            fleet.gpu_claim(gpu, "render", "correctness", 30, fleet.local_now())
+            fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+
+            def release_meanwhile(base, g):
+                with fleet.ledger_lock(fdir):
+                    ledger = fleet.load_ledger(fdir)
+                    fleet.gpu_release(ledger["gpu"], "render", fleet.local_now())
+                    fleet.save_ledger(fdir, ledger)
+                return {}, None
+
+            with (mock.patch.object(fleet, "live_holder_waits", release_meanwhile),
+                  mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO())):
+                code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 20, 0.05)
             self.assertEqual(code, fleet.GPU_NO_CLAIM)
 
     def test_cli_claim_wait(self):

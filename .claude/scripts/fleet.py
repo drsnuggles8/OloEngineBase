@@ -2217,10 +2217,10 @@ def claim_options(args, now: datetime, me: str | None = None, worktrees: set[str
         raise ValueError(f"--for {for_slug}: no worktree has that slug (`git worktree list`; the slug is the branch "
                          "without feature/, else the directory name)")
     sibling = worktrees is not None and args.slug in worktrees  # `groom` claiming for `groom-short-coat-...`
-    if not for_slug and me and not sibling and args.slug != me and args.slug.startswith(me + "-"):
-        for_slug = me
     if for_slug:
         kw["for_slug"] = for_slug
+    elif me and not sibling and args.slug != me and args.slug.startswith(me + "-"):
+        kw["inferred_for"] = me  # gpu_claim keeps an owner the claim already has
     return kw
 
 
@@ -2281,6 +2281,14 @@ def wait_deadline(args, now: datetime) -> float:
     return time.monotonic() + (start - now).total_seconds() + args.minutes * 60
 
 
+def held_claim(fdir: Path, slug: str, since: str | None) -> dict | None:
+    """`slug`'s holder entry, read under the ledger lock, when it is still the same claim (same
+    `since`), else None."""
+    with ledger_lock(fdir):
+        gpu = load_ledger(fdir).get("gpu") or empty_gpu()
+    return next((h for h in holders(gpu) if h["slug"] == slug and h.get("since") == since), None)
+
+
 def wait_for_grant(fdir: Path, base: str, slug: str, deadline: float, poll: float, sleep=time.sleep) -> int:
     """`gpu claim --wait` (#1920 item 4): poll until `slug` holds the box and, for a timing claim,
     until no other worktree's build still runs (item 1: the lock gates a build only at its start).
@@ -2318,6 +2326,16 @@ def wait_for_grant(fdir: Path, base: str, slug: str, deadline: float, poll: floa
                 print(f"WARNING: {error}: running builds unknown, so the grant does not wait for them", flush=True)
             ahead = (waits or {}).get(slug) or []
             if not ahead:
+                # The build check ran outside the ledger lock: confirm under it that the claim
+                # still holds the box (a release or expiry may have promoted someone else).
+                still = held_claim(fdir, slug, mine.get("since"))
+                if still is None:
+                    continue  # the next poll reports what became of it
+                if claim_end(still) <= local_now():
+                    print(f"timed out waiting: {slug}'s claim ended at {claim_end(still):%H:%M} before the box was quiet. "
+                          f"You still HOLD it: `fleet.py gpu extend {slug} --minutes N` and wait again, or "
+                          f"`fleet.py gpu release {slug}`", file=sys.stderr)
+                    return GPU_QUEUED
                 quiet = "; no other worktree's build is running" if mine["kind"] == "timing" else ""
                 print(f"granted: {slug} holds the GPU ({mine['kind']}) until ~{claim_end(mine):%H:%M}{quiet}; "
                       f"`fleet.py gpu release {slug}` when done", flush=True)

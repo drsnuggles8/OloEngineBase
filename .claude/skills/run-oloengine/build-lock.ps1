@@ -859,7 +859,18 @@ try {
                                 if ($null -ne $lock) { $slotIndex = $slot; break }
                             }
                         }
-                        if ($null -ne $lock) { break }
+                        if ($null -ne $lock) {
+                            # Re-read the gate now that the slot record is published (#1920):
+                            # a timing claim promoted between the check at the top of this
+                            # loop and here would otherwise see no build (`gpu claim --wait`
+                            # samples the slots) while this one starts compiling into its run.
+                            # From here on the promotion sees this slot and waits for it.
+                            if ($null -eq (Get-GpuTimingGate)) { break }
+                            $lock.Dispose()
+                            foreach ($owned in $additionalLocks) { $owned.Dispose() }
+                            $lock = $null
+                            $additionalLocks = @()
+                        }
                     } elseif (-not $concurrencyRefused) {
                         Write-Host "[build-lock] not building alongside the current build -- $reason"
                         $concurrencyRefused = $true

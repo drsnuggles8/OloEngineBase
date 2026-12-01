@@ -229,9 +229,12 @@ is ledger state every worktree, the orchestrator and the `olo-fleet` status line
 - **Claim with `--wait` and start the run when it returns.** It blocks until you hold the box and,
   for a timing claim, until every other worktree's build that started before your promotion has
   ended (the build lock holds new ones off, but a running build keeps compiling into your run). It
-  prints the grant and exits 0. Exit 3 is a timeout, and its message says which: still queued
-  after `--minutes`, or holding the box while builds still run after 45 min. Holding, you keep
-  gating every other build: release, or `gpu extend` and wait again.
+  prints the grant and exits 0. If it printed `WARNING: ... running builds unknown` (the build
+  lock could not be read), exit 0 does not prove the box is quiet: check `gpu status` or the
+  olo-fleet status line for running builds before you measure. Exit 3 is a timeout, and its
+  message says which: still queued after `--minutes`, or holding the box while builds still run
+  after at most 45 min, capped by the time left on the claim. Holding, you keep gating every other
+  build: release, or `gpu extend` and wait again.
   Without `--wait`, `gpu status` shows the same wait on the holder's line (`WAITING for N builds`).
   Run it in the background if you have other work: its exit is the start signal.
 - **Give the max and the estimate.** `--minutes` (alias `--max`) is the most the run may take:

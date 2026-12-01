@@ -203,7 +203,9 @@ def promote(gpu: dict, now: datetime) -> dict | None:
         if i is not None:
             gpu["holder"] = first = _as_holder(queue.pop(i), now, promoted=True)
     holder = gpu.get("holder")
-    if holder and not gpu.get("co_holder"):
+    # A reservation (`release --hold-for`) keeps the box for its holder's next run: nobody joins it,
+    # shareable or not. can_share() itself stays as it is: an active co-holder's renewal uses it.
+    if holder and not gpu.get("co_holder") and not is_reserved(holder):
         i = next((i for i, e in enumerate(queue) if can_share(holder, e) and claim_allowed(e, now, window)), None)
         if i is not None:
             gpu["co_holder"] = _as_holder(queue.pop(i), now, promoted=True)
@@ -260,11 +262,12 @@ def _refusal(kind_minutes: int, start_at: datetime, window: dict | None, label: 
 
 def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, estimate: int | None = None,
               not_before_at: datetime | None = None, pid: int | None = None, pid_start: str | None = None,
-              shareable: bool = False, for_slug: str | None = None) -> tuple[int, str]:
+              shareable: bool = False, for_slug: str | None = None, inferred_for: str | None = None) -> tuple[int, str]:
     """Mutates gpu. Returns (exit code, message). `minutes` is the max; `estimate` (<= max) is what
     the queue estimates use. A holder's re-claim sets its time left from now, keeping its start, and
     ends a `release --hold-for` reservation: the next run of a chain. `for_slug` names the worktree
-    a side claim belongs to (#1920 item 5)."""
+    a side claim belongs to (#1920 item 5); `inferred_for` is the caller's guess from its worktree,
+    applied only to a claim that has no owner yet, so it never replaces an explicit --for."""
     if kind not in GPU_KINDS:
         raise ValueError(f"kind must be one of {GPU_KINDS}")
     if minutes <= 0:
@@ -316,6 +319,8 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
             entry.pop("for", None)
         elif for_slug:
             entry["for"] = for_slug
+        elif inferred_for and inferred_for != slug and not entry.get("for"):
+            entry["for"] = inferred_for
 
     for key in ("holder", "co_holder"):
         h = gpu.get(key)
@@ -353,19 +358,23 @@ def gpu_claim(gpu: dict, slug: str, kind: str, minutes: int, now: datetime, *, e
                         "`fleet.py gpu status` shows when it is yours")
 
 
-def _elapsed(entry: dict, now: datetime) -> int:
-    return max(0, int((now - parse_time(entry["since"])).total_seconds() // 60))
+def _elapsed_up(entry: dict, now: datetime) -> int:
+    """Whole minutes since the claim started, rounded UP: `since + elapsed + N` then ends at least
+    N minutes from now. Rounding down cut up to 59 s off an extension or a reservation."""
+    seconds = max(0.0, (now - parse_time(entry["since"])).total_seconds())
+    return int(-(-seconds // 60))
 
 
 def _keep_for(gpu: dict, h: dict, minutes: int, now: datetime, what: str) -> tuple[int, str] | None:
     """Refusal text when `h` may not keep the box `minutes` more from now, else None. A timing
     claim stays inside the night (or the owner's window): past 08:00 it would hold every other
-    worktree's build off in the daytime."""
+    worktree's build off in the daytime. Checked against the end actually stored."""
     if minutes <= 0:
         raise ValueError("minutes must be positive")
     if h["kind"] == "timing":
         window = active_window(gpu, now)
-        if not timing_allowed(now, minutes, window):
+        end = parse_time(h["since"]) + timedelta(minutes=_elapsed_up(h, now) + minutes)
+        if not timing_allowed(now, (end - now).total_seconds() / 60, window):
             end = timing_window_end(now, window)
             past = f"run past {end:%H:%M}" if end else "run in the daytime"
             return GPU_REFUSED, (f"refused: {what} {h['slug']}'s timing claim by {minutes} min would {past}; "
@@ -382,7 +391,7 @@ def gpu_extend(gpu: dict, slug: str, minutes: int, now: datetime) -> tuple[int, 
     refusal = _keep_for(gpu, h, minutes, now, "extending")
     if refusal:
         return refusal
-    h["minutes"] = _elapsed(h, now) + minutes
+    h["minutes"] = _elapsed_up(h, now) + minutes
     h.pop("estimate", None)  # the old estimate was for the old end; the extension's max is the new one
     h.pop("reserved_at", None)
     return GPU_GRANTED, f"extended: {slug} holds the GPU ({h['kind']}) until ~{claim_end(h):%H:%M}"
@@ -411,7 +420,7 @@ def gpu_release(gpu: dict, slug: str, now: datetime, hold_for: int | None = None
         refusal = _keep_for(gpu, h, hold_for, now, "reserving")
         if refusal:
             return refusal[0], refusal[1] + "; nothing was released (release without --hold-for)"
-        h["minutes"] = _elapsed(h, now) + hold_for
+        h["minutes"] = _elapsed_up(h, now) + hold_for
         h["reserved_at"] = now.isoformat()
         for key in ("estimate", "pid", "pid_start"):  # the run that owned them is over
             h.pop(key, None)
