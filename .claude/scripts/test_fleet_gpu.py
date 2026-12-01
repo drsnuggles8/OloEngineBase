@@ -667,10 +667,23 @@ class ClaimWaitTest(unittest.TestCase):
             gpu = fleet.empty_gpu()
             fleet.gpu_claim(gpu, "render", "correctness", 30, fleet.local_now())
             fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
-            since = gpu["holder"]["since"]
+            checked = dict(gpu["holder"])
             with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
-                self.assertIsNone(fleet.report_grant(fdir, "render", since, "timing"))
-                self.assertEqual(fleet.report_grant(fdir, "render", since, "correctness"), fleet.GPU_GRANTED)
+                self.assertIsNone(fleet.report_grant(fdir, {**checked, "kind": "timing"}))
+                self.assertEqual(fleet.report_grant(fdir, checked), fleet.GPU_GRANTED)
+
+    def test_an_owner_change_during_the_wait_is_not_granted_on_the_old_check(self):
+        # CodeRabbit on #1923: a renewal with a new --for changes whose builds count as ahead.
+        with tempfile.TemporaryDirectory() as tmp:
+            fdir = Path(tmp)
+            gpu = fleet.empty_gpu()
+            fleet.gpu_claim(gpu, "render-check", "correctness", 30, fleet.local_now(), for_slug="render")
+            checked = dict(gpu["holder"])
+            fleet.gpu_claim(gpu, "render-check", "correctness", 30, fleet.local_now(), for_slug="pso")
+            fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
+            with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+                self.assertIsNone(fleet.report_grant(fdir, checked))
+                self.assertEqual(fleet.report_grant(fdir, dict(gpu["holder"])), fleet.GPU_GRANTED)
 
     def test_cli_claim_wait(self):
         with tempfile.TemporaryDirectory() as tmp:
