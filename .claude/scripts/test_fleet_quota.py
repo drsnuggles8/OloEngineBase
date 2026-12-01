@@ -290,6 +290,18 @@ class GatherHistoryTest(unittest.TestCase):
         self.assertEqual(history["merged_read"], {})
         self.assertIn({"pr": "1906", "at": "2026-11-30T15:37:00+00:00"}, history["reviews"])
 
+    def test_a_text_answer_is_an_error_and_the_merged_pr_stays_unread(self):
+        def gh(args):
+            if args[:2] == ["pr", "list"]:
+                return [{"number": 1906, "mergedAt": "2026-11-30T14:00:00Z"}]
+            return "<html>502 Bad Gateway</html>"  # gh_call hands back text it cannot parse
+        errors = []
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(fleet, "gh_call", gh):
+            history = fleet.gather_coderabbit_history(Path(tmp), "o/r", {"1903": {"coderabbit": state(1903)}}, errors, NOW)
+        self.assertEqual(history["merged_read"], {}, "settled, but not read: the next gather retries it")
+        self.assertEqual(len(errors), 2, errors)
+        self.assertTrue(all("not a list" in e for e in errors))
+
     def test_a_failing_call_is_an_error_not_a_crash(self):
         def gh(args):
             raise RuntimeError("gh api failed: 502")

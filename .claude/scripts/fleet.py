@@ -838,16 +838,21 @@ def gh_call(args: list[str]) -> object:
 
 
 def coderabbit_comments(repo: str, number: int) -> list[dict]:
-    """The PR's first 100 issue comments: CodeRabbit's summary is among its first."""
+    """The PR's first 100 issue comments: CodeRabbit's summary is among its first. An answer that
+    is not a list raises, as a failed call does: read as no comments, a refusal would vanish."""
     data = gh_call(["api", f"repos/{repo}/issues/{number}/comments?per_page=100"])
-    return data if isinstance(data, list) else []
+    if not isinstance(data, list):
+        raise RuntimeError(f"gh api issues/{number}/comments answered {type(data).__name__}, not a list")
+    return data
 
 
 def coderabbit_reviews(repo: str, number: int) -> list[str]:
-    """When CodeRabbit's reviews of this PR ended (the PR reviews API, every page)."""
-    data = gh_call(["api", "--paginate", "--slurp", f"repos/{repo}/pulls/{number}/reviews?per_page=100"])
-    pages = data if isinstance(data, list) else []
-    return ci.review_times([r for page in pages if isinstance(page, list) for r in page])
+    """When CodeRabbit's reviews of this PR ended (the PR reviews API, every page). An answer that
+    is not a list of pages raises: read as no reviews, a merged PR would be marked read empty."""
+    pages = gh_call(["api", "--paginate", "--slurp", f"repos/{repo}/pulls/{number}/reviews?per_page=100"])
+    if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
+        raise RuntimeError(f"gh api pulls/{number}/reviews answered {type(pages).__name__}, not a list of pages")
+    return ci.review_times([r for page in pages for r in page])
 
 
 MERGED_LISTING_LIMIT = 100  # PRs merged since yesterday's date; a full page is reported, never trusted
