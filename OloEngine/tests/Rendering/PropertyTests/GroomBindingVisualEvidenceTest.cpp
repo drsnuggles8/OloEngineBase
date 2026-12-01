@@ -2968,71 +2968,94 @@ namespace OloEngine::Tests
         camera.SetPose(eye, 0.0f, 0.10f);
         const auto run = [&](u32 frames)
         { RunEditorFramesOn(GetScene(), camera, frames); };
-        run(24u);
-        const GroomRenderStats settled = PassStats();
-        const u32 fullResolution = settled.CoatShadow.ResolutionInForce;
-        ASSERT_GT(fullResolution, 0u) << "the coat has no volume to begin with";
-        ASSERT_EQ(settled.RestPreparation.InFlight, 0u);
-        std::vector<u8> before;
-        Capture(TestRenderBackend::EvidenceName("GroomHeldShadowStepBefore") + "Front", eye, 0.0f, 0.10f, before, true);
-        ASSERT_FALSE(::testing::Test::HasFatalFailure());
-        std::vector<u8> beforeAgain;
-        Capture("", eye, 0.0f, 0.10f, beforeAgain, true);
-        ASSERT_FALSE(::testing::Test::HasFatalFailure());
-        std::vector<u8> beforeSide;
-        Capture(TestRenderBackend::EvidenceName("GroomHeldShadowStepBefore") + "Side", side, kSideYaw, kSidePitch,
-                beforeSide, true);
-        ASSERT_FALSE(::testing::Test::HasFatalFailure());
-        std::vector<u8> beforeSideAgain;
-        Capture("", side, kSideYaw, kSidePitch, beforeSideAgain, true);
-        ASSERT_FALSE(::testing::Test::HasFatalFailure());
-        const u32 floor = DifferingPixels(before, beforeAgain);
-        const u32 floorSide = DifferingPixels(beforeSide, beforeSideAgain);
-
-        // The decision now asks for a coarser visibility tier (a new stream,
-        // held on the worker) AND two shadow steps.
-        ScopedGate gate("GroomHeldShadowStep");
-        pass->SetStreamingStartGate(gate);
-        lod.m_VisibilityFullPixelSize = 16384.0f;
-        lod.m_ShadowFullPixelSize = 16384.0f;
-        for (u32 frame = 0; frame < 8u; ++frame) // past the coat LOD's three-frame coarsening hold
+        struct PathCase
         {
-            run(1u);
-            const GroomRenderStats held = PassStats();
-            ASSERT_EQ(held.RestPreparation.CoatsOnPreviousTier, 1u) << "frame " << frame;
-            EXPECT_EQ(held.CoatShadow.ResolutionInForce, fullResolution)
-                << "frame " << frame << ": the held tier's volume took the incoming tier's shadow step";
-            EXPECT_EQ(held.CoatShadow.Rebuilds, 0u) << "frame " << frame << ": the held tier's volume was rebuilt";
-        }
-        std::vector<u8> held;
-        Capture(TestRenderBackend::EvidenceName("GroomHeldShadowStepHeld") + "Front", eye, 0.0f, 0.10f, held, true);
-        ASSERT_FALSE(::testing::Test::HasFatalFailure());
-        std::vector<u8> heldSide;
-        Capture(TestRenderBackend::EvidenceName("GroomHeldShadowStepHeld") + "Side", side, kSideYaw, kSidePitch,
-                heldSide, true);
-        ASSERT_FALSE(::testing::Test::HasFatalFailure());
-        EXPECT_EQ(PassStats().RestPreparation.CoatsOnPreviousTier, 1u);
-        const u32 heldDiffers = DifferingPixels(before, held);
-        const u32 heldSideDiffers = DifferingPixels(beforeSide, heldSide);
-
-        // Released: the new tier draws with the step it asked for.
-        gate.Trigger();
-        pass->SetStreamingStartGate(std::nullopt);
-        const auto deadline = std::chrono::steady_clock::now() + Tests::kLoadHookFailAfter;
-        while ((PassStats().RestPreparation.CoatsOnPreviousTier != 0u ||
-                PassStats().CoatShadow.ResolutionInForce == fullResolution) &&
-               std::chrono::steady_clock::now() < deadline)
+            RenderingPath Path;
+            const char* Name;
+            u32 VisibilitySteps; // the coarser tier it crosses to: one no earlier path built
+        };
+        constexpr std::array<PathCase, 3> kPaths{ { { RenderingPath::Forward, "Forward", 4u },
+                                                    { RenderingPath::ForwardPlus, "ForwardPlus", 3u },
+                                                    { RenderingPath::Deferred, "Deferred", 2u } } };
+        for (const PathCase& path : kPaths)
         {
-            run(1u);
+            SCOPED_TRACE(path.Name);
+            Renderer3D::GetRendererSettings().Path = path.Path;
+            Renderer3D::ApplyRendererSettings();
+            const std::string cell = std::string("_") + path.Name;
+            // Back to full detail on the tier the first path settled.
+            lod.m_VisibilitySteps = path.VisibilitySteps;
+            lod.m_VisibilityFullPixelSize = 1.0f;
+            lod.m_ShadowFullPixelSize = 1.0f;
+            run(24u);
+            const GroomRenderStats settled = PassStats();
+            const u32 fullResolution = settled.CoatShadow.ResolutionInForce;
+            ASSERT_GT(fullResolution, 0u) << "the coat has no volume to begin with";
+            ASSERT_EQ(settled.RestPreparation.InFlight, 0u);
+            ASSERT_EQ(settled.RestPreparation.CoatsOnPreviousTier, 0u);
+            std::vector<u8> before;
+            Capture(TestRenderBackend::EvidenceName("GroomHeldShadowStepBefore") + "Front" + cell, eye, 0.0f, 0.10f,
+                    before, true);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            std::vector<u8> beforeAgain;
+            Capture("", eye, 0.0f, 0.10f, beforeAgain, true);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            std::vector<u8> beforeSide;
+            Capture(TestRenderBackend::EvidenceName("GroomHeldShadowStepBefore") + "Side" + cell, side, kSideYaw,
+                    kSidePitch, beforeSide, true);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            std::vector<u8> beforeSideAgain;
+            Capture("", side, kSideYaw, kSidePitch, beforeSideAgain, true);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            const u32 floor = DifferingPixels(before, beforeAgain);
+            const u32 floorSide = DifferingPixels(beforeSide, beforeSideAgain);
+
+            // The decision now asks for a coarser visibility tier (a new
+            // stream, held on the worker) AND two shadow steps.
+            ScopedGate gate("GroomHeldShadowStep");
+            pass->SetStreamingStartGate(gate);
+            lod.m_VisibilityFullPixelSize = 16384.0f;
+            lod.m_ShadowFullPixelSize = 16384.0f;
+            for (u32 frame = 0; frame < 8u; ++frame) // past the coat LOD's three-frame coarsening hold
+            {
+                run(1u);
+                const GroomRenderStats held = PassStats();
+                ASSERT_EQ(held.RestPreparation.CoatsOnPreviousTier, 1u) << "frame " << frame;
+                EXPECT_EQ(held.CoatShadow.ResolutionInForce, fullResolution)
+                    << "frame " << frame << ": the held tier's volume took the incoming tier's shadow step";
+                EXPECT_EQ(held.CoatShadow.Rebuilds, 0u) << "frame " << frame << ": the held tier's volume was rebuilt";
+            }
+            std::vector<u8> held;
+            Capture(TestRenderBackend::EvidenceName("GroomHeldShadowStepHeld") + "Front" + cell, eye, 0.0f, 0.10f, held,
+                    true);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            std::vector<u8> heldSide;
+            Capture(TestRenderBackend::EvidenceName("GroomHeldShadowStepHeld") + "Side" + cell, side, kSideYaw,
+                    kSidePitch, heldSide, true);
+            ASSERT_FALSE(::testing::Test::HasFatalFailure());
+            EXPECT_EQ(PassStats().RestPreparation.CoatsOnPreviousTier, 1u);
+            const u32 heldDiffers = DifferingPixels(before, held);
+            const u32 heldSideDiffers = DifferingPixels(beforeSide, heldSide);
+
+            // Released: the new tier draws with the step it asked for.
+            gate.Trigger();
+            pass->SetStreamingStartGate(std::nullopt);
+            const auto deadline = std::chrono::steady_clock::now() + Tests::kLoadHookFailAfter;
+            while ((PassStats().RestPreparation.CoatsOnPreviousTier != 0u ||
+                    PassStats().CoatShadow.ResolutionInForce == fullResolution) &&
+                   std::chrono::steady_clock::now() < deadline)
+            {
+                run(1u);
+            }
+            const u32 coarserResolution = PassStats().CoatShadow.ResolutionInForce;
+            std::printf("[groom-rest-preparation] held shadow step, %s: %u voxels across held (front %u px, side %u "
+                        "px from the settled frame; floors %u, %u), %u once the new tier drew\n",
+                        path.Name, fullResolution, heldDiffers, heldSideDiffers, floor, floorSide, coarserResolution);
+            EXPECT_LT(coarserResolution, fullResolution)
+                << "the new tier never took its shadow step: the held case proves nothing";
+            EXPECT_LE(heldDiffers, floor) << "the held frame is not the settled coat, within the repeat floor";
+            EXPECT_LE(heldSideDiffers, floorSide) << "from the side, the held frame is not the settled coat";
         }
-        const u32 coarserResolution = PassStats().CoatShadow.ResolutionInForce;
-        std::printf("[groom-rest-preparation] held shadow step: %u voxels across held (front %u px, side %u px from "
-                    "the settled frame; floors %u, %u), %u once the new tier drew\n",
-                    fullResolution, heldDiffers, heldSideDiffers, floor, floorSide, coarserResolution);
-        EXPECT_LT(coarserResolution, fullResolution)
-            << "the new tier never took its shadow step: the held case proves nothing";
-        EXPECT_LE(heldDiffers, floor) << "the held frame is not the settled coat, within the repeat floor";
-        EXPECT_LE(heldSideDiffers, floorSide) << "from the side, the held frame is not the settled coat";
         m_GroomEntity.RemoveComponent<GroomLodComponent>();
     }
 } // namespace OloEngine::Tests
