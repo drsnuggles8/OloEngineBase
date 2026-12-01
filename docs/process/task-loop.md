@@ -213,7 +213,7 @@ frame looks right. One live-verifier at a time: the editor and the GPU are share
 **Claim the box with `fleet.py gpu claim`; don't message the orchestrator for a slot.** The claim
 is ledger state every worktree, the orchestrator and the `olo-fleet` status line read:
 
-    python .claude/scripts/fleet.py gpu claim <slug> --kind timing|correctness --minutes MAX [--estimate N]
+    python .claude/scripts/fleet.py gpu claim <slug> --kind timing|correctness --minutes MAX [--estimate N] --wait
     python .claude/scripts/fleet.py gpu release <slug>     # the moment the run ends (exit 1: you had no claim)
     python .claude/scripts/fleet.py gpu status             # who holds it, the queue, your start
 
@@ -226,19 +226,33 @@ is ledger state every worktree, the orchestrator and the `olo-fleet` status line
 - **Correctness runs may claim at any time.** Exit 0 means the box is yours. Exit 3 means you're
   queued: run `gpu status` later. You become the holder when the claim ahead of you releases. At
   night a timing claim goes ahead of queued correctness claims.
+- **Claim with `--wait` and start the run when it returns.** It blocks until you hold the box and,
+  for a timing claim, until every other worktree's build that started before your promotion has
+  ended (the build lock holds new ones off, but a running build keeps compiling into your run). It
+  prints the grant and exits 0; it gives up after `--minutes` with exit 3, leaving the claim queued.
+  Without `--wait`, `gpu status` shows the same wait on the holder's line (`WAITING for N builds`).
+  Run it in the background if you have other work: its exit is the start signal.
 - **Give the max and the estimate.** `--minutes` (alias `--max`) is the most the run may take:
   `gpu-overdue` and the 08:00 rule use it. `--estimate` is what you expect, and the queue's start
   times use it. `--pid <test process>` ends the claim by itself when that process exits.
   `--not-before HH:MM` queues now and becomes eligible then, so nobody has to stay awake for 23:00.
   `--shareable` lets two plain correctness sweeps (image comparisons, no timings) share the box;
   never for a flake hunt or anything timed.
-- **A promotion reaches you without polling.** When a release makes you the holder, the olo-fleet
-  status line reads `GPU: YOURS` and a toast says so. Your next `gpu` command from your worktree
+- **A promotion reaches you without polling,** if you are watching. When a release makes you the
+  holder, the olo-fleet status line reads `GPU: YOURS` and a toast says so; a session busy with
+  other work misses both (#1893 sat 13 min on a 10-min claim), which is what `--wait` is for. Your next `gpu` command from your worktree
   acknowledges it (or `gpu ack <slug>`); a promotion unacknowledged for 10 min becomes a
   `gpu-unacked` row for the orchestrator.
 - **One holder at a time** (two only when both claims are `--shareable`). Release as soon as you
-  finish. To run longer, claim again: the new `--minutes` count from now. A claim held past its
-  minutes becomes a `gpu-overdue` row for the orchestrator.
+  finish. To run longer, `gpu extend <slug> --minutes N` (or claim again): the new minutes count
+  from now. A claim held past its minutes becomes a `gpu-overdue` row for the orchestrator.
+- **Keep one claim across chained runs.** Between run 2 and run 3 of an A/B, release with
+  `gpu release <slug> --hold-for MIN` (at most 30): the box stays yours, idle, and your next
+  `gpu claim` takes it straight back. A plain release frees the box, and on 2026-11-30 another
+  worktree built in a 5-minute gap between one worker's runs. An unused reservation ends by itself.
+- **A side check claims under its own name `--for` your worktree**: `gpu claim <slug>-check --for
+  <slug> ...` (inferred when you run it from that worktree). The claim is your worktree's: your
+  builds still run, your status line reads `GPU: YOURS`, and the orchestrator asks your session.
 - **While you hold a timing claim, other worktrees' builds wait** (`build-lock.ps1` reads the
   ledger); your own builds still run. Release promptly: every queued build waits on you.
 - **A short correctness run may skip the claim** when it takes under ~15 min and no

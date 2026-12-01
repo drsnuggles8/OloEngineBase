@@ -128,9 +128,15 @@ Behaviour worth knowing:
   says another worktree holds the box for a timing run, the lock prints `waiting — a timing GPU
   claim by <slug> holds the box until ~HH:MM`, steps out of the queue (so the holder's own build
   can run) and rejoins at its original place when the claim ends. The wait does not count against
-  `-TimeoutMinutes`. The holder's own builds, correctness claims and a claim more than 30 min past
-  its max do not gate; an unreadable ledger warns and builds. `-IgnoreGpuClaim` only on the owner's
-  word. Compiles count as contention for a timing run: a link spoils its frame times (#1890).
+  `-TimeoutMinutes`. The holder's own builds (a side claim `--for` this worktree included),
+  correctness claims and a claim more than 30 min past its max do not gate; an unreadable ledger
+  warns and builds. `-IgnoreGpuClaim` only on the owner's word. Compiles count as contention for a
+  timing run: a link spoils its frame times (#1890).
+- **The gate is read only by a waiting build.** A build that started before a timing claim was
+  promoted keeps its slot and compiles into the run (twice on 2026-11-30, #1920). The holder waits
+  for those: `fleet.py gpu status` names them (`WAITING for N builds still running`) and
+  `fleet.py gpu claim ... --wait` returns only when they have ended. A holder between chained runs
+  (`gpu release --hold-for`) is still the holder, so builds stay held off in the gap.
 - **One engine-sized link at a time.** `link-semaphore.ps1` (the CMake linker launcher) gives
   OloEditor, OloRuntime, OloServer and OloEngine-Tests links a single extra permit, so a
   `--target OloEditor OloEngine-Tests` build links them one after the other: on 2026-11-30 the two
