@@ -108,7 +108,7 @@ the exclusions are partial).
 | `nightly-red` row | Ending "#N tracks it": nothing (the red-streak bot or an earlier `--file` filed it). Otherwise `fleet.py ci nightly --file` (§0), then list the issue in the notification. |
 | `nightly-green` row | A tracked nightly is green again: recommend closing that issue in the notification. Closing is the user's. |
 | `ci-infra` row | `fleet.py ci rerun-infra --apply` (§0). It re-runs each run once and logs it; a second infra failure is the worker's to triage. |
-| `coderabbit-due` row | Post one `@coderabbitai review` on that PR (`gh pr comment N --body "@coderabbitai review"`), then `fleet.py coderabbit posted N` (it keeps the next slot 45 min on and the PR from coming due again before CodeRabbit answers), message its worker, `note` it. A `reset time UNKNOWN` line schedules nothing: read that PR's main comment. |
+| `coderabbit-due` row | Post one `@coderabbitai review` on that PR (`gh pr comment N --body "@coderabbitai review"`), then `fleet.py coderabbit posted N` (it keeps the next slot one model gap on and the PR from coming due again before CodeRabbit answers), message its worker, `note` it. A `reset time UNKNOWN` line schedules nothing: read that PR's main comment. |
 | `coderabbit-too-many-files` row | CodeRabbit skips a PR over 100 files: tell the worker to review locally and say so in its self-review comment. |
 | `pr-without-worktree` | Someone else's PR (a bot, a hand-made branch). Ignore it unless it touches a worker's files. |
 
@@ -118,8 +118,20 @@ the exclusions are partial).
   **edits its main summary comment** (its first comment on the PR) to say "Next included review
   available in N minutes"; the reply to `@coderabbitai review` never carries the time. `fleet.py`
   reads the main comments (`updated_at` + N, the newest edit for the whole repository) and assigns
-  one `@coderabbitai review` per limited PR, 45 min apart, only for heads whose CI is green, PRs
-  whose gate otherwise holds first (`fleet.py coderabbit`). A push does not start a review once a
+  one `@coderabbitai review` per limited PR, closest to merge first: green CI (SKIPPED checks count
+  as done), then MERGEABLE, then the fewest checks running (`fleet.py coderabbit`). Every hourly
+  review is used: running CI does not hold a PR back. Only a head about to change does, a check
+  that ended FAILURE or ERROR or a merge conflict; a CANCELLED or TIMED_OUT check re-runs on the
+  same head and only ranks the PR last. The slots come from the
+  **measured quota**, not a fixed gap: each status keeps the CodeRabbit reviews (the reviews API, open PRs
+  and PRs merged in the last 24 h, each read until an hour after its merge) and refusals of the last 48 h in
+  `coderabbit_history.json`, and the gap is the largest `reset - the review before it`
+  (2026-11-30: ~51-56 min after a review ends, i.e. one review per hour counted from when it
+  starts); a pair over 60 min is set aside. The first slot is never before a named reset; a
+  refusal newer than every review names it exactly, a later review adds the gap to its end, and
+  your recorded trigger moves it a full hour on. 45 min is the fallback while fewer than 2
+  refusals fit. The `model:` line prints the gap and its evidence; every time shows local and `Z`, and a
+  worker reads the same line, so relay times with both. A push does not start a review once a
   refusal has happened. Ignore billing lines in CodeRabbit's comments: "subscription is cancelled"
   was false here (2026-11-30).
   Once a week, `fleet.py coderabbit findings --days 7` counts the resolved findings of merged PRs

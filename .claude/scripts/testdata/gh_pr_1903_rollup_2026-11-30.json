@@ -1,0 +1,312 @@
+{
+ "headRefOid": "100ad5d8cb17d036fbd15929a6e7889fc8c89643",
+ "number": 1903,
+ "statusCheckRollup": [
+  {
+   "__typename": "CheckRun",
+   "name": "pre-commit",
+   "workflowName": "Pre-commit checks",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T10:50:42Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457656/job/141795595856"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "Detect sanitizer-relevant changes",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T11:03:51Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925747937"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "Declared shader extensions compile on the PR-CI toolchain",
+   "workflowName": "Shader toolchain floor",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T11:17:00Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457650/job/141795596697"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "Detect Steam-seam changes",
+   "workflowName": "Steam (stub SDK)",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T10:50:42Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457902/job/141795596746"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "build",
+   "workflowName": "Windows",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T10:50:44Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457766/job/141795595895"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "LFS objects (one fetch for this run)",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T11:29:17Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925750441"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "Only one TU includes the Steamworks SDK",
+   "workflowName": "Steam (stub SDK)",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T10:51:48Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457902/job/141795596356"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "Windows tests 1/3",
+   "workflowName": "Windows",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T14:34:08Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457766/job/141911648447"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "Windows tests 2/3",
+   "workflowName": "Windows",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T14:29:48Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457766/job/141911648319"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "Windows tests 3/3",
+   "workflowName": "Windows",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T14:29:36Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457766/job/141911648347"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "Build + test OLO_WITH_STEAM=ON (stub SDK)",
+   "workflowName": "Steam (stub SDK)",
+   "status": "COMPLETED",
+   "conclusion": "SKIPPED",
+   "startedAt": "2026-11-30T10:51:46Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457902/job/141797194229"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "ASan (Windows/clang-cl) build",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T11:34:54Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925750368"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "Windows test shard coverage",
+   "workflowName": "Windows",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T14:50:09Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457766/job/141926733183"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "ASan + LSan (Linux/Clang)",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T11:30:19Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925750663"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "UBSan (Linux/Clang)",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T11:44:15Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925750550"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "TSan (Linux/Clang)",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T11:36:35Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925750411"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "ASan (Windows) tests 1/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T13:51:25Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925751160"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "ASan (Windows) tests 2/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T14:22:21Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925751921"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "ASan (Windows) tests 3/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T14:18:47Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925753142"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "ASan (Windows) tests 4/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T14:26:50Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925752540"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "ASan + LSan (Linux) tests ${{ matrix.shard }}/${{ needs.detect-changes.outputs.asan-lsan-shards }}",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SKIPPED",
+   "startedAt": "2026-11-30T14:37:27Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925750888"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "UBSan (Linux) tests 1/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T13:42:49Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925750866"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "UBSan (Linux) tests 2/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T13:35:32Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925752977"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "UBSan (Linux) tests 3/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T13:25:45Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925753818"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "UBSan (Linux) tests 4/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T13:42:31Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925753844"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "TSan (Linux) tests 1/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T12:52:57Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925753089"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "TSan (Linux) tests 2/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T13:02:47Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925752137"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "TSan (Linux) tests 3/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T13:03:48Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925752649"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "TSan (Linux) tests 4/4",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T14:38:57Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925749900"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "ASan (Windows) shard coverage",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T14:34:21Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925754584"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "ASan + LSan (Linux) shard coverage",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SKIPPED",
+   "startedAt": "2026-11-30T14:37:27Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925752237"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "UBSan (Linux) shard coverage",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T14:34:18Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141925754283"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "TSan (Linux) shard coverage",
+   "workflowName": "Sanitizers",
+   "status": "COMPLETED",
+   "conclusion": "SUCCESS",
+   "startedAt": "2026-11-30T15:22:44Z",
+   "detailsUrl": "https://github.com/drsnuggles8/OloEngineBase/actions/runs/46403457855/job/141956177261"
+  },
+  {
+   "__typename": "CheckRun",
+   "name": "CodeRabbit",
+   "workflowName": "",
+   "status": "COMPLETED",
+   "conclusion": "NEUTRAL",
+   "startedAt": "2026-11-30T15:53:25Z",
+   "detailsUrl": "https://coderabbit.ai?utm_source=cr_app&utm_medium=github"
+  }
+ ]
+}

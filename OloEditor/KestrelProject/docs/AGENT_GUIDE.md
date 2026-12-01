@@ -28,6 +28,13 @@ of three classifications, recorded in `HANDOVER.md` under *Design context*:
   documents. *Design context* is the one line `Design context: mechanical doc edit`; follow
   [Editing these documents](#editing-these-documents).
 
+**Licensing applies to every KESTREL task, including engine-only and mechanical ones.** Everything under
+`OloEditor/KestrelProject/` is proprietary ([LICENSE](../LICENSE)), except third-party content with its
+own recorded license; the rest of the repository is BSD 4-Clause, with the same exception. Moving KESTREL-owned code or content into `OloEngine/` (or anywhere outside this directory)
+puts it under BSD, so do it only for generic engine work per ADR 0027, and name the move in the PR body.
+Third-party content keeps its own license wherever it moves: record that license beside it (a file-level
+notice, an adjacent `LICENSE`/`NOTICE` file, or a `THIRD_PARTY` entry), and never copy it in without one.
+
 Engine-only and mechanical tasks owe no *Design validation* section and need not read further than
 this. **A task that is not a KESTREL task reads none of this** and has no *Design context* section.
 

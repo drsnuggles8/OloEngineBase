@@ -31,3 +31,12 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+---
+
+Scope: this license covers the OloEngine engine and the rest of this
+repository, EXCEPT (1) the directory OloEditor/KestrelProject/ (the KESTREL
+game), which is proprietary, all rights reserved, under its own license at
+OloEditor/KestrelProject/LICENSE, and (2) third-party content whose own
+license is recorded with it (an in-file notice, an adjacent LICENSE or
+NOTICE file, or a THIRD_PARTY entry), which stays under that license.
