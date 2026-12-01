@@ -2071,6 +2071,30 @@ namespace OloEngine::Tests
             }
         };
 
+        // A fibre material, so the coat answers its self-shadow: coat shadowing
+        // attenuates LIGHTING, and the neutral ramp has none to attenuate
+        // (GroomCoatShadowVisualEvidenceTest's fixture). Without it the pixels
+        // cannot tell a borrowed volume the shader sampled from one it never
+        // read -- off and on were bit-identical.
+        static void AddLitFibre(Entity entity)
+        {
+            auto& fibre = entity.AddOrReplaceComponent<GroomFibreComponent>();
+            fibre.m_Enabled = true;
+            fibre.m_PigmentMode = static_cast<u8>(GroomFibrePigmentMode::Melanin);
+            fibre.m_Eumelanin = 0.1f;
+            fibre.m_Pheomelanin = 0.05f;
+            fibre.m_Intensity = 12.0f;
+        }
+
+        // A second angle, from the side and above. An eye at +x looks back
+        // with a negative yaw, as GroomBinding_GL_Forward_Side's does.
+        static constexpr f32 kSideYaw = -1.2f;
+        static constexpr f32 kSidePitch = 0.25f;
+        [[nodiscard]] static glm::vec3 SideEye()
+        {
+            return { std::sin(1.2f) * 4.6f, 1.4f, std::cos(1.2f) * 4.6f };
+        }
+
         // Pixels whose largest channel differs by more than `threshold`.
         [[nodiscard]] static u32 DifferingPixels(const std::vector<u8>& a, const std::vector<u8>& b, u8 threshold = 8u)
         {
@@ -2223,24 +2247,9 @@ namespace OloEngine::Tests
         auto& groom = m_GroomEntity.GetComponent<GroomComponent>();
         const u32 fullBudget = groom.m_MaxRenderStrands;
         const HeldWorker restore{ *pass, &groom, fullBudget };
-        // A fibre material, so the coat answers its self-shadow: coat shadowing
-        // attenuates LIGHTING, and the neutral ramp has none to attenuate
-        // (GroomCoatShadowVisualEvidenceTest's fixture). Without it the pixels
-        // could not tell a borrowed volume the shader sampled from one it never
-        // read -- off and on were bit-identical.
-        {
-            auto& fibre = m_GroomEntity.AddOrReplaceComponent<GroomFibreComponent>();
-            fibre.m_Enabled = true;
-            fibre.m_PigmentMode = static_cast<u8>(GroomFibrePigmentMode::Melanin);
-            fibre.m_Eumelanin = 0.1f;
-            fibre.m_Pheomelanin = 0.05f;
-            fibre.m_Intensity = 12.0f;
-        }
+        AddLitFibre(m_GroomEntity);
         const glm::vec3 eye{ 0.0f, 0.9f, 4.6f };
-        // A second angle, from the side and above, for every waiting frame.
-        const glm::vec3 side{ std::sin(1.2f) * 4.6f, 1.4f, std::cos(1.2f) * 4.6f };
-        constexpr f32 kSideYaw = -1.2f; // an eye at +x looks back with a negative yaw, as GroomBinding_GL_Forward_Side's
-        constexpr f32 kSidePitch = 0.25f;
+        const glm::vec3 side = SideEye(); // every waiting frame is seen from here too
         EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
         camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
         camera.SetPose(eye, 0.0f, 0.10f);
@@ -2439,9 +2448,12 @@ namespace OloEngine::Tests
         const u32 fullBudget = groom.m_MaxRenderStrands;
         const HeldWorker restore{ *pass, &groom, fullBudget };
         (void)AddRestBakedCoatShadow(m_GroomEntity, false, false);
+        AddLitFibre(m_GroomEntity);
+        const glm::vec3 eye{ 0.0f, 0.9f, 4.6f };
+        const glm::vec3 side = SideEye();
         EditorCamera camera(60.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 1000.0f);
         camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
-        camera.SetPose({ 0.0f, 0.9f, 4.6f }, 0.0f, 0.10f);
+        camera.SetPose(eye, 0.0f, 0.10f);
         const auto runUntil = [&](const auto& done)
         {
             const auto deadline = std::chrono::steady_clock::now() + Tests::kLoadHookFailAfter;
@@ -2502,6 +2514,21 @@ namespace OloEngine::Tests
         EXPECT_EQ(reloaded.RestPreparation.CoatVolumesStarted, 1u)
             << "the pose bake made under the replaced binding was kept, not baked again";
         EXPECT_EQ(reloaded.RestPreparation.CoatVolumesInFlight, 1u) << "more than the one new bake is in flight";
+        EXPECT_EQ(reloaded.RestPreparation.CoatsOnPreviousVolume, 1u)
+            << "the coat stopped drawing its borrowed volume when the binding was replaced";
+        EXPECT_EQ(reloaded.CoatShadow.Rebuilds, 0u) << "the reload baked the coat on the main thread";
+        EXPECT_EQ(reloaded.CoatShadow.ShadowedGrooms, 1u) << "the coat fell back when the binding was replaced";
+
+        // What it draws while the new bake is held, from two angles.
+        std::vector<u8> pending;
+        Capture(TestRenderBackend::EvidenceName("GroomCoatReloadPending") + "Front", eye, 0.0f, 0.10f, pending, true);
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        std::vector<u8> pendingSide;
+        Capture(TestRenderBackend::EvidenceName("GroomCoatReloadPending") + "Side", side, kSideYaw, kSidePitch,
+                pendingSide, true);
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        EXPECT_EQ(PassStats().RestPreparation.CoatsOnPreviousVolume, 1u);
+        EXPECT_EQ(PassStats().CoatShadow.Rebuilds, 0u) << "a coat volume was baked while the worker was held";
 
         coatGate.Trigger();
         pass->SetStreamingStartGate(std::nullopt);
@@ -2511,6 +2538,48 @@ namespace OloEngine::Tests
         EXPECT_EQ(installed.RestPreparation.CoatVolumesPublished, 1u) << "the new bake was never installed";
         EXPECT_EQ(installed.RestPreparation.CoatVolumesFailed, 0u);
         EXPECT_EQ(installed.CoatShadow.ShadowedGrooms, 1u);
+
+        std::vector<u8> after;
+        Capture(TestRenderBackend::EvidenceName("GroomCoatReloadAfter") + "Front", eye, 0.0f, 0.10f, after);
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        std::vector<u8> afterAgain;
+        Capture("", eye, 0.0f, 0.10f, afterAgain);
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        const u32 floor = DifferingPixels(after, afterAgain);
+        std::vector<u8> afterSide;
+        Capture(TestRenderBackend::EvidenceName("GroomCoatReloadAfter") + "Side", side, kSideYaw, kSidePitch, afterSide);
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        auto& coat = m_GroomEntity.GetComponent<GroomCoatShadowComponent>();
+        coat.m_Enabled = false;
+        std::vector<u8> unshadowed;
+        Capture(TestRenderBackend::EvidenceName("GroomCoatReloadUnshadowed") + "Front", eye, 0.0f, 0.10f, unshadowed);
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        std::vector<u8> unshadowedSide;
+        Capture(TestRenderBackend::EvidenceName("GroomCoatReloadUnshadowed") + "Side", side, kSideYaw, kSidePitch,
+                unshadowedSide);
+        ASSERT_FALSE(::testing::Test::HasFatalFailure());
+        coat.m_Enabled = true;
+        struct View
+        {
+            const char* Name;
+            const std::vector<u8>* Waiting;
+            const std::vector<u8>* Settled;
+            const std::vector<u8>* Unshadowed;
+        };
+        for (const View& view : { View{ "front", &pending, &after, &unshadowed },
+                                  View{ "side", &pendingSide, &afterSide, &unshadowedSide } })
+        {
+            const u32 shadow = DifferingPixels(*view.Settled, *view.Unshadowed);
+            const u32 fromUnshadowed = DifferingPixels(*view.Waiting, *view.Unshadowed);
+            const u32 fromSettled = DifferingPixels(*view.Waiting, *view.Settled);
+            std::printf("[groom-coat-preparation] binding replaced, %s: the coat shadow moves %u px; the waiting frame "
+                        "differs from the unshadowed coat in %u px, from the installed bake in %u px (floor %u)\n",
+                        view.Name, shadow, fromUnshadowed, fromSettled, floor);
+            EXPECT_GT(shadow, std::max(4u * floor, 200u))
+                << view.Name << ": this coat does not answer its self-shadow here: the pixels prove nothing";
+            EXPECT_GT(fromUnshadowed, std::max(4u * floor, shadow / 2u))
+                << view.Name << ": the coat went unshadowed while its bake was redone under the new binding";
+        }
     }
 
     // A benchmark row carries a frame's groom work only if that frame drew
