@@ -29,8 +29,8 @@ of three classifications, recorded in `HANDOVER.md` under *Design context*:
   [Editing these documents](#editing-these-documents).
 
 **Licensing applies to every KESTREL task, including engine-only and mechanical ones.** Everything under
-`OloEditor/KestrelProject/` is proprietary ([LICENSE](../LICENSE)); the rest of the repository is BSD
-4-Clause. Moving KESTREL-owned code or content into `OloEngine/` (or anywhere outside this directory)
+`OloEditor/KestrelProject/` is proprietary ([LICENSE](../LICENSE)), except third-party content with its
+own recorded license; the rest of the repository is BSD 4-Clause, with the same exception. Moving KESTREL-owned code or content into `OloEngine/` (or anywhere outside this directory)
 puts it under BSD, so do it only for generic engine work per ADR 0027, and name the move in the PR body.
 Third-party content keeps its own license wherever it moves: record that license beside it (a file-level
 notice, an adjacent `LICENSE`/`NOTICE` file, or a `THIRD_PARTY` entry), and never copy it in without one.
