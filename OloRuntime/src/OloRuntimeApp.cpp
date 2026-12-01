@@ -991,6 +991,17 @@ namespace OloEngine
             {
                 const DeferredSceneRequest deferred = std::move(*m_DeferredRequest);
                 m_DeferredRequest.reset();
+                // The scene just started may already have asked for another
+                // (its OnRuntimeStart scripts ran in CommitScene). That request
+                // is newer, so it stands and OnUpdate services it; the older
+                // deferred one is dropped, and said so.
+                if (m_ActiveScene && (m_ActiveScene->HasPendingSceneLoad() || m_ActiveScene->GetPendingReload()))
+                {
+                    OLO_CORE_INFO("[Runtime] Deferred scene {} dropped: '{}' asked for a newer one as it started",
+                                  deferred.Reload ? std::string("reload") : "switch to '" + deferred.Request + "'",
+                                  m_ScenePath.string());
+                    return;
+                }
                 if (deferred.Reload)
                     ReloadScene();
                 else
