@@ -553,26 +553,49 @@ class ClaimWaitTest(unittest.TestCase):
         fleet.gpu_claim(gpu, "render", "correctness", 30, now)
         fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
 
-    def release_later(self, fdir: Path, slug: str):
+    class Seen(io.StringIO):
+        """The waiter's stdout: `seen` is set once `marker` has been printed, i.e. once the waiter
+        has observed the state the test releases from. A fixed sleep raced the waiter's first poll
+        (CodeRabbit on #1923: the reservation test could release before it was ever seen)."""
+
+        def __init__(self, marker: str):
+            super().__init__()
+            self.marker, self.seen = marker, threading.Event()
+
+        def write(self, text):
+            written = super().write(text)
+            if self.marker in self.getvalue():
+                self.seen.set()
+            return written
+
+    def release_once_seen(self, fdir: Path, slug: str, out: "ClaimWaitTest.Seen") -> threading.Thread:
+        """Release `slug` only after the waiter printed `out.marker`; gives up after 10 s, and the
+        test's own assertions then fail (the waiter's deadline bounds it too)."""
         def run():
-            time.sleep(0.4)
+            if not out.seen.wait(timeout=10):
+                return
             with fleet.ledger_lock(fdir):
                 ledger = fleet.load_ledger(fdir)
                 fleet.gpu_release(ledger["gpu"], slug, fleet.local_now())
                 fleet.save_ledger(fdir, ledger)
-        thread = threading.Thread(target=run)
+        thread = threading.Thread(target=run, daemon=True)
         thread.start()
         return thread
+
+    def join(self, thread: threading.Thread, out: "ClaimWaitTest.Seen") -> None:
+        thread.join(timeout=15)
+        self.assertFalse(thread.is_alive(), "the release thread did not finish")
+        self.assertTrue(out.seen.is_set(), f"the waiter never printed {out.marker!r}")
 
     def test_wait_returns_on_promotion_and_acknowledges(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
             self.setup_ledger(fdir)
-            thread = self.release_later(fdir, "pso")
-            out = io.StringIO()
+            out = self.Seen("waiting: render is queued behind pso")
+            thread = self.release_once_seen(fdir, "pso", out)
             with mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
                 code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 20, 0.05)
-            thread.join()
+            self.join(thread, out)
             self.assertEqual(code, fleet.GPU_GRANTED)
             self.assertEqual(out.getvalue().count("waiting: render is queued behind pso"), 1, "each state is said once")
             self.assertIn("granted: render holds the GPU (correctness)", out.getvalue())
@@ -593,10 +616,11 @@ class ClaimWaitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
             self.setup_ledger(fdir)
-            thread = self.release_later(fdir, "render")
-            with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            out = self.Seen("waiting: render is queued")
+            thread = self.release_once_seen(fdir, "render", out)
+            with mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
                 code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 20, 0.05)
-            thread.join()
+            self.join(thread, out)
             self.assertEqual(code, fleet.GPU_NO_CLAIM)
 
     def test_no_grant_for_a_claim_that_has_ended(self):
@@ -696,11 +720,11 @@ class ClaimWaitTest(unittest.TestCase):
             fleet.save(fdir / "ledger.json", {"holds": {}, "launches": {}, "gpu": gpu})
             with mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
                 self.assertIsNone(fleet.report_grant(fdir, dict(gpu["holder"])))
-            thread = self.release_later(fdir, "render")
-            out = io.StringIO()
+            out = self.Seen("is reserved between runs")
+            thread = self.release_once_seen(fdir, "render", out)
             with mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO()):
                 code = fleet.wait_for_grant(fdir, "C:/repos/Base", "render", time.monotonic() + 20, 0.05)
-            thread.join()
+            self.join(thread, out)
             self.assertEqual(code, fleet.GPU_NO_CLAIM, "released while reserved: no grant at any point")
             self.assertIn("is reserved between runs", out.getvalue())
             self.assertNotIn("granted:", out.getvalue())
@@ -709,14 +733,14 @@ class ClaimWaitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
             self.setup_ledger(fdir)
-            thread = self.release_later(fdir, "pso")
+            out = self.Seen("waiting: render is queued")
+            thread = self.release_once_seen(fdir, "pso", out)
             args = mock.Mock(gpu_cmd="claim", slug="render", kind="correctness", minutes=30, estimate=None, not_before=None,
                              pid=None, shareable=False, for_slug=None, wait=True, poll=0.05)
-            out = io.StringIO()
             with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch.object(fleet, "current_slug", lambda: None),
                   mock.patch("sys.stdout", out), mock.patch("sys.stderr", io.StringIO())):
                 code = fleet.cmd_gpu(args, "C:/repos/Base", "o/r")
-            thread.join()
+            self.join(thread, out)
             self.assertEqual(code, fleet.GPU_GRANTED)
             self.assertIn("granted: render holds the GPU", out.getvalue())
 
