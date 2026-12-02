@@ -49,17 +49,81 @@ namespace OloEngine::MeshOptimization
         // array — so the caller keeps its full vertex buffer as-is and the simplified output
         // just points at the representatives. The virtualized-geometry builder welds the same
         // way by position only (VirtualMeshBuilder, issue #651).
-        [[nodiscard]] TArray<u32> GenerateWeldRemap(const Vertex* vertices, sizet vertexCount)
+        //
+        // Every other per-vertex stream the level carries is in the key as well: a merged
+        // vertex drops its duplicate, and with it the duplicate's lightmap UV (a lightmap
+        // chart seam is a UV seam too), bone influence and morph deltas. Two vertices
+        // weld only when all of those match. The morph deltas enter as one 64-bit hash per
+        // vertex over every target, so an equal hash is what "match" means for them.
+        [[nodiscard]] TArray<u64> HashMorphDeltasPerVertex(const MeshSource& meshSource, sizet vertexCount)
         {
-            TArray<u32> unique(vertexCount);
-            const meshopt_Stream streams[] = {
-                { &vertices[0].Position, sizeof(glm::vec3), sizeof(Vertex) },
-                { &vertices[0].TexCoord, sizeof(glm::vec2), sizeof(Vertex) },
+            TArray<u64> hashes(static_cast<i32>(vertexCount), 1469598103934665603ull);
+            auto mix = [](u64& h, const void* data, sizet size)
+            {
+                const auto* bytes = static_cast<const u8*>(data);
+                for (sizet i = 0; i < size; ++i)
+                {
+                    h = (h ^ bytes[i]) * 1099511628211ull;
+                }
             };
+            const auto& targets = meshSource.GetMorphTargets()->Targets;
+            for (sizet t = 0; t < targets.size(); ++t)
+            {
+                const auto& target = targets[t];
+                if (target.IsSparse)
+                {
+                    for (const auto& entry : target.SparseVertices)
+                    {
+                        if (entry.VertexIndex < vertexCount)
+                        {
+                            u64& h = hashes[static_cast<i32>(entry.VertexIndex)];
+                            mix(h, &t, sizeof(t));
+                            mix(h, &entry.Delta, sizeof(entry.Delta));
+                        }
+                    }
+                }
+                else if (target.Vertices.size() == vertexCount)
+                {
+                    for (sizet v = 0; v < vertexCount; ++v)
+                    {
+                        u64& h = hashes[static_cast<i32>(v)];
+                        mix(h, &t, sizeof(t));
+                        mix(h, &target.Vertices[v], sizeof(target.Vertices[v]));
+                    }
+                }
+            }
+            return hashes;
+        }
+
+        [[nodiscard]] TArray<u32> GenerateWeldRemap(const MeshSource& meshSource)
+        {
+            const auto& vertexArray = meshSource.GetVertices();
+            const Vertex* vertices = vertexArray.GetData();
+            auto const vertexCount = static_cast<sizet>(vertexArray.Num());
+            TArray<u32> unique(vertexCount);
+
+            TArray<meshopt_Stream> streams;
+            streams.Add({ &vertices[0].Position, sizeof(glm::vec3), sizeof(Vertex) });
+            streams.Add({ &vertices[0].TexCoord, sizeof(glm::vec2), sizeof(Vertex) });
+            if (const auto& uv2 = meshSource.GetLightmapUVs(); static_cast<sizet>(uv2.Num()) == vertexCount)
+            {
+                streams.Add({ uv2.GetData(), sizeof(glm::vec2), sizeof(glm::vec2) });
+            }
+            if (const auto& bones = meshSource.GetBoneInfluences(); static_cast<sizet>(bones.Num()) == vertexCount)
+            {
+                streams.Add({ bones.GetData(), sizeof(BoneInfluence), sizeof(BoneInfluence) });
+            }
+            TArray<u64> morphHashes;
+            if (meshSource.HasMorphTargets())
+            {
+                morphHashes = HashMorphDeltasPerVertex(meshSource, vertexCount);
+                streams.Add({ morphHashes.GetData(), sizeof(u64), sizeof(u64) });
+            }
+
             // Maps every vertex to a COMPACTED unique index; turn that into the first
             // original vertex with the same key, so the result indexes the source array.
-            sizet const uniqueCount =
-                meshopt_generateVertexRemapMulti(unique.GetData(), nullptr, vertexCount, vertexCount, streams, 2);
+            sizet const uniqueCount = meshopt_generateVertexRemapMulti(unique.GetData(), nullptr, vertexCount, vertexCount,
+                                                                       streams.GetData(), static_cast<sizet>(streams.Num()));
             TArray<u32> firstOriginal(static_cast<i32>(uniqueCount), ~0u);
             TArray<u32> remap(vertexCount);
             for (sizet v = 0; v < vertexCount; ++v)
@@ -74,9 +138,10 @@ namespace OloEngine::MeshOptimization
             return remap;
         }
 
-        [[nodiscard]] TArray<u32> WeldIndices(const Vertex* vertices, sizet vertexCount, const u32* indices, sizet indexCount)
+        [[nodiscard]] TArray<u32> WeldIndices(const MeshSource& meshSource, const u32* indices, sizet indexCount)
         {
-            TArray<u32> const remap = GenerateWeldRemap(vertices, vertexCount);
+            auto const vertexCount = static_cast<sizet>(meshSource.GetVertices().Num());
+            TArray<u32> const remap = GenerateWeldRemap(meshSource);
 
             TArray<u32> welded(indexCount);
             for (sizet i = 0; i < indexCount; ++i)
@@ -91,8 +156,8 @@ namespace OloEngine::MeshOptimization
             return welded;
         }
 
-        // Carry every per-vertex stream that is NOT part of Vertex — bone influences
-        // and morph-target deltas — plus the skeleton and bone tables that give them
+        // Carry every per-vertex stream that is NOT part of Vertex — bone influences,
+        // lightmap UVs and morph-target deltas — plus the skeleton and bone tables that give them
         // meaning, from a source mesh onto a mesh derived from it.
         //
         // Before #1227 all three LOD generators below refused outright to run on a
@@ -139,6 +204,25 @@ namespace OloEngine::MeshOptimization
                     std::memcpy(bones.GetData(), srcBones.GetData(), srcVertexCount * sizeof(BoneInfluence));
                 }
                 dst.GetBoneInfluences() = MoveTemp(bones);
+            }
+
+            // The lightmap UV stream (issue #439) is parallel to m_Vertices too. A level
+            // keeps a subset of the source vertices, unmoved, so each kept vertex's UV2
+            // still addresses its own texel: a baked receiver keeps its lightmap at every
+            // level instead of drawing its coarse levels unlit.
+            if (const auto& srcUV2 = src.GetLightmapUVs();
+                srcVertexCount > 0 && static_cast<sizet>(srcUV2.Num()) == srcVertexCount)
+            {
+                TArray<glm::vec2> uv2(static_cast<i32>(dstVertexCount));
+                if (remap != nullptr)
+                {
+                    meshopt_remapVertexBuffer(uv2.GetData(), srcUV2.GetData(), srcVertexCount, sizeof(glm::vec2), remap);
+                }
+                else
+                {
+                    std::memcpy(uv2.GetData(), srcUV2.GetData(), srcVertexCount * sizeof(glm::vec2));
+                }
+                dst.SetLightmapUVs(MoveTemp(uv2));
             }
 
             if (!src.HasMorphTargets())
@@ -280,7 +364,7 @@ namespace OloEngine::MeshOptimization
             if (submeshes.Num() <= 1)
             {
                 // Unchanged single-submesh behaviour: one part, welded over the whole buffer.
-                layout.Parts.Add(WeldIndices(vertices.GetData(), vertexCount, indices.GetData(), indexCount));
+                layout.Parts.Add(WeldIndices(meshSource, indices.GetData(), indexCount));
                 return true;
             }
 
@@ -309,7 +393,7 @@ namespace OloEngine::MeshOptimization
             // The weld (position + UV, see GenerateWeldRemap) picks each part's
             // representatives; the lock is about POSITIONS two submeshes share, whatever
             // their UVs, so it keys on position alone.
-            TArray<u32> const weldRemap = GenerateWeldRemap(vertices.GetData(), vertexCount);
+            TArray<u32> const weldRemap = GenerateWeldRemap(meshSource);
             TArray<u32> positionRemap(vertexSlots);
             meshopt_generatePositionRemap(positionRemap.GetData(), &vertices.GetData()[0].Position.x, vertexCount, sizeof(Vertex));
 

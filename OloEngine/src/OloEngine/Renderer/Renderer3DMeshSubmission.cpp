@@ -783,10 +783,41 @@ namespace OloEngine
 
         // Temporal occlusion culling: skip objects that were occluded last frame,
         // and submit proxy bounding boxes for re-testing.
+        //
+        // The query is the ENTITY's, shared by every submesh draw, so its box covers
+        // the whole drawn level: the selected level's whole mesh source, which for an
+        // authored proxy is the proxy (#1933) and otherwise contains every submesh of
+        // that level. Testing the base mesh's bounds could hide a proxy that reaches
+        // outside them.
+        bool occlusionResultIsStale = false;
+        auto queryBounds = [&]
+        {
+            const Ref<Mesh>& drawn = meshToUse ? meshToUse : mesh;
+            BoundingSphere bs = drawn->GetTransformedBoundingSphere(modelMatrix);
+            if (const Ref<MeshSource> source = drawn->GetMeshSource())
+            {
+                const BoundingBox& whole = source->GetBoundingBox();
+                glm::vec3 const center = (whole.Min + whole.Max) * 0.5f;
+                bs = BoundingSphere(center, glm::length(whole.Max - center)).Transform(modelMatrix);
+            }
+            BoundingBox worldBounds;
+            worldBounds.Min = bs.Center - glm::vec3(bs.Radius);
+            worldBounds.Max = bs.Center + glm::vec3(bs.Radius);
+            return worldBounds;
+        };
         if (s_Data.OcclusionCullingEnabled && s_Data.Frame.OcclusionResultsAvailable && entityID >= 0 && mesh)
         {
             auto& stateMgr = OcclusionStateManager::GetInstance();
             auto& state = stateMgr.GetOrCreate(static_cast<u64>(entityID));
+
+            // A level switch makes the last result one tested on other bounds. Every
+            // submesh draw of the entity this frame sees the same answer.
+            if (u32 const frame = stateMgr.GetCurrentFrame(); state.QueriedLODIndex != lodResult.SelectedLODIndex)
+            {
+                state.QueriedLODIndex = lodResult.SelectedLODIndex;
+                state.LevelChangedFrame = frame;
+            }
+            occlusionResultIsStale = state.LevelChangedFrame == stateMgr.GetCurrentFrame();
 
             // Allocate query index if this is a new object.
             if (state.QueryIndex == UINT32_MAX)
@@ -798,7 +829,7 @@ namespace OloEngine
             if (state.QueryIndex != UINT32_MAX)
             {
                 const auto& queryPool = OcclusionQueryPool::GetInstance();
-                const bool visible = queryPool.WasVisible(state.QueryIndex);
+                const bool visible = occlusionResultIsStale || queryPool.WasVisible(state.QueryIndex);
                 state.WasVisible = visible;
 
                 if (!visible)
@@ -807,11 +838,7 @@ namespace OloEngine
                     // Re-test periodically to detect when occluded objects become visible.
                     if (state.InvisibleFrameCount % kOcclusionRetestInterval == 0)
                     {
-                        BoundingSphere bs = mesh->GetTransformedBoundingSphere(modelMatrix);
-                        BoundingBox worldBounds;
-                        worldBounds.Min = bs.Center - glm::vec3(bs.Radius);
-                        worldBounds.Max = bs.Center + glm::vec3(bs.Radius);
-                        OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, worldBounds);
+                        OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, queryBounds());
                     }
                     ++s_Data.Frame.Stats.CulledMeshes;
                     return nullptr;
@@ -820,11 +847,7 @@ namespace OloEngine
                 state.InvisibleFrameCount = 0;
                 // Queue visible objects for occlusion testing so they can
                 // transition to occluded when something moves in front of them.
-                BoundingSphere bs = mesh->GetTransformedBoundingSphere(modelMatrix);
-                BoundingBox worldBounds;
-                worldBounds.Min = bs.Center - glm::vec3(bs.Radius);
-                worldBounds.Max = bs.Center + glm::vec3(bs.Radius);
-                OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, worldBounds);
+                OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, queryBounds());
             }
         }
 
@@ -970,8 +993,10 @@ namespace OloEngine
         cmd->boneBufferOffset = 0;
         cmd->boneCount = 0;
 
-        // Store occlusion query index for conditional rendering in dispatch.
-        if (s_Data.OcclusionCullingEnabled && entityID >= 0)
+        // Store occlusion query index for conditional rendering in dispatch. Not on
+        // the frame of a level switch: the GPU would gate this level on a query
+        // that tested another level's bounds.
+        if (s_Data.OcclusionCullingEnabled && entityID >= 0 && !occlusionResultIsStale)
         {
             auto& stateMgr = OcclusionStateManager::GetInstance();
             if (stateMgr.Has(static_cast<u64>(entityID)))

@@ -1770,6 +1770,74 @@ TEST(MeshOptimization, LODGenerationKeepsBothSidesOfAUVSeam)
     expectOneCellPerTriangle(*lodAttr, "GenerateLODMeshWithAttributes");
 }
 
+// The weld merges only vertices whose every per-vertex stream matches. Here
+// the two halves of a grid share their seam column's positions AND UVs, but
+// are skinned to different bones: welded on position and UV alone, each seam
+// pair kept one bone, and the other half's triangles at the seam were skinned
+// by the wrong bone. The lightmap UV stream must reach every level, each kept
+// vertex carrying its own UV2.
+TEST(MeshOptimization, LODGenerationKeepsSkinningSeamsAndLightmapUVs)
+{
+    auto halves = MakeHalvesWavyGrid(32);
+    TArray<Vertex> vertices = halves->GetVertices();
+    TArray<u32> indices = halves->GetIndices();
+    TArray<BoneInfluence> bones(vertices.Num());
+    TArray<glm::vec2> lightmapUVs(vertices.Num());
+    for (i32 v = 0; v < vertices.Num(); ++v)
+    {
+        bool const rightHalf = vertices[v].TexCoord.x >= 5.0f;
+        if (rightHalf)
+        {
+            vertices[v].TexCoord.x -= 10.0f; // one UV cell: the seam pairs now match on position and UV
+        }
+        bones[v] = BoneInfluence(glm::ivec4(rightHalf ? 2 : 1, 0, 0, 0), glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+        lightmapUVs[v] = glm::vec2(vertices[v].Position.x, vertices[v].Position.z) * 0.01f;
+    }
+    auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+    source->GetBoneInfluences() = MoveTemp(bones);
+    source->SetLightmapUVs(MoveTemp(lightmapUVs));
+    Submesh whole;
+    whole.m_VertexCount = static_cast<u32>(source->GetVertices().Num());
+    whole.m_IndexCount = static_cast<u32>(source->GetIndices().Num());
+    source->AddSubmesh(whole);
+
+    auto expectLevel = [](const MeshSource& level, const std::string& what)
+    {
+        const auto& v = level.GetVertices();
+        const auto& idx = level.GetIndices();
+        const auto& levelBones = level.GetBoneInfluences();
+        ASSERT_EQ(levelBones.Num(), v.Num()) << what;
+        sizet mixed = 0;
+        for (i32 t = 0; t + 2 < idx.Num(); t += 3)
+        {
+            u32 const a = levelBones[static_cast<i32>(idx[t])].m_BoneIDs[0];
+            u32 const b = levelBones[static_cast<i32>(idx[t + 1])].m_BoneIDs[0];
+            u32 const c = levelBones[static_cast<i32>(idx[t + 2])].m_BoneIDs[0];
+            mixed += (a != b || b != c) ? 1u : 0u;
+        }
+        EXPECT_EQ(mixed, 0u) << what << ": " << mixed << " of " << idx.Num() / 3
+                             << " triangles are skinned to both halves' bones";
+
+        ASSERT_TRUE(level.HasLightmapUVs()) << what << ": the level dropped the lightmap UVs";
+        for (i32 i = 0; i < v.Num(); ++i)
+        {
+            glm::vec2 const expected = glm::vec2(v[i].Position.x, v[i].Position.z) * 0.01f;
+            EXPECT_LT(glm::length(level.GetLightmapUVs()[i] - expected), 1.0e-6f) << what << " vertex " << i;
+        }
+    };
+
+    const auto chain = MeshOptimization::BuildAutoLODChain(*source);
+    ASSERT_GE(chain.Num(), 3) << "the skinned grid must still simplify";
+    for (i32 i = 1; i < chain.Num(); ++i)
+    {
+        ASSERT_TRUE(chain[i].Source);
+        expectLevel(*chain[i].Source, "chain level " + std::to_string(i));
+    }
+    auto lod = MeshOptimization::GenerateLODMesh(*source, 0.25f, 0.05f);
+    ASSERT_TRUE(lod);
+    expectLevel(*lod, "GenerateLODMesh");
+}
+
 TEST(MeshOptimization, LODGenerationRefusesASubmeshRangeOutsideTheIndexBuffer)
 {
     auto mesh = MakeHalvesWavyGrid(8);

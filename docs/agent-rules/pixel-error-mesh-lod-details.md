@@ -280,6 +280,21 @@ the base, it would vanish at the frustum edge (`AProxyOutsideTheBaseBoundsIsCull
 places it 30 m from the base's origin). For generated levels the drawn submesh has the base
 submesh's extent, so nothing changes there.
 
+The **temporal occlusion query** is the entity's, shared by its submesh draws, so `DrawMesh` queues
+the box of the drawn level's whole mesh source (the proxy, or the level that holds every submesh),
+not the base mesh's. On the frame an entity switches level the last result was tested on other
+bounds: the entity counts as visible and the draw is not gated on that query
+(`OcclusionState::QueriedLODIndex`). No test pins this yet: temporal occlusion never issues its
+first query, so the path is unreachable until #1935 fixes that.
+
+Selecting before culling means **every off-screen entity reaches the level lookup**, and
+`DrawMeshParallel` runs it on render workers. `AssetManager::GetAsset` loads a level that is not
+resident, which builds GPU buffers and belongs to the game thread
+([asset-loads-belong-to-the-game-thread.md](asset-loads-belong-to-the-game-thread.md)). Off the game
+thread `SelectLODMesh` therefore never loads: a level that is neither a memory asset nor loaded is
+posted to the game thread once, and the base draws until it is resident. Generated levels are
+memory assets and always resident. Pinned by `AWorkerDoesNotLoadALevelThatIsNotResident`.
+
 The one-entity-per-submesh `SubmeshComponent` that made this rule ambiguous was removed in the
 same change. Nothing built it with a mesh, so its draw loop never drew.
 
@@ -293,7 +308,13 @@ one atlas (Kenney's `sedan-sports.glb`: 6 submeshes, one `colormap` texture) los
 headlights from LOD 1 on, sampling the neighbouring atlas cells, and the generated levels logged
 most of their triangles as zero-UV-area.
 
-`GenerateWeldRemap` keys on position and texture coordinate (`meshopt_generateVertexRemapMulti`).
+`GenerateWeldRemap` keys on position and texture coordinate (`meshopt_generateVertexRemapMulti`),
+plus every other per-vertex stream the source carries: the lightmap UV (a chart seam is a UV seam),
+the bone influence and a 64-bit hash of the vertex's morph deltas. A merged vertex drops its
+duplicate's streams, so two vertices weld only when all of them match
+(`LODGenerationKeepsSkinningSeamsAndLightmapUVs`). Every level also carries the lightmap UV stream
+through the same vertex remap as the bone influences, so a baked receiver keeps its lightmap at
+every level.
 A flat-normal split shares its UV, so it still welds; a seam keeps distinct indices, and
 meshoptimizer collapses only along it. The lock between submeshes still keys on position alone,
 because a shared border is shared whatever its UVs. The price is chain quality on seamed meshes:

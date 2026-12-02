@@ -48,6 +48,7 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/LOD.h"
+#include "OloEngine/Task/NamedThreads.h"
 #include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/Mesh.h"
 #include "OloEngine/Renderer/MeshOptimization.h"
@@ -75,6 +76,7 @@
 #include <iostream>
 #include <numeric>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -1006,6 +1008,50 @@ namespace OloEngine::Tests
             EXPECT_FALSE(result.CoveredByProxy) << "submesh " << s;
             EXPECT_FALSE(result.Switched) << "submesh " << s;
             EXPECT_EQ(drawn.Raw(), base.Raw()) << "submesh " << s << " must draw the base, not part of a 3-submesh proxy";
+        }
+    }
+
+    // DrawMeshParallel selects on render workers, before culling, so every
+    // off-screen entity reaches the level lookup. A level that is not resident
+    // must not be loaded there (a load builds GPU buffers, a game-thread job):
+    // the worker draws the base and hands the load to the game thread.
+    TEST_F(MultiSubmeshLODScene, AWorkerDoesNotLoadALevelThatIsNotResident)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& threads = Tasks::FNamedThreadManager::Get();
+        Tasks::ENamedThread const current = threads.GetCurrentThreadIfKnown();
+        ASSERT_TRUE(current == Tasks::ENamedThread::Invalid || current == Tasks::ENamedThread::GameThread);
+        bool const attached = current != Tasks::ENamedThread::GameThread;
+        if (attached)
+        {
+            threads.AttachToThread(Tasks::ENamedThread::GameThread);
+        }
+        auto& gameQueue = threads.GetQueue(Tasks::ENamedThread::GameThread);
+        gameQueue.ProcessAll(true);
+
+        // A fresh handle per run: not a memory asset and not loaded.
+        AssetHandle const notResident;
+        LODGroup group;
+        group.Levels.Emplace(notResident, 1.0e6f);
+        glm::mat4 const model = glm::translate(glm::mat4(1.0f), kSubjectPosition);
+        LODViewParams view;
+        view.ViewPosition = glm::vec3(0.0f);
+        Ref<Mesh> const base = Ref<Mesh>::Create(m_SubjectSource, 0u);
+
+        LODSelectionResult result;
+        Ref<Mesh> drawn;
+        std::thread worker([&]
+                           { result = SelectLODMesh(base, model, view, &group, drawn); });
+        worker.join();
+
+        EXPECT_EQ(result.SelectedLODIndex, -1);
+        EXPECT_EQ(drawn.Raw(), base.Raw()) << "the worker must draw the base while the level is not resident";
+        EXPECT_TRUE(gameQueue.HasPendingTasks(true)) << "the worker must hand the level's load to the game thread";
+        gameQueue.ProcessAll(true);
+        EXPECT_FALSE(gameQueue.HasPendingTasks(true));
+        if (attached)
+        {
+            threads.DetachFromThread(Tasks::ENamedThread::GameThread);
         }
     }
 } // namespace OloEngine::Tests

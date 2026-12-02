@@ -86,6 +86,17 @@ namespace OloEngine
         }
 
         /**
+         * @brief Check whether a file-backed asset is loaded (resident) right now
+         * @param handle Handle of the asset
+         * @return True if GetAsset would return it without loading. A memory-only
+         *         asset is always resident; ask IsMemoryAsset for that.
+         */
+        static bool IsAssetLoaded(AssetHandle handle)
+        {
+            return GetActiveManager()->IsAssetLoaded(handle);
+        }
+
+        /**
          * @brief Check if an asset has a backing file
          * @param handle Handle of the asset
          * @return True if asset has a physical file

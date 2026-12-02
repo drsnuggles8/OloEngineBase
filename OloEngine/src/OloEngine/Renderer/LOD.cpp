@@ -4,6 +4,8 @@
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Task/GameThreadCall.h"
+#include "OloEngine/Task/NamedThreads.h"
 
 #include <glm/geometric.hpp>
 
@@ -165,6 +167,58 @@ namespace OloEngine
                               static_cast<u64>(levelHandle), levelSubmeshes, baseSubmeshes);
             }
         }
+
+        // Whether this thread may fetch the level mesh now. GetAsset loads a level that
+        // is not resident: a file read and MeshSource::Build, which creates GPU buffers
+        // and belongs to the game thread (asset-loads-belong-to-the-game-thread.md).
+        // DrawMeshParallel runs SelectLODMesh on render workers, and since #1933 it
+        // selects before culling, so every off-screen entity reaches this lookup. A
+        // worker therefore never loads: it posts the load to the game thread, once per
+        // level until that load has run, and the base mesh draws this frame.
+        [[nodiscard]] bool LevelIsReadyOnThisThread(AssetHandle levelHandle)
+        {
+            auto& threads = Tasks::FNamedThreadManager::Get();
+            if (threads.GetCurrentThreadIfKnown() == Tasks::ENamedThread::GameThread ||
+                !threads.IsThreadAttached(Tasks::ENamedThread::GameThread))
+            {
+                return true;
+            }
+            if (AssetManager::IsMemoryAsset(levelHandle) || AssetManager::IsAssetLoaded(levelHandle))
+            {
+                return true;
+            }
+
+            static std::mutex s_Mutex;
+            static std::unordered_set<u64> s_Requested;
+            {
+                std::scoped_lock lock(s_Mutex);
+                if (!s_Requested.insert(static_cast<u64>(levelHandle)).second)
+                {
+                    return false;
+                }
+            }
+            Tasks::PostToGameThread(
+                [levelHandle]
+                {
+                    (void)AssetManager::GetAsset<Mesh>(levelHandle);
+                    if (!AssetManager::IsMemoryAsset(levelHandle) && !AssetManager::IsAssetLoaded(levelHandle))
+                    {
+                        static std::mutex s_WarnMutex;
+                        static std::unordered_set<u64> s_Warned;
+                        std::scoped_lock warnLock(s_WarnMutex);
+                        if (s_Warned.insert(static_cast<u64>(levelHandle)).second)
+                        {
+                            OLO_CORE_WARN("SelectLODMesh: LOD level mesh {} did not load on the game thread; draws "
+                                          "submitted from render workers keep the base mesh at that level.",
+                                          static_cast<u64>(levelHandle));
+                        }
+                    }
+                    std::scoped_lock lock(s_Mutex);
+                    s_Requested.erase(static_cast<u64>(levelHandle));
+                },
+                "SelectLODMesh level load");
+            return false;
+        }
     } // namespace
 
     LODSelectionResult SelectLODMesh(
@@ -221,6 +275,10 @@ namespace OloEngine
         result.SelectedLODIndex = lodIndex;
         if (AssetHandle lodMeshHandle = lodGroup->Levels[lodIndex].MeshHandle; lodMeshHandle != 0)
         {
+            if (!LevelIsReadyOnThisThread(lodMeshHandle))
+            {
+                return LODSelectionResult{};
+            }
             auto lodMesh = AssetManager::GetAsset<Mesh>(lodMeshHandle);
             Ref<MeshSource> const levelSource = lodMesh ? lodMesh->GetMeshSource() : Ref<MeshSource>();
             if (multiSubmesh && levelSource &&
