@@ -40,7 +40,7 @@ type RawWorktree = {
   session?: RawSession | null
   session_state?: string | null
 }
-type RawClaim = { slug: string; kind: string; minutes: number; since?: string; start?: string }
+type RawClaim = { slug: string; kind: string; minutes: number; since?: string; start?: string; for?: string; reserved_at?: string }
 type RawCi = { finish?: string | null; push_cost?: number }
 type RawPayload = {
   version?: number
@@ -113,7 +113,10 @@ export function parseFleetStatus(json: string, takenAt: number): FleetSnapshot {
       pushCost: ciByPr[num]?.push_cost ?? 0,
     }))
     .sort((a, b) => a.number - b.number)
-  const claim = (c: RawClaim, at: string | undefined): FleetGpuClaim => ({ slug: c.slug, kind: c.kind, minutes: c.minutes, at: at ?? '' })
+  // `for`: a side claim such as `<slug>-check` belongs to that worktree (#1920); absent from an older fleet.py.
+  const claim = (c: RawClaim, at: string | undefined): FleetGpuClaim =>
+    ({ slug: c.slug, ...(c.for !== undefined ? { owner: c.for } : {}), ...(c.reserved_at ? { reserved: true } : {}),
+      kind: c.kind, minutes: c.minutes, at: at ?? '' })
   const holder = snap.gpu?.holder
   const coHolder = snap.gpu?.co_holder
   const gpu: FleetGpu = {
@@ -213,6 +216,10 @@ export function holderLeft(holder: FleetGpuClaim, now: number): string {
     return `${holder.minutes} min claimed`
   }
   const left = (since + holder.minutes * 60_000 - now) / 60_000
+  if (holder.reserved === true) {
+    // `gpu release --hold-for`: the box sits idle for the holder's next run, and ends by itself.
+    return `reserved between runs, ~${duration(Math.max(left, 0))} left`
+  }
   return left >= 0 ? `~${duration(left)} left` : `OVERDUE ${duration(-left)}`
 }
 
@@ -224,16 +231,21 @@ export function slugOf(branch: string | null, toplevel: string | null = null): s
   return toplevel === null || toplevel === '' ? null : baseName(toplevel)
 }
 
+/** The worktree a claim belongs to: its `owner` when it is a side claim, else its own slug. */
+function ownerOf(c: FleetGpuClaim): string {
+  return c.owner ?? c.slug
+}
+
 /** `GPU: pso (correctness, ~1h10 left) · next: foliage timing 23:00`; `GPU: YOURS (…)` in the holder's worktree. */
 export function gpuLine(gpu: FleetGpu, now: number, mySlug: string | null = null): string {
   const sharer = gpu.coHolder ?? null
-  if (sharer !== null && sharer.slug === mySlug) {
+  if (sharer !== null && ownerOf(sharer) === mySlug) {
     // This worktree shares the box (two --shareable correctness claims): it is just as much its turn.
     const head = `GPU: YOURS, shared with ${gpu.holder?.slug ?? '?'} (${sharer.kind}, ${holderLeft(sharer, now)})`
     const next = gpu.next[0]
     return next === undefined ? head : `${head} · next: ${next.slug} ${next.kind} ${clockTime(next.at)}`
   }
-  const who = gpu.holder !== null && gpu.holder.slug === mySlug ? 'YOURS' : gpu.holder?.slug
+  const who = gpu.holder !== null && ownerOf(gpu.holder) === mySlug ? 'YOURS' : gpu.holder?.slug
   const shared = sharer !== null ? ` + ${sharer.slug}` : ''
   const head = gpu.holder === null ? 'GPU: free' : `GPU: ${who}${shared} (${gpu.holder.kind}, ${holderLeft(gpu.holder, now)})`
   const next = gpu.next[0]
@@ -302,7 +314,7 @@ export function becameHolder(previous: FleetGpu | undefined, next: FleetGpu, myS
   if (mySlug === null || previous === undefined) {
     return false
   }
-  const holds = (g: FleetGpu) => g.holder?.slug === mySlug || g.coHolder?.slug === mySlug
+  const holds = (g: FleetGpu) => (g.holder != null && ownerOf(g.holder) === mySlug) || (g.coHolder != null && ownerOf(g.coHolder) === mySlug)
   return holds(next) && !holds(previous)
 }
 

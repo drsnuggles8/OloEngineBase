@@ -97,8 +97,8 @@ the exclusions are partial).
 | `builds-running: … -> 0` | Nothing for the GPU: workers claim the box with `fleet.py gpu` (§3). Zero held build slots is necessary for a quiet box, not sufficient: a GPU test sweep holds no slot. |
 | `gpu-claimed` / `gpu-promoted` | The named worker holds the box. Its own status line says `GPU: YOURS`; message it anyway (`note` it), since it may not poll `gpu status`. |
 | `gpu-unacked` row | A promoted worker has not acknowledged in 10 min. Message it again; if the next tick still shows the row and the worktree is untouched, notify the user (the message may not have arrived). |
-| `gpu-released` / `gpu-queued` / `gpu-left-queue` / `gpu-window-*` | Nothing. The ledger holds the order. |
-| `gpu-overdue` row | Ask the holder whether its run is still going. If its worktree shows no session, `fleet.py gpu release <slug>` (§0). |
+| `gpu-released` / `gpu-queued` / `gpu-left-queue` / `gpu-window-*` / `gpu-reserved` / `gpu-reservation-ended` | Nothing. The ledger holds the order. |
+| `gpu-overdue` row | Ask the holder whether its run is still going (a claim `for <slug>` is that worktree's). If its worktree shows no session, `fleet.py gpu release <slug>` (§0). |
 | `gpu-process-gone` row | Its `--pid` exited: your next `status` releases it. Nothing to do. |
 | `gpu-timing-slips` row | The queue pushes a timing run past 08:00. Ask the claims ahead whether they can shorten, or tell the timing worker it moves to tomorrow night. |
 | `cleanup` / `baseline-cleanup` row | §0 cleanup, unless a session still lives in it. A baseline is `git worktree lock`ed: unlock it first. |
@@ -140,8 +140,9 @@ the exclusions are partial).
   one area) goes in the notification as a candidate `.coderabbit.yaml` path instruction or agent
   rule; writing it is a feature worktree's job, picked by the user.
 - **GPU window** is ledger state: `fleet.py gpu claim <slug> --kind timing|correctness --minutes MAX
-  [--estimate N] [--pid P] [--not-before HH:MM] [--shareable]`, `gpu release`, `gpu ack`,
-  `gpu status`. Workers claim for themselves
+  [--estimate N] [--pid P] [--not-before HH:MM] [--shareable] [--for SLUG] [--wait]`,
+  `gpu release [--hold-for MIN]`, `gpu extend`, `gpu ack`, `gpu status`. It runs from any
+  directory, a checkout or not. Workers claim for themselves
   ([task-loop.md §2c](../../../docs/process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)).
   You read the holder and queue in the tick's `GPU` section, and the `olo-fleet` status line shows
   them.
@@ -156,7 +157,15 @@ the exclusions are partial).
   - Correctness runs claim at any time. One under ~15 min may skip the claim while no
     `OloEngine-Tests`, `OloEditor` or `OloRuntime` process runs.
   - Compiles count as contention for a timing run, and `build-lock.ps1` enforces it: while a timing
-    claim holds the box, other worktrees' builds wait. Don't message workers to hold builds.
+    claim holds the box, other worktrees' builds wait. Don't message workers to hold builds. The
+    lock gates a build only when it starts, so a build from before the promotion runs on: the
+    holder's `GPU` line then reads `WAITING for N builds still running (<worktrees>)`, and the
+    worker's `gpu claim --wait` returns only once they end. Nothing for you to do.
+  - A chain of runs keeps one claim: `gpu release <slug> --hold-for MIN` (up to 30) leaves the
+    box reserved, idle, until the next run's claim, and `gpu extend <slug> --minutes N` lengthens a
+    running one. A reservation shows as `reserved between runs` and ends by itself.
+  - A side claim (`<slug>-check`) carries `for <slug>`: its session is that worktree's. Claims
+    named `<worktree slug>-<suffix>` from that worktree get it automatically.
   - Plan a night with `--not-before`: workers claim in the evening, and the ledger starts each run
     in turn without you waking at 23:00.
 - **Capacity**: launch only while the `CAPACITY` load stays at or under **6** after the new

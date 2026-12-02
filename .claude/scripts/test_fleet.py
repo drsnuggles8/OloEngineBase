@@ -630,7 +630,7 @@ class GpuReleaseExitCodeTest(unittest.TestCase):
     def test_cli_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:
             fdir = Path(tmp)
-            args = mock.Mock(gpu_cmd="release", slug="nobody")
+            args = mock.Mock(gpu_cmd="release", slug="nobody", hold_for=None)
             err = io.StringIO()
             with (mock.patch.object(fleet, "fleet_dir", lambda base: fdir), mock.patch("sys.stdout", io.StringIO()),
                   mock.patch("sys.stderr", err)):

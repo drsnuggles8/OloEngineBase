@@ -670,6 +670,12 @@ function Get-SlotHandle([string] $Path) {
 # (.claude/scripts/fleet.py, `gpu claim --kind timing`) and holds a build off while ANOTHER
 # worktree's timing claim holds the box. The holder's own builds still run: it chose to build.
 #
+# The gate is read only while a build WAITS: a build that started before the claim was
+# promoted keeps its slot and compiles on into the run (#1920: twice on 2026-11-30). So the
+# holder waits for those instead: `fleet.py gpu status` names them on the holder's line, and
+# `fleet.py gpu claim ... --wait` returns only once they have ended. A holder that released
+# with `--hold-for` stays the holder, so this gate keeps holding builds off between its runs.
+#
 # FAILS OPEN, LOUDLY. No ledger is the normal case (no claim). An unreadable ledger, or a claim
 # more than -GpuGateGraceMinutes past its max (stale: the orchestrator's gpu-overdue row is
 # where that is resolved), lets the build through and says so once. A gate that can stall
@@ -711,7 +717,12 @@ function Get-GpuTimingGate {
         if ($null -eq $claim) { continue }
         try {
             if ([string] $claim.kind -ne 'timing') { continue }
-            if ([string] $claim.slug -eq $mySlug) { continue }
+            # The claim's owner: its `for` when it has one (a side claim, `gpu claim <slug>-check
+            # --for <slug>`, #1920), else its slug, as fleet_gpu.owner(). Only the owner's builds
+            # run: a claim `pso --for render` is render's, so pso is another worktree here.
+            $owner = [string] $claim.slug
+            if ($null -ne $claim.PSObject.Properties['for'] -and $claim.for) { $owner = [string] $claim.for }
+            if ($owner -eq $mySlug) { continue }
             # A `--pid` claim ends when that process exits (fleet.py releases it at its next
             # saving call). Until then the ledger still names it, so check the process here: a
             # crashed timing run must not hold every build off until its max runs out. The start
@@ -734,6 +745,12 @@ function Get-GpuTimingGate {
             $since = if ($claim.since -is [DateTime]) { [DateTimeOffset] $claim.since } else { [DateTimeOffset]::Parse([string] $claim.since) }
             $end   = $since.AddMinutes([double] $claim.minutes)
             $over  = ([DateTimeOffset]::Now - $end).TotalMinutes
+            # A `--hold-for` reservation ends at its end exactly (fleet.py drops it at its next
+            # saving call): no grace, or a 30-min reservation would hold builds off for 60.
+            if ($null -ne $claim.PSObject.Properties['reserved_at'] -and $claim.reserved_at -and $over -ge 0) {
+                Write-GateNoteOnce "reserved-$($claim.slug)" "[build-lock] the GPU reservation by $($claim.slug) between its runs has ended; not waiting for it"
+                continue
+            }
             if ($over -gt $GpuGateGraceMinutes) {
                 Write-GateNoteOnce "stale-$($claim.slug)" ("[build-lock] WARNING: the timing GPU claim by $($claim.slug) ended {0:HH:mm}, {1:N0} min ago; treating it as stale and building. `fleet.py gpu status` / the orchestrator's gpu-overdue row resolves it." -f $end.ToLocalTime(), $over)
                 continue
@@ -845,7 +862,18 @@ try {
                                 if ($null -ne $lock) { $slotIndex = $slot; break }
                             }
                         }
-                        if ($null -ne $lock) { break }
+                        if ($null -ne $lock) {
+                            # Re-read the gate now that the slot record is published (#1920):
+                            # a timing claim promoted between the check at the top of this
+                            # loop and here would otherwise see no build (`gpu claim --wait`
+                            # samples the slots) while this one starts compiling into its run.
+                            # From here on the promotion sees this slot and waits for it.
+                            if ($null -eq (Get-GpuTimingGate)) { break }
+                            $lock.Dispose()
+                            foreach ($owned in $additionalLocks) { $owned.Dispose() }
+                            $lock = $null
+                            $additionalLocks = @()
+                        }
                     } elseif (-not $concurrencyRefused) {
                         Write-Host "[build-lock] not building alongside the current build -- $reason"
                         $concurrencyRefused = $true
