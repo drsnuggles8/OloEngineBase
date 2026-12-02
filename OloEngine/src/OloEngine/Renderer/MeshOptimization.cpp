@@ -36,16 +36,47 @@ namespace OloEngine::MeshOptimization
         // one-sided border, and on a closed surface nothing can collapse. Remapping each index to
         // its canonical per-position representative reconnects the topology.
         //
-        // No-op on an already-welded mesh (identity remap), so it never changes existing behaviour.
-        // The returned indices reference the representative vertex per position — valid indices
-        // into the unchanged vertex array — so the caller keeps its full vertex buffer as-is and
-        // the simplified output just points at the representatives. This is the same fix the
-        // virtualized-geometry builder uses (VirtualMeshBuilder, issue #651).
-        [[nodiscard]] TArray<u32> WeldIndicesByPosition(const Vertex* vertices, sizet vertexCount,
-                                                        const u32* indices, sizet indexCount)
+        // The weld key is position AND texture coordinate, not position alone. A flat-normal
+        // split shares its UVs, so it still welds; a UV seam does not, so its two sides keep
+        // distinct indices and meshoptimizer treats the seam as one: it collapses only along
+        // it and keeps both sides' UVs. Welded by position alone, every seam vertex took one
+        // side's UV, and a texture-atlas model (one atlas for every part, Kenney style) lost
+        // its windshield and headlights from LOD 1 on, sampling the neighbouring atlas cells
+        // (found by the #1927 live check on sedan-sports.glb).
+        //
+        // No-op on an already-welded mesh (identity remap). The returned indices reference the
+        // representative vertex per (position, UV) — valid indices into the unchanged vertex
+        // array — so the caller keeps its full vertex buffer as-is and the simplified output
+        // just points at the representatives. The virtualized-geometry builder welds the same
+        // way by position only (VirtualMeshBuilder, issue #651).
+        [[nodiscard]] TArray<u32> GenerateWeldRemap(const Vertex* vertices, sizet vertexCount)
         {
+            TArray<u32> unique(vertexCount);
+            const meshopt_Stream streams[] = {
+                { &vertices[0].Position, sizeof(glm::vec3), sizeof(Vertex) },
+                { &vertices[0].TexCoord, sizeof(glm::vec2), sizeof(Vertex) },
+            };
+            // Maps every vertex to a COMPACTED unique index; turn that into the first
+            // original vertex with the same key, so the result indexes the source array.
+            sizet const uniqueCount =
+                meshopt_generateVertexRemapMulti(unique.GetData(), nullptr, vertexCount, vertexCount, streams, 2);
+            TArray<u32> firstOriginal(static_cast<i32>(uniqueCount), ~0u);
             TArray<u32> remap(vertexCount);
-            meshopt_generatePositionRemap(remap.GetData(), &vertices[0].Position.x, vertexCount, sizeof(Vertex));
+            for (sizet v = 0; v < vertexCount; ++v)
+            {
+                u32& first = firstOriginal[static_cast<i32>(unique[static_cast<i32>(v)])];
+                if (first == ~0u)
+                {
+                    first = static_cast<u32>(v);
+                }
+                remap[static_cast<i32>(v)] = first;
+            }
+            return remap;
+        }
+
+        [[nodiscard]] TArray<u32> WeldIndices(const Vertex* vertices, sizet vertexCount, const u32* indices, sizet indexCount)
+        {
+            TArray<u32> const remap = GenerateWeldRemap(vertices, vertexCount);
 
             TArray<u32> welded(indexCount);
             for (sizet i = 0; i < indexCount; ++i)
@@ -249,7 +280,7 @@ namespace OloEngine::MeshOptimization
             if (submeshes.Num() <= 1)
             {
                 // Unchanged single-submesh behaviour: one part, welded over the whole buffer.
-                layout.Parts.Add(WeldIndicesByPosition(vertices.GetData(), vertexCount, indices.GetData(), indexCount));
+                layout.Parts.Add(WeldIndices(vertices.GetData(), vertexCount, indices.GetData(), indexCount));
                 return true;
             }
 
@@ -275,11 +306,16 @@ namespace OloEngine::MeshOptimization
 
             constexpr u32 kNone = ~0u;
             auto const vertexSlots = static_cast<i32>(vertexCount);
+            // The weld (position + UV, see GenerateWeldRemap) picks each part's
+            // representatives; the lock is about POSITIONS two submeshes share, whatever
+            // their UVs, so it keys on position alone.
+            TArray<u32> const weldRemap = GenerateWeldRemap(vertices.GetData(), vertexCount);
             TArray<u32> positionRemap(vertexSlots);
             meshopt_generatePositionRemap(positionRemap.GetData(), &vertices.GetData()[0].Position.x, vertexCount, sizeof(Vertex));
 
-            // Indexed by canonical position: this part's representative vertex, the
-            // first submesh seen using the position, and whether another one does too.
+            // representative: indexed by weld key, this part's vertex for it.
+            // firstUser / sharedPosition: indexed by canonical position, the first
+            // submesh seen using it and whether another one does too.
             TArray<u32> representative(vertexSlots, kNone);
             TArray<u32> firstUser(vertexSlots, kNone);
             TArray<u8> sharedPosition(vertexSlots, u8{ 0 });
@@ -293,13 +329,15 @@ namespace OloEngine::MeshOptimization
                 for (u32 k = 0; k < sub.m_IndexCount; ++k)
                 {
                     u32 const index = indices[static_cast<i32>(sub.m_BaseIndex + k)];
-                    u32 const canonical = positionRemap[static_cast<i32>(index)];
-                    if (representative[static_cast<i32>(canonical)] == kNone)
+                    u32 const key = weldRemap[static_cast<i32>(index)];
+                    if (representative[static_cast<i32>(key)] == kNone)
                     {
-                        representative[static_cast<i32>(canonical)] = index;
-                        touched.Add(canonical);
+                        representative[static_cast<i32>(key)] = index;
+                        touched.Add(key);
                     }
-                    part[static_cast<i32>(k)] = representative[static_cast<i32>(canonical)];
+                    part[static_cast<i32>(k)] = representative[static_cast<i32>(key)];
+
+                    u32 const canonical = positionRemap[static_cast<i32>(index)];
 
                     if (u32& user = firstUser[static_cast<i32>(canonical)]; user == kNone)
                     {
@@ -310,9 +348,9 @@ namespace OloEngine::MeshOptimization
                         sharedPosition[static_cast<i32>(canonical)] = 1;
                     }
                 }
-                for (u32 const canonical : touched)
+                for (u32 const key : touched)
                 {
-                    representative[static_cast<i32>(canonical)] = kNone;
+                    representative[static_cast<i32>(key)] = kNone;
                 }
                 touched.Reset();
                 layout.Parts.Add(MoveTemp(part));

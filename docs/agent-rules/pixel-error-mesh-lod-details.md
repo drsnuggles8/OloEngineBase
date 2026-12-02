@@ -234,8 +234,8 @@ had. Every multi-material building therefore drew at full density at every dista
 The generators now simplify one submesh at a time (`PrepareSimplifyLayout` in
 `MeshOptimization.cpp`). Four details carry the correctness:
 
-- **Weld each submesh against itself only.** The position weld (#653) picks one representative
-  vertex per position. Over the whole mesh, a border triangle of submesh A could be pointed at
+- **Weld each submesh against itself only.** The weld (#653) picks one representative
+  vertex per (position, UV). Over the whole mesh, a border triangle of submesh A could be pointed at
   submesh B's coincident vertex, which holds B's UVs and normal: A's material drawn with B's
   texture coordinates. Per-submesh welding keeps every index inside its own submesh.
 - **Lock the vertices whose position more than one submesh uses** (`meshopt_SimplifyVertex_Lock`).
@@ -282,3 +282,24 @@ submesh's extent, so nothing changes there.
 
 The one-entity-per-submesh `SubmeshComponent` that made this rule ambiguous was removed in the
 same change. Nothing built it with a mesh, so its draw loop never drew.
+
+### The weld key is position and UV
+
+The #653 weld exists because a flat-normal import splits every vertex, and meshoptimizer, which
+reads adjacency from shared indices, sees a triangle soup it cannot collapse. Until the #1927 live
+check it welded on **position** alone, which also merged the two sides of every UV seam: each
+simplified triangle took whichever side's UVs the representative vertex had. A model textured from
+one atlas (Kenney's `sedan-sports.glb`: 6 submeshes, one `colormap` texture) lost its windshield and
+headlights from LOD 1 on, sampling the neighbouring atlas cells, and the generated levels logged
+most of their triangles as zero-UV-area.
+
+`GenerateWeldRemap` keys on position and texture coordinate (`meshopt_generateVertexRemapMulti`).
+A flat-normal split shares its UV, so it still welds; a seam keeps distinct indices, and
+meshoptimizer collapses only along it. The lock between submeshes still keys on position alone,
+because a shared border is shared whatever its UVs. The price is chain quality on seamed meshes:
+the capped sphere's cap, whose UV seam runs to the pole, now drops to a cone in one step (L5: 666
+triangles at error 0.29, against 782 at 0.03), and that error is stored, so selection uses the level
+only when it is that coarse on screen. `LODGenerationKeepsBothSidesOfAUVSeam` fails on a
+position-only weld: up to 10 of 32 triangles span both atlas cells.
+
+The virtualized-geometry builder (`VirtualMeshBuilder`, #651) still welds on position alone.

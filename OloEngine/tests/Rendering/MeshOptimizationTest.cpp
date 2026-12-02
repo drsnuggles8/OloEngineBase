@@ -1721,6 +1721,55 @@ TEST(MeshOptimization, GenerateLODMeshKeepsASubmeshThatWouldVanish)
     }
 }
 
+// A texture atlas puts the parts of a model in separate cells of one texture,
+// so a UV seam runs wherever two cells meet on the surface. Here one submesh:
+// the right half of a grid sits in a cell 10 units to the right, and the seam
+// column is duplicated with each side's UVs. Every simplified triangle must
+// take all three UVs from one cell. A position-only weld gave seam triangles a
+// corner from the other cell, and a Kenney model sampled the wrong atlas cells
+// from LOD 1 on (found by the #1927 live check).
+TEST(MeshOptimization, LODGenerationKeepsBothSidesOfAUVSeam)
+{
+    auto halves = MakeHalvesWavyGrid(32);
+    TArray<Vertex> vertices = halves->GetVertices();
+    TArray<u32> indices = halves->GetIndices();
+    auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+    Submesh whole;
+    whole.m_VertexCount = static_cast<u32>(source->GetVertices().Num());
+    whole.m_IndexCount = static_cast<u32>(source->GetIndices().Num());
+    source->AddSubmesh(whole);
+
+    auto expectOneCellPerTriangle = [](const MeshSource& level, const std::string& what)
+    {
+        const auto& v = level.GetVertices();
+        const auto& idx = level.GetIndices();
+        sizet mixed = 0;
+        for (i32 t = 0; t + 2 < idx.Num(); t += 3)
+        {
+            bool const a = v[static_cast<i32>(idx[t])].TexCoord.x >= 5.0f;
+            bool const b = v[static_cast<i32>(idx[t + 1])].TexCoord.x >= 5.0f;
+            bool const c = v[static_cast<i32>(idx[t + 2])].TexCoord.x >= 5.0f;
+            mixed += (a != b || b != c) ? 1u : 0u;
+        }
+        EXPECT_EQ(mixed, 0u) << what << ": " << mixed << " of " << idx.Num() / 3
+                             << " triangles take UVs from both atlas cells";
+    };
+
+    const auto chain = MeshOptimization::BuildAutoLODChain(*source);
+    ASSERT_GE(chain.Num(), 3) << "the seamed grid must still simplify";
+    for (i32 i = 1; i < chain.Num(); ++i)
+    {
+        ASSERT_TRUE(chain[i].Source);
+        expectOneCellPerTriangle(*chain[i].Source, "chain level " + std::to_string(i));
+    }
+    auto lod = MeshOptimization::GenerateLODMesh(*source, 0.25f, 0.05f);
+    ASSERT_TRUE(lod);
+    expectOneCellPerTriangle(*lod, "GenerateLODMesh");
+    auto lodAttr = MeshOptimization::GenerateLODMeshWithAttributes(*source, 0.25f, 0.05f);
+    ASSERT_TRUE(lodAttr);
+    expectOneCellPerTriangle(*lodAttr, "GenerateLODMeshWithAttributes");
+}
+
 TEST(MeshOptimization, LODGenerationRefusesASubmeshRangeOutsideTheIndexBuffer)
 {
     auto mesh = MakeHalvesWavyGrid(8);
