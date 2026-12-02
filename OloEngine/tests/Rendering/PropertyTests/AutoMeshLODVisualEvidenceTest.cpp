@@ -1052,6 +1052,103 @@ namespace OloEngine::Tests
         }
     }
 
+    // The load transition of an authored proxy that starts on disk, not resident.
+    // Frame 1 (a parallel batch, one submesh on the game thread, one on a worker):
+    // both draw the base and one load is queued. The queued load runs on the game
+    // thread. Frame 2: submesh 0 draws the proxy and submesh 1 is covered by it, so
+    // no frame draws the entity half base, half proxy, or both at once.
+    TEST_F(MultiSubmeshLODScene, AnAuthoredLevelOnDiskSwitchesInWholeAfterItsQueuedLoad)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& threads = Tasks::FNamedThreadManager::Get();
+        Tasks::ENamedThread const current = threads.GetCurrentThreadIfKnown();
+        ASSERT_TRUE(current == Tasks::ENamedThread::Invalid || current == Tasks::ENamedThread::GameThread);
+        bool const attached = current != Tasks::ENamedThread::GameThread;
+        if (attached)
+        {
+            threads.AttachToThread(Tasks::ENamedThread::GameThread);
+        }
+        auto& gameQueue = threads.GetQueue(Tasks::ENamedThread::GameThread);
+        gameQueue.ProcessAll(true);
+
+        // The proxy's geometry is a memory MeshSource; the level is an .olomesh file
+        // that names it, imported but not loaded.
+        Ref<Mesh> const proxy = MakeProxy(glm::vec3(0.0f), 1);
+        AssetHandle const sourceHandle = AssetManager::AddMemoryOnlyAsset(proxy->GetMeshSource());
+        fs::path const levelFile = m_TempDir / "Assets" / "proxy-level.olomesh";
+        {
+            std::ofstream out(levelFile);
+            out << "Mesh:\n  MeshSource: " << static_cast<u64>(sourceHandle) << "\n  SubmeshIndex: 0\n";
+        }
+        AssetHandle const levelHandle = m_AssetManager->ImportAsset(levelFile);
+        ASSERT_NE(static_cast<u64>(levelHandle), 0u);
+        ASSERT_FALSE(AssetManager::IsAssetLoaded(levelHandle)) << "the level must start on disk";
+        LODGroup group;
+        group.Levels.Emplace(levelHandle, 1.0e6f);
+
+        glm::mat4 const model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -3.2f));
+        LODViewParams view;
+        view.ViewPosition = glm::vec3(0.0f);
+        Ref<Mesh> const base0 = Ref<Mesh>::Create(m_SubjectSource, 0u);
+        Ref<Mesh> const base1 = Ref<Mesh>::Create(m_SubjectSource, 1u);
+        auto batch = [&](Ref<Mesh>& drawn0, LODSelectionResult& r0, Ref<Mesh>& drawn1, LODSelectionResult& r1)
+        {
+            BeginLODLevelResidencyBatch();
+            r0 = SelectLODMesh(base0, model, view, &group, drawn0);
+            std::thread worker([&]
+                               { r1 = SelectLODMesh(base1, model, view, &group, drawn1); });
+            worker.join();
+            EndLODLevelResidencyBatch();
+        };
+
+        Ref<Mesh> drawn0;
+        Ref<Mesh> drawn1;
+        LODSelectionResult r0;
+        LODSelectionResult r1;
+        batch(drawn0, r0, drawn1, r1);
+        EXPECT_EQ(drawn0.Raw(), base0.Raw()) << "frame 1: the game thread loaded the level inside the batch";
+        EXPECT_EQ(drawn1.Raw(), base1.Raw()) << "frame 1";
+        EXPECT_FALSE(r1.CoveredByProxy) << "frame 1: submesh 1 hidden while submesh 0 draws the base";
+        ASSERT_TRUE(gameQueue.HasPendingTasks(true)) << "the level's load must be queued";
+        gameQueue.ProcessAll(true);
+        ASSERT_TRUE(AssetManager::IsAssetLoaded(levelHandle)) << "the queued load did not load the level";
+
+        batch(drawn0, r0, drawn1, r1);
+        EXPECT_EQ(r0.SelectedLODIndex, 0) << "frame 2";
+        ASSERT_TRUE(drawn0) << "frame 2: submesh 0 must draw the proxy";
+        EXPECT_EQ(drawn0->GetMeshSource().Raw(), proxy->GetMeshSource().Raw()) << "frame 2: submesh 0 must draw the proxy";
+        EXPECT_EQ(r1.SelectedLODIndex, 0) << "frame 2";
+        EXPECT_TRUE(r1.CoveredByProxy) << "frame 2: submesh 1 drew the base under the proxy";
+        EXPECT_EQ(drawn1.Raw(), nullptr) << "frame 2";
+        EXPECT_FALSE(gameQueue.HasPendingTasks(true)) << "a resident level was queued again";
+
+        // The frame after the switch: one object at the proxy level, drawn.
+        m_Subject.GetComponent<LODGroupComponent>().m_LODGroup = group;
+        RunFrames(4);
+        u32 objects = 0;
+        for (u32 const count : Renderer3D::GetStats().ObjectsPerLODLevel)
+        {
+            objects += count;
+        }
+        std::vector<u8> frame;
+        u32 w = 0;
+        u32 h = 0;
+        ASSERT_TRUE(ReadbackComposite(frame, w, h));
+        WriteEvidence(TestRenderBackend::EvidenceName("MultiSubmeshLODProxyLoaded"), frame, w, h);
+        const LevelComparison c = CompareToReference(frame, frame, w, h);
+        std::cout << "[ submesh LOD ] loaded proxy: " << objects << " object(s) at a level, wall " << c.Wall
+                  << " px, roof " << c.Roof << " px\n";
+        EXPECT_EQ(objects, 1u);
+        EXPECT_GT(c.Wall, 50000u) << "the loaded proxy was not drawn";
+        EXPECT_LT(c.Roof, c.Wall / 100) << "base submesh 1 drew alongside the proxy";
+
+        gameQueue.ProcessAll(true);
+        if (attached)
+        {
+            threads.DetachFromThread(Tasks::ENamedThread::GameThread);
+        }
+    }
+
     // A texture-atlas model paints its windshield, headlights and trim as UV
     // islands of one texture on a flat body. Collapsing an island along its seam
     // costs almost no geometry, so a purely geometric error let Kenney's sedan lose
