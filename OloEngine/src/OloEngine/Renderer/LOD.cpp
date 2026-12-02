@@ -9,6 +9,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <mutex>
+#include <unordered_set>
 
 namespace OloEngine
 {
@@ -146,6 +148,25 @@ namespace OloEngine
         return std::isfinite(pixelSize) ? pixelSize : 0.0f;
     }
 
+    namespace
+    {
+        // Selection runs per draw, on worker threads too; the refusal is rare, so
+        // a lock on that branch alone costs nothing on the common path.
+        void WarnRefusedProxyLevelOnce(AssetHandle levelHandle, i32 levelSubmeshes, i32 baseSubmeshes)
+        {
+            static std::mutex s_Mutex;
+            static std::unordered_set<u64> s_Warned;
+            std::scoped_lock lock(s_Mutex);
+            if (s_Warned.insert(static_cast<u64>(levelHandle)).second)
+            {
+                OLO_CORE_WARN("SelectLODMesh: LOD level mesh {} has {} submeshes against the base mesh's {}; a proxy "
+                              "level must have one submesh or exactly as many as the base. The level is refused and "
+                              "the base mesh draws instead (#1933).",
+                              static_cast<u64>(levelHandle), levelSubmeshes, baseSubmeshes);
+            }
+        }
+    } // namespace
+
     LODSelectionResult SelectLODMesh(
         const Ref<Mesh>& mesh,
         const glm::mat4& modelMatrix,
@@ -228,13 +249,22 @@ namespace OloEngine
                     }
                 }
             }
+            else if (multiSubmesh && lodMesh && levelSource && levelSource->GetSubmeshes().Num() != 1)
+            {
+                // A proxy with several submeshes, but not one per base submesh,
+                // has no mapping onto this entity's draws: one draw per base
+                // submesh cannot carry two proxy submeshes, nor skip one. Refuse
+                // the level, loudly, once per level mesh, and draw the base.
+                WarnRefusedProxyLevelOnce(lodMeshHandle, levelSource->GetSubmeshes().Num(),
+                                          baseSource->GetSubmeshes().Num());
+                return LODSelectionResult{};
+            }
             else if (multiSubmesh && lodMesh)
             {
-                // A level with another submesh count (an authored single-mesh
-                // proxy for a multi-material building) stands for the WHOLE
-                // entity (#1933). Submesh 0's draw draws it once; the other
-                // submeshes' draws draw nothing, or the proxy would be drawn
-                // once per submesh on top of itself.
+                // A one-submesh level (an authored proxy for a multi-material
+                // building) stands for the WHOLE entity (#1933). Submesh 0's
+                // draw draws it once; the other submeshes' draws draw nothing,
+                // or the proxy would be drawn once per submesh on top of itself.
                 result.Switched = true;
                 if (mesh->GetSubmeshIndex() == 0)
                 {
@@ -259,17 +289,4 @@ namespace OloEngine
         return result;
     }
 
-    BoundingSphere LODCullingSphere(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, const LODGroup* lodGroup)
-    {
-        if (lodGroup && !lodGroup->Levels.IsEmpty() && mesh->GetSubmeshIndex() == 0)
-        {
-            if (Ref<MeshSource> const source = mesh->GetMeshSource(); source && source->GetSubmeshes().Num() > 1)
-            {
-                const BoundingBox& whole = source->GetBoundingBox();
-                glm::vec3 const center = (whole.Min + whole.Max) * 0.5f;
-                return BoundingSphere(center, glm::length(whole.Max - center)).Transform(modelMatrix);
-            }
-        }
-        return mesh->GetTransformedBoundingSphere(modelMatrix);
-    }
 } // namespace OloEngine

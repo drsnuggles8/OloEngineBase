@@ -739,6 +739,33 @@ namespace OloEngine::Tests
             EnableRendering(kSubmeshShotWidth, kSubmeshShotHeight);
         }
 
+        // An authored proxy: a level-3 icosphere moved by `offset`, its index buffer
+        // cut into `submeshCount` consecutive ranges (one material slot each).
+        static Ref<Mesh> MakeProxy(glm::vec3 offset, u32 submeshCount)
+        {
+            Ref<Mesh> const sphere = MeshPrimitives::CreateIcosphere(1.0f, 3);
+            TArray<Vertex> vertices = sphere->GetMeshSource()->GetVertices();
+            TArray<u32> indices = sphere->GetMeshSource()->GetIndices();
+            for (Vertex& v : vertices)
+            {
+                v.Position += offset;
+            }
+            auto const vertexCount = static_cast<u32>(vertices.Num());
+            auto const triangles = static_cast<u32>(indices.Num()) / 3;
+            auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+            for (u32 s = 0; s < submeshCount; ++s)
+            {
+                Submesh sub;
+                sub.m_BaseIndex = (triangles * s / submeshCount) * 3;
+                sub.m_IndexCount = (triangles * (s + 1) / submeshCount) * 3 - sub.m_BaseIndex;
+                sub.m_VertexCount = vertexCount;
+                sub.m_MaterialIndex = s;
+                source->AddSubmesh(sub);
+            }
+            source->Build();
+            return Ref<Mesh>::Create(source, 0);
+        }
+
         // Pins the subject to `level` through the real selection path: a one-level
         // distance group whose only level is that generated level, so the draw
         // still goes LOD group -> SelectLODMesh -> the level's submesh N.
@@ -831,6 +858,7 @@ namespace OloEngine::Tests
             Renderer3D::ApplyRendererSettings();
 
             std::vector<u8> reference;
+            std::size_t referenceWall = 0;
             u32 w = 0;
             u32 h = 0;
             for (sizet level = 0; level < m_Group.Levels.Num(); ++level)
@@ -851,6 +879,7 @@ namespace OloEngine::Tests
                               << self.Roof << " px\n";
                     ASSERT_GT(self.Wall, 5000u) << "the wall submesh did not draw — every comparison is vacuous";
                     ASSERT_GT(self.Roof, 5000u) << "the roof submesh did not draw — every comparison is vacuous";
+                    referenceWall = self.Wall;
                     continue;
                 }
 
@@ -871,6 +900,11 @@ namespace OloEngine::Tests
                 EXPECT_LT(swaps, 0.03f) << pathName << " level " << level
                                         << ": wall and roof pixels traded places — a material swap";
                 EXPECT_GT(c.Roof, 5000u) << pathName << " level " << level << ": the roof submesh vanished";
+                // The coarsest level keeps ~90 % of the wall (the silhouette
+                // shrinks); a level that lost the wall submesh keeps none.
+                EXPECT_GT(c.Wall * 10, referenceWall * 8)
+                    << pathName << " level " << level << ": " << c.Wall << " wall px against " << referenceWall
+                    << " at LOD 0 — the wall submesh went missing";
             }
         }
     }
@@ -884,8 +918,7 @@ namespace OloEngine::Tests
     {
         OLO_ENSURE_GPU_OR_SKIP();
 
-        Ref<Mesh> const proxy = MeshPrimitives::CreateIcosphere(1.0f, 3);
-        ASSERT_EQ(proxy->GetMeshSource()->GetSubmeshes().Num(), 1);
+        Ref<Mesh> const proxy = MakeProxy(glm::vec3(0.0f), 1);
         LODGroup proxyGroup;
         proxyGroup.Levels.Emplace(AssetManager::AddMemoryOnlyAsset(proxy), 1.0e6f);
 
@@ -903,12 +936,6 @@ namespace OloEngine::Tests
             EXPECT_EQ(drawn.Raw(), s == 0 ? proxy.Raw() : nullptr)
                 << "submesh " << s << ": only submesh 0's draw may draw the proxy";
         }
-
-        // Submesh 0 is the wall, below the cap; culled on its own bounds it could
-        // leave the frustum while the proxy it carries is still in view.
-        BoundingSphere const whole = LODCullingSphere(Ref<Mesh>::Create(m_SubjectSource, 0), model, &proxyGroup);
-        BoundingSphere const own = Ref<Mesh>::Create(m_SubjectSource, 0)->GetTransformedBoundingSphere(model);
-        EXPECT_GE(whole.Radius, own.Radius) << "submesh 0 with a group must be culled on the whole mesh";
 
         // The frame. Two coincident copies of the proxy would not z-fight (the
         // second fails the depth test), so the picture cannot show the bug; the
@@ -933,5 +960,52 @@ namespace OloEngine::Tests
         EXPECT_EQ(objects, 1u) << "the proxy was drawn once per submesh";
         EXPECT_GT(c.Wall, 50000u) << "the proxy was not drawn";
         EXPECT_LT(c.Roof, c.Wall / 100) << "the proxy took submesh 1's material";
+    }
+    // A proxy that reaches outside the base mesh's bounds is culled on its own
+    // geometry, not on the base's. The subject stands 30 m to the right, out of
+    // view; its proxy is modelled 30 m to the left of its origin, so it lands in
+    // front of the camera. Culled on the base it would never draw.
+    TEST_F(MultiSubmeshLODScene, AProxyOutsideTheBaseBoundsIsCulledOnItsOwnGeometry)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        LODGroup proxyGroup;
+        proxyGroup.Levels.Emplace(AssetManager::AddMemoryOnlyAsset(MakeProxy(glm::vec3(-30.0f, 0.0f, 0.0f), 1)), 1.0e6f);
+        m_Subject.GetComponent<TransformComponent>().Translation = kSubjectPosition + glm::vec3(30.0f, 0.0f, 0.0f);
+        m_Subject.GetComponent<LODGroupComponent>().m_LODGroup = proxyGroup;
+        RunFrames(4);
+
+        std::vector<u8> frame;
+        u32 w = 0;
+        u32 h = 0;
+        ASSERT_TRUE(ReadbackComposite(frame, w, h));
+        WriteEvidence(TestRenderBackend::EvidenceName("MultiSubmeshLODProxyOffset"), frame, w, h);
+        const LevelComparison c = CompareToReference(frame, frame, w, h);
+        std::cout << "[ submesh LOD ] offset proxy: wall " << c.Wall << " px" << '\n';
+        EXPECT_GT(c.Wall, 50000u) << "the proxy was culled on the base mesh's bounds, 30 m out of view";
+    }
+
+    // A proxy with several submeshes but not one per base submesh has no mapping
+    // onto the base's per-submesh draws. It is refused (with a warning) and every
+    // submesh draws the base mesh, rather than drawing part of the proxy.
+    TEST_F(MultiSubmeshLODScene, AProxyWithAnotherSeveralSubmeshCountIsRefused)
+    {
+        OLO_ENSURE_GPU_OR_SKIP(); // the proxy builds GPU buffers
+        LODGroup proxyGroup;
+        proxyGroup.Levels.Emplace(AssetManager::AddMemoryOnlyAsset(MakeProxy(glm::vec3(0.0f), 3)), 1.0e6f);
+
+        glm::mat4 const model = glm::translate(glm::mat4(1.0f), kSubjectPosition);
+        LODViewParams view;
+        view.ViewPosition = glm::vec3(0.0f);
+        for (u32 s = 0; s < 2; ++s)
+        {
+            Ref<Mesh> const base = Ref<Mesh>::Create(m_SubjectSource, s);
+            Ref<Mesh> drawn;
+            LODSelectionResult const result = SelectLODMesh(base, model, view, &proxyGroup, drawn);
+            EXPECT_EQ(result.SelectedLODIndex, -1) << "submesh " << s;
+            EXPECT_FALSE(result.CoveredByProxy) << "submesh " << s;
+            EXPECT_FALSE(result.Switched) << "submesh " << s;
+            EXPECT_EQ(drawn.Raw(), base.Raw()) << "submesh " << s << " must draw the base, not part of a 3-submesh proxy";
+        }
     }
 } // namespace OloEngine::Tests

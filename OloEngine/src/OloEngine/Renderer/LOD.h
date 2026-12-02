@@ -142,11 +142,4 @@ namespace OloEngine
         const LODViewParams& view,
         const LODGroup* lodGroup,
         Ref<class Mesh>& outMesh);
-
-    // The world bounding sphere a draw of `mesh` under `lodGroup` is culled on.
-    // Submesh 0 of a multi-submesh mesh may draw a whole-entity proxy level
-    // (#1933), so with a group its draw is culled on the whole mesh; every
-    // other draw on its own submesh.
-    [[nodiscard]] BoundingSphere LODCullingSphere(const Ref<class Mesh>& mesh, const glm::mat4& modelMatrix,
-                                                  const LODGroup* lodGroup);
 } // namespace OloEngine

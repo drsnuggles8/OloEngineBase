@@ -258,7 +258,7 @@ frames would pick different levels. `SelectLODMesh` therefore measures a multi-s
 level's submesh N for submesh N (the group names each level by submesh 0).
 
 The negative controls: whole-mesh welding fails
-`MeshOptimizationTest.AutoLODChainOnTwoSubmeshesKeepsEveryIndexInItsSubmesh`, dropping the lock
+`MeshOptimization.AutoLODChainOnTwoSubmeshesKeepsEveryIndexInItsSubmesh`, dropping the lock
 fails `...KeepsTheSharedBorderIntact`, and storing raw per-submesh errors fails
 `...SharesOneErrorBudget`.
 
@@ -268,9 +268,17 @@ A hand-made LOD group often names a single-submesh proxy for a multi-material bu
 level cannot map submesh N to submesh N, so it stands for the whole entity: `SelectLODMesh` hands
 it to submesh 0's draw and marks every other submesh's draw `CoveredByProxy`, which `DrawMesh` and
 `DrawMeshParallel` drop without drawing. The proxy is shaded with submesh 0's material. Before
-#1933 every submesh drew the proxy, so an N-material building drew it N times in N materials,
-z-fighting. Because one draw now carries the whole entity, that draw (submesh 0 with a group) is
-frustum-culled on the whole mesh's bounds (`LODCullingSphere`).
+#1933 every submesh drew the proxy, so an N-material building drew it N times.
+
+A level with **several** submeshes but not one per base submesh is refused: one draw per base
+submesh can neither carry two proxy submeshes nor leave one out, so drawing it would lose part of
+the proxy. `SelectLODMesh` warns once per level mesh and returns no level, and the base mesh draws.
+
+Both draw paths select the level **before** frustum culling and cull on the mesh they will draw.
+A proxy is modelled independently of the base and can reach outside the base's bounds; culled on
+the base, it would vanish at the frustum edge (`AProxyOutsideTheBaseBoundsIsCulledOnItsOwnGeometry`
+places it 30 m from the base's origin). For generated levels the drawn submesh has the base
+submesh's extent, so nothing changes there.
 
 The one-entity-per-submesh `SubmeshComponent` that made this rule ambiguous was removed in the
 same change. Nothing built it with a mesh, so its draw loop never drew.
