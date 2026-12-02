@@ -4,9 +4,9 @@
 
 Read before touching `GroomLodBuilder`'s card widths, the per-role width compensation or
 `GroomCardFibreScales` in `GroomStrandMesh.cpp`, the coat jitter in `GroomCoat.cpp`, the ribbon depth
-in `GroomStrand.glsl`, the card-tier bake in `GroomRenderPass`, or
-`GroomAnimalsAcceptanceEvidenceTest.TheCoatKeepsItsCoverageFromNearToFar`. The ladder's own rules are
-in [groom-representation-lod.md](groom-representation-lod.md).
+or the ambient block in `GroomStrand.glsl`, `GroomAmbientDepth`, the card-tier bake in
+`GroomRenderPass`, or `GroomAnimalsAcceptanceEvidenceTest`'s coverage and sky cases. The ladder's own
+rules are in [groom-representation-lod.md](groom-representation-lod.md).
 
 ## The rules
 
@@ -122,8 +122,7 @@ in [groom-representation-lod.md](groom-representation-lod.md).
     long-hair-only 1.09-1.23). Only the card tier sets bit 4, so the strand tier never runs the
     share and is unchanged; the half lock is integrated over its own segment, not as the difference
     of two whole-coat marches, whose step error exceeded a thin lock's depth. Rule 4a still holds for every light. At the SHIPPED coat-shadow
-    LOD the short coat is inside one voxel and the cards still keep up to 2x its sky (#1815), so
-    `GroomAnimalsAcceptanceEvidenceTest`'s coverage case keeps its black sky.
+    LOD the short coat is inside one voxel and the march cannot resolve it: rule 11.
 
     **The far half takes no lock share.** The same argument gives qf qb of the far surface's sky
     behind the fibre, but the coats in that test are occluders only, whose ambient never reaches the
@@ -146,6 +145,164 @@ in [groom-representation-lod.md](groom-representation-lod.md).
     card, where it is widest against its lock. It holds there: with the shipped form, card over strand
     (long coat / short coat) 1.007-1.008 / 0.964-0.973 at the hand-over and 1.015 / 0.998-1.002 at the Far stop (32 m), on
     Forward, Forward+ and Deferred.
+
+## The cooked ambient depth (#1815)
+
+11. **Where the coat volume's march step is longer than the coat's resolve length, both tiers shadow
+    the sky by a depth the cook measured, not by the march.** The ambient march samples the volume at
+    the midpoint of each step. Its first sample is half a step from the fragment, so it counts the
+    fibre around the fragment only while half a step is shorter than that fibre is far. The shipped
+    coat-shadow LOD is 64^3 with three halvings and a three-voxel step: on a horse the step is 13 cm
+    close up and half a metre at the hand-over, against a mane a few centimetres thick. What the march
+    returns there is where its midpoints fell, and a strand bake (16^3) and a card bake (8^3) put them
+    in different places. Rule 10 cannot help: its half-lock integral reads the same diluted voxel.
+
+    `GroomAmbientDepth` cooks three numbers per point of the base groom and of each card level, in
+    one code (`Pack`; `.ologroom` v7, three bytes a point, in section 11 and in an array after each
+    level's coverage growth):
+
+    - **tau**: the fibre crossings between the point and the open sky, from a march of a converged
+      volume of the groom (128^3, half-voxel steps: the guide's rule 8) along eight directions around
+      the strand. A fragment a view shows is one that view sees well, so the directions are averaged
+      weighted by the cube of what each sees (`BakeSettings::DirectionWeight`, measured below).
+      The march is the shader's own (`GroomCoatShadow::SampleDensityVolume`), its 64-step bound
+      included: a ray with more than 32 voxels of volume ahead is stepped at its span over 64. The
+      converged frame the tiers are judged on is bounded the same way, so the cooked depth is that
+      frame's answer and not a finer one.
+    - **resolve length**: twice the mean distance of the fibre that occludes the point, over the same
+      directions at the same weights: the march step whose first midpoint sample lands past that
+      fibre. Never under one voxel of the cook's grid.
+    - **far tau** (#1898): the coat BEHIND the fibre, which lights TT and half the residual under
+      dual scattering. The far side of a view is the direction opposite it, so this is the coat's
+      crossings along every direction's opposite, at the same weights; it costs no march the near
+      side had not made. It is THE COAT ALONE, THROUGH THE WHOLE VOLUME, in either bake mode: the
+      shader's march behind a fibre never counts the body (`oloGroomCoatTauAndBody(..., false, ...)`;
+      `AMarchThatDoesNotCountTheBodyIsBitIdentical` pins it), so even in a volume that holds the body
+      it runs on through the animal to the coat on its other side, and the body texel answers for
+      the body. One depth therefore stands for both bake modes
+      (`TheFarSideRunsOnThroughTheBodyToTheCoatBehindIt`); today only a volume with no body in it
+      takes it, because a volume that holds the body keeps the march (a rest bake over a bound
+      surface; below, #1922). A rest bake with no body marked, or with the body lever off, holds none
+      and takes it, as a pose bake does: the term #1922 is about is the body's.
+
+    **The body is rebuilt from the roots.** A groom carries no body, and around a fibre lying on the
+    skin half the directions point into it. With nothing there they read as open sky: on the first
+    version a root cooked shallower than the strand above it, whatever the coat's density
+    (`ARootUnderACoatIsDeeperThanATipAboveIt`). The cook fits a plane to each two-voxel patch of
+    roots, oriented by the hair's first segments, and a direction whose ray goes under the plane of a
+    patch it passes counts for nothing. Planes, not body voxels: the volume is the coat's bounds, which
+    end at the roots of a scalp or a lawn, so a shell under the skin had no voxel to mark. A patch that
+    is not a plane (a thin leg, an ear with roots on both faces) gets none. A point that starts under
+    its plane, or that the planes stop in every direction (a root in a fold), is cooked without them
+    and counted (`BakeStats::PointsInsideBody`): fully occluded, with nothing around it to set a
+    resolve length, it would be a black speck at every coat-shadow LOD.
+
+    **A card point takes its members' mean**, weighted by what each member sees (`VisibilityMean`, in
+    `GroomLodBuilder::BuildCardLevel`): rule 10's visibility-weighted mean, taken over the real
+    members instead of over a volume. So the two tiers agree by construction wherever the cooked term
+    is used, and the lock share fades out with the march it corrects.
+
+    **The gate** (`GroomAmbientDepth::Gate`, `oloGroomAmbientDepthGate`) is
+    `clamp(step / resolveLength - 1, 0, 1)`: closed while the step is no longer than the resolve
+    length, open from twice it. A converged volume's step is half a voxel of the cook's grid and no
+    resolve length is shorter than a voxel, so a converged cell never takes the cooked term
+    (`NoResolveLengthIsShorterThanTheGridItWasCookedOn`). Per fragment and continuous, so it draws no
+    seam across a coat the way rule 10's size gate did. Fully open, the viewer-side march and the
+    lock's do not run.
+
+    **The code rides in `GroomStrandVertex::Coords.y`**, which was a copy of `Side` that no shader
+    read: the vertex is sixteen floats on the Vulkan pull path and has no spare lane. It crosses as
+    the float's own bit pattern (tau in bits 0-7, far tau in 8-15), and that is why the resolve
+    length has seven bits and sits in the exponent (`64 + code`, 65..191): a vertex pipeline may
+    flush a denormal to zero and owes nobody a NaN's payload, so every cooked code has to be a
+    normal number (`TheCodeIsThreeFieldsAndAlwaysANormalFloat`; the tint lane met the same thing).
+    On disk a code is its three bytes (`FromBytes`). The length is rounded UP to its code, twelve an
+    octave from 1 mm, so up to the last code (1.4 m) a decoded length is never under the cooked one
+    and the gate never opens early. The vertex stage unpacks the bits and only the decoded three
+    interpolate. Zero means "not cooked" and closes the gate, so
+    a groom built in memory without `GroomLodBuilder::BakeAmbientDepth` shades as before. The bake
+    goes BEFORE `BuildCardLevel`: `GroomAsset::Validate` holds the base and its levels to one answer,
+    so a level built first cannot be attached to a baked base, and `BakeAmbientDepth` refuses a groom
+    that already carries levels (theirs would stay pooled from the old base).
+
+    **It is the depth of the coat the cook saw, and only that coat takes it.** The cook sees the asset
+    at rest with each group's own density, width and length. An entity whose `GroomCoatComponent`
+    hides a role, moves the undercoat's or the guard hair's density, length or width, or binds a
+    region map draws other fibre: hide the undercoat and the strands left would stay as dark as the
+    dense coat. Its build leaves the code out of the stream (`GroomCoatDrawsTheAssetsFibre`), says so
+    (`GroomStrandMeshStats::AmbientDepthWithheld`), and that coat keeps the march on every tier, as
+    does an inactive coat on a groom whose groups ask for anything, and a guides-only build. The first
+    such build in a process says so in the log. Jitter keeps the depth (a strand varies about its own
+    value). The cook bins each group's strands unclumped and uncurled, because a clump's cell and
+    seed are the entity's: the acceptance horses clump at 0.2-0.7 and still read 0.94-0.99 of their
+    converged sky, the converged volume binning the clumped strands as drawn. The pose and the
+    simulation are not known. The shader scales tau by
+    the groom's width scale.
+
+    **A coat volume that holds the body keeps the march** (a rest bake over a bound surface: the
+    benchmark scenes' coats, the fox fixture). Its body texel and the light forwarded behind the
+    fibre are read from the same coarse volume, and at the shipped coat-shadow LOD they let through
+    more sky than converged; master's march darkened the coat by about as much, and the cooked depth
+    does not. Measured with the cooked depth on (dual scattering, Side view): the short coat's strands
+    1.245 / 1.238 of their converged sky at the hand-over / far stop, against 1.069 / 1.052 with the
+    march; with the body texel's shadow factors forced to 1 in both arms, 1.09-1.12 against 0.87. So
+    the gate stays shut where `oloGroomCoatHoldsBody()`, and rest bakes move to the cooked depth
+    together with a fix to that term (#1922).
+
+    **The far half takes its own cooked depth under the same gate** (#1898). Left on the march it
+    kept a share of the mismatch the near side lost: with only the near side cooked, the short coat's
+    cards read 1.106-1.110 of its strands at the hand-over under dual scattering on the three paths
+    (1.147 with the march on both sides; 1.056 under single scattering), its far stop 1.08, and the
+    long coat 1.005 / 1.055. With the far half cooked too: 1.063-1.064 at the hand-over, 1.076-1.080
+    at the far stop, the long coat 1.002-1.003; the strands 0.936-0.988 of their converged sky under
+    dual scattering, against 0.76 for the short coat with the march.
+
+    **Measured** (`GroomAnimalsAcceptanceEvidenceTest.TheCookedDepthHoldsTheSkyAtTheShippedShadowLod`:
+    sun off, uniform sky, the shipped coat-shadow settings, GL Forward; directions Side, FrontQuarter,
+    BackQuarter, Above; "march" is master's strand shader on the same binary). Card over strand sky
+    shadow:
+
+    | | march | cooked depth |
+    |---|---|---|
+    | short coat cards, hand-over (19 m) | 1.26 / 0.87 / 1.49 / 1.09 | 1.06 / 1.02 / 0.99 / 1.02 |
+    | short coat cards, far (32 m) | 1.25 / 0.85 / 0.91 / 1.09 | 1.09 / 1.01 / 1.00 / 1.01 |
+    | short coat, thinned Mid tier (14 m) | 0.80 / 0.88 / 0.70 / 0.86 | 1.01 / 1.00 / 0.98 / 0.99 |
+    | long coat cards, hand-over | 1.12 / 1.04 / 1.15 / 1.11 | 1.00 / 0.99 / 0.98 / 0.98 |
+    | long coat cards, far | 1.02 / 1.03 / 1.04 / 1.00 | 0.99 / 0.99 / 0.99 / 0.99 |
+    | long coat, thinned Mid tier | 0.93 / 0.99 / 0.87 / 0.91 | 0.98 / 0.98 / 1.00 / 0.99 |
+
+    Deferred and Forward+ read the short coat's eight card cells at 1.00-1.09 and 1.00-1.08.
+
+    Two tiers that agree can both be wrong (a constant would make them agree), so the same test holds
+    the strands at the shipped LOD against the strands on a converged volume, per view. Shipped over
+    converged, the sixteen card-stop cells: short coat 0.56-0.82 with the march, 0.93-0.99 cooked; long
+    coat 0.85-1.01 and 0.94-1.07. At the 5 m stop the strands keep 0.669 (long) and 0.576 (short) of
+    the sky, against 0.674 and 0.595 converged; the march read 0.730 and 0.628 there. The owner
+    accepted that move on 2026-11-30. The close-up
+    moves, toward its converged value: a 13 cm step does not resolve these coats at 5 m either.
+
+    The direction weight was chosen on that comparison (shipped over converged strands, long / short
+    coat): 0.86-0.95 / 0.90-0.94 at 1, **0.94-1.07 / 0.92-0.99 at 3**, 0.98-1.14 / 0.94-1.03 at 8,
+    1.00-1.17 / 0.95-1.06 at 32. The members' weight is the plain 1: at 0 the short coat's cards read
+    0.66-0.83 of their strands, at 0.5 0.83-0.95, at 1 0.97-1.08 (direction weight 8).
+
+    Under the sun and the flat fill (`TheCoatKeepsItsCoverageFromNearToFar`, which kept a black sky
+    until this rule): the short coat's shipped cells read 1.13-1.19 energy (1.22-1.34 with the march)
+    and the long coat's 1.01-1.04 seen energy (1.06-1.07). The short coat's CONVERGED cells read
+    1.10-1.13 under that light with either shader: its cards cover 18-19% more pixels than its strands
+    (rule 8a), which the sun's darker cards offset and ambient light does not (#1896).
+
+    Cost: three bytes a point, 1.6 MB and 2.8 MB on the acceptance horses (546 k and 949 k points)
+    and 27 MB on the largest committed coat (9.1 M points); the cook takes 0.5-1.6 s on the horses and
+    bins the dogs' 7.7-9.1 M points from every second strand. On the GPU the `GroomPass` read -0.5% with
+    the term under single scattering (97.21 ms against 97.68 ms) and +1.7% under dual scattering,
+    the only mode whose far half marches (89.85 ms against 88.31 ms)
+    (`ReportsTheGroomPassCostAtTheShippedShadowLod`: GL Forward, 1280x720, both horses at four stops,
+    ladder and all-strands arms, each mode's sum of per-cell medians over six runs against six with
+    master's strand shader on the same binary, arm order alternating, 2026-12-01). Odd against even
+    runs of one arm differ by 0.5-1.3%: the term costs nothing measurable under single scattering
+    and about 1.5% (0.1 ms on a pass of 4-10 ms) under dual. Single cells swing up to 8% either way.
+    The cells whose gate is fully open skip the marches and are not measurably cheaper for it.
 
 ## Measured
 

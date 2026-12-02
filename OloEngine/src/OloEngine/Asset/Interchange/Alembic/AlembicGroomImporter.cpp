@@ -1236,6 +1236,33 @@ namespace OloEngine
                                                path.string(), reason));
         }
 
+        // ── The cooked ambient depth (issue #1815) ──────────────────────────
+        //
+        // BEFORE the card level, whose points take their members' depth. A
+        // failed bake is logged by name and is not a failed import: the groom
+        // then keeps the coat volume's march at every coat-shadow LOD.
+        {
+            GroomAmbientDepth::BakeStats ambientStats;
+            std::string ambientReason;
+            if (GroomLodBuilder::BakeAmbientDepth(*groom, GroomAmbientDepth::BakeSettings{}, ambientReason,
+                                                  &ambientStats))
+            {
+                OLO_CORE_INFO("AlembicGroomImporter: '{}' cooked an ambient depth for {} points ({}x{}x{} grid, "
+                              "stride {}; body under {} of {} root patches; mean tau {:.3f}, mean resolve length "
+                              "{:.4f} m)",
+                              path.filename().string(), ambientStats.Points, ambientStats.Dimensions.x,
+                              ambientStats.Dimensions.y, ambientStats.Dimensions.z, ambientStats.Stride,
+                              ambientStats.SkinPatches, ambientStats.RootPatches, ambientStats.MeanTau,
+                              ambientStats.MeanResolveLength);
+            }
+            else
+            {
+                OLO_CORE_WARN("AlembicGroomImporter: '{}' cooked no ambient depth ({}); its coat shadows the sky by "
+                              "the volume march alone",
+                              path.filename().string(), ambientReason);
+            }
+        }
+
         // ── The cooked card level (issue #1252) ─────────────────────────────
         //
         // AFTER canonicalisation, because the level's source map indexes the

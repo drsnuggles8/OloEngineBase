@@ -275,6 +275,14 @@ namespace OloEngine
         /// is summed.
         TArray<f32> PointCoverageGrowth;
 
+        /// PointCount, or EMPTY for a level cooked from a base with none: each
+        /// point's cooked ambient depth (GroomAmbientDepth::Pack, #1815), its
+        /// members' visibility-weighted mean at the point's parameter. What the
+        /// strand pass shadows the sky by where the coat volume's march step no
+        /// longer resolves the coat. Empty means "not cooked" and the pass keeps
+        /// its march; an array that is present is cooked at every point.
+        TArray<u32> PointAmbientDepth;
+
         /// Which tier this level serves.
         GroomRepresentation Representation = GroomRepresentation::Card;
 
@@ -405,6 +413,14 @@ namespace OloEngine
         [[nodiscard]] const std::vector<f32>& GetPointWidths() const noexcept
         {
             return m_PointWidths;
+        }
+        // Per-point cooked ambient depth (GroomAmbientDepth::Pack, #1815),
+        // parallel to GetPoints(), SERIALIZED (section 11), or EMPTY for a groom
+        // that never went through GroomLodBuilder::BakeAmbientDepth: the strand
+        // pass then keeps its volume march at every coat-shadow LOD.
+        [[nodiscard]] const TArray<u32>& GetPointAmbientDepth() const noexcept
+        {
+            return m_PointAmbientDepth;
         }
 
         // ── Per-curve data ──────────────────────────────────────────────────
@@ -561,9 +577,12 @@ namespace OloEngine
 
         std::string m_Name;
 
-        std::vector<u32> m_CurveOffsets;  // CurveCount + 1 entries, non-decreasing
-        std::vector<glm::vec3> m_Points;  // PointCount
-        std::vector<f32> m_PointWidths;   // PointCount — diameters
+        std::vector<u32> m_CurveOffsets; // CurveCount + 1 entries, non-decreasing
+        std::vector<glm::vec3> m_Points; // PointCount
+        std::vector<f32> m_PointWidths;  // PointCount — diameters
+        // PointCount, or empty: cooked by GroomLodBuilder::BakeAmbientDepth
+        // (#1815), reordered with the points by GroomCooker::Canonicalize.
+        TArray<u32> m_PointAmbientDepth;
         std::vector<glm::vec2> m_RootUVs; // CurveCount
         std::vector<u16> m_CurveGroupIds; // CurveCount
         std::vector<u8> m_CurveFlags;     // CurveCount — GroomCurveFlag bits

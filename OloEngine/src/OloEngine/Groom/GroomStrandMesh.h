@@ -99,7 +99,16 @@ namespace OloEngine
         /// exactly once, and never again downstream.
         f32 Radius = 0.0f;
 
-        /// x = root-to-tip parameter in [0,1]; y = across-ribbon in [-1,+1].
+        /// x = root-to-tip parameter in [0,1]; y = this corner's point's cooked
+        /// ambient depth (GroomAmbientDepth::ToVertexLane, #1815), 0 where none
+        /// is cooked.
+        ///
+        /// y WAS the across-ribbon coordinate, a copy of Side that no shader
+        /// read. The vertex is sixteen floats (see above), so the cooked depth
+        /// took the one lane that carried nothing rather than widening it. Both
+        /// corners at a point carry the same code; the vertex stage splits it
+        /// (oloGroomAmbientDepthUnpack) and the rasterizer interpolates the
+        /// decoded three (tau, resolve length, far tau), never the code.
         glm::vec2 Coords{ 0.0f };
 
         /// GroomSegmentIdentity(curve, segment), bit-cast to a float so it
@@ -306,6 +315,14 @@ namespace OloEngine
         /// explicable instead of looking broken.
         bool SegmentBudgetLimited = false;
 
+        /// True when the curve set carries a cooked ambient depth and this build
+        /// left it out, because it draws other fibre than the cook measured: the
+        /// entity's coat (GroomCoatDrawsTheAssetsFibre) or a guides-only build
+        /// (#1815). Every vertex then
+        /// carries "not cooked" and the coat is shadowed by the volume march
+        /// alone, on every tier.
+        bool AmbientDepthWithheld = false;
+
         /// Curves skipped because they carry fewer than two points. A cooked
         /// groom cannot contain one (GroomLimits::MinPointsPerCurve), so a
         /// non-zero count here means the caller was handed something that did
@@ -437,6 +454,12 @@ namespace OloEngine
         /// GroomCardCoverageGrowthReach, so a thin coat's cards grow less than a
         /// lock's. Unused when CoverageGrowth is empty.
         f32 CoverageGrowthReach = 1.0f;
+
+        /// Per point of `Curves`: the cooked ambient depth (GroomAmbientDepth,
+        /// #1815), the base groom's or the level's. Empty for a curve set with
+        /// none cooked, which the stream carries as 0 and the shader reads as
+        /// "keep the march".
+        std::span<const u32> AmbientDepth{};
 
         [[nodiscard]] u32 SourceCurve(u32 curve) const noexcept
         {

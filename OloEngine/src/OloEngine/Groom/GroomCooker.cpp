@@ -46,6 +46,10 @@ namespace OloEngine
                 std::vector<u32> newOffsets;
                 std::vector<glm::vec3> newPoints;
                 std::vector<f32> newWidths;
+                // The cooked ambient depth (#1815) is per point and follows its
+                // curve; empty stays empty.
+                const bool hasAmbientDepth = !groom.m_PointAmbientDepth.IsEmpty();
+                TArray<u32> newAmbientDepth;
                 std::vector<glm::vec2> newRootUVs;
                 std::vector<u16> newGroupIds;
                 std::vector<u8> newFlags;
@@ -53,6 +57,10 @@ namespace OloEngine
                 newOffsets.reserve(static_cast<sizet>(curveCount) + 1);
                 newPoints.reserve(groom.m_Points.size());
                 newWidths.reserve(groom.m_PointWidths.size());
+                if (hasAmbientDepth)
+                {
+                    newAmbientDepth.Reserve(groom.m_PointAmbientDepth.Num());
+                }
                 newRootUVs.reserve(curveCount);
                 newGroupIds.reserve(curveCount);
                 newFlags.reserve(curveCount);
@@ -66,6 +74,10 @@ namespace OloEngine
                                      groom.m_Points.begin() + first + count);
                     newWidths.insert(newWidths.end(), groom.m_PointWidths.begin() + first,
                                      groom.m_PointWidths.begin() + first + count);
+                    if (hasAmbientDepth)
+                    {
+                        newAmbientDepth.Append(groom.m_PointAmbientDepth.GetData() + first, static_cast<i32>(count));
+                    }
                     newOffsets.push_back(static_cast<u32>(newPoints.size()));
                     newRootUVs.push_back(groom.m_RootUVs[sourceCurve]);
                     newGroupIds.push_back(groom.m_CurveGroupIds[sourceCurve]);
@@ -75,6 +87,10 @@ namespace OloEngine
                 groom.m_CurveOffsets = std::move(newOffsets);
                 groom.m_Points = std::move(newPoints);
                 groom.m_PointWidths = std::move(newWidths);
+                if (hasAmbientDepth)
+                {
+                    groom.m_PointAmbientDepth = std::move(newAmbientDepth);
+                }
                 groom.m_RootUVs = std::move(newRootUVs);
                 groom.m_CurveGroupIds = std::move(newGroupIds);
                 groom.m_CurveFlags = std::move(newFlags);
@@ -143,6 +159,11 @@ namespace OloEngine
             working.m_CurveOffsets = groom.m_CurveOffsets;
             working.m_Points = groom.m_Points;
             working.m_PointWidths = groom.m_PointWidths;
+            // The cooked AMBIENT DEPTH (#1815), copied for the reason the coat
+            // table below spells out: dropped here, the cooked groom alone
+            // would keep the volume march at range, and its cards the sky the
+            // march hands them.
+            working.m_PointAmbientDepth = groom.m_PointAmbientDepth;
             working.m_RootUVs = groom.m_RootUVs;
             working.m_CurveGroupIds = groom.m_CurveGroupIds;
             working.m_CurveFlags = groom.m_CurveFlags;

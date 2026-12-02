@@ -4,11 +4,13 @@
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Core/Hash.h"
+#include "OloEngine/Groom/GroomAmbientDepth.h"
 #include "OloEngine/Groom/GroomAsset.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Serialization/GroomBinaryFormat.h"
 #include "OloEngine/Serialization/ZlibSection.h"
 
+#include <algorithm>
 #include <cstring>
 #include <filesystem>
 #include <format>
@@ -133,6 +135,59 @@ namespace OloEngine
             return true;
         }
 
+        // A cooked ambient depth array (#1815, #1898) as the format stores it:
+        // always `pointCount` codes of three bytes each (tau, far tau, the
+        // resolve length's code; GroomAmbientDepth::kCodeBytes), zeros (the
+        // "not cooked" code) for an empty in-memory array. Validate has already
+        // refused a present array of any other length, and a value that is not
+        // a code.
+        void AppendAmbientDepth(std::vector<u8>& out, const TArray<u32>& codes, sizet pointCount)
+        {
+            const sizet first = out.size();
+            out.resize(first + (pointCount * GroomAmbientDepth::kCodeBytes), u8{ 0 });
+            if (static_cast<sizet>(codes.Num()) != pointCount)
+            {
+                return;
+            }
+            u8* bytes = out.data() + first;
+            for (sizet p = 0; p < pointCount; ++p, bytes += GroomAmbientDepth::kCodeBytes)
+            {
+                const u32 code = codes[static_cast<i32>(p)];
+                bytes[0] = static_cast<u8>(code & 0xFFu);
+                bytes[1] = static_cast<u8>((code >> 8u) & 0xFFu);
+                bytes[2] = static_cast<u8>(GroomAmbientDepth::ResolveCode(code));
+            }
+        }
+
+        // The reader's half: `pointCount` codes, handed back EMPTY when none is
+        // cooked so "not cooked" has one in-memory shape. The caller has bounded
+        // the byte count against the payload. A part-cooked array, and a length
+        // byte past the last code, are kept as read; GroomAsset::Validate names
+        // them.
+        [[nodiscard]] bool ReadAmbientDepth(BufferReader& reader, TArray<u32>& out, sizet pointCount)
+        {
+            TArray<u8> bytes;
+            bytes.SetNumUninitialized(static_cast<i32>(pointCount * GroomAmbientDepth::kCodeBytes));
+            if (pointCount != 0 && !reader.Read(bytes.GetData(), pointCount * GroomAmbientDepth::kCodeBytes))
+            {
+                return false;
+            }
+            out.SetNumUninitialized(static_cast<i32>(pointCount));
+            bool anyCooked = false;
+            const u8* in = bytes.GetData();
+            for (sizet p = 0; p < pointCount; ++p, in += GroomAmbientDepth::kCodeBytes)
+            {
+                const u32 code = GroomAmbientDepth::FromBytes(in[0], in[1], in[2]);
+                out[static_cast<i32>(p)] = code;
+                anyCooked = anyCooked || code != 0u;
+            }
+            if (!anyCooked)
+            {
+                out.Empty();
+            }
+            return true;
+        }
+
         // Reads a u32-length-prefixed string, bounded by both the format's
         // string cap and the bytes actually left in the payload.
         [[nodiscard]] bool ReadString(BufferReader& reader, std::string& out, std::string& outReason,
@@ -210,20 +265,22 @@ namespace OloEngine
             const auto levelCurves = static_cast<u64>(level.GetCurveCount());
             const auto levelPoints = static_cast<u64>(level.Points.size());
             lodBytes += sizeof(OloGroomFormat::LodLevelHeader);
-            lodBytes += (levelCurves + 1u) * sizeof(u32); // offsets
-            lodBytes += levelPoints * sizeof(f32) * 3u;   // points
-            lodBytes += levelPoints * sizeof(f32);        // widths
-            lodBytes += levelCurves * sizeof(f32) * 2u;   // root UVs
-            lodBytes += levelCurves * sizeof(u16);        // groups
-            lodBytes += levelCurves * sizeof(u8);         // flags
-            lodBytes += levelCurves * sizeof(u32);        // source map
-            lodBytes += levelPoints * sizeof(f32);        // coverage growth
+            lodBytes += (levelCurves + 1u) * sizeof(u32);            // offsets
+            lodBytes += levelPoints * sizeof(f32) * 3u;              // points
+            lodBytes += levelPoints * sizeof(f32);                   // widths
+            lodBytes += levelCurves * sizeof(f32) * 2u;              // root UVs
+            lodBytes += levelCurves * sizeof(u16);                   // groups
+            lodBytes += levelCurves * sizeof(u8);                    // flags
+            lodBytes += levelCurves * sizeof(u32);                   // source map
+            lodBytes += levelPoints * sizeof(f32);                   // coverage growth
+            lodBytes += levelPoints * GroomAmbientDepth::kCodeBytes; // ambient depth
         }
+        const u64 ambientBytes = static_cast<u64>(pointCount) * GroomAmbientDepth::kCodeBytes;
 
         const u64 payloadSize = (static_cast<u64>(OloGroomFormat::kSectionCount) * sizeof(OloGroomFormat::SectionFrame)) +
                                 sizeof(OloGroomFormat::InfoSection) + offsetBytes + pointBytes + widthBytes +
                                 rootUVBytes + groupIdBytes + flagBytes + groupNameBytes + provenanceBytes + coatBytes +
-                                lodBytes;
+                                lodBytes + ambientBytes;
         if (payloadSize > OloGroomFormat::MaxUncompressedPayloadSize)
         {
             outReason = std::format("cooked payload size {} exceeds the format cap {}",
@@ -374,8 +431,19 @@ namespace OloEngine
                 AppendBytes(bytes, level.CurveFlags.data(), level.CurveFlags.size() * sizeof(u8));
                 AppendBytes(bytes, level.SourceCurves.data(), level.SourceCurves.size() * sizeof(u32));
                 AppendBytes(bytes, level.PointCoverageGrowth.GetData(), level.PointCoverageGrowth.Num() * sizeof(f32));
+                // ALWAYS PointCount entries (#1815), zeros for a level with no
+                // cooked ambient depth: one shape on disk, as section 9.
+                AppendAmbientDepth(bytes, level.PointAmbientDepth, level.Points.size());
             }
             AppendSection(payload, OloGroomFormat::SectionType::LodLevels, bytes.data(), bytes.size());
+        }
+
+        // ── Section 11: the base points' cooked ambient depth (#1815) ──
+        {
+            std::vector<u8> bytes;
+            bytes.reserve(static_cast<sizet>(ambientBytes));
+            AppendAmbientDepth(bytes, groom.GetPointAmbientDepth(), pointCount);
+            AppendSection(payload, OloGroomFormat::SectionType::AmbientDepth, bytes.data(), bytes.size());
         }
 
         // ── Compress + header ──
@@ -709,7 +777,8 @@ namespace OloEngine
                                    static_cast<u64>(header.CurveCount) * sizeof(u16) +
                                    static_cast<u64>(header.CurveCount) * sizeof(u8) +
                                    static_cast<u64>(header.CurveCount) * sizeof(u32) +
-                                   static_cast<u64>(header.PointCount) * sizeof(f32);
+                                   static_cast<u64>(header.PointCount) * sizeof(f32) +
+                                   static_cast<u64>(header.PointCount) * GroomAmbientDepth::kCodeBytes;
                 if (needed > reader.Remaining())
                 {
                     outReason = std::format("LOD level {} needs {} bytes but only {} payload bytes remain — "
@@ -752,7 +821,8 @@ namespace OloEngine
                     !reader.Read(level.CurveFlags.data(), level.CurveFlags.size() * sizeof(u8)) ||
                     !reader.Read(level.SourceCurves.data(), level.SourceCurves.size() * sizeof(u32)) ||
                     (header.PointCount != 0 &&
-                     !reader.Read(level.PointCoverageGrowth.GetData(), level.PointCoverageGrowth.Num() * sizeof(f32))))
+                     !reader.Read(level.PointCoverageGrowth.GetData(), level.PointCoverageGrowth.Num() * sizeof(f32))) ||
+                    !ReadAmbientDepth(reader, level.PointAmbientDepth, header.PointCount))
                 {
                     outReason = std::format("truncated inside LOD level {}", i);
                     return false;
@@ -765,6 +835,19 @@ namespace OloEngine
                 outReason = "LodLevels section length disagrees with its contents";
                 return false;
             }
+        }
+
+        // ── Section 11: the base points' cooked ambient depth (#1815) ──
+        if (!ExpectSection(reader, OloGroomFormat::SectionType::AmbientDepth,
+                           static_cast<u64>(info.PointCount) * GroomAmbientDepth::kCodeBytes, outReason))
+        {
+            outReason = "AmbientDepth section is missing or malformed: " + outReason;
+            return false;
+        }
+        if (!ReadAmbientDepth(reader, groom->m_PointAmbientDepth, info.PointCount))
+        {
+            outReason = "AmbientDepth section is truncated";
+            return false;
         }
 
         if (reader.Remaining() != 0)

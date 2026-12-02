@@ -1,6 +1,8 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Groom/GroomAsset.h"
 
+#include "OloEngine/Groom/GroomAmbientDepth.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -58,6 +60,7 @@ namespace OloEngine
         bytes += static_cast<u64>(CurveFlags.size()) * sizeof(u8);
         bytes += static_cast<u64>(SourceCurves.size()) * sizeof(u32);
         bytes += static_cast<u64>(PointCoverageGrowth.Num()) * sizeof(f32);
+        bytes += static_cast<u64>(PointAmbientDepth.Num()) * sizeof(u32);
         return bytes;
     }
 
@@ -82,7 +85,9 @@ namespace OloEngine
                SourceCurves == other.SourceCurves && bytesEqual(Points, other.Points) &&
                bytesEqual(PointWidths, other.PointWidths) && bytesEqual(RootUVs, other.RootUVs) &&
                bytesEqual(std::span<const f32>(PointCoverageGrowth.GetData(), PointCoverageGrowth.Num()),
-                          std::span<const f32>(other.PointCoverageGrowth.GetData(), other.PointCoverageGrowth.Num()));
+                          std::span<const f32>(other.PointCoverageGrowth.GetData(), other.PointCoverageGrowth.Num())) &&
+               bytesEqual(std::span<const u32>(PointAmbientDepth.GetData(), PointAmbientDepth.Num()),
+                          std::span<const u32>(other.PointAmbientDepth.GetData(), other.PointAmbientDepth.Num()));
     }
 
     bool GroomLodLevel::Validate(u32 baseCurveCount, u32 groupCount, std::string& outReason) const
@@ -146,6 +151,16 @@ namespace OloEngine
         {
             outReason = std::format("LOD level coverage growth has {} entries but the level has {} points",
                                     PointCoverageGrowth.Num(), Points.size());
+            return false;
+        }
+        // Empty is "not cooked"; an array that is present is whole (#1815). A
+        // short or part-cooked one would hand some cards their cooked sky and
+        // others the march, a seam across a coat with nothing in any log.
+        if (!PointAmbientDepth.IsEmpty() &&
+            !GroomAmbientDepth::ValidateCodes({ PointAmbientDepth.GetData(), static_cast<sizet>(PointAmbientDepth.Num()) },
+                                              Points.size(), outReason))
+        {
+            outReason = "LOD level " + outReason;
             return false;
         }
         for (u32 curve = 0; curve < curveCount; ++curve)
@@ -244,6 +259,7 @@ namespace OloEngine
         bytes += static_cast<u64>(m_CurveOffsets.size()) * sizeof(u32);
         bytes += static_cast<u64>(m_Points.size()) * sizeof(glm::vec3);
         bytes += static_cast<u64>(m_PointWidths.size()) * sizeof(f32);
+        bytes += static_cast<u64>(m_PointAmbientDepth.Num()) * sizeof(u32);
         bytes += static_cast<u64>(m_RootUVs.size()) * sizeof(glm::vec2);
         bytes += static_cast<u64>(m_CurveGroupIds.size()) * sizeof(u16);
         bytes += static_cast<u64>(m_CurveFlags.size()) * sizeof(u8);
@@ -358,6 +374,14 @@ namespace OloEngine
         if (m_PointWidths.size() != m_Points.size())
         {
             outReason = std::format("width array has {} entries but there are {} points", m_PointWidths.size(), m_Points.size());
+            return false;
+        }
+        // Empty is "not cooked"; an array that is present is whole (#1815).
+        if (!m_PointAmbientDepth.IsEmpty() &&
+            !GroomAmbientDepth::ValidateCodes(
+                { m_PointAmbientDepth.GetData(), static_cast<sizet>(m_PointAmbientDepth.Num()) }, m_Points.size(),
+                outReason))
+        {
             return false;
         }
         if (m_RootUVs.size() != curveCount)
@@ -545,6 +569,19 @@ namespace OloEngine
                 if (!m_LodLevels[i].Validate(curveCount, static_cast<u32>(m_GroupNames.size()), levelReason))
                 {
                     outReason = std::format("LOD level {}: {}", i, levelReason);
+                    return false;
+                }
+                // The base and its levels are cooked together or not at all
+                // (#1815). A level with no ambient depth under a base that has
+                // one would hand the strands their cooked sky at range and the
+                // cards the march's: the mismatch the depth exists to remove,
+                // and with nothing in any log.
+                if (m_LodLevels[i].PointAmbientDepth.IsEmpty() != m_PointAmbientDepth.IsEmpty())
+                {
+                    outReason = std::format("LOD level {} {} a cooked ambient depth and the base groom {}; bake the "
+                                            "base (GroomLodBuilder::BakeAmbientDepth) before building its levels",
+                                            i, m_LodLevels[i].PointAmbientDepth.IsEmpty() ? "lacks" : "carries",
+                                            m_PointAmbientDepth.IsEmpty() ? "has none" : "has one");
                     return false;
                 }
                 const auto slot = static_cast<sizet>(m_LodLevels[i].Representation);

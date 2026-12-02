@@ -48,8 +48,10 @@
 #include "OloEngine/Groom/GroomBindingBuilder.h"
 #include "OloEngine/Groom/GroomBindingCooker.h"
 #include "OloEngine/Groom/GroomBuilder.h"
+#include "OloEngine/Groom/GroomCacheDemotions.h"
 #include "OloEngine/Groom/GroomCoat.h"
 #include "OloEngine/Groom/GroomCooker.h"
+#include "OloEngine/Groom/GroomLod.h"
 #include "OloEngine/Groom/GroomLodBuilder.h"
 #include "OloEngine/Groom/GroomStrandMesh.h"
 #include "OloEngine/Groom/GroomSurfaceFrame.h"
@@ -879,7 +881,6 @@ namespace OloEngine::Tests
     class GroomAnimalsAcceptanceEvidenceTest : public RendererAttachedTest
     {
       public:
-        Ref<TextureCubemap> m_BlackSky;
         Entity m_Sun;
         Entity m_Sky;
 
@@ -1004,19 +1005,16 @@ namespace OloEngine::Tests
                 dl.m_Color = glm::vec3(1.0f, 0.97f, 0.92f);
                 dl.m_Intensity = 3.0f;
             }
-            // NO AMBIENT, as these cases have always been measured. With no
-            // environment the ambient ladder ends at the flat fill, which the
-            // coat takes like its body since #1618. On a converged volume the
-            // card tier shadows an ambient term as its strands do (#1625,
-            // TheCardTierShadowsTheSkyAsItsStrandsDo); at the SHIPPED coat-shadow
-            // LOD the short coat's cards keep up to 1.6x its energy under ambient (#1815), so
-            // a black sky holds the ladder to the direct light it was built for.
-            {
-                m_BlackSky = MakeUniformSkyCubemap(glm::vec3(0.0f));
-                ASSERT_TRUE(m_BlackSky);
-                m_Sky = scene.CreateEntity("BlackSky");
-                SetUniformSkyEnvironment(m_Sky, m_BlackSky);
-            }
+            // NO ENVIRONMENT: the ambient ladder ends at the flat fill, which the
+            // coat takes like its body since #1618, so every case here measures
+            // the sun AND an ambient term. The fixture held a black sky from
+            // #1625 until #1815: at the shipped coat-shadow LOD the short coat's
+            // cards kept up to 1.6x its energy under ambient, because the march
+            // that shadows it could not resolve the coat. The cooked ambient
+            // depth (#1815) is what holds the two tiers together there now. The
+            // sky cases add a uniform environment of their own (LightBySkyAlone);
+            // the scene itself has none, and neither has the live scene exported
+            // from it.
             {
                 // A primary runtime camera is what makes RunFrames render at
                 // all, and therefore what steps the animation and the solver.
@@ -1112,6 +1110,27 @@ namespace OloEngine::Tests
             // the builder's +-16 clustering domain.
             if (kind == Subject::Horse)
             {
+                // THE COOKED AMBIENT DEPTH (#1815), before the card level, whose
+                // points take their members': what the cook does, in its order.
+                GroomAmbientDepth::BakeStats ambientStats;
+                std::string ambientReason;
+                const auto bakeStart = std::chrono::steady_clock::now();
+                ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*out.Grown.Groom, GroomAmbientDepth::BakeSettings{},
+                                                              ambientReason, &ambientStats))
+                    << ambientReason;
+                const f64 bakeMs =
+                    std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - bakeStart).count();
+                std::printf("[groom-animals] %s: ambient depth cooked for %u points in %.0f ms (%dx%dx%d grid, voxel "
+                            "%.4f m, stride %u; body under %u of %u root patches, %u points inside it; mean tau %.3f, "
+                            "mean transmittance %.3f, mean resolve length %.4f m, mean far tau %.3f; %llu bytes cooked)\n",
+                            name.c_str(), ambientStats.Points, bakeMs, ambientStats.Dimensions.x,
+                            ambientStats.Dimensions.y, ambientStats.Dimensions.z, ambientStats.VoxelLength,
+                            ambientStats.Stride, ambientStats.SkinPatches, ambientStats.RootPatches,
+                            ambientStats.PointsInsideBody, ambientStats.MeanTau, ambientStats.MeanTransmittance,
+                            ambientStats.MeanResolveLength, ambientStats.MeanFarTau,
+                            static_cast<unsigned long long>(out.Grown.Groom->GetPointAmbientDepth().Num()) *
+                                GroomAmbientDepth::kCodeBytes);
+
                 GroomCardSettings cardSettings;
                 cardSettings.CellSize = 0.012f;
                 cardSettings.PointsPerCard = 6;
@@ -1120,6 +1139,7 @@ namespace OloEngine::Tests
                 std::string reason;
                 ASSERT_TRUE(GroomLodBuilder::BuildCardLevel(*out.Grown.Groom, cardSettings, level, reason, &cardStats))
                     << reason;
+                ASSERT_TRUE(cardStats.AmbientDepthPooled) << "the card level took no ambient depth from its members";
                 out.CardCount = level.GetCurveCount();
                 ASSERT_TRUE(GroomLodBuilder::AttachLodLevels(*out.Grown.Groom, { std::move(level) }, reason)) << reason;
             }
@@ -1754,6 +1774,209 @@ namespace OloEngine::Tests
                     luma /= static_cast<f64>(out.Frames);
             }
             return out;
+        }
+
+        // ── The sky cases' cell (#1625, #1815) ──────────────────────────────
+        //
+        // AMBIENT ONLY: the sun off and a uniform sky the only light, so a
+        // ratio of the coat's luma is its ambient self-shadow and nothing else.
+        // SHADOW is lit over unshadowed (kappa = 0) luma on the coat's own
+        // pixels; a cell is the ladder's shadow over the strands' at one stop
+        // from one direction.
+        struct SkyStop
+        {
+            const char* Name;
+            f32 Distance;
+            GroomRepresentation Tier;
+        };
+        struct SkyDirection
+        {
+            const char* Name;
+            glm::vec3 Away; // x is mirrored to each coat's open side
+        };
+        // Near is the identical-strands control: both arms draw every strand.
+        static constexpr std::array<SkyStop, 4> kSkyStops{ SkyStop{ "Near", 5.0f, GroomRepresentation::Strand },
+                                                           SkyStop{ "Mid", 14.0f, GroomRepresentation::Strand },
+                                                           SkyStop{ "Handover", 19.0f, GroomRepresentation::Card },
+                                                           SkyStop{ "Far", 32.0f, GroomRepresentation::Card } };
+        static constexpr std::array<SkyDirection, 4> kSkyDirections{
+            SkyDirection{ "Side", { 1.0f, 0.12f, 0.08f } }, SkyDirection{ "FrontQuarter", { 0.7f, 0.15f, 0.7f } },
+            SkyDirection{ "BackQuarter", { 0.7f, 0.15f, -0.7f } }, SkyDirection{ "Above", { 0.45f, 0.85f, 0.25f } }
+        };
+
+        struct SkyCell
+        {
+            f64 Shadow = 0.0;
+            f64 Error = 0.0;
+            f64 OnShadow = 0.0;
+            f64 OffShadow = 0.0;
+        };
+
+        // The sun off, a bright uniform sky on: the ratio does not depend on
+        // its level, and a bright one is signal.
+        void LightBySkyAlone()
+        {
+            m_Sun.GetComponent<DirectionalLightComponent>().m_Intensity = 0.0f;
+            const Ref<TextureCubemap> sky = MakeUniformSkyCubemap(glm::vec3(1.0f));
+            ASSERT_TRUE(sky);
+            m_Sky = GetScene().CreateEntity("Sky");
+            SetUniformSkyEnvironment(m_Sky, sky);
+        }
+
+        // THE CONVERGED VOLUME (groom-card-coverage.md rule 8): 128^3 with a
+        // half-voxel march, no coat-shadow LOD.
+        static void ConvergeCoatVolume(SubjectRig& s)
+        {
+            auto& shadow = s.Coat.GetComponent<GroomCoatShadowComponent>();
+            shadow.m_Resolution = 128u;
+            shadow.m_MaxLodSteps = 0u;
+            shadow.m_StepVoxels = 0.5f;
+            s.Coat.GetComponent<GroomLodComponent>().m_ShadowSteps = 0u;
+        }
+
+        [[nodiscard]] View SkyView(const SubjectRig& s, const SkyStop& stop, const SkyDirection& dir) const
+        {
+            const glm::vec3 away =
+                glm::normalize(glm::vec3(&s == &m_ShortCoat ? -dir.Away.x : dir.Away.x, dir.Away.y, dir.Away.z));
+            const glm::vec3 target = s.Position + glm::vec3(0.0f, 1.15f, 0.0f);
+            return View{ target + away * stop.Distance, target, 40.0f };
+        }
+
+        // One arm of a cell: the coat's sky shadow with the ladder on or off.
+        struct SkyArm
+        {
+            f64 Shadow = 0.0;
+            f64 Coverage = 0.0;
+            f64 ErrorSquared = 0.0;
+        };
+        SkyArm MeasureSkyArm(SubjectRig& s, const SkyStop& stop, const SkyDirection& dir, bool ladder, f64& renderMs,
+                             f64& readbackMs)
+        {
+            const View view = SkyView(s, stop, dir);
+            const i32 id = static_cast<i32>(static_cast<u32>(s.Coat));
+            auto& shadow = s.Coat.GetComponent<GroomCoatShadowComponent>();
+            auto& lod = s.Coat.GetComponent<GroomLodComponent>();
+            const f32 kappa = shadow.m_Kappa;
+            lod.m_Enabled = ladder;
+            const Linear lit = MeasureLinear(view, id, false, renderMs, readbackMs);
+            if (ladder)
+            {
+                const GroomStrandRequest* req = RequestFor(s);
+                EXPECT_NE(req, nullptr);
+                if (req != nullptr)
+                {
+                    EXPECT_EQ(req->Lod.Representation, stop.Tier) << stop.Name << " is on the wrong tier";
+                }
+            }
+            shadow.m_Kappa = 0.0f;
+            const Linear unshadowed = MeasureLinear(view, id, false, renderMs, readbackMs);
+            shadow.m_Kappa = kappa;
+            lod.m_Enabled = true;
+            SkyArm arm;
+            arm.Shadow = unshadowed.Luma > 0.0 ? lit.Luma / unshadowed.Luma : 0.0;
+            arm.Coverage = lit.Cov;
+            arm.ErrorSquared =
+                (lit.RelativeError * lit.RelativeError) + (unshadowed.RelativeError * unshadowed.RelativeError);
+            return arm;
+        }
+
+        SkyCell MeasureSkyCell(SubjectRig& s, const SkyStop& stop, const SkyDirection& dir, const char* label)
+        {
+            f64 renderMs = 0.0;
+            f64 readbackMs = 0.0;
+            const SkyArm on = MeasureSkyArm(s, stop, dir, true, renderMs, readbackMs);
+            const SkyArm off = MeasureSkyArm(s, stop, dir, false, renderMs, readbackMs);
+            SkyCell c;
+            c.OnShadow = on.Shadow;
+            c.OffShadow = off.Shadow;
+            c.Shadow = c.OffShadow > 0.0 ? c.OnShadow / c.OffShadow : 0.0;
+            c.Error = std::sqrt(on.ErrorSquared + off.ErrorSquared);
+            std::printf("[groom-animals] %s %s %s %s: shadow %.3f (ladder %.3f, strands %.3f), "
+                        "coverage %.0f / %.0f px, error %.1f%%; frames %.1f s, readback %.1f s\n",
+                        label, s.Tag.c_str(), stop.Name, dir.Name, c.Shadow, c.OnShadow, c.OffShadow, on.Coverage,
+                        off.Coverage, 100.0 * c.Error, renderMs / 1000.0, readbackMs / 1000.0);
+            std::fflush(stdout);
+            return c;
+        }
+
+        // The ladder's bars (TheCoatKeepsItsCoverageFromNearToFar): +-10%, held
+        // where the measurement resolves it (twice its standard error inside
+        // the bar), else the shipped gross guard, printed and recorded.
+        static constexpr f64 kSkyShadowTolerance = 0.10;
+        static constexpr f64 kSkyControlTolerance = 0.03;
+        static constexpr f64 kSkyGrossFloor = 0.75;
+        static constexpr f64 kSkyGrossCeiling = 1.40;
+        // `mustResolve`: the cell is an acceptance cell, so a measurement too
+        // noisy to hold the bar is a failure and not a gross-guard pass.
+        void HoldSkyCell(const SubjectRig& s, const SkyCell& c, bool control, bool mustResolve = false,
+                         f64 tolerance = kSkyShadowTolerance)
+        {
+            ASSERT_GT(c.OffShadow, 0.0) << "the coat must be visible to be measured";
+            // A sky the coat does not occlude would pass any ratio: the
+            // strands must shadow it.
+            EXPECT_LT(c.OffShadow, 0.95) << "the strands did not shadow the sky";
+            if (control)
+            {
+                // Both arms draw the same strands with the same random
+                // numbers, so their noise cancels in the ratio and the four
+                // errors added in quadrature overstate it: the control is held
+                // to its bar whatever that estimate reads, and the estimate
+                // itself must stay under the bar.
+                EXPECT_LT(c.Error, kSkyControlTolerance) << "the control did not converge";
+                EXPECT_NEAR(c.Shadow, 1.0, kSkyControlTolerance) << "two identical frames measured different coats";
+                return;
+            }
+            if (2.0 * c.Error < tolerance)
+            {
+                // The tier must shadow the sky at all: a card arm that ignored
+                // kappa (1.0) would sit inside the bar of a lightly shadowed
+                // strand arm.
+                EXPECT_LT(c.OnShadow, 1.0 - (2.0 * c.Error)) << "the tier did not shadow the sky";
+                EXPECT_NEAR(c.Shadow, 1.0, tolerance)
+                    << "the tier does not shadow the sky as its strands do (error " << 100.0 * c.Error << "%)";
+                return;
+            }
+            EXPECT_NE(&s, &m_LongCoat) << "the long coat's sky shadow must be measurable: error " << 100.0 * c.Error
+                                       << "%";
+            EXPECT_FALSE(mustResolve) << s.Name << ": this cell's bar is the acceptance bar and the measurement "
+                                      << "cannot hold it (error " << 100.0 * c.Error << "% against +-"
+                                      << 100.0 * tolerance << "%)";
+            std::printf("[groom-animals] sky shadow %.3f not measurable against +-%.2f (error %.1f%%): gross guard "
+                        "only\n",
+                        c.Shadow, tolerance, 100.0 * c.Error);
+            std::fflush(stdout);
+            ::testing::Test::RecordProperty("unmeasurable_sky_shadow", s.Tag);
+            EXPECT_GT(c.Shadow, kSkyGrossFloor);
+            EXPECT_LT(c.Shadow, kSkyGrossCeiling);
+        }
+
+        // LOOK AT IT (rule 1 of the visual criteria): the hand-over from the
+        // coat's open side, cards (`<feature>`) and strands (`<feature>Off`),
+        // enlarged, under the sky alone.
+        void CaptureSkyCell(SubjectRig& s, const char* feature, const char* path)
+        {
+            const SkyStop& stop = kSkyStops[2];
+            const View view = SkyView(s, stop, kSkyDirections[0]);
+            // THE WHOLE ANIMAL, mane and tail included: that is where a coat
+            // shadows the sky. The coverage case's crop is the barrel and the
+            // legs, whose sparse hair hardly does, and the first crops written
+            // here showed no difference between two shaders that measured 25%
+            // apart.
+            const u32 half = std::max(48u, static_cast<u32>(400.0f * 5.0f / stop.Distance));
+            const u32 scale = std::min(std::max(2u, 720u / half), 8u);
+            auto& lod = s.Coat.GetComponent<GroomLodComponent>();
+            for (const bool ladder : { true, false })
+            {
+                lod.m_Enabled = ladder;
+                ColdHistory();
+                std::vector<u8> frame;
+                ASSERT_NO_FATAL_FAILURE(Capture("", view, frame));
+                WriteEnlargedCrop(std::string(feature) + (ladder ? "" : "Off") + "_GL_" + path + "_" + s.Tag + "_" +
+                                      stop.Name + "_Crop",
+                                  frame, kWidth / 2u - half, kHeight / 2u - half * 9u / 16u, half * 2u, half * 9u / 8u,
+                                  scale);
+            }
+            lod.m_Enabled = true;
         }
 
         [[nodiscard]] const GroomStrandRequest* RequestFor(const SubjectRig& s) const
@@ -2745,11 +2968,15 @@ namespace OloEngine::Tests
         // volume (128^3, half-voxel march): there the card tier is the strand
         // tier within a few percent on both coats. At the SHIPPED coat-shadow
         // LOD the volume is 16^3 or coarser at the hand-over, and a coarse
-        // volume's error depends on the representation -- the long coat's
-        // cards read 1.2-1.3x the strands' energy there. That is the shadow
-        // LOD's accuracy, filed rather than fixed here because the fix spends
-        // shadow budget (#1508); the shipped cells hold a
-        // gross guard that the pre-#1428 card tier failed at every stop.
+        // volume's error depends on the representation. For the SUN that is
+        // the shadow LOD's accuracy, filed rather than fixed because the fix
+        // spends shadow budget (#1508), so the shipped cells hold a gross guard
+        // that the pre-#1428 card tier failed at every stop. For the AMBIENT
+        // term the fixture's flat fill adds, the cooked ambient depth holds the
+        // two tiers together (#1815, TheCookedDepthHoldsTheSkyAtTheShippedShadowLod):
+        // with it the shipped cells read 1.01-1.04 seen energy on the long coat
+        // and 1.13-1.19 energy on the short, where the march alone read
+        // 1.06-1.07 and 1.22-1.34.
         //
         // COVERAGE is bounded apart, wider on the high side: a card is as wide
         // as its members cover AVERAGED over the directions around it, and a
@@ -2784,6 +3011,7 @@ namespace OloEngine::Tests
         constexpr f64 kCoverageCeiling = 1.20;
         constexpr f64 kShippedEnergyFloor = 0.75;
         constexpr f64 kShippedEnergyCeiling = 1.40;
+        constexpr f64 kShortCoatAmbientEnergyTolerance = 0.15;
 
         // AN ENERGY BOUND IS ONLY AS GOOD AS THE MEASUREMENT (#1473). The short
         // coat at range is nearly black (mean linear luma ~0.0025 per pixel) and
@@ -2880,7 +3108,72 @@ namespace OloEngine::Tests
                 const Kept k = keep(*s, stop, "ConvergedShadow", false);
                 ASSERT_FALSE(HasFatalFailure());
                 EXPECT_EQ(k.On.Representation, GroomRepresentation::Card);
-                expectEnergyNear(*s, k, cardEnergy(*s, k), kEnergyTolerance, "the card tier does not keep the coat");
+                // THE SHORT COAT, UNDER AMBIENT LIGHT, IS HELD TO 15% (#1896). Its
+                // cards cover 18-19% more pixels than its strands (the coverage
+                // bound above; rule 8a of the card guide). Under the sun alone
+                // they are darker per pixel, which offset it: 1.028 / 0.964 while
+                // the fixture's sky was black. The flat fill has no such offset
+                // and the same cells read 1.126 / 1.104, with master's strand
+                // shader as with #1815's (a converged volume never takes the
+                // cooked depth). The coverage is what moved the energy, so it is
+                // held beside it.
+                const bool shortCoat = s == &m_ShortCoat;
+                expectEnergyNear(*s, k, cardEnergy(*s, k), shortCoat ? kShortCoatAmbientEnergyTolerance : kEnergyTolerance,
+                                 "the card tier does not keep the coat");
+                EXPECT_GT(k.Coverage, kCoverageFloor) << "the card tier lost coverage";
+                EXPECT_LT(k.Coverage, kCoverageCeiling) << "the card tier ballooned the coat";
+            }
+            // AND UNDER THE SUN ALONE. A black sky leaves the coat its direct
+            // light and nothing else.
+            //   * The short coat's two converged cells, at the 10% they had
+            //     before the fill came in: the 15% above is the ambient arm's.
+            //   * Both coats' card cells on the SHIPPED volume, printed: the
+            //     cooked depth is an ambient term, so these read the same with
+            //     master's strand shader in place (the A/B that shows direct
+            //     light did not move), and are held to the shipped guard as
+            //     they were while the fixture's sky was black.
+            {
+                SCOPED_TRACE("SunOnly");
+                const Ref<TextureCubemap> black = MakeUniformSkyCubemap(glm::vec3(0.0f));
+                ASSERT_TRUE(black);
+                Entity blackSky = GetScene().CreateEntity("BlackSky");
+                SetUniformSkyEnvironment(blackSky, black);
+                if (s == &m_ShortCoat)
+                {
+                    for (const Stop& stop : { handoverStop, farStop })
+                    {
+                        SCOPED_TRACE(stop.Name);
+                        const Kept k = keep(*s, stop, "ConvergedShadowSunOnly", false);
+                        if (HasFatalFailure())
+                        {
+                            break;
+                        }
+                        EXPECT_EQ(k.On.Representation, GroomRepresentation::Card);
+                        expectEnergyNear(*s, k, cardEnergy(*s, k), kEnergyTolerance,
+                                         "under the sun alone the card tier does not keep the coat");
+                    }
+                }
+                shadow = shippedShadow;
+                lod.m_ShadowSteps = shippedShadowSteps;
+                for (const Stop& stop : { handoverStop, farStop })
+                {
+                    SCOPED_TRACE(stop.Name);
+                    if (HasFatalFailure())
+                    {
+                        break;
+                    }
+                    const Kept k = keep(*s, stop, "SunOnly", false);
+                    if (HasFatalFailure())
+                    {
+                        break;
+                    }
+                    EXPECT_EQ(k.On.Representation, GroomRepresentation::Card);
+                    const f64 energy = cardEnergy(*s, k);
+                    EXPECT_GT(energy, kShippedEnergyFloor) << "under the sun alone the card tier lost the coat";
+                    EXPECT_LT(energy, kShippedEnergyCeiling) << "under the sun alone the card tier ballooned the coat";
+                }
+                GetScene().DestroyEntity(blackSky);
+                ASSERT_FALSE(HasFatalFailure());
             }
             shadow = shippedShadow;
             lod.m_ShadowSteps = shippedShadowSteps;
@@ -2985,11 +3278,9 @@ namespace OloEngine::Tests
     // (along the fibre's eye-facing normal, and behind it), and the card tier
     // once kept 1.5x the short coat's ambient under its own coat shadow.
     //
-    // AMBIENT ONLY: the sun is off and a uniform sky is the only light, so
-    // the ratio is the ambient self-shadow and nothing else. SHADOW is lit
-    // over unshadowed (kappa = 0) luma on the coat's own pixels, ladder on
-    // over ladder off, on a CONVERGED volume (groom-card-coverage.md rules 7
-    // and 8), from several directions around each coat.
+    // On a CONVERGED volume (groom-card-coverage.md rules 7 and 8), from
+    // several directions around each coat; the cell is the fixture's
+    // (MeasureSkyCell). The shipped coat-shadow LOD is the next case's.
     // =========================================================================
     TEST_F(GroomAnimalsAcceptanceEvidenceTest, TheCardTierShadowsTheSkyAsItsStrandsDo)
     {
@@ -2999,200 +3290,34 @@ namespace OloEngine::Tests
         {
             subject->Body.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
         }
-        m_Sun.GetComponent<DirectionalLightComponent>().m_Intensity = 0.0f;
-        // A bright sky for signal: the ratio does not depend on its level.
-        const Ref<TextureCubemap> sky = MakeUniformSkyCubemap(glm::vec3(1.0f));
-        ASSERT_TRUE(sky);
-        SetUniformSkyEnvironment(m_Sky, sky);
-        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_NO_FATAL_FAILURE(LightBySkyAlone());
 
-        f64 renderMs = 0.0;
-        f64 readbackMs = 0.0;
-
-        struct Stop
-        {
-            const char* Name;
-            f32 Distance;
-            GroomRepresentation Tier;
-        };
-        // Near is the identical-strands control: both arms draw every strand.
-        const Stop stops[] = { { "Near", 5.0f, GroomRepresentation::Strand },
-                               { "Mid", 14.0f, GroomRepresentation::Strand },
-                               { "Handover", 19.0f, GroomRepresentation::Card },
-                               { "Far", 32.0f, GroomRepresentation::Card } };
-        struct Direction
-        {
-            const char* Name;
-            glm::vec3 Away; // x is mirrored to each coat's open side
-        };
-        const Direction directions[] = { { "Side", { 1.0f, 0.12f, 0.08f } },
-                                         { "FrontQuarter", { 0.7f, 0.15f, 0.7f } },
-                                         { "BackQuarter", { 0.7f, 0.15f, -0.7f } },
-                                         { "Above", { 0.45f, 0.85f, 0.25f } } };
-
-        struct Cell
-        {
-            f64 Shadow = 0.0;
-            f64 Error = 0.0;
-            f64 OnShadow = 0.0;
-            f64 OffShadow = 0.0;
-        };
-        const auto measureCell = [&](SubjectRig& s, const Stop& stop, const Direction& dir)
-        {
-            const glm::vec3 away =
-                glm::normalize(glm::vec3(&s == &m_ShortCoat ? -dir.Away.x : dir.Away.x, dir.Away.y, dir.Away.z));
-            const glm::vec3 target = s.Position + glm::vec3(0.0f, 1.15f, 0.0f);
-            const View view{ target + away * stop.Distance, target, 40.0f };
-            const i32 id = static_cast<i32>(static_cast<u32>(s.Coat));
-            auto& shadow = s.Coat.GetComponent<GroomCoatShadowComponent>();
-            auto& lod = s.Coat.GetComponent<GroomLodComponent>();
-            const f32 kappa = shadow.m_Kappa;
-            std::array<Linear, 2> lit;
-            std::array<Linear, 2> unshadowed;
-            for (const bool ladder : { true, false })
-            {
-                const sizet arm = ladder ? 0u : 1u;
-                lod.m_Enabled = ladder;
-                lit[arm] = MeasureLinear(view, id, false, renderMs, readbackMs);
-                if (ladder)
-                {
-                    const GroomStrandRequest* req = RequestFor(s);
-                    EXPECT_NE(req, nullptr);
-                    if (req != nullptr)
-                    {
-                        EXPECT_EQ(req->Lod.Representation, stop.Tier) << stop.Name << " is on the wrong tier";
-                    }
-                }
-                shadow.m_Kappa = 0.0f;
-                unshadowed[arm] = MeasureLinear(view, id, false, renderMs, readbackMs);
-                shadow.m_Kappa = kappa;
-            }
-            lod.m_Enabled = true;
-            Cell c;
-            const auto ratio = [](const Linear& a, const Linear& b)
-            { return b.Luma > 0.0 ? a.Luma / b.Luma : 0.0; };
-            c.OnShadow = ratio(lit[0], unshadowed[0]);
-            c.OffShadow = ratio(lit[1], unshadowed[1]);
-            c.Shadow = c.OffShadow > 0.0 ? c.OnShadow / c.OffShadow : 0.0;
-            f64 variance = 0.0;
-            for (const Linear* m : { &lit[0], &lit[1], &unshadowed[0], &unshadowed[1] })
-            {
-                variance += m->RelativeError * m->RelativeError;
-            }
-            c.Error = std::sqrt(variance);
-            std::printf("[groom-animals] sky shadow %s %s %s: shadow %.3f (ladder %.3f, strands %.3f), "
-                        "coverage %.0f / %.0f px, error %.1f%%; frames %.1f s, readback %.1f s\n",
-                        s.Tag.c_str(), stop.Name, dir.Name, c.Shadow, c.OnShadow, c.OffShadow, lit[0].Cov, lit[1].Cov,
-                        100.0 * c.Error, renderMs / 1000.0, readbackMs / 1000.0);
-            std::fflush(stdout);
-            renderMs = 0.0;
-            readbackMs = 0.0;
-            return c;
-        };
-
-        // The ladder's bars (TheCoatKeepsItsCoverageFromNearToFar): +-10% on
-        // a converged volume, held where the measurement resolves it (twice
-        // its standard error inside the bar), else the shipped gross guard,
-        // printed and recorded.
-        constexpr f64 kShadowTolerance = 0.10;
-        constexpr f64 kControlTolerance = 0.03;
-        constexpr f64 kGrossFloor = 0.75;
-        constexpr f64 kGrossCeiling = 1.40;
-        const auto hold = [&](const SubjectRig& s, const Cell& c, bool control)
-        {
-            ASSERT_GT(c.OffShadow, 0.0) << "the coat must be visible to be measured";
-            // A sky the coat does not occlude would pass any ratio: the
-            // strands must shadow it.
-            EXPECT_LT(c.OffShadow, 0.95) << "the strands did not shadow the sky";
-            if (control)
-            {
-                // Both arms draw the same strands with the same random
-                // numbers, so their noise cancels in the ratio and the four
-                // errors added in quadrature overstate it: the control is held
-                // to its bar whatever that estimate reads, and the estimate
-                // itself must stay under the bar.
-                EXPECT_LT(c.Error, kControlTolerance) << "the control did not converge";
-                EXPECT_NEAR(c.Shadow, 1.0, kControlTolerance) << "two identical frames measured different coats";
-                return;
-            }
-            const f64 tolerance = kShadowTolerance;
-            if (2.0 * c.Error < tolerance)
-            {
-                // The tier must shadow the sky at all: a card arm that ignored
-                // kappa (1.0) would sit inside the bar of a lightly shadowed
-                // strand arm.
-                EXPECT_LT(c.OnShadow, 1.0 - (2.0 * c.Error)) << "the tier did not shadow the sky";
-                EXPECT_NEAR(c.Shadow, 1.0, tolerance)
-                    << "the tier does not shadow the sky as its strands do (error " << 100.0 * c.Error << "%)";
-                return;
-            }
-            EXPECT_NE(&s, &m_LongCoat) << "the long coat's sky shadow must be measurable: error " << 100.0 * c.Error
-                                       << "%";
-            std::printf("[groom-animals] sky shadow %.3f not measurable against +-%.2f (error %.1f%%): gross guard "
-                        "only\n",
-                        c.Shadow, tolerance, 100.0 * c.Error);
-            std::fflush(stdout);
-            ::testing::Test::RecordProperty("unmeasurable_sky_shadow", s.Tag);
-            EXPECT_GT(c.Shadow, kGrossFloor);
-            EXPECT_LT(c.Shadow, kGrossCeiling);
-        };
         for (SubjectRig* s : { &m_LongCoat, &m_ShortCoat })
         {
             SCOPED_TRACE(s->Name);
-            auto& shadow = s->Coat.GetComponent<GroomCoatShadowComponent>();
-            auto& lod = s->Coat.GetComponent<GroomLodComponent>();
-            shadow.m_Resolution = 128u;
-            shadow.m_MaxLodSteps = 0u;
-            shadow.m_StepVoxels = 0.5f;
-            lod.m_ShadowSteps = 0u;
-            for (const Stop& stop : stops)
+            ConvergeCoatVolume(*s);
+            for (const SkyStop& stop : kSkyStops)
             {
                 SCOPED_TRACE(stop.Name);
                 const bool control = std::string_view(stop.Name) == "Near";
-                for (const Direction& dir : directions)
+                for (const SkyDirection& dir : kSkyDirections)
                 {
                     SCOPED_TRACE(dir.Name);
                     if (control && std::string_view(dir.Name) != "Side")
                     {
                         continue;
                     }
-                    const Cell c = measureCell(*s, stop, dir);
+                    const SkyCell c = MeasureSkyCell(*s, stop, dir, "sky shadow");
                     ASSERT_FALSE(HasFatalFailure());
-                    hold(*s, c, control);
+                    HoldSkyCell(*s, c, control);
                     ASSERT_FALSE(HasFatalFailure());
                 }
             }
         }
 
-        // LOOK AT IT (rule 1 of the visual criteria): the hand-over from each
-        // coat's open side, cards and strands, enlarged, under the sky alone.
-        const auto captureCell = [&](SubjectRig& s, const char* path)
-        {
-            const Stop& stop = stops[2];
-            const glm::vec3 away =
-                glm::normalize(glm::vec3(&s == &m_ShortCoat ? -directions[0].Away.x : directions[0].Away.x,
-                                         directions[0].Away.y, directions[0].Away.z));
-            const glm::vec3 target = s.Position + glm::vec3(0.0f, 1.15f, 0.0f);
-            const View view{ target + away * stop.Distance, target, 40.0f };
-            const u32 half = std::max(24u, static_cast<u32>(220.0f * 5.0f / stop.Distance));
-            const u32 scale = std::min(std::max(2u, 360u / half), 8u);
-            auto& lod = s.Coat.GetComponent<GroomLodComponent>();
-            for (const bool ladder : { true, false })
-            {
-                lod.m_Enabled = ladder;
-                ColdHistory();
-                std::vector<u8> frame;
-                ASSERT_NO_FATAL_FAILURE(Capture("", view, frame));
-                WriteEnlargedCrop(std::string(ladder ? "GroomAnimalsSky" : "GroomAnimalsSkyOff") + "_GL_" + path +
-                                      "_" + s.Tag + "_" + stop.Name + "_Crop",
-                                  frame, kWidth / 2u - half, kHeight / 2u - half * 9u / 16u, half * 2u, half * 9u / 8u,
-                                  scale);
-            }
-            lod.m_Enabled = true;
-        };
         for (SubjectRig* s : { &m_LongCoat, &m_ShortCoat })
         {
-            captureCell(*s, "Forward");
+            CaptureSkyCell(*s, "GroomAnimalsSky", "Forward");
             ASSERT_FALSE(HasFatalFailure());
         }
 
@@ -3208,11 +3333,11 @@ namespace OloEngine::Tests
             for (SubjectRig* s : { &m_LongCoat, &m_ShortCoat })
             {
                 SCOPED_TRACE(s->Name);
-                const Cell c = measureCell(*s, stops[2], directions[0]);
+                const SkyCell c = MeasureSkyCell(*s, kSkyStops[2], kSkyDirections[0], "sky shadow");
                 ASSERT_FALSE(HasFatalFailure());
-                hold(*s, c, false);
+                HoldSkyCell(*s, c, false);
                 ASSERT_FALSE(HasFatalFailure());
-                captureCell(*s, pathName);
+                CaptureSkyCell(*s, "GroomAnimalsSky", pathName);
                 ASSERT_FALSE(HasFatalFailure());
             }
         }
@@ -3238,20 +3363,486 @@ namespace OloEngine::Tests
             {
                 SCOPED_TRACE(s->Name);
                 SCOPED_TRACE("DualScattering");
-                for (const Stop* stop : { &stops[2], &stops[3] })
+                for (const SkyStop* stop : { &kSkyStops[2], &kSkyStops[3] })
                 {
                     SCOPED_TRACE(stop->Name);
                     auto& shadow = s->Coat.GetComponent<GroomCoatShadowComponent>();
                     shadow.m_MultipleScattering = true;
-                    const Cell c = measureCell(*s, *stop, directions[0]);
+                    const SkyCell c = MeasureSkyCell(*s, *stop, kSkyDirections[0], "sky shadow");
                     shadow.m_MultipleScattering = false;
                     ASSERT_FALSE(HasFatalFailure());
-                    hold(*s, c, false);
+                    HoldSkyCell(*s, c, false);
                     ASSERT_FALSE(HasFatalFailure());
                 }
             }
         }
         SetPath(RenderingPath::Forward);
+    }
+
+    // =========================================================================
+    // Criterion 2, LOD, under the sky at the SHIPPED coat-shadow LOD (#1815).
+    //
+    // The case above judges the tiers on a converged volume. What ships is a
+    // 64^3 volume that halves three times with distance and a three-voxel
+    // march: at the hand-over a march step is tens of centimetres, longer than
+    // a short coat or a mane is deep, and the march cannot resolve the coat it
+    // starts in. There the short coat's cards kept 0.90-2.17x its strands' sky
+    // by direction, and its strands 0.27-0.53 of the sky against the 0.48-0.65
+    // their converged volume gives them.
+    //
+    // THE COOKED AMBIENT DEPTH (GroomAmbientDepth) is what holds it now: where
+    // the march step is longer than the coat's resolve length, both tiers
+    // shadow the sky by the depth the cook measured on a converged volume, and
+    // a card's is its members'. So, with every coat on the engine's shipped
+    // coat-shadow settings:
+    //   * every card cell, both coats, four directions, hand-over and far,
+    //     shadows the sky as its strands do, on Forward, Forward+ and Deferred;
+    //   * the thinned Mid tier does too;
+    //   * and the strands themselves keep the sky their CONVERGED volume gives
+    //     them: the cooked depth is that march's answer, not a number that
+    //     merely makes two tiers agree (a constant would do that).
+    // =========================================================================
+    TEST_F(GroomAnimalsAcceptanceEvidenceTest, TheCookedDepthHoldsTheSkyAtTheShippedShadowLod)
+    {
+        SetPath(RenderingPath::Forward);
+        (void)PlayFromStart(30);
+        for (SubjectRig* subject : Subjects())
+        {
+            subject->Body.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+        }
+        ASSERT_NO_FATAL_FAILURE(LightBySkyAlone());
+
+        // SHIPPED means the components as MakeCoat left them: the engine's
+        // defaults. Stated, so a fixture that pinned a volume would fail here
+        // rather than quietly measure the converged case twice.
+        for (SubjectRig* s : { &m_LongCoat, &m_ShortCoat })
+        {
+            const GroomCoatShadowComponent defaults;
+            const auto& shadow = s->Coat.GetComponent<GroomCoatShadowComponent>();
+            ASSERT_EQ(shadow.m_Resolution, defaults.m_Resolution) << s->Name;
+            ASSERT_EQ(shadow.m_MaxLodSteps, defaults.m_MaxLodSteps) << s->Name;
+            ASSERT_FLOAT_EQ(shadow.m_StepVoxels, defaults.m_StepVoxels) << s->Name;
+            ASSERT_GT(shadow.m_MaxLodSteps, 0u) << "the shipped coat-shadow LOD must step";
+            ASSERT_FALSE(s->Grown.Groom->GetPointAmbientDepth().IsEmpty()) << s->Name << " cooked no ambient depth";
+        }
+
+        // THE REFERENCE the cooked depth stands for: each coat's STRANDS on a
+        // converged volume, at both card stops from every direction. Measured
+        // first, then the coat is put back on its shipped volume. The cards on
+        // the converged volume are measured beside them, for the record: which
+        // tier moved is the first question when a shipped cell misses.
+        struct Reference
+        {
+            f64 Strands = 0.0;
+            f64 Cards = 0.0;
+        };
+        // [coat][stop: hand-over, far][direction]
+        std::array<std::array<std::array<Reference, 4>, 2>, 2> references{};
+        // [coat][stop]: the strands under dual scattering, from the open side.
+        std::array<std::array<f64, 2>, 2> dualReferences{};
+        // [coat]: the strands close up, from the open side.
+        std::array<f64, 2> nearReferences{};
+        for (sizet i = 0; i < 2u; ++i)
+        {
+            SubjectRig& s = i == 0u ? m_LongCoat : m_ShortCoat;
+            const GroomCoatShadowComponent shippedShadow = s.Coat.GetComponent<GroomCoatShadowComponent>();
+            const u32 shippedShadowSteps = s.Coat.GetComponent<GroomLodComponent>().m_ShadowSteps;
+            ConvergeCoatVolume(s);
+            {
+                f64 renderMs = 0.0;
+                f64 readbackMs = 0.0;
+                nearReferences[i] = MeasureSkyArm(s, kSkyStops[0], kSkyDirections[0], false, renderMs, readbackMs).Shadow;
+                std::printf("[groom-animals] sky shadow reference %s Near Side: on a converged volume the strands keep "
+                            "%.3f of the sky\n",
+                            s.Tag.c_str(), nearReferences[i]);
+                std::fflush(stdout);
+            }
+            for (sizet stop = 0; stop < 2u; ++stop)
+            {
+                for (sizet dir = 0; dir < kSkyDirections.size(); ++dir)
+                {
+                    f64 renderMs = 0.0;
+                    f64 readbackMs = 0.0;
+                    Reference& r = references[i][stop][dir];
+                    r.Strands =
+                        MeasureSkyArm(s, kSkyStops[2u + stop], kSkyDirections[dir], false, renderMs, readbackMs).Shadow;
+                    r.Cards =
+                        MeasureSkyArm(s, kSkyStops[2u + stop], kSkyDirections[dir], true, renderMs, readbackMs).Shadow;
+                    std::printf("[groom-animals] sky shadow reference %s %s %s: on a converged volume the strands "
+                                "keep %.3f of the sky, the cards %.3f\n",
+                                s.Tag.c_str(), kSkyStops[2u + stop].Name, kSkyDirections[dir].Name, r.Strands, r.Cards);
+                    std::fflush(stdout);
+                }
+                f64 renderMs = 0.0;
+                f64 readbackMs = 0.0;
+                s.Coat.GetComponent<GroomCoatShadowComponent>().m_MultipleScattering = true;
+                dualReferences[i][stop] =
+                    MeasureSkyArm(s, kSkyStops[2u + stop], kSkyDirections[0], false, renderMs, readbackMs).Shadow;
+                s.Coat.GetComponent<GroomCoatShadowComponent>().m_MultipleScattering = false;
+                std::printf("[groom-animals] sky shadow reference %s %s Side, dual scattering: on a converged volume "
+                            "the strands keep %.3f of the sky\n",
+                            s.Tag.c_str(), kSkyStops[2u + stop].Name, dualReferences[i][stop]);
+                std::fflush(stdout);
+            }
+            s.Coat.GetComponent<GroomCoatShadowComponent>() = shippedShadow;
+            s.Coat.GetComponent<GroomLodComponent>().m_ShadowSteps = shippedShadowSteps;
+            ASSERT_FALSE(HasFatalFailure());
+        }
+
+        // THE STRANDS KEEP THEIR CONVERGED SKY. The bar is wider than a
+        // tier's: the cooked depth is one number per point for every view of
+        // it, cooked from the coat at rest, and the converged march it stands
+        // for is the one along this view's eye-facing normal through the coat
+        // as posed. Measured 0.92-1.07 over both coats, both stops and four
+        // directions (0.56-1.01 with the march alone).
+        constexpr f64 kReferenceTolerance = 0.12;
+
+        for (sizet i = 0; i < 2u; ++i)
+        {
+            SubjectRig& s = i == 0u ? m_LongCoat : m_ShortCoat;
+            SCOPED_TRACE(s.Name);
+            for (sizet stopIndex = 0; stopIndex < kSkyStops.size(); ++stopIndex)
+            {
+                const SkyStop& stop = kSkyStops[stopIndex];
+                SCOPED_TRACE(stop.Name);
+                const bool control = std::string_view(stop.Name) == "Near";
+                for (sizet dirIndex = 0; dirIndex < kSkyDirections.size(); ++dirIndex)
+                {
+                    const SkyDirection& dir = kSkyDirections[dirIndex];
+                    SCOPED_TRACE(dir.Name);
+                    if (control && std::string_view(dir.Name) != "Side")
+                    {
+                        continue;
+                    }
+                    const SkyCell c = MeasureSkyCell(s, stop, dir, "shipped sky shadow");
+                    ASSERT_FALSE(HasFatalFailure());
+                    HoldSkyCell(s, c, control, stop.Tier == GroomRepresentation::Card);
+                    ASSERT_FALSE(HasFatalFailure());
+                    if (control)
+                    {
+                        // THE CLOSE-UP IS HELD TO ITS CONVERGED VALUE TOO. A
+                        // 13 cm step does not resolve a mane at 5 m either,
+                        // so the gate is partly open there and the close-up
+                        // moved when the cooked depth came in (the march read
+                        // 0.730 / 0.628 of the sky, long / short coat; the
+                        // converged volume gives 0.674 / 0.594). What it moved
+                        // to is what is pinned.
+                        ASSERT_GT(nearReferences[i], 0.0);
+                        std::printf("[groom-animals] shipped sky shadow %s Near Side: strands %.3f of their converged "
+                                    "%.3f\n",
+                                    s.Tag.c_str(), c.OffShadow / nearReferences[i], nearReferences[i]);
+                        std::fflush(stdout);
+                        EXPECT_NEAR(c.OffShadow / nearReferences[i], 1.0, kReferenceTolerance)
+                            << "close up, the strands at the shipped coat-shadow LOD do not keep the sky their "
+                               "converged volume gives them";
+                    }
+                    if (stop.Tier == GroomRepresentation::Card)
+                    {
+                        const Reference& reference = references[i][stopIndex - 2u][dirIndex];
+                        ASSERT_GT(reference.Strands, 0.0);
+                        ASSERT_GT(reference.Cards, 0.0);
+                        std::printf("[groom-animals] shipped sky shadow %s %s %s: strands %.3f of their converged "
+                                    "%.3f, cards %.3f of their converged %.3f\n",
+                                    s.Tag.c_str(), stop.Name, dir.Name, c.OffShadow / reference.Strands,
+                                    reference.Strands, c.OnShadow / reference.Cards, reference.Cards);
+                        std::fflush(stdout);
+                        EXPECT_NEAR(c.OffShadow / reference.Strands, 1.0, kReferenceTolerance)
+                            << "at the shipped coat-shadow LOD the strands do not keep the sky their converged "
+                               "volume gives them";
+                    }
+                }
+            }
+            CaptureSkyCell(s, "GroomAnimalsSkyShipped", "Forward");
+            ASSERT_FALSE(HasFatalFailure());
+        }
+
+        // THE OTHER TWO PATHS: every card cell of both coats on each.
+        for (const RenderingPath path : { RenderingPath::Deferred, RenderingPath::ForwardPlus })
+        {
+            const char* pathName = path == RenderingPath::Deferred ? "Deferred" : "ForwardPlus";
+            SCOPED_TRACE(pathName);
+            SetPath(path);
+            std::printf("[groom-animals] shipped sky shadow path %s\n", pathName);
+            for (SubjectRig* s : { &m_LongCoat, &m_ShortCoat })
+            {
+                SCOPED_TRACE(s->Name);
+                for (const SkyStop* stop : { &kSkyStops[2], &kSkyStops[3] })
+                {
+                    SCOPED_TRACE(stop->Name);
+                    for (const SkyDirection& dir : kSkyDirections)
+                    {
+                        SCOPED_TRACE(dir.Name);
+                        const SkyCell c = MeasureSkyCell(*s, *stop, dir, "shipped sky shadow");
+                        ASSERT_FALSE(HasFatalFailure());
+                        HoldSkyCell(*s, c, false, true);
+                        ASSERT_FALSE(HasFatalFailure());
+                    }
+                }
+                CaptureSkyCell(*s, "GroomAnimalsSkyShipped", pathName);
+                ASSERT_FALSE(HasFatalFailure());
+            }
+        }
+        SetPath(RenderingPath::Forward);
+
+        // DUAL SCATTERING, the shipped default (the fixture's coats take the
+        // single-scattering branch; see the converged case). The cooked depth
+        // is the VIEWER SIDE's: R, TRT and half the residual. The far half --
+        // the march behind the fibre, TT and the other half -- still reads the
+        // shipped volume, from the drawn tube. So the tiers are held here with
+        // that half in the frame, from each coat's open side at both card
+        // stops on every path, and on Forward the strands against their
+        // converged volume under the same branch.
+        //
+        // THE FAR HALF TAKES ITS OWN COOKED DEPTH (#1898), and is held to the
+        // tiers' 10%. With the far half left on its march it kept a share of
+        // the mismatch the near side lost: the short coat's hand-over read
+        // 1.106-1.110 on the three paths (1.147 with the march on both
+        // sides). With it cooked: 1.063-1.064, the far stop 1.076-1.080, the
+        // long coat 1.002-1.003; the strands 0.936-0.988 of their converged
+        // value (the short coat's 0.76 on master).
+        constexpr f64 kDualScatteringTolerance = kSkyShadowTolerance;
+        for (const RenderingPath path : { RenderingPath::Forward, RenderingPath::Deferred, RenderingPath::ForwardPlus })
+        {
+            const char* pathName = path == RenderingPath::Forward    ? "Forward"
+                                   : path == RenderingPath::Deferred ? "Deferred"
+                                                                     : "ForwardPlus";
+            SCOPED_TRACE(pathName);
+            SetPath(path);
+            std::printf("[groom-animals] shipped sky shadow dual scattering, path %s\n", pathName);
+            for (sizet i = 0; i < 2u; ++i)
+            {
+                SubjectRig& s = i == 0u ? m_LongCoat : m_ShortCoat;
+                SCOPED_TRACE(s.Name);
+                SCOPED_TRACE("DualScattering");
+                for (sizet stop = 0; stop < 2u; ++stop)
+                {
+                    SCOPED_TRACE(kSkyStops[2u + stop].Name);
+                    auto& shadow = s.Coat.GetComponent<GroomCoatShadowComponent>();
+                    shadow.m_MultipleScattering = true;
+                    const SkyCell c = MeasureSkyCell(s, kSkyStops[2u + stop], kSkyDirections[0], "shipped sky shadow");
+                    shadow.m_MultipleScattering = false;
+                    ASSERT_FALSE(HasFatalFailure());
+                    HoldSkyCell(s, c, false, true, kDualScatteringTolerance);
+                    ASSERT_FALSE(HasFatalFailure());
+                    if (path == RenderingPath::Forward)
+                    {
+                        ASSERT_GT(dualReferences[i][stop], 0.0);
+                        std::printf("[groom-animals] shipped sky shadow %s %s Side, dual scattering: strands %.3f of "
+                                    "their converged %.3f\n",
+                                    s.Tag.c_str(), kSkyStops[2u + stop].Name, c.OffShadow / dualReferences[i][stop],
+                                    dualReferences[i][stop]);
+                        std::fflush(stdout);
+                        EXPECT_NEAR(c.OffShadow / dualReferences[i][stop], 1.0, kReferenceTolerance)
+                            << "under dual scattering the strands at the shipped coat-shadow LOD do not keep the sky "
+                               "their converged volume gives them";
+                    }
+                }
+            }
+        }
+        SetPath(RenderingPath::Forward);
+
+        // A REST BAKE THAT HOLDS THE BODY, under dual scattering: the
+        // benchmark scenes' coats and the fox fixture, at a stepping
+        // coat-shadow LOD. Such a coat KEEPS THE MARCH (GroomStrand.glsl: the
+        // gate stays shut where the volume holds the body). Its body texel
+        // and forwarded light, read from the same coarse volume, let through
+        // more sky than converged, which only the march's own darkening
+        // cancels (#1922): with the cooked depth the short coat's strands read
+        // 1.24x their converged sky, with the march 1.05-1.07. Held here so
+        // the shut gate stays shut: each coat's card stops from its open
+        // side, against its strands, and the strands against the same bake on
+        // a converged volume.
+        for (sizet i = 0; i < 2u; ++i)
+        {
+            SubjectRig& s = i == 0u ? m_LongCoat : m_ShortCoat;
+            SCOPED_TRACE(s.Name);
+            SCOPED_TRACE("RestBake");
+            auto& shadow = s.Coat.GetComponent<GroomCoatShadowComponent>();
+            auto& lod = s.Coat.GetComponent<GroomLodComponent>();
+            const GroomCoatShadowComponent shippedShadow = shadow;
+            const u32 shippedShadowSteps = lod.m_ShadowSteps;
+            for (sizet stop = 0; stop < 2u; ++stop)
+            {
+                SCOPED_TRACE(kSkyStops[2u + stop].Name);
+                f64 renderMs = 0.0;
+                f64 readbackMs = 0.0;
+                ConvergeCoatVolume(s);
+                shadow.m_BakeAtRest = true;
+                shadow.m_MultipleScattering = true;
+                const f64 reference =
+                    MeasureSkyArm(s, kSkyStops[2u + stop], kSkyDirections[0], false, renderMs, readbackMs).Shadow;
+                ASSERT_FALSE(HasFatalFailure());
+                ASSERT_GT(reference, 0.0);
+
+                shadow = shippedShadow;
+                lod.m_ShadowSteps = shippedShadowSteps;
+                shadow.m_BakeAtRest = true;
+                shadow.m_MultipleScattering = true;
+                const SkyCell c =
+                    MeasureSkyCell(s, kSkyStops[2u + stop], kSkyDirections[0], "shipped sky shadow, rest bake");
+                // The volume must hold the body, or this measured the pose
+                // bake a second time.
+                const u32 bodyVoxels = PassStats().CoatShadow.BodyVoxelsInForce;
+                shadow = shippedShadow;
+                lod.m_ShadowSteps = shippedShadowSteps;
+                ASSERT_FALSE(HasFatalFailure());
+                ASSERT_GT(bodyVoxels, 0u) << "the rest bake marked no body";
+                HoldSkyCell(s, c, false, true, kDualScatteringTolerance);
+                ASSERT_FALSE(HasFatalFailure());
+                std::printf("[groom-animals] shipped sky shadow %s %s Side, rest bake: strands %.3f of their converged "
+                            "%.3f (%u body voxels)\n",
+                            s.Tag.c_str(), kSkyStops[2u + stop].Name, c.OffShadow / reference, reference, bodyVoxels);
+                std::fflush(stdout);
+                EXPECT_NEAR(c.OffShadow / reference, 1.0, kReferenceTolerance)
+                    << "on a rest bake the strands at the shipped coat-shadow LOD do not keep the sky their "
+                       "converged volume gives them";
+            }
+        }
+
+        // A DEMOTED COAT (#1660). A strand cache over its budget draws a coat
+        // on cards CLOSER than its hand-over: here at the 14 m stop, where the
+        // ladder itself would draw thinned strands. The coat volume is finer
+        // there than at the hand-over, so the gate is only partly open and
+        // the cards take more of the march and its lock share. Held to the
+        // same bar against the coat's strands, from its open side.
+        {
+            struct BudgetRestore
+            {
+                u64 Previous = Renderer3D::SetGroomCacheBudgetBytes(1024ull * 1024ull * 1024ull);
+                ~BudgetRestore()
+                {
+                    (void)Renderer3D::SetGroomCacheBudgetBytes(Previous);
+                }
+            } restore;
+            static constexpr SkyStop kDemotedStop{ "MidDemoted", 14.0f, GroomRepresentation::Card };
+            const u32 settleFrames = Renderer3D::GetRendererSettings().GroomLodCrossFadeFrames + 8u;
+            for (SubjectRig* s : { &m_LongCoat, &m_ShortCoat })
+            {
+                SCOPED_TRACE(s->Name);
+                SCOPED_TRACE("Demoted");
+                const View view = SkyView(*s, kDemotedStop, kSkyDirections[0]);
+                const glm::vec3 d = glm::normalize(view.Target - view.Eye);
+                EditorCamera camera(view.Fov, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 400.0f);
+                camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+                camera.SetPose(view.Eye, std::atan2(d.x, -d.z), std::asin(std::clamp(-d.y, -1.0f, 1.0f)));
+
+                // Within the budget first: on strands, and what they hold.
+                // Reached from the close-up: the cells before this one left
+                // the coat on cards, and from that side the ladder's
+                // hysteresis keeps it there at 14 m.
+                (void)Renderer3D::SetGroomCacheBudgetBytes(1024ull * 1024ull * 1024ull);
+                s->Coat.GetComponent<GroomLodComponent>().m_Enabled = true;
+                {
+                    const View closeUp = SkyView(*s, kSkyStops[0], kSkyDirections[0]);
+                    const glm::vec3 toward = glm::normalize(closeUp.Target - closeUp.Eye);
+                    EditorCamera nearCamera(closeUp.Fov, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f,
+                                            400.0f);
+                    nearCamera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+                    nearCamera.SetPose(closeUp.Eye, std::atan2(toward.x, -toward.z),
+                                       std::asin(std::clamp(-toward.y, -1.0f, 1.0f)));
+                    RunEditorFrames(nearCamera, static_cast<u32>(GroomCacheDemotions::kMinHoldFrames) + settleFrames);
+                }
+                RunEditorFrames(camera, settleFrames);
+                const GroomStrandRequest* onStrands = RequestFor(*s);
+                ASSERT_NE(onStrands, nullptr);
+                ASSERT_EQ(onStrands->Lod.Representation, GroomRepresentation::Strand)
+                    << "at this stop the ladder draws strands, or the demotion decides nothing";
+                const u64 strandBytes =
+                    PassStats().Lod.BytesByRepresentation[static_cast<sizet>(GroomRepresentation::Strand)];
+                ASSERT_GT(strandBytes, 0u);
+
+                // A quarter of it: every strand coat in view is over, and the
+                // overage holds.
+                (void)Renderer3D::SetGroomCacheBudgetBytes(strandBytes / 4u);
+                RunEditorFrames(camera, static_cast<u32>(GroomCacheDemotions::kSustainFrames) + 4u + settleFrames);
+                const GroomStrandRequest* demoted = RequestFor(*s);
+                ASSERT_NE(demoted, nullptr);
+                ASSERT_EQ(demoted->Lod.Representation, GroomRepresentation::Card) << "the budget did not demote the coat";
+                ASSERT_EQ(demoted->Lod.Reason, GroomLodFallbackReason::StrandCacheBudget);
+
+                const SkyCell c = MeasureSkyCell(*s, kDemotedStop, kSkyDirections[0], "shipped sky shadow, demoted");
+                ASSERT_FALSE(HasFatalFailure());
+                HoldSkyCell(*s, c, false, true);
+                ASSERT_FALSE(HasFatalFailure());
+            }
+        }
+    }
+
+    // =========================================================================
+    // What the cooked depth costs the GroomPass (#1815). A REPORT, read as an
+    // A/B across two runs of this case: one as built, one with master's
+    // GroomStrand.glsl in its place (the shader is a runtime asset, and
+    // master's reads no cooked depth and marches every fragment). Where the
+    // gate is fully open neither march runs, so the stops the shipped
+    // coat-shadow LOD does not resolve should cost no more than they did.
+    // The frame is the fixture's own: the sun on, both horses frozen. Each
+    // cell is timed twice: under single scattering, the fixture's mode, and
+    // under dual scattering, the only mode whose far half marches (#1898).
+    // =========================================================================
+    TEST_F(GroomAnimalsAcceptanceEvidenceTest, ReportsTheGroomPassCostAtTheShippedShadowLod)
+    {
+        SetPath(RenderingPath::Forward);
+        (void)PlayFromStart(30);
+        for (SubjectRig* subject : Subjects())
+        {
+            subject->Body.GetComponent<AnimationStateComponent>().m_IsPlaying = false;
+        }
+
+        static constexpr u32 kFrames = 60;
+        const u32 settleFrames = Renderer3D::GetRendererSettings().GroomLodCrossFadeFrames + 16u;
+        for (SubjectRig* s : { &m_LongCoat, &m_ShortCoat })
+        {
+            SCOPED_TRACE(s->Name);
+            ASSERT_FALSE(s->Grown.Groom->GetPointAmbientDepth().IsEmpty()) << s->Name << " cooked no ambient depth";
+            auto& lod = s->Coat.GetComponent<GroomLodComponent>();
+            auto& coatShadow = s->Coat.GetComponent<GroomCoatShadowComponent>();
+            for (const bool dual : { false, true })
+            {
+                coatShadow.m_MultipleScattering = dual;
+                for (const SkyStop& stop : kSkyStops)
+                {
+                    // The ladder's own tier at each stop, and every strand at the
+                    // stops where the ladder draws something else.
+                    for (const bool ladder : { true, false })
+                    {
+                        if (!ladder && std::string_view(stop.Name) == "Near")
+                        {
+                            continue;
+                        }
+                        const View view = SkyView(*s, stop, kSkyDirections[0]);
+                        const glm::vec3 d = glm::normalize(view.Target - view.Eye);
+                        EditorCamera camera(view.Fov, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 400.0f);
+                        camera.SetViewportSize(static_cast<f32>(kWidth), static_cast<f32>(kHeight));
+                        camera.SetPose(view.Eye, std::atan2(d.x, -d.z), std::asin(std::clamp(-d.y, -1.0f, 1.0f)));
+                        lod.m_Enabled = ladder;
+                        RunEditorFrames(camera, settleFrames);
+                        f64 gpuSum = 0.0;
+                        u32 gpuValid = 0;
+                        for (u32 f = 0; f < kFrames; ++f)
+                        {
+                            RunEditorFrames(camera, 1);
+                            for (const auto& timing : GPUPassTimerPool::GetInstance().GetLastFrameTimings().Passes)
+                            {
+                                if (timing.Name == "GroomPass" && timing.IsValid())
+                                {
+                                    gpuSum += timing.Sample.GpuMs;
+                                    ++gpuValid;
+                                }
+                            }
+                        }
+                        lod.m_Enabled = true;
+                        const GroomStrandRequest* req = RequestFor(*s);
+                        ASSERT_NE(req, nullptr);
+                        EXPECT_GT(gpuValid, 0u) << "the GroomPass must be timed on this box";
+                        std::printf("[groom-animals] groom pass cost %s %s %s %s: %.3f ms over %u samples\n",
+                                    s->Tag.c_str(), dual ? "dual" : "single", stop.Name, ladder ? "ladder" : "strands",
+                                    gpuValid > 0u ? gpuSum / static_cast<f64>(gpuValid) : -1.0, gpuValid);
+                        std::fflush(stdout);
+                    }
+                }
+            }
+            coatShadow.m_MultipleScattering = false;
+        }
     }
 
     // =========================================================================

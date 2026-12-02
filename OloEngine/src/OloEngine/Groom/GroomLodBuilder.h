@@ -58,6 +58,7 @@
 // =============================================================================
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Groom/GroomAmbientDepth.h"
 #include "OloEngine/Groom/GroomAsset.h"
 
 #include <string>
@@ -248,6 +249,10 @@ namespace OloEngine
         /// One pixel at the hand-over, in groom units: the footprint
         /// GroomCardWidth::Covered measured at. Zero means the exact union.
         f32 PixelFootprint = 0.0f;
+        /// True when the base groom carried a cooked ambient depth and every
+        /// card point took its members' (#1815). False means the level has
+        /// none, and its coat shadows the sky by the volume march alone.
+        bool AmbientDepthPooled = false;
     };
 
     class GroomLodBuilder
@@ -278,5 +283,21 @@ namespace OloEngine
         /// validate is a groom that will index out of bounds in the renderer.
         [[nodiscard]] static bool AttachLodLevels(GroomAsset& groom, std::vector<GroomLodLevel> levels,
                                                   std::string& outReason);
+
+        /// Cooks `groom`'s per-point ambient depth (GroomAmbientDepth::Bake,
+        /// #1815) and stores it on the base curves. Returns false with a named
+        /// reason and leaves the groom UNCHANGED on failure.
+        ///
+        /// CALL IT BEFORE BuildCardLevel, on the canonicalised groom: a card's
+        /// ambient depth is its members', so a level built first carries none.
+        /// A groom that already has levels attached is REFUSED, whether or not
+        /// they carry a depth: a level's is pooled from the base's as it was
+        /// when the level was built, so baking under one leaves cards that
+        /// disagree with their strands. BuildCardLevel says in its stats
+        /// whether it had a base depth to pool
+        /// (GroomCardBuildStats::AmbientDepthPooled).
+        [[nodiscard]] static bool BakeAmbientDepth(GroomAsset& groom, const GroomAmbientDepth::BakeSettings& settings,
+                                                   std::string& outReason,
+                                                   GroomAmbientDepth::BakeStats* outStats = nullptr);
     };
 } // namespace OloEngine

@@ -253,6 +253,28 @@ namespace OloEngine
             return static_cast<f32>(std::min(summedWidth / cardWidth, static_cast<f64>(GroomLimits::MaxCoverageGrowth)));
         }
 
+        // A card point's cooked ambient depth (#1815): its members' at the
+        // point's parameter, each weighted by how well it is seen
+        // (GroomAmbientDepth::VisibilityMean). Members in the builder's fixed
+        // order, so the sum is a function of the groom.
+        [[nodiscard]] GroomAmbientDepth::Code PooledAmbientDepth(const GroomAsset& base, std::span<const Member> members,
+                                                                 f32 t) noexcept
+        {
+            const TArray<GroomAmbientDepth::Code>& codes = base.GetPointAmbientDepth();
+            GroomAmbientDepth::VisibilityMean mean;
+            for (const Member& member : members)
+            {
+                const std::span<const GroomAmbientDepth::Code> curve{ codes.GetData() + base.GetCurveFirstPoint(member.Curve),
+                                                                      base.GetCurvePointCount(member.Curve) };
+                const GroomAmbientDepth::Sample sample = GroomAmbientDepth::SampleCurve(curve, t);
+                // The far side rides at the member's own weight: what lies
+                // behind the members a viewer sees (#1898).
+                mean.Add(static_cast<f64>(sample.Tau), static_cast<f64>(sample.ResolveLength),
+                         static_cast<f64>(sample.FarTau));
+            }
+            return GroomAmbientDepth::Pack(mean.Tau(), mean.ResolveLength(), mean.FarTau());
+        }
+
         // Central difference along a polyline's points, one-sided at the ends.
         [[nodiscard]] glm::vec3 PolylineTangent(std::span<const glm::vec3> points, u32 p) noexcept
         {
@@ -446,6 +468,15 @@ namespace OloEngine
         out.Points.reserve(static_cast<sizet>(cardCount) * pointsPerCard);
         out.PointWidths.reserve(static_cast<sizet>(cardCount) * pointsPerCard);
         out.PointCoverageGrowth.Reserve(static_cast<sizet>(cardCount) * pointsPerCard);
+        // A card's ambient depth is its members' (#1815): pooled only when the
+        // base carries one, and the stats say which.
+        const bool poolAmbientDepth = static_cast<u32>(base.GetPointAmbientDepth().Num()) == base.GetPointCount() &&
+                                      base.GetPointCount() != 0u;
+        stats.AmbientDepthPooled = poolAmbientDepth;
+        if (poolAmbientDepth)
+        {
+            out.PointAmbientDepth.Reserve(static_cast<i32>(static_cast<sizet>(cardCount) * pointsPerCard));
+        }
         out.RootUVs.reserve(cardCount);
         out.CurveGroupIds.reserve(cardCount);
         out.CurveFlags.reserve(cardCount);
@@ -567,6 +598,11 @@ namespace OloEngine
                     out.PointWidths.push_back(
                         static_cast<f32>(std::min(clusterWidth, static_cast<f64>(GroomLimits::MaxWidth))));
                     out.PointCoverageGrowth.Add(CoverageGrowth(summedWidth, clusterWidth));
+                    if (poolAmbientDepth)
+                    {
+                        out.PointAmbientDepth.Add(
+                            PooledAmbientDepth(base, { members.data() + runStart, runEnd - runStart }, t));
+                    }
                     stats.MemberWidthSum += summedWidth;
                     stats.MemberCoveredWidthSum += coveredClusterWidth;
                     stats.CardWidthSum += static_cast<f64>(out.PointWidths.back());
@@ -605,6 +641,11 @@ namespace OloEngine
                     out.PointWidths.push_back(
                         static_cast<f32>(std::min(clusterWidth, static_cast<f64>(GroomLimits::MaxWidth))));
                     out.PointCoverageGrowth.Add(CoverageGrowth(widthSum[j], clusterWidth));
+                    if (poolAmbientDepth)
+                    {
+                        out.PointAmbientDepth.Add(
+                            PooledAmbientDepth(base, { members.data() + runStart, runEnd - runStart }, t));
+                    }
                     stats.MemberWidthSum += widthSum[j];
                     stats.MemberCoveredWidthSum += coveredClusterWidth;
                     stats.CardWidthSum += static_cast<f64>(out.PointWidths.back());
@@ -660,6 +701,35 @@ namespace OloEngine
         if (!groom.Validate(outReason))
         {
             groom.m_LodLevels = std::move(previous);
+            return false;
+        }
+        return true;
+    }
+
+    bool GroomLodBuilder::BakeAmbientDepth(GroomAsset& groom, const GroomAmbientDepth::BakeSettings& settings,
+                                           std::string& outReason, GroomAmbientDepth::BakeStats* outStats)
+    {
+        // A level's depth is pooled from the base's at the time it was built.
+        // Baking under one would leave it with the old base's, or with none.
+        if (!groom.GetLodLevels().empty())
+        {
+            outReason = std::format("the groom already carries {} LOD level(s), whose ambient depth is pooled from the "
+                                    "base's: bake the base first, then build its levels again",
+                                    groom.GetLodLevels().size());
+            return false;
+        }
+        TArray<GroomAmbientDepth::Code> codes;
+        if (!GroomAmbientDepth::Bake(groom, settings, codes, outReason, outStats))
+        {
+            return false;
+        }
+        // Swapped in, validated, and swapped back out on failure, as
+        // AttachLodLevels does and for its reason.
+        TArray<GroomAmbientDepth::Code> previous = std::move(groom.m_PointAmbientDepth);
+        groom.m_PointAmbientDepth = std::move(codes);
+        if (!groom.Validate(outReason))
+        {
+            groom.m_PointAmbientDepth = std::move(previous);
             return false;
         }
         return true;

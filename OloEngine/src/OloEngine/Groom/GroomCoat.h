@@ -531,6 +531,23 @@ namespace OloEngine
         [[nodiscard]] f32 JitterScale(u16 groupId) const noexcept;
     };
 
+    /// Whether a build under `coat` draws the fibre a cook of the ASSET alone
+    /// sees: every role, each group at its own density, length and width.
+    ///
+    /// GroomAmbientDepth cooks a coat's ambient depth from exactly that, so a
+    /// build this answers false for must not use it (#1815): hide the
+    /// undercoat, or thin a flank with a region map, and the strands left
+    /// would stay as dark as the dense coat the cook measured.
+    ///
+    ///   * An ACTIVE coat keeps the asset's fibre while every role is visible,
+    ///     no region map is bound (its R and G scale length and density) and
+    ///     neither role override moves density, length or width. The jitters
+    ///     keep it: they vary a strand about its own value.
+    ///   * An INACTIVE one applies no group description at all, so it keeps the
+    ///     asset's fibre only when no group asks for anything.
+    ///   * A null context is a caller with no coat and no group table to ask.
+    [[nodiscard]] bool GroomCoatDrawsTheAssetsFibre(const GroomCoatContext* coat) noexcept;
+
     // -------------------------------------------------------------------------
     // The per-strand answer
     // -------------------------------------------------------------------------

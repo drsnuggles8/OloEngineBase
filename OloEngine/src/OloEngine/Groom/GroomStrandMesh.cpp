@@ -2,12 +2,14 @@
 #include "OloEngine/Groom/GroomSoftIntersection.h"
 #include "OloEngine/Groom/GroomStrandMesh.h"
 
+#include "OloEngine/Groom/GroomAmbientDepth.h"
 #include "OloEngine/Groom/GroomAsset.h"
 #include "OloEngine/Groom/GroomLod.h"
 #include "OloEngine/Groom/GroomShadowWidening.h"
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <functional>
@@ -401,6 +403,8 @@ namespace OloEngine
         GroomBuildSource source;
         source.Curves = groom.GetCurveView();
         source.BaseCurveCount = groom.GetCurveCount();
+        source.AmbientDepth = { groom.GetPointAmbientDepth().GetData(),
+                                static_cast<sizet>(groom.GetPointAmbientDepth().Num()) };
         return source;
     }
 
@@ -417,6 +421,7 @@ namespace OloEngine
         source.BaseGroupRanges = base.GetGroupRanges();
         source.CoverageGrowth = { level.PointCoverageGrowth.GetData(), static_cast<sizet>(level.PointCoverageGrowth.Num()) };
         source.CoverageGrowthReach = GroomCardCoverageGrowthReach(base.GetCurveCount(), level.GetCurveCount());
+        source.AmbientDepth = { level.PointAmbientDepth.GetData(), static_cast<sizet>(level.PointAmbientDepth.Num()) };
         return source;
     }
 
@@ -623,6 +628,10 @@ namespace OloEngine
             // A card's coverage growth at each end (#1558), 1 on the strand tier.
             f32 Growth0 = 1.0f;
             f32 Growth1 = 1.0f;
+            // The cooked ambient depth at each end (#1815), as the vertex lane
+            // carries it; 0 where the curve set has none.
+            f32 Ambient0 = 0.0f;
+            f32 Ambient1 = 0.0f;
             f32 SegmentId = 0.0f;
             // The coat tint at each END (#1533): a strand runs from its root tint
             // to its tip tint, so the two corners at P0 carry one value and the
@@ -713,6 +722,9 @@ namespace OloEngine
                                 OnSegment&& onSegment)
         {
             const GroomCurveView& groom = source.Curves;
+            // Asked of the caller's coat, before the card tier's copy of it:
+            // the question is what the entity authored.
+            const bool coatDrawsTheAssetsFibre = GroomCoatDrawsTheAssetsFibre(coat);
             GroomCoatContext cardCoat;
             std::vector<f32> jitterScales;
             coat = CardTierCoat(source, coat, cardCoat, jitterScales);
@@ -733,6 +745,32 @@ namespace OloEngine
 
             const auto& points = groom.GetPoints();
             const auto& widths = groom.GetPointWidths();
+            // A span of another length is not this curve set's: read as none
+            // rather than indexed. And a depth cooked from other fibre than this
+            // build draws is not this coat's: left out, and said so.
+            // A guides-only build draws a handful of the strands the cook
+            // counted, over a coat volume binned from those few: the dense
+            // coat's depth would darken them far past either.
+            const bool ambientDepthPresent = !points.empty() && source.AmbientDepth.size() == points.size();
+            const bool drawsTheCookedFibre = coatDrawsTheAssetsFibre && !settings.GuidesOnly;
+            const bool ambientDepthCooked = ambientDepthPresent && drawsTheCookedFibre;
+            stats.AmbientDepthWithheld = ambientDepthPresent && !drawsTheCookedFibre;
+            if (stats.AmbientDepthWithheld)
+            {
+                // Said, once a process: a coat that quietly fell back to the
+                // march would bring back at range the card/strand mismatch the
+                // cook exists to remove, with nothing in the log to say why.
+                static std::atomic<bool> s_Reported{ false };
+                if (!s_Reported.exchange(true, std::memory_order_relaxed))
+                {
+                    OLO_CORE_INFO("GroomStrandMesh: a coat's cooked ambient depth is left out of its strand build ({}): "
+                                  "it shadows the sky by the coat volume's march alone. Reported once a process; "
+                                  "GroomStrandMeshStats::AmbientDepthWithheld says it per build (#1815)",
+                                  settings.GuidesOnly ? "a guides-only build"
+                                                      : "its GroomCoatComponent hides a role, overrides one, or binds a "
+                                                        "region map");
+                }
+            }
 
             // Each role widened by the inverse of what its own stride kept
             // (#1428), so the coverage each role carries survives the step and
@@ -887,6 +925,11 @@ namespace OloEngine
                         segment.Growth0 = roleStride[static_cast<sizet>(curveCoat.Role)];
                         segment.Growth1 = segment.Growth0;
                     }
+                    if (ambientDepthCooked)
+                    {
+                        segment.Ambient0 = GroomAmbientDepth::ToVertexLane(source.AmbientDepth[first + i]);
+                        segment.Ambient1 = GroomAmbientDepth::ToVertexLane(source.AmbientDepth[first + i + 1u]);
+                    }
                     segment.SegmentId = std::bit_cast<f32>(GroomSegmentIdentity(curve, i));
                     segment.Tint0 = tintRuns ? PackGroomCoatTintAt(curveCoat.Params, segment.T0) : rootTint;
                     segment.Tint1 = tintRuns ? PackGroomCoatTintAt(curveCoat.Params, segment.T1) : rootTint;
@@ -956,11 +999,10 @@ namespace OloEngine
             vertex.CoverageGrowth = segment.Growth0;
             vertex.Tint = segment.Tint0;
             vertex.Side = -1.0f;
-            vertex.Coords = { segment.T0, -1.0f };
+            vertex.Coords = { segment.T0, segment.Ambient0 };
             outVertices.push_back(vertex);
 
             vertex.Side = 1.0f;
-            vertex.Coords = { segment.T0, 1.0f };
             outVertices.push_back(vertex);
 
             atP1(vertex);
@@ -968,11 +1010,10 @@ namespace OloEngine
             vertex.CoverageGrowth = segment.Growth1;
             vertex.Tint = segment.Tint1;
             vertex.Side = 1.0f;
-            vertex.Coords = { segment.T1, 1.0f };
+            vertex.Coords = { segment.T1, segment.Ambient1 };
             outVertices.push_back(vertex);
 
             vertex.Side = -1.0f;
-            vertex.Coords = { segment.T1, -1.0f };
             outVertices.push_back(vertex);
 
             outIndices.push_back(base + 0u);

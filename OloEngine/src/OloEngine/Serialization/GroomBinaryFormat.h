@@ -8,7 +8,7 @@
 namespace OloEngine
 {
     // ============================================================================
-    // .ologroom Binary Groom Format — Version 5 (issues #1232, #1251, #1252, #1533, #1558)
+    // .ologroom Binary Groom Format — Version 7 (issues #1232, #1251, #1252, #1533, #1558, #1815, #1898)
     //
     // The engine-native cooked groom. Produced from an Alembic ICurves archive
     // (or any other curve source) by GroomCooker::CookToBytes; read back by
@@ -53,13 +53,23 @@ namespace OloEngine
     //                            LodLevelHeader followed by that level's own
     //                            curve arrays in sections 1-6's order, then its
     //                            SourceCurves map (u32 * CurveCount), then its
-    //                            PointCoverageGrowth (f32 * PointCount, #1558).
+    //                            PointCoverageGrowth (f32 * PointCount, #1558),
+    //                            then its PointAmbientDepth (3 bytes * PointCount,
+    //                            #1815; zeros for a level with none cooked).
     //                            Issue #1252. ZERO LEVELS IS THE COMMON CASE and is
     //                            written as a count of 0 with nothing after it,
     //                            so the section is always present and the
     //                            reader never has to decide whether a missing
     //                            section means "old file" or "no levels" — the
     //                            version already answers that.
+    //   Section 11 AmbientDepth — 3 bytes * PointCount (issues #1815, #1898): each base
+    //                            point's cooked ambient depth
+    //                            (GroomAmbientDepth::Pack). ALWAYS PointCount
+    //                            entries: a groom with none cooked writes zeros,
+    //                            the "not cooked" code, and the reader hands an
+    //                            all-zero array back as an empty one. An array
+    //                            that is cooked at some points and not at others
+    //                            is rejected.
     //
     // All multi-byte values are little-endian. FileHeader::Checksum is the
     // CRC32 of the payload bytes as stored on disk (i.e. of the COMPRESSED
@@ -87,7 +97,11 @@ namespace OloEngine
         // version 4 grew each section-9 entry from 32 to 64 bytes for the tip
         // tint, curl, wave and stiffness scale (coat authoring v4, issue #1533);
         // version 5 appends each LOD level's per-point coverage growth after its
-        // source map (GroomLodLevel::PointCoverageGrowth, issue #1558).
+        // source map (GroomLodLevel::PointCoverageGrowth, issue #1558);
+        // version 7 adds section 11 and, after each LOD level's coverage
+        // growth, its per-point cooked ambient depth, three bytes a point
+        // (GroomAmbientDepth, issues #1815 and #1898). Version 6 was the same
+        // with a two-byte code, on the branch that brought it only.
         // An older file is REJECTED BY VERSION rather than read without the new
         // section: a .ologroom is a derived artifact, so the minimum moves with
         // the current one and the fix is one re-import — the policy
@@ -102,8 +116,8 @@ namespace OloEngine
         // version error and must be re-imported. That is the deliberate cost of
         // this policy, and GroomLodRoundTripTest pins the refusal so the
         // failure is the readable one rather than a mis-parse.
-        constexpr u32 CurrentVersion = 5;
-        constexpr u32 MinSupportedVersion = 5; // == CurrentVersion, on purpose — see header comment
+        constexpr u32 CurrentVersion = 7;
+        constexpr u32 MinSupportedVersion = 7; // == CurrentVersion, on purpose — see header comment
 
         constexpr u32 FlagCompressed = 1; // Bit 0: payload is zlib-compressed
 
@@ -136,7 +150,8 @@ namespace OloEngine
             Provenance = 8,
             GroupCoats = 9,
             LodLevels = 10,
-            Count = 11 // sentinel
+            AmbientDepth = 11,
+            Count = 12 // sentinel
         };
 
         // Cooked LOD levels are one per REPRESENTATION, and there are three of
@@ -186,7 +201,7 @@ namespace OloEngine
 
         // Section 10, one per level. The level's own curve arrays follow
         // immediately, in sections 1-6's order, then its u32 SourceCurves map,
-        // then its f32 PointCoverageGrowth.
+        // then its f32 PointCoverageGrowth, then its three-byte PointAmbientDepth codes.
         //
         // The level's counts are HERE rather than in the Info section because
         // they differ per level; the reader bounds each one against the payload

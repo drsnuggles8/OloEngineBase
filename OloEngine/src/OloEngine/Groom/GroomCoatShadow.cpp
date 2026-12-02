@@ -1646,8 +1646,12 @@ namespace OloEngine::GroomCoatShadow
         const f32 span = tExit - tEnter;
         // Bounded exactly as the shader bounds it (kMaxCoatMarchSteps), so this
         // twin integrates the Riemann sum the GPU does; a degenerate step still
-        // cannot spin.
-        const i32 steps = std::clamp(static_cast<i32>(std::ceil(span / step)), 1, kMaxCoatMarchSteps);
+        // cannot spin. Clamped as a float first: a tiny step scale (or one
+        // that underflows the step to 0) is a count no i32 holds.
+        const f32 wanted = std::ceil(span / step);
+        const i32 steps = std::isfinite(wanted) && wanted < static_cast<f32>(kMaxCoatMarchSteps)
+                              ? std::max(static_cast<i32>(wanted), 1)
+                              : kMaxCoatMarchSteps;
         const f32 dt = span / static_cast<f32>(steps);
 
         const glm::vec3 invVoxel = 1.0f / voxel;
