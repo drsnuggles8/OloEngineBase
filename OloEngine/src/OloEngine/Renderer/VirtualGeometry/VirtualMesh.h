@@ -123,7 +123,8 @@ namespace OloEngine
     // (meshopt_SimplifyErrorClamped, meshoptimizer 1.3, the clusterlod default). Every group
     // error changes, and with it every LOD selection threshold.
     // v6: the welded fallback (rung 2) welds on position, UV and lightmap UV, not
-    // position alone, so it no longer welds a texture seam shut (#1927). Every group
+    // position alone, so it no longer welds a texture seam shut (#1927), and on the
+    // skin binding of a skinned cook. Every group
     // that fell back to it simplifies differently.
     inline constexpr u32 kVirtualMeshBuilderVersion = 6;
 

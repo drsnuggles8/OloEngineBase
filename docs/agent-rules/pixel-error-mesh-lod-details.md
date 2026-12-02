@@ -331,8 +331,10 @@ position-only weld: up to 10 of 32 triangles span both atlas cells.
 
 The virtualized-geometry builder (`VirtualMeshBuilder`, #651) keeps UV seams in its main rung with
 `meshopt_SimplifyPermissive` and protected seam wedges. Its welded fallback (rung 2) welds on position,
-UV and lightmap UV for the same reason as the classic chain (builder version 6), pinned by
-`VirtualMeshBuilder.WeldedFallbackKeepsUvSeamsOnSimplifiedLevels`.
+UV and lightmap UV for the same reason as the classic chain, and a skinned cook also on the skin
+binding, so wedges bound to different bones keep their own bone (builder version 6). Pinned by
+`VirtualMeshBuilder.WeldedFallbackKeepsUvSeamsOnSimplifiedLevels` and
+`WeldedFallbackKeepsSkinBindingSeamsOnSimplifiedLevels`.
 
 ### A level's error covers the colour it loses
 

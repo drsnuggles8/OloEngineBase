@@ -952,6 +952,63 @@ TEST(VirtualMeshBuilder, WeldedFallbackKeepsUvSeamsOnSimplifiedLevels)
     }
 }
 
+TEST(VirtualMeshBuilder, WeldedFallbackKeepsSkinBindingSeamsOnSimplifiedLevels)
+{
+    // The rung-2 weld must not merge coincident wedges bound to different bones. A
+    // flat-normal icosphere whose two halves share UVs but are skinned to bone 1
+    // (z < 0) and bone 2 (z >= 0): the seam positions along z = 0 carry both
+    // bindings. Welded without the binding in the key, each seam position kept one
+    // bone above LOD 0 and a coarse level skinned the other half's corner by it.
+    VirtualMeshBuildConfig config;
+    config.SimplifyPermissive = false; // force the welded rung
+    config.SimplifyFallbackWelded = true;
+    config.SimplifyFallbackSloppy = false;
+
+    auto flat = MakeFlatNormalIcosphereMesh(4);
+    TArray<Vertex> vertices = flat->GetVertices();
+    TArray<u32> indices = flat->GetIndices();
+    TArray<BoneInfluence> bones(vertices.Num());
+    for (i32 t = 0; t + 2 < indices.Num(); t += 3)
+    {
+        glm::vec3 const centroid = (vertices[static_cast<i32>(indices[t])].Position + vertices[static_cast<i32>(indices[t + 1])].Position +
+                                    vertices[static_cast<i32>(indices[t + 2])].Position) /
+                                   3.0f;
+        for (i32 k = 0; k < 3; ++k)
+        {
+            bones[static_cast<i32>(indices[t + k])] =
+                BoneInfluence(glm::ivec4(centroid.z >= 0.0f ? 2 : 1, 0, 0, 0), glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+        }
+    }
+    auto mesh = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+    mesh->GetBoneInfluences() = MoveTemp(bones);
+
+    auto vm = VirtualMeshBuilder::Build(*mesh, config);
+    ASSERT_TRUE(vm.IsValid());
+    ASSERT_TRUE(vm.IsSkinned());
+    ASSERT_GT(vm.LevelCount, 1u) << "the welded rung must still simplify a flat-normal mesh";
+
+    std::map<PositionKey, std::set<u32>> bonesByPosition;
+    for (const VirtualCluster& cluster : vm.Clusters)
+    {
+        if (cluster.RefinedGroup < 0)
+        {
+            continue;
+        }
+        for (u32 v = 0; v < cluster.VertexCount; ++v)
+        {
+            u32 const ref = vm.ClusterVertexRefs[cluster.VertexOffset + v];
+            bonesByPosition[MakePositionKey(vm.Vertices[ref])].insert(vm.Skinning[ref].BoneIDs[0]);
+        }
+    }
+    sizet seamPositionsKept = 0;
+    for (const auto& [position, boneIds] : bonesByPosition)
+    {
+        seamPositionsKept += boneIds.size() > 1 ? 1u : 0u;
+    }
+    EXPECT_GT(seamPositionsKept, 0u) << "every simplified cluster carries one bone per position: the welded rung "
+                                        "merged wedges bound to different bones";
+}
+
 TEST(VirtualMeshBuilder, SloppyFallbackAloneStillProducesWatertightCuts)
 {
     // Force the last rung: no permissive, no welded retry, so any group the plain

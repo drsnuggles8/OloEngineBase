@@ -1123,17 +1123,29 @@ namespace OloEngine::VirtualMeshBuilder
         ctx.PositionRemap.SetNum(ctx.VertexCount, EAllowShrinking::No);
         meshopt_generatePositionRemap(ctx.PositionRemap.GetData(), ctx.Positions(), ctx.VertexCount, sizeof(Vertex));
 
-        // The rung-2 weld key: position, UV and lightmap UV (attributes 3..6). A vertex
+        // The rung-2 weld key: position, UV and lightmap UV (attributes 3..6), and the
+        // skin binding of a skinned cook. A vertex
         // maps to the FIRST original vertex with its key, so the remap indexes the
         // source array the way PositionRemap does.
         {
             TArray<u32> unique(ctx.VertexCount);
-            const meshopt_Stream streams[] = {
+            // A skinned cook keys on the skin binding as well: two coincident wedges bound
+            // to different bones must not share a representative, or a coarse level skins
+            // a corner by the wrong bone. The binding is compared as raw bytes; it has no
+            // padding (four ids, four weights), and the cook zeroed unused slots.
+            static_assert(sizeof(VirtualVertexSkinning) == 4 * sizeof(u32) + 4 * sizeof(f32));
+            meshopt_Stream streams[3] = {
                 { ctx.Positions(), sizeof(glm::vec3), sizeof(Vertex) },
                 { &ctx.Attributes[kFirstProtectedAttribute], sizeof(f32) * kProtectedAttributeCount, sizeof(f32) * kAttributeCount },
+                {},
             };
+            sizet streamCount = 2;
+            if (static_cast<sizet>(result.Skinning.Num()) == ctx.VertexCount)
+            {
+                streams[streamCount++] = { result.Skinning.GetData(), sizeof(VirtualVertexSkinning), sizeof(VirtualVertexSkinning) };
+            }
             sizet const uniqueCount = meshopt_generateVertexRemapMulti(unique.GetData(), nullptr, ctx.VertexCount,
-                                                                       ctx.VertexCount, streams, 2);
+                                                                       ctx.VertexCount, streams, streamCount);
             TArray<u32> firstOriginal(static_cast<i32>(uniqueCount), ~0u);
             ctx.SeamKeepingRemap.SetNum(ctx.VertexCount, EAllowShrinking::No);
             for (sizet v = 0; v < ctx.VertexCount; ++v)
