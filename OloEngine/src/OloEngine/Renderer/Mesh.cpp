@@ -59,8 +59,34 @@ namespace OloEngine
         }
     }
 
+    void Mesh::BuildSubmeshViews()
+    {
+        m_SubmeshViews.Reset();
+        if (!m_MeshSource || m_MeshSource->GetSubmeshes().Num() < 2)
+        {
+            return;
+        }
+        auto const count = static_cast<u32>(m_MeshSource->GetSubmeshes().Num());
+        m_SubmeshViews.Reserve(static_cast<i32>(count));
+        for (u32 s = 0; s < count; ++s)
+        {
+            // Not a view of itself: that would be a reference cycle.
+            m_SubmeshViews.Add(s == m_SubmeshIndex ? Ref<Mesh>() : Ref<Mesh>::Create(m_MeshSource, s));
+        }
+    }
+
+    Ref<Mesh> Mesh::GetSubmeshView(u32 submeshIndex) const
+    {
+        if (submeshIndex < static_cast<u32>(m_SubmeshViews.Num()))
+        {
+            return m_SubmeshViews[static_cast<i32>(submeshIndex)];
+        }
+        return {};
+    }
+
     void Mesh::SetMeshSource(Ref<MeshSource> meshSource)
     {
+        m_SubmeshViews.Reset();
         // Same contract as the constructor: a null source leaves the mesh not-valid rather
         // than aborting. Assigning it is still the right move — the caller asked for it,
         // and IsValid() then reports the truth.
@@ -88,6 +114,7 @@ namespace OloEngine
 
     void Mesh::SetSubmeshIndex(u32 submeshIndex)
     {
+        m_SubmeshViews.Reset();
         // Reject rather than abort (issue #694), and keep the previous index: a rejected
         // write leaves the mesh exactly as valid as it already was.
         if (!m_MeshSource)

@@ -459,9 +459,19 @@ namespace OloEngine::MeshOptimization
                         withAttributes ? kAttributeSimplifyOptions : static_cast<u32>(meshopt_SimplifySparse), nullptr);
                 }
 
+                if (resultIndexCount == 0 && layout.MultiSubmesh)
+                {
+                    // A small closed submesh (a bolt, a knob) can collapse to nothing
+                    // under a ratio far below its own triangle count. Dropping the
+                    // whole level for every material over it would be worse than
+                    // keeping that one part at full detail.
+                    lodIndices.Append(part);
+                    partIndexCounts.Add(static_cast<u32>(partIndexCount));
+                    continue;
+                }
                 if (resultIndexCount == 0)
                 {
-                    OLO_CORE_WARN("{}: Simplification produced zero indices (submesh {} of {})", caller, p, layout.Parts.Num());
+                    OLO_CORE_WARN("{}: Simplification produced zero indices", caller);
                     return nullptr;
                 }
 
@@ -808,6 +818,7 @@ namespace OloEngine::MeshOptimization
             lodMeshSource->Build();
 
             auto lodMesh = Ref<Mesh>::Create(lodMeshSource, 0);
+            lodMesh->BuildSubmeshViews();
             AssetHandle const handle = AssetManager::AddMemoryOnlyAsset(lodMesh);
 
             u32 const triCount = lodMeshSource->GetIndices().IsEmpty()
@@ -1260,6 +1271,22 @@ namespace OloEngine::MeshOptimization
             {
                 break;
             }
+            if (multiSubmesh)
+            {
+                // Once the large parts have stopped, a small part that still halves
+                // would emit level after level that are the same mesh to within a
+                // few triangles, each a full copy built on the GPU. A level has to
+                // be worth its memory: a quarter fewer triangles than its parent.
+                sizet nextIndexCount = 0;
+                for (const TArray<u32>& part : nextParts)
+                {
+                    nextIndexCount += static_cast<sizet>(part.Num());
+                }
+                if (nextIndexCount * 4 > prevIndexCount * 3)
+                {
+                    break;
+                }
+            }
 
             auto lodMeshSource = BuildLODMeshSource(meshSource, nextParts);
             if (!lodMeshSource)
@@ -1313,6 +1340,7 @@ namespace OloEngine::MeshOptimization
             entry.Source->Build();
 
             auto lodMesh = Ref<Mesh>::Create(entry.Source, 0);
+            lodMesh->BuildSubmeshViews();
             AssetHandle const handle = AssetManager::AddMemoryOnlyAsset(lodMesh);
             group.Levels.Emplace(handle, 0.0f, entry.TriangleCount, entry.Error);
         }

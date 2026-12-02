@@ -1465,7 +1465,8 @@ static Ref<MeshSource> MakeTwoSubmeshWavyGrid(u32 gridSize, InSecond inSecond)
 
 static Ref<MeshSource> MakeHalvesWavyGrid(u32 gridSize)
 {
-    return MakeTwoSubmeshWavyGrid(gridSize, [gridSize](u32 x, u32) { return x >= gridSize / 2; });
+    return MakeTwoSubmeshWavyGrid(gridSize, [gridSize](u32 x, u32)
+                                  { return x >= gridSize / 2; });
 }
 
 // Asserts one generated level has the source's two submeshes, in order, with
@@ -1550,8 +1551,14 @@ TEST(MeshOptimization, AutoLODChainOnTwoSubmeshesKeepsTheSharedBorderIntact)
         ASSERT_EQ(chain[i].Source->GetSubmeshes().Num(), 2);
         const std::vector<f32> left = borderZs(*chain[i].Source, 0);
         const std::vector<f32> right = borderZs(*chain[i].Source, 1);
-        EXPECT_EQ(left, right) << "level " << i << ": the two submeshes disagree on the border vertices, which "
-                                                   "is a crack between them";
+        // Both sides hold copies of the SAME source positions, so equal means equal
+        // to the bit; the tolerance only keeps the comparison off float ==.
+        ASSERT_EQ(left.size(), right.size()) << "level " << i << ": the two submeshes disagree on the border vertices, "
+                                                                 "which is a crack between them";
+        for (sizet k = 0; k < left.size(); ++k)
+        {
+            EXPECT_NEAR(left[k], right[k], 1e-6f) << "level " << i << " border vertex " << k;
+        }
         EXPECT_EQ(left.size(), static_cast<sizet>(kGrid + 1))
             << "level " << i << ": a border vertex was simplified away; the vertices where submeshes meet "
                                 "must be locked";
@@ -1567,7 +1574,8 @@ TEST(MeshOptimization, AutoLODChainOnTwoSubmeshesSharesOneErrorBudget)
 {
     constexpr u32 kGrid = 64;
     auto whole = MakeWavyGridMesh(kGrid);
-    auto split = MakeTwoSubmeshWavyGrid(kGrid, [](u32 x, u32 z) { return x < 8 && z < 8; });
+    auto split = MakeTwoSubmeshWavyGrid(kGrid, [](u32 x, u32 z)
+                                        { return x < 8 && z < 8; });
 
     const auto wholeChain = MeshOptimization::BuildAutoLODChain(*whole);
     const auto splitChain = MeshOptimization::BuildAutoLODChain(*split);
@@ -1604,6 +1612,113 @@ TEST(MeshOptimization, GenerateLODMeshOnTwoSubmeshesKeepsEveryIndexInItsSubmesh)
     ASSERT_TRUE(attributed) << "GenerateLODMeshWithAttributes must simplify a two-submesh mesh, not refuse it";
     ExpectEveryIndexInItsSubmesh(*attributed, "GenerateLODMeshWithAttributes");
     EXPECT_LT(static_cast<u32>(attributed->GetIndices().Num() / 3), sourceTriangles);
+}
+
+// A large part that cannot step next to a small one that can. The large part is
+// two coincident grids (front and back faces of one sheet, as a wall's two
+// materials would be): every vertex is shared, so every vertex is locked. Once it
+// is frozen, each further "level" would differ from its parent by a few of the
+// small part's triangles, a full copy of the mesh for no saving. Every emitted
+// level must cut at least a quarter.
+TEST(MeshOptimization, AutoLODChainOnTwoSubmeshesEmitsOnlyLevelsWorthTheirMemory)
+{
+    auto sheet = MakeWavyGridMesh(32); // 2048 triangles
+    auto small = MakeWavyGridMesh(8);  // 128 triangles that halve readily
+
+    TArray<Vertex> vertices;
+    TArray<u32> indices;
+    TArray<Submesh> submeshes;
+    auto appendPart = [&](const MeshSource& part, glm::vec3 offset, bool flip, u32 material)
+    {
+        Submesh sub;
+        sub.m_BaseVertex = static_cast<u32>(vertices.Num());
+        sub.m_VertexCount = static_cast<u32>(part.GetVertices().Num());
+        sub.m_BaseIndex = static_cast<u32>(indices.Num());
+        sub.m_IndexCount = static_cast<u32>(part.GetIndices().Num());
+        sub.m_MaterialIndex = material;
+        for (const Vertex& v : part.GetVertices())
+        {
+            Vertex moved = v;
+            moved.Position += offset;
+            vertices.Add(moved);
+        }
+        const TArray<u32>& src = part.GetIndices();
+        for (i32 t = 0; t + 2 < src.Num(); t += 3)
+        {
+            indices.Add(sub.m_BaseVertex + src[t]);
+            indices.Add(sub.m_BaseVertex + src[flip ? t + 2 : t + 1]);
+            indices.Add(sub.m_BaseVertex + src[flip ? t + 1 : t + 2]);
+        }
+        submeshes.Add(sub);
+    };
+    appendPart(*sheet, glm::vec3(0.0f), false, 0);
+    appendPart(*sheet, glm::vec3(0.0f), true, 1);
+    appendPart(*small, glm::vec3(2.0f, 0.0f, 0.0f), false, 2);
+
+    auto mesh = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+    for (const Submesh& sub : submeshes)
+    {
+        mesh->AddSubmesh(sub);
+    }
+
+    const auto chain = MeshOptimization::BuildAutoLODChain(*mesh);
+    ASSERT_GE(chain.Num(), 1);
+    for (i32 i = 1; i < chain.Num(); ++i)
+    {
+        EXPECT_LE(chain[i].TriangleCount * 4, chain[i - 1].TriangleCount * 3)
+            << "level " << i << " has " << chain[i].TriangleCount << " triangles against its parent's "
+            << chain[i - 1].TriangleCount << ": a near-copy that costs a whole mesh of memory";
+    }
+}
+
+// A small closed part asked for a ratio far below its own size can collapse to
+// nothing. It keeps its full detail; the rest of the mesh still simplifies.
+TEST(MeshOptimization, GenerateLODMeshKeepsASubmeshThatWouldVanish)
+{
+    auto mesh = MakeHalvesWavyGrid(32);
+    TArray<Vertex> vertices = mesh->GetVertices();
+    TArray<u32> indices = mesh->GetIndices();
+    TArray<Submesh> submeshes = mesh->GetSubmeshes();
+
+    // A closed tetrahedron, its own third submesh, far from the grid.
+    auto const base = static_cast<u32>(vertices.Num());
+    auto const baseIndex = static_cast<u32>(indices.Num());
+    for (glm::vec3 const p : { glm::vec3(5.0f, 0.0f, 0.0f), glm::vec3(5.1f, 0.0f, 0.0f), glm::vec3(5.0f, 0.1f, 0.0f),
+                               glm::vec3(5.0f, 0.0f, 0.1f) })
+    {
+        vertices.Add(Vertex(p, { 0.0f, 1.0f, 0.0f }, { 20.0f, 0.0f }));
+    }
+    for (u32 const i : { 0u, 2u, 1u, 0u, 1u, 3u, 0u, 3u, 2u, 1u, 2u, 3u })
+    {
+        indices.Add(base + i);
+    }
+    Submesh knob;
+    knob.m_BaseVertex = base;
+    knob.m_VertexCount = 4;
+    knob.m_BaseIndex = baseIndex;
+    knob.m_IndexCount = 12;
+    knob.m_MaterialIndex = 2;
+    submeshes.Add(knob);
+
+    auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+    for (const Submesh& sub : submeshes)
+    {
+        source->AddSubmesh(sub);
+    }
+
+    for (const bool withAttributes : { false, true })
+    {
+        auto lod = withAttributes ? MeshOptimization::GenerateLODMeshWithAttributes(*source, 0.01f, 1.0f)
+                                  : MeshOptimization::GenerateLODMesh(*source, 0.01f, 1.0f);
+        ASSERT_TRUE(lod) << "a part that simplified to nothing must not drop the whole level (withAttributes="
+                         << withAttributes << ")";
+        ASSERT_EQ(lod->GetSubmeshes().Num(), 3);
+        for (i32 s = 0; s < 3; ++s)
+        {
+            EXPECT_GT(lod->GetSubmeshes()[s].m_IndexCount, 0u) << "submesh " << s << " vanished";
+            EXPECT_EQ(lod->GetSubmeshes()[s].m_MaterialIndex, static_cast<u32>(s));
+        }
+    }
 }
 
 TEST(MeshOptimization, LODGenerationRefusesASubmeshRangeOutsideTheIndexBuffer)

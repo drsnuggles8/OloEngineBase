@@ -788,6 +788,14 @@ namespace OloEngine::Tests
                 auto const expected = AssetManager::GetAsset<Mesh>(m_Group.Levels[result.SelectedLODIndex].MeshHandle);
                 ASSERT_TRUE(expected);
                 EXPECT_EQ(drawn->GetMeshSource(), expected->GetMeshSource()) << "distance " << distance;
+                if (result.SelectedLODIndex > 0)
+                {
+                    // The generated level carries its submesh views prebuilt: the
+                    // same view comes back every frame, never a fresh allocation.
+                    Ref<Mesh> again;
+                    (void)SelectLODMesh(submesh, model, view, &m_Group, again);
+                    EXPECT_EQ(again.Raw(), drawn.Raw()) << "submesh " << s << " got a new Mesh per draw";
+                }
             }
             sawCoarserLevel = sawCoarserLevel || firstLevel > 0;
         }
@@ -801,7 +809,20 @@ namespace OloEngine::Tests
     {
         OLO_ENSURE_GPU_OR_SKIP();
 
-        const RenderingPath previousPath = Renderer3D::GetRendererSettings().Path;
+        // Leave the renderer as we found it, even when an ASSERT returns early
+        // (cross-test-renderer-state.md).
+        struct ScopedRenderingPath
+        {
+            RenderingPath m_Previous = Renderer3D::GetRendererSettings().Path;
+            ScopedRenderingPath() = default;
+            ScopedRenderingPath(const ScopedRenderingPath&) = delete;
+            ScopedRenderingPath& operator=(const ScopedRenderingPath&) = delete;
+            ~ScopedRenderingPath()
+            {
+                Renderer3D::GetRendererSettings().Path = m_Previous;
+                Renderer3D::ApplyRendererSettings();
+            }
+        } const restorePath;
         for (const auto& [path, pathName] : { std::pair{ RenderingPath::Forward, "Forward" },
                                               std::pair{ RenderingPath::ForwardPlus, "ForwardPlus" },
                                               std::pair{ RenderingPath::Deferred, "Deferred" } })
@@ -852,7 +873,5 @@ namespace OloEngine::Tests
                 EXPECT_GT(c.Roof, 5000u) << pathName << " level " << level << ": the roof submesh vanished";
             }
         }
-        Renderer3D::GetRendererSettings().Path = previousPath;
-        Renderer3D::ApplyRendererSettings();
     }
 } // namespace OloEngine::Tests

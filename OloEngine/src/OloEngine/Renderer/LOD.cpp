@@ -208,11 +208,24 @@ namespace OloEngine
                 // A level of a multi-submesh mesh carries every submesh (the
                 // generator keeps them, one per material); the group names it by
                 // submesh 0. This draw is submesh N, so it takes the level's
-                // submesh N, which has this submesh's material.
+                // submesh N, which has this submesh's material. Generated levels
+                // carry that view prebuilt; only an authored level allocates here.
                 if (levelSource != baseSource)
                 {
                     result.Switched = true;
-                    outMesh = Ref<Mesh>::Create(levelSource, mesh->GetSubmeshIndex());
+                    u32 const submeshIndex = mesh->GetSubmeshIndex();
+                    if (lodMesh->GetSubmeshIndex() == submeshIndex)
+                    {
+                        outMesh = lodMesh;
+                    }
+                    else if (Ref<Mesh> view = lodMesh->GetSubmeshView(submeshIndex))
+                    {
+                        outMesh = view;
+                    }
+                    else
+                    {
+                        outMesh = Ref<Mesh>::Create(levelSource, submeshIndex);
+                    }
                 }
             }
             else if (lodMesh)
