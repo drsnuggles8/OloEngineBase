@@ -757,7 +757,7 @@ namespace OloEngine
 
         if (s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled))
         {
-            if (mesh && !IsVisibleInFrustum(mesh, modelMatrix))
+            if (mesh && !IsVisibleInFrustum(LODCullingSphere(mesh, modelMatrix, lodGroup)))
             {
                 ++s_Data.Frame.Stats.CulledMeshes;
                 return nullptr;
@@ -820,6 +820,12 @@ namespace OloEngine
         // camera produced.
         if (auto lodResult = SelectLODMesh(mesh, modelMatrix, s_Data.View.LODView, lodGroup, meshToUse); lodResult.SelectedLODIndex >= 0)
         {
+            if (lodResult.CoveredByProxy)
+            {
+                // Submesh 0's draw carries this entity's proxy level (#1933):
+                // this draw draws nothing and is no object at any level.
+                return nullptr;
+            }
             if (lodResult.SelectedLODIndex >= s_Data.Frame.Stats.ObjectsPerLODLevel.Num())
             {
                 s_Data.Frame.Stats.ObjectsPerLODLevel.SetNumZeroed(static_cast<i64>(lodResult.SelectedLODIndex + 1));
@@ -2071,7 +2077,7 @@ namespace OloEngine
         {
             if (mesh)
             {
-                BoundingSphere sphere = mesh->GetTransformedBoundingSphere(modelMatrix);
+                BoundingSphere sphere = LODCullingSphere(mesh, modelMatrix, lodGroup);
                 sphere.Radius *= 1.3f;
 
                 if (!ctx.SceneContext->ViewFrustum.IsBoundingSphereVisible(sphere))
@@ -2088,6 +2094,12 @@ namespace OloEngine
         // single-threaded twin in DrawMesh().
         if (const auto lodResult = SelectLODMesh(mesh, modelMatrix, ctx.SceneContext->LODView, lodGroup, meshToUse); lodResult.SelectedLODIndex >= 0)
         {
+            if (lodResult.CoveredByProxy)
+            {
+                // Submesh 0's draw carries this entity's proxy level (#1933):
+                // this draw draws nothing and is no object at any level.
+                return nullptr;
+            }
             if (lodResult.SelectedLODIndex >= ctx.ObjectsPerLODLevel.Num())
             {
                 ctx.ObjectsPerLODLevel.SetNumZeroed(static_cast<i64>(lodResult.SelectedLODIndex + 1));

@@ -261,3 +261,16 @@ The negative controls: whole-mesh welding fails
 `MeshOptimizationTest.AutoLODChainOnTwoSubmeshesKeepsEveryIndexInItsSubmesh`, dropping the lock
 fails `...KeepsTheSharedBorderIntact`, and storing raw per-submesh errors fails
 `...SharesOneErrorBudget`.
+
+### Authored proxies (#1933)
+
+A hand-made LOD group often names a single-submesh proxy for a multi-material building. Such a
+level cannot map submesh N to submesh N, so it stands for the whole entity: `SelectLODMesh` hands
+it to submesh 0's draw and marks every other submesh's draw `CoveredByProxy`, which `DrawMesh` and
+`DrawMeshParallel` drop without drawing. The proxy is shaded with submesh 0's material. Before
+#1933 every submesh drew the proxy, so an N-material building drew it N times in N materials,
+z-fighting. Because one draw now carries the whole entity, that draw (submesh 0 with a group) is
+frustum-culled on the whole mesh's bounds (`LODCullingSphere`).
+
+The one-entity-per-submesh `SubmeshComponent` that made this rule ambiguous was removed in the
+same change. Nothing built it with a mesh, so its draw loop never drew.

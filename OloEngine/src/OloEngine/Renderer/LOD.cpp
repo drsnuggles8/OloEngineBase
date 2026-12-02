@@ -228,6 +228,24 @@ namespace OloEngine
                     }
                 }
             }
+            else if (multiSubmesh && lodMesh)
+            {
+                // A level with another submesh count (an authored single-mesh
+                // proxy for a multi-material building) stands for the WHOLE
+                // entity (#1933). Submesh 0's draw draws it once; the other
+                // submeshes' draws draw nothing, or the proxy would be drawn
+                // once per submesh on top of itself.
+                result.Switched = true;
+                if (mesh->GetSubmeshIndex() == 0)
+                {
+                    outMesh = lodMesh;
+                }
+                else
+                {
+                    outMesh = nullptr;
+                    result.CoveredByProxy = true;
+                }
+            }
             else if (lodMesh)
             {
                 if (lodMesh != mesh)
@@ -239,5 +257,19 @@ namespace OloEngine
         }
 
         return result;
+    }
+
+    BoundingSphere LODCullingSphere(const Ref<Mesh>& mesh, const glm::mat4& modelMatrix, const LODGroup* lodGroup)
+    {
+        if (lodGroup && !lodGroup->Levels.IsEmpty() && mesh->GetSubmeshIndex() == 0)
+        {
+            if (Ref<MeshSource> const source = mesh->GetMeshSource(); source && source->GetSubmeshes().Num() > 1)
+            {
+                const BoundingBox& whole = source->GetBoundingBox();
+                glm::vec3 const center = (whole.Min + whole.Max) * 0.5f;
+                return BoundingSphere(center, glm::length(whole.Max - center)).Transform(modelMatrix);
+            }
+        }
+        return mesh->GetTransformedBoundingSphere(modelMatrix);
     }
 } // namespace OloEngine

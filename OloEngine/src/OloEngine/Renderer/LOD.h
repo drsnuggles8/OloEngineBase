@@ -126,6 +126,10 @@ namespace OloEngine
     {
         i32 SelectedLODIndex = -1;
         bool Switched = false;
+        // The selected level is a proxy for the whole entity (its submesh count
+        // differs from the base mesh's), and submesh 0's draw draws it. This
+        // draw is another submesh of the same entity: draw nothing (#1933).
+        bool CoveredByProxy = false;
     };
 
     // Resolves the appropriate mesh for a given LOD group and viewer.
@@ -138,4 +142,11 @@ namespace OloEngine
         const LODViewParams& view,
         const LODGroup* lodGroup,
         Ref<class Mesh>& outMesh);
+
+    // The world bounding sphere a draw of `mesh` under `lodGroup` is culled on.
+    // Submesh 0 of a multi-submesh mesh may draw a whole-entity proxy level
+    // (#1933), so with a group its draw is culled on the whole mesh; every
+    // other draw on its own submesh.
+    [[nodiscard]] BoundingSphere LODCullingSphere(const Ref<class Mesh>& mesh, const glm::mat4& modelMatrix,
+                                                  const LODGroup* lodGroup);
 } // namespace OloEngine

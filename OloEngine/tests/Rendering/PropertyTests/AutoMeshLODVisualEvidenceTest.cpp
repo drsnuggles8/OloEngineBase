@@ -874,4 +874,64 @@ namespace OloEngine::Tests
             }
         }
     }
+
+    // #1933: an AUTHORED level whose mesh has another submesh count (here a plain
+    // one-submesh sphere standing in for the two-material subject) is a proxy for
+    // the whole entity. Submesh 0's draw draws it once, with submesh 0's material;
+    // the roof submesh's draw draws nothing. Drawn once per submesh, the proxy
+    // would z-fight with itself in both materials and roof pixels would show.
+    TEST_F(MultiSubmeshLODScene, AnAuthoredProxyLevelIsDrawnOnceForTheWholeEntity)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+
+        Ref<Mesh> const proxy = MeshPrimitives::CreateIcosphere(1.0f, 3);
+        ASSERT_EQ(proxy->GetMeshSource()->GetSubmeshes().Num(), 1);
+        LODGroup proxyGroup;
+        proxyGroup.Levels.Emplace(AssetManager::AddMemoryOnlyAsset(proxy), 1.0e6f);
+
+        // Selection: submesh 0 takes the proxy, submesh 1 is covered by it.
+        glm::mat4 const model = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, -3.2f));
+        LODViewParams view;
+        view.ViewPosition = glm::vec3(0.0f);
+        for (i32 s = 0; s < 2; ++s)
+        {
+            Ref<Mesh> drawn;
+            LODSelectionResult const result =
+                SelectLODMesh(Ref<Mesh>::Create(m_SubjectSource, static_cast<u32>(s)), model, view, &proxyGroup, drawn);
+            ASSERT_EQ(result.SelectedLODIndex, 0);
+            EXPECT_EQ(result.CoveredByProxy, s != 0) << "submesh " << s;
+            EXPECT_EQ(drawn.Raw(), s == 0 ? proxy.Raw() : nullptr)
+                << "submesh " << s << ": only submesh 0's draw may draw the proxy";
+        }
+
+        // Submesh 0 is the wall, below the cap; culled on its own bounds it could
+        // leave the frustum while the proxy it carries is still in view.
+        BoundingSphere const whole = LODCullingSphere(Ref<Mesh>::Create(m_SubjectSource, 0), model, &proxyGroup);
+        BoundingSphere const own = Ref<Mesh>::Create(m_SubjectSource, 0)->GetTransformedBoundingSphere(model);
+        EXPECT_GE(whole.Radius, own.Radius) << "submesh 0 with a group must be culled on the whole mesh";
+
+        // The frame. Two coincident copies of the proxy would not z-fight (the
+        // second fails the depth test), so the picture cannot show the bug; the
+        // renderer's per-level object count does. The subject is the only
+        // entity with a group: one object at the proxy level, not one per submesh.
+        m_Subject.GetComponent<LODGroupComponent>().m_LODGroup = proxyGroup;
+        RunFrames(4);
+        const auto& histogram = Renderer3D::GetStats().ObjectsPerLODLevel;
+        u32 objects = 0;
+        for (u32 const count : histogram)
+        {
+            objects += count;
+        }
+        std::vector<u8> frame;
+        u32 w = 0;
+        u32 h = 0;
+        ASSERT_TRUE(ReadbackComposite(frame, w, h));
+        WriteEvidence(TestRenderBackend::EvidenceName("MultiSubmeshLODProxy"), frame, w, h);
+        const LevelComparison c = CompareToReference(frame, frame, w, h);
+        std::cout << "[ submesh LOD ] proxy: " << objects << " object(s) drawn at a level, wall " << c.Wall << " px, roof "
+                  << c.Roof << " px\n";
+        EXPECT_EQ(objects, 1u) << "the proxy was drawn once per submesh";
+        EXPECT_GT(c.Wall, 50000u) << "the proxy was not drawn";
+        EXPECT_LT(c.Roof, c.Wall / 100) << "the proxy took submesh 1's material";
+    }
 } // namespace OloEngine::Tests
