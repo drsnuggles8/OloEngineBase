@@ -4,7 +4,7 @@
 // DeterministicReplayProducesSameStateTest — Functional Test.
 //
 // Cross-subsystem seam under test:
-//   The Functional determinism contract (ADR 0001 + CONTEXT.md): given identical
+//   The Functional determinism contract (ADR 0001 + docs/testing.md §7): given identical
 //   starting conditions and a fixed Timestep, ticking a scene N frames
 //   should produce the same end state every time. This is the foundation
 //   for replay/rollback features (network prediction, gameplay record-and-
