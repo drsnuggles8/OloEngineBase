@@ -96,7 +96,7 @@ TEST_F(PhysicsRestartIsCleanTest, SecondPhysicsCycleSimulatesIdenticallyToFirst)
 
     // The two cycles started from the same state and ran for the same
     // simulated duration with the same dt. Determinism contract (ADR 0001
-    // / CONTEXT.md) says they should converge to within solver noise.
+    // / docs/testing.md §7) says they should converge to within solver noise.
     EXPECT_NEAR(cycle2EndY, cycle1EndY, 0.05f)
         << "cycle 2 final y=" << cycle2EndY
         << " diverged from cycle 1 final y=" << cycle1EndY

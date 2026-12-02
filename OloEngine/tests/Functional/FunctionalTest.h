@@ -10,8 +10,7 @@
 //   - Determinism is best-effort: fixed Timestep + per-test seeded RNG.
 //   - Subsystems are opt-in via Enable* helpers called from BuildScene().
 //
-// Authoritative reference: docs/testing.md.
-// Glossary: CONTEXT.md → "Functional Test", "Tick", "Latent Assertion".
+// Authoritative reference: docs/testing.md §7.
 // =============================================================================
 
 #include <gtest/gtest.h>

@@ -570,7 +570,7 @@ namespace OloEngine
     // A nested aggregate for the reason SkinOralParameters is one: every
     // function in Renderer/SkinOcularSurface.h that needs only the geometry can
     // take THIS, and the derivation of the four corneal ratios reads as a
-    // property of five lengths instead of of twenty-nine fields. Serialized as
+    // property of five lengths instead of twenty-nine fields. Serialized as
     // part of the profile and sanitized by the profile's own Sanitize() —
     // SkinProfile.h promises ONE validation gate and this struct does not open
     // a fourth.
@@ -670,7 +670,7 @@ namespace OloEngine
     // A nested aggregate for the reason SkinTransmissionParameters and
     // SkinSpecularParameters are ones: every function in
     // Renderer/SkinOralSurface.h that needs only the coat can take THIS, and the
-    // energy partition reads as a property of two numbers instead of of
+    // energy partition reads as a property of two numbers instead of
     // seventeen. Serialized as part of the profile and sanitized by the
     // profile's own Sanitize() — SkinProfile.h promises ONE validation gate and
     // this struct does not open a third.
@@ -723,7 +723,7 @@ namespace OloEngine
     // A nested aggregate for the reason SkinTransmissionParameters is one: every
     // function in Renderer/SkinLayeredSpecular.h that needs only the lobe shape
     // can take THIS, and the convexity argument reads as a property of two
-    // numbers instead of of thirteen. Serialized as part of the profile and
+    // numbers instead of thirteen. Serialized as part of the profile and
     // sanitized by the profile's own Sanitize() — SkinProfile.h promises ONE
     // validation gate and this struct does not open a second.
     struct SkinSpecularParameters
@@ -781,7 +781,7 @@ namespace OloEngine
     // A nested aggregate rather than three more fields on SkinProfileParameters
     // so that every function in Renderer/SkinTransmission.h that needs only the
     // lobe shape can take THIS, and the energy bound reads as a property of
-    // three numbers instead of of eight. It is still serialized as part of the
+    // three numbers instead of eight. It is still serialized as part of the
     // profile and sanitized by the profile's own Sanitize() — SkinProfile.h
     // promises ONE validation gate and this struct does not open a second.
     struct SkinTransmissionParameters
