@@ -3,13 +3,16 @@ inheritance: true
 knowledge_base:
   code_guidelines:
     enabled: true
-    # Added on top of CodeRabbit's defaults (CLAUDE.md, AGENTS.md, ...). `.claude/rules/` is also a
-    # default pattern; it is listed so the intent survives a change of defaults. Its `paths:`
-    # frontmatter scopes each rule to the files it names. REVIEW.md is the review rubric.
+    # Added on top of CodeRabbit's defaults (CLAUDE.md, AGENTS.md, ...). A string entry scopes each
+    # file to its own directory: REVIEW.md at the root applies everywhere, and `.claude/rules/`
+    # (also a default pattern, listed so the intent survives a change of defaults) is scoped by
+    # each rule's `paths:` frontmatter. The guides in docs/agent-rules/ govern engine source, not
+    # their own directory, so they need an explicit applyTo.
     filePatterns:
       - 'REVIEW.md'
       - '.claude/rules/**/*.md'
-      - 'docs/agent-rules/**/*.md'
+      - files: 'docs/agent-rules/**/*.md'
+        applyTo: '**'
 reviews:
   high_level_summary: false
   path_filters:
