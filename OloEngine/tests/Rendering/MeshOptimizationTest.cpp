@@ -4,7 +4,9 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <iostream>
 #include <limits>
+#include <string>
 #include <tuple>
 #include <vector>
 
@@ -1373,6 +1375,246 @@ TEST(MeshOptimization, MeasureModelExtentMatchesTheBoundingBox)
     TArray<u32> noIndices;
     auto empty = Ref<MeshSource>::Create(MoveTemp(noVertices), MoveTemp(noIndices));
     EXPECT_FLOAT_EQ(MeshOptimization::MeasureModelExtent(*empty), 0.0f);
+}
+
+// =============================================================================
+// Multi-submesh sources (issue #1927)
+//
+// A multi-material building imports as ONE MeshSource with one submesh per
+// material. Before #1927 every generator returned LOD 0 for it. These pin the
+// three properties that make per-submesh simplification correct, each with the
+// implementation slip that breaks it named on the assertion:
+//   - every index stays in its own submesh (a whole-mesh weld breaks it);
+//   - the border between submeshes keeps the same vertices on both sides (an
+//     unlocked border breaks it, and that is a crack);
+//   - a level's error is in WHOLE-mesh units (raw per-submesh errors break it).
+// =============================================================================
+
+// A wavy grid cut into two submeshes the way an importer hands over a two-material
+// object: each submesh owns its vertices, the ones on the cut are duplicated at the
+// same position, and submesh 1's UVs are offset by +10 in u, so any vertex can be
+// told apart by the submesh it came from. `inSecond(cellX, cellZ)` picks the cells
+// of submesh 1.
+template<typename InSecond>
+static Ref<MeshSource> MakeTwoSubmeshWavyGrid(u32 gridSize, InSecond inSecond)
+{
+    u32 const verticesPerSide = gridSize + 1;
+    TArray<Vertex> vertices;
+    TArray<u32> indices;
+    TArray<Submesh> submeshes;
+
+    for (u32 s = 0; s < 2; ++s)
+    {
+        std::vector<u32> local(static_cast<sizet>(verticesPerSide) * verticesPerSide, ~0u);
+        auto const baseVertex = static_cast<u32>(vertices.Num());
+        auto const baseIndex = static_cast<u32>(indices.Num());
+
+        auto vertexAt = [&](u32 x, u32 z) -> u32
+        {
+            u32& slot = local[static_cast<sizet>(z) * verticesPerSide + x];
+            if (slot == ~0u)
+            {
+                // Same surface as MakeWavyGridMesh.
+                auto const fx = static_cast<f32>(x) / static_cast<f32>(gridSize);
+                auto const fz = static_cast<f32>(z) / static_cast<f32>(gridSize);
+                auto const fy = 0.3f * std::sin(fx * 6.0f) * std::cos(fz * 6.0f);
+                auto const dydx = 0.3f * 6.0f * std::cos(fx * 6.0f) * std::cos(fz * 6.0f);
+                auto const dydz = -0.3f * 6.0f * std::sin(fx * 6.0f) * std::sin(fz * 6.0f);
+                glm::vec3 const n = glm::normalize(glm::vec3(-dydx, 1.0f, -dydz));
+                slot = static_cast<u32>(vertices.Num());
+                vertices.Add(Vertex({ fx, fy, fz }, n, { fx + 10.0f * static_cast<f32>(s), fz }));
+            }
+            return slot;
+        };
+
+        for (u32 z = 0; z < gridSize; ++z)
+        {
+            for (u32 x = 0; x < gridSize; ++x)
+            {
+                if (inSecond(x, z) != (s == 1))
+                {
+                    continue;
+                }
+                u32 const i0 = vertexAt(x, z);
+                u32 const i1 = vertexAt(x + 1, z);
+                u32 const i2 = vertexAt(x, z + 1);
+                u32 const i3 = vertexAt(x + 1, z + 1);
+                for (u32 const i : { i0, i1, i2, i1, i3, i2 })
+                {
+                    indices.Add(i);
+                }
+            }
+        }
+
+        Submesh sub;
+        sub.m_BaseVertex = baseVertex;
+        sub.m_VertexCount = static_cast<u32>(vertices.Num()) - baseVertex;
+        sub.m_BaseIndex = baseIndex;
+        sub.m_IndexCount = static_cast<u32>(indices.Num()) - baseIndex;
+        sub.m_MaterialIndex = s;
+        submeshes.Add(sub);
+    }
+
+    auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+    for (const Submesh& sub : submeshes)
+    {
+        source->AddSubmesh(sub);
+    }
+    return source;
+}
+
+static Ref<MeshSource> MakeHalvesWavyGrid(u32 gridSize)
+{
+    return MakeTwoSubmeshWavyGrid(gridSize, [gridSize](u32 x, u32) { return x >= gridSize / 2; });
+}
+
+// Asserts one generated level has the source's two submeshes, in order, with
+// their materials, tiling its index buffer, and that every index of submesh s
+// addresses a vertex of submesh s (told apart by the +10 u offset).
+static void ExpectEveryIndexInItsSubmesh(const MeshSource& level, const std::string& what)
+{
+    const auto& submeshes = level.GetSubmeshes();
+    ASSERT_EQ(submeshes.Num(), 2) << what << ": the level must keep one submesh per material";
+
+    u32 expectedBase = 0;
+    for (i32 s = 0; s < 2; ++s)
+    {
+        const Submesh& sub = submeshes[s];
+        EXPECT_EQ(sub.m_MaterialIndex, static_cast<u32>(s)) << what << " submesh " << s;
+        EXPECT_EQ(sub.m_BaseIndex, expectedBase) << what << " submesh " << s;
+        EXPECT_GT(sub.m_IndexCount, 0u) << what << " submesh " << s << " lost all its triangles";
+        EXPECT_EQ(sub.m_IndexCount % 3, 0u) << what << " submesh " << s;
+        expectedBase += sub.m_IndexCount;
+
+        for (u32 k = sub.m_BaseIndex; k < sub.m_BaseIndex + sub.m_IndexCount; ++k)
+        {
+            u32 const v = level.GetIndices()[static_cast<i32>(k)];
+            ASSERT_LT(v, static_cast<u32>(level.GetVertices().Num())) << what;
+            EXPECT_GE(v, sub.m_BaseVertex) << what << " submesh " << s << " index " << k;
+            EXPECT_LT(v, sub.m_BaseVertex + sub.m_VertexCount) << what << " submesh " << s << " index " << k;
+            bool const vertexFromSecond = level.GetVertices()[static_cast<i32>(v)].TexCoord.x >= 5.0f;
+            ASSERT_EQ(vertexFromSecond, s == 1)
+                << what << ": submesh " << s << " index " << k << " addresses a vertex of the OTHER submesh, "
+                << "which carries that submesh's UVs and normal: a whole-mesh weld does this";
+        }
+    }
+    EXPECT_EQ(expectedBase, static_cast<u32>(level.GetIndices().Num())) << what << ": submeshes must tile the index buffer";
+}
+
+TEST(MeshOptimization, AutoLODChainOnTwoSubmeshesKeepsEveryIndexInItsSubmesh)
+{
+    auto mesh = MakeHalvesWavyGrid(64);
+    const auto chain = MeshOptimization::BuildAutoLODChain(*mesh);
+
+    ASSERT_GE(chain.Num(), 4) << "a two-submesh mesh must get a real chain, not LOD 0 alone";
+    for (i32 i = 1; i < chain.Num(); ++i)
+    {
+        ASSERT_TRUE(chain[i].Source) << "level " << i;
+        ExpectEveryIndexInItsSubmesh(*chain[i].Source, "level " + std::to_string(i));
+        EXPECT_LT(chain[i].TriangleCount, chain[i - 1].TriangleCount) << "level " << i << " must be coarser";
+        EXPECT_GT(chain[i].Error, chain[i - 1].Error) << "level " << i << " error must increase";
+        EXPECT_TRUE(std::isfinite(chain[i].Error)) << "level " << i;
+    }
+    EXPECT_LT(chain.Last().Error, 1.0f);
+}
+
+TEST(MeshOptimization, AutoLODChainOnTwoSubmeshesKeepsTheSharedBorderIntact)
+{
+    constexpr u32 kGrid = 64;
+    auto mesh = MakeHalvesWavyGrid(kGrid);
+    const auto chain = MeshOptimization::BuildAutoLODChain(*mesh);
+    ASSERT_GE(chain.Num(), 4);
+
+    // The cut is the column x = 0.5. A crack is a border vertex one side keeps and
+    // the other drops: then the two border polylines differ and a gap opens.
+    auto borderZs = [](const MeshSource& level, i32 s)
+    {
+        const Submesh& sub = level.GetSubmeshes()[s];
+        std::vector<f32> zs;
+        for (u32 k = sub.m_BaseIndex; k < sub.m_BaseIndex + sub.m_IndexCount; ++k)
+        {
+            const glm::vec3& p = level.GetVertices()[static_cast<i32>(level.GetIndices()[static_cast<i32>(k)])].Position;
+            if (std::abs(p.x - 0.5f) < 1e-6f)
+            {
+                zs.push_back(p.z);
+            }
+        }
+        std::ranges::sort(zs);
+        zs.erase(std::ranges::unique(zs).begin(), zs.end());
+        return zs;
+    };
+
+    for (i32 i = 1; i < chain.Num(); ++i)
+    {
+        ASSERT_TRUE(chain[i].Source);
+        ASSERT_EQ(chain[i].Source->GetSubmeshes().Num(), 2);
+        const std::vector<f32> left = borderZs(*chain[i].Source, 0);
+        const std::vector<f32> right = borderZs(*chain[i].Source, 1);
+        EXPECT_EQ(left, right) << "level " << i << ": the two submeshes disagree on the border vertices, which "
+                                                   "is a crack between them";
+        EXPECT_EQ(left.size(), static_cast<sizet>(kGrid + 1))
+            << "level " << i << ": a border vertex was simplified away; the vertices where submeshes meet "
+                                "must be locked";
+    }
+}
+
+// The same surface, once as one submesh and once with a small corner patch as a
+// second submesh, must report errors of the same size: both are in units of the
+// whole mesh's extent. meshoptimizer measures the patch against the PATCH's
+// extent, 1/8 of the mesh here, so storing its raw error would inflate the level
+// error about eightfold and stop the chain on a deviation the mesh never shows.
+TEST(MeshOptimization, AutoLODChainOnTwoSubmeshesSharesOneErrorBudget)
+{
+    constexpr u32 kGrid = 64;
+    auto whole = MakeWavyGridMesh(kGrid);
+    auto split = MakeTwoSubmeshWavyGrid(kGrid, [](u32 x, u32 z) { return x < 8 && z < 8; });
+
+    const auto wholeChain = MeshOptimization::BuildAutoLODChain(*whole);
+    const auto splitChain = MeshOptimization::BuildAutoLODChain(*split);
+    ASSERT_GE(wholeChain.Num(), 3);
+    ASSERT_GE(splitChain.Num(), 3);
+
+    // Levels 1 and 2 only. From level 3 the 8x8 patch, locked along its two cut
+    // edges, has few free vertices left, and its real deviation (not a unit
+    // mismatch) legitimately makes it the level's worst part.
+    const i32 levels = std::min(wholeChain.Num(), splitChain.Num());
+    for (i32 i = 1; i < std::min(levels, 3); ++i)
+    {
+        f32 const ratio = splitChain[i].Error / wholeChain[i].Error;
+        std::cout << "[ budget ] level " << i << ": one submesh " << wholeChain[i].Error << ", two submeshes "
+                  << splitChain[i].Error << " (x" << ratio << ")\n";
+        EXPECT_LT(ratio, 2.5f) << "level " << i << ": the two-submesh error is " << ratio
+                               << "x the one-submesh error for the same surface; a per-submesh error was stored "
+                                  "without converting it to the whole mesh's extent";
+        EXPECT_GT(ratio, 0.4f) << "level " << i;
+    }
+}
+
+TEST(MeshOptimization, GenerateLODMeshOnTwoSubmeshesKeepsEveryIndexInItsSubmesh)
+{
+    auto mesh = MakeHalvesWavyGrid(32);
+    auto const sourceTriangles = static_cast<u32>(mesh->GetIndices().Num() / 3);
+
+    auto plain = MeshOptimization::GenerateLODMesh(*mesh, 0.25f, 1.0f);
+    ASSERT_TRUE(plain) << "GenerateLODMesh must simplify a two-submesh mesh, not refuse it";
+    ExpectEveryIndexInItsSubmesh(*plain, "GenerateLODMesh");
+    EXPECT_LT(static_cast<u32>(plain->GetIndices().Num() / 3), sourceTriangles);
+
+    auto attributed = MeshOptimization::GenerateLODMeshWithAttributes(*mesh, 0.25f, 1.0f);
+    ASSERT_TRUE(attributed) << "GenerateLODMeshWithAttributes must simplify a two-submesh mesh, not refuse it";
+    ExpectEveryIndexInItsSubmesh(*attributed, "GenerateLODMeshWithAttributes");
+    EXPECT_LT(static_cast<u32>(attributed->GetIndices().Num() / 3), sourceTriangles);
+}
+
+TEST(MeshOptimization, LODGenerationRefusesASubmeshRangeOutsideTheIndexBuffer)
+{
+    auto mesh = MakeHalvesWavyGrid(8);
+    mesh->GetSubmeshes()[1].m_IndexCount += 3; // one triangle past the end
+
+    EXPECT_FALSE(MeshOptimization::GenerateLODMesh(*mesh, 0.5f));
+    EXPECT_FALSE(MeshOptimization::GenerateLODMeshWithAttributes(*mesh, 0.5f));
+    const auto chain = MeshOptimization::BuildAutoLODChain(*mesh);
+    EXPECT_EQ(chain.Num(), 1) << "an unsimplifiable submesh table leaves LOD 0 alone";
 }
 
 // =============================================================================

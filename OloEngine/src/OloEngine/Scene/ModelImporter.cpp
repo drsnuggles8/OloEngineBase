@@ -296,9 +296,9 @@ namespace OloEngine
         // frame boundary treats a level switch on an animated entity as a
         // deformation-history discontinuity. Before that they were refused, which
         // is why every imported character drew at LOD 0 however far away it was.
-        // Multi-submesh sources are still refused: the generators collapse every
-        // material into index 0.
-        if (!meshSource || meshSource->GetSubmeshes().Num() > 1)
+        // Multi-submesh sources are allowed since #1927: each level keeps every
+        // submesh and its material, and SelectLODMesh switches them together.
+        if (!meshSource)
         {
             return false;
         }

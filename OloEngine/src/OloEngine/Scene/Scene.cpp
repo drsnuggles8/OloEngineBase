@@ -6797,8 +6797,9 @@ namespace OloEngine
                 !lodComp.m_LODGroup.Levels.IsEmpty())
             {
                 // Submesh 0 stands for the entity, exactly as it does in the culling
-                // above: LOD generation refuses a multi-submesh source, so a mesh
-                // with an LOD group has one submesh by construction.
+                // above. For a multi-submesh mesh SelectLODMesh measures the whole
+                // mesh, not submesh 0, and the resolved level carries every submesh
+                // (issue #1927), so the surface below is the whole level.
                 Ref<Mesh> lod0 = Ref<Mesh>::Create(meshComp.m_MeshSource, 0);
                 Ref<Mesh> resolved;
                 const LODSelectionResult result =

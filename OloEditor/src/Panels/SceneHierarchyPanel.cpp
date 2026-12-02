@@ -3363,7 +3363,9 @@ namespace OloEngine
             if (entity.HasComponent<MeshComponent>())
             {
                 auto& meshComp = entity.GetComponent<MeshComponent>();
-                if (meshComp.m_MeshSource && meshComp.m_MeshSource->GetSubmeshes().Num() == 1)
+                // Any submesh count: a multi-material mesh gets one level per step with every
+                // submesh kept (issue #1927). A mesh with no submesh draws nothing anyway.
+                if (meshComp.m_MeshSource && !meshComp.m_MeshSource->GetSubmeshes().IsEmpty())
                 {
                     ImGui::SameLine();
                     if (ImGui::Button("Generate LODs"))

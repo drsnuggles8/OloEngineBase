@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/LOD.h"
 #include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Asset/AssetManager.h"
 
@@ -161,17 +162,33 @@ namespace OloEngine
             return result;
         }
 
+        // `mesh` is ONE submesh, and a mesh with several is drawn one submesh at a time
+        // (issue #1927). They must all land on the same level, or a building switches
+        // its walls and its windows at different distances and the borders between
+        // them crack. So a multi-submesh selection is measured on the WHOLE mesh's
+        // bounds, the unit its generated errors are stored in
+        // (MeshOptimization::BuildAutoLODChain), never on this submesh's own.
+        Ref<MeshSource> const baseSource = mesh->GetMeshSource();
+        bool const multiSubmesh = baseSource && baseSource->GetSubmeshes().Num() > 1;
+
         i32 lodIndex = -1;
         if (lodGroup->HasErrorData())
         {
-            f32 const pixelSize = EstimateProjectedPixelSize(mesh->GetBoundingBox(), modelMatrix, view);
+            BoundingBox const selectionBounds = multiSubmesh ? baseSource->GetBoundingBox() : mesh->GetBoundingBox();
+            f32 const pixelSize = EstimateProjectedPixelSize(selectionBounds, modelMatrix, view);
             lodIndex = lodGroup->SelectLODByPixelError(pixelSize, view.PixelErrorThreshold);
         }
         else
         {
             // Hand-authored group with no measured error — keep the legacy
             // camera-distance thresholds so existing scenes select as before.
-            BoundingSphere const sphere = mesh->GetTransformedBoundingSphere(modelMatrix);
+            BoundingSphere sphere = mesh->GetTransformedBoundingSphere(modelMatrix);
+            if (multiSubmesh)
+            {
+                const BoundingBox& whole = baseSource->GetBoundingBox();
+                glm::vec3 const center = (whole.Min + whole.Max) * 0.5f;
+                sphere = BoundingSphere(center, glm::length(whole.Max - center)).Transform(modelMatrix);
+            }
             lodIndex = lodGroup->SelectLOD(glm::length(view.ViewPosition - sphere.Center));
         }
 
@@ -184,7 +201,21 @@ namespace OloEngine
         if (AssetHandle lodMeshHandle = lodGroup->Levels[lodIndex].MeshHandle; lodMeshHandle != 0)
         {
             auto lodMesh = AssetManager::GetAsset<Mesh>(lodMeshHandle);
-            if (lodMesh)
+            Ref<MeshSource> const levelSource = lodMesh ? lodMesh->GetMeshSource() : Ref<MeshSource>();
+            if (multiSubmesh && levelSource &&
+                levelSource->GetSubmeshes().Num() == baseSource->GetSubmeshes().Num())
+            {
+                // A level of a multi-submesh mesh carries every submesh (the
+                // generator keeps them, one per material); the group names it by
+                // submesh 0. This draw is submesh N, so it takes the level's
+                // submesh N, which has this submesh's material.
+                if (levelSource != baseSource)
+                {
+                    result.Switched = true;
+                    outMesh = Ref<Mesh>::Create(levelSource, mesh->GetSubmeshIndex());
+                }
+            }
+            else if (lodMesh)
             {
                 if (lodMesh != mesh)
                 {

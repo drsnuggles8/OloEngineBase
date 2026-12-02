@@ -198,9 +198,8 @@ measured one.
 
 ## 5. What this does NOT cover
 
-- **Multi-submesh sources are rejected.** The generator collapses everything onto material index 0,
-  so a 25-submesh Sponza import gets no chain. That is the pre-existing limitation of
-  `GenerateLODMesh`, inherited.
+- ~~**Multi-submesh sources are rejected.**~~ Lifted by #1927; see
+  [§7](#7-multi-submesh-sources).
 - ~~**Skinned and morph-target sources are rejected.**~~ Lifted by #1227: the generators now carry
   bone influences and morph deltas through the same vertex-fetch remap the positions take
   (`MeshOptimization::CopyDeformationStreams`), and `Scene::SelectAnimatedSurfaceLOD` resolves an
@@ -225,3 +224,40 @@ nothing can draw. A test that wants the chain without a device clears the flag.
 It also never touches an entity that already has a `LODGroupComponent` — an authored chain always
 wins — and it drops the whole group when the chain comes back as LOD 0 alone, so a mesh the
 simplifier cannot reduce does not pay a per-draw selection cost for nothing.
+
+## 7. Multi-submesh sources
+
+Before #1927 every generator refused a mesh with more than one submesh and returned LOD 0, because
+a single `meshopt_simplify` over the whole index buffer loses which material each output triangle
+had. Every multi-material building therefore drew at full density at every distance.
+
+The generators now simplify one submesh at a time (`PrepareSimplifyLayout` in
+`MeshOptimization.cpp`). Four details carry the correctness:
+
+- **Weld each submesh against itself only.** The position weld (#653) picks one representative
+  vertex per position. Over the whole mesh, a border triangle of submesh A could be pointed at
+  submesh B's coincident vertex, which holds B's UVs and normal: A's material drawn with B's
+  texture coordinates. Per-submesh welding keeps every index inside its own submesh.
+- **Lock the vertices whose position more than one submesh uses** (`meshopt_SimplifyVertex_Lock`).
+  Those vertices are where submeshes meet. Locked, both sides keep the identical border polyline
+  at every level, so no crack opens; the cost is that the border stays dense.
+- **Convert every error to the whole mesh's extent.** `meshopt_SimplifySparse` rescales positions
+  over the vertices it was handed, so a submesh's reported error is relative to that submesh.
+  Selection multiplies a level's error by the projected size of the whole mesh, so each step error
+  is multiplied by `partExtent / wholeExtent` before it is compared with `MaxStepError` or stored.
+  Skip that and a small detailed submesh (a window frame) reports a large error for a deviation the
+  building would never show, and its step is refused.
+- **One error per level, the worst part's.** All submeshes of a level switch together, so the level
+  is as wrong as its worst submesh. A submesh that cannot step further (topology-limited, or over
+  the step budget) keeps its last indices while the others go on; the chain ends when none can.
+
+Selection is the other half. `SubmitMeshSourceClassic` draws a multi-submesh mesh one submesh at a
+time, each calling `SelectLODMesh`. Measured on each submesh's own bounds, the walls and the window
+frames would pick different levels. `SelectLODMesh` therefore measures a multi-submesh mesh on
+`MeshSource::GetBoundingBox()`, and when the level's source has the same submesh count it draws the
+level's submesh N for submesh N (the group names each level by submesh 0).
+
+The negative controls: whole-mesh welding fails
+`MeshOptimizationTest.AutoLODChainOnTwoSubmeshesKeepsEveryIndexInItsSubmesh`, dropping the lock
+fails `...KeepsTheSharedBorderIntact`, and storing raw per-submesh errors fails
+`...SharesOneErrorBudget`.
