@@ -46,6 +46,8 @@
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Asset/Interchange/MeshImporter.h"
+#include "OloEngine/Asset/Interchange/MeshImporterRegistry.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/LOD.h"
 #include "OloEngine/Task/NamedThreads.h"
@@ -69,11 +71,15 @@
 #include <stb_image/stb_image_write.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <map>
 #include <numeric>
 #include <string>
 #include <thread>
@@ -985,6 +991,192 @@ namespace OloEngine::Tests
         const LevelComparison c = CompareToReference(frame, frame, w, h);
         std::cout << "[ submesh LOD ] offset proxy: wall " << c.Wall << " px" << '\n';
         EXPECT_GT(c.Wall, 50000u) << "the proxy was culled on the base mesh's bounds, 30 m out of view";
+    }
+
+    // Inside one parallel batch the game thread draws submeshes too. Had it loaded
+    // the level part-way through, the entity's later submeshes would select the
+    // level and its earlier ones the base. No thread loads inside a batch: every
+    // submesh draws the base, and one load is queued for the next frame. A load
+    // that fails is not queued again on the next frame.
+    TEST_F(MultiSubmeshLODScene, ABatchNeverLoadsALevelAndRetriesAFailedLoadSparingly)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& threads = Tasks::FNamedThreadManager::Get();
+        Tasks::ENamedThread const current = threads.GetCurrentThreadIfKnown();
+        ASSERT_TRUE(current == Tasks::ENamedThread::Invalid || current == Tasks::ENamedThread::GameThread);
+        bool const attached = current != Tasks::ENamedThread::GameThread;
+        if (attached)
+        {
+            threads.AttachToThread(Tasks::ENamedThread::GameThread);
+        }
+        auto& gameQueue = threads.GetQueue(Tasks::ENamedThread::GameThread);
+        gameQueue.ProcessAll(true);
+
+        AssetHandle const notResident; // fresh per run: never loads
+        LODGroup group;
+        group.Levels.Emplace(notResident, 1.0e6f);
+        glm::mat4 const model = glm::translate(glm::mat4(1.0f), kSubjectPosition);
+        LODViewParams view;
+        view.ViewPosition = glm::vec3(0.0f);
+        Ref<Mesh> const base0 = Ref<Mesh>::Create(m_SubjectSource, 0u);
+        Ref<Mesh> const base1 = Ref<Mesh>::Create(m_SubjectSource, 1u);
+
+        BeginLODLevelResidencyBatch();
+        Ref<Mesh> drawn0;
+        LODSelectionResult const onGameThread = SelectLODMesh(base0, model, view, &group, drawn0);
+        Ref<Mesh> drawn1;
+        LODSelectionResult onWorker;
+        std::thread worker([&]
+                           { onWorker = SelectLODMesh(base1, model, view, &group, drawn1); });
+        worker.join();
+        EndLODLevelResidencyBatch();
+
+        EXPECT_EQ(onGameThread.SelectedLODIndex, -1);
+        EXPECT_EQ(drawn0.Raw(), base0.Raw()) << "the game thread loaded the level inside the batch";
+        EXPECT_EQ(onWorker.SelectedLODIndex, -1);
+        EXPECT_EQ(drawn1.Raw(), base1.Raw());
+        EXPECT_TRUE(gameQueue.HasPendingTasks(true)) << "the level's load must be queued for the game thread";
+        gameQueue.ProcessAll(true); // the load runs and fails: the handle names nothing
+
+        BeginLODLevelResidencyBatch();
+        Ref<Mesh> again;
+        (void)SelectLODMesh(base0, model, view, &group, again);
+        EndLODLevelResidencyBatch();
+        EXPECT_EQ(again.Raw(), base0.Raw());
+        EXPECT_FALSE(gameQueue.HasPendingTasks(true)) << "a failed load was queued again on the next frame";
+
+        gameQueue.ProcessAll(true);
+        if (attached)
+        {
+            threads.DetachFromThread(Tasks::ENamedThread::GameThread);
+        }
+    }
+
+    // A texture-atlas model paints its windshield, headlights and trim as UV
+    // islands of one texture on a flat body. Collapsing an island along its seam
+    // costs almost no geometry, so a purely geometric error let Kenney's sedan lose
+    // its windshield from LOD 3 at an error a few pixels hide (#1927 live check).
+    // A level's stored error must cover the colour it loses: the largest change in
+    // any UV island's share of the surface, as the linear size of that patch in
+    // extent units, is at most the error the selector reads.
+    TEST_F(MultiSubmeshLODScene, AnAtlasModelsLevelErrorCoversTheColourItLoses)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        fs::path const shipped = fs::path(OLO_TEST_EDITOR_ROOT) / "SandboxProject/Assets/Models/KenneyVehicles/sedan-sports.glb";
+        ASSERT_TRUE(fs::exists(shipped)) << shipped.string();
+        fs::path const copy = m_TempDir / "Assets" / "sedan-sports.glb"; // the importer's cache stays in the temp dir
+        std::error_code ec;
+        fs::copy_file(shipped, copy, fs::copy_options::overwrite_existing, ec);
+        ASSERT_FALSE(ec) << ec.message();
+        MeshImportResult const imported = MeshImporterRegistry::Get().Import(copy);
+        ASSERT_TRUE(imported.Succeeded()) << imported.Error;
+        const MeshSource& source = *imported.Source;
+        ASSERT_GT(source.GetSubmeshes().Num(), 1) << "the sedan is a multi-submesh model";
+
+        // Islands of the source, keyed by exact (position, uv): a level's vertices are
+        // copies of source vertices, so the key finds them again.
+        const auto& srcVertices = source.GetVertices();
+        auto keyOf = [](const Vertex& v)
+        {
+            std::array<u32, 5> key{};
+            std::memcpy(key.data(), &v.Position, sizeof(glm::vec3));
+            std::memcpy(key.data() + 3, &v.TexCoord, sizeof(glm::vec2));
+            return key;
+        };
+        std::map<std::array<u32, 5>, i32> idOfKey;
+        std::vector<i32> parent;
+        auto idOf = [&](const Vertex& v)
+        {
+            auto [it, inserted] = idOfKey.try_emplace(keyOf(v), static_cast<i32>(parent.size()));
+            if (inserted)
+            {
+                parent.push_back(it->second);
+            }
+            return it->second;
+        };
+        auto find = [&parent](i32 x)
+        {
+            while (parent[x] != x)
+            {
+                x = parent[x] = parent[parent[x]];
+            }
+            return x;
+        };
+        const auto& srcIndices = source.GetIndices();
+        for (i32 t = 0; t + 2 < srcIndices.Num(); t += 3)
+        {
+            i32 const a = find(idOf(srcVertices[static_cast<i32>(srcIndices[t])]));
+            for (i32 k = 1; k < 3; ++k)
+            {
+                if (i32 const b = find(idOf(srcVertices[static_cast<i32>(srcIndices[t + k])])); b != a)
+                {
+                    parent[b] = a;
+                }
+            }
+        }
+        auto islandAreas = [&](const MeshSource& mesh)
+        {
+            std::map<i32, f64> areas;
+            const auto& v = mesh.GetVertices();
+            const auto& idx = mesh.GetIndices();
+            for (i32 t = 0; t + 2 < idx.Num(); t += 3)
+            {
+                auto const it = idOfKey.find(keyOf(v[static_cast<i32>(idx[t])]));
+                EXPECT_NE(it, idOfKey.end()) << "a level vertex that is not a source vertex";
+                if (it == idOfKey.end())
+                {
+                    continue;
+                }
+                glm::dvec3 const p0(v[static_cast<i32>(idx[t])].Position);
+                glm::dvec3 const p1(v[static_cast<i32>(idx[t + 1])].Position);
+                glm::dvec3 const p2(v[static_cast<i32>(idx[t + 2])].Position);
+                areas[find(it->second)] += 0.5 * glm::length(glm::cross(p1 - p0, p2 - p0));
+            }
+            return areas;
+        };
+        auto total = [](const std::map<i32, f64>& areas)
+        {
+            f64 sum = 0.0;
+            for (const auto& [island, area] : areas)
+            {
+                sum += area;
+            }
+            return sum;
+        };
+        std::map<i32, f64> const srcAreas = islandAreas(source);
+        f64 const srcTotal = total(srcAreas);
+        glm::vec3 lo(std::numeric_limits<f32>::max());
+        glm::vec3 hi(-std::numeric_limits<f32>::max());
+        for (const Vertex& v : srcVertices)
+        {
+            lo = glm::min(lo, v.Position);
+            hi = glm::max(hi, v.Position);
+        }
+        glm::vec3 const size = hi - lo;
+        f64 const extent = std::max({ size.x, size.y, size.z });
+        ASSERT_GT(srcTotal, 0.0);
+        ASSERT_GT(extent, 0.0);
+
+        const auto chain = MeshOptimization::BuildAutoLODChain(source);
+        ASSERT_GE(chain.Num(), 3) << "the sedan must get a chain";
+        for (i32 level = 1; level < chain.Num(); ++level)
+        {
+            ASSERT_TRUE(chain[level].Source);
+            std::map<i32, f64> levelAreas = islandAreas(*chain[level].Source);
+            f64 const levelTotal = total(levelAreas);
+            ASSERT_GT(levelTotal, 0.0) << "level " << level;
+            f64 worstPatch = 0.0;
+            for (const auto& [island, area] : srcAreas)
+            {
+                f64 const shareChange = std::abs(levelAreas[island] / levelTotal - area / srcTotal);
+                worstPatch = std::max(worstPatch, std::sqrt(shareChange * srcTotal) / extent);
+            }
+            std::cout << "[ atlas LOD ] level " << level << ": " << chain[level].TriangleCount << " tris, error "
+                      << chain[level].Error << ", largest lost colour patch " << worstPatch << '\n';
+            EXPECT_GE(static_cast<f64>(chain[level].Error), worstPatch * 0.99)
+                << "level " << level << " loses a colour patch " << worstPatch
+                << " of the extent across, larger than the error it stores";
+        }
     }
 
     // A proxy with several submeshes but not one per base submesh has no mapping

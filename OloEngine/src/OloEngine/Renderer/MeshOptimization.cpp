@@ -452,6 +452,152 @@ namespace OloEngine::MeshOptimization
             return true;
         }
 
+        // Colour islands, and what a level costs in them.
+        //
+        // The chain's step error is geometric: meshoptimizer's quadric plus attribute
+        // deviation at the vertices it keeps. It does not see a region of texture
+        // disappear. A texture-atlas model paints its windshield, headlights and trim as
+        // separate UV islands on a flat body, so collapsing an island along its seam costs
+        // almost no geometry and removes the windshield (the #1927 live check: the sedan's
+        // windshield was gone from LOD 3 at a geometric error a few pixels would hide).
+        //
+        // An island is a set of triangles joined through shared welded vertices; the weld
+        // keeps UV seams, so every island is one connected region of the texture. A level
+        // is charged, per island, the share of the surface it lost or gained against LOD 0,
+        // as the linear size of that patch: sqrt(|share change| x total area). Comparing
+        // SHARES, not areas, leaves out the uniform shrinkage of coarser tessellation (a
+        // sphere's polyhedron is smaller than the sphere everywhere, in one island). In
+        // extent units it is the size the missing patch has on screen, which is what the
+        // selector's pixel threshold reads.
+        struct ColourIslands
+        {
+            TArray<i32> IslandOfVertex; // -1 for a vertex no triangle uses
+            TArray<f64> SourceShare;
+            f64 SourceArea = 0.0;
+        };
+
+        [[nodiscard]] f64 TriangleArea(const TArray<Vertex>& vertices, u32 a, u32 b, u32 c)
+        {
+            glm::dvec3 const pa(vertices[static_cast<i32>(a)].Position);
+            glm::dvec3 const pb(vertices[static_cast<i32>(b)].Position);
+            glm::dvec3 const pc(vertices[static_cast<i32>(c)].Position);
+            f64 const area = 0.5 * glm::length(glm::cross(pb - pa, pc - pa));
+            return std::isfinite(area) ? area : 0.0;
+        }
+
+        [[nodiscard]] TArray<f64> IslandAreas(const ColourIslands& islands, const TArray<Vertex>& vertices,
+                                              const TArray<TArray<u32>>& parts)
+        {
+            TArray<f64> areas(islands.SourceShare.Num(), 0.0);
+            for (const TArray<u32>& part : parts)
+            {
+                for (i32 t = 0; t + 2 < part.Num(); t += 3)
+                {
+                    i32 const island = islands.IslandOfVertex[static_cast<i32>(part[t])];
+                    if (island >= 0)
+                    {
+                        areas[island] += TriangleArea(vertices, part[t], part[t + 1], part[t + 2]);
+                    }
+                }
+            }
+            return areas;
+        }
+
+        [[nodiscard]] ColourIslands BuildColourIslands(const TArray<Vertex>& vertices, const TArray<TArray<u32>>& parts)
+        {
+            auto const vertexCount = vertices.Num();
+            TArray<i32> parent(vertexCount);
+            for (i32 v = 0; v < vertexCount; ++v)
+            {
+                parent[v] = v;
+            }
+            auto find = [&parent](i32 v)
+            {
+                while (parent[v] != v)
+                {
+                    parent[v] = parent[parent[v]];
+                    v = parent[v];
+                }
+                return v;
+            };
+            TArray<u8> used(vertexCount, u8{ 0 });
+            for (const TArray<u32>& part : parts)
+            {
+                for (i32 t = 0; t + 2 < part.Num(); t += 3)
+                {
+                    i32 const a = find(static_cast<i32>(part[t]));
+                    used[static_cast<i32>(part[t])] = 1;
+                    for (i32 k = 1; k < 3; ++k)
+                    {
+                        used[static_cast<i32>(part[t + k])] = 1;
+                        if (i32 const b = find(static_cast<i32>(part[t + k])); b != a)
+                        {
+                            parent[b] = a;
+                        }
+                    }
+                }
+            }
+
+            ColourIslands islands;
+            islands.IslandOfVertex.Init(-1, vertexCount);
+            TArray<i32> islandOfRoot(vertexCount, -1);
+            i32 islandCount = 0;
+            for (i32 v = 0; v < vertexCount; ++v)
+            {
+                if (used[v] != 0)
+                {
+                    i32& island = islandOfRoot[find(v)];
+                    if (island < 0)
+                    {
+                        island = islandCount++;
+                    }
+                    islands.IslandOfVertex[v] = island;
+                }
+            }
+            islands.SourceShare.Init(0.0, islandCount);
+            TArray<f64> const areas = IslandAreas(islands, vertices, parts);
+            for (f64 const area : areas)
+            {
+                islands.SourceArea += area;
+            }
+            if (islands.SourceArea > 0.0)
+            {
+                for (i32 i = 0; i < islandCount; ++i)
+                {
+                    islands.SourceShare[i] = areas[i] / islands.SourceArea;
+                }
+            }
+            return islands;
+        }
+
+        // The largest colour patch this level lost or gained against LOD 0, in units of
+        // the mesh extent (the unit of every stored error).
+        [[nodiscard]] f32 MeasureColourIslandError(const ColourIslands& islands, const TArray<Vertex>& vertices,
+                                                   const TArray<TArray<u32>>& parts, f32 extent)
+        {
+            if (!(islands.SourceArea > 0.0) || !(extent > 0.0f))
+            {
+                return 0.0f;
+            }
+            TArray<f64> const areas = IslandAreas(islands, vertices, parts);
+            f64 levelArea = 0.0;
+            for (f64 const area : areas)
+            {
+                levelArea += area;
+            }
+            if (!(levelArea > 0.0))
+            {
+                return 0.0f;
+            }
+            f64 worstShareChange = 0.0;
+            for (i32 i = 0; i < areas.Num(); ++i)
+            {
+                worstShareChange = std::max(worstShareChange, std::abs(areas[i] / levelArea - islands.SourceShare[i]));
+            }
+            f64 const patch = std::sqrt(worstShareChange * islands.SourceArea) / static_cast<f64>(extent);
+            return std::isfinite(patch) ? static_cast<f32>(patch) : 0.0f;
+        }
+
         // Builds the attribute stream the attribute-aware simplifiers read: normal xyz
         // then uv xy, indexed by ORIGINAL vertex.
         constexpr sizet kSimplifyAttributeCount = 5;
@@ -1261,6 +1407,7 @@ namespace OloEngine::MeshOptimization
         // size of the WHOLE mesh. A single part keeps meshopt's own measure, exactly as
         // before #1927.
         f32 const wholeExtent = baseSpacing.Extent;
+        ColourIslands const colourIslands = BuildColourIslands(srcVertices, prevParts);
 
         // A part that cannot step further (topology-limited, or its next step would
         // cost more than the budget) keeps its last indices for every later level.
@@ -1421,13 +1568,18 @@ namespace OloEngine::MeshOptimization
             // to the selector, which then has no reason ever to keep the finer one, so
             // a zero-cost step would silently delete a level's worth of detail. nextafter
             // is the smallest nudge that cannot itself change a selection decision.
-            accumulatedError = std::nextafter(accumulatedError + levelStepError,
+            //
+            // The stored error is also at least the level's colour-island error, which is
+            // measured against LOD 0, not stepped: a lost windshield stays lost at every
+            // coarser level. The sum of steps is kept as the chain's geometric part.
+            f32 const colourError = MeasureColourIslandError(colourIslands, srcVertices, nextParts, wholeExtent);
+            accumulatedError = std::nextafter(std::max(accumulatedError + levelStepError, colourError),
                                               std::numeric_limits<f32>::max());
             auto const levelTriangles = static_cast<u32>(lodMeshSource->GetIndices().Num() / 3);
             chain.Add(AutoLODChainEntry{ lodMeshSource, levelTriangles, accumulatedError });
 
-            OLO_CORE_TRACE("MeshOptimization::BuildAutoLODChain: LOD {} - {} triangles over {} submesh(es), step error {:.4f}, accumulated {:.4f}",
-                           level, levelTriangles, partCount, levelStepError, accumulatedError);
+            OLO_CORE_TRACE("MeshOptimization::BuildAutoLODChain: LOD {} - {} triangles over {} submesh(es), step error {:.4f}, colour-island error {:.4f}, stored {:.4f}",
+                           level, levelTriangles, partCount, levelStepError, colourError, accumulatedError);
 
             prevParts = MoveTemp(nextParts);
         }

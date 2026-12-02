@@ -291,9 +291,15 @@ Selecting before culling means **every off-screen entity reaches the level looku
 `DrawMeshParallel` runs it on render workers. `AssetManager::GetAsset` loads a level that is not
 resident, which builds GPU buffers and belongs to the game thread
 ([asset-loads-belong-to-the-game-thread.md](asset-loads-belong-to-the-game-thread.md)). Off the game
-thread `SelectLODMesh` therefore never loads: a level that is neither a memory asset nor loaded is
-posted to the game thread once, and the base draws until it is resident. Generated levels are
-memory assets and always resident. Pinned by `AWorkerDoesNotLoadALevelThatIsNotResident`.
+thread `SelectLODMesh` therefore never loads. Inside a parallel batch (`Begin/EndParallelSubmission`
+bracket `Begin/EndLODLevelResidencyBatch`) the game thread does not load either, because it draws
+submeshes of the same batch: a load part-way through would let one submesh of an entity select the
+level and another the base. Whether a level is resident is decided once per batch. A level that is
+neither a memory asset nor loaded gets one load queued on the game thread for the next frame, and
+the base draws until then. A load that fails is retried at most every 2 s; the editor caches no
+failure, so a per-frame retry would re-import a broken file every frame. A serial draw on the game
+thread loads inline, as before. Generated levels are memory assets and always resident. Pinned by
+`AWorkerDoesNotLoadALevelThatIsNotResident` and `ABatchNeverLoadsALevelAndRetriesAFailedLoadSparingly`.
 
 The one-entity-per-submesh `SubmeshComponent` that made this rule ambiguous was removed in the
 same change. Nothing built it with a mesh, so its draw loop never drew.
@@ -323,4 +329,21 @@ triangles at error 0.29, against 782 at 0.03), and that error is stored, so sele
 only when it is that coarse on screen. `LODGenerationKeepsBothSidesOfAUVSeam` fails on a
 position-only weld: up to 10 of 32 triangles span both atlas cells.
 
-The virtualized-geometry builder (`VirtualMeshBuilder`, #651) still welds on position alone.
+The virtualized-geometry builder (`VirtualMeshBuilder`, #651) keeps UV seams in its main rung with
+`meshopt_SimplifyPermissive` and protected seam wedges. Its welded fallback (rung 2) welds on position,
+UV and lightmap UV for the same reason as the classic chain (builder version 6), pinned by
+`VirtualMeshBuilder.WeldedFallbackKeepsUvSeamsOnSimplifiedLevels`.
+
+### A level's error covers the colour it loses
+
+The step error is geometric, so it does not see a texture region disappear. An atlas model paints
+its windshield and headlights as UV islands on a flat body, and collapsing an island along its seam
+costs almost no geometry: the sedan lost its windshield from LOD 3 at an error a few pixels hide.
+`BuildAutoLODChain` therefore charges each level its colour-island error against LOD 0. An island
+is a set of triangles joined through shared welded vertices, so it is one region of the texture.
+The charge is the largest change in any island's share of the surface, taken as the linear size of
+that patch, `sqrt(|share change| x total area) / extent`. Comparing shares, not areas, leaves out
+the uniform shrinkage of a coarser tessellation. The stored error is the larger of that and the
+accumulated step error, so selection uses the level only once the lost patch is below the pixel
+threshold. Pinned by `MultiSubmeshLODScene.AnAtlasModelsLevelErrorCoversTheColourItLoses` on the
+shipped Kenney sedan: every island larger than twice a level's error keeps at least half its share.

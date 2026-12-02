@@ -4,14 +4,15 @@
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Asset/AssetManager.h"
-#include "OloEngine/Task/GameThreadCall.h"
 #include "OloEngine/Task/NamedThreads.h"
 
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <mutex>
+#include <unordered_map>
 #include <unordered_set>
 
 namespace OloEngine
@@ -168,58 +169,134 @@ namespace OloEngine
             }
         }
 
-        // Whether this thread may fetch the level mesh now. GetAsset loads a level that
-        // is not resident: a file read and MeshSource::Build, which creates GPU buffers
-        // and belongs to the game thread (asset-loads-belong-to-the-game-thread.md).
-        // DrawMeshParallel runs SelectLODMesh on render workers, and since #1933 it
-        // selects before culling, so every off-screen entity reaches this lookup. A
-        // worker therefore never loads: it posts the load to the game thread, once per
-        // level until that load has run, and the base mesh draws this frame.
-        [[nodiscard]] bool LevelIsReadyOnThisThread(AssetHandle levelHandle)
+        // Whether this draw may fetch the level mesh now. GetAsset loads a level that is
+        // not resident: a file read and MeshSource::Build, which creates GPU buffers and
+        // belongs to the game thread (asset-loads-belong-to-the-game-thread.md).
+        // DrawMeshParallel runs SelectLODMesh on render workers AND on the game thread,
+        // and since #1933 it selects before culling, so every off-screen entity reaches
+        // this lookup. Two rules follow:
+        //
+        // - Inside a parallel batch nothing loads, not even on the game thread: a load
+        //   part-way through the batch would let one submesh of an entity select the
+        //   level and another the base. Residency is decided once per level per batch.
+        // - A level that is not resident gets its load queued on the game thread, run at
+        //   the top of the next frame. A load that fails is retried at most every
+        //   kLevelLoadRetryInterval, not every frame (the editor caches no failure).
+        //
+        // A serial draw on the game thread loads inline, as before. With no game thread
+        // attached (the test binary, a command-line cook) everything is inline.
+        constexpr auto kLevelLoadRetryInterval = std::chrono::seconds(2);
+
+        struct LevelResidency
+        {
+            std::mutex Mutex;
+            bool InBatch = false;
+            std::unordered_map<u64, bool> BatchDecision;
+            // Pending (time_point::max) or failed (retry time) loads.
+            std::unordered_map<u64, std::chrono::steady_clock::time_point> RetryAfter;
+            std::unordered_set<u64> WarnedFailed;
+        };
+
+        [[nodiscard]] LevelResidency& Residency()
+        {
+            static LevelResidency s_Residency;
+            return s_Residency;
+        }
+
+        [[nodiscard]] bool IsLevelResident(AssetHandle levelHandle)
+        {
+            return AssetManager::IsMemoryAsset(levelHandle) || AssetManager::IsAssetLoaded(levelHandle);
+        }
+
+        // Caller holds residency.Mutex.
+        void QueueLevelLoad(LevelResidency& residency, AssetHandle levelHandle)
+        {
+            auto const key = static_cast<u64>(levelHandle);
+            auto const now = std::chrono::steady_clock::now();
+            if (auto it = residency.RetryAfter.find(key); it != residency.RetryAfter.end() && now < it->second)
+            {
+                return; // already queued, or failed recently
+            }
+            residency.RetryAfter[key] = std::chrono::steady_clock::time_point::max();
+            // Always QUEUED, never inline: PostToGameThread would run the load right
+            // here when the caller is the game thread inside a batch.
+            Tasks::FNamedThreadManager::Get().EnqueueTask(
+                Tasks::ENamedThread::GameThread,
+                Tasks::FNamedThreadTask(
+                    [levelHandle]
+                    {
+                        (void)AssetManager::GetAsset<Mesh>(levelHandle);
+                        bool const loaded = IsLevelResident(levelHandle);
+                        LevelResidency& r = Residency();
+                        std::scoped_lock lock(r.Mutex);
+                        auto const handleKey = static_cast<u64>(levelHandle);
+                        if (loaded)
+                        {
+                            r.RetryAfter.erase(handleKey);
+                            r.WarnedFailed.erase(handleKey);
+                            return;
+                        }
+                        r.RetryAfter[handleKey] = std::chrono::steady_clock::now() + kLevelLoadRetryInterval;
+                        if (r.WarnedFailed.insert(handleKey).second)
+                        {
+                            OLO_CORE_WARN("SelectLODMesh: LOD level mesh {} did not load on the game thread; draws in "
+                                          "parallel batches keep the base mesh at that level. Retrying every {} s.",
+                                          handleKey, kLevelLoadRetryInterval.count());
+                        }
+                    },
+                    Tasks::EExtendedTaskPriority::GameThreadNormalPri, "SelectLODMesh level load"));
+        }
+
+        [[nodiscard]] bool LevelIsReadyForThisDraw(AssetHandle levelHandle)
         {
             auto& threads = Tasks::FNamedThreadManager::Get();
-            if (threads.GetCurrentThreadIfKnown() == Tasks::ENamedThread::GameThread ||
-                !threads.IsThreadAttached(Tasks::ENamedThread::GameThread))
+            if (!threads.IsThreadAttached(Tasks::ENamedThread::GameThread))
             {
                 return true;
             }
-            if (AssetManager::IsMemoryAsset(levelHandle) || AssetManager::IsAssetLoaded(levelHandle))
+            LevelResidency& residency = Residency();
+            std::scoped_lock lock(residency.Mutex);
+            bool const onGameThread = threads.GetCurrentThreadIfKnown() == Tasks::ENamedThread::GameThread;
+            if (onGameThread && !residency.InBatch)
             {
-                return true;
+                return true; // a serial draw on the game thread loads inline
             }
-
-            static std::mutex s_Mutex;
-            static std::unordered_set<u64> s_Requested;
+            auto const key = static_cast<u64>(levelHandle);
+            if (residency.InBatch)
             {
-                std::scoped_lock lock(s_Mutex);
-                if (!s_Requested.insert(static_cast<u64>(levelHandle)).second)
+                if (auto it = residency.BatchDecision.find(key); it != residency.BatchDecision.end())
                 {
-                    return false;
+                    return it->second;
                 }
             }
-            Tasks::PostToGameThread(
-                [levelHandle]
-                {
-                    (void)AssetManager::GetAsset<Mesh>(levelHandle);
-                    if (!AssetManager::IsMemoryAsset(levelHandle) && !AssetManager::IsAssetLoaded(levelHandle))
-                    {
-                        static std::mutex s_WarnMutex;
-                        static std::unordered_set<u64> s_Warned;
-                        std::scoped_lock warnLock(s_WarnMutex);
-                        if (s_Warned.insert(static_cast<u64>(levelHandle)).second)
-                        {
-                            OLO_CORE_WARN("SelectLODMesh: LOD level mesh {} did not load on the game thread; draws "
-                                          "submitted from render workers keep the base mesh at that level.",
-                                          static_cast<u64>(levelHandle));
-                        }
-                    }
-                    std::scoped_lock lock(s_Mutex);
-                    s_Requested.erase(static_cast<u64>(levelHandle));
-                },
-                "SelectLODMesh level load");
-            return false;
+            bool const resident = IsLevelResident(levelHandle);
+            if (residency.InBatch)
+            {
+                residency.BatchDecision.emplace(key, resident);
+            }
+            if (!resident)
+            {
+                QueueLevelLoad(residency, levelHandle);
+            }
+            return resident;
         }
     } // namespace
+
+    void BeginLODLevelResidencyBatch()
+    {
+        LevelResidency& residency = Residency();
+        std::scoped_lock lock(residency.Mutex);
+        residency.InBatch = true;
+        residency.BatchDecision.clear();
+    }
+
+    void EndLODLevelResidencyBatch()
+    {
+        LevelResidency& residency = Residency();
+        std::scoped_lock lock(residency.Mutex);
+        residency.InBatch = false;
+        residency.BatchDecision.clear();
+    }
 
     LODSelectionResult SelectLODMesh(
         const Ref<Mesh>& mesh,
@@ -275,7 +352,7 @@ namespace OloEngine
         result.SelectedLODIndex = lodIndex;
         if (AssetHandle lodMeshHandle = lodGroup->Levels[lodIndex].MeshHandle; lodMeshHandle != 0)
         {
-            if (!LevelIsReadyOnThisThread(lodMeshHandle))
+            if (!LevelIsReadyForThisDraw(lodMeshHandle))
             {
                 return LODSelectionResult{};
             }

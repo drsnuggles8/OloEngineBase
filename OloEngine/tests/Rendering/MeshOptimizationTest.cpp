@@ -1838,6 +1838,54 @@ TEST(MeshOptimization, LODGenerationKeepsSkinningSeamsAndLightmapUVs)
     expectLevel(*lod, "GenerateLODMesh");
 }
 
+// A lightmap chart seam on its own: the two halves share seam positions, UVs and
+// (no) skinning, and differ only in their lightmap UV, each half in its own chart
+// 10 units apart. Welded without the lightmap UV in the key, seam triangles took
+// a corner from the other chart and sampled the wrong part of the lightmap.
+TEST(MeshOptimization, LODGenerationKeepsALightmapChartSeam)
+{
+    auto halves = MakeHalvesWavyGrid(32);
+    TArray<Vertex> vertices = halves->GetVertices();
+    TArray<u32> indices = halves->GetIndices();
+    TArray<glm::vec2> lightmapUVs(vertices.Num());
+    for (i32 v = 0; v < vertices.Num(); ++v)
+    {
+        bool const rightHalf = vertices[v].TexCoord.x >= 5.0f;
+        if (rightHalf)
+        {
+            vertices[v].TexCoord.x -= 10.0f; // one texture cell for both halves
+        }
+        lightmapUVs[v] = glm::vec2(vertices[v].Position.x, vertices[v].Position.z) * 0.01f +
+                         glm::vec2(rightHalf ? 10.0f : 0.0f, 0.0f);
+    }
+    auto source = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+    source->SetLightmapUVs(MoveTemp(lightmapUVs));
+    Submesh whole;
+    whole.m_VertexCount = static_cast<u32>(source->GetVertices().Num());
+    whole.m_IndexCount = static_cast<u32>(source->GetIndices().Num());
+    source->AddSubmesh(whole);
+
+    const auto chain = MeshOptimization::BuildAutoLODChain(*source);
+    ASSERT_GE(chain.Num(), 3) << "the grid must still simplify";
+    for (i32 i = 1; i < chain.Num(); ++i)
+    {
+        const MeshSource& level = *chain[i].Source;
+        ASSERT_TRUE(level.HasLightmapUVs()) << "level " << i;
+        const auto& uv2 = level.GetLightmapUVs();
+        const auto& idx = level.GetIndices();
+        sizet mixed = 0;
+        for (i32 t = 0; t + 2 < idx.Num(); t += 3)
+        {
+            bool const a = uv2[static_cast<i32>(idx[t])].x >= 5.0f;
+            bool const b = uv2[static_cast<i32>(idx[t + 1])].x >= 5.0f;
+            bool const c = uv2[static_cast<i32>(idx[t + 2])].x >= 5.0f;
+            mixed += (a != b || b != c) ? 1u : 0u;
+        }
+        EXPECT_EQ(mixed, 0u) << "level " << i << ": " << mixed << " of " << idx.Num() / 3
+                             << " triangles take lightmap UVs from both charts";
+    }
+}
+
 TEST(MeshOptimization, LODGenerationRefusesASubmeshRangeOutsideTheIndexBuffer)
 {
     auto mesh = MakeHalvesWavyGrid(8);

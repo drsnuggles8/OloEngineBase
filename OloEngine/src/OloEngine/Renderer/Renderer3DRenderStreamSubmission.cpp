@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/Renderer3DInternal.h"
+#include "OloEngine/Renderer/LOD.h"
 #include "OloEngine/Renderer/Commands/FrameDataBuffer.h"
 #include "OloEngine/Renderer/Commands/FrameResourceManager.h"
 
@@ -19,6 +20,7 @@ namespace OloEngine
 
         // Prepare command bucket for parallel submission
         geometryNode->GetCommandBucket().PrepareForParallelSubmission(expectedPackets);
+        BeginLODLevelResidencyBatch();
 
         // Worker allocators already reset in BeginFrame — no separate prepare needed
 
@@ -37,6 +39,8 @@ namespace OloEngine
             OLO_CORE_WARN("Renderer3D::EndParallelSubmission: Not in parallel submission mode!");
             return;
         }
+
+        EndLODLevelResidencyBatch();
 
         // Merge frame data scratch buffers
         FrameDataBufferManager::Get().MergeScratchBuffers();

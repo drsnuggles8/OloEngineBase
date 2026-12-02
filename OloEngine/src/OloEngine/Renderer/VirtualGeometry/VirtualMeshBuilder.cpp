@@ -19,7 +19,7 @@ namespace OloEngine::VirtualMeshBuilder
 {
     // An in-flight cluster during the DAG build. Indices are absolute references into
     // the compacted vertex array; LODBounds carries the conservative sphere + error
-    // used for group merging (NOT the tight bounds � see clusterlod.h: using precise
+    // used for group merging (NOT the tight bounds — see clusterlod.h: using precise
     // bounds of simplified geometry would violate monotonicity).
     struct BuildCluster
     {
@@ -121,7 +121,10 @@ namespace OloEngine::VirtualMeshBuilder
             sizet VertexCount = 0;
             TArray<f32> Attributes;    // kAttributeCount floats per vertex
             TArray<u32> PositionRemap; // canonical index per vertex (same position => same index)
-            TArray<u8> ProtectBits;    // meshopt_SimplifyVertex_Protect per vertex, computed once
+            // Representative per (position, UV, lightmap UV): the rung-2 weld, which
+            // merges normal-only splits and keeps texture seams.
+            TArray<u32> SeamKeepingRemap;
+            TArray<u8> ProtectBits; // meshopt_SimplifyVertex_Protect per vertex, computed once
             // Canonical positions touched by an already-emitted TERMINAL group. Non-empty only
             // once some group has gone terminal; see FreezeTerminalGroupBoundary.
             TArray<u8> FrozenPositions;
@@ -636,20 +639,21 @@ namespace OloEngine::VirtualMeshBuilder
                 return outcome;
             }
 
-            // Rung 2 — retry over a position-welded index buffer.
+            // Rung 2 — retry over a welded index buffer.
             //
-            // Welding collapses ALL attribute wedges instead of just the unprotected ones, so the
-            // simplifier sees the fully connected surface no matter how the attributes are split.
-            // Lossier than permissive (the canonical vertex's UV wins for the whole position, so
-            // a protected seam is welded shut too), which is why it is the fallback and not the
-            // default — before this alignment it was the ONLY path. Still topology-preserving:
-            // the output indices name real vertices, and LOD 0 keeps the unwelded originals.
-            if (ctx.Config.SimplifyFallbackWelded && static_cast<sizet>(ctx.PositionRemap.Num()) == ctx.VertexCount)
+            // The weld merges every wedge that differs only in its normal (a flat-shaded or
+            // normal-less import, #651), so the simplifier sees the connected surface. It keys
+            // on position, UV and lightmap UV, so a texture seam keeps both sides: welded on
+            // position alone, the canonical vertex's UV won for the whole position, and an
+            // atlas-textured model sampled the wrong atlas cells at every coarse group (the
+            // classic chain's #1927 finding). Still topology-preserving: the output indices
+            // name real vertices, and LOD 0 keeps the unwelded originals.
+            if (ctx.Config.SimplifyFallbackWelded && static_cast<sizet>(ctx.SeamKeepingRemap.Num()) == ctx.VertexCount)
             {
                 TArray<u32> welded(static_cast<sizet>(merged.Num()));
                 for (sizet k = 0; k < static_cast<sizet>(merged.Num()); ++k)
                 {
-                    welded[k] = ctx.PositionRemap[merged[k]];
+                    welded[k] = ctx.SeamKeepingRemap[merged[k]];
                 }
 
                 f32 weldedError = 0.0f;
@@ -1118,6 +1122,30 @@ namespace OloEngine::VirtualMeshBuilder
         // duplicated vertices (UV/normal seams) as the same point.
         ctx.PositionRemap.SetNum(ctx.VertexCount, EAllowShrinking::No);
         meshopt_generatePositionRemap(ctx.PositionRemap.GetData(), ctx.Positions(), ctx.VertexCount, sizeof(Vertex));
+
+        // The rung-2 weld key: position, UV and lightmap UV (attributes 3..6). A vertex
+        // maps to the FIRST original vertex with its key, so the remap indexes the
+        // source array the way PositionRemap does.
+        {
+            TArray<u32> unique(ctx.VertexCount);
+            const meshopt_Stream streams[] = {
+                { ctx.Positions(), sizeof(glm::vec3), sizeof(Vertex) },
+                { &ctx.Attributes[kFirstProtectedAttribute], sizeof(f32) * kProtectedAttributeCount, sizeof(f32) * kAttributeCount },
+            };
+            sizet const uniqueCount = meshopt_generateVertexRemapMulti(unique.GetData(), nullptr, ctx.VertexCount,
+                                                                       ctx.VertexCount, streams, 2);
+            TArray<u32> firstOriginal(static_cast<i32>(uniqueCount), ~0u);
+            ctx.SeamKeepingRemap.SetNum(ctx.VertexCount, EAllowShrinking::No);
+            for (sizet v = 0; v < ctx.VertexCount; ++v)
+            {
+                u32& first = firstOriginal[static_cast<i32>(unique[static_cast<i32>(v)])];
+                if (first == ~0u)
+                {
+                    first = static_cast<u32>(v);
+                }
+                ctx.SeamKeepingRemap[static_cast<i32>(v)] = first;
+            }
+        }
 
         // Positions and attributes never change during the build, so the protect mask is
         // computed once and OR-ed into the per-level locks.
