@@ -8,7 +8,9 @@ milestone or the goal text below on its own.
 ([decisions on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7060665000)), and revised by the user on 2026-11-28
 ([decisions on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309): the 20,000-skier slice target, the
 Simulation foundation line, camera-independent guests, a basic ski school, visible non-destructive avalanche incidents and a
-separate Steam Playtest app).
+separate Steam Playtest app). On 2026-12-02 the user added #1928 (crowd rendering at slice scale), #1929 (runtime UI data
+layer) and #1930 (production art for lifts, stations and buildings) to the milestone and to the lines below, from the
+[engine readiness review](../analysis/kestrel-engine-readiness-2026-12.md).
 Emptying `milestone:` turns the steering off: the picker then ranks as if this file did not exist.
 
 ```olo-north-star
@@ -77,16 +79,17 @@ ticked when all of them close. Draft lines nobody has confirmed stay out until t
 - [ ] The mountain at strategy-camera distance within budget: terrain level of detail, distant forest, streaming (#1733, #1734)
 - [ ] Seasons and climate: a full year, weather drawn from the location's climate (#1735, #1736)
 - [ ] Snowpack simulation: depth and quality from snowfall, melt, rain, wind and skier traffic; grooming; snowmaking that depends on cold, dry air; avalanche risk with occasional visible avalanche incidents, patrol response and consequences, never damaging lifts or buildings ([AUD-24](../../OloEditor/KestrelProject/docs/gameplay/snow-and-weather.md#aud-24)); opening and closing runs (#1737, #1738, #1739, #1858)
-- [ ] Strategy camera and build tools: lifts with terrain-following towers, a piste network of corridors, junctions and named pistes, trails cut through forest and graded, buildings, cost previews, a red/yellow/green lifecycle with transaction-safe undo (#1740, #1850, #1845, #1741, #1742, #1855)
-- [ ] Lifts from the 1950s: rope tow, T-bar, single and double chair, with capacity, queues, wind holds and breakdowns (#1743, #1744, #1864)
+- [ ] Strategy camera and build tools: lifts with terrain-following towers, a piste network of corridors, junctions and named pistes, trails cut through forest and graded, buildings, cost previews, a red/yellow/green lifecycle with transaction-safe undo (#1740, #1850, #1845, #1741, #1742, #1855, #1930)
+- [ ] Lifts from the 1950s: rope tow, T-bar, single and double chair, with capacity, queues, wind holds and breakdowns (#1743, #1744, #1864, #1930)
 - [ ] Guests: at least 20,000 concurrent, individually simulated skiers with skills and wants choosing runs on the piste network, riding lifts, crashing, eating and learning at a basic ski school, with a satisfaction score; one authoritative simulation whose outcomes never depend on the camera, presets, speed or headless execution, with level of detail used only for rendering ([G-17](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#g-17), [AUD-21](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#aud-21), [AUD-25](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#aud-25)) (#1745, #1746, #1747, #1859)
 - [ ] Skiers on screen
   - [ ] Skier model and skiing animation, driven by the simulated guests through render proxies (#1748, #1863)
+  - [ ] Crowd rendering at slice scale: a compact simulation-driven member stream and a sub-pixel tier for at least 20,000 moving guests (#1928)
   - [x] Crowd rendering with animated level of detail (#1749). At native 1080p, 5,000 stand-ins added 2.876–2.885 ms on the RX 5600 XT. [Benchmark](https://github.com/drsnuggles8/OloEngineBase/actions/runs/45456157390)
 - [ ] Staff: lift operators, ski patrol, maintenance crews, groomers, simple for the slice (#1750, #1856, #1857)
 - [ ] Economy and reputation: ticket prices, running costs, loans, a finance screen, a star rating that summarises the resort's category reputations and shows what drives them, never an input to guests' resort choice ([G-11](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#g-11), [G-03](../../OloEditor/KestrelProject/docs/gameplay/guests-and-networks.md#g-03)) (#1751, #1860)
 - [ ] Tech tree and eras: research with unlocks gated by year, 1950 to about 1965, as a rule for the slice only: the full game's era locking stays open ([P-11](../../OloEditor/KestrelProject/docs/gameplay/progression-and-research.md#p-11)) (#1752)
-- [ ] Game UI: HUD, build menus, info panels, map overlays, notifications (#1753, #1754, #1861)
+- [ ] Game UI: HUD, build menus, info panels, map overlays, notifications (#1753, #1754, #1861, #1929)
 - [ ] Save and load the whole resort mid-season, with tester saves kept across ordinary updates ([AUD-27](../../OloEditor/KestrelProject/docs/gameplay/time-and-history.md#aud-27)) (#1755, #1862)
 - [ ] Sound: lifts, crowds, wind, weather (#1756)
 - [ ] Performance gate: 1080p60 at the 95th percentile on a GTX 1660 in the busiest view with at least 20,000 simulated skiers active, with graphics presets, measured from the start (#1757, #1758, #1869)
