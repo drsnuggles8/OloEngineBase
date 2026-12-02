@@ -863,7 +863,7 @@ add_executable(OloEngine-Tests
 		# Forward+, Deferred} cells, with the coat's own footprint DERIVED by
 		# toggling the strands rather than typed as a rectangle -- so "the coat's
 		# shadow landed on the ground" and "the ground's shadow landed on the
-		# coat" are measurements of two disjoint regions instead of of the
+		# coat" are measurements of two disjoint regions instead of the
 		# background.
 		Rendering/PropertyTests/GroomSceneShadowVisualEvidenceTest.cpp
 		Rendering/PropertyTests/GroomBindingVisualEvidenceTest.cpp
