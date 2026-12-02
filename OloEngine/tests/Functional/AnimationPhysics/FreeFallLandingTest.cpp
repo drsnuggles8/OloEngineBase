@@ -16,8 +16,7 @@
 //   (b) the animated skeleton's clip time advanced,
 //   (c) neither subsystem produced NaNs in transforms.
 //
-// Functional-test contract: see CONTEXT.md → "Functional Test", ADR 0001/0002/0003,
-// docs/testing.md §7.
+// Functional-test contract: ADR 0001/0002/0003 and docs/testing.md §7.
 // =============================================================================
 
 #include "Functional/FunctionalTest.h"

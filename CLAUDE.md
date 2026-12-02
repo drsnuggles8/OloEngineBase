@@ -76,6 +76,7 @@ When a task touched code or assets:
 - The coding rules are [cpp-coding-quality.md](docs/agent-rules/cpp-coding-quality.md). Read
   [sonarqube-review-alignment.md](docs/agent-rules/sonarqube-review-alignment.md) before
   `/code-review`.
+- [REVIEW.md](REVIEW.md) is the PR review rubric; CodeRabbit loads it with the rules above.
 
 ## Build & run
 
