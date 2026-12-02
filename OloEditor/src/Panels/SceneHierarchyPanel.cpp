@@ -2229,7 +2229,6 @@ namespace OloEngine
             DisplayAddComponentEntry<SkeletonComponent>("Skeleton");
             DisplayAddComponentEntry<BoneAttachmentComponent>("Bone Attachment");
             DisplayAddComponentEntry<PickVolumesComponent>("Pick Volumes");
-            DisplayAddComponentEntry<SubmeshComponent>("Submesh");
             DisplayAddComponentEntry<MorphTargetComponent>("Morph Targets");
             DisplayAddComponentEntry<CinematicComponent>("Cinematic Sequence");
 
@@ -4110,10 +4109,6 @@ namespace OloEngine
             {
                 meshHolder = entity.GetComponent<MeshComponent>().m_MeshSource;
             }
-            if (!meshHolder && entity.HasComponent<SubmeshComponent>() && entity.GetComponent<SubmeshComponent>().m_Mesh)
-            {
-                meshHolder = entity.GetComponent<SubmeshComponent>().m_Mesh->GetMeshSource();
-            }
             if (meshHolder)
             {
                 importedTable = meshHolder->GetImportedMaterials();
@@ -5907,14 +5902,6 @@ namespace OloEngine
             {
                 component.InvalidateCache();
             } });
-
-        DrawComponent<SubmeshComponent>("Submesh", entity, [](auto& component)
-                                        {
-            ImGui::Text("Mesh: %s", component.m_Mesh ? "Loaded" : "None");
-            if (int submeshIndex = static_cast<int>(component.m_SubmeshIndex); ImGui::DragInt("Submesh Index##Submesh", &submeshIndex, 1, 0, 255))
-                component.m_SubmeshIndex = static_cast<u32>(submeshIndex);
-            ImGui::Checkbox("Visible##Submesh", &component.m_Visible);
-            ImGui::Text("Bone Entities: %zu", component.m_BoneEntityIds.size()); });
 
         DrawComponent<MorphTargetComponent>("Morph Targets", entity, [](auto& component)
                                             {

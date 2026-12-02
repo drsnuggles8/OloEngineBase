@@ -3572,11 +3572,6 @@ namespace OloEngine
     // Animation / Mesh Components
     // ========================================================================
 
-    void SaveGameComponentSerializer::Serialize(FArchive& ar, SubmeshComponent& c)
-    {
-        ar << c.m_BoneEntityIds << c.m_SubmeshIndex << c.m_Visible;
-    }
-
     void SaveGameComponentSerializer::Serialize(FArchive& ar, MeshComponent& c)
     {
         ar << c.m_Primitive;
@@ -5516,7 +5511,6 @@ namespace OloEngine
         REGISTER_SAVE_COMPONENT(PhaseComponent);
         REGISTER_SAVE_COMPONENT(InstancePortalComponent);
         REGISTER_SAVE_COMPONENT(NetworkLODComponent);
-        REGISTER_SAVE_COMPONENT(SubmeshComponent);
         REGISTER_SAVE_COMPONENT(MeshComponent);
         REGISTER_SAVE_COMPONENT(ModelComponent);
         REGISTER_SAVE_COMPONENT(AnimationStateComponent);

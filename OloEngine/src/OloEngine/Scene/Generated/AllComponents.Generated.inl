@@ -127,7 +127,6 @@ using AllComponents = ComponentGroup<
     StateMachineComponent,
     StreamingVolumeComponent,
     StructuralNodeComponent,
-    SubmeshComponent,
     TerrainComponent,
     TextComponent,
     TileRendererComponent,

@@ -1136,7 +1136,6 @@ static const std::set<std::string> kComponentsCustomSerialize = {
     "StarNestSkyComponent",
     // Enforces UnloadRadius >= LoadRadius + 1 to preserve streaming hysteresis.
     "StreamingVolumeComponent",
-    "SubmeshComponent",
     "TagComponent",
     "UIResolvedRectComponent",
     "WorldTransformComponent",

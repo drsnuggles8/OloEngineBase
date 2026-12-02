@@ -83,24 +83,6 @@ namespace OloEngine
             }
         }
 
-        // SubmeshComponent — one submesh range at the submesh entity's own
-        // transform. Rigged submeshes deform on the GPU; skip them.
-        {
-            auto view = scene.GetAllEntitiesWith<TransformComponent, SubmeshComponent>();
-            for (auto entityHandle : view)
-            {
-                const auto [transform, submeshComp] = view.get<TransformComponent, SubmeshComponent>(entityHandle);
-                if (!submeshComp.m_Mesh || !submeshComp.m_Visible || !submeshComp.m_Mesh->IsValid())
-                    continue;
-                if (submeshComp.m_Mesh->IsRigged())
-                    continue;
-
-                const Submesh& submesh = submeshComp.m_Mesh->GetSubmesh();
-                RaycastCandidate(submeshComp.m_Mesh->GetMeshSource(), submesh.m_BaseIndex, submesh.m_IndexCount,
-                                 transform.GetTransform(), Entity(entityHandle, &scene), ray, bestWorldT, outHit);
-            }
-        }
-
         // ModelComponent — every mesh of the model at the entity transform
         // (node transforms are pre-baked into vertices at import).
         {

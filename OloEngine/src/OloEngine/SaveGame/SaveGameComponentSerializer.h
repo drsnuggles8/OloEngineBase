@@ -117,7 +117,6 @@ namespace OloEngine
     struct PhaseComponent;
     struct InstancePortalComponent;
     struct NetworkLODComponent;
-    struct SubmeshComponent;
     struct MeshComponent;
     struct ModelComponent;
     struct AnimationStateComponent;
@@ -276,7 +275,6 @@ namespace OloEngine
         static void Serialize(FArchive& ar, PhaseComponent& c);
         static void Serialize(FArchive& ar, InstancePortalComponent& c);
         static void Serialize(FArchive& ar, NetworkLODComponent& c);
-        static void Serialize(FArchive& ar, SubmeshComponent& c);
         static void Serialize(FArchive& ar, MeshComponent& c);
         static void Serialize(FArchive& ar, ModelComponent& c);
         static void Serialize(FArchive& ar, AnimationStateComponent& c);

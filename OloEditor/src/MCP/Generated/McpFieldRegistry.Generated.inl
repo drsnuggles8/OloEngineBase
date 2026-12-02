@@ -1161,10 +1161,6 @@ registry.push_back(OLO_GFW_FIELD_RANGE(StructuralNodeComponent, "CollapseDelay",
 registry.push_back(OLO_GFW_FIELD_RANGE(StructuralNodeComponent, "FallDuration", m_FallDuration, OLO_GFW_BOUND(0.0f), OLO_GFW_BOUND(60.0f)));
 registry.push_back(OLO_GFW_FIELD(StructuralNodeComponent, "ShatterOnCollapse", m_ShatterOnCollapse));
 
-// SubmeshComponent
-registry.push_back(OLO_GFW_FIELD(SubmeshComponent, "SubmeshIndex", m_SubmeshIndex));
-registry.push_back(OLO_GFW_FIELD(SubmeshComponent, "Visible", m_Visible));
-
 // TagComponent
 registry.push_back(OLO_GFW_FIELD(TagComponent, "Tag", Tag));
 

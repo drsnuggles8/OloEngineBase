@@ -132,7 +132,6 @@ void VisitComponentTypes(Visitor&& visitor)
     visitor.template operator()<StateMachineComponent, true>("StateMachineComponent");
     visitor.template operator()<StreamingVolumeComponent, true>("StreamingVolumeComponent");
     visitor.template operator()<StructuralNodeComponent, true>("StructuralNodeComponent");
-    visitor.template operator()<SubmeshComponent, true>("SubmeshComponent");
     visitor.template operator()<TagComponent, false>("TagComponent");
     visitor.template operator()<TerrainComponent, true>("TerrainComponent");
     visitor.template operator()<TextComponent, true>("TextComponent");

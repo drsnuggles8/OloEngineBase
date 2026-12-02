@@ -449,8 +449,6 @@ namespace OloEngine
         std::vector<glm::mat4> GetModelSpaceBoneTransforms(const std::vector<UUID>& boneEntityIds, const MeshSource& meshSource) const;
         std::vector<UUID> FindBoneEntityIds(Entity rootEntity, const Skeleton& skeleton) const;
         glm::mat4 FindRootBoneTransform(Entity entity, const std::vector<UUID>& boneEntityIds) const;
-        void BuildBoneEntityIds(Entity entity);
-        void BuildMeshBoneEntityIds(Entity entity, Entity rootEntity);
         void BuildAnimationBoneEntityIds(Entity entity, Entity rootEntity);
 
         // Entity lookup utilities

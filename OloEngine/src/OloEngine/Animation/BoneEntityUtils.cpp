@@ -198,60 +198,6 @@ namespace OloEngine
     }
 
     // Internal helper with cycle detection (iterative DFS to avoid recursion)
-    static void BuildMeshBoneEntityIdsImpl(Entity entity, Entity rootEntity, Scene* scene, std::unordered_set<UUID>& visited)
-    {
-        if (!scene || !entity)
-            return;
-
-        std::vector<Entity> stack;
-        stack.push_back(entity);
-
-        while (!stack.empty())
-        {
-            Entity current = stack.back();
-            stack.pop_back();
-            if (!current)
-                continue;
-
-            // Cycle detection — skip if this entity was already visited
-            if (!visited.insert(current.GetUUID()).second)
-                continue;
-
-            // Process current entity if it has a SubmeshComponent
-            if (current.HasComponent<SubmeshComponent>())
-            {
-                auto& submeshComponent = current.GetComponent<SubmeshComponent>();
-                if (submeshComponent.m_Mesh && submeshComponent.m_Mesh->GetMeshSource())
-                {
-                    const Skeleton* skeleton = submeshComponent.m_Mesh->GetMeshSource()->GetSkeleton();
-                    if (skeleton)
-                    {
-                        submeshComponent.m_BoneEntityIds = BoneEntityUtils::FindBoneEntityIds(rootEntity, skeleton, scene);
-                    }
-                }
-            }
-
-            // Queue children in reverse so the first child is processed next — preserves pre-order DFS
-            const auto& children = current.Children();
-            auto childrenEnd = children.rend();
-            for (auto it = children.rbegin(); it != childrenEnd; ++it)
-            {
-                auto childOpt = scene->TryGetEntityWithUUID(*it);
-                if (childOpt)
-                {
-                    stack.push_back(*childOpt);
-                }
-            }
-        }
-    }
-
-    void BoneEntityUtils::BuildMeshBoneEntityIds(Entity entity, Entity rootEntity, Scene* scene)
-    {
-        std::unordered_set<UUID> visited;
-        BuildMeshBoneEntityIdsImpl(entity, rootEntity, scene, visited);
-    }
-
-    // Internal helper with cycle detection (iterative DFS to avoid recursion)
     static void BuildAnimationBoneEntityIdsImpl(Entity entity, Entity rootEntity, Scene* scene, std::unordered_set<UUID>& visited)
     {
         if (!scene || !entity)

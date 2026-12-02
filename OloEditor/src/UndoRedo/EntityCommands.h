@@ -236,7 +236,6 @@ namespace OloEngine
             SnapshotComponentIfExists<LuaScriptComponent>(entity);
             SnapshotComponentIfExists<AudioSourceComponent>(entity);
             SnapshotComponentIfExists<AudioListenerComponent>(entity);
-            SnapshotComponentIfExists<SubmeshComponent>(entity);
             SnapshotComponentIfExists<MeshComponent>(entity);
             SnapshotComponentIfExists<ModelComponent>(entity);
             SnapshotComponentIfExists<AnimationStateComponent>(entity);

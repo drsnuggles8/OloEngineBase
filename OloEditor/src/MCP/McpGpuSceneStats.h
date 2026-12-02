@@ -61,8 +61,6 @@ namespace OloEngine::MCP::GpuSceneStats
                 return "skinned";
             case LegacyModel:
                 return "legacyModel";
-            case LegacySubmesh:
-                return "legacySubmesh";
             case Tiles:
                 return "tiles";
             case Cloth:
