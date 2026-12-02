@@ -1583,10 +1583,10 @@ TEST(MeshOptimization, AutoLODChainOnTwoSubmeshesSharesOneErrorBudget)
         f32 const ratio = splitChain[i].Error / wholeChain[i].Error;
         std::cout << "[ budget ] level " << i << ": one submesh " << wholeChain[i].Error << ", two submeshes "
                   << splitChain[i].Error << " (x" << ratio << ")\n";
-        EXPECT_LT(ratio, 2.5f) << "level " << i << ": the two-submesh error is " << ratio
+        EXPECT_LT(ratio, 1.5f) << "level " << i << ": the two-submesh error is " << ratio
                                << "x the one-submesh error for the same surface; a per-submesh error was stored "
                                   "without converting it to the whole mesh's extent";
-        EXPECT_GT(ratio, 0.4f) << "level " << i;
+        EXPECT_GT(ratio, 0.67f) << "level " << i;
     }
 }
 
