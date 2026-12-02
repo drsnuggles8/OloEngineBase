@@ -563,7 +563,7 @@ only research.
 |---|---|
 | All three proposed issues go into the milestone | **#1928** crowd member stream (blocked by #1757, blocks #1869); **#1929** runtime UI data layer (blocks #1861, #1866); **#1930** production art and pipeline pilot (blocked by #1927, blocks #1869). Each is on a north-star critical-path line. |
 | The ship backend is decided after #1757 reports target-class driver capability | #1757 amended; comments on #1840 and #1798 state their conditional relevance. |
-| No Windows target-class host | #1757 amended: the Linux/Mesa RX 5600 XT runner is the proxy (OpenGL only); capability comes from published driver data and the engine's report. |
+| A Windows target-class **playtest** PC, not a test host (revised the same day; it replaces "no Windows host"): GTX 1660 SUPER, Ryzen 5 3600, 8 GB RAM, Windows 10 | #1757 amended (b): one-off `vulkaninfo` / capability check for the NVIDIA backend question and occasional benchmark-mode runs, compared with the RX 5600 XT runner, which stays the controlled proxy. #1846 amended (b): a per-session performance report and a benchmark mode in the package. #1852 and #1854 amended (b): the report as an optional diagnostics attachment and a candidate telemetry category. Its numbers are observed, never a PR gate; its 8 GB RAM makes it a below-spec data point. |
 | #434 trigger: 5.0 GB peak VRAM at the default preset | #1757 amended; comment on #434. |
 | #1911 blocks #1734, picked as maintenance | Edge #1734 ← #1911; #1734 amended (no overflow frames on cuts; 2.5 ms includes shadow casters). |
 | #1926 first | Labelled `priority: urgent`. `stabilization_priority` in the policy is read only before `game_led_from` (`issue_scores.py:1360`), so it no longer applies after 2026-12-02. |
