@@ -748,6 +748,11 @@ namespace OloEngine
             return m_CullStreamGrows;
         }
 
+        // Plants the layer's survivor-estimate table covers (#1911): equal to
+        // the layer's registry records once a build or a published rebuild has
+        // refreshed it, stale (or 0) if one did not.
+        [[nodiscard]] u32 GetCullSizingPlantCount(u32 layerIndex) const;
+
         // How many times a slot grew BEFORE a cull because its view moved past
         // what the slot was estimated for (#1911). No frame drew short for
         // these, so they are not overflows.
@@ -1013,6 +1018,10 @@ namespace OloEngine
         void FenceIdentityReaders();
         void ShutdownRebuilds();
         void PublishRebuild();
+        // Rebuilds a layer's survivor-estimate table from the current registry
+        // and forgets every view its slots were sized for (#1911), so the next
+        // cull of each view re-estimates against the plants that exist now.
+        void RefreshCullSizing(u32 layerIndex);
         static void RetireRebuildRecords(TArray<FRebuildLoadRecord> records);
 
         // Bakes (or re-bakes) the layer's octahedral impostor atlas if UseImpostor

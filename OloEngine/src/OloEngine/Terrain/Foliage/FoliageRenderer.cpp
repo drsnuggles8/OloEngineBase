@@ -2560,6 +2560,24 @@ namespace OloEngine
         m_WindHistory.Reset();
     }
 
+    void FoliageRenderer::RefreshCullSizing(u32 layerIndex)
+    {
+        auto& layer = m_Layers[static_cast<i32>(layerIndex)];
+        FoliageGPUCuller::CollectSizingGroups(m_Canonical->Registry, layerIndex, layer.SizingGroups);
+        for (auto& slot : layer.CullViews)
+            slot.SizedFor.Reset();
+    }
+
+    u32 FoliageRenderer::GetCullSizingPlantCount(u32 layerIndex) const
+    {
+        if (layerIndex >= static_cast<u32>(m_Layers.Num()))
+            return 0;
+        u32 plants = 0;
+        for (const auto& group : m_Layers[static_cast<i32>(layerIndex)].SizingGroups)
+            plants += group.Members;
+        return plants;
+    }
+
     void FoliageRenderer::PublishRebuild()
     {
         auto next = std::move(*m_Rebuild);
@@ -2582,6 +2600,13 @@ namespace OloEngine
         // reference across frames; move only the completed backing containers.
         std::swap(m_Canonical->Registry, next.Ready->Canonical->Registry);
         m_Canonical->Registry.SetTerrainTransform(m_TerrainTransform);
+        // The staged layers were copied from the live ones, sizing caches and
+        // all, and their cull tables were uploaded during staging, so the
+        // generation check in CullForView will not see this registry as new.
+        // Re-estimate here, or a camera cut after a density increase would be
+        // sized from the old plants (#1911).
+        for (u32 layerIndex = 0; layerIndex < static_cast<u32>(m_Layers.Num()); ++layerIndex)
+            RefreshCullSizing(layerIndex);
         m_ImpostorDepthShader = next.Staged->m_ImpostorDepthShader;
         m_CullDemand.DiscardInFlight();
         if (visibleChanged)
@@ -4102,9 +4127,7 @@ namespace OloEngine
                                                           .count();
                 // A regeneration changes what every view can survive: each
                 // slot's next cull re-estimates, whatever its view did (#1911).
-                FoliageGPUCuller::CollectSizingGroups(m_Canonical->Registry, layerIndex, layer.SizingGroups);
-                for (auto& slot : layer.CullViews)
-                    slot.SizedFor.Reset();
+                RefreshCullSizing(layerIndex);
             }
             if (!layerBuilt)
                 continue;
