@@ -11,7 +11,13 @@
 //   * the headroom rule and its two clamps (StreamCapacityFor);
 //   * the demand pair sits past the part of the header the CPU seeds, so a
 //     later cull into the same slot cannot erase an earlier overflow, and the
-//     GLSL block declares the same members in the same order.
+//     GLSL block declares the same members in the same order;
+//   * issue #1911: a slot is re-estimated when the view culling into it moves
+//     (SizingViewMoved) and grown BEFORE the cull when the new estimate no
+//     longer fits (PreemptiveCapacityFor), so a camera cut away from the view
+//     that sized the slot at the 1024 floor does not draw the next view short.
+//     Pinned on a recorded cut: the sky-facing view a scene opened at, then
+//     the field.
 // =============================================================================
 
 #include "OloEnginePCH.h"
@@ -22,10 +28,15 @@
 #include "OloEngine/Renderer/VertexBuffer.h"
 #include "OloEngine/Terrain/Foliage/FoliageGPUCuller.h"
 
+#include <glm/gtc/matrix_transform.hpp>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <span>
 #include <sstream>
 #include <string>
 
@@ -110,5 +121,176 @@ namespace OloEngine::Tests
             EXPECT_GT(at, last) << member << " is out of order in FoliageCullCommon.glsl";
             last = at;
         }
+    }
+
+    // -- #1911: re-estimate on a moved view, grow before the cull -------------
+
+    TEST(FoliageCullStreamSizing, PreemptiveGrowKeepsAQuarterSpareAndGrowsByHalf)
+    {
+        // Fits with a quarter to spare: no grow.
+        EXPECT_EQ(FoliageGPUCuller::PreemptiveCapacityFor(80'000u, 100'000u, 358'000u), 0u);
+        EXPECT_EQ(FoliageGPUCuller::PreemptiveCapacityFor(0u, 1'024u, 358'000u), 0u);
+        // Inside the quarter: grows to the half-again capacity, not to the
+        // estimate, so the next small step does not grow it again.
+        EXPECT_EQ(FoliageGPUCuller::PreemptiveCapacityFor(80'001u, 100'000u, 358'000u), 120'001u);
+        // The recorded first capture camera on master (#1911): the main slot
+        // was sized at the floor by the view the scene opened at, then
+        // 75 907 meadow-grass plants survived the cut.
+        EXPECT_EQ(FoliageGPUCuller::PreemptiveCapacityFor(75'907u, FoliageGPUCuller::kMinStreamCapacity, 358'000u),
+                  FoliageGPUCuller::StreamCapacityFor(75'907u, 358'000u));
+        // A slot already holding the whole layer never grows, and an empty
+        // layer has nothing to hold.
+        EXPECT_EQ(FoliageGPUCuller::PreemptiveCapacityFor(358'000u, 358'000u, 358'000u), 0u);
+        EXPECT_EQ(FoliageGPUCuller::PreemptiveCapacityFor(300'000u, 358'000u, 358'000u), 0u);
+        EXPECT_EQ(FoliageGPUCuller::PreemptiveCapacityFor(10u, 0u, 0u), 0u);
+        // Whatever it returns, the slot afterwards holds the estimate.
+        for (u32 survivors = 0; survivors <= 400'000u; survivors += 4'999u)
+        {
+            for (const u32 capacity : { 1'024u, 30'000u, 150'000u })
+            {
+                const u32 grown = FoliageGPUCuller::PreemptiveCapacityFor(survivors, capacity, 358'000u);
+                const u32 held = grown != 0u ? grown : capacity;
+                EXPECT_GE(held, std::min(survivors, 358'000u)) << survivors << " in " << capacity;
+            }
+        }
+    }
+
+    namespace
+    {
+        // Terrain-local == world here (identity terrain transform).
+        FoliageGPUCuller::ViewInputs MakeView(const glm::vec3& eye, const glm::vec3& forward, f32 fovDegrees,
+                                              f32 maxDistance)
+        {
+            const glm::mat4 projection = glm::perspective(glm::radians(fovDegrees), 16.0f / 9.0f, 0.05f, 600.0f);
+            const glm::mat4 view = glm::lookAt(eye, eye + forward, glm::vec3(0.0f, 1.0f, 0.0f));
+            FoliageGPUCuller::ViewInputs inputs;
+            inputs.ViewFrustum = Frustum(projection * view);
+            inputs.DistanceOrigin = eye;
+            inputs.MaxDistance = maxDistance;
+            return inputs;
+        }
+
+        // A 192 m square meadow, one plant every metre: 36 864 plants in 144
+        // spatial groups of 16 m.
+        constexpr u32 kSide = 192;
+        constexpr f32 kSpacing = 1.0f;
+
+        void FillMeadow(FoliageInstanceRegistry& registry)
+        {
+            FoliageLayer layer;
+            layer.Name = "Meadow";
+            registry.BeginGeneration({ layer });
+            registry.BeginLayer(0, layer, /*placementSeed=*/1911, kSpacing, kSide * kSpacing, kSide * kSpacing,
+                                FoliageRepresentation::MeshCard, /*variantUnavailable=*/false);
+            u32 row = 0;
+            for (u32 z = 0; z < kSide; ++z)
+            {
+                for (u32 x = 0; x < kSide; ++x)
+                {
+                    FoliageInstanceData data{};
+                    data.PositionScale = glm::vec4(static_cast<f32>(x) * kSpacing + 0.5f, 0.0f,
+                                                   static_cast<f32>(z) * kSpacing + 0.5f, 1.0f);
+                    data.RotationHeight = glm::vec4(0.0f, 0.6f, 1.0f, 0.0f);
+                    data.ColorAlpha = glm::vec4(1.0f);
+                    registry.AddInstance(x, z, data, row++);
+                }
+            }
+            registry.EndLayer();
+            registry.EndGeneration();
+        }
+
+        // The most the per-plant test can keep: every plant whose own bounds
+        // pass the frustum and whose pivot is within the draw distance.
+        u32 CountPlantsAViewCanKeep(const FoliageInstanceRegistry& registry, const FoliageGPUCuller::ViewInputs& inputs)
+        {
+            u32 count = 0;
+            for (const auto& record : registry.GetRecords())
+            {
+                if (inputs.ViewFrustum.IsBoundingBoxVisible(record.m_LocalBounds) &&
+                    glm::length(record.m_Position - inputs.DistanceOrigin) <= inputs.MaxDistance)
+                    ++count;
+            }
+            return count;
+        }
+    } // namespace
+
+    TEST(FoliageCullStreamSizing, ACameraCutFromTheOpeningViewGrowsTheSlotBeforeTheCull)
+    {
+        FoliageInstanceRegistry registry;
+        FillMeadow(registry);
+        constexpr u32 kLayerCount = kSide * kSide;
+        ASSERT_EQ(registry.GetRecords().Num(), static_cast<i32>(kLayerCount));
+
+        // The view the scene opened at: the editor camera, looking up.
+        const auto opening = MakeView({ 96.0f, 2.0f, 96.0f }, glm::normalize(glm::vec3(0.0f, 1.0f, 0.05f)), 45.0f,
+                                      120.0f);
+        // The first capture camera, cut to: across the meadow.
+        const auto cut = MakeView({ 5.0f, 1.5f, 96.0f }, { 1.0f, -0.05f, 0.0f }, 60.0f, 120.0f);
+
+        const auto openingEstimate = FoliageGPUCuller::EstimateSurvivors(registry, 0, opening, 0.0f);
+        const u32 openingCapacity = FoliageGPUCuller::StreamCapacityFor(openingEstimate.List, kLayerCount);
+        ASSERT_EQ(openingCapacity, FoliageGPUCuller::kMinStreamCapacity)
+            << "the recording needs the opening view to size the slot at the floor, as the editor's did";
+
+        // The cut is a moved view, so the slot is re-estimated...
+        ASSERT_TRUE(FoliageGPUCuller::SizingViewMoved(FoliageGPUCuller::MakeSizingView(opening, 0.0f),
+                                                      FoliageGPUCuller::MakeSizingView(cut, 0.0f)));
+
+        // ...the estimate bounds what the GPU can keep from the new view, and
+        // the per-layer table the renderer re-estimates from counts the same...
+        const auto cutEstimate = FoliageGPUCuller::EstimateSurvivors(registry, 0, cut, 0.0f);
+        TArray<FoliageGPUCuller::SizingGroup> table;
+        FoliageGPUCuller::CollectSizingGroups(registry, 0, table);
+        const auto tableEstimate =
+            FoliageGPUCuller::EstimateSurvivors(std::span(table.GetData(), static_cast<sizet>(table.Num())), cut, 0.0f);
+        EXPECT_EQ(tableEstimate.List, cutEstimate.List);
+        EXPECT_EQ(tableEstimate.Mesh, cutEstimate.Mesh);
+        const u32 kept = CountPlantsAViewCanKeep(registry, cut);
+        ASSERT_GT(kept, 4u * FoliageGPUCuller::kMinStreamCapacity) << "the cut must see far past the floor";
+        EXPECT_GE(cutEstimate.List, kept) << "the group estimate must bound the per-plant survivors";
+
+        // ...and the slot grows to hold it before the cull, not after an overflow.
+        const u32 grown = FoliageGPUCuller::PreemptiveCapacityFor(cutEstimate.List, openingCapacity, kLayerCount);
+        EXPECT_GE(grown, cutEstimate.List);
+        EXPECT_GE(grown, kept);
+    }
+
+    TEST(FoliageCullStreamSizing, ASizedViewIsRetakenOnlyWhenItMovedPastTheTolerances)
+    {
+        const glm::vec3 eye{ 10.0f, 1.5f, 128.0f };
+        const glm::vec3 forward{ 1.0f, -0.05f, 0.0f };
+        const auto key = [](const FoliageGPUCuller::ViewInputs& inputs, f32 reach)
+        {
+            return FoliageGPUCuller::MakeSizingView(inputs, reach);
+        };
+        const auto base = key(MakeView(eye, forward, 60.0f, 120.0f), 0.0f);
+
+        // Never taken: always re-estimated.
+        EXPECT_TRUE(FoliageGPUCuller::SizingViewMoved({}, base));
+        // The same view, and a step well inside the tolerance: kept.
+        EXPECT_FALSE(FoliageGPUCuller::SizingViewMoved(base, base));
+        EXPECT_FALSE(FoliageGPUCuller::SizingViewMoved(
+            base, key(MakeView(eye + glm::vec3(1.0f, 0.0f, 0.0f), forward, 60.0f, 120.0f), 0.0f)));
+        // A step past it, a turn past ~3 degrees, a new draw distance or mesh
+        // reach: retaken.
+        EXPECT_TRUE(FoliageGPUCuller::SizingViewMoved(
+            base, key(MakeView(eye + glm::vec3(0.0f, 0.0f, 5.0f), forward, 60.0f, 120.0f), 0.0f)));
+        const f32 turn = glm::radians(4.0f);
+        const glm::vec3 turned{ std::cos(turn), -0.05f, std::sin(turn) };
+        EXPECT_TRUE(FoliageGPUCuller::SizingViewMoved(base, key(MakeView(eye, turned, 60.0f, 120.0f), 0.0f)));
+        EXPECT_TRUE(FoliageGPUCuller::SizingViewMoved(base, key(MakeView(eye, forward, 60.0f, 150.0f), 0.0f)));
+        EXPECT_TRUE(FoliageGPUCuller::SizingViewMoved(base, key(MakeView(eye, forward, 60.0f, 120.0f), 30.0f)));
+        // A degenerate (non-finite) view is never trusted, whichever part of it
+        // went bad.
+        const f32 nan = std::numeric_limits<f32>::quiet_NaN();
+        auto brokenPlane = base;
+        brokenPlane.Planes[0].x = nan;
+        EXPECT_TRUE(FoliageGPUCuller::SizingViewMoved(base, brokenPlane));
+        auto brokenOrigin = base;
+        brokenOrigin.DistanceOrigin.x = nan;
+        EXPECT_TRUE(FoliageGPUCuller::SizingViewMoved(base, brokenOrigin));
+        auto brokenDistance = base;
+        brokenDistance.MaxDistance = nan;
+        EXPECT_TRUE(FoliageGPUCuller::SizingViewMoved(base, brokenDistance));
     }
 } // namespace OloEngine::Tests
