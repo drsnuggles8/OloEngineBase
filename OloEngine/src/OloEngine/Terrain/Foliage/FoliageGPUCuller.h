@@ -187,7 +187,20 @@ namespace OloEngine
             // cards (FoliageRenderer decides per layer) gets no mesh region,
             // since its mesh parts draw nothing.
             FoliageShadowInvalidation::CardCutover CardCutover{};
+            // Which of the views sharing a cull slot this is, stable from frame
+            // to frame (#1911): the slot keeps one sizing record per id, so a
+            // view re-estimates only when IT moved. ShadowRenderPass passes the
+            // VSM clip level / local layer or the CSM view index. kNoSizingViewId
+            // = use the cull's position within the frame instead.
+            u32 SizingViewId = ~0u;
         };
+        static constexpr u32 kNoSizingViewId = ~0u;
+        // How many views sharing one slot keep their own sizing record. Past
+        // it every further view shares the last record, which then
+        // re-estimates on most culls: slower, never short. Holds
+        // VSM::kClipLevels + VSM::kMaxLocalLayers (16 + 256), which
+        // ShadowRenderPass static_asserts.
+        static constexpr u32 kMaxSizingViewsPerSlot = 512;
 
         // The layer's LOD transition + density parameters (issue #1237),
         // already packed into the two lanes FoliageUBO::LodTransition0/1
@@ -347,20 +360,85 @@ namespace OloEngine
             return static_cast<u32>(floored < instanceCount ? floored : instanceCount);
         }
 
+        // The capacity a slot holding `capacity` must grow to BEFORE a view
+        // whose estimate is `survivors` culls into it, or 0 when it already
+        // holds that view with a quarter to spare (#1911). The quarter is the
+        // drift a view may make before SizingViewMoved asks for a new
+        // estimate; the grow itself takes StreamCapacityFor's half, so a slot
+        // that grew is not asked to grow again by the next small step.
+        [[nodiscard]] static constexpr u32 PreemptiveCapacityFor(u32 survivors, u32 capacity, u32 instanceCount)
+        {
+            if (instanceCount == 0)
+                return 0;
+            const u64 withMargin = static_cast<u64>(survivors) + static_cast<u64>(survivors) / 4u;
+            const u64 needed = withMargin < instanceCount ? withMargin : instanceCount;
+            if (capacity >= needed)
+                return 0;
+            const u32 target = StreamCapacityFor(survivors, instanceCount);
+            return target > capacity ? target : 0;
+        }
+
+        // The view a slot's survivor estimate was last taken from (#1911). A
+        // slot used to be estimated once, from the first view that culled into
+        // it -- in the editor, the camera the scene opened at -- and every later
+        // camera cut then overflowed it and drew short until the overflow came
+        // back through the readback ring. Now each cull compares its view with
+        // the one the slot was estimated for and re-estimates when it moved.
+        struct SizingView
+        {
+            std::array<glm::vec4, 6> Planes{}; // frustum planes, (normal, distance), terrain-local
+            glm::vec3 DistanceOrigin{ 0.0f };
+            f32 MaxDistance = 0.0f;
+            f32 MeshReach = 0.0f;
+            bool Valid = false;
+        };
+
+        // A view may move this far, or any frustum plane slide this far, before
+        // the estimate taken for it is refreshed. In TERRAIN-LOCAL units on
+        // purpose, like the groups (a quarter of FoliageInstanceRegistry's 16
+        // unit group) and the plant spacing it is compared against: on a scaled
+        // terrain both scale together, so the share of the survivors a step can
+        // add -- a few per cent, far inside PreemptiveCapacityFor's quarter --
+        // does not change with the scale.
+        static constexpr f32 kSizingMoveMetres = 4.0f;
+        // ...or any frustum plane turn by more than ~3 degrees (cos 3deg).
+        static constexpr f32 kSizingTurnCos = 0.99863f;
+
+        [[nodiscard]] static SizingView MakeSizingView(const ViewInputs& inputs, f32 meshReach);
+        // True when `now` differs from `then` by more than the two tolerances
+        // above, or the layer's draw distance or mesh reach changed, or
+        // `then` was never taken, or either holds a non-finite number (a
+        // degenerate view is never trusted).
+        [[nodiscard]] static bool SizingViewMoved(const SizingView& then, const SizingView& now);
+
         // What a view can survive, counted from the layer's spatial groups on
         // the CPU: the members of every group whose bounds pass the same
         // frustum and draw-distance test FoliageGroupCull.comp applies, and,
         // for the mesh region, of those whose bounds come within `meshReach`
         // of the distance origin (0 = no mesh region). An upper bound on what
         // the GPU keeps, because the per-instance test only ever removes
-        // members of a surviving group. Used to size a slot when it is first
-        // created, never per frame.
+        // members of a surviving group. Taken when a slot is first created and
+        // again whenever the view culling into it has moved since its last
+        // estimate (SizingViewMoved, #1911) -- not every frame.
         struct SurvivorEstimate
         {
             u32 List = 0;
             u32 Mesh = 0;
         };
         [[nodiscard]] static SurvivorEstimate EstimateSurvivors(const FoliageInstanceRegistry& registry, u32 layerIndex,
+                                                                const ViewInputs& inputs, f32 meshReach);
+
+        // One layer's groups as the estimate needs them: built once per
+        // registry generation, so a re-estimate walks only that layer's groups
+        // (#1911) instead of every group of every layer.
+        struct SizingGroup
+        {
+            BoundingBox LocalBounds;
+            u32 Members = 0;
+        };
+        static void CollectSizingGroups(const FoliageInstanceRegistry& registry, u32 layerIndex, TArray<SizingGroup>& out);
+        // The same count as the registry overload, from CollectSizingGroups' table.
+        [[nodiscard]] static SurvivorEstimate EstimateSurvivors(std::span<const SizingGroup> groups,
                                                                 const ViewInputs& inputs, f32 meshReach);
 
         // Size `view` for at least `listCapacity` all-survivor entries,

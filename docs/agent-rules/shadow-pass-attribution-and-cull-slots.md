@@ -26,6 +26,17 @@ region four views at a time, with a barrier between batches, since a batch's cul
 the previous batch's draws read. A cull slot's overflow demand accumulates across batches (it is an
 `atomicMax`, never reset per cull), so the #1581 growth still sees every batch.
 
+Since #1911 a slot is also sized ahead of each cull, not only after an overflow comes back:
+`FoliageRenderer::CullForView` keeps one sizing record per view sharing a slot and re-estimates when
+that view moved past `FoliageGPUCuller::SizingViewMoved`'s tolerances. **A caller that culls several
+views into one slot gives each a stable `ViewInputs::SizingViewId`**: `ShadowRenderPass` passes the
+VSM clip level (local layers after `VSM::kClipLevels`), and for CSM/atlas batches the view's index in
+its region, with the atlas region offset by `kAtlasSizingViewBase` so a cascade and a cube face never
+share a record. Two `static_assert`s keep both ranges inside `FoliageGPUCuller::kMaxSizingViewsPerSlot`.
+A cull without an id falls back to its position within the physical frame, which holds only while
+the views arrive in the same order every frame; two views sharing a record still draw correctly, they
+just re-estimate on most culls.
+
 ## The traps in the timer pool
 
 * **Two levels of nesting, no more.** `GPUPassTimerPool::BeginSubPass` takes a sub-pass inside a
