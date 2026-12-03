@@ -126,7 +126,20 @@ namespace OloEngine
     {
         i32 SelectedLODIndex = -1;
         bool Switched = false;
+        // The selected level is a proxy for the whole entity (its submesh count
+        // differs from the base mesh's), and submesh 0's draw draws it. This
+        // draw is another submesh of the same entity: draw nothing (#1933).
+        bool CoveredByProxy = false;
     };
+
+    // Bracket one parallel submission batch (Renderer3D::Begin/EndParallelSubmission).
+    // Inside a batch no thread loads an LOD level, the game thread included, and
+    // whether a level is resident is decided once for the whole batch, so every
+    // submesh draw of an entity selects the same level whichever thread runs it.
+    // A level that is not resident draws the base until a game-thread load, queued
+    // for the next frame, makes it resident.
+    void BeginLODLevelResidencyBatch();
+    void EndLODLevelResidencyBatch();
 
     // Resolves the appropriate mesh for a given LOD group and viewer.
     // Uses pixel-error selection when the group carries generated error data and

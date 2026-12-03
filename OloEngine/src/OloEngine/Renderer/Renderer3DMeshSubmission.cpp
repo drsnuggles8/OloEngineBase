@@ -755,9 +755,26 @@ namespace OloEngine
         }
         ++s_Data.Frame.Stats.TotalMeshes;
 
+        // LOD selection comes first, so the draw is culled on the geometry it will
+        // actually draw (#1933): an authored proxy level can reach outside the base
+        // mesh's bounds, and culled on the base it would vanish at the frustum edge.
+        // s_Data.View.LODView is built from the CULLING camera, not the render camera
+        // (issue #726): LOD is part of the cut, so a frozen frame must keep the LOD
+        // levels it was frozen with. Flying the observer closer would otherwise swap
+        // in a finer mesh and the picture would stop being the one the culling
+        // camera produced.
+        Ref<Mesh> meshToUse;
+        const LODSelectionResult lodResult = SelectLODMesh(mesh, modelMatrix, s_Data.View.LODView, lodGroup, meshToUse);
+        if (lodResult.CoveredByProxy)
+        {
+            // Submesh 0's draw carries this entity's proxy level (#1933): this
+            // draw draws nothing and is no object at any level.
+            return nullptr;
+        }
+
         if (s_Data.FrustumCullingEnabled && (isStatic || s_Data.DynamicCullingEnabled))
         {
-            if (mesh && !IsVisibleInFrustum(mesh, modelMatrix))
+            if (meshToUse && !IsVisibleInFrustum(meshToUse, modelMatrix))
             {
                 ++s_Data.Frame.Stats.CulledMeshes;
                 return nullptr;
@@ -766,10 +783,41 @@ namespace OloEngine
 
         // Temporal occlusion culling: skip objects that were occluded last frame,
         // and submit proxy bounding boxes for re-testing.
+        //
+        // The query is the ENTITY's, shared by every submesh draw, so its box covers
+        // the whole drawn level: the selected level's whole mesh source, which for an
+        // authored proxy is the proxy (#1933) and otherwise contains every submesh of
+        // that level. Testing the base mesh's bounds could hide a proxy that reaches
+        // outside them.
+        bool occlusionResultIsStale = false;
+        auto queryBounds = [&]
+        {
+            const Ref<Mesh>& drawn = meshToUse ? meshToUse : mesh;
+            BoundingSphere bs = drawn->GetTransformedBoundingSphere(modelMatrix);
+            if (const Ref<MeshSource> source = drawn->GetMeshSource())
+            {
+                const BoundingBox& whole = source->GetBoundingBox();
+                glm::vec3 const center = (whole.Min + whole.Max) * 0.5f;
+                bs = BoundingSphere(center, glm::length(whole.Max - center)).Transform(modelMatrix);
+            }
+            BoundingBox worldBounds;
+            worldBounds.Min = bs.Center - glm::vec3(bs.Radius);
+            worldBounds.Max = bs.Center + glm::vec3(bs.Radius);
+            return worldBounds;
+        };
         if (s_Data.OcclusionCullingEnabled && s_Data.Frame.OcclusionResultsAvailable && entityID >= 0 && mesh)
         {
             auto& stateMgr = OcclusionStateManager::GetInstance();
             auto& state = stateMgr.GetOrCreate(static_cast<u64>(entityID));
+
+            // A level switch makes the last result one tested on other bounds. Every
+            // submesh draw of the entity this frame sees the same answer.
+            if (u32 const frame = stateMgr.GetCurrentFrame(); state.QueriedLODIndex != lodResult.SelectedLODIndex)
+            {
+                state.QueriedLODIndex = lodResult.SelectedLODIndex;
+                state.LevelChangedFrame = frame;
+            }
+            occlusionResultIsStale = state.LevelChangedFrame == stateMgr.GetCurrentFrame();
 
             // Allocate query index if this is a new object.
             if (state.QueryIndex == UINT32_MAX)
@@ -781,7 +829,7 @@ namespace OloEngine
             if (state.QueryIndex != UINT32_MAX)
             {
                 const auto& queryPool = OcclusionQueryPool::GetInstance();
-                const bool visible = queryPool.WasVisible(state.QueryIndex);
+                const bool visible = occlusionResultIsStale || queryPool.WasVisible(state.QueryIndex);
                 state.WasVisible = visible;
 
                 if (!visible)
@@ -790,11 +838,7 @@ namespace OloEngine
                     // Re-test periodically to detect when occluded objects become visible.
                     if (state.InvisibleFrameCount % kOcclusionRetestInterval == 0)
                     {
-                        BoundingSphere bs = mesh->GetTransformedBoundingSphere(modelMatrix);
-                        BoundingBox worldBounds;
-                        worldBounds.Min = bs.Center - glm::vec3(bs.Radius);
-                        worldBounds.Max = bs.Center + glm::vec3(bs.Radius);
-                        OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, worldBounds);
+                        OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, queryBounds());
                     }
                     ++s_Data.Frame.Stats.CulledMeshes;
                     return nullptr;
@@ -803,22 +847,12 @@ namespace OloEngine
                 state.InvisibleFrameCount = 0;
                 // Queue visible objects for occlusion testing so they can
                 // transition to occluded when something moves in front of them.
-                BoundingSphere bs = mesh->GetTransformedBoundingSphere(modelMatrix);
-                BoundingBox worldBounds;
-                worldBounds.Min = bs.Center - glm::vec3(bs.Radius);
-                worldBounds.Max = bs.Center + glm::vec3(bs.Radius);
-                OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, worldBounds);
+                OcclusionCuller::GetInstance().QueueBoundingBox(state.QueryIndex, queryBounds());
             }
         }
 
-        // LOD selection.
-        Ref<Mesh> meshToUse;
-        // s_Data.View.LODView is built from the CULLING camera, not the render camera
-        // (issue #726): LOD is part of the cut, so a frozen frame must keep the LOD
-        // levels it was frozen with. Flying the observer closer would otherwise swap
-        // in a finer mesh and the picture would stop being the one the culling
-        // camera produced.
-        if (auto lodResult = SelectLODMesh(mesh, modelMatrix, s_Data.View.LODView, lodGroup, meshToUse); lodResult.SelectedLODIndex >= 0)
+        // LOD statistics, for the draws that survived culling.
+        if (lodResult.SelectedLODIndex >= 0)
         {
             if (lodResult.SelectedLODIndex >= s_Data.Frame.Stats.ObjectsPerLODLevel.Num())
             {
@@ -959,8 +993,10 @@ namespace OloEngine
         cmd->boneBufferOffset = 0;
         cmd->boneCount = 0;
 
-        // Store occlusion query index for conditional rendering in dispatch.
-        if (s_Data.OcclusionCullingEnabled && entityID >= 0)
+        // Store occlusion query index for conditional rendering in dispatch. Not on
+        // the frame of a level switch: the GPU would gate this level on a query
+        // that tested another level's bounds.
+        if (s_Data.OcclusionCullingEnabled && entityID >= 0 && !occlusionResultIsStale)
         {
             auto& stateMgr = OcclusionStateManager::GetInstance();
             if (stateMgr.Has(static_cast<u64>(entityID)))
@@ -2065,13 +2101,23 @@ namespace OloEngine
             return nullptr;
         }
 
+        // LOD selection first, then cull on the geometry that will draw (#1933) -
+        // see the single-threaded twin in DrawMesh(). Culling-camera LOD params, not
+        // the render camera's (issue #726).
+        Ref<Mesh> meshToUse;
+        const LODSelectionResult lodResult = SelectLODMesh(mesh, modelMatrix, ctx.SceneContext->LODView, lodGroup, meshToUse);
+        if (lodResult.CoveredByProxy)
+        {
+            return nullptr; // submesh 0's draw carries this entity's proxy level (#1933)
+        }
+
         // Frustum culling using parallel scene context.
         if (ctx.SceneContext->FrustumCullingEnabled &&
             (isStatic || ctx.SceneContext->DynamicCullingEnabled))
         {
-            if (mesh)
+            if (meshToUse)
             {
-                BoundingSphere sphere = mesh->GetTransformedBoundingSphere(modelMatrix);
+                BoundingSphere sphere = meshToUse->GetTransformedBoundingSphere(modelMatrix);
                 sphere.Radius *= 1.3f;
 
                 if (!ctx.SceneContext->ViewFrustum.IsBoundingSphereVisible(sphere))
@@ -2082,11 +2128,8 @@ namespace OloEngine
             }
         }
 
-        // LOD selection.
-        Ref<Mesh> meshToUse;
-        // Culling-camera LOD params, not the render camera's (issue #726) - see the
-        // single-threaded twin in DrawMesh().
-        if (const auto lodResult = SelectLODMesh(mesh, modelMatrix, ctx.SceneContext->LODView, lodGroup, meshToUse); lodResult.SelectedLODIndex >= 0)
+        // LOD statistics, for the draws that survived culling.
+        if (lodResult.SelectedLODIndex >= 0)
         {
             if (lodResult.SelectedLODIndex >= ctx.ObjectsPerLODLevel.Num())
             {

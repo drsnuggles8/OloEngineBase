@@ -94,18 +94,6 @@ namespace OloEngine
             const Scene* scene);
 
         /**
-         * @brief Build bone entity IDs for all submeshes in a hierarchy
-         *
-         * @param entity The entity containing the mesh component
-         * @param rootEntity The root entity of the model hierarchy
-         * @param scene The scene containing the entities
-         */
-        static void BuildMeshBoneEntityIds(
-            Entity entity,
-            Entity rootEntity,
-            Scene* scene);
-
-        /**
          * @brief Build bone entity IDs for an animation
          *
          * @param entity The entity containing the animation component

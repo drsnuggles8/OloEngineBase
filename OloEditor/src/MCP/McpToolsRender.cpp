@@ -3751,23 +3751,6 @@ namespace OloEngine::MCP
                             else if (entity.HasComponent<MaterialComponent>())
                                 resolveMaterialShader(entity.GetComponent<MaterialComponent>().m_Material);
                         }
-                        else if (entity.HasComponent<SubmeshComponent>())
-                        {
-                            f.HasRenderable = true;
-                            f.RenderableKind = "SubmeshComponent";
-                            const auto& sm = entity.GetComponent<SubmeshComponent>();
-                            f.GeometryRequired = true;
-                            f.GeometryPresent = static_cast<bool>(sm.m_Mesh);
-                            if (!f.GeometryPresent)
-                                f.GeometryDetail = "the SubmeshComponent's mesh is null";
-                            else
-                                setBoundsFromLocal(sm.m_Mesh->GetBoundingSphere());
-                            f.HasVisibilityFlag = true;
-                            f.VisibilityFlagOn = sm.m_Visible;
-                            f.VisibilityFlagName = "SubmeshComponent.m_Visible";
-                            if (entity.HasComponent<MaterialComponent>())
-                                resolveMaterialShader(entity.GetComponent<MaterialComponent>().m_Material);
-                        }
                         else if (entity.HasComponent<SpriteRendererComponent>())
                         {
                             f.HasRenderable = true;

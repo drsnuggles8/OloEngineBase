@@ -19,7 +19,7 @@ namespace OloEngine
      * This exists because the classic and virtualized submission paths each implemented
      * half of it and drifted: Renderer3D::SubmitVirtualMesh did override -> imported ->
      * default, Model::DrawParallel did imported -> default (no override), and the
-     * Scene MeshComponent / SubmeshComponent / skinned-mesh loops did override -> default
+     * Scene MeshComponent / skinned-mesh loops did override -> default
      * (no imported), so a multi-material glTF pushed through a MeshComponent shaded every
      * one of its submeshes with the flat engine-default material. Route every submission
      * path through these functions so the paths cannot diverge again (issue #629).

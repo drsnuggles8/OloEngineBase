@@ -3473,14 +3473,6 @@ namespace OloEngine
             DeserializeWaterComponent(water, waterComponent);
         }
 
-        if (auto submeshComponent = entity["SubmeshComponent"]; submeshComponent)
-        {
-            auto& submesh = deserializedEntity.AddComponent<SubmeshComponent>();
-            submesh.m_SubmeshIndex = submeshComponent["SubmeshIndex"].as<u32>(submesh.m_SubmeshIndex);
-            submesh.m_Visible = submeshComponent["Visible"].as<bool>(submesh.m_Visible);
-            // Note: m_Mesh is reconstructed from parent MeshComponent at runtime
-        }
-
         // Whether re-wiring the animated model below ADDED a MaterialComponent the
         // scene file does not have (a one-mesh model gets a copy of its imported
         // material). Read after every component is in; see the end of this function.
@@ -5875,19 +5867,6 @@ namespace OloEngine
             out << YAML::Key << "FFTCascades" << YAML::Value << water.m_FFTCascades;
 
             out << YAML::EndMap; // WaterComponent
-        }
-
-        if (entity.HasComponent<SubmeshComponent>())
-        {
-            out << YAML::Key << "SubmeshComponent";
-            out << YAML::BeginMap; // SubmeshComponent
-
-            auto const& submeshComponent = entity.GetComponent<SubmeshComponent>();
-            out << YAML::Key << "SubmeshIndex" << YAML::Value << submeshComponent.m_SubmeshIndex;
-            out << YAML::Key << "Visible" << YAML::Value << submeshComponent.m_Visible;
-            // Note: m_Mesh and m_BoneEntityIds are runtime data, reconstructed from parent MeshComponent
-
-            out << YAML::EndMap; // SubmeshComponent
         }
 
         if (entity.HasComponent<AnimationStateComponent>())

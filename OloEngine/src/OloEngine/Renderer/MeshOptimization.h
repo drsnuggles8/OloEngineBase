@@ -103,10 +103,17 @@ namespace OloEngine
         // ── LOD generation ──
 
         // Generates a simplified mesh with the target triangle ratio [0,1].
+        //
+        // A source with several submeshes is simplified one submesh at a time and keeps
+        // every submesh, with its material, in the result; the vertices where submeshes
+        // meet are locked so their borders cannot crack, and `targetError` is one budget
+        // relative to the WHOLE mesh's extent (issue #1927). Returns null, with an error,
+        // for a submesh range that is not whole triangles inside the index buffer.
         Ref<MeshSource> GenerateLODMesh(const MeshSource& meshSource, f32 targetRatio, f32 targetError = 0.01f);
 
         // Attribute-aware simplification that preserves UV/normal quality.
         // Produces better LODs for textured meshes at the cost of more CPU time.
+        // Handles several submeshes the same way GenerateLODMesh does.
         Ref<MeshSource> GenerateLODMeshWithAttributes(const MeshSource& meshSource, f32 targetRatio, f32 targetError = 0.01f);
 
         // Generates a complete LODGroup with multiple simplified levels, spacing the
@@ -169,6 +176,13 @@ namespace OloEngine
         // Returns an EMPTY chain for a source with no vertices or no indices — there is
         // no LOD 0 to describe. Otherwise entry 0 is the source mesh, and the entries
         // after it are ordered fine -> coarse with strictly increasing Error.
+        //
+        // A multi-submesh source (issue #1927) gives levels with the same submeshes in
+        // the same order, each keeping its material. Each submesh halves on its own;
+        // one that cannot step further keeps its last indices while the others go on.
+        // A level's Error is its WORST submesh's, in whole-mesh extent units, because
+        // all submeshes switch together. The vertices where submeshes meet are locked,
+        // so no level opens a crack between them.
         TArray<AutoLODChainEntry> BuildAutoLODChain(const MeshSource& meshSource,
                                                     const AutoLODSettings& settings = {});
 
@@ -187,8 +201,9 @@ namespace OloEngine
         // the group stays usable on the legacy distance path and readable in the
         // inspector.
         //
-        // Returns a group holding only LOD 0 when the source cannot be simplified
-        // (multi-submesh, skinned, or morph-target sources are rejected outright).
+        // Returns a group holding only LOD 0 when the source cannot be simplified.
+        // Multi-submesh, skinned and morph-target sources are simplified
+        // (issues #1927 and #1227).
         LODGroup GenerateAutoLODGroup(const MeshSource& meshSource, AssetHandle baseMeshHandle,
                                       const AutoLODSettings& settings = {});
 

@@ -62,6 +62,13 @@ namespace OloEngine
         u32 GetIndexCount() const;
         u32 GetBaseIndex() const;
 
+        // A generated level of a multi-submesh LOD group is named by one view of its
+        // source, and the draw of submesh N needs the view of submesh N. The generator
+        // builds every view once here, so LOD selection does not allocate a Mesh per
+        // draw per frame (#1927). Empty for every other mesh; Set* clears it.
+        void BuildSubmeshViews();
+        [[nodiscard]] Ref<Mesh> GetSubmeshView(u32 submeshIndex) const;
+
         // Asset interface
         static constexpr AssetType GetStaticType() noexcept
         {
@@ -75,6 +82,7 @@ namespace OloEngine
       private:
         Ref<MeshSource> m_MeshSource;
         u32 m_SubmeshIndex = 0;
+        TArray<Ref<Mesh>> m_SubmeshViews; // index = submesh; null at m_SubmeshIndex
     };
 
     // @brief Static mesh asset - a flattened mesh without skeletal animation support

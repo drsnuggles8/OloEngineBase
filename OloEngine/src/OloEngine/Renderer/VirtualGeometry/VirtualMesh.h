@@ -122,7 +122,11 @@ namespace OloEngine
     // v5: attribute-aware simplification clamps attribute error to the position error's scale
     // (meshopt_SimplifyErrorClamped, meshoptimizer 1.3, the clusterlod default). Every group
     // error changes, and with it every LOD selection threshold.
-    inline constexpr u32 kVirtualMeshBuilderVersion = 5;
+    // v6: the welded fallback (rung 2) welds on position, UV and lightmap UV, not
+    // position alone, so it no longer welds a texture seam shut (#1927), and on the
+    // skin binding of a skinned cook. Every group
+    // that fell back to it simplifies differently.
+    inline constexpr u32 kVirtualMeshBuilderVersion = 6;
 
     // Sphere + object-space error used for view-dependent LOD selection.
     // For groups these are conservative: the sphere of a group contains the spheres of all

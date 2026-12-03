@@ -2811,7 +2811,7 @@ namespace OloEngine
         }
     };
 
-    // Note: SubmeshComponent, MeshComponent, AnimationStateComponent,
+    // Note: MeshComponent, AnimationStateComponent,
     // and SkeletonComponent are now defined in OloEngine/Animation/AnimatedMeshComponents.h
     // which is already included above
 

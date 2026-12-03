@@ -11,8 +11,6 @@
 //   - the world↔local transform dance (translate / rotate / non-uniform scale,
 //     normal via inverse-transpose) against geometric ground truth,
 //   - closest-hit selection across multiple entities and component types,
-//   - submesh index-range isolation (a SubmeshComponent must only be hittable
-//     through its own triangle range),
 //   - TMax clamping (how EditorLayer resolves terrain-vs-mesh precedence),
 //   - BVH cache reuse, geometry-fingerprint invalidation, and dead-source
 //     pruning.
@@ -307,51 +305,6 @@ TEST(SceneMeshRaycastTest, TMaxClampRejectsHitsBeyondIt)
 }
 
 // ---- Component-type coverage ----------------------------------------------------
-
-TEST(SceneMeshRaycastTest, SubmeshComponentOnlyHitsItsOwnRange)
-{
-    auto scene = Ref<Scene>::Create();
-    SceneMeshRaycaster raycaster;
-
-    // One MeshSource holding two cubes as two submeshes: cube 0 at the local
-    // origin, cube 1 at local (10, 0, 0).
-    TArray<Vertex> vertices;
-    TArray<u32> indices;
-    AppendCube(vertices, indices, glm::vec3(0.0f), 1.0f);
-    AppendCube(vertices, indices, glm::vec3(10.0f, 0.0f, 0.0f), 1.0f);
-    auto source = Ref<MeshSource>::Create(vertices, indices);
-    source->AddSubmesh(MakeSubmesh(0, 36, 0, 8));
-    source->AddSubmesh(MakeSubmesh(36, 36, 8, 8));
-
-    // The entity references ONLY submesh 1 (the offset cube).
-    Entity entity = scene->CreateEntity("SubmeshOnly");
-    entity.AddComponent<SubmeshComponent>(Ref<Mesh>::Create(source, 1));
-
-    const glm::vec3 down(0.0f, -1.0f, 0.0f);
-    SceneMeshRayHit hit;
-
-    // Above cube 0's geometry — not part of the referenced submesh: miss.
-    EXPECT_FALSE(raycaster.CastRay(*scene, Ray(glm::vec3(0.0f, 5.0f, 0.0f), down), hit));
-
-    // Above cube 1: hit on its top face.
-    ASSERT_TRUE(raycaster.CastRay(*scene, Ray(glm::vec3(10.0f, 5.0f, 0.0f), down), hit));
-    EXPECT_NEAR(hit.Distance, 4.0f, kTol);
-    EXPECT_EQ(hit.HitEntity, entity);
-}
-
-TEST(SceneMeshRaycastTest, InvisibleSubmeshComponentIsSkipped)
-{
-    auto scene = Ref<Scene>::Create();
-    SceneMeshRaycaster raycaster;
-
-    auto source = MakeCubeSource();
-    Entity entity = scene->CreateEntity("Hidden");
-    auto& submeshComp = entity.AddComponent<SubmeshComponent>(Ref<Mesh>::Create(source, 0));
-    submeshComp.m_Visible = false;
-
-    SceneMeshRayHit hit;
-    EXPECT_FALSE(raycaster.CastRay(*scene, Ray(glm::vec3(0.0f, 5.0f, 0.0f), glm::vec3(0.0f, -1.0f, 0.0f)), hit));
-}
 
 TEST(SceneMeshRaycastTest, SkeletonEntityIsSkipped)
 {

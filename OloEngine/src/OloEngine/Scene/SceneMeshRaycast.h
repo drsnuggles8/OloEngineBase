@@ -49,8 +49,6 @@ namespace OloEngine
     //     SkeletonComponent are skipped, exactly like the static draw path —
     //     their geometry is GPU-skinned, so a bind-pose raycast would report
     //     hits floating off the posed surface.
-    //   - SubmeshComponent: the referenced submesh's index range (rigged
-    //     submeshes skipped for the same bind-pose reason; m_Visible respected).
     //   - ModelComponent: each of the model's meshes (m_Visible respected;
     //     node transforms are baked into vertices at import).
     // InstancedMeshComponent instances are deliberately NOT raycast — the

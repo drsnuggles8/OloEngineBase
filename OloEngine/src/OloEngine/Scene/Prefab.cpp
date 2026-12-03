@@ -120,7 +120,6 @@ namespace OloEngine
     MACRO(SpriteRendererComponent, "SpriteRendererComponent")                 \
     MACRO(CircleRendererComponent, "CircleRendererComponent")                 \
     MACRO(MeshComponent, "MeshComponent")                                     \
-    MACRO(SubmeshComponent, "SubmeshComponent")                               \
     MACRO(ModelComponent, "ModelComponent")                                   \
     MACRO(SkeletonComponent, "SkeletonComponent")                             \
     MACRO(AnimationStateComponent, "AnimationStateComponent")                 \

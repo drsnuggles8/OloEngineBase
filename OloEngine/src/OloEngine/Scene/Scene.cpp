@@ -6797,8 +6797,9 @@ namespace OloEngine
                 !lodComp.m_LODGroup.Levels.IsEmpty())
             {
                 // Submesh 0 stands for the entity, exactly as it does in the culling
-                // above: LOD generation refuses a multi-submesh source, so a mesh
-                // with an LOD group has one submesh by construction.
+                // above. For a multi-submesh mesh SelectLODMesh measures the whole
+                // mesh, not submesh 0, and the resolved level carries every submesh
+                // (issue #1927), so the surface below is the whole level.
                 Ref<Mesh> lod0 = Ref<Mesh>::Create(meshComp.m_MeshSource, 0);
                 Ref<Mesh> resolved;
                 const LODSelectionResult result =
@@ -8413,18 +8414,6 @@ namespace OloEngine
     glm::mat4 Scene::FindRootBoneTransform(Entity entity, const std::vector<UUID>& boneEntityIds) const
     {
         return BoneEntityUtils::FindRootBoneTransform(entity, boneEntityIds, this);
-    }
-
-    void Scene::BuildBoneEntityIds(Entity entity)
-    {
-        // Build bone entity IDs for the given entity, using itself as the root entity
-        // This is useful when the entity is both the mesh and the root of the bone hierarchy
-        BuildMeshBoneEntityIds(entity, entity);
-    }
-
-    void Scene::BuildMeshBoneEntityIds(Entity entity, Entity rootEntity)
-    {
-        BoneEntityUtils::BuildMeshBoneEntityIds(entity, rootEntity, this);
     }
 
     void Scene::BuildAnimationBoneEntityIds(Entity entity, Entity rootEntity)
@@ -13538,7 +13527,7 @@ namespace OloEngine
         // What Skinned means now: an animated entity that reached a submission
         // path and produced NO canonical instance. That is reported per entity
         // at the submission sites below, where the refusal is actually known,
-        // for the same reason Tiles and LegacySubmesh are reported there. The
+        // for the same reason Tiles are reported there. The
         // count is therefore 0 in a healthy scene and non-zero the moment a
         // skinned entity stops being representable -- which is the signal, and
         // it is the one this placeholder never carried.
@@ -18047,82 +18036,6 @@ namespace OloEngine
                         }
                     }
                 }
-            }
-        }
-
-        // Draw submesh entities (if they have their own transforms)
-        {
-            auto view = m_Registry.view<TransformComponent, SubmeshComponent>();
-            for (auto entity : view)
-            {
-                const auto& submesh = view.get<SubmeshComponent>(entity);
-
-                if (!submesh.m_Mesh || !submesh.m_Visible)
-                {
-                    continue;
-                }
-
-                const glm::mat4 worldTransform = GetWorldTransform(entity);
-
-                // Same precedence as the MeshComponent loop: MaterialComponent override ->
-                // this entity's patch of the submesh's imported material (#1533) -> the
-                // material this submesh was imported with -> engine default (#629).
-                const Material* overrideMaterial = m_Registry.all_of<MaterialComponent>(entity)
-                                                       ? &m_Registry.get<MaterialComponent>(entity).m_Material
-                                                       : nullptr;
-                const Ref<MeshSource> submeshSource = submesh.m_Mesh->GetMeshSource();
-                const MaterialOverrideCache* materialPatches =
-                    submeshSource ? PrepareMaterialOverrides(entity, submeshSource->GetImportedMaterials()) : nullptr;
-                const Material& material = ResolveSubmeshMaterial(overrideMaterial, materialPatches, submeshSource.get(),
-                                                                  submesh.m_Mesh->GetSubmeshIndex(), GetDefaultMaterial());
-
-                // Exclude alpha-masked/blended materials: see comment on the
-                // MeshComponent branch above (shared shadow-depth shader has
-                // no alpha sampling).
-                bool castsShadow = meshHasActiveShadows && MaterialCastsShadows(material);
-
-                // Convert entt entity to int for entity ID picking
-                i32 entityID = static_cast<i32>(std::to_underlying(entity));
-
-                // The skip-while-compiling gate (issue #1651), before the draw
-                // and its shadow and GI casters.
-                {
-                    Renderer3D::MeshPipelineGate gate(entityID, /*skinned=*/false);
-                    gate.Require(material);
-                    if (gate.ShouldSkip())
-                        continue;
-                }
-
-                // Get LOD group if present and enabled
-                const LODGroup* lodGroup = nullptr;
-                if (m_Registry.all_of<LODGroupComponent>(entity))
-                {
-                    const auto& lodComp = m_Registry.get<LODGroupComponent>(entity);
-                    if (lodComp.m_Enabled)
-                    {
-                        lodGroup = &lodComp.m_LODGroup;
-                    }
-                }
-
-                Renderer3D::ReportUnsupportedGPUScene(GPUSceneUnsupportedCategory::LegacySubmesh);
-                if (auto* packet = Renderer3D::DrawMesh(submesh.m_Mesh, worldTransform, material, true, entityID, lodGroup); packet)
-                    Renderer3D::SubmitPacket(packet);
-
-                // Shadow caster for this submesh entity
-                if (castsShadow && submesh.m_Mesh)
-                {
-                    auto va = submesh.m_Mesh->GetVertexArray();
-                    if (va)
-                    {
-                        Renderer3D::AddMeshShadowCaster(
-                            va->GetRHIHandle(), submesh.m_Mesh->GetIndexCount(), submesh.m_Mesh->GetBaseIndex(),
-                            worldTransform, GetShadowVaoID(submesh.m_Mesh),
-                            submesh.m_Mesh->GetTransformedBoundingBox(worldTransform),
-                            material.GetFlag(MaterialFlag::TwoSided));
-                    }
-                }
-
-                SubmitDDGICasterIfCollecting(submesh.m_Mesh, worldTransform, material);
             }
         }
 

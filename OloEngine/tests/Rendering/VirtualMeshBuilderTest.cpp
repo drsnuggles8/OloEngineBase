@@ -487,6 +487,31 @@ static Ref<MeshSource> MakeFlatNormalIcosphereMesh(u32 subdivisions)
     return Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(meshIndices));
 }
 
+// A flat-normal icosphere (every vertex split by its face normal) whose z >= 0
+// half samples another texture cell: u + 1. The only discontinuities are the
+// normals everywhere and a UV seam along z = 0, which is the shape of a
+// flat-shaded, texture-atlas model.
+static Ref<MeshSource> MakeFlatNormalSeamedIcosphereMesh(u32 subdivisions)
+{
+    auto mesh = MakeFlatNormalIcosphereMesh(subdivisions);
+    TArray<Vertex> vertices = mesh->GetVertices();
+    TArray<u32> indices = mesh->GetIndices();
+    for (i32 t = 0; t + 2 < indices.Num(); t += 3)
+    {
+        glm::vec3 const centroid = (vertices[static_cast<i32>(indices[t])].Position + vertices[static_cast<i32>(indices[t + 1])].Position +
+                                    vertices[static_cast<i32>(indices[t + 2])].Position) /
+                                   3.0f;
+        if (centroid.z >= 0.0f)
+        {
+            for (i32 k = 0; k < 3; ++k)
+            {
+                vertices[static_cast<i32>(indices[t + k])].TexCoord.x += 1.0f; // flat-normal: one vertex per corner
+            }
+        }
+    }
+    return Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+}
+
 // Distinct UVs per bit-exact position, counted only over the SIMPLIFIED clusters (those
 // with a RefinedGroup, i.e. produced by the simplifier rather than copied from the source).
 static std::map<PositionKey, std::set<std::pair<u32, u32>>> SimplifiedUvsByPosition(const VirtualMesh& vm)
@@ -891,6 +916,97 @@ TEST(VirtualMeshBuilder, PermissiveSimplificationPreservesUvSeamsOnSimplifiedLev
     EXPECT_GT(seamPositionsKept, 0u)
         << "every simplified cluster carries a single UV per position — the UV seam was welded "
            "shut, so either the protect bits are not being set or permissive mode overrode them";
+}
+
+TEST(VirtualMeshBuilder, WeldedFallbackKeepsUvSeamsOnSimplifiedLevels)
+{
+    // Rung 2 welds the normal-only splits a flat-shaded import makes, so a group the
+    // plain simplifier cannot reduce still simplifies. Welded on position alone it
+    // also welded every texture seam shut: each position kept one UV above LOD 0, and
+    // an atlas-textured model sampled the wrong atlas cells (the classic chain's
+    // #1927 finding). The weld keys on position and UV, so the seam survives.
+    VirtualMeshBuildConfig config;
+    config.SimplifyPermissive = false; // force the welded rung
+    config.SimplifyFallbackWelded = true;
+    config.SimplifyFallbackSloppy = false;
+
+    auto mesh = MakeFlatNormalSeamedIcosphereMesh(4);
+    auto vm = VirtualMeshBuilder::Build(*mesh, config);
+    ASSERT_TRUE(vm.IsValid());
+    ASSERT_GT(vm.LevelCount, 1u) << "the welded rung must still simplify a flat-normal mesh";
+
+    sizet seamPositionsKept = 0;
+    for (const auto& [position, uvs] : SimplifiedUvsByPosition(vm))
+    {
+        if (uvs.size() > 1)
+        {
+            ++seamPositionsKept;
+        }
+    }
+    EXPECT_GT(seamPositionsKept, 0u) << "every simplified cluster carries one UV per position: the welded rung "
+                                        "welded the UV seam shut";
+    for (f32 const threshold : InterestingThresholds(vm))
+    {
+        ExpectWatertightSelection(vm, vm.SelectClusters(threshold),
+                                  ("seam-keeping weld, threshold " + std::to_string(threshold)).c_str());
+    }
+}
+
+TEST(VirtualMeshBuilder, WeldedFallbackKeepsSkinBindingSeamsOnSimplifiedLevels)
+{
+    // The rung-2 weld must not merge coincident wedges bound to different bones. A
+    // flat-normal icosphere whose two halves share UVs but are skinned to bone 1
+    // (z < 0) and bone 2 (z >= 0): the seam positions along z = 0 carry both
+    // bindings. Welded without the binding in the key, each seam position kept one
+    // bone above LOD 0 and a coarse level skinned the other half's corner by it.
+    VirtualMeshBuildConfig config;
+    config.SimplifyPermissive = false; // force the welded rung
+    config.SimplifyFallbackWelded = true;
+    config.SimplifyFallbackSloppy = false;
+
+    auto flat = MakeFlatNormalIcosphereMesh(4);
+    TArray<Vertex> vertices = flat->GetVertices();
+    TArray<u32> indices = flat->GetIndices();
+    TArray<BoneInfluence> bones(vertices.Num());
+    for (i32 t = 0; t + 2 < indices.Num(); t += 3)
+    {
+        glm::vec3 const centroid = (vertices[static_cast<i32>(indices[t])].Position + vertices[static_cast<i32>(indices[t + 1])].Position +
+                                    vertices[static_cast<i32>(indices[t + 2])].Position) /
+                                   3.0f;
+        for (i32 k = 0; k < 3; ++k)
+        {
+            bones[static_cast<i32>(indices[t + k])] =
+                BoneInfluence(glm::ivec4(centroid.z >= 0.0f ? 2 : 1, 0, 0, 0), glm::vec4(1.0f, 0.0f, 0.0f, 0.0f));
+        }
+    }
+    auto mesh = Ref<MeshSource>::Create(MoveTemp(vertices), MoveTemp(indices));
+    mesh->GetBoneInfluences() = MoveTemp(bones);
+
+    auto vm = VirtualMeshBuilder::Build(*mesh, config);
+    ASSERT_TRUE(vm.IsValid());
+    ASSERT_TRUE(vm.IsSkinned());
+    ASSERT_GT(vm.LevelCount, 1u) << "the welded rung must still simplify a flat-normal mesh";
+
+    std::map<PositionKey, std::set<u32>> bonesByPosition;
+    for (const VirtualCluster& cluster : vm.Clusters)
+    {
+        if (cluster.RefinedGroup < 0)
+        {
+            continue;
+        }
+        for (u32 v = 0; v < cluster.VertexCount; ++v)
+        {
+            u32 const ref = vm.ClusterVertexRefs[cluster.VertexOffset + v];
+            bonesByPosition[MakePositionKey(vm.Vertices[ref])].insert(vm.Skinning[ref].BoneIDs[0]);
+        }
+    }
+    sizet seamPositionsKept = 0;
+    for (const auto& [position, boneIds] : bonesByPosition)
+    {
+        seamPositionsKept += boneIds.size() > 1 ? 1u : 0u;
+    }
+    EXPECT_GT(seamPositionsKept, 0u) << "every simplified cluster carries one bone per position: the welded rung "
+                                        "merged wedges bound to different bones";
 }
 
 TEST(VirtualMeshBuilder, SloppyFallbackAloneStillProducesWatertightCuts)

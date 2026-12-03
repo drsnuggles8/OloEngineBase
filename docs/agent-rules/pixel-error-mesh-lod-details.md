@@ -198,9 +198,8 @@ measured one.
 
 ## 5. What this does NOT cover
 
-- **Multi-submesh sources are rejected.** The generator collapses everything onto material index 0,
-  so a 25-submesh Sponza import gets no chain. That is the pre-existing limitation of
-  `GenerateLODMesh`, inherited.
+- ~~**Multi-submesh sources are rejected.**~~ Lifted by #1927; see
+  [§7](#7-multi-submesh-sources).
 - ~~**Skinned and morph-target sources are rejected.**~~ Lifted by #1227: the generators now carry
   bone influences and morph deltas through the same vertex-fetch remap the positions take
   (`MeshOptimization::CopyDeformationStreams`), and `Scene::SelectAnimatedSurfaceLOD` resolves an
@@ -225,3 +224,128 @@ nothing can draw. A test that wants the chain without a device clears the flag.
 It also never touches an entity that already has a `LODGroupComponent` — an authored chain always
 wins — and it drops the whole group when the chain comes back as LOD 0 alone, so a mesh the
 simplifier cannot reduce does not pay a per-draw selection cost for nothing.
+
+## 7. Multi-submesh sources
+
+Before #1927 every generator refused a mesh with more than one submesh and returned LOD 0, because
+a single `meshopt_simplify` over the whole index buffer loses which material each output triangle
+had. Every multi-material building therefore drew at full density at every distance.
+
+The generators now simplify one submesh at a time (`PrepareSimplifyLayout` in
+`MeshOptimization.cpp`). Four details carry the correctness:
+
+- **Weld each submesh against itself only.** The weld (#653) picks one representative
+  vertex per (position, UV). Over the whole mesh, a border triangle of submesh A could be pointed at
+  submesh B's coincident vertex, which holds B's UVs and normal: A's material drawn with B's
+  texture coordinates. Per-submesh welding keeps every index inside its own submesh.
+- **Lock the vertices whose position more than one submesh uses** (`meshopt_SimplifyVertex_Lock`).
+  Those vertices are where submeshes meet. Locked, both sides keep the identical border polyline
+  at every level, so no crack opens; the cost is that the border stays dense.
+- **Convert every error to the whole mesh's extent.** `meshopt_SimplifySparse` rescales positions
+  over the vertices it was handed, so a submesh's reported error is relative to that submesh.
+  Selection multiplies a level's error by the projected size of the whole mesh, so each step error
+  is multiplied by `partExtent / wholeExtent` before it is compared with `MaxStepError` or stored.
+  Skip that and a small detailed submesh (a window frame) reports a large error for a deviation the
+  building would never show, and its step is refused.
+- **One error per level, the worst part's.** All submeshes of a level switch together, so the level
+  is as wrong as its worst submesh. A submesh that cannot step further (topology-limited, or over
+  the step budget) keeps its last indices while the others go on; the chain ends when none can.
+
+Selection is the other half. `SubmitMeshSourceClassic` draws a multi-submesh mesh one submesh at a
+time, each calling `SelectLODMesh`. Measured on each submesh's own bounds, the walls and the window
+frames would pick different levels. `SelectLODMesh` therefore measures a multi-submesh mesh on
+`MeshSource::GetBoundingBox()`, and when the level's source has the same submesh count it draws the
+level's submesh N for submesh N (the group names each level by submesh 0).
+
+The negative controls: whole-mesh welding fails
+`MeshOptimization.AutoLODChainOnTwoSubmeshesKeepsEveryIndexInItsSubmesh`, dropping the lock
+fails `...KeepsTheSharedBorderIntact`, and storing raw per-submesh errors fails
+`...SharesOneErrorBudget`.
+
+### Authored proxies (#1933)
+
+A hand-made LOD group often names a single-submesh proxy for a multi-material building. Such a
+level cannot map submesh N to submesh N, so it stands for the whole entity: `SelectLODMesh` hands
+it to submesh 0's draw and marks every other submesh's draw `CoveredByProxy`, which `DrawMesh` and
+`DrawMeshParallel` drop without drawing. The proxy is shaded with submesh 0's material. Before
+#1933 every submesh drew the proxy, so an N-material building drew it N times.
+
+A level with **several** submeshes but not one per base submesh is refused: one draw per base
+submesh can neither carry two proxy submeshes nor leave one out, so drawing it would lose part of
+the proxy. `SelectLODMesh` warns once per level mesh and returns no level, and the base mesh draws.
+
+Both draw paths select the level **before** frustum culling and cull on the mesh they will draw.
+A proxy is modelled independently of the base and can reach outside the base's bounds; culled on
+the base, it would vanish at the frustum edge (`AProxyOutsideTheBaseBoundsIsCulledOnItsOwnGeometry`
+places it 30 m from the base's origin). For generated levels the drawn submesh has the base
+submesh's extent, so nothing changes there.
+
+The **temporal occlusion query** is the entity's, shared by its submesh draws, so `DrawMesh` queues
+the box of the drawn level's whole mesh source (the proxy, or the level that holds every submesh),
+not the base mesh's. On the frame an entity switches level the last result was tested on other
+bounds: the entity counts as visible and the draw is not gated on that query
+(`OcclusionState::QueriedLODIndex`). No test pins this yet: temporal occlusion never issues its
+first query, so the path is unreachable until #1935 fixes that.
+
+Selecting before culling means **every off-screen entity reaches the level lookup**, and
+`DrawMeshParallel` runs it on render workers. `AssetManager::GetAsset` loads a level that is not
+resident, which builds GPU buffers and belongs to the game thread
+([asset-loads-belong-to-the-game-thread.md](asset-loads-belong-to-the-game-thread.md)). Off the game
+thread `SelectLODMesh` therefore never loads. Inside a parallel batch (`Begin/EndParallelSubmission`
+bracket `Begin/EndLODLevelResidencyBatch`) the game thread does not load either, because it draws
+submeshes of the same batch: a load part-way through would let one submesh of an entity select the
+level and another the base. Whether a level is resident is decided once per batch. A level that is
+neither a memory asset nor loaded gets one load queued on the game thread for the next frame, and
+the base draws until then. A load that fails is retried at most every 2 s; the editor caches no
+failure, so a per-frame retry would re-import a broken file every frame. A serial draw on the game
+thread loads inline, as before. Generated levels are memory assets and always resident. Pinned by
+`AWorkerDoesNotLoadALevelThatIsNotResident` and `ABatchNeverLoadsALevelAndRetriesAFailedLoadSparingly`.
+
+The one-entity-per-submesh `SubmeshComponent` that made this rule ambiguous was removed in the
+same change. Nothing built it with a mesh, so its draw loop never drew.
+
+### The weld key is position and UV
+
+The #653 weld exists because a flat-normal import splits every vertex, and meshoptimizer, which
+reads adjacency from shared indices, sees a triangle soup it cannot collapse. Until the #1927 live
+check it welded on **position** alone, which also merged the two sides of every UV seam: each
+simplified triangle took whichever side's UVs the representative vertex had. A model textured from
+one atlas (Kenney's `sedan-sports.glb`: 6 submeshes, one `colormap` texture) lost its windshield and
+headlights from LOD 1 on, sampling the neighbouring atlas cells, and the generated levels logged
+most of their triangles as zero-UV-area.
+
+`GenerateWeldRemap` keys on position and texture coordinate (`meshopt_generateVertexRemapMulti`),
+plus every other per-vertex stream the source carries: the lightmap UV (a chart seam is a UV seam),
+the bone influence and a 64-bit hash of the vertex's morph deltas. A merged vertex drops its
+duplicate's streams, so two vertices weld only when all of them match
+(`LODGenerationKeepsSkinningSeamsAndLightmapUVs`). Every level also carries the lightmap UV stream
+through the same vertex remap as the bone influences, so a baked receiver keeps its lightmap at
+every level.
+A flat-normal split shares its UV, so it still welds; a seam keeps distinct indices, and
+meshoptimizer collapses only along it. The lock between submeshes still keys on position alone,
+because a shared border is shared whatever its UVs. The price is chain quality on seamed meshes:
+the capped sphere's cap, whose UV seam runs to the pole, now drops to a cone in one step (L5: 666
+triangles at error 0.29, against 782 at 0.03), and that error is stored, so selection uses the level
+only when it is that coarse on screen. `LODGenerationKeepsBothSidesOfAUVSeam` fails on a
+position-only weld: up to 10 of 32 triangles span both atlas cells.
+
+The virtualized-geometry builder (`VirtualMeshBuilder`, #651) keeps UV seams in its main rung with
+`meshopt_SimplifyPermissive` and protected seam wedges. Its welded fallback (rung 2) welds on position,
+UV and lightmap UV for the same reason as the classic chain, and a skinned cook also on the skin
+binding, so wedges bound to different bones keep their own bone (builder version 6). Pinned by
+`VirtualMeshBuilder.WeldedFallbackKeepsUvSeamsOnSimplifiedLevels` and
+`WeldedFallbackKeepsSkinBindingSeamsOnSimplifiedLevels`.
+
+### A level's error covers the colour it loses
+
+The step error is geometric, so it does not see a texture region disappear. An atlas model paints
+its windshield and headlights as UV islands on a flat body, and collapsing an island along its seam
+costs almost no geometry: the sedan lost its windshield from LOD 3 at an error a few pixels hide.
+`BuildAutoLODChain` therefore charges each level its colour-island error against LOD 0. An island
+is a set of triangles joined through shared welded vertices, so it is one region of the texture.
+The charge is the largest change in any island's share of the surface, taken as the linear size of
+that patch, `sqrt(|share change| x total area) / extent`. Comparing shares, not areas, leaves out
+the uniform shrinkage of a coarser tessellation. The stored error is the larger of that and the
+accumulated step error, so selection uses the level only once the lost patch is below the pixel
+threshold. Pinned by `MultiSubmeshLODScene.AnAtlasModelsLevelErrorCoversTheColourItLoses` on the
+shipped Kenney sedan: every island larger than twice a level's error keeps at least half its share.

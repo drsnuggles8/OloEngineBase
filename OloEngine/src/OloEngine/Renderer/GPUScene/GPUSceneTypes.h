@@ -601,7 +601,6 @@ namespace OloEngine
         Fluids,
         Skinned,
         LegacyModel,
-        LegacySubmesh,
         Tiles,
         Cloth,
         // Groom curves (issue #1246). A groom is a set of CURVES — the records
@@ -650,8 +649,6 @@ namespace OloEngine
                 return "Skinned";
             case GPUSceneUnsupportedCategory::LegacyModel:
                 return "Legacy model";
-            case GPUSceneUnsupportedCategory::LegacySubmesh:
-                return "Legacy submesh";
             case GPUSceneUnsupportedCategory::Tiles:
                 return "Tiles";
             case GPUSceneUnsupportedCategory::Cloth:

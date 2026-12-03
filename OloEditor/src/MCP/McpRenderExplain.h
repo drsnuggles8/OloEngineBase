@@ -96,7 +96,7 @@ namespace OloEngine::MCP::RenderExplain
         std::string GeometryDetail;
 
         // An explicit per-component on/off flag (ModelComponent.m_Visible /
-        // SubmeshComponent.m_Visible / WaterComponent.m_Enabled, ...). Many
+        // WaterComponent.m_Enabled, ...). Many
         // renderables have none — then HasVisibilityFlag is false and the gate is
         // skipped. VisibilityFlagName labels it for the message.
         bool HasVisibilityFlag = false;

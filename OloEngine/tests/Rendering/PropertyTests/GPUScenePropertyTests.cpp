@@ -140,13 +140,12 @@ namespace OloEngine::Tests
         scene.ReportUnsupported(GPUSceneUnsupportedCategory::SoftwareRaster, 2);
         scene.ReportUnsupported(GPUSceneUnsupportedCategory::Skinned, 3);
         scene.ReportUnsupported(GPUSceneUnsupportedCategory::LegacyModel, 1);
-        scene.ReportUnsupported(GPUSceneUnsupportedCategory::LegacySubmesh, 1);
         scene.ReportUnsupported(GPUSceneUnsupportedCategory::Tiles, 4);
         scene.ReportUnsupported(GPUSceneUnsupportedCategory::Cloth, 1);
         scene.ReportUnsupported(GPUSceneUnsupportedCategory::NotExtractable, 6);
 
         const GPUSceneFrameUpdate update = scene.EndExtraction();
-        EXPECT_EQ(update.m_Stats.m_UnsupportedTotal, 20u);
+        EXPECT_EQ(update.m_Stats.m_UnsupportedTotal, 19u);
         EXPECT_EQ(update.m_Stats.m_UnsupportedCounts[static_cast<sizet>(
                       GPUSceneUnsupportedCategory::Virtualized)],
                   2u);

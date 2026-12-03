@@ -72,7 +72,8 @@ namespace OloEngine
     //     ground. Refused like every other version.
     // 53: inline placements preserve their authored tint, picking ID and custom value.
     // 54: material and tile-material records omit the closure selector.
-    static constexpr u32 kSaveGameFormatVersion = 54;
+    // 55: SubmeshComponent removed (#1933).
+    static constexpr u32 kSaveGameFormatVersion = 55;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)

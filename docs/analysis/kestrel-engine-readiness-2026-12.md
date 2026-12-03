@@ -120,6 +120,8 @@ If it wins only close up, it remains a preset option, not a dependency.
   `GenerateLODMeshWithAttributes` warn and return LOD 0 only when a `MeshSource` has more than one
   submesh (`MeshOptimization.cpp:415`, `:533`, `:928-933`). A building with several materials gets no
   LODs unless the importer splits primitives into separate mesh sources, which the pilot must check.
+  *Resolved by #1927:* the generators now simplify per submesh with the shared borders locked, and the
+  importer, the editor button and `SelectLODMesh` accept multi-submesh meshes.
 - **No shared generator library.** Each generator re-implements glTF writing, materials and publishing;
   the only cross-script import is `from build_bernese import Gltf, ramp, normalize`. Bespoke generators
   suit hero assets; a resort needs a family of 1950s variants.

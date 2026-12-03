@@ -1,13 +1,19 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Renderer/LOD.h"
 #include "OloEngine/Renderer/Mesh.h"
+#include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/BoundingVolume.h"
 #include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Task/NamedThreads.h"
 
 #include <glm/geometric.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <mutex>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace OloEngine
 {
@@ -145,6 +151,153 @@ namespace OloEngine
         return std::isfinite(pixelSize) ? pixelSize : 0.0f;
     }
 
+    namespace
+    {
+        // Selection runs per draw, on worker threads too; the refusal is rare, so
+        // a lock on that branch alone costs nothing on the common path.
+        void WarnRefusedProxyLevelOnce(AssetHandle levelHandle, i32 levelSubmeshes, i32 baseSubmeshes)
+        {
+            static std::mutex s_Mutex;
+            static std::unordered_set<u64> s_Warned;
+            std::scoped_lock lock(s_Mutex);
+            if (s_Warned.insert(static_cast<u64>(levelHandle)).second)
+            {
+                OLO_CORE_WARN("SelectLODMesh: LOD level mesh {} has {} submeshes against the base mesh's {}; a proxy "
+                              "level must have one submesh or exactly as many as the base. The level is refused and "
+                              "the base mesh draws instead (#1933).",
+                              static_cast<u64>(levelHandle), levelSubmeshes, baseSubmeshes);
+            }
+        }
+
+        // Whether this draw may fetch the level mesh now. GetAsset loads a level that is
+        // not resident: a file read and MeshSource::Build, which creates GPU buffers and
+        // belongs to the game thread (asset-loads-belong-to-the-game-thread.md).
+        // DrawMeshParallel runs SelectLODMesh on render workers AND on the game thread,
+        // and since #1933 it selects before culling, so every off-screen entity reaches
+        // this lookup. Two rules follow:
+        //
+        // - Inside a parallel batch nothing loads, not even on the game thread: a load
+        //   part-way through the batch would let one submesh of an entity select the
+        //   level and another the base. Residency is decided once per level per batch.
+        // - A level that is not resident gets its load queued on the game thread, run at
+        //   the top of the next frame. A load that fails is retried at most every
+        //   kLevelLoadRetryInterval, not every frame (the editor caches no failure).
+        //
+        // A serial draw on the game thread loads inline, as before. With no game thread
+        // attached (the test binary, a command-line cook) everything is inline.
+        constexpr auto kLevelLoadRetryInterval = std::chrono::seconds(2);
+
+        struct LevelResidency
+        {
+            std::mutex Mutex;
+            bool InBatch = false;
+            std::unordered_map<u64, bool> BatchDecision;
+            // Pending (time_point::max) or failed (retry time) loads.
+            std::unordered_map<u64, std::chrono::steady_clock::time_point> RetryAfter;
+            std::unordered_set<u64> WarnedFailed;
+        };
+
+        [[nodiscard]] LevelResidency& Residency()
+        {
+            static LevelResidency s_Residency;
+            return s_Residency;
+        }
+
+        [[nodiscard]] bool IsLevelResident(AssetHandle levelHandle)
+        {
+            return AssetManager::IsMemoryAsset(levelHandle) || AssetManager::IsAssetLoaded(levelHandle);
+        }
+
+        // Caller holds residency.Mutex.
+        void QueueLevelLoad(LevelResidency& residency, AssetHandle levelHandle)
+        {
+            auto const key = static_cast<u64>(levelHandle);
+            auto const now = std::chrono::steady_clock::now();
+            if (auto it = residency.RetryAfter.find(key); it != residency.RetryAfter.end() && now < it->second)
+            {
+                return; // already queued, or failed recently
+            }
+            residency.RetryAfter[key] = std::chrono::steady_clock::time_point::max();
+            // Always QUEUED, never inline: PostToGameThread would run the load right
+            // here when the caller is the game thread inside a batch.
+            Tasks::FNamedThreadManager::Get().EnqueueTask(
+                Tasks::ENamedThread::GameThread,
+                Tasks::FNamedThreadTask(
+                    [levelHandle]
+                    {
+                        (void)AssetManager::GetAsset<Mesh>(levelHandle);
+                        bool const loaded = IsLevelResident(levelHandle);
+                        LevelResidency& r = Residency();
+                        std::scoped_lock lock(r.Mutex);
+                        auto const handleKey = static_cast<u64>(levelHandle);
+                        if (loaded)
+                        {
+                            r.RetryAfter.erase(handleKey);
+                            r.WarnedFailed.erase(handleKey);
+                            return;
+                        }
+                        r.RetryAfter[handleKey] = std::chrono::steady_clock::now() + kLevelLoadRetryInterval;
+                        if (r.WarnedFailed.insert(handleKey).second)
+                        {
+                            OLO_CORE_WARN("SelectLODMesh: LOD level mesh {} did not load on the game thread; draws in "
+                                          "parallel batches keep the base mesh at that level. Retrying every {} s.",
+                                          handleKey, kLevelLoadRetryInterval.count());
+                        }
+                    },
+                    Tasks::EExtendedTaskPriority::GameThreadNormalPri, "SelectLODMesh level load"));
+        }
+
+        [[nodiscard]] bool LevelIsReadyForThisDraw(AssetHandle levelHandle)
+        {
+            auto& threads = Tasks::FNamedThreadManager::Get();
+            if (!threads.IsThreadAttached(Tasks::ENamedThread::GameThread))
+            {
+                return true;
+            }
+            LevelResidency& residency = Residency();
+            std::scoped_lock lock(residency.Mutex);
+            bool const onGameThread = threads.GetCurrentThreadIfKnown() == Tasks::ENamedThread::GameThread;
+            if (onGameThread && !residency.InBatch)
+            {
+                return true; // a serial draw on the game thread loads inline
+            }
+            auto const key = static_cast<u64>(levelHandle);
+            if (residency.InBatch)
+            {
+                if (auto it = residency.BatchDecision.find(key); it != residency.BatchDecision.end())
+                {
+                    return it->second;
+                }
+            }
+            bool const resident = IsLevelResident(levelHandle);
+            if (residency.InBatch)
+            {
+                residency.BatchDecision.emplace(key, resident);
+            }
+            if (!resident)
+            {
+                QueueLevelLoad(residency, levelHandle);
+            }
+            return resident;
+        }
+    } // namespace
+
+    void BeginLODLevelResidencyBatch()
+    {
+        LevelResidency& residency = Residency();
+        std::scoped_lock lock(residency.Mutex);
+        residency.InBatch = true;
+        residency.BatchDecision.clear();
+    }
+
+    void EndLODLevelResidencyBatch()
+    {
+        LevelResidency& residency = Residency();
+        std::scoped_lock lock(residency.Mutex);
+        residency.InBatch = false;
+        residency.BatchDecision.clear();
+    }
+
     LODSelectionResult SelectLODMesh(
         const Ref<Mesh>& mesh,
         const glm::mat4& modelMatrix,
@@ -161,17 +314,33 @@ namespace OloEngine
             return result;
         }
 
+        // `mesh` is ONE submesh, and a mesh with several is drawn one submesh at a time
+        // (issue #1927). They must all land on the same level, or a building switches
+        // its walls and its windows at different distances and the borders between
+        // them crack. So a multi-submesh selection is measured on the WHOLE mesh's
+        // bounds, the unit its generated errors are stored in
+        // (MeshOptimization::BuildAutoLODChain), never on this submesh's own.
+        Ref<MeshSource> const baseSource = mesh->GetMeshSource();
+        bool const multiSubmesh = baseSource && baseSource->GetSubmeshes().Num() > 1;
+
         i32 lodIndex = -1;
         if (lodGroup->HasErrorData())
         {
-            f32 const pixelSize = EstimateProjectedPixelSize(mesh->GetBoundingBox(), modelMatrix, view);
+            BoundingBox const selectionBounds = multiSubmesh ? baseSource->GetBoundingBox() : mesh->GetBoundingBox();
+            f32 const pixelSize = EstimateProjectedPixelSize(selectionBounds, modelMatrix, view);
             lodIndex = lodGroup->SelectLODByPixelError(pixelSize, view.PixelErrorThreshold);
         }
         else
         {
             // Hand-authored group with no measured error — keep the legacy
             // camera-distance thresholds so existing scenes select as before.
-            BoundingSphere const sphere = mesh->GetTransformedBoundingSphere(modelMatrix);
+            BoundingSphere sphere = mesh->GetTransformedBoundingSphere(modelMatrix);
+            if (multiSubmesh)
+            {
+                const BoundingBox& whole = baseSource->GetBoundingBox();
+                glm::vec3 const center = (whole.Min + whole.Max) * 0.5f;
+                sphere = BoundingSphere(center, glm::length(whole.Max - center)).Transform(modelMatrix);
+            }
             lodIndex = lodGroup->SelectLOD(glm::length(view.ViewPosition - sphere.Center));
         }
 
@@ -183,8 +352,66 @@ namespace OloEngine
         result.SelectedLODIndex = lodIndex;
         if (AssetHandle lodMeshHandle = lodGroup->Levels[lodIndex].MeshHandle; lodMeshHandle != 0)
         {
+            if (!LevelIsReadyForThisDraw(lodMeshHandle))
+            {
+                return LODSelectionResult{};
+            }
             auto lodMesh = AssetManager::GetAsset<Mesh>(lodMeshHandle);
-            if (lodMesh)
+            Ref<MeshSource> const levelSource = lodMesh ? lodMesh->GetMeshSource() : Ref<MeshSource>();
+            if (multiSubmesh && levelSource &&
+                levelSource->GetSubmeshes().Num() == baseSource->GetSubmeshes().Num())
+            {
+                // A level of a multi-submesh mesh carries every submesh (the
+                // generator keeps them, one per material); the group names it by
+                // submesh 0. This draw is submesh N, so it takes the level's
+                // submesh N, which has this submesh's material. Generated levels
+                // carry that view prebuilt; only an authored level allocates here.
+                if (levelSource != baseSource)
+                {
+                    result.Switched = true;
+                    u32 const submeshIndex = mesh->GetSubmeshIndex();
+                    if (lodMesh->GetSubmeshIndex() == submeshIndex)
+                    {
+                        outMesh = lodMesh;
+                    }
+                    else if (Ref<Mesh> view = lodMesh->GetSubmeshView(submeshIndex))
+                    {
+                        outMesh = view;
+                    }
+                    else
+                    {
+                        outMesh = Ref<Mesh>::Create(levelSource, submeshIndex);
+                    }
+                }
+            }
+            else if (multiSubmesh && lodMesh && levelSource && levelSource->GetSubmeshes().Num() != 1)
+            {
+                // A proxy with several submeshes, but not one per base submesh,
+                // has no mapping onto this entity's draws: one draw per base
+                // submesh cannot carry two proxy submeshes, nor skip one. Refuse
+                // the level, loudly, once per level mesh, and draw the base.
+                WarnRefusedProxyLevelOnce(lodMeshHandle, levelSource->GetSubmeshes().Num(),
+                                          baseSource->GetSubmeshes().Num());
+                return LODSelectionResult{};
+            }
+            else if (multiSubmesh && lodMesh)
+            {
+                // A one-submesh level (an authored proxy for a multi-material
+                // building) stands for the WHOLE entity (#1933). Submesh 0's
+                // draw draws it once; the other submeshes' draws draw nothing,
+                // or the proxy would be drawn once per submesh on top of itself.
+                result.Switched = true;
+                if (mesh->GetSubmeshIndex() == 0)
+                {
+                    outMesh = lodMesh;
+                }
+                else
+                {
+                    outMesh = nullptr;
+                    result.CoveredByProxy = true;
+                }
+            }
+            else if (lodMesh)
             {
                 if (lodMesh != mesh)
                 {
@@ -196,4 +423,5 @@ namespace OloEngine
 
         return result;
     }
+
 } // namespace OloEngine

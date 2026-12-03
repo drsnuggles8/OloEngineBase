@@ -30,53 +30,6 @@ namespace OloEngine
     class MeshSource;
     class Skeleton;
 
-    /**
-     * @brief Component for entities that represent individual submeshes
-     *
-     * This component is attached to entities that represent individual submeshes within a mesh hierarchy.
-     * For rigged meshes, the m_BoneEntityIds field maps skeleton bones to scene entities.
-     */
-    struct SubmeshComponent
-    {
-        // Runtime data — m_Mesh + m_BoneEntityIds are reconstructed from parent MeshComponent's
-        // skeleton by BoneEntityUtils on load; not serialized (see SceneSerializer.cpp:5088).
-        OLO_SERIALIZE(Skip)
-        Ref<Mesh> m_Mesh;
-        OLO_SERIALIZE(Skip)
-        std::vector<UUID> m_BoneEntityIds; // Maps skeleton bones to scene entities
-        u32 m_SubmeshIndex = 0;
-        bool m_Visible = true;
-
-        SubmeshComponent() = default;
-        SubmeshComponent(const SubmeshComponent& other) = default;
-        explicit SubmeshComponent(const Ref<OloEngine::Mesh>& mesh)
-            : SubmeshComponent(mesh, 0) {}
-        explicit SubmeshComponent(const Ref<OloEngine::Mesh>& mesh, u32 submeshIndex)
-            : m_Mesh(mesh), m_SubmeshIndex(submeshIndex)
-        {
-            // Validate mesh reference
-            OLO_CORE_ASSERT(m_Mesh, "Mesh reference cannot be null!");
-
-            // Validate that mesh has a valid MeshSource
-            OLO_CORE_ASSERT(m_Mesh->GetMeshSource(), "Mesh MeshSource is null!");
-        }
-
-        // Manual operator== — UUID elements would trigger C2666 with the
-        // default vector== implementation. Compare UUIDs via u64.
-        auto operator==(const SubmeshComponent& other) const -> bool
-        {
-            auto boneCount = m_BoneEntityIds.size();
-            if (m_Mesh != other.m_Mesh || m_SubmeshIndex != other.m_SubmeshIndex || m_Visible != other.m_Visible || boneCount != other.m_BoneEntityIds.size())
-                return false;
-            for (sizet i = 0; i < boneCount; ++i)
-            {
-                if (static_cast<u64>(m_BoneEntityIds[i]) != static_cast<u64>(other.m_BoneEntityIds[i]))
-                    return false;
-            }
-            return true;
-        }
-    };
-
     enum class MeshPrimitive : i32
     {
         None = 0,
@@ -92,8 +45,7 @@ namespace OloEngine
     /**
      * @brief Component for the root entity of a dynamic mesh
      *
-     * This tags the root entity of a mesh hierarchy.
-     * Child entities with SubmeshComponent represent the individual submeshes.
+     * It draws every submesh of its MeshSource at the entity's transform.
      */
     struct MeshComponent
     {
@@ -261,12 +213,6 @@ namespace OloEngine
          * This vector holds the complete mapping from skeleton bones to scene entities,
          * populated during mesh loading. Each index corresponds to a bone in the skeleton,
          * and the UUID value represents the entity that visualizes that bone in the scene.
-         *
-         * Note: Individual SubmeshComponent instances contain submesh-local bone indices
-         * that reference this global list, set up during submesh initialization.
-         *
-         * Warning: Any modifications to bones require synchronized updates to both this
-         * vector and the corresponding SubmeshComponent::m_BoneEntityIds to maintain consistency.
          */
         std::vector<UUID> m_BoneEntityIds;               // Maps skeleton bones to scene entities
         glm::mat4 m_RootBoneTransform = glm::mat4(1.0f); // Transform of animated root bone relative to entity
@@ -455,11 +401,6 @@ namespace OloEngine
      * - Attached to the main entity representing the entire mesh
      * - References the MeshSource that contains all submeshes and skeleton data
      *
-     * SubmeshComponent: Individual submesh entities
-     * - Child entities have this component to represent individual submeshes
-     * - For rigged meshes, m_BoneEntityIds maps skeleton bones to scene entities
-     * - This allows direct manipulation of bones as scene entities
-     *
      * AnimationStateComponent: Animation playback and state
      * - Manages current animation clip, blending, and timing
      * - Also contains m_BoneEntityIds for cases where animation affects multiple submeshes
@@ -470,8 +411,6 @@ namespace OloEngine
      *
      * Entity Hierarchy Example:
      * CharacterEntity (AnimationStateComponent, SkeletonComponent, MeshComponent)
-     *   ├── Body (SubmeshComponent with m_BoneEntityIds)
-     *   ├── Head (SubmeshComponent with m_BoneEntityIds)
      *   └── BoneRoot
      *       ├── Spine (TransformComponent - represents bone)
      *       ├── LeftArm (TransformComponent - represents bone)

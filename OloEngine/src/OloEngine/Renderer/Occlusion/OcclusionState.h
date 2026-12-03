@@ -25,6 +25,12 @@ namespace OloEngine
         bool WasVisible = true;      // Result from previous frame's query
         u32 InvisibleFrameCount = 0; // Consecutive frames this object was occluded
         u32 LastTestedFrame = 0;     // Frame number of last occlusion test
+        // The LOD level whose bounds the pending query result was tested with, and the
+        // frame the entity last switched level. A result tested on another level's
+        // bounds (an authored proxy can reach outside the base) says nothing about
+        // this one, so for that frame the object is treated as visible (#1933).
+        i32 QueriedLODIndex = -1;
+        u32 LevelChangedFrame = UINT32_MAX;
     };
 
     /// @brief Manages per-object occlusion visibility state across frames.
