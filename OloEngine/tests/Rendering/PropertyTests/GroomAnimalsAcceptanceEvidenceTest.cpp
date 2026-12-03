@@ -27,6 +27,7 @@
 // frame for them.
 // =============================================================================
 
+#include "GroomAmbientDepthBakeCache.h"
 #include "../../TestOptions.h"
 
 #include "RendererAttachedTest.h"
@@ -1112,18 +1113,20 @@ namespace OloEngine::Tests
             {
                 // THE COOKED AMBIENT DEPTH (#1815), before the card level, whose
                 // points take their members': what the cook does, in its order.
-                GroomAmbientDepth::BakeStats ambientStats;
+                // Baked once per process for this coat; later cases attach it
+                // (GroomAmbientDepthBakeCache.h, #1926).
+                CachedAmbientDepthBake bake;
                 std::string ambientReason;
                 const auto bakeStart = std::chrono::steady_clock::now();
-                ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*out.Grown.Groom, GroomAmbientDepth::BakeSettings{},
-                                                              ambientReason, &ambientStats))
-                    << ambientReason;
+                ASSERT_TRUE(BakeAmbientDepthOnce(*out.Grown.Groom, bake, ambientReason)) << ambientReason;
+                const GroomAmbientDepth::BakeStats& ambientStats = bake.Stats;
                 const f64 bakeMs =
                     std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - bakeStart).count();
-                std::printf("[groom-animals] %s: ambient depth cooked for %u points in %.0f ms (%dx%dx%d grid, voxel "
+                std::printf("[groom-animals] %s: ambient depth %s for %u points in %.0f ms (%dx%dx%d grid, voxel "
                             "%.4f m, stride %u; body under %u of %u root patches, %u points inside it; mean tau %.3f, "
                             "mean transmittance %.3f, mean resolve length %.4f m, mean far tau %.3f; %llu bytes cooked)\n",
-                            name.c_str(), ambientStats.Points, bakeMs, ambientStats.Dimensions.x,
+                            name.c_str(), bake.FromCache ? "attached from this process's bake" : "cooked",
+                            ambientStats.Points, bakeMs, ambientStats.Dimensions.x,
                             ambientStats.Dimensions.y, ambientStats.Dimensions.z, ambientStats.VoxelLength,
                             ambientStats.Stride, ambientStats.SkinPatches, ambientStats.RootPatches,
                             ambientStats.PointsInsideBody, ambientStats.MeanTau, ambientStats.MeanTransmittance,

@@ -27,6 +27,7 @@
 // =============================================================================
 
 #include "../../TestOptions.h"
+#include "GroomAmbientDepthBakeCache.h"
 
 #include "RendererAttachedTest.h"
 #include "RenderPropertyTest.h"
@@ -1225,14 +1226,16 @@ namespace OloEngine::Tests
             // (#1252) whose points take their members' depth: the real cook, in
             // its order, cooked for the hand-over the live scene authors.
             {
-                GroomAmbientDepth::BakeStats ambientStats;
+                // Baked once per process for this coat; later cases attach it
+                // (GroomAmbientDepthBakeCache.h, #1926).
+                CachedAmbientDepthBake bake;
                 std::string ambientReason;
-                ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*out.Grown.Groom, GroomAmbientDepth::BakeSettings{},
-                                                              ambientReason, &ambientStats))
-                    << ambientReason;
-                std::printf("[fox] %s: ambient depth cooked for %u points (body under %u of %u root patches, %u points "
+                ASSERT_TRUE(BakeAmbientDepthOnce(*out.Grown.Groom, bake, ambientReason)) << ambientReason;
+                const GroomAmbientDepth::BakeStats& ambientStats = bake.Stats;
+                std::printf("[fox] %s: ambient depth %s for %u points (body under %u of %u root patches, %u points "
                             "inside it; mean tau %.3f)\n",
-                            out.Name.c_str(), ambientStats.Points, ambientStats.SkinPatches, ambientStats.RootPatches,
+                            out.Name.c_str(), bake.FromCache ? "attached from this process's bake" : "cooked",
+                            ambientStats.Points, ambientStats.SkinPatches, ambientStats.RootPatches,
                             ambientStats.PointsInsideBody, ambientStats.MeanTau);
 
                 GroomCardSettings cardSettings;

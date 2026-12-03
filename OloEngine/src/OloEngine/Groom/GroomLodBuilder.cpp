@@ -723,8 +723,24 @@ namespace OloEngine
         {
             return false;
         }
+        return AttachAmbientDepth(groom, std::move(codes), outReason);
+    }
+
+    bool GroomLodBuilder::AttachAmbientDepth(GroomAsset& groom, TArray<GroomAmbientDepth::Code> codes,
+                                             std::string& outReason)
+    {
+        // The same refusal as BakeAmbientDepth, for its reason: a level's depth
+        // is pooled from the base's at the time it was built.
+        if (!groom.GetLodLevels().empty())
+        {
+            outReason = std::format("the groom already carries {} LOD level(s), whose ambient depth is pooled from the "
+                                    "base's: attach the base's first, then build its levels again",
+                                    groom.GetLodLevels().size());
+            return false;
+        }
         // Swapped in, validated, and swapped back out on failure, as
-        // AttachLodLevels does and for its reason.
+        // AttachLodLevels does and for its reason. Validate holds the count to
+        // the groom's points.
         TArray<GroomAmbientDepth::Code> previous = std::move(groom.m_PointAmbientDepth);
         groom.m_PointAmbientDepth = std::move(codes);
         if (!groom.Validate(outReason))
