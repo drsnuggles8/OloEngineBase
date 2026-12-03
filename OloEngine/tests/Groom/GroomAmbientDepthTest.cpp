@@ -847,6 +847,13 @@ TEST(GroomAmbientDepth, AKeptBakeAttachesAsCookedAndAWrongOneIsRefused)
     EXPECT_FALSE(reason.empty());
     EXPECT_TRUE(refused->GetPointAmbientDepth().IsEmpty()) << "a refused attach changed the groom";
 
+    // An empty array would validate as "none cooked" and drop the depth the
+    // groom carries: refused, and the depth stays.
+    reason.clear();
+    EXPECT_FALSE(GroomLodBuilder::AttachAmbientDepth(*attached, {}, reason));
+    EXPECT_FALSE(reason.empty());
+    EXPECT_EQ(attached->GetPointAmbientDepth().Num(), cooked.Num()) << "an empty attach dropped the depth";
+
     // Under levels: refused by the bake's own rule.
     GroomCardSettings cards;
     cards.CellSize = 0.1f;

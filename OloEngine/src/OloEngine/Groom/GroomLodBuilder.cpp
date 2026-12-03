@@ -738,6 +738,13 @@ namespace OloEngine
                                     groom.GetLodLevels().size());
             return false;
         }
+        // An empty array is "none cooked": Validate would take it, and the
+        // attach would silently drop a depth the groom has. Refused by name.
+        if (codes.IsEmpty())
+        {
+            outReason = "no ambient depth codes to attach: a bake leaves one per point";
+            return false;
+        }
         // Swapped in, validated, and swapped back out on failure, as
         // AttachLodLevels does and for its reason. Validate holds the count to
         // the groom's points.
