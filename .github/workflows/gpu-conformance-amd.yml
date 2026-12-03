@@ -82,7 +82,7 @@ on:
         # budget before the partial report names the test (#1473/#1484: 53
         # minutes of a foliage frame spinning on rejected submissions). Only a
         # dispatch can lower it; a scheduled run always gets the default.
-        description: 'Suite time budget in minutes (default 75; lower it for a filtered debugging run)'
+        description: 'Suite time budget in minutes (default 90; lower it for a filtered debugging run)'
         type: string
         default: ''
       amd_debug:
@@ -95,7 +95,7 @@ on:
         default: ''
   # THE SAME JOB FOR THE SHOWCASE SUITES, WEEKLY (#1630). DogShowcaseEvidenceTest,
   # BreedShowcaseEvidenceTest and DogPlayEvidenceTest need four to five hours on
-  # this GPU, against the nightly's 75-minute budget for the whole suite, so the nightly leaves
+  # this GPU, against the nightly's 90-minute budget for the whole suite, so the nightly leaves
   # them out (the default filter below) and gpu-conformance-amd-showcase.yml
   # runs them once a week through this workflow, with its own budget and its
   # own red-streak issue. Every default here is the nightly's.
@@ -109,10 +109,10 @@ on:
         default: ''
       step_timeout_minutes:
         type: number
-        default: 80
+        default: 95
       job_timeout_minutes:
         type: number
-        default: 150
+        default: 190
       red_streak_workflow:
         type: string
         default: 'gpu-conformance-amd.yml'
@@ -190,7 +190,7 @@ jobs:
     # starts on time and then dies — but it is a real change, so the concurrency
     # group above (cancel-in-progress) matters more than it did: a run still
     # queued when tomorrow's fires is cancelled in favour of the newer one.
-    # There is 24 h of slack against a ~90 min run, so this should stay theatre;
+    # There is 24 h of slack against a run of up to ~3 h (#1926), so this should stay theatre;
     # if it ever bites, that is the signal to give the nightly a wider window
     # rather than to re-add a third runner.
     #
@@ -203,7 +203,12 @@ jobs:
     # 120 for a night after a header change that invalidates the cache. The
     # red-streak job's --timeout-minutes below reads the same value. The weekly
     # showcase call passes its own (see workflow_call above).
-    timeout-minutes: ${{ inputs.job_timeout_minutes || 150 }}
+    #
+    # 190, not 150 (#1926). The cold build is no longer 60 min: 49-78 min on
+    # the nightlies of 2026-11-17..12-03, 78 on 12-01 (run 46551304271), whose
+    # 68-min suite then ran into the job's 150 and was cancelled. Setup ~5,
+    # build up to ~80, the suite step's 95, uploads ~5: 185.
+    timeout-minutes: ${{ inputs.job_timeout_minutes || 190 }}
 
     env:
       BUILD_TYPE: Release
@@ -639,14 +644,19 @@ jobs:
         # (run 36188061625) and ran out of 55-60 min twice with the other olo-ci
         # slot compiling (36285236885, 36310417409): rendering tests then take
         # ~2x as long. The nightly cannot choose its neighbour, so the budget
-        # has to hold under one. It still fits the job's 150: ~60 min for a
-        # cold build, ~5 for setup, 80 here.
-        timeout-minutes: ${{ inputs.step_timeout_minutes || 80 }}
+        # has to hold under one.
+        #
+        # 95, not 80 (#1926). The suite grew from 51 to 68 min in the two
+        # weeks to 2026-12-03 (nightlies 46331992604, 46784692615) and hit its
+        # 75-minute budget on 12-03 (47009320881, 72.4 min of cases). The step
+        # fits the job's 190: up to ~80 min for a cold build, ~5 for setup, 95
+        # here, ~5 for the uploads.
+        timeout-minutes: ${{ inputs.step_timeout_minutes || 95 }}
         env:
           # The suite's own budget, inside the step's: the 5-minute gap is what
           # the report rebuild below needs to run after a timeout.
-          OLO_SUITE_MINUTES: ${{ inputs.suite_minutes || '75' }}
-          OLO_STEP_MINUTES: ${{ inputs.step_timeout_minutes || 80 }}
+          OLO_SUITE_MINUTES: ${{ inputs.suite_minutes || '90' }}
+          OLO_STEP_MINUTES: ${{ inputs.step_timeout_minutes || 95 }}
           OLO_AMD_DEBUG: ${{ inputs.amd_debug }}
           # Belt and braces against a silent software fallback mid-run.
           MESA_LOADER_DRIVER_OVERRIDE: radeonsi
@@ -708,8 +718,8 @@ jobs:
           # run that ends without a report gets one rebuilt from that log: every
           # finished test, plus the one that was running, failed with the reason.
           # The rebuilt report is marked partial and the assert step fails on it.
-          # 1-75 for the nightly: the suite must end at least 5 minutes inside the
-          # step's timeout (80; the weekly showcase call sets its own), or the step
+          # 1-90 for the nightly: the suite must end at least 5 minutes inside the
+          # step's timeout (95; the weekly showcase call sets its own), or the step
           # timeout kills the shell before the report below is rebuilt.
           # Base 10 so "08" is 8 and "00" is 0 (rejected), not an octal error.
           case "$OLO_SUITE_MINUTES" in
@@ -959,5 +969,5 @@ jobs:
           workflow: ${{ inputs.red_streak_workflow || 'gpu-conformance-amd.yml' }}
           jobs: ${{ inputs.red_streak_job || 'Linux / AMD Navi 10 (radeonsi, hardware)' }}
           result: ${{ needs.amd-hardware.result }}
-          timeout-minutes: ${{ inputs.job_timeout_minutes || 150 }}
+          timeout-minutes: ${{ inputs.job_timeout_minutes || 190 }}
           threshold: ${{ inputs.red_streak_threshold || 2 }}
