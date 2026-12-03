@@ -334,6 +334,19 @@ namespace OloEngine::Benchmark
         u32 RtFrameWorkGroups = 0;
         u32 RtUnrecordedVegetationBuilds = 0;
         f32 RtMaxScheduleVelocityBound = 0.0f;
+        // The foliage GPU cull (#1911): plants the culls dropped for want of
+        // room, from the newest GPU stats frame that has come back (it lags
+        // the recorded frame by the readback ring; FoliageCullStatsFrame says
+        // which frame it describes), and how many slot grows the session has
+        // made after an overflow and ahead of a cull, and the session's wall
+        // time re-estimating survivors for that. Valid is false until a stats
+        // frame has come back.
+        bool FoliageCullStatsValid = false;
+        u64 FoliageCullStatsFrame = 0;
+        u32 FoliageCullDropped = 0;
+        u32 FoliageCullOverflowGrows = 0;
+        u32 FoliageCullPreemptiveGrows = 0;
+        u64 FoliageCullEstimateMicroseconds = 0;
         bool RegionStreamingActive = false;
         u32 LoadedRegions = 0;
         u32 PendingRegions = 0;
@@ -420,6 +433,12 @@ namespace OloEngine
                                       TIsTriviallyRelocatable_V<decltype(Record::RtFrameWorkGroups)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::RtUnrecordedVegetationBuilds)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::RtMaxScheduleVelocityBound)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::FoliageCullStatsValid)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::FoliageCullStatsFrame)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::FoliageCullDropped)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::FoliageCullOverflowGrows)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::FoliageCullPreemptiveGrows)> &&
+                                      TIsTriviallyRelocatable_V<decltype(Record::FoliageCullEstimateMicroseconds)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::RegionStreamingActive)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::LoadedRegions)> &&
                                       TIsTriviallyRelocatable_V<decltype(Record::PendingRegions)> &&

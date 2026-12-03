@@ -4,6 +4,7 @@
 
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
+#include "OloEngine/Renderer/Debug/GPUReadbackStats.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryReportJson.h"
 #include "OloEngine/Renderer/Debug/RendererProfiler.h"
@@ -747,6 +748,12 @@ namespace OloEngine::Benchmark
             sample.RtUnrecordedVegetationBuilds = rayTracing.GetVegetationBuildDebt().Builds;
             sample.RtMaxScheduleVelocityBound = vegetation.MaxScheduleVelocityBound;
         }
+        if (const auto& stats = GPUReadbackStats::GetLatest(); stats.Valid)
+        {
+            sample.FoliageCullStatsValid = true;
+            sample.FoliageCullStatsFrame = stats.FrameIndex;
+            sample.FoliageCullDropped = stats.Get(GPUStatCounter::FoliageCullDropped);
+        }
         const auto view = scene.GetAllEntitiesWith<FoliageComponent>();
         for (auto entity : view)
         {
@@ -754,6 +761,9 @@ namespace OloEngine::Benchmark
             if (!foliage.m_Renderer)
                 continue;
             const auto s = foliage.m_Renderer->GetStreamingStats();
+            sample.FoliageCullOverflowGrows += foliage.m_Renderer->GetCullStreamGrowCount();
+            sample.FoliageCullPreemptiveGrows += foliage.m_Renderer->GetCullStreamPreemptiveGrowCount();
+            sample.FoliageCullEstimateMicroseconds += foliage.m_Renderer->GetCullSizingEstimateMicroseconds();
             sample.VegetationCanonicalCpuBytes += s.CanonicalCpuBytes;
             sample.VegetationPinnedGpuBytes += s.PinnedGpuBytes;
             sample.VegetationOptionalGpuBytes += s.OptionalGpuBytes;
@@ -1459,6 +1469,12 @@ namespace OloEngine::Benchmark
                                                                        { "unrecordedVegetationBuilds", frame.RtUnrecordedVegetationBuilds },
                                                                        { "maxScheduleVelocityBound", frame.RtMaxScheduleVelocityBound } }
                                                      : nlohmann::json(nullptr);
+                streamingFrame["foliageCull"] = { { "statsValid", frame.FoliageCullStatsValid },
+                                                  { "statsFrame", frame.FoliageCullStatsFrame },
+                                                  { "dropped", frame.FoliageCullDropped },
+                                                  { "overflowGrows", frame.FoliageCullOverflowGrows },
+                                                  { "preemptiveGrows", frame.FoliageCullPreemptiveGrows },
+                                                  { "estimateUs", frame.FoliageCullEstimateMicroseconds } };
                 streamingFrame["regions"] = frame.RegionStreamingActive
                                                 ? nlohmann::json{ { "loaded", frame.LoadedRegions }, { "pending", frame.PendingRegions }, { "evictions", frame.RegionEvictions } }
                                                 : nlohmann::json(nullptr);

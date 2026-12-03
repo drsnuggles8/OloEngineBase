@@ -118,6 +118,14 @@ of each statistic across independent runs; it does not bootstrap adjacent
 frames as if they were independent. CPU, fence wait and present wait have their
 own distributions; the GPU distribution includes only valid unique frame IDs.
 
+`measurement-streaming.jsonl` has one record per frame. Its `foliageCull` block (#1911) gives
+`dropped`, the plants the foliage GPU culls left out for lack of room. It is read from the newest GPU
+stats frame that has come back, and `statsFrame` names that frame, so a drop shows up a few rows after
+the frame it happened in. It also gives the session's running counts of slot grows: `overflowGrows`
+after a frame that drew short, `preemptiveGrows` ahead of a cull because the view moved. `estimateUs`
+is the running total of CPU time spent re-estimating survivors for those grows; the difference between
+two rows is that frame's cost. A nonzero `dropped` past a camera's first rows is a foliage pop.
+
 Memory is reported as separate GPU and CPU figures (#1342): physical GPU
 backing (live + retiring, views excluded; OpenGL format estimates, Vulkan
 VMA-committed bytes) and CPU-side bookings, each with a peak and a live value.
