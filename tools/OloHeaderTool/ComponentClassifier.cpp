@@ -1172,7 +1172,11 @@ namespace OloHeaderTool
             info.fields.push_back(f);
         }
 
-        info.trivial = !ambiguous && !info.fields.empty();
+        // A member the field scan stepped over (ComponentSerInfo::unscanned) fails
+        // the record exactly as an unknown member type does: generating it would
+        // write a scene block that leaves that member out without a word. Annotate
+        // a runtime member OLO_SERIALIZE(Skip), which says so.
+        info.trivial = !ambiguous && !info.fields.empty() && info.unscanned.empty();
         return info;
     }
 

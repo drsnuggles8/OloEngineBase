@@ -760,10 +760,11 @@ namespace Kestrel
         EXPECT_EQ(empty.skippedMembers, 0u);
     }
 
-    // Recording the members the scan steps over must not change the verdict engine
-    // mode acts on: the component stays trivial with the one field it had. A method
-    // is not a member and is not listed.
-    TEST(OloHeaderToolModuleModeClassification, RecordsSteppedOverMembersWithoutChangingTheVerdict)
+    // A member the field scan steps over makes the component non-trivial in both
+    // modes, as an unknown type does: generating it would silently leave the member
+    // out of the scene. A method is not a member and is not listed; an
+    // OLO_SERIALIZE(Skip) member is skipped on purpose and keeps it trivial.
+    TEST(OloHeaderToolModuleModeClassification, ASteppedOverMemberMakesTheComponentNonTrivial)
     {
         const std::string_view source = R"HDR(
             struct OverlookedComponent
@@ -774,18 +775,32 @@ namespace Kestrel
                 void Reset() { Fine = 0.0f; }
                 std::function<void()> MakeCallback() const;
             };
+            struct AnnotatedComponent
+            {
+                f32 Fine = 0.0f;
+                OLO_SERIALIZE(Skip)
+                mutable f32 Cache = 0.0f;
+                OLO_SERIALIZE(Skip)
+                std::function<void()> Callback;
+            };
         )HDR";
         const std::array sources{ source };
         const auto result = OloHeaderTool::ClassifyComponents(sources);
 
         const auto& overlooked = result.at("OverlookedComponent");
-        EXPECT_TRUE(overlooked.trivial);
+        EXPECT_FALSE(overlooked.trivial);
         EXPECT_TRUE(overlooked.rejected.empty());
         ASSERT_EQ(overlooked.fields.size(), 1u);
         EXPECT_EQ(overlooked.fields.front().member, "Fine");
         ASSERT_EQ(overlooked.unscanned.size(), 2u);
         EXPECT_EQ(overlooked.unscanned[0].declaration, "mutable f32 Cache");
         EXPECT_EQ(overlooked.unscanned[1].declaration, "std::function<void()> Callback");
+
+        const auto& annotated = result.at("AnnotatedComponent");
+        EXPECT_TRUE(annotated.trivial);
+        EXPECT_TRUE(annotated.unscanned.empty());
+        EXPECT_EQ(annotated.skippedMembers, 2u);
+        ASSERT_EQ(annotated.fields.size(), 1u);
     }
 
     // A game module's components are not declared inside namespace OloEngine, so

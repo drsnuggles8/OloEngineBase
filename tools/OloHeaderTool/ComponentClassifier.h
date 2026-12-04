@@ -208,11 +208,12 @@ namespace OloHeaderTool
         // member, a member whose type takes a function signature as a template
         // argument (`std::function<void()>`), and a member declared together with
         // its type's definition (`struct { … } m_Slot;`), including those of a
-        // nested struct member. `trivial` and `fields` are exactly what they were
-        // before this list existed, so engine mode still generates such a
-        // component and still leaves the member out of its scene block. Module
-        // mode refuses on a non-empty list; it has no hand-written block that
-        // could carry the member instead.
+        // nested struct member. A non-empty list makes the record non-trivial,
+        // the fail-safe answer an unknown member type already gets: generating
+        // it would leave the member out of the scene block without a word. Mark a
+        // runtime member OLO_SERIALIZE(Skip) to keep the component generated.
+        // Module mode reports each entry by name; it has no hand-written block
+        // that could carry the member instead.
         std::vector<RejectedMember> unscanned;
     };
 
