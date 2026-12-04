@@ -57,11 +57,6 @@ namespace OloEngine
 		}
 
 		/// <summary>
-		/// Every entity <paramref name="entity"/> touches now, or began touching since
-		/// the scripts last ran (issue #1559): a contact that starts and ends inside one
-		/// frame's physics steps is still reported once. Empty when there are none.
-		/// </summary>
-		/// <summary>
 		/// The first pick volume (PickVolumesComponent) a ray enters: a capsule per bone
 		/// of a skinned character, carried by its current pose. No physics body involved.
 		/// </summary>
@@ -74,6 +69,11 @@ namespace OloEngine
 				out hit.Position, out hit.Normal, out hit.Distance, out hit.EntityID, out hit.Region, out hit.Bone);
 		}
 
+		/// <summary>
+		/// Every entity <paramref name="entity"/> touches now, or began touching since
+		/// the scripts last ran (issue #1559): a contact that starts and ends inside one
+		/// frame's physics steps is still reported once. Empty when there are none.
+		/// </summary>
 		public static ulong[] GetContacts(Entity entity)
 		{
 			if (entity == null)
