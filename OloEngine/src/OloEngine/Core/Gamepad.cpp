@@ -58,6 +58,8 @@ namespace OloEngine
                 {
                     m_HadInput = true;
                 }
+                m_PressedSinceScriptTick[i] = m_PressedSinceScriptTick[i] || (m_CurrentButtons[i] && !m_PreviousButtons[i]);
+                m_ReleasedSinceScriptTick[i] = m_ReleasedSinceScriptTick[i] || (!m_CurrentButtons[i] && m_PreviousButtons[i]);
             }
 
             for (u32 i = 0; i < AxisCount; ++i)
@@ -88,6 +90,24 @@ namespace OloEngine
     {
         auto idx = static_cast<u32>(std::to_underlying(button));
         return (idx < ButtonCount) && !m_CurrentButtons[idx] && m_PreviousButtons[idx];
+    }
+
+    bool Gamepad::WasButtonPressedSinceScriptTick(GamepadButton button) const
+    {
+        auto idx = static_cast<u32>(std::to_underlying(button));
+        return (idx < ButtonCount) && m_PressedSinceScriptTick[idx];
+    }
+
+    bool Gamepad::WasButtonReleasedSinceScriptTick(GamepadButton button) const
+    {
+        auto idx = static_cast<u32>(std::to_underlying(button));
+        return (idx < ButtonCount) && m_ReleasedSinceScriptTick[idx];
+    }
+
+    void Gamepad::EndScriptTick()
+    {
+        m_PressedSinceScriptTick.fill(false);
+        m_ReleasedSinceScriptTick.fill(false);
     }
 
     f32 Gamepad::GetAxis(GamepadAxis axis) const

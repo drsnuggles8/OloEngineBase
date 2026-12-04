@@ -40,6 +40,8 @@
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
+#include "OloEngine/Core/InputActionManager.h"
+#include "OloEngine/Core/GamepadManager.h"
 #include "OloEngine/Debug/DiagnosticsEventLog.h"
 #include "OloEngine/Renderer/Renderer2D.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -1719,6 +1721,10 @@ namespace OloEngine
 
     void Scene::OnRuntimeStart()
     {
+        // Edges latched while nothing ran scripts (edit mode) belong to no tick.
+        Input::EndScriptTick();
+        InputActionManager::EndScriptTick();
+        GamepadManager::EndScriptTick();
         m_IsRunning = true;
         OLO_PROFILE_SECTION_LEAVE(m_SessionProfileSection);
         m_SessionProfileSection = OLO_PROFILE_SECTION_ENTER(EProfileSection::Session, "Play %s", m_Name.ToStdString().c_str());
@@ -5610,6 +5616,12 @@ namespace OloEngine
                 }
             }
         }
+
+        // Every script has had this tick to see the key and action edges latched
+        // since the last one; start collecting the next tick's.
+        Input::EndScriptTick();
+        InputActionManager::EndScriptTick();
+        GamepadManager::EndScriptTick();
 
         FlushPendingEntityCommands();
     }
@@ -9742,7 +9754,7 @@ namespace OloEngine
 
             if (m_Registry.all_of<UIScrollViewComponent>(entity))
             {
-                UIRenderer::DrawScrollView(resolved.m_Position, resolved.m_Size, m_Registry.get<UIScrollViewComponent>(entity), eid);
+                UIRenderer::DrawScrollView(resolved.m_Position, resolved.m_Size, m_Registry.get<UIScrollViewComponent>(entity), eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIDropdownComponent>(entity))

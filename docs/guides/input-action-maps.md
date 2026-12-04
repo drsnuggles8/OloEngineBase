@@ -21,6 +21,14 @@ lives in `OloEngine/src/OloEngine/Core/InputActionManager.h`; persistence lives 
 `IsActionPressed` / `IsActionJustPressed` / `IsActionJustReleased` /
 `GetActionAxisValue` all query the **active context's** map.
 
+**Scripts get edges per script tick, not per frame.** C# and Lua scripts run on the fixed
+simulation step. Their `IsKeyJustPressed` / `IsKeyJustReleased`, `IsActionJustPressed` /
+`IsActionJustReleased` and gamepad `IsButtonJustPressed` / `IsButtonJustReleased` report an
+edge that happened since that script's previous tick: a tap that starts and ends between two
+ticks counts once, and several ticks inside one rendered frame see it only in the first
+(`Input::WasKeyPressedSinceScriptTick`, cleared by `Scene::UpdateScripts`). Engine C++ that
+runs once per frame keeps the per-frame `Input::IsKeyJustPressed`.
+
 ## Persistence (`Config/InputActions.yaml`)
 
 Every authored context's map is saved together under an `InputActionContexts`

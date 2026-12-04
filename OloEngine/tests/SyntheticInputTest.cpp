@@ -276,3 +276,28 @@ TEST_F(SyntheticInputTest, AnAbandonedDragDoesNotLeaveAButtonHeld)
     EXPECT_FALSE(SyntheticInput::TryGetMousePosition(position));
     EXPECT_FLOAT_EQ(Input::GetMousePosition().x, 0.0f);
 }
+
+// Scripts tick on the fixed simulation step, not once per rendered frame
+// (#1753): at 500 fps a key tap began and ended between two 60 Hz script
+// ticks and no script saw it. The tick-relative edge keeps it for the next
+// tick, and only that one.
+TEST_F(SyntheticInputTest, AKeyTapBetweenScriptTicksReachesTheNextTickOnce)
+{
+    Input::Update();
+    Input::EndScriptTick();
+
+    SyntheticInput::SetKey(Key::Equal, true);
+    Input::Update(); // frame 1: pressed
+    SyntheticInput::SetKey(Key::Equal, false);
+    Input::Update(); // frame 2: released; no script has ticked
+
+    EXPECT_FALSE(Input::IsKeyJustPressed(Key::Equal)) << "the per-frame edge is already gone";
+    EXPECT_TRUE(Input::WasKeyPressedSinceScriptTick(Key::Equal));
+    EXPECT_TRUE(Input::WasKeyReleasedSinceScriptTick(Key::Equal));
+
+    Input::EndScriptTick(); // a script tick saw it
+    EXPECT_FALSE(Input::WasKeyPressedSinceScriptTick(Key::Equal)) << "a second tick in the same frame must not repeat it";
+
+    Input::Update();
+    Input::EndScriptTick();
+}

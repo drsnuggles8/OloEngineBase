@@ -26,6 +26,15 @@ namespace OloEngine
         static bool IsKeyJustPressed(KeyCode key);
         static bool IsKeyJustReleased(KeyCode key);
 
+        // Key edges since the last EndScriptTick(): what a script asks when it says
+        // "just pressed". Scripts run on the fixed simulation step, not once per
+        // rendered frame, so the per-frame edges above are missed when several
+        // frames pass between ticks and repeated when several ticks run in one
+        // frame. Scene::UpdateScripts ends the tick once every script has run.
+        static bool WasKeyPressedSinceScriptTick(KeyCode key);
+        static bool WasKeyReleasedSinceScriptTick(KeyCode key);
+        static void EndScriptTick();
+
         static bool IsMouseButtonPressed(MouseCode button);
         static glm::vec2 GetMousePosition();
         static f32 GetMouseX();
