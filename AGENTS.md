@@ -8,13 +8,26 @@ Two parts of the setup are specific to Claude Code. If you are another agent, re
 - **Path-scoped rules.** Claude Code loads each file in [.claude/rules/](.claude/rules/) when it
   touches a file matching that rule's `paths:` frontmatter. Read every rule whose globs match the
   files you are about to change before you change them.
-- **Hooks and mods.** Claude Code runs some rules for you:
-  - run `pre-commit run --all-files` at the end of a change and before every push;
-  - route every build through `.claude/skills/run-oloengine/build-lock.ps1`;
-  - give every issue filed from a task worktree the `Not fixed in … because:` line and `olo-score`
-    block from [task-loop Phase 1a](docs/process/task-loop.md#1a-bugs-you-find-on-the-way--fix-them-here);
-  - never run a gated action from `CLAUDE.md` → *Committing and publishing* without the user's
-    explicit approval for that action (the `olo-command-guards` mod refuses them in Claude Code).
+- **Hooks and mods.** Claude Code's hooks and `olo-*` mods do not run in other agents, so do their
+  work by hand:
+  - **Task-loop Phase 0:** run the worktree check, but skip the `olo-command-guards` probe. Nothing
+    can refuse it outside Claude Code, so it proves nothing, and the manual steps below replace the
+    mods. Continue to Phase 1.
+  - **Gated actions.** Never run a gated action from `CLAUDE.md` → *Committing and publishing*
+    without the user's explicit approval for that action. Never use a bare `git push`; always
+    `git push -u origin <branch>`. In Claude Code, `olo-command-guards` refuses these; here only you
+    do.
+  - **pre-commit.** Run `pre-commit run --all-files` at the end of a change and before every push,
+    and re-stage what it fixes.
+  - **Builds.** Route every build through `.claude/skills/run-oloengine/build-lock.ps1`.
+  - **Issues.** Give every issue filed from a task worktree the `Not fixed in … because:` line and
+    `olo-score` block from [task-loop Phase 1a](docs/process/task-loop.md#1a-bugs-you-find-on-the-way--fix-them-here).
+  - **PR evidence.** Before `gh pr create`, check by hand what `olo-evidence` checks in Claude
+    Code: each test run the PR cites has its full gtest output, with the RUN lines and the summary.
+    No stopped sweep or red negative control may go unreported
+    ([claude-code-mods.md](docs/agent-rules/claude-code-mods.md)). For a run the PR relies on from an
+    earlier session or another machine, say in the PR body where its result is (log path or CI run
+    URL). That is what Claude Code's `OLO_LEDGER_INCOMPLETE` note asks for.
 
 The `/start-work`, `/cleanup-worktree` and `/resume-worktrees` skills live in `.claude/skills/`;
 Codex wrappers for them are in `.codex/skills/`. `/orchestrate` (the fleet loop in the base repo) has

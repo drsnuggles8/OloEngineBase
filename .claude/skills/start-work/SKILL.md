@@ -241,6 +241,11 @@ this conversation:
 - **Guardrails**: one line: "`CLAUDE.md` → *Committing and publishing* applies; on this `feature/*`
   branch commit, `git push -u origin feature/<slug>` and opening the PR are pre-authorized." Do not
   restate the rules: `CLAUDE.md` loads in every session and `olo-command-guards` enforces them.
+  **A worker that runs in Codex or another non-Claude agent** gets the same line, extended to name
+  `AGENTS.md`: "`CLAUDE.md` → *Committing and publishing* applies, with the manual duties in
+  `AGENTS.md`; …". Add one line near the top: "This task runs in Codex: skip task-loop Phase 0's mod
+  probe and follow the manual equivalents in `AGENTS.md`." Without it the worker stops at Phase 0,
+  because the probe cannot be refused outside Claude Code.
 
 **5b. Launch the worker in the background**, unless it has a start condition:
 
