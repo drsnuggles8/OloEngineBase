@@ -27,7 +27,7 @@ Contract behind the material, light and environment records (issues #992, #993, 
 
 ## Where the contract is pinned
 
-`GPUSceneMaterialRecordPropertyTests.cpp`, `GPUSceneLightRecordPropertyTests.cpp`, `GPUSceneEnvironmentAndLifecyclePropertyTests.cpp`, `GPUScenePropertyTests.cpp`, `GPUSceneLayoutTest.cpp`, `ReSTIRLiveLightEvidenceTest.cpp`.
+`GPUSceneMaterialRecordPropertyTests.cpp`, `GPUSceneLightRecordPropertyTests.cpp`, `GPUSceneEnvironmentAndLifecyclePropertyTests.cpp`, `GPUScenePropertyTests.cpp`, `GPUSceneLayoutTest.cpp`, `ReSTIRLiveLightEvidenceTest.cpp`; rule 20 by `ReSTIRPTDevice.AnEmptyLiveLightListIsReadableAndReachesNoLight` (`ReSTIRPTDeviceTest.cpp`, a Vulkan device) and `GpuPathTracerFrameGraphTest.cpp`.
 
 ---
 

@@ -734,6 +734,42 @@ namespace OloEngine::Tests
         scene.Shutdown();
     }
 
+    // Issue #1939: lavapipe issues the live-light-list slot load even when no
+    // lane reaches it, so a zero list address crashed the process. On Vulkan an
+    // empty list is one readable slot with a reachable count of zero, and the
+    // count comes from the publication, never from the buffer's size.
+    TEST_F(ReSTIRPTDevice, AnEmptyLiveLightListIsReadableAndReachesNoLight)
+    {
+        ScopedVulkanRenderCommandSelection vulkanBackend;
+        GPUScene scene;
+        scene.InitializeGPU();
+        const auto publish = [&scene](bool withLight)
+        {
+            scene.BeginExtraction(1939u, glm::vec3(0.0f));
+            if (withLight)
+                scene.ExtractLight({ .m_EntityId = 1u, .m_Type = std::to_underlying(GPUSceneLightType::Point) },
+                                   GPUSceneLightInput{});
+            [[maybe_unused]] const auto update = scene.EndExtraction();
+            scene.Upload();
+            return scene.GetLiveLightListLane(ShaderBindingLayout::MultiLightUBO::MAX_LIGHTS);
+        };
+
+        const glm::uvec4 neverLit = publish(false);
+        EXPECT_NE(neverLit.x | neverLit.y, 0u) << "the first upload publishes a backing slot";
+        EXPECT_EQ(neverLit.z, 0u);
+        EXPECT_EQ(neverLit.w, 0u);
+
+        const glm::uvec4 lit = publish(true);
+        EXPECT_NE(lit.x | lit.y, 0u);
+        EXPECT_EQ(lit.z, 1u);
+
+        const glm::uvec4 emptied = publish(false);
+        EXPECT_NE(emptied.x | emptied.y, 0u) << "removing the last light keeps the list readable";
+        EXPECT_EQ(emptied.z, 0u) << "the backing slot is not a light";
+        EXPECT_EQ(emptied.w, 0u);
+        scene.Shutdown();
+    }
+
     TEST_F(ReSTIRPTDevice, InitialRecordsAndDisabledTemporalCopyPreserveTheDeviceABI)
     {
         ScopedVulkanRenderCommandSelection vulkanBackend;
