@@ -26,12 +26,17 @@ clang-tidy -p build-cached OloEngine/src/OloEngine/Core/UUID.cpp
 ```
 
 For an audit across first-party translation units in that compilation database,
-run LLVM's helper with a source filter. The filter works with both path separators.
+run LLVM's helper with a source filter from the repository root.
 
 ```powershell
-$roots = '[/\\](OloEngine[/\\](src|tests)|(OloEditor|OloRuntime|OloServer|OloCtl|OloEngine-LuaScriptCore|OloEngine-VolumeCook)[/\\]src|tools[/\\][^/\\]+)[/\\]'
-python 'C:/Program Files/LLVM/bin/run-clang-tidy' -p build-cached -j 4 $roots
+$repo = [regex]::Escape((Get-Location).Path)
+$sources = '[/\\](OloEngine[/\\](src|tests)|(OloEditor|OloRuntime|OloServer|OloCtl|OloEngine-LuaScriptCore|OloEngine-VolumeCook)[/\\]src|tools[/\\][^/\\]+)[/\\]'
+python 'C:/Program Files/LLVM/bin/run-clang-tidy' -p build-cached -j 4 -source-filter "^$repo$sources"
 ```
+
+LLVM 23.1.0 on Windows can miss warnings when the diff script passes a
+forward-slash path that Clang reports with backslashes. Use the compilation
+database commands above for local Windows verification.
 
 Keep warnings report-only while tuning false positives. Document any disabled
 check in [the root configuration](../../.clang-tidy) and use a narrow
