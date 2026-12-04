@@ -28,7 +28,8 @@ namespace OloEngine
 
 		/// <summary>True if the key went down since this script's previous tick. Scripts run on
 		/// the fixed simulation step, so the edge is per tick, not per rendered frame: a tap
-		/// between two ticks still counts once, and is never seen twice.</summary>
+		/// between two ticks still counts once, and is never seen twice. A tap made while Play
+		/// is paused (with no single step) is dropped, not delivered on resume.</summary>
 		public static bool IsKeyJustPressed(KeyCode keycode)
 		{
 			return InternalCalls.Input_IsKeyJustPressed(keycode);

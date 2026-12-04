@@ -26,8 +26,11 @@ simulation step. Their `IsKeyJustPressed` / `IsKeyJustReleased`, `IsActionJustPr
 `IsActionJustReleased` and gamepad `IsButtonJustPressed` / `IsButtonJustReleased` report an
 edge that happened since that script's previous tick: a tap that starts and ends between two
 ticks counts once, and several ticks inside one rendered frame see it only in the first
-(`Input::WasKeyPressedSinceScriptTick`, cleared by `Scene::UpdateScripts`). Engine C++ that
-runs once per frame keeps the per-frame `Input::IsKeyJustPressed`.
+(`Input::WasKeyPressedSinceScriptTick`). The latches clear at the end of each simulation step
+(`Scene::SimulateRuntimeStep`), after every system has run, so visual-script bridges into C# and
+Lua see the same edges. A paused frame that runs no step drops them: a key typed while Play is
+paused is not replayed on resume. Engine C++ that runs once per frame keeps the per-frame
+`Input::IsKeyJustPressed`.
 
 ## Persistence (`Config/InputActions.yaml`)
 
