@@ -813,7 +813,8 @@ namespace OloEngine
             {
                 if (!physicsLayers.IsSequence())
                 {
-                    OLO_CORE_ERROR("Physics deserialization: 'Layers' is not a sequence");
+                    OLO_CORE_ERROR("Physics deserialization: 'Layers' is not a sequence; using no layers");
+                    resetLayers(); // not the previous project's
                     physicsValid = false;
                 }
                 else

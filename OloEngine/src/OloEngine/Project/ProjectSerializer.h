@@ -38,8 +38,10 @@ namespace OloEngine
         // read to the process-wide physics settings and layers. Starts from the
         // engine defaults: a missing block, or one that is not a map, applies the
         // default settings and no layers (a fresh process's state); a field the
-        // block leaves out takes its default; a block without Layers leaves no
-        // layers. An invalid field applies the defaults for all settings (logged).
+        // block leaves out, or gives an out-of-range value, takes its default; a
+        // block without Layers leaves no layers. A Layers value that is not a
+        // sequence, or a block with no recognised field, applies the default
+        // settings and no layers. Every fallback is logged.
         void ApplyPhysicsSettings();
 
       private:

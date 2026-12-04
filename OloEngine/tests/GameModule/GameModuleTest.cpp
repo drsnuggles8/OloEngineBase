@@ -320,6 +320,7 @@ namespace OloEngine::Tests
             { "no Physics block", "" },
             { "a partial block", "Physics:\n  FixedTimestep: 0.02\n" },
             { "a block that is not a map", "Physics: invalid\n" },
+            { "a Layers value that is not a sequence", "Physics:\n  FixedTimestep: 0.02\n  Layers: oops\n" },
         };
         int index = 0;
         for (const auto& [label, block] : cases)
