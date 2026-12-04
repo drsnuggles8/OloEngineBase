@@ -273,7 +273,16 @@ namespace OloEngine
     void ScriptEngine::InitMono()
     {
         OLO_PROFILE_FUNCTION();
-        ::mono_set_assemblies_path("mono/lib");
+        // mono/lib alone holds no class library: Mono special-cases only corlib into
+        // mono/lib/mono/4.5, so System.dll and System.Core.dll (HashSet<T>, LINQ, ...)
+        // were never found and a script field of such a type threw TypeLoadException.
+        // The framework directory goes on the search path too; Facades stay reachable
+        // through corlib's directory as before.
+#ifdef OLO_PLATFORM_WINDOWS
+        ::mono_set_assemblies_path("mono/lib;mono/lib/mono/4.5");
+#else
+        ::mono_set_assemblies_path("mono/lib:mono/lib/mono/4.5");
+#endif
 
         ::mono_trace_set_print_handler(MonoPrintCallback);
         ::mono_trace_set_printerr_handler(MonoPrintCallback);
