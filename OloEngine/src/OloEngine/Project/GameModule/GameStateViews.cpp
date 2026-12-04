@@ -27,7 +27,9 @@ namespace OloEngine
         std::vector<ColumnData> Columns;
         u32 RowCount = 0;
         u64 Version = 0;
-        bool Publishing = false;
+        // Set by the publish that owns the view; atomic, so two systems publishing
+        // the same view cannot both claim it.
+        std::atomic<bool> Publishing = false;
     };
 
     namespace
@@ -105,27 +107,31 @@ namespace OloEngine
             return Writer(nullptr, 0);
         }
 
-        ViewData*& slot = m_Views[decl->Name];
-        if (!slot)
+        ViewData* slot = nullptr;
         {
-            slot = new ViewData();
-            slot->Name = decl->Name;
-            slot->Columns.reserve(decl->Columns.size());
-            for (const GameStateViewColumnDecl& columnDecl : decl->Columns)
+            std::scoped_lock lock(m_ViewsMutex);
+            ViewData*& entry = m_Views[decl->Name];
+            if (!entry)
             {
-                ViewData::ColumnData& column = slot->Columns.emplace_back();
-                column.Name = columnDecl.Name;
-                column.Type = columnDecl.Type;
+                entry = new ViewData();
+                entry->Name = decl->Name;
+                entry->Columns.reserve(decl->Columns.size());
+                for (const GameStateViewColumnDecl& columnDecl : decl->Columns)
+                {
+                    ViewData::ColumnData& column = entry->Columns.emplace_back();
+                    column.Name = columnDecl.Name;
+                    column.Type = columnDecl.Type;
+                }
             }
+            slot = entry;
         }
-        if (slot->Publishing)
+        if (slot->Publishing.exchange(true))
         {
             LogOnce(slot->Name + "#nested",
                     "view '" + slot->Name + "' was published again while a previous publish was still open; the second publish was refused");
             return Writer(nullptr, 0);
         }
 
-        slot->Publishing = true;
         for (ViewData::ColumnData& column : slot->Columns)
         {
             const sizet bytes = static_cast<sizet>(rowCount) * GameViewColumnStride(column.Type);
@@ -144,6 +150,7 @@ namespace OloEngine
     {
         // A heterogeneous lookup would avoid this temporary, but readers fetch one
         // column per frame, not one per row.
+        std::scoped_lock lock(m_ViewsMutex);
         const auto it = m_Views.find(std::string(view));
         return it != m_Views.end() ? it->second : nullptr;
     }
@@ -177,5 +184,16 @@ namespace OloEngine
     {
         const ViewData* data = FindView(view);
         return data && data->Version != 0 ? data->RowCount : 0;
+    }
+
+    void GameStateViewStore::Clear()
+    {
+        std::scoped_lock lock(m_ViewsMutex);
+        for (auto& [name, view] : m_Views)
+        {
+            OLO_CORE_ASSERT(!view->Publishing, "GameStateViewStore::Clear with view '{}' still being published", name);
+            delete view;
+        }
+        m_Views.clear();
     }
 } // namespace OloEngine

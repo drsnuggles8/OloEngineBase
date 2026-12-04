@@ -3,9 +3,12 @@
 #include "OloEngine/Project/GameModule/GameModule.h"
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Scene/Components.h"
 
 #include <algorithm>
 #include <atomic>
+#include <string>
+#include <unordered_set>
 
 namespace OloEngine
 {
@@ -58,6 +61,26 @@ namespace OloEngine
         m_Errors.push_back(std::move(message));
     }
 
+    namespace
+    {
+#include "OloEngine/Scene/Generated/ComponentTypes.Generated.inl"
+
+        // True for the name of an engine component: a module component with the
+        // same name would share its scene-file key, and the generator already
+        // refuses one; this covers a component registered by hand.
+        bool IsEngineComponentName(std::string_view name)
+        {
+            static const std::unordered_set<std::string> s_Names = []
+            {
+                std::unordered_set<std::string> names;
+                VisitComponentTypes([&names]<typename T, bool>(const char* typeName)
+                                    { names.emplace(typeName); });
+                return names;
+            }();
+            return s_Names.contains(std::string(name));
+        }
+    } // namespace
+
     void GameModuleRegistry::AddComponent(GameComponentInfo info)
     {
         if (info.Name.empty())
@@ -68,6 +91,12 @@ namespace OloEngine
         if (FindComponent(info.Name))
         {
             RecordError("component '" + info.Name + "' is registered twice");
+            return;
+        }
+        if (IsEngineComponentName(info.Name))
+        {
+            RecordError("component '" + info.Name +
+                        "' has the name of an engine component; scene files would not tell them apart, rename it");
             return;
         }
         if (!info.Has || !info.TryGet || !info.AddDefault || !info.Remove || !info.CopyAll || !info.CopyIfExists ||

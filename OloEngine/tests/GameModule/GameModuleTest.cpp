@@ -51,6 +51,7 @@
 #include <span>
 #include <sstream>
 #include <string>
+#include <thread>
 
 #ifndef OLO_TEST_EDITOR_ROOT
 #error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
@@ -111,6 +112,17 @@ namespace OloEngine::Tests
         registry.AddStateView({ "Broken.NoColumns", {} });
         registry.AddScriptBinding("", nullptr);
         EXPECT_EQ(registry.GetErrors().size(), before + 3);
+    }
+
+    // The generator refuses a module component named like an engine one; a
+    // component registered by hand gets the same refusal from the registry.
+    TEST(GameModuleRegistryTest, AComponentNamedLikeAnEngineComponentIsRefused)
+    {
+        GameModuleRegistry registry("Clash");
+        registry.AddComponent(MakeGameComponentInfo<GameModuleTestCounter>("TransformComponent", "Transform"));
+        EXPECT_TRUE(registry.GetComponents().empty());
+        ASSERT_EQ(registry.GetErrors().size(), 1u);
+        EXPECT_NE(registry.GetErrors().front().find("engine component"), std::string::npos) << registry.GetErrors().front();
     }
 
     // "Absent from every save, and nobody decided that" is the default this refuses.
@@ -503,6 +515,29 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(restored->GetComponent<GameModuleTestCounter>().Total, 42.0f);
     }
 
+    // A checkpoint holding game module state that the active module cannot restore
+    // (the project no longer names the module, or the save was copied into another
+    // project) is refused, and the scene is left as it was. Skipping the block, as
+    // the loader does for an engine type it does not know, would report success
+    // with the game state gone.
+    TEST_F(GameModuleSceneTest, ASaveGameWithModuleStateIsRefusedWithoutThatModule)
+    {
+        AddCounter(3.0f);
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        const UUID marker = m_Scene->CreateEntity("AfterTheSave").GetUUID();
+
+        GameModuleHost::SetRequiredModule({});
+        ASSERT_EQ(GameModuleHost::GetActive(), nullptr);
+        EXPECT_FALSE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
+        EXPECT_TRUE(m_Scene->TryGetEntityWithUUID(marker).has_value()) << "a refused load changed the scene";
+        GameModuleHost::SetRequiredModule(kTestGameModule);
+
+        // With the module active the same checkpoint loads.
+        EXPECT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
+        EXPECT_FALSE(m_Scene->TryGetEntityWithUUID(marker).has_value());
+    }
+
     // ── The editor's paths ──────────────────────────────────────────────────────
 
     // The inspector's Add Component entry, a field edit and Remove component, as the
@@ -607,7 +642,8 @@ namespace OloEngine::Tests
         ASSERT_FALSE(save.empty());
 
         GameSceneState& before = m_Scene->GetGameState();
-        ASSERT_TRUE(before.Commands.Submit(*m_Scene, kTestGameCommand, GameModuleTestSetStep{ counter.GetUUID(), 9.0f, 0 }).Accepted);
+        const GameCommandReceipt queued = before.Commands.Submit(*m_Scene, kTestGameCommand, GameModuleTestSetStep{ counter.GetUUID(), 9.0f, 0 });
+        ASSERT_TRUE(queued.Accepted);
         {
             auto writer = before.Views.BeginPublish(kTestGameView, 1);
             ASSERT_TRUE(writer.IsValid());
@@ -619,10 +655,99 @@ namespace OloEngine::Tests
         GameSceneState& after = m_Scene->GetGameState();
         EXPECT_EQ(after.Commands.GetPendingCount(), 0u) << "a command queued against the replaced world survived the load";
         EXPECT_EQ(after.Views.GetVersion(kTestGameView), 0u) << "a view published from the replaced world survived the load";
+        // The caller was told "accepted"; it learns why the command never applied.
+        const GameCommandOutcome dropped = after.Commands.GetOutcome(queued.Id);
+        EXPECT_EQ(dropped.Status, GameCommandStatus::Refused);
+        EXPECT_NE(dropped.Reason.find("replaced"), std::string::npos) << dropped.Reason;
         m_Scene->ApplyGameCommands();
         const auto restored = m_Scene->TryGetEntityWithUUID(counter.GetUUID());
         ASSERT_TRUE(restored.has_value());
         EXPECT_FLOAT_EQ(restored->GetComponent<GameModuleTestCounter>().Step, 1.0f);
+    }
+
+    // A module command may load a checkpoint (a "retry" or "load game" button), so a
+    // save-game restore can run from inside the queue's own ApplyPending. The
+    // restore must not free the queue that is applying the command, and the rest of
+    // that batch, issued against the replaced world, must not land on the new one.
+    namespace
+    {
+        struct TestCheckpointCommand
+        {
+            u32 Reserved = 0;
+        };
+        std::vector<u8> s_TestCheckpoint;
+        u32 s_MarksApplied = 0;
+        constexpr std::string_view kLoadCheckpoint = "TestGame.LoadCheckpoint";
+        constexpr std::string_view kMark = "TestGame.Mark";
+        constexpr std::string_view kSecondView = "TestGame.Second";
+
+        void RegisterTestGameModuleWithCheckpoints(GameModuleRegistry& registry)
+        {
+            RegisterTestGameModule(registry);
+            registry.AddCommand<TestCheckpointCommand>(
+                std::string(kLoadCheckpoint), [](const Scene&, const TestCheckpointCommand&)
+                { return GameCommandVerdict::Accept(); },
+                [](Scene& scene, const TestCheckpointCommand&)
+                { ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(scene, s_TestCheckpoint)); });
+            registry.AddCommand<TestCheckpointCommand>(
+                std::string(kMark), [](const Scene&, const TestCheckpointCommand&)
+                { return GameCommandVerdict::Accept(); },
+                [](Scene&, const TestCheckpointCommand&)
+                { ++s_MarksApplied; });
+            registry.AddStateView({ std::string(kSecondView), { { "Value", GameViewColumnType::F32 } } });
+        }
+    } // namespace
+
+    TEST(GameModuleCommandTest, ACommandThatRestoresASaveGameEndsItsBatch)
+    {
+        GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, &RegisterTestGameModuleWithCheckpoints };
+        ASSERT_TRUE(module.IsInstalled());
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        scene->CreateEntity("Saved");
+        s_TestCheckpoint = SaveGameSerializer::CaptureSceneState(*scene);
+        ASSERT_FALSE(s_TestCheckpoint.empty());
+        s_MarksApplied = 0;
+
+        GameCommandQueue& commands = scene->GetGameState().Commands;
+        const GameCommandReceipt load = commands.Submit(*scene, kLoadCheckpoint, TestCheckpointCommand{});
+        const GameCommandReceipt mark = commands.Submit(*scene, kMark, TestCheckpointCommand{});
+        ASSERT_TRUE(load.Accepted && mark.Accepted);
+
+        // Before the fix the restore destroyed the queue this call runs on.
+        EXPECT_EQ(scene->GetGameState().Commands.ApplyPending(*scene), 1u);
+
+        GameCommandQueue& after = scene->GetGameState().Commands;
+        EXPECT_EQ(&after, &commands) << "the restore replaced the queue object";
+        EXPECT_EQ(after.GetOutcome(load.Id).Status, GameCommandStatus::Applied);
+        const GameCommandOutcome refused = after.GetOutcome(mark.Id);
+        EXPECT_EQ(refused.Status, GameCommandStatus::Refused);
+        EXPECT_NE(refused.Reason.find("replaced"), std::string::npos) << refused.Reason;
+        EXPECT_EQ(s_MarksApplied, 0u) << "a command issued against the replaced world was applied to the restored one";
+        s_TestCheckpoint.clear();
+    }
+
+    // Two Parallelizable module systems may publish different views at once; the
+    // first publish of each inserts into the store's map.
+    TEST(GameModuleCommandTest, TwoViewsCanBePublishedForTheFirstTimeAtOnce)
+    {
+        GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, &RegisterTestGameModuleWithCheckpoints };
+        ASSERT_TRUE(module.IsInstalled());
+        for (int round = 0; round < 200; ++round)
+        {
+            GameStateViewStore store;
+            const auto publish = [&store](std::string_view view)
+            {
+                auto writer = store.BeginPublish(view, 4);
+                EXPECT_TRUE(writer.IsValid()) << view;
+            };
+            std::thread first(publish, kTestGameView);
+            std::thread second(publish, kSecondView);
+            first.join();
+            second.join();
+            ASSERT_EQ(store.GetVersion(kTestGameView), 1u);
+            ASSERT_EQ(store.GetVersion(kSecondView), 1u);
+        }
     }
 
     // ── Systems ─────────────────────────────────────────────────────────────────

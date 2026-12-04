@@ -11,6 +11,9 @@ namespace OloEngine
 {
     namespace
     {
+        constexpr std::string_view kReplacedWorldReason =
+            "the world it was issued against was replaced (a save-game was restored) before it applied";
+
         GameCommandReceipt RefuseAtSubmit(std::string_view command, std::string reason)
         {
             // Info, not a warning: a refused command is the contract working (the
@@ -81,17 +84,30 @@ namespace OloEngine
     u32 GameCommandQueue::ApplyPending(Scene& scene)
     {
         std::vector<PendingCommand> batch;
+        u64 epoch = 0;
         {
             std::scoped_lock lock(m_Mutex);
             if (m_Pending.empty())
                 return 0;
             batch.swap(m_Pending);
+            epoch = m_WorldEpoch;
         }
 
         const GameModuleRegistry* module = GameModuleHost::GetActive();
         u32 applied = 0;
         for (const PendingCommand& pending : batch)
         {
+            {
+                // An earlier command of this batch restored a save-game: the rest
+                // were issued against a world that no longer exists.
+                std::scoped_lock lock(m_Mutex);
+                if (m_WorldEpoch != epoch)
+                {
+                    ++m_RefusedCount;
+                    RecordOutcome(pending.Id, GameCommandStatus::Refused, std::string(kReplacedWorldReason));
+                    continue;
+                }
+            }
             const GameCommandInfo* info = module ? module->FindCommand(pending.Name) : nullptr;
             GameCommandVerdict verdict = info ? info->Validate(scene, pending.Payload.GetData())
                                               : GameCommandVerdict::Refuse("the game module that accepted it is no longer active");
@@ -124,6 +140,18 @@ namespace OloEngine
             }
         }
         return applied;
+    }
+
+    void GameCommandQueue::DiscardForReplacedWorld()
+    {
+        std::scoped_lock lock(m_Mutex);
+        for (const PendingCommand& pending : m_Pending)
+        {
+            ++m_RefusedCount;
+            RecordOutcome(pending.Id, GameCommandStatus::Refused, std::string(kReplacedWorldReason));
+        }
+        m_Pending.clear();
+        ++m_WorldEpoch;
     }
 
     void GameCommandQueue::RecordOutcome(u64 id, GameCommandStatus status, std::string reason)

@@ -10,6 +10,8 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Task/Scheduler.h"
 
+#include "GameModule/GameModuleTestModule.h"
+
 #include <glm/glm.hpp>
 #include <filesystem>
 #include <fstream>
@@ -255,6 +257,61 @@ TEST_F(SceneStreamerAsyncTest, PendingLoadsSurviveGrowthAndOrderedRemoval)
     }
     streamer.Shutdown();
     EXPECT_TRUE(streamer.GetRegions().empty());
+}
+
+// A region written while a native game module is active records the module, and a
+// streamer without that module leaves it unloaded instead of instantiating its
+// entities with the module's components dropped (issue #1731).
+TEST_F(SceneStreamerAsyncTest, ARegionSavedWithAGameModuleIsNotStreamedInWithoutIt)
+{
+    using namespace OloEngine::Tests;
+    GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, &RegisterTestGameModule };
+    ASSERT_TRUE(module.IsInstalled());
+    const auto directory = OloEngine::Tests::TempDir("module_regions");
+    {
+        Ref<Scene> source = Scene::Create();
+        source->SetRenderingEnabled(false);
+        Entity counter = source->CreateEntity("Counter");
+        counter.AddComponent<GameModuleTestCounter>().Step = 2.0f;
+        auto region = Ref<StreamingRegion>::Create();
+        region->m_Name = "with_module";
+        region->m_RegionID = UUID{ 7 };
+        region->m_EntityUUIDs.Add(counter.GetUUID());
+        StreamingRegionSerializer(source).Serialize(region, directory / "with_module.oloregion");
+    }
+
+    const auto stream = [&directory]
+    {
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        SceneStreamerConfig config;
+        config.RegionDirectory = directory.string();
+        SceneStreamer streamer;
+        streamer.Initialize(scene.Raw(), config);
+        streamer.LoadRegion(UUID{ 7 });
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        u64 frame = 0;
+        while (streamer.GetPendingLoadCount() != 0 && std::chrono::steady_clock::now() < deadline)
+        {
+            streamer.Update(glm::vec3{ 0.0f }, ++frame);
+            std::this_thread::yield();
+        }
+        const u32 loaded = streamer.GetLoadedRegionCount();
+        sizet counters = 0;
+        for ([[maybe_unused]] const auto entity : scene->GetAllEntitiesWith<GameModuleTestCounter>())
+            ++counters;
+        streamer.Shutdown();
+        return std::pair{ loaded, counters };
+    };
+
+    const auto [loadedWith, countersWith] = stream();
+    EXPECT_EQ(loadedWith, 1u);
+    EXPECT_EQ(countersWith, 1u) << "the module component did not stream in with its module active";
+
+    GameModuleHost::SetRequiredModule({});
+    const auto [loadedWithout, countersWithout] = stream();
+    EXPECT_EQ(loadedWithout, 0u) << "a region saved with a game module was instantiated without it";
+    EXPECT_EQ(countersWithout, 0u);
 }
 
 // ============================================================

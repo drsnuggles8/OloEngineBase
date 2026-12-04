@@ -121,6 +121,12 @@ namespace OloEngine
         // The command point. Game thread only. Returns how many commands applied.
         u32 ApplyPending(Scene& scene);
 
+        // The scene's world was replaced (a save-game restore). Every queued command
+        // is refused with that reason, and so is the rest of a batch ApplyPending is
+        // applying when this runs (a command's apply may itself restore a save):
+        // none of them may land on the restored world. Game thread only.
+        void DiscardForReplacedWorld();
+
         [[nodiscard]] GameCommandOutcome GetOutcome(u64 id) const;
         [[nodiscard]] u32 GetPendingCount() const;
         // Lifetime totals for this scene, for tests and diagnostics.
@@ -147,6 +153,9 @@ namespace OloEngine
         std::vector<PendingCommand> m_Pending;
         std::vector<OutcomeRecord> m_Outcomes; // ring, indexed by id % kOutcomeHistory
         u64 m_NextId = 1;
+        // Bumped by DiscardForReplacedWorld; ApplyPending stops applying its batch
+        // when it changes underneath it.
+        u64 m_WorldEpoch = 0;
         u64 m_AppliedCount = 0;
         u64 m_RefusedCount = 0;
     };

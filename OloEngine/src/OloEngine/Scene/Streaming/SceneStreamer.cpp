@@ -728,7 +728,12 @@ namespace OloEngine
                 unloadRequested = region->m_UnloadRequested;
             }
 
-            if (loadResult.Success && regionState == StreamingRegion::State::Loading && !unloadRequested && m_Scene)
+            // A region saved with a native game module this binary or project does
+            // not have would load with that module's components silently dropped
+            // (issue #1731); it is refused like a full scene and stays unloaded.
+            const bool moduleOk = !loadResult.Success ||
+                                  SceneSerializer::CheckSceneGameModule(loadResult.Data, region->m_Name.ToView(), /*logRefusal=*/true);
+            if (loadResult.Success && moduleOk && regionState == StreamingRegion::State::Loading && !unloadRequested && m_Scene)
             {
                 // Main-thread entity instantiation
                 Ref<Scene> sceneRef{ m_Scene };

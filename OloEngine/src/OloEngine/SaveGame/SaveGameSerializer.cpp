@@ -35,6 +35,7 @@
 #include <box2d/box2d.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <optional>
 #include <string_view>
 #include <unordered_set>
@@ -51,6 +52,13 @@ namespace OloEngine
 
     // Reserved typeHash for ISaveable custom state blob
     static constexpr u32 kSaveableTypeHash = 0x53415645; // "SAVE"
+    // A native game module's component block (issue #1731): the block's payload is
+    // the module component's own save-game hash followed by its bytes. The wrapper
+    // keeps module hashes out of the engine's block-id space (a module component
+    // can never be matched as an engine one), and it lets a load tell a module block
+    // it cannot restore from an engine type it does not know: the first fails the
+    // load, the second is skipped for forward compatibility.
+    static constexpr u32 kGameModuleBlockHash = 0x474D4F44; // "GMOD"
 
 // Save: serialize a component with typeHash + dataSize for skip-ability
 #define SAVE_COMPONENT(ComponentType, entity, writer)                       \
@@ -608,11 +616,12 @@ namespace OloEngine
                             break;
                         }
                     }
-                    u32 hashToWrite = info.SaveGameHash;
-                    u32 dataSize = static_cast<u32>(compBuf.size());
-                    writer << hashToWrite << dataSize;
-                    if (dataSize > 0)
-                        writer.Serialize(compBuf.data(), static_cast<i64>(dataSize));
+                    u32 hashToWrite = kGameModuleBlockHash;
+                    u32 moduleHash = info.SaveGameHash;
+                    u32 dataSize = static_cast<u32>(sizeof(u32) + compBuf.size());
+                    writer << hashToWrite << dataSize << moduleHash;
+                    if (!compBuf.empty())
+                        writer.Serialize(compBuf.data(), static_cast<i64>(compBuf.size()));
                 }
                 if (writer.IsError())
                     break;
@@ -808,31 +817,45 @@ namespace OloEngine
 
 #undef TRY_LOAD_COMPONENT
 
-                // A block of the active native game module (issue #1731): matched
-                // by the same FNV hash of the type name, restored through the
-                // serializer the module registered. Mirrors LOAD_COMPONENT.
-                if (const GameModuleRegistry* gameModule = matched ? nullptr : GameModuleHost::GetActive())
+                // A block of a native game module (issue #1731), restored through
+                // the serializer the active module registered. Mirrors
+                // LOAD_COMPONENT. Unlike an unknown engine type, a module block the
+                // active module cannot restore fails the load: the checkpoint would
+                // otherwise come back without that game state and report success
+                // (a save copied into a project without the module, or a module
+                // that dropped the component).
+                if (!matched && typeHash == kGameModuleBlockHash)
                 {
-                    if (const GameComponentInfo* info = gameModule->FindComponentBySaveGameHash(typeHash);
-                        info && info->SerializeSaveGame)
+                    matched = true;
+                    u32 moduleHash = 0;
+                    if (compData.size() >= sizeof(u32))
+                        std::memcpy(&moduleHash, compData.data(), sizeof(u32));
+                    const GameModuleRegistry* gameModule = GameModuleHost::GetActive();
+                    const GameComponentInfo* info = gameModule ? gameModule->FindComponentBySaveGameHash(moduleHash) : nullptr;
+                    if (compData.size() < sizeof(u32) || !info || !info->SerializeSaveGame)
                     {
-                        const bool wasAdded = !info->Has(entity);
-                        void* component = info->AddDefault(entity);
-                        FMemoryReader cr(compData);
-                        cr.ArIsSaveGame = true;
-                        info->SerializeSaveGame(cr, component);
-                        if (cr.IsError() || cr.Tell() != static_cast<i64>(compData.size()))
-                        {
-                            OLO_CORE_WARN("[SaveGameSerializer] Incomplete deserialization of {} ({}/{} bytes)", info->Name,
-                                          cr.Tell(), compData.size());
-                            if (wasAdded)
-                                info->Remove(entity);
-                            loadFailed = true;
-                        }
-                        else
-                        {
-                            matched = true;
-                        }
+                        OLO_CORE_ERROR("[SaveGameSerializer] The save holds a native game module component (save-game hash "
+                                       "{:#010x}) that {} cannot restore; the load was refused rather than dropping that "
+                                       "game state",
+                                       moduleHash,
+                                       gameModule ? "the active game module '" + gameModule->GetModuleName() + "'"
+                                                  : std::string("this project (no game module is active)"));
+                        loadFailed = true;
+                        continue;
+                    }
+                    const std::vector<u8> body(compData.begin() + sizeof(u32), compData.end());
+                    const bool wasAdded = !info->Has(entity);
+                    void* component = info->AddDefault(entity);
+                    FMemoryReader cr(body);
+                    cr.ArIsSaveGame = true;
+                    info->SerializeSaveGame(cr, component);
+                    if (cr.IsError() || cr.Tell() != static_cast<i64>(body.size()))
+                    {
+                        OLO_CORE_WARN("[SaveGameSerializer] Incomplete deserialization of {} ({}/{} bytes)", info->Name,
+                                      cr.Tell(), body.size());
+                        if (wasAdded)
+                            info->Remove(entity);
+                        loadFailed = true;
                     }
                 }
 
@@ -1164,8 +1187,13 @@ namespace OloEngine
         // The native game module's per-scene state belongs to the world just
         // replaced (issue #1731): a command queued against it must not be applied
         // to the restored one, and a published view must not show its rows until the
-        // module publishes again. Dropped like the rest of that world's runtime state.
-        scene.m_GameState.reset();
+        // module publishes again. Emptied, not destroyed: a module command's apply
+        // may be what called this, from inside the queue's own ApplyPending.
+        if (scene.m_GameState)
+        {
+            scene.m_GameState->Commands.DiscardForReplacedWorld();
+            scene.m_GameState->Views.Clear();
+        }
 
         // World matrices are derived and do not travel in the checkpoint.
         // Publish the restored hierarchy before restore callbacks or the next

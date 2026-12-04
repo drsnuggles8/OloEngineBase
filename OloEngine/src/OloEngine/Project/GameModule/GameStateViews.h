@@ -23,6 +23,8 @@
 
 #include <glm/glm.hpp>
 
+#include <atomic>
+#include <mutex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -199,10 +201,17 @@ namespace OloEngine
         [[nodiscard]] u64 GetVersion(std::string_view view) const;
         [[nodiscard]] u32 GetRowCount(std::string_view view) const;
 
+        // Drops every published view (the scene's world was replaced by a
+        // save-game restore). Game thread, with no Writer open.
+        void Clear();
+
       private:
         [[nodiscard]] const ViewData* FindView(std::string_view view) const;
 
         // Keyed by view name. Heap nodes, so a Writer's pointer survives a rehash.
+        // Locked: two Parallelizable module systems may publish (and so insert)
+        // different views at the same time.
+        mutable std::mutex m_ViewsMutex;
         std::unordered_map<std::string, ViewData*> m_Views;
     };
 } // namespace OloEngine
