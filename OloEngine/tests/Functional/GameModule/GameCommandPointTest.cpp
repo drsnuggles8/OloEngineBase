@@ -20,6 +20,11 @@
 //    simulation is paused (the one that unpauses, a build order placed during a
 //    pause) never lands.
 //
+// The same ticks carry the other half of "nothing outside the module writes its
+// state": a script's entity lifetime requests (C#, Lua and visual scripts all queue
+// through Scene::ScriptDestroyEntity / ScriptInstantiatePrefab) are refused when
+// they would destroy or spawn module state, and still work for everything else.
+//
 // The module is one the test defines (GameModuleTestModule.h): this binary is
 // never linked with a real game module.
 // =============================================================================
@@ -28,7 +33,10 @@
 
 #include "GameModule/GameModuleTestModule.h"
 
+#include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/Scene/Prefab.h"
 
 using namespace OloEngine;
 using namespace OloEngine::Functional;
@@ -80,4 +88,54 @@ TEST_F(GameCommandPointTest, ACommandIssuedWhileTheSimulationIsPausedStillLands)
     EXPECT_EQ(GetScene().GetGameState().Commands.GetOutcome(receipt.Id).Status, GameCommandStatus::Applied);
     EXPECT_FLOAT_EQ(m_Counter.GetComponent<GameModuleTestCounter>().Step, 3.0f);
     EXPECT_EQ(GetScene().GetSimulationTick(), 0u) << "the paused frame must not have simulated";
+}
+
+TEST_F(GameCommandPointTest, AScriptCannotDestroyOrSpawnModuleStateButStillManagesOtherEntities)
+{
+    Entity parent = GetScene().CreateEntity("Parent");
+    m_Counter.SetParent(parent);
+    Entity plain = GetScene().CreateEntity("Plain");
+    const UUID counterId = m_Counter.GetUUID();
+    const UUID parentId = parent.GetUUID();
+    const UUID plainId = plain.GetUUID();
+
+    GetScene().ScriptDestroyEntity(counterId);
+    GetScene().ScriptDestroyEntity(parentId); // its child carries module state
+    GetScene().ScriptDestroyEntity(plainId);
+    RunFrames(1);
+
+    EXPECT_TRUE(GetScene().TryGetEntityWithUUID(counterId).has_value()) << "a script destroyed module state";
+    EXPECT_TRUE(GetScene().TryGetEntityWithUUID(parentId).has_value()) << "a script destroyed a module entity's parent";
+    EXPECT_FALSE(GetScene().TryGetEntityWithUUID(plainId).has_value()) << "an ordinary entity must stay destroyable";
+
+    // Prefabs: one that carries the module's component, one that does not.
+    EnableAssetManager({});
+    GameModuleHost::SetRequiredModule(kTestGameModule); // the staged project names no module
+    ASSERT_NE(GameModuleHost::GetActive(), nullptr);
+    const auto makePrefab = [this](bool withCounter)
+    {
+        Entity source = GetScene().CreateEntity(withCounter ? "CounterSource" : "PlainSource");
+        if (withCounter)
+            source.AddComponent<GameModuleTestCounter>().Step = 4.0f;
+        auto prefab = Ref<Prefab>::Create();
+        const AssetHandle handle = AssetManager::AddMemoryOnlyAsset<Prefab>(prefab);
+        prefab->Create(source, /*serialize=*/false);
+        GetScene().DestroyEntityAndChildren(source);
+        return handle;
+    };
+    const AssetHandle counterPrefab = makePrefab(true);
+    const AssetHandle plainPrefab = makePrefab(false);
+    ASSERT_NE(static_cast<u64>(counterPrefab), 0u);
+
+    const UUID refused = GetScene().ScriptInstantiatePrefab(counterPrefab, glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(1.0f));
+    const UUID spawned = GetScene().ScriptInstantiatePrefab(plainPrefab, glm::vec3(0.0f), glm::vec3(0.0f), glm::vec3(1.0f));
+    RunFrames(1);
+
+    EXPECT_FALSE(GetScene().TryGetEntityWithUUID(refused).has_value()) << "a script spawned module state from a prefab";
+    EXPECT_FALSE(GetScene().IsEntityLiveForScripts(refused)) << "the refused spawn must not stay pending";
+    EXPECT_TRUE(GetScene().TryGetEntityWithUUID(spawned).has_value()) << "an ordinary prefab must still spawn";
+    sizet counters = 0;
+    for ([[maybe_unused]] const auto entity : GetScene().GetAllEntitiesWith<GameModuleTestCounter>())
+        ++counters;
+    EXPECT_EQ(counters, 1u) << "only the original counter may exist";
 }

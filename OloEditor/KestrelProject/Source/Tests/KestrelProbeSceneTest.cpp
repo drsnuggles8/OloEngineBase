@@ -160,6 +160,29 @@ namespace Kestrel::Tests
         EXPECT_EQ(probe->GetComponent<ScriptComponent>().ClassName, "Kestrel.ProbeSelfTest");
     }
 
+    // The amendment to #1731: nothing outside the module writes its state, and a
+    // script's entity lifetime calls are such a path (C#, Lua and visual scripts
+    // all queue through ScriptDestroyEntity / ScriptInstantiatePrefab).
+    TEST_F(KestrelProbeScene, AScriptCannotDestroyAnEntityThatCarriesModuleState)
+    {
+        Entity parent = m_Scene->CreateEntity("Parent");
+        Entity probe = AddProbe("Probe", 1.0f);
+        probe.SetParent(parent);
+        Entity plain = m_Scene->CreateEntity("Plain");
+        const UUID parentId = parent.GetUUID();
+        const UUID probeId = probe.GetUUID();
+        const UUID plainId = plain.GetUUID();
+
+        m_Scene->ScriptDestroyEntity(probeId);
+        m_Scene->ScriptDestroyEntity(parentId); // a child carries module state
+        m_Scene->ScriptDestroyEntity(plainId);
+        m_Scene->FlushPendingEntityCommands();
+
+        EXPECT_TRUE(m_Scene->TryGetEntityWithUUID(probeId).has_value());
+        EXPECT_TRUE(m_Scene->TryGetEntityWithUUID(parentId).has_value());
+        EXPECT_FALSE(m_Scene->TryGetEntityWithUUID(plainId).has_value()) << "an ordinary entity must still be destroyable";
+    }
+
     // A save-game is the one place runtime state is persisted.
     TEST_F(KestrelProbeScene, SaveGameRoundTripRestoresRuntimeState)
     {

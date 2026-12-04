@@ -147,7 +147,9 @@ a module prefixes its own system and channel names with the module name.
 ### Commands and state views
 
 **Nothing outside the module writes its authoritative state.** C# input and presentation submit a
-command; UI reads a state view.
+command; UI reads a state view. A script (C#, Lua or a visual-script graph) that asks to destroy an
+entity carrying a module component, or to instantiate a prefab that holds one, is refused with an
+error: spawning and removing game entities are module commands too.
 
 - A **command** is a named, trivially copyable payload struct with a validator and an apply function
   ([GameCommands.h](../../OloEngine/src/OloEngine/Project/GameModule/GameCommands.h)). `Submit` runs the

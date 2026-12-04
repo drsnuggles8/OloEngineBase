@@ -1269,6 +1269,56 @@ namespace OloEngine
             MarkRuntimeOwned(entity);
     }
 
+    namespace
+    {
+        // The first component of the ACTIVE native game module that `entity` or
+        // any of its descendants carries, or null (issue #1731).
+        const GameComponentInfo* FindGameModuleComponentInSubtree(Entity entity, Scene& scene)
+        {
+            if (!entity)
+                return nullptr;
+            for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+            {
+                if (info.Has(entity))
+                    return &info;
+            }
+            if (!entity.HasComponent<RelationshipComponent>())
+                return nullptr;
+            const TArray<UUID> children = entity.GetComponent<RelationshipComponent>().m_Children;
+            for (const UUID child : children)
+            {
+                if (const auto childEntity = scene.TryGetEntityWithUUID(child))
+                {
+                    if (const GameComponentInfo* found = FindGameModuleComponentInSubtree(*childEntity, scene))
+                        return found;
+                }
+            }
+            return nullptr;
+        }
+
+        // The first component of the active game module that any entity of the
+        // prefab carries, or null.
+        const GameComponentInfo* FindGameModuleComponentInPrefab(AssetHandle prefabHandle)
+        {
+            if (!GameModuleHost::IsActive())
+                return nullptr;
+            const Ref<Prefab> prefab = AssetManager::GetAsset<Prefab>(prefabHandle);
+            if (!prefab || !prefab->GetScene())
+                return nullptr; // InstantiateWithUUID reports a missing prefab itself
+            Ref<Scene> prefabScene = prefab->GetScene();
+            for (const auto entityHandle : prefabScene->GetAllEntitiesWith<IDComponent>())
+            {
+                const Entity entity{ entityHandle, prefabScene.Raw() };
+                for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+                {
+                    if (info.Has(entity))
+                        return &info;
+                }
+            }
+            return nullptr;
+        }
+    } // namespace
+
     void Scene::ApplyPendingEntityCommand(const PendingEntityCommand& cmd)
     {
         switch (cmd.m_Kind)
@@ -1302,6 +1352,22 @@ namespace OloEngine
             }
             case PendingEntityCommand::Kind::InstantiatePrefab:
             {
+                // A script (C#, Lua or a visual-script graph) never creates a native
+                // game module's state directly (issue #1731): that goes through one
+                // of the module's commands, which the module validates.
+                if (const GameComponentInfo* gameComponent = FindGameModuleComponentInPrefab(cmd.m_PrefabHandle))
+                {
+                    {
+                        std::scoped_lock lock(m_EntityCommandMutex);
+                        m_PendingSpawnIDs.erase(cmd.m_EntityID);
+                    }
+                    OLO_CORE_ERROR("[Scene] A script asked to instantiate prefab {}, which carries the game module "
+                                   "component '{}'. Scripts change game module state only through the module's "
+                                   "commands; the request was refused.",
+                                   static_cast<u64>(cmd.m_PrefabHandle), gameComponent->Name);
+                    return;
+                }
+
                 Entity root = InstantiateWithUUID(cmd.m_PrefabHandle, cmd.m_EntityID);
                 {
                     std::scoped_lock lock(m_EntityCommandMutex);
@@ -1350,8 +1416,21 @@ namespace OloEngine
             case PendingEntityCommand::Kind::DestroyEntity:
             {
                 auto entityOpt = TryGetEntityWithUUID(cmd.m_EntityID);
-                if (entityOpt)
+                // Destroying an entity that carries game module state (or has a
+                // child that does) is a change to that state: refused, like the
+                // prefab spawn above (issue #1731).
+                const GameComponentInfo* gameComponent = entityOpt ? FindGameModuleComponentInSubtree(*entityOpt, *this) : nullptr;
+                if (gameComponent)
+                {
+                    OLO_CORE_ERROR("[Scene] A script asked to destroy entity {}, which (with its children) carries the "
+                                   "game module component '{}'. Scripts change game module state only through the "
+                                   "module's commands; the request was refused.",
+                                   static_cast<u64>(cmd.m_EntityID), gameComponent->Name);
+                }
+                else if (entityOpt)
+                {
                     DestroyEntityAndChildren(*entityOpt);
+                }
 
                 // Erased AFTER the destroy: IsEntityLiveForScripts must keep
                 // answering "gone" for the whole window between the request and

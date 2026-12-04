@@ -6,8 +6,9 @@
 //     its own;
 //   * no C# path writes the module's authoritative state: the generated component
 //     classes are getter-only, every script binding the module registers is a
-//     getter, and the engine's script API has no generic way to add or remove a
-//     component.
+//     getter, the engine's script API has no generic way to add or remove a
+//     component, and a script cannot destroy, or spawn from a prefab, an entity
+//     carrying a module component (KestrelProbeScene.*ScriptCannot*).
 //
 // These read the repository as text, like the engine's own codegen coverage tests:
 // neither side is reachable as a symbol from here.
