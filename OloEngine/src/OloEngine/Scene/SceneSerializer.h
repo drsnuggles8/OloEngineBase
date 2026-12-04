@@ -10,6 +10,7 @@
 #include <functional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -83,6 +84,13 @@ namespace OloEngine
         // SceneBinarySerializer.cpp. `settingsData` is the parsed (post-migration)
         // scene document, used to snapshot scene-level settings into the sidecar.
         [[nodiscard]] bool TryLoadBinarySidecar(const std::filesystem::path& sourcePath);
+
+        // True when the scene document may be loaded with the native game module
+        // that is active now (issue #1731): it names none, or names the active
+        // one. A scene saved with a module (top-level `GameModule:`) holds that
+        // module's components, which a load without it would drop silently.
+        // `data` is the scene document or the sidecar's settings blob.
+        [[nodiscard]] static bool CheckSceneGameModule(const YAML::Node& data, std::string_view source, bool logRefusal);
         void WriteBinarySidecar(const std::filesystem::path& sourcePath, const YAML::Node& settingsData) const;
 
         // Per-entity binary component read/write for the sidecar's kBinary records.

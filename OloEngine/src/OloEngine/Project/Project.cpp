@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "OloEngine/Project/ContentPath.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Project/ProjectSerializer.h"
 
@@ -99,27 +100,74 @@ namespace OloEngine
         return {};
     }
 
+    namespace
+    {
+        // The refusal ADR 0027 §4 asks for. A project that names a native game
+        // module can only be opened by a binary linked with that module: any other
+        // binary would load its scenes without the game components it cannot see
+        // and write them back out without them. Returns false, with the sentence
+        // for the user in `outError`, when the project must not be opened.
+        bool CanOpenWithLinkedGameModule(const ProjectConfig& config, const std::string& where, std::string& outError)
+        {
+            std::string reason;
+            if (GameModuleHost::CanSatisfy(config.GameModule, &reason))
+                return true;
+            outError = "Cannot open project '" + config.Name + "' (" + where + "): " + reason + ".";
+            OLO_CORE_ERROR("{}", outError);
+            return false;
+        }
+    } // namespace
+
     Ref<Project> Project::New()
     {
         s_ActiveProject = Ref<Project>::Create();
+        GameModuleHost::SetRequiredModule({});
         return s_ActiveProject;
     }
 
     Ref<Project> Project::NewInMemory(const std::filesystem::path& directory, const ProjectConfig& config)
     {
+        s_LastLoadError.clear();
+        if (!CanOpenWithLinkedGameModule(config, directory.string(), s_LastLoadError))
+            return nullptr;
+
         Ref<Project> project = Ref<Project>::Create();
         project->m_Config = config;
         project->m_ProjectDirectory = directory;
         s_ActiveProject = project;
+        GameModuleHost::SetRequiredModule(config.GameModule);
         return s_ActiveProject;
+    }
+
+    void Project::Unload()
+    {
+        s_AssetManager = nullptr;
+        s_ActiveProject = nullptr;
+        GameModuleHost::SetRequiredModule({});
+    }
+
+    void Project::RestoreActive(const Ref<Project>& project, const Ref<AssetManagerBase>& assetManager)
+    {
+        s_AssetManager = assetManager;
+        s_ActiveProject = project;
+        // The project being put back was opened by this binary, so its module
+        // requirement was satisfiable then; if the linked module has changed since
+        // (a test's scoped module ended), the host simply reports none active.
+        GameModuleHost::SetRequiredModule(project ? std::string_view(project->m_Config.GameModule) : std::string_view());
     }
 
     Ref<Project> Project::Load(const std::filesystem::path& path, bool shutdownPreviousAssets)
     {
         Ref<Project> project = Ref<Project>::Create();
+        s_LastLoadError.clear();
 
         if (ProjectSerializer serializer(project); serializer.Deserialize(path))
         {
+            // Before anything of the previous project is torn down: a refused
+            // project leaves the open one exactly as it was.
+            if (!CanOpenWithLinkedGameModule(project->m_Config, path.string(), s_LastLoadError))
+                return nullptr;
+
             if (shutdownPreviousAssets && s_AssetManager)
             {
                 s_AssetManager->Shutdown();
@@ -127,9 +175,11 @@ namespace OloEngine
             }
             project->m_ProjectDirectory = path.parent_path();
             s_ActiveProject = project;
+            GameModuleHost::SetRequiredModule(project->m_Config.GameModule);
             return s_ActiveProject;
         }
 
+        s_LastLoadError = "Cannot open project file '" + path.string() + "': it is missing or malformed (see the log).";
         return nullptr;
     }
 

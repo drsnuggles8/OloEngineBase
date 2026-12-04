@@ -460,7 +460,14 @@ namespace OloEngine
             opened = OpenProject();
         if (!opened)
         {
-            Application::Get().Close();
+            // An editor that cannot open the project it was started for has nothing
+            // to show. When the project was refused (a native game module this
+            // binary was not built with, issue #1731), exit non-zero with the
+            // sentence that names it rather than closing as if nothing was asked.
+            if (const std::string& loadError = Project::GetLastLoadError(); !loadError.empty())
+                Application::Get().CloseWithFailure(loadError);
+            else
+                Application::Get().Close();
             return;
         }
         m_EditorCamera = EditorCamera(30.0f, 1.778f, 0.1f, 1000.0f);
@@ -2582,6 +2589,7 @@ namespace OloEngine
         UI_DebugTools();
         UI_ChildPanels();
         UI_AutoSaveRecoveryModal();
+        UI_ProjectOpenErrorModal();
 
         ImGui::End();
     }
@@ -4698,7 +4706,44 @@ namespace OloEngine
 
             return true;
         }
+
+        // The project could not be opened. Project carries a sentence for the
+        // refusals a user can act on (a native game module this binary was not
+        // built with, issue #1731); show it instead of silently staying where we
+        // are. The modal only informs (one OK button), so it is shown in automated
+        // runs too: it never waits for an answer the way a prompt does.
+        if (!Project::GetLastLoadError().empty())
+        {
+            m_ProjectOpenError = Project::GetLastLoadError();
+            m_ShowProjectOpenError = true;
+        }
         return false;
+    }
+
+    void EditorLayer::UI_ProjectOpenErrorModal()
+    {
+        if (m_ShowProjectOpenError)
+        {
+            ImGui::OpenPopup("Cannot Open Project");
+            m_ShowProjectOpenError = false; // open once; the popup stays until dismissed
+        }
+
+        ImGui::SetNextWindowSize(ImVec2(560, 0), ImGuiCond_Appearing);
+        if (ImGui::BeginPopupModal("Cannot Open Project", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse))
+        {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
+            ImGui::TextUnformatted(m_ProjectOpenError.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+            if (ImGui::Button("OK", ImVec2(120, 0)))
+            {
+                m_ProjectOpenError.clear();
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
     }
 
     void EditorLayer::SaveProject()

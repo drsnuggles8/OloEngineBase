@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <map>
 #include <optional>
 #include <span>
@@ -176,11 +177,43 @@ namespace OloHeaderTool
         std::string cppType;
     };
 
+    // A data member the field scan could not classify as serializer-trivial, and why.
+    // Diagnostic only: nothing in the engine-mode codegen reads it. Module mode
+    // (issue #1731) has no hand-written fallback, so it must name the member when it
+    // refuses a component, and must tell "the scan rejected a member" apart from "the
+    // record has no serialized members at all" — both leave `trivial` false.
+    struct RejectedMember
+    {
+        std::string declaration; // the declarator as written, e.g. "std::array<f32, 4> Weights"
+        std::string reason;
+    };
+
     // Per-component result of the field scan.
     struct ComponentSerInfo
     {
         std::vector<SerField> fields;
         bool trivial{ false }; // every member is a trivial serializable type, non-empty
+        // Every member that made the record non-trivial, in declaration order. Empty
+        // for a trivial record AND for one with no serialized members (an empty
+        // struct, or one whose every member is OLO_SERIALIZE(Skip)):
+        // `!trivial && rejected.empty()` is exactly "nothing to serialize, nothing
+        // refused".
+        std::vector<RejectedMember> rejected;
+        // How many members carry OLO_SERIALIZE(Skip). With `fields` and `rejected`
+        // both empty, zero here means the scan saw no data member at all (an empty
+        // struct), and non-zero means a record that is runtime state only.
+        std::size_t skippedMembers{ 0 };
+        // Data members the scan steps over WITHOUT classifying them and without
+        // marking the record non-trivial: a `mutable` member, a function-pointer
+        // member, a member whose type takes a function signature as a template
+        // argument (`std::function<void()>`), and a member declared together with
+        // its type's definition (`struct { … } m_Slot;`), including those of a
+        // nested struct member. `trivial` and `fields` are exactly what they were
+        // before this list existed, so engine mode still generates such a
+        // component and still leaves the member out of its scene block. Module
+        // mode refuses on a non-empty list; it has no hand-written block that
+        // could carry the member instead.
+        std::vector<RejectedMember> unscanned;
     };
 
     // Classify component fields from a complete set of header texts. Results own all

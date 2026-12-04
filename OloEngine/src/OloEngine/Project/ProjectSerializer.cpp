@@ -355,6 +355,10 @@ namespace OloEngine
                 out << YAML::Key << "StartScene" << YAML::Value << config.StartScene.string();
                 out << YAML::Key << "AssetDirectory" << YAML::Value << config.AssetDirectory.string();
                 out << YAML::Key << "ScriptModulePath" << YAML::Value << config.ScriptModulePath.string();
+                // Written only when set, so a project without a native game module
+                // keeps the file it always had.
+                if (!config.GameModule.empty())
+                    out << YAML::Key << "GameModule" << YAML::Value << config.GameModule;
                 out << YAML::Key << "EnableAutoSave" << YAML::Value << config.EnableAutoSave;
                 out << YAML::Key << "AutoSaveIntervalSeconds" << YAML::Value << config.AutoSaveIntervalSeconds;
                 out << YAML::EndMap; // Project
@@ -639,8 +643,31 @@ namespace OloEngine
             scriptModulePathValid = safeGetAssetPath(projectNode, "ScriptModulePath", scriptModulePath, assetDirectory);
         }
 
+        // The native game module this project needs (issue #1731). Optional: most
+        // projects have none. Present-but-malformed fails the load rather than
+        // reading as "no module", because that reading is the dangerous one: the
+        // project would open in a binary that cannot see its game components.
+        std::string gameModule;
+        bool gameModuleValid = true;
+        if (auto gameModuleNode = projectNode["GameModule"]; gameModuleNode)
+        {
+            if (gameModuleNode.IsScalar())
+                gameModule = gameModuleNode.as<std::string>();
+            const bool wellFormed = !gameModule.empty() &&
+                                    std::ranges::all_of(gameModule, [](unsigned char c)
+                                                        { return std::isalnum(c) != 0 || c == '_' || c == '-'; });
+            if (!wellFormed)
+            {
+                OLO_CORE_ERROR("Failed to load project file '{0}' - 'GameModule' must be a module name made of letters, "
+                               "digits, '_' and '-' (for example 'Kestrel'); remove the key if the project has no native "
+                               "game module",
+                               filepath);
+                gameModuleValid = false;
+            }
+        }
+
         // Check if all validations succeeded
-        bool allValid = nameValid && startSceneValid && assetDirectoryValid && scriptModulePathValid;
+        bool allValid = nameValid && startSceneValid && assetDirectoryValid && scriptModulePathValid && gameModuleValid;
 
         // Only update config if all validations succeeded (atomic update)
         if (allValid)
@@ -649,6 +676,7 @@ namespace OloEngine
             config.StartScene = std::move(startScene);
             config.AssetDirectory = std::move(assetDirectory);
             config.ScriptModulePath = std::move(scriptModulePath);
+            config.GameModule = std::move(gameModule);
         }
 
         // Auto-save settings (optional, defaults apply if absent)

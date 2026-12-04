@@ -29,6 +29,7 @@
 #include "OloEngine/Groom/GroomBindingBuilder.h"
 #include "Groom/GroomBindingAuthoring.h"
 #include "UndoRedo/ComponentEditTracker.h"
+#include "GameModuleInspector.h"
 #include "OloEngine/Groom/GroomBindingCooker.h"
 #include "OloEngine/Groom/GroomPreview.h"
 #include "OloEngine/Groom/GroomStrandMesh.h"
@@ -2320,6 +2321,11 @@ namespace OloEngine
             DisplayAddComponentEntry<RetargetingComponent>("Animation Retargeting");
             DisplayAddComponentEntry<FootIKComponent>("Foot IK (Ground Adaptation)");
             DisplayAddComponentEntry<LocomotionComponent>("Locomotion Controller");
+
+            // The open project's native game module (issue #1731): its components
+            // are registered at run time, so they are listed from its registry.
+            if (GameModuleInspector::DrawAddComponentEntries(m_SelectionContext, m_Context, m_CommandHistory))
+                ImGui::CloseCurrentPopup();
 
             ImGui::EndPopup();
         }
@@ -13061,6 +13067,10 @@ namespace OloEngine
                         component.Seed = static_cast<u32>(std::max(seed, 0));
                     ImGui::DragFloat("Weight", &component.Weight, 0.01f, 0.0f, 1.0f);
                 } });
+
+        // The open project's native game module (issue #1731). Its component types
+        // are not visible here, so they are drawn from the field tables it registered.
+        GameModuleInspector::DrawComponents(entity, m_Context, m_CommandHistory);
     }
 
     template<typename T>

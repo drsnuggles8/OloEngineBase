@@ -55,9 +55,16 @@
 //      behind a private member reached only through a Get/Set expression pair —
 //      see EmitMcpSetterFields' comment (issue #607's AudioSourceComponent slice).
 //
-// Usage:
+// Usage (engine mode):
 //   OloHeaderTool <scan_dir> <cpp_out_dir> <cs_out_dir> <scene_out_dir> <savegame_out_dir>
-//                 <mcp_out_dir> [--depfile <path> --stamp <path>]
+//                 <mcp_out_dir> <visualscript_out_dir> [--depfile <path> --stamp <path>]
+//
+// Usage (module mode, issue #1731): one native game module, scanned from a root of
+// its own and written to an output root of its own, so that no game type enters
+// any file listed above. See the "Module mode" banner further down.
+//   OloHeaderTool --module <name> --namespace <namespace> --engine-scan <dir>
+//                 --module-scan <dir> --cpp-out <dir> --cs-out <dir>
+//                 [--depfile <path> --stamp <path>]
 //
 // The two options build-graph-integrate the tool (issue #758): --depfile records
 // the directory tree the scan actually depends on so `add_custom_command(DEPFILE)`
@@ -69,6 +76,7 @@
 #include "TextParsing.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdint>
 #include <filesystem>
@@ -109,6 +117,11 @@ struct PropertyDef
     std::string cppField;  // C++ field name (e.g., "m_Color")
     std::string customGet; // Custom getter expression (empty = direct field)
     std::string customSet; // Custom setter expression (empty = direct field)
+    // The type came from a `Type = "..."` override rather than from the member's
+    // own C++ type, so `type` says how the value crosses to C#, not what the member
+    // is. Module mode's inspector field table addresses the member itself and so
+    // must not trust `type` for such a property.
+    bool typeOverridden = false;
     bool mcpOnly = false;
     std::string mcpMin;
     std::string mcpMax;
@@ -137,7 +150,9 @@ static PropType CppTypeToPropType(const std::string& t)
     // implicit ctor(u64), so getter/setter codegen can treat it as a plain 64-bit
     // scalar. UUID itself isn't mapped here — entity IDs cross the Mono boundary
     // separately and exposing them as authored properties would be a footgun.
-    if (t == "u64" || t == "AssetHandle")
+    // The qualified spelling is how a native game module writes it (issue #1731): its
+    // components are not declared inside namespace OloEngine.
+    if (t == "u64" || t == "AssetHandle" || t == "OloEngine::AssetHandle")
         return PropType::U64;
     if (t == "glm::vec2")
         return PropType::Vec2;
@@ -449,7 +464,10 @@ namespace
     bool g_ScanFailed = false;
 
     // Recursively enumerate every header the collectors read, recording each one
-    // for the depfile. Cached — every collector shares one walk.
+    // for the depfile. Cached per scan root — every collector shares one walk of
+    // it. Engine mode has one root; module mode (issue #1731) has two, the engine
+    // tree it reads for type context and the module tree it generates for, and both
+    // land in g_ScannedFiles because an edit under either can change the output.
     //
     // Iterated through std::error_code rather than the throwing overload: a single
     // unreadable directory (permissions, a broken junction, a file vanishing
@@ -457,11 +475,11 @@ namespace
     // anywhere in this tool, terminate the process with no usable diagnostic.
     const std::vector<fs::path>& ScannedHeaders(const fs::path& scanDir)
     {
-        static std::vector<fs::path> headers;
-        static bool walked = false;
-        if (walked)
+        static std::map<fs::path, std::vector<fs::path>> walks;
+        const auto [walkIt, firstWalk] = walks.try_emplace(scanDir);
+        std::vector<fs::path>& headers = walkIt->second;
+        if (!firstWalk)
             return headers;
-        walked = true;
 
         std::error_code ec;
         fs::recursive_directory_iterator it(scanDir, ec);
@@ -516,7 +534,13 @@ namespace
 
 // ─── Header Parser ─────────────────────────────────────────────────────────────
 
-static std::vector<ComponentDef> ParseHeaders(const fs::path& scanDir)
+// `unmappedProperties`, when given, receives "Type::member" for every OLO_PROPERTY
+// that produces no binding because its member type maps to no script type and it
+// carries no Type override. Engine mode passes nothing (such a marker is tolerated
+// there); module mode (issue #1731) reports each one, since a property that quietly
+// has no C# accessor is found only when a script fails to compile.
+static std::vector<ComponentDef> ParseHeaders(const fs::path& scanDir,
+                                              std::vector<std::string>* unmappedProperties = nullptr)
 {
     std::vector<ComponentDef> components;
 
@@ -761,14 +785,23 @@ static std::vector<ComponentDef> ParseHeaders(const fs::path& scanDir)
 
                     // Determine type: metadata Type override, or derive from C++ type
                     if (auto it = meta.find("Type"); it != meta.end())
+                    {
                         prop.type = StringToPropType(it->second);
+                        prop.typeOverridden = true;
+                    }
                     else
+                    {
                         prop.type = CppTypeToPropType(fieldType);
+                    }
 
                     if (prop.type == PropType::Unknown)
                     {
                         if (meta.find("Get") == meta.end())
+                        {
+                            if (unmappedProperties)
+                                unmappedProperties->push_back(currentComponent + "::" + fieldName);
                             continue;
+                        }
                         std::cerr << "WARNING: OLO_PROPERTY on " << currentComponent
                                   << "::" << fieldName
                                   << " has custom Get but no Type override\n";
@@ -1152,6 +1185,55 @@ static const std::set<std::string> kComponentsCustomSerialize = {
 //   * line- and block-comments are stripped first, so a `// struct FooComponent`
 //     mention or a commented-out struct is never collected.
 //   * the type name must end in "Component".
+//
+// The per-line rule lives in ComponentDefinitionOnLine so that module mode (issue
+// #1731), which also needs to know WHERE each definition sits, applies exactly the
+// rule engine mode does and the two can never disagree on what a component is.
+
+// The `*Component` type a line defines, or an empty string. `trimmed` is one source
+// line, trimmed, with block comments already stripped.
+static std::string ComponentDefinitionOnLine(const std::string& trimmed)
+{
+    if (trimmed.empty())
+        return {};
+    // Whole-line comment — ignore (block comments already stripped above).
+    if (trimmed.starts_with("//"))
+        return {};
+    if (!trimmed.starts_with("struct ") && !trimmed.starts_with("class "))
+        return {};
+    // Skip forward declarations / semicolon-only declarations (`struct
+    // Foo;`) — they have a ';' and never open a body. A definition that
+    // opens a body ('{') on this line is kept even when it's a one-liner
+    // like `struct MarkerComponent {};` (a valid empty/tag component); a
+    // multi-line definition opens its body on a later line, so the line
+    // here has neither ';' nor '{' and is kept too. The skip therefore
+    // fires only for a ';' with no brace on the same line.
+    if (trimmed.find('{') == std::string::npos && trimmed.find(';') != std::string::npos)
+        return {};
+
+    // The type name is the identifier just before the base-class list or
+    // body. Scan the tokens between the keyword and the first ':' or '{'
+    // and take the one ending in "Component". Picking by suffix (rather
+    // than grabbing the first token after "struct") tolerates leading
+    // specifiers/attributes — `struct alignas(16) FooComponent`,
+    // `struct [[deprecated]] BarComponent` — which would otherwise be
+    // *silently* dropped from the tuple. Requiring a non-empty prefix
+    // before "Component" matches the guard test's `\w+Component` regex
+    // ("Component" alone or "ComponentGroup" won't pass).
+    constexpr std::string_view kSuffix = "Component";
+    auto bodyPos = trimmed.find_first_of(":{");
+    std::string head = (bodyPos == std::string::npos) ? trimmed : trimmed.substr(0, bodyPos);
+    std::istringstream tokenStream(head);
+    std::string token;
+    std::string name;
+    while (tokenStream >> token)
+    {
+        if (token.size() > kSuffix.size() && token.ends_with(kSuffix))
+            name = token;
+    }
+    return name;
+}
+
 static std::set<std::string> CollectComponentStructs(const fs::path& scanDir)
 {
     std::set<std::string> names;
@@ -1167,45 +1249,8 @@ static std::set<std::string> CollectComponentStructs(const fs::path& scanDir)
         while (std::getline(file, line))
         {
             std::string trimmed = Trim(StripBlockComments(Trim(line), inBlockComment));
-            if (trimmed.empty())
-                continue;
-            // Whole-line comment — ignore (block comments already stripped above).
-            if (trimmed.starts_with("//"))
-                continue;
-            if (!trimmed.starts_with("struct ") && !trimmed.starts_with("class "))
-                continue;
-            // Skip forward declarations / semicolon-only declarations (`struct
-            // Foo;`) — they have a ';' and never open a body. A definition that
-            // opens a body ('{') on this line is kept even when it's a one-liner
-            // like `struct MarkerComponent {};` (a valid empty/tag component); a
-            // multi-line definition opens its body on a later line, so the line
-            // here has neither ';' nor '{' and is kept too. The skip therefore
-            // fires only for a ';' with no brace on the same line.
-            if (trimmed.find('{') == std::string::npos && trimmed.find(';') != std::string::npos)
-                continue;
-
-            // The type name is the identifier just before the base-class list or
-            // body. Scan the tokens between the keyword and the first ':' or '{'
-            // and take the one ending in "Component". Picking by suffix (rather
-            // than grabbing the first token after "struct") tolerates leading
-            // specifiers/attributes — `struct alignas(16) FooComponent`,
-            // `struct [[deprecated]] BarComponent` — which would otherwise be
-            // *silently* dropped from the tuple. Requiring a non-empty prefix
-            // before "Component" matches the guard test's `\w+Component` regex
-            // ("Component" alone or "ComponentGroup" won't pass).
-            constexpr std::string_view kSuffix = "Component";
-            auto bodyPos = trimmed.find_first_of(":{");
-            std::string head = (bodyPos == std::string::npos) ? trimmed : trimmed.substr(0, bodyPos);
-            std::istringstream tokenStream(head);
-            std::string token;
-            std::string name;
-            while (tokenStream >> token)
-            {
-                if (token.size() > kSuffix.size() && token.ends_with(kSuffix))
-                    name = token;
-            }
-            if (!name.empty())
-                names.insert(name);
+            if (std::string name = ComponentDefinitionOnLine(trimmed); !name.empty())
+                names.insert(std::move(name));
         }
     }
 
@@ -2867,6 +2912,61 @@ static std::size_t EmitMcpSetterFields(ChunkWriter& writer, const std::vector<Co
 
 // ─── C++ Mono Bindings Emitter ──────────────────────────────────────────────────
 
+// The getter half of one OLO_PROPERTY binding: scalars return by value, a
+// std::string returns a MonoString* built with ScriptEngine::CreateString, and a
+// glm vector is written through an out-pointer. Shared by engine mode
+// (EmitCppBindings, which follows it with the setter) and module mode (issue #1731,
+// which emits getters ONLY — C# never writes a game module's state), so the two
+// cannot drift on the calling convention the C# side is generated against.
+//
+// `linkage` is prefixed to the definition ("static " in ScriptGlue.cpp, nothing
+// inside the module file's anonymous namespace); `componentType` is how the
+// definition spells the component, which module mode namespace-qualifies.
+static void EmitCppGetter(std::ostream& out, const std::string& indent, const std::string& linkage,
+                          const std::string& funcName, const std::string& componentType, const PropertyDef& prop)
+{
+    const bool isString = prop.type == PropType::String;
+    const bool scalar = IsScalar(prop.type);
+
+    if (isString)
+        out << indent << linkage << "MonoString* " << funcName << "(UUID entityID)\n";
+    else if (scalar)
+        out << indent << linkage << CppReturnType(prop.type) << " " << funcName << "(UUID entityID)\n";
+    else
+        out << indent << linkage << "void " << funcName << "(UUID entityID, " << GlmType(prop.type) << "* outValue)\n";
+
+    out << indent << "{\n";
+    out << indent << "    Scene* scene = ScriptEngine::GetSceneContext();\n";
+    out << indent << "    OLO_CORE_ASSERT(scene);\n";
+    out << indent << "    Entity entity = scene->GetEntityByUUID(entityID);\n";
+    out << indent << "    OLO_CORE_ASSERT(entity);\n";
+    out << indent << "    auto& comp = entity.GetComponent<" << componentType << ">();\n";
+
+    if (isString)
+    {
+        if (prop.customGet.empty())
+            out << indent << "    return ScriptEngine::CreateString(comp." << prop.cppField << ".c_str());\n";
+        else
+            out << indent << "    return ScriptEngine::CreateString((" << prop.customGet << ").c_str());\n";
+    }
+    else if (scalar)
+    {
+        if (prop.customGet.empty())
+            out << indent << "    return comp." << prop.cppField << ";\n";
+        else
+            out << indent << "    return " << prop.customGet << ";\n";
+    }
+    else
+    {
+        if (prop.customGet.empty())
+            out << indent << "    *outValue = comp." << prop.cppField << ";\n";
+        else
+            out << indent << "    *outValue = " << prop.customGet << ";\n";
+    }
+
+    out << indent << "}\n\n";
+}
+
 static void EmitCppBindings(std::ostream& out, const std::vector<ComponentDef>& components)
 {
     out << "// Auto-generated by OloHeaderTool — DO NOT EDIT MANUALLY\n";
@@ -2887,58 +2987,7 @@ static void EmitCppBindings(std::ostream& out, const std::vector<ComponentDef>& 
             bool isString = prop.type == PropType::String;
 
             // --- Getter ---
-            if (isString)
-            {
-                out << "static MonoString* " << funcBase << "(UUID entityID)\n";
-                out << "{\n";
-                out << "    Scene* scene = ScriptEngine::GetSceneContext();\n";
-                out << "    OLO_CORE_ASSERT(scene);\n";
-                out << "    Entity entity = scene->GetEntityByUUID(entityID);\n";
-                out << "    OLO_CORE_ASSERT(entity);\n";
-                out << "    auto& comp = entity.GetComponent<" << comp.name << ">();\n";
-
-                if (prop.customGet.empty())
-                    out << "    return ScriptEngine::CreateString(comp." << prop.cppField << ".c_str());\n";
-                else
-                    out << "    return ScriptEngine::CreateString((" << prop.customGet << ").c_str());\n";
-
-                out << "}\n\n";
-            }
-            else if (scalar)
-            {
-                out << "static " << CppReturnType(prop.type) << " " << funcBase << "(UUID entityID)\n";
-                out << "{\n";
-                out << "    Scene* scene = ScriptEngine::GetSceneContext();\n";
-                out << "    OLO_CORE_ASSERT(scene);\n";
-                out << "    Entity entity = scene->GetEntityByUUID(entityID);\n";
-                out << "    OLO_CORE_ASSERT(entity);\n";
-                out << "    auto& comp = entity.GetComponent<" << comp.name << ">();\n";
-
-                if (prop.customGet.empty())
-                    out << "    return comp." << prop.cppField << ";\n";
-                else
-                    out << "    return " << prop.customGet << ";\n";
-
-                out << "}\n\n";
-            }
-            else
-            {
-                std::string glm = GlmType(prop.type);
-                out << "static void " << funcBase << "(UUID entityID, " << glm << "* outValue)\n";
-                out << "{\n";
-                out << "    Scene* scene = ScriptEngine::GetSceneContext();\n";
-                out << "    OLO_CORE_ASSERT(scene);\n";
-                out << "    Entity entity = scene->GetEntityByUUID(entityID);\n";
-                out << "    OLO_CORE_ASSERT(entity);\n";
-                out << "    auto& comp = entity.GetComponent<" << comp.name << ">();\n";
-
-                if (prop.customGet.empty())
-                    out << "    *outValue = comp." << prop.cppField << ";\n";
-                else
-                    out << "    *outValue = " << prop.customGet << ";\n";
-
-                out << "}\n\n";
-            }
+            EmitCppGetter(out, "", "static ", funcBase, comp.name, prop);
 
             // --- Setter ---
             if (isString)
@@ -3301,7 +3350,10 @@ static bool IsDepfileRepresentable(const std::string& path)
 // Written unconditionally (not via WriteIfChanged): ninja consumes and may delete
 // the depfile after folding it into its deps log, so "already up to date" is not a
 // meaningful state for this file.
-static bool WriteDepfile(const fs::path& depfilePath, const fs::path& stampPath)
+//
+// `omittedPathsNote` finishes the sentence that reports the paths the depfile cannot
+// carry (IsDepfileRepresentable): who tracks them instead differs per mode.
+static bool WriteDepfile(const fs::path& depfilePath, const fs::path& stampPath, const char* omittedPathsNote)
 {
     std::error_code ec;
     fs::create_directories(depfilePath.parent_path(), ec);
@@ -3349,7 +3401,7 @@ static bool WriteDepfile(const fs::path& depfilePath, const fs::path& stampPath)
         // that pairing is ever dropped — see IsDepfileRepresentable.
         std::cout << "OloHeaderTool: depfile — " << dropped.size()
                   << " path(s) omitted (a '#' or '$' cannot survive CMake's depfile transform); "
-                     "these are covered by explicit DEPENDS in tools/OloHeaderTool/CMakeLists.txt:\n";
+                  << omittedPathsNote << ":\n";
         for (auto const& path : dropped)
             std::cout << "    " << path << "\n";
     }
@@ -3389,6 +3441,19 @@ static bool WriteStamp(const fs::path& stampPath)
         return false;
     }
     return true;
+}
+
+// The build-graph bookkeeping every exit path of both modes ends on. The depfile is
+// written even on failure — it is what tells the build tool to try again — while
+// the stamp is written only on success. Returns the process exit code.
+static int FinishBuildGraphOutputs(const fs::path& depfilePath, const fs::path& stampPath, bool errors,
+                                   const char* omittedPathsNote)
+{
+    if (!depfilePath.empty() && !WriteDepfile(depfilePath, stampPath, omittedPathsNote))
+        errors = true;
+    if (!errors && !stampPath.empty() && !WriteStamp(stampPath))
+        errors = true;
+    return errors ? 1 : 0;
 }
 
 // ─── Main ───────────────────────────────────────────────────────────────────────
@@ -3802,12 +3867,1095 @@ static bool WriteVisualScriptFieldRegistry(const fs::path& visualScriptOutDir,
     return ReportWrite(visualScriptOutDir / "ComponentFieldRegistry.Generated.inl", ss.str());
 }
 
+// ════════════════════════════════════════════════════════════════════════════
+// Module mode (issue #1731, ADR 0027 §4)
+//
+// A project's native game module is a second scan root with an output root of its
+// own. Nothing above this banner is told about it: engine mode never walks the
+// module tree and module mode never writes an engine artefact, so no game type can
+// reach the AllComponents tuple, the engine's generated serializer blocks, the MCP
+// and visual-script registries or OloEngine-ScriptCore.
+//
+// What it writes, from every `struct *Component` under the module root:
+//   GameModuleComponents.Generated.cpp (C++ output root) — a whole translation unit
+//       defining OloEngine::RegisterGeneratedGameComponents, which
+//       Project/GameModule/GameModule.h declares: one GameComponentInfo per
+//       component with its scene-YAML serializer pair and inspector field table,
+//       plus one read-only C# accessor per OLO_PROPERTY;
+//   Components.Generated.cs (C# output root) — the managed classes, getter-only;
+//   InternalCalls.Generated.cs (C# output root) — their internal-call declarations.
+//
+// The engine tree is read for TYPE CONTEXT only (an engine enum or nested struct
+// that a module component uses as a member): both trees are classified together and
+// only what the module root defines is kept.
+//
+// The two modes differ in policy in exactly one place. Engine mode leaves a
+// component it cannot serialize to the hand-written blocks in SceneSerializer.cpp.
+// Module mode has no hand-written fallback and no exclusion set, so it REFUSES such
+// a component and names the member: a game component nobody serializes is silent
+// scene-data loss, and the author is the only one who can say whether the member is
+// authored data (change its type) or runtime state (OLO_SERIALIZE(Skip)).
+// ════════════════════════════════════════════════════════════════════════════
+
+struct ModuleOptions
+{
+    std::string moduleName;
+    std::string moduleNamespace;
+    fs::path engineScanRoot;
+    fs::path moduleScanRoot;
+    fs::path cppOutputRoot;
+    fs::path csOutputRoot;
+    fs::path depfilePath;
+    fs::path stampPath;
+};
+
+// One `*Component` definition under the module scan root, and where it sits.
+struct ModuleTypeSite
+{
+    std::string name;
+    std::string includePath;             // its header, relative to the module scan root, forward slashes
+    std::string enclosingNamespace;      // "A::B"; empty at global scope
+    bool isClass = false;                // declared with `class`
+    bool insideRecordOrFunction = false; // nested in another type or in a function body
+    bool hasBaseClass = false;           // a base-clause follows the name
+};
+
+// Everything the emitters need for one accepted module component.
+struct ModuleTypeModel
+{
+    std::string name;
+    std::string qualifiedName; // "::Kestrel::KestrelProbeComponent"
+    std::string includePath;
+    std::vector<SerField> fields;        // the serialized members, in declaration order
+    std::vector<PropertyDef> properties; // one read-only C# accessor each, in declaration order
+};
+
+static bool IsPlainIdentifier(std::string_view s)
+{
+    if (s.empty() || !(std::isalpha(static_cast<unsigned char>(s[0])) || s[0] == '_'))
+        return false;
+    return std::ranges::all_of(s, [](unsigned char c)
+                               { return std::isalnum(c) || c == '_'; });
+}
+
+// Record every `*Component` definition in one module header together with the
+// scope it is declared in.
+//
+// Which line defines a component is decided by ComponentDefinitionOnLine, the rule
+// engine mode uses. The scope is tracked beside it because the generated file has
+// to spell each type (`::Kestrel::KestrelProbeComponent`): a component declared in
+// another namespace, or nested inside a type, would otherwise surface as a compile
+// error in generated code instead of as a message naming the header.
+//
+// The tracker is textual, like every scan in this tool: it follows `{` / `}` and
+// `namespace <name>` outside comments and string literals and skips preprocessor
+// lines. A header whose braces only balance per `#if` branch can therefore be
+// misread; the result is a refusal that names the namespace the tool thinks it saw,
+// never a silently wrong registration.
+static void CollectModuleTypeSites(const std::string& source, const std::string& includePath,
+                                   std::vector<ModuleTypeSite>& sites)
+{
+    struct Scope
+    {
+        bool isNamespace = false;
+        std::string name;
+    };
+    std::vector<Scope> scopes;
+    bool namespacePending = false; // saw `namespace <name>`, its `{` not yet
+    std::string pendingName;
+    bool inBlockComment = false;
+    // The component whose body has not opened yet: a single ':' before its '{'
+    // starts a base-clause.
+    std::optional<size_t> siteAwaitingBody;
+
+    auto isWordChar = [](char c)
+    { return std::isalnum(static_cast<unsigned char>(c)) || c == '_'; };
+
+    std::istringstream stream(source);
+    std::string line;
+    while (std::getline(stream, line))
+    {
+        const std::string trimmed = Trim(StripBlockComments(Trim(line), inBlockComment));
+
+        // Recorded BEFORE this line's braces are counted, so the scope stack is the
+        // one the definition is declared in, not the one its own body opens.
+        if (std::string name = ComponentDefinitionOnLine(trimmed); !name.empty())
+        {
+            ModuleTypeSite site;
+            site.name = std::move(name);
+            site.includePath = includePath;
+            site.isClass = trimmed.starts_with("class ");
+            for (auto const& scope : scopes)
+            {
+                if (!scope.isNamespace)
+                {
+                    site.insideRecordOrFunction = true;
+                    continue;
+                }
+                if (scope.name.empty())
+                    continue; // an unnamed namespace adds nothing to the qualified name
+                if (!site.enclosingNamespace.empty())
+                    site.enclosingNamespace += "::";
+                site.enclosingNamespace += scope.name;
+            }
+            sites.push_back(std::move(site));
+            siteAwaitingBody = sites.size() - 1;
+        }
+
+        if (trimmed.starts_with("#"))
+            continue; // a preprocessor line opens no scope
+
+        for (size_t i = 0; i < trimmed.size();)
+        {
+            const char c = trimmed[i];
+            if (c == '/' && i + 1 < trimmed.size() && trimmed[i + 1] == '/')
+                break; // the rest of the line is a comment
+            if (c == '"' || (c == '\'' && !(i > 0 && isWordChar(trimmed[i - 1]))))
+            {
+                // A string or character literal: skip to its closing quote. A quote
+                // right after a word character is a digit separator (1'000), not a
+                // literal.
+                const char quote = c;
+                ++i;
+                while (i < trimmed.size() && trimmed[i] != quote)
+                    i += (trimmed[i] == '\\') ? 2 : 1;
+                ++i;
+                continue;
+            }
+            if (std::isalpha(static_cast<unsigned char>(c)) || c == '_')
+            {
+                const size_t wordStart = i;
+                while (i < trimmed.size() && isWordChar(trimmed[i]))
+                    ++i;
+                if (trimmed.compare(wordStart, i - wordStart, "namespace") == 0)
+                {
+                    while (i < trimmed.size() && (trimmed[i] == ' ' || trimmed[i] == '\t'))
+                        ++i;
+                    const size_t nameStart = i;
+                    while (i < trimmed.size() && (isWordChar(trimmed[i]) || trimmed[i] == ':'))
+                        ++i;
+                    pendingName = trimmed.substr(nameStart, i - nameStart);
+                    namespacePending = true;
+                }
+                continue;
+            }
+            if (c == '{')
+            {
+                scopes.push_back({ namespacePending, namespacePending ? pendingName : std::string{} });
+                namespacePending = false;
+                pendingName.clear();
+                siteAwaitingBody.reset();
+            }
+            else if (c == '}')
+            {
+                if (!scopes.empty())
+                    scopes.pop_back();
+            }
+            else if (c == ';' || c == '=')
+            {
+                // `using namespace X;` and `namespace A = B;` open no scope.
+                namespacePending = false;
+                pendingName.clear();
+            }
+            else if (c == ':')
+            {
+                if (i + 1 < trimmed.size() && trimmed[i + 1] == ':')
+                    ++i; // a scope operator, both characters
+                else if (siteAwaitingBody)
+                    sites[*siteAwaitingBody].hasBaseClass = true;
+                else
+                {
+                    // A label, a bitfield or a constructor initializer: no scope.
+                }
+            }
+            else
+            {
+                // No additional handling required.
+            }
+            ++i;
+        }
+    }
+}
+
+// The path of every Ref<T> member reachable through `fields`, as the author would
+// write it ("Material", "Slots[].Texture").
+static void CollectRefMembers(const std::vector<SerField>& fields, const std::string& prefix,
+                              std::vector<std::string>& paths)
+{
+    for (auto const& f : fields)
+    {
+        const std::string path = prefix + f.member;
+        if (f.type == PropType::Ref)
+            paths.push_back(path);
+        else if (f.type == PropType::Struct)
+            CollectRefMembers(f.subFields, path + (f.isVector ? "[]." : "."), paths);
+        else
+        {
+            // No other shape can hold a Ref<T>: the classifier rejects a container of one.
+        }
+    }
+}
+
+// Inspector title for a component: the type name without its `Component` suffix,
+// split at CamelCase boundaries ("KestrelProbeComponent" -> "Kestrel Probe",
+// "UIButtonComponent" -> "UI Button").
+static std::string ModuleDisplayName(const std::string& typeName)
+{
+    constexpr std::string_view kSuffix = "Component";
+    std::string_view base = typeName;
+    if (base.size() > kSuffix.size() && base.ends_with(kSuffix))
+        base.remove_suffix(kSuffix.size());
+
+    std::string display;
+    for (size_t i = 0; i < base.size(); ++i)
+    {
+        const auto c = static_cast<unsigned char>(base[i]);
+        if (i > 0 && std::isupper(c))
+        {
+            const auto prev = static_cast<unsigned char>(base[i - 1]);
+            const bool nextIsLower = i + 1 < base.size() && std::islower(static_cast<unsigned char>(base[i + 1]));
+            if (std::islower(prev) || (std::isupper(prev) && nextIsLower))
+                display += ' ';
+        }
+        display += base[i];
+    }
+    return display;
+}
+
+// The GameFieldType enumerator (Project/GameModule/GameComponentInfo.h) the generic
+// inspector draws a member of this type with, or nullptr for one it cannot draw:
+// small ints, enums, integer vectors, quaternions, matrices, FString, nested
+// structs and Ref<T>. Such a member still round-trips through scene YAML; it is
+// listed as GameFieldType::Unsupported so the inspector can say so.
+static const char* ModuleFieldTypeName(PropType t)
+{
+    switch (t)
+    {
+        case PropType::Float:
+            return "Float";
+        case PropType::Bool:
+            return "Bool";
+        case PropType::Int:
+            return "Int";
+        case PropType::UInt:
+            return "UInt";
+        case PropType::U64:
+        case PropType::AssetHandle:
+            return "U64";
+        case PropType::Vec2:
+            return "Vec2";
+        case PropType::Vec3:
+            return "Vec3";
+        case PropType::Vec4:
+            return "Vec4";
+        case PropType::String:
+            return "String";
+        default:
+            return nullptr;
+    }
+}
+
+// One GameFieldInfo, filled member by member so the generated code does not depend
+// on the struct's member order. `fieldType` is nullptr for an Unsupported field,
+// which leaves Access null as GameFieldInfo documents. The bounds are C++
+// expressions exactly as written in OLO_SERIALIZE(Clamp / Reject, Min=…, Max=…);
+// the annotation takes one number per bound, also on a glm::vec3 / vec4 member
+// (where the loader broadcasts it), which is what the f64 here carries.
+static void EmitModuleFieldEntry(std::ostream& out, const std::string& indent, const std::string& qualifiedType,
+                                 const std::string& key, const std::string& member, const char* fieldType,
+                                 bool readOnly, const std::optional<std::string>& minExpr,
+                                 const std::optional<std::string>& maxExpr)
+{
+    out << indent << "{\n";
+    out << indent << "    GameFieldInfo field;\n";
+    out << indent << "    field.Name = \"" << key << "\";\n";
+    out << indent << "    field.Type = GameFieldType::" << (fieldType ? fieldType : "Unsupported") << ";\n";
+    if (fieldType)
+    {
+        out << indent << "    field.Access = [](void* component) -> void*\n";
+        out << indent << "    { return &static_cast<" << qualifiedType << "*>(component)->" << member << "; };\n";
+    }
+    out << indent << "    field.ReadOnly = " << (readOnly ? "true" : "false") << ";\n";
+    if (minExpr)
+    {
+        out << indent << "    field.HasMin = true;\n";
+        out << indent << "    field.Min = static_cast<f64>(" << *minExpr << ");\n";
+    }
+    if (maxExpr)
+    {
+        out << indent << "    field.HasMax = true;\n";
+        out << indent << "    field.Max = static_cast<f64>(" << *maxExpr << ");\n";
+    }
+    out << indent << "    info.Fields.push_back(std::move(field));\n";
+    out << indent << "}\n";
+}
+
+// The inspector field table of one component: every serialized member, editable,
+// then every OLO_PROPERTY member that is NOT serialized (an OLO_SERIALIZE(Skip)
+// runtime field), read-only, so Play is observable without being editable.
+static void EmitModuleFieldTable(std::ostream& out, const std::string& indent, const ModuleTypeModel& type)
+{
+    std::set<std::string> listed;
+    for (auto const& f : type.fields)
+    {
+        listed.insert(f.member);
+        const bool container = f.isVector || f.isSet || f.isMap;
+        const char* fieldType = container ? nullptr : ModuleFieldTypeName(f.type);
+        const bool bounded = fieldType != nullptr && (f.hasClamp || f.hasReject);
+        EmitModuleFieldEntry(out, indent, type.qualifiedName, f.key, f.member, fieldType, false,
+                             bounded ? f.clampMin : std::nullopt, bounded ? f.clampMax : std::nullopt);
+    }
+    for (auto const& prop : type.properties)
+    {
+        // A custom Get has no member to address, and a Type override means the
+        // member is not the type the property claims (an enum exposed as int), so
+        // neither can be read through a typed pointer to the member.
+        if (!prop.customGet.empty() || prop.typeOverridden)
+            continue;
+        const char* fieldType = ModuleFieldTypeName(prop.type);
+        if (fieldType == nullptr || !listed.insert(prop.cppField).second)
+            continue;
+        EmitModuleFieldEntry(out, indent, type.qualifiedName, StripPrefix(prop.cppField, "m_"), prop.cppField,
+                             fieldType, true, std::nullopt, std::nullopt);
+    }
+}
+
+// The native function behind one accessor ("KestrelProbeComponent_GetRate"). The C#
+// declaration, the native definition and the name Mono resolves the internal call
+// by ("Kestrel.InternalCalls::KestrelProbeComponent_GetRate") are all built from
+// this, so they agree.
+static std::string ModuleGetterName(const ModuleTypeModel& type, const PropertyDef& prop)
+{
+    return type.name + "_Get" + prop.scriptName;
+}
+
+static void EmitModuleRegistrationCpp(std::ostream& out, const ModuleOptions& opts,
+                                      const std::vector<ModuleTypeModel>& types)
+{
+    const std::string& ns = opts.moduleNamespace;
+
+    out << "// Auto-generated by OloHeaderTool (module mode) — DO NOT EDIT MANUALLY\n";
+    out << "// Re-generate with: cmake --build <build dir> --target " << opts.moduleName << "-GenerateBindings\n";
+    out << "//\n";
+    out << "// The generated registration of the native game module '" << opts.moduleName << "' (issue #1731):\n";
+    out << "// for every `struct *Component` under the module's source root, its component\n";
+    out << "// record, its scene-YAML serializer pair, its inspector field table and one\n";
+    out << "// read-only C# accessor per OLO_PROPERTY. The module's RegisterGameModule calls\n";
+    out << "// RegisterGeneratedGameComponents; nothing in the engine names these types.\n";
+    out << "//\n";
+    out << "// A component is generated only when every member that is not\n";
+    out << "// OLO_SERIALIZE(Skip) is serializer-trivial; the tool refuses any other, so\n";
+    out << "// there is no hand-written serializer to keep in step with this file.\n\n";
+
+    // First, as in every engine translation unit: on Windows the engine's headers
+    // only parse in the order the precompiled header establishes (<windows.h>
+    // defines Yield, which FPlatformProcess::Yield otherwise collides with). A no-op
+    // when the module target force-includes a precompiled header of its own.
+    out << "#include \"OloEnginePCH.h\"\n\n";
+    out << "#include \"OloEngine/Core/Base.h\"\n";
+    out << "#include \"OloEngine/Core/UUID.h\"\n";
+    out << "#include \"OloEngine/Core/YAMLConverters.h\"\n";
+    out << "#include \"OloEngine/Asset/AssetManager.h\"\n";
+    out << "#include \"OloEngine/Project/GameModule/GameModule.h\"\n";
+    out << "#include \"OloEngine/Scene/Entity.h\"\n";
+    out << "#include \"OloEngine/Scene/Scene.h\"\n";
+    out << "#include \"OloEngine/Scripting/C#/ScriptEngine.h\"\n\n";
+    out << "#include <yaml-cpp/yaml.h>\n\n";
+    out << "#include <algorithm>\n";
+    out << "#include <cmath>\n";
+    out << "#include <string>\n";
+    out << "#include <utility>\n";
+    out << "#include <vector>\n";
+
+    std::set<std::string> includes;
+    for (auto const& type : types)
+        includes.insert(type.includePath);
+    if (!includes.empty())
+    {
+        out << "\n// Every module header that defines a component, relative to the module's source\n";
+        out << "// root, which the module target has on its include path.\n";
+        for (auto const& include : includes)
+            out << "#include \"" << include << "\"\n";
+    }
+
+    out << "\nnamespace OloEngine\n{\n";
+
+    if (!types.empty())
+    {
+        out << "    // The engine declares these two per component type and defines them only for\n";
+        out << "    // its own components; without a definition here AddComponent<T> and\n";
+        out << "    // RemoveComponent<T> of a game component do not link.\n";
+        for (auto const& type : types)
+        {
+            out << "    template<>\n";
+            out << "    void Scene::OnComponentAdded<" << type.qualifiedName << ">(Entity, " << type.qualifiedName << "&)\n";
+            out << "    {\n    }\n";
+            out << "    template<>\n";
+            out << "    void Scene::OnComponentRemoved<" << type.qualifiedName << ">(Entity, " << type.qualifiedName << "&)\n";
+            out << "    {\n    }\n";
+        }
+
+        out << "\n    namespace\n    {\n";
+        out << "        // The field emitters are shared with the engine's own serializer codegen and\n";
+        out << "        // write expressions (Clamp bounds) exactly as the module's headers spell them.\n";
+        out << "        using namespace ::" << ns << ";\n";
+
+        const std::string indent = "        ";
+        for (auto const& type : types)
+        {
+            out << "\n";
+            out << indent << "// ── " << type.name << " ──\n\n";
+
+            out << indent << "void SerializeYaml_" << type.name << "(YAML::Emitter& out, Entity entity)\n";
+            out << indent << "{\n";
+            out << indent << "    if (!entity.HasComponent<" << type.qualifiedName << ">())\n";
+            out << indent << "        return;\n";
+            out << indent << "    out << YAML::Key << \"" << type.name << "\";\n";
+            out << indent << "    out << YAML::BeginMap; // " << type.name << "\n";
+            if (!type.fields.empty())
+            {
+                out << indent << "    auto const& comp = entity.GetComponent<" << type.qualifiedName << ">();\n";
+                EmitSerializeFields(out, type.fields, "comp", indent + "    ", 0);
+            }
+            out << indent << "    out << YAML::EndMap; // " << type.name << "\n";
+            out << indent << "}\n\n";
+
+            out << indent << "void DeserializeYaml_" << type.name
+                << "(const YAML::Node& entity, Entity& deserializedEntity)\n";
+            out << indent << "{\n";
+            out << indent << "    if (auto node = entity[\"" << type.name << "\"]; node)\n";
+            out << indent << "    {\n";
+            if (type.fields.empty())
+            {
+                // Nothing is serialized (every member is runtime state): the key's
+                // presence is the whole record.
+                out << indent << "        deserializedEntity.AddComponent<" << type.qualifiedName << ">();\n";
+            }
+            else
+            {
+                out << indent << "        auto& comp = deserializedEntity.AddComponent<" << type.qualifiedName << ">();\n";
+                EmitDeserializeFields(out, type.fields, "comp", "node", indent + "        ", 0);
+            }
+            out << indent << "    }\n";
+            out << indent << "}\n";
+
+            if (!type.properties.empty())
+            {
+                out << "\n";
+                out << indent << "// Read-only C# accessors, one per OLO_PROPERTY. There are no setters: C#\n";
+                out << indent << "// never writes a game module's authoritative state, it submits commands.\n";
+                for (size_t i = 0; i < type.properties.size(); ++i)
+                {
+                    std::ostringstream getter;
+                    EmitCppGetter(getter, indent, "", ModuleGetterName(type, type.properties[i]), type.qualifiedName,
+                                  type.properties[i]);
+                    // The shared emitter ends every definition with a blank line, which
+                    // engine mode wants between a getter and its setter; here the last one
+                    // is followed by the next component's banner or the namespace's end.
+                    std::string text = getter.str();
+                    if (i + 1 == type.properties.size() && text.ends_with("\n\n"))
+                        text.pop_back();
+                    out << text;
+                }
+            }
+        }
+        out << "    } // namespace\n\n";
+    }
+
+    if (types.empty())
+    {
+        out << "    // The module defines no `struct *Component`, so there is nothing to register.\n";
+        out << "    void RegisterGeneratedGameComponents(GameModuleRegistry&)\n";
+        out << "    {\n";
+        out << "    }\n";
+    }
+    else
+    {
+        out << "    void RegisterGeneratedGameComponents(GameModuleRegistry& registry)\n";
+        out << "    {\n";
+        const std::string indent = "        ";
+        for (auto const& type : types)
+        {
+            out << indent << "{\n";
+            out << indent << "    GameComponentInfo info = MakeGameComponentInfo<" << type.qualifiedName << ">(\"" << type.name
+                << "\", \"" << ModuleDisplayName(type.name) << "\");\n";
+            out << indent << "    info.ManagedNamespace = \"" << ns << "\";\n";
+            out << indent << "    info.SerializeYaml = &SerializeYaml_" << type.name << ";\n";
+            out << indent << "    info.DeserializeYaml = &DeserializeYaml_" << type.name << ";\n";
+            EmitModuleFieldTable(out, indent + "    ", type);
+            out << indent << "    registry.AddComponent(std::move(info));\n";
+            out << indent << "}\n";
+        }
+
+        bool anyBinding = false;
+        for (auto const& type : types)
+        {
+            for (auto const& prop : type.properties)
+            {
+                if (!anyBinding)
+                    out << "\n";
+                anyBinding = true;
+                const std::string getter = ModuleGetterName(type, prop);
+                out << indent << "registry.AddScriptBinding(\"" << ns << ".InternalCalls::" << getter
+                    << "\", reinterpret_cast<const void*>(&" << getter << "));\n";
+            }
+        }
+        out << "    }\n";
+    }
+
+    out << "} // namespace OloEngine\n";
+}
+
+// The managed classes. Every component gets one, also with no OLO_PROPERTY, so
+// Entity.HasComponent<T>() works for all of them. Properties are getter-only, and
+// engine types are namespace-qualified rather than imported: with `using OloEngine;`
+// the name `InternalCalls` would be ambiguous between the engine's class and the
+// module's own.
+static void EmitModuleCsComponents(std::ostream& out, const ModuleOptions& opts,
+                                   const std::vector<ModuleTypeModel>& types)
+{
+    out << "// Auto-generated by OloHeaderTool (module mode) — DO NOT EDIT MANUALLY\n";
+    out << "//\n";
+    out << "// The managed view of the native game module '" << opts.moduleName << "': one class per component,\n";
+    out << "// one read-only property per OLO_PROPERTY. Read-only by design: C# never writes a\n";
+    out << "// game module's authoritative state, it submits commands (issue #1731).\n\n";
+    out << "namespace " << opts.moduleNamespace << "\n{\n";
+
+    for (size_t t = 0; t < types.size(); ++t)
+    {
+        auto const& type = types[t];
+        if (t > 0)
+            out << "\n";
+        out << "\tpublic partial class " << type.name << " : OloEngine.Component\n";
+        out << "\t{\n";
+        for (size_t i = 0; i < type.properties.size(); ++i)
+        {
+            auto const& prop = type.properties[i];
+            const std::string getter = ModuleGetterName(type, prop);
+            if (i > 0)
+                out << "\n";
+            if (IsScalar(prop.type) || prop.type == PropType::String)
+            {
+                out << "\t\tpublic " << CsType(prop.type) << " " << prop.scriptName << " => InternalCalls." << getter
+                    << "(Entity.ID);\n";
+            }
+            else
+            {
+                const std::string cs = "OloEngine." + CsType(prop.type);
+                out << "\t\tpublic " << cs << " " << prop.scriptName << "\n";
+                out << "\t\t{\n";
+                out << "\t\t\tget\n";
+                out << "\t\t\t{\n";
+                out << "\t\t\t\tInternalCalls." << getter << "(Entity.ID, out " << cs << " value);\n";
+                out << "\t\t\t\treturn value;\n";
+                out << "\t\t\t}\n";
+                out << "\t\t}\n";
+            }
+        }
+        out << "\t}\n";
+    }
+
+    out << "}\n";
+}
+
+static void EmitModuleCsInternalCalls(std::ostream& out, const ModuleOptions& opts,
+                                      const std::vector<ModuleTypeModel>& types)
+{
+    out << "// Auto-generated by OloHeaderTool (module mode) — DO NOT EDIT MANUALLY\n";
+    out << "//\n";
+    out << "// The internal calls behind the read-only component properties of the native game\n";
+    out << "// module '" << opts.moduleName << "'. Bound by the module's generated registration.\n\n";
+    out << "using System.Runtime.CompilerServices;\n\n";
+    out << "namespace " << opts.moduleNamespace << "\n{\n";
+    out << "\tinternal static partial class InternalCalls\n";
+    out << "\t{\n";
+
+    bool first = true;
+    for (auto const& type : types)
+    {
+        if (type.properties.empty())
+            continue;
+        if (!first)
+            out << "\n";
+        first = false;
+        out << "\t\t#region " << type.name << "\n";
+        for (auto const& prop : type.properties)
+        {
+            const std::string getter = ModuleGetterName(type, prop);
+            out << "\t\t[MethodImpl(MethodImplOptions.InternalCall)]\n";
+            if (IsScalar(prop.type) || prop.type == PropType::String)
+            {
+                out << "\t\tinternal static extern " << CsType(prop.type) << " " << getter << "(ulong entityID);\n";
+            }
+            else
+            {
+                out << "\t\tinternal static extern void " << getter << "(ulong entityID, out OloEngine."
+                    << CsType(prop.type) << " value);\n";
+            }
+        }
+        out << "\t\t#endregion\n";
+    }
+
+    out << "\t}\n}\n";
+}
+
+// True when `inner` is `outer` or lies under it. Unresolvable paths compare as
+// unrelated; the scan itself then reports what is wrong with them.
+static bool IsSameOrInside(const fs::path& inner, const fs::path& outer)
+{
+    std::error_code ec;
+    const fs::path a = fs::weakly_canonical(inner, ec);
+    if (ec)
+        return false;
+    const fs::path b = fs::weakly_canonical(outer, ec);
+    if (ec)
+        return false;
+    const fs::path relative = a.lexically_relative(b);
+    return !relative.empty() && *relative.begin() != "..";
+}
+
+static void PrintUsage();
+
+// Parse `--option value` pairs into `opts`. Returns false, after printing what is
+// wrong, on a positional argument, an unknown or repeated option, a missing value
+// or a missing required option.
+static bool ParseModuleOptions(int argc, char* argv[], ModuleOptions& opts)
+{
+    struct OptionSpec
+    {
+        std::string_view flag;
+        bool required;
+    };
+    static constexpr std::array<OptionSpec, 8> kOptions = { {
+        { "--module", true },
+        { "--namespace", true },
+        { "--engine-scan", true },
+        { "--module-scan", true },
+        { "--cpp-out", true },
+        { "--cs-out", true },
+        { "--depfile", false },
+        { "--stamp", false },
+    } };
+
+    std::map<std::string, std::string, std::less<>> values;
+    for (int i = 1; i < argc; ++i)
+    {
+        const std::string_view arg = argv[i];
+        const bool known = std::ranges::any_of(kOptions, [arg](const OptionSpec& option)
+                                               { return option.flag == arg; });
+        if (!known)
+        {
+            if (arg.starts_with("--"))
+            {
+                std::cerr << "ERROR: Unknown option '" << arg << "'\n";
+            }
+            else
+            {
+                std::cerr << "ERROR: Unexpected argument '" << arg
+                          << "': module mode (--module) takes options only, not engine mode's positional directories\n";
+            }
+            PrintUsage();
+            return false;
+        }
+        if (i + 1 >= argc || std::string_view(argv[i + 1]).starts_with("--"))
+        {
+            std::cerr << "ERROR: " << arg << " requires a value\n";
+            PrintUsage();
+            return false;
+        }
+        if (!values.emplace(std::string(arg), argv[i + 1]).second)
+        {
+            std::cerr << "ERROR: " << arg << " was given more than once\n";
+            PrintUsage();
+            return false;
+        }
+        ++i;
+    }
+
+    bool complete = true;
+    for (auto const& option : kOptions)
+    {
+        if (option.required && !values.contains(option.flag))
+        {
+            std::cerr << "ERROR: module mode requires " << option.flag << "\n";
+            complete = false;
+        }
+    }
+    if (!complete)
+    {
+        PrintUsage();
+        return false;
+    }
+
+    auto value = [&values](std::string_view flag) -> std::string
+    {
+        const auto it = values.find(flag);
+        return it == values.end() ? std::string{} : it->second;
+    };
+    // A trailing separator would leave the root with an empty last element, and the
+    // per-header include path is computed relative to it.
+    auto root = [&value](std::string_view flag) -> fs::path
+    {
+        fs::path path = fs::path(value(flag)).lexically_normal();
+        if (!path.has_filename() && path.has_parent_path())
+            path = path.parent_path();
+        return path;
+    };
+
+    opts.moduleName = value("--module");
+    opts.moduleNamespace = value("--namespace");
+    opts.engineScanRoot = root("--engine-scan");
+    opts.moduleScanRoot = root("--module-scan");
+    opts.cppOutputRoot = value("--cpp-out");
+    opts.csOutputRoot = value("--cs-out");
+    opts.depfilePath = value("--depfile");
+    opts.stampPath = value("--stamp");
+    return true;
+}
+
+static int RunModuleMode(int argc, char* argv[])
+{
+    ModuleOptions opts;
+    if (!ParseModuleOptions(argc, argv, opts))
+        return 1;
+
+    // The module name lands in a comment and names a build target; the namespace is
+    // spelled into C++ and C#. Neither is free text.
+    const bool moduleNameOk = !opts.moduleName.empty() &&
+                              std::ranges::all_of(opts.moduleName, [](unsigned char c)
+                                                  { return std::isalnum(c) || c == '_' || c == '-'; });
+    if (!moduleNameOk)
+    {
+        std::cerr << "ERROR: --module '" << opts.moduleName
+                  << "' is not a module name (letters, digits, '_' and '-' only)\n";
+        return 1;
+    }
+    if (!IsPlainIdentifier(opts.moduleNamespace))
+    {
+        std::cerr << "ERROR: --namespace '" << opts.moduleNamespace
+                  << "' is not a single identifier. Every module component lives in one C++ namespace, "
+                     "which is also the C# namespace of its generated class.\n";
+        return 1;
+    }
+    // Same rule as engine mode: a depfile's one rule target is the stamp.
+    if (!opts.depfilePath.empty() && opts.stampPath.empty())
+    {
+        std::cerr << "ERROR: --depfile requires --stamp (the depfile's rule target)\n";
+        return 1;
+    }
+    for (const fs::path* scanRoot : { &opts.engineScanRoot, &opts.moduleScanRoot })
+    {
+        std::error_code ec;
+        if (!fs::is_directory(*scanRoot, ec))
+        {
+            std::cerr << "ERROR: Scan directory does not exist: " << *scanRoot << "\n";
+            return 1;
+        }
+    }
+    // Overlapping roots would make every module component collide with itself, or
+    // hand engine components to the module.
+    if (IsSameOrInside(opts.moduleScanRoot, opts.engineScanRoot) ||
+        IsSameOrInside(opts.engineScanRoot, opts.moduleScanRoot))
+    {
+        std::cerr << "ERROR: --module-scan " << opts.moduleScanRoot << " and --engine-scan " << opts.engineScanRoot
+                  << " overlap. A game module's sources live outside the engine source tree.\n";
+        return 1;
+    }
+
+    std::cout << "OloHeaderTool: module '" << opts.moduleName << "' — scanning " << opts.moduleScanRoot
+              << " (type context from " << opts.engineScanRoot << ") ...\n";
+
+    // Walk both trees up front and bail on a filesystem failure BEFORE anything is
+    // derived from a partial list, exactly as engine mode does: a truncated walk of
+    // the module tree reads as "those components were deleted", and a truncated walk
+    // of the engine tree hides a name collision.
+    ScannedHeaders(opts.engineScanRoot);
+    ScannedHeaders(opts.moduleScanRoot);
+    if (g_ScanFailed)
+    {
+        std::cerr << "ERROR: The scan did not complete; refusing to regenerate from a partial file list.\n";
+        return 1;
+    }
+
+    auto finish = [&opts](bool failed) -> int
+    {
+        return FinishBuildGraphOutputs(opts.depfilePath, opts.stampPath, failed,
+                                       "the build rule that runs module mode must list these as explicit DEPENDS");
+    };
+
+    std::vector<std::string> errors;
+
+    // ── The module's components, and where each one is declared ───────────────
+    std::vector<std::string> moduleSources;
+    std::vector<ModuleTypeSite> sites;
+    for (auto const& headerPath : ScannedHeaders(opts.moduleScanRoot))
+    {
+        std::ifstream file(headerPath);
+        if (!file.is_open())
+        {
+            errors.push_back("cannot read module header " + headerPath.generic_string());
+            continue;
+        }
+        moduleSources.emplace_back(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+        CollectModuleTypeSites(moduleSources.back(),
+                               headerPath.lexically_relative(opts.moduleScanRoot).generic_string(), sites);
+    }
+    std::ranges::sort(sites, [](const ModuleTypeSite& a, const ModuleTypeSite& b)
+                      { return a.name != b.name ? a.name < b.name : a.includePath < b.includePath; });
+
+    // ── The engine's component names (collision check) and header texts ───────
+    const std::set<std::string> engineComponents = CollectComponentStructs(opts.engineScanRoot);
+    if (engineComponents.empty())
+    {
+        // Not a legitimately component-free engine: a wrong --engine-scan would make
+        // the collision check and the type context silently vacuous.
+        errors.push_back("no `struct *Component` definitions found under --engine-scan " +
+                         opts.engineScanRoot.generic_string() + " — is it the engine source root?");
+    }
+    std::vector<std::string> engineSources;
+    for (auto const& headerPath : ScannedHeaders(opts.engineScanRoot))
+    {
+        std::ifstream file(headerPath);
+        if (file.is_open())
+            engineSources.emplace_back(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+
+    // Module headers FIRST. The classifier resolves a member's struct type by leaf
+    // name, first definition wins; a module component that names a struct of its
+    // own must get that one, not an engine struct that happens to share the name.
+    std::vector<std::string_view> classifierSources;
+    classifierSources.reserve(moduleSources.size() + engineSources.size());
+    for (auto const& source : moduleSources)
+        classifierSources.emplace_back(source);
+    for (auto const& source : engineSources)
+        classifierSources.emplace_back(source);
+    const auto classified = OloHeaderTool::ClassifyComponents(classifierSources);
+
+    // ── OLO_PROPERTY: the read-only C# surface ────────────────────────────────
+    std::vector<std::string> unmappedProperties;
+    const std::vector<ComponentDef> propertyDefs = ParseHeaders(opts.moduleScanRoot, &unmappedProperties);
+    for (auto const& unmapped : unmappedProperties)
+    {
+        std::cerr << "WARNING: OLO_PROPERTY on " << unmapped
+                  << " is ignored: its type maps to no C# type and it has no Type override\n";
+    }
+    std::set<std::string> moduleComponentNames;
+    for (auto const& site : sites)
+        moduleComponentNames.insert(site.name);
+    for (auto const& def : propertyDefs)
+    {
+        if (!moduleComponentNames.contains(def.name))
+        {
+            std::cerr << "WARNING: OLO_PROPERTY in " << def.name << " (" << def.sourceFile
+                      << ") is ignored: it is not a `struct *Component`\n";
+        }
+    }
+
+    // ── Accept or refuse each component ───────────────────────────────────────
+    const std::string fixHint = " Module mode has no hand-written serializer fallback: change the member's type to a "
+                                "serializer-trivial one, or annotate it OLO_SERIALIZE(Skip) if it is runtime state.";
+    std::vector<ModuleTypeModel> types;
+    for (size_t i = 0; i < sites.size(); ++i)
+    {
+        auto const& site = sites[i];
+        const std::string where = "module component '" + site.name + "' (" + site.includePath + ")";
+
+        if (i > 0 && sites[i - 1].name == site.name)
+        {
+            errors.push_back(where + " is also defined in " + sites[i - 1].includePath +
+                             ": a component name is a scene-YAML key and must be unique in the module");
+            continue;
+        }
+
+        const size_t errorsBefore = errors.size();
+        if (engineComponents.contains(site.name))
+        {
+            errors.push_back(where + " has the same name as an engine component: the two would share a scene-YAML "
+                                     "key and a save-game hash. Rename the module component.");
+        }
+        if (site.isClass)
+            errors.push_back(where + " is declared with `class`; an ECS component is a `struct`");
+        if (site.hasBaseClass)
+        {
+            // The field scan reads the struct's own body only (in both modes), so an
+            // inherited member would be left out of the scene file without a word.
+            errors.push_back(where + " has a base class. The generated serializer covers only the members the "
+                                     "struct declares itself, so inherited ones would be silently left out of the "
+                                     "scene: declare the members in the component.");
+        }
+        if (site.insideRecordOrFunction)
+        {
+            errors.push_back(where + " is declared inside another type or a function body; declare it directly in "
+                                     "namespace " +
+                             opts.moduleNamespace);
+        }
+        else if (site.enclosingNamespace != opts.moduleNamespace)
+        {
+            errors.push_back(where + " is declared in " +
+                             (site.enclosingNamespace.empty() ? std::string("the global namespace")
+                                                              : "namespace " + site.enclosingNamespace) +
+                             ", but every component of this module must be declared in namespace " +
+                             opts.moduleNamespace + " (--namespace)");
+        }
+        else
+        {
+            // Declared where the generated file will look for it.
+        }
+
+        const auto classifiedIt = classified.find(site.name);
+        if (classifiedIt == classified.end())
+        {
+            if (!site.isClass)
+            {
+                errors.push_back(where + " could not be parsed: write it as `struct " + site.name +
+                                 "` followed by a brace-balanced body");
+            }
+            continue;
+        }
+        const ComponentSerInfo& info = classifiedIt->second;
+
+        // No member serialized and none rejected leaves two cases. A component whose
+        // every member is OLO_SERIALIZE(Skip) is runtime state only: valid, and its
+        // presence round-trips as an empty map. A struct with no data member at all
+        // cannot be registered today: EnTT stores no instance for an empty type, so
+        // registry.emplace<T> / get<T> return nothing, and Entity::AddComponent<T>,
+        // GetComponent<T> and MakeGameComponentInfo<T> (which hand out a T&) do not
+        // compile for one. Refused here rather than as a template error three
+        // headers deep in generated code. If Scene/Entity.h and
+        // Project/GameModule/GameComponentInfo.h learn to carry empty types, delete
+        // this check: the emitters below already produce the empty-map pair for it.
+        if (info.fields.empty() && info.rejected.empty() && info.skippedMembers == 0)
+        {
+            errors.push_back(where + " declares no data member. EnTT stores no instance for an empty type, so the "
+                                     "engine's Entity::AddComponent<T> / GetComponent<T> cannot return a reference to "
+                                     "one and it cannot be registered. Give it a member; for a pure tag, "
+                                     "`OLO_SERIALIZE(Skip) u8 Tag = 0;`.");
+        }
+        for (auto const& rejected : info.rejected)
+        {
+            errors.push_back(where + ": member `" + rejected.declaration + "` cannot be serialized (" +
+                             rejected.reason + ")." + fixHint);
+        }
+        // Members the field scan steps over without a word. Engine mode generates
+        // the component anyway and leaves them out of its scene block; here that
+        // would be the silent loss this mode exists to refuse.
+        for (auto const& unscanned : info.unscanned)
+        {
+            errors.push_back(where + ": member `" + unscanned.declaration +
+                             "` would be left out of the scene without a word (" + unscanned.reason + ")." + fixHint);
+        }
+        // Reading a Ref<T> back goes through RestoreSceneAssetReference, which exists
+        // only inside SceneSerializer.cpp's translation unit (it records failed
+        // resolutions with the scene loader). The module's file cannot call it.
+        std::vector<std::string> refMembers;
+        CollectRefMembers(info.fields, "", refMembers);
+        for (auto const& refMember : refMembers)
+        {
+            errors.push_back(where + ": member `" + refMember +
+                             "` is a Ref<T>, which module mode cannot deserialize (the engine's asset-reference "
+                             "restore is private to SceneSerializer.cpp). Store an AssetHandle and resolve it at "
+                             "runtime, or annotate the member OLO_SERIALIZE(Skip).");
+        }
+
+        ModuleTypeModel type;
+        type.name = site.name;
+        type.qualifiedName = "::" + opts.moduleNamespace + "::" + site.name;
+        type.includePath = site.includePath;
+        type.fields = info.fields;
+        for (auto const& def : propertyDefs)
+        {
+            if (def.name != site.name)
+                continue;
+            std::set<std::string> scriptNames;
+            for (auto const& prop : def.properties)
+            {
+                if (prop.mcpOnly)
+                {
+                    std::cerr << "WARNING: OLO_PROPERTY(MCPOnly) on " << site.name << "::" << prop.cppField
+                              << " is ignored: a game module has no MCP setter registry\n";
+                    continue;
+                }
+                if (!IsPlainIdentifier(prop.scriptName))
+                {
+                    errors.push_back(where + ": OLO_PROPERTY name '" + prop.scriptName + "' on member `" +
+                                     prop.cppField + "` is not an identifier");
+                    continue;
+                }
+                if (!scriptNames.insert(prop.scriptName).second)
+                {
+                    errors.push_back(where + ": two OLO_PROPERTY entries are both named '" + prop.scriptName + "'");
+                    continue;
+                }
+                // A custom `Set=` expression is dropped on purpose: module mode
+                // emits no setter for it to belong to.
+                type.properties.push_back(prop);
+            }
+        }
+
+        if (errors.size() == errorsBefore)
+            types.push_back(std::move(type));
+    }
+
+    if (!errors.empty())
+    {
+        for (auto const& error : errors)
+            std::cerr << "ERROR: " << error << "\n";
+        std::cerr << "ERROR: module '" << opts.moduleName << "': " << errors.size()
+                  << " error(s); nothing was written.\n";
+        return finish(true);
+    }
+
+    std::size_t propertyCount = 0;
+    for (auto const& type : types)
+        propertyCount += type.properties.size();
+    std::cout << "OloHeaderTool: module '" << opts.moduleName << "' — " << types.size() << " components, "
+              << propertyCount << " read-only C# properties\n";
+
+    // Generate everything before writing anything, so a failure cannot leave the
+    // three files describing different component sets.
+    std::ostringstream registration;
+    EmitModuleRegistrationCpp(registration, opts, types);
+    std::ostringstream csComponents;
+    EmitModuleCsComponents(csComponents, opts, types);
+    std::ostringstream csInternalCalls;
+    EmitModuleCsInternalCalls(csInternalCalls, opts, types);
+
+    bool writeFailed = false;
+    if (!ReportWrite(opts.cppOutputRoot / "GameModuleComponents.Generated.cpp", registration.str()))
+        writeFailed = true;
+    if (!ReportWrite(opts.csOutputRoot / "Components.Generated.cs", csComponents.str()))
+        writeFailed = true;
+    if (!ReportWrite(opts.csOutputRoot / "InternalCalls.Generated.cs", csInternalCalls.str()))
+        writeFailed = true;
+
+    std::cout << "OloHeaderTool: Done.\n";
+    return finish(writeFailed);
+}
+
 static void PrintUsage()
 {
-    std::cerr << "Usage: OloHeaderTool <scan_dir> <cpp_out_dir> <cs_out_dir> <scene_out_dir> "
+    std::cerr << "Usage:\n"
+                 "  Engine mode — the engine's own components and bindings:\n"
+                 "    OloHeaderTool <scan_dir> <cpp_out_dir> <cs_out_dir> <scene_out_dir> "
                  "<savegame_out_dir> <mcp_out_dir> <visualscript_out_dir> [options]\n"
                  "\n"
-                 "Options (both opt-in, so the tool stays usable standalone):\n"
+                 "  Module mode — one native game module, into an output root of its own:\n"
+                 "    OloHeaderTool --module <name> --namespace <namespace> --engine-scan <dir>\n"
+                 "                  --module-scan <dir> --cpp-out <dir> --cs-out <dir> [options]\n"
+                 "\n"
+                 "    --module <name>       Selects module mode; the module's name. The positional\n"
+                 "                          engine-mode directories are then not accepted.\n"
+                 "    --namespace <name>    The one C++ namespace every module component is declared\n"
+                 "                          in; also the C# namespace of the generated classes.\n"
+                 "    --engine-scan <dir>   The engine source root. Read for type context only;\n"
+                 "                          nothing is generated for it.\n"
+                 "    --module-scan <dir>   The module's source root.\n"
+                 "    --cpp-out <dir>       Receives GameModuleComponents.Generated.cpp.\n"
+                 "    --cs-out <dir>        Receives Components.Generated.cs and\n"
+                 "                          InternalCalls.Generated.cs.\n"
+                 "    All six are required.\n"
+                 "\n"
+                 "Options (both modes, both opt-in, so the tool stays usable standalone):\n"
                  "  --depfile <path>  Write a Make-format depfile naming every header the scan\n"
                  "                    depends on, for add_custom_command(DEPFILE).\n"
                  "                    Requires --stamp, which supplies the rule's target.\n"
@@ -3818,6 +4966,14 @@ static void PrintUsage()
 
 int main(int argc, char* argv[])
 {
+    // --module anywhere on the command line selects module mode (issue #1731), which
+    // has its own argument grammar and shares no output with what follows.
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::string_view(argv[i]) == "--module")
+            return RunModuleMode(argc, argv);
+    }
+
     if (argc < 8)
     {
         PrintUsage();
@@ -3890,13 +5046,10 @@ int main(int argc, char* argv[])
     // through this, so the build-graph bookkeeping cannot be skipped by adding a
     // return path. The depfile is written even on failure — it is what tells the
     // build tool to try again — while the stamp is written only on success.
-    auto FinishBuildGraphOutputs = [&](bool errors) -> int
+    auto FinishEngineMode = [&](bool errors) -> int
     {
-        if (!depfilePath.empty() && !WriteDepfile(depfilePath, stampPath))
-            errors = true;
-        if (!errors && !stampPath.empty() && !WriteStamp(stampPath))
-            errors = true;
-        return errors ? 1 : 0;
+        return FinishBuildGraphOutputs(depfilePath, stampPath, errors,
+                                       "these are covered by explicit DEPENDS in tools/OloHeaderTool/CMakeLists.txt");
     };
 
     auto components = ParseHeaders(scanDir);
@@ -3948,7 +5101,7 @@ int main(int argc, char* argv[])
             headerSources.emplace_back(content);
         const auto componentFields = OloHeaderTool::ClassifyComponents(headerSources);
         if (!CheckSceneBinaryComponentIds(componentFields))
-            return FinishBuildGraphOutputs(true);
+            return FinishEngineMode(true);
 
         if (!WriteAllComponentsTuple(sceneOutDir, componentStructs))
             errors = true;
@@ -3993,7 +5146,7 @@ int main(int argc, char* argv[])
             errors = true;
         if (WriteIfChanged(csOutDir / "InternalCalls.Generated.cs", stub) == WriteResult::Failed)
             errors = true;
-        return FinishBuildGraphOutputs(errors);
+        return FinishEngineMode(errors);
     }
 
     // Count stats
@@ -4085,5 +5238,5 @@ int main(int argc, char* argv[])
     }
 
     std::cout << "OloHeaderTool: Done.\n";
-    return FinishBuildGraphOutputs(errors);
+    return FinishEngineMode(errors);
 }

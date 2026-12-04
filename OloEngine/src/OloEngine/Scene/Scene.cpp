@@ -142,6 +142,7 @@
 #include "OloEngine/Terrain/TerrainTile.h"
 #include "OloEngine/Terrain/TerrainStreamer.h"
 #include "OloEngine/Scene/ModelImporter.h"
+#include "OloEngine/Scene/GameplayChannels.h"
 #include "OloEngine/Scene/SceneTransition.h"
 #include "OloEngine/Scene/Physics2DTasks.h"
 #include "OloEngine/Scene/Streaming/SceneStreamer.h"
@@ -188,6 +189,8 @@
 #include "OloEngine/Audio/AudioTransform.h"
 #include "OloEngine/Audio/DSP/Spatializer/Spatializer.h"
 #include "OloEngine/Project/ContentPath.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
 
 #include <glm/glm.hpp>
@@ -573,6 +576,17 @@ namespace OloEngine
 
         // Copy components (except IDComponent and TagComponent)
         CopyComponent(AllComponents{}, dstSceneRegistry, srcSceneRegistry, enttMap);
+
+        // ...and the active native game module's components, which are not in the
+        // engine's compile-time tuple (issue #1731). Missing this would revert
+        // every authored game component to nothing the moment Play starts.
+        if (const auto gameComponents = GameModuleHost::GetActiveComponents(); !gameComponents.empty())
+        {
+            const std::function<entt::entity(entt::entity)> toDstEntity = [&](entt::entity srcEntity)
+            { return enttMap.FindChecked(srcSceneRegistry.get<IDComponent>(srcEntity).ID); };
+            for (const GameComponentInfo& info : gameComponents)
+                info.CopyAll(dstSceneRegistry, srcSceneRegistry, toDstEntity);
+        }
 
         // The copy is a separate world: a Play-mode voxel edit must not reach the
         // edit scene, nor an edit-scene undo reach the running copy (#1561).
@@ -4119,6 +4133,13 @@ namespace OloEngine
         {
             SimulateRuntimeStep(ts);
         }
+        else
+        {
+            // Paused: no step ran, so no step's command point did either. Apply
+            // here, once per frame, so a command issued during a pause (the one
+            // that unpauses, or a build order placed while paused) still lands.
+            ApplyGameCommands();
+        }
 
         RenderRuntime(ts);
     }
@@ -4196,6 +4217,13 @@ namespace OloEngine
                 {
                     --m_StepFrames;
                     SimulateRuntimeStep(fixedDt);
+                }
+                else
+                {
+                    // No step, so no step's command point: apply the game
+                    // module's queued commands once per paused frame (see
+                    // OnUpdateRuntime and GameCommands.h).
+                    ApplyGameCommands();
                 }
 
                 // Render the live (frozen or just-stepped) pose exactly while
@@ -4834,72 +4862,19 @@ namespace OloEngine
         SyncTerrainCollisionFrames();
     }
 
-    // Named resource channels for the gameplay schedule below — constants, not
-    // ad-hoc string literals at each declaration site, so a channel can never
-    // silently fork into two spellings (the derived edges only connect EXACT
-    // matches; a typo'd channel would just drop its edges without any error).
-    namespace GameplayChannel
+    GameSceneState& Scene::GetGameState()
     {
-        // Component-space TransformComponent data (Translation/Rotation/Scale).
-        constexpr std::string_view kLocalTransforms = "LocalTransforms";
-        // Parent-composed world matrices published by PropagateWorldTransforms.
-        // No in-schedule reader today — rendering and external queries consume
-        // it after the tick — but writers/readers declared against it keep the
-        // compose pass ordered after every local-transform mover (WAR edges).
-        constexpr std::string_view kWorldTransforms = "WorldTransforms";
-        // The skeleton POSE: Skeleton::m_LocalTransforms / m_GlobalTransforms /
-        // m_FinalBoneMatrices, which both animation systems write in place (their
-        // IK, spring-bone, noise and foot-IK post passes run inside them). Before
-        // issue #1533 nothing inside the tick read the pose, so the writes went
-        // undeclared; now PropagateTransforms composes BoneAttachmentComponent
-        // children against it and PhysicsKick drives skeleton-attached cloth from
-        // it, and both must see THIS tick's pose. Every system that writes the
-        // pose declares Writes(kSkeletonPose) — a writer that does not is a reader
-        // racing it the day either is marked Parallelizable.
-        constexpr std::string_view kSkeletonPose = "SkeletonPose";
-        // Morph-target weights sampled by the animation systems.
-        constexpr std::string_view kMorphWeights = "MorphWeights";
-        // Pending per-entity root-motion deltas extracted by the animation
-        // systems (AnimationStateComponent / AnimationGraphComponent runtime
-        // fields), consumed by RootMotionApply — which turns them into character-
-        // controller displacement or TransformComponent writes BEFORE PhysicsKick
-        // integrates controller velocity (issue #631).
-        constexpr std::string_view kRootMotion = "RootMotion";
-        // The per-entity clip lists (AnimationStateComponent::m_AvailableClips):
-        // written by the live-retargeting bake, sampled by both animation
-        // systems (issue #631).
-        constexpr std::string_view kAnimationClips = "AnimationClips";
-        // AnimationGraphComponent::Parameters (+ stride-warped state playback
-        // rates): written by the locomotion controller, consumed by the graph
-        // evaluation (issue #631).
-        constexpr std::string_view kAnimationParams = "AnimationParams";
-        // The rebuilt SceneSpatialIndex.
-        constexpr std::string_view kSpatialIndex = "SpatialIndex";
-        // AI sight-sensing results.
-        constexpr std::string_view kPerception = "Perception";
-        // Per-agent flocking steering forces (BoidComponent::m_SteeringForce):
-        // written by the worker-side BoidSteering solve, consumed by the
-        // game-thread BoidMovement integrator (issue #731). A channel of its
-        // own — NOT kLocalTransforms — is what lets the expensive half be
-        // marked Parallelizable while the transform write stays pinned.
-        constexpr std::string_view kBoidSteering = "BoidSteering";
-        // The in-flight physics world step: written by PhysicsKick (launching the
-        // task), consumed by PhysicsFence (joining it). Any system declaring
-        // NEITHER this channel NOR a physics-touched channel may sit between them
-        // — the physics shadow.
-        constexpr std::string_view kPhysicsInFlight = "PhysicsInFlight";
-        // Forces/impulses queued on Jolt bodies BEFORE the step (fluid coupling
-        // today; queue-before-step contract, see JoltBody::AddForce). Written by
-        // Fluid, consumed by PhysicsKick whose step integrates them.
-        constexpr std::string_view kBodyForces = "BodyForces";
-        // The scene-level atmosphere settings WeatherSystem::ApplyBlended
-        // rewrites every tick (WindSettings / FogSettings / Precipitation).
-        // Declared so a reader that needs THIS tick's wind — SailSystem — has a
-        // real RAW edge to it rather than inheriting the order from the
-        // registration tie-break, which would silently become a race the day
-        // either system is marked Parallelizable (issue #899).
-        constexpr std::string_view kWeather = "AtmosphereSettings";
-    } // namespace GameplayChannel
+        if (!m_GameState)
+            m_GameState = CreateScope<GameSceneState>();
+        return *m_GameState;
+    }
+
+    void Scene::ApplyGameCommands()
+    {
+        // Nothing was ever submitted to a scene that has no state yet.
+        if (m_GameState)
+            m_GameState->Commands.ApplyPending(*this);
+    }
 
     SystemScheduler& Scene::GetGameplayScheduler()
     {
@@ -5518,6 +5493,15 @@ namespace OloEngine
                 .Reads(kWorldTransforms)
                 .ReadsWrites(kLocalTransforms);
 
+            // The native game module's systems (issue #1731), registered after
+            // every engine system so the tie-break keeps the engine's historical
+            // order and a module system's place comes from the reads, writes and
+            // After/Before it declared. Each one runs only while a project that
+            // names the module is open (GameModuleHost::AppendSystems). From here
+            // on the schedule is frozen: a module registered later is refused
+            // instead of silently never running.
+            GameModuleHost::AppendSystemsToGlobalSchedule(sched);
+
             sched.Build(); // derive order now; throws SystemSchedulerError if the graph is bad
             return sched;
         }();
@@ -5546,6 +5530,11 @@ namespace OloEngine
         // and rollback re-sim (issue #452). At a steady frame rate this tracks
         // wall-time, so wall-clock water visuals and floating bodies stay in sync.
         m_SimulationTime += static_cast<f32>(ts);
+
+        // The game module's command point (issue #1731): everything submitted
+        // since the last one is applied here, in submission order, before any
+        // system of this step runs. See GameCommands.h.
+        ApplyGameCommands();
 
         // Run every gameplay system once, in an order DERIVED from the read/write
         // + before/after constraints each declares (issue #453) rather than from
@@ -7998,6 +7987,8 @@ namespace OloEngine
         Entity newEntity = CreateEntity(entity.GetName());
 
         CopyComponentIfExists(AllComponents{}, newEntity, entity);
+        for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+            info.CopyIfExists(newEntity, entity);
 
         // Fix up special-case components after bulk copy
         // RelationshipComponent: clear parent/children to avoid sharing hierarchy links

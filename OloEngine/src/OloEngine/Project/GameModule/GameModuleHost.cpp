@@ -1,0 +1,273 @@
+#include "OloEnginePCH.h"
+
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+
+#include "OloEngine/Core/Log.h"
+#include "OloEngine/Scene/SystemScheduler.h"
+
+#include <atomic>
+#include <memory>
+
+namespace OloEngine
+{
+    namespace
+    {
+        struct HostState
+        {
+            std::unique_ptr<GameModuleRegistry> Linked;
+            // What the open project asks for; empty when it asks for nothing or no
+            // project is open.
+            std::string RequiredModule;
+            // Read by scheduler system wrappers, possibly on worker threads, so it
+            // is atomic. Written on the game thread only, between ticks.
+            std::atomic<const GameModuleRegistry*> Active{ nullptr };
+            std::atomic<u64> Generation{ 1 };
+            bool GlobalScheduleBuilt = false;
+            // The linked module was installed by ScopedModuleForTesting, not at start-up.
+            bool LinkedIsScopedForTesting = false;
+            // A module this binary IS linked with but could not install. Kept so
+            // the project refusal names the real cause instead of claiming the
+            // binary has no module.
+            std::string FailedLinkedModule;
+        };
+
+        HostState& State()
+        {
+            static HostState s_State;
+            return s_State;
+        }
+
+        void RecomputeActive()
+        {
+            HostState& state = State();
+            const GameModuleRegistry* active = nullptr;
+            if (state.Linked && !state.RequiredModule.empty() && state.RequiredModule == state.Linked->GetModuleName())
+                active = state.Linked.get();
+
+            if (state.Active.exchange(active) == active)
+                return;
+            state.Generation.fetch_add(1);
+            if (active)
+                OLO_CORE_INFO("[GameModule] '{}' is active for the open project", active->GetModuleName());
+            else
+                OLO_CORE_INFO("[GameModule] no game module is active for the open project");
+        }
+
+        // Builds and checks a registry. Null, with every problem logged, when the
+        // module's registration recorded an error.
+        std::unique_ptr<GameModuleRegistry> BuildRegistry(std::string_view moduleName, GameModuleHost::RegisterFn registerFn)
+        {
+            if (moduleName.empty() || !registerFn)
+            {
+                OLO_CORE_ERROR("[GameModule] cannot register a game module without a name and a registration function");
+                return nullptr;
+            }
+            auto registry = std::make_unique<GameModuleRegistry>(std::string(moduleName));
+            registerFn(*registry);
+            registry->FinishRegistration();
+            if (!registry->GetErrors().empty())
+            {
+                OLO_CORE_ERROR("[GameModule] '{}' was not installed: its registration reported {} error(s), listed above",
+                               moduleName, registry->GetErrors().size());
+                return nullptr;
+            }
+            return registry;
+        }
+    } // namespace
+
+    bool GameModuleHost::RegisterLinkedModule(std::string_view moduleName, RegisterFn registerFn)
+    {
+        HostState& state = State();
+        if (state.Linked)
+        {
+            OLO_CORE_ERROR("[GameModule] cannot register '{}': this binary already registered the game module '{}'",
+                           moduleName, state.Linked->GetModuleName());
+            return false;
+        }
+
+        auto registry = BuildRegistry(moduleName, registerFn);
+        if (!registry)
+        {
+            state.FailedLinkedModule = std::string(moduleName);
+            return false;
+        }
+
+        if (state.GlobalScheduleBuilt && !registry->GetSystems().empty())
+        {
+            OLO_CORE_ERROR("[GameModule] cannot register '{}': the gameplay schedule was already built, so its {} "
+                           "system(s) would never run. Register the module before the Application is created",
+                           moduleName, registry->GetSystems().size());
+            state.FailedLinkedModule = std::string(moduleName);
+            return false;
+        }
+
+        OLO_CORE_INFO("[GameModule] linked game module '{}': {} component(s), {} system(s), {} command(s), {} state view(s)",
+                      registry->GetModuleName(), registry->GetComponents().size(), registry->GetSystems().size(),
+                      registry->GetCommands().size(), registry->GetStateViews().size());
+        state.Linked = std::move(registry);
+        RecomputeActive();
+        return true;
+    }
+
+    bool GameModuleHost::RegisterNoLinkedModule()
+    {
+        OLO_CORE_INFO("[GameModule] this binary was built without a game module (OLO_GAME_PROJECT is not set)");
+        return false;
+    }
+
+    const GameModuleRegistry* GameModuleHost::GetLinked()
+    {
+        return State().Linked.get();
+    }
+
+    std::string_view GameModuleHost::GetLinkedName()
+    {
+        const HostState& state = State();
+        return state.Linked ? std::string_view(state.Linked->GetModuleName()) : std::string_view();
+    }
+
+    bool GameModuleHost::CanSatisfy(std::string_view requiredModule, std::string* outReason)
+    {
+        if (requiredModule.empty())
+            return true;
+
+        const HostState& state = State();
+        if (state.Linked && state.Linked->GetModuleName() == requiredModule)
+            return true;
+
+        if (outReason)
+        {
+            *outReason = "it requires the native game module '" + std::string(requiredModule) + "', but this binary ";
+            if (state.Linked)
+            {
+                *outReason += "is linked with the game module '" + state.Linked->GetModuleName() + "'";
+            }
+            else if (!state.FailedLinkedModule.empty())
+            {
+                // Rebuilding would not help: the module is there and broken.
+                *outReason += "could not install its linked game module '" + state.FailedLinkedModule +
+                              "' at start-up (the registration errors are at the top of the log)";
+                return false;
+            }
+            else
+            {
+                *outReason += "was built without a game module";
+            }
+            *outReason += ". Configure the build with -DOLO_GAME_PROJECT=<the project's directory under OloEditor/> "
+                          "and rebuild";
+        }
+        return false;
+    }
+
+    void GameModuleHost::SetRequiredModule(std::string_view requiredModule)
+    {
+        State().RequiredModule = std::string(requiredModule);
+        RecomputeActive();
+    }
+
+    const GameModuleRegistry* GameModuleHost::GetActive()
+    {
+        return State().Active.load();
+    }
+
+    std::string_view GameModuleHost::GetActiveName()
+    {
+        const GameModuleRegistry* active = GetActive();
+        return active ? std::string_view(active->GetModuleName()) : std::string_view();
+    }
+
+    std::span<const GameComponentInfo> GameModuleHost::GetActiveComponents()
+    {
+        const GameModuleRegistry* active = GetActive();
+        return active ? active->GetComponents() : std::span<const GameComponentInfo>();
+    }
+
+    const GameComponentInfo* GameModuleHost::FindActiveComponent(std::string_view name)
+    {
+        const GameModuleRegistry* active = GetActive();
+        return active ? active->FindComponent(name) : nullptr;
+    }
+
+    u64 GameModuleHost::GetGeneration()
+    {
+        return State().Generation.load();
+    }
+
+    void GameModuleHost::AppendSystems(SystemScheduler& scheduler)
+    {
+        const GameModuleRegistry* linked = State().Linked.get();
+        if (!linked)
+            return;
+
+        for (const GameSystemInfo& system : linked->GetSystems())
+        {
+            // The schedule is process-wide and frozen once built, while the open
+            // project can change (ADR 0027 §1), so the gate is per call: the
+            // system runs only while its own module is the active one.
+            // Identified by instance id, not by address: the wrapper can outlive
+            // the registry it was built from (a test's scoped module).
+            auto builder = scheduler.AddSystem(system.Name, [exec = system.Exec, id = linked->GetInstanceId()](Scene& scene, Timestep ts)
+                                               {
+                                                   const GameModuleRegistry* active = GameModuleHost::GetActive();
+                                                   if (active && active->GetInstanceId() == id)
+                                                       exec(scene, ts); });
+            for (const std::string& resource : system.Reads)
+                builder.Reads(resource);
+            for (const std::string& resource : system.Writes)
+                builder.Writes(resource);
+            for (const std::string& other : system.After)
+                builder.After(other);
+            for (const std::string& other : system.Before)
+                builder.Before(other);
+            if (system.Parallel)
+                builder.Parallelizable();
+        }
+    }
+
+    void GameModuleHost::AppendSystemsToGlobalSchedule(SystemScheduler& scheduler)
+    {
+        HostState& state = State();
+        if (!state.LinkedIsScopedForTesting)
+            AppendSystems(scheduler);
+        state.GlobalScheduleBuilt = true;
+    }
+
+    struct GameModuleHost::ScopedModuleForTesting::SavedState
+    {
+        std::unique_ptr<GameModuleRegistry> Linked;
+        std::string RequiredModule;
+        bool LinkedWasScopedForTesting = false;
+    };
+
+    GameModuleHost::ScopedModuleForTesting::ScopedModuleForTesting(std::string_view moduleName, RegisterFn registerFn)
+    {
+        auto registry = BuildRegistry(moduleName, registerFn);
+        if (!registry)
+            return;
+
+        HostState& state = State();
+        m_Saved = new SavedState{ std::move(state.Linked), state.RequiredModule, state.LinkedIsScopedForTesting };
+        state.Linked = std::move(registry);
+        state.LinkedIsScopedForTesting = true;
+        state.RequiredModule = std::string(moduleName);
+        RecomputeActive();
+        m_Installed = true;
+    }
+
+    GameModuleHost::ScopedModuleForTesting::~ScopedModuleForTesting()
+    {
+        if (!m_Saved)
+            return;
+
+        HostState& state = State();
+        // Deactivate before the test registry dies: a reader must never be handed
+        // a pointer into a registry that is being destroyed.
+        state.Active.store(nullptr);
+        state.Generation.fetch_add(1);
+        state.Linked = std::move(m_Saved->Linked);
+        state.RequiredModule = std::move(m_Saved->RequiredModule);
+        state.LinkedIsScopedForTesting = m_Saved->LinkedWasScopedForTesting;
+        delete m_Saved;
+        RecomputeActive();
+    }
+} // namespace OloEngine

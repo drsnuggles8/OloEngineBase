@@ -14,6 +14,7 @@
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Events/KeyEvent.h"
 #include "OloEngine/Networking/Core/NetworkManager.h"
+#include "OloEngine/Project/GameModule/GameModuleLink.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Project/ProjectSelection.h"
 #include "OloEngine/Project/ProjectSerializer.h"
@@ -138,7 +139,11 @@ namespace OloEngine
 
             if (usePackage)
             {
-                MountGameProject(manifest, workingDirectory);
+                if (!MountGameProject(manifest, workingDirectory))
+                {
+                    Application::Get().CloseWithFailure(Project::GetLastLoadError());
+                    return;
+                }
                 auto assets = Ref<RuntimeAssetManager>::Create();
                 Project::SetAssetManager(assets);
                 if (!std::filesystem::exists(packPath))
@@ -155,8 +160,7 @@ namespace OloEngine
                 const auto project = Project::Load(selection.Path);
                 if (!project)
                 {
-                    OLO_CORE_ERROR("[Runtime] Could not open project '{}'", selection.Path.string());
-                    Application::Get().Close();
+                    Application::Get().CloseWithFailure(Project::GetLastLoadError());
                     return;
                 }
                 auto assets = Ref<EditorAssetManager>::Create();
@@ -566,7 +570,10 @@ namespace OloEngine
         /// `AssetDirectory` really matters at runtime — it is what turns a
         /// project-relative `LuaScriptComponent::ScriptFile` into a real file —
         /// but Name/StartScene are filled in so diagnostics read sensibly.
-        static void MountGameProject(const YAML::Node& manifest, const std::filesystem::path& gameRoot)
+        ///
+        /// Returns false when the manifest names a native game module this
+        /// binary was not built with (issue #1731); Project has logged why.
+        [[nodiscard]] static bool MountGameProject(const YAML::Node& manifest, const std::filesystem::path& gameRoot)
         {
             ProjectConfig config;
             config.AssetDirectory = "Assets";
@@ -585,6 +592,10 @@ namespace OloEngine
                 {
                     DeserializeQualityTiering(tiering, config.QualityTiering);
                 }
+                if (const auto gameModule = manifest["GameModule"]; gameModule && gameModule.IsScalar())
+                {
+                    config.GameModule = gameModule.as<std::string>();
+                }
             }
             catch (const std::exception& e)
             {
@@ -592,7 +603,8 @@ namespace OloEngine
             }
 
             config.ScriptModulePath = PackagedScriptAssembly(manifest, gameRoot / "Resources" / "Scripts");
-            Project::NewInMemory(gameRoot, config);
+            if (!Project::NewInMemory(gameRoot, config))
+                return false;
             OLO_CORE_INFO("[Runtime] Mounted game project '{}' at '{}' (assets: '{}')",
                           config.Name, Project::GetProjectDirectory().string(), Project::GetAssetDirectory().string());
         }
@@ -1112,6 +1124,10 @@ namespace OloEngine
 
     Application* CreateApplication(ApplicationCommandLineArgs const args)
     {
+        // Hand the linked native game module (if this binary was configured with
+        // one) to the engine before anything can open a project (issue #1731).
+        OLO_REGISTER_LINKED_GAME_MODULE();
+
         ApplicationSpecification spec;
         spec.Name = "OloEngine Game";
         spec.CommandLineArgs = args;

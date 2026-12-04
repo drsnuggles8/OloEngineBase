@@ -1,0 +1,619 @@
+#include "OloEnginePCH.h"
+
+// OLO_TEST_LAYER: unit
+// =============================================================================
+// GameModuleTest.cpp
+//
+// The engine half of the native game module (issue #1731, ADR 0027 §4), tested in
+// the DEFAULT configuration: this binary is never linked with a real game module.
+// The module here is one the tests define (GameModuleTestModule.h) and install for
+// their own lifetime, which exercises the same engine seams a linked module goes
+// through:
+//
+//   * the registry refuses a broken registration;
+//   * a project that names a module this binary lacks is refused BY NAME, and one
+//     that names the installed module activates it;
+//   * a game component survives scene YAML, Scene::Copy, DuplicateEntity and a
+//     save-game, and a scene saved with a module is refused without it;
+//   * the editor's undo commands and its structural automation registry reach a
+//     game component through the type-erased record, with no game type in sight;
+//   * a system the module registers runs only while the module is active;
+//   * a command is validated, queued, applied, and refused with a reason; a state
+//     view is published and read back by column;
+//   * no engine generated source and no ScriptCore source names a game.
+//
+// Where the scene applies queued commands in a real tick is the Functional test
+// Functional/GameModule/GameCommandPointTest.cpp. KESTREL's own module is tested
+// by Kestrel-Tests, a separate target built only with
+// -DOLO_GAME_PROJECT=KestrelProject.
+// =============================================================================
+
+#include "GameModule/GameModuleTestModule.h"
+#include "TestTempDir.h"
+
+#include "Automation/AutomationComponentRegistry.h"
+#include "UndoRedo/GameComponentCommands.h"
+
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Scene/SystemScheduler.h"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <fstream>
+#include <span>
+#include <sstream>
+#include <string>
+
+#ifndef OLO_TEST_EDITOR_ROOT
+#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
+#endif
+
+namespace OloEngine::Tests
+{
+    namespace
+    {
+        namespace fs = std::filesystem;
+
+        // A descriptor on disk, as the editor would have written it.
+        fs::path WriteProject(const fs::path& directory, std::string_view name, std::string_view gameModuleLine)
+        {
+            fs::create_directories(directory / "Assets");
+            const fs::path descriptor = directory / (std::string(name) + ".oloproj");
+            std::ofstream out(descriptor);
+            out << "Project:\n  Name: " << name << "\n  StartScene: \"\"\n  AssetDirectory: Assets\n  ScriptModulePath: \"\"\n"
+                << gameModuleLine;
+            return descriptor;
+        }
+
+        std::string ReadFile(const fs::path& path)
+        {
+            std::ifstream in(path, std::ios::binary);
+            std::ostringstream contents;
+            contents << in.rdbuf();
+            return contents.str();
+        }
+
+        // Puts the process-wide project back, whatever a test opened.
+        struct RestoreProject
+        {
+            Ref<Project> Previous = Project::GetActive();
+            Ref<AssetManagerBase> PreviousAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+            ~RestoreProject()
+            {
+                Project::RestoreActive(Previous, PreviousAssets);
+            }
+        };
+    } // namespace
+
+    // ── Registration ────────────────────────────────────────────────────────────
+
+    TEST(GameModuleRegistryTest, ADuplicateOrIncompleteRegistrationIsRecordedAsAnError)
+    {
+        GameModuleRegistry registry("Broken");
+        AddTestCounterComponent(registry);
+        ASSERT_TRUE(registry.GetErrors().empty());
+
+        AddTestCounterComponent(registry); // the same component again
+        EXPECT_EQ(registry.GetComponents().size(), 1u);
+        EXPECT_EQ(registry.GetErrors().size(), 1u);
+
+        const sizet before = registry.GetErrors().size();
+        registry.AddSystem("Broken.Twice", [](Scene&, Timestep) {});
+        registry.AddSystem("Broken.Twice", [](Scene&, Timestep) {});
+        registry.AddStateView({ "Broken.NoColumns", {} });
+        registry.AddScriptBinding("", nullptr);
+        EXPECT_EQ(registry.GetErrors().size(), before + 3);
+    }
+
+    // "Absent from every save, and nobody decided that" is the default this refuses.
+    TEST(GameModuleRegistryTest, AComponentMustDeclareItsSaveGameBehaviour)
+    {
+        GameModuleRegistry undeclared("Undeclared");
+        AddTestCounterComponent(undeclared);
+        undeclared.FinishRegistration();
+        ASSERT_EQ(undeclared.GetErrors().size(), 1u);
+        EXPECT_NE(undeclared.GetErrors().front().find("save-games"), std::string::npos);
+
+        GameModuleRegistry excluded("Excluded");
+        AddTestCounterComponent(excluded);
+        excluded.ExcludeFromSaveGames<GameModuleTestCounter>("rebuilt from the scene on load");
+        excluded.FinishRegistration();
+        EXPECT_TRUE(excluded.GetErrors().empty());
+
+        // A module whose registration reported an error is never installed.
+        GameModuleHost::ScopedModuleForTesting broken("Undeclared", &AddTestCounterComponent);
+        EXPECT_FALSE(broken.IsInstalled());
+        EXPECT_EQ(GameModuleHost::GetActive(), nullptr);
+    }
+
+    // ── The project file ────────────────────────────────────────────────────────
+
+    TEST(GameModuleProjectTest, TheGameModuleKeyRoundTripsAndAMalformedOneFailsTheLoad)
+    {
+        RestoreProject restore;
+        const fs::path directory = TempDir("project");
+
+        // No key: no module, and saving writes none (the file a module-less project always had).
+        const fs::path plain = WriteProject(directory / "plain", "Plain", "");
+        {
+            Ref<Project> project = Project::Load(plain);
+            ASSERT_TRUE(project);
+            EXPECT_TRUE(project->GetConfig().GameModule.empty());
+            ASSERT_TRUE(Project::SaveActive(plain));
+            EXPECT_EQ(ReadFile(plain).find("GameModule:"), std::string::npos);
+        }
+
+        // A malformed key must not read as "no module": that is the dangerous reading.
+        for (const char* malformed : { "  GameModule: \"\"\n", "  GameModule: [Kestrel]\n", "  GameModule: \"two words\"\n" })
+        {
+            const fs::path bad = WriteProject(directory / "bad", "Bad", malformed);
+            EXPECT_EQ(Project::Load(bad), nullptr) << malformed;
+        }
+
+        // With the module installed the key loads, activates it, and is written back.
+        GameModuleHost::ScopedModuleForTesting module(kTestGameModule, &RegisterTestGameModule);
+        ASSERT_TRUE(module.IsInstalled());
+        const fs::path game = WriteProject(directory / "game", "Game", "  GameModule: TestGame\n");
+        Ref<Project> project = Project::Load(game);
+        ASSERT_TRUE(project) << Project::GetLastLoadError();
+        EXPECT_EQ(project->GetConfig().GameModule, kTestGameModule);
+        EXPECT_EQ(GameModuleHost::GetActiveName(), kTestGameModule);
+        ASSERT_TRUE(Project::SaveActive(game));
+        EXPECT_NE(ReadFile(game).find("GameModule: TestGame"), std::string::npos);
+
+        // Opening a project without a module deactivates it again: one binary, either project.
+        ASSERT_TRUE(Project::Load(plain));
+        EXPECT_EQ(GameModuleHost::GetActive(), nullptr);
+    }
+
+    // ADR 0027 §4: a binary built without the module refuses to open the project,
+    // naming the module, instead of loading scenes whose game components it cannot
+    // read and would drop on save. This binary IS such a binary.
+    TEST(GameModuleProjectTest, ABinaryWithoutTheModuleRefusesTheProjectAndNamesTheModule)
+    {
+        ASSERT_EQ(GameModuleHost::GetLinked(), nullptr) << "OloEngine-Tests must never be linked with a game module";
+
+        RestoreProject restore;
+        const fs::path directory = TempDir("refusal");
+        ASSERT_TRUE(Project::Load(WriteProject(directory / "open", "Open", "")));
+        const Ref<Project> open = Project::GetActive();
+
+        const fs::path kestrel = WriteProject(directory / "needs", "Needs", "  GameModule: Kestrel\n");
+        EXPECT_EQ(Project::Load(kestrel), nullptr);
+        const std::string error = Project::GetLastLoadError();
+        EXPECT_NE(error.find("'Kestrel'"), std::string::npos) << error;
+        EXPECT_NE(error.find("built without a game module"), std::string::npos) << error;
+        EXPECT_NE(error.find("OLO_GAME_PROJECT"), std::string::npos) << "the refusal says how to fix it: " << error;
+        EXPECT_EQ(Project::GetActive(), open) << "a refused project must leave the open one untouched";
+
+        // The same refusal for a packaged game, which has no descriptor to load.
+        ProjectConfig packaged;
+        packaged.Name = "Packaged";
+        packaged.AssetDirectory = "Assets";
+        packaged.GameModule = "Kestrel";
+        EXPECT_EQ(Project::NewInMemory(directory / "packaged", packaged), nullptr);
+        EXPECT_NE(Project::GetLastLoadError().find("'Kestrel'"), std::string::npos) << Project::GetLastLoadError();
+        EXPECT_EQ(Project::GetActive(), open);
+
+        // And with a DIFFERENT module linked, the refusal says which one the binary has.
+        GameModuleHost::ScopedModuleForTesting module(kTestGameModule, &RegisterTestGameModule);
+        ASSERT_TRUE(module.IsInstalled());
+        EXPECT_EQ(Project::Load(kestrel), nullptr);
+        EXPECT_NE(Project::GetLastLoadError().find("'TestGame'"), std::string::npos) << Project::GetLastLoadError();
+    }
+
+    // The real descriptor: KestrelProject names its module, so this module-less
+    // binary cannot open it. (That it opens with the module is Kestrel-Tests' job.)
+    TEST(GameModuleProjectTest, TheKestrelProjectNamesItsModuleAndIsRefusedHere)
+    {
+        RestoreProject restore;
+        const fs::path descriptor = fs::path{ OLO_TEST_EDITOR_ROOT } / "KestrelProject" / "Kestrel.oloproj";
+        ASSERT_TRUE(fs::is_regular_file(descriptor));
+        const Ref<Project> before = Project::GetActive();
+        EXPECT_EQ(Project::Load(descriptor), nullptr);
+        EXPECT_NE(Project::GetLastLoadError().find("'Kestrel'"), std::string::npos) << Project::GetLastLoadError();
+        EXPECT_EQ(Project::GetActive(), before);
+    }
+
+    // ── Components through the engine's touch-points ────────────────────────────
+
+    class GameModuleSceneTest : public ::testing::Test
+    {
+      protected:
+        void SetUp() override
+        {
+            ASSERT_TRUE(m_Module.IsInstalled());
+            m_Scene = Scene::Create();
+            m_Scene->SetRenderingEnabled(false);
+        }
+
+        Entity AddCounter(f32 step)
+        {
+            Entity entity = m_Scene->CreateEntity("Counter");
+            entity.AddComponent<GameModuleTestCounter>().Step = step;
+            return entity;
+        }
+
+        GameModuleHost::ScopedModuleForTesting m_Module{ kTestGameModule, &RegisterTestGameModule };
+        Ref<Scene> m_Scene;
+    };
+
+    TEST_F(GameModuleSceneTest, AGameComponentRoundTripsThroughSceneYamlAndTheSceneRecordsItsModule)
+    {
+        const UUID id = AddCounter(2.5f).GetUUID();
+        const std::string yaml = SceneSerializer(m_Scene).SerializeToYAML();
+        EXPECT_NE(yaml.find("GameModule: TestGame"), std::string::npos);
+        EXPECT_NE(yaml.find("GameModuleTestCounter:"), std::string::npos);
+
+        Ref<Scene> reloaded = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(reloaded).DeserializeFromYAML(yaml));
+        const auto loaded = reloaded->TryGetEntityWithUUID(id);
+        ASSERT_TRUE(loaded.has_value());
+        ASSERT_TRUE(loaded->HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(loaded->GetComponent<GameModuleTestCounter>().Step, 2.5f);
+        EXPECT_EQ(SceneSerializer(reloaded).SerializeToYAML(), yaml);
+    }
+
+    // The scene-level refusal. Without it the load "succeeds", the game component is
+    // skipped as an unknown key, and the next save writes the scene back without it.
+    TEST_F(GameModuleSceneTest, ASceneSavedWithAModuleIsRefusedWhenThatModuleIsNotActive)
+    {
+        AddCounter(2.5f);
+        const std::string yaml = SceneSerializer(m_Scene).SerializeToYAML();
+
+        GameModuleHost::SetRequiredModule({}); // the open project no longer names the module
+        ASSERT_EQ(GameModuleHost::GetActive(), nullptr);
+        Ref<Scene> reloaded = Scene::Create();
+        EXPECT_FALSE(SceneSerializer(reloaded).DeserializeFromYAML(yaml));
+
+        // ...and an engine-only scene is byte-for-byte what it was before modules existed.
+        Ref<Scene> plain = Scene::Create();
+        (void)plain->CreateEntity("Plain");
+        EXPECT_EQ(SceneSerializer(plain).SerializeToYAML().find("GameModule:"), std::string::npos);
+        GameModuleHost::SetRequiredModule(kTestGameModule);
+    }
+
+    // The same refusal on the path that is tried BEFORE the YAML loader: a fresh
+    // binary sidecar must not be a way around it.
+    TEST_F(GameModuleSceneTest, ASceneFileWithAFreshSidecarIsStillRefusedWithoutItsModule)
+    {
+        const UUID id = AddCounter(6.0f).GetUUID();
+        const fs::path file = TempFile("WithModule.olo");
+        ASSERT_TRUE(SceneSerializer(m_Scene).Serialize(file));
+
+        // Loading with the module active succeeds and writes the sidecar next to the file.
+        Ref<Scene> first = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(first).Deserialize(file));
+        ASSERT_TRUE(first->TryGetEntityWithUUID(id)->HasComponent<GameModuleTestCounter>());
+
+        // A second load restores from that sidecar, and the game component is still there.
+        Ref<Scene> second = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(second).Deserialize(file));
+        ASSERT_TRUE(second->TryGetEntityWithUUID(id).has_value());
+        EXPECT_TRUE(second->TryGetEntityWithUUID(id)->HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(second->TryGetEntityWithUUID(id)->GetComponent<GameModuleTestCounter>().Step, 6.0f);
+
+        GameModuleHost::SetRequiredModule({});
+        Ref<Scene> withoutModule = Scene::Create();
+        EXPECT_FALSE(SceneSerializer(withoutModule).Deserialize(file));
+        GameModuleHost::SetRequiredModule(kTestGameModule);
+    }
+
+    TEST_F(GameModuleSceneTest, SceneCopyAndDuplicateEntityCarryAGameComponent)
+    {
+        Entity original = AddCounter(4.0f);
+        const UUID id = original.GetUUID();
+
+        Ref<Scene> copy = Scene::Copy(m_Scene);
+        const auto copied = copy->TryGetEntityWithUUID(id);
+        ASSERT_TRUE(copied.has_value());
+        ASSERT_TRUE(copied->HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(copied->GetComponent<GameModuleTestCounter>().Step, 4.0f);
+
+        Entity duplicate = m_Scene->DuplicateEntity(original);
+        ASSERT_TRUE(duplicate.HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(duplicate.GetComponent<GameModuleTestCounter>().Step, 4.0f);
+
+        // Inactive, the module contributes nothing: a copy made then leaves it behind.
+        GameModuleHost::SetRequiredModule({});
+        Ref<Scene> withoutModule = Scene::Copy(m_Scene);
+        const auto leftBehind = withoutModule->TryGetEntityWithUUID(id);
+        ASSERT_TRUE(leftBehind.has_value());
+        EXPECT_FALSE(leftBehind->HasComponent<GameModuleTestCounter>());
+        GameModuleHost::SetRequiredModule(kTestGameModule);
+    }
+
+    TEST_F(GameModuleSceneTest, ASaveGameRestoresAGameComponentIncludingItsRuntimeState)
+    {
+        Entity counter = AddCounter(3.0f);
+        counter.GetComponent<GameModuleTestCounter>().Total = 42.0f;
+        const UUID id = counter.GetUUID();
+
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        counter.GetComponent<GameModuleTestCounter>() = { 9.0f, 9.0f };
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
+
+        const auto restored = m_Scene->TryGetEntityWithUUID(id);
+        ASSERT_TRUE(restored.has_value());
+        ASSERT_TRUE(restored->HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(restored->GetComponent<GameModuleTestCounter>().Step, 3.0f);
+        EXPECT_FLOAT_EQ(restored->GetComponent<GameModuleTestCounter>().Total, 42.0f);
+    }
+
+    // ── The editor's paths ──────────────────────────────────────────────────────
+
+    // The inspector's Add Component entry, a field edit and Remove component, as the
+    // undo stack sees them. Runtime state must survive the round trip too: an undo
+    // that silently reset it would be a second, wrong, source of truth.
+    TEST_F(GameModuleSceneTest, EditorCommandsAddEditAndRemoveAGameComponentUndoably)
+    {
+        Entity entity = m_Scene->CreateEntity("Plain");
+        const UUID id = entity.GetUUID();
+        const GameComponentInfo* info = GameModuleHost::FindActiveComponent("GameModuleTestCounter");
+        ASSERT_NE(info, nullptr);
+        CommandHistory history;
+
+        auto add = MakeAddGameComponentCommand(m_Scene, entity, *info);
+        ASSERT_TRUE(add);
+        history.Execute(std::move(add));
+        ASSERT_TRUE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Step, 1.0f) << "an added component is default-constructed";
+        EXPECT_EQ(MakeAddGameComponentCommand(m_Scene, entity, *info), nullptr) << "nothing to add twice";
+
+        // An inspector edit: the widget already changed the value, the command records both states.
+        std::shared_ptr<void> before = info->Snapshot(entity);
+        entity.GetComponent<GameModuleTestCounter>() = { 7.0f, 3.0f };
+        history.PushAlreadyExecuted(std::make_unique<GameComponentStateCommand>(m_Scene, id, info->Name, "Edit Test Counter",
+                                                                                std::move(before), info->Snapshot(entity)));
+
+        ASSERT_TRUE(history.Undo());
+        EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Step, 1.0f);
+        ASSERT_TRUE(history.Undo());
+        EXPECT_FALSE(entity.HasComponent<GameModuleTestCounter>());
+        ASSERT_TRUE(history.Redo());
+        ASSERT_TRUE(history.Redo());
+        ASSERT_TRUE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Step, 7.0f);
+        EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Total, 3.0f);
+
+        auto remove = MakeRemoveGameComponentCommand(m_Scene, entity, *info);
+        ASSERT_TRUE(remove);
+        history.Execute(std::move(remove));
+        EXPECT_FALSE(entity.HasComponent<GameModuleTestCounter>());
+        ASSERT_TRUE(history.Undo());
+        ASSERT_TRUE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Step, 7.0f);
+        EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Total, 3.0f);
+    }
+
+    // The structural automation registry (MCP add/remove component, entity mementos)
+    // is built from the engine's generated type list. Without the active module's
+    // entries an entity memento would silently leave a game component behind.
+    TEST_F(GameModuleSceneTest, TheAutomationRegistryCarriesTheActiveModulesComponents)
+    {
+        const Automation::ComponentTypeEntry* transform = Automation::FindComponentType("TransformComponent");
+        ASSERT_NE(transform, nullptr);
+
+        const Automation::ComponentTypeEntry* counter = Automation::FindComponentType("GameModuleTestCounter");
+        ASSERT_NE(counter, nullptr);
+        EXPECT_TRUE(counter->Authored);
+        EXPECT_TRUE(counter->Addable);
+        EXPECT_TRUE(counter->Removable);
+
+        Entity entity = m_Scene->CreateEntity("Plain");
+        const UUID id = entity.GetUUID();
+        CommandHistory history;
+        history.Execute(counter->MakeAddCommand(m_Scene, id));
+        ASSERT_TRUE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_TRUE(counter->Has(entity));
+        entity.GetComponent<GameModuleTestCounter>().Step = 12.0f;
+
+        // An entity memento carries the game component...
+        const Automation::ComponentSnapshots captured = Automation::CaptureEntityComponents(entity);
+        entity.RemoveComponent<GameModuleTestCounter>();
+        for (const auto& snapshot : captured)
+            snapshot->Restore(entity);
+        ASSERT_TRUE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Step, 12.0f);
+
+        // ...and a remove command puts back exactly what it took.
+        history.Execute(counter->MakeRemoveCommand(m_Scene, id));
+        EXPECT_FALSE(entity.HasComponent<GameModuleTestCounter>());
+        ASSERT_TRUE(history.Undo());
+        ASSERT_TRUE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Step, 12.0f);
+
+        // With the module inactive its types are gone from the registry, and the
+        // engine's entries have not moved: callers hold pointers to them.
+        GameModuleHost::SetRequiredModule({});
+        EXPECT_EQ(Automation::FindComponentType("GameModuleTestCounter"), nullptr);
+        EXPECT_EQ(Automation::FindComponentType("TransformComponent"), transform);
+        GameModuleHost::SetRequiredModule(kTestGameModule);
+        EXPECT_NE(Automation::FindComponentType("GameModuleTestCounter"), nullptr);
+        EXPECT_EQ(Automation::FindComponentType("TransformComponent"), transform);
+    }
+
+    // ── Systems ─────────────────────────────────────────────────────────────────
+
+    // The process-wide schedule is built once and this binary has no linked module,
+    // so the system is appended to a private scheduler: the same AppendSystems call
+    // Scene::GetGameplayScheduler makes.
+    TEST_F(GameModuleSceneTest, AModuleSystemRunsOnlyWhileItsModuleIsActive)
+    {
+        Entity counter = AddCounter(1.0f);
+        SystemScheduler scheduler;
+        GameModuleHost::AppendSystems(scheduler);
+        ASSERT_EQ(scheduler.SystemCount(), 1u);
+
+        scheduler.Execute(*m_Scene, Timestep{ 0.016f });
+        scheduler.Execute(*m_Scene, Timestep{ 0.016f });
+        EXPECT_FLOAT_EQ(counter.GetComponent<GameModuleTestCounter>().Total, 2.0f);
+
+        // The open project stops naming the module (an editor switching to another
+        // project): the frozen schedule still holds the system, and it must not run.
+        GameModuleHost::SetRequiredModule({});
+        scheduler.Execute(*m_Scene, Timestep{ 0.016f });
+        EXPECT_FLOAT_EQ(counter.GetComponent<GameModuleTestCounter>().Total, 2.0f);
+
+        GameModuleHost::SetRequiredModule(kTestGameModule);
+        scheduler.Execute(*m_Scene, Timestep{ 0.016f });
+        EXPECT_FLOAT_EQ(counter.GetComponent<GameModuleTestCounter>().Total, 3.0f);
+    }
+
+    // ── Commands and state views ────────────────────────────────────────────────
+
+    TEST_F(GameModuleSceneTest, ACommandIsValidatedQueuedAndApplied)
+    {
+        Entity counter = AddCounter(1.0f);
+        GameCommandQueue& commands = m_Scene->GetGameState().Commands;
+
+        const GameCommandReceipt refused =
+            commands.Submit(*m_Scene, kTestGameCommand, GameModuleTestSetStep{ counter.GetUUID(), -3.0f, 0 });
+        EXPECT_FALSE(refused.Accepted);
+        EXPECT_EQ(refused.Id, 0u);
+        EXPECT_NE(refused.Reason.find("non-negative"), std::string::npos) << refused.Reason;
+
+        const GameCommandReceipt first =
+            commands.Submit(*m_Scene, kTestGameCommand, GameModuleTestSetStep{ counter.GetUUID(), 8.0f, 0 });
+        const GameCommandReceipt second =
+            commands.Submit(*m_Scene, kTestGameCommand, GameModuleTestSetStep{ counter.GetUUID(), 5.0f, 0 });
+        ASSERT_TRUE(first.Accepted) << first.Reason;
+        ASSERT_TRUE(second.Accepted) << second.Reason;
+        EXPECT_NE(first.Id, second.Id);
+        EXPECT_EQ(commands.GetOutcome(first.Id).Status, GameCommandStatus::Queued);
+        EXPECT_EQ(commands.GetPendingCount(), 2u);
+        EXPECT_FLOAT_EQ(counter.GetComponent<GameModuleTestCounter>().Step, 1.0f) << "submit must not change state";
+
+        m_Scene->ApplyGameCommands();
+        EXPECT_EQ(commands.GetOutcome(first.Id).Status, GameCommandStatus::Applied);
+        EXPECT_EQ(commands.GetOutcome(second.Id).Status, GameCommandStatus::Applied);
+        EXPECT_FLOAT_EQ(counter.GetComponent<GameModuleTestCounter>().Step, 5.0f) << "commands apply in submission order";
+        EXPECT_EQ(commands.GetPendingCount(), 0u);
+        EXPECT_EQ(commands.GetAppliedCount(), 2u);
+        EXPECT_EQ(commands.GetRefusedCount(), 1u);
+    }
+
+    TEST_F(GameModuleSceneTest, ACommandIsRefusedWithAReasonWhenNothingCanHandleIt)
+    {
+        Entity counter = AddCounter(1.0f);
+        GameCommandQueue& commands = m_Scene->GetGameState().Commands;
+        const GameModuleTestSetStep payload{ counter.GetUUID(), 5.0f, 0 };
+
+        const GameCommandReceipt unknown = commands.Submit(*m_Scene, "TestGame.NoSuchCommand", payload);
+        EXPECT_FALSE(unknown.Accepted);
+        EXPECT_NE(unknown.Reason.find("TestGame.NoSuchCommand"), std::string::npos) << unknown.Reason;
+
+        // What a drifted managed mirror struct would send: the right command, the wrong size.
+        const u8 wrongSize[3] = {};
+        const GameCommandReceipt mismatched = commands.SubmitBytes(*m_Scene, kTestGameCommand, std::as_bytes(std::span(wrongSize)));
+        EXPECT_FALSE(mismatched.Accepted);
+        EXPECT_NE(mismatched.Reason.find("3 bytes"), std::string::npos) << mismatched.Reason;
+
+        // Accepted, then what it depends on goes away before the command point:
+        // refused there, with a reason the caller can still look up.
+        const GameCommandReceipt accepted = commands.Submit(*m_Scene, kTestGameCommand, payload);
+        ASSERT_TRUE(accepted.Accepted);
+        counter.RemoveComponent<GameModuleTestCounter>();
+        EXPECT_EQ(commands.ApplyPending(*m_Scene), 0u);
+        EXPECT_EQ(commands.GetOutcome(accepted.Id).Status, GameCommandStatus::Refused);
+        EXPECT_NE(commands.GetOutcome(accepted.Id).Reason.find("no counter"), std::string::npos);
+
+        GameModuleHost::SetRequiredModule({});
+        const GameCommandReceipt noModule = commands.Submit(*m_Scene, kTestGameCommand, payload);
+        EXPECT_FALSE(noModule.Accepted);
+        EXPECT_NE(noModule.Reason.find("no game module"), std::string::npos) << noModule.Reason;
+        GameModuleHost::SetRequiredModule(kTestGameModule);
+
+        EXPECT_EQ(commands.GetOutcome(987654321).Status, GameCommandStatus::Unknown);
+    }
+
+    TEST_F(GameModuleSceneTest, AStateViewIsPublishedAndReadBackByColumn)
+    {
+        GameStateViewStore& views = m_Scene->GetGameState().Views;
+        EXPECT_EQ(views.GetVersion(kTestGameView), 0u);
+        EXPECT_TRUE(views.GetColumn<f32>(kTestGameView, "Total").empty());
+
+        {
+            auto writer = views.BeginPublish(kTestGameView, 3);
+            ASSERT_TRUE(writer.IsValid());
+            const auto ids = writer.Column<u64>("EntityId");
+            const auto totals = writer.Column<f32>("Total");
+            ASSERT_EQ(ids.size(), 3u);
+            ASSERT_EQ(totals.size(), 3u);
+            for (u32 i = 0; i < 3; ++i)
+            {
+                ids[i] = 100 + i;
+                totals[i] = 0.5f * static_cast<f32>(i);
+            }
+            // A column of the wrong type, or one the view does not declare, is not handed out.
+            EXPECT_TRUE(writer.Column<u32>("Total").empty());
+            EXPECT_TRUE(writer.Column<f32>("Undeclared").empty());
+            // Not visible until the writer is done.
+            EXPECT_TRUE(views.GetColumn<f32>(kTestGameView, "Total").empty());
+        }
+
+        EXPECT_EQ(views.GetVersion(kTestGameView), 1u);
+        EXPECT_EQ(views.GetRowCount(kTestGameView), 3u);
+        const auto totals = views.GetColumn<f32>(kTestGameView, "Total");
+        ASSERT_EQ(totals.size(), 3u);
+        EXPECT_FLOAT_EQ(totals[2], 1.0f);
+        EXPECT_EQ(views.GetColumn<u64>(kTestGameView, "EntityId")[1], 101u);
+        EXPECT_TRUE(views.GetColumn<u32>(kTestGameView, "Total").empty()) << "a typed read of another type must give nothing";
+
+        GameStateViewColumn raw;
+        ASSERT_TRUE(views.TryGetColumn(kTestGameView, "Total", raw));
+        EXPECT_EQ(raw.Stride, 4u);
+        EXPECT_EQ(raw.RowCount, 3u);
+
+        // A republish with fewer rows replaces the view; an untaken column reads as zeros.
+        {
+            auto writer = views.BeginPublish(kTestGameView, 1);
+            writer.Column<u64>("EntityId")[0] = 7;
+        }
+        EXPECT_EQ(views.GetVersion(kTestGameView), 2u);
+        ASSERT_EQ(views.GetColumn<f32>(kTestGameView, "Total").size(), 1u);
+        EXPECT_FLOAT_EQ(views.GetColumn<f32>(kTestGameView, "Total")[0], 0.0f);
+
+        // A view the module never declared cannot be published.
+        EXPECT_FALSE(views.BeginPublish("TestGame.Undeclared", 4).IsValid());
+        EXPECT_EQ(views.GetVersion("TestGame.Undeclared"), 0u);
+    }
+
+    // ── The boundary ────────────────────────────────────────────────────────────
+
+    // ADR 0027 §3-§4: no game type in the engine's generated sources or in
+    // OloEngine-ScriptCore. A game module's generated code has an output root of its
+    // own; this pins the engine's side of that, in the configuration every CI job
+    // builds. (Kestrel-Tests checks the same files against the module's real
+    // component names.)
+    TEST(GameModuleBoundaryTest, NoGameNameReachesTheEnginesGeneratedSourcesOrScriptCore)
+    {
+        const fs::path repo = fs::path{ OLO_TEST_EDITOR_ROOT }.parent_path();
+        sizet scanned = 0;
+        for (const fs::path& directory : {
+                 repo / "OloEngine/src/OloEngine/Scene/Generated",
+                 repo / "OloEngine/src/OloEngine/SaveGame/Generated",
+                 repo / "OloEngine/src/OloEngine/Scripting/C#/Generated",
+                 repo / "OloEngine/src/OloEngine/Scripting/VisualScript/Generated",
+                 repo / "OloEditor/src/MCP/Generated",
+                 repo / "OloEngine-ScriptCore/src",
+             })
+        {
+            ASSERT_TRUE(fs::is_directory(directory)) << directory << " moved: update this list";
+            for (const auto& entry : fs::recursive_directory_iterator(directory))
+            {
+                if (!entry.is_regular_file())
+                    continue;
+                ++scanned;
+                EXPECT_EQ(ReadFile(entry.path()).find("Kestrel"), std::string::npos) << entry.path() << " mentions Kestrel";
+            }
+        }
+        EXPECT_GT(scanned, 20u) << "the scan found almost nothing; the directories above are wrong";
+    }
+} // namespace OloEngine::Tests

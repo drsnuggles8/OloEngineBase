@@ -11,6 +11,7 @@
 #include "OloEngine/Cinematic/CinematicComponent.h"
 #include "OloEngine/Core/Hash.h"
 #include "OloEngine/Core/FileSystem.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Dialogue/DialogueVariables.h"
 #include "OloEngine/Gameplay/Abilities/AbilityComponents.h"
 #include "OloEngine/Gameplay/Inventory/InventoryComponents.h"
@@ -583,6 +584,37 @@ namespace OloEngine
                 // next GenerateBindings run adds the component here automatically.
                 // Guarded by SaveGameComponentSerializerCoverageTest.
 #include "OloEngine/SaveGame/Generated/SaveGameComponentCapture.Generated.inl"
+
+                // The active native game module's components (issue #1731), in the
+                // same `typeHash, size, blob` framing SAVE_COMPONENT writes. A
+                // component the module excluded from save-games (with a stated
+                // reason, GameModuleRegistry::ExcludeFromSaveGames) has no
+                // serializer and is skipped here on purpose.
+                for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+                {
+                    void* component = info.SerializeSaveGame ? info.TryGet(entity) : nullptr;
+                    if (!component)
+                        continue;
+                    std::vector<u8> compBuf;
+                    {
+                        FMemoryWriter cw(compBuf);
+                        cw.ArIsSaveGame = true;
+                        info.SerializeSaveGame(cw, component);
+                        if (cw.IsError())
+                        {
+                            OLO_CORE_ERROR("[SaveGameSerializer] The game module's serializer for {} failed", info.Name);
+                            writer.SetError();
+                            break;
+                        }
+                    }
+                    u32 hashToWrite = info.SaveGameHash;
+                    u32 dataSize = static_cast<u32>(compBuf.size());
+                    writer << hashToWrite << dataSize;
+                    if (dataSize > 0)
+                        writer.Serialize(compBuf.data(), static_cast<i64>(dataSize));
+                }
+                if (writer.IsError())
+                    break;
             }
 
             // ISaveable blob for ScriptComponent custom state
@@ -774,6 +806,34 @@ namespace OloEngine
 #include "OloEngine/SaveGame/Generated/SaveGameComponentRestore.Generated.inl"
 
 #undef TRY_LOAD_COMPONENT
+
+                // A block of the active native game module (issue #1731): matched
+                // by the same FNV hash of the type name, restored through the
+                // serializer the module registered. Mirrors LOAD_COMPONENT.
+                if (const GameModuleRegistry* gameModule = matched ? nullptr : GameModuleHost::GetActive())
+                {
+                    if (const GameComponentInfo* info = gameModule->FindComponentBySaveGameHash(typeHash);
+                        info && info->SerializeSaveGame)
+                    {
+                        const bool wasAdded = !info->Has(entity);
+                        void* component = info->AddDefault(entity);
+                        FMemoryReader cr(compData);
+                        cr.ArIsSaveGame = true;
+                        info->SerializeSaveGame(cr, component);
+                        if (cr.IsError() || cr.Tell() != static_cast<i64>(compData.size()))
+                        {
+                            OLO_CORE_WARN("[SaveGameSerializer] Incomplete deserialization of {} ({}/{} bytes)", info->Name,
+                                          cr.Tell(), compData.size());
+                            if (wasAdded)
+                                info->Remove(entity);
+                            loadFailed = true;
+                        }
+                        else
+                        {
+                            matched = true;
+                        }
+                    }
+                }
 
                 // ISaveable blob: defer restore until after staging is committed
                 if (!matched && typeHash == kSaveableTypeHash)

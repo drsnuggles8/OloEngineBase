@@ -129,6 +129,12 @@ namespace OloEngine
         if (settings && !settings.IsMap())
             return false;
 
+        // The sidecar is tried before the YAML loader's own checks, so it must not
+        // be a way around the game-module refusal (issue #1731). Silent here: the
+        // YAML path this falls back to makes the same check and reports it.
+        if (settings && !CheckSceneGameModule(settings, sourcePath.string(), /*logRefusal=*/false))
+            return false;
+
         // Pre-size the pools every entity gets (issue #525 cheap-wins slice).
         const u32 entityCount = header.EntityCount;
         m_Scene->m_Registry.storage<entt::entity>().reserve(entityCount);

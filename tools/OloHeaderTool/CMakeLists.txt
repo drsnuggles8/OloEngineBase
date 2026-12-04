@@ -220,3 +220,10 @@ add_custom_target(GenerateBindings DEPENDS "${OHT_STAMP}")
 # outputs, so under Ninja a .cs that codegen rewrites is not re-stat'ed in the same build, and
 # only the stamp tells the C# rule it must run.
 set_target_properties(GenerateBindings PROPERTIES FOLDER "Tools" OLO_STAMP "${OHT_STAMP}")
+# OLO_INPUT_MANIFEST and OLO_DEPFILE_UNREPRESENTABLE let a native game module's own codegen rule
+# (cmake/GameModule.cmake) re-run when the ENGINE's headers change, since module output depends on
+# engine types: the manifest covers an added or removed header, the list covers the '#'/'$' paths
+# the depfile cannot name (the same two cases as the rule above).
+set_target_properties(GenerateBindings PROPERTIES
+    OLO_INPUT_MANIFEST "${OHT_INPUT_MANIFEST}"
+    OLO_DEPFILE_UNREPRESENTABLE "${OHT_DEPFILE_UNREPRESENTABLE}")

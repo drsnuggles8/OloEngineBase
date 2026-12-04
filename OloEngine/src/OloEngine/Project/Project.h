@@ -19,6 +19,12 @@ namespace OloEngine
         std::filesystem::path AssetDirectory;
         std::filesystem::path ScriptModulePath;
 
+        // The native game module this project needs (`GameModule:` in the
+        // .oloproj, issue #1731); empty for a project without one. A binary that
+        // was not linked with this module refuses to open the project:
+        // Project::Load returns null and GetLastLoadError() names the module.
+        std::string GameModule;
+
         // Auto-save
         bool EnableAutoSave = true;
         int AutoSaveIntervalSeconds = 300; // 5 minutes
@@ -126,11 +132,7 @@ namespace OloEngine
         // destruction, which is AFTER the window destroys the graphics
         // context (on Vulkan that is a VMA "allocations not freed" abort at
         // vmaDestroyAllocator, #691).
-        static void Unload()
-        {
-            s_AssetManager = nullptr;
-            s_ActiveProject = nullptr;
-        }
+        static void Unload();
 
         // @brief Put back a pair taken from GetActive() and GetAssetManager(),
         // either of them null: the same objects, not rebuilt copies, so a holder
@@ -138,10 +140,16 @@ namespace OloEngine
         // the process-wide project as it found it (the test harness's
         // ProjectIsolation listener). Releases the current asset manager before
         // the project, as Unload does.
-        static void RestoreActive(const Ref<Project>& project, const Ref<AssetManagerBase>& assetManager)
+        static void RestoreActive(const Ref<Project>& project, const Ref<AssetManagerBase>& assetManager);
+
+        // Why the most recent Load() or NewInMemory() returned null, as one
+        // sentence fit for a dialog; empty after a success. Set for the refusals a
+        // user can act on (today: a project whose native game module this binary
+        // was not built with). A malformed file is reported in the log by the
+        // serializer and leaves this at a generic message.
+        static const std::string& GetLastLoadError()
         {
-            s_AssetManager = assetManager;
-            s_ActiveProject = project;
+            return s_LastLoadError;
         }
 
         /// Make an in-memory project rooted at `directory` the active one, with
@@ -155,6 +163,10 @@ namespace OloEngine
         /// and every one of them asserts without an active project. Without
         /// this, a shipped game crashes the moment it loads a scene carrying a
         /// Lua script.
+        ///
+        /// Returns null, leaving the active project untouched, when `config` names
+        /// a native game module this binary was not linked with
+        /// (GetLastLoadError() says which).
         static Ref<Project> NewInMemory(const std::filesystem::path& directory, const ProjectConfig& config);
 
       private:
@@ -163,5 +175,6 @@ namespace OloEngine
 
         inline static Ref<Project> s_ActiveProject;
         inline static Ref<AssetManagerBase> s_AssetManager;
+        inline static std::string s_LastLoadError;
     };
 } // namespace OloEngine

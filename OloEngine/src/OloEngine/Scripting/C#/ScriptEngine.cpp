@@ -440,6 +440,9 @@ namespace OloEngine
             OLO_CORE_ERROR("[ScriptEngine] Failed to load project assembly: {}", s_Data->AppAssemblyFilepath.string());
             return false;
         }
+        // After RegisterComponents (which clears the managed-type map) and with the
+        // project image loaded: the game module's managed classes live in it.
+        ScriptGlue::RegisterGameModule();
         LoadAssemblyClasses();
         return true;
     }
@@ -662,6 +665,11 @@ namespace OloEngine
     MonoImage* ScriptEngine::GetCoreAssemblyImage()
     {
         return s_Data ? s_Data->CoreAssemblyImage : nullptr;
+    }
+
+    MonoImage* ScriptEngine::GetAppAssemblyImage()
+    {
+        return s_Data ? s_Data->AppAssemblyImage : nullptr;
     }
 
     MonoObject* ScriptEngine::GetManagedInstance(UUID uuid)
@@ -898,6 +906,10 @@ namespace OloEngine
         return s_EntityFieldMaps[static_cast<u64>(entity.GetUUID())];
     }
     MonoImage* ScriptEngine::GetCoreAssemblyImage()
+    {
+        return nullptr;
+    }
+    MonoImage* ScriptEngine::GetAppAssemblyImage()
     {
         return nullptr;
     }

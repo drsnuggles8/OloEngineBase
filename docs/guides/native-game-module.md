@@ -1,0 +1,177 @@
+# Native game modules
+
+**Anything another game could use goes in `OloEngine/`. A game's rules, content, balancing and data go
+in its project, and its simulation code goes in the project's native game module: `OloEditor/<Project>/Source/`.**
+[ADR 0027 §3–§4](../adr/0027-kestrel-lives-in-the-engine-repo-as-a-second-project.md#3-the-enginegame-boundary)
+decides this; [#1731](https://github.com/drsnuggles8/OloEngineBase/issues/1731) built it. KESTREL's
+module is `OloEditor/KestrelProject/Source/`.
+
+## Which side does a piece belong on?
+
+Ask whether a second, different game (a city builder, a survival game) would want the piece
+**unchanged**.
+
+| It is… | It goes in | Example |
+|---|---|---|
+| a capability with no game rule in it | `OloEngine/` | the command queue, state views, the scheduler, a snowpack grid, crowd rendering |
+| a rule, a number someone balances, a named thing in the game | the module | which rate a probe may have, lift capacity, what a skier wants |
+| data a designer edits | the project's `Assets/` | the valley's climate table, building definitions |
+| presentation and input glue | the project's C# assembly | HUD, menus, build-mode input |
+
+Three checks that settle most doubtful cases:
+
+- **Does the type name a game concept?** `LiftComponent` is the module's. `GameCommandQueue` is the
+  engine's.
+- **Would the engine's tests need the game to test it?** Then it is game code. `OloEngine-Tests`
+  never links a module and never depends on KESTREL code or content.
+- **Is it generic but only one game uses it today?** It still goes in `OloEngine/`. Moving code out of
+  `OloEditor/KestrelProject/` also changes its licence from KESTREL's to the engine's BSD, so name the
+  move in the PR body ([AGENT_GUIDE.md](../../OloEditor/KestrelProject/docs/AGENT_GUIDE.md#when-this-guide-applies)).
+
+## Building with a module
+
+```powershell
+cmake --preset dev-cached -DOLO_GAME_PROJECT=KestrelProject   # the option is sticky in the build tree
+```
+
+`OLO_GAME_PROJECT` is the name of a project directory under `OloEditor/`; the default is empty. With
+it set, `OloEditor/<Project>/Source/CMakeLists.txt` is built as a static library and linked into
+`OloEditor`, `OloRuntime` and `OloServer`. Engine objects do not change, so the compiler cache is
+shared with a tree configured without it. Targets, for a module named `Kestrel`:
+
+| Target | What |
+|---|---|
+| `Kestrel-GameModule` | the static library |
+| `Kestrel-GenerateBindings` | OloHeaderTool in module mode over the module's headers |
+| `Kestrel-Tests` | the module's GoogleTest binary (`BUILD_TESTS` on) |
+
+The project file names the module it needs:
+
+```yaml
+Project:
+  Name: KESTREL
+  GameModule: Kestrel
+```
+
+**A binary that was not linked with that module refuses to open the project**, with an error naming
+the module and the configure option, and exits non-zero (the editor shows the same sentence in a
+dialog when it stays open). The reason is data loss, not tidiness: a scene's game components are
+unknown keys to a binary without the module, they would be skipped on load and missing from the next
+save. A scene saved with a module records it (`GameModule:` at the top of the `.olo`) and is refused
+the same way if loaded without it.
+
+The other direction is allowed: a binary built with a module opens a project that names none
+(SandboxProject), and there the module contributes nothing: no Add Component entries, no serializer
+blocks, no systems.
+
+## What a module is made of
+
+`Source/CMakeLists.txt` is one call, `olo_add_game_module(<Name> NAMESPACE … SOURCES … TEST_SOURCES …)`
+([cmake/GameModule.cmake](../../cmake/GameModule.cmake)). The directory is the module's header scan root
+and its include root.
+
+The module implements one function and registers four kinds of thing through it
+([GameModule.h](../../OloEngine/src/OloEngine/Project/GameModule/GameModule.h)):
+
+```cpp
+void OloEngine::RegisterGameModule(GameModuleRegistry& registry)
+{
+    RegisterGeneratedGameComponents(registry);   // every `struct *Component` under Source/
+    Kestrel::RegisterProbe(registry);            // systems, commands, state views, save-game behaviour
+}
+```
+
+### Components
+
+Declare a `struct *Component` in a header under `Source/`, in the module's namespace. OloHeaderTool
+generates the rest into the module's **own** output root, never into the engine's generated files or
+`OloEngine-ScriptCore`:
+
+- `Source/Generated/GameModuleComponents.Generated.cpp`: scene-YAML serializer, the inspector field
+  table, read-only C# accessors and the registration.
+- `Assets/Scripts/Source/Generated/*.cs`: a getter-only C# class per component, in the project's
+  assembly.
+
+Both are tracked in git. Rules that differ from an engine component:
+
+- **Every member must be serializer-trivial** or carry `OLO_SERIALIZE(Skip)`. There is no hand-written
+  serializer fallback in a module; the tool stops with an error naming the member.
+  `OLO_SERIALIZE(Clamp/Reject, …)` work as in the engine
+  ([component-serializer-codegen.md](../agent-rules/component-serializer-codegen.md)).
+- **What the tool refuses besides that:** a `Ref<T>` member (store an `AssetHandle` and resolve it at
+  run time), a base class (inherited members would be left out of the scene), `class` instead of
+  `struct`, a component declared outside the module's namespace or inside another type, and an empty
+  struct (EnTT stores no instance for an empty type; give a tag component an
+  `OLO_SERIALIZE(Skip) u8 Tag = 0;`). Engine types are spelled qualified in a module header:
+  `OloEngine::AssetHandle`, `OloEngine::UUID`, `OloEngine::TArray<T>`.
+- **Every source file includes `"OloEnginePCH.h"` first**, like an engine source: the module target has
+  no precompiled header of its own, and the engine headers parse only in that include order on
+  Windows.
+- **`OLO_PROPERTY()` exposes a field to C# read-only.** There are no generated setters.
+- **Every component declares its save-game behaviour** in `RegisterGameModule`:
+  `registry.SetSaveGameSerializer<T>(fn)` or `registry.ExcludeFromSaveGames<T>("why")`. A component
+  with neither fails the module's registration at start-up.
+- A name that collides with an engine component is refused by the tool.
+
+The editor draws a module component from its field table: authored fields are editable with their
+clamp bounds and undo, `OLO_SERIALIZE(Skip)` fields exposed with `OLO_PROPERTY()` are shown read-only
+(so Play is observable), and a field whose type the generic drawer has no widget for is listed as not
+editable. Scene copy for Play, entity duplication, prefabs, scene YAML, save-games and the editor's
+structural automation commands all carry module components.
+
+Not wired, on purpose or not yet:
+
+| Touch-point | State |
+|---|---|
+| C# property setters, visual-script Set Field | never: both would write module state without a command |
+| Lua | not wired; KESTREL scripts are C# |
+| MCP `olo_entity_set_field` on a module component | not wired; the inspector and scene files are the edit paths |
+| Network replication | not wired; the engine replicates a fixed component set |
+| `.scenebin` typed binary records | an entity carrying a module component is stored as a YAML record inside the sidecar, which is correct and unaccelerated |
+
+### Systems
+
+```cpp
+registry.AddSystem("Kestrel.Probe", &SimulateProbes).Writes(Probe::kStateChannel);
+```
+
+Module systems join the gameplay schedule after the engine's and run once per simulation step, only
+while a project that names the module is open. The rules of
+[.claude/rules/gameplay-scheduler.md](../../.claude/rules/gameplay-scheduler.md) apply unchanged:
+declare the real reads and writes, and mark nothing `Parallelizable()` without the audit. Engine
+channel names are in [GameplayChannels.h](../../OloEngine/src/OloEngine/Scene/GameplayChannels.h);
+a module prefixes its own system and channel names with the module name.
+
+### Commands and state views
+
+**Nothing outside the module writes its authoritative state.** C# input and presentation submit a
+command; UI reads a state view.
+
+- A **command** is a named, trivially copyable payload struct with a validator and an apply function
+  ([GameCommands.h](../../OloEngine/src/OloEngine/Project/GameModule/GameCommands.h)). `Submit` runs the
+  validator at once and returns a receipt: accepted and queued, or refused with a reason. The scene
+  applies the queue in submission order at the start of every simulation step, and once per frame
+  while paused; each command is validated again there, and one that no longer holds is refused,
+  logged, and its reason kept for `GetOutcome`.
+- A **state view** is a named table the module publishes: a row count and one packed array per column
+  ([GameStateViews.h](../../OloEngine/src/OloEngine/Project/GameModule/GameStateViews.h)). A reader
+  takes a whole column with one call. KESTREL's slice simulates at least 20 000 skiers, so there is no
+  per-entity call and no managed object per row anywhere in this interface.
+
+From C# (`OloEngine-ScriptCore`): `GameCommands.Submit(name, payload)` and
+`GameState.ReadColumn(view, column, ref buffer)`. The project's assembly wraps them with typed
+helpers; `Kestrel.KestrelProbes` and the `Kestrel.ProbeSelfTest` script are the worked example. A C#
+payload struct mirrors the C++ one field for field; a payload of the wrong size is refused.
+
+## Tests
+
+`<Name>-Tests` is built only with the module configured. Run it directly:
+
+```powershell
+build-cached\GameModule\KestrelProject\Debug\Kestrel-Tests.exe --gtest_filter=KestrelProbe*
+```
+
+Its `main` registers the module and opens the real `.oloproj`, so every test runs with the module
+active through the same path the apps take. The engine half (the registry, the project refusal, the
+touch-points, commands and views) is tested in `OloEngine-Tests` with a module the tests define
+(`OloEngine/tests/GameModule/`), in the default configuration every CI job builds.

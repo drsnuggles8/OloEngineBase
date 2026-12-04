@@ -121,6 +121,9 @@ namespace OloEngine
         // Auto-save
         void AutoSaveScene();
         void UI_AutoSaveRecoveryModal();
+        // Shows why the last OpenProject failed (Project::GetLastLoadError), e.g. a
+        // project whose native game module this binary was not built with.
+        void UI_ProjectOpenErrorModal();
         void DeleteAutoSaveFile() const;
         bool LoadSceneInternal(const std::filesystem::path& scenePath);
 
@@ -645,6 +648,9 @@ namespace OloEngine
         // Auto-save
         f32 m_TimeSinceLastAutoSave = 0.0f;
         bool m_ShowAutoSaveRecovery = false;
+        // Project-open refusal shown by UI_ProjectOpenErrorModal (issue #1731).
+        bool m_ShowProjectOpenError = false;
+        std::string m_ProjectOpenError;
         // Set when a direct scene load supersedes an armed recovery (issue
         // #607): the already-open modal must close WITHOUT loading, or its
         // deferred load would swap the just-opened scene back out. Cleared

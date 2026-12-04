@@ -1,0 +1,267 @@
+#include "OloEnginePCH.h"
+#include "GameModuleInspector.h"
+
+#include "UndoRedo/GameComponentCommands.h"
+
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Scene/Scene.h"
+
+#include <imgui.h>
+#include <imgui_internal.h>
+#include <misc/cpp/imgui_stdlib.h>
+
+#include <algorithm>
+#include <limits>
+#include <memory>
+#include <string>
+
+namespace OloEngine::GameModuleInspector
+{
+    namespace
+    {
+        // Draws one field. Returns true when the widget changed the value this frame.
+        bool DrawField(const GameFieldInfo& field, void* value)
+        {
+            const char* label = field.Name.c_str();
+            const f32 lower = field.HasMin ? static_cast<f32>(field.Min) : 0.0f;
+            const f32 upper = field.HasMax ? static_cast<f32>(field.Max) : 0.0f;
+            // ImGui clamps a drag only when BOTH bounds are given (min < max); a
+            // one-sided bound is applied by hand after the edit, like the scene loader.
+            const bool bounded = field.HasMin && field.HasMax;
+
+            switch (field.Type)
+            {
+                case GameFieldType::Bool:
+                    return ImGui::Checkbox(label, static_cast<bool*>(value));
+                case GameFieldType::Float:
+                {
+                    auto* number = static_cast<f32*>(value);
+                    const bool changed = ImGui::DragFloat(label, number, 0.05f, bounded ? lower : 0.0f, bounded ? upper : 0.0f, "%.3f",
+                                                          bounded ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None);
+                    if (changed)
+                    {
+                        if (!std::isfinite(*number))
+                            *number = lower;
+                        if (field.HasMin)
+                            *number = std::max(*number, lower);
+                        if (field.HasMax)
+                            *number = std::min(*number, upper);
+                    }
+                    return changed;
+                }
+                case GameFieldType::Int:
+                {
+                    auto* number = static_cast<i32*>(value);
+                    const bool changed = ImGui::DragInt(label, number, 1.0f, bounded ? static_cast<i32>(field.Min) : 0,
+                                                        bounded ? static_cast<i32>(field.Max) : 0, "%d",
+                                                        bounded ? ImGuiSliderFlags_AlwaysClamp : ImGuiSliderFlags_None);
+                    if (changed)
+                    {
+                        if (field.HasMin)
+                            *number = std::max(*number, static_cast<i32>(field.Min));
+                        if (field.HasMax)
+                            *number = std::min(*number, static_cast<i32>(field.Max));
+                    }
+                    return changed;
+                }
+                case GameFieldType::UInt:
+                {
+                    auto* number = static_cast<u32*>(value);
+                    const u32 minimum = field.HasMin ? static_cast<u32>(std::max(field.Min, 0.0)) : 0u;
+                    const u32 maximum = field.HasMax ? static_cast<u32>(std::max(field.Max, 0.0)) : std::numeric_limits<u32>::max();
+                    const bool changed = ImGui::DragScalar(label, ImGuiDataType_U32, number, 1.0f, &minimum, &maximum, "%u",
+                                                           ImGuiSliderFlags_AlwaysClamp);
+                    if (changed)
+                        *number = std::clamp(*number, minimum, maximum);
+                    return changed;
+                }
+                case GameFieldType::U64:
+                {
+                    // Ids and handles: shown, never typed in.
+                    ImGui::BeginDisabled();
+                    ImGui::InputScalar(label, ImGuiDataType_U64, value, nullptr, nullptr, "%llu", ImGuiInputTextFlags_ReadOnly);
+                    ImGui::EndDisabled();
+                    return false;
+                }
+                case GameFieldType::Vec2:
+                    return ImGui::DragFloat2(label, static_cast<f32*>(value), 0.05f);
+                case GameFieldType::Vec3:
+                    return ImGui::DragFloat3(label, static_cast<f32*>(value), 0.05f);
+                case GameFieldType::Vec4:
+                    return ImGui::DragFloat4(label, static_cast<f32*>(value), 0.05f);
+                case GameFieldType::String:
+                    return ImGui::InputText(label, static_cast<std::string*>(value));
+                case GameFieldType::Unsupported:
+                    break;
+            }
+            return false;
+        }
+
+        // The state of the component when the user started the edit in progress, so
+        // one drag is one undo step. Only one widget can be active at a time, so one
+        // slot is enough.
+        struct PendingEdit
+        {
+            u64 Entity = 0;
+            std::string Component;
+            std::shared_ptr<void> Before;
+        };
+
+        PendingEdit& ActiveEdit()
+        {
+            static PendingEdit s_Edit;
+            return s_Edit;
+        }
+
+        void DrawFields(const GameComponentInfo& info, Entity entity, const Ref<Scene>& scene, CommandHistory* history)
+        {
+            void* component = info.TryGet(entity);
+            if (!component)
+                return;
+            if (info.Fields.empty())
+            {
+                ImGui::TextDisabled("(no fields)");
+                return;
+            }
+
+            for (const GameFieldInfo& field : info.Fields)
+            {
+                ImGui::PushID(field.Name.c_str());
+                if (field.Type == GameFieldType::Unsupported || !field.Access)
+                {
+                    // Saved with the scene like any other field; this drawer just has
+                    // no widget for its type. Say so instead of hiding the field.
+                    ImGui::TextDisabled("%s  (not editable in the inspector)", field.Name.c_str());
+                    ImGui::PopID();
+                    continue;
+                }
+
+                void* value = field.Access(component);
+                if (field.ReadOnly)
+                {
+                    // Runtime state, owned by the module's systems: visible, never edited.
+                    ImGui::BeginDisabled();
+                    DrawField(field, value);
+                    ImGui::EndDisabled();
+                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
+                        ImGui::SetTooltip("Runtime state written by the game module; not saved with the scene.");
+                    ImGui::PopID();
+                    continue;
+                }
+
+                // Snapshot BEFORE the widget runs: it may change the value this frame.
+                std::shared_ptr<void> beforeThisFrame = history ? info.Snapshot(entity) : nullptr;
+                DrawField(field, value);
+
+                if (history)
+                {
+                    PendingEdit& edit = ActiveEdit();
+                    if (ImGui::IsItemActivated())
+                    {
+                        edit.Entity = static_cast<u64>(entity.GetUUID());
+                        edit.Component = info.Name;
+                        edit.Before = std::move(beforeThisFrame);
+                    }
+                    if (ImGui::IsItemDeactivatedAfterEdit() && edit.Before && edit.Entity == static_cast<u64>(entity.GetUUID()) &&
+                        edit.Component == info.Name)
+                    {
+                        history->PushAlreadyExecuted(std::make_unique<GameComponentStateCommand>(
+                            scene, entity.GetUUID(), info.Name, "Edit " + info.DisplayName, std::move(edit.Before), info.Snapshot(entity)));
+                        edit = {};
+                    }
+                    else if (ImGui::IsItemDeactivated() && edit.Entity == static_cast<u64>(entity.GetUUID()) && edit.Component == info.Name)
+                    {
+                        edit = {}; // focused and left without a change: nothing to undo
+                    }
+                }
+                ImGui::PopID();
+            }
+        }
+    } // namespace
+
+    void DrawComponents(Entity entity, const Ref<Scene>& scene, CommandHistory* history)
+    {
+        const ImGuiTreeNodeFlags treeNodeFlags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth |
+                                                 ImGuiTreeNodeFlags_AllowOverlap | ImGuiTreeNodeFlags_FramePadding;
+
+        for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+        {
+            if (!info.Has(entity))
+                continue;
+
+            ImGui::PushID(info.Name.c_str());
+            const ImVec2 contentRegionAvailable = ImGui::GetContentRegionAvail();
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2{ 4, 4 });
+            const f32 lineHeight = ImGui::GetFontSize() + (::GImGui->Style.FramePadding.y * 2.0f);
+            ImGui::Separator();
+            const bool open = ImGui::TreeNodeEx("##GameComponent", treeNodeFlags, "%s", info.DisplayName.c_str());
+            ImGui::PopStyleVar();
+            if (ImGui::IsItemHovered())
+                ImGui::SetTooltip("%s, from the game module '%s'", info.Name.c_str(), std::string(GameModuleHost::GetActiveName()).c_str());
+
+            ImGui::SameLine(contentRegionAvailable.x - (lineHeight * 0.5f));
+            if (ImGui::Button("+", ImVec2{ lineHeight, lineHeight }))
+                ImGui::OpenPopup("GameComponentSettings");
+
+            bool removeComponent = false;
+            if (ImGui::BeginPopup("GameComponentSettings"))
+            {
+                if (ImGui::MenuItem("Remove component"))
+                    removeComponent = true;
+                ImGui::EndPopup();
+            }
+
+            if (open)
+            {
+                DrawFields(info, entity, scene, history);
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+
+            if (removeComponent)
+            {
+                if (history)
+                {
+                    if (auto command = MakeRemoveGameComponentCommand(scene, entity, info))
+                        history->Execute(std::move(command));
+                }
+                else
+                {
+                    info.Remove(entity);
+                }
+            }
+        }
+    }
+
+    bool DrawAddComponentEntries(Entity entity, const Ref<Scene>& scene, CommandHistory* history)
+    {
+        bool added = false;
+        bool separatorDrawn = false;
+        for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+        {
+            if (info.Has(entity))
+                continue;
+            if (!separatorDrawn)
+            {
+                // Set the module's components apart from the engine's: they exist only
+                // in a binary linked with the module, and the menu should say whose they are.
+                ImGui::SeparatorText(std::string(GameModuleHost::GetActiveName()).c_str());
+                separatorDrawn = true;
+            }
+            if (!ImGui::MenuItem(info.DisplayName.c_str()))
+                continue;
+
+            if (history)
+            {
+                if (auto command = MakeAddGameComponentCommand(scene, entity, info))
+                    history->Execute(std::move(command));
+            }
+            else
+            {
+                info.AddDefault(entity);
+            }
+            added = true;
+        }
+        return added;
+    }
+} // namespace OloEngine::GameModuleInspector

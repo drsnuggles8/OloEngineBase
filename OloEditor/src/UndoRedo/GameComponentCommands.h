@@ -1,0 +1,97 @@
+#pragma once
+
+// Undo/redo for the components of a native game module (issue #1731).
+//
+// The engine's own components are edited through AddComponentCommand<T> and
+// ComponentEditTracker<T>, which are templates over the component type. A game
+// module's types are not visible to the editor (it is linked with or without the
+// module), so its components are edited through the type-erased record the module
+// registered: one command, holding the component's state before and after.
+
+#include "EditorCommand.h"
+
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+
+#include <memory>
+#include <string>
+#include <utility>
+
+namespace OloEngine
+{
+    // Moves one game component of one entity between two states. A null state means
+    // "the entity does not carry the component", so the same command is an add
+    // (null -> value), a remove (value -> null) and an edit (value -> value).
+    //
+    // The component is looked up by name each time it runs: the registry it came
+    // from is the ACTIVE module's, and a command must do nothing, rather than touch
+    // a dead record, if the user has since opened a project without that module.
+    class GameComponentStateCommand : public EditorCommand
+    {
+      public:
+        GameComponentStateCommand(Ref<Scene> scene, UUID entityUUID, std::string componentName, std::string description,
+                                  std::shared_ptr<void> before, std::shared_ptr<void> after)
+            : m_Scene(std::move(scene)), m_EntityUUID(entityUUID), m_ComponentName(std::move(componentName)),
+              m_Description(std::move(description)), m_Before(std::move(before)), m_After(std::move(after))
+        {
+        }
+
+        void Execute() override
+        {
+            Apply(m_After);
+        }
+
+        void Undo() override
+        {
+            Apply(m_Before);
+        }
+
+        [[nodiscard]] std::string GetDescription() const override
+        {
+            return m_Description;
+        }
+
+      private:
+        void Apply(const std::shared_ptr<void>& state) const
+        {
+            const GameComponentInfo* info = GameModuleHost::FindActiveComponent(m_ComponentName);
+            const auto entity = m_Scene ? m_Scene->TryGetEntityWithUUID(m_EntityUUID) : std::nullopt;
+            if (!info || !entity)
+                return;
+            if (state)
+                info->Restore(*entity, state.get());
+            else
+                info->Remove(*entity);
+        }
+
+        Ref<Scene> m_Scene;
+        UUID m_EntityUUID;
+        std::string m_ComponentName;
+        std::string m_Description;
+        std::shared_ptr<void> m_Before;
+        std::shared_ptr<void> m_After;
+    };
+
+    // Adds a default-constructed game component, undoably. Returns the command for
+    // CommandHistory::Execute; null when the entity already carries it.
+    [[nodiscard]] inline std::unique_ptr<EditorCommand> MakeAddGameComponentCommand(const Ref<Scene>& scene, Entity entity,
+                                                                                    const GameComponentInfo& info)
+    {
+        if (info.Has(entity))
+            return nullptr;
+        return std::make_unique<GameComponentStateCommand>(scene, entity.GetUUID(), info.Name, "Add " + info.DisplayName, nullptr,
+                                                           info.MakeDefault());
+    }
+
+    // Removes a game component, undoably. Null when the entity does not carry it.
+    [[nodiscard]] inline std::unique_ptr<EditorCommand> MakeRemoveGameComponentCommand(const Ref<Scene>& scene, Entity entity,
+                                                                                       const GameComponentInfo& info)
+    {
+        std::shared_ptr<void> current = info.Snapshot(entity);
+        if (!current)
+            return nullptr;
+        return std::make_unique<GameComponentStateCommand>(scene, entity.GetUUID(), info.Name, "Remove " + info.DisplayName,
+                                                           std::move(current), nullptr);
+    }
+} // namespace OloEngine

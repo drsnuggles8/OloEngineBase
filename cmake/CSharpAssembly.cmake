@@ -129,14 +129,45 @@ function(olo_add_project_assemblies target)
     set_target_properties(${target} PROPERTIES FOLDER "Scripting")
     add_dependencies(${target} OloEngine-ScriptCore)
     file(GLOB projects CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/OloEditor/*Project/Assets/Scripts/*.csproj")
+    # A configured native game module (OLO_GAME_PROJECT, cmake/GameModule.cmake) generates C#
+    # classes for its components into its project's Source/ tree. That project's assembly must
+    # build after the codegen, and re-run when the codegen ran: the generated .cs are not
+    # declared outputs, so the stamp is the only thing that says so within one build.
+    get_property(_module_codegen GLOBAL PROPERTY OLO_GAME_MODULE_CODEGEN_TARGET)
+    get_property(_module_stamp GLOBAL PROPERTY OLO_GAME_MODULE_CODEGEN_STAMP)
+    get_property(_module_script_dir GLOBAL PROPERTY OLO_GAME_MODULE_SCRIPT_GENERATED_DIR)
+    get_property(_module_tests GLOBAL PROPERTY OLO_GAME_MODULE_TESTS_TARGET)
+    set(_module_assembly_found FALSE)
     foreach(project IN LISTS projects)
         get_filename_component(name "${project}" NAME_WE)
         get_filename_component(directory "${project}" DIRECTORY)
+        set(_extra_depends "")
+        set(_owns_module_scripts FALSE)
+        if(_module_codegen)
+            cmake_path(IS_PREFIX directory "${_module_script_dir}" NORMALIZE _owns_module_scripts)
+        endif()
+        if(_owns_module_scripts)
+            set(_extra_depends "${_module_stamp}")
+            set(_module_assembly_found TRUE)
+        endif()
         olo_add_csharp_assembly(${name}
             PROJECT "${project}"
             OUTPUT "${directory}/Binaries/${name}.dll"
             SOURCES "${directory}/Source/*.cs"
-            DEPENDS OloEngine-ScriptCore "${CMAKE_SOURCE_DIR}/OloEditor/Resources/Scripts/OloEngine-ScriptCore.dll")
+            DEPENDS OloEngine-ScriptCore "${CMAKE_SOURCE_DIR}/OloEditor/Resources/Scripts/OloEngine-ScriptCore.dll"
+                    ${_extra_depends})
         add_dependencies(${target} ${name})
+        if(_owns_module_scripts)
+            add_dependencies(${name} ${_module_codegen})
+            if(_module_tests)
+                add_dependencies(${_module_tests} ${name})
+            endif()
+        endif()
     endforeach()
+    if(_module_codegen AND NOT _module_assembly_found)
+        message(FATAL_ERROR
+            "The native game module's generated C# goes to ${_module_script_dir}, but no project "
+            "assembly under OloEditor/*Project/Assets/Scripts/ compiles that directory. Pass "
+            "SCRIPT_GENERATED_DIR to olo_add_game_module() or add the project's .csproj.")
+    endif()
 endfunction()
