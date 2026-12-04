@@ -1719,12 +1719,12 @@ namespace OloEngine
         }
     } // namespace
 
+    static void EndScriptInputTick(); // defined beside SimulateRuntimeStep
+
     void Scene::OnRuntimeStart()
     {
         // Edges latched while nothing ran scripts (edit mode) belong to no tick.
-        Input::EndScriptTick();
-        InputActionManager::EndScriptTick();
-        GamepadManager::EndScriptTick();
+        EndScriptInputTick();
         m_IsRunning = true;
         OLO_PROFILE_SECTION_LEAVE(m_SessionProfileSection);
         m_SessionProfileSection = OLO_PROFILE_SECTION_ENTER(EProfileSection::Session, "Play %s", m_Name.ToStdString().c_str());
@@ -4125,6 +4125,10 @@ namespace OloEngine
         {
             SimulateRuntimeStep(ts);
         }
+        else
+        {
+            EndScriptInputTick();
+        }
 
         RenderRuntime(ts);
     }
@@ -4202,6 +4206,10 @@ namespace OloEngine
                 {
                     --m_StepFrames;
                     SimulateRuntimeStep(fixedDt);
+                }
+                else
+                {
+                    EndScriptInputTick();
                 }
 
                 // Render the live (frozen or just-stepped) pose exactly while
@@ -5535,6 +5543,19 @@ namespace OloEngine
         return GetGameplayScheduler().GetOrderedNames();
     }
 
+    // Scripts see key, action and gamepad edges latched since the previous
+    // simulation step (Input::WasKeyPressedSinceScriptTick). The step ends after
+    // EVERY system has run, not after the Scripts node alone: visual-script
+    // bridges call into C# and Lua later in the same step and must see the same
+    // edges. A paused frame that runs no step drops them, so keys typed while
+    // paused are not replayed on resume.
+    static void EndScriptInputTick()
+    {
+        Input::EndScriptTick();
+        InputActionManager::EndScriptTick();
+        GamepadManager::EndScriptTick();
+    }
+
     void Scene::SimulateRuntimeStep(Timestep const ts)
     {
         // The guide simulation's clock (#1250). ACCUMULATED here rather than
@@ -5564,6 +5585,7 @@ namespace OloEngine
         // system — it is a presentation concern advanced once per displayed frame
         // by RenderRuntime, frozen while paused (issue #452).
         GetGameplayScheduler().Execute(*this, ts);
+        EndScriptInputTick();
     }
 
     void Scene::UpdateScripts(Timestep ts)
@@ -5616,12 +5638,6 @@ namespace OloEngine
                 }
             }
         }
-
-        // Every script has had this tick to see the key and action edges latched
-        // since the last one; start collecting the next tick's.
-        Input::EndScriptTick();
-        InputActionManager::EndScriptTick();
-        GamepadManager::EndScriptTick();
 
         FlushPendingEntityCommands();
     }
