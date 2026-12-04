@@ -136,7 +136,9 @@ registry.AddSystem("Kestrel.Probe", &SimulateProbes).Writes(Probe::kStateChannel
 ```
 
 Module systems join the gameplay schedule after the engine's and run once per simulation step, only
-while a project that names the module is open. The rules of
+while a project that names the module is open. They are checked against the engine's schedule when the
+module registers: an `After`/`Before` naming a system that does not exist, an engine system's name or a
+cycle refuses the whole module at start-up, with the scheduler's reason in the log. The rules of
 [.claude/rules/gameplay-scheduler.md](../../.claude/rules/gameplay-scheduler.md) apply unchanged:
 declare the real reads and writes, and mark nothing `Parallelizable()` without the audit. Engine
 channel names are in [GameplayChannels.h](../../OloEngine/src/OloEngine/Scene/GameplayChannels.h);
