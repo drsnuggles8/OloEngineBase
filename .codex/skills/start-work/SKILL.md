@@ -15,6 +15,11 @@ below.
 - Do not create, link, or delete any Codex state outside the repository.
 - Keep `HANDOVER.md` as the cross-agent handover artifact, but point the
   guardrails line at `AGENTS.md`, not `CLAUDE.md`.
+- State near the top of `HANDOVER.md` that the worker runs in Codex. Tell it to
+  skip task-loop Phase 0's `olo-command-guards` probe and to follow the manual
+  equivalents in `AGENTS.md` instead. Without that line the worker stops at
+  Phase 0, as the #1914 worker did on 2026-12-04, because the probe cannot be
+  refused outside Claude Code.
 - Use Codex recommendations verified against the
   [official GPT-6 guidance](https://developers.openai.com/api/docs/guides/latest-model?model=gpt-6.1-sol)
   on 2026-10-05: `gpt-6.1-sol` is the default, with medium effort for normal,
