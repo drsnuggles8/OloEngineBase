@@ -3509,27 +3509,8 @@ static bool WriteSceneSerializerBlocks(const fs::path& sceneOutDir, const std::m
     const bool deserOk = ReportWrite(sceneOutDir / "SceneDeserializeComponents.Generated.inl", deserSs.str());
 
     // ── Binary scene-sidecar codegen (issue #525) — same covered set, typed
-    //    binary read/write. Guard the on-disk ComponentId space against a hash
-    //    collision (an FNV-1a-32 clash between two component names, or with the
-    //    hand-written TransformComponent block's id) before emitting: a clash
-    //    would silently misdispatch one component's bytes as another's. Loud
-    //    build failure beats a corrupt cache.
-    std::map<std::uint32_t, std::string> binIds;
-    binIds.emplace(SceneBinComponentId("TransformComponent"), "TransformComponent (hand-written)");
-    for (auto const& [name, info] : componentFields)
-    {
-        if (!info.trivial || kComponentsCustomSerialize.contains(name))
-            continue;
-        const std::uint32_t id = SceneBinComponentId(name);
-        if (auto [it, inserted] = binIds.emplace(id, name); !inserted)
-        {
-            std::cerr << "ERROR: .scenebin ComponentId FNV-1a-32 collision (0x" << std::hex << id << std::dec
-                      << ") between '" << name << "' and '" << it->second
-                      << "'. Rename one component or switch the id hash.\n";
-            return false;
-        }
-    }
-
+    //    binary read/write. The ComponentId space was checked for collisions by
+    //    CheckSceneBinaryComponentIds before main() wrote anything.
     std::ostringstream binWriteSs;
     EmitSceneBinaryWriteBlocks(binWriteSs, componentFields);
     const bool binWriteOk = ReportWrite(sceneOutDir / "SceneBinaryWriteComponents.Generated.inl", binWriteSs.str());
@@ -3543,6 +3524,32 @@ static bool WriteSceneSerializerBlocks(const fs::path& sceneOutDir, const std::m
     const bool binCoveredOk = ReportWrite(sceneOutDir / "SceneBinaryCoveredComponents.Generated.inl", binCoveredSs.str());
 
     return serOk && deserOk && binWriteOk && binReadOk && binCoveredOk;
+}
+
+// Guard the .scenebin ComponentId space against a hash collision (an FNV-1a-32
+// clash between two binary-covered component names, or with the hand-written
+// TransformComponent block's id): a clash would silently misdispatch one
+// component's bytes as another's. Run by main() BEFORE any generated file is
+// written, so a collision fails the build with every tracked file as it was,
+// instead of after the tuple and the YAML blocks had already been regenerated.
+static bool CheckSceneBinaryComponentIds(const std::map<std::string, ComponentSerInfo>& componentFields)
+{
+    std::map<std::uint32_t, std::string> binIds;
+    binIds.emplace(SceneBinComponentId("TransformComponent"), "TransformComponent (hand-written)");
+    for (auto const& [name, info] : componentFields)
+    {
+        if (!info.trivial || kComponentsCustomSerialize.contains(name))
+            continue;
+        const std::uint32_t id = SceneBinComponentId(name);
+        if (auto [it, inserted] = binIds.emplace(id, name); !inserted)
+        {
+            std::cerr << "ERROR: .scenebin ComponentId FNV-1a-32 collision (0x" << std::hex << id << std::dec
+                      << ") between '" << name << "' and '" << it->second
+                      << "'. Rename one component or switch the id hash. Nothing was written.\n";
+            return false;
+        }
+    }
+    return true;
 }
 
 // Emit the MCP generic-field-write registry to
@@ -3923,22 +3930,9 @@ int main(int argc, char* argv[])
                   << " component structs (" << kComponentsNotInTuple.size()
                   << " excluded from the tuple, " << kComponentsNotInSaveGame.size()
                   << " excluded from save-games)\n";
-        if (!WriteAllComponentsTuple(sceneOutDir, componentStructs))
-            errors = true;
-        if (!WriteComponentTypeVisitor(sceneOutDir, componentStructs))
-            errors = true;
-        // Same non-empty componentStructs guard as the tuple: an empty save-game
-        // list would silently drop EVERY component from every save-game.
-        if (!WriteSaveGameComponentLists(saveGameOutDir, componentStructs))
-            errors = true;
-        // Same guard again: an empty handler list would drop every component's
-        // OnComponentAdded/Removed specialization → a wall of engine/editor link
-        // errors. Written to the same Scene/Generated dir as the tuple.
-        if (!WriteSceneComponentHandlerLists(sceneOutDir, componentStructs))
-            errors = true;
-        // Scene-serializer per-component serialize/deserialize blocks. Driven by a
-        // full data-member scan (ClassifyComponents), not the OLO_PROPERTY scan
-        // — the serializer persists every field, not just script-exposed ones. The
+        // The full data-member scan (ClassifyComponents), done before ANY write so
+        // that a check on its result can refuse the whole run: the scene
+        // serializer persists every field, not just script-exposed ones, and the
         // enum-type set lets the field parser recognise enum-typed members (which
         // round-trip as an int) instead of treating them as unknown non-trivial.
         std::vector<std::string> headerContents;
@@ -3953,6 +3947,23 @@ int main(int argc, char* argv[])
         for (const auto& content : headerContents)
             headerSources.emplace_back(content);
         const auto componentFields = OloHeaderTool::ClassifyComponents(headerSources);
+        if (!CheckSceneBinaryComponentIds(componentFields))
+            return FinishBuildGraphOutputs(true);
+
+        if (!WriteAllComponentsTuple(sceneOutDir, componentStructs))
+            errors = true;
+        if (!WriteComponentTypeVisitor(sceneOutDir, componentStructs))
+            errors = true;
+        // Same non-empty componentStructs guard as the tuple: an empty save-game
+        // list would silently drop EVERY component from every save-game.
+        if (!WriteSaveGameComponentLists(saveGameOutDir, componentStructs))
+            errors = true;
+        // Same guard again: an empty handler list would drop every component's
+        // OnComponentAdded/Removed specialization → a wall of engine/editor link
+        // errors. Written to the same Scene/Generated dir as the tuple.
+        if (!WriteSceneComponentHandlerLists(sceneOutDir, componentStructs))
+            errors = true;
+        // Scene-serializer per-component serialize/deserialize blocks.
         if (!WriteSceneSerializerBlocks(sceneOutDir, componentFields))
             errors = true;
         // The MCP `olo_entity_set_field` registry (issue #607) — same field scan,
