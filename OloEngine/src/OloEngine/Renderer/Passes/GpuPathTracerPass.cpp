@@ -482,9 +482,11 @@ namespace OloEngine
         params.SlotCounts = active ? glm::uvec4(m_GPUScene->GetInstanceSlotCount(), m_GPUScene->GetGeometrySlotCount(),
                                                 m_GPUScene->GetMaterialSlotCount(), m_GPUScene->GetLightSlotCount())
                                    : glm::uvec4(0u);
-        // An inactive tracer still uploads the list's address: lavapipe issues
-        // the slot load with no lane reaching it, and a zero address crashes
-        // the process (#1939). It reaches no light and reports none past the bound.
+        // An inactive tracer still uploads the published list's address (never
+        // zero on Vulkan once GPUScene::Upload has run, which precedes every
+        // pass): lavapipe issues the slot load with no lane reaching it, and a
+        // zero address crashes the process (#1939). It reaches no light and
+        // reports none past the bound.
         if (m_GPUScene)
         {
             params.LightList = m_GPUScene->GetLiveLightListLane(kGpuPathTracerMaxLights);
