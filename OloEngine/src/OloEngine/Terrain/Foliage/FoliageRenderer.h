@@ -219,6 +219,9 @@ namespace OloEngine
         // Group bounds + the row -> group table, rebuilt only when the
         // registry generation moves.
         FoliageGPUCuller::LayerResources CullLayer;
+        // This layer's groups for the survivor estimate (#1911), rebuilt with
+        // CullLayer when the registry generation moves.
+        TArray<FoliageGPUCuller::SizingGroup> SizingGroups;
         // One set per view slot: the compacted stream, its state and
         // indirect buffers, and the vertex arrays that stream it. The
         // arrays are per slot because each slot compacts into its OWN
@@ -238,6 +241,13 @@ namespace OloEngine
             // capacity (#1581), applied by the next cull into it. 0 = no grow.
             u32 GrowList = 0;
             u32 GrowMesh = 0;
+            // The views this slot's capacity was last estimated for (#1911),
+            // one per view sharing the slot: a shadow slot serves every
+            // virtual-shadow-map clip level and local light, indexed by the
+            // ViewInputs::SizingViewId ShadowRenderPass gives each, or by the
+            // cull's position in the frame when a caller gives none. Each cull
+            // re-estimates only when ITS view moved.
+            TArray<FoliageGPUCuller::SizingView> SizedFor;
         };
         std::array<CullViewSlot, FoliageGPUCuller::kViewSlotCount> CullViews;
         f32 ViewDistance = 100.0f;
@@ -340,7 +350,8 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::MeshVAO)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::Active)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::GrowList)>::Value &&
-                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::GrowMesh)>::Value;
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::GrowMesh)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViewSlot::SizedFor)>::Value;
     };
 
     // std::array has only inline element storage; this concrete array follows its audited slot type.
@@ -378,6 +389,7 @@ namespace OloEngine
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::InstanceCapacity)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::IndexCount)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullLayer)>::Value &&
+                                      TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::SizingGroups)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::CullViews)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::ViewDistance)>::Value &&
                                       TIsTriviallyRelocatable<decltype(FoliageLayerRenderData::FadeStartDistance)>::Value &&
@@ -736,6 +748,36 @@ namespace OloEngine
             return m_CullStreamGrows;
         }
 
+        // Plants the layer's survivor-estimate table covers (#1911): equal to
+        // the layer's registry records once a build or a published rebuild has
+        // refreshed it, stale (or 0) if one did not.
+        [[nodiscard]] u32 GetCullSizingPlantCount(u32 layerIndex) const;
+
+        // How many times a slot grew BEFORE a cull because its view moved past
+        // what the slot was estimated for (#1911). No frame drew short for
+        // these, so they are not overflows.
+        [[nodiscard]] u32 GetCullStreamPreemptiveGrowCount() const
+        {
+            return m_CullStreamPreemptiveGrows;
+        }
+
+        // Wall time the survivor re-estimates have taken this session (#1911),
+        // in microseconds: the CPU cost of sizing ahead of the cull. The
+        // benchmark capture records it per frame.
+        [[nodiscard]] u64 GetCullSizingEstimateMicroseconds() const
+        {
+            return m_CullSizingEstimateMicroseconds;
+        }
+
+        // Off = a slot is estimated only when it is created or its mesh region
+        // appears, as before #1911, so a view change overflows and grows the
+        // #1581 way. For tests that must drive a real overflow and the grow
+        // after it; production never turns it off.
+        void SetDebugPreemptiveCullSizing(bool enabled)
+        {
+            m_DebugPreemptiveCullSizing = enabled;
+        }
+
         // ── GPU patch + instance culling (issue #1235) ────────────────────
 
         // Dispatch the MAIN view's cull. Called at submission, before
@@ -976,6 +1018,10 @@ namespace OloEngine
         void FenceIdentityReaders();
         void ShutdownRebuilds();
         void PublishRebuild();
+        // Rebuilds a layer's survivor-estimate table from the current registry
+        // and forgets every view its slots were sized for (#1911), so the next
+        // cull of each view re-estimates against the plants that exist now.
+        void RefreshCullSizing(u32 layerIndex);
         static void RetireRebuildRecords(TArray<FRebuildLoadRecord> records);
 
         // Bakes (or re-bakes) the layer's octahedral impostor atlas if UseImpostor
@@ -1044,6 +1090,17 @@ namespace OloEngine
         // A cull ran since the last capture, so there is demand to copy out.
         bool m_CullDemandUncaptured = false;
         u32 m_CullStreamGrows = 0;
+        // Slots grown ahead of a cull because their view's estimate no longer
+        // fitted (#1911); these drew nothing short, unlike m_CullStreamGrows.
+        u32 m_CullStreamPreemptiveGrows = 0;
+        // Wall time spent re-estimating survivors (#1911), cumulative.
+        u64 m_CullSizingEstimateMicroseconds = 0;
+        bool m_DebugPreemptiveCullSizing = true;
+        // Which cull into each slot this is, within the physical frame (#1911):
+        // the index into CullViewSlot::SizedFor when the caller gave no
+        // SizingViewId (FoliageGPUCuller::kMaxSizingViewsPerSlot caps both).
+        std::array<u32, FoliageGPUCuller::kViewSlotCount> m_SlotCullOrdinal{};
+        std::array<u64, FoliageGPUCuller::kViewSlotCount> m_SlotCullOrdinalFrame{};
         bool m_MainViewCulled = false;
         // Warn-once latches: a capability failure or a per-layer refusal must
         // say so, but a renderer that says it every frame at 60 Hz is the same

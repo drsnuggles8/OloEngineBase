@@ -8,6 +8,10 @@
 //   OloEditor/assets/tests/visual/FoliageCull_GL_<Path>_MSAA1_<Angle>.png
 // and its A/B control (the same frame with the GPU cull switched off)
 //   OloEditor/assets/tests/visual/FoliageCullOff_GL_<Path>_MSAA1_<Angle>.png
+// and, for #1911, the first frame after a camera cut with the slot sized ahead
+// of the cull, beside the same frame sized the #1581 way (its control):
+//   OloEditor/assets/tests/visual/FoliageCullCutSized_GL_Deferred_MSAA1_FirstFrame.png
+//   OloEditor/assets/tests/visual/FoliageCullCutSizedOff_GL_Deferred_MSAA1_FirstFrame.png
 //
 // The filename carries the {backend} x {path} cell, including the backend even
 // though it is always GL here: these fixtures need a real GL 4.6 context and
@@ -679,6 +683,11 @@ namespace OloEngine::Tests
     // (the reservation cursor still sees every survivor), the slot must grow
     // from the demand pair it read back without a stall, and the frame after
     // must draw every survivor. A frame later, at the same pose, nothing grows.
+    //
+    // Since #1911 that swing is a moved view, which re-estimates the slot and
+    // grows it BEFORE the cull (the next test). Pre-emptive sizing is turned
+    // off here so this still drives the overflow path, which a view that
+    // drifts within SizingViewMoved's tolerances can still take.
 
     TEST_F(FoliageGPUCullEvidenceTest, ViewSizedSlotGrowsAfterOneCountedOverflow)
     {
@@ -695,6 +704,7 @@ namespace OloEngine::Tests
         ASSERT_FALSE(HasFatalFailure());
         FoliageRenderer* foliage = Foliage();
         ASSERT_NE(foliage, nullptr);
+        foliage->SetDebugPreemptiveCullSizing(false);
 
         // Sized from the narrow view: far below the layer, which is what the
         // whole issue is about.
@@ -714,7 +724,7 @@ namespace OloEngine::Tests
         // ── The wide frame: overflows, bounded and counted ──
         const u32 growsBefore = foliage->GetCullStreamGrowCount();
         const AngleCase& wide = kAngles[2];
-        Capture("", wide, pixels, 1);
+        Capture("FoliageCullCutSizedOff_GL_Deferred_MSAA1_FirstFrame", wide, pixels, 1);
         ASSERT_FALSE(HasFatalFailure());
 
         u32 overflowedLayer = ~0u;
@@ -780,6 +790,65 @@ namespace OloEngine::Tests
             wideTotal += capacity.List + capacity.Mesh;
         }
         std::printf("[foliage-cull] #1581 grown main slot: %u entries for %u plants\n", wideTotal, instancesTotal);
+    }
+
+    // ── #1911: a camera cut is sized before its first frame ──────────────────
+    //
+    // The same swing as above, with pre-emptive sizing on, as production runs:
+    // the slot was sized from the sky, the cut moves the view past
+    // SizingViewMoved's tolerances, so the slot is re-estimated and grown
+    // before the cull. The FIRST frame at the new pose draws every survivor,
+    // and no slot overflowed: nothing comes back through the readback ring.
+
+    TEST_F(FoliageGPUCullEvidenceTest, CameraCutIsSizedBeforeItsFirstFrame)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const ScopedMockTime mockTime(kCaptureTime);
+        const ScopedGPUCulling on(true);
+
+        Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;
+        Renderer3D::ApplyRendererSettings();
+
+        constexpr auto kMain = static_cast<u32>(FoliageGPUCuller::ViewSlot::Main);
+        std::vector<u8> pixels;
+        Capture("", kAway, pixels);
+        ASSERT_FALSE(HasFatalFailure());
+        FoliageRenderer* foliage = Foliage();
+        ASSERT_NE(foliage, nullptr);
+
+        u32 narrowTotal = 0;
+        for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
+            narrowTotal += foliage->GetCullStreamCapacity(layerIndex, kMain).List;
+
+        const u32 growsBefore = foliage->GetCullStreamGrowCount();
+        const u32 preemptiveBefore = foliage->GetCullStreamPreemptiveGrowCount();
+        Capture("FoliageCullCutSized_GL_Deferred_MSAA1_FirstFrame", kAngles[2], pixels, 1);
+        ASSERT_FALSE(HasFatalFailure());
+
+        u32 visibleTotal = 0;
+        u32 checkedLayers = 0;
+        for (u32 layerIndex = 0; layerIndex < foliage->GetLayerCount(); ++layerIndex)
+        {
+            FoliageGPUCuller::Readback readback;
+            if (!foliage->ReadbackCull(layerIndex, FoliageGPUCuller::ViewSlot::Main, readback))
+                continue;
+            ++checkedLayers;
+            visibleTotal += readback.Visible;
+            const auto capacity = foliage->GetCullStreamCapacity(layerIndex, kMain);
+            EXPECT_EQ(readback.Submitted, readback.Visible) << "layer " << layerIndex << " drew the cut's first frame short";
+            EXPECT_LE(readback.Reserved, capacity.List) << "layer " << layerIndex << " overflowed at the cut";
+        }
+        ASSERT_GT(checkedLayers, 0u);
+        std::printf("[foliage-cull] #1911 cut: %u survivors drawn on the first frame, slot held %u before the cut\n",
+                    visibleTotal, narrowTotal);
+        ASSERT_GT(visibleTotal, narrowTotal) << "the cut never outgrew the sky-sized slot, so this test measured nothing";
+        EXPECT_GT(foliage->GetCullStreamPreemptiveGrowCount(), preemptiveBefore)
+            << "the slot was not grown before the cut's cull";
+
+        // Two more frames: whatever the ring brings back must be no overflow.
+        Capture("", kAngles[2], pixels, 2);
+        ASSERT_FALSE(HasFatalFailure());
+        EXPECT_EQ(foliage->GetCullStreamGrowCount(), growsBefore) << "an overflow came back and grew a slot";
     }
 
     // ── Criterion 4: the shadow view is culled on its own ────────────────────

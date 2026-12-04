@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <exception>
 #include <limits>
 
@@ -308,34 +309,108 @@ namespace OloEngine
         return true;
     }
 
+    namespace
+    {
+        // The same three tests FoliageGroupCull.comp applies to the same
+        // terrain-local boxes, so a group counted here is a group the GPU keeps
+        // (and the mesh test reads the box, which contains every member's
+        // pivot, where the kernel reads the pivot: never smaller). Distance
+        // first: it is the cheaper test and, on a terrain larger than the draw
+        // distance, rejects most groups (#1911 re-estimates on every moved view).
+        void CountSizingGroup(const BoundingBox& box, u32 members, const FoliageGPUCuller::ViewInputs& inputs,
+                              f32 meshReach, FoliageGPUCuller::SurvivorEstimate& out)
+        {
+            const glm::vec3 closest = glm::clamp(inputs.DistanceOrigin, box.Min, box.Max);
+            const f32 distance = glm::length(closest - inputs.DistanceOrigin);
+            if (distance > inputs.MaxDistance)
+                return;
+            if (!inputs.ViewFrustum.IsBoundingBoxVisible(box))
+                return;
+            out.List += members;
+            if (meshReach > 0.0f && distance <= meshReach)
+                out.Mesh += members;
+        }
+    } // namespace
+
     FoliageGPUCuller::SurvivorEstimate FoliageGPUCuller::EstimateSurvivors(const FoliageInstanceRegistry& registry,
                                                                            u32 layerIndex, const ViewInputs& inputs,
                                                                            f32 meshReach)
     {
         OLO_PROFILE_FUNCTION();
 
-        // The same three tests FoliageGroupCull.comp applies to the same
-        // terrain-local boxes, so a group counted here is a group the GPU keeps
-        // (and the mesh test reads the box, which contains every member's
-        // pivot, where the kernel reads the pivot: never smaller).
         SurvivorEstimate out;
         for (const auto& group : registry.GetGroups())
         {
-            if (group.m_LayerIndex != layerIndex)
-                continue;
-            const BoundingBox& box = group.m_LocalBounds;
-            if (!inputs.ViewFrustum.IsBoundingBoxVisible(box))
-                continue;
-            const glm::vec3 closest = glm::clamp(inputs.DistanceOrigin, box.Min, box.Max);
-            const f32 distance = glm::length(closest - inputs.DistanceOrigin);
-            if (distance > inputs.MaxDistance)
-                continue;
-            const auto members = static_cast<u32>(group.m_Instances.Num());
-            out.List += members;
-            if (meshReach > 0.0f && distance <= meshReach)
-                out.Mesh += members;
+            if (group.m_LayerIndex == layerIndex)
+                CountSizingGroup(group.m_LocalBounds, static_cast<u32>(group.m_Instances.Num()), inputs, meshReach, out);
         }
         return out;
+    }
+
+    void FoliageGPUCuller::CollectSizingGroups(const FoliageInstanceRegistry& registry, u32 layerIndex,
+                                               TArray<SizingGroup>& out)
+    {
+        out.Reset();
+        for (const auto& group : registry.GetGroups())
+        {
+            if (group.m_LayerIndex == layerIndex)
+                out.Add(SizingGroup{ group.m_LocalBounds, static_cast<u32>(group.m_Instances.Num()) });
+        }
+    }
+
+    FoliageGPUCuller::SurvivorEstimate FoliageGPUCuller::EstimateSurvivors(std::span<const SizingGroup> groups,
+                                                                           const ViewInputs& inputs, f32 meshReach)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        SurvivorEstimate out;
+        for (const SizingGroup& group : groups)
+            CountSizingGroup(group.LocalBounds, group.Members, inputs, meshReach, out);
+        return out;
+    }
+
+    FoliageGPUCuller::SizingView FoliageGPUCuller::MakeSizingView(const ViewInputs& inputs, f32 meshReach)
+    {
+        SizingView out;
+        for (u32 i = 0; i < static_cast<u32>(out.Planes.size()); ++i)
+        {
+            const Plane& plane = inputs.ViewFrustum.GetPlane(static_cast<Frustum::Planes>(i));
+            out.Planes[i] = glm::vec4(plane.Normal, plane.Distance);
+        }
+        out.DistanceOrigin = inputs.DistanceOrigin;
+        out.MaxDistance = inputs.MaxDistance;
+        out.MeshReach = meshReach;
+        out.Valid = true;
+        return out;
+    }
+
+    bool FoliageGPUCuller::SizingViewMoved(const SizingView& then, const SizingView& now)
+    {
+        if (!then.Valid || !now.Valid)
+            return true;
+        // Every comparison below is written so that a NaN fails it: a
+        // non-finite view is never trusted to match.
+        // Authored numbers: any change at all is a different survivor set.
+        // Compared with a tolerance rather than == (floats), far tighter than
+        // anything an author types.
+        constexpr f32 kAuthoredEpsilon = 1.0e-3f;
+        if (!(std::abs(then.MaxDistance - now.MaxDistance) <= kAuthoredEpsilon) ||
+            !(std::abs(then.MeshReach - now.MeshReach) <= kAuthoredEpsilon))
+            return true;
+        if (!(glm::length(now.DistanceOrigin - then.DistanceOrigin) <= kSizingMoveMetres))
+            return true;
+        for (sizet i = 0; i < then.Planes.size(); ++i)
+        {
+            const glm::vec3 normalThen(then.Planes[i]);
+            const glm::vec3 normalNow(now.Planes[i]);
+            // A non-finite plane (a degenerate projection) never matches, so
+            // the estimate is retaken rather than trusted.
+            const f32 turn = glm::dot(normalThen, normalNow);
+            const f32 slide = std::abs(then.Planes[i].w - now.Planes[i].w);
+            if (!(turn >= kSizingTurnCos) || !(slide <= kSizingMoveMetres))
+                return true;
+        }
+        return false;
     }
 
     bool FoliageGPUCuller::EnsureViewCapacity(ViewResources& view, u32 listCapacity, u32 meshCapacity,

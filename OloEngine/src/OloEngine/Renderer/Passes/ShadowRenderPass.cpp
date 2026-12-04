@@ -7,6 +7,7 @@
 #include "OloEngine/Renderer/Passes/ShadowRenderPass.h"
 #include "OloEngine/Renderer/Shadow/TerrainShadowRevision.h"
 #include "OloEngine/Renderer/Shadow/FoliageShadowInvalidation.h"
+#include "OloEngine/Renderer/Shadow/VirtualShadowMap.h"
 #include "OloEngine/Renderer/Shadow/ShadowPassBrackets.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Renderer/CameraRelative.h"
@@ -45,6 +46,14 @@ namespace OloEngine
 {
     namespace
     {
+        // The first foliage sizing id (#1911) of the local-light atlas region:
+        // past every cascade the CSM region can record, so a cascade and an
+        // atlas face never share a sizing record. The atlas holds as many
+        // faces as the VSM's local pool at most, which must still fit.
+        constexpr u32 kAtlasSizingViewBase = 64;
+        static_assert(kAtlasSizingViewBase + VSM::kMaxLocalLayers <= FoliageGPUCuller::kMaxSizingViewsPerSlot,
+                      "an atlas face would share a foliage sizing record and re-estimate every frame");
+
         // #1340: visible view x caster pairs below which a shadow region
         // records inline. At 256, MaterialLab (218) and IntegratedRenderer
         // (<=176) stay inline and lose no time; the dense scene (>=4096) and
@@ -930,9 +939,14 @@ namespace OloEngine
                     // draws: the plants would keep their pixels and lose their
                     // shadows, which reads as a lighting bug rather than as the
                     // debug tool doing something.
-                    caster.renderer->DispatchShadowViewCulling(
-                        slot, caster.renderer->MakeCullInputs(m_ActiveViews[first + slot].LightVP,
-                                                              Renderer3D::GetCullViewPosition()));
+                    FoliageGPUCuller::ViewInputs inputs = caster.renderer->MakeCullInputs(
+                        m_ActiveViews[first + slot].LightVP, Renderer3D::GetCullViewPosition());
+                    // A batch reuses the four slots, so the view's own index
+                    // keys its sizing record, not the slot (#1911); the atlas
+                    // region's views after the cascades', so the two regions'
+                    // first views do not share one.
+                    inputs.SizingViewId = (type == ShadowPassType::Atlas ? kAtlasSizingViewBase : 0u) + first + slot;
+                    caster.renderer->DispatchShadowViewCulling(slot, inputs);
                 }
             }
         };
@@ -2662,6 +2676,11 @@ namespace OloEngine
                                                                        vsm.GetClipProjections()[view].PageOffset,
                                                                        vsm.GetHPBHandle());
                     inputs.CardCutover = cutover;
+                    // Every clip level and local layer shares slot 0; each keeps
+                    // its own sizing record, by a stable id (#1911).
+                    static_assert(VSM::kClipLevels + VSM::kMaxLocalLayers <= FoliageGPUCuller::kMaxSizingViewsPerSlot,
+                                  "a VSM view would share a foliage sizing record and re-estimate every frame");
+                    inputs.SizingViewId = local ? VSM::kClipLevels + view : view;
                     caster.renderer->DispatchShadowViewCulling(0, inputs);
                 }
             }

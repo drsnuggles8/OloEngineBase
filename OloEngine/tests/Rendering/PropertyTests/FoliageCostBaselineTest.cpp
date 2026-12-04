@@ -776,6 +776,48 @@ namespace OloEngine::Tests
         EXPECT_EQ(std::memcmp(actual.GetData(), pixels.GetData(), pixels.Num()), 0);
     }
 
+    // #1911: a published (staged) rebuild hands the cull the new plants, so the
+    // survivor-estimate table a camera cut is sized from must describe them.
+    // The staged layers are copied from the live ones and their cull tables
+    // upload during staging, so nothing in the cull notices the new registry:
+    // the publish itself has to refresh the table.
+    TEST_F(FoliageCostBaselineTest, PublishedDensityEditRefreshesTheCullSizingTable)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        TerrainData terrain;
+        terrain.CreateFlat(16u);
+        TArray<FoliageLayer> layers;
+        layers.Add(FoliageLayer{});
+        auto plants = Ref<FoliageRenderer>::Create();
+        plants->GenerateInstances(layers, terrain, nullptr, 8.0f, 8.0f, 1.0f);
+        const auto count = plants->GetTotalInstanceCount();
+        ASSERT_GT(count, 0u);
+        const auto serial = plants->GetPublishedRebuildSerial();
+
+        layers[0].Density *= 4.0f;
+        plants->RequestRebuild(layers, terrain, nullptr, 8.0f, 8.0f, 1.0f);
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
+        while (plants->IsRebuilding() && std::chrono::steady_clock::now() < deadline)
+        {
+            plants->AdvanceRebuild();
+            std::this_thread::yield();
+        }
+        ASSERT_FALSE(plants->IsRebuilding());
+        ASSERT_GT(plants->GetPublishedRebuildSerial(), serial);
+        ASSERT_GT(plants->GetTotalInstanceCount(), count) << "the density edit placed no more plants, so this test "
+                                                             "measured nothing";
+
+        u32 registered = 0;
+        for (const auto& group : plants->GetInstanceRegistry().GetGroups())
+        {
+            if (group.m_LayerIndex == 0u)
+                registered += static_cast<u32>(group.m_Instances.Num());
+        }
+        ASSERT_GT(registered, 0u);
+        EXPECT_EQ(plants->GetCullSizingPlantCount(0u), registered)
+            << "the published layer's sizing table does not describe the published plants";
+    }
+
     TEST_F(FoliageCostBaselineTest, HeightEditsSupersedePreparationAndAttachRootsWithoutAFoliageDirtyFlag)
     {
         OLO_ENSURE_GPU_OR_SKIP();

@@ -2560,6 +2560,24 @@ namespace OloEngine
         m_WindHistory.Reset();
     }
 
+    void FoliageRenderer::RefreshCullSizing(u32 layerIndex)
+    {
+        auto& layer = m_Layers[static_cast<i32>(layerIndex)];
+        FoliageGPUCuller::CollectSizingGroups(m_Canonical->Registry, layerIndex, layer.SizingGroups);
+        for (auto& slot : layer.CullViews)
+            slot.SizedFor.Reset();
+    }
+
+    u32 FoliageRenderer::GetCullSizingPlantCount(u32 layerIndex) const
+    {
+        if (layerIndex >= static_cast<u32>(m_Layers.Num()))
+            return 0;
+        u32 plants = 0;
+        for (const auto& group : m_Layers[static_cast<i32>(layerIndex)].SizingGroups)
+            plants += group.Members;
+        return plants;
+    }
+
     void FoliageRenderer::PublishRebuild()
     {
         auto next = std::move(*m_Rebuild);
@@ -2582,6 +2600,13 @@ namespace OloEngine
         // reference across frames; move only the completed backing containers.
         std::swap(m_Canonical->Registry, next.Ready->Canonical->Registry);
         m_Canonical->Registry.SetTerrainTransform(m_TerrainTransform);
+        // The staged layers were copied from the live ones, sizing caches and
+        // all, and their cull tables were uploaded during staging, so the
+        // generation check in CullForView will not see this registry as new.
+        // Re-estimate here, or a camera cut after a density increase would be
+        // sized from the old plants (#1911).
+        for (u32 layerIndex = 0; layerIndex < static_cast<u32>(m_Layers.Num()); ++layerIndex)
+            RefreshCullSizing(layerIndex);
         m_ImpostorDepthShader = next.Staged->m_ImpostorDepthShader;
         m_CullDemand.DiscardInFlight();
         if (visibleChanged)
@@ -4040,6 +4065,20 @@ namespace OloEngine
         for (auto& layer : m_Layers)
             layer.CullViews[slotIndex].Active = false;
 
+        // Which of the views sharing this slot this is (#1911): the caller's
+        // stable id when it gives one, else the cull's position within the
+        // frame, counted before any early-out so a view keeps its place
+        // whatever earlier views did.
+        const u64 frameSerial = Renderer3D::GetPhysicalFrameSerial();
+        if (m_SlotCullOrdinalFrame[slotIndex] != frameSerial)
+        {
+            m_SlotCullOrdinalFrame[slotIndex] = frameSerial;
+            m_SlotCullOrdinal[slotIndex] = 0;
+        }
+        const u32 cullOrdinal = m_SlotCullOrdinal[slotIndex]++;
+        const u32 sizingSlot = std::min(inputs.SizingViewId != FoliageGPUCuller::kNoSizingViewId ? inputs.SizingViewId : cullOrdinal,
+                                        FoliageGPUCuller::kMaxSizingViewsPerSlot - 1u);
+
         if (!IsGPUCullingEnabled())
             return false;
 
@@ -4082,9 +4121,14 @@ namespace OloEngine
             const bool layerBuilt = m_Culler.BuildLayer(layer.CullLayer, m_Canonical->Registry, layerIndex, layer.InstanceCount,
                                                         layer.BoundsProfile);
             if (layer.CullLayer.BuiltGeneration != builtBefore)
+            {
                 m_RebuildTimings.CullPreparationMs += std::chrono::duration<f64, std::milli>(
                                                           std::chrono::steady_clock::now() - layerStart)
                                                           .count();
+                // A regeneration changes what every view can survive: each
+                // slot's next cull re-estimates, whatever its view did (#1911).
+                RefreshCullSizing(layerIndex);
+            }
             if (!layerBuilt)
                 continue;
 
@@ -4130,19 +4174,65 @@ namespace OloEngine
                                                                     layer.Lod.TransitionSpread, layer.Lod.Hysteresis)
                                       : 0.0f;
 
-            // SIZED FROM THIS VIEW (#1581), see FoliageGPUCuller::ViewResources:
-            // a new slot from the groups its first view can survive, a slot
-            // whose view overflowed it from the demand that came back.
+            // SIZED FROM THIS VIEW (#1581, #1911), see FoliageGPUCuller::ViewResources.
+            // Every cull compares its view with the one this slot was last
+            // estimated for at the same ordinal and, when it moved (a camera
+            // cut, a turn, a step, a new slot, a mesh going resident), counts
+            // what the new view can survive and grows the slot BEFORE culling
+            // if that no longer fits. A slot whose view still overflowed it
+            // grows from the demand that came back, as before.
             auto& view = layer.CullViews[slotIndex];
             u32 listWanted = 0;
             u32 meshWanted = 0;
-            // Also when a mesh became drawable after the slot was made (a
-            // streamed mesh going resident): its region is sized the same way.
-            if (!view.Resources.Compacted || (hasMeshPart && view.Resources.MeshCapacity == 0u))
+            const FoliageGPUCuller::SizingView sizingView = FoliageGPUCuller::MakeSizingView(layerInputs, meshReach);
+            const i32 sizingIndex = static_cast<i32>(sizingSlot);
+            if (view.SizedFor.Num() <= sizingIndex)
+                view.SizedFor.SetNum(sizingIndex + 1);
+            const bool meshRegionMissing = hasMeshPart && view.Resources.MeshCapacity == 0u;
+            const bool viewMoved = m_DebugPreemptiveCullSizing &&
+                                   FoliageGPUCuller::SizingViewMoved(view.SizedFor[sizingIndex], sizingView);
+            u32 estimatedList = 0;
+            u32 estimatedMesh = 0;
+            bool estimated = false;
+            if (!view.Resources.Compacted || meshRegionMissing || viewMoved)
             {
-                const auto estimate = FoliageGPUCuller::EstimateSurvivors(m_Canonical->Registry, layerIndex, layerInputs, meshReach);
-                listWanted = FoliageGPUCuller::StreamCapacityFor(estimate.List, layer.InstanceCount);
-                meshWanted = hasMeshPart ? FoliageGPUCuller::StreamCapacityFor(estimate.Mesh, layer.InstanceCount) : 0u;
+                const auto estimateStart = std::chrono::steady_clock::now();
+                const auto estimate = FoliageGPUCuller::EstimateSurvivors(
+                    std::span(layer.SizingGroups.GetData(), static_cast<sizet>(layer.SizingGroups.Num())), layerInputs, meshReach);
+                m_CullSizingEstimateMicroseconds += static_cast<u64>(
+                    std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - estimateStart).count());
+                estimatedList = estimate.List;
+                estimatedMesh = hasMeshPart ? estimate.Mesh : 0u;
+                estimated = true;
+                if (!view.Resources.Compacted)
+                {
+                    listWanted = FoliageGPUCuller::StreamCapacityFor(estimate.List, layer.InstanceCount);
+                    meshWanted = hasMeshPart ? FoliageGPUCuller::StreamCapacityFor(estimate.Mesh, layer.InstanceCount) : 0u;
+                }
+                else
+                {
+                    listWanted = FoliageGPUCuller::PreemptiveCapacityFor(estimate.List, view.Resources.ListCapacity,
+                                                                         layer.InstanceCount);
+                    meshWanted = hasMeshPart
+                                     ? (meshRegionMissing
+                                            ? FoliageGPUCuller::StreamCapacityFor(estimate.Mesh, layer.InstanceCount)
+                                            : FoliageGPUCuller::PreemptiveCapacityFor(
+                                                  estimate.Mesh, view.Resources.MeshCapacity, layer.InstanceCount))
+                                     : 0u;
+                    if (listWanted != 0u || (meshWanted != 0u && !meshRegionMissing))
+                    {
+                        ++m_CullStreamPreemptiveGrows;
+                        // Grow-only and geometric, so a handful per session; a
+                        // reallocation is worth one line. Not an overflow: no
+                        // plant was dropped.
+                        OLO_CORE_INFO("FoliageRenderer: layer {} cull slot {} view {} can survive {} list / {} mesh "
+                                      "entries, held {} / {}; growing it to {} / {} before the cull.",
+                                      layerIndex, slotIndex, sizingSlot, estimate.List, estimate.Mesh,
+                                      view.Resources.ListCapacity, view.Resources.MeshCapacity,
+                                      std::max(listWanted, view.Resources.ListCapacity),
+                                      std::max(meshWanted, view.Resources.MeshCapacity));
+                    }
+                }
             }
             if (view.GrowList != 0u || view.GrowMesh != 0u)
             {
@@ -4171,6 +4261,15 @@ namespace OloEngine
             const auto argsBefore = view.Resources.DrawArgs ? view.Resources.DrawArgs->GetRHIHandle() : RHI::ResourceHandle{};
             const bool recreated = m_Culler.EnsureViewCapacity(view.Resources, listWanted, meshWanted,
                                                                layer.CullLayer.GroupCount, layer.CullLayer.InstanceCount);
+            // The view is recorded as sized only once the slot really holds its
+            // estimate: a grow that failed to allocate leaves the record as it
+            // was, so the next cull tries again rather than trusting it.
+            if (estimated)
+            {
+                const bool holds = view.Resources.ListCapacity >= std::min(estimatedList, layer.InstanceCount) &&
+                                   view.Resources.MeshCapacity >= std::min(estimatedMesh, layer.InstanceCount);
+                view.SizedFor[sizingIndex] = holds ? sizingView : FoliageGPUCuller::SizingView{};
+            }
             const auto stateAfter = view.Resources.State ? view.Resources.State->GetRHIHandle() : RHI::ResourceHandle{};
             const auto argsAfter = view.Resources.DrawArgs ? view.Resources.DrawArgs->GetRHIHandle() : RHI::ResourceHandle{};
             const bool rebuildArrays = recreated || (!view.CardVAO && !view.MeshVAO);
