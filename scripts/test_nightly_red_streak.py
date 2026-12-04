@@ -106,10 +106,25 @@ class MultiJobMainTest(unittest.TestCase):
 
     def test_both_legs_green_closes_the_open_issue(self):
         fake = FakeGitHub({9: [job("windows", "success"), job("linux", "success")]}, scheduled=[],
-                          open_issues=[{"number": 77, "body": f"... `{WORKFLOW}` ..."}])
+                          open_issues=[{"number": 77, "body": (
+                              f"`{WORKFLOW}` has been red on 1 scheduled runs in a row.\n\n"
+                              "This issue is maintained by `scripts/nightly_red_streak.py` (#1473): "
+                              "it is retitled and commented on each red scheduled run.")
+                          }])
         code, out = main(fake, "--result", "success")
         self.assertEqual(code, 0)
         self.assertEqual([w[:2] for w in fake.writes], [("issue", "comment"), ("issue", "close")])
+
+    def test_green_does_not_close_a_human_bug_report_about_the_workflow(self):
+        fake = FakeGitHub({9: [job("windows", "success"), job("linux", "success")]}, scheduled=[],
+                          open_issues=[{"number": 77, "body": (
+                              f"## What happens\n\n`{WORKFLOW}` crashes in the test step.\n\n"
+                              "Add an alert with `scripts/nightly_red_streak.py` (#1473).")
+                          }])
+        code, out = main(fake, "--result", "success")
+        self.assertEqual(code, 0)
+        self.assertIn("no open red-streak issue", out)
+        self.assertEqual(fake.writes, [])
 
     def test_a_job_name_that_no_longer_matches_fails_the_step(self):
         fake = FakeGitHub({9: [job("windows", "success"), job("linux (renamed)", "success")]}, scheduled=[])

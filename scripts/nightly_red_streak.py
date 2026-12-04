@@ -10,7 +10,8 @@ the owner's notifications.
 Run by the `red-streak` job of .github/workflows/gpu-conformance-amd.yml, after the
 hardware job, on a hosted runner: the self-hosted job keeps its read-only token.
 The `red-streak` job of .github/workflows/video-ffmpeg.yml runs it too (#1711), judging
-a weekly run by its two matrix legs.
+a weekly run by its two matrix legs. .github/workflows/vulkan-software.yml judges
+its nightly by the Windows lavapipe job (#1939).
 
     python3 scripts/nightly_red_streak.py --workflow gpu-conformance-amd.yml \\
         --job "<hardware job name>" [--job "<another>"] --timeout-minutes <its timeout> \\
@@ -50,6 +51,7 @@ import sys
 from datetime import datetime
 
 LABEL = "ci-nightly-red"
+OWNERSHIP_LINE = "This issue is maintained by `scripts/nightly_red_streak.py` (#1473):"
 SCORE_BLOCK = """<!-- olo-score:begin -->
 ## Score
 ```olo-score
@@ -183,7 +185,9 @@ def streak(repo: str, runs: list[dict], this_run_id: int, job_names: list[str],
 def open_issue(repo: str, workflow: str) -> dict | None:
     issues = gh_json("api", f"repos/{repo}/issues?labels={LABEL}&state=open&per_page=100")
     for issue in issues or []:
-        if workflow in (issue.get("body") or ""):
+        body = issue.get("body") or ""
+        # The label is also used on hand-written reports and fleet alerts.
+        if body.startswith(f"`{workflow}` has been red on ") and f"\n{OWNERSHIP_LINE}" in body:
             return issue
     return None
 
@@ -268,7 +272,7 @@ def main(argv: list[str]) -> int:
         f"`{args.workflow}` has been red on {len(red)} scheduled runs in a row "
         f"(last green scheduled run: {since}).\n\n"
         f"This run: {tonight}\n\nThe streak, newest first:\n{rows}\n\n"
-        "This issue is maintained by `scripts/nightly_red_streak.py` (#1473): it is retitled and "
+        f"{OWNERSHIP_LINE} it is retitled and "
         "commented on each red scheduled run, and closed by the first green one.\n\n"
         f"{SCORE_BLOCK}\n"
     )
