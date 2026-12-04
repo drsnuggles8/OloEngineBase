@@ -164,3 +164,18 @@ TEST_F(UICanvasScaleTest, ANestedCanvasKeepsItsOwnScaleMode)
     UILayoutSystem::ResolveLayout(*m_Scene, 2560, 1440, glm::mat4(1.0f));
     ExpectRect(widget, { 10.0f, 10.0f }, { 100.0f, 40.0f }, 1.0f);
 }
+
+TEST_F(UICanvasScaleTest, ANestedCanvasUnderARectlessCanvasKeepsItsOwnScaleMode)
+{
+    // The same rule when the outer canvas has no rect transform of its own.
+    Entity outer = m_Scene->CreateEntity("Rectless");
+    auto& c = outer.AddComponent<UICanvasComponent>();
+    c.m_ScaleMode = UICanvasScaleMode::ScaleWithScreenSize;
+    c.m_ReferenceResolution = { 1280.0f, 720.0f };
+    Entity inner = MakeCanvas(UICanvasScaleMode::ConstantPixelSize);
+    inner.SetParent(outer);
+    Entity widget = MakeChild(inner, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 10.0f, 10.0f }, { 100.0f, 40.0f });
+
+    UILayoutSystem::ResolveLayout(*m_Scene, 2560, 1440, glm::mat4(1.0f));
+    ExpectRect(widget, { 10.0f, 10.0f }, { 100.0f, 40.0f }, 1.0f);
+}

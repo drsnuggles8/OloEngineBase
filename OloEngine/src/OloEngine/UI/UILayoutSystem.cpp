@@ -287,7 +287,8 @@ namespace OloEngine
                 for (const UUID childUUID : children)
                 {
                     auto childOpt = scene.TryGetEntityWithUUID(childUUID);
-                    if (childOpt)
+                    // A nested canvas is resolved and scaled by its own pass.
+                    if (childOpt && !childOpt->HasComponent<UICanvasComponent>())
                     {
                         ResolveRect(scene, static_cast<entt::entity>(*childOpt), canvasPos, canvasSize);
                         ScaleSubtree(scene, static_cast<entt::entity>(*childOpt), scaleFactor);

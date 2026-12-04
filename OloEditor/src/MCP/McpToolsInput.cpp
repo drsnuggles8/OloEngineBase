@@ -419,9 +419,12 @@ namespace OloEngine::MCP
             "hold, release across frames — a same-frame press+release is invisible to ImGui) and the call "
             "returns only once those frames have been rendered, so you can immediately follow with "
             "olo_screenshot / olo_scene_summary and see the result. The response's 'after' block already "
-            "reports the resulting selected/hovered entity and cursor position. In Play, each frame of the "
-            "plan waits for a fixed simulation step, so game scripts (which tick on that step, not per "
-            "rendered frame) see every press, hold and release whatever the frame rate.";
+            "reports the resulting selected/hovered entity and cursor position. In unpaused Play, each frame "
+            "of the plan waits for a fixed simulation step (at most 100 ms), so game scripts, which tick on "
+            "that step rather than per rendered frame, see the press, hold and release at any frame rate "
+            "while the simulation keeps stepping. If no step comes within 100 ms the plan moves on and a "
+            "script may miss the hold. In Edit mode and paused Play the plan advances one rendered frame at "
+            "a time and no script runs.";
         tool.InputSchema = Inject::InputSchema();
         tool.OutputSchema = Schema::Object()
                                 .Prop("available", Schema::Bool())

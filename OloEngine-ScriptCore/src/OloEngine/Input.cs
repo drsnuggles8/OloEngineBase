@@ -35,7 +35,9 @@ namespace OloEngine
 			return InternalCalls.Input_IsKeyJustPressed(keycode);
 		}
 
-		/// <summary>True if the key went up since this script's previous tick.</summary>
+		/// <summary>True if the key went up since this script's previous tick. Like
+		/// <see cref="IsKeyJustPressed"/>, a release made while Play is paused (with no single
+		/// step) is dropped, not delivered on resume.</summary>
 		public static bool IsKeyJustReleased(KeyCode keycode)
 		{
 			return InternalCalls.Input_IsKeyJustReleased(keycode);
