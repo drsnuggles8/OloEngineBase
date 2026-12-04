@@ -203,9 +203,11 @@ namespace Kestrel.UI
             if (m_LiftDetails.Poll())
                 m_ShowDetail = !m_ShowDetail;
 
+            // N opens what the newest notification is about, without the mouse.
+            int keyed = Input.IsKeyJustPressed(KeyCode.N) && m_Feed.Visible.Count > 0 ? 0 : -1;
             for (int i = 0; i < FeedRows; ++i)
             {
-                if (!m_FeedClicks[i].Poll() || i >= m_Feed.Visible.Count)
+                if ((!m_FeedClicks[i].Poll() && i != keyed) || i >= m_Feed.Visible.Count)
                     continue;
                 ResortNotification notification = m_Feed.Visible[i];
                 if (notification.SubjectLiftId >= 0)
@@ -234,6 +236,9 @@ namespace Kestrel.UI
 
         private void Select(int liftId, ulong buildingId)
         {
+            // Progressive disclosure (U-05): a newly selected thing opens on its summary.
+            if (liftId != m_SelectedLift || buildingId != m_SelectedBuilding)
+                m_ShowDetail = false;
             m_SelectedLift = liftId;
             m_SelectedBuilding = buildingId;
         }

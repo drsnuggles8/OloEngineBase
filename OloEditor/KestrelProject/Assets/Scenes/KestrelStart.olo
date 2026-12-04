@@ -450,7 +450,7 @@ Entities:
       SizeDelta: [286, 16]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Space pause   - slower   = faster"
+      Text: "Space pause   - slower   = faster   N newest alert"
       FontSize: 11
       Color: [1, 1, 1, 1]
       Alignment: 3
