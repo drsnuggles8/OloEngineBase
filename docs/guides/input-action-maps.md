@@ -21,15 +21,16 @@ lives in `OloEngine/src/OloEngine/Core/InputActionManager.h`; persistence lives 
 `IsActionPressed` / `IsActionJustPressed` / `IsActionJustReleased` /
 `GetActionAxisValue` all query the **active context's** map.
 
-**Scripts get edges per script tick, not per frame.** C# and Lua scripts run on the fixed
-simulation step. Their `IsKeyJustPressed` / `IsKeyJustReleased`, `IsActionJustPressed` /
+**Scripts get edges per simulation step, not per frame.** C# and Lua scripts run on the
+fixed simulation step. Their `IsKeyJustPressed` / `IsKeyJustReleased`, `IsActionJustPressed` /
 `IsActionJustReleased` and gamepad `IsButtonJustPressed` / `IsButtonJustReleased` report an
-edge that happened since that script's previous tick: a tap that starts and ends between two
-ticks counts once, and several ticks inside one rendered frame see it only in the first
-(`Input::WasKeyPressedSinceScriptTick`). The latches clear at the end of each simulation step
-(`Scene::SimulateRuntimeStep`), after every system has run, so visual-script bridges into C# and
-Lua see the same edges. A paused frame that runs no step drops them: a key typed while Play is
-paused is not replayed on resume. Engine C++ that runs once per frame keeps the per-frame
+edge latched since the previous step ended (`Input::WasKeyPressedSinceScriptTick`): a tap that
+starts and ends between two steps counts once, and several steps inside one rendered frame see
+it only in the first. The latch is global, not per script: it clears at the end of each step
+(`Scene::SimulateRuntimeStep`), after every system has run, so visual-script bridges into C#
+and Lua see the same edges, and a script that did not run in that step does not see it later.
+A paused frame that runs no step drops the latches: a key typed while Play is paused is not
+replayed on resume. Engine C++ that runs once per frame keeps the per-frame
 `Input::IsKeyJustPressed`.
 
 ## Persistence (`Config/InputActions.yaml`)

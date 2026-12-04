@@ -26,18 +26,19 @@ namespace OloEngine
 			return InternalCalls.Input_IsKeyDown(keycode);
 		}
 
-		/// <summary>True if the key went down since this script's previous tick. Scripts run on
-		/// the fixed simulation step, so the edge is per tick, not per rendered frame: a tap
-		/// between two ticks still counts once, and is never seen twice. A tap made while Play
-		/// is paused (with no single step) is dropped, not delivered on resume.</summary>
+		/// <summary>True if the key went down during the current simulation step: since the
+		/// previous step ended, not since this script last ran. Scripts run on the fixed step, so
+		/// a tap between two steps still counts once and is never seen twice. The edge is global
+		/// and clears when the step ends; a script that skipped that step does not see it later.
+		/// A tap made while Play is paused (with no single step) is dropped.</summary>
 		public static bool IsKeyJustPressed(KeyCode keycode)
 		{
 			return InternalCalls.Input_IsKeyJustPressed(keycode);
 		}
 
-		/// <summary>True if the key went up since this script's previous tick. Like
-		/// <see cref="IsKeyJustPressed"/>, a release made while Play is paused (with no single
-		/// step) is dropped, not delivered on resume.</summary>
+		/// <summary>True if the key went up during the current simulation step, with the same
+		/// rules as <see cref="IsKeyJustPressed"/>: global, cleared when the step ends, and
+		/// dropped while Play is paused with no single step.</summary>
 		public static bool IsKeyJustReleased(KeyCode keycode)
 		{
 			return InternalCalls.Input_IsKeyJustReleased(keycode);
