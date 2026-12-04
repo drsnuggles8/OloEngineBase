@@ -239,8 +239,12 @@ namespace OloEngine::MCP
                                                         { return Json{ { "pending", context.GetInputState().Pending },
                                                                        { "frame", context.GetFrameIndex ? context.GetFrameIndex() : 0 } }; });
                     pending = probe.value("pending", false);
-                    if (!pending)
-                        timedOut = !AwaitRenderedFrames(host, probe.value("frame", static_cast<u64>(0)), 1);
+                    // Let at least one frame render between probes: back-to-back
+                    // MarshalReads keep the game thread's queue busy and can delay the
+                    // very frame that drains the plan.
+                    timedOut = !AwaitRenderedFrames(host, probe.value("frame", static_cast<u64>(0)), 1);
+                    if (timedOut)
+                        break;
                 }
                 timedOut = timedOut || pending;
             }

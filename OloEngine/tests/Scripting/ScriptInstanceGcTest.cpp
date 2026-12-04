@@ -1,6 +1,7 @@
 // OLO_TEST_LAYER: integration
 #include "OloEnginePCH.h"
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
@@ -110,6 +111,16 @@ namespace OloEngine::Tests
         CollectAndRefillTheNursery();
         EXPECT_TRUE(StillTheSameObject(instance, maskedAddress, klass))
             << "the instance moved or its memory was reused: it is not rooted";
+
+        // A destroyed entity's instance is dropped (and its handle freed) at once,
+        // not kept rooted until Play stops.
+        Entity scripted = scene->CreateEntity("Scripted");
+        scripted.AddComponent<ScriptComponent>().ClassName = "Sandbox.CameraFollow";
+        ScriptEngine::OnCreateEntity(scripted);
+        const UUID scriptedId = scripted.GetUUID();
+        ASSERT_TRUE(ScriptEngine::GetEntityScriptInstance(scriptedId));
+        ScriptEngine::OnDestroyEntity(scriptedId);
+        EXPECT_FALSE(ScriptEngine::GetEntityScriptInstance(scriptedId));
 #else
         GTEST_SKIP() << "C# scripting disabled in this build";
 #endif

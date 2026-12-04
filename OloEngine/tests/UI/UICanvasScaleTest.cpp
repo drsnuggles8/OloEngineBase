@@ -151,3 +151,17 @@ TEST_F(UICanvasScaleTest, ScrollViewClampsInCanvasUnitsAtAnyScale)
 
     EXPECT_NEAR(scroll.m_ScrollPosition.y, 300.0f, kTolerance);
 }
+
+TEST_F(UICanvasScaleTest, ANestedCanvasKeepsItsOwnScaleMode)
+{
+    // A ConstantPixelSize canvas inside a scale-2 canvas: its 100x40 widget stays
+    // 100x40, whichever canvas the layout visits first.
+    Entity outer = MakeCanvas(UICanvasScaleMode::ScaleWithScreenSize);
+    Entity inner = MakeCanvas(UICanvasScaleMode::ConstantPixelSize);
+    inner.SetParent(outer);
+    Entity widget = MakeChild(inner, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 10.0f, 10.0f }, { 100.0f, 40.0f });
+
+    UILayoutSystem::ResolveLayout(*m_Scene, 2560, 1440, glm::mat4(1.0f));
+    ExpectRect(widget, { 10.0f, 10.0f }, { 100.0f, 40.0f }, 1.0f);
+}
+

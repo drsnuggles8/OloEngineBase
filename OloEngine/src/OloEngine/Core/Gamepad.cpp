@@ -33,6 +33,10 @@ namespace OloEngine
             }
             m_Connected = false;
             m_Name.clear();
+            for (u32 i = 0; i < ButtonCount; ++i)
+            {
+                m_ReleasedSinceScriptTick[i] = m_ReleasedSinceScriptTick[i] || m_CurrentButtons[i];
+            }
             m_CurrentButtons.fill(false);
             m_Axes.fill(0.0f);
             return;

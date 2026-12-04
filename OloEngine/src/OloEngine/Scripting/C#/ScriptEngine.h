@@ -233,6 +233,9 @@ namespace OloEngine
         static bool EntityClassExists(const std::string& fullClassName);
         static void OnCreateEntity(Entity entity);
         static void OnUpdateEntity(Entity entity, Timestep ts);
+        // Drop the entity's script instance, releasing its GC handle. A callback that
+        // is running holds its own Ref, so the object lives until it returns.
+        static void OnDestroyEntity(UUID entityID);
 
         [[nodiscard("Store this!")]] static Scene* GetSceneContext();
 

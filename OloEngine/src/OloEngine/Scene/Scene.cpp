@@ -871,6 +871,10 @@ namespace OloEngine
         if (!m_Registry.valid(entity))
             return;
 
+        // A destroyed entity's C# instance must not stay rooted until Play stops.
+        if (m_IsRunning && entity.HasComponent<ScriptComponent>())
+            ScriptEngine::OnDestroyEntity(entityUUID);
+
         // Remove from name cache before destroying
         if (entity.HasComponent<TagComponent>())
         {

@@ -511,6 +511,12 @@ namespace OloEngine
         }
     }
 
+    void ScriptEngine::OnDestroyEntity(UUID entityID)
+    {
+        if (s_Data)
+            s_Data->EntityInstances.erase(entityID);
+    }
+
     void ScriptEngine::OnUpdateEntity(Entity entity, Timestep ts)
     {
         if (!s_Data)
@@ -910,6 +916,7 @@ namespace OloEngine
     void ScriptEngine::RebindStartupInstance(UUID, const Ref<ScriptInstance>&) {}
     void ScriptEngine::OnCreateEntity(Entity) {}
     void ScriptEngine::OnUpdateEntity(Entity, Timestep) {}
+    void ScriptEngine::OnDestroyEntity(UUID) {}
     Scene* ScriptEngine::GetSceneContext()
     {
         return s_SceneContext;
