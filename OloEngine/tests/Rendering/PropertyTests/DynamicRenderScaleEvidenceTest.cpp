@@ -553,13 +553,16 @@ namespace OloEngine::Tests
     // binary, so the comparisons inside the cull are bit-identical and the
     // counts must match exactly. The native 1 px cut must differ from the
     // native 2 px cut, or the equality would hold for a cull that ignored the
-    // scale.
-    TEST_P(DynamicRenderScaleEvidenceTest, VirtualGeometryCutsItsClustersForTheRenderedPixels)
+    // scale. The cut is a cull measure, not a path one, so it is measured once,
+    // in the plain Deferred cell: its own suite, so no cell skips by design and
+    // the lavapipe gate's every-case-executes rule holds (#1939).
+    class DynamicRenderScaleClusterCutTest : public DynamicRenderScaleEvidenceTest
+    {
+    };
+
+    TEST_P(DynamicRenderScaleClusterCutTest, VirtualGeometryCutsItsClustersForTheRenderedPixels)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        const ScaleCase& param = GetParam();
-        if (param.Path != RenderingPath::Deferred || param.DeferredSamples != 1u || param.Hybrid())
-            GTEST_SKIP() << "The cut is measured once, in the plain Deferred cell";
 
         auto& settings = Renderer3D::GetRendererSettings();
         settings.Path = RenderingPath::Deferred;
@@ -620,6 +623,11 @@ namespace OloEngine::Tests
                                                ScaleCase{ RenderingPath::Deferred, 4u, "Deferred4x" },
                                                ScaleCase{ RenderingPath::Deferred, 1u, "DeferredReSTIRDIGI", true, true, false },
                                                ScaleCase{ RenderingPath::Deferred, 1u, "DeferredReSTIRDIPT", true, false, true }),
+                             [](const auto& info)
+                             { return info.param.Name; });
+
+    INSTANTIATE_TEST_SUITE_P(PlainDeferred, DynamicRenderScaleClusterCutTest,
+                             ::testing::Values(ScaleCase{ RenderingPath::Deferred, 1u, "Deferred" }),
                              [](const auto& info)
                              { return info.param.Name; });
 } // namespace OloEngine::Tests

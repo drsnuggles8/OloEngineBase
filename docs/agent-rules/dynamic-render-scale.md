@@ -77,8 +77,10 @@ both backends. The bounds are `render / physical` per axis (`DRSUBOData`,
   (Deferred only) and a point light's pool at scales 1.0, 0.75 and 0.5 on
   Forward, Forward+, Deferred and Deferred MSAA 4, in both test processes.
   Each subject must sit at native times the scale.
-  `VirtualGeometryCutsItsClustersForTheRenderedPixels` pins the cluster cut:
-  at scale 0.5 a 1 px threshold selects exactly the native 2 px cut.
+  `DynamicRenderScaleClusterCutTest.VirtualGeometryCutsItsClustersForTheRenderedPixels`
+  pins the cluster cut: at scale 0.5 a 1 px threshold selects exactly the
+  native 2 px cut. It is its own suite, instantiated in the plain Deferred cell
+  only, because the lavapipe scene gate fails a case that skips (#1939).
   The `DeferredReSTIRDIGI` and `DeferredReSTIRDIPT` cells run the hybrid tiers
   (Vulkan with hardware ray queries only, and outside the CI Vulkan filter).
   ReSTIR DI owns the pool's lamp there, and each tier must report itself active.
