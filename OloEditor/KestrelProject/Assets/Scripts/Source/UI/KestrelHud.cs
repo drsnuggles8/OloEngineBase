@@ -62,9 +62,9 @@ namespace Kestrel.UI
         private ulong m_SelectedBuilding;
         private bool m_ShowDetail;
         private readonly SpeedControl m_SpeedControl = new SpeedControl();
-        private bool m_ToolWasActive;
+        private int m_UpdateCount;
         private long m_PresentedRevision = -1;
-        private int m_PresentedUiState = int.MinValue;
+        private (int Lift, ulong Building, bool Detail, int Shown, int Dismissed) m_PresentedUiState = (int.MinValue, 0, false, -1, -1);
         private bool m_LeftWasDown;
         private Vector2 m_PressPosition;
         private bool m_PressStartedOverWorld;
@@ -76,7 +76,8 @@ namespace Kestrel.UI
         {
             m_Terrain = FindEntityByName("Prototype Massif");
             m_Resort = new PlaceholderResort(() => m_BuildMode?.Balance ?? 0,
-                                             () => m_BuildMode?.PlacedBuildings() ?? Array.Empty<BuildingRecord>());
+                                             () => m_BuildMode?.PlacedBuildings() ?? Array.Empty<BuildingRecord>(),
+                                             () => m_BuildMode?.PlacementVersion ?? 0);
             m_View = m_Resort;
             m_Commands = m_Resort;
 
@@ -127,18 +128,17 @@ namespace Kestrel.UI
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
 
+            ++m_UpdateCount;
             HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
             HandlePanelInput();
-            m_ToolWasActive = m_BuildMode?.IsToolActive ?? false;
             m_Resort.Advance(dt);
 
             // Rebuild the strings only when the view or the UI's own state changed:
             // formatting every tick allocated a dozen strings per tick for nothing.
-            int uiState = m_SelectedLift * 4 + (int)(m_SelectedBuilding % 100003) * 397 + (m_ShowDetail ? 2 : 0) + (ShowDate ? 1 << 8 : 0) + (ShowWeather ? 1 << 9 : 0) +
-                          (ShowMoney ? 1 << 10 : 0) + (ShowGuests ? 1 << 11 : 0) + (ShowRating ? 1 << 12 : 0) +
-                          m_Feed.DismissedCount * (1 << 13);
-            if (m_View.Revision != m_PresentedRevision || uiState != m_PresentedUiState)
+            int shown = (ShowDate ? 1 : 0) | (ShowWeather ? 2 : 0) | (ShowMoney ? 4 : 0) | (ShowGuests ? 8 : 0) | (ShowRating ? 16 : 0);
+            var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Feed.DismissedCount);
+            if (m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState))
             {
                 m_PresentedRevision = m_View.Revision;
                 m_PresentedUiState = uiState;
@@ -198,7 +198,7 @@ namespace Kestrel.UI
         {
             // Esc cancels a build tool first. The tool state is the one from before
             // this tick, so the answer does not depend on which script ran first.
-            if (m_LiftClose.Poll() || (Input.IsKeyJustPressed(KeyCode.Escape) && !m_ToolWasActive))
+            if (m_LiftClose.Poll() || (Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolHadEscape()))
                 Select(-1, 0);
             if (m_LiftDetails.Poll())
                 m_ShowDetail = !m_ShowDetail;
@@ -214,6 +214,15 @@ namespace Kestrel.UI
                     Select(notification.SubjectLiftId, 0);
                 m_Feed.Dismiss(notification.Id);
             }
+        }
+
+        // Esc belongs to an active build tool. The answer is the tool state from
+        // before this tick's input, whichever of the two scripts ran first.
+        private bool BuildToolHadEscape()
+        {
+            if (m_BuildMode == null)
+                return false;
+            return m_BuildMode.UpdateCount == m_UpdateCount ? m_BuildMode.ToolActiveBeforeInput : m_BuildMode.IsToolActive;
         }
 
         private void HandleWorldClick(Vector2 cursor, Vector2 viewport)
@@ -359,6 +368,8 @@ namespace Kestrel.UI
         {
             ILiftView lift = m_SelectedLift >= 0 ? m_View.FindLift(m_SelectedLift) : null;
             IBuildingView building = lift == null && m_SelectedBuilding != 0 ? m_View.FindBuilding(m_SelectedBuilding) : null;
+            if (lift == null && building == null && (m_SelectedLift >= 0 || m_SelectedBuilding != 0))
+                Select(-1, 0); // the selected thing is gone (an undone building): do not reopen on redo
             m_Visibility.SetShown(m_LiftPanel, lift != null || building != null);
             if (lift == null && building == null)
                 return;

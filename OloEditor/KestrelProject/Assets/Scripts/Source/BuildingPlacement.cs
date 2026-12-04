@@ -29,6 +29,9 @@ namespace Kestrel
         /// <summary>Placed buildings, oldest first; read only.</summary>
         public IReadOnlyList<BuildingPlacement> Placements => m_Placements;
 
+        /// <summary>Changes whenever a building is placed or removed.</summary>
+        public long Version { get; private set; }
+
         public BuildingSite(long balance, Func<Vector2, Vector3?> sampleNormal)
         {
             Balance = balance;
@@ -54,12 +57,14 @@ namespace Kestrel
         {
             m_Placements.Add(placement);
             Balance -= cost;
+            ++Version;
         }
 
         public void Remove(BuildingPlacement placement, long cost)
         {
             m_Placements.Remove(placement);
             Balance += cost;
+            ++Version;
         }
     }
 

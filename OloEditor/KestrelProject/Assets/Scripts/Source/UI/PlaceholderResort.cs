@@ -57,6 +57,10 @@ namespace Kestrel.UI
         private readonly List<ResortNotification> m_Notifications = new List<ResortNotification>();
         private readonly Func<long> m_Money;
         private readonly Func<IEnumerable<BuildingRecord>> m_BuildingSource;
+        private readonly Func<long> m_BuildingVersion;
+        private long m_SyncedBuildingVersion = long.MinValue;
+        private readonly Dictionary<ulong, PlaceholderBuilding> m_BuildingsById = new Dictionary<ulong, PlaceholderBuilding>();
+        private readonly Dictionary<ulong, ResortDate> m_BuiltDates = new Dictionary<ulong, ResortDate>();
         private readonly List<PlaceholderBuilding> m_Buildings = new List<PlaceholderBuilding>();
         private readonly List<IBuildingView> m_BuildingViews = new List<IBuildingView>();
         private readonly Queue<SimSpeed> m_SpeedRequests = new Queue<SimSpeed>();
@@ -88,10 +92,15 @@ namespace Kestrel.UI
 
         /// <param name="money">Where the money figure comes from. The HUD shows the
         /// same balance the build mode spends, so the two can never disagree.</param>
-        public PlaceholderResort(Func<long> money, Func<IEnumerable<BuildingRecord>> buildings = null)
+        /// <param name="buildingVersion">Changes when the build tools place or remove a
+        /// building; the placeholder re-reads <paramref name="buildings"/> only then.
+        /// Null re-reads every tick.</param>
+        public PlaceholderResort(Func<long> money, Func<IEnumerable<BuildingRecord>> buildings = null,
+                                 Func<long> buildingVersion = null)
         {
             m_Money = money ?? (() => 0);
             m_BuildingSource = buildings;
+            m_BuildingVersion = buildingVersion;
             m_StartDayIndex = DayIndex(1950, 12, 16);
             m_Minutes = OpeningMinute - 10;
             AddLift(TBarId, "Weisshorn T-bar", LiftKind.TBar, 900, 1150, 310, 1946, 0.62f, 0.55f);
@@ -102,20 +111,21 @@ namespace Kestrel.UI
         public long Revision { get; private set; }
         public IReadOnlyList<IBuildingView> Buildings => m_BuildingViews;
 
-        public IBuildingView FindBuilding(ulong id)
-        {
-            foreach (var building in m_Buildings)
-            {
-                if (building.Id == id)
-                    return building;
-            }
-            return null;
-        }
+        public IBuildingView FindBuilding(ulong id) => m_BuildingsById.TryGetValue(id, out var building) ? building : null;
 
         // Mirror the build tools' placements: a new one is "built" today, an undone
         // one disappears. Status follows opening hours like the lifts.
         private void SyncBuildings(bool open)
         {
+            long version = m_BuildingVersion?.Invoke() ?? long.MaxValue - 1;
+            bool changed = m_BuildingVersion == null || version != m_SyncedBuildingVersion;
+            if (!changed)
+            {
+                foreach (var building in m_Buildings)
+                    building.Open = open;
+                return;
+            }
+            m_SyncedBuildingVersion = version;
             foreach (var building in m_Buildings)
                 building.Seen = false;
             if (m_BuildingSource != null)
@@ -124,12 +134,18 @@ namespace Kestrel.UI
                 {
                     if (record.Id == 0)
                         continue;
-                    var building = (PlaceholderBuilding)FindBuilding(record.Id);
-                    if (building == null)
+                    if (!m_BuildingsById.TryGetValue(record.Id, out var building))
                     {
-                        building = new PlaceholderBuilding { Id = record.Id, Built = Date };
+                        // An undone and redone building keeps its entity ID and its date.
+                        if (!m_BuiltDates.TryGetValue(record.Id, out ResortDate built))
+                        {
+                            built = Date;
+                            m_BuiltDates[record.Id] = built;
+                        }
+                        building = new PlaceholderBuilding { Id = record.Id, Built = built };
                         m_Buildings.Add(building);
                         m_BuildingViews.Add(building);
+                        m_BuildingsById[record.Id] = building;
                     }
                     building.Name = record.Name;
                     building.BuildCost = record.Cost;
@@ -142,6 +158,7 @@ namespace Kestrel.UI
             {
                 if (!m_Buildings[i].Seen)
                 {
+                    m_BuildingsById.Remove(m_Buildings[i].Id);
                     m_Buildings.RemoveAt(i);
                     m_BuildingViews.RemoveAt(i);
                 }
@@ -181,23 +198,30 @@ namespace Kestrel.UI
                 ++AppliedSpeedRequests;
             }
 
-            double before = m_Minutes;
-            if (Speed != SimSpeed.Paused && realSeconds > 0 && !float.IsNaN(realSeconds) && !float.IsInfinity(realSeconds))
+            if (Speed == SimSpeed.Paused || !(realSeconds > 0) || float.IsInfinity(realSeconds))
             {
-                double next = m_Minutes + realSeconds * MinutesPerSecondAtSpeed1 * (int)Speed;
-                // The scripted breakdown is a stop condition: the clock stops at the
-                // event, whatever the speed, so no speed skips past it.
-                if (!m_BrokeDown && next >= BreakdownMinute)
-                {
-                    m_Minutes = BreakdownMinute;
-                    BreakDown();
-                }
-                else
-                {
-                    m_Minutes = next;
-                }
+                Refresh(0);
+                return;
             }
-            Refresh(m_Minutes - before);
+            double target = m_Minutes + realSeconds * MinutesPerSecondAtSpeed1 * (int)Speed;
+            // The scripted breakdown is a stop condition: the clock stops at the
+            // event, whatever the speed, so no speed skips past it.
+            bool stop = !m_BrokeDown && target >= BreakdownMinute;
+            if (stop)
+                target = BreakdownMinute;
+            // Step at most one simulated minute at a time, so snow and revenue are
+            // credited to the day and the opening hours each minute belongs to.
+            while (m_Minutes < target)
+            {
+                double step = Math.Min(1.0, target - m_Minutes);
+                m_Minutes += step;
+                Refresh(step);
+            }
+            if (stop)
+            {
+                BreakDown();
+                Refresh(0);
+            }
         }
 
         private void BreakDown()

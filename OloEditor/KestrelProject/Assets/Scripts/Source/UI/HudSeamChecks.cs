@@ -256,6 +256,15 @@ namespace Kestrel.UI
             resort.Advance(0);
             ExpectEqual(0, resort.Buildings.Count, "an undone building leaves the view");
             Expect(resort.Revision != before, "and the HUD is told");
+
+            // Redo restores the same entity: it keeps its original build date.
+            for (int i = 0; i < 600; ++i)
+                resort.Advance(1.0f);
+            placed.Add(new BuildingRecord(42, "Ticket office", 450, new OloEngine.Vector3(1, 2, 3), new OloEngine.Vector3(10, 5, 8)));
+            resort.Advance(0);
+            IBuildingView redone = resort.FindBuilding(42);
+            Expect(redone != null && office != null &&
+                   HudFormat.Date(redone.Built) == HudFormat.Date(office.Built), "a redone building keeps its build date");
         }
 
         private static void ExtremeValuesStillFormat()
