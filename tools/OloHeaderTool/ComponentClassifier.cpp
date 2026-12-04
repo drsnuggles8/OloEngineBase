@@ -488,7 +488,22 @@ namespace OloHeaderTool
     {
         std::string body;
         bool defaultPrivate{ false }; // true for `class`, false for `struct`
+        // Another record with the same leaf name (and a different body) was seen.
+        // The registry is keyed by leaf name, so a QUALIFIED member type naming this
+        // leaf may mean the other definition: such a member is refused, not guessed.
+        bool ambiguous{ false };
     };
+
+    // True when `spelled` is a qualified type (`OloEngine::Settings`) whose leaf
+    // names a record defined more than once: the leaf-keyed lookup cannot tell
+    // which one the qualifier means.
+    static bool IsAmbiguousQualifiedRecord(const std::string& spelled, const std::map<std::string, StructDef>& structDefs)
+    {
+        if (spelled.find("::") == std::string::npos)
+            return false;
+        const auto it = structDefs.find(LeafTypeName(spelled));
+        return it != structDefs.end() && it->second.ambiguous;
+    }
 
     // Forward declaration: ParseComponentFields and ClassifyStruct are mutually
     // recursive (a component member of struct type is classified by re-parsing that
@@ -555,10 +570,13 @@ namespace OloHeaderTool
     {
         std::optional<ComponentSerInfo> sub =
             ClassifyStructInfo(leaf, enumTypes, assetTypes, structDefs, std::move(visited));
+        // Copied before the triviality check: a record rejected because of a
+        // stepped-over member must still let the caller name that member
+        // (`Slots[].Cache`), not only the container holding it.
+        if (sub && unscanned)
+            *unscanned = sub->unscanned;
         if (!sub || !sub->trivial)
             return std::nullopt; // a member of the nested record is itself non-trivial
-        if (unscanned)
-            *unscanned = std::move(sub->unscanned);
         return sub->fields;
     }
 
@@ -611,11 +629,14 @@ namespace OloHeaderTool
                 --depth;
             else if (c == '(' && depth == 0)
             {
-                size_t next = i + 1;
-                while (next < decl.size() && (decl[next] == ' ' || decl[next] == '\t'))
-                    ++next;
-                return (next < decl.size() && decl[next] == '*') ? ParenDeclarator::FunctionPointerMember
-                                                                 : ParenDeclarator::Function;
+                // `(*Name)` is a function pointer and `(Target::*Name)` a pointer to
+                // a member function: data members both. A qualified name must end in
+                // `::` right before the `*`, so a parameter like `(ns::T* p)` stays a
+                // function.
+                static const std::regex kPointerDeclarator(R"(^\s*(?:[A-Za-z_]\w*\s*::\s*)*\*)");
+                return std::regex_search(decl.cbegin() + static_cast<std::ptrdiff_t>(i + 1), decl.cend(), kPointerDeclarator)
+                           ? ParenDeclarator::FunctionPointerMember
+                           : ParenDeclarator::Function;
             }
             else
             {
@@ -819,6 +840,16 @@ namespace OloHeaderTool
                 // as before; they are only recorded (ComponentSerInfo::unscanned).
                 if (first == "mutable")
                     info.unscanned.push_back({ decl, "a mutable member is stepped over by the field scan" });
+                // `struct Payload Data;` declares a member (an elaborated type name),
+                // unlike `struct Payload;` or `enum class Mode : u8;`. Recorded, not
+                // classified: drop the keyword so the scan reads its type.
+                static const std::regex kElaboratedMember(R"(^(?:struct|class|union|enum)\s+([A-Za-z_][\w:]*)\s+[A-Za-z_]\w*$)");
+                if (std::smatch m; s.back() != '}' && decl.find('{') == std::string::npos &&
+                                   std::regex_match(decl, m, kElaboratedMember) && m[1] != "class" && m[1] != "struct")
+                {
+                    info.unscanned.push_back({ decl, "a member declared with an elaborated type name (`struct T x`) is "
+                                                     "stepped over by the field scan; write the type without the keyword" });
+                }
                 afterRecordBody = (first == "struct" || first == "class" || first == "union" || first == "enum") &&
                                   s.back() == '}';
                 continue;
@@ -869,6 +900,12 @@ namespace OloHeaderTool
                 // stays non-trivial (nested templates aren't parsed here).
                 std::optional<std::vector<SerField>> elemStruct;
                 std::vector<RejectedMember> elemUnscanned;
+                if (ept == PropType::Unknown && IsAmbiguousQualifiedRecord(inner, structDefs))
+                {
+                    reject(decl, "the element type is qualified, and more than one struct of its name is visible to the "
+                                 "scan, which matches struct types by name alone; rename one of them");
+                    continue;
+                }
                 if (ept == PropType::Unknown && inner.find('<') == std::string::npos)
                 {
                     elemStruct = ClassifyStruct(LeafTypeName(inner), enumTypes, assetTypes, structDefs, visited,
@@ -885,6 +922,10 @@ namespace OloHeaderTool
                     // Clamp annotation on a vector field (unsupported — element-wise
                     // clamping is a follow-up, not this slice) — non-trivial.
                     reject(decl, ContainerRejectReason(publicSection, fieldHasClamp || fieldHasReject, "the sequence's element type is not serializer-trivial"));
+                    // The element record's own stepped-over members, so the message
+                    // can point at `Slots[].Cache` and not only at `Slots`.
+                    for (auto const& inherited : elemUnscanned)
+                        info.unscanned.push_back({ decl + " -> " + inherited.declaration, inherited.reason });
                     continue;
                 }
                 SerField f;
@@ -1087,6 +1128,12 @@ namespace OloHeaderTool
             // `ParticleSystemComponent.System.Emitter.RateOverTime` writable without a
             // second type classifier.
             std::optional<ComponentSerInfo> nested;
+            if (pt == PropType::Unknown && IsAmbiguousQualifiedRecord(type, structDefs))
+            {
+                reject(decl, "the member's type is qualified, and more than one struct of its name is visible to the "
+                             "scan, which matches struct types by name alone; rename one of them");
+                continue;
+            }
             if (pt == PropType::Unknown)
             {
                 nested = ClassifyStructInfo(LeafTypeName(type), enumTypes, assetTypes, structDefs, visited);
@@ -1256,6 +1303,8 @@ namespace OloHeaderTool
 
                 if (auto existing = result.find(name); existing != result.end())
                 {
+                    if (existing->second.body != content.substr(start + 1, q - start - 1))
+                        existing->second.ambiguous = true;
                     // A struct definition supersedes a class one of the same leaf name;
                     // otherwise the first definition wins (matches CollectComponentStructs).
                     if (isClass || !existing->second.defaultPrivate)

@@ -803,6 +803,55 @@ namespace Kestrel
         ASSERT_EQ(annotated.fields.size(), 1u);
     }
 
+    // Declarations the field scan used to misclassify (CodeRabbit review of #1948):
+    // a pointer to a member function and an elaborated type name are data members,
+    // a parameter of qualified pointer type is not; a sequence refused for its
+    // element names the element's offending member; a qualified type whose leaf
+    // names two different structs is refused rather than resolved to either.
+    TEST(OloHeaderToolModuleModeClassification, ReadsMemberPointersElaboratedTypesAndAmbiguousNames)
+    {
+        const std::string_view source = R"HDR(
+            namespace Game { struct Settings { f32 Speed = 0.0f; }; }
+            namespace OloEngine { struct Settings { f32 Speed = 0.0f; f32 Height = 0.0f; }; }
+            struct Target { int Run(); };
+            struct Payload { f32 Value = 0.0f; };
+            struct Slot { f32 Value = 0.0f; mutable int Cache = 0; };
+            struct DeclarationsComponent
+            {
+                f32 Fine = 0.0f;
+                int (Target::*Callback)() = nullptr;
+                struct Payload Data;
+                void Set(OloEngine::Payload* p);
+            };
+            struct SlotsComponent
+            {
+                std::vector<Slot> Slots;
+            };
+            struct QualifiedComponent
+            {
+                OloEngine::Settings Data;
+            };
+        )HDR";
+        const std::array sources{ source };
+        const auto result = OloHeaderTool::ClassifyComponents(sources);
+
+        const auto& declarations = result.at("DeclarationsComponent");
+        EXPECT_FALSE(declarations.trivial);
+        ASSERT_EQ(declarations.unscanned.size(), 2u);
+        EXPECT_EQ(declarations.unscanned[0].declaration, "int (Target::*Callback)()");
+        EXPECT_EQ(declarations.unscanned[1].declaration, "struct Payload Data");
+
+        const auto& slots = result.at("SlotsComponent");
+        EXPECT_FALSE(slots.trivial);
+        ASSERT_FALSE(slots.unscanned.empty());
+        EXPECT_NE(slots.unscanned.front().declaration.find("Cache"), std::string::npos) << slots.unscanned.front().declaration;
+
+        const auto& qualified = result.at("QualifiedComponent");
+        EXPECT_FALSE(qualified.trivial);
+        ASSERT_EQ(qualified.rejected.size(), 1u);
+        EXPECT_NE(qualified.rejected.front().reason.find("more than one struct"), std::string::npos);
+    }
+
     // A game module's components are not declared inside namespace OloEngine, so
     // they spell the engine's handle and array types qualified.
     TEST(OloHeaderToolModuleModeClassification, AcceptsNamespaceQualifiedEngineTypes)
