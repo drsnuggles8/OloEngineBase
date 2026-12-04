@@ -36,6 +36,7 @@
 
 #include "OloEngine/Asset/AssetSerializer.h"
 #include "OloEngine/Physics3D/Physics3DSystem.h"
+#include "OloEngine/Physics3D/PhysicsLayer.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
@@ -280,6 +281,47 @@ namespace OloEngine::Tests
     // A shipped game has no .oloproj: OloRuntime mounts it in memory from
     // game.manifest, whose GameModule key the build pipeline writes. The mount must
     // activate the module it names when the binary has it.
+    // Physics settings and layers are process-wide. Opening a project whose block is
+    // missing, partial or not a map used to keep the previous project's values (the
+    // block was read into the live settings field by field), so its gravity and
+    // layers carried into a project that never asked for them.
+    TEST(GameModuleProjectTest, EveryOpenedProjectStartsFromThePhysicsDefaults)
+    {
+        RestoreProject restore;
+        const fs::path directory = TempDir("physics_defaults");
+        const PhysicsSettings defaults = PhysicsSettings::GetDefaults();
+        const auto hasSnowLayer = []
+        {
+            return std::ranges::any_of(PhysicsLayerManager::GetLayers(), [](const PhysicsLayer& layer)
+                                       { return layer.m_Name == "Snow"; });
+        };
+        const fs::path custom = WriteProject(directory / "custom", "Custom",
+                                             "Physics:\n  Gravity: [0, -3, 0]\n  Layers:\n    - Name: Snow\n");
+        const auto openCustom = [&]
+        {
+            ASSERT_TRUE(Project::Load(custom)) << Project::GetLastLoadError();
+            ASSERT_FLOAT_EQ(Physics3DSystem::GetSettings().m_Gravity.y, -3.0f);
+            ASSERT_TRUE(hasSnowLayer());
+        };
+
+        const std::pair<const char*, std::string> cases[] = {
+            { "no Physics block", "" },
+            { "a partial block", "Physics:\n  FixedTimestep: 0.02\n" },
+            { "a block that is not a map", "Physics: invalid\n" },
+        };
+        int index = 0;
+        for (const auto& [label, block] : cases)
+        {
+            SCOPED_TRACE(label);
+            openCustom();
+            const fs::path other = WriteProject(directory / ("other" + std::to_string(index++)), "Other", block);
+            ASSERT_TRUE(Project::Load(other)) << Project::GetLastLoadError();
+            EXPECT_FLOAT_EQ(Physics3DSystem::GetSettings().m_Gravity.y, defaults.m_Gravity.y)
+                << "the previous project's gravity carried over";
+            EXPECT_FALSE(hasSnowLayer()) << "the previous project's layers carried over";
+        }
+    }
+
     TEST(GameModuleProjectTest, AnInMemoryMountActivatesTheModuleItNames)
     {
         RestoreProject restore;

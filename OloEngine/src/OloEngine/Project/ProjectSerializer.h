@@ -35,7 +35,11 @@ namespace OloEngine
         bool Deserialize(const std::filesystem::path& filepath);
 
         // Applies the physics block of the file the last successful Deserialize
-        // read (or the safe defaults when it is missing or invalid).
+        // read to the process-wide physics settings and layers. Starts from the
+        // engine defaults: a missing block, or one that is not a map, applies the
+        // default settings and no layers (a fresh process's state); a field the
+        // block leaves out takes its default; a block without Layers leaves no
+        // layers. An invalid field applies the defaults for all settings (logged).
         void ApplyPhysicsSettings();
 
       private:

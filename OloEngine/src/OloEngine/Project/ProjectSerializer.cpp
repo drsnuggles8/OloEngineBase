@@ -710,7 +710,25 @@ namespace OloEngine
         const std::filesystem::path& filepath = m_SourcePath;
         const YAML::Node physicsNode = m_PhysicsNode;
         bool physicsValid = true;
-        if (physicsNode)
+
+        // Every opened project starts from the engine's defaults. The settings and
+        // layers are process-wide, so a block that is missing, partial or not a map
+        // must not leave the previous project's gravity or layers in effect. No
+        // layers is the state a fresh process starts in (every body collides).
+        const auto resetLayers = []
+        { PhysicsLayerManager::ClearLayers(); };
+        if (!physicsNode)
+        {
+            Physics3DSystem::SetSettings(PhysicsSettings::GetDefaults());
+            resetLayers();
+        }
+        else if (!physicsNode.IsMap())
+        {
+            OLO_CORE_ERROR("Physics settings in '{}' are not a map; using the defaults", filepath.string());
+            resetLayers();
+            physicsValid = false; // applies the defaults below
+        }
+        else
         {
             // Physics field counts organized by category for maintainability
             constexpr u32 basicSimulationFields = 4;     // FixedTimestep, Gravity, PositionSolverIterations, VelocitySolverIterations
@@ -726,7 +744,9 @@ namespace OloEngine
             // Track applied physics fields for validation
             u32 appliedPhysicsFields = 0;
 
-            auto& physicsSettings = Physics3DSystem::GetSettings();
+            // A field the file leaves out takes its default, not the value the
+            // previous project left in the global settings.
+            PhysicsSettings physicsSettings = PhysicsSettings::GetDefaults();
 
             // Helper lambda to reduce duplication in physics field deserialization
             auto deserializeField = [&physicsNode, &appliedPhysicsFields](const char* fieldName, auto& targetField)
@@ -867,6 +887,10 @@ namespace OloEngine
                         }
                     }
                 }
+            }
+            else
+            {
+                resetLayers(); // no Layers: none, as in a fresh process
             }
 
             // Log physics deserialization summary
