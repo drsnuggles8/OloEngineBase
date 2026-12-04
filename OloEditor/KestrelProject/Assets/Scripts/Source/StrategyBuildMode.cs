@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Kestrel.UI;
 using OloEngine;
 
@@ -33,6 +34,15 @@ namespace Kestrel
 
         /// <summary>True while a building tool is selected: a click places, not selects.</summary>
         public bool IsToolActive => m_Selected >= 0;
+
+        /// <summary>The buildings placed so far, as the HUD's state seam reads them.</summary>
+        public IEnumerable<BuildingRecord> PlacedBuildings()
+        {
+            if (m_Site == null)
+                yield break;
+            foreach (BuildingPlacement placement in m_Site.Placements)
+                yield return new BuildingRecord(placement.EntityId, placement.Name, placement.Cost, placement.Center, placement.Size);
+        }
 
         private void OnCreate()
         {

@@ -9,6 +9,18 @@ namespace Kestrel.UI
     // not tuning: no value here is a design decision.
     public sealed class PlaceholderResort : IResortStateView, IResortCommands
     {
+        private sealed class PlaceholderBuilding : IBuildingView
+        {
+            public ulong Id { get; set; }
+            public string Name { get; set; }
+            public long BuildCost { get; set; }
+            public ResortDate Built { get; set; }
+            public bool Open { get; set; }
+            public OloEngine.Vector3 Center { get; set; }
+            public OloEngine.Vector3 Size { get; set; }
+            public bool Seen { get; set; }
+        }
+
         private sealed class PlaceholderLift : ILiftView
         {
             public int Id { get; set; }
@@ -44,6 +56,9 @@ namespace Kestrel.UI
         private readonly List<ILiftView> m_LiftViews = new List<ILiftView>();
         private readonly List<ResortNotification> m_Notifications = new List<ResortNotification>();
         private readonly Func<long> m_Money;
+        private readonly Func<IEnumerable<BuildingRecord>> m_BuildingSource;
+        private readonly List<PlaceholderBuilding> m_Buildings = new List<PlaceholderBuilding>();
+        private readonly List<IBuildingView> m_BuildingViews = new List<IBuildingView>();
         private readonly Queue<SimSpeed> m_SpeedRequests = new Queue<SimSpeed>();
         private double m_Minutes; // simulated minutes since the start date's midnight
         private int m_NextNotificationId = 1;
@@ -73,9 +88,10 @@ namespace Kestrel.UI
 
         /// <param name="money">Where the money figure comes from. The HUD shows the
         /// same balance the build mode spends, so the two can never disagree.</param>
-        public PlaceholderResort(Func<long> money)
+        public PlaceholderResort(Func<long> money, Func<IEnumerable<BuildingRecord>> buildings = null)
         {
             m_Money = money ?? (() => 0);
+            m_BuildingSource = buildings;
             m_StartDayIndex = DayIndex(1950, 12, 16);
             m_Minutes = OpeningMinute - 10;
             AddLift(TBarId, "Weisshorn T-bar", LiftKind.TBar, 900, 1150, 310, 1946, 0.62f, 0.55f);
@@ -84,6 +100,57 @@ namespace Kestrel.UI
         }
 
         public long Revision { get; private set; }
+        public IReadOnlyList<IBuildingView> Buildings => m_BuildingViews;
+
+        public IBuildingView FindBuilding(ulong id)
+        {
+            foreach (var building in m_Buildings)
+            {
+                if (building.Id == id)
+                    return building;
+            }
+            return null;
+        }
+
+        // Mirror the build tools' placements: a new one is "built" today, an undone
+        // one disappears. Status follows opening hours like the lifts.
+        private void SyncBuildings(bool open)
+        {
+            foreach (var building in m_Buildings)
+                building.Seen = false;
+            if (m_BuildingSource != null)
+            {
+                foreach (BuildingRecord record in m_BuildingSource())
+                {
+                    if (record.Id == 0)
+                        continue;
+                    var building = (PlaceholderBuilding)FindBuilding(record.Id);
+                    if (building == null)
+                    {
+                        building = new PlaceholderBuilding { Id = record.Id, Built = Date };
+                        m_Buildings.Add(building);
+                        m_BuildingViews.Add(building);
+                    }
+                    building.Name = record.Name;
+                    building.BuildCost = record.Cost;
+                    building.Center = record.Center;
+                    building.Size = record.Size;
+                    building.Seen = true;
+                }
+            }
+            for (int i = m_Buildings.Count - 1; i >= 0; --i)
+            {
+                if (!m_Buildings[i].Seen)
+                {
+                    m_Buildings.RemoveAt(i);
+                    m_BuildingViews.RemoveAt(i);
+                }
+                else
+                {
+                    m_Buildings[i].Open = open;
+                }
+            }
+        }
 
         public ILiftView FindLift(int id)
         {
@@ -179,6 +246,7 @@ namespace Kestrel.UI
             Date = new ResortDate(year, month, dayOfMonth, minuteOfDay);
 
             bool open = minuteOfDay >= OpeningMinute && minuteOfDay < ClosingMinute;
+            SyncBuildings(open);
             // A smooth daily curve: arrivals in the morning, a midday peak, departures.
             double dayFraction = open ? (minuteOfDay - OpeningMinute) / (double)(ClosingMinute - OpeningMinute) : 0;
             Guests = open ? (int)(1240 * Math.Sin(Math.PI * Math.Min(1.0, dayFraction * 1.15))) : 0;
@@ -272,6 +340,11 @@ namespace Kestrel.UI
                 Mix((long)Math.Round(Weather.TemperatureC));
                 Mix(Weather.SnowDepthCm);
                 Mix(m_Notifications.Count);
+                foreach (var building in m_Buildings)
+                {
+                    Mix((long)building.Id);
+                    Mix(building.Open ? 1 : 0);
+                }
                 foreach (var lift in m_Lifts)
                 {
                     Mix((int)lift.Status);

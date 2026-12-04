@@ -31,6 +31,7 @@ namespace Kestrel.UI
             SlowerAndFasterLeaveAStoppedClockAlone();
             TheRevisionMovesOnlyWhenTheViewChanges();
             RevenueIsARunningTotalAndSnowIsKept();
+            BuildingsMirrorTheBuildToolsAndFillThePanel();
             ExtremeValuesStillFormat();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
@@ -229,6 +230,32 @@ namespace Kestrel.UI
             Expect(!fell, "revenue never falls within a day");
             Expect(resetAtMidnight, "revenue starts again at midnight");
             Expect(!snowDropped, "snow depth is kept from day to day");
+        }
+
+        private static void BuildingsMirrorTheBuildToolsAndFillThePanel()
+        {
+            var placed = new List<BuildingRecord>
+            {
+                new BuildingRecord(42, "Ticket office", 450, new OloEngine.Vector3(1, 2, 3), new OloEngine.Vector3(10, 5, 8))
+            };
+            var resort = new PlaceholderResort(() => 0, () => placed);
+            resort.Advance(0);
+            ExpectEqual(1, resort.Buildings.Count, "a placed building appears in the view");
+            IBuildingView office = resort.FindBuilding(42);
+            Expect(office != null, "found by its entity ID");
+            if (office != null)
+            {
+                InfoPanelContent content = InfoPanel.ForBuilding(office);
+                ExpectEqual("Ticket office", content.Title, "the panel names the building");
+                Expect(content.Summary.Contains("Build cost 450"), $"the summary gives its cost: '{content.Summary}'");
+                Expect(content.Badge.Glyph.Length > 0 && content.Badge.Label.Length > 0, "status is glyph plus text");
+                Expect(content.Detail.StartsWith("Footprint 10 x 8 m"), $"detail on demand: '{content.Detail}'");
+            }
+            long before = resort.Revision;
+            placed.Clear(); // undone
+            resort.Advance(0);
+            ExpectEqual(0, resort.Buildings.Count, "an undone building leaves the view");
+            Expect(resort.Revision != before, "and the HUD is told");
         }
 
         private static void ExtremeValuesStillFormat()

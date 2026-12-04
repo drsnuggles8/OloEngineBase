@@ -56,6 +56,7 @@ namespace Kestrel.UI
         private UIPanelComponent m_LiftBadge;
         private ButtonClick m_LiftClose, m_LiftDetails;
         private int m_SelectedLift = -1;
+        private ulong m_SelectedBuilding;
         private bool m_ShowDetail;
         private readonly SpeedControl m_SpeedControl = new SpeedControl();
         private bool m_ToolWasActive;
@@ -71,7 +72,8 @@ namespace Kestrel.UI
         private void OnCreate()
         {
             m_Terrain = FindEntityByName("Prototype Massif");
-            m_Resort = new PlaceholderResort(() => m_BuildMode?.Balance ?? 0);
+            m_Resort = new PlaceholderResort(() => m_BuildMode?.Balance ?? 0,
+                                             () => m_BuildMode?.PlacedBuildings() ?? Array.Empty<BuildingRecord>());
             m_View = m_Resort;
             m_Commands = m_Resort;
 
@@ -130,7 +132,7 @@ namespace Kestrel.UI
 
             // Rebuild the strings only when the view or the UI's own state changed:
             // formatting every tick allocated a dozen strings per tick for nothing.
-            int uiState = m_SelectedLift * 4 + (m_ShowDetail ? 2 : 0) + (ShowDate ? 1 << 8 : 0) + (ShowWeather ? 1 << 9 : 0) +
+            int uiState = m_SelectedLift * 4 + (int)(m_SelectedBuilding % 100003) * 397 + (m_ShowDetail ? 2 : 0) + (ShowDate ? 1 << 8 : 0) + (ShowWeather ? 1 << 9 : 0) +
                           (ShowMoney ? 1 << 10 : 0) + (ShowGuests ? 1 << 11 : 0) + (ShowRating ? 1 << 12 : 0) +
                           m_Feed.DismissedCount * (1 << 13);
             if (m_View.Revision != m_PresentedRevision || uiState != m_PresentedUiState)
@@ -194,7 +196,7 @@ namespace Kestrel.UI
             // Esc cancels a build tool first. The tool state is the one from before
             // this tick, so the answer does not depend on which script ran first.
             if (m_LiftClose.Poll() || (Input.IsKeyJustPressed(KeyCode.Escape) && !m_ToolWasActive))
-                m_SelectedLift = -1;
+                Select(-1, 0);
             if (m_LiftDetails.Poll())
                 m_ShowDetail = !m_ShowDetail;
 
@@ -204,7 +206,7 @@ namespace Kestrel.UI
                     continue;
                 ResortNotification notification = m_Feed.Visible[i];
                 if (notification.SubjectLiftId >= 0)
-                    m_SelectedLift = notification.SubjectLiftId;
+                    Select(notification.SubjectLiftId, 0);
                 m_Feed.Dismiss(notification.Id);
             }
         }
@@ -222,20 +224,29 @@ namespace Kestrel.UI
             {
                 float dx = cursor.X - m_PressPosition.X, dy = cursor.Y - m_PressPosition.Y;
                 if (dx * dx + dy * dy <= ClickSlopPixels * ClickSlopPixels)
-                    m_SelectedLift = PickLift(cursor, viewport);
+                    Pick(cursor, viewport);
             }
             m_LeftWasDown = left;
         }
 
-        private int PickLift(Vector2 cursor, Vector2 viewport)
+        private void Select(int liftId, ulong buildingId)
+        {
+            m_SelectedLift = liftId;
+            m_SelectedBuilding = buildingId;
+        }
+
+        // The nearest lift or building under the cursor, in front of the terrain.
+        // A click on empty ground clears the selection.
+        private void Pick(Vector2 cursor, Vector2 viewport)
         {
             var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
             if (!Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction))
-                return -1;
+                return;
             float terrainDistance = Physics.Raycast(origin, direction, 40000, out RaycastHit hit) && hit.EntityID == m_Terrain?.ID
                 ? hit.Distance
                 : float.MaxValue;
-            int best = -1;
+            int bestLift = -1;
+            ulong bestBuilding = 0;
             float bestDistance = terrainDistance;
             foreach (LiftGeometry lift in m_LiftGeometry)
             {
@@ -244,11 +255,21 @@ namespace Kestrel.UI
                     if (RayBox(origin, direction, lift.Centers[i], lift.Sizes[i], out float distance) && distance < bestDistance)
                     {
                         bestDistance = distance;
-                        best = lift.LiftId;
+                        bestLift = lift.LiftId;
+                        bestBuilding = 0;
                     }
                 }
             }
-            return best;
+            foreach (IBuildingView building in m_View.Buildings)
+            {
+                if (RayBox(origin, direction, building.Center, building.Size, out float distance) && distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    bestBuilding = building.Id;
+                    bestLift = -1;
+                }
+            }
+            Select(bestLift, bestBuilding);
         }
 
         private static bool RayBox(Vector3 origin, Vector3 direction, Vector3 center, Vector3 size, out float distance)
@@ -306,7 +327,7 @@ namespace Kestrel.UI
             }
 
             PresentFeed();
-            PresentLiftPanel();
+            PresentInfoPanel();
         }
 
         private void PresentFeed()
@@ -326,23 +347,24 @@ namespace Kestrel.UI
             }
         }
 
-        private void PresentLiftPanel()
+        private void PresentInfoPanel()
         {
             ILiftView lift = m_SelectedLift >= 0 ? m_View.FindLift(m_SelectedLift) : null;
-            m_Visibility.SetShown(m_LiftPanel, lift != null);
-            if (lift == null)
+            IBuildingView building = lift == null && m_SelectedBuilding != 0 ? m_View.FindBuilding(m_SelectedBuilding) : null;
+            m_Visibility.SetShown(m_LiftPanel, lift != null || building != null);
+            if (lift == null && building == null)
                 return;
 
-            StatusBadge badge = HudFormat.LiftBadge(lift.Status);
-            SetText(m_LiftTitle, lift.Name);
-            SetText(m_LiftSubtitle, HudFormat.LiftSubtitle(lift));
-            SetText(m_LiftSummary, HudFormat.LiftSummary(lift));
-            SetText(m_LiftGlyph, badge.Glyph);
-            KestrelStyle.Panel(m_LiftBadge, KestrelStyle.Tone(badge.Tone));
+            InfoPanelContent content = lift != null ? InfoPanel.ForLift(lift) : InfoPanel.ForBuilding(building);
+            SetText(m_LiftTitle, content.Title);
+            SetText(m_LiftSubtitle, content.Subtitle);
+            SetText(m_LiftSummary, content.Summary);
+            SetText(m_LiftGlyph, content.Badge.Glyph);
+            KestrelStyle.Panel(m_LiftBadge, KestrelStyle.Tone(content.Badge.Tone));
             SetText(m_LiftDetailsLabel, m_ShowDetail ? "Hide details" : "Show details");
             m_Visibility.SetShown(m_LiftDetail, m_ShowDetail);
             if (m_ShowDetail)
-                SetText(m_LiftDetailText, HudFormat.LiftDetail(lift));
+                SetText(m_LiftDetailText, content.Detail);
 
             var rect = m_LiftPanel.GetComponent<UIRectTransformComponent>();
             float height = m_ShowDetail ? LiftPanelExpandedHeight : LiftPanelCollapsedHeight;

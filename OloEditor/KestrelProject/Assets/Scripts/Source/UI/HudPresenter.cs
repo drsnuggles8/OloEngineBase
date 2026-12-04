@@ -171,6 +171,44 @@ namespace Kestrel.UI
             $"{Time(notification.When)}  {notification.Text}";
     }
 
+    /// <summary>What the info panel shows for one selected thing: a lift or a
+    /// building today, runs and guests once they exist (U-06).</summary>
+    public readonly struct InfoPanelContent
+    {
+        public readonly string Title;
+        public readonly string Subtitle;
+        public readonly StatusBadge Badge;
+        public readonly string Summary;
+        public readonly string Detail;
+
+        public InfoPanelContent(string title, string subtitle, StatusBadge badge, string summary, string detail)
+        {
+            Title = title;
+            Subtitle = subtitle;
+            Badge = badge;
+            Summary = summary;
+            Detail = detail;
+        }
+    }
+
+    public static class InfoPanel
+    {
+        public static InfoPanelContent ForLift(ILiftView lift) =>
+            new InfoPanelContent(lift.Name, HudFormat.LiftSubtitle(lift), HudFormat.LiftBadge(lift.Status),
+                                 HudFormat.LiftSummary(lift), HudFormat.LiftDetail(lift));
+
+        public static InfoPanelContent ForBuilding(IBuildingView building)
+        {
+            var badge = building.Open ? new StatusBadge(">", "Open", BadgeTone.Good) : new StatusBadge("-", "Closed", BadgeTone.Neutral);
+            string hours = $"{HudFormat.Time(new ResortDate(0, 1, 1, PlaceholderResort.OpeningMinute))}-" +
+                           $"{HudFormat.Time(new ResortDate(0, 1, 1, PlaceholderResort.ClosingMinute))}";
+            string summary = $"{badge.Label}, hours {hours}\nBuilt {HudFormat.Date(building.Built)}\nBuild cost {HudFormat.Number(building.BuildCost)}";
+            string detail = $"Footprint {HudFormat.Number((long)Math.Round(building.Size.X))} x {HudFormat.Number((long)Math.Round(building.Size.Z))} m, " +
+                            $"height {HudFormat.Number((long)Math.Round(building.Size.Y))} m";
+            return new InfoPanelContent(building.Name, "Building", badge, summary, detail);
+        }
+    }
+
     /// <summary>Which notifications the feed shows: newest first, dismissed ones
     /// gone, at most <see cref="Rows"/>.</summary>
     public sealed class NotificationFeed

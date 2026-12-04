@@ -107,6 +107,38 @@ namespace Kestrel.UI
         int Staff { get; }
     }
 
+    /// <summary>A building as the build tools placed it, read only.</summary>
+    public interface IBuildingView
+    {
+        ulong Id { get; }
+        string Name { get; }
+        long BuildCost { get; }
+        ResortDate Built { get; }
+        bool Open { get; }
+        /// <summary>World-space centre and size, for picking and the panel's footprint line.</summary>
+        OloEngine.Vector3 Center { get; }
+        OloEngine.Vector3 Size { get; }
+    }
+
+    /// <summary>What a build tool reports about one placed building.</summary>
+    public readonly struct BuildingRecord
+    {
+        public readonly ulong Id;
+        public readonly string Name;
+        public readonly long Cost;
+        public readonly OloEngine.Vector3 Center;
+        public readonly OloEngine.Vector3 Size;
+
+        public BuildingRecord(ulong id, string name, long cost, OloEngine.Vector3 center, OloEngine.Vector3 size)
+        {
+            Id = id;
+            Name = name;
+            Cost = cost;
+            Center = center;
+            Size = size;
+        }
+    }
+
     public sealed class ResortNotification
     {
         public int Id { get; }
@@ -144,6 +176,8 @@ namespace Kestrel.UI
         /// <summary>Newest last. The view keeps them; the UI decides which to show.</summary>
         IReadOnlyList<ResortNotification> Notifications { get; }
         ILiftView FindLift(int id);
+        IReadOnlyList<IBuildingView> Buildings { get; }
+        IBuildingView FindBuilding(ulong id);
         /// <summary>Changes whenever any value above changes, so the UI rebuilds its
         /// text only then.</summary>
         long Revision { get; }
