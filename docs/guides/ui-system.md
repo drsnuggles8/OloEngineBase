@@ -41,6 +41,13 @@ The canvas entity must be the **parent** of widget entities via `RelationshipCom
 **UICanvasComponent** — Root container for UI elements.
 - `m_RenderMode` — `ScreenSpaceOverlay` (default) or `WorldSpace`
 - `m_ScaleMode` — `ConstantPixelSize` or `ScaleWithScreenSize`
+  - `ConstantPixelSize`: sizes, offsets and font sizes are screen pixels.
+  - `ScaleWithScreenSize`: sizes, offsets and font sizes are reference units. The scale is
+    `min(viewport / m_ReferenceResolution)`, so the shorter axis matches the reference. The canvas
+    still covers the whole viewport, and edge anchors reach the screen edges at any aspect ratio.
+    Every resolved rect is multiplied by the scale, and `UIResolvedRectComponent::m_Scale` carries
+    it to the renderer and input system for text, input-field and dropdown metrics. A HUD authored
+    at 1280×720 is 1.5× at 1080p and 2× at 1440p (`UICanvasScaleTest`).
 - `m_SortOrder` — Drawing order between canvases (higher = on top)
 - `m_ReferenceResolution` — Design resolution for scale mode (default: 1920×1080)
 

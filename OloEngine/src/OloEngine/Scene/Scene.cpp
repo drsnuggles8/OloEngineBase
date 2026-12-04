@@ -9715,7 +9715,7 @@ namespace OloEngine
 
             if (m_Registry.all_of<UITextComponent>(entity))
             {
-                UIRenderer::DrawUIText(resolved.m_Position, resolved.m_Size, m_Registry.get<UITextComponent>(entity), eid);
+                UIRenderer::DrawUIText(resolved.m_Position, resolved.m_Size, m_Registry.get<UITextComponent>(entity), eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UISliderComponent>(entity))
@@ -9735,7 +9735,7 @@ namespace OloEngine
 
             if (m_Registry.all_of<UIInputFieldComponent>(entity))
             {
-                UIRenderer::DrawInputField(resolved.m_Position, resolved.m_Size, m_Registry.get<UIInputFieldComponent>(entity), eid);
+                UIRenderer::DrawInputField(resolved.m_Position, resolved.m_Size, m_Registry.get<UIInputFieldComponent>(entity), eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIScrollViewComponent>(entity))
@@ -9745,7 +9745,7 @@ namespace OloEngine
 
             if (m_Registry.all_of<UIDropdownComponent>(entity))
             {
-                UIRenderer::DrawDropdown(resolved.m_Position, resolved.m_Size, m_Registry.get<UIDropdownComponent>(entity), eid);
+                UIRenderer::DrawDropdown(resolved.m_Position, resolved.m_Size, m_Registry.get<UIDropdownComponent>(entity), eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIToggleComponent>(entity))

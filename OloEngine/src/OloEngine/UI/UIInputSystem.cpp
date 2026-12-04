@@ -149,7 +149,8 @@ namespace OloEngine
 
                 if (dropdown.m_IsOpen && !dropdown.m_Options.IsEmpty())
                 {
-                    const f32 itemHeight = glm::max(dropdown.m_ItemHeight, 1.0f);
+                    // Same canvas-scaled item height the renderer draws the list with.
+                    const f32 itemHeight = glm::max(dropdown.m_ItemHeight * resolved.m_Scale, 1.0f);
                     const f32 listHeight = static_cast<f32>(dropdown.m_Options.Num()) * itemHeight;
                     const glm::vec2 listPos = { resolved.m_Position.x, resolved.m_Position.y + resolved.m_Size.y };
                     const bool hoveredList = PointInRect(mousePos, listPos, { resolved.m_Size.x, listHeight });

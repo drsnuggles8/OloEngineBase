@@ -35,6 +35,31 @@ namespace OloEngine
         }
     }
 
+    // Convert a subtree resolved in canvas units to pixels: multiply every resolved
+    // rect by the canvas scale and record it so widgets scale their own metrics.
+    static void ScaleSubtree(Scene& scene, entt::entity entity, f32 scale)
+    {
+        Entity ent{ entity, &scene };
+        if (ent.HasComponent<UIResolvedRectComponent>())
+        {
+            auto& resolved = ent.GetComponent<UIResolvedRectComponent>();
+            resolved.m_Position *= scale;
+            resolved.m_Size *= scale;
+            resolved.m_Scale = scale;
+        }
+        if (!ent.HasComponent<RelationshipComponent>())
+        {
+            return;
+        }
+        for (const UUID childUUID : ent.GetComponent<RelationshipComponent>().m_Children)
+        {
+            if (auto childOpt = scene.TryGetEntityWithUUID(childUUID))
+            {
+                ScaleSubtree(scene, static_cast<entt::entity>(*childOpt), scale);
+            }
+        }
+    }
+
     static void ResolveRect(Scene& scene, entt::entity entity, const glm::vec2& parentPos, const glm::vec2& parentSize)
     {
         OLO_PROFILE_FUNCTION();
@@ -223,26 +248,33 @@ namespace OloEngine
             const auto& canvas = canvasView.get<UICanvasComponent>(entity);
             Entity canvasEntity{ entity, &scene };
 
-            glm::vec2 canvasSize = viewport;
-            glm::vec2 canvasPos{ 0.0f, 0.0f };
-
+            // ScaleWithScreenSize lays the canvas out in reference units across the
+            // whole viewport (the shorter axis matches the reference resolution), then
+            // scales every resolved rect to pixels. Content — sizes, offsets, font
+            // sizes — therefore grows with the screen, and edge anchors still reach
+            // the screen edges at any aspect ratio.
+            f32 scaleFactor = 1.0f;
             if (canvas.m_RenderMode == UICanvasRenderMode::ScreenSpaceOverlay &&
                 canvas.m_ScaleMode == UICanvasScaleMode::ScaleWithScreenSize)
             {
-                const glm::vec2 targetSize = canvas.m_ReferenceResolution;
-                if (targetSize.x > 0.0f && targetSize.y > 0.0f)
+                if (const glm::vec2 reference = canvas.m_ReferenceResolution; reference.x > 0.0f && reference.y > 0.0f)
                 {
-                    const glm::vec2 scale = viewport / targetSize;
-                    const f32 scaleFactor = glm::min(scale.x, scale.y);
-                    canvasSize = targetSize * scaleFactor;
-                    canvasPos = (viewport - canvasSize) * 0.5f;
+                    const glm::vec2 scale = viewport / reference;
+                    scaleFactor = glm::min(scale.x, scale.y);
+                    if (!std::isfinite(scaleFactor) || scaleFactor <= 0.0f)
+                    {
+                        scaleFactor = 1.0f;
+                    }
                 }
             }
+            const glm::vec2 canvasPos{ 0.0f, 0.0f };
+            const glm::vec2 canvasSize = viewport / scaleFactor;
 
             // Resolve the canvas entity and its children via a single tree walk
             if (canvasEntity.HasComponent<UIRectTransformComponent>())
             {
                 ResolveRect(scene, entity, canvasPos, canvasSize);
+                ScaleSubtree(scene, entity, scaleFactor);
             }
             else if (canvasEntity.HasComponent<RelationshipComponent>())
             {
@@ -254,6 +286,7 @@ namespace OloEngine
                     if (childOpt)
                     {
                         ResolveRect(scene, static_cast<entt::entity>(*childOpt), canvasPos, canvasSize);
+                        ScaleSubtree(scene, static_cast<entt::entity>(*childOpt), scaleFactor);
                     }
                 }
             }

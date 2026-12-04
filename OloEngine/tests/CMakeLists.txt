@@ -1144,6 +1144,7 @@ add_executable(OloEngine-Tests
 		SyntheticInputTest.cpp
 		InputRebindControllerTest.cpp
 		UI/RuntimeInputRebindMenuTest.cpp
+		UI/UICanvasScaleTest.cpp
 		GamepadTest.cpp
 		Networking/NetworkMessageTest.cpp
 		Networking/NetworkMessageDispatcherTest.cpp

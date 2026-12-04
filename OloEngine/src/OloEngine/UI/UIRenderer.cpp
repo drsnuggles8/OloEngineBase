@@ -248,7 +248,7 @@ namespace OloEngine
     // measured byte-by-byte and lacked fallback, so any non-ASCII line drifted
     // out of alignment.
 
-    void UIRenderer::DrawUIText(const glm::vec2& position, const glm::vec2& size, const UITextComponent& text, int entityID)
+    void UIRenderer::DrawUIText(const glm::vec2& position, const glm::vec2& size, const UITextComponent& text, int entityID, f32 canvasScale)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -304,13 +304,14 @@ namespace OloEngine
         // truncating a caption is strictly worse for the reader this feature
         // exists for than letting it spill. Authors who need a hard bound should
         // size the rect for the maximum scale (kMaxUITextScale).
-        const f32 scale = Accessibility::ResolveFontSize(text.m_FontSize);
+        const f32 scale = Accessibility::ResolveFontSize(text.m_FontSize) * canvasScale;
 
         // Line height in local space (pre-transform) and screen space.
         // m_LineSpacing is added in pixels (post-scale) so small values like 2.0
         // translate directly to 2 extra pixels between lines.
         const f32 lineHeightLocal = static_cast<f32>(fsScale * metrics.LineHeight);
-        const f32 lineHeightScreen = lineHeightLocal * scale + text.m_LineSpacing;
+        const f32 lineSpacingScreen = text.m_LineSpacing * canvasScale;
+        const f32 lineHeightScreen = lineHeightLocal * scale + lineSpacingScreen;
 
         // Split text into lines and measure each line's width
         TArray<FString> lines;
@@ -338,7 +339,7 @@ namespace OloEngine
         }
 
         // Total height: N lines × lineHeightScreen minus the trailing spacing after the last line
-        const f32 totalHeight = static_cast<f32>(lines.Num()) * lineHeightScreen - text.m_LineSpacing;
+        const f32 totalHeight = static_cast<f32>(lines.Num()) * lineHeightScreen - lineSpacingScreen;
 
         // Compute vertical start of text block
         f32 blockY = position.y;
@@ -523,7 +524,7 @@ namespace OloEngine
         }
     }
 
-    void UIRenderer::DrawInputField(const glm::vec2& position, const glm::vec2& size, const UIInputFieldComponent& inputField, int entityID)
+    void UIRenderer::DrawInputField(const glm::vec2& position, const glm::vec2& size, const UIInputFieldComponent& inputField, int entityID, f32 canvasScale)
     {
         // Background
         glm::vec4 bgColor = inputField.m_BackgroundColor;
@@ -536,8 +537,8 @@ namespace OloEngine
 
         // Text or placeholder. Global accessibility text scale applied at draw
         // time (issue #458) — see DrawUIText for why it is not written back.
-        const f32 scale = Accessibility::ResolveFontSize(inputField.m_FontSize) / kTextTransformEmSize;
-        const f32 padding = 4.0f;
+        const f32 scale = Accessibility::ResolveFontSize(inputField.m_FontSize) * canvasScale / kTextTransformEmSize;
+        const f32 padding = 4.0f * canvasScale;
         glm::vec2 textPos = { position.x + padding, position.y + size.y * 0.5f };
         glm::mat4 transform = glm::translate(glm::mat4(1.0f), { textPos.x, textPos.y, 0.0f }) * glm::scale(glm::mat4(1.0f), { scale, scale, 1.0f });
 
@@ -598,7 +599,7 @@ namespace OloEngine
         }
     }
 
-    void UIRenderer::DrawDropdown(const glm::vec2& position, const glm::vec2& size, const UIDropdownComponent& dropdown, int entityID)
+    void UIRenderer::DrawDropdown(const glm::vec2& position, const glm::vec2& size, const UIDropdownComponent& dropdown, int entityID, f32 canvasScale)
     {
         // Main dropdown background
         DrawRect(position, size, dropdown.m_BackgroundColor, entityID);
@@ -607,8 +608,8 @@ namespace OloEngine
         if (dropdown.m_SelectedIndex >= 0 && dropdown.m_SelectedIndex < static_cast<i32>(dropdown.m_Options.Num()))
         {
             // Global accessibility text scale (issue #458).
-            const f32 scale = Accessibility::ResolveFontSize(dropdown.m_FontSize) / kTextTransformEmSize;
-            const f32 padding = 4.0f;
+            const f32 scale = Accessibility::ResolveFontSize(dropdown.m_FontSize) * canvasScale / kTextTransformEmSize;
+            const f32 padding = 4.0f * canvasScale;
             glm::mat4 transform = glm::translate(glm::mat4(1.0f), { position.x + padding, position.y + size.y * 0.5f, 0.0f }) * glm::scale(glm::mat4(1.0f), { scale, scale, 1.0f });
             Renderer2D::TextParams params;
             params.Color = dropdown.m_TextColor;
@@ -628,23 +629,24 @@ namespace OloEngine
         {
             // Hoisted: dropdown.m_FontSize does not change across options, so
             // resolving the scale per option was redundant work in the loop.
-            const f32 optionScale = Accessibility::ResolveFontSize(dropdown.m_FontSize) / kTextTransformEmSize;
-            const f32 listHeight = static_cast<f32>(dropdown.m_Options.Num()) * dropdown.m_ItemHeight;
+            const f32 optionScale = Accessibility::ResolveFontSize(dropdown.m_FontSize) * canvasScale / kTextTransformEmSize;
+            const f32 itemHeight = dropdown.m_ItemHeight * canvasScale;
+            const f32 listHeight = static_cast<f32>(dropdown.m_Options.Num()) * itemHeight;
             const glm::vec2 listPos = { position.x, position.y + size.y };
 
             DrawRect(listPos, { size.x, listHeight }, dropdown.m_BackgroundColor, entityID);
 
             for (sizet i = 0; i < dropdown.m_Options.Num(); ++i)
             {
-                const f32 itemY = listPos.y + static_cast<f32>(i) * dropdown.m_ItemHeight;
+                const f32 itemY = listPos.y + static_cast<f32>(i) * itemHeight;
 
                 if (static_cast<i32>(i) == dropdown.m_HoveredIndex)
                 {
-                    DrawRect({ listPos.x, itemY }, { size.x, dropdown.m_ItemHeight }, dropdown.m_HighlightColor, entityID);
+                    DrawRect({ listPos.x, itemY }, { size.x, itemHeight }, dropdown.m_HighlightColor, entityID);
                 }
 
-                const f32 padding = 4.0f;
-                glm::mat4 transform = glm::translate(glm::mat4(1.0f), { listPos.x + padding, itemY + dropdown.m_ItemHeight * 0.5f, 0.0f }) * glm::scale(glm::mat4(1.0f), { optionScale, optionScale, 1.0f });
+                const f32 padding = 4.0f * canvasScale;
+                glm::mat4 transform = glm::translate(glm::mat4(1.0f), { listPos.x + padding, itemY + itemHeight * 0.5f, 0.0f }) * glm::scale(glm::mat4(1.0f), { optionScale, optionScale, 1.0f });
                 Renderer2D::TextParams params;
                 params.Color = dropdown.m_TextColor;
                 if (dropdown.m_FontAsset)
