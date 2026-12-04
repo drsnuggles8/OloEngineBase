@@ -63,8 +63,7 @@ namespace OloEngine
             {
                 if (!LoadScene(m_Config.ScenePath))
                 {
-                    OLO_CORE_ERROR("[Server] Aborting startup — scene load failed");
-                    Application::Get().Close();
+                    Application::Get().CloseWithFailure("[Server] Aborting startup — scene load failed");
                     return;
                 }
             }
@@ -72,15 +71,14 @@ namespace OloEngine
             // Start listening for network connections
             if (!NetworkManager::IsInitialized())
             {
-                OLO_CORE_ERROR("[Server] NetworkManager not initialized — aborting startup");
-                Application::Get().Close();
+                Application::Get().CloseWithFailure("[Server] NetworkManager not initialized — aborting startup");
                 return;
             }
 
             if (!NetworkManager::StartServer(m_Config.Port))
             {
-                OLO_CORE_ERROR("[Server] Failed to start network server on port {} — aborting startup", m_Config.Port);
-                Application::Get().Close();
+                Application::Get().CloseWithFailure("[Server] Failed to start network server on port " +
+                                                    std::to_string(m_Config.Port) + " — aborting startup");
                 return;
             }
 

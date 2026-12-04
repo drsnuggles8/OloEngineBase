@@ -67,8 +67,7 @@ namespace OloEngine
             const auto launch = ParseProjectLaunchArguments(commandLine.Count, commandLine.Args);
             if (!launch.MissingValueFor.empty())
             {
-                OLO_CORE_ERROR("[Runtime] Missing path after {}", launch.MissingValueFor);
-                Application::Get().Close();
+                Application::Get().CloseWithFailure("[Runtime] Missing path after " + std::string(launch.MissingValueFor));
                 return;
             }
 
@@ -76,7 +75,8 @@ namespace OloEngine
             const auto selection = ResolveProjectSelection(launch, workingDirectory);
             if (selection.Path.empty())
             {
-                Application::Get().Close();
+                // ResolveProjectSelection has logged why (an ambiguous scene path).
+                Application::Get().CloseWithFailure("[Runtime] No project to open (see the log above)");
                 return;
             }
             const std::filesystem::path packPath = "Assets/AssetPack.olopack";
@@ -180,8 +180,7 @@ namespace OloEngine
                 startScenePath = workingDirectory / launch.Scene;
             if (startScenePath.empty())
             {
-                OLO_CORE_ERROR("[Runtime] No scene files found. Cannot start game.");
-                Application::Get().Close();
+                Application::Get().CloseWithFailure("[Runtime] No scene files found. Cannot start game.");
                 return;
             }
 
@@ -259,7 +258,9 @@ namespace OloEngine
             // start happens on the frame its pipelines are ready (#1886).
             if (!OpenScene(startScenePath))
             {
-                Application::Get().Close();
+                // OpenScene has logged why the scene was refused.
+                Application::Get().CloseWithFailure("[Runtime] Cannot start: the start scene '" + startScenePath.string() +
+                                                    "' could not be opened (see the log above)");
                 return;
             }
 
@@ -849,8 +850,7 @@ namespace OloEngine
                 // validated at load time, so a failure here means the file
                 // changed or vanished underneath us. There is nothing sane
                 // left to run.
-                OLO_CORE_ERROR("[Runtime] Failed to reload scene — closing.");
-                Application::Get().Close();
+                Application::Get().CloseWithFailure("[Runtime] Failed to reload scene — closing.");
             }
         }
 

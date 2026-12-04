@@ -438,8 +438,7 @@ namespace OloEngine
         const auto launch = ParseProjectLaunchArguments(commandLine.Count, commandLine.Args);
         if (!launch.MissingValueFor.empty())
         {
-            OLO_CORE_ERROR("[Editor] Missing path after {}", launch.MissingValueFor);
-            Application::Get().Close();
+            Application::Get().CloseWithFailure("[Editor] Missing path after " + std::string(launch.MissingValueFor));
             return;
         }
 
@@ -447,7 +446,8 @@ namespace OloEngine
         const auto selection = ResolveProjectSelection(launch, workingDirectory, ReadRecentProject(workingDirectory));
         if (selection.Path.empty())
         {
-            Application::Get().Close();
+            // ResolveProjectSelection has logged why (an ambiguous scene path).
+            Application::Get().CloseWithFailure("[Editor] No project to open (see the log above)");
             return;
         }
         const auto launchScene = launch.Scene.empty() ? std::filesystem::path{} : workingDirectory / launch.Scene;
@@ -464,10 +464,9 @@ namespace OloEngine
             // to show. When the project was refused (a native game module this
             // binary was not built with, issue #1731), exit non-zero with the
             // sentence that names it rather than closing as if nothing was asked.
-            if (const std::string& loadError = Project::GetLastLoadError(); !loadError.empty())
-                Application::Get().CloseWithFailure(loadError);
-            else
-                Application::Get().Close();
+            const std::string& loadError = Project::GetLastLoadError();
+            Application::Get().CloseWithFailure(loadError.empty() ? std::string("[Editor] No project was opened (see the log above)")
+                                                                  : loadError);
             return;
         }
         m_EditorCamera = EditorCamera(30.0f, 1.778f, 0.1f, 1000.0f);
