@@ -1,0 +1,32 @@
+---
+# clang-format owns formatting. Keep the modernize and core-guideline checks
+# limited to correctness or performance.
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  cppcoreguidelines-no-suspend-with-lock,
+  modernize-make-unique,
+  modernize-replace-auto-ptr,
+  -bugprone-branch-clone,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-reserved-identifier,
+  -bugprone-signed-bitwise,
+  -bugprone-switch-missing-default-case,
+  -bugprone-unsafe-functions,
+  -performance-enum-size
+# branch-clone: explicit backend and serialization cases can share bodies.
+# easily-swappable-parameters: coordinate, extent and GPU binding APIs use
+# adjacent scalars of the same type by design.
+# reserved-identifier: GLM and SDK compatibility code mirrors external names.
+# signed-bitwise: platform and graphics APIs publish signed flag types.
+# switch-missing-default-case: exhaustive enum switches may omit the default
+# so the compiler can identify missing cases when the enum grows.
+# unsafe-functions: checked byte copies and printf-style API boundaries are
+# permitted by the C++ coding rules.
+# enum-size: underlying types can be fixed by ABI, shaders or storage formats.
+WarningsAsErrors: ''
+HeaderFilterRegex: '(^|[/\\])(OloEngine|OloEditor|OloRuntime|OloServer|OloCtl|OloEngine-LuaScriptCore|OloEngine-VolumeCook|tools)[/\\]'
+ExcludeHeaderFilterRegex: '(^|[/\\])(vendor|vcpkg_installed|Generated|_deps|CMakeFiles)[/\\]'
+HeaderFileExtensions: ['', 'h', 'hh', 'hpp', 'hxx', 'inl', 'ipp', 'tpp']
+...

@@ -4,6 +4,18 @@
 
 #include <algorithm>
 #include <sstream>
+#include <string>
+#include <utility>
+
+namespace
+{
+    [[maybe_unused]] int ClangTidyUseAfterMoveControl()
+    {
+        std::string source = "control";
+        const std::string moved = std::move(source);
+        return static_cast<int>(source.size() + moved.size());
+    }
+} // namespace
 
 namespace OloCtl
 {
