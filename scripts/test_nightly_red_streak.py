@@ -139,6 +139,18 @@ class MultiJobMainTest(unittest.TestCase):
         self.assertIn("orchestrator's alert #78", out)
         self.assertEqual([w[:3] for w in fake.writes], [("issue", "comment", "78")])
 
+    def test_an_open_orchestrator_alert_hears_of_a_red_night_below_the_threshold(self):
+        tonight = [job("windows", "failure", 200, "Run video tests"), job("linux", "success")]
+        fake = FakeGitHub({9: tonight}, scheduled=[run(9)],
+                          open_issues=[{"number": 78, "body": (
+                              f"The scheduled **Video** (`{WORKFLOW}`) run on `master` has been red on "
+                              "2026-11-08 and 2026-11-09 (two nights in a row; filed by "
+                              "`fleet.py ci nightly --file`, #1892 part D).")
+                          }])
+        code, out = main(fake, "--result", "failure", "--threshold", "2")
+        self.assertEqual(code, 0)
+        self.assertEqual([w[:3] for w in fake.writes], [("issue", "comment", "78")])
+
     def test_green_comments_on_the_orchestrators_alert_and_leaves_it_open(self):
         fake = FakeGitHub({9: [job("windows", "success"), job("linux", "success")]}, scheduled=[],
                           open_issues=[{"number": 78, "body": (

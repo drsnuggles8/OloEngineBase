@@ -268,7 +268,7 @@ def main(argv: list[str]) -> int:
     print(f"{args.workflow}: this run {args.result}; {len(red)} red scheduled run(s) in a row; "
           f"last green scheduled run: {since}")
 
-    if issue is None and len(red) < args.threshold:
+    if issue is None and fleet_issue is None and len(red) < args.threshold:
         print(f"streak {len(red)} < threshold {args.threshold} and no open issue: nothing to do")
         return 0
 
