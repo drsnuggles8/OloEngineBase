@@ -126,6 +126,37 @@ namespace OloEngine::Tests
         EXPECT_EQ(ReadAllBytes(incomingRegistryPath), incomingBefore);
     }
 
+    // dotnet build writes generated sources into obj/ beside the .csproj (#1753):
+    // they are build products, not assets, and Build Game logged "declares no
+    // class" errors for each one it found in the registry.
+    TEST(AssetRegistryInvariants, TheScanSkipsMsBuildOutputBesideACsproj)
+    {
+        ProjectScope projectScope;
+        const auto root = TempDir("msbuild-project");
+        const auto scripts = root / "Assets" / "Scripts";
+        std::filesystem::create_directories(scripts / "Source");
+        std::filesystem::create_directories(scripts / "obj" / "Debug");
+        std::filesystem::create_directories(root / "Assets" / "Art" / "obj");
+        ASSERT_TRUE(std::ofstream(scripts / "Game.csproj").good());
+        ASSERT_TRUE(std::ofstream(scripts / "Source" / "Real.cs").good());
+        ASSERT_TRUE(std::ofstream(scripts / "obj" / "Debug" / "Game.AssemblyInfo.cs").good());
+        ASSERT_TRUE(std::ofstream(root / "Assets" / "Art" / "obj" / "Kept.cs").good());
+
+        ProjectConfig config;
+        config.AssetDirectory = "Assets";
+        Project::NewInMemory(root, config);
+        auto manager = Ref<EditorAssetManager>::Create();
+        manager->Initialize(false);
+        Project::SetAssetManager(manager);
+
+        EXPECT_NE(static_cast<u64>(manager->GetAssetHandleFromFilePath("Assets/Scripts/Source/Real.cs")), 0u);
+        EXPECT_EQ(static_cast<u64>(manager->GetAssetHandleFromFilePath("Assets/Scripts/obj/Debug/Game.AssemblyInfo.cs")), 0u)
+            << "generated MSBuild output must not be registered";
+        EXPECT_NE(static_cast<u64>(manager->GetAssetHandleFromFilePath("Assets/Art/obj/Kept.cs")), 0u)
+            << "a folder named obj with no .csproj beside it is ordinary content";
+        manager->Shutdown();
+    }
+
     TEST(EditorAssetSystemTest, ShutdownDrainsAQueuedLoadBeforeReturning)
     {
         EnsureTaskSchedulerStarted();
