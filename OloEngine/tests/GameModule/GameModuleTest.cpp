@@ -34,6 +34,7 @@
 #include "Automation/AutomationComponentRegistry.h"
 #include "UndoRedo/GameComponentCommands.h"
 
+#include "OloEngine/Asset/AssetSerializer.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
@@ -207,6 +208,26 @@ namespace OloEngine::Tests
         EXPECT_NE(Project::GetLastLoadError().find("'TestGame'"), std::string::npos) << Project::GetLastLoadError();
     }
 
+    // A shipped game has no .oloproj: OloRuntime mounts it in memory from
+    // game.manifest, whose GameModule key the build pipeline writes. The mount must
+    // activate the module it names when the binary has it.
+    TEST(GameModuleProjectTest, AnInMemoryMountActivatesTheModuleItNames)
+    {
+        RestoreProject restore;
+        GameModuleHost::ScopedModuleForTesting module(kTestGameModule, &RegisterTestGameModule);
+        ASSERT_TRUE(module.IsInstalled());
+        GameModuleHost::SetRequiredModule({});
+        ASSERT_EQ(GameModuleHost::GetActive(), nullptr);
+
+        ProjectConfig packaged;
+        packaged.Name = "Packaged";
+        packaged.AssetDirectory = "Assets";
+        packaged.GameModule = std::string(kTestGameModule);
+        ASSERT_TRUE(Project::NewInMemory(TempDir("packaged"), packaged)) << Project::GetLastLoadError();
+        EXPECT_EQ(GameModuleHost::GetActiveName(), kTestGameModule);
+        EXPECT_TRUE(Project::GetLastLoadError().empty());
+    }
+
     // The real descriptor: KestrelProject names its module, so this module-less
     // binary cannot open it. (That it opens with the module is Kestrel-Tests' job.)
     TEST(GameModuleProjectTest, TheKestrelProjectNamesItsModuleAndIsRefusedHere)
@@ -301,6 +322,31 @@ namespace OloEngine::Tests
         GameModuleHost::SetRequiredModule({});
         Ref<Scene> withoutModule = Scene::Create();
         EXPECT_FALSE(SceneSerializer(withoutModule).Deserialize(file));
+        GameModuleHost::SetRequiredModule(kTestGameModule);
+    }
+
+    // A cooked asset pack stores a scene as the same YAML, through
+    // SceneAssetSerializer's string pair (SerializeToAssetPack /
+    // DeserializeSceneFromAssetPack call exactly these). A game component must
+    // reach the pack, come back out of it, and be refused without its module.
+    TEST_F(GameModuleSceneTest, AGameComponentReachesACookedSceneAndBackOut)
+    {
+        const UUID id = AddCounter(5.5f).GetUUID();
+        const SceneAssetSerializer serializer;
+        const std::string cooked = serializer.SerializeToString(m_Scene);
+        EXPECT_NE(cooked.find("GameModule: TestGame"), std::string::npos);
+        EXPECT_NE(cooked.find("GameModuleTestCounter:"), std::string::npos);
+
+        Ref<Scene> loaded = Scene::Create();
+        ASSERT_TRUE(serializer.DeserializeFromString(cooked, loaded));
+        const auto entity = loaded->TryGetEntityWithUUID(id);
+        ASSERT_TRUE(entity.has_value());
+        ASSERT_TRUE(entity->HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(entity->GetComponent<GameModuleTestCounter>().Step, 5.5f);
+
+        GameModuleHost::SetRequiredModule({});
+        Ref<Scene> withoutModule = Scene::Create();
+        EXPECT_FALSE(serializer.DeserializeFromString(cooked, withoutModule));
         GameModuleHost::SetRequiredModule(kTestGameModule);
     }
 
