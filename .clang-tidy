@@ -37,7 +37,9 @@ Checks: >
 # string-view-conversions: calls into diagnostics and test fixtures account
 # for hundreds of redundant conversions with no effect on a hot path.
 WarningsAsErrors: ''
-HeaderFilterRegex: '(^|[/\\])(OloEngine|OloEditor|OloRuntime|OloServer|OloCtl|OloEngine-LuaScriptCore|OloEngine-VolumeCook|tools)[/\\]'
+# Match source directories so an SDK cached under AppData/Local/OloEngine
+# does not inherit first-party header reporting.
+HeaderFilterRegex: '(^|[/\\])(OloEngine[/\\](src|tests)|(OloEditor|OloRuntime|OloServer|OloCtl|OloEngine-LuaScriptCore|OloEngine-VolumeCook)[/\\]src|tools[/\\]OloHeaderTool)[/\\]'
 ExcludeHeaderFilterRegex: '(^|[/\\])(vendor|vcpkg_installed|Generated|_deps|CMakeFiles)[/\\]'
 HeaderFileExtensions: ['', 'h', 'hh', 'hpp', 'hxx', 'inl', 'ipp', 'tpp']
 CheckOptions:
