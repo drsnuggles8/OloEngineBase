@@ -252,33 +252,16 @@ namespace Kestrel.UI
 
     /// <summary>Speed controls as commands. Every change goes out through
     /// IResortCommands; nothing here sets the speed.</summary>
-    public sealed class SpeedControl
+    public static class SpeedControl
     {
-        private SimSpeed m_LastRunning = SimSpeed.Speed1;
-
-        /// <summary>The level resuming returns to.</summary>
-        public SimSpeed LastRunning => m_LastRunning;
-
-        /// <summary>Call every frame. Remembers the running level, so a resume after
-        /// a stop the simulation made (a stop condition) returns to it too, not only
-        /// after a pause the player made.</summary>
-        public void Observe(IResortStateView view)
-        {
-            if (view.Speed != SimSpeed.Paused)
-                m_LastRunning = view.Speed;
-        }
-
-        public void TogglePause(IResortStateView view, IResortCommands commands)
+        /// <summary>Pause, or resume at the level the simulation last ran at (it
+        /// knows, even when a level was set and a stop condition fired in one tick).</summary>
+        public static void TogglePause(IResortStateView view, IResortCommands commands)
         {
             if (view.Speed == SimSpeed.Paused)
-            {
-                commands.RequestSpeed(m_LastRunning);
-            }
+                commands.RequestSpeed(view.LastRunningSpeed == SimSpeed.Paused ? SimSpeed.Speed1 : view.LastRunningSpeed);
             else
-            {
-                m_LastRunning = view.Speed;
                 commands.RequestSpeed(SimSpeed.Paused);
-            }
         }
 
         /// <summary>One level slower or faster. Paused (by the player or by a stop

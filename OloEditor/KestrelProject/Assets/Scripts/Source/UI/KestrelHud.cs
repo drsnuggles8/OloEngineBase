@@ -61,7 +61,6 @@ namespace Kestrel.UI
         private int m_SelectedLift = -1;
         private ulong m_SelectedBuilding;
         private bool m_ShowDetail;
-        private readonly SpeedControl m_SpeedControl = new SpeedControl();
         private int m_UpdateCount;
         private long m_PresentedRevision = -1;
         private (int Lift, ulong Building, bool Detail, int Shown, int Dismissed) m_PresentedUiState = (int.MinValue, 0, false, -1, -1);
@@ -174,9 +173,8 @@ namespace Kestrel.UI
         {
             // "Just pressed" is relative to this script's previous tick, so a tap
             // that starts and ends between two simulation steps still counts once.
-            m_SpeedControl.Observe(m_View);
             if (Input.IsKeyJustPressed(KeyCode.Space))
-                m_SpeedControl.TogglePause(m_View, m_Commands);
+                SpeedControl.TogglePause(m_View, m_Commands);
             if (Input.IsKeyJustPressed(KeyCode.Minus) || Input.IsKeyJustPressed(KeyCode.KPSubtract))
                 SpeedControl.Step(m_View, m_Commands, -1);
             if (Input.IsKeyJustPressed(KeyCode.Equal) || Input.IsKeyJustPressed(KeyCode.KPAdd))
@@ -187,7 +185,7 @@ namespace Kestrel.UI
                 if (m_SpeedClicks[i].Poll())
                 {
                     if (i == 0)
-                        m_SpeedControl.TogglePause(m_View, m_Commands);
+                        SpeedControl.TogglePause(m_View, m_Commands);
                     else
                         m_Commands.RequestSpeed((SimSpeed)i);
                 }

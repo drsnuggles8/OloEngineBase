@@ -83,6 +83,8 @@ namespace Kestrel.UI
         public int Guests { get; private set; }
         public float Rating { get; private set; }
         public SimSpeed Speed { get; private set; } = SimSpeed.Speed1;
+        public SimSpeed LastRunningSpeed { get; private set; } = SimSpeed.Speed1;
+        private WeatherKind m_LastWeatherKind = WeatherKind.Snowfall;
         public SimSpeed MaxSpeed => SimSpeed.Speed5;
         public string StopReason { get; private set; }
         public IReadOnlyList<ILiftView> Lifts => m_LiftViews;
@@ -194,6 +196,8 @@ namespace Kestrel.UI
                 if (requested < SimSpeed.Paused || requested > MaxSpeed)
                     continue;
                 Speed = requested;
+                if (requested != SimSpeed.Paused)
+                    LastRunningSpeed = requested;
                 StopReason = null;
                 ++AppliedSpeedRequests;
             }
@@ -211,9 +215,13 @@ namespace Kestrel.UI
                 target = BreakdownMinute;
             // Step at most one simulated minute at a time, so snow and revenue are
             // credited to the day and the opening hours each minute belongs to.
+            // Step on whole simulated-minute boundaries, accruing at the rates of the
+            // minute each step starts in, so totals do not depend on frame size or speed.
             while (m_Minutes < target)
             {
-                double step = Math.Min(1.0, target - m_Minutes);
+                double boundary = Math.Floor(m_Minutes) + 1.0;
+                double step = Math.Min(boundary, target) - m_Minutes;
+                Accrue(step);
                 m_Minutes += step;
                 Refresh(step);
             }
@@ -262,6 +270,21 @@ namespace Kestrel.UI
             m_LiftViews.Add(lift);
         }
 
+        // Credit one step at the rates of the minute it starts in (the state the last
+        // Refresh left): riders times the fare share, and snow while it falls.
+        private void Accrue(double minutes)
+        {
+            if (m_LastWeatherKind == WeatherKind.Snowfall)
+                m_SnowDepthCm += SnowfallCmPerDay * minutes / 1440.0;
+            foreach (var lift in m_Lifts)
+            {
+                lift.RevenueAccumulator += lift.RidersPerHour * minutes / 60.0 * RevenuePerRide;
+                long whole = (long)lift.RevenueAccumulator;
+                lift.RevenueToday += whole;
+                lift.RevenueAccumulator -= whole;
+            }
+        }
+
         private void Refresh(double elapsedMinutes)
         {
             int day = (int)Math.Floor(m_Minutes / 1440.0);
@@ -279,9 +302,7 @@ namespace Kestrel.UI
 
             WeatherKind kind = (day % 3) switch { 0 => WeatherKind.Snowfall, 1 => WeatherKind.Clear, _ => WeatherKind.Cloudy };
             float temperature = -9.0f + 6.0f * (float)Math.Sin(Math.PI * minuteOfDay / 1440.0);
-            // Snow builds up while it falls and is kept between days.
-            if (kind == WeatherKind.Snowfall)
-                m_SnowDepthCm += SnowfallCmPerDay * elapsedMinutes / 1440.0;
+            m_LastWeatherKind = kind;
             Weather = new WeatherView(kind, temperature, (int)m_SnowDepthCm);
             if (day != m_RevenueDay)
             {
@@ -326,11 +347,6 @@ namespace Kestrel.UI
                     lift.QueueLength = lift.Status == LiftStatus.BrokenDown ? demand / 6 : 0;
                     lift.WaitMinutes = 0;
                 }
-                // A running total for the day: riders this interval times the fare share.
-                lift.RevenueAccumulator += lift.RidersPerHour * elapsedMinutes / 60.0 * RevenuePerRide;
-                long whole = (long)lift.RevenueAccumulator;
-                lift.RevenueToday += whole;
-                lift.RevenueAccumulator -= whole;
             }
 
             float waitPenalty = 0;

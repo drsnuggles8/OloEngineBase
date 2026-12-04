@@ -69,11 +69,8 @@ namespace Kestrel.UI
             var resort = new PlaceholderResort(() => 0);
             IResortStateView view = resort;
             var commands = new RecordingCommands();
-            var control = new SpeedControl();
-
             SpeedControl.Step(view, commands, +1);
-            control.Observe(view);
-            control.TogglePause(view, commands);
+            SpeedControl.TogglePause(view, commands);
             SpeedControl.Step(view, commands, -1); // already at the slowest level: nothing to send
 
             ExpectEqual(2, commands.Requests.Count, "two commands sent");
@@ -102,14 +99,16 @@ namespace Kestrel.UI
         private static void ABreakdownStopsTheClockAndNamesItsCause()
         {
             var resort = new PlaceholderResort(() => 0);
-            var control = new SpeedControl();
-            resort.RequestSpeed(SimSpeed.Speed5);
+            resort.RequestSpeed(SimSpeed.Speed1);
+            resort.Advance(0);
+            // Raise the level in the same tick that reaches the stop: the clock
+            // still knows it ran at 5.
             for (int i = 0; i < 200 && resort.Speed != SimSpeed.Paused; ++i)
             {
-                control.Observe(resort); // as the HUD does every frame
+                if (resort.Date.MinuteOfDay >= PlaceholderResort.BreakdownMinute - 2)
+                    resort.RequestSpeed(SimSpeed.Speed5);
                 resort.Advance(1.0f);
             }
-            control.Observe(resort);
 
             ExpectEqual(SimSpeed.Paused, resort.Speed, "the breakdown stops the clock");
             ExpectEqual("Stopped: The Weisshorn T-bar has broken down", HudFormat.ClockState(resort), "stop reason shown");
@@ -130,7 +129,7 @@ namespace Kestrel.UI
 
             // The player resumes; the reason clears and the clock runs at the speed it
             // had when the simulation stopped it, not at speed 1.
-            control.TogglePause(resort, resort);
+            SpeedControl.TogglePause(resort, resort);
             resort.Advance(0);
             ExpectEqual(SimSpeed.Speed5, resort.Speed, "resume after a stop condition returns to the speed before it");
             ExpectEqual(null, resort.StopReason, "resuming clears the stop reason");
@@ -267,10 +266,28 @@ namespace Kestrel.UI
                    HudFormat.Date(redone.Built) == HudFormat.Date(office.Built), "a redone building keeps its build date");
         }
 
+        private static void RevenueDoesNotDependOnFrameSizeOrSpeed()
+        {
+            long RevenueAtStop(SimSpeed speed, float frame)
+            {
+                var resort = new PlaceholderResort(() => 0);
+                resort.RequestSpeed(speed);
+                for (int i = 0; i < 100000 && resort.StopReason == null; ++i)
+                    resort.Advance(frame);
+                return resort.FindLift(PlaceholderResort.ChairId).RevenueToday;
+            }
+
+            long slow = RevenueAtStop(SimSpeed.Speed1, 0.25f);
+            ExpectEqual(slow, RevenueAtStop(SimSpeed.Speed2, 0.25f), "revenue at the stop is the same at speed 2");
+            ExpectEqual(slow, RevenueAtStop(SimSpeed.Speed5, 0.37f), "and at speed 5 with uneven frames");
+            Expect(slow > 0, "the chair earned something by 09:40");
+        }
+
         private static void ExtremeValuesStillFormat()
         {
             ExpectEqual("Funds 9,223,372,036,854,775,807", HudFormat.Money(long.MaxValue), "largest balance");
             ExpectEqual("Funds -1,500", HudFormat.Money(-1500), "debt keeps its sign");
+            RevenueDoesNotDependOnFrameSizeOrSpeed();
             ExpectEqual("Rating 5.0 / 5", HudFormat.Rating(float.PositiveInfinity), "rating clamps");
             ExpectEqual("Rating 0.0 / 5", HudFormat.Rating(-3), "rating clamps low");
             ExpectEqual("Guests 1,000,000", HudFormat.Guests(1000000), "a million guests");

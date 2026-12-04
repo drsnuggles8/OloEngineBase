@@ -167,6 +167,9 @@ namespace Kestrel.UI
         /// <summary>Resort rating on a 0-5 scale.</summary>
         float Rating { get; }
         SimSpeed Speed { get; }
+        /// <summary>The level the clock last ran at; resuming returns to it, whoever
+        /// stopped the clock and however late in a tick the level was set.</summary>
+        SimSpeed LastRunningSpeed { get; }
         /// <summary>Highest speed level the simulation offers.</summary>
         SimSpeed MaxSpeed { get; }
         /// <summary>Why the clock stopped by itself (a stop condition fired), or
