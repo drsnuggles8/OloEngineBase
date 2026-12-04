@@ -221,7 +221,25 @@ namespace OloEngine::MCP
             // consequence, not a frame from before the click.
             const auto baseFrame = accepted.value("baseFrame", static_cast<u64>(0));
             const auto frameCount = accepted.value("frameCount", static_cast<u32>(0));
-            const bool timedOut = !AwaitRenderedFrames(host, baseFrame, static_cast<int>(frameCount) + 1);
+            bool timedOut = !AwaitRenderedFrames(host, baseFrame, static_cast<int>(frameCount) + 1);
+            // In Play the editor paces plan frames to simulation steps, so the plan can
+            // outlast frameCount rendered frames: wait for the queue to drain, then for
+            // one more rendered frame, before reading back.
+            if (!timedOut)
+            {
+                const auto drainDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                bool pending = true;
+                while (pending && std::chrono::steady_clock::now() < drainDeadline && !host.IsCurrentCallCancelled())
+                {
+                    const Json probe = host.MarshalRead([&context]() -> Json
+                                                        { return Json{ { "pending", context.GetInputState().Pending },
+                                                                       { "frame", context.GetFrameIndex ? context.GetFrameIndex() : 0 } }; });
+                    pending = probe.value("pending", false);
+                    if (!pending)
+                        timedOut = !AwaitRenderedFrames(host, probe.value("frame", static_cast<u64>(0)), 1);
+                }
+                timedOut = timedOut || pending;
+            }
 
             // Step 3 (main thread): read back what the injection changed — plus the
             // liveness, so a timeout can name its cause instead of leaving the caller
@@ -393,7 +411,9 @@ namespace OloEngine::MCP
             "hold, release across frames — a same-frame press+release is invisible to ImGui) and the call "
             "returns only once those frames have been rendered, so you can immediately follow with "
             "olo_screenshot / olo_scene_summary and see the result. The response's 'after' block already "
-            "reports the resulting selected/hovered entity and cursor position.";
+            "reports the resulting selected/hovered entity and cursor position. In Play, each frame of the "
+            "plan waits for a fixed simulation step, so game scripts (which tick on that step, not per "
+            "rendered frame) see every press, hold and release whatever the frame rate.";
         tool.InputSchema = Inject::InputSchema();
         tool.OutputSchema = Schema::Object()
                                 .Prop("available", Schema::Bool())
