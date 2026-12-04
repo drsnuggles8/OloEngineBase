@@ -2513,6 +2513,33 @@ jobs:
         fail-on-error: false
         list-tests: 'failed'
 
+    # ---------------------------------------------------------------- #1731
+    #
+    # THE SECOND CONFIGURATION, ON LINUX: KESTREL's native game module under Clang,
+    # libstdc++ and UBSan. The Windows build job does the same on MSVC; this is the
+    # half that catches what only libstdc++ shows (a std::string relocated by a
+    # container, a header the Windows PCH was masking).
+    #
+    # Last in the job, on the same tree: the option changes no engine compile line,
+    # so only the module, its generated registration and Kestrel-Tests compile. It
+    # runs after the default tree was uploaded for the shards; nothing after these
+    # steps may assume the default configuration.
+    # ---------------------------------------------------------------------------
+    - name: Reconfigure with the KESTREL game module
+      run: cmake -S . -B build -DOLO_GAME_PROJECT=KestrelProject
+
+    - name: Build Kestrel-Tests
+      run: cmake --build build --target Kestrel-Tests --parallel 2
+
+    - name: Run Kestrel-Tests under UBSan
+      working-directory: ${{github.workspace}}/OloEditor
+      env:
+        UBSAN_OPTIONS: external_symbolizer_path=${{ steps.linux.outputs.symbolizer }}:halt_on_error=1:print_stacktrace=1:symbolize=1
+      run: |
+        set -euo pipefail
+        ../build/GameModule/KestrelProject/Kestrel-Tests \
+          --gtest_output="xml:${GITHUB_WORKSPACE}/test_results/kestrel-tests-ubsan.xml"
+
   tsan-linux:
     name: TSan (Linux/Clang)
     outputs:
