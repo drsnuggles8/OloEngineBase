@@ -88,6 +88,7 @@
 #include <unistd.h>
 #endif
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <map>
@@ -2922,8 +2923,13 @@ static std::size_t EmitMcpSetterFields(ChunkWriter& writer, const std::vector<Co
 // `linkage` is prefixed to the definition ("static " in ScriptGlue.cpp, nothing
 // inside the module file's anonymous namespace); `componentType` is how the
 // definition spells the component, which module mode namespace-qualifies.
+// `constComponent`: bind the component as `auto const&` (module mode). A module's
+// C# surface is read-only, so even a custom `Get=` expression must not be able to
+// change the component (`Get = "++comp.Rate"` would write state on a property
+// read). Engine mode keeps its mutable binding and its byte-identical output.
 static void EmitCppGetter(std::ostream& out, const std::string& indent, const std::string& linkage,
-                          const std::string& funcName, const std::string& componentType, const PropertyDef& prop)
+                          const std::string& funcName, const std::string& componentType, const PropertyDef& prop,
+                          bool constComponent = false)
 {
     const bool isString = prop.type == PropType::String;
     const bool scalar = IsScalar(prop.type);
@@ -2940,7 +2946,7 @@ static void EmitCppGetter(std::ostream& out, const std::string& indent, const st
     out << indent << "    OLO_CORE_ASSERT(scene);\n";
     out << indent << "    Entity entity = scene->GetEntityByUUID(entityID);\n";
     out << indent << "    OLO_CORE_ASSERT(entity);\n";
-    out << indent << "    auto& comp = entity.GetComponent<" << componentType << ">();\n";
+    out << indent << "    auto" << (constComponent ? " const" : "") << "& comp = entity.GetComponent<" << componentType << ">();\n";
 
     if (isString)
     {
@@ -3918,6 +3924,7 @@ struct ModuleTypeSite
     bool isClass = false;                // declared with `class`
     bool insideRecordOrFunction = false; // nested in another type or in a function body
     bool hasBaseClass = false;           // a base-clause follows the name
+    bool insideConditional = false;      // inside an #if/#ifdef/#ifndef block (an include guard excepted)
 };
 
 // Everything the emitters need for one accepted module component.
@@ -3929,6 +3936,22 @@ struct ModuleTypeModel
     std::vector<SerField> fields;        // the serialized members, in declaration order
     std::vector<PropertyDef> properties; // one read-only C# accessor each, in declaration order
 };
+
+// A C# reserved keyword cannot name a generated property (`public float event`
+// does not compile). Contextual keywords (`value`, `var`, ...) are valid there.
+static bool IsCSharpKeyword(std::string_view s)
+{
+    static const std::set<std::string_view> kKeywords = {
+        "abstract", "as", "base", "bool", "break", "byte", "case", "catch", "char", "checked", "class", "const",
+        "continue", "decimal", "default", "delegate", "do", "double", "else", "enum", "event", "explicit", "extern",
+        "false", "finally", "fixed", "float", "for", "foreach", "goto", "if", "implicit", "in", "int", "interface",
+        "internal", "is", "lock", "long", "namespace", "new", "null", "object", "operator", "out", "override",
+        "params", "private", "protected", "public", "readonly", "ref", "return", "sbyte", "sealed", "short", "sizeof",
+        "stackalloc", "static", "string", "struct", "switch", "this", "throw", "true", "try", "typeof", "uint",
+        "ulong", "unchecked", "unsafe", "ushort", "using", "virtual", "void", "volatile", "while"
+    };
+    return kKeywords.contains(s);
+}
 
 static bool IsPlainIdentifier(std::string_view s)
 {
@@ -3952,9 +3975,22 @@ static bool IsPlainIdentifier(std::string_view s)
 // lines. A header whose braces only balance per `#if` branch can therefore be
 // misread; the result is a refusal that names the namespace the tool thinks it saw,
 // never a silently wrong registration.
+//
+// Two cases the line scan cannot settle are refused through `errors` rather than
+// guessed at: a component defined inside a preprocessor conditional (the scan
+// cannot tell whether the build includes that branch, and registering a type the
+// compiler never sees breaks the generated source), and a `struct *Component {`
+// the line rule did not record (a definition sharing its line with `namespace X {`),
+// which would otherwise be left out of the registration without a word.
 static void CollectModuleTypeSites(const std::string& source, const std::string& includePath,
-                                   std::vector<ModuleTypeSite>& sites)
+                                   std::vector<ModuleTypeSite>& sites, std::vector<std::string>& errors)
 {
+    const size_t sitesBefore = sites.size();
+    // One entry per open #if/#ifdef/#ifndef: true when it counts as a conditional,
+    // false for the file's include guard.
+    std::vector<bool> conditionals;
+    bool sawDirective = false;
+    std::string guardCandidate;
     struct Scope
     {
         bool isNamespace = false;
@@ -3977,6 +4013,36 @@ static void CollectModuleTypeSites(const std::string& source, const std::string&
     {
         const std::string trimmed = Trim(StripBlockComments(Trim(line), inBlockComment));
 
+        if (trimmed.starts_with("#"))
+        {
+            // Directive name and first argument: "#  ifndef FOO" -> ("ifndef", "FOO").
+            std::istringstream directive(trimmed.substr(1));
+            std::string word;
+            std::string argument;
+            directive >> word >> argument;
+            const bool first = !sawDirective;
+            sawDirective = true;
+            if (word == "if" || word == "ifdef" || word == "ifndef")
+            {
+                conditionals.push_back(true);
+                guardCandidate = (first && word == "ifndef") ? argument : std::string{};
+            }
+            else if (word == "define" && !guardCandidate.empty() && argument == guardCandidate && conditionals.size() == 1)
+            {
+                conditionals.back() = false; // `#ifndef X` / `#define X`: the include guard
+                guardCandidate.clear();
+            }
+            else if (word == "endif" && !conditionals.empty())
+            {
+                conditionals.pop_back();
+            }
+            else
+            {
+                guardCandidate.clear();
+            }
+            continue; // a preprocessor line opens no scope
+        }
+
         // Recorded BEFORE this line's braces are counted, so the scope stack is the
         // one the definition is declared in, not the one its own body opens.
         if (std::string name = ComponentDefinitionOnLine(trimmed); !name.empty())
@@ -3985,6 +4051,8 @@ static void CollectModuleTypeSites(const std::string& source, const std::string&
             site.name = std::move(name);
             site.includePath = includePath;
             site.isClass = trimmed.starts_with("class ");
+            site.insideConditional = std::ranges::any_of(conditionals, [](bool counts)
+                                                         { return counts; });
             for (auto const& scope : scopes)
             {
                 if (!scope.isNamespace)
@@ -4001,9 +4069,6 @@ static void CollectModuleTypeSites(const std::string& source, const std::string&
             sites.push_back(std::move(site));
             siteAwaitingBody = sites.size() - 1;
         }
-
-        if (trimmed.starts_with("#"))
-            continue; // a preprocessor line opens no scope
 
         for (size_t i = 0; i < trimmed.size();)
         {
@@ -4073,6 +4138,39 @@ static void CollectModuleTypeSites(const std::string& source, const std::string&
                 // No additional handling required.
             }
             ++i;
+        }
+    }
+
+    // Every `struct|class <Name>Component ... {` in the file, comments stripped, must
+    // have been recorded above. One the line rule missed would be classified but
+    // never registered, so the module would build without it.
+    std::string code;
+    {
+        bool inComment = false;
+        std::istringstream lines(source);
+        while (std::getline(lines, line))
+        {
+            std::string text = StripBlockComments(line, inComment);
+            if (const size_t slash = text.find("//"); slash != std::string::npos)
+                text.erase(slash);
+            if (!Trim(text).starts_with("#"))
+                code += text + '\n';
+        }
+    }
+    static const std::regex kDefinition(
+        R"(\b(?:struct|class)\s+(?:alignas\s*\([^)]*\)\s*|\[\[[^\]]*\]\]\s*)*([A-Za-z_]\w*Component)\s*(?:final\s*)?(?::[^{;]*)?\{)");
+    for (std::sregex_iterator it(code.begin(), code.end(), kDefinition), end; it != end; ++it)
+    {
+        const std::string name = (*it)[1].str();
+        const bool recorded = std::any_of(sites.begin() + static_cast<std::ptrdiff_t>(sitesBefore), sites.end(),
+                                          [&name](const ModuleTypeSite& site)
+                                          { return site.name == name; });
+        if (!recorded)
+        {
+            errors.push_back("module component '" + name + "' (" + includePath +
+                             ") is defined on a line the scan does not read as a component definition (for example on "
+                             "the same line as its `namespace`); start `struct " +
+                             name + "` on a line of its own");
         }
     }
 }
@@ -4348,7 +4446,7 @@ static void EmitModuleRegistrationCpp(std::ostream& out, const ModuleOptions& op
                 {
                     std::ostringstream getter;
                     EmitCppGetter(getter, indent, "", ModuleGetterName(type, type.properties[i]), type.qualifiedName,
-                                  type.properties[i]);
+                                  type.properties[i], /*constComponent=*/true);
                     // The shared emitter ends every definition with a blank line, which
                     // engine mode wants between a getter and its setter; here the last one
                     // is followed by the next component's banner or the namespace's end.
@@ -4661,6 +4759,30 @@ static int RunModuleMode(int argc, char* argv[])
                   << " overlap. A game module's sources live outside the engine source tree.\n";
         return 1;
     }
+    // The module's output must never land on the engine's generated files: a module
+    // InternalCalls.Generated.cs written over ScriptCore's would put game types into
+    // the engine assembly and drop the engine's own declarations. Checked on the
+    // resolved paths (a symlink into the engine tree counts), before anything is
+    // written. ScriptCore sits beside the engine source tree's parent.
+    {
+        std::error_code ec;
+        const fs::path engineRoot = fs::weakly_canonical(opts.engineScanRoot, ec);
+        const fs::path scriptCore = engineRoot.parent_path().parent_path() / "OloEngine-ScriptCore";
+        const std::pair<const char*, const fs::path*> outputs[] = { { "--cpp-out", &opts.cppOutputRoot },
+                                                                    { "--cs-out", &opts.csOutputRoot } };
+        for (const auto& [flag, outputRoot] : outputs)
+        {
+            if (outputRoot->empty())
+                continue;
+            if (IsSameOrInside(*outputRoot, engineRoot) || IsSameOrInside(*outputRoot, scriptCore))
+            {
+                std::cerr << "ERROR: " << flag << " " << *outputRoot
+                          << " is inside the engine's sources or OloEngine-ScriptCore. A module writes its generated "
+                             "files under its own project, never over the engine's.\n";
+                return 1;
+            }
+        }
+    }
 
     std::cout << "OloHeaderTool: module '" << opts.moduleName << "' — scanning " << opts.moduleScanRoot
               << " (type context from " << opts.engineScanRoot << ") ...\n";
@@ -4698,7 +4820,7 @@ static int RunModuleMode(int argc, char* argv[])
         }
         moduleSources.emplace_back(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
         CollectModuleTypeSites(moduleSources.back(),
-                               headerPath.lexically_relative(opts.moduleScanRoot).generic_string(), sites);
+                               headerPath.lexically_relative(opts.moduleScanRoot).generic_string(), sites, errors);
     }
     std::ranges::sort(sites, [](const ModuleTypeSite& a, const ModuleTypeSite& b)
                       { return a.name != b.name ? a.name < b.name : a.includePath < b.includePath; });
@@ -4775,6 +4897,12 @@ static int RunModuleMode(int argc, char* argv[])
         }
         if (site.isClass)
             errors.push_back(where + " is declared with `class`; an ECS component is a `struct`");
+        if (site.insideConditional)
+        {
+            errors.push_back(where + " is defined inside an #if/#ifdef/#ifndef block. Module mode cannot tell whether "
+                                     "the build includes that branch, and registering a type the compiler never sees "
+                                     "breaks the generated source: define the component unconditionally.");
+        }
         if (site.hasBaseClass)
         {
             // The field scan reads the struct's own body only (in both modes), so an
@@ -4881,6 +5009,13 @@ static int RunModuleMode(int argc, char* argv[])
                                      prop.cppField + "` is not an identifier");
                     continue;
                 }
+                if (IsCSharpKeyword(prop.scriptName))
+                {
+                    errors.push_back(where + ": OLO_PROPERTY name '" + prop.scriptName + "' on member `" +
+                                     prop.cppField + "` is a C# keyword and cannot name the generated property; "
+                                                     "give it another Name");
+                    continue;
+                }
                 if (!scriptNames.insert(prop.scriptName).second)
                 {
                     errors.push_back(where + ": two OLO_PROPERTY entries are both named '" + prop.scriptName + "'");
@@ -4892,8 +5027,47 @@ static int RunModuleMode(int argc, char* argv[])
             }
         }
 
+        // Two members that map to one YAML key (`int Rate;` and `float m_Rate;`) would
+        // be written twice and read back from the same node: refused, in every map.
+        const std::function<void(const std::vector<SerField>&, const std::string&)> checkKeys =
+            [&](const std::vector<SerField>& fields, const std::string& path)
+        {
+            std::map<std::string, std::string> owners;
+            for (auto const& field : fields)
+            {
+                if (auto [it, inserted] = owners.emplace(field.key, field.member); !inserted)
+                {
+                    errors.push_back(where + ": members `" + path + it->second + "` and `" + path + field.member +
+                                     "` are both saved under the scene-file key '" + field.key + "'; rename one");
+                }
+                if (field.type == PropType::Struct && !field.subFields.empty())
+                    checkKeys(field.subFields, path + field.member + (field.isVector ? "[]." : "."));
+            }
+        };
+        checkKeys(type.fields, "");
+
         if (errors.size() == errorsBefore)
             types.push_back(std::move(type));
+    }
+
+    // Every accessor's native name must be unique across the module: the C#
+    // declaration, the native function and the internal-call name are all this
+    // one string, so two components whose names concatenate alike would share it.
+    {
+        std::map<std::string, std::string> getterOwners;
+        for (auto const& type : types)
+        {
+            for (auto const& prop : type.properties)
+            {
+                const std::string getter = ModuleGetterName(type, prop);
+                const std::string owner = type.name + "." + prop.scriptName;
+                if (auto [it, inserted] = getterOwners.emplace(getter, owner); !inserted)
+                {
+                    errors.push_back("OLO_PROPERTY " + it->second + " and " + owner +
+                                     " both generate the accessor '" + getter + "'; rename one of the properties");
+                }
+            }
+        }
     }
 
     if (!errors.empty())

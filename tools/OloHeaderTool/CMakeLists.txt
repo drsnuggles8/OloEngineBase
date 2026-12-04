@@ -224,6 +224,8 @@ set_target_properties(GenerateBindings PROPERTIES FOLDER "Tools" OLO_STAMP "${OH
 # (cmake/GameModule.cmake) re-run when the ENGINE's headers change, since module output depends on
 # engine types: the manifest covers an added or removed header, the list covers the '#'/'$' paths
 # the depfile cannot name (the same two cases as the rule above).
+# OLO_SCAN_DIR is the tree both describe, which the module rule must scan as its --engine-scan.
 set_target_properties(GenerateBindings PROPERTIES
     OLO_INPUT_MANIFEST "${OHT_INPUT_MANIFEST}"
-    OLO_DEPFILE_UNREPRESENTABLE "${OHT_DEPFILE_UNREPRESENTABLE}")
+    OLO_DEPFILE_UNREPRESENTABLE "${OHT_DEPFILE_UNREPRESENTABLE}"
+    OLO_SCAN_DIR "${OHT_SCAN_DIR}")

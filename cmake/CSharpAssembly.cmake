@@ -122,6 +122,52 @@ function(olo_add_csharp_assembly target)
     set_target_properties(${target} PROPERTIES FOLDER "Scripting")
 endfunction()
 
+# A native game module's generated C# must actually be compiled by the project
+# assembly that owns its directory: a .csproj can sit above the directory and
+# still leave it out (`<Compile Remove="Source/Generated/**" />`, or default items
+# off with an Include that does not reach it). Then a script using a generated
+# class fails to compile, far from the cause. Checked at configure time from the
+# .csproj's Include / Remove patterns, compared by their literal prefix before the
+# first wildcard (the shapes a project file uses for a directory).
+function(_olo_check_csproj_compiles_dir csproj relative_dir)
+    file(READ "${csproj}" _text)
+    string(REPLACE "\\" "/" _text "${_text}")
+    set(_dir "${relative_dir}/")
+    string(REGEX MATCHALL "<Compile[ \t\r\n]+Remove=\"[^\"]*\"" _removes "${_text}")
+    foreach(_remove IN LISTS _removes)
+        string(REGEX REPLACE ".*Remove=\"([^\"]*)\"" "\\1" _pattern "${_remove}")
+        string(REGEX REPLACE "\\*.*$" "" _prefix "${_pattern}")
+        string(FIND "${_dir}" "${_prefix}" _at)
+        # A pattern with no literal prefix (`**/*.Designer.cs`) covers the directory only when it
+        # removes every .cs file.
+        if(_prefix STREQUAL "" AND NOT _pattern MATCHES "^[*/]*(\\.cs)?$")
+            set(_at -1)
+        endif()
+        if(_at EQUAL 0)
+            message(FATAL_ERROR
+                "${csproj} removes \"${_pattern}\" from compilation, which covers ${relative_dir}, where the "
+                "native game module writes its generated C#. Scripts could not use the module's components.")
+        endif()
+    endforeach()
+    if(_text MATCHES "<EnableDefaultCompileItems>[ \t]*false[ \t]*</EnableDefaultCompileItems>")
+        set(_included FALSE)
+        string(REGEX MATCHALL "<Compile[ \t\r\n]+Include=\"[^\"]*\"" _includes "${_text}")
+        foreach(_include IN LISTS _includes)
+            string(REGEX REPLACE ".*Include=\"([^\"]*)\"" "\\1" _pattern "${_include}")
+            string(REGEX REPLACE "\\*.*$" "" _prefix "${_pattern}")
+            string(FIND "${_dir}" "${_prefix}" _at)
+            if(_at EQUAL 0 AND _pattern MATCHES "\\*\\*/\\*\\.cs$")
+                set(_included TRUE)
+            endif()
+        endforeach()
+        if(NOT _included)
+            message(FATAL_ERROR
+                "${csproj} turns default compile items off and no <Compile Include=\".../**/*.cs\"> covers "
+                "${relative_dir}, where the native game module writes its generated C#.")
+        endif()
+    endif()
+endfunction()
+
 # A project assembly follows the same layout as ScriptModulePath in its
 # descriptor: <name>.csproj compiles Source/ to Binaries/<name>.dll.
 function(olo_add_project_assemblies target)
@@ -149,6 +195,8 @@ function(olo_add_project_assemblies target)
         if(_owns_module_scripts)
             set(_extra_depends "${_module_stamp}")
             set(_module_assembly_found TRUE)
+            cmake_path(RELATIVE_PATH _module_script_dir BASE_DIRECTORY "${directory}" OUTPUT_VARIABLE _relative_scripts)
+            _olo_check_csproj_compiles_dir("${project}" "${_relative_scripts}")
         endif()
         olo_add_csharp_assembly(${name}
             PROJECT "${project}"

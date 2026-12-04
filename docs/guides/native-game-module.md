@@ -113,6 +113,16 @@ Both are tracked in git. Rules that differ from an engine component:
   struct (EnTT stores no instance for an empty type; give a tag component an
   `OLO_SERIALIZE(Skip) u8 Tag = 0;`). Engine types are spelled qualified in a module header:
   `OloEngine::AssetHandle`, `OloEngine::UUID`, `OloEngine::TArray<T>`.
+- **The scan is line-based, so a header keeps to its shapes:** `struct <Name>Component` starts its own
+  line (not the line of its `namespace`), a component is not defined inside `#if`/`#ifdef` (an include
+  guard is fine), two members may not map to one scene-file key (`Rate` and `m_Rate`), and a member
+  type qualified with a name that two structs share (`OloEngine::Settings` beside a module
+  `Settings`) is refused rather than guessed. Each is an error naming the component, before any file
+  is written.
+- **Generated accessors are checked too:** an `OLO_PROPERTY` name may not be a C# keyword, two
+  properties may not produce the same accessor name, and a custom `Get=` expression sees the component
+  `const`. The generated files never go inside the engine's sources or `OloEngine-ScriptCore`, and
+  the project's `.csproj` must compile the directory the C# goes to (checked at configure time).
 - **Every source file includes `"OloEnginePCH.h"` first**, like an engine source: the module target has
   no precompiled header of its own, and the engine headers parse only in that include order on
   Windows.

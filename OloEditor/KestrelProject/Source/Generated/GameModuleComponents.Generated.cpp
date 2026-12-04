@@ -85,7 +85,7 @@ namespace OloEngine
             OLO_CORE_ASSERT(scene);
             Entity entity = scene->GetEntityByUUID(entityID);
             OLO_CORE_ASSERT(entity);
-            auto& comp = entity.GetComponent<::Kestrel::KestrelProbeComponent>();
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelProbeComponent>();
             return comp.Rate;
         }
 
@@ -95,7 +95,7 @@ namespace OloEngine
             OLO_CORE_ASSERT(scene);
             Entity entity = scene->GetEntityByUUID(entityID);
             OLO_CORE_ASSERT(entity);
-            auto& comp = entity.GetComponent<::Kestrel::KestrelProbeComponent>();
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelProbeComponent>();
             return comp.Accumulated;
         }
 
@@ -105,7 +105,7 @@ namespace OloEngine
             OLO_CORE_ASSERT(scene);
             Entity entity = scene->GetEntityByUUID(entityID);
             OLO_CORE_ASSERT(entity);
-            auto& comp = entity.GetComponent<::Kestrel::KestrelProbeComponent>();
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelProbeComponent>();
             return comp.Ticks;
         }
     } // namespace

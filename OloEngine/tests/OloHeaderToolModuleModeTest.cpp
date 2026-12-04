@@ -724,6 +724,82 @@ namespace Kestrel
         ExpectNoOutputWritten();
     }
 
+    // Shapes the line-based scan used to misread, each refused with the component's
+    // name before anything is written (CodeRabbit review of #1948).
+    TEST_F(OloHeaderToolModuleMode, RefusesComponentsTheScanCannotPlace)
+    {
+        const auto expectRefusal = [this](std::string_view header, std::string_view needle)
+        {
+            fs::remove_all(m_ModuleRoot);
+            WriteText(m_ModuleRoot / "World" / "Shapes.h", header);
+            const LaunchResult result = RunTool(ModuleArgs());
+            EXPECT_NE(result.ExitCode, 0) << header << "\n"
+                                          << result.Output;
+            EXPECT_NE(result.Output.find(needle), std::string::npos) << result.Output;
+            ExpectNoOutputWritten();
+        };
+
+        // A definition on its namespace's line would be classified but never registered.
+        expectRefusal("#pragma once\nnamespace Kestrel { struct KestrelLiftComponent { f32 Capacity = 1.0f; }; }\n",
+                      "KestrelLiftComponent");
+        // A component in a branch the build may exclude would register a type the
+        // compiler never declares.
+        expectRefusal("#pragma once\nnamespace Kestrel\n{\n#if 0\n    struct KestrelRetiredComponent\n    {\n"
+                      "        f32 Value = 0.0f;\n    };\n#endif\n}\n",
+                      "KestrelRetiredComponent");
+        // Two members saved under one key.
+        expectRefusal("#pragma once\nnamespace Kestrel\n{\n    struct KestrelRateComponent\n    {\n"
+                      "        f32 Rate = 0.0f;\n        f32 m_Rate = 0.0f;\n    };\n}\n",
+                      "'Rate'");
+        // A C# keyword cannot name the generated property.
+        expectRefusal("#pragma once\nnamespace Kestrel\n{\n    struct KestrelEventComponent\n    {\n"
+                      "        OLO_PROPERTY(Name = \"event\")\n        f32 Value = 0.0f;\n    };\n}\n",
+                      "C# keyword");
+        // Two components whose accessor names concatenate alike.
+        expectRefusal("#pragma once\nnamespace Kestrel\n{\n    struct LiftComponent\n    {\n"
+                      "        OLO_PROPERTY(Name = \"DoorComponent_GetRate\")\n        f32 Speed = 0.0f;\n    };\n"
+                      "    struct LiftComponent_GetDoorComponent\n    {\n        OLO_PROPERTY()\n        f32 Rate = 0.0f;\n"
+                      "    };\n}\n",
+                      "LiftComponent_GetDoorComponent_GetRate");
+
+        // An include guard is not a conditional the build might drop.
+        fs::remove_all(m_ModuleRoot);
+        WriteText(m_ModuleRoot / "World" / "Guarded.h",
+                  "#ifndef KESTREL_GUARDED_H\n#define KESTREL_GUARDED_H\nnamespace Kestrel\n{\n"
+                  "    struct KestrelGuardedComponent\n    {\n        f32 Value = 0.0f;\n    };\n}\n#endif\n");
+        const LaunchResult guarded = RunTool(ModuleArgs());
+        EXPECT_EQ(guarded.ExitCode, 0) << guarded.Output;
+        EXPECT_NE(ReadText(RegistrationPath()).find("KestrelGuardedComponent"), std::string::npos);
+    }
+
+    // A module's C# surface is read-only: even a custom Get= expression receives the
+    // component const, so `Get = "++comp.Rate"` does not compile instead of writing
+    // state on every property read.
+    TEST_F(OloHeaderToolModuleMode, GettersSeeTheComponentConst)
+    {
+        WriteText(m_ModuleRoot / "Probe" / "KestrelProbeComponent.h", kProbeHeader);
+        const LaunchResult result = RunTool(ModuleArgs());
+        ASSERT_EQ(result.ExitCode, 0) << result.Output;
+        const std::string cpp = ReadText(RegistrationPath());
+        EXPECT_NE(cpp.find("auto const& comp = entity.GetComponent<::Kestrel::KestrelProbeComponent>();"), std::string::npos) << cpp;
+        EXPECT_EQ(cpp.find("    auto& comp = entity.GetComponent<"), std::string::npos) << "a getter binds the component mutably";
+    }
+
+    // The module's output never lands in the engine's tree: a module
+    // InternalCalls.Generated.cs over ScriptCore's would replace the engine's.
+    TEST_F(OloHeaderToolModuleMode, RefusesAnOutputRootInsideTheEngine)
+    {
+        WriteText(m_ModuleRoot / "Probe" / "KestrelProbeComponent.h", kProbeHeader);
+        std::vector<std::string> args = ModuleArgs();
+        const auto csOut = std::ranges::find(args, "--cs-out");
+        ASSERT_NE(csOut, args.end());
+        *(csOut + 1) = (m_EngineRoot / "Generated").string();
+        const LaunchResult result = RunTool(args);
+        EXPECT_NE(result.ExitCode, 0) << result.Output;
+        EXPECT_NE(result.Output.find("--cs-out"), std::string::npos) << result.Output;
+        EXPECT_FALSE(fs::exists(m_EngineRoot / "Generated")) << "the tool wrote into the engine tree";
+    }
+
     // The classifier results module mode's refusals are built from, in process.
     // Engine mode reads none of them: what it reads (`trivial`, `fields`) is pinned
     // by OloHeaderToolClassifierTest, and all three of the first cases look the

@@ -73,7 +73,15 @@ function(olo_add_game_module name)
         message(FATAL_ERROR "olo_add_game_module(${name}): SOURCES is required")
     endif()
     if(NOT arg_NAMESPACE)
+        if(NOT name MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+            message(FATAL_ERROR
+                "olo_add_game_module(${name}): the module name is not a C++ identifier, so it cannot be the "
+                "namespace of the module's components too; pass NAMESPACE <identifier>.")
+        endif()
         set(arg_NAMESPACE "${name}")
+    elseif(NOT arg_NAMESPACE MATCHES "^[A-Za-z_][A-Za-z0-9_]*$")
+        message(FATAL_ERROR
+            "olo_add_game_module(${name}): NAMESPACE '${arg_NAMESPACE}' is not a single C++ identifier.")
     endif()
     get_property(_existing GLOBAL PROPERTY OLO_GAME_MODULE_TARGET)
     if(_existing)
@@ -131,13 +139,21 @@ function(olo_add_game_module name)
     if(NOT _engine_unrepresentable)
         set(_engine_unrepresentable "")
     endif()
+    # The engine scan root those two describe: the module rule must read the same tree, or a
+    # header added under the tree it actually reads would change neither input.
+    get_target_property(_engine_scan GenerateBindings OLO_SCAN_DIR)
+    if(NOT _engine_scan)
+        message(FATAL_ERROR
+            "olo_add_game_module(${name}): the GenerateBindings target has no OLO_SCAN_DIR property "
+            "(tools/OloHeaderTool/CMakeLists.txt sets it).")
+    endif()
 
     add_custom_command(
         OUTPUT "${_stamp}"
         COMMAND OloHeaderTool
                 --module "${name}"
                 --namespace "${arg_NAMESPACE}"
-                --engine-scan "${CMAKE_SOURCE_DIR}/OloEngine/src"
+                --engine-scan "${_engine_scan}"
                 --module-scan "${_source_dir}"
                 --cpp-out "${_cpp_out}"
                 --cs-out "${_cs_out}"
@@ -158,6 +174,13 @@ function(olo_add_game_module name)
         file(WRITE "${_generated_cpp}"
             "// Placeholder written at configure time; OloHeaderTool (module mode) replaces it on the first build.\n")
     endif()
+    # The generated translation unit is rewritten by the codegen rule, which does not declare
+    # it (a tracked file must not be a cleanable output; see tools/OloHeaderTool/CMakeLists.txt).
+    # Without a file-level edge, Ninja decides at the start of a build that its object is up to
+    # date and does not look again after codegen rewrote it: a newly added component would be
+    # missing from the native library until the next build, while its C# is already there. The
+    # stamp, which the rule refreshes every time it runs, is that edge.
+    set_source_files_properties("${_generated_cpp}" PROPERTIES OBJECT_DEPENDS "${_stamp}")
 
     # ── The module library ───────────────────────────────────────────────────────────────────
     add_library(${name}-GameModule STATIC ${arg_SOURCES} "${_generated_cpp}")
