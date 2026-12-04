@@ -151,4 +151,3 @@ TEST_F(UICanvasScaleTest, ScrollViewClampsInCanvasUnitsAtAnyScale)
 
     EXPECT_NEAR(scroll.m_ScrollPosition.y, 300.0f, kTolerance);
 }
-
