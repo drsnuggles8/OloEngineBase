@@ -3,6 +3,7 @@
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SystemScheduler.h"
 
 #include <atomic>
@@ -25,6 +26,11 @@ namespace OloEngine
             bool GlobalScheduleBuilt = false;
             // The linked module was installed by ScopedModuleForTesting, not at start-up.
             bool LinkedIsScopedForTesting = false;
+            // The module registered at start-up (RegisterLinkedModule). Its registry
+            // lives either in Linked or, while a test-scoped module is installed, in
+            // that scope's saved state; the address is stable either way. The
+            // process-wide schedule is built from this one, never from a test's.
+            const GameModuleRegistry* StartupModule = nullptr;
             // A module this binary IS linked with but could not install. Kept so
             // the project refusal names the real cause instead of claiming the
             // binary has no module.
@@ -53,6 +59,33 @@ namespace OloEngine
                 OLO_CORE_INFO("[GameModule] no game module is active for the open project");
         }
 
+        void AppendSystemsOf(const GameModuleRegistry& module, SystemScheduler& scheduler)
+        {
+            for (const GameSystemInfo& system : module.GetSystems())
+            {
+                // The schedule is process-wide and frozen once built, while the open
+                // project can change (ADR 0027 §1), so the gate is per call: the
+                // system runs only while its own module is the active one. Identified
+                // by instance id, not by address: the wrapper can outlive the
+                // registry it was built from (a test's scoped module).
+                auto builder = scheduler.AddSystem(system.Name, [exec = system.Exec, id = module.GetInstanceId()](Scene& scene, Timestep ts)
+                                                   {
+                                                       const GameModuleRegistry* active = GameModuleHost::GetActive();
+                                                       if (active && active->GetInstanceId() == id)
+                                                           exec(scene, ts); });
+                for (const std::string& resource : system.Reads)
+                    builder.Reads(resource);
+                for (const std::string& resource : system.Writes)
+                    builder.Writes(resource);
+                for (const std::string& other : system.After)
+                    builder.After(other);
+                for (const std::string& other : system.Before)
+                    builder.Before(other);
+                if (system.Parallel)
+                    builder.Parallelizable();
+            }
+        }
+
         // Builds and checks a registry. Null, with every problem logged, when the
         // module's registration recorded an error.
         std::unique_ptr<GameModuleRegistry> BuildRegistry(std::string_view moduleName, GameModuleHost::RegisterFn registerFn)
@@ -70,6 +103,28 @@ namespace OloEngine
                 OLO_CORE_ERROR("[GameModule] '{}' was not installed: its registration reported {} error(s), listed above",
                                moduleName, registry->GetErrors().size());
                 return nullptr;
+            }
+
+            // The systems must fit the engine's schedule: an After/Before naming a
+            // system that does not exist, a name an engine system already has, or a
+            // cycle would otherwise surface only when the process-wide schedule is
+            // first built, on the first Play of ANY project, as an exception thrown
+            // from a function-local static, and again on every Play after it.
+            if (!registry->GetSystems().empty())
+            {
+                SystemScheduler trial;
+                Scene::AddEngineGameplaySystems(trial);
+                AppendSystemsOf(*registry, trial);
+                try
+                {
+                    trial.Build();
+                }
+                catch (const SystemSchedulerError& error)
+                {
+                    OLO_CORE_ERROR("[GameModule] '{}' was not installed: its systems do not fit the gameplay schedule: {}",
+                                   moduleName, error.what());
+                    return nullptr;
+                }
             }
             return registry;
         }
@@ -104,6 +159,7 @@ namespace OloEngine
         OLO_CORE_INFO("[GameModule] linked game module '{}': {} component(s), {} system(s), {} command(s), {} state view(s)",
                       registry->GetModuleName(), registry->GetComponents().size(), registry->GetSystems().size(),
                       registry->GetCommands().size(), registry->GetStateViews().size());
+        state.StartupModule = registry.get();
         state.Linked = std::move(registry);
         RecomputeActive();
         return true;
@@ -195,40 +251,18 @@ namespace OloEngine
 
     void GameModuleHost::AppendSystems(SystemScheduler& scheduler)
     {
-        const GameModuleRegistry* linked = State().Linked.get();
-        if (!linked)
-            return;
-
-        for (const GameSystemInfo& system : linked->GetSystems())
-        {
-            // The schedule is process-wide and frozen once built, while the open
-            // project can change (ADR 0027 §1), so the gate is per call: the
-            // system runs only while its own module is the active one.
-            // Identified by instance id, not by address: the wrapper can outlive
-            // the registry it was built from (a test's scoped module).
-            auto builder = scheduler.AddSystem(system.Name, [exec = system.Exec, id = linked->GetInstanceId()](Scene& scene, Timestep ts)
-                                               {
-                                                   const GameModuleRegistry* active = GameModuleHost::GetActive();
-                                                   if (active && active->GetInstanceId() == id)
-                                                       exec(scene, ts); });
-            for (const std::string& resource : system.Reads)
-                builder.Reads(resource);
-            for (const std::string& resource : system.Writes)
-                builder.Writes(resource);
-            for (const std::string& other : system.After)
-                builder.After(other);
-            for (const std::string& other : system.Before)
-                builder.Before(other);
-            if (system.Parallel)
-                builder.Parallelizable();
-        }
+        if (const GameModuleRegistry* linked = State().Linked.get())
+            AppendSystemsOf(*linked, scheduler);
     }
 
     void GameModuleHost::AppendSystemsToGlobalSchedule(SystemScheduler& scheduler)
     {
         HostState& state = State();
-        if (!state.LinkedIsScopedForTesting)
-            AppendSystems(scheduler);
+        // The start-up module, even while a test has another one installed: a
+        // test-scoped module must neither enter the process-wide schedule nor keep
+        // the real one out of it.
+        if (state.StartupModule)
+            AppendSystemsOf(*state.StartupModule, scheduler);
         state.GlobalScheduleBuilt = true;
     }
 

@@ -562,6 +562,8 @@ namespace OloEngine::Automation
             entry.Addable = true;
             entry.Removable = true;
             const std::string name = info.Name;
+            entry.Available = [name]
+            { return GameModuleHost::FindActiveComponent(name) != nullptr; };
             entry.Has = [name](Entity entity)
             {
                 const GameComponentInfo* found = GameModuleHost::FindActiveComponent(name);
@@ -589,16 +591,19 @@ namespace OloEngine::Automation
             return entry;
         }
 
-        // Room kept after the engine's entries for the active module's. Reserved
-        // once, so swapping the module's entries on a project switch never moves an
-        // engine entry: callers hold `const ComponentTypeEntry*` into this vector.
+        // Room kept after the engine's entries for game module entries. Reserved
+        // once, so appending one never moves an entry: callers hold
+        // `const ComponentTypeEntry*` into this vector (undo mementos among them).
         constexpr sizet kGameComponentTypeCapacity = 1024;
     } // namespace
 
     const std::vector<ComponentTypeEntry>& ComponentTypes()
     {
-        // Engine entries first and fixed for the process; the active game module's
-        // entries after them, rebuilt when the active module changes.
+        // Engine entries first; game module entries after them, appended the first
+        // time their module is active and never removed (a memento may point at
+        // one across a project switch). An entry of an inactive module is hidden by
+        // IsComponentTypeAvailable and does nothing: its closures look the module
+        // component up by name.
         static std::vector<ComponentTypeEntry> s_Types = []
         {
             std::vector<ComponentTypeEntry> entries = BuildComponentTypes();
@@ -611,28 +616,38 @@ namespace OloEngine::Automation
         if (const u64 generation = GameModuleHost::GetGeneration(); generation != s_GameModuleGeneration)
         {
             s_GameModuleGeneration = generation;
-            s_Types.erase(s_Types.begin() + static_cast<std::ptrdiff_t>(s_EngineTypeCount), s_Types.end());
-            const auto gameComponents = GameModuleHost::GetActiveComponents();
-            if (gameComponents.size() > kGameComponentTypeCapacity)
+            for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
             {
-                // Appending past the reservation would reallocate and dangle every
-                // pointer a caller holds. Refuse the tail, loudly, instead.
-                OLO_CORE_ERROR("[Automation] The active game module registers {} components but the structural "
-                               "automation registry has room for {}; raise kGameComponentTypeCapacity. The components "
-                               "past the limit are not reachable through automation commands",
-                               gameComponents.size(), kGameComponentTypeCapacity);
-            }
-            for (const GameComponentInfo& info : gameComponents.first(std::min(gameComponents.size(), kGameComponentTypeCapacity)))
+                const auto known = std::ranges::find(s_Types.begin() + static_cast<std::ptrdiff_t>(s_EngineTypeCount),
+                                                     s_Types.end(), info.Name, &ComponentTypeEntry::Name);
+                if (known != s_Types.end())
+                    continue;
+                if (s_Types.size() - s_EngineTypeCount >= kGameComponentTypeCapacity)
+                {
+                    // Appending past the reservation would reallocate and dangle every
+                    // pointer a caller holds. Refuse the rest, loudly, instead.
+                    OLO_CORE_ERROR("[Automation] The structural automation registry has room for {} game module "
+                                   "components; '{}' and any after it are not reachable through automation commands. "
+                                   "Raise kGameComponentTypeCapacity",
+                                   kGameComponentTypeCapacity, info.Name);
+                    break;
+                }
                 s_Types.push_back(MakeGameEntry(info));
+            }
         }
         return s_Types;
+    }
+
+    bool IsComponentTypeAvailable(const ComponentTypeEntry& entry)
+    {
+        return !entry.Available || entry.Available();
     }
 
     const ComponentTypeEntry* FindComponentType(std::string_view name)
     {
         const auto& entries = ComponentTypes();
         const auto found = std::ranges::find(entries, name, &ComponentTypeEntry::Name);
-        return found == entries.end() ? nullptr : &*found;
+        return found == entries.end() || !IsComponentTypeAvailable(*found) ? nullptr : &*found;
     }
 
     std::string ValidateEntitySnapshot(Entity entity)

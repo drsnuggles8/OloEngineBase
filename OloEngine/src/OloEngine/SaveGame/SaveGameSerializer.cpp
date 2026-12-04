@@ -12,6 +12,7 @@
 #include "OloEngine/Core/Hash.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Dialogue/DialogueVariables.h"
 #include "OloEngine/Gameplay/Abilities/AbilityComponents.h"
 #include "OloEngine/Gameplay/Inventory/InventoryComponents.h"
@@ -1159,6 +1160,12 @@ namespace OloEngine
         }
         std::swap(scene.m_Registry, staging->m_Registry);
         std::swap(scene.m_EntityMap, staging->m_EntityMap);
+
+        // The native game module's per-scene state belongs to the world just
+        // replaced (issue #1731): a command queued against it must not be applied
+        // to the restored one, and a published view must not show its rows until the
+        // module publishes again. Dropped like the rest of that world's runtime state.
+        scene.m_GameState.reset();
 
         // World matrices are derived and do not travel in the checkpoint.
         // Publish the restored hierarchy before restore callbacks or the next

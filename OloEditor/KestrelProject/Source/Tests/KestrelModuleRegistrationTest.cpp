@@ -80,6 +80,23 @@ namespace Kestrel::Tests
         EXPECT_FALSE(schedule.DependsOn(Probe::kSimulateSystem, Probe::kPublishSystem));
     }
 
+    // The process-wide schedule is built once, from the module registered at
+    // start-up. A module a test installs for its own lifetime must neither enter it
+    // (it would outlive the test there) nor keep the real module out of it when the
+    // schedule happens to be built inside that test. ctest runs this case alone in
+    // its own process, where the schedule IS first built inside the scope.
+    TEST(KestrelModuleRegistration, AScopedTestModuleDoesNotKeepKestrelOutOfTheSchedule)
+    {
+        GameModuleHost::ScopedModuleForTesting other("OtherGame", [](GameModuleRegistry& registry)
+                                                     { registry.AddSystem("OtherGame.Tick", [](Scene&, Timestep) {}); });
+        ASSERT_TRUE(other.IsInstalled());
+
+        SystemScheduler& schedule = Scene::GetGameplayScheduler();
+        EXPECT_TRUE(schedule.DependsOn(Probe::kPublishSystem, Probe::kSimulateSystem));
+        EXPECT_THROW((void)schedule.DependsOn("OtherGame.Tick", Probe::kSimulateSystem), SystemSchedulerError)
+            << "a test-scoped module's system entered the process-wide schedule";
+    }
+
     TEST(KestrelModuleRegistration, TheCommandAndTheStateViewAreDeclared)
     {
         const GameModuleRegistry* module = GameModuleHost::GetActive();

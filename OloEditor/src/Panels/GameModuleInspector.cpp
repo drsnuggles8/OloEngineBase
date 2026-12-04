@@ -113,6 +113,24 @@ namespace OloEngine::GameModuleInspector
             return s_Edit;
         }
 
+        // An item becomes active only on a frame with a mouse button or key press,
+        // so only such a frame needs the pre-edit state. Without this the drawer
+        // copied the component once per field on every frame it was visible.
+        bool AnyPressThisFrame()
+        {
+            for (int button = 0; button < ImGuiMouseButton_COUNT; ++button)
+            {
+                if (ImGui::IsMouseClicked(button))
+                    return true;
+            }
+            for (int key = ImGuiKey_NamedKey_BEGIN; key < ImGuiKey_NamedKey_END; ++key)
+            {
+                if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(key), false))
+                    return true;
+            }
+            return false;
+        }
+
         void DrawFields(const GameComponentInfo& info, Entity entity, const Ref<Scene>& scene, CommandHistory* history)
         {
             void* component = info.TryGet(entity);
@@ -123,6 +141,10 @@ namespace OloEngine::GameModuleInspector
                 ImGui::TextDisabled("(no fields)");
                 return;
             }
+
+            // The component as it was before any widget below runs this frame: the
+            // undo "before" state for whichever field the press activates.
+            std::shared_ptr<void> beforeThisFrame = history && AnyPressThisFrame() ? info.Snapshot(entity) : nullptr;
 
             for (const GameFieldInfo& field : info.Fields)
             {
@@ -149,8 +171,6 @@ namespace OloEngine::GameModuleInspector
                     continue;
                 }
 
-                // Snapshot BEFORE the widget runs: it may change the value this frame.
-                std::shared_ptr<void> beforeThisFrame = history ? info.Snapshot(entity) : nullptr;
                 DrawField(field, value);
 
                 if (history)
@@ -160,7 +180,7 @@ namespace OloEngine::GameModuleInspector
                     {
                         edit.Entity = static_cast<u64>(entity.GetUUID());
                         edit.Component = info.Name;
-                        edit.Before = std::move(beforeThisFrame);
+                        edit.Before = beforeThisFrame;
                     }
                     if (ImGui::IsItemDeactivatedAfterEdit() && edit.Before && edit.Entity == static_cast<u64>(entity.GetUUID()) &&
                         edit.Component == info.Name)

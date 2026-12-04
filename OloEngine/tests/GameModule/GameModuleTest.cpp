@@ -133,6 +133,40 @@ namespace OloEngine::Tests
         EXPECT_EQ(GameModuleHost::GetActive(), nullptr);
     }
 
+    // A module's systems are checked against the engine's schedule when it
+    // registers. Without that, a bad declaration only surfaces when the
+    // process-wide schedule is first built, on the first Play of ANY project.
+    TEST(GameModuleRegistryTest, AModuleWhoseSystemsDoNotFitTheGameplayScheduleIsNotInstalled)
+    {
+        const auto unknownTarget = [](GameModuleRegistry& registry)
+        {
+            RegisterTestGameModule(registry);
+            registry.AddSystem("TestGame.Late", [](Scene&, Timestep) {}).After("TestGame.NoSuchSystem");
+        };
+        const auto engineName = [](GameModuleRegistry& registry)
+        {
+            RegisterTestGameModule(registry);
+            registry.AddSystem("Scripts", [](Scene&, Timestep) {});
+        };
+        const auto cycle = [](GameModuleRegistry& registry)
+        {
+            RegisterTestGameModule(registry);
+            registry.AddSystem("TestGame.A", [](Scene&, Timestep) {}).After("TestGame.B");
+            registry.AddSystem("TestGame.B", [](Scene&, Timestep) {}).After("TestGame.A");
+        };
+
+        for (GameModuleHost::RegisterFn bad : { +unknownTarget, +engineName, +cycle })
+        {
+            GameModuleHost::ScopedModuleForTesting module(kTestGameModule, bad);
+            EXPECT_FALSE(module.IsInstalled());
+            EXPECT_EQ(GameModuleHost::GetActive(), nullptr);
+        }
+
+        // ...and a module whose systems do fit is installed.
+        GameModuleHost::ScopedModuleForTesting good(kTestGameModule, &RegisterTestGameModule);
+        EXPECT_TRUE(good.IsInstalled());
+    }
+
     // ── The project file ────────────────────────────────────────────────────────
 
     TEST(GameModuleProjectTest, TheGameModuleKeyRoundTripsAndAMalformedOneFailsTheLoad)
@@ -510,14 +544,43 @@ namespace OloEngine::Tests
         ASSERT_TRUE(entity.HasComponent<GameModuleTestCounter>());
         EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Step, 12.0f);
 
-        // With the module inactive its types are gone from the registry, and the
-        // engine's entries have not moved: callers hold pointers to them.
+        // With the module inactive its type is hidden and does nothing, but no entry
+        // moves or dies: callers (undo mementos) hold pointers to them.
         GameModuleHost::SetRequiredModule({});
         EXPECT_EQ(Automation::FindComponentType("GameModuleTestCounter"), nullptr);
         EXPECT_EQ(Automation::FindComponentType("TransformComponent"), transform);
+        EXPECT_FALSE(Automation::IsComponentTypeAvailable(*counter));
+        EXPECT_FALSE(counter->Has(entity)) << "an inactive module's entry must not report its component";
         GameModuleHost::SetRequiredModule(kTestGameModule);
-        EXPECT_NE(Automation::FindComponentType("GameModuleTestCounter"), nullptr);
+        EXPECT_EQ(Automation::FindComponentType("GameModuleTestCounter"), counter) << "the entry was recreated, not kept";
         EXPECT_EQ(Automation::FindComponentType("TransformComponent"), transform);
+    }
+
+    // Restoring a save replaces the world, so the commands queued against the old
+    // one and the views published from it go with it.
+    TEST_F(GameModuleSceneTest, RestoringASaveGameDropsTheReplacedWorldsCommandsAndViews)
+    {
+        Entity counter = AddCounter(1.0f);
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+
+        GameSceneState& before = m_Scene->GetGameState();
+        ASSERT_TRUE(before.Commands.Submit(*m_Scene, kTestGameCommand, GameModuleTestSetStep{ counter.GetUUID(), 9.0f, 0 }).Accepted);
+        {
+            auto writer = before.Views.BeginPublish(kTestGameView, 1);
+            ASSERT_TRUE(writer.IsValid());
+        }
+        ASSERT_EQ(before.Views.GetVersion(kTestGameView), 1u);
+
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
+
+        GameSceneState& after = m_Scene->GetGameState();
+        EXPECT_EQ(after.Commands.GetPendingCount(), 0u) << "a command queued against the replaced world survived the load";
+        EXPECT_EQ(after.Views.GetVersion(kTestGameView), 0u) << "a view published from the replaced world survived the load";
+        m_Scene->ApplyGameCommands();
+        const auto restored = m_Scene->TryGetEntityWithUUID(counter.GetUUID());
+        ASSERT_TRUE(restored.has_value());
+        EXPECT_FLOAT_EQ(restored->GetComponent<GameModuleTestCounter>().Step, 1.0f);
     }
 
     // ── Systems ─────────────────────────────────────────────────────────────────

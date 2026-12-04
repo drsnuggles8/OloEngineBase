@@ -139,9 +139,9 @@ namespace OloEngine
 
             if (usePackage)
             {
-                if (!MountGameProject(manifest, workingDirectory))
+                if (std::string mountError; !MountGameProject(manifest, workingDirectory, mountError))
                 {
-                    Application::Get().CloseWithFailure(Project::GetLastLoadError());
+                    Application::Get().CloseWithFailure(mountError);
                     return;
                 }
                 auto assets = Ref<RuntimeAssetManager>::Create();
@@ -572,12 +572,36 @@ namespace OloEngine
         /// project-relative `LuaScriptComponent::ScriptFile` into a real file —
         /// but Name/StartScene are filled in so diagnostics read sensibly.
         ///
-        /// Returns false when the manifest names a native game module this
-        /// binary was not built with (issue #1731); Project has logged why.
-        [[nodiscard]] static bool MountGameProject(const YAML::Node& manifest, const std::filesystem::path& gameRoot)
+        /// Returns false, with the reason in `outError`, when the manifest names a
+        /// native game module this binary was not built with, or names one in a
+        /// form that cannot be read (issue #1731).
+        [[nodiscard]] static bool MountGameProject(const YAML::Node& manifest, const std::filesystem::path& gameRoot,
+                                                   std::string& outError)
         {
             ProjectConfig config;
             config.AssetDirectory = "Assets";
+
+            // The module key first, and failing closed: a malformed value must not
+            // read as "no module", which would run the game with its components
+            // silently missing (the same rule ProjectSerializer applies).
+            if (manifest.IsMap())
+            {
+                if (const auto gameModule = manifest["GameModule"]; gameModule)
+                {
+                    std::string name;
+                    if (gameModule.IsScalar())
+                        name = gameModule.Scalar();
+                    const bool wellFormed = !name.empty() && std::ranges::all_of(name, [](unsigned char c)
+                                                                                 { return std::isalnum(c) != 0 || c == '_' || c == '-'; });
+                    if (!wellFormed)
+                    {
+                        outError = "[Runtime] game.manifest has a GameModule entry that is not a module name; refusing to "
+                                   "start the game without the components it may need";
+                        return false;
+                    }
+                    config.GameModule = std::move(name);
+                }
+            }
 
             try
             {
@@ -593,10 +617,6 @@ namespace OloEngine
                 {
                     DeserializeQualityTiering(tiering, config.QualityTiering);
                 }
-                if (const auto gameModule = manifest["GameModule"]; gameModule && gameModule.IsScalar())
-                {
-                    config.GameModule = gameModule.as<std::string>();
-                }
             }
             catch (const std::exception& e)
             {
@@ -605,9 +625,13 @@ namespace OloEngine
 
             config.ScriptModulePath = PackagedScriptAssembly(manifest, gameRoot / "Resources" / "Scripts");
             if (!Project::NewInMemory(gameRoot, config))
+            {
+                outError = Project::GetLastLoadError();
                 return false;
+            }
             OLO_CORE_INFO("[Runtime] Mounted game project '{}' at '{}' (assets: '{}')",
                           config.Name, Project::GetProjectDirectory().string(), Project::GetAssetDirectory().string());
+            return true;
         }
 
         static bool HasPackagedLayout(const std::filesystem::path& pack, const std::filesystem::path& fallback)

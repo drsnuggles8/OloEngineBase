@@ -37,9 +37,11 @@ namespace OloEngine
 
         // Runs `registerFn` against a fresh registry named `moduleName` and installs
         // it as the linked module. Returns false, and installs nothing, when the
-        // registration recorded an error, when a module is already linked, or when
-        // the gameplay schedule was already built (its systems could no longer be
-        // added). Every failure is logged as an error naming the module.
+        // registration recorded an error, when its systems do not fit the engine's
+        // gameplay schedule (an unknown After/Before target, a clashing name, a
+        // cycle), when a module is already linked, or when the gameplay schedule
+        // was already built (its systems could no longer be added). Every failure
+        // is logged as an error naming the module.
         static bool RegisterLinkedModule(std::string_view moduleName, RegisterFn registerFn);
 
         // The binary was configured without a game project. Exists so the start-up
@@ -88,11 +90,11 @@ namespace OloEngine
         static void AppendSystems(SystemScheduler& scheduler);
 
         // Called once by Scene::GetGameplayScheduler, just before it builds the
-        // process-wide schedule: AppendSystems for the module registered at
+        // process-wide schedule: adds the systems of the module registered at
         // start-up, after which a module registered later is refused
         // (RegisterLinkedModule), because the schedule is frozen. A module a test
-        // installed with ScopedModuleForTesting is NOT added: it would stay in the
-        // process-wide schedule after the test that owned it.
+        // installed with ScopedModuleForTesting is never added (it would outlive
+        // its test there), and it does not keep the start-up module out.
         static void AppendSystemsToGlobalSchedule(SystemScheduler& scheduler);
 
         // ── Tests ───────────────────────────────────────────────────────────

@@ -1638,13 +1638,20 @@ namespace OloEngine
         // the systems it runs are still private Scene members.
         static SystemScheduler& GetGameplayScheduler();
 
+        // Adds the engine's own gameplay systems, with their declared reads,
+        // writes and ordering, to `scheduler`. GetGameplayScheduler builds the
+        // process-wide schedule from it; GameModuleHost builds a trial schedule from
+        // it to check a native game module's systems before installing the module.
+        static void AddEngineGameplaySystems(SystemScheduler& scheduler);
+
         // The derived gameplay-system execution order, for tests / diagnostics.
         // Proves the scheduler reproduces the historical hard-coded sequence.
         static const TArray<FString>& GetGameplaySystemOrderForTesting();
 
         // What this scene holds for the native game module (issue #1731): the
         // queue of submitted commands and the store of published read-only state
-        // views. Created on first use; a Play copy starts with a fresh one.
+        // views. Created on first use; a Play copy starts with a fresh one, and a
+        // restored save-game drops it with the rest of the replaced world.
         [[nodiscard]] GameSceneState& GetGameState();
 
         // The game module's command point: applies every queued command, in

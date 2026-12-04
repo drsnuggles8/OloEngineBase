@@ -4907,8 +4907,34 @@ namespace OloEngine
         // shadow legality (no path linking them to either physics node).
         static SystemScheduler s_Scheduler = []
         {
-            using namespace GameplayChannel;
             SystemScheduler sched;
+            AddEngineGameplaySystems(sched);
+
+            // The native game module's systems (issue #1731), registered after
+            // every engine system so the tie-break keeps the engine's historical
+            // order and a module system's place comes from the reads, writes and
+            // After/Before it declared. Each one runs only while a project that
+            // names the module is open (GameModuleHost::AppendSystems). The module
+            // was already checked against this same engine schedule when it
+            // registered, so a bad declaration was refused there, not here. From
+            // here on the schedule is frozen: a module registered later is refused
+            // instead of silently never running.
+            GameModuleHost::AppendSystemsToGlobalSchedule(sched);
+
+            sched.Build(); // derive order now; throws SystemSchedulerError if the graph is bad
+            return sched;
+        }();
+        return s_Scheduler;
+    }
+
+    void Scene::AddEngineGameplaySystems(SystemScheduler& sched)
+    {
+        // The body is the engine's whole schedule, documented system by system;
+        // see GetGameplayScheduler for the layout. A separate function so a
+        // native game module can be checked against it before it is installed
+        // (GameModuleHost::RegisterLinkedModule).
+        {
+            using namespace GameplayChannel;
 
             // Scripts move entities arbitrarily (transforms, velocities): model as
             // a writer of the local transforms every downstream mover/reader sees.
@@ -5492,20 +5518,7 @@ namespace OloEngine
                             { s.UpdateCameraRig(ts); })
                 .Reads(kWorldTransforms)
                 .ReadsWrites(kLocalTransforms);
-
-            // The native game module's systems (issue #1731), registered after
-            // every engine system so the tie-break keeps the engine's historical
-            // order and a module system's place comes from the reads, writes and
-            // After/Before it declared. Each one runs only while a project that
-            // names the module is open (GameModuleHost::AppendSystems). From here
-            // on the schedule is frozen: a module registered later is refused
-            // instead of silently never running.
-            GameModuleHost::AppendSystemsToGlobalSchedule(sched);
-
-            sched.Build(); // derive order now; throws SystemSchedulerError if the graph is bad
-            return sched;
-        }();
-        return s_Scheduler;
+        }
     }
 
     const TArray<FString>& Scene::GetGameplaySystemOrderForTesting()
