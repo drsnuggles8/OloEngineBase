@@ -35,6 +35,10 @@ included:
                         retitle and comment on an open one on every red night;
   * otherwise        -> nothing.
 
+When the only open alert is the one `fleet.py ci nightly --file` opened for this
+workflow, the script comments there instead (red: "still red", green: "green again")
+and never retitles or closes it: closing an orchestrator alert is the user's call.
+
 `--dry-run` prints the decision and touches nothing; a workflow_dispatch runs it that
 way, so the mechanism can be exercised without writing to the tracker.
 
@@ -194,7 +198,8 @@ def open_issues(repo: str, workflow: str) -> tuple[dict | None, dict | None]:
         body = issue.get("body") or ""
         if owned is None and body.startswith(f"`{workflow}` has been red on ") and f"\n{OWNERSHIP_LINE}" in body:
             owned = issue
-        elif fleet is None and FLEET_SIGNATURE in body and f"(`{workflow}`)" in body:
+        elif (fleet is None and body.startswith("The scheduled **") and FLEET_SIGNATURE in body
+              and f"(`{workflow}`)" in body):
             fleet = issue
     return owned, fleet
 
@@ -240,6 +245,13 @@ def main(argv: list[str]) -> int:
     prefix = "[dry run] would" if args.dry_run else "will"
 
     if tonight_verdict == "green":
+        if issue is None and fleet_issue is not None:
+            print(f"{prefix} comment 'green again' on the orchestrator's alert #{fleet_issue['number']}; "
+                  "closing it is the user's")
+            if not args.dry_run:
+                gh("issue", "comment", str(fleet_issue["number"]), "--repo", args.repo,
+                   "--body", f"Green again: {run_url(args.repo, args.run_id)}.")
+            return 0
         if issue is None:
             print("green, no open red-streak issue: nothing to do")
             return 0
