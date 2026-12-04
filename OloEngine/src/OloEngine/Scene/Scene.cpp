@@ -5562,6 +5562,7 @@ namespace OloEngine
 
     void Scene::UpdateScripts(Timestep ts)
     {
+        OLO_PERF_SCOPE_AUTO("Scene::UpdateScripts");
         // ── The script spawn/destroy safe point (issue #643) ─────────────────
         // Scripts request entity creation/destruction through Scene::Script*,
         // which only QUEUES the work; this node is where it is applied. The two
@@ -9644,6 +9645,7 @@ namespace OloEngine
     void Scene::RenderUIOverlay()
     {
         OLO_PROFILE_FUNCTION();
+        OLO_PERF_SCOPE_AUTO("Scene::RenderUIOverlay");
         if (m_ViewportWidth == 0 || m_ViewportHeight == 0)
         {
             OLO_CORE_WARN("RenderUIOverlay: viewport is {}x{} — skipping", m_ViewportWidth, m_ViewportHeight);

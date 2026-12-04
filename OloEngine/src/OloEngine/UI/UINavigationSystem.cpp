@@ -14,6 +14,7 @@
 #include <limits>
 #include <unordered_set>
 #include <vector>
+#include "OloEngine/Core/PerformanceProfiler.h"
 
 namespace OloEngine
 {
@@ -309,6 +310,7 @@ namespace OloEngine
     void UINavigationSystem::Update(Scene& scene, const UINavInput& input)
     {
         OLO_PROFILE_FUNCTION();
+        OLO_PERF_SCOPE_AUTO("UINavigationSystem::Update");
 
         UINavigation& nav = scene.GetUINavigation();
 

@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "UILayoutSystem.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Containers/Array.h"
 
 #include "OloEngine/Scene/Scene.h"
@@ -225,6 +226,7 @@ namespace OloEngine
                                        const glm::mat4& cameraVP)
     {
         OLO_PROFILE_FUNCTION();
+        OLO_PERF_SCOPE_AUTO("UILayoutSystem::ResolveLayout");
         const glm::vec2 viewport{ static_cast<f32>(viewportWidth), static_cast<f32>(viewportHeight) };
 
         // Clear stale resolved rects so removed UIRectTransformComponents don't linger

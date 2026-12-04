@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "UIInputSystem.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 
 #include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Scene/Scene.h"
@@ -124,6 +125,7 @@ namespace OloEngine
 
     void UIInputSystem::ProcessInput(Scene& scene, const glm::vec2& mousePos, bool mouseDown, bool mousePressed, f32 scrollDeltaX, f32 scrollDeltaY, const UIKeyboardInput& keyboard)
     {
+        OLO_PERF_SCOPE_AUTO("UIInputSystem::ProcessInput");
         OLO_PROFILE_FUNCTION();
 
         // Track whether a click has been consumed by a higher-priority widget.
