@@ -164,4 +164,3 @@ TEST_F(UICanvasScaleTest, ANestedCanvasKeepsItsOwnScaleMode)
     UILayoutSystem::ResolveLayout(*m_Scene, 2560, 1440, glm::mat4(1.0f));
     ExpectRect(widget, { 10.0f, 10.0f }, { 100.0f, 40.0f }, 1.0f);
 }
-
