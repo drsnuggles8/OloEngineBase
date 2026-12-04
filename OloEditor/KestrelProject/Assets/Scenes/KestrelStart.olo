@@ -122,8 +122,6 @@ Entities:
       Children:
         - 173000000001002
         - 173000000001004
-        - 173000000001018
-        - 173000000001019
         - 173000000001020
         - 173000000001037
     UICanvasComponent:
@@ -145,11 +143,11 @@ Entities:
       Children:
         - 173000000001003
     UIRectTransformComponent:
-      AnchorMin: [0.5, 0]
-      AnchorMax: [0.5, 0]
-      AnchoredPosition: [0, 10]
-      SizeDelta: [800, 30]
-      Pivot: [0.5, 0]
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 10]
+      SizeDelta: [760, 30]
+      Pivot: [0, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
   - Entity: 173000000001003
@@ -161,14 +159,14 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
-      AnchoredPosition: [0, 0]
-      SizeDelta: [800, 30]
+      AnchoredPosition: [12, 0]
+      SizeDelta: [736, 30]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Sat 16 Dec 1950  08:20    |    Snowfall -9 °C, snow 85 cm    |    Funds 10,000    |    Guests 0    |    Rating 3.9 / 5"
+      Text: "Sat 16 Dec 1950  08:20   |   Snowfall -9 °C, snow 85 cm   |   Funds 10,000   |   Guests 0   |   Rating 3.9 / 5"
       FontSize: 14
       Color: [1, 1, 1, 1]
-      Alignment: 4
+      Alignment: 3
   - Entity: 173000000001004
     TagComponent:
       Tag: HUD Speed
@@ -182,11 +180,13 @@ Entities:
         - 173000000001013
         - 173000000001015
         - 173000000001017
+        - 173000000001018
+        - 173000000001019
     UIRectTransformComponent:
       AnchorMin: [1, 0]
       AnchorMax: [1, 0]
       AnchoredPosition: [-12, 10]
-      SizeDelta: [236, 34]
+      SizeDelta: [300, 76]
       Pivot: [1, 0]
     UIPanelComponent:
       BackgroundColor: [0.08, 0.1, 0.12, 0.8]
@@ -424,36 +424,36 @@ Entities:
     TagComponent:
       Tag: HUD Clock
     RelationshipComponent:
-      ParentHandle: 173000000001001
+      ParentHandle: 173000000001004
       Children: []
     UIRectTransformComponent:
-      AnchorMin: [1, 0]
-      AnchorMax: [1, 0]
-      AnchoredPosition: [-12, 48]
-      SizeDelta: [460, 20]
-      Pivot: [1, 0]
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 36]
+      SizeDelta: [286, 18]
+      Pivot: [0, 0]
     UITextComponent:
       Text: "Speed 1"
       FontSize: 13
       Color: [1, 1, 1, 1]
-      Alignment: 5
+      Alignment: 3
   - Entity: 173000000001019
     TagComponent:
       Tag: HUD Keys
     RelationshipComponent:
-      ParentHandle: 173000000001001
+      ParentHandle: 173000000001004
       Children: []
     UIRectTransformComponent:
-      AnchorMin: [1, 0]
-      AnchorMax: [1, 0]
-      AnchoredPosition: [-12, 66]
-      SizeDelta: [460, 16]
-      Pivot: [1, 0]
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 56]
+      SizeDelta: [286, 16]
+      Pivot: [0, 0]
     UITextComponent:
       Text: "Space pause   - slower   = faster"
       FontSize: 11
       Color: [1, 1, 1, 1]
-      Alignment: 5
+      Alignment: 3
   - Entity: 173000000001020
     TagComponent:
       Tag: HUD Feed
@@ -467,7 +467,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [1, 0]
       AnchorMax: [1, 0]
-      AnchoredPosition: [-12, 90]
+      AnchoredPosition: [-12, 94]
       SizeDelta: [420, 136]
       Pivot: [1, 0]
   - Entity: 173000000001021

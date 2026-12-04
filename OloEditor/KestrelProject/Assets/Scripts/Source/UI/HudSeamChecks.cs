@@ -56,7 +56,7 @@ namespace Kestrel.UI
             Expect(all.Contains("Snowfall"), $"weather is named: '{all}'");
 
             string some = HudFormat.Indicators(view, HudIndicators.Money | HudIndicators.Guests);
-            ExpectEqual("Funds 12,345    |    Guests 0", some, "switched-off indicators disappear");
+            ExpectEqual("Funds 12,345   |   Guests 0", some, "switched-off indicators disappear");
             ExpectEqual("", HudFormat.Indicators(view, HudIndicators.None), "no indicators, empty line");
         }
 
@@ -65,10 +65,11 @@ namespace Kestrel.UI
             var resort = new PlaceholderResort(() => 0);
             IResortStateView view = resort;
             var commands = new RecordingCommands();
-            SimSpeed lastRunning = SimSpeed.Speed1;
+            var control = new SpeedControl();
 
             SpeedControl.Step(view, commands, +1);
-            SpeedControl.TogglePause(view, commands, ref lastRunning);
+            control.Observe(view);
+            control.TogglePause(view, commands);
             SpeedControl.Step(view, commands, -1); // already at the slowest level: nothing to send
 
             ExpectEqual(2, commands.Requests.Count, "two commands sent");
@@ -97,9 +98,14 @@ namespace Kestrel.UI
         private static void ABreakdownStopsTheClockAndNamesItsCause()
         {
             var resort = new PlaceholderResort(() => 0);
+            var control = new SpeedControl();
             resort.RequestSpeed(SimSpeed.Speed5);
             for (int i = 0; i < 200 && resort.Speed != SimSpeed.Paused; ++i)
+            {
+                control.Observe(resort); // as the HUD does every frame
                 resort.Advance(1.0f);
+            }
+            control.Observe(resort);
 
             ExpectEqual(SimSpeed.Paused, resort.Speed, "the breakdown stops the clock");
             ExpectEqual("Stopped: The Weisshorn T-bar has broken down", HudFormat.ClockState(resort), "stop reason shown");
@@ -118,12 +124,11 @@ namespace Kestrel.UI
             Expect(HudFormat.LiftSummary(tbar).StartsWith("Broken down: Drive bullwheel bearing failed"),
                    "the summary leads with status and cause");
 
-            // The player resumes; the reason clears and the clock runs.
-            var commands = (IResortCommands)resort;
-            SimSpeed last = SimSpeed.Speed5;
-            SpeedControl.TogglePause(resort, commands, ref last);
+            // The player resumes; the reason clears and the clock runs at the speed it
+            // had when the simulation stopped it, not at speed 1.
+            control.TogglePause(resort, resort);
             resort.Advance(0);
-            ExpectEqual(SimSpeed.Speed5, resort.Speed, "resume returns to the last running speed");
+            ExpectEqual(SimSpeed.Speed5, resort.Speed, "resume after a stop condition returns to the speed before it");
             ExpectEqual(null, resort.StopReason, "resuming clears the stop reason");
         }
 

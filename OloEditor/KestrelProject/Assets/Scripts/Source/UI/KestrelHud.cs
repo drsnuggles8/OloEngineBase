@@ -21,7 +21,7 @@ namespace Kestrel.UI
         private const int SpeedButtons = 6; // pause + five levels (#1842)
         private const int FeedRows = 4;
         private const float LiftPanelCollapsedHeight = 160;
-        private const float LiftPanelExpandedHeight = 268;
+        private const float LiftPanelExpandedHeight = 222;
         private const float ClickSlopPixels = 5;
         private static readonly Vector2 s_Reference = new Vector2(1280, 720);
         private static readonly Vector3 s_Down = new Vector3(0, -1, 0);
@@ -57,7 +57,7 @@ namespace Kestrel.UI
         private ButtonClick m_LiftClose, m_LiftDetails;
         private int m_SelectedLift = -1;
         private bool m_ShowDetail;
-        private SimSpeed m_LastRunning = SimSpeed.Speed1;
+        private readonly SpeedControl m_SpeedControl = new SpeedControl();
         private int m_PreviousKeys;
         private bool m_LeftWasDown;
         private Vector2 m_PressPosition;
@@ -163,8 +163,9 @@ namespace Kestrel.UI
             int pressed = keys & ~m_PreviousKeys;
             m_PreviousKeys = keys;
 
+            m_SpeedControl.Observe(m_View);
             if ((pressed & 1) != 0)
-                SpeedControl.TogglePause(m_View, m_Commands, ref m_LastRunning);
+                m_SpeedControl.TogglePause(m_View, m_Commands);
             if ((pressed & 2) != 0)
                 SpeedControl.Step(m_View, m_Commands, -1);
             if ((pressed & 4) != 0)
@@ -175,7 +176,7 @@ namespace Kestrel.UI
                 if (m_SpeedClicks[i].Poll())
                 {
                     if (i == 0)
-                        SpeedControl.TogglePause(m_View, m_Commands, ref m_LastRunning);
+                        m_SpeedControl.TogglePause(m_View, m_Commands);
                     else
                         m_Commands.RequestSpeed((SimSpeed)i);
                 }
