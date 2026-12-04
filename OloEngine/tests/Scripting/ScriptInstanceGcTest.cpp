@@ -38,7 +38,7 @@ namespace OloEngine::Tests
         constexpr uintptr_t kMask = 0x5A5A5A5A5A5A5A5Au;
 
         OLO_NOINLINE Ref<ScriptInstance> MakeInstance(Scene& scene, uintptr_t& maskedAddress,
-                                                                                MonoClass*& klass)
+                                                      MonoClass*& klass)
         {
             const Ref<ScriptClass> scriptClass = ScriptEngine::GetEntityClass("Sandbox.CameraFollow");
             if (!scriptClass)
@@ -61,7 +61,7 @@ namespace OloEngine::Tests
         }
 
         OLO_NOINLINE bool StillTheSameObject(Ref<ScriptInstance> instance, uintptr_t maskedAddress,
-                                                                        MonoClass* klass)
+                                             MonoClass* klass)
         {
             MonoObject* object = instance->GetManagedObject();
             return reinterpret_cast<uintptr_t>(object) == (maskedAddress ^ kMask) && ::mono_object_get_class(object) == klass;
