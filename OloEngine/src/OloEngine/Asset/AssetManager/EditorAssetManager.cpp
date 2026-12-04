@@ -1560,7 +1560,7 @@ namespace OloEngine
     }
 
 #if OLO_ASYNC_ASSETS
-    static bool IsInsideMsBuildOutput(const std::filesystem::path& file);
+    static bool IsInsideMsBuildOutput(const std::filesystem::path& file, const std::filesystem::path& projectRoot);
 
     void EditorAssetManager::OnFileSystemEvent(const std::string& file, const filewatch::Event change_type)
     {
@@ -1630,7 +1630,7 @@ namespace OloEngine
         }
         if (!isPresenceEvent)
             return;
-        if (IsInsideMsBuildOutput(m_ProjectPath / filePath))
+        if (IsInsideMsBuildOutput(m_ProjectPath / filePath, m_ProjectPath))
             return;
 
         // Filter by asset extensions to avoid processing non-asset files
@@ -1855,15 +1855,22 @@ namespace OloEngine
         std::error_code ec;
         for (std::filesystem::directory_iterator it(directory.parent_path(), ec), end; !ec && it != end; it.increment(ec))
         {
-            if (it->path().extension() == ".csproj")
+            auto extension = it->path().extension().string();
+            std::ranges::transform(extension, extension.begin(), [](unsigned char c)
+                                   { return static_cast<char>(std::tolower(c)); });
+            if (extension == ".csproj")
                 return true;
         }
         return false;
     }
 
-    static bool IsInsideMsBuildOutput(const std::filesystem::path& file)
+    // Only directories inside the project count: a `bin` above the project root
+    // (C:/work/bin/MyGame) must not hide the whole project from the watcher.
+    static bool IsInsideMsBuildOutput(const std::filesystem::path& file, const std::filesystem::path& projectRoot)
     {
-        for (auto dir = file.parent_path(); !dir.empty() && dir != dir.parent_path(); dir = dir.parent_path())
+        const auto root = projectRoot.lexically_normal();
+        for (auto dir = file.lexically_normal().parent_path(); !dir.empty() && dir != dir.parent_path() && dir != root;
+             dir = dir.parent_path())
         {
             if (IsMsBuildOutputDirectory(dir))
                 return true;
