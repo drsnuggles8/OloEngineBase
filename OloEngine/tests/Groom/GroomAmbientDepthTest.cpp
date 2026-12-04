@@ -817,6 +817,55 @@ TEST(GroomAmbientDepth, TheCookIsAFunctionOfTheGroom)
     EXPECT_NEAR(subsetStats.MeanTau / firstStats.MeanTau, 1.0, 0.15);
 }
 
+// A bake kept from an earlier load of the same groom attaches as it was
+// cooked, and nothing else does: a count that is not the groom's points, or a
+// base under levels already pooled from it, is refused and changes nothing.
+TEST(GroomAmbientDepth, AKeptBakeAttachesAsCookedAndAWrongOneIsRefused)
+{
+    const LawnSettings lawn;
+    std::string reason;
+    Ref<GroomAsset> baked = MakeLawn(lawn, reason);
+    ASSERT_TRUE(baked) << reason;
+    ASSERT_TRUE(GroomLodBuilder::BakeAmbientDepth(*baked, TestBake(), reason)) << reason;
+    const TArray<GroomAmbientDepth::Code>& cooked = baked->GetPointAmbientDepth();
+    ASSERT_EQ(static_cast<u32>(cooked.Num()), baked->GetPointCount());
+
+    Ref<GroomAsset> attached = MakeLawn(lawn, reason);
+    ASSERT_TRUE(attached) << reason;
+    ASSERT_TRUE(GroomLodBuilder::AttachAmbientDepth(*attached, cooked, reason)) << reason;
+    ASSERT_EQ(attached->GetPointAmbientDepth().Num(), cooked.Num());
+    EXPECT_TRUE(std::equal(cooked.GetData(), cooked.GetData() + cooked.Num(),
+                           attached->GetPointAmbientDepth().GetData()));
+
+    // One code short of the groom's points.
+    Ref<GroomAsset> refused = MakeLawn(lawn, reason);
+    ASSERT_TRUE(refused) << reason;
+    TArray<GroomAmbientDepth::Code> shortCodes = cooked;
+    shortCodes.Pop();
+    reason.clear();
+    EXPECT_FALSE(GroomLodBuilder::AttachAmbientDepth(*refused, std::move(shortCodes), reason));
+    EXPECT_FALSE(reason.empty());
+    EXPECT_TRUE(refused->GetPointAmbientDepth().IsEmpty()) << "a refused attach changed the groom";
+
+    // An empty array would validate as "none cooked" and drop the depth the
+    // groom carries: refused, and the depth stays.
+    reason.clear();
+    EXPECT_FALSE(GroomLodBuilder::AttachAmbientDepth(*attached, {}, reason));
+    EXPECT_FALSE(reason.empty());
+    EXPECT_EQ(attached->GetPointAmbientDepth().Num(), cooked.Num()) << "an empty attach dropped the depth";
+
+    // Under levels: refused by the bake's own rule.
+    GroomCardSettings cards;
+    cards.CellSize = 0.1f;
+    GroomLodLevel level;
+    ASSERT_TRUE(GroomLodBuilder::BuildCardLevel(*refused, cards, level, reason)) << reason;
+    ASSERT_TRUE(GroomLodBuilder::AttachLodLevels(*refused, { std::move(level) }, reason)) << reason;
+    reason.clear();
+    EXPECT_FALSE(GroomLodBuilder::AttachAmbientDepth(*refused, cooked, reason));
+    EXPECT_NE(reason.find("then build its levels again"), std::string::npos) << reason;
+    EXPECT_TRUE(refused->GetPointAmbientDepth().IsEmpty());
+}
+
 // The budget is on the segments the stride submits, not on their mean: with
 // long and short strands alternating, every second strand is all long ones.
 TEST(GroomAmbientDepth, TheSegmentBudgetHoldsForStrandsOfUnevenLength)

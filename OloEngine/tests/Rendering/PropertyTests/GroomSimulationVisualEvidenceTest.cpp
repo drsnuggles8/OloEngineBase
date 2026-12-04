@@ -1098,9 +1098,15 @@ namespace OloEngine::Tests
             // that left the stand-ins at rest would differ by thousands of
             // pixels here. The two expansions agree to float rounding -- a
             // micrometre on a coat whose strands are a millimetre apart on
-            // screen -- which moves no pixel past the 12/255 floor.
+            // screen. Rounding moves no strand, but it can flip the coverage of
+            // a pixel whose centre a strand edge grazes: on the AMD runner
+            // (2026-12-02, #1926) ONE pixel of 921600 crossed the 12/255 floor,
+            // the same one on all three paths, and one other moved by 1/255.
+            // So the bar is a handful of edge pixels, three orders under the
+            // control; a wrong expansion moves whole strands.
+            constexpr u32 kRoundingEdgePixels = 8u;
             ASSERT_GT(control, 2000u) << "the simulated drape is not visible: this compares nothing";
-            EXPECT_EQ(differing, 0u) << "the GPU's expansion drew a different coat from the CPU's";
+            EXPECT_LE(differing, kRoundingEdgePixels) << "the GPU's expansion drew a different coat from the CPU's";
         }
 
         Renderer3D::GetRendererSettings().Path = RenderingPath::Deferred;

@@ -299,5 +299,13 @@ namespace OloEngine
         [[nodiscard]] static bool BakeAmbientDepth(GroomAsset& groom, const GroomAmbientDepth::BakeSettings& settings,
                                                    std::string& outReason,
                                                    GroomAmbientDepth::BakeStats* outStats = nullptr);
+
+        /// Stores a depth BakeAmbientDepth already cooked for this same groom
+        /// (one code per base point), without baking it again: what a caller
+        /// that keeps a bake across loads of an unchanged groom attaches. The
+        /// same refusal as BakeAmbientDepth when levels are attached, the same
+        /// validation, and the groom is left UNCHANGED on failure.
+        [[nodiscard]] static bool AttachAmbientDepth(GroomAsset& groom, TArray<GroomAmbientDepth::Code> codes,
+                                                     std::string& outReason);
     };
 } // namespace OloEngine
