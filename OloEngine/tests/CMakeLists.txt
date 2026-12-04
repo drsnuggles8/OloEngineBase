@@ -1231,6 +1231,7 @@ add_executable(OloEngine-Tests
 		SaveGame/InstancePlacementSaveLoadTest.cpp
 		Scripting/CrowdManagedBindingTest.cpp
 		Scripting/KestrelHudSeamTest.cpp
+		Scripting/ScriptInstanceGcTest.cpp
 		SaveGame/BoneAttachmentSaveLoadTest.cpp
 		SaveGame/PlayComponentsSaveLoadTest.cpp
 		SaveGame/FoliageInteractionSaveLoadTest.cpp

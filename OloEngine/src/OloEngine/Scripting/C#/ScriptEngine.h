@@ -142,6 +142,9 @@ namespace OloEngine
     {
       public:
         ScriptInstance(const Ref<ScriptClass>& scriptClass, Entity entity);
+        ~ScriptInstance() override;
+        ScriptInstance(const ScriptInstance&) = delete;
+        ScriptInstance& operator=(const ScriptInstance&) = delete;
 
         void InvokeOnCreate();
         void InvokeOnUpdate(f32 ts);
@@ -185,6 +188,12 @@ namespace OloEngine
         Ref<ScriptClass> m_ScriptClass;
 
         MonoObject* m_Instance = nullptr;
+        // Pinned GC handle on m_Instance. SGen is a moving collector and never scans
+        // the C++ heap: without a handle the first collection after Play moves or
+        // frees the script object and m_Instance dangles (MonoGCHandle, a void*).
+        void* m_GCHandle = nullptr;
+        // The app domain the handle lives in; a reload replaces the domain.
+        void* m_GCHandleDomain = nullptr;
         MonoMethod* m_Constructor = nullptr;
         MonoMethod* m_OnCreateMethod = nullptr;
         MonoMethod* m_OnUpdateMethod = nullptr;

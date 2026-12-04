@@ -787,6 +787,13 @@ namespace OloEngine
         : m_ScriptClass(scriptClass)
     {
         m_Instance = scriptClass->Instantiate();
+        // Root and pin the object before any managed code runs: the constructor and
+        // OnCreate can allocate enough to trigger a collection.
+        if (m_Instance != nullptr)
+        {
+            m_GCHandle = ::mono_gchandle_new_v2(m_Instance, true);
+            m_GCHandleDomain = s_Data->AppDomain;
+        }
 
         m_Constructor = s_Data->EntityClass->GetMethod(".ctor", 1);
         m_OnCreateMethod = scriptClass->GetMethod("OnCreate", 0);
@@ -798,6 +805,19 @@ namespace OloEngine
             void* param = &entityID;
             m_ScriptClass->InvokeMethod(m_Instance, m_Constructor, &param);
         }
+    }
+
+    ScriptInstance::~ScriptInstance()
+    {
+        // A handle belongs to the domain it was made in; once that domain is
+        // unloaded (shutdown or an assembly reload) there is nothing left to free.
+        if (m_GCHandle != nullptr && s_Data != nullptr && s_Data->AppDomain != nullptr &&
+            s_Data->AppDomain == m_GCHandleDomain)
+        {
+            ::mono_gchandle_free_v2(m_GCHandle);
+        }
+        m_GCHandle = nullptr;
+        m_Instance = nullptr;
     }
 
     void ScriptInstance::InvokeOnCreate()
@@ -968,6 +988,7 @@ namespace OloEngine
     }
 
     ScriptInstance::ScriptInstance(const Ref<ScriptClass>&, Entity) {}
+    ScriptInstance::~ScriptInstance() = default;
     void ScriptInstance::InvokeOnCreate() {}
     void ScriptInstance::InvokeOnUpdate(f32) {}
     bool ScriptInstance::GetFieldValueInternal(const std::string&, void*)
