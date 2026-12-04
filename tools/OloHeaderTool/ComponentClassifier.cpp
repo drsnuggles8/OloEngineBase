@@ -843,9 +843,12 @@ namespace OloHeaderTool
                 // `struct Payload Data;` declares a member (an elaborated type name),
                 // unlike `struct Payload;` or `enum class Mode : u8;`. Recorded, not
                 // classified: drop the keyword so the scan reads its type.
-                static const std::regex kElaboratedMember(R"(^(?:struct|class|union|enum)\s+([A-Za-z_][\w:]*)\s+[A-Za-z_]\w*$)");
-                if (std::smatch m; s.back() != '}' && decl.find('{') == std::string::npos &&
-                                   std::regex_match(decl, m, kElaboratedMember) && m[1] != "class" && m[1] != "struct")
+                // `decl` is cut at the first '{', so `struct Payload Data{};` (a braced
+                // initializer) reads `struct Payload Data` too, while a definition
+                // reads `struct Payload` (or carries a base clause, `alignas` or `final`).
+                static const std::regex kElaboratedMember(R"(^(?:struct|class|union|enum)\s+([A-Za-z_][\w:]*)\s+([A-Za-z_]\w*)$)");
+                if (std::smatch m; std::regex_match(decl, m, kElaboratedMember) && m[1] != "class" && m[1] != "struct" &&
+                                   m[2] != "final")
                 {
                     info.unscanned.push_back({ decl, "a member declared with an elaborated type name (`struct T x`) is "
                                                      "stepped over by the field scan; write the type without the keyword" });
@@ -1309,7 +1312,9 @@ namespace OloHeaderTool
                     // otherwise the first definition wins (matches CollectComponentStructs).
                     if (isClass || !existing->second.defaultPrivate)
                         continue;
+                    const bool ambiguous = existing->second.ambiguous;
                     existing->second = StructDef{ content.substr(start + 1, q - start - 1), false };
+                    existing->second.ambiguous = ambiguous; // the class it replaces is still visible
                     continue;
                 }
                 result.emplace(name, StructDef{ content.substr(start + 1, q - start - 1), isClass });

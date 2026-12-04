@@ -897,6 +897,7 @@ namespace Kestrel
                 f32 Fine = 0.0f;
                 int (Target::*Callback)() = nullptr;
                 struct Payload Data;
+                struct Payload Braced{};
                 void Set(OloEngine::Payload* p);
             };
             struct SlotsComponent
@@ -913,9 +914,10 @@ namespace Kestrel
 
         const auto& declarations = result.at("DeclarationsComponent");
         EXPECT_FALSE(declarations.trivial);
-        ASSERT_EQ(declarations.unscanned.size(), 2u);
+        ASSERT_EQ(declarations.unscanned.size(), 3u);
         EXPECT_EQ(declarations.unscanned[0].declaration, "int (Target::*Callback)()");
         EXPECT_EQ(declarations.unscanned[1].declaration, "struct Payload Data");
+        EXPECT_EQ(declarations.unscanned[2].declaration, "struct Payload Braced");
 
         const auto& slots = result.at("SlotsComponent");
         EXPECT_FALSE(slots.trivial);
@@ -926,6 +928,35 @@ namespace Kestrel
         EXPECT_FALSE(qualified.trivial);
         ASSERT_EQ(qualified.rejected.size(), 1u);
         EXPECT_NE(qualified.rejected.front().reason.find("more than one struct"), std::string::npos);
+    }
+
+    // The registry prefers a struct over a class of the same leaf name. Replacing the
+    // class record must keep the name marked ambiguous: the class is still a
+    // definition a qualified member may mean. Scalar and sequence members both.
+    TEST(OloHeaderToolModuleModeClassification, AStructReplacingAClassOfTheSameNameStaysAmbiguous)
+    {
+        const std::string_view source = R"HDR(
+            namespace Game { class Config { public: f32 Speed = 0.0f; f32 Height = 0.0f; }; }
+            namespace OloEngine { struct Config { f32 Speed = 0.0f; }; }
+            struct ScalarConfigComponent
+            {
+                Game::Config Data;
+            };
+            struct SequenceConfigComponent
+            {
+                std::vector<Game::Config> Items;
+            };
+        )HDR";
+        const std::array sources{ source };
+        const auto result = OloHeaderTool::ClassifyComponents(sources);
+        for (const char* name : { "ScalarConfigComponent", "SequenceConfigComponent" })
+        {
+            SCOPED_TRACE(name);
+            const auto& info = result.at(name);
+            EXPECT_FALSE(info.trivial);
+            ASSERT_EQ(info.rejected.size(), 1u);
+            EXPECT_NE(info.rejected.front().reason.find("more than one struct"), std::string::npos) << info.rejected.front().reason;
+        }
     }
 
     // A game module's components are not declared inside namespace OloEngine, so
