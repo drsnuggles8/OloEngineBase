@@ -16,9 +16,11 @@
 #include <mono/jit/jit.h>
 #include <mono/metadata/assembly.h>
 #include <mono/metadata/blob.h>
+#include <mono/metadata/class.h>
 #include <mono/metadata/loader.h>
 #include <mono/metadata/metadata.h>
 #include <mono/metadata/object.h>
+#include <mono/metadata/tokentype.h>
 #include "mono/metadata/tabledefs.h"
 #include "mono/metadata/mono-debug.h"
 #include "mono/metadata/threads.h"
@@ -620,8 +622,14 @@ namespace OloEngine
                 fullName = className;
             }
 
-            MonoClass* monoClass = ::mono_class_from_name(s_Data->AppAssemblyImage, nameSpace, className);
-            if (monoClass == entityClass)
+            // Resolve the row by its own TypeDef token. A nested type (a helper class
+            // inside a script, or the closure class the C# compiler emits for a
+            // lambda) has an empty namespace and its bare name, so a namespace + name
+            // lookup returns null and mono_class_is_subclass_of(null) aborts the
+            // process on Mono's `klass` assertion. Entity scripts are addressed as
+            // Namespace.Name, so a nested type is never one: skip it.
+            MonoClass* monoClass = ::mono_class_get(s_Data->AppAssemblyImage, MONO_TOKEN_TYPE_DEF | static_cast<u32>(i + 1));
+            if (monoClass == nullptr || ::mono_class_get_nesting_type(monoClass) != nullptr || monoClass == entityClass)
             {
                 continue;
             }
