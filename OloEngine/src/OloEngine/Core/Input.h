@@ -34,6 +34,10 @@ namespace OloEngine
         static bool WasKeyPressedSinceScriptTick(KeyCode key);
         static bool WasKeyReleasedSinceScriptTick(KeyCode key);
         static void EndScriptTick();
+        // A key went down or up, from the window's key callback. Latches the script
+        // edges at once, so a tap that starts and ends between two frame polls (which
+        // the per-frame snapshot cannot see) still reaches the next simulation step.
+        static void OnKeyAction(KeyCode key, bool pressed);
 
         static bool IsMouseButtonPressed(MouseCode button);
         static glm::vec2 GetMousePosition();

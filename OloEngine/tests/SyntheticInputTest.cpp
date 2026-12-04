@@ -301,3 +301,21 @@ TEST_F(SyntheticInputTest, AKeyTapBetweenScriptTicksReachesTheNextTickOnce)
     Input::Update();
     Input::EndScriptTick();
 }
+
+// A tap shorter than one frame: press and release both arrive (through the window's
+// key callback) between two polls, so the per-frame snapshot never sees the key down.
+// The script step must still get it.
+TEST_F(SyntheticInputTest, ATapBetweenTwoFramePollsStillReachesTheNextStep)
+{
+    Input::Update();
+    Input::EndScriptTick();
+
+    Input::OnKeyAction(Key::Space, true);
+    Input::OnKeyAction(Key::Space, false);
+    Input::Update(); // the poll sees the key up both times
+
+    EXPECT_FALSE(Input::IsKeyJustPressed(Key::Space)) << "the frame poll cannot see a sub-frame tap";
+    EXPECT_TRUE(Input::WasKeyPressedSinceScriptTick(Key::Space));
+    EXPECT_TRUE(Input::WasKeyReleasedSinceScriptTick(Key::Space));
+    Input::EndScriptTick();
+}

@@ -183,6 +183,17 @@ namespace OloEngine
         return k >= 0 && k < s_MaxKeys && s_ReleasedSinceScriptTick[k];
     }
 
+    void Input::OnKeyAction(const KeyCode key, const bool pressed)
+    {
+        const auto k = static_cast<i32>(key);
+        if (k < 0 || k >= s_MaxKeys)
+            return;
+        if (pressed)
+            s_PressedSinceScriptTick[k] = true;
+        else
+            s_ReleasedSinceScriptTick[k] = true;
+    }
+
     void Input::EndScriptTick()
     {
         std::memset(s_PressedSinceScriptTick, 0, sizeof(s_PressedSinceScriptTick));
