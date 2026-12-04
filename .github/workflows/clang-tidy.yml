@@ -75,6 +75,8 @@ jobs:
           "$clang_dir/clang-tidy" --list-checks
           "$clang_dir/clang-tidy" --dump-config > "$RUNNER_TEMP/clang-tidy-config.yml"
 
+      # Sanitizer builds maintain the shared vcpkg cache. This advisory job
+      # restores those archives with read-only permissions.
       - name: Setup vcpkg
         id: vcpkg
         if: steps.diff.outputs.has-patch == 'true'
