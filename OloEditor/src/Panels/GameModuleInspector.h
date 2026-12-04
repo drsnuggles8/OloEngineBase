@@ -21,6 +21,11 @@ namespace OloEngine
 
     namespace GameModuleInspector
     {
+        // Once per frame, before any DrawComponents: finishes (pushes the undo step
+        // for) an edit whose field stopped being drawn while it was active, because
+        // the selection changed or the drawer closed.
+        void FinishPendingEdit();
+
         // Draws every component of the ACTIVE game module that `entity` carries.
         // Nothing when no module is active. `history` may be null (no undo).
         void DrawComponents(Entity entity, const Ref<Scene>& scene, CommandHistory* history);

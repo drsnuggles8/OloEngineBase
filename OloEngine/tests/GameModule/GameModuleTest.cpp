@@ -434,14 +434,29 @@ namespace OloEngine::Tests
         Ref<Scene> first = Scene::Create();
         ASSERT_TRUE(SceneSerializer(first).Deserialize(file));
         ASSERT_TRUE(first->TryGetEntityWithUUID(id)->HasComponent<GameModuleTestCounter>());
+        ASSERT_TRUE(fs::is_regular_file(fs::path(file).concat(".scenebin"))) << "the first load wrote no sidecar";
+
+        // Garbage of the same length and modification time in the .olo: the
+        // sidecar still counts as fresh, and a YAML load would fail. From here
+        // on only the sidecar can load the scene (SceneBinarySidecarTest's method).
+        const auto mtime = fs::last_write_time(file);
+        const auto size = fs::file_size(file);
+        {
+            const std::string garbage(static_cast<sizet>(size), '@');
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out.write(garbage.data(), static_cast<std::streamsize>(garbage.size()));
+        }
+        fs::last_write_time(file, mtime);
 
         // A second load restores from that sidecar, and the game component is still there.
         Ref<Scene> second = Scene::Create();
-        ASSERT_TRUE(SceneSerializer(second).Deserialize(file));
+        ASSERT_TRUE(SceneSerializer(second).Deserialize(file)) << "the load did not come from the sidecar";
         ASSERT_TRUE(second->TryGetEntityWithUUID(id).has_value());
         EXPECT_TRUE(second->TryGetEntityWithUUID(id)->HasComponent<GameModuleTestCounter>());
         EXPECT_FLOAT_EQ(second->TryGetEntityWithUUID(id)->GetComponent<GameModuleTestCounter>().Step, 6.0f);
 
+        // Without the module the sidecar must refuse too: it is the only path that
+        // could load this file, so a missing gate would make this load succeed.
         GameModuleHost::SetRequiredModule({});
         Ref<Scene> withoutModule = Scene::Create();
         EXPECT_FALSE(SceneSerializer(withoutModule).Deserialize(file));
@@ -584,6 +599,34 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Total, 3.0f);
     }
 
+    // An inspector edit of a module component on a prefab instance marks the
+    // component overridden in the same undo step, as the engine inspector does;
+    // otherwise Prefab::UpdateInstanceFromPrefab overwrites the edit.
+    TEST_F(GameModuleSceneTest, AnEditOnAPrefabInstanceMarksTheComponentOverridden)
+    {
+        Entity entity = AddCounter(1.0f);
+        auto& prefab = entity.AddComponent<PrefabComponent>();
+        prefab.m_PrefabID = UUID{ 4242 };
+        prefab.m_PrefabEntityID = UUID{ 4343 };
+        ASSERT_TRUE(prefab.IsValid());
+        const GameComponentInfo* info = GameModuleHost::FindActiveComponent("GameModuleTestCounter");
+        ASSERT_NE(info, nullptr);
+        CommandHistory history;
+
+        std::shared_ptr<void> before = info->Snapshot(entity);
+        entity.GetComponent<GameModuleTestCounter>().Step = 6.0f;
+        history.PushAlreadyExecuted(MakeEditGameComponentCommand(m_Scene, entity, *info, std::move(before)));
+        EXPECT_TRUE(entity.GetComponent<PrefabComponent>().IsComponentOverridden("GameModuleTestCounter"));
+
+        // One undo step takes back both the value and the override mark.
+        ASSERT_TRUE(history.Undo());
+        EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Step, 1.0f);
+        EXPECT_FALSE(entity.GetComponent<PrefabComponent>().IsComponentOverridden("GameModuleTestCounter"));
+        ASSERT_TRUE(history.Redo());
+        EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Step, 6.0f);
+        EXPECT_TRUE(entity.GetComponent<PrefabComponent>().IsComponentOverridden("GameModuleTestCounter"));
+    }
+
     // The structural automation registry (MCP add/remove component, entity mementos)
     // is built from the engine's generated type list. Without the active module's
     // entries an entity memento would silently leave a game component behind.
@@ -638,6 +681,9 @@ namespace OloEngine::Tests
     TEST_F(GameModuleSceneTest, RestoringASaveGameDropsTheReplacedWorldsCommandsAndViews)
     {
         Entity counter = AddCounter(1.0f);
+        // Read before the restore: it swaps the registry, so `counter`'s handle
+        // no longer names the saved entity afterwards.
+        const UUID counterId = counter.GetUUID();
         const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*m_Scene);
         ASSERT_FALSE(save.empty());
 
@@ -660,7 +706,7 @@ namespace OloEngine::Tests
         EXPECT_EQ(dropped.Status, GameCommandStatus::Refused);
         EXPECT_NE(dropped.Reason.find("replaced"), std::string::npos) << dropped.Reason;
         m_Scene->ApplyGameCommands();
-        const auto restored = m_Scene->TryGetEntityWithUUID(counter.GetUUID());
+        const auto restored = m_Scene->TryGetEntityWithUUID(counterId);
         ASSERT_TRUE(restored.has_value());
         EXPECT_FLOAT_EQ(restored->GetComponent<GameModuleTestCounter>().Step, 1.0f);
     }

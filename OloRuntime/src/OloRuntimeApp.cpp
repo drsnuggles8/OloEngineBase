@@ -99,7 +99,16 @@ namespace OloEngine
             // The manifest is read once here and handed to each consumer, so
             // the project config, the start scene and the rendering mode can't
             // disagree about what the file said.
-            const YAML::Node manifest = usePackage ? LoadGameManifest() : YAML::Node{};
+            std::string manifestError;
+            const YAML::Node manifest = usePackage ? LoadGameManifest(manifestError) : YAML::Node{};
+            if (!manifestError.empty())
+            {
+                // A manifest that exists but cannot be read is not "no manifest":
+                // starting without it would skip what it requires (its native game
+                // module, issue #1731) and pick a start scene by guesswork.
+                Application::Get().CloseWithFailure(manifestError);
+                return;
+            }
 
             // Build identity (#894) — read from the manifest first so a shipped
             // build (which may be OLDER than the engine that's now reading it,
@@ -693,7 +702,9 @@ namespace OloEngine
         /// document. Returns an invalid Node when the manifest is missing or
         /// unparseable; every consumer already treats "key absent" as "use the
         /// default", and an invalid Node answers `operator[]` that way.
-        [[nodiscard]] static YAML::Node LoadGameManifest()
+        // An absent manifest (a loose build) is an empty node. One that exists but is
+        // not a readable mapping sets `outError` and the game refuses to start.
+        [[nodiscard]] static YAML::Node LoadGameManifest(std::string& outError)
         {
             const std::filesystem::path manifestPath = "game.manifest";
             if (!std::filesystem::exists(manifestPath))
@@ -706,12 +717,13 @@ namespace OloEngine
                 auto manifest = YAML::LoadFile(manifestPath.string());
                 if (manifest.IsMap())
                     return manifest;
-                OLO_CORE_WARN("[Runtime] Expected a mapping in game.manifest");
+                outError = "[Runtime] game.manifest is not a mapping; refusing to start the game from a manifest it cannot read";
                 return {};
             }
             catch (const std::exception& e)
             {
-                OLO_CORE_WARN("[Runtime] Failed to parse game manifest: {}", e.what());
+                outError = std::string("[Runtime] game.manifest cannot be parsed (") + e.what() +
+                           "); refusing to start the game from a manifest it cannot read";
                 return {};
             }
         }

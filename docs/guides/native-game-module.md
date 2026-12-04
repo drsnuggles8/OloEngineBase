@@ -23,7 +23,9 @@ Three checks that settle most doubtful cases:
 - **Does the type name a game concept?** `LiftComponent` is the module's. `GameCommandQueue` is the
   engine's.
 - **Would the engine's tests need the game to test it?** Then it is game code. `OloEngine-Tests`
-  never links a module and never depends on KESTREL code or content.
+  never links a module and never depends on KESTREL code. One opt-in renderer evidence test reads
+  KESTREL content: `CrowdVisualEvidenceTest` loads `KestrelCrowd.olo` only when `OLO_CROWD_MATRIX=1`
+  is set and a GPU is present; it skips otherwise.
 - **Is it generic but only one game uses it today?** It still goes in `OloEngine/`. Moving code out of
   `OloEditor/KestrelProject/` also changes its licence from KESTREL's to the engine's BSD, so name the
   move in the PR body ([AGENT_GUIDE.md](../../OloEditor/KestrelProject/docs/AGENT_GUIDE.md#when-this-guide-applies)).
@@ -44,6 +46,13 @@ shared with a tree configured without it. Targets, for a module named `Kestrel`:
 | `Kestrel-GameModule` | the static library |
 | `Kestrel-GenerateBindings` | OloHeaderTool in module mode over the module's headers |
 | `Kestrel-Tests` | the module's GoogleTest binary (`BUILD_TESTS` on) |
+
+Build the tests (and the apps, which now link the module) through the build lock, as for any target:
+
+```powershell
+pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command `
+  'cmake --build build-cached --target Kestrel-Tests --config Debug --parallel 6'
+```
 
 The project file names the module it needs:
 
@@ -110,14 +119,19 @@ Both are tracked in git. Rules that differ from an engine component:
 - **`OLO_PROPERTY()` exposes a field to C# read-only.** There are no generated setters.
 - **Every component declares its save-game behaviour** in `RegisterGameModule`:
   `registry.SetSaveGameSerializer<T>(fn)` or `registry.ExcludeFromSaveGames<T>("why")`. A component
-  with neither fails the module's registration at start-up.
-- A name that collides with an engine component is refused by the tool.
+  with neither fails the module's registration at start-up. A checkpoint holding a module component
+  the active module cannot restore (the save was copied into a project without the module) fails to
+  load instead of coming back without that state.
+- A name that collides with an engine component is refused by the tool, and by the registry for a
+  component registered by hand.
 
 The editor draws a module component from its field table: authored fields are editable with their
 clamp bounds and undo, `OLO_SERIALIZE(Skip)` fields exposed with `OLO_PROPERTY()` are shown read-only
 (so Play is observable), and a field whose type the generic drawer has no widget for is listed as not
-editable. Scene copy for Play, entity duplication, prefabs, scene YAML, save-games and the editor's
-structural automation commands all carry module components.
+editable. An edit on a prefab instance marks the component overridden, as for an engine component.
+Scene copy for Play, entity duplication, prefabs, scene YAML, streamed regions (`.oloregion` files
+record the module like a scene and are refused without it), save-games and the editor's structural
+automation commands all carry module components.
 
 Not wired, on purpose or not yet:
 

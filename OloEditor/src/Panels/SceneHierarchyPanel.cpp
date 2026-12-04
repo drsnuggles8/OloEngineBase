@@ -161,6 +161,10 @@ namespace OloEngine
 
     void SceneHierarchyPanel::OnImGuiRender()
     {
+        // Before anything is drawn: a game module field edited on an entity that is
+        // no longer shown gets its undo step now (issue #1731).
+        GameModuleInspector::FinishPendingEdit();
+
         ImGui::Begin("Scene Hierarchy");
 
         if (m_Context)

@@ -11,6 +11,7 @@
 #include <misc/cpp/imgui_stdlib.h>
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 #include <memory>
 #include <string>
@@ -19,6 +20,21 @@ namespace OloEngine::GameModuleInspector
 {
     namespace
     {
+        // The scalar bounds applied to each component of a vector field, as the scene
+        // loader clamps each component of a Clamp-annotated glm::vec3/vec4.
+        void ClampComponents(const GameFieldInfo& field, f32* values, int count)
+        {
+            for (int i = 0; i < count; ++i)
+            {
+                if (!std::isfinite(values[i]))
+                    values[i] = field.HasMin ? static_cast<f32>(field.Min) : 0.0f;
+                if (field.HasMin)
+                    values[i] = std::max(values[i], static_cast<f32>(field.Min));
+                if (field.HasMax)
+                    values[i] = std::min(values[i], static_cast<f32>(field.Max));
+            }
+        }
+
         // Draws one field. Returns true when the widget changed the value this frame.
         bool DrawField(const GameFieldInfo& field, void* value)
         {
@@ -86,9 +102,16 @@ namespace OloEngine::GameModuleInspector
                 case GameFieldType::Vec2:
                     return ImGui::DragFloat2(label, static_cast<f32*>(value), 0.05f);
                 case GameFieldType::Vec3:
-                    return ImGui::DragFloat3(label, static_cast<f32*>(value), 0.05f);
                 case GameFieldType::Vec4:
-                    return ImGui::DragFloat4(label, static_cast<f32*>(value), 0.05f);
+                {
+                    const int count = field.Type == GameFieldType::Vec3 ? 3 : 4;
+                    auto* values = static_cast<f32*>(value);
+                    const bool changed = count == 3 ? ImGui::DragFloat3(label, values, 0.05f, bounded ? lower : 0.0f, bounded ? upper : 0.0f)
+                                                    : ImGui::DragFloat4(label, values, 0.05f, bounded ? lower : 0.0f, bounded ? upper : 0.0f);
+                    if (changed)
+                        ClampComponents(field, values, count);
+                    return changed;
+                }
                 case GameFieldType::String:
                     return ImGui::InputText(label, static_cast<std::string*>(value));
                 case GameFieldType::Unsupported:
@@ -99,18 +122,52 @@ namespace OloEngine::GameModuleInspector
 
         // The state of the component when the user started the edit in progress, so
         // one drag is one undo step. Only one widget can be active at a time, so one
-        // slot is enough.
+        // slot is enough. Scene and history are kept so an edit whose widget stops
+        // being drawn (another entity selected, the drawer closed) is still finished
+        // against the entity it changed.
         struct PendingEdit
         {
             u64 Entity = 0;
             std::string Component;
             std::shared_ptr<void> Before;
+            Ref<Scene> EditScene;
+            CommandHistory* History = nullptr;
+            ImGuiID Widget = 0;
+            bool Changed = false;
+            u64 LastFrameDrawn = 0;
         };
 
         PendingEdit& ActiveEdit()
         {
             static PendingEdit s_Edit;
             return s_Edit;
+        }
+
+        void PushEdit(CommandHistory& history, const Ref<Scene>& scene, Entity entity, const GameComponentInfo& info,
+                      std::shared_ptr<void> before)
+        {
+            history.PushAlreadyExecuted(MakeEditGameComponentCommand(scene, entity, info, std::move(before)));
+        }
+
+        // An edit whose widget was not drawn this frame and is no longer active: its
+        // entity was deselected or its drawer closed mid-edit (a string field keeps
+        // its new text without a deactivation event). Finished here, against the
+        // scene and entity it changed, so the change is not left without an undo step.
+        void FinishOrphanedEdit()
+        {
+            PendingEdit& edit = ActiveEdit();
+            if (!edit.Before || edit.LastFrameDrawn == static_cast<u64>(ImGui::GetFrameCount()))
+                return;
+            if (ImGui::GetActiveID() == edit.Widget && edit.Widget != 0)
+                return;
+            if (edit.Changed && edit.History && edit.EditScene)
+            {
+                const auto entity = edit.EditScene->TryGetEntityWithUUID(UUID(edit.Entity));
+                const GameComponentInfo* info = GameModuleHost::FindActiveComponent(edit.Component);
+                if (entity && info && info->Has(*entity))
+                    PushEdit(*edit.History, edit.EditScene, *entity, *info, std::move(edit.Before));
+            }
+            edit = {};
         }
 
         // An item becomes active only on a frame with a mouse button or key press,
@@ -171,22 +228,30 @@ namespace OloEngine::GameModuleInspector
                     continue;
                 }
 
-                DrawField(field, value);
+                const bool changed = DrawField(field, value);
 
                 if (history)
                 {
                     PendingEdit& edit = ActiveEdit();
+                    const bool mine = edit.Entity == static_cast<u64>(entity.GetUUID()) && edit.Component == info.Name;
                     if (ImGui::IsItemActivated())
                     {
+                        edit = {};
                         edit.Entity = static_cast<u64>(entity.GetUUID());
                         edit.Component = info.Name;
                         edit.Before = beforeThisFrame;
+                        edit.EditScene = scene;
+                        edit.History = history;
+                        edit.Widget = ImGui::GetItemID();
                     }
-                    if (ImGui::IsItemDeactivatedAfterEdit() && edit.Before && edit.Entity == static_cast<u64>(entity.GetUUID()) &&
-                        edit.Component == info.Name)
+                    if (ImGui::IsItemActive() && edit.Widget == ImGui::GetItemID())
                     {
-                        history->PushAlreadyExecuted(std::make_unique<GameComponentStateCommand>(
-                            scene, entity.GetUUID(), info.Name, "Edit " + info.DisplayName, std::move(edit.Before), info.Snapshot(entity)));
+                        edit.LastFrameDrawn = static_cast<u64>(ImGui::GetFrameCount());
+                        edit.Changed = edit.Changed || changed;
+                    }
+                    if (ImGui::IsItemDeactivatedAfterEdit() && edit.Before && mine)
+                    {
+                        PushEdit(*history, scene, entity, info, std::move(edit.Before));
                         edit = {};
                     }
                     else if (ImGui::IsItemDeactivated() && edit.Entity == static_cast<u64>(entity.GetUUID()) && edit.Component == info.Name)
@@ -198,6 +263,11 @@ namespace OloEngine::GameModuleInspector
             }
         }
     } // namespace
+
+    void FinishPendingEdit()
+    {
+        FinishOrphanedEdit();
+    }
 
     void DrawComponents(Entity entity, const Ref<Scene>& scene, CommandHistory* history)
     {

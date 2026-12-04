@@ -8,9 +8,11 @@
 // module), so its components are edited through the type-erased record the module
 // registered: one command, holding the component's state before and after.
 
+#include "ComponentCommands.h"
 #include "EditorCommand.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 
@@ -93,5 +95,32 @@ namespace OloEngine
             return nullptr;
         return std::make_unique<GameComponentStateCommand>(scene, entity.GetUUID(), info.Name, "Remove " + info.DisplayName,
                                                            std::move(current), nullptr);
+    }
+
+    // The undo step for a finished field edit (the inspector), for
+    // CommandHistory::PushAlreadyExecuted: the component already holds the new
+    // values, `before` is its state when the edit began. On a prefab instance the
+    // component is also marked overridden, in the same step, as the engine
+    // inspector does for its components: otherwise the next update from the prefab
+    // overwrites the edit. That marking happens here, on the live PrefabComponent.
+    [[nodiscard]] inline std::unique_ptr<EditorCommand> MakeEditGameComponentCommand(const Ref<Scene>& scene, Entity entity,
+                                                                                     const GameComponentInfo& info,
+                                                                                     std::shared_ptr<void> before)
+    {
+        auto change = std::make_unique<GameComponentStateCommand>(scene, entity.GetUUID(), info.Name, "Edit " + info.DisplayName,
+                                                                  std::move(before), info.Snapshot(entity));
+        if (!entity.HasComponent<PrefabComponent>())
+            return change;
+        auto& prefab = entity.GetComponent<PrefabComponent>();
+        if (!prefab.IsValid() || prefab.IsComponentOverridden(info.Name) || prefab.IsComponentAdded(info.Name))
+            return change;
+
+        const PrefabComponent prefabBefore = prefab;
+        prefab.MarkComponentOverridden(info.Name);
+        auto compound = std::make_unique<CompoundCommand>("Edit " + info.DisplayName);
+        compound->Add(std::move(change));
+        compound->Add(std::make_unique<ComponentChangeCommand<PrefabComponent>>(scene, entity.GetUUID(), prefabBefore, prefab,
+                                                                                "Mark Override"));
+        return compound;
     }
 } // namespace OloEngine
