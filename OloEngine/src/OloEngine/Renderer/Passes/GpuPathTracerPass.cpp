@@ -482,7 +482,8 @@ namespace OloEngine
         params.SlotCounts = active ? glm::uvec4(m_GPUScene->GetInstanceSlotCount(), m_GPUScene->GetGeometrySlotCount(),
                                                 m_GPUScene->GetMaterialSlotCount(), m_GPUScene->GetLightSlotCount())
                                    : glm::uvec4(0u);
-        params.LightList = active ? m_GPUScene->GetLiveLightListLane(kGpuPathTracerMaxLights) : glm::uvec4(0u);
+        if (m_GPUScene)
+            params.LightList = m_GPUScene->GetLiveLightListLane(active ? kGpuPathTracerMaxLights : 0u);
 
         const u64 emissiveAddress = (active && m_EmissiveTable != nullptr) ? m_EmissiveTable->GetDeviceAddress() : 0u;
         const u32 emissiveCount = (emissiveAddress != 0u) ? m_EmissiveTable->GetTriangleCount() : 0u;

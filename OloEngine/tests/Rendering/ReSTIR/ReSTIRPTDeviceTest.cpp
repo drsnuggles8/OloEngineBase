@@ -527,6 +527,11 @@ namespace OloEngine::Tests
             rig.Values.TlasAddressAndFrame = glm::uvec4(tlas, RT::kInstanceMaskAll, 1u);
             rig.Values.SlotCounts = glm::uvec4(static_cast<u32>(instances.size()), static_cast<u32>(geometries.size()),
                                                static_cast<u32>(gpuMaterials.size()), 0u);
+            // Match GPUScene's readable empty-list backing (#1939). The dummy
+            // light's zero position supplies slot zero at the start of its buffer.
+            const u64 emptyLightListAddress = rig.Tables[3]->GetDeviceAddress();
+            ASSERT_NE(emptyLightListAddress, 0u);
+            rig.Values.LightList = glm::uvec4(SplitAddress(emptyLightListAddress), 0u, 0u);
             rig.Values.EmissiveTable = glm::uvec4(emitter, static_cast<u32>(emitters.Num()), 0u);
             rig.Values.MaterialTable = glm::uvec4(0u, 0u, 0u, RHI::HeapOffset::Invalid);
             rig.Values.Counts = glm::uvec4(64u, 0u, 7u, 0x12345u);
