@@ -25,7 +25,9 @@ Two parts of the setup are specific to Claude Code. If you are another agent, re
   - **PR evidence.** Before `gh pr create`, check by hand what `olo-evidence` checks in Claude
     Code: each test run the PR cites has its full gtest output, with the RUN lines and the summary.
     No stopped sweep or red negative control may go unreported
-    ([claude-code-mods.md](docs/agent-rules/claude-code-mods.md)).
+    ([claude-code-mods.md](docs/agent-rules/claude-code-mods.md)). For a run the PR relies on from an
+    earlier session or another machine, say in the PR body where its result is (log path or CI run
+    URL). That is what Claude Code's `OLO_LEDGER_INCOMPLETE` note asks for.
 
 The `/start-work`, `/cleanup-worktree` and `/resume-worktrees` skills live in `.claude/skills/`;
 Codex wrappers for them are in `.codex/skills/`. `/orchestrate` (the fleet loop in the base repo) has

@@ -13,8 +13,9 @@ below.
 ## Codex adaptations
 
 - Do not create, link, or delete any Codex state outside the repository.
-- Keep `HANDOVER.md` as the cross-agent handover artifact, but point the
-  guardrails line at `AGENTS.md`, not `CLAUDE.md`.
+- Keep `HANDOVER.md` as the cross-agent handover artifact. The guardrails
+  line keeps `CLAUDE.md` → *Committing and publishing* (`AGENTS.md` has no such
+  heading) and adds "with the manual duties in `AGENTS.md`".
 - State near the top of `HANDOVER.md` that the worker runs in Codex. Tell it to
   skip task-loop Phase 0's `olo-command-guards` probe and to follow the manual
   equivalents in `AGENTS.md` instead. Without that line the worker stops at
