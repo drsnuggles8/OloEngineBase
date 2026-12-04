@@ -66,6 +66,10 @@ refuses a bare push or backs the PR gate: stop and tell the user (install steps:
 [claude-code-mods.md](../agent-rules/claude-code-mods.md#installing-them)). The mods also run inside
 subagents.
 
+**Not Claude Code** (Codex or another agent): the mods cannot load there, so skip the probe and do
+the manual equivalents in [AGENTS.md](../../AGENTS.md) for the rest of the loop. The worktree check
+above still applies.
+
 ## Phase 1 — Implement
 
 Work the plan in `HANDOVER.md`, covering its **full** scope. If the plan is wrong, say so and adapt;
