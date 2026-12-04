@@ -52,6 +52,8 @@ from datetime import datetime
 
 LABEL = "ci-nightly-red"
 OWNERSHIP_LINE = "This issue is maintained by `scripts/nightly_red_streak.py` (#1473):"
+# The orchestrator's alert for the same streak (nightly_issue_body in .claude/scripts/fleet_ci.py).
+FLEET_SIGNATURE = "filed by `fleet.py ci nightly --file`"
 SCORE_BLOCK = """<!-- olo-score:begin -->
 ## Score
 ```olo-score
@@ -182,14 +184,19 @@ def streak(repo: str, runs: list[dict], this_run_id: int, job_names: list[str],
     return red, None
 
 
-def open_issue(repo: str, workflow: str) -> dict | None:
-    issues = gh_json("api", f"repos/{repo}/issues?labels={LABEL}&state=open&per_page=100")
-    for issue in issues or []:
+def open_issues(repo: str, workflow: str) -> tuple[dict | None, dict | None]:
+    """This script's open issue for the workflow, and the orchestrator's alert for it.
+
+    The label is also used on hand-written reports: only this script's own issue is retitled or
+    closed. The orchestrator's alert is only commented on, so one streak never gets two issues."""
+    owned = fleet = None
+    for issue in gh_json("api", f"repos/{repo}/issues?labels={LABEL}&state=open&per_page=100") or []:
         body = issue.get("body") or ""
-        # The label is also used on hand-written reports and fleet alerts.
-        if body.startswith(f"`{workflow}` has been red on ") and f"\n{OWNERSHIP_LINE}" in body:
-            return issue
-    return None
+        if owned is None and body.startswith(f"`{workflow}` has been red on ") and f"\n{OWNERSHIP_LINE}" in body:
+            owned = issue
+        elif fleet is None and FLEET_SIGNATURE in body and f"(`{workflow}`)" in body:
+            fleet = issue
+    return owned, fleet
 
 
 def run_url(repo: str, run_id: int) -> str:
@@ -229,7 +236,7 @@ def main(argv: list[str]) -> int:
         print(f"this run's result is {args.result!r}: neither red nor green, nothing to do")
         return 0
 
-    issue = open_issue(args.repo, args.workflow)
+    issue, fleet_issue = open_issues(args.repo, args.workflow)
     prefix = "[dry run] would" if args.dry_run else "will"
 
     if tonight_verdict == "green":
@@ -261,6 +268,14 @@ def main(argv: list[str]) -> int:
         if not args.dry_run:
             gh("issue", "edit", str(issue["number"]), "--repo", args.repo, "--title", title)
             gh("issue", "comment", str(issue["number"]), "--repo", args.repo,
+               "--body", f"Still red, scheduled run {len(red)} in a row: {tonight}")
+        return 0
+
+    if fleet_issue is not None:
+        print(f"{prefix} comment tonight's run on the orchestrator's alert #{fleet_issue['number']} "
+              "instead of opening a second issue")
+        if not args.dry_run:
+            gh("issue", "comment", str(fleet_issue["number"]), "--repo", args.repo,
                "--body", f"Still red, scheduled run {len(red)} in a row: {tonight}")
         return 0
 
