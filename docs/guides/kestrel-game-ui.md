@@ -7,7 +7,7 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Element | What it shows | Input |
 | --- | --- | --- |
 | HUD bar, top left | Date and time, weather, funds, guests, rating | Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
-| Speed controls, top right | Pause and speed levels 1–5, the active one underlined; the clock state in words and the key hint below them, on the same panel (`Speed 2`, `Paused`, `Stopped: <reason>`) | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it), `-` and `=` (or keypad `-` `+`) step the speed |
+| Speed controls, top right | Pause and speed levels 1–5, the active one underlined; the clock state in words and the key hint below them, on the same panel (`Speed 2`, `Paused`, `Stopped: <reason>`) | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
 | Notification feed, under the speed controls | Up to four notifications, newest first: a glyph badge (`!` problem, `?` warning, `i` info) and text naming the cause | Click a row to open the lift it is about and dismiss it |
 | Lift panel, left | Name, type, status badge and cause, riders, queue; **Show details** adds condition, revenue, cost, staff and geometry | Click a lift with no build tool selected; **x** or Esc closes it |
 

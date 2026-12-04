@@ -28,6 +28,9 @@ namespace Kestrel.UI
             ABreakdownStopsTheClockAndNamesItsCause();
             TheStopConditionFiresAtTheSameInstantAtEverySpeed();
             TheFeedShowsNewestFirstAndForgetsDismissed();
+            SlowerAndFasterLeaveAStoppedClockAlone();
+            TheRevisionMovesOnlyWhenTheViewChanges();
+            RevenueIsARunningTotalAndSnowIsKept();
             ExtremeValuesStillFormat();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
@@ -167,6 +170,65 @@ namespace Kestrel.UI
             Expect(feed.Update(all), "dismissing changes the feed");
             ExpectEqual(5, feed.Visible[0].Id, "dismissed one gone");
             ExpectEqual(2, feed.Visible[3].Id, "the next older fills in");
+        }
+
+        private static void SlowerAndFasterLeaveAStoppedClockAlone()
+        {
+            var resort = new PlaceholderResort(() => 0);
+            resort.RequestSpeed(SimSpeed.Speed5);
+            for (int i = 0; i < 200 && resort.StopReason == null; ++i)
+                resort.Advance(1.0f);
+            var commands = new RecordingCommands();
+            SpeedControl.Step(resort, commands, -1);
+            SpeedControl.Step(resort, commands, +1);
+            ExpectEqual(0, commands.Requests.Count, "neither - nor = sends a command while the clock is stopped");
+            Expect(resort.StopReason != null, "the stop reason stays on screen");
+        }
+
+        private static void TheRevisionMovesOnlyWhenTheViewChanges()
+        {
+            var resort = new PlaceholderResort(() => 0);
+            resort.RequestSpeed(SimSpeed.Paused);
+            resort.Advance(0);
+            long paused = resort.Revision;
+            resort.Advance(1.0f);
+            resort.Advance(1.0f);
+            ExpectEqual(paused, resort.Revision, "a paused clock with nothing changing keeps its revision");
+            resort.RequestSpeed(SimSpeed.Speed1);
+            resort.Advance(1.0f);
+            Expect(resort.Revision != paused, "a running clock moves the revision");
+        }
+
+        private static void RevenueIsARunningTotalAndSnowIsKept()
+        {
+            var resort = new PlaceholderResort(() => 0);
+            resort.RequestSpeed(SimSpeed.Speed5);
+            long lastRevenue = 0;
+            int lastSnow = resort.Weather.SnowDepthCm;
+            int lastDay = resort.Date.Day;
+            bool fell = false, snowDropped = false, resetAtMidnight = false;
+            for (int i = 0; i < 3000; ++i)
+            {
+                if (resort.Speed == SimSpeed.Paused)
+                    resort.RequestSpeed(SimSpeed.Speed5); // resume after the breakdown stop
+                resort.Advance(1.0f);
+                long revenue = resort.FindLift(PlaceholderResort.ChairId).RevenueToday;
+                if (resort.Date.Day != lastDay)
+                {
+                    resetAtMidnight |= revenue < lastRevenue;
+                    lastDay = resort.Date.Day;
+                }
+                else if (revenue < lastRevenue)
+                {
+                    fell = true;
+                }
+                lastRevenue = revenue;
+                snowDropped |= resort.Weather.SnowDepthCm < lastSnow;
+                lastSnow = resort.Weather.SnowDepthCm;
+            }
+            Expect(!fell, "revenue never falls within a day");
+            Expect(resetAtMidnight, "revenue starts again at midnight");
+            Expect(!snowDropped, "snow depth is kept from day to day");
         }
 
         private static void ExtremeValuesStillFormat()

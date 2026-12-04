@@ -144,6 +144,9 @@ namespace Kestrel.UI
         /// <summary>Newest last. The view keeps them; the UI decides which to show.</summary>
         IReadOnlyList<ResortNotification> Notifications { get; }
         ILiftView FindLift(int id);
+        /// <summary>Changes whenever any value above changes, so the UI rebuilds its
+        /// text only then.</summary>
+        long Revision { get; }
     }
 
     /// <summary>Requests the UI may make. The simulation applies them on its own

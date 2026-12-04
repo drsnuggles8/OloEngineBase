@@ -28,6 +28,7 @@ namespace Kestrel.UI
             public long OperatingCostPerDay { get; set; }
             public int Staff { get; set; }
             public float Popularity { get; set; }
+            public double RevenueAccumulator { get; set; }
         }
 
         /// <summary>Simulated minutes per real second at speed level 1; level n runs n times faster.</summary>
@@ -49,6 +50,13 @@ namespace Kestrel.UI
         private bool m_BrokeDown;
         private bool m_Reopened;
         private int m_StartDayIndex;
+        private int m_RevenueDay;
+        private double m_SnowDepthCm = 85;
+        private long m_Signature;
+        /// <summary>Fare share per ride: a placeholder, not tuning.</summary>
+        private const double RevenuePerRide = 0.35;
+        /// <summary>Snow added per simulated day of snowfall: a placeholder.</summary>
+        private const double SnowfallCmPerDay = 6;
 
         public ResortDate Date { get; private set; }
         public WeatherView Weather { get; private set; }
@@ -72,8 +80,10 @@ namespace Kestrel.UI
             m_Minutes = OpeningMinute - 10;
             AddLift(TBarId, "Weisshorn T-bar", LiftKind.TBar, 900, 1150, 310, 1946, 0.62f, 0.55f);
             AddLift(ChairId, "Alp Grüm double chair", LiftKind.Chairlift, 600, 1840, 520, 1950, 0.38f, 0.93f);
-            Refresh();
+            Refresh(0);
         }
+
+        public long Revision { get; private set; }
 
         public ILiftView FindLift(int id)
         {
@@ -104,6 +114,7 @@ namespace Kestrel.UI
                 ++AppliedSpeedRequests;
             }
 
+            double before = m_Minutes;
             if (Speed != SimSpeed.Paused && realSeconds > 0 && !float.IsNaN(realSeconds) && !float.IsInfinity(realSeconds))
             {
                 double next = m_Minutes + realSeconds * MinutesPerSecondAtSpeed1 * (int)Speed;
@@ -119,7 +130,7 @@ namespace Kestrel.UI
                     m_Minutes = next;
                 }
             }
-            Refresh();
+            Refresh(m_Minutes - before);
         }
 
         private void BreakDown()
@@ -160,7 +171,7 @@ namespace Kestrel.UI
             m_LiftViews.Add(lift);
         }
 
-        private void Refresh()
+        private void Refresh(double elapsedMinutes)
         {
             int day = (int)Math.Floor(m_Minutes / 1440.0);
             int minuteOfDay = (int)(m_Minutes - day * 1440.0);
@@ -176,7 +187,16 @@ namespace Kestrel.UI
 
             WeatherKind kind = (day % 3) switch { 0 => WeatherKind.Snowfall, 1 => WeatherKind.Clear, _ => WeatherKind.Cloudy };
             float temperature = -9.0f + 6.0f * (float)Math.Sin(Math.PI * minuteOfDay / 1440.0);
-            Weather = new WeatherView(kind, temperature, 85 + day * (kind == WeatherKind.Snowfall ? 6 : 0));
+            // Snow builds up while it falls and is kept between days.
+            if (kind == WeatherKind.Snowfall)
+                m_SnowDepthCm += SnowfallCmPerDay * elapsedMinutes / 1440.0;
+            Weather = new WeatherView(kind, temperature, (int)m_SnowDepthCm);
+            if (day != m_RevenueDay)
+            {
+                m_RevenueDay = day;
+                foreach (var lift in m_Lifts)
+                    lift.RevenueToday = 0;
+            }
 
             if (m_BrokeDown && !m_Reopened && day >= 1)
             {
@@ -214,15 +234,55 @@ namespace Kestrel.UI
                     lift.QueueLength = lift.Status == LiftStatus.BrokenDown ? demand / 6 : 0;
                     lift.WaitMinutes = 0;
                 }
-                double openFraction = Math.Max(0.0, Math.Min(1.0, (minuteOfDay - OpeningMinute) / (double)(ClosingMinute - OpeningMinute)));
-                if (day == 0 || open)
-                    lift.RevenueToday = (long)(lift.RidersPerHour * 0.35 * openFraction * 8.0);
+                // A running total for the day: riders this interval times the fare share.
+                lift.RevenueAccumulator += lift.RidersPerHour * elapsedMinutes / 60.0 * RevenuePerRide;
+                long whole = (long)lift.RevenueAccumulator;
+                lift.RevenueToday += whole;
+                lift.RevenueAccumulator -= whole;
             }
 
             float waitPenalty = 0;
             foreach (var lift in m_Lifts)
                 waitPenalty += Math.Min(1.0f, lift.WaitMinutes / 30.0f);
             Rating = Math.Max(0.0f, Math.Min(5.0f, 3.9f - waitPenalty * 0.6f - (m_BrokeDown && !m_Reopened ? 0.4f : 0.0f)));
+
+            long signature = Signature();
+            if (signature != m_Signature || Revision == 0)
+            {
+                m_Signature = signature;
+                ++Revision;
+            }
+        }
+
+        // Everything the view shows, folded into one number: the revision moves when it does.
+        private long Signature()
+        {
+            unchecked
+            {
+                long h = 17;
+                void Mix(long v) => h = h * 31 + v;
+                Mix(Date.Day + Date.Month * 32 + Date.Year * 512L);
+                Mix(Date.MinuteOfDay);
+                Mix(Money);
+                Mix(Guests);
+                Mix((long)Math.Round(Rating * 10));
+                Mix((int)Speed);
+                Mix(StopReason == null ? 0 : StopReason.GetHashCode());
+                Mix((int)Weather.Kind);
+                Mix((long)Math.Round(Weather.TemperatureC));
+                Mix(Weather.SnowDepthCm);
+                Mix(m_Notifications.Count);
+                foreach (var lift in m_Lifts)
+                {
+                    Mix((int)lift.Status);
+                    Mix(lift.RidersPerHour);
+                    Mix(lift.QueueLength);
+                    Mix(lift.WaitMinutes);
+                    Mix((long)Math.Round(lift.Condition * 100));
+                    Mix(lift.RevenueToday);
+                }
+                return h;
+            }
         }
 
         // Proleptic Gregorian day numbers, so the calendar needs no System.DateTime

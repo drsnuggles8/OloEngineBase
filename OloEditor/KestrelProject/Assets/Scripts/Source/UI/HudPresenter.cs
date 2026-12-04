@@ -177,6 +177,7 @@ namespace Kestrel.UI
     {
         private readonly HashSet<int> m_Dismissed = new HashSet<int>();
         private readonly List<ResortNotification> m_Visible = new List<ResortNotification>();
+        private readonly List<ResortNotification> m_Scratch = new List<ResortNotification>();
 
         public int Rows { get; }
         public IReadOnlyList<ResortNotification> Visible => m_Visible;
@@ -188,22 +189,24 @@ namespace Kestrel.UI
 
         public void Dismiss(int notificationId) => m_Dismissed.Add(notificationId);
 
+        public int DismissedCount => m_Dismissed.Count;
+
         /// <summary>Recompute the visible rows; true when they changed.</summary>
         public bool Update(IReadOnlyList<ResortNotification> all)
         {
-            var next = new List<ResortNotification>(Rows);
-            for (int i = all.Count - 1; i >= 0 && next.Count < Rows; --i)
+            m_Scratch.Clear();
+            for (int i = all.Count - 1; i >= 0 && m_Scratch.Count < Rows; --i)
             {
                 if (!m_Dismissed.Contains(all[i].Id))
-                    next.Add(all[i]);
+                    m_Scratch.Add(all[i]);
             }
-            bool changed = next.Count != m_Visible.Count;
-            for (int i = 0; !changed && i < next.Count; ++i)
-                changed = next[i].Id != m_Visible[i].Id;
+            bool changed = m_Scratch.Count != m_Visible.Count;
+            for (int i = 0; !changed && i < m_Scratch.Count; ++i)
+                changed = m_Scratch[i].Id != m_Visible[i].Id;
             if (changed)
             {
                 m_Visible.Clear();
-                m_Visible.AddRange(next);
+                m_Visible.AddRange(m_Scratch);
             }
             return changed;
         }
@@ -240,9 +243,14 @@ namespace Kestrel.UI
             }
         }
 
+        /// <summary>One level slower or faster. Paused (by the player or by a stop
+        /// condition) stays paused: resuming is TogglePause's job, so neither key
+        /// can clear a stop reason by accident.</summary>
         public static void Step(IResortStateView view, IResortCommands commands, int delta)
         {
-            int current = view.Speed == SimSpeed.Paused ? 0 : (int)view.Speed;
+            if (view.Speed == SimSpeed.Paused)
+                return;
+            int current = (int)view.Speed;
             int next = Math.Max(1, Math.Min((int)view.MaxSpeed, current + delta));
             if (next != (int)view.Speed)
                 commands.RequestSpeed((SimSpeed)next);

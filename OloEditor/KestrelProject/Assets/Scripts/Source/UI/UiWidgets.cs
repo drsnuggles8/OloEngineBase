@@ -40,6 +40,7 @@ namespace Kestrel.UI
     public sealed class WidgetVisibility
     {
         private const float ParkedOffset = 100000.0f;
+        private const float Tolerance = 0.01f;
         private readonly Dictionary<ulong, Vector2> m_Authored = new Dictionary<ulong, Vector2>();
 
         public void SetShown(Entity entity, bool shown)
@@ -53,14 +54,16 @@ namespace Kestrel.UI
                 m_Authored[entity.ID] = authored;
             }
             Vector2 target = shown ? authored : new Vector2(authored.X + ParkedOffset, authored.Y);
-            if (rect.AnchoredPosition.X != target.X || rect.AnchoredPosition.Y != target.Y)
+            Vector2 current = rect.AnchoredPosition;
+            if (Math.Abs(current.X - target.X) > Tolerance || Math.Abs(current.Y - target.Y) > Tolerance)
                 rect.AnchoredPosition = target;
         }
 
         public bool IsShown(Entity entity)
         {
             var rect = entity?.GetComponent<UIRectTransformComponent>();
-            return rect != null && (!m_Authored.TryGetValue(entity.ID, out Vector2 authored) || rect.AnchoredPosition.X == authored.X);
+            return rect != null && (!m_Authored.TryGetValue(entity.ID, out Vector2 authored) ||
+                                    Math.Abs(rect.AnchoredPosition.X - authored.X) < ParkedOffset * 0.5f);
         }
     }
 
@@ -83,23 +86,29 @@ namespace Kestrel.UI
             float scale = Scale(viewport, reference);
             var canvas = new Vector2(viewport.X / scale, viewport.Y / scale);
             Vector2 anchorMin = rect.AnchorMin, anchorMax = rect.AnchorMax, pivot = rect.Pivot, size = rect.SizeDelta;
+            Vector2 localScale = rect.Scale;
             float minX = anchorMin.X * canvas.X, minY = anchorMin.Y * canvas.Y;
             float maxX = anchorMax.X * canvas.X, maxY = anchorMax.Y * canvas.Y;
             Vector2 offset = rect.AnchoredPosition;
             float x0, y0, w, h;
             if (Math.Abs(anchorMin.X - anchorMax.X) < 1e-5f && Math.Abs(anchorMin.Y - anchorMax.Y) < 1e-5f)
             {
-                w = size.X;
-                h = size.Y;
+                w = size.X * localScale.X;
+                h = size.Y * localScale.Y;
                 x0 = minX + offset.X - pivot.X * w;
                 y0 = minY + offset.Y - pivot.Y * h;
             }
             else
             {
+                // Stretched: resolve, then scale around the pivot, as ResolveRect does.
                 x0 = minX + offset.X - size.X * pivot.X;
                 y0 = minY + offset.Y - size.Y * pivot.Y;
-                w = maxX + offset.X + size.X * (1 - pivot.X) - x0;
-                h = maxY + offset.Y + size.Y * (1 - pivot.Y) - y0;
+                float uw = maxX + offset.X + size.X * (1 - pivot.X) - x0;
+                float uh = maxY + offset.Y + size.Y * (1 - pivot.Y) - y0;
+                w = uw * localScale.X;
+                h = uh * localScale.Y;
+                x0 += (uw - w) * pivot.X;
+                y0 += (uh - h) * pivot.Y;
             }
             float px = cursor.X / scale, py = cursor.Y / scale;
             return px >= x0 && py >= y0 && px < x0 + w && py < y0 + h;

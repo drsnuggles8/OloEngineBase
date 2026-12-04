@@ -58,7 +58,9 @@ namespace Kestrel.UI
         private int m_SelectedLift = -1;
         private bool m_ShowDetail;
         private readonly SpeedControl m_SpeedControl = new SpeedControl();
-        private int m_PreviousKeys;
+        private bool m_ToolWasActive;
+        private long m_PresentedRevision = -1;
+        private int m_PresentedUiState = int.MinValue;
         private bool m_LeftWasDown;
         private Vector2 m_PressPosition;
         private bool m_PressStartedOverWorld;
@@ -123,8 +125,20 @@ namespace Kestrel.UI
             HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
             HandlePanelInput();
+            m_ToolWasActive = m_BuildMode?.IsToolActive ?? false;
             m_Resort.Advance(dt);
-            Present();
+
+            // Rebuild the strings only when the view or the UI's own state changed:
+            // formatting every tick allocated a dozen strings per tick for nothing.
+            int uiState = m_SelectedLift * 4 + (m_ShowDetail ? 2 : 0) + (ShowDate ? 1 << 8 : 0) + (ShowWeather ? 1 << 9 : 0) +
+                          (ShowMoney ? 1 << 10 : 0) + (ShowGuests ? 1 << 11 : 0) + (ShowRating ? 1 << 12 : 0) +
+                          m_Feed.DismissedCount * (1 << 13);
+            if (m_View.Revision != m_PresentedRevision || uiState != m_PresentedUiState)
+            {
+                m_PresentedRevision = m_View.Revision;
+                m_PresentedUiState = uiState;
+                Present();
+            }
         }
 
         /// <summary>True when the pointer is over a HUD widget, so a world click
@@ -153,22 +167,14 @@ namespace Kestrel.UI
 
         private void HandleSpeedInput()
         {
-            int keys = 0;
-            if (Input.IsKeyDown(KeyCode.Space))
-                keys |= 1;
-            if (Input.IsKeyDown(KeyCode.Minus) || Input.IsKeyDown(KeyCode.KPSubtract))
-                keys |= 2;
-            if (Input.IsKeyDown(KeyCode.Equal) || Input.IsKeyDown(KeyCode.KPAdd))
-                keys |= 4;
-            int pressed = keys & ~m_PreviousKeys;
-            m_PreviousKeys = keys;
-
+            // "Just pressed" is relative to this script's previous tick, so a tap
+            // that starts and ends between two simulation steps still counts once.
             m_SpeedControl.Observe(m_View);
-            if ((pressed & 1) != 0)
+            if (Input.IsKeyJustPressed(KeyCode.Space))
                 m_SpeedControl.TogglePause(m_View, m_Commands);
-            if ((pressed & 2) != 0)
+            if (Input.IsKeyJustPressed(KeyCode.Minus) || Input.IsKeyJustPressed(KeyCode.KPSubtract))
                 SpeedControl.Step(m_View, m_Commands, -1);
-            if ((pressed & 4) != 0)
+            if (Input.IsKeyJustPressed(KeyCode.Equal) || Input.IsKeyJustPressed(KeyCode.KPAdd))
                 SpeedControl.Step(m_View, m_Commands, +1);
 
             for (int i = 0; i < SpeedButtons; ++i)
@@ -185,7 +191,9 @@ namespace Kestrel.UI
 
         private void HandlePanelInput()
         {
-            if (m_LiftClose.Poll() || (Input.IsKeyJustPressed(KeyCode.Escape) && !(m_BuildMode?.IsToolActive ?? false)))
+            // Esc cancels a build tool first. The tool state is the one from before
+            // this tick, so the answer does not depend on which script ran first.
+            if (m_LiftClose.Poll() || (Input.IsKeyJustPressed(KeyCode.Escape) && !m_ToolWasActive))
                 m_SelectedLift = -1;
             if (m_LiftDetails.Poll())
                 m_ShowDetail = !m_ShowDetail;
