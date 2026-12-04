@@ -21,7 +21,10 @@ namespace Kestrel.UI
         private const int SpeedButtons = 6; // pause + five levels (#1842)
         private const int FeedRows = 4;
         private const float LiftPanelCollapsedHeight = 160;
-        private const float LiftPanelExpandedHeight = 222;
+        // Expanded height: the detail text starts 158 units down and a 12-unit line
+        // takes about 12.4 units; the panel ends just below its last line.
+        private const float DetailTop = 162;
+        private const float DetailLineHeight = 12.4f;
         private const float ClickSlopPixels = 5;
         private static readonly Vector2 s_Reference = new Vector2(1280, 720);
         private static readonly Vector3 s_Down = new Vector3(0, -1, 0);
@@ -367,7 +370,8 @@ namespace Kestrel.UI
                 SetText(m_LiftDetailText, content.Detail);
 
             var rect = m_LiftPanel.GetComponent<UIRectTransformComponent>();
-            float height = m_ShowDetail ? LiftPanelExpandedHeight : LiftPanelCollapsedHeight;
+            int detailLines = content.Detail.Split('\n').Length;
+            float height = m_ShowDetail ? DetailTop + detailLines * DetailLineHeight : LiftPanelCollapsedHeight;
             if (Math.Abs(rect.SizeDelta.Y - height) > 0.01f)
                 rect.SizeDelta = new Vector2(rect.SizeDelta.X, height);
         }
