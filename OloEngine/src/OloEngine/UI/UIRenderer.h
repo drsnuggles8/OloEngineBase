@@ -52,7 +52,7 @@ namespace OloEngine
         static void DrawCheckbox(const glm::vec2& position, const glm::vec2& size, const UICheckboxComponent& checkbox, int entityID = -1);
         static void DrawProgressBar(const glm::vec2& position, const glm::vec2& size, const UIProgressBarComponent& progressBar, int entityID = -1);
         static void DrawInputField(const glm::vec2& position, const glm::vec2& size, const UIInputFieldComponent& inputField, int entityID = -1, f32 canvasScale = 1.0f);
-        static void DrawScrollView(const glm::vec2& position, const glm::vec2& size, const UIScrollViewComponent& scrollView, int entityID = -1);
+        static void DrawScrollView(const glm::vec2& position, const glm::vec2& size, const UIScrollViewComponent& scrollView, int entityID = -1, f32 canvasScale = 1.0f);
         static void DrawDropdown(const glm::vec2& position, const glm::vec2& size, const UIDropdownComponent& dropdown, int entityID = -1, f32 canvasScale = 1.0f);
         static void DrawToggle(const glm::vec2& position, const glm::vec2& size, const UIToggleComponent& toggle, int entityID = -1);
     };

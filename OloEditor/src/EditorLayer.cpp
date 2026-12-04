@@ -1266,7 +1266,6 @@ namespace OloEngine
             if (m_McpCursorRestoreCountdown > 0 && --m_McpCursorRestoreCountdown == 0)
                 RestoreCursorOverWindowState();
             m_McpInputPacedTickValid = false;
-            m_McpInputPaceWaitFrames = 0;
             return;
         }
 
@@ -1276,16 +1275,16 @@ namespace OloEngine
         if (m_SceneState == SceneState::Play && m_ActiveScene && !m_ActiveScene->IsPaused())
         {
             const u64 tick = m_ActiveScene->GetSimulationTick();
+            const auto now = std::chrono::steady_clock::now();
             if (m_McpInputPacedTickValid && tick == m_McpInputPacedTick &&
-                m_McpInputPaceWaitFrames < s_McpInputPaceMaxWaitFrames)
+                now - m_McpInputPaceWaitStart < s_McpInputPaceMaxWait)
             {
-                ++m_McpInputPaceWaitFrames;
                 AssertSyntheticCursorOverWindow();
                 return;
             }
             m_McpInputPacedTick = tick;
             m_McpInputPacedTickValid = true;
-            m_McpInputPaceWaitFrames = 0;
+            m_McpInputPaceWaitStart = now;
         }
         // A new plan supersedes any pending hand-back: it is about to re-assert the
         // latch anyway, and letting the countdown fire mid-plan would drop it.

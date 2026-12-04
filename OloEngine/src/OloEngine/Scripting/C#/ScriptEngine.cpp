@@ -786,13 +786,15 @@ namespace OloEngine
     ScriptInstance::ScriptInstance(const Ref<ScriptClass>& scriptClass, Entity entity)
         : m_ScriptClass(scriptClass)
     {
-        m_Instance = scriptClass->Instantiate();
-        // Root and pin the object before any managed code runs: the constructor and
-        // OnCreate can allocate enough to trigger a collection.
+        // Allocate, root and pin, and only then run managed code: the default
+        // constructor and field initializers (and OnCreate later) can allocate
+        // enough to trigger a collection.
+        m_Instance = ::mono_object_new(s_Data->AppDomain, scriptClass->GetMonoClass());
         if (m_Instance != nullptr)
         {
             m_GCHandle = ::mono_gchandle_new_v2(m_Instance, true);
             m_GCHandleDomain = s_Data->AppDomain;
+            ::mono_runtime_object_init(m_Instance);
         }
 
         m_Constructor = s_Data->EntityClass->GetMethod(".ctor", 1);

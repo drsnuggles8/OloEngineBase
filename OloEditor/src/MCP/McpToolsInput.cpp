@@ -227,7 +227,11 @@ namespace OloEngine::MCP
             // one more rendered frame, before reading back.
             if (!timedOut)
             {
-                const auto drainDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+                // Each plan frame waits at most 100 ms for a simulation step (EditorLayer
+                // s_McpInputPaceMaxWait), so the plan cannot outlast frameCount x 100 ms
+                // unless the editor itself stalls, which the liveness block reports.
+                const auto drainDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(5) +
+                                           std::chrono::milliseconds(100) * static_cast<i64>(frameCount);
                 bool pending = true;
                 while (pending && std::chrono::steady_clock::now() < drainDeadline && !host.IsCurrentCallCancelled())
                 {

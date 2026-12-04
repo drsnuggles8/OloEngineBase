@@ -102,6 +102,10 @@ namespace OloEngine
         ScriptClass(const std::string& classNamespace, const std::string& className, bool isCore = false);
 
         MonoObject* Instantiate() const;
+        [[nodiscard("Store this!")]] MonoClass* GetMonoClass() const
+        {
+            return m_MonoClass;
+        }
         MonoMethod* GetMethod(const std::string& name, int parameterCount) const;
         /// `outThrew` (optional) reports whether the managed call raised an
         /// unhandled exception. The return value cannot answer that — a void

@@ -132,3 +132,23 @@ TEST_F(UICanvasScaleTest, OpenDropdownHitTestsTheScaledItemRows)
     EXPECT_EQ(dropdown.m_SelectedIndex, 2);
     EXPECT_FALSE(dropdown.m_IsOpen);
 }
+
+TEST_F(UICanvasScaleTest, ScrollViewClampsInCanvasUnitsAtAnyScale)
+{
+    // A 300-unit view over 600 units of content scrolls 300 units, whatever the
+    // scale. Comparing the pixel height (600 px at scale 2) with the unit content
+    // height left it no room to scroll at all.
+    Entity canvas = MakeCanvas(UICanvasScaleMode::ScaleWithScreenSize);
+    Entity view = MakeChild(canvas, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 10.0f, 10.0f }, { 200.0f, 300.0f });
+    auto& scroll = view.AddComponent<UIScrollViewComponent>();
+    scroll.m_ContentSize = { 200.0f, 600.0f };
+    scroll.m_ScrollSpeed = 1000.0f;
+
+    UILayoutSystem::ResolveLayout(*m_Scene, 2560, 1440, glm::mat4(1.0f));
+    const auto& r = view.GetComponent<UIResolvedRectComponent>();
+    const glm::vec2 inside{ r.m_Position.x + 20.0f, r.m_Position.y + 20.0f };
+    UIInputSystem::ProcessInput(*m_Scene, inside, false, false, 0.0f, -1.0f); // scroll down hard
+
+    EXPECT_NEAR(scroll.m_ScrollPosition.y, 300.0f, kTolerance);
+}
+

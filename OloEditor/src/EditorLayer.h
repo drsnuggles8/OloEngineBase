@@ -581,10 +581,11 @@ namespace OloEngine
         // and fell between two 60 Hz ticks, invisible to every polling script.
         u64 m_McpInputPacedTick = 0;
         bool m_McpInputPacedTickValid = false;
-        int m_McpInputPaceWaitFrames = 0;
+        std::chrono::steady_clock::time_point m_McpInputPaceWaitStart{};
         // A simulation that does not step (a stalled or zero-rate clock) must not
-        // hang a plan: after this many rendered frames the next plan frame applies.
-        static constexpr int s_McpInputPaceMaxWaitFrames = 240;
+        // hang a plan: after this long the next plan frame applies anyway. Wall
+        // time, not frames, so olo_input_inject can size its wait from it.
+        static constexpr std::chrono::milliseconds s_McpInputPaceMaxWait{ 100 };
         // Synthetic modifier keys currently held by an in-flight plan. Re-asserted
         // into ImGuiIO every drained frame because the ImGui GLFW backend recomputes
         // io.KeyMods from the REAL keyboard on every callback, which would otherwise

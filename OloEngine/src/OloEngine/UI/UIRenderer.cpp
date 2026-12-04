@@ -561,18 +561,23 @@ namespace OloEngine
         }
     }
 
-    void UIRenderer::DrawScrollView(const glm::vec2& position, const glm::vec2& size, const UIScrollViewComponent& scrollView, int entityID)
+    void UIRenderer::DrawScrollView(const glm::vec2& position, const glm::vec2& size, const UIScrollViewComponent& scrollView, int entityID, f32 canvasScale)
     {
         // Background
         DrawRect(position, size, scrollView.m_ScrollbarTrackColor, entityID);
 
+        // Scroll position and content size are canvas units; position and size are
+        // pixels. Ratios are taken in canvas units, bar metrics scale to pixels.
+        const f32 scale = glm::max(canvasScale, 1e-6f);
+        const glm::vec2 viewUnits = size / scale;
+
         // Vertical scrollbar
-        if (scrollView.m_ShowVerticalScrollbar && scrollView.m_ContentSize.y > size.y)
+        if (scrollView.m_ShowVerticalScrollbar && scrollView.m_ContentSize.y > viewUnits.y)
         {
-            const f32 scrollbarWidth = 8.0f;
-            const f32 viewRatio = size.y / scrollView.m_ContentSize.y;
-            const f32 scrollbarHeight = glm::max(size.y * viewRatio, 20.0f);
-            const f32 maxScroll = scrollView.m_ContentSize.y - size.y;
+            const f32 scrollbarWidth = 8.0f * scale;
+            const f32 viewRatio = viewUnits.y / scrollView.m_ContentSize.y;
+            const f32 scrollbarHeight = glm::max(size.y * viewRatio, 20.0f * scale);
+            const f32 maxScroll = scrollView.m_ContentSize.y - viewUnits.y;
             const f32 scrollRatio = (maxScroll > 0.0f) ? glm::clamp(scrollView.m_ScrollPosition.y / maxScroll, 0.0f, 1.0f) : 0.0f;
             const f32 scrollbarY = position.y + scrollRatio * (size.y - scrollbarHeight);
 
@@ -583,12 +588,12 @@ namespace OloEngine
         }
 
         // Horizontal scrollbar
-        if (scrollView.m_ShowHorizontalScrollbar && scrollView.m_ContentSize.x > size.x)
+        if (scrollView.m_ShowHorizontalScrollbar && scrollView.m_ContentSize.x > viewUnits.x)
         {
-            const f32 scrollbarHeight = 8.0f;
-            const f32 viewRatio = size.x / scrollView.m_ContentSize.x;
-            const f32 scrollbarWidth = glm::max(size.x * viewRatio, 20.0f);
-            const f32 maxScroll = scrollView.m_ContentSize.x - size.x;
+            const f32 scrollbarHeight = 8.0f * scale;
+            const f32 viewRatio = viewUnits.x / scrollView.m_ContentSize.x;
+            const f32 scrollbarWidth = glm::max(size.x * viewRatio, 20.0f * scale);
+            const f32 maxScroll = scrollView.m_ContentSize.x - viewUnits.x;
             const f32 scrollRatio = (maxScroll > 0.0f) ? glm::clamp(scrollView.m_ScrollPosition.x / maxScroll, 0.0f, 1.0f) : 0.0f;
             const f32 scrollbarX = position.x + scrollRatio * (size.x - scrollbarWidth);
 
@@ -621,7 +626,7 @@ namespace OloEngine
 
         // Arrow indicator
         const f32 arrowSize = size.y * 0.4f;
-        const glm::vec2 arrowPos = { position.x + size.x - arrowSize - 4.0f, position.y + (size.y - arrowSize) * 0.5f };
+        const glm::vec2 arrowPos = { position.x + size.x - arrowSize - 4.0f * canvasScale, position.y + (size.y - arrowSize) * 0.5f };
         DrawRect(arrowPos, { arrowSize, arrowSize }, dropdown.m_TextColor, entityID);
 
         // Popup list when open
