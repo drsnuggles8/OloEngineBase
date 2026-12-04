@@ -161,12 +161,15 @@ namespace OloEngine
         Ref<Project> project = Ref<Project>::Create();
         s_LastLoadError.clear();
 
-        if (ProjectSerializer serializer(project); serializer.Deserialize(path))
+        ProjectSerializer serializer(project);
+        if (serializer.Deserialize(path))
         {
-            // Before anything of the previous project is torn down: a refused
-            // project leaves the open one exactly as it was.
+            // Before anything global changes (the physics settings below, the
+            // previous project's assets): a refused project leaves the open one
+            // exactly as it was.
             if (!CanOpenWithLinkedGameModule(project->m_Config, path.string(), s_LastLoadError))
                 return nullptr;
+            serializer.ApplyPhysicsSettings();
 
             if (shutdownPreviousAssets && s_AssetManager)
             {

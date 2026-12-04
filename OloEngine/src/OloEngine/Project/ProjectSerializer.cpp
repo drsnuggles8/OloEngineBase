@@ -669,15 +669,18 @@ namespace OloEngine
         // Check if all validations succeeded
         bool allValid = nameValid && startSceneValid && assetDirectoryValid && scriptModulePathValid && gameModuleValid;
 
-        // Only update config if all validations succeeded (atomic update)
-        if (allValid)
-        {
-            config.Name = std::move(name);
-            config.StartScene = std::move(startScene);
-            config.AssetDirectory = std::move(assetDirectory);
-            config.ScriptModulePath = std::move(scriptModulePath);
-            config.GameModule = std::move(gameModule);
-        }
+        // A file that does not validate changes nothing. Its physics block is not
+        // even read here: physics settings and layers are process-wide, so they are
+        // applied by ApplyPhysicsSettings once the caller has decided to open the
+        // project (a project can still be refused after this, for its game module).
+        if (!allValid)
+            return false;
+
+        config.Name = std::move(name);
+        config.StartScene = std::move(startScene);
+        config.AssetDirectory = std::move(assetDirectory);
+        config.ScriptModulePath = std::move(scriptModulePath);
+        config.GameModule = std::move(gameModule);
 
         // Auto-save settings (optional, defaults apply if absent)
         if (auto autoSaveNode = projectNode["EnableAutoSave"]; autoSaveNode && autoSaveNode.IsScalar())
@@ -695,8 +698,17 @@ namespace OloEngine
             DeserializeQualityTiering(tieringNode, config.QualityTiering);
         }
 
-        // Physics settings deserialization
-        auto physicsNode = data["Physics"];
+        m_PhysicsNode = data["Physics"];
+        m_SourcePath = filepath;
+        return true;
+    }
+
+    void ProjectSerializer::ApplyPhysicsSettings()
+    {
+        // Physics settings deserialization, deferred from Deserialize: everything
+        // below writes process-wide state.
+        const std::filesystem::path& filepath = m_SourcePath;
+        const YAML::Node physicsNode = m_PhysicsNode;
         bool physicsValid = true;
         if (physicsNode)
         {
@@ -889,7 +901,5 @@ namespace OloEngine
             // Note: physicsValid failure does not prevent project load - we gracefully degrade
             // Callers can check project validity vs physics degradation separately if needed
         }
-
-        return allValid;
     }
 } // namespace OloEngine

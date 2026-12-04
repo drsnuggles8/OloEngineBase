@@ -2,6 +2,10 @@
 
 #include "OloEngine/Project/Project.h"
 
+#include <yaml-cpp/yaml.h>
+
+#include <filesystem>
+
 namespace YAML
 {
     class Emitter;
@@ -23,10 +27,21 @@ namespace OloEngine
         ProjectSerializer(Ref<Project> project);
 
         bool Serialize(const std::filesystem::path& filepath);
+        // Reads and validates the project into its config. False for a missing or
+        // malformed file. Changes nothing outside the project: the process-wide
+        // physics settings and layers are applied by ApplyPhysicsSettings, which
+        // the caller runs only once it has decided to open the project (it can
+        // still refuse it, for a native game module this binary lacks).
         bool Deserialize(const std::filesystem::path& filepath);
+
+        // Applies the physics block of the file the last successful Deserialize
+        // read (or the safe defaults when it is missing or invalid).
+        void ApplyPhysicsSettings();
 
       private:
         Ref<Project> m_Project;
+        YAML::Node m_PhysicsNode;
+        std::filesystem::path m_SourcePath;
     };
 
 } // namespace OloEngine

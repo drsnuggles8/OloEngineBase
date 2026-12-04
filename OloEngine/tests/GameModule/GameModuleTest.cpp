@@ -35,6 +35,7 @@
 #include "UndoRedo/GameComponentCommands.h"
 
 #include "OloEngine/Asset/AssetSerializer.h"
+#include "OloEngine/Physics3D/Physics3DSystem.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
@@ -206,6 +207,40 @@ namespace OloEngine::Tests
         ASSERT_TRUE(module.IsInstalled());
         EXPECT_EQ(Project::Load(kestrel), nullptr);
         EXPECT_NE(Project::GetLastLoadError().find("'TestGame'"), std::string::npos) << Project::GetLastLoadError();
+    }
+
+    // The refusal comes before anything global changes. ProjectSerializer writes
+    // the physics settings and layers process-wide; a refused project must not
+    // leave them behind for the project that stays open.
+    TEST(GameModuleProjectTest, ARefusedProjectLeavesTheGlobalPhysicsSettingsAlone)
+    {
+        RestoreProject restore;
+        const PhysicsSettings before = Physics3DSystem::GetSettings();
+        const fs::path directory = TempDir("refused-physics");
+        const fs::path refused = WriteProject(directory, "Refused", "  GameModule: Kestrel\n");
+        {
+            std::ofstream out(refused, std::ios::app);
+            out << "Physics:\n  Gravity: [0, -123, 0]\n  FixedTimestep: 0.01\n";
+        }
+
+        ASSERT_EQ(Project::Load(refused), nullptr);
+        EXPECT_NE(Project::GetLastLoadError().find("'Kestrel'"), std::string::npos) << Project::GetLastLoadError();
+        PhysicsSettings after = Physics3DSystem::GetSettings();
+        EXPECT_FLOAT_EQ(after.m_Gravity.y, before.m_Gravity.y) << "the refused project's gravity was applied";
+        EXPECT_FLOAT_EQ(after.m_FixedTimestep, before.m_FixedTimestep);
+
+        // The same for a file that does not validate at all (no Name): it was
+        // rejected, and before this its physics block was applied anyway.
+        const fs::path malformed = directory / "Malformed.oloproj";
+        {
+            std::ofstream out(malformed);
+            out << "Project:\n  StartScene: \"\"\n  AssetDirectory: Assets\n  ScriptModulePath: \"\"\n"
+                   "Physics:\n  Gravity: [0, -123, 0]\n  FixedTimestep: 0.01\n";
+        }
+        ASSERT_EQ(Project::Load(malformed), nullptr);
+        after = Physics3DSystem::GetSettings();
+        EXPECT_FLOAT_EQ(after.m_Gravity.y, before.m_Gravity.y) << "the malformed project's gravity was applied";
+        EXPECT_FLOAT_EQ(after.m_FixedTimestep, before.m_FixedTimestep);
     }
 
     // A shipped game has no .oloproj: OloRuntime mounts it in memory from
