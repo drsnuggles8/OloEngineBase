@@ -1,3 +1,4 @@
+using Kestrel.UI;
 using OloEngine;
 
 namespace Kestrel
@@ -25,6 +26,13 @@ namespace Kestrel
         private int m_PreviousControls;
         private bool m_LeftWasDown;
         private string m_LastStatus;
+        private KestrelHud m_Hud;
+
+        /// <summary>The build balance; the HUD shows it as the resort's funds.</summary>
+        public long Balance => m_Site?.Balance ?? 0;
+
+        /// <summary>True while a building tool is selected: a click places, not selects.</summary>
+        public bool IsToolActive => m_Selected >= 0;
 
         private void OnCreate()
         {
@@ -51,20 +59,24 @@ namespace Kestrel
             if (viewport.X <= 0 || viewport.Y <= 0)
                 return;
 
+            if (m_Hud == null)
+                m_Hud = FindEntityByName("Kestrel HUD")?.As<KestrelHud>();
             bool overViewport = StrategyCamera.IsOverViewport(cursor, viewport);
+            // A click on a HUD widget belongs to the HUD, never to the world.
+            bool overWorld = overViewport && !(m_Hud?.IsPointerOverHud(cursor, viewport) ?? false);
             bool left = Input.IsMouseButtonDown(0);
-            bool confirm = overViewport && left && !m_LeftWasDown &&
+            bool confirm = overWorld && left && !m_LeftWasDown &&
                            !Input.IsMouseButtonDown(1) && !Input.IsMouseButtonDown(2);
             m_LeftWasDown = left;
             UpdateToolAndHistory(overViewport);
 
             string detail = "1 Ticket office   2 Ski school   3 Restaurant   4 Parking   5 Hut";
             if (m_Selected >= 0)
-                detail = PreviewAndConfirm(cursor, viewport, overViewport, confirm);
+                detail = PreviewAndConfirm(cursor, viewport, overWorld, confirm);
             else
                 HideGhost();
 
-            string status = $"Balance {m_Site.Balance:N0}   |   Undo {m_History.UndoCount}   Redo {m_History.RedoCount}\n{detail}";
+            string status = $"Undo {m_History.UndoCount}   Redo {m_History.RedoCount}\n{detail}";
             if (m_Status != null && status != m_LastStatus)
             {
                 m_Status.Text = status;

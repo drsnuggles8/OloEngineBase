@@ -1,0 +1,254 @@
+using System;
+using System.Collections.Generic;
+
+namespace Kestrel.UI
+{
+    // Stand-in for the simulation until #1731's state views and command interface
+    // exist. It owns its state, applies queued commands on its own Advance tick and
+    // exposes everything through IResortStateView. The numbers are placeholders,
+    // not tuning: no value here is a design decision.
+    public sealed class PlaceholderResort : IResortStateView, IResortCommands
+    {
+        private sealed class PlaceholderLift : ILiftView
+        {
+            public int Id { get; set; }
+            public string Name { get; set; }
+            public LiftKind Kind { get; set; }
+            public int CapacityPerHour { get; set; }
+            public int LengthM { get; set; }
+            public int VerticalM { get; set; }
+            public int BuiltYear { get; set; }
+            public LiftStatus Status { get; set; }
+            public string StatusCause { get; set; }
+            public int RidersPerHour { get; set; }
+            public int QueueLength { get; set; }
+            public int WaitMinutes { get; set; }
+            public float Condition { get; set; }
+            public long RevenueToday { get; set; }
+            public long OperatingCostPerDay { get; set; }
+            public int Staff { get; set; }
+            public float Popularity { get; set; }
+        }
+
+        /// <summary>Simulated minutes per real second at speed level 1; level n runs n times faster.</summary>
+        public const float MinutesPerSecondAtSpeed1 = 2.0f;
+        public const int OpeningMinute = 8 * 60 + 30;
+        public const int ClosingMinute = 16 * 60 + 30;
+        /// <summary>Simulated minute of the first day at which the T-bar breaks down.</summary>
+        public const int BreakdownMinute = 9 * 60 + 40;
+        public const int TBarId = 1;
+        public const int ChairId = 2;
+
+        private readonly List<PlaceholderLift> m_Lifts = new List<PlaceholderLift>();
+        private readonly List<ILiftView> m_LiftViews = new List<ILiftView>();
+        private readonly List<ResortNotification> m_Notifications = new List<ResortNotification>();
+        private readonly Func<long> m_Money;
+        private readonly Queue<SimSpeed> m_SpeedRequests = new Queue<SimSpeed>();
+        private double m_Minutes; // simulated minutes since the start date's midnight
+        private int m_NextNotificationId = 1;
+        private bool m_BrokeDown;
+        private bool m_Reopened;
+        private int m_StartDayIndex;
+
+        public ResortDate Date { get; private set; }
+        public WeatherView Weather { get; private set; }
+        public long Money => m_Money();
+        public int Guests { get; private set; }
+        public float Rating { get; private set; }
+        public SimSpeed Speed { get; private set; } = SimSpeed.Speed1;
+        public SimSpeed MaxSpeed => SimSpeed.Speed5;
+        public string StopReason { get; private set; }
+        public IReadOnlyList<ILiftView> Lifts => m_LiftViews;
+        public IReadOnlyList<ResortNotification> Notifications => m_Notifications;
+        /// <summary>How many speed requests the tick has applied; the seam test reads it.</summary>
+        public int AppliedSpeedRequests { get; private set; }
+
+        /// <param name="money">Where the money figure comes from. The HUD shows the
+        /// same balance the build mode spends, so the two can never disagree.</param>
+        public PlaceholderResort(Func<long> money)
+        {
+            m_Money = money ?? (() => 0);
+            m_StartDayIndex = DayIndex(1950, 12, 16);
+            m_Minutes = OpeningMinute - 10;
+            AddLift(TBarId, "Weisshorn T-bar", LiftKind.TBar, 900, 1150, 310, 1946, 0.62f, 0.55f);
+            AddLift(ChairId, "Alp Grüm double chair", LiftKind.Chairlift, 600, 1840, 520, 1950, 0.38f, 0.93f);
+            Refresh();
+        }
+
+        public ILiftView FindLift(int id)
+        {
+            foreach (var lift in m_Lifts)
+            {
+                if (lift.Id == id)
+                    return lift;
+            }
+            return null;
+        }
+
+        public void RequestSpeed(SimSpeed speed)
+        {
+            m_SpeedRequests.Enqueue(speed);
+        }
+
+        /// <summary>The simulation tick: apply queued commands, then advance the
+        /// clock by real seconds times the speed level.</summary>
+        public void Advance(float realSeconds)
+        {
+            while (m_SpeedRequests.Count > 0)
+            {
+                SimSpeed requested = m_SpeedRequests.Dequeue();
+                if (requested < SimSpeed.Paused || requested > MaxSpeed)
+                    continue;
+                Speed = requested;
+                StopReason = null;
+                ++AppliedSpeedRequests;
+            }
+
+            if (Speed != SimSpeed.Paused && realSeconds > 0 && !float.IsNaN(realSeconds) && !float.IsInfinity(realSeconds))
+            {
+                double next = m_Minutes + realSeconds * MinutesPerSecondAtSpeed1 * (int)Speed;
+                // The scripted breakdown is a stop condition: the clock stops at the
+                // event, whatever the speed, so no speed skips past it.
+                if (!m_BrokeDown && next >= BreakdownMinute)
+                {
+                    m_Minutes = BreakdownMinute;
+                    BreakDown();
+                }
+                else
+                {
+                    m_Minutes = next;
+                }
+            }
+            Refresh();
+        }
+
+        private void BreakDown()
+        {
+            m_BrokeDown = true;
+            var lift = m_Lifts[0];
+            lift.Status = LiftStatus.BrokenDown;
+            lift.StatusCause = "Drive bullwheel bearing failed";
+            Speed = SimSpeed.Paused;
+            StopReason = $"The {lift.Name} has broken down";
+            Notify(NotificationKind.Problem, $"The {lift.Name} has broken down. Riders are being evacuated.", lift.Id);
+        }
+
+        private void Notify(NotificationKind kind, string text, int liftId)
+        {
+            m_Notifications.Add(new ResortNotification(m_NextNotificationId++, kind, text, Date, liftId));
+        }
+
+        private void AddLift(int id, string name, LiftKind kind, int capacity, int length, int vertical, int built,
+                             float popularity, float condition)
+        {
+            var lift = new PlaceholderLift
+            {
+                Id = id,
+                Name = name,
+                Kind = kind,
+                CapacityPerHour = capacity,
+                LengthM = length,
+                VerticalM = vertical,
+                BuiltYear = built,
+                Popularity = popularity,
+                Condition = condition,
+                Staff = kind == LiftKind.TBar ? 3 : 5,
+                OperatingCostPerDay = kind == LiftKind.TBar ? 180 : 340,
+                Status = LiftStatus.Closed
+            };
+            m_Lifts.Add(lift);
+            m_LiftViews.Add(lift);
+        }
+
+        private void Refresh()
+        {
+            int day = (int)Math.Floor(m_Minutes / 1440.0);
+            int minuteOfDay = (int)(m_Minutes - day * 1440.0);
+            FromDayIndex(m_StartDayIndex + day, out int year, out int month, out int dayOfMonth);
+            Date = new ResortDate(year, month, dayOfMonth, minuteOfDay);
+
+            bool open = minuteOfDay >= OpeningMinute && minuteOfDay < ClosingMinute;
+            // A smooth daily curve: arrivals in the morning, a midday peak, departures.
+            double dayFraction = open ? (minuteOfDay - OpeningMinute) / (double)(ClosingMinute - OpeningMinute) : 0;
+            Guests = open ? (int)(1240 * Math.Sin(Math.PI * Math.Min(1.0, dayFraction * 1.15))) : 0;
+            if (Guests < 0)
+                Guests = 0;
+
+            WeatherKind kind = (day % 3) switch { 0 => WeatherKind.Snowfall, 1 => WeatherKind.Clear, _ => WeatherKind.Cloudy };
+            float temperature = -9.0f + 6.0f * (float)Math.Sin(Math.PI * minuteOfDay / 1440.0);
+            Weather = new WeatherView(kind, temperature, 85 + day * (kind == WeatherKind.Snowfall ? 6 : 0));
+
+            if (m_BrokeDown && !m_Reopened && day >= 1)
+            {
+                // Overnight repair: the lift reopens next morning, and the player hears it.
+                m_Reopened = true;
+                m_Lifts[0].Status = LiftStatus.Closed;
+                m_Lifts[0].StatusCause = null;
+                m_Lifts[0].Condition = 0.8f;
+                Notify(NotificationKind.Info, $"The {m_Lifts[0].Name} has been repaired.", m_Lifts[0].Id);
+            }
+
+            int brokenCapacity = 0;
+            foreach (var lift in m_Lifts)
+            {
+                if (lift.Status != LiftStatus.BrokenDown)
+                    lift.Status = open ? LiftStatus.Running : LiftStatus.Closed;
+                if (lift.Status == LiftStatus.BrokenDown)
+                    brokenCapacity += lift.CapacityPerHour;
+            }
+
+            foreach (var lift in m_Lifts)
+            {
+                int demand = (int)(Guests * lift.Popularity * 1.6f);
+                if (lift.Status == LiftStatus.Running)
+                {
+                    // Skiers from a broken lift crowd the ones still running.
+                    demand += (int)(brokenCapacity * 0.25f * (Guests / 1240.0f));
+                    lift.RidersPerHour = Math.Min(demand, lift.CapacityPerHour);
+                    lift.QueueLength = Math.Max(0, demand - lift.CapacityPerHour) / 4;
+                    lift.WaitMinutes = lift.CapacityPerHour > 0 ? lift.QueueLength * 60 / lift.CapacityPerHour : 0;
+                }
+                else
+                {
+                    lift.RidersPerHour = 0;
+                    lift.QueueLength = lift.Status == LiftStatus.BrokenDown ? demand / 6 : 0;
+                    lift.WaitMinutes = 0;
+                }
+                double openFraction = Math.Max(0.0, Math.Min(1.0, (minuteOfDay - OpeningMinute) / (double)(ClosingMinute - OpeningMinute)));
+                if (day == 0 || open)
+                    lift.RevenueToday = (long)(lift.RidersPerHour * 0.35 * openFraction * 8.0);
+            }
+
+            float waitPenalty = 0;
+            foreach (var lift in m_Lifts)
+                waitPenalty += Math.Min(1.0f, lift.WaitMinutes / 30.0f);
+            Rating = Math.Max(0.0f, Math.Min(5.0f, 3.9f - waitPenalty * 0.6f - (m_BrokeDown && !m_Reopened ? 0.4f : 0.0f)));
+        }
+
+        // Proleptic Gregorian day numbers, so the calendar needs no System.DateTime
+        // (whose range and culture rules the simulation should not depend on).
+        private static int DayIndex(int year, int month, int day)
+        {
+            int a = (14 - month) / 12;
+            int y = year + 4800 - a;
+            int m = month + 12 * a - 3;
+            return day + (153 * m + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045;
+        }
+
+        private static void FromDayIndex(int index, out int year, out int month, out int day)
+        {
+            int a = index + 32044;
+            int b = (4 * a + 3) / 146097;
+            int c = a - 146097 * b / 4;
+            int d = (4 * c + 3) / 1461;
+            int e = c - 1461 * d / 4;
+            int m = (5 * e + 2) / 153;
+            day = e - (153 * m + 2) / 5 + 1;
+            month = m + 3 - 12 * (m / 10);
+            year = 100 * b + d - 4800 + m / 10;
+        }
+
+        /// <summary>Day of week for a date, 0 = Monday.</summary>
+        public static int DayOfWeek(ResortDate date) => (DayIndex(date.Year, date.Month, date.Day) % 7 + 7) % 7;
+    }
+}

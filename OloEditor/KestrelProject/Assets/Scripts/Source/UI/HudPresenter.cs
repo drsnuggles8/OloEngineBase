@@ -1,0 +1,237 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Text;
+
+namespace Kestrel.UI
+{
+    // Turns an IResortStateView into the strings and badges the widgets show.
+    // Pure: no engine calls, no state writes, so the seam test drives it without
+    // a scene. Everything a player reads in the HUD, the lift panel and the
+    // notification feed is formatted here, in one place.
+
+    /// <summary>The HUD indicators a player can switch on and off (U-04).</summary>
+    [Flags]
+    public enum HudIndicators
+    {
+        None = 0,
+        Date = 1,
+        Weather = 2,
+        Money = 4,
+        Guests = 8,
+        Rating = 16,
+        All = Date | Weather | Money | Guests | Rating
+    }
+
+    /// <summary>How serious a status is. The style maps it to a colour, but the
+    /// glyph and the label carry the meaning on their own: status is never shown
+    /// by colour alone (U-21, #1753 amendment of 2026-11-28).</summary>
+    public enum BadgeTone
+    {
+        Neutral,
+        Good,
+        Caution,
+        Alert
+    }
+
+    public readonly struct StatusBadge
+    {
+        public readonly string Glyph;
+        public readonly string Label;
+        public readonly BadgeTone Tone;
+
+        public StatusBadge(string glyph, string label, BadgeTone tone)
+        {
+            Glyph = glyph;
+            Label = label;
+            Tone = tone;
+        }
+    }
+
+    public static class HudFormat
+    {
+        private static readonly CultureInfo s_Culture = CultureInfo.InvariantCulture;
+        private static readonly string[] s_Weekdays = { "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun" };
+        private static readonly string[] s_Months = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+
+        public static string Number(long value) => value.ToString("N0", s_Culture);
+
+        public static string Time(ResortDate date) =>
+            $"{date.MinuteOfDay / 60:00}:{date.MinuteOfDay % 60:00}";
+
+        public static string Date(ResortDate date)
+        {
+            string weekday = s_Weekdays[PlaceholderResort.DayOfWeek(date)];
+            string month = date.Month >= 1 && date.Month <= 12 ? s_Months[date.Month - 1] : "?";
+            return $"{weekday} {date.Day} {month} {date.Year}  {Time(date)}";
+        }
+
+        public static string WeatherName(WeatherKind kind) => kind switch
+        {
+            WeatherKind.Clear => "Clear",
+            WeatherKind.Cloudy => "Cloudy",
+            WeatherKind.Snowfall => "Snowfall",
+            WeatherKind.Fog => "Fog",
+            _ => "Storm"
+        };
+
+        public static string Weather(WeatherView weather)
+        {
+            int degrees = (int)Math.Round(weather.TemperatureC);
+            return $"{WeatherName(weather.Kind)} {degrees.ToString(s_Culture)} °C, snow {weather.SnowDepthCm.ToString(s_Culture)} cm";
+        }
+
+        public static string Money(long money) => $"Funds {Number(money)}";
+
+        public static string Guests(int guests) => $"Guests {Number(guests)}";
+
+        public static string Rating(float rating) =>
+            $"Rating {Math.Round(float.IsNaN(rating) ? 0 : Math.Max(0, Math.Min(5, rating)), 1).ToString("0.0", s_Culture)} / 5";
+
+        /// <summary>The configured indicators on one line, in a fixed order.</summary>
+        public static string Indicators(IResortStateView view, HudIndicators shown)
+        {
+            var parts = new List<string>(5);
+            if ((shown & HudIndicators.Date) != 0)
+                parts.Add(Date(view.Date));
+            if ((shown & HudIndicators.Weather) != 0)
+                parts.Add(Weather(view.Weather));
+            if ((shown & HudIndicators.Money) != 0)
+                parts.Add(Money(view.Money));
+            if ((shown & HudIndicators.Guests) != 0)
+                parts.Add(Guests(view.Guests));
+            if ((shown & HudIndicators.Rating) != 0)
+                parts.Add(Rating(view.Rating));
+            return string.Join("    |    ", parts);
+        }
+
+        public static string SpeedButtonLabel(SimSpeed speed) => speed == SimSpeed.Paused ? "||" : ((int)speed).ToString(s_Culture);
+
+        /// <summary>What the clock is doing, in words: the active speed is never
+        /// told by the button highlight alone.</summary>
+        public static string ClockState(IResortStateView view)
+        {
+            if (view.Speed != SimSpeed.Paused)
+                return $"Speed {(int)view.Speed}";
+            return string.IsNullOrEmpty(view.StopReason) ? "Paused" : $"Stopped: {view.StopReason}";
+        }
+
+        public static StatusBadge LiftBadge(LiftStatus status) => status switch
+        {
+            LiftStatus.Running => new StatusBadge(">", "Running", BadgeTone.Good),
+            LiftStatus.Stopped => new StatusBadge("=", "Stopped", BadgeTone.Caution),
+            LiftStatus.BrokenDown => new StatusBadge("!", "Broken down", BadgeTone.Alert),
+            _ => new StatusBadge("-", "Closed", BadgeTone.Neutral)
+        };
+
+        public static StatusBadge NotificationBadge(NotificationKind kind) => kind switch
+        {
+            NotificationKind.Problem => new StatusBadge("!", "Problem", BadgeTone.Alert),
+            NotificationKind.Warning => new StatusBadge("?", "Warning", BadgeTone.Caution),
+            _ => new StatusBadge("i", "Info", BadgeTone.Neutral)
+        };
+
+        public static string LiftKindName(LiftKind kind) => kind switch
+        {
+            LiftKind.TBar => "T-bar",
+            LiftKind.Chairlift => "Chairlift",
+            _ => "Gondola"
+        };
+
+        /// <summary>The first thing a player looks for: is it running, how busy, how long the wait (U-05).</summary>
+        public static string LiftSummary(ILiftView lift)
+        {
+            StatusBadge badge = LiftBadge(lift.Status);
+            var text = new StringBuilder();
+            text.Append(badge.Label);
+            if (!string.IsNullOrEmpty(lift.StatusCause))
+                text.Append(": ").Append(lift.StatusCause);
+            text.Append('\n');
+            text.Append($"Riders {Number(lift.RidersPerHour)} of {Number(lift.CapacityPerHour)} per hour\n");
+            text.Append(lift.Status == LiftStatus.BrokenDown
+                ? $"{Number(lift.QueueLength)} skiers waiting for evacuation"
+                : $"Queue {Number(lift.QueueLength)}, wait {Number(lift.WaitMinutes)} min");
+            return text.ToString();
+        }
+
+        /// <summary>Operational and financial detail, shown on demand (U-05, U-09).</summary>
+        public static string LiftDetail(ILiftView lift)
+        {
+            int condition = (int)Math.Round(Math.Max(0, Math.Min(1, lift.Condition)) * 100);
+            return $"Condition {condition.ToString(s_Culture)} %\n" +
+                   $"Revenue today {Number(lift.RevenueToday)}\n" +
+                   $"Operating cost {Number(lift.OperatingCostPerDay)} per day\n" +
+                   $"Staff {Number(lift.Staff)}\n" +
+                   $"Length {Number(lift.LengthM)} m, vertical {Number(lift.VerticalM)} m";
+        }
+
+        public static string LiftSubtitle(ILiftView lift) => $"{LiftKindName(lift.Kind)}, built {lift.BuiltYear.ToString(s_Culture)}";
+
+        public static string NotificationLine(ResortNotification notification) =>
+            $"{Time(notification.When)}  {notification.Text}";
+    }
+
+    /// <summary>Which notifications the feed shows: newest first, dismissed ones
+    /// gone, at most <see cref="Rows"/>.</summary>
+    public sealed class NotificationFeed
+    {
+        private readonly HashSet<int> m_Dismissed = new HashSet<int>();
+        private readonly List<ResortNotification> m_Visible = new List<ResortNotification>();
+
+        public int Rows { get; }
+        public IReadOnlyList<ResortNotification> Visible => m_Visible;
+
+        public NotificationFeed(int rows)
+        {
+            Rows = Math.Max(1, rows);
+        }
+
+        public void Dismiss(int notificationId) => m_Dismissed.Add(notificationId);
+
+        /// <summary>Recompute the visible rows; true when they changed.</summary>
+        public bool Update(IReadOnlyList<ResortNotification> all)
+        {
+            var next = new List<ResortNotification>(Rows);
+            for (int i = all.Count - 1; i >= 0 && next.Count < Rows; --i)
+            {
+                if (!m_Dismissed.Contains(all[i].Id))
+                    next.Add(all[i]);
+            }
+            bool changed = next.Count != m_Visible.Count;
+            for (int i = 0; !changed && i < next.Count; ++i)
+                changed = next[i].Id != m_Visible[i].Id;
+            if (changed)
+            {
+                m_Visible.Clear();
+                m_Visible.AddRange(next);
+            }
+            return changed;
+        }
+    }
+
+    /// <summary>Speed controls as commands. Every change goes out through
+    /// IResortCommands; nothing here sets the speed.</summary>
+    public static class SpeedControl
+    {
+        public static void TogglePause(IResortStateView view, IResortCommands commands, ref SimSpeed lastRunning)
+        {
+            if (view.Speed == SimSpeed.Paused)
+            {
+                commands.RequestSpeed(lastRunning == SimSpeed.Paused ? SimSpeed.Speed1 : lastRunning);
+            }
+            else
+            {
+                lastRunning = view.Speed;
+                commands.RequestSpeed(SimSpeed.Paused);
+            }
+        }
+
+        public static void Step(IResortStateView view, IResortCommands commands, int delta)
+        {
+            int current = view.Speed == SimSpeed.Paused ? 0 : (int)view.Speed;
+            int next = Math.Max(1, Math.Min((int)view.MaxSpeed, current + delta));
+            if (next != (int)view.Speed)
+                commands.RequestSpeed((SimSpeed)next);
+        }
+    }
+}
