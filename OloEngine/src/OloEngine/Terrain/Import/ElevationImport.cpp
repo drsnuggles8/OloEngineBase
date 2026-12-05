@@ -1,0 +1,389 @@
+#include "OloEnginePCH.h"
+#include "OloEngine/Terrain/Import/ElevationImport.h"
+#include "OloEngine/Math/Math.h"
+
+#include <zlib.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <format>
+#include <fstream>
+#include <limits>
+#include <numbers>
+#include <string_view>
+
+namespace OloEngine
+{
+    namespace
+    {
+        // WGS 84 (NIMA TR8350.2).
+        constexpr f64 SemiMajorAxis = 6378137.0;
+        constexpr f64 Flattening = 1.0 / 298.257223563;
+        constexpr f64 EccentricitySq = Flattening * (2.0 - Flattening);
+
+        // Nodes per side, at most: 16385^2 heights and a 16-bit PNG's
+        // scanlines both stay under 2^31 bytes.
+        constexpr u32 MaxResolution = 16385;
+
+        [[nodiscard]] f64 Radians(f64 degrees)
+        {
+            return degrees * (std::numbers::pi / 180.0);
+        }
+        [[nodiscard]] f64 Degrees(f64 radians)
+        {
+            return radians * (180.0 / std::numbers::pi);
+        }
+
+        // Earth-centred, earth-fixed position of a point on the ellipsoid.
+        [[nodiscard]] glm::dvec3 GeodeticToEcef(f64 latRad, f64 lonRad)
+        {
+            const f64 sinLat = std::sin(latRad);
+            const f64 n = SemiMajorAxis / std::sqrt(1.0 - EccentricitySq * sinLat * sinLat);
+            return { n * std::cos(latRad) * std::cos(lonRad), n * std::cos(latRad) * std::sin(lonRad),
+                     n * (1.0 - EccentricitySq) * sinLat };
+        }
+
+        struct TangentFrame
+        {
+            glm::dvec3 Origin;
+            glm::dvec3 East;
+            glm::dvec3 North;
+        };
+
+        [[nodiscard]] TangentFrame MakeFrame(f64 centreLatDeg, f64 centreLonDeg)
+        {
+            const f64 lat = Radians(centreLatDeg);
+            const f64 lon = Radians(centreLonDeg);
+            return { GeodeticToEcef(lat, lon), { -std::sin(lon), std::cos(lon), 0.0 }, { -std::sin(lat) * std::cos(lon), -std::sin(lat) * std::sin(lon), std::cos(lat) } };
+        }
+
+        // Geodetic latitude / longitude (radians) of an ECEF point, by the
+        // fixed-point iteration on latitude; converges to well under a
+        // millimetre in a handful of steps for points near the surface.
+        [[nodiscard]] glm::dvec2 EcefToGeodetic(const glm::dvec3& p)
+        {
+            const f64 lon = std::atan2(p.y, p.x);
+            const f64 r = std::hypot(p.x, p.y);
+            f64 lat = std::atan2(p.z, r * (1.0 - EccentricitySq));
+            for (int i = 0; i < 8; ++i)
+            {
+                const f64 sinLat = std::sin(lat);
+                const f64 n = SemiMajorAxis / std::sqrt(1.0 - EccentricitySq * sinLat * sinLat);
+                const f64 h = r / std::cos(lat) - n;
+                lat = std::atan2(p.z, r * (1.0 - EccentricitySq * n / (n + h)));
+            }
+            return { lat, lon };
+        }
+
+        [[nodiscard]] bool FailImport(FString& outError, std::string_view message)
+        {
+            outError = FString(message);
+            return false;
+        }
+
+        [[nodiscard]] f64 CatmullRomWeight(f64 t, int k)
+        {
+            // Weights of posts -1, 0, 1, 2 for a parameter t in [0, 1).
+            const f64 t2 = t * t;
+            const f64 t3 = t2 * t;
+            switch (k)
+            {
+                case 0:
+                    return 0.5 * (-t3 + 2.0 * t2 - t);
+                case 1:
+                    return 0.5 * (3.0 * t3 - 5.0 * t2 + 2.0);
+                case 2:
+                    return 0.5 * (-3.0 * t3 + 4.0 * t2 + t);
+                default:
+                    return 0.5 * (t3 - t2);
+            }
+        }
+
+        [[nodiscard]] bool IsNoData(const GeoRaster& dem, f32 v)
+        {
+            if (!std::isfinite(v))
+                return true;
+            if (!dem.NoData.has_value() || std::isnan(*dem.NoData))
+                return false;
+            return Math::BitwiseEqual(v, *dem.NoData);
+        }
+
+        enum class SampleResult : u8
+        {
+            Ok,
+            OutsideRaster,
+            NoData,
+        };
+
+        // The DEM interpolated at fractional post (col, row). Bilinear reads
+        // posts floor and floor + 1 (a node exactly on the last post reads only
+        // that post); Catmull-Rom reads floor - 1 to floor + 2. Every post read
+        // must exist and hold data.
+        // On NoData, `outPost` names the post (column, row) that held it.
+        [[nodiscard]] SampleResult SampleDem(const GeoRaster& dem, f64 col, f64 row, bool catmullRom, f64& outValue,
+                                             glm::uvec2& outPost)
+        {
+            const f64 col0 = std::floor(col);
+            const f64 row0 = std::floor(row);
+            const f64 lastCol = static_cast<f64>(dem.Width - 1);
+            const f64 lastRow = static_cast<f64>(dem.Height - 1);
+            const bool inside = catmullRom ? (col0 - 1.0 >= 0.0 && row0 - 1.0 >= 0.0 && col0 + 2.0 <= lastCol &&
+                                              row0 + 2.0 <= lastRow)
+                                           : (col0 >= 0.0 && row0 >= 0.0 && col <= lastCol && row <= lastRow);
+            if (!inside)
+                return SampleResult::OutsideRaster;
+
+            const f64 tx = col - col0;
+            const f64 ty = row - row0;
+            const auto cx = static_cast<u32>(col0);
+            const auto cy = static_cast<u32>(row0);
+            if (!catmullRom)
+            {
+                const u32 x1 = std::min(cx + 1, dem.Width - 1);
+                const u32 y1 = std::min(cy + 1, dem.Height - 1);
+                const std::array<glm::uvec2, 4> posts = { glm::uvec2{ cx, cy }, glm::uvec2{ x1, cy }, glm::uvec2{ cx, y1 },
+                                                          glm::uvec2{ x1, y1 } };
+                std::array<f32, 4> s{};
+                for (sizet k = 0; k < posts.size(); ++k)
+                {
+                    s[k] = dem.At(posts[k].x, posts[k].y);
+                    if (IsNoData(dem, s[k]))
+                    {
+                        outPost = posts[k];
+                        return SampleResult::NoData;
+                    }
+                }
+                outValue = (1.0 - ty) * ((1.0 - tx) * s[0] + tx * s[1]) + ty * ((1.0 - tx) * s[2] + tx * s[3]);
+                return SampleResult::Ok;
+            }
+            f64 value = 0.0;
+            for (u32 ky = 0; ky < 4; ++ky)
+            {
+                const f64 wy = CatmullRomWeight(ty, static_cast<int>(ky));
+                for (u32 kx = 0; kx < 4; ++kx)
+                {
+                    const f32 sample = dem.At(cx - 1 + kx, cy - 1 + ky);
+                    if (IsNoData(dem, sample))
+                    {
+                        outPost = { cx - 1 + kx, cy - 1 + ky };
+                        return SampleResult::NoData;
+                    }
+                    value += wy * CatmullRomWeight(tx, static_cast<int>(kx)) * static_cast<f64>(sample);
+                }
+            }
+            outValue = value;
+            return SampleResult::Ok;
+        }
+
+        void PutU32BigEndian(TArray<u8>& out, u32 v)
+        {
+            out.Add(static_cast<u8>(v >> 24));
+            out.Add(static_cast<u8>(v >> 16));
+            out.Add(static_cast<u8>(v >> 8));
+            out.Add(static_cast<u8>(v));
+        }
+
+        void PutPngChunk(TArray<u8>& out, const char (&type)[5], const u8* data, sizet size)
+        {
+            PutU32BigEndian(out, static_cast<u32>(size));
+            const auto typeAt = static_cast<sizet>(out.Num());
+            out.Append(reinterpret_cast<const u8*>(type), 4);
+            if (size > 0)
+                out.Append(data, static_cast<TArray<u8>::SizeType>(size));
+            const uLong crc = crc32(crc32(0L, Z_NULL, 0), out.GetData() + typeAt, static_cast<uInt>(4 + size));
+            PutU32BigEndian(out, static_cast<u32>(crc));
+        }
+    } // namespace
+
+    glm::dvec2 GeodeticToTangentPlane(f64 centreLatDeg, f64 centreLonDeg, f64 latDeg, f64 lonDeg)
+    {
+        const TangentFrame frame = MakeFrame(centreLatDeg, centreLonDeg);
+        const glm::dvec3 d = GeodeticToEcef(Radians(latDeg), Radians(lonDeg)) - frame.Origin;
+        return { glm::dot(d, frame.East), glm::dot(d, frame.North) };
+    }
+
+    glm::dvec2 TangentPlaneToGeodetic(f64 centreLatDeg, f64 centreLonDeg, f64 eastMetres, f64 northMetres)
+    {
+        const TangentFrame frame = MakeFrame(centreLatDeg, centreLonDeg);
+        const glm::dvec2 latLon = EcefToGeodetic(frame.Origin + eastMetres * frame.East + northMetres * frame.North);
+        return { Degrees(latLon.x), Degrees(latLon.y) };
+    }
+
+    ElevationImportSettings ElevationImportSettings::FromLatLonBox(f64 southDeg, f64 westDeg, f64 northDeg, f64 eastDeg,
+                                                                   u32 resolution)
+    {
+        ElevationImportSettings s;
+        // A box may cross the antimeridian: east is then numerically below
+        // west, and the box runs eastward through 180. Only a box narrower
+        // than half the globe is read that way; a swapped pair (west 13,
+        // east 12) keeps its negative extent, which ImportElevation refuses.
+        if (eastDeg < westDeg && eastDeg + 360.0 - westDeg <= 180.0)
+            eastDeg += 360.0;
+        s.CentreLatDeg = 0.5 * (southDeg + northDeg);
+        s.CentreLonDeg = 0.5 * (westDeg + eastDeg);
+        if (s.CentreLonDeg > 180.0)
+            s.CentreLonDeg -= 360.0;
+        const glm::dvec2 west = GeodeticToTangentPlane(s.CentreLatDeg, s.CentreLonDeg, s.CentreLatDeg, westDeg);
+        const glm::dvec2 east = GeodeticToTangentPlane(s.CentreLatDeg, s.CentreLonDeg, s.CentreLatDeg, eastDeg);
+        const glm::dvec2 south = GeodeticToTangentPlane(s.CentreLatDeg, s.CentreLonDeg, southDeg, s.CentreLonDeg);
+        const glm::dvec2 north = GeodeticToTangentPlane(s.CentreLatDeg, s.CentreLonDeg, northDeg, s.CentreLonDeg);
+        s.ExtentEastMetres = east.x - west.x;
+        s.ExtentNorthMetres = north.y - south.y;
+        s.Resolution = resolution;
+        return s;
+    }
+
+    bool ImportElevation(const GeoRaster& dem, const ElevationImportSettings& settings, ImportedElevation& out,
+                         FString& outError)
+    {
+        OLO_PROFILE_FUNCTION();
+        out = ImportedElevation{};
+
+        if (dem.Width < 2 || dem.Height < 2 || static_cast<sizet>(dem.Samples.Num()) != static_cast<sizet>(dem.Width) * dem.Height)
+            return FailImport(outError, "the DEM has no samples or the wrong number of them");
+        if (!(dem.PixelLonDeg > 0.0) || !(dem.PixelLatDeg > 0.0))
+            return FailImport(outError, "the DEM's pixel size is not positive");
+        if (settings.Resolution < 2 || settings.Resolution > MaxResolution)
+            return FailImport(outError, std::format("resolution {} is outside [2, {}]", settings.Resolution, MaxResolution));
+        if (!std::isfinite(settings.CentreLatDeg) || !std::isfinite(settings.CentreLonDeg) ||
+            std::abs(settings.CentreLatDeg) >= 89.0)
+            return FailImport(outError, "the box centre is not a usable latitude / longitude");
+        if (!std::isfinite(settings.ExtentEastMetres) || !std::isfinite(settings.ExtentNorthMetres) ||
+            !(settings.ExtentEastMetres > 0.0) || !(settings.ExtentNorthMetres > 0.0) ||
+            settings.ExtentEastMetres > 200000.0 || settings.ExtentNorthMetres > 200000.0)
+            return FailImport(outError, "box extents must be positive and at most 200 km (the tangent plane's flat-world "
+                                        "error grows with the square of the size)");
+
+        const bool catmullRom = settings.Filter == ElevationResampleFilter::CatmullRom;
+        const u32 n = settings.Resolution;
+        const f64 rasterMidLon = dem.OriginLonDeg + 0.5 * static_cast<f64>(dem.Width - 1) * dem.PixelLonDeg;
+        const f64 step = 1.0 / static_cast<f64>(n - 1);
+        out.Resolution = n;
+        out.Settings = settings;
+        out.HeightsMetres.SetNumUninitialized(static_cast<TArray<f32>::SizeType>(static_cast<sizet>(n) * n));
+        f32 lo = std::numeric_limits<f32>::max();
+        f32 hi = std::numeric_limits<f32>::lowest();
+
+        for (u32 j = 0; j < n; ++j)
+        {
+            const f64 northMetres = (0.5 - static_cast<f64>(j) * step) * settings.ExtentNorthMetres;
+            for (u32 i = 0; i < n; ++i)
+            {
+                const f64 eastMetres = (static_cast<f64>(i) * step - 0.5) * settings.ExtentEastMetres;
+                const glm::dvec2 latLon =
+                    TangentPlaneToGeodetic(settings.CentreLatDeg, settings.CentreLonDeg, eastMetres, northMetres);
+                f64 value = 0.0;
+                glm::uvec2 post{ 0 };
+                // The longitude in the raster's own continuous domain: across
+                // the antimeridian, atan2 answers -179.99 for a raster that
+                // runs 179.9 .. 180.1.
+                const f64 lon = latLon.y - 360.0 * std::round((latLon.y - rasterMidLon) / 360.0);
+                switch (SampleDem(dem, dem.ColumnOf(lon), dem.RowOf(latLon.x), catmullRom, value, post))
+                {
+                    case SampleResult::Ok:
+                        break;
+                    case SampleResult::OutsideRaster:
+                        return FailImport(outError,
+                                          std::format("the box leaves the DEM: terrain node ({}, {}) at {:.6f} N, {:.6f} E needs "
+                                                      "DEM posts the raster ({}x{} from {:.6f} N, {:.6f} E) does not have",
+                                                      i, j, latLon.x, lon, dem.Width, dem.Height, dem.OriginLatDeg,
+                                                      dem.OriginLonDeg));
+                    case SampleResult::NoData:
+                        return FailImport(outError, std::format("DEM post (column {}, row {}) is no-data; terrain node ({}, {}) at "
+                                                                "{:.6f} N, {:.6f} E reads it",
+                                                                post.x, post.y, i, j, latLon.x, lon));
+                }
+
+                const f32 h = static_cast<f32>(value);
+                out.HeightsMetres[static_cast<sizet>(j) * n + i] = h;
+                lo = std::min(lo, h);
+                hi = std::max(hi, h);
+            }
+        }
+        out.MinMetres = lo;
+        out.MaxMetres = hi;
+        return true;
+    }
+
+    bool NormaliseElevation(const ImportedElevation& elevation, f32 baseMetres, f32 heightScaleMetres,
+                            TArray<f32>& outNormalised, FString& outError)
+    {
+        outNormalised.Reset();
+        if (!std::isfinite(baseMetres) || !std::isfinite(heightScaleMetres) || !(heightScaleMetres > 0.0f))
+            return FailImport(outError, "base and height scale must be finite and the scale positive");
+        // In f64, the precision the samples are normalised in: an f32 sum of
+        // base and scale can round up past a height that then normalises > 1.
+        const f64 base = baseMetres;
+        const f64 scale = heightScaleMetres;
+        if (static_cast<f64>(elevation.MinMetres) - base < 0.0 || (static_cast<f64>(elevation.MaxMetres) - base) / scale > 1.0)
+            return FailImport(outError, std::format("heights span [{:.2f}, {:.2f}] m but the terrain's range is [{:.2f}, {:.2f}] m",
+                                                    elevation.MinMetres, elevation.MaxMetres, baseMetres,
+                                                    baseMetres + heightScaleMetres));
+        outNormalised.SetNumUninitialized(elevation.HeightsMetres.Num());
+        const f64 inv = 1.0 / static_cast<f64>(heightScaleMetres);
+        for (TArray<f32>::SizeType k = 0; k < elevation.HeightsMetres.Num(); ++k)
+        {
+            outNormalised[k] = static_cast<f32>((static_cast<f64>(elevation.HeightsMetres[k]) - baseMetres) * inv);
+        }
+        return true;
+    }
+
+    bool WriteHeightmapPng16(const std::filesystem::path& path, u32 resolution, const TArray<f32>& normalised,
+                             FString& outError)
+    {
+        OLO_PROFILE_FUNCTION();
+        // The importer's own resolution ceiling keeps every buffer below (2^31 - 1).
+        if (resolution > MaxResolution)
+            return FailImport(outError, std::format("resolution {} is above {}", resolution, MaxResolution));
+        if (resolution < 2 || static_cast<sizet>(normalised.Num()) != static_cast<sizet>(resolution) * resolution)
+            return FailImport(outError, "height field has no samples or the wrong number of them");
+
+        // Scanlines, each led by its filter byte: Up (2) for every row after
+        // the first. A terrain is smooth, so the row differences deflate well.
+        const sizet rowBytes = static_cast<sizet>(resolution) * 2;
+        TArray<u8> raw;
+        raw.SetNumUninitialized(static_cast<TArray<u8>::SizeType>(static_cast<sizet>(resolution) * (rowBytes + 1)));
+        TArray<u8> previous;
+        TArray<u8> current;
+        previous.SetNumZeroed(static_cast<TArray<u8>::SizeType>(rowBytes));
+        current.SetNumZeroed(static_cast<TArray<u8>::SizeType>(rowBytes));
+        for (u32 y = 0; y < resolution; ++y)
+        {
+            for (u32 x = 0; x < resolution; ++x)
+            {
+                const f32 h = normalised[static_cast<sizet>(y) * resolution + x];
+                if (!std::isfinite(h) || h < 0.0f || h > 1.0f)
+                    return FailImport(outError, std::format("height ({}, {}) = {} is outside [0, 1]", x, y, h));
+                const auto q = static_cast<u16>(std::lround(static_cast<f64>(h) * 65535.0));
+                current[2 * x] = static_cast<u8>(q >> 8);
+                current[2 * x + 1] = static_cast<u8>(q & 0xFF);
+            }
+            u8* line = raw.GetData() + static_cast<sizet>(y) * (rowBytes + 1);
+            line[0] = y == 0 ? 0 : 2;
+            for (sizet b = 0; b < rowBytes; ++b)
+                line[1 + b] = y == 0 ? current[b] : static_cast<u8>(current[b] - previous[b]);
+            std::swap(previous, current);
+        }
+
+        uLongf packedSize = compressBound(static_cast<uLong>(raw.Num()));
+        TArray<u8> packed;
+        packed.SetNumUninitialized(static_cast<TArray<u8>::SizeType>(packedSize));
+        if (compress2(packed.GetData(), &packedSize, raw.GetData(), static_cast<uLong>(raw.Num()), Z_BEST_COMPRESSION) != Z_OK)
+            return FailImport(outError, "zlib could not compress the height field");
+
+        TArray<u8> png = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+        TArray<u8> ihdr;
+        PutU32BigEndian(ihdr, resolution);
+        PutU32BigEndian(ihdr, resolution);
+        ihdr.Append({ 16, 0, 0, 0, 0 }); // 16-bit, grey, deflate, adaptive filtering, no interlace
+        PutPngChunk(png, "IHDR", ihdr.GetData(), static_cast<sizet>(ihdr.Num()));
+        PutPngChunk(png, "IDAT", packed.GetData(), packedSize);
+        PutPngChunk(png, "IEND", nullptr, 0);
+
+        std::ofstream file(path, std::ios::binary | std::ios::trunc);
+        if (!file || !file.write(reinterpret_cast<const char*>(png.GetData()), static_cast<std::streamsize>(png.Num())))
+            return FailImport(outError, std::format("cannot write '{}'", path.string()));
+        return true;
+    }
+} // namespace OloEngine

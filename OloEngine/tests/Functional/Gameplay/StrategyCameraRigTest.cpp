@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <filesystem>
 #include <glm/gtc/quaternion.hpp>
 #include <limits>
 
@@ -22,16 +23,18 @@ namespace OloEngine::Functional
       protected:
         void BuildScene() override
         {
+            // The terrain KESTREL ships (KestrelStart.olo, #1732): the real
+            // GLO-30 valley, 10 x 10 km, relief to 1444 m above the entity.
+            // An absolute path resolves as it is, without the project.
             auto mountain = GetScene().CreateEntity("Mountain");
             mountain.GetComponent<TransformComponent>().Translation = { -5000.0f, 0.0f, -5000.0f };
             auto& terrain = mountain.AddComponent<TerrainComponent>();
-            terrain.m_ProceduralEnabled = true;
-            terrain.m_ProceduralSeed = 1740;
-            terrain.m_ProceduralResolution = 128;
+            terrain.m_HeightmapPath = (std::filesystem::path{ OLO_TEST_EDITOR_ROOT } / "KestrelProject" / "Assets" /
+                                       "Terrain" / "SliceValley" / "SliceValley_Height.png")
+                                          .generic_string();
             terrain.m_WorldSizeX = 10000.0f;
             terrain.m_WorldSizeZ = 10000.0f;
             terrain.m_HeightScale = 1500.0f;
-            terrain.m_HeightShaping.RidgeBlend = 0.58f;
             EnablePhysics3D();
         }
     };

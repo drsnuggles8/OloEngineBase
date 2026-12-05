@@ -7,6 +7,7 @@
 
 #include <glm/glm.hpp>
 
+#include <cmath>
 #include <algorithm> // std::clamp (SetFOV), std::max (SetFlySpeed) — keep the header self-contained
 
 namespace OloEngine
@@ -152,6 +153,48 @@ namespace OloEngine
             return m_FarClip;
         }
 
+        // The editor's clip planes when nothing asks for more, and the
+        // farthest any scene may ask for.
+        static constexpr f32 DefaultNearClip = 0.1F;
+        static constexpr f32 MaxAdoptedNearClip = 1.0F; // close-up editing must keep working
+        static constexpr f32 DefaultFarClip = 1000.0F;
+        static constexpr f32 MaxFarClip = 1.0e6F;
+
+        // Clip planes that let the editor see what the scene's game camera
+        // sees (#1732): a 10 km KESTREL valley disappeared past the editor's
+        // fixed 1000 m while the game camera drew it to 50 km. A farther game
+        // camera lends the editor its far plane AND its near plane, so the
+        // editor's depth range is never worse than the game's (the depth
+        // buffer is standard-Z: precision follows far / near), up to 1 m: a
+        // flyover camera's 50 m near plane would clip every gizmo and brush
+        // close to the editor eye. A game camera that sees no farther than
+        // the default, or a non-finite one, leaves the defaults.
+        struct ClipPlanes
+        {
+            f32 Near = DefaultNearClip;
+            f32 Far = DefaultFarClip;
+        };
+        [[nodiscard("Store this!")]] static ClipPlanes ClipPlanesToMatch(f32 gameNearClip, f32 gameFarClip)
+        {
+            if (!std::isfinite(gameFarClip) || gameFarClip <= DefaultFarClip)
+                return {};
+            const f32 farClip = std::min(gameFarClip, MaxFarClip);
+            const f32 nearClip = std::isfinite(gameNearClip) && gameNearClip > DefaultNearClip
+                                     ? std::min(gameNearClip, MaxAdoptedNearClip)
+                                     : DefaultNearClip;
+            return { nearClip, farClip };
+        }
+        // Rebuilds the projection. Ignored unless both are finite and
+        // 0 < near < far.
+        void SetClipPlanes(f32 nearClip, f32 farClip)
+        {
+            if (!std::isfinite(nearClip) || !std::isfinite(farClip) || !(nearClip > 0.0F) || !(farClip > nearClip))
+                return;
+            m_NearClip = nearClip;
+            m_FarClip = farClip;
+            UpdateProjection();
+        }
+
         [[nodiscard("Store this!")]] glm::vec3 GetUpDirection() const;
         [[nodiscard("Store this!")]] glm::vec3 GetRightDirection() const;
         [[nodiscard("Store this!")]] glm::vec3 GetForwardDirection() const;
@@ -206,8 +249,8 @@ namespace OloEngine
       private:
         f32 m_FOV = 45.0F;
         f32 m_AspectRatio = 1.778F;
-        f32 m_NearClip = 0.1F;
-        f32 m_FarClip = 1000.0F;
+        f32 m_NearClip = DefaultNearClip;
+        f32 m_FarClip = DefaultFarClip;
 
         glm::mat4 m_ViewMatrix{};
         glm::vec3 m_Position = { 0.0F, 0.0F, 0.0F };

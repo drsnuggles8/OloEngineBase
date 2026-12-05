@@ -1,6 +1,6 @@
 # Strategy camera and build tools
 
-Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses a procedural 10 km prototype mountain.
+Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses the slice's real mountain: a 10 x 10 km Copernicus GLO-30 crop at true scale, world Y = 0 at 800 m elevation ([real-terrain-import.md](real-terrain-import.md)). Its entity keeps the tag `Prototype Massif`, the name `StrategyBuildMode` finds it by.
 
 | Input | Action |
 | --- | --- |

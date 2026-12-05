@@ -1276,6 +1276,9 @@ add_executable(OloEngine-Tests
 		Terrain/TerrainVoxelAuthoredStateTest.cpp
 		Terrain/VoxelEditRemeshTest.cpp
 		Terrain/VolumetricChunkWindowTest.cpp
+		# Real-world elevation import (#1732)
+		Terrain/ElevationImportTest.cpp
+		Terrain/KestrelSliceTerrainTest.cpp
 		# Morph Target Tests
 		MorphTargetTest.cpp
 		# AI Behavior Tree & FSM Tests
