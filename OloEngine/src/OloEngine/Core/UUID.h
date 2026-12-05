@@ -2,6 +2,8 @@
 
 #include "OloEngine/Core/Base.h" // u64, sizet typedefs used in this header
 
+#include <functional>
+
 namespace OloEngine
 {
     class UUID
@@ -42,9 +44,6 @@ namespace OloEngine
 
 namespace std
 {
-    template<typename T>
-    struct hash;
-
     template<>
     struct hash<OloEngine::UUID>
     {

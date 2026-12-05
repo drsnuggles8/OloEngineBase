@@ -1,0 +1,163 @@
+name: Clang-tidy
+
+on:
+  pull_request:
+    paths:
+      - '**.c'
+      - '**.cc'
+      - '**.cpp'
+      - '**.cxx'
+      - '**.h'
+      - '**.hh'
+      - '**.hpp'
+      - '**.hxx'
+      - '**.inl'
+      - '**.ipp'
+      - '**.tpp'
+      - '.clang-tidy'
+      - '.github/workflows/clang-tidy.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: clang-tidy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  changed-lines:
+    name: Clang-tidy changed lines
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          filter: blob:none
+          persist-credentials: false
+
+      - name: Collect changed C and C++ lines
+        id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # Use the same merge-base diff as the PR and strip hunk section
+          # headings, which clang-tidy-diff can mistake for line ranges.
+          git -c core.quotePath=false diff --no-color --no-ext-diff --unified=0 "$BASE_SHA"...HEAD -- \
+            '*.c' '*.cc' '*.cpp' '*.cxx' '*.h' '*.hh' '*.hpp' '*.hxx' '*.inl' '*.ipp' '*.tpp' \
+            ':(exclude,glob)**/vendor/**' ':(exclude,glob)**/Generated/**' \
+            | sed -E 's/^(@@ [-+0-9, ]+ @@).*/\1/' > "$RUNNER_TEMP/clang-tidy.diff"
+          if grep -Eq '^@@ -[0-9]+(,[0-9]+)? \+[0-9]+(,[1-9][0-9]*)? @@$' "$RUNNER_TEMP/clang-tidy.diff"; then
+            echo 'has-patch=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Linux build environment
+        id: linux
+        uses: ./.github/actions/setup-linux-build
+        with:
+          free-disk: 'false'
+          vulkan-sdk: 'false'
+          shader-toolchain-floor: ${{ steps.diff.outputs.has-patch == 'true' && 'true' || 'false' }}
+          cache-name: clang-tidy
+
+      - name: Verify the pinned clang-tidy configuration
+        env:
+          CXX: ${{ steps.linux.outputs.cxx }}
+        run: |
+          clang_dir=$(dirname "$CXX")
+          "$clang_dir/clang-tidy" --version
+          "$clang_dir/clang-tidy" --verify-config
+          "$clang_dir/clang-tidy" --list-checks
+          "$clang_dir/clang-tidy" --dump-config > "$RUNNER_TEMP/clang-tidy-config.yml"
+
+      # Sanitizer builds maintain the shared vcpkg cache. This advisory job
+      # restores those archives with read-only permissions.
+      - name: Setup vcpkg
+        id: vcpkg
+        if: steps.diff.outputs.has-patch == 'true'
+        uses: ./.github/actions/setup-vcpkg
+        with:
+          triplet: x64-linux
+
+      - name: Configure the Linux compilation database
+        if: steps.diff.outputs.has-patch == 'true'
+        env:
+          OLO_CC: ${{ steps.linux.outputs.cc }}
+          OLO_CXX: ${{ steps.linux.outputs.cxx }}
+          OLO_PYTHON: ${{ steps.linux.outputs.python-exe }}
+          VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+          LINUX_ARGS: ${{ steps.linux.outputs.extra-cmake-args }}
+        run: |
+          read -r -a vcpkg_args <<< "$VCPKG_ARGS"
+          read -r -a linux_args <<< "$LINUX_ARGS"
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_C_COMPILER="$OLO_CC" -DCMAKE_CXX_COMPILER="$OLO_CXX" \
+            -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+            -DOLO_ENABLE_PCH=OFF -DOLO_ENABLE_UNITY_BUILD=OFF \
+            -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF \
+            -DOLO_VIDEO_FFMPEG=OFF -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
+            -DPython_EXECUTABLE="$OLO_PYTHON" "${vcpkg_args[@]}" "${linux_args[@]}"
+
+      - name: Generate the GLAD headers
+        if: steps.diff.outputs.has-patch == 'true'
+        run: cmake --build build --target glad --parallel 2
+
+      - name: Annotate clang-tidy findings
+        if: steps.diff.outputs.has-patch == 'true'
+        env:
+          CXX: ${{ steps.linux.outputs.cxx }}
+          OLO_PYTHON: ${{ steps.linux.outputs.python-exe }}
+        run: |
+          clang_dir=$(dirname "$CXX")
+          tidy_diff=$(find "$clang_dir/.." -name clang-tidy-diff.py -print -quit)
+          test -f "$tidy_diff"
+          "$OLO_PYTHON" "$tidy_diff" --help > "$RUNNER_TEMP/clang-tidy-diff-help.txt"
+          grep -q -- '-only-check-in-db' "$RUNNER_TEMP/clang-tidy-diff-help.txt"
+          log="$RUNNER_TEMP/clang-tidy.log"
+          status=0
+          # Headers use Clang's inferred compile command. Implementation files
+          # outside enabled targets have no compile flags and are skipped.
+          "$OLO_PYTHON" "$tidy_diff" -p1 -path build -j 4 \
+            -clang-tidy-binary "$clang_dir/clang-tidy" \
+            -regex '.*\.(c|cc|cpp|cxx)' -only-check-in-db \
+            < "$RUNNER_TEMP/clang-tidy.diff" > "$log" 2>&1 || status=$?
+          "$OLO_PYTHON" "$tidy_diff" -p1 -path build -j 4 \
+            -clang-tidy-binary "$clang_dir/clang-tidy" \
+            -regex '.*\.(h|hh|hpp|hxx|inl|ipp|tpp)' \
+            < "$RUNNER_TEMP/clang-tidy.diff" >> "$log" 2>&1 || status=$?
+          pattern='^(.+):([0-9]+):([0-9]+): warning: (.+) \[([^][]+)\]$'
+          count=0
+          while IFS= read -r diagnostic; do
+            [[ "$diagnostic" =~ $pattern ]] || continue
+            file=${BASH_REMATCH[1]} line=${BASH_REMATCH[2]} col=${BASH_REMATCH[3]}
+            message="${BASH_REMATCH[4]} [${BASH_REMATCH[5]}]"
+            file=${file#"$GITHUB_WORKSPACE/"}
+            file=${file//%/%25}
+            file=${file//,/%2C}
+            file=${file//:/%3A}
+            file=${file//$'\r'/%0D}
+            message=${message//%/%25}
+            message=${message//$'\r'/%0D}
+            printf '::warning file=%s,line=%s,col=%s,title=clang-tidy::%s\n' "$file" "$line" "$col" "$message"
+            count=$((count + 1))
+          done < "$log"
+          echo "Clang-tidy reported $count warning(s) on changed lines." >> "$GITHUB_STEP_SUMMARY"
+          if (( status != 0 )); then
+            echo '::warning title=clang-tidy::Analysis was incomplete. See the clang-tidy log artifact.'
+            echo 'Analysis was incomplete. See the clang-tidy log artifact.' >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload clang-tidy evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: clang-tidy
+          path: |
+            ${{ runner.temp }}/clang-tidy-config.yml
+            ${{ runner.temp }}/clang-tidy.log
+          retention-days: 7

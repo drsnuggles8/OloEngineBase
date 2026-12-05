@@ -1,0 +1,50 @@
+---
+# clang-format owns formatting. Keep the modernize and core-guideline checks
+# limited to correctness or performance.
+Checks: >
+  -*,
+  bugprone-*,
+  performance-*,
+  cppcoreguidelines-no-suspend-with-lock,
+  modernize-make-unique,
+  modernize-replace-auto-ptr,
+  -bugprone-argument-comment,
+  -bugprone-branch-clone,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-macro-parentheses,
+  -bugprone-reserved-identifier,
+  -bugprone-signed-bitwise,
+  -bugprone-switch-missing-default-case,
+  -bugprone-unsafe-functions,
+  -performance-enum-size,
+  -performance-no-int-to-ptr,
+  -performance-string-view-conversions
+# argument-comment: argument labels in comments follow the caller's terminology.
+# branch-clone: explicit backend and serialization cases can share bodies.
+# easily-swappable-parameters: coordinate, extent and GPU binding APIs use
+# adjacent scalars of the same type by design.
+# macro-parentheses: engine macros also take types, declaration fragments and
+# compiler pragma arguments, where parentheses can change the expansion.
+# reserved-identifier: GLM and SDK compatibility code mirrors external names.
+# signed-bitwise: platform and graphics APIs publish signed flag types.
+# switch-missing-default-case: exhaustive enum switches may omit the default
+# so the compiler can identify missing cases when the enum grows.
+# unsafe-functions: checked byte copies and printf-style API boundaries are
+# permitted by the C++ coding rules.
+# enum-size: underlying types can be fixed by ABI, shaders or storage formats.
+# no-int-to-ptr: OpenGL uses pointer-typed byte offsets and the lock-free
+# containers encode indices in pointer-sized payloads.
+# string-view-conversions: calls into diagnostics and test fixtures account
+# for hundreds of redundant conversions with no effect on a hot path.
+WarningsAsErrors: ''
+# Match source directories so an SDK cached under AppData/Local/OloEngine
+# does not inherit first-party header reporting.
+HeaderFilterRegex: '(^|[/\\])(OloEngine[/\\](src|tests)|(OloEditor|OloRuntime|OloServer|OloCtl|OloEngine-LuaScriptCore|OloEngine-VolumeCook)[/\\]src|tools[/\\]OloHeaderTool)[/\\]'
+ExcludeHeaderFilterRegex: '(^|[/\\])(vendor|vcpkg_installed|Generated|_deps|CMakeFiles)[/\\]'
+HeaderFileExtensions: ['', 'h', 'hh', 'hpp', 'hxx', 'inl', 'ipp', 'tpp']
+CheckOptions:
+  # Constant integer overflow is diagnosed by the compiler already.
+  bugprone-implicit-widening-of-multiplication-result.IgnoreConstantIntExpr: true
+  # std::optional::value() has defined exception behavior when empty.
+  bugprone-unchecked-optional-access.IgnoreValueCalls: true
+...

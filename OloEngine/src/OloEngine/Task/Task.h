@@ -9,6 +9,9 @@
 #include "OloEngine/Core/MonotonicTime.h"
 #include "OloEngine/Templates/SharedPointer.h"
 
+#include <type_traits>
+#include <utility>
+
 namespace OloEngine::Tasks
 {
     // Forward declarations
@@ -318,11 +321,21 @@ namespace OloEngine::Tasks
         return Res;
     }
 
-    // @brief Pass through an existing prerequisites collection
+    // @brief Borrow an existing prerequisites collection
     template<typename TaskCollectionType>
     const TaskCollectionType& Prerequisites(const TaskCollectionType& Tasks)
     {
+        // The rvalue overload below takes ownership of temporary collections.
+        // NOLINTNEXTLINE(bugprone-return-const-ref-from-parameter)
         return Tasks;
+    }
+
+    // Transfer a temporary collection so callers can retain the result.
+    template<typename TaskCollectionType>
+        requires(!std::is_lvalue_reference_v<TaskCollectionType>)
+    std::remove_cvref_t<TaskCollectionType> Prerequisites(TaskCollectionType&& Tasks)
+    {
+        return std::forward<TaskCollectionType>(Tasks);
     }
 
     // ============================================================================

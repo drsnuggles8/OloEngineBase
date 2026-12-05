@@ -71,7 +71,7 @@ namespace OloEngine::Audio
                 return;
             }
 
-            const u32 totalSamples = numSamples * numChannels;
+            const sizet totalSamples = static_cast<sizet>(numSamples) * numChannels;
 
             // For multiple samples, use (numSamples - 1) to ensure last sample equals gainEnd
             const f32 delta = (gainEnd - gainStart) / static_cast<f32>(numSamples - 1);
@@ -88,7 +88,7 @@ namespace OloEngine::Audio
             // loop below. Mono/stereo (the common cases) stay fully vectorized.
             if (totalSamples >= 8 && (8u % numChannels) == 0u)
             {
-                const u32 simdSamples = (totalSamples / 8) * 8;
+                const sizet simdSamples = (totalSamples / 8) * 8;
 
                 // Prepare gain ramp vectors
                 // For interleaved data, we need to replicate the gain value across channels within each sample
@@ -103,7 +103,7 @@ namespace OloEngine::Audio
                     indexOffsets[i] = static_cast<f32>(i / numChannels);
                 __m256 indexVec = _mm256_load_ps(indexOffsets);
 
-                for (u32 i = 0; i < simdSamples; i += 8)
+                for (sizet i = 0; i < simdSamples; i += 8)
                 {
                     // Calculate base sample index for this SIMD iteration
                     f32 baseSampleIdx = static_cast<f32>(i / numChannels);
@@ -120,9 +120,9 @@ namespace OloEngine::Audio
                 }
 
                 // Handle remainder with scalar code
-                for (u32 i = simdSamples; i < totalSamples; ++i)
+                for (sizet i = simdSamples; i < totalSamples; ++i)
                 {
-                    u32 sampleIdx = i / numChannels;
+                    const sizet sampleIdx = i / numChannels;
                     data[i] *= gainStart + delta * static_cast<f32>(sampleIdx);
                 }
                 return;
@@ -134,7 +134,7 @@ namespace OloEngine::Audio
             // 3/5/6/7-channel buffers fall through to the exact scalar loop.
             if (totalSamples >= 4 && (4u % numChannels) == 0u)
             {
-                const u32 simdSamples = (totalSamples / 4) * 4;
+                const sizet simdSamples = (totalSamples / 4) * 4;
 
                 const __m128 deltaVec = _mm_set1_ps(delta);
                 const __m128 gainStartVec = _mm_set1_ps(gainStart);
@@ -144,7 +144,7 @@ namespace OloEngine::Audio
                     indexOffsets[i] = static_cast<f32>(i / numChannels);
                 __m128 indexVec = _mm_load_ps(indexOffsets);
 
-                for (u32 i = 0; i < simdSamples; i += 4)
+                for (sizet i = 0; i < simdSamples; i += 4)
                 {
                     f32 baseSampleIdx = static_cast<f32>(i / numChannels);
                     __m128 baseSampleVec = _mm_set1_ps(baseSampleIdx);
@@ -158,9 +158,9 @@ namespace OloEngine::Audio
                 }
 
                 // Handle remainder
-                for (u32 i = simdSamples; i < totalSamples; ++i)
+                for (sizet i = simdSamples; i < totalSamples; ++i)
                 {
-                    u32 sampleIdx = i / numChannels;
+                    const sizet sampleIdx = i / numChannels;
                     data[i] *= gainStart + delta * static_cast<f32>(sampleIdx);
                 }
                 return;
@@ -168,7 +168,7 @@ namespace OloEngine::Audio
 #endif
 
             // Scalar fallback
-            for (u32 i = 0; i < numSamples; ++i)
+            for (sizet i = 0; i < numSamples; ++i)
             {
                 for (u32 ch = 0; ch < numChannels; ++ch)
                     data[i * numChannels + ch] *= gainStart + delta * static_cast<f32>(i);
@@ -205,7 +205,7 @@ namespace OloEngine::Audio
                 // Create sample index offsets [0, 1, 2, 3, 4, 5, 6, 7]
                 const __m256 indexOffsetVec = _mm256_setr_ps(0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f);
 
-                for (u32 i = 0; i < simdSamples; i += 8)
+                for (sizet i = 0; i < simdSamples; i += 8)
                 {
                     // Gather 8 samples (strided by numChannels)
                     alignas(32) f32 samples[8];
@@ -228,7 +228,7 @@ namespace OloEngine::Audio
                 }
 
                 // Handle remainder
-                for (u32 i = simdSamples; i < numSamples; ++i)
+                for (sizet i = simdSamples; i < numSamples; ++i)
                 {
                     data[i * numChannels + channel] *= gainStart + delta * static_cast<f32>(i);
                 }
@@ -243,7 +243,7 @@ namespace OloEngine::Audio
                 const __m128 gainStartVec = _mm_set1_ps(gainStart);
                 const __m128 indexOffsetVec = _mm_setr_ps(0.0f, 1.0f, 2.0f, 3.0f);
 
-                for (u32 i = 0; i < simdSamples; i += 4)
+                for (sizet i = 0; i < simdSamples; i += 4)
                 {
                     alignas(16) f32 samples[4];
                     for (u32 j = 0; j < 4; ++j)
@@ -261,7 +261,7 @@ namespace OloEngine::Audio
                         data[(i + j) * numChannels + channel] = samples[j];
                 }
 
-                for (u32 i = simdSamples; i < numSamples; ++i)
+                for (sizet i = simdSamples; i < numSamples; ++i)
                 {
                     data[i * numChannels + channel] *= gainStart + delta * static_cast<f32>(i);
                 }
@@ -270,7 +270,7 @@ namespace OloEngine::Audio
 #endif
 
             // Scalar fallback
-            for (u32 i = 0; i < numSamples; ++i)
+            for (sizet i = 0; i < numSamples; ++i)
             {
                 data[i * numChannels + channel] *= gainStart + delta * static_cast<f32>(i);
             }
@@ -302,7 +302,7 @@ namespace OloEngine::Audio
                     const u32 simdSamples = (numSamples / 8) * 8;
                     const __m256 gainVec = _mm256_set1_ps(gainStart);
 
-                    for (u32 i = 0; i < simdSamples; i += 8)
+                    for (sizet i = 0; i < simdSamples; i += 8)
                     {
                         alignas(32) f32 destSamples[8], srcSamples[8];
 
@@ -326,7 +326,7 @@ namespace OloEngine::Audio
                     }
 
                     // Handle remainder
-                    for (u32 i = simdSamples; i < numSamples; ++i)
+                    for (sizet i = simdSamples; i < numSamples; ++i)
                         dest[i * destNumChannels + destChannel] += source[i * sourceNumChannels + sourceChannel] * gainStart;
                     return;
                 }
@@ -337,7 +337,7 @@ namespace OloEngine::Audio
                     const u32 simdSamples = (numSamples / 4) * 4;
                     const __m128 gainVec = _mm_set1_ps(gainStart);
 
-                    for (u32 i = 0; i < simdSamples; i += 4)
+                    for (sizet i = 0; i < simdSamples; i += 4)
                     {
                         alignas(16) f32 destSamples[4], srcSamples[4];
 
@@ -357,13 +357,13 @@ namespace OloEngine::Audio
                             dest[(i + j) * destNumChannels + destChannel] = destSamples[j];
                     }
 
-                    for (u32 i = simdSamples; i < numSamples; ++i)
+                    for (sizet i = simdSamples; i < numSamples; ++i)
                         dest[i * destNumChannels + destChannel] += source[i * sourceNumChannels + sourceChannel] * gainStart;
                     return;
                 }
 #endif
                 // Scalar fallback for constant gain
-                for (u32 i = 0; i < numSamples; ++i)
+                for (sizet i = 0; i < numSamples; ++i)
                     dest[i * destNumChannels + destChannel] += source[i * sourceNumChannels + sourceChannel] * gainStart;
             }
             else if (numSamples == 1)
@@ -385,7 +385,7 @@ namespace OloEngine::Audio
                     const __m256 gainStartVec = _mm256_set1_ps(gainStart);
                     const __m256 indexOffsetVec = _mm256_setr_ps(0.0f, 1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f);
 
-                    for (u32 i = 0; i < simdSamples; i += 8)
+                    for (sizet i = 0; i < simdSamples; i += 8)
                     {
                         alignas(32) f32 destSamples[8], srcSamples[8];
 
@@ -411,7 +411,7 @@ namespace OloEngine::Audio
                             dest[(i + j) * destNumChannels + destChannel] = destSamples[j];
                     }
 
-                    for (u32 i = simdSamples; i < numSamples; ++i)
+                    for (sizet i = simdSamples; i < numSamples; ++i)
                     {
                         f32 gain = gainStart + delta * static_cast<f32>(i);
                         dest[i * destNumChannels + destChannel] += source[i * sourceNumChannels + sourceChannel] * gain;
@@ -427,7 +427,7 @@ namespace OloEngine::Audio
                     const __m128 gainStartVec = _mm_set1_ps(gainStart);
                     const __m128 indexOffsetVec = _mm_setr_ps(0.0f, 1.0f, 2.0f, 3.0f);
 
-                    for (u32 i = 0; i < simdSamples; i += 4)
+                    for (sizet i = 0; i < simdSamples; i += 4)
                     {
                         alignas(16) f32 destSamples[4], srcSamples[4];
 
@@ -451,7 +451,7 @@ namespace OloEngine::Audio
                             dest[(i + j) * destNumChannels + destChannel] = destSamples[j];
                     }
 
-                    for (u32 i = simdSamples; i < numSamples; ++i)
+                    for (sizet i = simdSamples; i < numSamples; ++i)
                     {
                         f32 gain = gainStart + delta * static_cast<f32>(i);
                         dest[i * destNumChannels + destChannel] += source[i * sourceNumChannels + sourceChannel] * gain;
@@ -460,7 +460,7 @@ namespace OloEngine::Audio
                 }
 #endif
                 // Scalar fallback for gain ramp
-                for (u32 i = 0; i < numSamples; ++i)
+                for (sizet i = 0; i < numSamples; ++i)
                 {
                     f32 gain = gainStart + delta * static_cast<f32>(i);
                     dest[i * destNumChannels + destChannel] += source[i * sourceNumChannels + sourceChannel] * gain;
@@ -488,7 +488,7 @@ namespace OloEngine::Audio
                 const u32 simdSamples = (numSamples / 8) * 8;
                 const __m256 gainVec = _mm256_set1_ps(gain);
 
-                for (u32 i = 0; i < simdSamples; i += 8)
+                for (sizet i = 0; i < simdSamples; i += 8)
                 {
                     alignas(32) f32 destSamples[8], srcSamples[8];
 
@@ -512,7 +512,7 @@ namespace OloEngine::Audio
                 }
 
                 // Handle remainder
-                for (u32 i = simdSamples; i < numSamples; ++i)
+                for (sizet i = simdSamples; i < numSamples; ++i)
                     dest[i * destNumChannels + destChannel] += source[i * sourceNumChannels + sourceChannel] * gain;
                 return;
             }
@@ -523,7 +523,7 @@ namespace OloEngine::Audio
                 const u32 simdSamples = (numSamples / 4) * 4;
                 const __m128 gainVec = _mm_set1_ps(gain);
 
-                for (u32 i = 0; i < simdSamples; i += 4)
+                for (sizet i = 0; i < simdSamples; i += 4)
                 {
                     alignas(16) f32 destSamples[4], srcSamples[4];
 
@@ -543,14 +543,14 @@ namespace OloEngine::Audio
                         dest[(i + j) * destNumChannels + destChannel] = destSamples[j];
                 }
 
-                for (u32 i = simdSamples; i < numSamples; ++i)
+                for (sizet i = simdSamples; i < numSamples; ++i)
                     dest[i * destNumChannels + destChannel] += source[i * sourceNumChannels + sourceChannel] * gain;
                 return;
             }
 #endif
 
             // Scalar fallback
-            for (u32 i = 0; i < numSamples; ++i)
+            for (sizet i = 0; i < numSamples; ++i)
                 dest[i * destNumChannels + destChannel] += source[i * sourceNumChannels + sourceChannel] * gain;
         }
 
@@ -580,7 +580,7 @@ namespace OloEngine::Audio
             if (buffer1 == nullptr || buffer2 == nullptr)
                 return false;
 
-            for (u32 frame = 0; frame < frameCount; ++frame)
+            for (sizet frame = 0; frame < frameCount; ++frame)
             {
                 for (u32 chan = 0; chan < numChannels; ++chan)
                 {
@@ -631,7 +631,7 @@ namespace OloEngine::Audio
             {
                 const u32 simdFrames = (framesToProcess / 8) * 8;
 
-                for (u32 s = 0; s < simdFrames; s += 8)
+                for (sizet s = 0; s < simdFrames; s += 8)
                 {
                     // Load 16 interleaved samples: L0 R0 L1 R1 L2 R2 L3 R3 L4 R4 L5 R5 L6 R6 L7 R7
                     __m256 data0 = _mm256_loadu_ps(&source[s * 2]);
@@ -651,7 +651,7 @@ namespace OloEngine::Audio
                 }
 
                 // Handle remainder
-                for (u32 s = simdFrames; s < framesToProcess; ++s)
+                for (sizet s = simdFrames; s < framesToProcess; ++s)
                 {
                     for (u32 ch = 0; ch < numChannels; ++ch)
                     {
@@ -666,7 +666,7 @@ namespace OloEngine::Audio
             {
                 const u32 simdFrames = (framesToProcess / 4) * 4;
 
-                for (u32 s = 0; s < simdFrames; s += 4)
+                for (sizet s = 0; s < simdFrames; s += 4)
                 {
                     // Load 8 interleaved samples: L0 R0 L1 R1 L2 R2 L3 R3
                     __m128 data0 = _mm_loadu_ps(&source[s * 2]);
@@ -680,7 +680,7 @@ namespace OloEngine::Audio
                     _mm_storeu_ps(&destData[1][s], right);
                 }
 
-                for (u32 s = simdFrames; s < framesToProcess; ++s)
+                for (sizet s = simdFrames; s < framesToProcess; ++s)
                 {
                     for (u32 ch = 0; ch < numChannels; ++ch)
                     {
@@ -692,7 +692,7 @@ namespace OloEngine::Audio
 #endif
 
             // Scalar fallback for all channel counts
-            for (u32 s = 0; s < framesToProcess; ++s)
+            for (sizet s = 0; s < framesToProcess; ++s)
             {
                 for (u32 ch = 0; ch < numChannels; ++ch)
                 {
@@ -727,7 +727,7 @@ namespace OloEngine::Audio
             {
                 const u32 simdFrames = (framesToProcess / 8) * 8;
 
-                for (u32 s = 0; s < simdFrames; s += 8)
+                for (sizet s = 0; s < simdFrames; s += 8)
                 {
                     // Load 8 samples from each channel
                     __m256 left = _mm256_loadu_ps(&sourceData[0][s]);
@@ -754,7 +754,7 @@ namespace OloEngine::Audio
                 }
 
                 // Handle remainder
-                for (u32 s = simdFrames; s < framesToProcess; ++s)
+                for (sizet s = simdFrames; s < framesToProcess; ++s)
                 {
                     for (u32 ch = 0; ch < numChannels; ++ch)
                     {
@@ -769,7 +769,7 @@ namespace OloEngine::Audio
             {
                 const u32 simdFrames = (framesToProcess / 4) * 4;
 
-                for (u32 s = 0; s < simdFrames; s += 4)
+                for (sizet s = 0; s < simdFrames; s += 4)
                 {
                     // Load 4 samples from each channel
                     __m128 left = _mm_loadu_ps(&sourceData[0][s]);
@@ -784,7 +784,7 @@ namespace OloEngine::Audio
                     _mm_storeu_ps(&dest[s * 2 + 4], interleaved1);
                 }
 
-                for (u32 s = simdFrames; s < framesToProcess; ++s)
+                for (sizet s = simdFrames; s < framesToProcess; ++s)
                 {
                     for (u32 ch = 0; ch < numChannels; ++ch)
                     {
@@ -796,7 +796,7 @@ namespace OloEngine::Audio
 #endif
 
             // Scalar fallback for all channel counts
-            for (u32 s = 0; s < framesToProcess; ++s)
+            for (sizet s = 0; s < framesToProcess; ++s)
             {
                 for (u32 ch = 0; ch < numChannels; ++ch)
                 {
@@ -826,7 +826,7 @@ namespace OloEngine::Audio
             {
                 const u32 simdSamples = (numSamples / 8) * 8;
 
-                for (u32 s = 0; s < simdSamples; s += 8)
+                for (sizet s = 0; s < simdSamples; s += 8)
                 {
                     __m256 data0 = _mm256_loadu_ps(&source[s * 2]);
                     __m256 data1 = _mm256_loadu_ps(&source[s * 2 + 8]);
@@ -842,7 +842,7 @@ namespace OloEngine::Audio
                     _mm256_storeu_ps(&dest[1][s], _mm256_castpd_ps(right_pd));
                 }
 
-                for (u32 s = simdSamples; s < numSamples; ++s)
+                for (sizet s = simdSamples; s < numSamples; ++s)
                 {
                     for (u32 ch = 0; ch < numChannels; ++ch)
                     {
@@ -857,7 +857,7 @@ namespace OloEngine::Audio
             {
                 const u32 simdSamples = (numSamples / 4) * 4;
 
-                for (u32 s = 0; s < simdSamples; s += 4)
+                for (sizet s = 0; s < simdSamples; s += 4)
                 {
                     __m128 data0 = _mm_loadu_ps(&source[s * 2]);
                     __m128 data1 = _mm_loadu_ps(&source[s * 2 + 4]);
@@ -869,7 +869,7 @@ namespace OloEngine::Audio
                     _mm_storeu_ps(&dest[1][s], right);
                 }
 
-                for (u32 s = simdSamples; s < numSamples; ++s)
+                for (sizet s = simdSamples; s < numSamples; ++s)
                 {
                     for (u32 ch = 0; ch < numChannels; ++ch)
                     {
@@ -881,7 +881,7 @@ namespace OloEngine::Audio
 #endif
 
             // Scalar fallback
-            for (u32 s = 0; s < numSamples; ++s)
+            for (sizet s = 0; s < numSamples; ++s)
             {
                 for (u32 ch = 0; ch < numChannels; ++ch)
                 {
@@ -910,7 +910,7 @@ namespace OloEngine::Audio
             {
                 const u32 simdSamples = (numSamples / 8) * 8;
 
-                for (u32 s = 0; s < simdSamples; s += 8)
+                for (sizet s = 0; s < simdSamples; s += 8)
                 {
                     __m256 left = _mm256_loadu_ps(&source[0][s]);
                     __m256 right = _mm256_loadu_ps(&source[1][s]);
@@ -931,7 +931,7 @@ namespace OloEngine::Audio
                     _mm_storeu_ps(&dest[s * 2 + 12], interleaved3);
                 }
 
-                for (u32 s = simdSamples; s < numSamples; ++s)
+                for (sizet s = simdSamples; s < numSamples; ++s)
                 {
                     for (u32 ch = 0; ch < numChannels; ++ch)
                     {
@@ -946,7 +946,7 @@ namespace OloEngine::Audio
             {
                 const u32 simdSamples = (numSamples / 4) * 4;
 
-                for (u32 s = 0; s < simdSamples; s += 4)
+                for (sizet s = 0; s < simdSamples; s += 4)
                 {
                     __m128 left = _mm_loadu_ps(&source[0][s]);
                     __m128 right = _mm_loadu_ps(&source[1][s]);
@@ -958,7 +958,7 @@ namespace OloEngine::Audio
                     _mm_storeu_ps(&dest[s * 2 + 4], interleaved1);
                 }
 
-                for (u32 s = simdSamples; s < numSamples; ++s)
+                for (sizet s = simdSamples; s < numSamples; ++s)
                 {
                     for (u32 ch = 0; ch < numChannels; ++ch)
                     {
@@ -970,7 +970,7 @@ namespace OloEngine::Audio
 #endif
 
             // Scalar fallback
-            for (u32 s = 0; s < numSamples; ++s)
+            for (sizet s = 0; s < numSamples; ++s)
             {
                 for (u32 ch = 0; ch < numChannels; ++ch)
                 {
@@ -1036,7 +1036,7 @@ namespace OloEngine::Audio
             if (data == nullptr)
                 return;
 
-            std::memset(data, 0, numSamples * numChannels * sizeof(f32));
+            std::memset(data, 0, sizeof(f32) * numSamples * numChannels);
         }
     };
 
