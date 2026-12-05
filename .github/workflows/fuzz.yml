@@ -26,6 +26,97 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
+  clusterfuzzlite-batch:
+    name: ClusterFuzzLite batch and prune
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      # Only the scheduled/manual batch publishes to the corpus branch.
+      contents: write
+    concurrency:
+      group: clusterfuzzlite-corpus
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Cache vcpkg binaries
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: olo-cflite-vcpkg-cache
+          key: cflite-vcpkg-${{ runner.arch }}-${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux.cmake', 'cmake/overlay-ports/**') }}
+
+      - name: Build fuzzers
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          project-src-path: .
+          sanitizer: address
+          keep-unaffected-fuzz-targets: true
+
+      - name: Prepare the corpus mirror
+        run: |
+          store="$GITHUB_WORKSPACE/olo-cflite-corpus.git"
+          remote="https://github.com/$GITHUB_REPOSITORY.git"
+          corpus_ref=refs/heads/fuzz-corpus
+          git init --bare --initial-branch=fuzz-corpus "$store"
+          git -C "$store" remote add origin "$remote"
+          branch=$(git ls-remote "$remote" "$corpus_ref")
+          if [[ -n "$branch" ]]; then
+            git -C "$store" fetch --no-tags origin "$corpus_ref:$corpus_ref"
+          else
+            # Use an empty root so the store contains only generated inputs.
+            tree=$(git -C "$store" mktree </dev/null)
+            commit=$(git -C "$store" -c user.name='ClusterFuzzLite' \
+              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit-tree "$tree" -m 'Initialize ClusterFuzzLite corpus')
+            git -C "$store" update-ref "$corpus_ref" "$commit"
+          fi
+          # Git in the Docker action checks ownership of its local remote.
+          sudo chown -R root:root "$store"
+
+      - name: Grow corpus
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ github.token }}
+          sanitizer: address
+          mode: batch
+          fuzz-seconds: 3600
+          storage-repo: file:///github/workspace/olo-cflite-corpus.git
+          storage-repo-branch: fuzz-corpus
+
+      - name: Prune corpus
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ github.token }}
+          sanitizer: address
+          mode: prune
+          fuzz-seconds: 1800
+          storage-repo: file:///github/workspace/olo-cflite-corpus.git
+          storage-repo-branch: fuzz-corpus
+
+      - name: Verify and publish the corpus
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          store="$GITHUB_WORKSPACE/olo-cflite-corpus.git"
+          sudo chown -R "$(id -u):$(id -g)" "$store"
+          targets=$(git -C "$store" ls-tree --name-only HEAD:corpus)
+          echo "$targets"
+          for target in FuzzAnimationBinary FuzzAssimpMesh FuzzImageDecoder FuzzInputActionYaml \
+                        FuzzMeshBinary FuzzSceneYaml FuzzSpirvCross; do
+            if ! grep -Fxq "$target" <<< "$targets"; then
+              echo "::error::Stored corpus is missing $target"
+              exit 1
+            fi
+          done
+          auth=$(printf '%s' "x-access-token:$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export OLO_CFL_GIT_AUTH="AUTHORIZATION: basic $auth"
+          git -C "$store" --config-env=http.https://github.com/.extraheader=OLO_CFL_GIT_AUTH \
+            push -u origin refs/heads/fuzz-corpus
+          git -C "$store" rev-parse HEAD
+
   fuzz:
     permissions:
       contents: read

@@ -56,6 +56,7 @@
 # =============================================================================
 
 option(OLO_ENABLE_FUZZING "Build libFuzzer harnesses (Clang only)" OFF)
+set(OLO_LIB_FUZZING_ENGINE "" CACHE STRING "External libFuzzer driver flag or archive")
 
 # Which sanitiser the fuzz harnesses link against. We can't link ASan and
 # UBSan together on Windows: compiler-rt ships
@@ -104,6 +105,37 @@ message(STATUS "OloEngine fuzzing: enabled (Clang/libFuzzer + ${OLO_FUZZ_SANITIZ
 # (before OloEngine/vendor's `option(TRACY_ENABLE …)` is evaluated) ensures
 # the option() call leaves this value alone.
 set(TRACY_ENABLE OFF CACHE BOOL "Disabled automatically because OLO_ENABLE_FUZZING=ON (Tracy's static-init globals conflict with ASan/UBSan instrumentation)." FORCE)
+
+if(OLO_LIB_FUZZING_ENGINE)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
+        (NOT OLO_LIB_FUZZING_ENGINE STREQUAL "-fsanitize=fuzzer" AND NOT EXISTS "${OLO_LIB_FUZZING_ENGINE}"))
+        message(FATAL_ERROR "OLO_LIB_FUZZING_ENGINE must select the Clang fuzzer driver or an existing archive on Linux")
+    endif()
+
+    # Keep instrumentation on engine and harness targets. Configure probes and
+    # build-time tools run without sanitizer runtimes or coverage callbacks.
+    if(OLO_FUZZ_SANITIZER STREQUAL "asan")
+        set(_olo_fuzz_flags -fsanitize=address -fsanitize-address-use-after-scope)
+    else()
+        set(_olo_fuzz_flags -fsanitize=undefined -fno-sanitize-recover=undefined)
+    endif()
+    function(olo_apply_fuzz_sanitizer _target)
+        target_compile_options(${_target} PRIVATE
+            ${_olo_fuzz_flags} -fsanitize=fuzzer-no-link -fno-omit-frame-pointer)
+        target_link_options(${_target} INTERFACE ${_olo_fuzz_flags})
+    endfunction()
+    function(olo_apply_fuzzer_link _target)
+        olo_apply_fuzz_sanitizer(${_target})
+        target_link_options(${_target} PRIVATE ${_olo_fuzz_flags})
+        if(OLO_LIB_FUZZING_ENGINE STREQUAL "-fsanitize=fuzzer")
+            target_link_options(${_target} PRIVATE "${OLO_LIB_FUZZING_ENGINE}")
+        else()
+            target_link_options(${_target} PRIVATE -fsanitize=fuzzer-no-link)
+            target_link_libraries(${_target} PRIVATE "${OLO_LIB_FUZZING_ENGINE}")
+        endif()
+    endfunction()
+    return()
+endif()
 
 # Force-disable MSVC STL container annotations across the whole build so each
 # container's ABI marker (`annotate_string`, `annotate_vector`,

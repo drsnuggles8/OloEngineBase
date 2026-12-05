@@ -1,0 +1,65 @@
+name: ClusterFuzzLite PR
+
+on:
+  pull_request:
+    paths:
+      - '.clusterfuzzlite/**'
+      - '.github/workflows/clusterfuzzlite-pr.yml'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'vcpkg.json'
+      - 'OloEngine/CMakeLists.txt'
+      - 'OloEngine/vendor/CMakeLists.txt'
+      - 'OloEngine/tests/Fuzzing/**'
+      - 'OloEngine/src/OloEngine/Scene/**'
+      - 'OloEngine/src/OloEngine/Serialization/**'
+      - 'OloEngine/src/OloEngine/Core/InputAction*'
+      - 'OloEngine/src/OloEngine/Animation/**'
+      - 'OloEngine/src/OloEngine/Asset/**'
+      - 'OloEngine/src/OloEngine/Renderer/MeshSource*'
+      - 'OloEngine/src/Platform/OpenGL/OpenGLShader*'
+      - 'OloEngine/src/Platform/OpenGL/OpenGLTexture.cpp'
+      - '**/stb_image/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: PR fuzz (${{ matrix.sanitizer }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, undefined]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Restore vcpkg binaries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: olo-cflite-vcpkg-cache
+          key: cflite-vcpkg-${{ runner.arch }}-${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux.cmake', 'cmake/overlay-ports/**') }}
+
+      - name: Build fuzzers
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ github.token }}
+          project-src-path: .
+          sanitizer: ${{ matrix.sanitizer }}
+          keep-unaffected-fuzz-targets: true
+
+      - name: Fuzz the PR
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ github.token }}
+          sanitizer: ${{ matrix.sanitizer }}
+          mode: code-change
+          fuzz-seconds: 840
