@@ -988,6 +988,7 @@ jobs:
           build/OloEngine/tests/olo-build-workspace.txt
           build/OloEngine/tests/${{env.BUILD_TYPE}}/*.exe
           build/OloEngine/tests/${{env.BUILD_TYPE}}/*.dll
+          build/tools/OloHeaderTool/${{env.BUILD_TYPE}}/OloHeaderTool.exe
         if-no-files-found: error
         retention-days: 1
         compression-level: 1
@@ -1147,7 +1148,9 @@ jobs:
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: windows-test-tree
-        path: build/OloEngine/tests
+        # The artifact also carries OloHeaderTool (OloHeaderToolModuleMode.* launches
+        # it), so its root is build/, the common ancestor of every path uploaded.
+        path: build
 
     # THE ASSERTION THE BAKED ABSOLUTE PATHS DESERVE. A workspace mismatch would make
     # every add_test() name an exe that is not there; ctest would fail loudly, but it
@@ -1167,6 +1170,8 @@ jobs:
         fi
         exe="build/OloEngine/tests/${BUILD_TYPE}/OloEngine-Tests.exe"
         test -f "$exe" || { echo "::error::$exe missing from the artifact"; exit 1; }
+        tool="build/tools/OloHeaderTool/${BUILD_TYPE}/OloHeaderTool.exe"
+        test -f "$tool" || { echo "::error::$tool missing from the artifact (OloHeaderToolModuleMode.* launches it)"; exit 1; }
         echo "workspace matches: ${here}"
 
         # AND PROVE IT STARTS. OloEngine carries static PE imports on the FFmpeg and
