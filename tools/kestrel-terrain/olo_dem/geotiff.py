@@ -207,13 +207,24 @@ def _array(path, tags: dict, types: dict, tag: int) -> tuple:
 
 def _georeference(path, tags: dict, types: dict):
     """(origin_lon, origin_lat, pixel_lon, pixel_lat, raster_type, geo_keys), with the engine's
-    refusals (GeoTiff.cpp ReadGeoKeys / ReadGeoreference): a file reads the same in both or in
-    neither."""
-    if TAG_GEO_KEY_DIRECTORY not in tags or types[TAG_GEO_KEY_DIRECTORY] != 3:
+    refusals in the engine's order (GeoTiff.cpp ReadGeoreference / ReadGeoKeys): a file reads
+    the same in both or in neither, and is refused with the same message."""
+    if TAG_MODEL_TRANSFORMATION in tags:
+        raise GeoTiffError(f"{path}: a ModelTransformation (rotated or sheared raster) is not supported")
+    scale = tags.get(TAG_MODEL_PIXEL_SCALE, ())
+    tie = tags.get(TAG_MODEL_TIEPOINT, ())
+    if len(scale) < 2 or len(tie) < 6:
+        raise GeoTiffError(f"{path}: no ModelPixelScale / ModelTiepoint: the raster is not georeferenced")
+    if len(tie) != 6:
+        raise GeoTiffError(f"{path}: only a single ModelTiepoint is supported")
+
+    if TAG_GEO_KEY_DIRECTORY not in tags or types[TAG_GEO_KEY_DIRECTORY] != 3 or not tags[TAG_GEO_KEY_DIRECTORY]:
         raise GeoTiffError(f"{path}: no SHORT GeoKeyDirectory: the raster's coordinate system is unknown")
     directory = tags[TAG_GEO_KEY_DIRECTORY]
-    if len(directory) < 4 or (len(directory) - 4) // 4 < directory[3]:
+    if len(directory) < 4:
         raise GeoTiffError(f"{path}: malformed GeoKeyDirectory")
+    if (len(directory) - 4) // 4 < directory[3]:
+        raise GeoTiffError(f"{path}: GeoKeyDirectory is shorter than its key count")
     consumed = (KEY_MODEL_TYPE, KEY_RASTER_TYPE, KEY_GEOGRAPHIC_TYPE, KEY_GEOG_ANGULAR_UNITS)
     geo_keys: dict[int, int] = {}
     for k in range(directory[3]):
@@ -227,7 +238,8 @@ def _georeference(path, tags: dict, types: dict):
         if location == 0:
             geo_keys[key] = value
     if geo_keys.get(KEY_MODEL_TYPE) != MODEL_TYPE_GEOGRAPHIC:
-        raise GeoTiffError(f"{path}: only geographic (lat/lon) rasters are supported; reproject to EPSG:4326 first")
+        raise GeoTiffError(f"{path}: only geographic (latitude / longitude) rasters are supported; reproject a "
+                           "projected DEM to EPSG:4326 first")
     if geo_keys.get(KEY_GEOGRAPHIC_TYPE) != EPSG_WGS84:
         raise GeoTiffError(f"{path}: only WGS 84 (EPSG:4326) geographic rasters are supported")
     if geo_keys.get(KEY_GEOG_ANGULAR_UNITS, ANGULAR_UNIT_DEGREE) != ANGULAR_UNIT_DEGREE:
@@ -235,18 +247,9 @@ def _georeference(path, tags: dict, types: dict):
     raster_type = geo_keys.get(KEY_RASTER_TYPE, RASTER_PIXEL_IS_AREA)
     if raster_type not in (RASTER_PIXEL_IS_AREA, RASTER_PIXEL_IS_POINT):
         raise GeoTiffError(f"{path}: unknown raster type {raster_type}")
-    if TAG_MODEL_TRANSFORMATION in tags:
-        raise GeoTiffError(f"{path}: a ModelTransformation (rotated or sheared raster) is not supported")
-    if TAG_MODEL_PIXEL_SCALE not in tags or TAG_MODEL_TIEPOINT not in tags:
-        raise GeoTiffError(f"{path}: no ModelPixelScale / ModelTiepoint: not georeferenced")
-    scale = tags[TAG_MODEL_PIXEL_SCALE]
-    tie = tags[TAG_MODEL_TIEPOINT]
-    if len(scale) < 2 or not (math.isfinite(scale[0]) and math.isfinite(scale[1]) and scale[0] > 0 and scale[1] > 0):
+
+    if not (math.isfinite(scale[0]) and math.isfinite(scale[1]) and scale[0] > 0 and scale[1] > 0):
         raise GeoTiffError(f"{path}: ModelPixelScale must be positive (a north-up raster)")
-    if len(tie) < 6:
-        raise GeoTiffError(f"{path}: no ModelPixelScale / ModelTiepoint: not georeferenced")
-    if len(tie) != 6:
-        raise GeoTiffError(f"{path}: only a single ModelTiepoint is supported")
     if not all(math.isfinite(v) for v in tie):
         raise GeoTiffError(f"{path}: ModelTiepoint is not finite")
     origin_lon = tie[3] - tie[0] * scale[0]
@@ -257,10 +260,20 @@ def _georeference(path, tags: dict, types: dict):
     return origin_lon, origin_lat, scale[0], scale[1], raster_type, geo_keys
 
 
+_FLOAT32_MAX = float(np.finfo(np.float32).max)
+_FLOAT32_MIDPOINT = 2.0**128 - 2.0**103  # at or past it, a value rounds beyond float32
+# std::from_chars' grammar, as the engine parses the marker: an optional '-' (no '+'), then a
+# decimal number, or inf / infinity / nan / nan(...) in any case.
+_NODATA_GRAMMAR = re.compile(
+    r"-?(?:(?P<num>(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?)|(?P<inf>inf|infinity)|(?P<nan>nan(?:\(\w*\))?))",
+    re.IGNORECASE,
+)
+
+
 def _nodata(path, tags: dict, types: dict) -> float | None:
-    """The GDAL no-data marker as the engine reads it: ASCII only, spaces and tabs removed, the nan
-    and inf spellings, else a plain number; a finite marker is rounded to float32, the samples'
-    own precision, and must fit it."""
+    """The GDAL no-data marker as the engine reads it (GeoTiff.cpp ReadNoData): ASCII only, spaces
+    and tabs removed, from_chars' grammar, a finite marker held at float32 precision (the samples'
+    own) and clamped to float32's maximum below the rounding midpoint, refused at or past it."""
     if TAG_GDAL_NODATA not in tags:
         return None
     if types[TAG_GDAL_NODATA] != 2:
@@ -268,17 +281,19 @@ def _nodata(path, tags: dict, types: dict) -> float | None:
     text = tags[TAG_GDAL_NODATA][0].replace(" ", "").replace("\t", "")
     if not text:
         return None
-    if text in ("nan", "NaN", "-nan"):
-        return math.nan
-    if text.lower().lstrip("+-") in ("inf", "infinity"):
-        return float(text)
-    if not re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", text):
+    match = _NODATA_GRAMMAR.fullmatch(text)
+    if match is None:
         raise GeoTiffError(f"{path}: unreadable GDAL no-data value '{text}'")
+    negative = text.startswith("-")
+    if match.group("nan"):
+        return math.nan
+    if match.group("inf"):
+        return -math.inf if negative else math.inf
     value = float(text)
-    # Values that round to float32's largest finite magnitude are its maximum; at or past the
-    # rounding midpoint (2^128 - 2^103) the marker does not fit.
-    if abs(value) >= 2.0**128 - 2.0**103:
-        raise GeoTiffError(f"{path}: GDAL no-data value '{text}' does not fit a float32")
+    if abs(value) >= _FLOAT32_MIDPOINT:
+        raise GeoTiffError(f"{path}: GDAL no-data value '{text}' does not fit a float")
+    if abs(value) > _FLOAT32_MAX:
+        value = math.copysign(_FLOAT32_MAX, value)
     return float(np.float32(value))
 
 
@@ -472,7 +487,10 @@ def write_geotiff(path, raster: GeoRaster, rows_per_strip: int = 16) -> None:
     add(TAG_MODEL_TIEPOINT, 12, [0.0, 0.0, 0.0, tie_lon, tie_lat, 0.0])
     add(TAG_GEO_KEY_DIRECTORY, 3, key_directory)
     if raster.nodata is not None:
-        add(TAG_GDAL_NODATA, 2, repr(float(raster.nodata)))
+        marker = float(raster.nodata)
+        if math.isfinite(marker) and abs(marker) >= _FLOAT32_MIDPOINT:
+            raise GeoTiffError(f"{path}: no-data marker {marker!r} does not fit a float32")
+        add(TAG_GDAL_NODATA, 2, "nan" if math.isnan(marker) else repr(marker))
     entries.sort(key=lambda e: e[0])
 
     ifd_offset = 8

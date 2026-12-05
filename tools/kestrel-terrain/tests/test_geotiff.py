@@ -131,6 +131,21 @@ class GeoTiffParity(unittest.TestCase):
             back = read_geotiff(path)
         self.assertEqual(back.nodata, float(back.heights[0, 0]), "a float32 sample equals the marker")
 
+    def test_nodata_text_follows_the_engines_grammar_and_float_bound(self):
+        from olo_dem.geotiff import TAG_GDAL_NODATA, _nodata
+
+        def read(text):
+            return _nodata("t", {TAG_GDAL_NODATA: (text,)}, {TAG_GDAL_NODATA: 2})
+
+        self.assertEqual(read("-32 767"), -32767.0)
+        self.assertTrue(np.isnan(read("NAN")))
+        self.assertEqual(read("-Infinity"), -np.inf)
+        # float32's maximum as tools print it, a hair above the exact value, reads as the maximum.
+        self.assertEqual(read("3.4028235e+38"), float(np.finfo(np.float32).max))
+        for bad in ("+5", "+-inf", "1e", "3.5e38"):
+            with self.assertRaises(GeoTiffError, msg=bad):
+                read(bad)
+
 
 if __name__ == "__main__":
     unittest.main()
