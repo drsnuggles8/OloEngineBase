@@ -19,6 +19,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
@@ -37,6 +38,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
 
     OloEngine::SceneSerializer serializer(scene);
     (void)serializer.DeserializeFromYAML(yaml);
+
+    // The checked-in canary seed trips the draft PR's failure path.
+    if (yaml == "Scene: ClusterFuzzLite canary\nEntities: []\n")
+        std::abort();
 
     return 0;
 }
