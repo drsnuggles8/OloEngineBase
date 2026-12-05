@@ -88,6 +88,8 @@ def crop_window(raster, centre_lat: float, centre_lon: float, east_m: float, nor
 
 
 def run_engine(tests_exe: Path, gtest_filter: str, export: bool) -> None:
+    """Run the engine's tests and require that they ran: an executable older than the tests selects
+    nothing and exits 0, which must not read as a regenerated or checked height map."""
     if not tests_exe.exists():
         raise SystemExit(f"{tests_exe} not found: build OloEngine-Tests first, or pass --tests-exe")
     env = dict(os.environ)
@@ -95,11 +97,24 @@ def run_engine(tests_exe: Path, gtest_filter: str, export: bool) -> None:
         env["OLO_KESTREL_TERRAIN_EXPORT"] = "1"
     else:
         env.pop("OLO_KESTREL_TERRAIN_EXPORT", None)
-    cmd = [str(tests_exe), f"--gtest_filter={gtest_filter}"]
-    print("run", " ".join(cmd), "(export)" if export else "")
-    result = subprocess.run(cmd, cwd=REPO, env=env)
-    if result.returncode != 0:
-        raise SystemExit(f"engine step failed ({result.returncode})")
+    with tempfile.TemporaryDirectory() as tmp:
+        report = Path(tmp) / "result.json"
+        cmd = [str(tests_exe), f"--gtest_filter={gtest_filter}", f"--gtest_output=json:{report}"]
+        print("run", " ".join(cmd[:2]), "(export)" if export else "")
+        result = subprocess.run(cmd, cwd=REPO, env=env)
+        if result.returncode != 0:
+            raise SystemExit(f"engine step failed ({result.returncode})")
+        try:
+            suites = json.loads(report.read_text(encoding="utf-8")).get("testsuites", [])
+        except (OSError, ValueError) as error:
+            raise SystemExit(f"engine step wrote no readable result ({error})")
+    # A skipped test still reports COMPLETED; gtest marks it with a "skipped" result field.
+    ran = [t for suite in suites for t in suite.get("testsuite", [])
+           if t.get("result") == "COMPLETED" and "skipped" not in t]
+    if not ran:
+        raise SystemExit(f"engine step ran no test matching {gtest_filter}: is {tests_exe} older than the tests?")
+    if export and not any(t.get("name") == EXPORT_TEST.split(".", 1)[1] for t in ran):
+        raise SystemExit("the export test did not run")
 
 
 def main() -> int:
@@ -113,6 +128,10 @@ def main() -> int:
     args = parser.parse_args()
 
     recipe_path = args.recipe.resolve()
+    if recipe_path != DEFAULT_RECIPE.resolve() and not args.crop_only:
+        # The engine step's tests are bound to the slice valley's recipe and files; another recipe
+        # would "succeed" without the engine ever importing it.
+        raise SystemExit("the engine step imports only the slice valley recipe; pass --crop-only for another recipe")
     recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
     folder = recipe_path.parent
     source = recipe["Source"]
@@ -143,7 +162,7 @@ def main() -> int:
         return 0
 
     write_geotiff(crop_path, cropped)
-    print(f"wrote {crop_path.relative_to(REPO)} ({window[2]} x {window[3]} posts, rows/cols from {window[0]}, {window[1]})")
+    print(f"wrote {crop_path} ({window[2]} x {window[3]} posts, rows/cols from {window[0]}, {window[1]})")
     if recorded != {"Row": window[0], "Column": window[1], "Rows": window[2], "Columns": window[3]}:
         print("update the recipe's Crop.Window to the window above", file=sys.stderr)
         return 1

@@ -134,8 +134,11 @@ def _undo_predictor(block: np.ndarray, predictor: int, bits: int, bo: str) -> np
     nbytes = bits // 8
     if predictor == 2:
         dtype = np.dtype({1: "u1", 2: "u2", 4: "u4"}[nbytes]).newbyteorder(bo)
-        values = block.view(dtype)
-        return np.cumsum(values, axis=1, dtype=values.dtype).view(np.uint8)
+        # cumsum stores its result in native byte order whatever dtype it is told, so sum in native
+        # order and convert back to the file's before handing the bytes on.
+        native = block.view(dtype).astype(dtype.newbyteorder("="))
+        summed = np.cumsum(native, axis=1, dtype=native.dtype)
+        return np.ascontiguousarray(summed.astype(dtype)).view(np.uint8)
     if predictor == 3:
         # Floating-point predictor (Adobe TIFF Technical Note 3): each row holds every sample's
         # most significant byte, then every next byte, ...; the whole byte row is differenced.
@@ -193,9 +196,10 @@ def read_geotiff(path) -> GeoRaster:
         block_w = tags[TAG_TILE_WIDTH][0]
         block_h = tags[TAG_TILE_LENGTH][0]
         # The engine's memory bounds (GeoTiff.cpp ReadBlockLayout): a side within the image rounded
-        # up to 16, an area within 2^28 samples.
-        if not (0 < block_w <= -(-width // 16) * 16 and 0 < block_h <= -(-height // 16) * 16) or \
-                block_w * block_h > (1 << 28):
+        # up to 16 or 4096, whichever is larger, and an area within 2^28 samples.
+        max_w = max(-(-width // 16) * 16, 4096)
+        max_h = max(-(-height // 16) * 16, 4096)
+        if not (0 < block_w <= max_w and 0 < block_h <= max_h) or block_w * block_h > (1 << 28):
             raise GeoTiffError(f"{path}: malformed tile size {block_w}x{block_h}")
         offsets = tags[TAG_TILE_OFFSETS]
         counts = tags[TAG_TILE_BYTE_COUNTS]
@@ -220,7 +224,9 @@ def read_geotiff(path) -> GeoRaster:
         # A strip's last block may be short; a tile is always full size.
         rows_here = block_h if TAG_TILE_WIDTH in tags else min(block_h, height - by * block_h)
         expected = rows_here * block_w * nbytes
-        if len(raw) < expected:
+        # DEFLATE must inflate to exactly the block (the engine checks the same); a stored block
+        # may carry trailing bytes.
+        if len(raw) < expected or (compression != 1 and len(raw) != expected):
             raise GeoTiffError(f"{path}: block {index} decodes to {len(raw)} bytes, expected {expected}")
         block = np.frombuffer(raw[:expected], dtype=np.uint8).reshape(rows_here, block_w * nbytes)
         block = _undo_predictor(block.copy(), predictor, bits, bo)
