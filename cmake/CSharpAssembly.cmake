@@ -145,11 +145,22 @@ function(_olo_check_csproj_compiles_dir csproj relative_dir)
         if(_prefix STREQUAL "" AND NOT _pattern MATCHES "^[*/]*(\\.cs)?$")
             set(_at -1)
         endif()
-        # A pattern that names (or starts) one generated file's path removes that file.
+        # A pattern that names (or starts) one generated file's path removes that file. A pattern
+        # with no literal prefix (`**/*.Generated.cs`) removes it when its last segment, as a
+        # glob, matches the file's name.
+        string(REGEX REPLACE "^.*/" "" _leaf_glob "${_pattern}")
+        string(REPLACE "." "\\." _leaf_regex "${_leaf_glob}")
+        string(REPLACE "*" ".*" _leaf_regex "${_leaf_regex}")
+        string(REPLACE "?" "." _leaf_regex "${_leaf_regex}")
         foreach(_file IN LISTS _generated_files)
             if(NOT _prefix STREQUAL "")
                 string(FIND "${_file}" "${_prefix}" _file_at)
                 if(_file_at EQUAL 0)
+                    set(_at 0)
+                endif()
+            else()
+                get_filename_component(_file_name "${_file}" NAME)
+                if(_file_name MATCHES "^${_leaf_regex}$")
                     set(_at 0)
                 endif()
             endif()

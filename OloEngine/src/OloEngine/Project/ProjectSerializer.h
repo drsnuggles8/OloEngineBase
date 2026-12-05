@@ -36,12 +36,15 @@ namespace OloEngine
 
         // Applies the physics block of the file the last successful Deserialize
         // read to the process-wide physics settings and layers. Starts from the
-        // engine defaults: a missing block, or one that is not a map, applies the
-        // default settings and no layers (a fresh process's state); a field the
-        // block leaves out, or gives an out-of-range value, takes its default; a
-        // block without Layers leaves no layers. A Layers value that is not a
-        // sequence, or a block with no recognised field, applies the default
-        // settings and no layers. Every fallback is logged.
+        // engine defaults. A missing block applies the default settings and no
+        // layers (a fresh process's state) without a log line: it is how a project
+        // that sets nothing looks. A field the block leaves out takes its default;
+        // a numeric field out of its range is clamped into it, a non-finite one
+        // takes its default (ValidatePhysicsSettings, logged);
+        // an invalid CaptureMethod keeps its default (logged). A block without
+        // Layers leaves no layers. A block that is not a map, a Layers value that
+        // is not a sequence, or a block with no recognised field applies the
+        // default settings and no layers (logged).
         void ApplyPhysicsSettings();
 
       private:
