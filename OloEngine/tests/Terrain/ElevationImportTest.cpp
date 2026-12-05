@@ -769,6 +769,18 @@ namespace OloEngine::Tests
         EXPECT_TRUE(std::isnan(wide.ExtentEastMetres));
         EXPECT_FALSE(ImportElevation(MakeSyntheticDem(), wide, out, error));
 
+        // A latitude past a pole does not exist: NaN extents, refused.
+        EXPECT_TRUE(std::isnan(ElevationImportSettings::FromLatLonBox(85.0, 10.0, 95.0, 11.0, 8).ExtentNorthMetres));
+
+        // A structural tag must be BYTE, SHORT or LONG: an SSHORT width is refused.
+        {
+            std::vector<u8> signedWidth = EncodeGlo30Style(MakeSyntheticDem(20, 20), true, 32, false);
+            ASSERT_EQ(signedWidth[10] | (signedWidth[11] << 8), 256);
+            signedWidth[12] = 8; // SSHORT
+            EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(signedWidth), back, error));
+            EXPECT_NE(error.ToView().find("tag 256"), std::string_view::npos) << error.ToView();
+        }
+
         // The RasterType key with a count of 2 is refused, not read.
         std::vector<u8> bytes = EncodeGlo30Style(MakeSyntheticDem(20, 20), true, 32, false);
         const u8 rasterType[] = { 0x01, 0x04, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00 }; // 1025, inline, 1, Point

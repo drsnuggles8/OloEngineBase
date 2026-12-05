@@ -223,6 +223,13 @@ namespace OloEngine
             return true;
         }
 
+        // The types a size, count, offset or enum may use (TIFF 6.0): BYTE,
+        // SHORT and LONG. tools/kestrel-terrain's reader takes the same.
+        [[nodiscard]] bool IsIntegerType(u16 type)
+        {
+            return type == 1 || type == 3 || type == 4;
+        }
+
         [[nodiscard]] bool FailTiff(FString& outError, std::string_view message)
         {
             outError = FString(message);
@@ -245,7 +252,7 @@ namespace OloEngine
                 return true;
             }
             const TagValue& v = it->second;
-            if (!v.AllUnsigned || v.Unsigned.IsEmpty() || v.Unsigned[0] > max)
+            if (!IsIntegerType(v.Type) || !v.AllUnsigned || v.Unsigned.IsEmpty() || v.Unsigned[0] > max)
                 return FailTiff(outError, std::format("tag {} is not an unsigned integer up to {}", tag, max));
             out = v.Unsigned[0];
             return true;
@@ -256,7 +263,7 @@ namespace OloEngine
         [[nodiscard]] const TArray<u64>* StructuralArray(const TagMap& tags, u16 tag, FString& outError)
         {
             const auto it = tags.find(tag);
-            if (it == tags.end() || !it->second.AllUnsigned || it->second.Unsigned.IsEmpty())
+            if (it == tags.end() || !IsIntegerType(it->second.Type) || !it->second.AllUnsigned || it->second.Unsigned.IsEmpty())
             {
                 (void)FailTiff(outError, std::format("tag {} is missing or not a list of unsigned integers", tag));
                 return nullptr;
@@ -743,20 +750,29 @@ namespace OloEngine
             }
             if (text.IsEmpty())
                 return true;
+            // from_chars' grammar, which the Python reader mirrors: an optional
+            // '-' (no '+'), a decimal number, or inf / infinity / nan / nan(...)
+            // in any case.
             const std::string_view value = text.ToView();
-            if (value == "nan" || value == "NaN" || value == "-nan")
-            {
-                out = std::numeric_limits<f32>::quiet_NaN();
-                return true;
-            }
             f64 parsed = 0.0;
             const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed);
             if (ec != std::errc{} || end != value.data() + value.size())
                 return FailTiff(outError, std::format("unreadable GDAL no-data value '{}'", value));
-            if (std::isfinite(parsed) && std::abs(parsed) > static_cast<f64>(std::numeric_limits<f32>::max()))
-                // Narrowing it would be undefined behaviour.
+            if (std::isnan(parsed))
+            {
+                out = std::numeric_limits<f32>::quiet_NaN();
+                return true;
+            }
+            // Values that round to float32's largest magnitude are that
+            // maximum (tools print it as 3.4028235e+38, a hair above it); at
+            // or past the rounding midpoint 2^128 - 2^103 it does not fit.
+            // Clamped explicitly: narrowing a double above FLT_MAX is UB.
+            constexpr f64 floatMax = static_cast<f64>(std::numeric_limits<f32>::max());
+            const f64 midpoint = std::ldexp(1.0, 128) - std::ldexp(1.0, 103);
+            if (std::isfinite(parsed) && std::abs(parsed) >= midpoint)
                 return FailTiff(outError, std::format("GDAL no-data value '{}' does not fit a float", value));
-            out = static_cast<f32>(parsed);
+            out = std::isfinite(parsed) && std::abs(parsed) > floatMax ? static_cast<f32>(std::copysign(floatMax, parsed))
+                                                                       : static_cast<f32>(parsed);
             return true;
         }
 

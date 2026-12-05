@@ -223,9 +223,12 @@ namespace OloEngine
         if (eastDeg < westDeg && eastDeg + 360.0 - westDeg <= 180.0)
             eastDeg += 360.0;
         // A span past half the globe would fold on the tangent plane into a
-        // small box around the opposite meridian; refuse it (NaN extents are
-        // refused by ImportElevation) rather than project it.
-        if (eastDeg - westDeg > 180.0 || std::abs(northDeg - southDeg) > 180.0)
+        // small box around the opposite meridian, and a latitude past a pole
+        // does not exist; refuse both (NaN extents are refused by
+        // ImportElevation) rather than project them.
+        const bool latitudesExist = std::isfinite(southDeg) && std::isfinite(northDeg) && std::abs(southDeg) <= 90.0 &&
+                                    std::abs(northDeg) <= 90.0;
+        if (!latitudesExist || !std::isfinite(westDeg) || !std::isfinite(eastDeg) || eastDeg - westDeg > 180.0)
         {
             s.CentreLatDeg = 0.5 * (southDeg + northDeg);
             s.CentreLonDeg = 0.5 * (westDeg + eastDeg);
