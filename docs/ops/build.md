@@ -13,7 +13,7 @@
 
 | Tool        | Minimum Version | Notes                                  |
 |-------------|-----------------|----------------------------------------|
-| CMake       | 3.27 (raw) / **4.2+ for `CMakePresets.json`** | Root `CMakeLists.txt` requires 3.27 (`cmake_file_api()`, used by the oneTBB link guard). The shipped presets (`msvc`, `clangcl`, `clangcl-asan`) use the `Visual Studio 18 2026` generator and require CMake 4.2+. Plain `cmake -B build -G "Visual Studio 17 2022"` (no preset) still works at 3.27. |
+| CMake       | 3.27 (raw) / **4.2+ for `CMakePresets.json`** | Root `CMakeLists.txt` requires 3.27 (`cmake_file_api()`, used by the oneTBB link guard). The shipped presets require CMake 4.2+: `msvc` uses the `Visual Studio 18 2026` generator; `clangcl`, `clangcl-asan` and `dev-cached` use `Ninja Multi-Config`. Plain `cmake -B build -G "Visual Studio 17 2022"` (no preset) still works at 3.27. |
 | Git         | 2.x             | vcpkg registry + FetchContent clones   |
 | **vcpkg**   | bootstrapped    | **`VCPKG_ROOT` env var must be set** — see below |
 | Vulkan SDK  | **1.4.357.0+, enforced** | `VULKAN_SDK` env var must be set. An older SDK's glslang lacks `GL_EXT_descriptor_heap`, which seven production shaders declare `: require`, and an older SPIRV-Cross cannot parse the SPIR-V a conforming glslang emits — since #1139 the configure REFUSES a below-floor toolchain by name (`Shader toolchain is BELOW the floor this engine requires`) instead of failing two tests 4,000 cases in. There is no fallback: ADR 0011 amendment (97). |
@@ -212,50 +212,61 @@ cmake --build build --target OloServer --config Debug --parallel
 ### Ninja presets (`dev-cached`, `clangcl`)
 
 `dev-cached` is the everyday preset: Ninja, clang-cl and a compiler cache, in `build-cached/`. It
-and `clangcl` need two things the `msvc` preset does not.
+and `clangcl` need more than the `msvc` preset does:
 
-**Run CMake from a Visual Studio developer shell.** The Ninja presets compile with `clang-cl`,
-link with `lld-link` and compile resources with `llvm-rc`, all by bare name. Visual Studio's
-"C++ Clang tools for Windows" component (`Microsoft.VisualStudio.Component.VC.Llvm.Clang`)
-installs them, but only a developer shell puts them on `PATH`. Open **Developer PowerShell for
-VS 2026**, or enter one from any PowerShell. Either way, put `VCPKG_ROOT` back afterwards: the
-developer shell's `vsdevcmd\ext\vcpkg.bat` points it at the vcpkg bundled with Visual Studio. A
-configure against that copy prints `vcpkg is being resolved from the copy bundled with Visual
-Studio`, and none of its packages match your binary cache, so every port builds from source:
-configure reports `Restored 0 package(s)`.
+- **Visual Studio components.** "C++ Clang tools for Windows"
+  (`Microsoft.VisualStudio.Component.VC.Llvm.Clang`) provides `clang-cl`, `lld-link` and `llvm-rc`.
+  "C++ CMake tools for Windows" (`Microsoft.VisualStudio.Component.VC.CMake.Project`) provides
+  `ninja`. Any other `ninja` on `PATH` works too.
+- **A Visual Studio developer shell to configure from.** Only a developer shell puts those tools on
+  `PATH`. From an ordinary shell the configure stops with `The CMAKE_CXX_COMPILER: clang-cl is not
+  a full path and was not found in the PATH`.
+- **Your `VCPKG_ROOT`, set again after entering the developer shell.** The shell's
+  `vsdevcmd\ext\vcpkg.bat` points `VCPKG_ROOT` at the vcpkg bundled with Visual Studio. A configure
+  against that copy prints `vcpkg is being resolved from the copy bundled with Visual Studio`, and
+  none of its packages match your binary cache, so every port builds from source: configure
+  reports `Restored 0 package(s)`.
+- **ccache**, set up once per machine (below).
 
-```powershell
-$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
-Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
-Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
-$env:VCPKG_ROOT = [Environment]::GetEnvironmentVariable('VCPKG_ROOT', 'User')
-cmake --preset dev-cached
-```
-
-From an ordinary shell the configure stops with `The CMAKE_CXX_COMPILER: clang-cl is not a full
-path and was not found in the PATH`.
-
-**Install ccache and point the build at it.** `dev-cached` turns on `OLO_ENABLE_COMPILER_CACHE`,
-which looks for `sccache`, then `ccache`, on `PATH`. Prefer ccache on Windows: the reasons, and the
-measurements behind them, are in [`cmake/CompilerCache.cmake`](../../cmake/CompilerCache.cmake).
+**Set up ccache once.** `dev-cached` turns on `OLO_ENABLE_COMPILER_CACHE`, which uses
+`OLO_COMPILER_CACHE_TOOL` if it is set and otherwise looks for `sccache`, then `ccache`, on `PATH`.
+Prefer ccache on Windows: the reasons, and the measurements behind them, are in
+[`cmake/CompilerCache.cmake`](../../cmake/CompilerCache.cmake).
 
 ```powershell
 winget install Ccache.Ccache
 # Name the exact binary. A bare `ccache` can resolve to an older copy, such as the one
 # Strawberry Perl puts on PATH for the FFmpeg build.
 $ccache = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Ccache.Ccache_*" -Recurse -Filter ccache.exe).FullName
-[Environment]::SetEnvironmentVariable('OLO_COMPILER_CACHE_TOOL', $ccache, 'User')
+[Environment]::SetEnvironmentVariable('OLO_COMPILER_CACHE_TOOL', $ccache, 'User')  # new shells
+$env:OLO_COMPILER_CACHE_TOOL = $ccache                                             # this shell
 # Share the cache between worktrees: base_dir must be the folder that holds them all.
 & $ccache --set-config base_dir=C:\repos
 & $ccache --set-config hash_dir=false
 & $ccache --set-config max_size=40G
 ```
 
-Configure prints `Compiler cache enabled: <path>`. The winget path contains the ccache version,
-so after an upgrade the old path no longer exists. Configure then warns and builds uncached: set
-`OLO_COMPILER_CACHE_TOOL` again. A worktree outside `base_dir` still builds, but shares no cache
-entries with the others: keep every worktree under one folder
-([build-trees-and-windows-asan.md](../agent-rules/build-trees-and-windows-asan.md)).
+A worktree outside `base_dir` still builds, but shares no cache entries with the others: keep every
+worktree under one folder ([build-trees-and-windows-asan.md](../agent-rules/build-trees-and-windows-asan.md)).
+The winget path contains the ccache version, so an upgrade removes the old path. Configure then
+warns that the tool does not exist and builds uncached: set `OLO_COMPILER_CACHE_TOOL` again.
+
+**Configure.** From any PowerShell, enter a developer shell, keep your `VCPKG_ROOT`, and configure:
+
+```powershell
+$ownVcpkg = $env:VCPKG_ROOT   # whatever this shell uses: user, machine or process scope
+$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+$env:VCPKG_ROOT = $ownVcpkg
+cmake --preset dev-cached
+```
+
+In a shell that is already a developer shell, such as **Developer PowerShell for VS 2026** from the
+Start menu, `VCPKG_ROOT` already points at the bundled copy. Set it to your clone's path before
+configuring, for example `$env:VCPKG_ROOT = 'C:\dev\vcpkg'`.
+
+Configure prints `Compiler cache enabled: <path>`. Check that it names the ccache you installed.
 
 ### VS Code Tasks
 Use the pre-configured tasks in `.vscode/tasks.json`:
