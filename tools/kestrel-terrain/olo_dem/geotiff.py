@@ -1,0 +1,355 @@
+"""Read and write single-band geographic GeoTIFFs: the subset Copernicus DEM GLO-30 uses.
+
+Reads classic (not Big) TIFF, either byte order, strips or tiles, no compression or DEFLATE,
+predictor 1 (none), 2 (horizontal) or 3 (floating point), and Float32 / Int16 / UInt16 samples.
+Writes uncompressed little-endian Float32 strips. The engine's reader
+(OloEngine/src/OloEngine/Terrain/Import/GeoTiff.cpp) reads the same subset; a file this module
+writes is a file the engine reads.
+
+Only the georeferencing a geographic lat/lon raster needs is kept: the model tiepoint, the pixel
+scale, the raster type (PixelIsArea or PixelIsPoint) and GDAL's no-data value.
+"""
+
+from __future__ import annotations
+
+import struct
+import zlib
+from dataclasses import dataclass, field
+
+import numpy as np
+
+TAG_WIDTH = 256
+TAG_HEIGHT = 257
+TAG_BITS_PER_SAMPLE = 258
+TAG_COMPRESSION = 259
+TAG_PHOTOMETRIC = 262
+TAG_STRIP_OFFSETS = 273
+TAG_SAMPLES_PER_PIXEL = 277
+TAG_ROWS_PER_STRIP = 278
+TAG_STRIP_BYTE_COUNTS = 279
+TAG_PLANAR_CONFIG = 284
+TAG_PREDICTOR = 317
+TAG_TILE_WIDTH = 322
+TAG_TILE_LENGTH = 323
+TAG_TILE_OFFSETS = 324
+TAG_TILE_BYTE_COUNTS = 325
+TAG_SAMPLE_FORMAT = 339
+TAG_MODEL_PIXEL_SCALE = 33550
+TAG_MODEL_TIEPOINT = 33922
+TAG_GEO_KEY_DIRECTORY = 34735
+TAG_GEO_DOUBLE_PARAMS = 34736
+TAG_GEO_ASCII_PARAMS = 34737
+TAG_GDAL_NODATA = 42113
+
+KEY_MODEL_TYPE = 1024
+KEY_RASTER_TYPE = 1025
+KEY_GEOGRAPHIC_TYPE = 2048
+KEY_GEOG_ANGULAR_UNITS = 2054
+
+MODEL_TYPE_GEOGRAPHIC = 2
+RASTER_PIXEL_IS_AREA = 1
+RASTER_PIXEL_IS_POINT = 2
+EPSG_WGS84 = 4326
+ANGULAR_UNIT_DEGREE = 9102
+
+_TYPE_SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8}
+_TYPE_FORMATS = {1: "B", 3: "H", 4: "I", 6: "b", 8: "h", 9: "i", 11: "f", 12: "d"}
+
+
+class GeoTiffError(ValueError):
+    pass
+
+
+@dataclass
+class GeoRaster:
+    """A north-up lat/lon raster. Row 0 is the northern edge, column 0 the western edge.
+
+    `origin_lon` / `origin_lat` are the coordinates of pixel (0, 0)'s CENTRE, whatever the file's
+    raster type: a PixelIsArea file's tiepoint names the pixel's corner and is moved by half a
+    pixel on read. `pixel_lon` / `pixel_lat` are positive degrees per pixel.
+    """
+
+    heights: np.ndarray  # float32, shape (rows, cols)
+    origin_lon: float
+    origin_lat: float
+    pixel_lon: float
+    pixel_lat: float
+    nodata: float | None = None
+    raster_type: int = RASTER_PIXEL_IS_POINT
+    geo_keys: dict[int, int] = field(default_factory=dict)
+
+    @property
+    def rows(self) -> int:
+        return int(self.heights.shape[0])
+
+    @property
+    def cols(self) -> int:
+        return int(self.heights.shape[1])
+
+    def lon_of_col(self, col: float) -> float:
+        return self.origin_lon + col * self.pixel_lon
+
+    def lat_of_row(self, row: float) -> float:
+        return self.origin_lat - row * self.pixel_lat
+
+    def col_of_lon(self, lon: float) -> float:
+        return (lon - self.origin_lon) / self.pixel_lon
+
+    def row_of_lat(self, lat: float) -> float:
+        return (self.origin_lat - lat) / self.pixel_lat
+
+
+def _read_ifd(data: bytes, bo: str, offset: int) -> dict[int, tuple]:
+    if offset + 2 > len(data):
+        raise GeoTiffError("IFD offset past end of file")
+    (count,) = struct.unpack_from(bo + "H", data, offset)
+    tags: dict[int, tuple] = {}
+    for i in range(count):
+        entry = offset + 2 + 12 * i
+        tag, typ, n = struct.unpack_from(bo + "HHI", data, entry)
+        size = _TYPE_SIZES.get(typ)
+        if size is None:
+            continue
+        total = size * n
+        value_at = entry + 8 if total <= 4 else struct.unpack_from(bo + "I", data, entry + 8)[0]
+        if value_at + total > len(data):
+            raise GeoTiffError(f"tag {tag} runs past end of file")
+        if typ == 2:
+            tags[tag] = (data[value_at : value_at + total].split(b"\0", 1)[0].decode("ascii", "replace"),)
+        elif typ in (5, 10):
+            raw = struct.unpack_from(bo + ("I" if typ == 5 else "i") * (2 * n), data, value_at)
+            tags[tag] = tuple(raw[2 * k] / raw[2 * k + 1] for k in range(n))
+        elif typ in _TYPE_FORMATS:
+            tags[tag] = struct.unpack_from(bo + _TYPE_FORMATS[typ] * n, data, value_at)
+        else:
+            tags[tag] = tuple(data[value_at : value_at + total])
+    return tags
+
+
+def _undo_predictor(block: np.ndarray, predictor: int, bits: int, bo: str) -> np.ndarray:
+    """`block` is the raw uint8 bytes of one strip/tile, shape (rows, cols * bytes_per_sample)."""
+    if predictor == 1:
+        return block
+    nbytes = bits // 8
+    if predictor == 2:
+        dtype = np.dtype({1: "u1", 2: "u2", 4: "u4"}[nbytes]).newbyteorder(bo)
+        values = block.view(dtype)
+        return np.cumsum(values, axis=1, dtype=values.dtype).view(np.uint8)
+    if predictor == 3:
+        # Floating-point predictor (Adobe TIFF Technical Note 3): each row holds every sample's
+        # most significant byte, then every next byte, ...; the whole byte row is differenced.
+        restored = np.cumsum(block, axis=1, dtype=np.uint8)
+        rows, row_bytes = restored.shape
+        cols = row_bytes // nbytes
+        planes = restored.reshape(rows, nbytes, cols)
+        big_endian = np.ascontiguousarray(planes.transpose(0, 2, 1)).reshape(rows, row_bytes)
+        if bo == "<":
+            # The predictor stores bytes big-endian; hand back the file's own byte order.
+            return np.ascontiguousarray(big_endian.reshape(rows, cols, nbytes)[:, :, ::-1]).reshape(rows, row_bytes)
+        return big_endian
+    raise GeoTiffError(f"unsupported predictor {predictor}")
+
+
+def read_geotiff(path) -> GeoRaster:
+    with open(path, "rb") as f:
+        data = f.read()
+    if data[:2] == b"II":
+        bo = "<"
+    elif data[:2] == b"MM":
+        bo = ">"
+    else:
+        raise GeoTiffError(f"{path}: not a TIFF")
+    magic, ifd0 = struct.unpack_from(bo + "HI", data, 2)
+    if magic == 43:
+        raise GeoTiffError(f"{path}: BigTIFF is not supported")
+    if magic != 42:
+        raise GeoTiffError(f"{path}: bad TIFF magic {magic}")
+    tags = _read_ifd(data, bo, ifd0)
+
+    width = tags[TAG_WIDTH][0]
+    height = tags[TAG_HEIGHT][0]
+    bits = tags.get(TAG_BITS_PER_SAMPLE, (1,))[0]
+    sample_format = tags.get(TAG_SAMPLE_FORMAT, (1,))[0]
+    if tags.get(TAG_SAMPLES_PER_PIXEL, (1,))[0] != 1:
+        raise GeoTiffError(f"{path}: only single-band rasters are supported")
+    compression = tags.get(TAG_COMPRESSION, (1,))[0]
+    if compression not in (1, 8, 32946):
+        raise GeoTiffError(f"{path}: unsupported compression {compression}")
+    predictor = tags.get(TAG_PREDICTOR, (1,))[0]
+    dtype_code = {(3, 32): "f4", (2, 16): "i2", (1, 16): "u2"}.get((sample_format, bits))
+    if dtype_code is None:
+        raise GeoTiffError(f"{path}: unsupported sample format {sample_format} / {bits} bits")
+    dtype = np.dtype(dtype_code).newbyteorder(bo)
+    nbytes = bits // 8
+
+    if TAG_TILE_WIDTH in tags:
+        block_w = tags[TAG_TILE_WIDTH][0]
+        block_h = tags[TAG_TILE_LENGTH][0]
+        offsets = tags[TAG_TILE_OFFSETS]
+        counts = tags[TAG_TILE_BYTE_COUNTS]
+    else:
+        block_w = width
+        block_h = tags.get(TAG_ROWS_PER_STRIP, (height,))[0]
+        block_h = min(block_h, height)
+        offsets = tags[TAG_STRIP_OFFSETS]
+        counts = tags[TAG_STRIP_BYTE_COUNTS]
+    across = (width + block_w - 1) // block_w
+    down = (height + block_h - 1) // block_h
+
+    out = np.empty((height, width), dtype=np.float32)
+    for index, (offset, count) in enumerate(zip(offsets, counts)):
+        by, bx = divmod(index, across)
+        if by >= down:
+            break
+        raw = data[offset : offset + count]
+        if compression != 1:
+            raw = zlib.decompress(raw)
+        # A strip's last block may be short; a tile is always full size.
+        rows_here = block_h if TAG_TILE_WIDTH in tags else min(block_h, height - by * block_h)
+        expected = rows_here * block_w * nbytes
+        if len(raw) < expected:
+            raise GeoTiffError(f"{path}: block {index} decodes to {len(raw)} bytes, expected {expected}")
+        block = np.frombuffer(raw[:expected], dtype=np.uint8).reshape(rows_here, block_w * nbytes)
+        block = _undo_predictor(block.copy(), predictor, bits, bo)
+        values = block.view(dtype).reshape(rows_here, block_w).astype(np.float32)
+        y0, x0 = by * block_h, bx * block_w
+        h = min(rows_here, height - y0)
+        w = min(block_w, width - x0)
+        out[y0 : y0 + h, x0 : x0 + w] = values[:h, :w]
+
+    geo_keys: dict[int, int] = {}
+    if TAG_GEO_KEY_DIRECTORY in tags:
+        directory = tags[TAG_GEO_KEY_DIRECTORY]
+        for k in range(directory[3]):
+            key, location, _count, value = directory[4 + 4 * k : 8 + 4 * k]
+            if location == 0:
+                geo_keys[key] = value
+    if geo_keys.get(KEY_MODEL_TYPE, MODEL_TYPE_GEOGRAPHIC) != MODEL_TYPE_GEOGRAPHIC:
+        raise GeoTiffError(f"{path}: only geographic (lat/lon) rasters are supported")
+    if TAG_MODEL_PIXEL_SCALE not in tags or TAG_MODEL_TIEPOINT not in tags:
+        raise GeoTiffError(f"{path}: no ModelPixelScale / ModelTiepoint: not georeferenced")
+    scale = tags[TAG_MODEL_PIXEL_SCALE]
+    tie = tags[TAG_MODEL_TIEPOINT]
+    raster_type = geo_keys.get(KEY_RASTER_TYPE, RASTER_PIXEL_IS_AREA)
+    origin_lon = tie[3] + (0.0 - tie[0]) * scale[0]
+    origin_lat = tie[4] - (0.0 - tie[1]) * scale[1]
+    if raster_type == RASTER_PIXEL_IS_AREA:
+        origin_lon += 0.5 * scale[0]
+        origin_lat -= 0.5 * scale[1]
+
+    nodata = None
+    if TAG_GDAL_NODATA in tags:
+        text = tags[TAG_GDAL_NODATA][0].strip()
+        if text:
+            nodata = float(text)
+
+    return GeoRaster(out, origin_lon, origin_lat, scale[0], scale[1], nodata, raster_type, geo_keys)
+
+
+def crop(raster: GeoRaster, row0: int, col0: int, rows: int, cols: int) -> GeoRaster:
+    """A sub-window of whole posts: the samples are copied, not resampled."""
+    if row0 < 0 or col0 < 0 or row0 + rows > raster.rows or col0 + cols > raster.cols:
+        raise GeoTiffError("crop window leaves the raster")
+    return GeoRaster(
+        np.ascontiguousarray(raster.heights[row0 : row0 + rows, col0 : col0 + cols]),
+        raster.lon_of_col(col0),
+        raster.lat_of_row(row0),
+        raster.pixel_lon,
+        raster.pixel_lat,
+        raster.nodata,
+        raster.raster_type,
+        dict(raster.geo_keys),
+    )
+
+
+def write_geotiff(path, raster: GeoRaster, rows_per_strip: int = 16) -> None:
+    """Uncompressed little-endian Float32 strips, keeping the raster type it was read with."""
+    heights = np.ascontiguousarray(raster.heights, dtype="<f4")
+    rows, cols = heights.shape
+    strips = (rows + rows_per_strip - 1) // rows_per_strip
+
+    tie_lon, tie_lat = raster.origin_lon, raster.origin_lat
+    if raster.raster_type == RASTER_PIXEL_IS_AREA:
+        tie_lon -= 0.5 * raster.pixel_lon
+        tie_lat += 0.5 * raster.pixel_lat
+    keys = [
+        (KEY_MODEL_TYPE, MODEL_TYPE_GEOGRAPHIC),
+        (KEY_RASTER_TYPE, raster.raster_type),
+        (KEY_GEOGRAPHIC_TYPE, EPSG_WGS84),
+        (KEY_GEOG_ANGULAR_UNITS, ANGULAR_UNIT_DEGREE),
+    ]
+    key_directory = [1, 1, 0, len(keys)]
+    for key, value in keys:
+        key_directory += [key, 0, 1, value]
+
+    entries: list[tuple[int, int, int, bytes]] = []  # tag, type, count, packed value
+
+    def add(tag: int, typ: int, values) -> None:
+        if typ == 2:
+            payload = values.encode("ascii") + b"\0"
+            entries.append((tag, typ, len(payload), payload))
+            return
+        values = list(values)
+        entries.append((tag, typ, len(values), struct.pack("<" + _TYPE_FORMATS[typ] * len(values), *values)))
+
+    strip_bytes = [min(rows_per_strip, rows - s * rows_per_strip) * cols * 4 for s in range(strips)]
+    add(TAG_WIDTH, 4, [cols])
+    add(TAG_HEIGHT, 4, [rows])
+    add(TAG_BITS_PER_SAMPLE, 3, [32])
+    add(TAG_COMPRESSION, 3, [1])
+    add(TAG_PHOTOMETRIC, 3, [1])
+    add(TAG_STRIP_OFFSETS, 4, [0] * strips)  # patched below
+    add(TAG_SAMPLES_PER_PIXEL, 3, [1])
+    add(TAG_ROWS_PER_STRIP, 4, [rows_per_strip])
+    add(TAG_STRIP_BYTE_COUNTS, 4, strip_bytes)
+    add(TAG_PLANAR_CONFIG, 3, [1])
+    add(TAG_SAMPLE_FORMAT, 3, [3])
+    add(TAG_MODEL_PIXEL_SCALE, 12, [raster.pixel_lon, raster.pixel_lat, 0.0])
+    add(TAG_MODEL_TIEPOINT, 12, [0.0, 0.0, 0.0, tie_lon, tie_lat, 0.0])
+    add(TAG_GEO_KEY_DIRECTORY, 3, key_directory)
+    if raster.nodata is not None:
+        add(TAG_GDAL_NODATA, 2, repr(float(raster.nodata)))
+    entries.sort(key=lambda e: e[0])
+
+    ifd_offset = 8
+    ifd_size = 2 + 12 * len(entries) + 4
+    cursor = ifd_offset + ifd_size
+    extra = bytearray()
+    value_fields: list[bytes] = []
+    for tag, typ, count, payload in entries:
+        if len(payload) <= 4:
+            value_fields.append(payload.ljust(4, b"\0"))
+        else:
+            if (cursor + len(extra)) % 2:
+                extra += b"\0"
+            value_fields.append(struct.pack("<I", cursor + len(extra)))
+            extra += payload
+    data_start = cursor + len(extra)
+    if data_start % 4:
+        extra += b"\0" * (4 - data_start % 4)
+        data_start = cursor + len(extra)
+
+    offsets = []
+    position = data_start
+    for size in strip_bytes:
+        offsets.append(position)
+        position += size
+    # Patch the strip offsets now that the data's position is known.
+    for i, (tag, typ, count, payload) in enumerate(entries):
+        if tag == TAG_STRIP_OFFSETS:
+            packed = struct.pack("<" + "I" * len(offsets), *offsets)
+            if len(packed) <= 4:
+                value_fields[i] = packed.ljust(4, b"\0")
+            else:
+                at = struct.unpack("<I", value_fields[i])[0] - cursor
+                extra[at : at + len(packed)] = packed
+
+    out = bytearray(b"II" + struct.pack("<HI", 42, ifd_offset))
+    out += struct.pack("<H", len(entries))
+    for (tag, typ, count, _payload), value in zip(entries, value_fields):
+        out += struct.pack("<HHI", tag, typ, count) + value
+    out += struct.pack("<I", 0)
+    out += extra
+    out += heights.tobytes()
+    with open(path, "wb") as f:
+        f.write(out)

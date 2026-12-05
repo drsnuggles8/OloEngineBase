@@ -35,20 +35,11 @@ Entities:
       Rotation: [0, 0, 0]
       Scale: [1, 1, 1]
     TerrainComponent:
+      HeightmapPath: Assets/Terrain/SliceValley/SliceValley_Height.png
       WorldSizeX: 10000
       WorldSizeZ: 10000
       HeightScale: 1500
       CollisionEnabled: true
-      ProceduralEnabled: true
-      ProceduralSeed: 1740
-      ProceduralResolution: 512
-      ProceduralOctaves: 5
-      ProceduralFrequency: 2.65
-      ProceduralLacunarity: 2
-      ProceduralPersistence: 0.38
-      ShapingRidgeBlend: 0.58
-      ShapingWarpStrength: 0.24
-      ShapingHeightExponent: 1.4
       TessellationEnabled: false
   - Entity: 173000000000004
     TagComponent:

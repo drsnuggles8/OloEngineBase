@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Rebuild a KESTREL real-terrain asset from its recipe: the raw GLO-30 tile, the committed crop,
+then the terrain height map the engine importer makes from that crop.
+
+    python tools/kestrel-terrain/build_terrain.py                # all three steps
+    python tools/kestrel-terrain/build_terrain.py --crop-only    # fetch + crop, no engine step
+    python tools/kestrel-terrain/build_terrain.py --check        # regenerate, compare, write nothing
+
+The recipe is OloEditor/KestrelProject/Assets/Terrain/<Name>/<Name>.terrain.json (default: the
+slice valley). See README.md beside this script for what each step does and why.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+import urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+from olo_dem.geotiff import crop, read_geotiff, write_geotiff  # noqa: E402
+
+REPO = HERE.parent.parent
+DEFAULT_RECIPE = REPO / "OloEditor/KestrelProject/Assets/Terrain/SliceValley/SliceValley.terrain.json"
+DEFAULT_TESTS = REPO / "build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe"
+EXPORT_TEST = "KestrelSliceTerrain.ExportsTheHeightmapFromTheCommittedCrop"
+CHECK_TESTS = "KestrelSliceTerrain.*"
+
+# WGS 84, as the engine's ElevationImport.cpp.
+A = 6378137.0
+F = 1.0 / 298.257223563
+E2 = F * (2.0 - F)
+
+
+def sha256(path: Path) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def fetch(url: str, expected_sha256: str, cache: Path) -> Path:
+    cache.mkdir(parents=True, exist_ok=True)
+    target = cache / url.rsplit("/", 1)[-1]
+    if not target.exists() or sha256(target) != expected_sha256:
+        print(f"fetch {url}")
+        partial = target.with_suffix(".part")
+        urllib.request.urlretrieve(url, partial)
+        partial.replace(target)
+    actual = sha256(target)
+    if actual != expected_sha256:
+        raise SystemExit(
+            f"{target.name}: SHA-256 {actual} is not the recipe's {expected_sha256}. The mirror changed the "
+            "tile; review the new data and its licence before updating the recipe."
+        )
+    return target
+
+
+def crop_window(raster, centre_lat: float, centre_lon: float, east_m: float, north_m: float, margin_posts: int):
+    """Whole-post rows/cols covering the import box plus `margin_posts` on every side.
+
+    Uses the ellipsoid's meridional and prime-vertical radii at the centre, then widens by the
+    margin: the box's true outline differs from this by under a metre over 10 km, far inside one
+    post, and the engine importer refuses a box that leaves the crop, so a short crop fails loudly.
+    """
+    phi = math.radians(centre_lat)
+    w = math.sqrt(1.0 - E2 * math.sin(phi) ** 2)
+    meridional = A * (1.0 - E2) / w**3
+    prime_vertical = A / w
+    half_lat = math.degrees(0.5 * north_m / meridional)
+    half_lon = math.degrees(0.5 * east_m / (prime_vertical * math.cos(phi)))
+    row0 = math.floor(raster.row_of_lat(centre_lat + half_lat)) - margin_posts
+    row1 = math.ceil(raster.row_of_lat(centre_lat - half_lat)) + margin_posts
+    col0 = math.floor(raster.col_of_lon(centre_lon - half_lon)) - margin_posts
+    col1 = math.ceil(raster.col_of_lon(centre_lon + half_lon)) + margin_posts
+    if row0 < 0 or col0 < 0 or row1 >= raster.rows or col1 >= raster.cols:
+        raise SystemExit("the import box (with its margin) leaves the source tile; pick another centre")
+    return row0, col0, row1 - row0 + 1, col1 - col0 + 1
+
+
+def run_engine(tests_exe: Path, gtest_filter: str, export: bool) -> None:
+    if not tests_exe.exists():
+        raise SystemExit(f"{tests_exe} not found: build OloEngine-Tests first, or pass --tests-exe")
+    env = dict(os.environ)
+    if export:
+        env["OLO_KESTREL_TERRAIN_EXPORT"] = "1"
+    else:
+        env.pop("OLO_KESTREL_TERRAIN_EXPORT", None)
+    cmd = [str(tests_exe), f"--gtest_filter={gtest_filter}"]
+    print("run", " ".join(cmd), "(export)" if export else "")
+    result = subprocess.run(cmd, cwd=REPO, env=env)
+    if result.returncode != 0:
+        raise SystemExit(f"engine step failed ({result.returncode})")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--recipe", type=Path, default=DEFAULT_RECIPE)
+    parser.add_argument("--cache", type=Path, default=REPO / "build-cached/dem-cache",
+                        help="where raw tiles are kept (git-ignored build tree by default)")
+    parser.add_argument("--tests-exe", type=Path, default=DEFAULT_TESTS)
+    parser.add_argument("--crop-only", action="store_true", help="fetch and crop; skip the engine import")
+    parser.add_argument("--check", action="store_true", help="regenerate and compare; write nothing")
+    args = parser.parse_args()
+
+    recipe_path = args.recipe.resolve()
+    recipe = json.loads(recipe_path.read_text(encoding="utf-8"))
+    folder = recipe_path.parent
+    source = recipe["Source"]
+    imp = recipe["Import"]
+
+    tile = fetch(source["Url"], source["Sha256"], args.cache)
+    raster = read_geotiff(tile)
+    window = crop_window(raster, imp["CentreLatDeg"], imp["CentreLonDeg"], imp["ExtentEastMetres"],
+                         imp["ExtentNorthMetres"], recipe["Crop"]["MarginPosts"])
+    recorded = recipe["Crop"]["Window"]
+    if list(window) != [recorded["Row"], recorded["Column"], recorded["Rows"], recorded["Columns"]]:
+        print(f"crop window {window} differs from the recipe's {recorded}", file=sys.stderr)
+        if args.check:
+            return 1
+    cropped = crop(raster, *window)
+    crop_path = folder / recipe["Crop"]["File"]
+
+    if args.check:
+        with tempfile.TemporaryDirectory() as tmp:
+            fresh = Path(tmp) / crop_path.name
+            write_geotiff(fresh, cropped)
+            if fresh.read_bytes() != crop_path.read_bytes():
+                print(f"{crop_path.name}: does not match a fresh crop of the source tile", file=sys.stderr)
+                return 1
+        print(f"{crop_path.name}: identical to a fresh crop ({window[2]} x {window[3]} posts)")
+        if not args.crop_only:
+            run_engine(args.tests_exe, CHECK_TESTS, export=False)
+        return 0
+
+    write_geotiff(crop_path, cropped)
+    print(f"wrote {crop_path.relative_to(REPO)} ({window[2]} x {window[3]} posts, rows/cols from {window[0]}, {window[1]})")
+    if recorded != {"Row": window[0], "Column": window[1], "Rows": window[2], "Columns": window[3]}:
+        print("update the recipe's Crop.Window to the window above", file=sys.stderr)
+        return 1
+    if not args.crop_only:
+        run_engine(args.tests_exe, EXPORT_TEST, export=True)
+        run_engine(args.tests_exe, CHECK_TESTS, export=False)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

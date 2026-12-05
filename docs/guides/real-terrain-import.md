@@ -1,0 +1,120 @@
+# Real terrain import: elevation data into a terrain
+
+Issue [#1732](https://github.com/drsnuggles8/OloEngineBase/issues/1732). The engine turns a
+digital elevation model (DEM) GeoTIFF, such as a Copernicus DEM GLO-30 tile, into a terrain height
+field at true scale: metres across, metres up. KESTREL's slice mountain is the first user
+([its provenance record](../../OloEditor/KestrelProject/Assets/Terrain/SliceValley/README.md)).
+
+## The pipeline
+
+| step | where | what |
+|---|---|---|
+| read | `Terrain/Import/GeoTiff.h` | `ReadGeoTiff`: one band of Float32 / Int16 / UInt16, strips or tiles, none or DEFLATE, predictor 1-3, either byte order, georeferenced in EPSG:4326 |
+| crop + reproject + resample | `Terrain/Import/ElevationImport.h` | `ImportElevation`: a box (centre + metric extents, or `ElevationImportSettings::FromLatLonBox`) into an N x N grid of heights in metres |
+| scale | same | `NormaliseElevation`: heights to [0, 1] over a stated `[base, base + HeightScale]` |
+| write | same | `WriteHeightmapPng16`: the 16-bit grey PNG `TerrainData::DecodeHeightmapFile` reads |
+
+A scene then uses it as any height-map terrain: `HeightmapPath` names the PNG, `WorldSizeX` and
+`WorldSizeZ` are the box's extents, `HeightScale` is the range, and the entity's Y is the base
+elevation's place in the world (KESTREL puts Y = 0 at the base). See
+[procedural-terrain.md](procedural-terrain.md#terrain-from-files) for the rest of a file-built
+terrain.
+
+**Projection.** Each terrain node is a point on the local tangent plane touching the WGS 84
+ellipsoid at the box centre, east along +X and north along -Z (row 0 of the height map is the
+northern edge). The point is mapped back to latitude / longitude exactly (plane to ECEF to
+geodetic), so horizontal positions are right to millimetres. Heights are the DEM's own (GLO-30:
+metres above the EGM2008 geoid). The ellipsoid's fall below the plane, d^2 / 2R (about 2 m at 5 km,
+8 m at 10 km), is not applied: the game world is flat. Keep a box under a few tens of kilometres;
+the importer refuses anything over 200 km.
+
+**Resampling.** Catmull-Rom by default: it passes through every source post and is C1 between
+them, so upsampling GLO-30's 30 m posts to a 10 m grid leaves no facets. Bilinear is available.
+Neither pads, clamps or fills: a box that leaves the raster (plus the filter's reach of one or two
+posts), a no-data or non-finite post under it, or a height outside the stated range is an error
+that names the place.
+
+**What it does not do.** Projected (UTM) DEMs, other datums, BigTIFF, LZW and multi-band files are
+refused with the reason. Mosaicking several tiles is not implemented: choose a box inside one 1°
+GLO-30 tile, or merge tiles first. It adds no detail finer than the source; erosion, noise and the
+sculpt brushes are later authoring steps.
+
+**Tools.** `tools/kestrel-terrain/` is KESTREL's reproducible pipeline: it fetches and
+SHA-256-checks a tile, writes the crop with its Python reader / writer (the same GeoTIFF subset),
+and runs the engine importer through `OloEngine-Tests` with `OLO_KESTREL_TERRAIN_EXPORT=1`
+([README](../../tools/kestrel-terrain/README.md)).
+
+## The Copernicus DEM GLO-30 licence
+
+Checked on 2026-12-05 against the licence's official text,
+**"Licence for Copernicus DEM instance COP-DEM-GLO-30-F Global 30m Full, Free & Open"**
+(*Licence for the use of the Copernicus WorldDEM-30*), published by the Copernicus Data Space
+Ecosystem at
+<https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf>.
+The AWS Open Data mirror (`s3://copernicus-dem-30m`) names the same licence. The PDF is dated
+2020-10-29.
+
+**What it permits.** Shipping derived heights in a commercially sold game is allowed. Modification
+and redistribution are granted outright, worldwide and free of charge, and no clause restricts
+commercial use:
+
+> **Article 4. Right of Use.** The Licensor grants to the User the following non-exclusive rights
+> of use regarding the Copernicus WorldDEM-30: (a) reproduction; (b) distribution;
+> (c) communication to the General Public; (d) adaptation, modification and combination with other
+> data and information.
+
+> **Article 3. Scope.** [...] The rights granted under this Licence are worldwide and without
+> limitation in time.
+
+> **Article 5. Financial Conditions.** The use rights granted under this licence are free of charge
+> to the User.
+
+"General Public" is defined as "any natural or legal person". The IPR stays with the provider
+(Article 9), and a breach of the obligations lets the Licensor terminate the licence (the second
+Article 9).
+
+**What it requires** (Article 6), quoted verbatim:
+
+> (a) When communicating to the General Public or distributing the Copernicus WorldDEM-30, the
+> User shall inform the General Public of the source by using the following notice:
+>
+> © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.
+
+> (b) Where the Copernicus WorldDEM-30 data have been adapted or modified, the User shall provide
+> the following notice:
+>
+> "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved".
+
+> (c) Users exercising the right of distribution or communication to the General Public of the
+> Copernicus WorldDEM-30, modified or not, must ensure that the Subsequent Users understand that
+> neither the Licensor nor any other legal entities in charge of the Copernicus programme or the
+> delivery of Copernicus data and information under the Copernicus programme may be held liable
+> with regard to any aspect of the Copernicus WorldDEM-30. The following sentence or its
+> translation in any language shall be added by such Users in a licence or any legal warning or
+> notice covering their distribution or communication to the General Public of the Copernicus
+> WorldDEM-30:
+>
+> "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30".
+
+> (d) User shall make sure not to convey the impression to the General Public that the user's
+> activities are officially endorsed by the Provider, the Licensor or any other legal entities in
+> charge of the Copernicus programme or the delivery of Copernicus data and information under the
+> Copernicus programme.
+
+> (e) Where the user grants to any Subsequent User the rights to distribute or communicate to the
+> General Public the Copernicus WorldDEM-30, modified or not, he shall ensure that its Subsequent
+> Users are bound by the above obligations.
+
+**What a game that ships GLO-30 heights owes**, from the above:
+
+1. The **6(b) notice** in its credits (an imported terrain is adapted data), and the 6(a) notice
+   beside any unmodified crop it ships.
+2. The **6(c) disclaimer** in its licence, legal notice or credits.
+3. **No implied endorsement** (6(d)): no Copernicus, ESA or Airbus logos, and the Copernicus
+   trademark only under its own trademark licence (Article 9).
+4. If modding or the EULA lets players redistribute the terrain, they inherit 6(a)-(d) (6(e)).
+
+KESTREL carries the notice and the disclaimer in `OloEditor/KestrelProject/Assets/Credits/Credits.yaml`
+(the data its credits screen will show, #1846 / #1759) and in the
+[NOTICE.txt](../../OloEditor/KestrelProject/Assets/Terrain/SliceValley/NOTICE.txt) beside the
+data; `KestrelSliceTerrainTest.CreditsCarryTheLicenceNoticeVerbatim` pins both against this page.

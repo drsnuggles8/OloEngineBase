@@ -1,0 +1,425 @@
+// OLO_TEST_LAYER: unit
+#include "OloEnginePCH.h"
+#include <gtest/gtest.h>
+
+#include "../TestTempDir.h"
+
+#include "OloEngine/Build/GameBuildPipeline.h"
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Terrain/Import/ElevationImport.h"
+#include "OloEngine/Terrain/Import/GeoTiff.h"
+#include "OloEngine/Terrain/TerrainData.h"
+
+#include <nlohmann/json.hpp>
+#include <yaml-cpp/yaml.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <regex>
+#include <span>
+#include <sstream>
+#include <string>
+#include <vector>
+
+// =============================================================================
+// KESTREL's vertical-slice mountain (issue #1732): the committed GLO-30 crop,
+// the terrain height map the engine importer made from it, the start scene
+// that places it at true scale, and the attribution the licence requires.
+//
+//   * the height map is reproducible: importing the committed crop with the
+//     recipe's settings gives it back, to the 16-bit step;
+//   * it is the source: at GLO-30 posts inside the box, at the summit and at
+//     the valley floor, it holds the crop's heights within 1 m;
+//   * the start scene places it 10 x 10 km, metre for metre, under the
+//     strategy camera's terrain ray, and a packaged build ships it;
+//   * the credits data carries the licence's notice and disclaimer verbatim.
+//
+// tools/kestrel-terrain/build_terrain.py --check proves the crop is a byte-exact
+// window of the SHA-256-pinned source tile; this file takes it from there.
+// Classification: unit (CPU only; reads the committed project files).
+// =============================================================================
+
+namespace OloEngine::Tests
+{
+    namespace fs = std::filesystem;
+
+    namespace
+    {
+        // Copernicus DEM GLO-30 licence, Article 6(b) and 6(c), quoted from
+        // License-COPDEM-30.pdf (see docs/guides/real-terrain-import.md).
+        constexpr std::string_view kModifiedDataNotice =
+            "produced using Copernicus WorldDEM-30 \xC2\xA9 DLR e.V. 2010-2014 and \xC2\xA9 Airbus Defence and Space GmbH "
+            "2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved";
+        constexpr std::string_view kLiabilityDisclaimer =
+            "The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability "
+            "for any use of the Copernicus WorldDEM-30";
+
+        [[nodiscard]] fs::path ProjectDir()
+        {
+            return fs::path{ OLO_TEST_EDITOR_ROOT } / "KestrelProject";
+        }
+        [[nodiscard]] fs::path TerrainDir()
+        {
+            return ProjectDir() / "Assets" / "Terrain" / "SliceValley";
+        }
+
+        struct Recipe
+        {
+            ElevationImportSettings Import;
+            f32 BaseMetres = 0.0f;
+            f32 HeightScaleMetres = 0.0f;
+            fs::path Crop;
+            fs::path Heightmap;
+            std::string HeightmapContentPath; // as a scene stores it
+        };
+
+        [[nodiscard]] Recipe LoadRecipe()
+        {
+            std::ifstream in(TerrainDir() / "SliceValley.terrain.json");
+            EXPECT_TRUE(in.good()) << "recipe missing";
+            const nlohmann::json j = nlohmann::json::parse(in);
+            Recipe r;
+            const auto& imp = j.at("Import");
+            r.Import.CentreLatDeg = imp.at("CentreLatDeg").get<f64>();
+            r.Import.CentreLonDeg = imp.at("CentreLonDeg").get<f64>();
+            r.Import.ExtentEastMetres = imp.at("ExtentEastMetres").get<f64>();
+            r.Import.ExtentNorthMetres = imp.at("ExtentNorthMetres").get<f64>();
+            r.Import.Resolution = imp.at("Resolution").get<u32>();
+            const std::string filter = imp.at("Filter").get<std::string>();
+            EXPECT_TRUE(filter == "CatmullRom" || filter == "Bilinear") << filter;
+            r.Import.Filter = filter == "Bilinear" ? ElevationResampleFilter::Bilinear : ElevationResampleFilter::CatmullRom;
+            r.BaseMetres = j.at("Terrain").at("BaseElevationMetres").get<f32>();
+            r.HeightScaleMetres = j.at("Terrain").at("HeightScaleMetres").get<f32>();
+            r.Crop = TerrainDir() / j.at("Crop").at("File").get<std::string>();
+            const std::string heightmap = j.at("Terrain").at("Heightmap").get<std::string>();
+            r.Heightmap = TerrainDir() / heightmap;
+            r.HeightmapContentPath = "Assets/Terrain/SliceValley/" + heightmap;
+            return r;
+        }
+
+        // The committed crop. An LFS pointer instead of the data says so.
+        [[nodiscard]] bool LoadCrop(const Recipe& r, GeoRaster& out)
+        {
+            FString error;
+            if (!ReadGeoTiff(r.Crop, out, error))
+            {
+                ADD_FAILURE() << error.ToView() << " (an unfetched Git LFS pointer reads as 'not a TIFF': git lfs pull)";
+                return false;
+            }
+            return true;
+        }
+
+        // The committed height map, in metres.
+        [[nodiscard]] bool LoadHeightmapMetres(const Recipe& r, TArray<f32>& metres, u32& resolution)
+        {
+            if (!TerrainData::DecodeHeightmapFile(r.Heightmap.string(), metres, resolution))
+                return false;
+            for (f32& h : metres)
+                h = r.BaseMetres + h * r.HeightScaleMetres;
+            return true;
+        }
+
+        // Catmull-Rom on the terrain's own node grid, written here rather than
+        // borrowed from the importer: the post check must not share its code.
+        [[nodiscard]] f64 SampleGrid(const TArray<f32>& h, u32 n, f64 fx, f64 fy)
+        {
+            const auto at = [&](i64 x, i64 y)
+            {
+                x = std::clamp<i64>(x, 0, n - 1);
+                y = std::clamp<i64>(y, 0, n - 1);
+                return static_cast<f64>(h[static_cast<sizet>(y) * n + static_cast<sizet>(x)]);
+            };
+            const auto cubic = [](f64 p0, f64 p1, f64 p2, f64 p3, f64 t)
+            { return p1 + 0.5 * t * (p2 - p0 + t * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + t * (3.0 * (p1 - p2) + p3 - p0))); };
+            const i64 x0 = static_cast<i64>(std::floor(fx));
+            const i64 y0 = static_cast<i64>(std::floor(fy));
+            const f64 tx = fx - x0;
+            const f64 ty = fy - y0;
+            f64 rows[4];
+            for (int k = 0; k < 4; ++k)
+                rows[k] = cubic(at(x0 - 1, y0 - 1 + k), at(x0, y0 - 1 + k), at(x0 + 1, y0 - 1 + k), at(x0 + 2, y0 - 1 + k), tx);
+            return cubic(rows[0], rows[1], rows[2], rows[3], ty);
+        }
+
+        // The start scene's terrain entity, as authored.
+        [[nodiscard]] YAML::Node StartSceneTerrainEntity()
+        {
+            const YAML::Node root = YAML::LoadFile((ProjectDir() / "Assets" / "Scenes" / "KestrelStart.olo").string());
+            YAML::Node found;
+            bool any = false;
+            for (const auto& entity : root["Entities"])
+            {
+                if (entity["TerrainComponent"])
+                {
+                    EXPECT_FALSE(any) << "the start scene has more than one terrain";
+                    found.reset(entity);
+                    any = true;
+                }
+            }
+            EXPECT_TRUE(any) << "KestrelStart.olo has no terrain";
+            return found;
+        }
+    } // namespace
+
+    // Regenerates the committed height map from the committed crop. Run by
+    // tools/kestrel-terrain/build_terrain.py; skipped otherwise.
+    TEST(KestrelSliceTerrain, ExportsTheHeightmapFromTheCommittedCrop)
+    {
+        const char* flag = std::getenv("OLO_KESTREL_TERRAIN_EXPORT");
+        if (flag == nullptr || flag[0] != '1')
+            GTEST_SKIP() << "set OLO_KESTREL_TERRAIN_EXPORT=1 (or run tools/kestrel-terrain/build_terrain.py) to "
+                            "regenerate KestrelProject/Assets/Terrain/SliceValley/SliceValley_Height.png";
+
+        const Recipe r = LoadRecipe();
+        GeoRaster crop;
+        ASSERT_TRUE(LoadCrop(r, crop));
+        ImportedElevation imported;
+        FString error;
+        ASSERT_TRUE(ImportElevation(crop, r.Import, imported, error)) << error.ToView();
+        TArray<f32> normalised;
+        ASSERT_TRUE(NormaliseElevation(imported, r.BaseMetres, r.HeightScaleMetres, normalised, error)) << error.ToView();
+        ASSERT_TRUE(WriteHeightmapPng16(r.Heightmap, imported.Resolution, normalised, error)) << error.ToView();
+        std::cout << "[ KESTREL ] wrote " << r.Heightmap.generic_string() << ": " << imported.Resolution << "^2, "
+                  << imported.MinMetres << " .. " << imported.MaxMetres << " m\n";
+    }
+
+    TEST(KestrelSliceTerrain, CommittedHeightmapIsTheImportOfTheCommittedCrop)
+    {
+        const Recipe r = LoadRecipe();
+        GeoRaster crop;
+        ASSERT_TRUE(LoadCrop(r, crop));
+        ImportedElevation imported;
+        FString error;
+        ASSERT_TRUE(ImportElevation(crop, r.Import, imported, error)) << error.ToView();
+        TArray<f32> normalised;
+        ASSERT_TRUE(NormaliseElevation(imported, r.BaseMetres, r.HeightScaleMetres, normalised, error)) << error.ToView();
+
+        TArray<f32> committed;
+        u32 resolution = 0;
+        ASSERT_TRUE(TerrainData::DecodeHeightmapFile(r.Heightmap.string(), committed, resolution));
+        ASSERT_EQ(resolution, r.Import.Resolution);
+        ASSERT_EQ(committed.Num(), normalised.Num());
+        // One 16-bit step: a compiler's last-bit difference may round one
+        // sample the other way, and nothing more.
+        u32 off = 0;
+        for (sizet k = 0; k < static_cast<sizet>(committed.Num()); ++k)
+        {
+            if (std::abs(committed[k] - normalised[k]) > 1.0f / 65535.0f + 1.0e-7f)
+                ++off;
+        }
+        EXPECT_EQ(off, 0u) << "the committed height map is not what the importer makes of the committed crop: rerun "
+                              "tools/kestrel-terrain/build_terrain.py";
+    }
+
+    TEST(KestrelSliceTerrain, SummitAndValleyMatchTheSourceCropWithinOneMetre)
+    {
+        const Recipe r = LoadRecipe();
+        GeoRaster crop;
+        ASSERT_TRUE(LoadCrop(r, crop));
+        TArray<f32> metres;
+        u32 n = 0;
+        ASSERT_TRUE(LoadHeightmapMetres(r, metres, n));
+        const f64 ex = r.Import.ExtentEastMetres;
+        const f64 ez = r.Import.ExtentNorthMetres;
+
+        // Every GLO-30 post inside the box (two terrain nodes in from its
+        // edge, where the check's own interpolation has full support).
+        const f64 inset = 2.0 * std::max(ex, ez) / (n - 1);
+        f64 worst = 0.0;
+        u32 checked = 0;
+        u32 summitCol = 0, summitRow = 0, valleyCol = 0, valleyRow = 0;
+        f32 summit = -1.0e9f, valley = 1.0e9f;
+        for (u32 row = 0; row < crop.Height; ++row)
+        {
+            for (u32 col = 0; col < crop.Width; ++col)
+            {
+                const f64 lat = crop.OriginLatDeg - row * crop.PixelLatDeg;
+                const f64 lon = crop.OriginLonDeg + col * crop.PixelLonDeg;
+                const glm::dvec2 en = GeodeticToTangentPlane(r.Import.CentreLatDeg, r.Import.CentreLonDeg, lat, lon);
+                if (std::abs(en.x) > 0.5 * ex - inset || std::abs(en.y) > 0.5 * ez - inset)
+                    continue;
+                const f32 post = crop.At(col, row);
+                if (post > summit)
+                {
+                    summit = post;
+                    summitCol = col;
+                    summitRow = row;
+                }
+                if (post < valley)
+                {
+                    valley = post;
+                    valleyCol = col;
+                    valleyRow = row;
+                }
+                const f64 fx = (en.x / ex + 0.5) * (n - 1);
+                const f64 fy = (0.5 - en.y / ez) * (n - 1);
+                const f64 terrain = SampleGrid(metres, n, fx, fy);
+                worst = std::max(worst, std::abs(terrain - post));
+                ++checked;
+                if (std::abs(terrain - post) > 1.0)
+                    ADD_FAILURE() << "post (" << col << ", " << row << ") at " << lat << " N, " << lon << " E: source "
+                                  << post << " m, terrain " << terrain << " m";
+            }
+        }
+        ASSERT_GT(checked, 100000u) << "a 10 km box holds ~160 000 GLO-30 posts";
+        std::cout << "[ KESTREL ] " << checked << " posts, worst |terrain - source| = " << worst << " m; summit "
+                  << summit << " m, valley " << valley << " m\n";
+
+        // The summit and the valley floor by name, as the acceptance asks.
+        for (const auto& [col, row, what] : { std::tuple{ summitCol, summitRow, "summit" }, std::tuple{ valleyCol, valleyRow, "valley" } })
+        {
+            const glm::dvec2 en = GeodeticToTangentPlane(r.Import.CentreLatDeg, r.Import.CentreLonDeg,
+                                                         crop.OriginLatDeg - row * crop.PixelLatDeg,
+                                                         crop.OriginLonDeg + col * crop.PixelLonDeg);
+            const f64 terrain = SampleGrid(metres, n, (en.x / ex + 0.5) * (n - 1), (0.5 - en.y / ez) * (n - 1));
+            EXPECT_NEAR(terrain, crop.At(col, row), 1.0) << what;
+        }
+        // And the terrain's own extremes are the source's, not an overshoot.
+        const auto [lo, hi] = std::minmax_element(metres.begin(), metres.end());
+        EXPECT_NEAR(*hi, summit, 1.0) << "the terrain's highest node";
+        EXPECT_LT(*lo, valley + 1.0f) << "the terrain's lowest node";
+    }
+
+    TEST(KestrelSliceTerrain, StartScenePlacesTheValleyAtTrueScale)
+    {
+        const Recipe r = LoadRecipe();
+        const YAML::Node entity = StartSceneTerrainEntity();
+        ASSERT_TRUE(entity.IsMap()) << "KestrelStart.olo has no terrain";
+        const YAML::Node terrain = entity["TerrainComponent"];
+        EXPECT_EQ(terrain["HeightmapPath"].as<std::string>(""), r.HeightmapContentPath);
+        EXPECT_FALSE(terrain["ProceduralEnabled"].as<bool>(false)) << "a procedural recipe would be ignored, and misleading";
+        EXPECT_NEAR(terrain["WorldSizeX"].as<f64>(0.0), r.Import.ExtentEastMetres, 1.0e-3);
+        EXPECT_NEAR(terrain["WorldSizeZ"].as<f64>(0.0), r.Import.ExtentNorthMetres, 1.0e-3);
+        EXPECT_NEAR(terrain["HeightScale"].as<f32>(0.0f), r.HeightScaleMetres, 1.0e-3f);
+        EXPECT_TRUE(terrain["CollisionEnabled"].as<bool>(true));
+
+        // Centred on the origin with world Y = 0 at the recipe's base
+        // elevation, so a sample's elevation is Y + BaseElevationMetres.
+        const auto t = entity["TransformComponent"]["Translation"].as<std::vector<f64>>();
+        ASSERT_EQ(t.size(), 3u);
+        EXPECT_NEAR(t[0], -0.5 * r.Import.ExtentEastMetres, 1.0e-3);
+        EXPECT_NEAR(t[1], 0.0, 1.0e-3);
+        EXPECT_NEAR(t[2], -0.5 * r.Import.ExtentNorthMetres, 1.0e-3);
+        const auto scale = entity["TransformComponent"]["Scale"].as<std::vector<f64>>();
+        EXPECT_EQ(scale, (std::vector<f64>{ 1.0, 1.0, 1.0 })) << "a scaled entity is not true scale";
+
+        // StrategyBuildMode finds the terrain by name and casts its terrain
+        // rays down from GroundTop: the whole relief must sit under it.
+        const std::string tag = entity["TagComponent"]["Tag"].as<std::string>("");
+        std::ifstream cs(ProjectDir() / "Assets" / "Scripts" / "Source" / "StrategyBuildMode.cs");
+        std::stringstream text;
+        text << cs.rdbuf();
+        const std::string source = text.str();
+        EXPECT_NE(source.find("FindEntityByName(\"" + tag + "\")"), std::string::npos)
+            << "StrategyBuildMode no longer finds the terrain entity '" << tag << "'";
+        std::smatch m;
+        ASSERT_TRUE(std::regex_search(source, m, std::regex(R"(GroundTop\s*=\s*([0-9.]+))")));
+        EXPECT_LT(r.HeightScaleMetres, std::stof(m[1].str())) << "the summit would be above the strategy camera's terrain ray";
+    }
+
+    TEST(KestrelSliceTerrain, StartSceneTerrainRoundTripsAndDecodesHeadless)
+    {
+        const Recipe r = LoadRecipe();
+        YAML::Node only;
+        only["Scene"] = "KestrelTerrainOnly";
+        only["Version"] = 2;
+        only["Entities"].push_back(StartSceneTerrainEntity());
+        YAML::Emitter emitter;
+        emitter << only;
+
+        auto first = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(first).DeserializeFromYAML(emitter.c_str()));
+        auto view = first->GetAllEntitiesWith<TerrainComponent>();
+        ASSERT_EQ(view.size(), 1u);
+        Entity authored{ *view.begin(), first.get() };
+        const TerrainComponent& a = authored.GetComponent<TerrainComponent>();
+
+        auto second = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(second).DeserializeFromYAML(SceneSerializer(first).SerializeToYAML()));
+        auto view2 = second->GetAllEntitiesWith<TerrainComponent>();
+        ASSERT_EQ(view2.size(), 1u);
+        Entity reloaded{ *view2.begin(), second.get() };
+        const TerrainComponent& b = reloaded.GetComponent<TerrainComponent>();
+        EXPECT_TRUE(a == b) << "the terrain changed on save / reload";
+        EXPECT_EQ(b.m_HeightmapPath, r.HeightmapContentPath);
+        EXPECT_FLOAT_EQ(reloaded.GetComponent<TransformComponent>().Translation.x, static_cast<f32>(-0.5 * r.Import.ExtentEastMetres));
+
+        // The path the physics height field and the navmesh read (#1559),
+        // resolved against the KESTREL project.
+        ASSERT_TRUE(Project::Load(ProjectDir() / "Kestrel.oloproj"));
+        TArray<f32> scratch;
+        std::span<const f32> heights;
+        u32 resolution = 0;
+        ASSERT_TRUE(Scene::CpuTerrainHeights(b, scratch, heights, resolution));
+        EXPECT_EQ(resolution, r.Import.Resolution);
+        ASSERT_EQ(heights.size(), static_cast<sizet>(resolution) * resolution);
+    }
+
+    TEST(KestrelSliceTerrain, TheGameBuildShipsTheHeightmap)
+    {
+        const Recipe r = LoadRecipe();
+        const fs::path scenePath = fs::path("Assets") / "Scenes" / "KestrelStart.olo";
+        const fs::path stagingProject = TempDir("terrain-only-project");
+        const fs::path package = TempDir("package");
+        YAML::Node only;
+        only["Entities"].push_back(StartSceneTerrainEntity());
+        fs::create_directories((stagingProject / scenePath).parent_path());
+        {
+            std::ofstream out(stagingProject / scenePath);
+            out << only;
+            ASSERT_TRUE(out.good());
+        }
+
+        sizet copied = 0;
+        std::vector<std::string> unresolved;
+        std::string error;
+        ASSERT_TRUE(StageSceneReferencedContent({ stagingProject / scenePath }, ProjectDir(), "Assets",
+                                                fs::path{ OLO_TEST_EDITOR_ROOT }, package, copied, unresolved, error))
+            << error;
+        EXPECT_TRUE(unresolved.empty()) << (unresolved.empty() ? std::string{} : unresolved.front());
+
+        TArray<f32> fromPackage;
+        TArray<f32> fromProject;
+        u32 packagedResolution = 0;
+        u32 projectResolution = 0;
+        ASSERT_TRUE(TerrainData::DecodeHeightmapFile((package / r.HeightmapContentPath).string(), fromPackage, packagedResolution))
+            << "the packaged build lacks " << r.HeightmapContentPath;
+        ASSERT_TRUE(TerrainData::DecodeHeightmapFile(r.Heightmap.string(), fromProject, projectResolution));
+        ASSERT_EQ(packagedResolution, projectResolution);
+        EXPECT_TRUE(fromPackage == fromProject) << "the packaged height map is not the project's";
+    }
+
+    TEST(KestrelSliceTerrain, CreditsCarryTheLicenceNoticeVerbatim)
+    {
+        const YAML::Node credits = YAML::LoadFile((ProjectDir() / "Assets" / "Credits" / "Credits.yaml").string());
+        bool found = false;
+        for (const auto& entry : credits["Attributions"])
+        {
+            if (entry["Notice"].as<std::string>("") != kModifiedDataNotice)
+                continue;
+            found = true;
+            EXPECT_EQ(entry["Disclaimer"].as<std::string>(""), kLiabilityDisclaimer);
+            EXPECT_FALSE(entry["LicenceUrl"].as<std::string>("").empty());
+        }
+        EXPECT_TRUE(found) << "Credits.yaml lacks the GLO-30 Article 6(b) notice, word for word";
+
+        // The same words in the engine guide and beside the data.
+        for (const fs::path& doc : { fs::path{ OLO_TEST_EDITOR_ROOT } / ".." / "docs" / "guides" / "real-terrain-import.md",
+                                     TerrainDir() / "NOTICE.txt" })
+        {
+            std::ifstream in(doc);
+            std::stringstream text;
+            text << in.rdbuf();
+            EXPECT_NE(text.str().find(kModifiedDataNotice), std::string::npos) << doc.generic_string();
+            EXPECT_NE(text.str().find(kLiabilityDisclaimer), std::string::npos) << doc.generic_string();
+        }
+    }
+} // namespace OloEngine::Tests
