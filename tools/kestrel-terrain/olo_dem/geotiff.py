@@ -37,6 +37,7 @@ TAG_TILE_BYTE_COUNTS = 325
 TAG_SAMPLE_FORMAT = 339
 TAG_MODEL_PIXEL_SCALE = 33550
 TAG_MODEL_TIEPOINT = 33922
+TAG_MODEL_TRANSFORMATION = 34264
 TAG_GEO_KEY_DIRECTORY = 34735
 TAG_GEO_DOUBLE_PARAMS = 34736
 TAG_GEO_ASCII_PARAMS = 34737
@@ -100,31 +101,56 @@ class GeoRaster:
         return (self.origin_lat - lat) / self.pixel_lat
 
 
-def _read_ifd(data: bytes, bo: str, offset: int) -> dict[int, tuple]:
+# The tags this reader uses, and the most values each may declare: checked from the entry header
+# before any value is unpacked, as the engine's reader does (GeoTiff.cpp IsUsedTag / MaxValueCount).
+_MAX_VALUES = {
+    TAG_STRIP_OFFSETS: 1 << 20, TAG_STRIP_BYTE_COUNTS: 1 << 20,
+    TAG_TILE_OFFSETS: 1 << 20, TAG_TILE_BYTE_COUNTS: 1 << 20,
+    TAG_GEO_KEY_DIRECTORY: 4 + 4 * 1024, TAG_MODEL_TIEPOINT: 6, TAG_MODEL_TRANSFORMATION: 16,
+    TAG_MODEL_PIXEL_SCALE: 3, TAG_GDAL_NODATA: 128, TAG_BITS_PER_SAMPLE: 16, TAG_SAMPLE_FORMAT: 16,
+    TAG_WIDTH: 1, TAG_HEIGHT: 1, TAG_COMPRESSION: 1, TAG_SAMPLES_PER_PIXEL: 1, TAG_ROWS_PER_STRIP: 1,
+    TAG_PLANAR_CONFIG: 1, TAG_PREDICTOR: 1, TAG_TILE_WIDTH: 1, TAG_TILE_LENGTH: 1,
+}
+
+MAX_SAMPLES = 1 << 28  # the engine's GeoTiffMaxSamples
+
+
+def _read_ifd(data: bytes, bo: str, offset: int) -> tuple[dict[int, tuple], dict[int, int]]:
+    """The used tags' values, and each one's TIFF field type."""
     if offset + 2 > len(data):
         raise GeoTiffError("IFD offset past end of file")
     (count,) = struct.unpack_from(bo + "H", data, offset)
+    if offset + 2 + 12 * count > len(data):
+        raise GeoTiffError("IFD runs past end of file")
     tags: dict[int, tuple] = {}
+    types: dict[int, int] = {}
     for i in range(count):
         entry = offset + 2 + 12 * i
         tag, typ, n = struct.unpack_from(bo + "HHI", data, entry)
+        if tag not in _MAX_VALUES:
+            continue  # unused: skipped unread
         size = _TYPE_SIZES.get(typ)
         if size is None:
-            continue
+            raise GeoTiffError(f"tag {tag} has an unknown field type {typ}")
+        if tag in tags:
+            raise GeoTiffError(f"tag {tag} appears twice")
+        if n > _MAX_VALUES[tag]:
+            raise GeoTiffError(f"tag {tag} declares {n} values, more than the {_MAX_VALUES[tag]} it may hold")
         total = size * n
         value_at = entry + 8 if total <= 4 else struct.unpack_from(bo + "I", data, entry + 8)[0]
         if value_at + total > len(data):
             raise GeoTiffError(f"tag {tag} runs past end of file")
+        types[tag] = typ
         if typ == 2:
             tags[tag] = (data[value_at : value_at + total].split(b"\0", 1)[0].decode("ascii", "replace"),)
         elif typ in (5, 10):
             raw = struct.unpack_from(bo + ("I" if typ == 5 else "i") * (2 * n), data, value_at)
-            tags[tag] = tuple(raw[2 * k] / raw[2 * k + 1] for k in range(n))
+            tags[tag] = tuple(raw[2 * k] / raw[2 * k + 1] if raw[2 * k + 1] else math.nan for k in range(n))
         elif typ in _TYPE_FORMATS:
             tags[tag] = struct.unpack_from(bo + _TYPE_FORMATS[typ] * n, data, value_at)
         else:
             tags[tag] = tuple(data[value_at : value_at + total])
-    return tags
+    return tags, types
 
 
 def _undo_predictor(block: np.ndarray, predictor: int, bits: int, bo: str) -> np.ndarray:
@@ -168,10 +194,16 @@ def read_geotiff(path) -> GeoRaster:
         raise GeoTiffError(f"{path}: BigTIFF is not supported")
     if magic != 42:
         raise GeoTiffError(f"{path}: bad TIFF magic {magic}")
-    tags = _read_ifd(data, bo, ifd0)
+    tags, types = _read_ifd(data, bo, ifd0)
 
+    if TAG_WIDTH not in tags or TAG_HEIGHT not in tags:
+        raise GeoTiffError(f"{path}: no image width / height")
     width = tags[TAG_WIDTH][0]
     height = tags[TAG_HEIGHT][0]
+    # Before anything is allocated, as the engine does.
+    if not (isinstance(width, int) and isinstance(height, int)) or width <= 0 or height <= 0 or \
+            width * height > MAX_SAMPLES:
+        raise GeoTiffError(f"{path}: unsupported image size {width}x{height}")
     bits = tags.get(TAG_BITS_PER_SAMPLE, (1,))[0]
     sample_format = tags.get(TAG_SAMPLE_FORMAT, (1,))[0]
     if tags.get(TAG_SAMPLES_PER_PIXEL, (1,))[0] != 1:
@@ -220,12 +252,22 @@ def read_geotiff(path) -> GeoRaster:
     for index in range(across * down):
         offset, count = offsets[index], counts[index]
         by, bx = divmod(index, across)
+        if offset + count > len(data):
+            raise GeoTiffError(f"{path}: block {index} lies past the end of the file")
         raw = data[offset : offset + count]
-        if compression != 1:
-            raw = zlib.decompress(raw)
         # A strip's last block may be short; a tile is always full size.
         rows_here = block_h if TAG_TILE_WIDTH in tags else min(block_h, height - by * block_h)
         expected = rows_here * block_w * nbytes
+        if compression != 1:
+            # Inflate at most one byte past the block, so an oversized stream cannot allocate its
+            # whole expansion before the length check refuses it.
+            inflater = zlib.decompressobj()
+            try:
+                raw = inflater.decompress(raw, expected + 1)
+            except zlib.error as error:
+                raise GeoTiffError(f"{path}: block {index} does not inflate ({error})")
+            if not inflater.eof and len(raw) <= expected:
+                raise GeoTiffError(f"{path}: block {index} is a truncated DEFLATE stream")
         # DEFLATE must inflate to exactly the block (the engine checks the same); a stored block
         # may carry trailing bytes.
         if len(raw) < expected or (compression != 1 and len(raw) != expected):
@@ -248,15 +290,21 @@ def read_geotiff(path) -> GeoRaster:
     geo_keys: dict[int, int] = {}
     for k in range(directory[3]):
         key, location, _count, value = directory[4 + 4 * k : 8 + 4 * k]
+        if key in geo_keys:
+            raise GeoTiffError(f"{path}: GeoKey {key} appears twice")
         if location == 0:
             geo_keys[key] = value
+        elif key in (KEY_MODEL_TYPE, KEY_RASTER_TYPE, KEY_GEOGRAPHIC_TYPE, KEY_GEOG_ANGULAR_UNITS):
+            # SHORT keys a conforming file stores inline; defaulting a misplaced raster type would
+            # shift the grid by half a post, and the crop would then carry the shift on.
+            raise GeoTiffError(f"{path}: GeoKey {key} must be stored inline")
     if geo_keys.get(KEY_MODEL_TYPE) != MODEL_TYPE_GEOGRAPHIC:
         raise GeoTiffError(f"{path}: only geographic (lat/lon) rasters are supported; reproject to EPSG:4326 first")
     if geo_keys.get(KEY_GEOGRAPHIC_TYPE) != EPSG_WGS84:
         raise GeoTiffError(f"{path}: only WGS 84 (EPSG:4326) geographic rasters are supported")
     if geo_keys.get(KEY_GEOG_ANGULAR_UNITS, ANGULAR_UNIT_DEGREE) != ANGULAR_UNIT_DEGREE:
         raise GeoTiffError(f"{path}: only angular units of degrees are supported")
-    if 34264 in tags:
+    if TAG_MODEL_TRANSFORMATION in tags:
         raise GeoTiffError(f"{path}: a ModelTransformation (rotated or sheared raster) is not supported")
     if TAG_MODEL_PIXEL_SCALE not in tags or TAG_MODEL_TIEPOINT not in tags:
         raise GeoTiffError(f"{path}: no ModelPixelScale / ModelTiepoint: not georeferenced")
@@ -264,7 +312,9 @@ def read_geotiff(path) -> GeoRaster:
     tie = tags[TAG_MODEL_TIEPOINT]
     if len(scale) < 2 or not (math.isfinite(scale[0]) and math.isfinite(scale[1]) and scale[0] > 0 and scale[1] > 0):
         raise GeoTiffError(f"{path}: ModelPixelScale must be positive (a north-up raster)")
-    if len(tie) < 6 or not all(math.isfinite(v) for v in tie[:6]):
+    if len(tie) != 6:
+        raise GeoTiffError(f"{path}: only a single ModelTiepoint is supported")
+    if not all(math.isfinite(v) for v in tie):
         raise GeoTiffError(f"{path}: ModelTiepoint is not finite")
     raster_type = geo_keys.get(KEY_RASTER_TYPE, RASTER_PIXEL_IS_AREA)
     if raster_type not in (RASTER_PIXEL_IS_AREA, RASTER_PIXEL_IS_POINT):
@@ -276,6 +326,8 @@ def read_geotiff(path) -> GeoRaster:
         origin_lat -= 0.5 * scale[1]
 
     nodata = None
+    if TAG_GDAL_NODATA in tags and types[TAG_GDAL_NODATA] != 2:
+        raise GeoTiffError(f"{path}: the GDAL no-data tag is not ASCII")
     if TAG_GDAL_NODATA in tags:
         text = tags[TAG_GDAL_NODATA][0].strip()
         if text:
@@ -289,7 +341,7 @@ def crop(raster: GeoRaster, row0: int, col0: int, rows: int, cols: int) -> GeoRa
     if row0 < 0 or col0 < 0 or row0 + rows > raster.rows or col0 + cols > raster.cols:
         raise GeoTiffError("crop window leaves the raster")
     return GeoRaster(
-        np.ascontiguousarray(raster.heights[row0 : row0 + rows, col0 : col0 + cols]),
+        np.array(raster.heights[row0 : row0 + rows, col0 : col0 + cols], copy=True, order="C"),
         raster.lon_of_col(col0),
         raster.lat_of_row(row0),
         raster.pixel_lon,

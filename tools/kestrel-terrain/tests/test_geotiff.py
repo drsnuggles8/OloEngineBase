@@ -18,7 +18,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from olo_dem.geotiff import GeoRaster, GeoTiffError, read_geotiff, write_geotiff  # noqa: E402
+from olo_dem.geotiff import GeoRaster, GeoTiffError, crop, read_geotiff, write_geotiff  # noqa: E402
 
 CORPUS = HERE.parents[2] / "OloEngine" / "tests" / "Fuzzing" / "corpus" / "geotiff"
 
@@ -47,6 +47,25 @@ class GeoTiffParity(unittest.TestCase):
         np.testing.assert_array_equal(back.heights, heights)
         self.assertEqual(back.nodata, -32767.0)
         self.assertAlmostEqual(back.origin_lon, raster.origin_lon, places=12)
+
+    def test_a_tag_count_is_refused_from_its_header(self):
+        # As ElevationImport.ReaderRefusesTagCountsBeforeDecodingThem: the first IFD entry of the
+        # little-endian seed is ImageWidth; a count of 100 000 is refused before unpacking.
+        data = bytearray((CORPUS / "tiled_deflate_fp_le.tif").read_bytes())
+        self.assertEqual(data[10] | (data[11] << 8), 256)
+        data[14:18] = (100000).to_bytes(4, "little")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "huge.tif"
+            path.write_bytes(bytes(data))
+            with self.assertRaisesRegex(GeoTiffError, "declares 100000 values"):
+                read_geotiff(path)
+
+    def test_a_crop_owns_its_samples(self):
+        heights = np.arange(12, dtype=np.float32).reshape(3, 4)
+        source = GeoRaster(heights.copy(), 12.0, 47.0, 1 / 3600, 1 / 3600, None, 2, {})
+        window = crop(source, 1, 0, 2, 4)  # a full-width window: the slice is already contiguous
+        window.heights[0, 0] = -1.0
+        self.assertEqual(source.heights[1, 0], 4.0)
 
 
 if __name__ == "__main__":
