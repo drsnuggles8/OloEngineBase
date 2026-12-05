@@ -23,10 +23,11 @@ Contract behind the material, light and environment records (issues #992, #993, 
 17. **Name every previous-frame-transform duplicator in `GPUScene/GPUSceneLegacyAdapters.h`.** `GPUSceneAntiDuplicationRatchetTest` fails on an unnamed duplicator and on a named file that stopped duplicating; before adding an entry, ask whether the path can take a link. [Details](gpu-scene-record-contract-details.md#7-the-raster-consumer-a-draw-link-resolved-once-per-frame)
 18. **A per-instance colour goes on the instance record (`GPUSceneInstance::Tint`), never on a material record.** A producer that draws with one passes the same value to `Renderer3D::ExtractGPUSceneMesh`; every hit shader multiplies it into the base colour. [Details](gpu-scene-record-contract-details.md#8-the-instance-tint)
 19. **Draw or walk lights through `GPUScene::GetLiveLightSlots` (GLSL: `OloLiveLightSlot` on the pass's `u_LightList` lane), never over `[0, GetLightSlotCount())`.** Slot tables only grow, so a slot count is the process's high-water mark; a draw uniform over it is diluted by every light an earlier scene left, and the image depends on test order (#1897). A slot count is a bound for validating a stored slot, nothing more. [Details](gpu-scene-record-contract-details.md#9-a-slot-count-is-a-high-water-mark)
+20. **Give Vulkan ray-query shaders a readable backing slot even when the live light list is empty.** Keep the reachable count at zero, including in hand-built fixtures. Lavapipe can issue the slot load with no active lanes (#1939). [Details](gpu-scene-record-contract-details.md#9-a-slot-count-is-a-high-water-mark)
 
 ## Where the contract is pinned
 
-`GPUSceneMaterialRecordPropertyTests.cpp`, `GPUSceneLightRecordPropertyTests.cpp`, `GPUSceneEnvironmentAndLifecyclePropertyTests.cpp`, `GPUScenePropertyTests.cpp`, `GPUSceneLayoutTest.cpp`, `ReSTIRLiveLightEvidenceTest.cpp`.
+`GPUSceneMaterialRecordPropertyTests.cpp`, `GPUSceneLightRecordPropertyTests.cpp`, `GPUSceneEnvironmentAndLifecyclePropertyTests.cpp`, `GPUScenePropertyTests.cpp`, `GPUSceneLayoutTest.cpp`, `ReSTIRLiveLightEvidenceTest.cpp`; rule 20 by `ReSTIRPTDevice.AnEmptyLiveLightListIsReadableAndReachesNoLight` (`ReSTIRPTDeviceTest.cpp`, a Vulkan device) and `GpuPathTracerFrameGraphTest.cpp`.
 
 ---
 

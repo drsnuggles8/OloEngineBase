@@ -527,6 +527,11 @@ namespace OloEngine::Tests
             rig.Values.TlasAddressAndFrame = glm::uvec4(tlas, RT::kInstanceMaskAll, 1u);
             rig.Values.SlotCounts = glm::uvec4(static_cast<u32>(instances.size()), static_cast<u32>(geometries.size()),
                                                static_cast<u32>(gpuMaterials.size()), 0u);
+            // Match GPUScene's readable empty-list backing (#1939). The dummy
+            // light's zero position supplies slot zero at the start of its buffer.
+            const u64 emptyLightListAddress = rig.Tables[3]->GetDeviceAddress();
+            ASSERT_NE(emptyLightListAddress, 0u);
+            rig.Values.LightList = glm::uvec4(SplitAddress(emptyLightListAddress), 0u, 0u);
             rig.Values.EmissiveTable = glm::uvec4(emitter, static_cast<u32>(emitters.Num()), 0u);
             rig.Values.MaterialTable = glm::uvec4(0u, 0u, 0u, RHI::HeapOffset::Invalid);
             rig.Values.Counts = glm::uvec4(64u, 0u, 7u, 0x12345u);
@@ -726,6 +731,42 @@ namespace OloEngine::Tests
         EXPECT_EQ(pass.GetStats().FallbackReason, "none");
         EXPECT_FALSE(pass.GetStats().CountersValid) << "Admission does not claim shader execution";
         rayScene.Shutdown();
+        scene.Shutdown();
+    }
+
+    // Issue #1939: lavapipe issues the live-light-list slot load even when no
+    // lane reaches it, so a zero list address crashed the process. On Vulkan an
+    // empty list is one readable slot with a reachable count of zero, and the
+    // count comes from the publication, never from the buffer's size.
+    TEST_F(ReSTIRPTDevice, AnEmptyLiveLightListIsReadableAndReachesNoLight)
+    {
+        ScopedVulkanRenderCommandSelection vulkanBackend;
+        GPUScene scene;
+        scene.InitializeGPU();
+        const auto publish = [&scene](bool withLight)
+        {
+            scene.BeginExtraction(1939u, glm::vec3(0.0f));
+            if (withLight)
+                scene.ExtractLight({ .m_EntityId = 1u, .m_Type = std::to_underlying(GPUSceneLightType::Point) },
+                                   GPUSceneLightInput{});
+            [[maybe_unused]] const auto update = scene.EndExtraction();
+            scene.Upload();
+            return scene.GetLiveLightListLane(ShaderBindingLayout::MultiLightUBO::MAX_LIGHTS);
+        };
+
+        const glm::uvec4 neverLit = publish(false);
+        EXPECT_NE(neverLit.x | neverLit.y, 0u) << "the first upload publishes a backing slot";
+        EXPECT_EQ(neverLit.z, 0u);
+        EXPECT_EQ(neverLit.w, 0u);
+
+        const glm::uvec4 lit = publish(true);
+        EXPECT_NE(lit.x | lit.y, 0u);
+        EXPECT_EQ(lit.z, 1u);
+
+        const glm::uvec4 emptied = publish(false);
+        EXPECT_NE(emptied.x | emptied.y, 0u) << "removing the last light keeps the list readable";
+        EXPECT_EQ(emptied.z, 0u) << "the backing slot is not a light";
+        EXPECT_EQ(emptied.w, 0u);
         scene.Shutdown();
     }
 

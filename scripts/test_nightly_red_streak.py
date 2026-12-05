@@ -106,10 +106,72 @@ class MultiJobMainTest(unittest.TestCase):
 
     def test_both_legs_green_closes_the_open_issue(self):
         fake = FakeGitHub({9: [job("windows", "success"), job("linux", "success")]}, scheduled=[],
-                          open_issues=[{"number": 77, "body": f"... `{WORKFLOW}` ..."}])
+                          open_issues=[{"number": 77, "body": (
+                              f"`{WORKFLOW}` has been red on 1 scheduled runs in a row.\n\n"
+                              "This issue is maintained by `scripts/nightly_red_streak.py` (#1473): "
+                              "it is retitled and commented on each red scheduled run.")
+                          }])
         code, out = main(fake, "--result", "success")
         self.assertEqual(code, 0)
         self.assertEqual([w[:2] for w in fake.writes], [("issue", "comment"), ("issue", "close")])
+
+    def test_green_does_not_close_a_human_bug_report_about_the_workflow(self):
+        fake = FakeGitHub({9: [job("windows", "success"), job("linux", "success")]}, scheduled=[],
+                          open_issues=[{"number": 77, "body": (
+                              f"## What happens\n\n`{WORKFLOW}` crashes in the test step.\n\n"
+                              "Add an alert with `scripts/nightly_red_streak.py` (#1473).")
+                          }])
+        code, out = main(fake, "--result", "success")
+        self.assertEqual(code, 0)
+        self.assertIn("no open red-streak issue", out)
+        self.assertEqual(fake.writes, [])
+
+    def test_red_comments_on_the_orchestrators_alert_instead_of_opening_a_second_issue(self):
+        tonight = [job("windows", "failure", 200, "Run video tests"), job("linux", "success")]
+        fake = FakeGitHub({9: tonight}, scheduled=[run(9)],
+                          open_issues=[{"number": 78, "body": (
+                              f"The scheduled **Video** (`{WORKFLOW}`) run on `master` has been red on "
+                              "2026-11-08 and 2026-11-09 (two nights in a row; filed by "
+                              "`fleet.py ci nightly --file`, #1892 part D).")
+                          }])
+        code, out = main(fake, "--result", "failure")
+        self.assertEqual(code, 0)
+        self.assertIn("orchestrator's alert #78", out)
+        self.assertEqual([w[:3] for w in fake.writes], [("issue", "comment", "78")])
+
+    def test_an_open_orchestrator_alert_hears_of_a_red_night_below_the_threshold(self):
+        tonight = [job("windows", "failure", 200, "Run video tests"), job("linux", "success")]
+        fake = FakeGitHub({9: tonight}, scheduled=[run(9)],
+                          open_issues=[{"number": 78, "body": (
+                              f"The scheduled **Video** (`{WORKFLOW}`) run on `master` has been red on "
+                              "2026-11-08 and 2026-11-09 (two nights in a row; filed by "
+                              "`fleet.py ci nightly --file`, #1892 part D).")
+                          }])
+        code, out = main(fake, "--result", "failure", "--threshold", "2")
+        self.assertEqual(code, 0)
+        self.assertEqual([w[:3] for w in fake.writes], [("issue", "comment", "78")])
+
+    def test_green_comments_on_the_orchestrators_alert_and_leaves_it_open(self):
+        fake = FakeGitHub({9: [job("windows", "success"), job("linux", "success")]}, scheduled=[],
+                          open_issues=[{"number": 78, "body": (
+                              f"The scheduled **Video** (`{WORKFLOW}`) run on `master` has been red on "
+                              "2026-11-08 and 2026-11-09 (two nights in a row; filed by "
+                              "`fleet.py ci nightly --file`, #1892 part D).")
+                          }])
+        code, out = main(fake, "--result", "success")
+        self.assertEqual(code, 0)
+        self.assertEqual([w[:3] for w in fake.writes], [("issue", "comment", "78")])
+
+    def test_a_report_quoting_the_orchestrators_alert_is_not_the_alert(self):
+        tonight = [job("windows", "failure", 200, "Run video tests"), job("linux", "success")]
+        fake = FakeGitHub({9: tonight}, scheduled=[run(9)],
+                          open_issues=[{"number": 79, "body": (
+                              "## Triage\n\nThe alert said: The scheduled **Video** "
+                              f"(`{WORKFLOW}`) run ... filed by `fleet.py ci nightly --file`.")
+                          }])
+        code, out = main(fake, "--result", "failure")
+        self.assertEqual(code, 0)
+        self.assertEqual([w[:2] for w in fake.writes], [("label", "create"), ("issue", "create")])
 
     def test_a_job_name_that_no_longer_matches_fails_the_step(self):
         fake = FakeGitHub({9: [job("windows", "success"), job("linux (renamed)", "success")]}, scheduled=[])

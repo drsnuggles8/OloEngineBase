@@ -9,6 +9,9 @@
 #include "OloEngine/Audio/SoundGraph/SoundGraphSerializer.h"
 #include "OloEngine/Audio/Buffer/CircularBuffer.h"
 #include "OloEngine/Audio/SampleBufferOperations.h"
+#include "OloEngine/Audio/SoundGraph/SoundGraph.h"
+
+#include <string_view>
 
 using namespace OloEngine;
 using namespace OloEngine::Audio;
@@ -28,6 +31,13 @@ class SoundGraphBasicTest : public ::testing::Test
 // UUID's uniqueness contract belongs in its own test (and is implicitly
 // exercised every time any test calls UUID()). See
 // docs/testing.md section 4.5.
+
+TEST_F(SoundGraphBasicTest, DebugNameKeepsStringViewLength)
+{
+    const auto name = std::string_view("ExampleSuffix").substr(0, 7);
+    OloEngine::Audio::SoundGraph::SoundGraph graph(name, UUID(1));
+    EXPECT_EQ(static_cast<const NodeProcessor&>(graph).m_DebugName, name);
+}
 
 TEST_F(SoundGraphBasicTest, SoundGraphAssetBasicOperations)
 {

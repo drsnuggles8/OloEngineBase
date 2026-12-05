@@ -67,6 +67,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 
 ## Build and dependencies
 
+- [clang-tidy.md](clang-tidy.md): read changed-line PR annotations and use the local compilation database for a wider audit.
 - [build-trees-and-windows-asan.md](build-trees-and-windows-asan.md): never build msvc and clangcl trees together; caches, link bounds, memory, the local ASan recipe.
 - [worktree-shared-build-outputs.md](worktree-shared-build-outputs.md): write archives and generated headers under the build tree, never the source tree.
 - [build-memory-per-tu.md](build-memory-per-tu.md): set `--parallel` and every memory cap from the published per-TU peak-RSS ranking, not from a remembered number.
