@@ -79,9 +79,11 @@ namespace OloEngine
     {
         // On a prefab instance, adding or removing a game component is recorded as
         // an override in the same undo step: Prefab::UpdateInstanceFromPrefab would
-        // otherwise remove the added component, or copy the removed one back. Adding
-        // a component the instance had marked removed (or removing one it had marked
-        // added) clears that mark instead.
+        // otherwise remove the added component, or copy the removed one back.
+        // Removing a component the instance had marked added clears that mark.
+        // Adding back one it had marked removed brings it back with default values,
+        // not the prefab's, so it is marked overridden: otherwise those defaults
+        // would show and save until the next prefab update silently replaced them.
         [[nodiscard]] inline std::unique_ptr<EditorCommand> WithPrefabPresenceOverride(const Ref<Scene>& scene, Entity entity,
                                                                                        const GameComponentInfo& info,
                                                                                        std::unique_ptr<EditorCommand> change,
@@ -91,14 +93,19 @@ namespace OloEngine
                 return change;
             const PrefabComponent before = entity.GetComponent<PrefabComponent>();
             PrefabComponent after = before;
-            const bool undoesTheOpposite = adding ? after.IsComponentRemoved(info.Name) : after.IsComponentAdded(info.Name);
+            const bool wasRemoved = after.IsComponentRemoved(info.Name);
+            const bool wasAdded = after.IsComponentAdded(info.Name);
             after.ClearComponentOverride(info.Name);
-            if (!undoesTheOpposite)
+            if (adding)
             {
-                if (adding)
-                    after.MarkComponentAdded(info.Name);
+                if (wasRemoved)
+                    after.MarkComponentOverridden(info.Name);
                 else
-                    after.MarkComponentRemoved(info.Name);
+                    after.MarkComponentAdded(info.Name);
+            }
+            else if (!wasAdded)
+            {
+                after.MarkComponentRemoved(info.Name);
             }
             auto compound = std::make_unique<CompoundCommand>((adding ? "Add " : "Remove ") + info.DisplayName);
             compound->Add(std::move(change));

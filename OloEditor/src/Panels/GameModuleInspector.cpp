@@ -149,10 +149,6 @@ namespace OloEngine::GameModuleInspector
             history.PushAlreadyExecuted(MakeEditGameComponentCommand(scene, entity, info, std::move(before)));
         }
 
-        // An edit whose widget was not drawn this frame and is no longer active: its
-        // entity was deselected or its drawer closed mid-edit (a string field keeps
-        // its new text without a deactivation event). Finished here, against the
-        // scene and entity it changed, so the change is not left without an undo step.
         // Pushes the pending edit if it changed anything, then empties the slot.
         void RecordPendingEdit(PendingEdit& edit)
         {
@@ -166,6 +162,10 @@ namespace OloEngine::GameModuleInspector
             edit = {};
         }
 
+        // An edit whose widget was not drawn this frame and is no longer active: its
+        // entity was deselected or its drawer closed mid-edit (a string field keeps
+        // its new text without a deactivation event). Finished here, against the
+        // scene and entity it changed, so the change is not left without an undo step.
         void FinishOrphanedEdit()
         {
             PendingEdit& edit = ActiveEdit();

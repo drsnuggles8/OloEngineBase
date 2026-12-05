@@ -49,7 +49,12 @@ endif()
 #     PROJECT  <path to .csproj>
 #     OUTPUT   <path of the assembly the csproj writes>
 #     SOURCES  <glob patterns for every .cs the csproj compiles>
-#     [DEPENDS <files or targets the build must see first>])
+#     [DEPENDS <files or targets the build must see first>]
+#     [CHECK_GENERATED_DIR <dir>])
+#
+# CHECK_GENERATED_DIR names the directory a native game module writes its generated C#
+# into; before each build the project must prove, with MSBuild's evaluated Compile items,
+# that it compiles both files there (cmake/CheckGameModuleCompileItems.cmake).
 #
 # Adds <target>, which runs `dotnet build -c <config>` on PROJECT. Incremental in two layers:
 # the build graph re-runs the command only when the csproj, the shared props, a matched .cs
@@ -102,7 +107,7 @@ function(olo_add_csharp_assembly target)
     if(arg_CHECK_GENERATED_DIR)
         set(_check_command
             COMMAND "${CMAKE_COMMAND}" "-DOLO_DOTNET=${OLO_DOTNET_EXECUTABLE}" "-DOLO_CSPROJ=${arg_PROJECT}"
-                    "-DOLO_GENERATED_DIR=${arg_CHECK_GENERATED_DIR}" "-DOLO_CONFIG=${_config}"
+                    "-DOLO_GENERATED_DIR=${arg_CHECK_GENERATED_DIR}" "-DOLO_CONFIG=${_config}" "-DOLO_OBJ=${_obj}"
                     -P "${CMAKE_SOURCE_DIR}/cmake/CheckGameModuleCompileItems.cmake")
     endif()
 

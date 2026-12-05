@@ -51,6 +51,8 @@ namespace Kestrel::Tests
         // The process's own temporary root, claimed atomically: create_directory
         // fails on an existing directory, so of two processes that draw the same
         // tag only one owns it and the other draws again.
+        bool s_ProcessTempRootClaimed = false;
+
         const std::filesystem::path& ProcessTempRoot()
         {
             static const std::filesystem::path s_Root = []
@@ -66,7 +68,10 @@ namespace Kestrel::Tests
                     const std::filesystem::path candidate = base / ("Kestrel-Tests-" + tag);
                     std::error_code ec;
                     if (std::filesystem::create_directory(candidate, ec))
+                    {
+                        s_ProcessTempRootClaimed = true;
                         return candidate;
+                    }
                 }
                 throw std::runtime_error("Kestrel-Tests: could not claim a temporary directory under " + base.string());
             }();
@@ -85,6 +90,9 @@ namespace Kestrel::Tests
 
     void RemoveProcessTempRoot()
     {
+        // Only a root some test claimed: a run that never asked for one creates none.
+        if (!s_ProcessTempRootClaimed)
+            return;
         std::error_code ec;
         std::filesystem::remove_all(ProcessTempRoot(), ec);
     }

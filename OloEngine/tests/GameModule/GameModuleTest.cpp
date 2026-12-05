@@ -95,13 +95,26 @@ namespace OloEngine::Tests
                 Project::RestoreActive(Previous, PreviousAssets);
                 Physics3DSystem::SetSettings(PreviousPhysics);
                 PhysicsLayerManager::ClearLayers();
+                // GetLayers keeps a removed layer's slot (an invalid entry): a gap is
+                // re-added under a placeholder name and removed again, so every layer
+                // gets back its own id and bit.
                 std::vector<std::pair<const PhysicsLayer*, u32>> restored;
-                for (const PhysicsLayer& layer : PreviousLayers)
+                std::vector<u32> gaps;
+                for (sizet i = 0; i < PreviousLayers.size(); ++i)
                 {
+                    const PhysicsLayer& layer = PreviousLayers[i];
+                    if (!layer.IsValid())
+                    {
+                        gaps.push_back(PhysicsLayerManager::AddLayer("__restore_gap_" + std::to_string(i), false));
+                        continue;
+                    }
                     const u32 id = PhysicsLayerManager::AddLayer(layer.m_Name, false);
+                    EXPECT_EQ(id, layer.m_LayerID) << "layer '" << layer.m_Name << "' came back under another id";
                     PhysicsLayerManager::SetLayerSelfCollision(id, layer.m_CollidesWithSelf);
                     restored.emplace_back(&layer, id);
                 }
+                for (const u32 gap : gaps)
+                    PhysicsLayerManager::RemoveLayer(gap);
                 for (const auto& [layer, id] : restored)
                 {
                     for (const auto& [other, otherId] : restored)
@@ -685,6 +698,9 @@ namespace OloEngine::Tests
         MakeAddGameComponentCommand(m_Scene, entity, *info)->Execute();
         EXPECT_TRUE(entity.HasComponent<GameModuleTestCounter>());
         EXPECT_FALSE(entity.GetComponent<PrefabComponent>().IsComponentRemoved("GameModuleTestCounter"));
+        // Back with default values, not the prefab's: an override, so a prefab update
+        // does not silently replace what the instance shows and saves.
+        EXPECT_TRUE(entity.GetComponent<PrefabComponent>().IsComponentOverridden("GameModuleTestCounter"));
         MakeRemoveGameComponentCommand(m_Scene, entity, *info)->Execute();
         EXPECT_TRUE(entity.GetComponent<PrefabComponent>().IsComponentRemoved("GameModuleTestCounter"));
     }
