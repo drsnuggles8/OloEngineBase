@@ -34,11 +34,15 @@ step does not see it later.
 What gets latched depends on the query:
 
 - **Raw keys** (`IsKeyJustPressed` / `IsKeyJustReleased`) are latched from the per-frame
-  snapshot and from the window's key callback (`Input::OnKeyAction`), so every key tap counts,
-  even one that starts and ends between two frame polls.
-- **Actions and gamepad buttons** are latched from the per-frame samples only: a tap counts if
-  it is held across at least one frame poll, and a press and release that both fall between
-  two polls is missed.
+  snapshot and from the window's key callback (`Input::OnKeyAction`), so a key tap sets the
+  latch even when it starts and ends between two frame polls.
+- **Actions and gamepad buttons** are latched from the per-frame samples only: a tap sets the
+  latch if it is held across at least one frame poll, and a press and release that both fall
+  between two polls is missed. An action edge appears only when the action's aggregate state
+  changes: tapping one binding while another binding of the same action is held produces none.
+
+A latch is a flag, not a count: several taps between two steps reach the next step as one
+edge.
 
 A paused frame that runs no step drops the latches: input made while Play is paused is not
 replayed on resume. Engine C++ that runs once per frame keeps the per-frame
