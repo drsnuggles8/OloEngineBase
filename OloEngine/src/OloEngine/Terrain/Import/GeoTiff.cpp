@@ -431,6 +431,37 @@ namespace OloEngine
             }
         }
 
+        // The most values a used tag may declare, checked BEFORE its values
+        // are decoded: a width tag holding 32 MiB of BYTEs, or several tags
+        // pointing at the same bytes, would otherwise allocate long before
+        // any range check reads them.
+        [[nodiscard]] u64 MaxValueCount(u16 tag)
+        {
+            switch (tag)
+            {
+                case TagStripOffsets:
+                case TagStripByteCounts:
+                case TagTileOffsets:
+                case TagTileByteCounts:
+                    return u64{ 1 } << 20; // a million blocks: 8 MiB each as u64
+                case TagGeoKeyDirectory:
+                    return 4 + 4 * 1024;
+                case TagModelTiepoint:
+                    return 6 * 1024;
+                case TagModelTransformation:
+                    return 16;
+                case TagModelPixelScale:
+                    return 3;
+                case TagGdalNoData:
+                    return 128;
+                case TagBitsPerSample:
+                case TagSampleFormat:
+                    return 16; // one per sample; more than one band is refused later
+                default:
+                    return 1;
+            }
+        }
+
         [[nodiscard]] bool ParseFirstIfd(const ByteReader& in, TagMap& tags, FString& outError)
         {
             const u16 magic = in.U16(2);
@@ -461,6 +492,11 @@ namespace OloEngine
                     continue;
                 if (size == 0)
                     return FailTiff(outError, std::format("tag {} has an unknown field type {}", tag, type));
+                if (tags.contains(tag))
+                    return FailTiff(outError, std::format("tag {} appears twice", tag));
+                if (u64{ count } > MaxValueCount(tag))
+                    return FailTiff(outError, std::format("tag {} declares {} values, more than the {} it may hold", tag,
+                                                          count, MaxValueCount(tag)));
                 const u64 total = u64{ size } * count;
                 const u64 at = total <= 4 ? entry + 8 : in.U32(entry + 8);
                 if (!in.Has(at, total))

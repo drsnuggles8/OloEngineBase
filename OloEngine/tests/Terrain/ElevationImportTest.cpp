@@ -132,31 +132,33 @@ namespace OloEngine::Tests
         };
 
         [[nodiscard]] std::vector<u8> EncodeGlo30Style(const GeoRaster& dem, bool little, u32 tile, bool pixelIsArea,
-                                                       u16 modelType = 2)
+                                                       u16 modelType = 2, u32 tileLength = 0)
         {
-            const u32 across = (dem.Width + tile - 1) / tile;
-            const u32 down = (dem.Height + tile - 1) / tile;
+            const u32 tileW = tile;
+            const u32 tileH = tileLength == 0 ? tile : tileLength;
+            const u32 across = (dem.Width + tileW - 1) / tileW;
+            const u32 down = (dem.Height + tileH - 1) / tileH;
             std::vector<std::vector<u8>> blocks;
             for (u32 ty = 0; ty < down; ++ty)
             {
                 for (u32 tx = 0; tx < across; ++tx)
                 {
-                    std::vector<u8> raw(static_cast<sizet>(tile) * tile * 4, 0);
-                    for (u32 r = 0; r < tile; ++r)
+                    std::vector<u8> raw(static_cast<sizet>(tileW) * tileH * 4, 0);
+                    for (u32 r = 0; r < tileH; ++r)
                     {
                         // Byte planes, most significant first, then a running
                         // difference over the whole row (TIFF Tech Note 3).
-                        u8* row = raw.data() + static_cast<sizet>(r) * tile * 4;
-                        for (u32 c = 0; c < tile; ++c)
+                        u8* row = raw.data() + static_cast<sizet>(r) * tileW * 4;
+                        for (u32 c = 0; c < tileW; ++c)
                         {
-                            const u32 x = tx * tile + c;
-                            const u32 y = ty * tile + r;
+                            const u32 x = tx * tileW + c;
+                            const u32 y = ty * tileH + r;
                             const f32 v = (x < dem.Width && y < dem.Height) ? dem.At(x, y) : 0.0f;
                             const u32 bits = std::bit_cast<u32>(v);
                             for (u32 b = 0; b < 4; ++b)
-                                row[static_cast<sizet>(b) * tile + c] = static_cast<u8>(bits >> (8 * (3 - b)));
+                                row[static_cast<sizet>(b) * tileW + c] = static_cast<u8>(bits >> (8 * (3 - b)));
                         }
-                        for (u32 i = tile * 4 - 1; i > 0; --i)
+                        for (u32 i = tileW * 4 - 1; i > 0; --i)
                             row[i] = static_cast<u8>(row[i] - row[i - 1]);
                     }
                     uLongf size = compressBound(static_cast<uLong>(raw.size()));
@@ -195,8 +197,8 @@ namespace OloEngine::Tests
                 { 277, 3, { 1 }, {} },
                 { 284, 3, { 1 }, {} },
                 { 317, 3, { 3 }, {} },
-                { 322, 3, { tile }, {} },
-                { 323, 3, { tile }, {} },
+                { 322, 3, { tileW }, {} },
+                { 323, 3, { tileH }, {} },
                 { 324, 4, std::vector<u32>(tileCount, 0), {} },
                 { 325, 4, sizes, {} },
                 { 339, 3, { 3 }, {} },
@@ -617,6 +619,63 @@ namespace OloEngine::Tests
         const std::vector<u8> offSpec = EncodeGlo30Style(dem, true, 24, false);
         ASSERT_TRUE(ReadGeoTiff(std::span<const u8>(offSpec), back, error)) << error.ToView();
         EXPECT_EQ(std::memcmp(back.Samples.GetData(), dem.Samples.GetData(), static_cast<sizet>(dem.Samples.Num()) * 4), 0);
+    }
+
+    TEST(ElevationImport, ReaderBoundsAPaddedTileByTheImagesArea)
+    {
+        GeoRaster back;
+        FString error;
+        // A 1 x 1 raster in GDAL's default 256 x 256 tile reads.
+        const GeoRaster single = MakeSyntheticDem(1, 1);
+        const std::vector<u8> padded = EncodeGlo30Style(single, true, 256, false);
+        ASSERT_TRUE(ReadGeoTiff(std::span<const u8>(padded), back, error)) << error.ToView();
+        // A 2000 x 16 strip of an image: tile 2000 wide is within the width,
+        // 512 tall is within the padded side, but 2000 x 512 is past both the
+        // image's rounded area (2000 x 16) and 512^2, so its buffer is refused.
+        const GeoRaster strip = MakeSyntheticDem(2000, 16);
+        const std::vector<u8> wide = EncodeGlo30Style(strip, true, 2000, false, 2, 512);
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(wide), back, error));
+        EXPECT_NE(error.ToView().find("malformed tile size 2000x512"), std::string_view::npos) << error.ToView();
+        const std::vector<u8> fitting = EncodeGlo30Style(strip, true, 2000, false, 2, 16);
+        EXPECT_TRUE(ReadGeoTiff(std::span<const u8>(fitting), back, error)) << error.ToView();
+    }
+
+    TEST(ElevationImport, ReaderRefusesTagCountsBeforeDecodingThem)
+    {
+        // The width entry is the IFD's first (tags are sorted): its count sits
+        // at bytes 14..17 of a little-endian file. A count of 100 000 must be
+        // refused from the entry header, before any value is decoded, and a
+        // second entry claiming the same tag is refused as a duplicate.
+        const GeoRaster dem = MakeSyntheticDem(20, 20);
+        const std::vector<u8> valid = EncodeGlo30Style(dem, true, 32, false);
+        ASSERT_EQ(valid[10] | (valid[11] << 8), 256) << "the first IFD entry is ImageWidth";
+        GeoRaster back;
+        FString error;
+        std::vector<u8> huge = valid;
+        const u32 count = 100000;
+        for (int b = 0; b < 4; ++b)
+            huge[14 + b] = static_cast<u8>(count >> (8 * b));
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(huge), back, error));
+        EXPECT_NE(error.ToView().find("declares 100000 values"), std::string_view::npos) << error.ToView();
+        std::vector<u8> twice = valid;
+        twice[22] = 0x00; // second entry: ImageLength (257) becomes ImageWidth (256)
+        twice[23] = 0x01;
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(twice), back, error));
+        EXPECT_NE(error.ToView().find("appears twice"), std::string_view::npos) << error.ToView();
+    }
+
+    TEST(ElevationImport, ReaderRefusesADeflateBlockThatInflatesTooFar)
+    {
+        // The fixture the Python reader's test reads too
+        // (tools/kestrel-terrain/tests/test_geotiff.py): a strip whose DEFLATE
+        // stream inflates to 16 bytes more than its rows. Both readers refuse it.
+        const std::filesystem::path fixture = std::filesystem::path{ OLO_TEST_EDITOR_ROOT } / ".." / "OloEngine" / "tests" /
+                                              "Fuzzing" / "corpus" / "geotiff" / "overlong_deflate_strip.tif";
+        ASSERT_TRUE(std::filesystem::exists(fixture)) << fixture.generic_string();
+        GeoRaster back;
+        FString error;
+        EXPECT_FALSE(ReadGeoTiff(fixture, back, error));
+        EXPECT_NE(error.ToView().find("does not inflate to"), std::string_view::npos) << error.ToView();
     }
 
     TEST(ElevationImport, ReaderSurvivesCorruptedFiles)

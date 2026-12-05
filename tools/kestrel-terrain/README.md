@@ -11,6 +11,9 @@ python tools/kestrel-terrain/build_terrain.py --check       # regenerate both, c
 python tools/kestrel-terrain/build_terrain.py --recipe <path/to/Name.terrain.json>
 ```
 
+The reader's offline tests (it must refuse what the engine refuses; the fixtures are shared with
+the C++ tests through the GeoTIFF fuzz corpus): `python -m unittest discover -s tools/kestrel-terrain/tests`.
+
 Needs Python 3.10+ with numpy, and a built `OloEngine-Tests`
 (`build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe` by default, `--tests-exe` otherwise) for
 the import step.
