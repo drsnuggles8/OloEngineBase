@@ -230,7 +230,10 @@ if(GIT_EXECUTABLE AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
         RESULT_VARIABLE _olo_git_dirty_result
         ERROR_QUIET
         OUTPUT_QUIET)
-    if(NOT _olo_git_dirty_result EQUAL 0)
+    # Exit 1 means "differences". Any other failure (128: dubious ownership, a
+    # broken repository) says nothing about the tree, so it stays "0" like the
+    # "unknown" hash above rather than reporting a clean checkout as dirty.
+    if(_olo_git_dirty_result EQUAL 1)
         set(OLO_BUILD_GIT_DIRTY "1")
     endif()
 endif()
