@@ -19,9 +19,32 @@
 | Vulkan SDK  | **1.4.357.0+, enforced** | `VULKAN_SDK` env var must be set. An older SDK's glslang lacks `GL_EXT_descriptor_heap`, which seven production shaders declare `: require`, and an older SPIRV-Cross cannot parse the SPIR-V a conforming glslang emits — since #1139 the configure REFUSES a below-floor toolchain by name (`Shader toolchain is BELOW the floor this engine requires`) instead of failing two tests 4,000 cases in. There is no fallback: ADR 0011 amendment (97). |
 | C++ compiler| C++23 support   | Known-working: MSVC 17.x / GCC 14+ / Clang 17+. CMake enforces `CMAKE_CXX_STANDARD = 23` (required) but does not enforce specific compiler versions; older compilers with full C++23 support may work but are untested. |
 | .NET SDK    | 8+ (Windows) | Builds the C# scripting assemblies with `dotnet build` (#1405). Required when `OLO_WITH_CSHARP` is ON, the Windows default; configure stops with a named error if `dotnet` or an SDK is missing. `-DOLO_WITH_CSHARP=OFF` builds without C# scripting. |
+| nasm + GNU make | any recent | Build FFmpeg for the video backend when `OLO_VIDEO_FFMPEG` is ON: the default on Windows, off in the Linux presets. Also needs a MSYS/Git bash. [See below](#ffmpeg-build-tools-nasm-and-gnu-make). |
 | Steamworks SDK | 1.65+ | **Optional, and not in this repo — you download it yourself.** Only needed to work on Steam features (#644); everything builds and tests without it. `STEAMWORKS_SDK_ROOT` env var. [See below](#steamworks-sdk-optional--you-must-obtain-it-yourself). |
 
-The Vulkan SDK must include `glslc` and `glslangValidator`.
+The Vulkan SDK must include `glslc` and `glslangValidator`. A Windows Debug build also needs
+the SDK's optional Debug libraries; see [Vulkan SDK Debug libraries](#vulkan-sdk-debug-libraries).
+
+### FFmpeg build tools (nasm and GNU make)
+
+Put `nasm` and GNU make on `PATH` before the first build when `OLO_VIDEO_FFMPEG` is ON (the
+Windows default). The `ffmpeg_external` target runs `scripts/build-ffmpeg.sh` through bash, and
+without these tools the build stops there with `error MSB8066`, before any engine code compiles.
+
+On Windows, Strawberry Perl provides both: its installer adds `C:\Strawberry\c\bin`, which holds
+`nasm` and `gmake`, to `PATH`. Git for Windows provides the bash.
+
+```powershell
+winget install StrawberryPerl.StrawberryPerl
+```
+
+The standalone `NASM.NASM` winget package does not add itself to `PATH`, so on its own it does not
+fix the build. On Linux, install `nasm` and `make` with your package manager before passing
+`-DOLO_VIDEO_FFMPEG=ON`.
+
+FFmpeg builds once per machine into `%LOCALAPPDATA%\OloEngine\ffmpeg-<tag>`
+(`~/.cache/oloengine/ffmpeg-<tag>` on Linux), and later builds and worktrees reuse it.
+`-DOLO_VIDEO_FFMPEG=OFF` skips FFmpeg and leaves only the MPEG-1 video backend.
 
 ### vcpkg (one time per machine)
 
@@ -150,6 +173,28 @@ Visual Studio 2026 is the default for the `msvc` CMake preset (`Visual Studio 18
 generator, requires CMake 4.2+). Visual Studio 2022 (v17.x) is also fully supported
 via `scripts/Win-GenerateProjectVS2022.bat`, which calls CMake directly without
 the preset and therefore only requires CMake 3.27+.
+
+### Vulkan SDK Debug libraries
+
+Install the Vulkan SDK's optional `com.lunarg.vulkan.debug` component before building the Debug
+config. The default SDK install, including `winget install KhronosGroup.VulkanSDK`, ships only
+release builds of `shaderc_shared` and `spirv-cross-{core,glsl}`, and a Debug build cannot link
+them: the executables (`OloRuntime` first) fail with `error LNK2038: mismatch detected for
+'RuntimeLibrary'` (and `'_ITERATOR_DEBUG_LEVEL'`) in `spirv-cross-core.lib`.
+
+Add the component with the SDK's maintenance tool, from an elevated shell:
+
+```powershell
+& "$env:VULKAN_SDK\maintenancetool.exe" --accept-licenses --default-answer --confirm-command install com.lunarg.vulkan.debug
+```
+
+Then reconfigure. Configure picks the Debug libraries when `shaderc_sharedd.lib`,
+`spirv-cross-cored.lib` and `spirv-cross-glsld.lib` exist in `%VULKAN_SDK%\Lib`. Without them it
+prints only `Vulkan SDK debug lib not found (...), using release for all configs` and carries on.
+CI installs the same component through
+[`setup-vulkan`'s `windows-debug-libraries` input](../../.github/actions/setup-vulkan/action.yml).
+Release builds do not need it, and neither do ASan or fuzzing builds, which use the release
+libraries in every config.
 
 ### Generate & Build
 ```batch
@@ -558,6 +603,10 @@ Ensure the working directory is `OloEditor/` when running the editor or server.
 ### `VULKAN_SDK` not set
 Set the environment variable before running CMake. On Linux with the Vulkan SDK
 installed via the package manager, `export VULKAN_SDK=/usr` is usually sufficient.
+
+### `LNK2038` mismatch in `spirv-cross-core.lib` on a Windows Debug build
+Install the Vulkan SDK's Debug libraries and reconfigure; see
+[Vulkan SDK Debug libraries](#vulkan-sdk-debug-libraries).
 
 ### GLFW build errors on Linux
 Install the X11/Wayland development packages listed above. GLFW needs the display
