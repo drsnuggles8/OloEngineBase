@@ -206,6 +206,7 @@ namespace OloEngine
         void SyncPrefsFromMembers();
 
         void SetEditorScene(const Ref<Scene>& scene, bool clearHistory = true);
+        void FitEditorCameraFarClipToScene(const Scene& scene);
         void ApplyEditorHistory(bool redo);
         // Push the live RendererSettings (rendering path, culling, Forward+/depth-prepass
         // derivation) into the render graph / pass state — the same call the settings
@@ -394,6 +395,7 @@ namespace OloEngine
         Entity m_HoveredEntity;
 
         EditorCamera m_EditorCamera;
+        bool m_EditorCameraNeedsSceneFit = false; // set by SetEditorScene (#1732)
 
         bool m_ViewportFocused = false;
         bool m_ViewportHovered = false;

@@ -2161,6 +2161,12 @@ namespace OloEngine
             Renderer3D::SetSelectionOutlineEntityIDs({});
         }
 
+        if (m_EditorCameraNeedsSceneFit && m_EditorScene)
+        {
+            m_EditorCameraNeedsSceneFit = false;
+            FitEditorCameraFarClipToScene(*m_EditorScene);
+        }
+
         // Camera updates always run so the editor stays responsive even when
         // scene rendering is throttled.
         switch (m_SceneState)
@@ -5379,6 +5385,22 @@ namespace OloEngine
         m_SaveGamePanel.SetContext(nullptr, nullptr);
     }
 
+    // See as far as the scene's game camera does (#1732): the KESTREL valley
+    // is 10 km across and its strategy camera draws to 50 km. Called from
+    // OnUpdate, not SetEditorScene directly, because the launch path rebuilds
+    // m_EditorCamera after OpenProject has installed the scene.
+    void EditorLayer::FitEditorCameraFarClipToScene(const Scene& scene)
+    {
+        f32 gameFarClip = 0.0f;
+        if (const Entity camera = scene.GetPrimaryCameraEntity(); camera && camera.HasComponent<CameraComponent>())
+        {
+            const SceneCamera& sceneCamera = camera.GetComponent<CameraComponent>().Camera;
+            if (sceneCamera.GetProjectionType() == SceneCamera::ProjectionType::Perspective)
+                gameFarClip = sceneCamera.GetPerspectiveFarClip();
+        }
+        m_EditorCamera.SetFarClip(EditorCamera::FarClipToMatch(gameFarClip));
+    }
+
     void EditorLayer::SetEditorScene(const Ref<Scene>& scene, bool clearHistory)
     {
         m_SceneInstallPending = true; // a scene-load wait counts this scene's rendered frames (#1591)
@@ -5401,16 +5423,9 @@ namespace OloEngine
         m_EditorScene = scene;
         ResetRendererForSceneSwap();
 
-        // See as far as the scene's game camera does (#1732): the KESTREL
-        // valley is 10 km across and its strategy camera draws to 50 km.
-        f32 gameFarClip = 0.0f;
-        if (Entity camera = m_EditorScene->GetPrimaryCameraEntity(); camera && camera.HasComponent<CameraComponent>())
-        {
-            const SceneCamera& sceneCamera = camera.GetComponent<CameraComponent>().Camera;
-            if (sceneCamera.GetProjectionType() == SceneCamera::ProjectionType::Perspective)
-                gameFarClip = sceneCamera.GetPerspectiveFarClip();
-        }
-        m_EditorCamera.SetFarClip(EditorCamera::FarClipToMatch(gameFarClip));
+        // The editor far plane follows the new scene's game camera (#1732),
+        // applied on the next update: see FitEditorCameraFarClipToScene.
+        m_EditorCameraNeedsSceneFit = true;
         m_SceneHierarchyPanel.SetContext(m_EditorScene);
         m_SceneHierarchyPanel.SetCommandHistory(&m_CommandHistory);
         m_AnimationPanel.SetContext(m_EditorScene);
