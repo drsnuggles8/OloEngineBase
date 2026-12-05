@@ -53,9 +53,11 @@ The result spans 835.6-2243.8 m (the valley floor post inside the box is 837.5 m
 It checks the 153 425 GLO-30 posts inside the box, leaving out a band about 20 m wide along its edge,
 where the check's own interpolation has no support. On the importer's interpolating (Catmull-Rom)
 surface the map holds the source's height within 1 m at every one of them, the summit and the valley
-floor included (worst 0.52 m). On the surface the game samples (bilinear, `TerrainData::SampleHeight`,
-and Jolt's height field), the summit and the valley floor are within 1 m (0.33 m). The worst post there
-is 1.98 m: 176 posts (0.11 %), all on ridges and gullies narrower than two 9.8 m cells, are past 1 m.
+floor included (worst 0.52 m). Sampled the way the game's height queries sample it (bilinear,
+`TerrainData::SampleHeight`), the summit and the valley floor are within 1 m (0.33 m), and the worst
+post is 1.98 m: 176 posts (0.11 %), all on ridges and gullies narrower than two 9.8 m cells, are past
+1 m. Jolt's collision height field is built from the same samples but triangulates each cell, and no
+test measures that surface.
 
 ## In the game
 

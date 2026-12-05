@@ -293,10 +293,10 @@ namespace OloEngine::Tests
     {
         // The check above holds the IMPORT to the source (the amendment's
         // "import correctness"), on the interpolating surface the importer
-        // defines. The game samples the 9.8 m grid bilinearly instead
-        // (TerrainData::SampleHeight; Jolt's height field is the same
-        // triangles), and between nodes that surface cuts the corners of a
-        // sharp ridge. So this samples it with the runtime's own function:
+        // defines. The game's height queries sample the 9.8 m grid
+        // bilinearly instead (TerrainData::SampleHeight; Jolt's collision
+        // field triangulates the same samples and is not measured here), and
+        // between nodes that surface cuts the corners of a sharp ridge. So this samples it with the runtime's own function:
         // the summit and the valley floor within 1 m, every post within
         // 2.5 m, and fewer than 0.2 % of posts past 1 m (measured 2026-12-05:
         // worst 1.98 m, 176 of 153 425 posts, all on ridges and gullies
