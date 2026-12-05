@@ -20,6 +20,7 @@
 | C++ compiler| C++23 support   | Known-working: MSVC 17.x / GCC 14+ / Clang 17+. CMake enforces `CMAKE_CXX_STANDARD = 23` (required) but does not enforce specific compiler versions; older compilers with full C++23 support may work but are untested. |
 | .NET SDK    | 8+ (Windows) | Builds the C# scripting assemblies with `dotnet build` (#1405). Required when `OLO_WITH_CSHARP` is ON, the Windows default; configure stops with a named error if `dotnet` or an SDK is missing. `-DOLO_WITH_CSHARP=OFF` builds without C# scripting. |
 | nasm + GNU make | any recent | Build FFmpeg for the video backend when `OLO_VIDEO_FFMPEG` is ON: the default on Windows, off in the Linux presets. Also needs a MSYS/Git bash. [See below](#ffmpeg-build-tools-nasm-and-gnu-make). |
+| PowerShell 7 (`pwsh`) | 7.x | Windows. The repo's scripts and the [build lock](../../.claude/skills/run-oloengine/SKILL.md) are invoked as `pwsh`; Windows PowerShell 5.1 (`powershell.exe`) is a different program and is not on `PATH` as `pwsh`. `winget install Microsoft.PowerShell`. |
 | Steamworks SDK | 1.65+ | **Optional, and not in this repo — you download it yourself.** Only needed to work on Steam features (#644); everything builds and tests without it. `STEAMWORKS_SDK_ROOT` env var. [See below](#steamworks-sdk-optional--you-must-obtain-it-yourself). |
 
 The Vulkan SDK must include `glslc` and `glslangValidator`. A Windows Debug build also needs
@@ -207,6 +208,49 @@ rem Build from command line
 cmake --build build --target OloEditor --config Debug --parallel
 cmake --build build --target OloServer --config Debug --parallel
 ```
+
+### Ninja presets (`dev-cached`, `clangcl`)
+
+`dev-cached` is the everyday preset: Ninja, clang-cl and a compiler cache, in `build-cached/`. It
+and `clangcl` need two things the `msvc` preset does not.
+
+**Run CMake from a Visual Studio developer shell.** The Ninja presets compile with `clang-cl`,
+link with `lld-link` and compile resources with `llvm-rc`, all by bare name. Visual Studio's
+"C++ Clang tools for Windows" component (`Microsoft.VisualStudio.Component.VC.Llvm.Clang`)
+installs them, but only a developer shell puts them on `PATH`. Open **Developer PowerShell for
+VS 2026**, or enter one from any PowerShell:
+
+```powershell
+$vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
+Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+cmake --preset dev-cached
+```
+
+From an ordinary shell the configure stops with `The CMAKE_CXX_COMPILER: clang-cl is not a full
+path and was not found in the PATH`.
+
+**Install ccache and point the build at it.** `dev-cached` turns on `OLO_ENABLE_COMPILER_CACHE`,
+which looks for `sccache`, then `ccache`, on `PATH`. Prefer ccache on Windows: the reasons, and the
+measurements behind them, are in [`cmake/CompilerCache.cmake`](../../cmake/CompilerCache.cmake).
+
+```powershell
+winget install Ccache.Ccache
+# Name the exact binary. A bare `ccache` can resolve to an older copy, such as the one
+# Strawberry Perl puts on PATH for the FFmpeg build.
+$ccache = (Get-ChildItem "$env:LOCALAPPDATA\Microsoft\WinGet\Packages\Ccache.Ccache_*" -Recurse -Filter ccache.exe).FullName
+[Environment]::SetEnvironmentVariable('OLO_COMPILER_CACHE_TOOL', $ccache, 'User')
+# Share the cache between worktrees: base_dir must be the folder that holds them all.
+& $ccache --set-config base_dir=C:\repos
+& $ccache --set-config hash_dir=false
+& $ccache --set-config max_size=40G
+```
+
+Configure prints `Compiler cache enabled: <path>`. The winget path contains the ccache version,
+so after an upgrade the old path no longer exists. Configure then warns and builds uncached: set
+`OLO_COMPILER_CACHE_TOOL` again. A worktree outside `base_dir` still builds, but shares no cache
+entries with the others: keep every worktree under one folder
+([build-trees-and-windows-asan.md](../agent-rules/build-trees-and-windows-asan.md)).
 
 ### VS Code Tasks
 Use the pre-configured tasks in `.vscode/tasks.json`:
@@ -607,6 +651,10 @@ installed via the package manager, `export VULKAN_SDK=/usr` is usually sufficien
 ### `LNK2038` mismatch in `spirv-cross-core.lib` on a Windows Debug build
 Install the Vulkan SDK's Debug libraries and reconfigure; see
 [Vulkan SDK Debug libraries](#vulkan-sdk-debug-libraries).
+
+### `CMAKE_CXX_COMPILER: clang-cl is not a full path and was not found in the PATH`
+The shell is not a Visual Studio developer shell. Configure the Ninja presets from one; see
+[Ninja presets](#ninja-presets-dev-cached-clangcl).
 
 ### GLFW build errors on Linux
 Install the X11/Wayland development packages listed above. GLFW needs the display
