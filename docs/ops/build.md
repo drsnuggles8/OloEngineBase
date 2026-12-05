@@ -218,12 +218,17 @@ and `clangcl` need two things the `msvc` preset does not.
 link with `lld-link` and compile resources with `llvm-rc`, all by bare name. Visual Studio's
 "C++ Clang tools for Windows" component (`Microsoft.VisualStudio.Component.VC.Llvm.Clang`)
 installs them, but only a developer shell puts them on `PATH`. Open **Developer PowerShell for
-VS 2026**, or enter one from any PowerShell:
+VS 2026**, or enter one from any PowerShell. Either way, put `VCPKG_ROOT` back afterwards: the
+developer shell's `vsdevcmd\ext\vcpkg.bat` points it at the vcpkg bundled with Visual Studio. A
+configure against that copy prints `vcpkg is being resolved from the copy bundled with Visual
+Studio`, and none of its packages match your binary cache, so every port builds from source:
+configure reports `Restored 0 package(s)`.
 
 ```powershell
 $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
 Import-Module "$vs\Common7\Tools\Microsoft.VisualStudio.DevShell.dll"
 Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+$env:VCPKG_ROOT = [Environment]::GetEnvironmentVariable('VCPKG_ROOT', 'User')
 cmake --preset dev-cached
 ```
 
