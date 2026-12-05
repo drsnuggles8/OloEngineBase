@@ -640,6 +640,35 @@ namespace OloEngine::Tests
         EXPECT_TRUE(ReadGeoTiff(std::span<const u8>(fitting), back, error)) << error.ToView();
     }
 
+    TEST(ElevationImport, ReaderRefusesATileOverTheSampleCeilingFromItsHeader)
+    {
+        // A 2^25 x 1 image with 2^25 x 16 tiles: both tile sides are within
+        // their bounds and the tile equals the image's rounded-up area, but it
+        // holds 2^29 samples, so only the 2^28 tile ceiling refuses it. No
+        // pixel data can back such a file, so the header of a small valid file
+        // is rewritten (entries sorted by tag: 256 at byte 10, 257 at 22, 322
+        // at 106, 323 at 118), and the refusal must come before any block is
+        // looked at.
+        const GeoRaster dem = MakeSyntheticDem(20, 20);
+        std::vector<u8> bytes = EncodeGlo30Style(dem, true, 32, false);
+        const auto setLong = [&bytes](sizet entry, u16 expectTag, u32 value)
+        {
+            ASSERT_EQ(bytes[entry] | (bytes[entry + 1] << 8), expectTag);
+            bytes[entry + 2] = 4; // LONG
+            bytes[entry + 3] = 0;
+            for (int b = 0; b < 4; ++b)
+                bytes[entry + 8 + b] = static_cast<u8>(value >> (8 * b));
+        };
+        setLong(10, 256, 1u << 25);  // ImageWidth
+        setLong(22, 257, 1);         // ImageLength
+        setLong(106, 322, 1u << 25); // TileWidth
+        setLong(118, 323, 16);       // TileLength
+        GeoRaster back;
+        FString error;
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(bytes), back, error));
+        EXPECT_NE(error.ToView().find("malformed tile size 33554432x16"), std::string_view::npos) << error.ToView();
+    }
+
     TEST(ElevationImport, ReaderRefusesTagCountsBeforeDecodingThem)
     {
         // The width entry is the IFD's first (tags are sorted): its count sits
