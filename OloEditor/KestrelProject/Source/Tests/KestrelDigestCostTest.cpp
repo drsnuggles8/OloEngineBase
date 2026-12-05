@@ -13,6 +13,7 @@
 //   3. the hash alone over 20 000 synthetic 64-byte rows, the size a skier's
 //      authoritative state is expected to reach (position, velocity, intent,
 //      fatigue, money, ...), to size the digest for the slice before skiers exist.
+//   4. XXH64 and FNV-1a-64 alone over one 1.28 MB buffer.
 // No assertion on the numbers (testing-architecture rule 5); the PR records them.
 //
 // OLO_TEST_LAYER: Functional
@@ -27,6 +28,7 @@
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/Core/Hash.h"
 
 #include <gtest/gtest.h>
 
@@ -156,5 +158,20 @@ namespace Kestrel::Tests
                                                                               skierBytes = hasher.GetByteCount();
                                                                               (void)hasher.Finish(); });
         Print("hash only, 20 000 x 64-byte synthetic skier rows", skierStats, skierBytes);
+
+        // The hash function alone, over the same 1.28 MB as one buffer: XXH64
+        // against the FNV-1a-64 the engine already had, which is why the digest
+        // uses XXH64.
+        std::vector<u8> raw(static_cast<sizet>(kAgents) * 64u);
+        for (sizet i = 0; i < raw.size(); ++i)
+            raw[i] = static_cast<u8>(i * 131u);
+        u64 sink = 0;
+        const Stats xxhStats = Measure(kRepetitions, [&]
+                                       { sink ^= Hash::XXH64(raw.data(), raw.size()); });
+        Print("XXH64 over one 1.28 MB buffer", xxhStats, raw.size());
+        const Stats fnvStats = Measure(kRepetitions, [&]
+                                       { sink ^= Hash::FNV1a64(raw.data(), raw.size()); });
+        Print("FNV-1a-64 over the same buffer", fnvStats, raw.size());
+        EXPECT_NE(sink, 1u); // keeps the hashes from being optimised away
     }
 } // namespace Kestrel::Tests
