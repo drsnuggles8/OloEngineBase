@@ -47,6 +47,14 @@ function(olo_add_fuzzer NAME)
     # explicit clang_rt.* libs; non-Windows uses the clang driver).
     olo_apply_fuzzer_link(${NAME})
 
+    if(OLO_LIB_FUZZING_ENGINE)
+        add_custom_command(TARGET ${NAME} POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E tar cf
+                "$<TARGET_FILE_DIR:${NAME}>/${NAME}_seed_corpus.zip" --format=zip .
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/${F_CORPUS}"
+            VERBATIM)
+    endif()
+
     # A short smoke-run target: 30 s, corpus dir preloaded, artifacts written
     # next to the binary. Invoked from CI via `cmake --build --target ${NAME}-smoke`.
     add_custom_target(${NAME}-smoke
