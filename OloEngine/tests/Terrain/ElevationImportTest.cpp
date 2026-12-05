@@ -227,7 +227,8 @@ namespace OloEngine::Tests
             {
                 const Entry& e = entries[i];
                 const sizet count = e.Type == 12 ? e.Reals.size() : e.Ints.size();
-                const sizet size = (e.Type == 3 ? 2 : e.Type == 4 ? 4 : 8) * count;
+                const sizet unit = e.Type == 3 ? 2 : (e.Type == 4 ? 4 : 8);
+                const sizet size = unit * count;
                 if (size <= 4)
                 {
                     if (e.Type == 3)

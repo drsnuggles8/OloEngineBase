@@ -51,8 +51,7 @@ namespace OloEngine
         {
             const f64 lat = Radians(centreLatDeg);
             const f64 lon = Radians(centreLonDeg);
-            return { GeodeticToEcef(lat, lon), { -std::sin(lon), std::cos(lon), 0.0 },
-                     { -std::sin(lat) * std::cos(lon), -std::sin(lat) * std::sin(lon), std::cos(lat) } };
+            return { GeodeticToEcef(lat, lon), { -std::sin(lon), std::cos(lon), 0.0 }, { -std::sin(lat) * std::cos(lon), -std::sin(lat) * std::sin(lon), std::cos(lat) } };
         }
 
         // Geodetic latitude / longitude (radians) of an ECEF point, by the
@@ -95,6 +94,68 @@ namespace OloEngine
                 default:
                     return 0.5 * (t3 - t2);
             }
+        }
+
+        [[nodiscard]] bool IsNoData(const GeoRaster& dem, f32 v)
+        {
+            if (!std::isfinite(v))
+                return true;
+            if (!dem.NoData.has_value() || std::isnan(*dem.NoData))
+                return false;
+            return Math::BitwiseEqual(v, *dem.NoData);
+        }
+
+        enum class SampleResult : u8
+        {
+            Ok,
+            OutsideRaster,
+            NoData,
+        };
+
+        // The DEM interpolated at fractional post (col, row). Bilinear reads
+        // posts floor and floor + 1 (a node exactly on the last post reads only
+        // that post); Catmull-Rom reads floor - 1 to floor + 2. Every post read
+        // must exist and hold data.
+        [[nodiscard]] SampleResult SampleDem(const GeoRaster& dem, f64 col, f64 row, bool catmullRom, f64& outValue)
+        {
+            const f64 col0 = std::floor(col);
+            const f64 row0 = std::floor(row);
+            const f64 lastCol = static_cast<f64>(dem.Width - 1);
+            const f64 lastRow = static_cast<f64>(dem.Height - 1);
+            const bool inside = catmullRom ? (col0 - 1.0 >= 0.0 && row0 - 1.0 >= 0.0 && col0 + 2.0 <= lastCol &&
+                                              row0 + 2.0 <= lastRow)
+                                           : (col0 >= 0.0 && row0 >= 0.0 && col <= lastCol && row <= lastRow);
+            if (!inside)
+                return SampleResult::OutsideRaster;
+
+            const f64 tx = col - col0;
+            const f64 ty = row - row0;
+            const auto cx = static_cast<u32>(col0);
+            const auto cy = static_cast<u32>(row0);
+            if (!catmullRom)
+            {
+                const u32 x1 = std::min(cx + 1, dem.Width - 1);
+                const u32 y1 = std::min(cy + 1, dem.Height - 1);
+                const std::array<f32, 4> s = { dem.At(cx, cy), dem.At(x1, cy), dem.At(cx, y1), dem.At(x1, y1) };
+                if (std::any_of(s.begin(), s.end(), [&dem](f32 v) { return IsNoData(dem, v); }))
+                    return SampleResult::NoData;
+                outValue = (1.0 - ty) * ((1.0 - tx) * s[0] + tx * s[1]) + ty * ((1.0 - tx) * s[2] + tx * s[3]);
+                return SampleResult::Ok;
+            }
+            f64 value = 0.0;
+            for (u32 ky = 0; ky < 4; ++ky)
+            {
+                const f64 wy = CatmullRomWeight(ty, static_cast<int>(ky));
+                for (u32 kx = 0; kx < 4; ++kx)
+                {
+                    const f32 sample = dem.At(cx - 1 + kx, cy - 1 + ky);
+                    if (IsNoData(dem, sample))
+                        return SampleResult::NoData;
+                    value += wy * CatmullRomWeight(tx, static_cast<int>(kx)) * static_cast<f64>(sample);
+                }
+            }
+            outValue = value;
+            return SampleResult::Ok;
         }
 
         void PutU32BigEndian(std::vector<u8>& out, u32 v)
@@ -170,15 +231,6 @@ namespace OloEngine
         const bool catmullRom = settings.Filter == ElevationResampleFilter::CatmullRom;
         const u32 n = settings.Resolution;
         const f64 step = 1.0 / static_cast<f64>(n - 1);
-        const auto isNoData = [&](f32 v)
-        {
-            if (!std::isfinite(v))
-                return true;
-            if (!dem.NoData.has_value())
-                return false;
-            return std::isnan(*dem.NoData) ? false : Math::BitwiseEqual(v, *dem.NoData);
-        };
-
         out.Resolution = n;
         out.Settings = settings;
         out.HeightsMetres.SetNumUninitialized(static_cast<TArray<f32>::SizeType>(static_cast<sizet>(n) * n));
@@ -193,61 +245,21 @@ namespace OloEngine
                 const f64 eastMetres = (static_cast<f64>(i) * step - 0.5) * settings.ExtentEastMetres;
                 const glm::dvec2 latLon =
                     TangentPlaneToGeodetic(settings.CentreLatDeg, settings.CentreLonDeg, eastMetres, northMetres);
-                const f64 col = dem.ColumnOf(latLon.y);
-                const f64 row = dem.RowOf(latLon.x);
-                const f64 col0 = std::floor(col);
-                const f64 row0 = std::floor(row);
-                // Bilinear reads posts floor and floor + 1 (a node exactly on
-                // the last post reads only that post); Catmull-Rom reads
-                // floor - 1 to floor + 2. Every one must exist.
-                const f64 lastCol = static_cast<f64>(dem.Width - 1);
-                const f64 lastRow = static_cast<f64>(dem.Height - 1);
-                const bool inside = catmullRom
-                                        ? (col0 - 1.0 >= 0.0 && row0 - 1.0 >= 0.0 && col0 + 2.0 <= lastCol &&
-                                           row0 + 2.0 <= lastRow)
-                                        : (col0 >= 0.0 && row0 >= 0.0 && col <= lastCol && row <= lastRow);
-                if (!inside)
-                {
-                    return Fail(outError,
-                                std::format("the box leaves the DEM: terrain node ({}, {}) at {:.6f} N, {:.6f} E needs "
-                                            "DEM posts the raster ({}x{} from {:.6f} N, {:.6f} E) does not have",
-                                            i, j, latLon.x, latLon.y, dem.Width, dem.Height, dem.OriginLatDeg,
-                                            dem.OriginLonDeg));
-                }
-
-                const f64 tx = col - col0;
-                const f64 ty = row - row0;
-                const i64 cx = static_cast<i64>(col0);
-                const i64 cy = static_cast<i64>(row0);
                 f64 value = 0.0;
-                if (catmullRom)
+                switch (SampleDem(dem, dem.ColumnOf(latLon.y), dem.RowOf(latLon.x), catmullRom, value))
                 {
-                    for (int ky = 0; ky < 4; ++ky)
-                    {
-                        const f64 wy = CatmullRomWeight(ty, ky);
-                        for (int kx = 0; kx < 4; ++kx)
-                        {
-                            const f32 sample = dem.At(static_cast<u32>(cx - 1 + kx), static_cast<u32>(cy - 1 + ky));
-                            if (isNoData(sample))
-                                return Fail(outError, std::format("DEM post ({}, {}) under the box is no-data", cx - 1 + kx,
-                                                                  cy - 1 + ky));
-                            value += wy * CatmullRomWeight(tx, kx) * static_cast<f64>(sample);
-                        }
-                    }
-                }
-                else
-                {
-                    const u32 x0 = static_cast<u32>(cx);
-                    const u32 y0 = static_cast<u32>(cy);
-                    const u32 x1 = std::min(x0 + 1, dem.Width - 1);
-                    const u32 y1 = std::min(y0 + 1, dem.Height - 1);
-                    const std::array<f32, 4> s = { dem.At(x0, y0), dem.At(x1, y0), dem.At(x0, y1), dem.At(x1, y1) };
-                    for (f32 v : s)
-                    {
-                        if (isNoData(v))
-                            return Fail(outError, std::format("DEM post near ({}, {}) under the box is no-data", x0, y0));
-                    }
-                    value = (1.0 - ty) * ((1.0 - tx) * s[0] + tx * s[1]) + ty * ((1.0 - tx) * s[2] + tx * s[3]);
+                    case SampleResult::Ok:
+                        break;
+                    case SampleResult::OutsideRaster:
+                        return Fail(outError,
+                                    std::format("the box leaves the DEM: terrain node ({}, {}) at {:.6f} N, {:.6f} E needs "
+                                                "DEM posts the raster ({}x{} from {:.6f} N, {:.6f} E) does not have",
+                                                i, j, latLon.x, latLon.y, dem.Width, dem.Height, dem.OriginLatDeg,
+                                                dem.OriginLonDeg));
+                    case SampleResult::NoData:
+                        return Fail(outError, std::format("terrain node ({}, {}) at {:.6f} N, {:.6f} E reads a no-data DEM "
+                                                          "post",
+                                                          i, j, latLon.x, latLon.y));
                 }
 
                 const f32 h = static_cast<f32>(value);
@@ -267,7 +279,11 @@ namespace OloEngine
         outNormalised.Reset();
         if (!std::isfinite(baseMetres) || !std::isfinite(heightScaleMetres) || !(heightScaleMetres > 0.0f))
             return Fail(outError, "base and height scale must be finite and the scale positive");
-        if (elevation.MinMetres < baseMetres || elevation.MaxMetres > baseMetres + heightScaleMetres)
+        // In f64, the precision the samples are normalised in: an f32 sum of
+        // base and scale can round up past a height that then normalises > 1.
+        const f64 base = baseMetres;
+        const f64 scale = heightScaleMetres;
+        if (static_cast<f64>(elevation.MinMetres) - base < 0.0 || (static_cast<f64>(elevation.MaxMetres) - base) / scale > 1.0)
             return Fail(outError, std::format("heights span [{:.2f}, {:.2f}] m but the terrain's range is [{:.2f}, {:.2f}] m",
                                               elevation.MinMetres, elevation.MaxMetres, baseMetres,
                                               baseMetres + heightScaleMetres));

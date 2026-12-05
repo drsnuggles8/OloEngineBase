@@ -172,10 +172,14 @@ def read_geotiff(path) -> GeoRaster:
     sample_format = tags.get(TAG_SAMPLE_FORMAT, (1,))[0]
     if tags.get(TAG_SAMPLES_PER_PIXEL, (1,))[0] != 1:
         raise GeoTiffError(f"{path}: only single-band rasters are supported")
+    if tags.get(TAG_PLANAR_CONFIG, (1,))[0] != 1:
+        raise GeoTiffError(f"{path}: only chunky (contiguous) planar configuration is supported")
     compression = tags.get(TAG_COMPRESSION, (1,))[0]
     if compression not in (1, 8, 32946):
         raise GeoTiffError(f"{path}: unsupported compression {compression}")
     predictor = tags.get(TAG_PREDICTOR, (1,))[0]
+    if predictor not in (1, 2, 3):
+        raise GeoTiffError(f"{path}: unsupported predictor {predictor}")
     dtype_code = {(3, 32): "f4", (2, 16): "i2", (1, 16): "u2"}.get((sample_format, bits))
     if dtype_code is None:
         raise GeoTiffError(f"{path}: unsupported sample format {sample_format} / {bits} bits")
@@ -217,20 +221,35 @@ def read_geotiff(path) -> GeoRaster:
         w = min(block_w, width - x0)
         out[y0 : y0 + h, x0 : x0 + w] = values[:h, :w]
 
+    # The same refusals as the engine's reader (GeoTiff.cpp ReadGeoKeys / ReadGeoreference): a file
+    # either reads the same in both or in neither.
+    if TAG_GEO_KEY_DIRECTORY not in tags or len(tags[TAG_GEO_KEY_DIRECTORY]) < 4:
+        raise GeoTiffError(f"{path}: no GeoKeyDirectory: the raster's coordinate system is unknown")
+    directory = tags[TAG_GEO_KEY_DIRECTORY]
+    if (len(directory) - 4) // 4 < directory[3]:
+        raise GeoTiffError(f"{path}: GeoKeyDirectory is shorter than its key count")
     geo_keys: dict[int, int] = {}
-    if TAG_GEO_KEY_DIRECTORY in tags:
-        directory = tags[TAG_GEO_KEY_DIRECTORY]
-        for k in range(directory[3]):
-            key, location, _count, value = directory[4 + 4 * k : 8 + 4 * k]
-            if location == 0:
-                geo_keys[key] = value
-    if geo_keys.get(KEY_MODEL_TYPE, MODEL_TYPE_GEOGRAPHIC) != MODEL_TYPE_GEOGRAPHIC:
-        raise GeoTiffError(f"{path}: only geographic (lat/lon) rasters are supported")
+    for k in range(directory[3]):
+        key, location, _count, value = directory[4 + 4 * k : 8 + 4 * k]
+        if location == 0:
+            geo_keys[key] = value
+    if geo_keys.get(KEY_MODEL_TYPE) != MODEL_TYPE_GEOGRAPHIC:
+        raise GeoTiffError(f"{path}: only geographic (lat/lon) rasters are supported; reproject to EPSG:4326 first")
+    if geo_keys.get(KEY_GEOGRAPHIC_TYPE) != EPSG_WGS84:
+        raise GeoTiffError(f"{path}: only WGS 84 (EPSG:4326) geographic rasters are supported")
+    if geo_keys.get(KEY_GEOG_ANGULAR_UNITS, ANGULAR_UNIT_DEGREE) != ANGULAR_UNIT_DEGREE:
+        raise GeoTiffError(f"{path}: only angular units of degrees are supported")
+    if 34264 in tags:
+        raise GeoTiffError(f"{path}: a ModelTransformation (rotated or sheared raster) is not supported")
     if TAG_MODEL_PIXEL_SCALE not in tags or TAG_MODEL_TIEPOINT not in tags:
         raise GeoTiffError(f"{path}: no ModelPixelScale / ModelTiepoint: not georeferenced")
     scale = tags[TAG_MODEL_PIXEL_SCALE]
     tie = tags[TAG_MODEL_TIEPOINT]
+    if not (scale[0] > 0 and scale[1] > 0):
+        raise GeoTiffError(f"{path}: ModelPixelScale must be positive (a north-up raster)")
     raster_type = geo_keys.get(KEY_RASTER_TYPE, RASTER_PIXEL_IS_AREA)
+    if raster_type not in (RASTER_PIXEL_IS_AREA, RASTER_PIXEL_IS_POINT):
+        raise GeoTiffError(f"{path}: unknown raster type {raster_type}")
     origin_lon = tie[3] + (0.0 - tie[0]) * scale[0]
     origin_lat = tie[4] - (0.0 - tie[1]) * scale[1]
     if raster_type == RASTER_PIXEL_IS_AREA:

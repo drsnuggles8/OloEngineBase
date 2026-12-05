@@ -21,6 +21,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <regex>
@@ -309,7 +310,9 @@ namespace OloEngine::Tests
         EXPECT_NEAR(t[1], 0.0, 1.0e-3);
         EXPECT_NEAR(t[2], -0.5 * r.Import.ExtentNorthMetres, 1.0e-3);
         const auto scale = entity["TransformComponent"]["Scale"].as<std::vector<f64>>();
-        EXPECT_EQ(scale, (std::vector<f64>{ 1.0, 1.0, 1.0 })) << "a scaled entity is not true scale";
+        ASSERT_EQ(scale.size(), 3u);
+        for (const f64 axis : scale)
+            EXPECT_DOUBLE_EQ(axis, 1.0) << "a scaled entity is not true scale";
 
         // StrategyBuildMode finds the terrain by name and casts its terrain
         // rays down from GroundTop: the whole relief must sit under it.
@@ -394,7 +397,18 @@ namespace OloEngine::Tests
             << "the packaged build lacks " << r.HeightmapContentPath;
         ASSERT_TRUE(TerrainData::DecodeHeightmapFile(r.Heightmap.string(), fromProject, projectResolution));
         ASSERT_EQ(packagedResolution, projectResolution);
-        EXPECT_TRUE(fromPackage == fromProject) << "the packaged height map is not the project's";
+        ASSERT_EQ(fromPackage.Num(), fromProject.Num());
+        EXPECT_EQ(std::memcmp(fromPackage.GetData(), fromProject.GetData(), static_cast<sizet>(fromPackage.Num()) * sizeof(f32)), 0)
+            << "the packaged height map is not the project's";
+
+        // The licence's notice and disclaimer ship beside the data (Article
+        // 6(b) and 6(c)), even before a credits screen shows them.
+        const fs::path notice = package / "Assets" / "Terrain" / "SliceValley" / "NOTICE.txt";
+        std::ifstream in(notice);
+        std::stringstream text;
+        text << in.rdbuf();
+        EXPECT_NE(text.str().find(kModifiedDataNotice), std::string::npos) << notice.generic_string() << " was not staged";
+        EXPECT_NE(text.str().find(kLiabilityDisclaimer), std::string::npos) << notice.generic_string();
     }
 
     TEST(KestrelSliceTerrain, CreditsCarryTheLicenceNoticeVerbatim)
