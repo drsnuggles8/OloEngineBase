@@ -333,14 +333,14 @@ namespace OloEngine::GameModuleInspector
 
             if (removeComponent)
             {
-                if (history)
+                // Without a history (Play / Simulate) the same command runs once and is
+                // dropped, so a prefab instance still records the removed override.
+                if (auto command = MakeRemoveGameComponentCommand(scene, entity, info))
                 {
-                    if (auto command = MakeRemoveGameComponentCommand(scene, entity, info))
+                    if (history)
                         history->Execute(std::move(command));
-                }
-                else
-                {
-                    info.Remove(entity);
+                    else
+                        command->Execute();
                 }
             }
         }
@@ -364,14 +364,14 @@ namespace OloEngine::GameModuleInspector
             if (!ImGui::MenuItem(info.DisplayName.c_str()))
                 continue;
 
-            if (history)
+            // Without a history the same command runs once and is dropped, so a prefab
+            // instance still records the added override.
+            if (auto command = MakeAddGameComponentCommand(scene, entity, info))
             {
-                if (auto command = MakeAddGameComponentCommand(scene, entity, info))
+                if (history)
                     history->Execute(std::move(command));
-            }
-            else
-            {
-                info.AddDefault(entity);
+                else
+                    command->Execute();
             }
             added = true;
         }

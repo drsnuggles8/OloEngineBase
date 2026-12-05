@@ -614,7 +614,13 @@ namespace OloEngine
                                                       dirty);
             };
             m_CommandHistory.BeforeUndoRedo = [this]()
-            { m_TerrainEditorPanel.SettleEdits(); };
+            {
+                m_TerrainEditorPanel.SettleEdits();
+                // A game module field edit still being dragged is recorded before Undo
+                // or Redo picks its command: recording it afterwards, from inside the
+                // command, would clear the redo stack under the command being run.
+                GameModuleInspector::SettlePendingEdit();
+            };
             mcpContext.GetCommandHistory = [this]() -> CommandHistory*
             {
                 // Only expose the undo stack in Edit mode. In Play / Simulate the
@@ -4384,6 +4390,9 @@ namespace OloEngine
                     OpenScene(path);
                     break;
                 }
+                // A game module field still being dragged has changed the scene without
+                // an undo step yet: record it so the dirty check below sees it.
+                GameModuleInspector::SettlePendingEdit();
                 if (policy == UnsavedChangesPolicy::Refuse && m_CommandHistory.IsDirty())
                 {
                     outcome.BlockedByUnsaved = true;

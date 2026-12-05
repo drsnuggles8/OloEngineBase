@@ -120,7 +120,7 @@ namespace Kestrel::Tests
     TEST(KestrelModuleRegistration, AProjectThatNamesAnotherModuleIsRefusedAndTheOpenProjectStays)
     {
         const Ref<Project> before = Project::GetActive();
-        const auto directory = std::filesystem::path(::testing::TempDir()) / "KestrelModuleRegistration_OtherModule";
+        const auto directory = FreshTempDir("KestrelModuleRegistration_OtherModule");
         std::filesystem::create_directories(directory / "Assets");
         const auto descriptor = directory / "Other.oloproj";
         {

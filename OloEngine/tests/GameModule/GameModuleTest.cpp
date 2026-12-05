@@ -679,6 +679,14 @@ namespace OloEngine::Tests
         entity.AddComponent<GameModuleTestCounter>();
         history.Execute(MakeRemoveGameComponentCommand(m_Scene, entity, *info));
         EXPECT_TRUE(entity.GetComponent<PrefabComponent>().IsComponentRemoved("GameModuleTestCounter"));
+
+        // Without a history (the inspector in Play / Simulate) the command is executed
+        // once and dropped: the override is still recorded.
+        MakeAddGameComponentCommand(m_Scene, entity, *info)->Execute();
+        EXPECT_TRUE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_FALSE(entity.GetComponent<PrefabComponent>().IsComponentRemoved("GameModuleTestCounter"));
+        MakeRemoveGameComponentCommand(m_Scene, entity, *info)->Execute();
+        EXPECT_TRUE(entity.GetComponent<PrefabComponent>().IsComponentRemoved("GameModuleTestCounter"));
     }
 
     // An inspector edit of a module component on a prefab instance marks the

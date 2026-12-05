@@ -153,9 +153,7 @@ namespace Kestrel::Tests
         // A copy in the test's own directory: a load writes a .scenebin sidecar next
         // to the file, which in the checkout would make the next run load the sidecar
         // instead of the YAML this test is about.
-        const std::filesystem::path directory = std::filesystem::path(::testing::TempDir()) / "KestrelProbeScene_Committed";
-        std::filesystem::remove_all(directory);
-        std::filesystem::create_directories(directory);
+        const std::filesystem::path directory = FreshTempDir("KestrelProbeScene_Committed");
         const std::filesystem::path scene = directory / "ModuleProbe.olo";
         std::filesystem::copy_file(committed, scene);
         ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(scene));

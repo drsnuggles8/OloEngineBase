@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <string_view>
 
 namespace Kestrel::Tests
 {
@@ -26,6 +27,11 @@ namespace Kestrel::Tests
     // one file that needs those definitions, so this header parses on its own.
     [[nodiscard]] std::filesystem::path ProjectDirectory();
     [[nodiscard]] std::filesystem::path RepositoryRoot();
+
+    // A fresh, empty directory that belongs to this process and `name` only:
+    // ::testing::TempDir() is shared by every test run on the machine, so two
+    // worktrees running Kestrel-Tests at once would remove each other's files.
+    [[nodiscard]] std::filesystem::path FreshTempDir(std::string_view name);
 
     // A headless scene driven by the real Scene::OnUpdateRuntime, with the KESTREL
     // project open (KestrelTestMain opens it once for the process), so the module

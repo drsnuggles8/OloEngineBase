@@ -123,7 +123,7 @@ Both are tracked in git. Rules that differ from an engine component:
 - **Generated accessors are checked too:** an `OLO_PROPERTY` name may not be a C# keyword, two
   properties may not produce the same accessor name, and a custom `Get=` expression sees the component
   `const`. The generated files never go inside the engine's sources or `OloEngine-ScriptCore`, and
-  the project's `.csproj` must compile the directory the C# goes to (checked at configure time).
+  the project's `.csproj` must compile both generated C# files (checked before each build of that assembly, on the Compile items MSBuild evaluates).
 - **Every source file includes `"OloEnginePCH.h"` first**, like an engine source: the module target has
   no precompiled header of its own, and the engine headers parse only in that include order on
   Windows.

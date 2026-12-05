@@ -73,7 +73,7 @@ endif()
 # same tree the csproj's single Compile glob names; AssetCSharpScriptValidityTest pins that
 # glob, so the two cannot drift apart the way the old hand-kept CMake SOURCES lists did.
 function(olo_add_csharp_assembly target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;OUTPUT" "SOURCES;DEPENDS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;OUTPUT;CHECK_GENERATED_DIR" "SOURCES;DEPENDS")
     if(NOT arg_PROJECT OR NOT arg_OUTPUT OR NOT arg_SOURCES)
         message(FATAL_ERROR "olo_add_csharp_assembly(${target}): PROJECT, OUTPUT and SOURCES are required")
     endif()
@@ -96,12 +96,23 @@ function(olo_add_csharp_assembly target)
         list(APPEND _all_markers "${_outdir}/.${target}.${_c}.built")
     endforeach()
 
+    # The project that owns a native game module's generated C# first proves, with
+    # MSBuild's own evaluation, that it compiles those files (cmake/CheckGameModuleCompileItems.cmake).
+    set(_check_command "")
+    if(arg_CHECK_GENERATED_DIR)
+        set(_check_command
+            COMMAND "${CMAKE_COMMAND}" "-DOLO_DOTNET=${OLO_DOTNET_EXECUTABLE}" "-DOLO_CSPROJ=${arg_PROJECT}"
+                    "-DOLO_GENERATED_DIR=${arg_CHECK_GENERATED_DIR}" "-DOLO_CONFIG=${_config}"
+                    -P "${CMAKE_SOURCE_DIR}/cmake/CheckGameModuleCompileItems.cmake")
+    endif()
+
     add_custom_command(
         OUTPUT "${_marker}"
         BYPRODUCTS "${arg_OUTPUT}"
         # BaseIntermediateOutputPath keeps obj/ in the build tree, one per tree, so two build
         # trees never share restore or compile state. It must be a global property: MSBuild
         # reads it before the project body is evaluated.
+        ${_check_command}
         COMMAND "${OLO_DOTNET_EXECUTABLE}" build "${arg_PROJECT}"
                 --configuration ${_config}
                 --nologo
@@ -115,71 +126,12 @@ function(olo_add_csharp_assembly target)
         COMMAND "${CMAKE_COMMAND}" -E rm -f ${_all_markers}
         COMMAND "${CMAKE_COMMAND}" -E touch "${_marker}"
         DEPENDS "${arg_PROJECT}" "${_props}" ${_sources} ${arg_DEPENDS}
+                $<$<BOOL:${arg_CHECK_GENERATED_DIR}>:${CMAKE_SOURCE_DIR}/cmake/CheckGameModuleCompileItems.cmake>
         COMMENT "Building C# assembly ${target} (dotnet build, ${_config})"
         VERBATIM
     )
     add_custom_target(${target} DEPENDS "${_marker}" SOURCES "${arg_PROJECT}" ${_sources})
     set_target_properties(${target} PROPERTIES FOLDER "Scripting")
-endfunction()
-
-# A native game module's generated C# must actually be compiled by the project
-# assembly that owns its directory: a .csproj can sit above the directory and
-# still leave the files out (a Compile Remove, default items off with an Include
-# that does not reach them, a condition). Then a script using a generated class
-# fails to compile, far from the cause. Checked at configure time on the items
-# MSBuild itself evaluates (`dotnet msbuild -getItem:Compile`), for every
-# configuration the assembly can be built in, so conditions and wildcards mean
-# exactly what they mean to `dotnet build`. A generated file that does not exist
-# yet (a new module before its first codegen) cannot be matched and is skipped.
-function(_olo_check_csproj_compiles_dir csproj generated_dir)
-    set(_generated_files "")
-    foreach(_name IN ITEMS Components.Generated.cs InternalCalls.Generated.cs)
-        if(EXISTS "${generated_dir}/${_name}")
-            file(REAL_PATH "${generated_dir}/${_name}" _real)
-            list(APPEND _generated_files "${_real}")
-        endif()
-    endforeach()
-    if(NOT _generated_files)
-        return()
-    endif()
-
-    set(_configs Debug Release ${CMAKE_CONFIGURATION_TYPES} ${CMAKE_BUILD_TYPE})
-    list(REMOVE_DUPLICATES _configs)
-    foreach(_config IN LISTS _configs)
-        execute_process(
-            COMMAND "${OLO_DOTNET_EXECUTABLE}" msbuild "${csproj}" -getItem:Compile -nologo
-                    "-property:Configuration=${_config}"
-            RESULT_VARIABLE _result
-            OUTPUT_VARIABLE _json
-            ERROR_VARIABLE _error)
-        if(NOT _result EQUAL 0)
-            message(FATAL_ERROR
-                "Could not evaluate the Compile items of ${csproj} (${_config}) with "
-                "`${OLO_DOTNET_EXECUTABLE} msbuild -getItem:Compile`:\n${_json}${_error}")
-        endif()
-        string(JSON _count ERROR_VARIABLE _json_error LENGTH "${_json}" Items Compile)
-        if(_json_error)
-            set(_count 0)
-        endif()
-        set(_compiled "")
-        if(_count GREATER 0)
-            math(EXPR _last "${_count} - 1")
-            foreach(_i RANGE ${_last})
-                string(JSON _path GET "${_json}" Items Compile ${_i} FullPath)
-                file(TO_CMAKE_PATH "${_path}" _path)
-                file(REAL_PATH "${_path}" _path)
-                list(APPEND _compiled "${_path}")
-            endforeach()
-        endif()
-        foreach(_file IN LISTS _generated_files)
-            if(NOT _file IN_LIST _compiled)
-                message(FATAL_ERROR
-                    "${csproj} does not compile ${_file} in its ${_config} configuration (MSBuild's evaluated "
-                    "Compile items leave it out). It is a file the native game module generates; scripts could "
-                    "not use the module's components.")
-            endif()
-        endforeach()
-    endforeach()
 endfunction()
 
 # A project assembly follows the same layout as ScriptModulePath in its
@@ -202,18 +154,20 @@ function(olo_add_project_assemblies target)
         get_filename_component(name "${project}" NAME_WE)
         get_filename_component(directory "${project}" DIRECTORY)
         set(_extra_depends "")
+        set(_check_dir "")
         set(_owns_module_scripts FALSE)
         if(_module_codegen)
             cmake_path(IS_PREFIX directory "${_module_script_dir}" NORMALIZE _owns_module_scripts)
         endif()
         if(_owns_module_scripts)
             set(_extra_depends "${_module_stamp}")
+            set(_check_dir "${_module_script_dir}")
             set(_module_assembly_found TRUE)
-            _olo_check_csproj_compiles_dir("${project}" "${_module_script_dir}")
         endif()
         olo_add_csharp_assembly(${name}
             PROJECT "${project}"
             OUTPUT "${directory}/Binaries/${name}.dll"
+            CHECK_GENERATED_DIR "${_check_dir}"
             SOURCES "${directory}/Source/*.cs"
             DEPENDS OloEngine-ScriptCore "${CMAKE_SOURCE_DIR}/OloEditor/Resources/Scripts/OloEngine-ScriptCore.dll"
                     ${_extra_depends})
