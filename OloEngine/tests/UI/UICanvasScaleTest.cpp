@@ -179,3 +179,25 @@ TEST_F(UICanvasScaleTest, ANestedCanvasUnderARectlessCanvasKeepsItsOwnScaleMode)
     UILayoutSystem::ResolveLayout(*m_Scene, 2560, 1440, glm::mat4(1.0f));
     ExpectRect(widget, { 10.0f, 10.0f }, { 100.0f, 40.0f }, 1.0f);
 }
+
+TEST_F(UICanvasScaleTest, ANestedCanvasTakesNoGridCell)
+{
+    // Two columns, children [A, nested canvas, B]: B fills the second cell of the
+    // first row instead of leaving a gap and starting a new row.
+    Entity canvas = MakeCanvas(UICanvasScaleMode::ConstantPixelSize);
+    Entity grid = MakeChild(canvas, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 400.0f, 400.0f });
+    auto& layout = grid.AddComponent<UIGridLayoutComponent>();
+    layout.m_CellSize = { 100.0f, 50.0f };
+    layout.m_Spacing = { 0.0f, 0.0f };
+    layout.m_Padding = { 0.0f, 0.0f, 0.0f, 0.0f };
+    layout.m_ConstraintCount = 2;
+    Entity a = MakeChild(grid, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 10.0f, 10.0f });
+    Entity nested = MakeCanvas(UICanvasScaleMode::ConstantPixelSize);
+    nested.SetParent(grid);
+    Entity b = MakeChild(grid, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 0.0f, 0.0f }, { 10.0f, 10.0f });
+
+    UILayoutSystem::ResolveLayout(*m_Scene, 1280, 720, glm::mat4(1.0f));
+    ExpectRect(a, { 0.0f, 0.0f }, { 100.0f, 50.0f }, 1.0f);
+    ExpectRect(b, { 100.0f, 0.0f }, { 100.0f, 50.0f }, 1.0f);
+}
+

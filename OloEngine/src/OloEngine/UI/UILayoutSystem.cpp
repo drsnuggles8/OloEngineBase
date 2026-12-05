@@ -153,10 +153,12 @@ namespace OloEngine
                 // No additional handling required.
             }
 
+            // Cells go to laid-out children only: a nested canvas (resolved by its own
+            // pass) or a missing child takes no cell and leaves no gap.
+            i32 cell = 0;
             for (sizet i = 0; i < children.Num(); ++i)
             {
                 auto childOpt = scene.TryGetEntityWithUUID(children[i]);
-                // A nested canvas is resolved by its own pass, not as a grid cell.
                 if (!childOpt || childOpt->HasComponent<UICanvasComponent>())
                 {
                     continue;
@@ -165,14 +167,15 @@ namespace OloEngine
                 i32 row, col;
                 if (grid.m_StartAxis == UIGridLayoutAxis::Horizontal)
                 {
-                    row = static_cast<i32>(i) / columns;
-                    col = static_cast<i32>(i) % columns;
+                    row = cell / columns;
+                    col = cell % columns;
                 }
                 else
                 {
-                    col = static_cast<i32>(i) / columns;
-                    row = static_cast<i32>(i) % columns;
+                    col = cell / columns;
+                    row = cell % columns;
                 }
+                ++cell;
 
                 // Flip based on start corner
                 f32 cellX = paddingLeft + static_cast<f32>(col) * (grid.m_CellSize.x + grid.m_Spacing.x);

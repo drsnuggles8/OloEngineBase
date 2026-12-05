@@ -29,9 +29,10 @@ starts and ends between two steps counts once, and several steps inside one rend
 it only in the first. The latch is global, not per script: it clears at the end of each step
 (`Scene::SimulateRuntimeStep`), after every system has run, so visual-script bridges into C#
 and Lua see the same edges, and a script that did not run in that step does not see it later.
-Key edges are also latched from the window's key callback (`Input::OnKeyAction`), so a tap
-that starts and ends between two frame polls, which the per-frame snapshot cannot see, still
-reaches the next step. A paused frame that runs no step drops the latches: a key typed while
+Raw key edges (`IsKeyJustPressed` / `IsKeyJustReleased`) are also latched from the window's
+key callback (`Input::OnKeyAction`), so a key tap that starts and ends between two frame polls,
+which the per-frame snapshot cannot see, still reaches the next step. Action and gamepad edges
+come from the per-frame samples, so a tap shorter than one frame is not seen by an action query. A paused frame that runs no step drops the latches: a key typed while
 Play is paused is not replayed on resume. Engine C++ that runs once per frame keeps the per-frame
 `Input::IsKeyJustPressed`.
 
