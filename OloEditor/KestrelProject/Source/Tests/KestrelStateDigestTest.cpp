@@ -1,0 +1,239 @@
+// KESTREL's state digest against its written definition (issue #1841,
+// OloEditor/KestrelProject/docs/validation/deterministic-core.md): what it
+// covers, in which order, how
+// floats are canonicalised, and what it ignores. A digest that equals for unequal
+// state, or differs for equal state, breaks every replay and save test after it.
+//
+// OLO_TEST_LAYER: unit
+
+#include "OloEnginePCH.h"
+
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Probe/KestrelProbeComponent.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+
+#include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <bit>
+#include <limits>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        struct ProbeRow
+        {
+            u64 Id;
+            f32 Rate;
+            f32 Accumulated;
+            u32 Ticks;
+        };
+
+        Entity AddProbe(Scene& scene, const ProbeRow& row)
+        {
+            Entity entity = scene.CreateEntityWithUUID(UUID(row.Id), "Probe");
+            auto& probe = entity.AddComponent<KestrelProbeComponent>();
+            probe.Rate = row.Rate;
+            probe.Accumulated = row.Accumulated;
+            probe.Ticks = row.Ticks;
+            return entity;
+        }
+
+        // The definition, written out from the document rather than calling the
+        // module: version header, then the sections in name order.
+        u64 DigestByDefinition(std::vector<ProbeRow> probes, u64 worldSeed, const KestrelRngDomainSet& rng)
+        {
+            std::ranges::sort(probes, {}, &ProbeRow::Id);
+            CanonicalHasher hasher(0);
+            hasher.WriteString("kestrel-state");
+            hasher.WriteU32(1);
+            hasher.BeginSection("Kestrel.Probe");
+            hasher.WriteU64(probes.size());
+            for (const ProbeRow& row : probes)
+            {
+                hasher.WriteU64(row.Id);
+                hasher.WriteF32(row.Rate);
+                hasher.WriteF32(row.Accumulated);
+                hasher.WriteU32(row.Ticks);
+            }
+            hasher.BeginSection("Kestrel.Simulation");
+            hasher.WriteU64(worldSeed);
+            hasher.WriteU32(static_cast<u32>(kRngDomainCount));
+            for (sizet i = 0; i < kRngDomainCount; ++i)
+            {
+                hasher.WriteString(kRngDomainNames[i]);
+                hasher.WriteU64(rng.Domains[i].State);
+                hasher.WriteU64(rng.Domains[i].Increment);
+            }
+            return hasher.Finish();
+        }
+
+        KestrelRngDomainSet SeededDomains(u64 seed)
+        {
+            KestrelRngDomainSet set;
+            for (sizet i = 0; i < kRngDomainCount; ++i)
+                set.Domains[i] = Simulation::SeedDomain(seed, static_cast<RngDomain>(i));
+            return set;
+        }
+
+        const std::vector<ProbeRow> kProbes = {
+            { 30, 1.5f, 10.25f, 7 },
+            { 10, 0.0f, 0.0f, 0 },
+            { 20, 999.0f, -3.0f, 4'000'000'000u },
+        };
+    } // namespace
+
+    using KestrelStateDigest = KestrelSceneTest;
+
+    TEST_F(KestrelStateDigest, TheDigestIsTheWrittenDefinitionOfTheState)
+    {
+        for (const ProbeRow& row : kProbes)
+            AddProbe(*m_Scene, row);
+        constexpr u64 kSeed = 0x5EEDull;
+        Entity world = m_Scene->CreateEntityWithUUID(UUID(5), "World");
+        world.AddComponent<KestrelSimulationComponent>().WorldSeed = kSeed;
+        // Draw a little, so the digest covers moved generators, not just seeds.
+        (void)Simulation::Rng(*m_Scene, RngDomain::Guests).NextU32();
+        (void)Simulation::Rng(*m_Scene, RngDomain::Snow).UniformU32(10);
+
+        const GameStateDigest digest = StateDigest::Compute(*m_Scene);
+        EXPECT_EQ(digest.Scheme, "kestrel-state");
+        EXPECT_EQ(digest.Version, 1u);
+        EXPECT_EQ(digest.NaNCount, 0u);
+        EXPECT_EQ(digest.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng));
+    }
+
+    // The same digest through the engine's seam the editor (MCP
+    // olo_game_state_digest) and OloServer (`digest`) call.
+    TEST_F(KestrelStateDigest, TheEngineSeamComputesTheModulesDigest)
+    {
+        AddProbe(*m_Scene, kProbes[0]);
+        std::string reason;
+        const auto viaHost = GameModuleHost::ComputeActiveStateDigest(*m_Scene, &reason);
+        ASSERT_TRUE(viaHost.has_value()) << reason;
+        EXPECT_EQ(*viaHost, StateDigest::Compute(*m_Scene));
+        EXPECT_EQ(viaHost->ToString().rfind("kestrel-state-v1:", 0), 0u) << viaHost->ToString();
+    }
+
+    // A scene with no simulation component digests as the default one: its first
+    // step creates exactly that, and creating it is not a change of state.
+    TEST_F(KestrelStateDigest, ASceneWithoutTheSimulationDigestsAsTheDefaultOne)
+    {
+        const GameStateDigest before = StateDigest::Compute(*m_Scene);
+        EXPECT_EQ(before.Value, DigestByDefinition({}, KestrelSimulationComponent{}.WorldSeed, SeededDomains(KestrelSimulationComponent{}.WorldSeed)));
+        RunFrames(1);
+        ASSERT_NE(Simulation::Find(*m_Scene), nullptr);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+    }
+
+    TEST_F(KestrelStateDigest, EntityCreationOrderDoesNotMatterButEntityIdentityDoes)
+    {
+        for (const ProbeRow& row : kProbes)
+            AddProbe(*m_Scene, row);
+        Ref<Scene> reversed = Scene::Create();
+        for (auto it = kProbes.rbegin(); it != kProbes.rend(); ++it)
+            AddProbe(*reversed, *it);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*reversed));
+
+        // The same values on swapped entities are another world.
+        std::vector<ProbeRow> swapped = kProbes;
+        std::swap(swapped[0].Id, swapped[1].Id);
+        Ref<Scene> other = Scene::Create();
+        for (const ProbeRow& row : swapped)
+            AddProbe(*other, row);
+        EXPECT_NE(StateDigest::Compute(*m_Scene), StateDigest::Compute(*other));
+    }
+
+    // The smallest change to any covered value changes the digest.
+    TEST_F(KestrelStateDigest, EveryCoveredValueChangesTheDigest)
+    {
+        Entity probe = AddProbe(*m_Scene, kProbes[0]);
+        (void)Simulation::Ensure(*m_Scene);
+        const GameStateDigest base = StateDigest::Compute(*m_Scene);
+        auto& component = probe.GetComponent<KestrelProbeComponent>();
+        const KestrelProbeComponent saved = component;
+
+        component.Rate = std::bit_cast<f32>(std::bit_cast<u32>(saved.Rate) + 1u);
+        EXPECT_NE(StateDigest::Compute(*m_Scene), base) << "one ulp of Rate";
+        component = saved;
+        component.Accumulated = std::bit_cast<f32>(std::bit_cast<u32>(saved.Accumulated) + 1u);
+        EXPECT_NE(StateDigest::Compute(*m_Scene), base) << "one ulp of Accumulated";
+        component = saved;
+        ++component.Ticks;
+        EXPECT_NE(StateDigest::Compute(*m_Scene), base) << "Ticks";
+        component = saved;
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), base) << "restoring the values restores the digest";
+
+        for (sizet i = 0; i < kRngDomainCount; ++i)
+        {
+            KestrelRng& rng = Simulation::Rng(*m_Scene, static_cast<RngDomain>(i));
+            const KestrelRng before = rng;
+            (void)rng.NextU32();
+            EXPECT_NE(StateDigest::Compute(*m_Scene), base) << "one draw from " << kRngDomainNames[i];
+            rng = before;
+        }
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), base);
+
+        Simulation::Find(*m_Scene)->WorldSeed ^= 1u;
+        EXPECT_NE(StateDigest::Compute(*m_Scene), base) << "the world seed";
+    }
+
+    // The lineage is diagnostic: a record alone, with the generators unchanged,
+    // is the same simulation state.
+    TEST_F(KestrelStateDigest, TheReseedLineageIsNotCovered)
+    {
+        KestrelSimulationComponent& simulation = Simulation::Ensure(*m_Scene);
+        const GameStateDigest base = StateDigest::Compute(*m_Scene);
+        simulation.Lineage.Reseeds.push_back({ 12, 34, 1, 0 });
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), base);
+    }
+
+    TEST_F(KestrelStateDigest, NegativeZeroAndNaNPayloadsAreCanonicalisedAndNaNsCounted)
+    {
+        Entity probe = AddProbe(*m_Scene, { 1, 1.0f, 0.0f, 0 });
+        const GameStateDigest positiveZero = StateDigest::Compute(*m_Scene);
+        probe.GetComponent<KestrelProbeComponent>().Accumulated = -0.0f;
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), positiveZero);
+
+        probe.GetComponent<KestrelProbeComponent>().Accumulated = std::numeric_limits<f32>::quiet_NaN();
+        const GameStateDigest quietNaN = StateDigest::Compute(*m_Scene);
+        probe.GetComponent<KestrelProbeComponent>().Accumulated = std::bit_cast<f32>(0xFFC0BEEFu);
+        const GameStateDigest payloadNaN = StateDigest::Compute(*m_Scene);
+        EXPECT_EQ(quietNaN, payloadNaN);
+        EXPECT_EQ(payloadNaN.NaNCount, 1u);
+        EXPECT_NE(quietNaN, positiveZero);
+    }
+
+    // Every component the module registers is either covered by a section or
+    // excluded with a reason, and every section is digested in name order. A new
+    // component that is neither fails here instead of silently staying out.
+    TEST_F(KestrelStateDigest, EveryModuleComponentIsCoveredOrExcludedWithAReason)
+    {
+        const auto coverage = StateDigest::GetComponentCoverage();
+        const auto sections = StateDigest::GetSectionOrder();
+        EXPECT_TRUE(std::ranges::is_sorted(sections));
+
+        for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+        {
+            const auto entry = std::ranges::find(coverage, std::string_view(info.Name), &StateDigest::ComponentCoverage::Component);
+            ASSERT_NE(entry, coverage.end()) << info.Name << " is neither covered by the state digest nor excluded from it";
+            EXPECT_NE(entry->Section.empty(), entry->ExclusionReason.empty()) << info.Name << ": exactly one of a section or a reason";
+            if (!entry->Section.empty())
+                EXPECT_NE(std::ranges::find(sections, entry->Section), sections.end()) << entry->Section;
+        }
+        for (const StateDigest::ComponentCoverage& entry : coverage)
+            EXPECT_NE(GameModuleHost::FindActiveComponent(entry.Component), nullptr) << entry.Component << " is not a registered component";
+    }
+} // namespace Kestrel::Tests

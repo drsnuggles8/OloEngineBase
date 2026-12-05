@@ -1,6 +1,9 @@
 #include "OloEnginePCH.h"
 #include "Hash.h"
 
+#include <algorithm>
+#include <bit>
+#include <cstring>
 #include <stdexcept>
 
 namespace OloEngine
@@ -96,6 +99,178 @@ namespace OloEngine
             crc = s_CRC32_TABLE[(crc ^ ptr[i]) & 0xFF] ^ (crc >> 8);
         }
         return crc ^ 0xFFFFFFFF;
+    }
+
+    //==============================================================================
+    /// XXH64, following the reference specification step for step
+    /// (https://github.com/Cyan4973/xxHash/blob/dev/doc/xxhash_spec.md). Input words
+    /// are read little-endian, which on every platform this engine builds for is
+    /// the native order (asserted below), so a plain memcpy is the spec's read.
+    namespace
+    {
+        static_assert(std::endian::native == std::endian::little, "XXH64 reads input words little-endian");
+
+        constexpr u64 kXXHPrime1 = 0x9E3779B185EBCA87ull;
+        constexpr u64 kXXHPrime2 = 0xC2B2AE3D27D4EB4Full;
+        constexpr u64 kXXHPrime3 = 0x165667B19E3779F9ull;
+        constexpr u64 kXXHPrime4 = 0x85EBCA77C2B2AE63ull;
+        constexpr u64 kXXHPrime5 = 0x27D4EB2F165667C5ull;
+
+        u64 ReadU64(const u8* p) noexcept
+        {
+            u64 v;
+            std::memcpy(&v, p, sizeof(v));
+            return v;
+        }
+
+        u32 ReadU32(const u8* p) noexcept
+        {
+            u32 v;
+            std::memcpy(&v, p, sizeof(v));
+            return v;
+        }
+
+        u64 XXHRound(u64 acc, u64 input) noexcept
+        {
+            acc += input * kXXHPrime2;
+            acc = std::rotl(acc, 31);
+            return acc * kXXHPrime1;
+        }
+
+        u64 XXHMergeRound(u64 acc, u64 value) noexcept
+        {
+            acc ^= XXHRound(0, value);
+            return acc * kXXHPrime1 + kXXHPrime4;
+        }
+
+        void XXHInitAccumulators(u64 (&acc)[4], u64 seed) noexcept
+        {
+            acc[0] = seed + kXXHPrime1 + kXXHPrime2;
+            acc[1] = seed + kXXHPrime2;
+            acc[2] = seed;
+            acc[3] = seed - kXXHPrime1;
+        }
+
+        // Consumes whole 32-byte stripes; returns the bytes consumed.
+        sizet XXHConsumeStripes(u64 (&acc)[4], const u8* p, sizet size) noexcept
+        {
+            sizet consumed = 0;
+            while (size - consumed >= 32)
+            {
+                acc[0] = XXHRound(acc[0], ReadU64(p + consumed));
+                acc[1] = XXHRound(acc[1], ReadU64(p + consumed + 8));
+                acc[2] = XXHRound(acc[2], ReadU64(p + consumed + 16));
+                acc[3] = XXHRound(acc[3], ReadU64(p + consumed + 24));
+                consumed += 32;
+            }
+            return consumed;
+        }
+
+        // Steps 3-6 of the specification: converge the accumulators (or start
+        // from the seed for an input under one stripe), add the length, consume
+        // the tail and avalanche.
+        u64 XXHFinish(const u64 (&acc)[4], bool hadStripe, u64 seed, u64 totalLength, const u8* tail, sizet tailSize) noexcept
+        {
+            u64 h;
+            if (hadStripe)
+            {
+                h = std::rotl(acc[0], 1) + std::rotl(acc[1], 7) + std::rotl(acc[2], 12) + std::rotl(acc[3], 18);
+                h = XXHMergeRound(h, acc[0]);
+                h = XXHMergeRound(h, acc[1]);
+                h = XXHMergeRound(h, acc[2]);
+                h = XXHMergeRound(h, acc[3]);
+            }
+            else
+            {
+                h = seed + kXXHPrime5;
+            }
+            h += totalLength;
+
+            sizet i = 0;
+            for (; i + 8 <= tailSize; i += 8)
+            {
+                h ^= XXHRound(0, ReadU64(tail + i));
+                h = std::rotl(h, 27) * kXXHPrime1 + kXXHPrime4;
+            }
+            if (i + 4 <= tailSize)
+            {
+                h ^= static_cast<u64>(ReadU32(tail + i)) * kXXHPrime1;
+                h = std::rotl(h, 23) * kXXHPrime2 + kXXHPrime3;
+                i += 4;
+            }
+            for (; i < tailSize; ++i)
+            {
+                h ^= static_cast<u64>(tail[i]) * kXXHPrime5;
+                h = std::rotl(h, 11) * kXXHPrime1;
+            }
+
+            h ^= h >> 33;
+            h *= kXXHPrime2;
+            h ^= h >> 29;
+            h *= kXXHPrime3;
+            h ^= h >> 32;
+            return h;
+        }
+    } // namespace
+
+    u64 Hash::XXH64(const void* data, sizet size, u64 seed) noexcept
+    {
+        static constexpr u8 kEmpty = 0;
+        const u8* p = data ? static_cast<const u8*>(data) : &kEmpty;
+        if (!data)
+            size = 0;
+        u64 acc[4];
+        XXHInitAccumulators(acc, seed);
+        const sizet consumed = XXHConsumeStripes(acc, p, size);
+        return XXHFinish(acc, size >= 32, seed, static_cast<u64>(size), p + consumed, size - consumed);
+    }
+
+    Hash::XXH64Stream::XXH64Stream(u64 seed) noexcept
+    {
+        Reset(seed);
+    }
+
+    void Hash::XXH64Stream::Reset(u64 seed) noexcept
+    {
+        XXHInitAccumulators(m_Acc, seed);
+        m_Seed = seed;
+        m_TotalLength = 0;
+        m_BufferSize = 0;
+    }
+
+    void Hash::XXH64Stream::Update(const void* data, sizet size) noexcept
+    {
+        if (!data || size == 0)
+            return;
+        const auto* p = static_cast<const u8*>(data);
+        m_TotalLength += size;
+
+        // Top up a partial stripe first.
+        if (m_BufferSize > 0)
+        {
+            const sizet take = std::min<sizet>(size, 32 - m_BufferSize);
+            std::memcpy(m_Buffer + m_BufferSize, p, take);
+            m_BufferSize += static_cast<u32>(take);
+            p += take;
+            size -= take;
+            if (m_BufferSize < 32)
+                return;
+            XXHConsumeStripes(m_Acc, m_Buffer, 32);
+            m_BufferSize = 0;
+        }
+
+        const sizet consumed = XXHConsumeStripes(m_Acc, p, size);
+        const sizet rest = size - consumed;
+        if (rest > 0)
+        {
+            std::memcpy(m_Buffer, p + consumed, rest);
+            m_BufferSize = static_cast<u32>(rest);
+        }
+    }
+
+    u64 Hash::XXH64Stream::Digest() const noexcept
+    {
+        return XXHFinish(m_Acc, m_TotalLength >= 32, m_Seed, m_TotalLength, m_Buffer, m_BufferSize);
     }
 
 } // namespace OloEngine

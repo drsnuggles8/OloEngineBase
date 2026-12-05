@@ -147,6 +147,53 @@ namespace OloEngine::Tests
         EXPECT_EQ(registry.GetErrors().size(), before + 3);
     }
 
+    // A module registers at most one state digest (issue #1841), and the host
+    // computes the ACTIVE module's: none active, or none registered, is an empty
+    // answer with a reason, never a digest of nothing.
+    TEST(GameModuleRegistryTest, AStateDigestIsOptionalSingleAndComputedOnlyForTheActiveModule)
+    {
+        GameModuleRegistry twice("Twice");
+        twice.SetStateDigest([](const Scene&)
+                             { return GameStateDigest{ "twice", 1, 1 }; });
+        twice.SetStateDigest([](const Scene&)
+                             { return GameStateDigest{ "twice", 1, 2 }; });
+        twice.SetStateDigest({});
+        EXPECT_EQ(twice.GetErrors().size(), 2u);
+
+        const Ref<Scene> scene = Scene::Create();
+        std::string reason;
+        ASSERT_EQ(GameModuleHost::GetActive(), nullptr);
+        EXPECT_FALSE(GameModuleHost::ComputeActiveStateDigest(*scene, &reason).has_value());
+        EXPECT_NE(reason.find("No game module is active"), std::string::npos) << reason;
+
+        {
+            GameModuleHost::ScopedModuleForTesting withoutDigest(kTestGameModule, &RegisterTestGameModule);
+            ASSERT_TRUE(withoutDigest.IsInstalled());
+            EXPECT_FALSE(GameModuleHost::ComputeActiveStateDigest(*scene, &reason).has_value());
+            EXPECT_NE(reason.find("registers no state digest"), std::string::npos) << reason;
+        }
+
+        const auto registerWithDigest = [](GameModuleRegistry& registry)
+        {
+            RegisterTestGameModule(registry);
+            registry.SetStateDigest([](const Scene& digested)
+                                    {
+                                        u64 entities = 0;
+                                        for ([[maybe_unused]] const auto entity : digested.GetAllEntitiesWith<IDComponent>())
+                                            ++entities;
+                                        return GameStateDigest{ "testgame-state", 3, 0xABCDull + entities };
+                                    });
+        };
+        GameModuleHost::ScopedModuleForTesting withDigest(kTestGameModule, registerWithDigest);
+        ASSERT_TRUE(withDigest.IsInstalled());
+        scene->CreateEntity("One");
+        const auto digest = GameModuleHost::ComputeActiveStateDigest(*scene);
+        ASSERT_TRUE(digest.has_value());
+        EXPECT_EQ(digest->Value, 0xABCEull);
+        EXPECT_EQ(digest->ToString(), "testgame-state-v3:000000000000abce");
+        EXPECT_NE(*digest, (GameStateDigest{ "testgame-state", 4, 0xABCEull })) << "another version never compares equal";
+    }
+
     // The generator refuses a module component named like an engine one; a
     // component registered by hand gets the same refusal from the registry.
     TEST(GameModuleRegistryTest, AComponentNamedLikeAnEngineComponentIsRefused)

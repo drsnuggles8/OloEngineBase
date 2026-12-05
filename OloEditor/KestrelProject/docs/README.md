@@ -33,6 +33,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Regional and historical data](content/regional-and-historical-data.md)
 - [Human playtesting and findings](validation/playtesting.md)
 - [Automated balancing, replay and acceptance](validation/automated-balancing.md)
+- [Deterministic core: random-number domains and the state digest](validation/deterministic-core.md) — technical contract of the native module (#1841).
 - [Steam distribution, feedback and privacy](validation/steam-and-feedback.md)
 - [Integrated checkpoints and roadmap reconciliation](validation/production-checkpoints.md)
 - [Scenario catalogue](content/scenario-catalogue.md) — candidate scenarios.
