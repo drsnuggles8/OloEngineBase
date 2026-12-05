@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <format>
 #include <iostream>
 #include <sstream>
 
@@ -170,10 +171,30 @@ namespace OloEngine
         m_MessageSendCallback = std::move(callback);
     }
 
-    void ServerConsole::RegisterCommand(const std::string& name, CommandHandler handler)
+    void ServerConsole::RegisterCommand(const std::string& name, CommandHandler handler, std::string description)
     {
         OLO_PROFILE_FUNCTION();
         m_Commands[name] = std::move(handler);
+        m_Descriptions[name] = std::move(description);
+    }
+
+    std::vector<std::string> ServerConsole::GetHelpLines() const
+    {
+        std::vector<std::string> names;
+        names.reserve(m_Commands.size());
+        for (const auto& [name, handler] : m_Commands)
+            names.push_back(name);
+        std::ranges::sort(names);
+
+        std::vector<std::string> lines;
+        lines.reserve(names.size());
+        for (const std::string& name : names)
+        {
+            const auto it = m_Descriptions.find(name);
+            const bool described = it != m_Descriptions.end() && !it->second.empty();
+            lines.push_back(std::format("  {:<9} - {}", name, described ? it->second : std::string("(no description)")));
+        }
+        return lines;
     }
 
     void ServerConsole::InjectInput(const std::string& line)
@@ -237,13 +258,13 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         RegisterCommand("status", [this](const auto& args)
-                        { CmdStatus(args); });
+                        { CmdStatus(args); }, "Show server status");
         RegisterCommand("stop", [this](const auto& args)
-                        { CmdStop(args); });
+                        { CmdStop(args); }, "Graceful shutdown");
         RegisterCommand("quit", [this](const auto& args)
-                        { CmdStop(args); });
+                        { CmdStop(args); }, "Graceful shutdown (alias)");
         RegisterCommand("help", [this](const auto& args)
-                        { CmdHelp(args); });
+                        { CmdHelp(args); }, "Show this help message");
     }
 
     void ServerConsole::CmdStatus([[maybe_unused]] const std::vector<std::string>& args) const
@@ -263,11 +284,12 @@ namespace OloEngine
     void ServerConsole::CmdHelp([[maybe_unused]] const std::vector<std::string>& args) const
     {
         OLO_PROFILE_FUNCTION();
+        // Every registered command, not only the built-ins: the app's own commands
+        // (OloServer's players, kick, say, save, reload, stats, digest) used to be
+        // missing from this list.
         OLO_CORE_INFO("[ServerConsole] Available commands:");
-        OLO_CORE_INFO("  status    - Show server status");
-        OLO_CORE_INFO("  stop      - Graceful shutdown");
-        OLO_CORE_INFO("  quit      - Graceful shutdown (alias)");
-        OLO_CORE_INFO("  help      - Show this help message");
+        for (const std::string& line : GetHelpLines())
+            OLO_CORE_INFO("{}", line);
     }
 
 } // namespace OloEngine
