@@ -36,6 +36,10 @@ echo -n "" > corpus/mesh_binary/empty
 printf 'OMSH' > corpus/mesh_binary/magic-only
 ```
 
+Give a binary seed a `.bin` or `.spv` extension. `.gitattributes` marks those binary, and
+`* text=auto` would otherwise rewrite a seed that holds `0x0A` but no NUL byte to CRLF on a Windows
+checkout, so the smoke run would replay a different input from the one that crashed.
+
 The fuzzer reads the corpus automatically when invoked by the `-smoke`
 CMake target, or directly:
 
