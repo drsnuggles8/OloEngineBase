@@ -27,37 +27,37 @@ namespace
 {
     int RunKestrelTests(int argc, char** argv)
     {
-    // Like the apps, the engine resolves its own resources (Resources/Scripts, the
-    // Mono class libraries) relative to OloEditor/. Tests must not depend on where
-    // the binary was started from.
-    std::error_code ec;
-    std::filesystem::current_path(OLO_TEST_EDITOR_ROOT, ec);
-    if (ec)
-    {
-        std::fprintf(stderr, "Kestrel-Tests: cannot enter %s: %s\n", OLO_TEST_EDITOR_ROOT, ec.message().c_str());
-        return EXIT_FAILURE;
-    }
+        // Like the apps, the engine resolves its own resources (Resources/Scripts, the
+        // Mono class libraries) relative to OloEditor/. Tests must not depend on where
+        // the binary was started from.
+        std::error_code ec;
+        std::filesystem::current_path(OLO_TEST_EDITOR_ROOT, ec);
+        if (ec)
+        {
+            std::fprintf(stderr, "Kestrel-Tests: cannot enter %s: %s\n", OLO_TEST_EDITOR_ROOT, ec.message().c_str());
+            return EXIT_FAILURE;
+        }
 
-    OloEngine::Log::SetLogFile("Kestrel-Tests.log");
-    OloEngine::Log::Initialize();
+        OloEngine::Log::SetLogFile("Kestrel-Tests.log");
+        OloEngine::Log::Initialize();
 
-    if (!OLO_REGISTER_LINKED_GAME_MODULE())
-    {
-        std::fprintf(stderr, "Kestrel-Tests: the Kestrel game module failed to register (see Kestrel-Tests.log)\n");
-        return EXIT_FAILURE;
-    }
+        if (!OLO_REGISTER_LINKED_GAME_MODULE())
+        {
+            std::fprintf(stderr, "Kestrel-Tests: the Kestrel game module failed to register (see Kestrel-Tests.log)\n");
+            return EXIT_FAILURE;
+        }
 
-    const auto project = OloEngine::Project::Load(Kestrel::Tests::ProjectDirectory() / "Kestrel.oloproj");
-    if (!project)
-    {
-        std::fprintf(stderr, "Kestrel-Tests: cannot open Kestrel.oloproj: %s\n", OloEngine::Project::GetLastLoadError().c_str());
-        return EXIT_FAILURE;
-    }
+        const auto project = OloEngine::Project::Load(Kestrel::Tests::ProjectDirectory() / "Kestrel.oloproj");
+        if (!project)
+        {
+            std::fprintf(stderr, "Kestrel-Tests: cannot open Kestrel.oloproj: %s\n", OloEngine::Project::GetLastLoadError().c_str());
+            return EXIT_FAILURE;
+        }
 
-    ::testing::InitGoogleTest(&argc, argv);
-    const int result = RUN_ALL_TESTS();
-    OloEngine::Project::Unload();
-    return result;
+        ::testing::InitGoogleTest(&argc, argv);
+        const int result = RUN_ALL_TESTS();
+        OloEngine::Project::Unload();
+        return result;
     }
 } // namespace
 
