@@ -289,6 +289,76 @@ namespace OloEngine::Tests
         EXPECT_LT(*lo, valley + 1.0f) << "the terrain's lowest node";
     }
 
+    TEST(KestrelSliceTerrain, TheRuntimeSurfaceHoldsTheSummitAndValleyWithinOneMetre)
+    {
+        // The check above holds the IMPORT to the source (the amendment's
+        // "import correctness"), on the interpolating surface the importer
+        // defines. The game samples the 9.8 m grid bilinearly instead
+        // (TerrainData::SampleHeight; Jolt's height field is the same
+        // triangles), and between nodes that surface cuts the corners of a
+        // sharp ridge. So this samples it with the runtime's own function:
+        // the summit and the valley floor within 1 m, every post within
+        // 2.5 m, and fewer than 0.2 % of posts past 1 m (measured 2026-12-05:
+        // worst 1.98 m, 176 of 153 425 posts, all on ridges and gullies
+        // narrower than two grid cells).
+        const Recipe r = LoadRecipe();
+        GeoRaster crop;
+        ASSERT_TRUE(LoadCrop(r, crop));
+        TArray<f32> normalised;
+        u32 n = 0;
+        ASSERT_TRUE(TerrainData::DecodeHeightmapFile(r.Heightmap.string(), normalised, n));
+        const f64 ex = r.Import.ExtentEastMetres;
+        const f64 ez = r.Import.ExtentNorthMetres;
+        const auto runtimeHeight = [&](f64 east, f64 north)
+        {
+            const f32 nx = static_cast<f32>(east / ex + 0.5);
+            const f32 nz = static_cast<f32>(0.5 - north / ez);
+            return static_cast<f64>(r.BaseMetres) + static_cast<f64>(r.HeightScaleMetres) *
+                                                        TerrainData::SampleHeight(normalised, n, nx, nz);
+        };
+
+        f64 worst = 0.0;
+        u32 checked = 0;
+        u32 overOneMetre = 0;
+        f32 summit = -1.0e9f, valley = 1.0e9f;
+        f64 summitRuntime = 0.0, valleyRuntime = 0.0;
+        for (u32 row = 0; row < crop.Height; ++row)
+        {
+            for (u32 col = 0; col < crop.Width; ++col)
+            {
+                const glm::dvec2 en = GeodeticToTangentPlane(r.Import.CentreLatDeg, r.Import.CentreLonDeg,
+                                                             crop.OriginLatDeg - row * crop.PixelLatDeg,
+                                                             crop.OriginLonDeg + col * crop.PixelLonDeg);
+                if (std::abs(en.x) > 0.5 * ex - 20.0 || std::abs(en.y) > 0.5 * ez - 20.0)
+                    continue;
+                const f32 post = crop.At(col, row);
+                const f64 terrain = runtimeHeight(en.x, en.y);
+                const f64 error = std::abs(terrain - post);
+                worst = std::max(worst, error);
+                overOneMetre += error > 1.0 ? 1u : 0u;
+                ++checked;
+                if (post > summit)
+                {
+                    summit = post;
+                    summitRuntime = terrain;
+                }
+                if (post < valley)
+                {
+                    valley = post;
+                    valleyRuntime = terrain;
+                }
+            }
+        }
+        ASSERT_GT(checked, 100000u);
+        std::cout << "[ KESTREL ] runtime surface: " << checked << " posts, worst " << worst << " m, " << overOneMetre
+                  << " past 1 m; summit " << summitRuntime << " vs " << summit << ", valley " << valleyRuntime << " vs "
+                  << valley << '\n';
+        EXPECT_NEAR(summitRuntime, summit, 1.0) << "the summit, as the game samples it";
+        EXPECT_NEAR(valleyRuntime, valley, 1.0) << "the valley floor, as the game samples it";
+        EXPECT_LT(worst, 2.5);
+        EXPECT_LT(static_cast<f64>(overOneMetre), 0.002 * checked);
+    }
+
     TEST(KestrelSliceTerrain, StartScenePlacesTheValleyAtTrueScale)
     {
         const Recipe r = LoadRecipe();
