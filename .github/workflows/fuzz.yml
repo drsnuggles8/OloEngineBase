@@ -69,6 +69,7 @@ jobs:
         run: bash .clusterfuzzlite/prepare-corpus.sh
 
       - name: Grow corpus
+        id: grow
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
           github-token: ${{ github.token }}
@@ -78,7 +79,12 @@ jobs:
           storage-repo: file:///github/workspace/olo-cflite-corpus.git
           storage-repo-branch: fuzz-corpus
 
+      # A crash fails Grow, which still stored every target's corpus in the
+      # mirror. Prune and publish it anyway, as ClusterFuzzLite's own git
+      # storage would; the crash keeps the job red. A failed build skips Grow,
+      # and with it these steps.
       - name: Prune corpus
+        if: ${{ !cancelled() && steps.grow.outcome != 'skipped' }}
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
           github-token: ${{ github.token }}
@@ -89,6 +95,7 @@ jobs:
           storage-repo-branch: fuzz-corpus
 
       - name: Verify and publish the corpus
+        if: ${{ !cancelled() && steps.grow.outcome != 'skipped' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
