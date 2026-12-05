@@ -215,15 +215,22 @@ namespace Kestrel.UI
                 target = BreakdownMinute;
             // Step at most one simulated minute at a time, so snow and revenue are
             // credited to the day and the opening hours each minute belongs to.
-            // Step on whole simulated-minute boundaries, accruing at the rates of the
-            // minute each step starts in, so totals do not depend on frame size or speed.
+            // Step on whole simulated-minute boundaries and credit revenue and snow
+            // once per completed minute, at that minute's rates: every frame size and
+            // speed performs the same additions, so totals match exactly.
             while (m_Minutes < target)
             {
                 double boundary = Math.Floor(m_Minutes) + 1.0;
-                double step = Math.Min(boundary, target) - m_Minutes;
-                Accrue(step);
-                m_Minutes += step;
-                Refresh(step);
+                if (boundary <= target)
+                {
+                    AccrueMinute();
+                    m_Minutes = boundary;
+                }
+                else
+                {
+                    m_Minutes = target;
+                }
+                Refresh(0);
             }
             if (stop)
             {
@@ -270,15 +277,15 @@ namespace Kestrel.UI
             m_LiftViews.Add(lift);
         }
 
-        // Credit one step at the rates of the minute it starts in (the state the last
-        // Refresh left): riders times the fare share, and snow while it falls.
-        private void Accrue(double minutes)
+        // Credit one completed simulated minute at its rates (the state the last Refresh
+        // left): riders times the fare share, and snow while it falls.
+        private void AccrueMinute()
         {
             if (m_LastWeatherKind == WeatherKind.Snowfall)
-                m_SnowDepthCm += SnowfallCmPerDay * minutes / 1440.0;
+                m_SnowDepthCm += SnowfallCmPerDay / 1440.0;
             foreach (var lift in m_Lifts)
             {
-                lift.RevenueAccumulator += lift.RidersPerHour * minutes / 60.0 * RevenuePerRide;
+                lift.RevenueAccumulator += lift.RidersPerHour / 60.0 * RevenuePerRide;
                 long whole = (long)lift.RevenueAccumulator;
                 lift.RevenueToday += whole;
                 lift.RevenueAccumulator -= whole;

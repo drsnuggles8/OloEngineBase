@@ -19,9 +19,20 @@ namespace OloEngine
         m_PreviousButtons = m_CurrentButtons;
         m_HadInput = false;
 
+        // Forget every button, telling scripts each held one was released.
+        const auto releaseAll = [this]()
+        {
+            for (u32 i = 0; i < ButtonCount; ++i)
+            {
+                m_ReleasedSinceScriptTick[i] = m_ReleasedSinceScriptTick[i] || m_CurrentButtons[i];
+            }
+            m_CurrentButtons.fill(false);
+        };
+
         if (m_JoystickId < 0)
         {
             m_Connected = false;
+            releaseAll();
             return;
         }
 
@@ -33,11 +44,7 @@ namespace OloEngine
             }
             m_Connected = false;
             m_Name.clear();
-            for (u32 i = 0; i < ButtonCount; ++i)
-            {
-                m_ReleasedSinceScriptTick[i] = m_ReleasedSinceScriptTick[i] || m_CurrentButtons[i];
-            }
-            m_CurrentButtons.fill(false);
+            releaseAll();
             m_Axes.fill(0.0f);
             return;
         }
@@ -75,6 +82,11 @@ namespace OloEngine
                 }
                 m_Axes[i] = newAxis;
             }
+        }
+        else
+        {
+            // No state this frame: do not leave last frame's buttons held.
+            releaseAll();
         }
     }
 

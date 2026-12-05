@@ -113,14 +113,16 @@ namespace OloEngine::Tests
             << "the instance moved or its memory was reused: it is not rooted";
 
         // A destroyed entity's instance is dropped (and its handle freed) at once,
-        // not kept rooted until Play stops.
+        // not kept rooted until Play stops: through the real Scene::DestroyEntity hook.
+        scene->SetRunning(true); // the hook runs only for a running scene
         Entity scripted = scene->CreateEntity("Scripted");
         scripted.AddComponent<ScriptComponent>().ClassName = "Sandbox.CameraFollow";
         ScriptEngine::OnCreateEntity(scripted);
         const UUID scriptedId = scripted.GetUUID();
         ASSERT_TRUE(ScriptEngine::GetEntityScriptInstance(scriptedId));
-        ScriptEngine::OnDestroyEntity(scriptedId);
+        scene->DestroyEntity(scripted);
         EXPECT_FALSE(ScriptEngine::GetEntityScriptInstance(scriptedId));
+        scene->SetRunning(false);
 #else
         GTEST_SKIP() << "C# scripting disabled in this build";
 #endif

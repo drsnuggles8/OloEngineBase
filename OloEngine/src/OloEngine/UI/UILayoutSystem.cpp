@@ -156,7 +156,8 @@ namespace OloEngine
             for (sizet i = 0; i < children.Num(); ++i)
             {
                 auto childOpt = scene.TryGetEntityWithUUID(children[i]);
-                if (!childOpt)
+                // A nested canvas is resolved by its own pass, not as a grid cell.
+                if (!childOpt || childOpt->HasComponent<UICanvasComponent>())
                 {
                     continue;
                 }
@@ -198,7 +199,7 @@ namespace OloEngine
                     for (const UUID grandchild : childEnt.GetComponent<RelationshipComponent>().m_Children)
                     {
                         auto grandchildOpt = scene.TryGetEntityWithUUID(grandchild);
-                        if (grandchildOpt)
+                        if (grandchildOpt && !grandchildOpt->HasComponent<UICanvasComponent>())
                         {
                             ResolveRect(scene, static_cast<entt::entity>(*grandchildOpt), childResolved.m_Position, childResolved.m_Size);
                         }

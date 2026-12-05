@@ -32,6 +32,7 @@ namespace Kestrel.UI
             TheRevisionMovesOnlyWhenTheViewChanges();
             RevenueIsARunningTotalAndSnowIsKept();
             BuildingsMirrorTheBuildToolsAndFillThePanel();
+            RevenueDoesNotDependOnFrameSizeOrSpeed();
             ExtremeValuesStillFormat();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
@@ -287,7 +288,6 @@ namespace Kestrel.UI
         {
             ExpectEqual("Funds 9,223,372,036,854,775,807", HudFormat.Money(long.MaxValue), "largest balance");
             ExpectEqual("Funds -1,500", HudFormat.Money(-1500), "debt keeps its sign");
-            RevenueDoesNotDependOnFrameSizeOrSpeed();
             ExpectEqual("Rating 5.0 / 5", HudFormat.Rating(float.PositiveInfinity), "rating clamps");
             ExpectEqual("Rating 0.0 / 5", HudFormat.Rating(-3), "rating clamps low");
             ExpectEqual("Guests 1,000,000", HudFormat.Guests(1000000), "a million guests");

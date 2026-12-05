@@ -49,6 +49,8 @@ The canvas entity must be the **parent** of widget entities via `RelationshipCom
     it to the renderer and input system for text, input-field, dropdown and scroll-view metrics
     (scroll position and content size stay in canvas units). A HUD authored
     at 1280×720 is 1.5× at 1080p and 2× at 1440p (`UICanvasScaleTest`).
+  - A canvas nested under another canvas is laid out and scaled by its own pass only, in its own
+    scale mode, against the viewport: its parent's layout, grid and scale skip it.
 - `m_SortOrder` — Drawing order between canvases (higher = on top)
 - `m_ReferenceResolution` — Design resolution for scale mode (default: 1920×1080)
 
