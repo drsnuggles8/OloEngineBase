@@ -4729,6 +4729,13 @@ static int RunModuleMode(int argc, char* argv[])
                   << "' is not a module name (letters, digits, '_' and '-' only)\n";
         return 1;
     }
+    if (IsCSharpKeyword(opts.moduleNamespace))
+    {
+        std::cerr << "ERROR: --namespace '" << opts.moduleNamespace
+                  << "' is a C# keyword; the generated C# would declare `namespace " << opts.moduleNamespace
+                  << "` and not compile. Choose another namespace.\n";
+        return 1;
+    }
     if (!IsPlainIdentifier(opts.moduleNamespace))
     {
         std::cerr << "ERROR: --namespace '" << opts.moduleNamespace
@@ -4770,7 +4777,9 @@ static int RunModuleMode(int argc, char* argv[])
         const fs::path engineRoot = fs::weakly_canonical(opts.engineScanRoot, ec);
         const fs::path scriptCore = engineRoot.parent_path().parent_path() / "OloEngine-ScriptCore";
         const std::pair<const char*, const fs::path*> outputs[] = { { "--cpp-out", &opts.cppOutputRoot },
-                                                                    { "--cs-out", &opts.csOutputRoot } };
+                                                                    { "--cs-out", &opts.csOutputRoot },
+                                                                    { "--depfile", &opts.depfilePath },
+                                                                    { "--stamp", &opts.stampPath } };
         for (const auto& [flag, outputRoot] : outputs)
         {
             if (outputRoot->empty())
@@ -5011,6 +5020,17 @@ static int RunModuleMode(int argc, char* argv[])
                 {
                     errors.push_back(where + ": OLO_PROPERTY name '" + prop.scriptName + "' on member `" +
                                      prop.cppField + "` is not an identifier");
+                    continue;
+                }
+                // `Entity` is the base Component's property (the getters read
+                // `Entity.ID`), and a member named like its class does not compile.
+                if (prop.scriptName == "Entity" || prop.scriptName == site.name)
+                {
+                    errors.push_back(where + ": OLO_PROPERTY name '" + prop.scriptName + "' on member `" +
+                                     prop.cppField + "` would hide " +
+                                     (prop.scriptName == "Entity" ? std::string("the base Component's Entity property")
+                                                                  : std::string("the generated class's own name")) +
+                                     " in C#; give it another Name");
                     continue;
                 }
                 if (IsCSharpKeyword(prop.scriptName))

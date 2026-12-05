@@ -755,6 +755,10 @@ namespace Kestrel
         expectRefusal("#pragma once\nnamespace Kestrel\n{\n    struct KestrelEventComponent\n    {\n"
                       "        OLO_PROPERTY(Name = \"event\")\n        f32 Value = 0.0f;\n    };\n}\n",
                       "C# keyword");
+        // A property that would hide the base Component's Entity.
+        expectRefusal("#pragma once\nnamespace Kestrel\n{\n    struct KestrelHidingComponent\n    {\n"
+                      "        OLO_PROPERTY(Name = \"Entity\")\n        f32 Value = 0.0f;\n    };\n}\n",
+                      "Entity");
         // Two components whose accessor names concatenate alike.
         expectRefusal("#pragma once\nnamespace Kestrel\n{\n    struct LiftComponent\n    {\n"
                       "        OLO_PROPERTY(Name = \"DoorComponent_GetRate\")\n        f32 Speed = 0.0f;\n    };\n"
@@ -798,6 +802,23 @@ namespace Kestrel
         EXPECT_NE(result.ExitCode, 0) << result.Output;
         EXPECT_NE(result.Output.find("--cs-out"), std::string::npos) << result.Output;
         EXPECT_FALSE(fs::exists(m_EngineRoot / "Generated")) << "the tool wrote into the engine tree";
+
+        // The same for the stamp (and the depfile beside it).
+        std::vector<std::string> stampArgs = ModuleArgs();
+        stampArgs.insert(stampArgs.end(), { "--depfile", (m_Root / "module.d").string(), "--stamp",
+                                            (m_EngineRoot / "Scene" / "Components.h").string() });
+        const std::string engineHeader = ReadText(m_EngineRoot / "Scene" / "Components.h");
+        const LaunchResult stamp = RunTool(stampArgs);
+        EXPECT_NE(stamp.ExitCode, 0) << stamp.Output;
+        EXPECT_NE(stamp.Output.find("--stamp"), std::string::npos) << stamp.Output;
+        EXPECT_EQ(ReadText(m_EngineRoot / "Scene" / "Components.h"), engineHeader) << "the stamp overwrote an engine file";
+
+        // A C# keyword cannot be the module's namespace.
+        std::vector<std::string> keywordArgs = ModuleArgs();
+        *(std::ranges::find(keywordArgs, "--namespace") + 1) = "event";
+        const LaunchResult keyword = RunTool(keywordArgs);
+        EXPECT_NE(keyword.ExitCode, 0) << keyword.Output;
+        EXPECT_NE(keyword.Output.find("C# keyword"), std::string::npos) << keyword.Output;
     }
 
     // The classifier results module mode's refusals are built from, in process.
@@ -900,7 +921,11 @@ namespace Kestrel
                 struct Payload Braced{};
                 alignas(16) f32 Aligned = 0.0f;
                 [[maybe_unused]] alignas(16) f32 Attributed = 0.0f;
+                int (Outer<int>::*Templated)() = nullptr;
+                decltype(0.0f) Typed{};
+                struct Payload Samples[2];
                 void Set(OloEngine::Payload* p);
+                decltype(auto) Compute() const;
             };
             struct SlotsComponent
             {
@@ -916,12 +941,15 @@ namespace Kestrel
 
         const auto& declarations = result.at("DeclarationsComponent");
         EXPECT_FALSE(declarations.trivial);
-        ASSERT_EQ(declarations.unscanned.size(), 5u);
+        ASSERT_EQ(declarations.unscanned.size(), 8u);
         EXPECT_EQ(declarations.unscanned[0].declaration, "int (Target::*Callback)()");
         EXPECT_EQ(declarations.unscanned[1].declaration, "struct Payload Data");
         EXPECT_EQ(declarations.unscanned[2].declaration, "struct Payload Braced");
         EXPECT_EQ(declarations.unscanned[3].declaration, "alignas(16) f32 Aligned");
         EXPECT_EQ(declarations.unscanned[4].declaration, "[[maybe_unused]] alignas(16) f32 Attributed");
+        EXPECT_EQ(declarations.unscanned[5].declaration, "int (Outer<int>::*Templated)()");
+        EXPECT_EQ(declarations.unscanned[6].declaration, "decltype(0.0f) Typed");
+        EXPECT_EQ(declarations.unscanned[7].declaration, "struct Payload Samples[2]");
 
         const auto& slots = result.at("SlotsComponent");
         EXPECT_FALSE(slots.trivial);
@@ -954,10 +982,16 @@ namespace Kestrel
             {
                 Config Data;
             };
+            namespace Game { class Same { f32 Speed = 0.0f; }; }
+            namespace OloEngine { struct Same { f32 Speed = 0.0f; }; }
+            struct SameBodyComponent
+            {
+                Game::Same Data;
+            };
         )HDR";
         const std::array sources{ source };
         const auto result = OloHeaderTool::ClassifyComponents(sources);
-        for (const char* name : { "ScalarConfigComponent", "SequenceConfigComponent", "UnqualifiedConfigComponent" })
+        for (const char* name : { "ScalarConfigComponent", "SequenceConfigComponent", "UnqualifiedConfigComponent", "SameBodyComponent" })
         {
             SCOPED_TRACE(name);
             const auto& info = result.at(name);

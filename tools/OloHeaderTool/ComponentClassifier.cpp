@@ -616,9 +616,26 @@ namespace OloHeaderTool
         FunctionPointerMember,
         TemplateArgumentMember,
         AlignedMember,
+        DecltypeMember,
     };
     static ParenDeclarator ClassifyParenDeclarator(const std::string& decl)
     {
+        // `decltype(0.0f) Height`: the first '(' is the type specifier's. Skip its
+        // balanced parentheses; a '(' after them is a parameter list (a method,
+        // `decltype(auto) Get()`), none means a data member.
+        if (static const std::regex kDecltype(R"(^\s*(?:\[\[[^\]]*\]\]\s*)*decltype\s*\()"); std::regex_search(decl, kDecltype))
+        {
+            size_t i = decl.find('(');
+            int parens = 0;
+            for (; i < decl.size(); ++i)
+            {
+                if (decl[i] == '(')
+                    ++parens;
+                else if (decl[i] == ')' && --parens == 0)
+                    break;
+            }
+            return decl.find('(', i + 1) == std::string::npos ? ParenDeclarator::DecltypeMember : ParenDeclarator::Function;
+        }
         // `alignas(16) f32 Height`: the first '(' is the specifier's, not a
         // function's parameter list. A data member, which the scan does not read.
         // Attributes may come first (`[[maybe_unused]] alignas(16) f32 Hidden`).
@@ -638,7 +655,7 @@ namespace OloHeaderTool
                 // a member function: data members both. A qualified name must end in
                 // `::` right before the `*`, so a parameter like `(ns::T* p)` stays a
                 // function.
-                static const std::regex kPointerDeclarator(R"(^\s*(?:[A-Za-z_]\w*\s*::\s*)*\*)");
+                static const std::regex kPointerDeclarator(R"(^\s*(?:[A-Za-z_]\w*\s*(?:<[^()]*>)?\s*::\s*)*\*)");
                 return std::regex_search(decl.cbegin() + static_cast<std::ptrdiff_t>(i + 1), decl.cend(), kPointerDeclarator)
                            ? ParenDeclarator::FunctionPointerMember
                            : ParenDeclarator::Function;
@@ -851,7 +868,7 @@ namespace OloHeaderTool
                 // `decl` is cut at the first '{', so `struct Payload Data{};` (a braced
                 // initializer) reads `struct Payload Data` too, while a definition
                 // reads `struct Payload` (or carries a base clause, `alignas` or `final`).
-                static const std::regex kElaboratedMember(R"(^(?:struct|class|union|enum)\s+([A-Za-z_][\w:]*)\s+([A-Za-z_]\w*)$)");
+                static const std::regex kElaboratedMember(R"(^(?:struct|class|union|enum)\s+([A-Za-z_][\w:]*)\s+([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)*$)");
                 if (std::smatch m; std::regex_match(decl, m, kElaboratedMember) && m[1] != "class" && m[1] != "struct" &&
                                    m[2] != "final")
                 {
@@ -881,6 +898,10 @@ namespace OloHeaderTool
                     case ParenDeclarator::AlignedMember:
                         info.unscanned.push_back({ decl, "a member with an alignas(...) specifier is stepped over by "
                                                          "the field scan" });
+                        break;
+                    case ParenDeclarator::DecltypeMember:
+                        info.unscanned.push_back({ decl, "a member whose type is written decltype(...) is stepped over "
+                                                         "by the field scan" });
                         break;
                     case ParenDeclarator::Function:
                         break;
@@ -1315,7 +1336,10 @@ namespace OloHeaderTool
 
                 if (auto existing = result.find(name); existing != result.end())
                 {
-                    if (existing->second.body != content.substr(start + 1, q - start - 1))
+                    // Different bodies, or the same body with different default access
+                    // (a class's members are private, a struct's public), are two records.
+                    if (existing->second.body != content.substr(start + 1, q - start - 1) ||
+                        existing->second.defaultPrivate != isClass)
                         existing->second.ambiguous = true;
                     // A struct definition supersedes a class one of the same leaf name;
                     // otherwise the first definition wins (matches CollectComponentStructs).
