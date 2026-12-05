@@ -5025,7 +5025,7 @@ namespace OloEngine
             if (connected == 0)
                 connectedLabel = "(World — fixed anchor)";
             else if (auto opt = m_Context ? m_Context->TryGetEntityWithUUID(component.m_ConnectedEntity) : std::nullopt; opt)
-                connectedLabel = opt->GetComponent<TagComponent>().Tag;
+                connectedLabel = opt->template GetComponent<TagComponent>().Tag;
             else
                 connectedLabel = std::to_string(connected) + " (missing)";
 
@@ -5354,7 +5354,7 @@ namespace OloEngine
             if (attach == 0)
                 attachLabel = "(None — pinned to world)";
             else if (auto opt = m_Context ? m_Context->TryGetEntityWithUUID(component.m_AttachmentEntity) : std::nullopt; opt)
-                attachLabel = opt->GetComponent<TagComponent>().Tag;
+                attachLabel = opt->template GetComponent<TagComponent>().Tag;
             else
                 attachLabel = std::to_string(attach) + " (missing)";
 
