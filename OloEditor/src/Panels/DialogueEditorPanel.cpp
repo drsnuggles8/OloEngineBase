@@ -18,6 +18,7 @@
 #include <cmath>
 #include <fstream>
 #include <limits>
+#include <utility>
 
 namespace OloEngine
 {
@@ -1795,8 +1796,14 @@ namespace OloEngine
         m_CurrentFilePath.clear();
         m_CurrentAssetHandle = 0;
 
-        // Create a default start node
+        // Create a default start node. A new dialogue is a fresh document, not an
+        // edit: its start node is no undo step. With the history attached, project
+        // open (EditorLayer calls NewDialogue after installing the scene) left every
+        // freshly opened scene dirty with "Create dialogue Node" on its undo stack,
+        // and Ctrl+Z then deleted the start node instead of undoing a scene edit.
+        CommandHistory* const history = std::exchange(m_CommandHistory, nullptr);
         m_RootNodeID = CreateNode("dialogue", { 100.0f, 200.0f });
+        m_CommandHistory = history;
 
         if (auto* startNode = FindNodeMutable(m_RootNodeID); startNode)
         {

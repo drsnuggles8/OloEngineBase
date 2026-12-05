@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine.h"
 #include "OloEngine/Core/EntryPoint.h"
+#include "OloEngine/Project/GameModule/GameModuleLink.h"
 
 #include "EditorLayer.h"
 
@@ -42,6 +43,10 @@ namespace OloEngine
 
     Application* CreateApplication(ApplicationCommandLineArgs const args)
     {
+        // Hand the linked native game module (if this binary was configured with
+        // one) to the engine before anything can open a project (issue #1731).
+        OLO_REGISTER_LINKED_GAME_MODULE();
+
         ApplicationSpecification spec;
         spec.Name = "OloEditor";
         spec.IsEditor = true;

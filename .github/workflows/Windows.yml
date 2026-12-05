@@ -800,6 +800,45 @@ jobs:
         if ($failed) { exit 1 }
         Write-Host 'All shipped binaries passed the launch smoke test.'
 
+    # Issue #1731, ADR 0027 §4. These binaries were built WITHOUT a native game
+    # module, and Kestrel.oloproj names one (`GameModule: Kestrel`), so opening it
+    # must be refused: a non-zero exit and a sentence naming the module. Loading it
+    # anyway would read scenes whose game components this binary cannot see, and
+    # drop them on the next save. Checked on the real shipped binary because the
+    # exit code is the part no in-process test can see.
+    - name: Refuse a project whose game module this build lacks
+      shell: pwsh
+      working-directory: ${{github.workspace}}/OloEditor
+      timeout-minutes: 5
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $server = Join-Path '${{github.workspace}}' 'bin/${{env.BUILD_TYPE}}/OloServer/OloServer.exe'
+        $psi = [System.Diagnostics.ProcessStartInfo]::new()
+        $psi.FileName = $server
+        $psi.Arguments = '--smoke-test --port 28779 --project KestrelProject/Kestrel.oloproj'
+        $psi.WorkingDirectory = (Join-Path '${{github.workspace}}' 'OloEditor')
+        $psi.UseShellExecute = $false
+        $psi.RedirectStandardError = $true
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $stderr = $proc.StandardError.ReadToEndAsync()
+        if (-not $proc.WaitForExit(60000)) {
+          try { $proc.Kill() } catch {}
+          Write-Error 'OloServer did not exit within 60s when asked to open KestrelProject without its game module.'
+          exit 1
+        }
+        $message = $stderr.Result
+        Write-Host "exit code: $($proc.ExitCode)"
+        Write-Host $message
+        if ($proc.ExitCode -eq 0) {
+          Write-Error 'OloServer opened (or silently skipped) KestrelProject although it was built without the Kestrel game module.'
+          exit 1
+        }
+        if ($message -notmatch "'Kestrel'" -or $message -notmatch 'OLO_GAME_PROJECT') {
+          Write-Error 'The refusal did not name the missing module and the configure option that adds it.'
+          exit 1
+        }
+        Write-Host 'A binary without the game module refuses KestrelProject and names the module.'
+
     # ---------------------------------------------------------------- #1083
     #
     # THE TEST RUN LEFT THIS JOB. It used to be a `Run tests with CTest` step here
@@ -949,6 +988,7 @@ jobs:
           build/OloEngine/tests/olo-build-workspace.txt
           build/OloEngine/tests/${{env.BUILD_TYPE}}/*.exe
           build/OloEngine/tests/${{env.BUILD_TYPE}}/*.dll
+          build/tools/OloHeaderTool/${{env.BUILD_TYPE}}/OloHeaderTool.exe
         if-no-files-found: error
         retention-days: 1
         compression-level: 1
@@ -980,6 +1020,67 @@ jobs:
         name: ShaderPack
         path: ${{github.workspace}}/OloEditor/assets/ShaderPack.osp
         if-no-files-found: error
+
+    # ---------------------------------------------------------------- #1731
+    #
+    # THE SECOND CONFIGURATION: the same tree with KESTREL's native game module.
+    #
+    # Everything above built and tested the default configuration, which has no game
+    # code in it and is what the `tests` shards run. These steps flip one option on
+    # the SAME build tree and build what it adds: the module library, its generated
+    # registration, Kestrel-Tests, and the three apps relinked with the module.
+    #
+    # WHY HERE, AT THE END OF THIS JOB, AND NOT A JOB OF ITS OWN. The option changes
+    # no engine compile line (cmake/GameModule.cmake: the module's one define is
+    # INTERFACE and reaches only the apps' own sources), so every engine object is
+    # already in this tree. A separate job would configure, restore vcpkg and
+    # rebuild or re-fetch the whole engine to compile a few dozen files. It runs
+    # after the test tree is uploaded, so the shards still get the default tree.
+    #
+    # Nothing after these steps may assume the default configuration.
+    # ---------------------------------------------------------------------------
+    - name: Reconfigure with the KESTREL game module
+      shell: bash
+      run: cmake -S . -B "${GITHUB_WORKSPACE}/build" -DOLO_GAME_PROJECT=KestrelProject
+
+    - name: Build the game module, its tests and the three apps
+      run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}} --target Kestrel-Tests OloEditor OloRuntime OloServer
+
+    # The module's generated sources are tracked (the default configuration compiles
+    # the generated C# without running the generator). The build above just ran the
+    # generator over the module's headers: a difference means a header changed and
+    # the regenerated files were not committed.
+    - name: Check the game module's generated sources are committed
+      shell: bash
+      run: |
+        # --untracked-files=all: a generated file that was never committed and is
+        # recreated by the build shows as untracked, which `git diff` would not see.
+        changes=$(git status --porcelain --untracked-files=all -- OloEditor/KestrelProject/Source/Generated \
+                  OloEditor/KestrelProject/Assets/Scripts/Source/Generated)
+        if [ -n "$changes" ]; then
+          printf '%s\n' "$changes"
+          echo "::error::OloHeaderTool (module mode) regenerated files that differ from the committed ones, or that are not committed. Build Kestrel-GenerateBindings locally and commit the result."
+          exit 1
+        fi
+
+    - name: Run Kestrel-Tests
+      shell: pwsh
+      working-directory: ${{github.workspace}}
+      timeout-minutes: 15
+      run: |
+        $ErrorActionPreference = 'Stop'
+        $tests = Join-Path '${{github.workspace}}' 'build/GameModule/KestrelProject/${{env.BUILD_TYPE}}/Kestrel-Tests.exe'
+        if (-not (Test-Path $tests)) { throw "Kestrel-Tests was not built at $tests" }
+        & $tests --gtest_output="xml:${{github.workspace}}/test_results/kestrel-tests.xml"
+        if ($LASTEXITCODE -ne 0) { throw "Kestrel-Tests failed (exit $LASTEXITCODE)" }
+
+    - name: Upload Kestrel-Tests results
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: kestrel-tests-results
+        path: ${{github.workspace}}/test_results/kestrel-tests.xml
+        if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------
   # #1083: the CTest run, spread across runners.
@@ -1051,7 +1152,9 @@ jobs:
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: windows-test-tree
-        path: build/OloEngine/tests
+        # The artifact also carries OloHeaderTool (OloHeaderToolModuleMode.* launches
+        # it), so its root is build/, the common ancestor of every path uploaded.
+        path: build
 
     # THE ASSERTION THE BAKED ABSOLUTE PATHS DESERVE. A workspace mismatch would make
     # every add_test() name an exe that is not there; ctest would fail loudly, but it
@@ -1071,6 +1174,8 @@ jobs:
         fi
         exe="build/OloEngine/tests/${BUILD_TYPE}/OloEngine-Tests.exe"
         test -f "$exe" || { echo "::error::$exe missing from the artifact"; exit 1; }
+        tool="build/tools/OloHeaderTool/${BUILD_TYPE}/OloHeaderTool.exe"
+        test -f "$tool" || { echo "::error::$tool missing from the artifact (OloHeaderToolModuleMode.* launches it)"; exit 1; }
         echo "workspace matches: ${here}"
 
         # AND PROVE IT STARTS. OloEngine carries static PE imports on the FFmpeg and

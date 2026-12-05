@@ -29,6 +29,7 @@
 #include "OloEngine/Groom/GroomBindingBuilder.h"
 #include "Groom/GroomBindingAuthoring.h"
 #include "UndoRedo/ComponentEditTracker.h"
+#include "GameModuleInspector.h"
 #include "OloEngine/Groom/GroomBindingCooker.h"
 #include "OloEngine/Groom/GroomPreview.h"
 #include "OloEngine/Groom/GroomStrandMesh.h"
@@ -136,6 +137,7 @@ namespace OloEngine
         // before Renderer::Shutdown() — so anything the snapshots pin is released while
         // the graphics context is still alive, which is the deadline that matters (#839).
         ClearComponentEditSnapshots();
+        GameModuleInspector::DiscardPendingEdit(); // its slot holds a Ref<Scene> too
     }
 
     void SceneHierarchyPanel::ClearComponentEditSnapshots()
@@ -160,6 +162,10 @@ namespace OloEngine
 
     void SceneHierarchyPanel::OnImGuiRender()
     {
+        // Before anything is drawn: a game module field edited on an entity that is
+        // no longer shown gets its undo step now (issue #1731).
+        GameModuleInspector::FinishPendingEdit();
+
         ImGui::Begin("Scene Hierarchy");
 
         if (m_Context)
@@ -2320,6 +2326,11 @@ namespace OloEngine
             DisplayAddComponentEntry<RetargetingComponent>("Animation Retargeting");
             DisplayAddComponentEntry<FootIKComponent>("Foot IK (Ground Adaptation)");
             DisplayAddComponentEntry<LocomotionComponent>("Locomotion Controller");
+
+            // The open project's native game module (issue #1731): its components
+            // are registered at run time, so they are listed from its registry.
+            if (GameModuleInspector::DrawAddComponentEntries(m_SelectionContext, m_Context, m_CommandHistory))
+                ImGui::CloseCurrentPopup();
 
             ImGui::EndPopup();
         }
@@ -5014,7 +5025,7 @@ namespace OloEngine
             if (connected == 0)
                 connectedLabel = "(World — fixed anchor)";
             else if (auto opt = m_Context ? m_Context->TryGetEntityWithUUID(component.m_ConnectedEntity) : std::nullopt; opt)
-                connectedLabel = opt->GetComponent<TagComponent>().Tag;
+                connectedLabel = opt->template GetComponent<TagComponent>().Tag;
             else
                 connectedLabel = std::to_string(connected) + " (missing)";
 
@@ -5343,7 +5354,7 @@ namespace OloEngine
             if (attach == 0)
                 attachLabel = "(None — pinned to world)";
             else if (auto opt = m_Context ? m_Context->TryGetEntityWithUUID(component.m_AttachmentEntity) : std::nullopt; opt)
-                attachLabel = opt->GetComponent<TagComponent>().Tag;
+                attachLabel = opt->template GetComponent<TagComponent>().Tag;
             else
                 attachLabel = std::to_string(attach) + " (missing)";
 
@@ -13061,6 +13072,10 @@ namespace OloEngine
                         component.Seed = static_cast<u32>(std::max(seed, 0));
                     ImGui::DragFloat("Weight", &component.Weight, 0.01f, 0.0f, 1.0f);
                 } });
+
+        // The open project's native game module (issue #1731). Its component types
+        // are not visible here, so they are drawn from the field tables it registered.
+        GameModuleInspector::DrawComponents(entity, m_Context, m_CommandHistory);
     }
 
     template<typename T>

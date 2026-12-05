@@ -268,6 +268,31 @@ void main()
         OLO_CORE_INFO("ShaderWarmup: Boot shader compiled");
     }
 
+    namespace
+    {
+        // RenderProgressFrame shows progress in the window title. Put back the title
+        // the window had before the warmup when it ends: the editor sets its own
+        // ("<project> - <scene> - OloEditor") when a project opens, and warmup
+        // can run after that, which left the title at "Loading ... (100%)".
+        struct RestoreWindowTitle
+        {
+            explicit RestoreWindowTitle(Window* window)
+                : m_Window(window), m_Title(window ? window->GetTitle() : std::string{})
+            {
+            }
+            ~RestoreWindowTitle()
+            {
+                if (m_Window)
+                    m_Window->SetTitle(m_Title);
+            }
+            RestoreWindowTitle(const RestoreWindowTitle&) = delete;
+            RestoreWindowTitle& operator=(const RestoreWindowTitle&) = delete;
+
+            Window* m_Window;
+            std::string m_Title;
+        };
+    } // namespace
+
     void ShaderWarmup::RenderProgressFrame(const f32 progress, Window* window, const std::string_view label,
                                            const i32 current, const i32 total, const i32 phase)
     {
@@ -410,6 +435,7 @@ void main()
         // synchronous window-message call on Windows) per iteration for a
         // bar that changes at most `total` times.
         constexpr auto kPollInterval = std::chrono::milliseconds(16);
+        const RestoreWindowTitle restoreTitle(window);
         while (!future.IsReady())
         {
             const auto current = static_cast<i32>(prepared.load());
@@ -451,6 +477,7 @@ void main()
 
         const u32 totalShaders = library.GetTotalCount();
         OLO_CORE_INFO("ShaderWarmup: Entering warmup loop ({} shaders pending)", library.GetPendingCount());
+        const RestoreWindowTitle restoreTitle(window);
 
         while (library.HasPendingShaders())
         {

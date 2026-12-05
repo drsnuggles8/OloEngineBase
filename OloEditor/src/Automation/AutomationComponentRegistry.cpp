@@ -2,6 +2,7 @@
 #include "Automation/AutomationComponentRegistry.h"
 
 #include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
@@ -470,19 +471,183 @@ namespace OloEngine::Automation
                                 { entries.push_back(MakeEntry<T, Authored>(name)); });
             return entries;
         }
+
+        // ── Native game module components (issue #1731) ─────────────────────────
+        // The editor is not compiled against a game module's types, so its
+        // components reach the structural commands through the type-erased record
+        // the module registered. Every closure looks the record up BY NAME when it
+        // runs: the record belongs to the active module, and a memento or command
+        // that outlives a project switch must do nothing rather than touch it.
+
+        class GameComponentSnapshot final : public ComponentSnapshot
+        {
+          public:
+            GameComponentSnapshot(std::string name, std::shared_ptr<void> state)
+                : m_Name(std::move(name)), m_State(std::move(state))
+            {
+            }
+
+            void Restore(Entity entity) const override
+            {
+                if (const GameComponentInfo* info = GameModuleHost::FindActiveComponent(m_Name); info && m_State)
+                    info->Restore(entity, m_State.get());
+            }
+
+          private:
+            std::string m_Name;
+            std::shared_ptr<void> m_State;
+        };
+
+        // The game-component counterpart of ComponentPresenceCommand<T>.
+        class GameComponentPresenceCommand final : public EditorCommand
+        {
+          public:
+            GameComponentPresenceCommand(Ref<Scene> scene, UUID uuid, bool add, std::string name)
+                : m_Scene(std::move(scene)), m_UUID(uuid), m_Add(add), m_Name(std::move(name))
+            {
+            }
+
+            void Execute() override
+            {
+                Apply(m_Add);
+            }
+
+            void Undo() override
+            {
+                Apply(!m_Add);
+            }
+
+            [[nodiscard]] std::string GetDescription() const override
+            {
+                return (m_Add ? "Add " : "Remove ") + m_Name;
+            }
+
+          private:
+            void Apply(bool present)
+            {
+                const GameComponentInfo* info = GameModuleHost::FindActiveComponent(m_Name);
+                auto entity = m_Scene->TryGetEntityWithUUID(m_UUID);
+                if (!info || !entity)
+                    return;
+                if (!present)
+                {
+                    // Keep what is being taken away, so putting it back is exact.
+                    if (auto state = info->Snapshot(*entity))
+                        m_State = std::move(state);
+                    info->Remove(*entity);
+                }
+                else if (m_State)
+                {
+                    info->Restore(*entity, m_State.get());
+                }
+                else
+                {
+                    info->AddDefault(*entity);
+                    m_State = info->Snapshot(*entity);
+                }
+            }
+
+            Ref<Scene> m_Scene;
+            UUID m_UUID;
+            bool m_Add;
+            std::string m_Name;
+            std::shared_ptr<void> m_State;
+        };
+
+        ComponentTypeEntry MakeGameEntry(const GameComponentInfo& info)
+        {
+            ComponentTypeEntry entry;
+            entry.Name = info.Name;
+            entry.Authored = true;
+            entry.Addable = true;
+            entry.Removable = true;
+            const std::string name = info.Name;
+            entry.Available = [name]
+            { return GameModuleHost::FindActiveComponent(name) != nullptr; };
+            entry.Has = [name](Entity entity)
+            {
+                const GameComponentInfo* found = GameModuleHost::FindActiveComponent(name);
+                return found && found->Has(entity);
+            };
+            // A game component is plain authored data (copyable by construction,
+            // MakeGameComponentInfo), so a snapshot and a copy are always possible.
+            entry.ValidateSnapshot = [](Entity)
+            { return std::string{}; };
+            entry.ValidateCopy = entry.ValidateSnapshot;
+            entry.Capture = [name](Entity entity) -> std::shared_ptr<const ComponentSnapshot>
+            {
+                const GameComponentInfo* found = GameModuleHost::FindActiveComponent(name);
+                return std::make_shared<GameComponentSnapshot>(name, found ? found->Snapshot(entity) : nullptr);
+            };
+            entry.Remove = [name](Entity entity)
+            {
+                if (const GameComponentInfo* found = GameModuleHost::FindActiveComponent(name))
+                    found->Remove(entity);
+            };
+            entry.MakeAddCommand = [name](Ref<Scene> scene, UUID uuid) -> std::unique_ptr<EditorCommand>
+            { return std::make_unique<GameComponentPresenceCommand>(std::move(scene), uuid, true, name); };
+            entry.MakeRemoveCommand = [name](Ref<Scene> scene, UUID uuid) -> std::unique_ptr<EditorCommand>
+            { return std::make_unique<GameComponentPresenceCommand>(std::move(scene), uuid, false, name); };
+            return entry;
+        }
+
+        // Room kept after the engine's entries for game module entries. Reserved
+        // once, so appending one never moves an entry: callers hold
+        // `const ComponentTypeEntry*` into this vector (undo mementos among them).
+        constexpr sizet kGameComponentTypeCapacity = 1024;
     } // namespace
 
     const std::vector<ComponentTypeEntry>& ComponentTypes()
     {
-        static const std::vector<ComponentTypeEntry> s_Types = BuildComponentTypes();
+        // Engine entries first; game module entries after them, appended the first
+        // time their module is active and never removed (a memento may point at
+        // one across a project switch). An entry of an inactive module is hidden by
+        // IsComponentTypeAvailable and does nothing: its closures look the module
+        // component up by name.
+        static std::vector<ComponentTypeEntry> s_Types = []
+        {
+            std::vector<ComponentTypeEntry> entries = BuildComponentTypes();
+            entries.reserve(entries.size() + kGameComponentTypeCapacity);
+            return entries;
+        }();
+        static const sizet s_EngineTypeCount = s_Types.size();
+        static u64 s_GameModuleGeneration = 0;
+
+        if (const u64 generation = GameModuleHost::GetGeneration(); generation != s_GameModuleGeneration)
+        {
+            s_GameModuleGeneration = generation;
+            for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+            {
+                const auto known = std::ranges::find(s_Types.begin() + static_cast<std::ptrdiff_t>(s_EngineTypeCount),
+                                                     s_Types.end(), info.Name, &ComponentTypeEntry::Name);
+                if (known != s_Types.end())
+                    continue;
+                if (s_Types.size() - s_EngineTypeCount >= kGameComponentTypeCapacity)
+                {
+                    // Appending past the reservation would reallocate and dangle every
+                    // pointer a caller holds. Refuse the rest, loudly, instead.
+                    OLO_CORE_ERROR("[Automation] The structural automation registry has room for {} game module "
+                                   "components; '{}' and any after it are not reachable through automation commands. "
+                                   "Raise kGameComponentTypeCapacity",
+                                   kGameComponentTypeCapacity, info.Name);
+                    break;
+                }
+                s_Types.push_back(MakeGameEntry(info));
+            }
+        }
         return s_Types;
+    }
+
+    bool IsComponentTypeAvailable(const ComponentTypeEntry& entry)
+    {
+        return !entry.Available || entry.Available();
     }
 
     const ComponentTypeEntry* FindComponentType(std::string_view name)
     {
         const auto& entries = ComponentTypes();
         const auto found = std::ranges::find(entries, name, &ComponentTypeEntry::Name);
-        return found == entries.end() ? nullptr : &*found;
+        return found == entries.end() || !IsComponentTypeAvailable(*found) ? nullptr : &*found;
     }
 
     std::string ValidateEntitySnapshot(Entity entity)

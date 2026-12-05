@@ -90,6 +90,7 @@ namespace OloEngine
     class GameplayEventBus;
     class UINavigation;
     class SystemScheduler;
+    struct GameSceneState;
     struct FlockingWorkspace;
     struct StructuralGraph;
 
@@ -1637,9 +1638,27 @@ namespace OloEngine
         // the systems it runs are still private Scene members.
         static SystemScheduler& GetGameplayScheduler();
 
+        // Adds the engine's own gameplay systems, with their declared reads,
+        // writes and ordering, to `scheduler`. GetGameplayScheduler builds the
+        // process-wide schedule from it; GameModuleHost builds a trial schedule from
+        // it to check a native game module's systems before installing the module.
+        static void AddEngineGameplaySystems(SystemScheduler& scheduler);
+
         // The derived gameplay-system execution order, for tests / diagnostics.
         // Proves the scheduler reproduces the historical hard-coded sequence.
         static const TArray<FString>& GetGameplaySystemOrderForTesting();
+
+        // What this scene holds for the native game module (issue #1731): the
+        // queue of submitted commands and the store of published read-only state
+        // views. Created on first use; a Play copy starts with a fresh one, and a
+        // restored save-game drops it with the rest of the replaced world.
+        [[nodiscard]] GameSceneState& GetGameState();
+
+        // The game module's command point: applies every queued command, in
+        // submission order, on the calling (game) thread. Runs at the start of
+        // each simulation step and once per paused frame; public so a host that
+        // drives the scene by hand can add one. See GameCommands.h.
+        void ApplyGameCommands();
 
       private:
       private:
@@ -1675,6 +1694,8 @@ namespace OloEngine
         // once per SimulateRuntimeStep.
         f32 m_FixedTimeAccumulator = 0.0f;
         u64 m_SimulationTick = 0;
+        // Native game module state (issue #1731); null until first used.
+        Scope<GameSceneState> m_GameState;
         // Render interpolation (issue #502). The two most recent fixed-tick
         // local-transform poses (m_InterpPrev = one tick behind m_InterpCurr),
         // the blend factor for the last render (accumulator / fixedDt), whether

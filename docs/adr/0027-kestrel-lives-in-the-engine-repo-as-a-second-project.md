@@ -100,6 +100,10 @@ economy, inside a 16.6 ms frame on a 6-core CPU, next to the renderer. That budg
   `OloEngine`'s generated files or `OloEngine-ScriptCore`. KESTREL's tests are a `Kestrel-Tests` target built
   only when the module is configured.
 
+[#1731](https://github.com/drsnuggles8/OloEngineBase/issues/1731) is implemented. How to decide what goes in the
+module and what goes in `OloEngine/`, how to build with a module, and the command and state-view interfaces
+every simulation system uses: [guides/native-game-module.md](../guides/native-game-module.md).
+
 The game-simulation issues ([#1743](https://github.com/drsnuggles8/OloEngineBase/issues/1743),
 [#1745](https://github.com/drsnuggles8/OloEngineBase/issues/1745),
 [#1751](https://github.com/drsnuggles8/OloEngineBase/issues/1751),

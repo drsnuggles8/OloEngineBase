@@ -134,6 +134,20 @@ namespace OloEngine
         void Close();
         void CancelClose();
 
+        // Close because the app cannot do what it was started to do (the project
+        // it was pointed at cannot be opened, issue #1731). Logs `reason` as an
+        // error, writes it to stderr, and makes the process exit with
+        // EXIT_FAILURE, so a launcher or a CI step sees the failure instead of a
+        // clean exit that did nothing. Never blocks on a dialog
+        // (Core/Interactivity.h).
+        void CloseWithFailure(std::string_view reason);
+
+        // EXIT_SUCCESS unless CloseWithFailure was called. Read by main().
+        [[nodiscard("Store this!")]] int GetExitCode() const
+        {
+            return m_ExitCode;
+        }
+
         [[nodiscard("Store this!")]] ImGuiLayer* GetImGuiLayer()
         {
             return m_ImGuiLayer;
@@ -290,6 +304,7 @@ namespace OloEngine
         Scope<Window> m_Window;
         ImGuiLayer* m_ImGuiLayer = nullptr;
         bool m_Running = true;
+        int m_ExitCode = 0; // EXIT_SUCCESS; see CloseWithFailure
         bool m_Minimized = false;
         LayerStack m_LayerStack;
         TArray<TFunction<void()>> m_FrameWork;

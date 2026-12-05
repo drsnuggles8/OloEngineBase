@@ -174,7 +174,10 @@ namespace OloHeaderTool
             return PropType::SmallUInt;
         if (t == "i8" || t == "i16" || t == "int8_t" || t == "int16_t")
             return PropType::SmallInt;
-        if (t == "AssetHandle" || t == "UUID")
+        // The qualified spellings are how a native game module writes these (issue
+        // #1731): its components live in the module's own namespace, where the
+        // engine's AssetHandle / UUID are not in scope unqualified.
+        if (t == "AssetHandle" || t == "UUID" || t == "OloEngine::AssetHandle" || t == "OloEngine::UUID")
             return PropType::AssetHandle;
         if (t == "glm::vec2")
             return PropType::Vec2;
@@ -485,7 +488,21 @@ namespace OloHeaderTool
     {
         std::string body;
         bool defaultPrivate{ false }; // true for `class`, false for `struct`
+        // Another record with the same leaf name (and a different body) was seen.
+        // The registry is keyed by leaf name, so a QUALIFIED member type naming this
+        // leaf may mean the other definition: such a member is refused, not guessed.
+        bool ambiguous{ false };
     };
+
+    // True when `spelled` (qualified or not) names a record whose leaf name has two
+    // different definitions: the leaf-keyed registry keeps one of them, which may
+    // not be the one C++ name lookup resolves to (`Config` inside namespace Game
+    // means Game::Config, but the registry prefers a struct over a class).
+    static bool IsAmbiguousRecord(const std::string& spelled, const std::map<std::string, StructDef>& structDefs)
+    {
+        const auto it = structDefs.find(LeafTypeName(spelled));
+        return it != structDefs.end() && it->second.ambiguous;
+    }
 
     // Forward declaration: ParseComponentFields and ClassifyStruct are mutually
     // recursive (a component member of struct type is classified by re-parsing that
@@ -539,15 +556,24 @@ namespace OloHeaderTool
     // std::vector<one-of-those> / a further nested-trivial-record — and all members are
     // public. std::nullopt otherwise (unknown type, any non-trivial or non-public
     // member, an empty record, or a re-entrant type).
+    //
+    // `unscanned`, when given, receives the accepted record's own
+    // ComponentSerInfo::unscanned, which the field list alone would lose.
     static std::optional<std::vector<SerField>> ClassifyStruct(
         const std::string& leaf,
         const std::set<std::string>& enumTypes,
         const std::set<std::string>& assetTypes,
         const std::map<std::string, StructDef>& structDefs,
-        std::set<std::string> visited)
+        std::set<std::string> visited,
+        std::vector<RejectedMember>* unscanned = nullptr)
     {
         std::optional<ComponentSerInfo> sub =
             ClassifyStructInfo(leaf, enumTypes, assetTypes, structDefs, std::move(visited));
+        // Copied before the triviality check: a record rejected because of a
+        // stepped-over member must still let the caller name that member
+        // (`Slots[].Cache`), not only the container holding it.
+        if (sub && unscanned)
+            *unscanned = sub->unscanned;
         if (!sub || !sub->trivial)
             return std::nullopt; // a member of the nested record is itself non-trivial
         return sub->fields;
@@ -579,6 +605,149 @@ namespace OloHeaderTool
         }
     }
 
+    // What a declarator that contains a '(' declares. The FIRST '(' outside a
+    // template argument list decides: `void Reset()` and `Foo(const Foo& other) :
+    // m_X(*other.m_X)` are functions, `void (*OnHit)(int)` is a data member. With no
+    // '(' outside one, as in `std::function<void()> Callback` or
+    // `std::array<f32, Count(3)> Values`, the statement is a data member too.
+    // True when a parenthesised declarator group starts like a pointer declarator:
+    // `*Name...` or `Qualifier::*Name...`, a qualifier being `Name` with optional,
+    // balanced template arguments (`Outer<void(int)>::`). A parameter list starts
+    // with a type word instead (`int Target::*field`, `ns::T* p`).
+    static bool StartsWithPointerDeclarator(const std::string& group)
+    {
+        size_t i = 0;
+        const auto skipSpace = [&]
+        {
+            while (i < group.size() && std::isspace(static_cast<unsigned char>(group[i])))
+                ++i;
+        };
+        while (true)
+        {
+            skipSpace();
+            if (i < group.size() && group[i] == '*')
+                return true;
+            if (i >= group.size() || !(std::isalpha(static_cast<unsigned char>(group[i])) || group[i] == '_'))
+                return false;
+            while (i < group.size() && (std::isalnum(static_cast<unsigned char>(group[i])) || group[i] == '_'))
+                ++i;
+            skipSpace();
+            if (i < group.size() && group[i] == '<')
+            {
+                int angles = 0;
+                int parens = 0;
+                for (; i < group.size(); ++i)
+                {
+                    const char c = group[i];
+                    if (c == '(')
+                        ++parens;
+                    else if (c == ')')
+                        --parens;
+                    else if (c == '<' && parens == 0)
+                        ++angles;
+                    else if (c == '>' && parens == 0 && --angles == 0)
+                    {
+                        ++i;
+                        break;
+                    }
+                }
+                skipSpace();
+            }
+            if (i + 1 < group.size() && group[i] == ':' && group[i + 1] == ':')
+            {
+                i += 2;
+                continue; // the next qualifier, or the '*'
+            }
+            return false; // a word not followed by `::`: a type, so a parameter list
+        }
+    }
+
+    // The contents of the balanced parenthesised group that opens at `open`.
+    static std::string ParenGroupAt(const std::string& text, size_t open, size_t* closeOut = nullptr)
+    {
+        size_t close = open;
+        int parens = 0;
+        for (; close < text.size(); ++close)
+        {
+            if (text[close] == '(')
+                ++parens;
+            else if (text[close] == ')' && --parens == 0)
+                break;
+        }
+        if (closeOut)
+            *closeOut = close;
+        return text.substr(open + 1, close - open - 1);
+    }
+
+    enum class ParenDeclarator
+    {
+        Function,
+        FunctionPointerMember,
+        TemplateArgumentMember,
+        AlignedMember,
+        DecltypeMember,
+    };
+    static ParenDeclarator ClassifyParenDeclarator(const std::string& decl)
+    {
+        // `decltype(0.0f) Height`: the first '(' is the type specifier's. Skip its
+        // balanced parentheses; a '(' after them is a parameter list (a method,
+        // `decltype(auto) Get()`), none means a data member.
+        // The scan starts at decltype's own '(' (an attribute before it may hold
+        // parentheses too); a pointer declarator after the type, `decltype(x) (*Cb)()`,
+        // is a data member like any function pointer.
+        static const std::regex kDecltype(R"(^\s*(?:\[\[[^\]]*\]\]\s*)*(?:(?:const|volatile)\s+)*decltype\s*\()");
+        if (std::smatch match; std::regex_search(decl, match, kDecltype))
+        {
+            size_t close = 0;
+            ParenGroupAt(decl, static_cast<size_t>(match.position(0) + match.length(0) - 1), &close);
+            const size_t next = decl.find('(', close + 1);
+            if (next == std::string::npos)
+                return ParenDeclarator::DecltypeMember;
+            return StartsWithPointerDeclarator(ParenGroupAt(decl, next)) ? ParenDeclarator::FunctionPointerMember
+                                                                         : ParenDeclarator::Function;
+        }
+        // `alignas(16) f32 Height`: the first '(' is the specifier's, not a
+        // function's parameter list. A data member, which the scan does not read.
+        // Attributes may come first (`[[maybe_unused]] alignas(16) f32 Hidden`).
+        if (static const std::regex kAlignas(R"(^\s*(?:\[\[[^\]]*\]\]\s*)*alignas\s*\()"); std::regex_search(decl, kAlignas))
+            return ParenDeclarator::AlignedMember;
+        int depth = 0;
+        for (size_t i = 0; i < decl.size(); ++i)
+        {
+            const char c = decl[i];
+            if (c == '<')
+                ++depth;
+            else if (c == '>' && depth > 0)
+                --depth;
+            else if (c == '(' && depth == 0)
+            {
+                // `(*Name)` is a function pointer and `(Target::*Name)` a pointer to
+                // a member function: data members both, whatever follows the name
+                // (`*const Cb`, `Table[2]`). The group is read whole, so a qualifier
+                // whose template arguments hold parentheses (`Outer<void(int)>::*`)
+                // is still seen; a parameter list starts with a type word instead.
+                return StartsWithPointerDeclarator(ParenGroupAt(decl, i)) ? ParenDeclarator::FunctionPointerMember
+                                                                          : ParenDeclarator::Function;
+            }
+            else
+            {
+                // No additional handling required.
+            }
+        }
+        return ParenDeclarator::TemplateArgumentMember;
+    }
+
+    // Why a container or Ref<T> member was rejected. The three causes share one
+    // condition at each site, so the order here is the order they are reported in.
+    static const char* ContainerRejectReason(bool isPublic, bool hasRangeAnnotation, const char* shapeReason)
+    {
+        if (!isPublic)
+            return "the member is not public";
+        if (hasRangeAnnotation)
+            return "OLO_SERIALIZE(Clamp / Reject) is not supported on a container or Ref<T> member";
+        return shapeReason;
+    }
+
     // Parse the top-level data members of a `struct { ... }` body and classify it as
     // auto-serializable or not — used for both `struct *Component` bodies and (via
     // ClassifyStruct) nested struct member types. A member is collected only when it is
@@ -595,6 +764,14 @@ namespace OloHeaderTool
     {
         ComponentSerInfo info;
         bool ambiguous = false;
+        // Every rejection goes through here so the member and the reason are
+        // recorded (ComponentSerInfo::rejected) at the same moment the record is
+        // marked non-trivial; the two cannot drift.
+        auto reject = [&ambiguous, &info](const std::string& declaration, const char* reason)
+        {
+            ambiguous = true;
+            info.rejected.push_back({ declaration, reason });
+        };
         // Current access level. A struct defaults to public and a class to PRIVATE
         // (`publicByDefault`); a `private:` / `protected:` / `public:` label flips it.
         // A non-public data member cannot be referenced as `comp.member` by the
@@ -654,8 +831,16 @@ namespace OloHeaderTool
             }
         }
 
+        // Set by a statement that DEFINES a nested type (`struct Slot { … }`): a lone
+        // identifier right after it is a member declared together with its type
+        // (`struct { … } m_Slot;`), which the statement split has separated from it.
+        bool afterRecordBody = false;
+
         for (auto const& raw : statements)
         {
+            const bool followsRecordBody = afterRecordBody;
+            afterRecordBody = false;
+
             std::string s = Trim(raw);
             if (s.empty())
                 continue;
@@ -703,7 +888,10 @@ namespace OloHeaderTool
             if (std::string serArgs, serRest; PeelSerializeMarker(s, serArgs, serRest))
             {
                 if (SerializeArgsHaveSkip(serArgs))
+                {
+                    ++info.skippedMembers;
                     continue; // runtime-only field — not serialized, not non-trivial
+                }
                 if (const auto mode = Trim(serArgs); mode == "TextureSRGB" || mode == "TextureLinear")
                     textureSRGB = mode == "TextureSRGB";
                 fieldHasClamp = SerializeArgsClampBounds(serArgs, fieldClampMin, fieldClampMax, fieldHasReject);
@@ -714,11 +902,24 @@ namespace OloHeaderTool
 
             // The declarator is everything before the first '=' (default initializer)
             // or '{' (braced initializer / method body).
+            // Outside parentheses only: `decltype(1 == 1) Ready() const` keeps its
+            // return type whole.
             size_t cut = s.size();
-            if (auto k = s.find('='); k != std::string::npos)
-                cut = std::min(cut, k);
-            if (auto k = s.find('{'); k != std::string::npos)
-                cut = std::min(cut, k);
+            {
+                int parens = 0;
+                for (size_t k = 0; k < s.size(); ++k)
+                {
+                    if (s[k] == '(')
+                        ++parens;
+                    else if (s[k] == ')' && parens > 0)
+                        --parens;
+                    else if (parens == 0 && (s[k] == '=' || s[k] == '{'))
+                    {
+                        cut = k;
+                        break;
+                    }
+                }
+            }
             std::string decl = Trim(s.substr(0, cut));
             if (decl.empty())
                 continue;
@@ -736,19 +937,71 @@ namespace OloHeaderTool
                 "public:", "private:", "protected:", "mutable"
             };
             if (kSkipFirst.contains(first))
+            {
+                // Two of these are not what the comment above says. A `mutable`
+                // statement IS a data member, and a nested type's definition may be
+                // followed by a member of that type. Both are stepped over exactly
+                // as before; they are only recorded (ComponentSerInfo::unscanned).
+                if (first == "mutable")
+                    info.unscanned.push_back({ decl, "a mutable member is stepped over by the field scan" });
+                // `struct Payload Data;` declares a member (an elaborated type name),
+                // unlike `struct Payload;` or `enum class Mode : u8;`. Recorded, not
+                // classified: drop the keyword so the scan reads its type.
+                // `decl` is cut at the first '{', so `struct Payload Data{};` (a braced
+                // initializer) reads `struct Payload Data` too, while a definition
+                // reads `struct Payload` (or carries a base clause, `alignas` or `final`).
+                static const std::regex kElaboratedMember(R"(^(?:struct|class|union|enum)\s+([A-Za-z_][\w:]*)\s+([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)*$)");
+                if (std::smatch m; std::regex_match(decl, m, kElaboratedMember) && m[1] != "class" && m[1] != "struct" &&
+                                   m[2] != "final")
+                {
+                    info.unscanned.push_back({ decl, "a member declared with an elaborated type name (`struct T x`) is "
+                                                     "stepped over by the field scan; write the type without the keyword" });
+                }
+                afterRecordBody = (first == "struct" || first == "class" || first == "union" || first == "enum") &&
+                                  s.back() == '}';
                 continue;
+            }
             if (decl[0] == '~' || decl.find("operator") != std::string::npos)
                 continue;
             if (decl.find('(') != std::string::npos) // function / constructor / destructor
+            {
+                // …or a data member that merely contains a '(': a function pointer, or
+                // a type whose template arguments hold one. Stepped over as before,
+                // and recorded.
+                switch (ClassifyParenDeclarator(decl))
+                {
+                    case ParenDeclarator::FunctionPointerMember:
+                        info.unscanned.push_back({ decl, "a function-pointer member is stepped over by the field scan" });
+                        break;
+                    case ParenDeclarator::TemplateArgumentMember:
+                        info.unscanned.push_back({ decl, "a member whose template arguments contain parentheses is "
+                                                         "stepped over by the field scan" });
+                        break;
+                    case ParenDeclarator::AlignedMember:
+                        info.unscanned.push_back({ decl, "a member with an alignas(...) specifier is stepped over by "
+                                                         "the field scan" });
+                        break;
+                    case ParenDeclarator::DecltypeMember:
+                        info.unscanned.push_back({ decl, "a member whose type is written decltype(...) is stepped over "
+                                                         "by the field scan" });
+                        break;
+                    case ParenDeclarator::Function:
+                        break;
+                }
                 continue;
+            }
 
             // std::vector<E> / TArray<E> share a sequence wire shape. Recognize the
             // storage spelling before generic template rejection; elements may be
             // scalar types, enums, or recursively classified all-public structs.
             // Nested container templates and custom allocator arguments stay
             // unsupported and fail closed instead of guessing their element type.
+            // `OloEngine::TArray` is how a native game module, whose components are
+            // not declared inside namespace OloEngine, spells it (issue #1731).
+            const auto isTArraySpelling = [](const std::string& name)
+            { return name == "TArray" || name == "OloEngine::TArray"; };
             if (auto lt = decl.find('<'); lt != std::string::npos &&
-                                          (Trim(decl.substr(0, lt)) == "std::vector" || Trim(decl.substr(0, lt)) == "TArray"))
+                                          (Trim(decl.substr(0, lt)) == "std::vector" || isTArraySpelling(Trim(decl.substr(0, lt)))))
             {
                 auto gt = decl.rfind('>');
                 std::string inner = (gt != std::string::npos && gt > lt) ? Trim(decl.substr(lt + 1, gt - lt - 1)) : "";
@@ -761,9 +1014,17 @@ namespace OloHeaderTool
                 // Guarded by inner.find('<') == npos so a vector<vector<…>> / vector<Ref<T>>
                 // stays non-trivial (nested templates aren't parsed here).
                 std::optional<std::vector<SerField>> elemStruct;
+                std::vector<RejectedMember> elemUnscanned;
+                if (ept == PropType::Unknown && IsAmbiguousRecord(inner, structDefs))
+                {
+                    reject(decl, "more than one struct of the element type's name is visible to the scan, which matches "
+                                 "struct types by name alone; rename one of them");
+                    continue;
+                }
                 if (ept == PropType::Unknown && inner.find('<') == std::string::npos)
                 {
-                    elemStruct = ClassifyStruct(LeafTypeName(inner), enumTypes, assetTypes, structDefs, visited);
+                    elemStruct = ClassifyStruct(LeafTypeName(inner), enumTypes, assetTypes, structDefs, visited,
+                                                &elemUnscanned);
                     if (elemStruct)
                         ept = PropType::Struct;
                 }
@@ -775,7 +1036,11 @@ namespace OloHeaderTool
                     // non-public member the serializer can't reach as comp.member, or a
                     // Clamp annotation on a vector field (unsupported — element-wise
                     // clamping is a follow-up, not this slice) — non-trivial.
-                    ambiguous = true;
+                    reject(decl, ContainerRejectReason(publicSection, fieldHasClamp || fieldHasReject, "the sequence's element type is not serializer-trivial"));
+                    // The element record's own stepped-over members, so the message
+                    // can point at `Slots[].Cache` and not only at `Slots`.
+                    for (auto const& inherited : elemUnscanned)
+                        info.unscanned.push_back({ decl + " -> " + inherited.declaration, inherited.reason });
                     continue;
                 }
                 SerField f;
@@ -783,9 +1048,11 @@ namespace OloHeaderTool
                 f.key = StripPrefix(rest, "m_");
                 f.type = ept; // element type
                 f.isVector = true;
-                f.isTArray = Trim(decl.substr(0, lt)) == "TArray";
+                f.isTArray = isTArraySpelling(Trim(decl.substr(0, lt)));
                 if (ept == PropType::Struct)
                     f.subFields = std::move(*elemStruct);
+                for (auto const& inherited : elemUnscanned)
+                    info.unscanned.push_back({ decl + " -> " + inherited.declaration, inherited.reason });
                 info.fields.push_back(f);
                 continue;
             }
@@ -809,7 +1076,7 @@ namespace OloHeaderTool
                 if (inner.find('<') != std::string::npos || !IsSetEligiblePropType(ept) || !IsIdentifier(rest) ||
                     !publicSection || fieldHasClamp || fieldHasReject)
                 {
-                    ambiguous = true;
+                    reject(decl, ContainerRejectReason(publicSection, fieldHasClamp || fieldHasReject, "the set's element type is not a sortable trivial scalar"));
                     continue;
                 }
                 SerField f;
@@ -850,7 +1117,7 @@ namespace OloHeaderTool
                 }
                 if (!keyOk || vt == PropType::Unknown || !IsIdentifier(rest) || !publicSection || fieldHasClamp || fieldHasReject)
                 {
-                    ambiguous = true;
+                    reject(decl, ContainerRejectReason(publicSection, fieldHasClamp || fieldHasReject, "only std::unordered_map<std::string, V> with a trivial V is supported"));
                     continue;
                 }
                 SerField f;
@@ -896,7 +1163,7 @@ namespace OloHeaderTool
                     // Ref<non-asset-type> / Ref<Ref<T>> / bad name, a non-public member the
                     // serializer can't reach as comp.member, or a Clamp annotation on a Ref
                     // field (unsupported) — non-trivial.
-                    ambiguous = true;
+                    reject(decl, ContainerRejectReason(publicSection, fieldHasClamp || fieldHasReject, "Ref<T> is serializable only for a T that derives from Asset"));
                     continue;
                 }
                 SerField f;
@@ -911,7 +1178,8 @@ namespace OloHeaderTool
 
             if (textureSRGB)
             {
-                ambiguous = true; // Scene texture intent requires a Ref<Texture2D>.
+                // Scene texture intent requires a Ref<Texture2D>.
+                reject(decl, "TextureSRGB / TextureLinear applies only to a Ref<Texture2D> member");
                 continue;
             }
 
@@ -921,7 +1189,7 @@ namespace OloHeaderTool
             std::string declNoScope = ReplaceAll(decl, "::", "");
             if (declNoScope.find_first_of("*&<>[],:") != std::string::npos)
             {
-                ambiguous = true;
+                reject(decl, "a pointer, reference, array, bitfield, multi-declarator or unsupported template member");
                 continue;
             }
 
@@ -933,7 +1201,15 @@ namespace OloHeaderTool
                     toks.push_back(w);
             }
             if (toks.size() < 2)
-                continue; // a lone token (macro, label) — not a field
+            {
+                // A lone token (macro, label) is not a field, unless it follows the
+                // body of a nested type's definition: then it is a member of that
+                // type. Stepped over either way; the member is recorded.
+                if (followsRecordBody && IsIdentifier(decl))
+                    info.unscanned.push_back({ decl, "a member declared together with its type's definition is "
+                                                     "stepped over by the field scan" });
+                continue;
+            }
 
             std::string name = toks.back();
             std::string type;
@@ -945,7 +1221,7 @@ namespace OloHeaderTool
             }
             if (!IsIdentifier(name))
             {
-                ambiguous = true;
+                reject(decl, "the member name is not a plain identifier");
                 continue;
             }
 
@@ -967,6 +1243,12 @@ namespace OloHeaderTool
             // `ParticleSystemComponent.System.Emitter.RateOverTime` writable without a
             // second type classifier.
             std::optional<ComponentSerInfo> nested;
+            if (pt == PropType::Unknown && IsAmbiguousRecord(type, structDefs))
+            {
+                reject(decl, "more than one struct of the member type's name is visible to the scan, which matches "
+                             "struct types by name alone; rename one of them");
+                continue;
+            }
             if (pt == PropType::Unknown)
             {
                 nested = ClassifyStructInfo(LeafTypeName(type), enumTypes, assetTypes, structDefs, visited);
@@ -975,7 +1257,8 @@ namespace OloHeaderTool
             }
             if (pt == PropType::Unknown)
             {
-                ambiguous = true; // an unrecognised type — keep the component hand-written
+                // An unrecognised type — keep the component hand-written.
+                reject(decl, "the member's type is not a serializer-trivial type");
                 continue;
             }
             if (!publicSection)
@@ -983,7 +1266,7 @@ namespace OloHeaderTool
                 // A non-public data member can't be reached as comp.member by the
                 // generated serializer (and emitting it would not compile) — keep the
                 // whole component hand-written.
-                ambiguous = true;
+                reject(decl, "the member is not public");
                 continue;
             }
             // Clamp (issue #451) is supported on scalar Float/Int/UInt/SmallInt/
@@ -999,7 +1282,7 @@ namespace OloHeaderTool
             };
             if (fieldHasClamp && (!kClampEligible.contains(pt) || (!fieldClampMin && !fieldClampMax)))
             {
-                ambiguous = true;
+                reject(decl, "OLO_SERIALIZE(Clamp) needs Min and/or Max and a scalar, glm::vec3 or glm::vec4 member");
                 continue;
             }
             // Reject (issue #451's Reject slice) takes the same bounds as Clamp but
@@ -1016,7 +1299,7 @@ namespace OloHeaderTool
             if (fieldHasReject &&
                 (fieldHasClamp || !kRejectEligible.contains(pt) || (!fieldClampMin && !fieldClampMax)))
             {
-                ambiguous = true;
+                reject(decl, "OLO_SERIALIZE(Reject) needs Min and/or Max, a scalar member, and no Clamp");
                 continue;
             }
 
@@ -1027,13 +1310,15 @@ namespace OloHeaderTool
             f.cppType = LeafTypeName(type);
             if (pt == PropType::Struct)
             {
+                for (auto const& inherited : nested->unscanned)
+                    info.unscanned.push_back({ decl + " -> " + inherited.declaration, inherited.reason });
                 f.structPartial = !nested->trivial;
                 f.subFields = std::move(nested->fields);
                 if (f.structPartial)
                 {
                     // The owner stays non-trivial (hand-written serializer) — a partial
                     // struct has members the serializer codegen cannot round-trip.
-                    ambiguous = true;
+                    reject(decl, "the member's struct type has a member that is not serializer-trivial");
                     // An empty partial struct carries nothing for anyone: drop it.
                     if (f.subFields.empty())
                         continue;
@@ -1049,7 +1334,11 @@ namespace OloHeaderTool
             info.fields.push_back(f);
         }
 
-        info.trivial = !ambiguous && !info.fields.empty();
+        // A member the field scan stepped over (ComponentSerInfo::unscanned) fails
+        // the record exactly as an unknown member type does: generating it would
+        // write a scene block that leaves that member out without a word. Annotate
+        // a runtime member OLO_SERIALIZE(Skip), which says so.
+        info.trivial = !ambiguous && !info.fields.empty() && info.unscanned.empty();
         return info;
     }
 
@@ -1129,11 +1418,20 @@ namespace OloHeaderTool
 
                 if (auto existing = result.find(name); existing != result.end())
                 {
+                    // Different bodies, or the same body with different default access
+                    // (a class's members are private, a struct's public), are two records.
+                    if (existing->second.body != content.substr(start + 1, q - start - 1) ||
+                        existing->second.defaultPrivate != isClass)
+                        existing->second.ambiguous = true;
                     // A struct definition supersedes a class one of the same leaf name;
                     // otherwise the first definition wins (matches CollectComponentStructs).
+                    // Either way a name with two different bodies is marked ambiguous
+                    // above, and a member of that type is refused (IsAmbiguousRecord).
                     if (isClass || !existing->second.defaultPrivate)
                         continue;
+                    const bool ambiguous = existing->second.ambiguous;
                     existing->second = StructDef{ content.substr(start + 1, q - start - 1), false };
+                    existing->second.ambiguous = ambiguous; // the class it replaces is still visible
                     continue;
                 }
                 result.emplace(name, StructDef{ content.substr(start + 1, q - start - 1), isClass });
