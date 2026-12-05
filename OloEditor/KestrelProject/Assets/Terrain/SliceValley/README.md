@@ -50,11 +50,12 @@ from the recipe; never edit those two by hand.
    `HeightScaleMetres`) and quantise to 16 bits: one step is 2.3 cm.
 
 The result spans 835.6-2243.8 m (the valley floor post inside the box is 837.5 m, the summit 2243.9 m; the crop margin dips to 834 m). `KestrelSliceTerrainTest` checks that the committed height map is the import of the committed crop.
-It checks that on the importer's interpolating (Catmull-Rom) surface the map holds the source's height
-within 1 m at every GLO-30 post inside the box, the summit and the valley floor included (worst 0.52 m).
-On the surface the game samples (bilinear, `TerrainData::SampleHeight`, and Jolt's height field), the
-summit and the valley floor are within 1 m (0.33 m). The worst post there is 1.98 m: 176 posts (0.11 %),
-all on ridges and gullies narrower than two 9.8 m cells, are past 1 m.
+It checks the 153 425 GLO-30 posts inside the box, leaving out a band about 20 m wide along its edge,
+where the check's own interpolation has no support. On the importer's interpolating (Catmull-Rom)
+surface the map holds the source's height within 1 m at every one of them, the summit and the valley
+floor included (worst 0.52 m). On the surface the game samples (bilinear, `TerrainData::SampleHeight`,
+and Jolt's height field), the summit and the valley floor are within 1 m (0.33 m). The worst post there
+is 1.98 m: 176 posts (0.11 %), all on ridges and gullies narrower than two 9.8 m cells, are past 1 m.
 
 ## In the game
 
