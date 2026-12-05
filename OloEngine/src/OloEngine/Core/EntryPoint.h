@@ -74,6 +74,12 @@ int main(int argc, char** argv)
             OLO_CORE_ERROR("[SmokeTest] FAILED — application shut down before completing startup validation.");
             exitCode = EXIT_FAILURE;
         }
+        // The app closed itself because it could not do what it was started to
+        // do (Application::CloseWithFailure); its reason is already in the log.
+        if (app->GetExitCode() != EXIT_SUCCESS)
+        {
+            exitCode = app->GetExitCode();
+        }
 
         OLO_PROFILE_END_SESSION();
         profileSessionActive = false;

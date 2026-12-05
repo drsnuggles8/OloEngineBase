@@ -358,7 +358,14 @@ namespace OloEngine::Tests
                 Project::RestoreActive(Previous, PreviousAssets);
             }
         } project;
-        ASSERT_TRUE(Project::Load("KestrelProject/Kestrel.oloproj"));
+        // Mounted, not opened: Kestrel.oloproj names the project's native game
+        // module, and this binary is never linked with one, so Project::Load
+        // refuses it (issue #1731). The crowd scene holds engine components
+        // only; all this test needs from the project is its asset directory.
+        ProjectConfig kestrelAssets;
+        kestrelAssets.Name = "KESTREL crowd evidence";
+        kestrelAssets.AssetDirectory = "Assets";
+        ASSERT_TRUE(Project::NewInMemory(std::filesystem::absolute("KestrelProject"), kestrelAssets));
         project.Assets = Ref<EditorAssetManager>::Create();
         project.Assets->Initialize(false);
         Project::SetAssetManager(project.Assets);

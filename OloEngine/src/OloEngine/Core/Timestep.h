@@ -1,5 +1,7 @@
 #pragma once
 
+#include "OloEngine/Core/Base.h" // f32: the header is used outside the PCH too
+
 namespace OloEngine
 {
     class Timestep

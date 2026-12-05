@@ -192,6 +192,7 @@ add_executable(OloEngine-Tests
 		ComponentHandlerCoverageTest.cpp
 		OloHeaderToolOutputsTest.cpp
 		OloHeaderToolClassifierTest.cpp
+		OloHeaderToolModuleModeTest.cpp
 		SceneSerializerFuzzRegressionTest.cpp
 		SceneVersionTest.cpp
 		EngineSubsystemSmokeTest.cpp
@@ -1336,6 +1337,10 @@ add_executable(OloEngine-Tests
 		# Shipped-game project mount + asset-relative script path contract (issue #642)
 		RuntimeProjectMountTest.cpp
 		ProjectSelectionTest.cpp
+		# Native game module (issue #1731): registry, project refusal, component touch-points,
+		# commands and state views, with a module the tests define. Kestrel-Tests covers KESTREL's.
+		GameModule/GameModuleTest.cpp
+		GameModule/GameModuleTestModule.h
 		# Build target platform contract: naming, host-only support, fail-loud gate (issue #891)
 		Build/GameBuildPipelineTest.cpp
 		# Floating-origin rebase cost characterization over N entities (issue #613)
@@ -1883,6 +1888,7 @@ add_executable(OloEngine-Tests
 		Functional/AnimationPhysics/CharacterPushesDynamicBodyTest.cpp
 		Functional/SaveGame/Save2DBodyVelocityRoundTripTest.cpp
 		Functional/AnimationPhysics/TriggerEndEventFiresOnSeparationTest.cpp
+		Functional/GameModule/GameCommandPointTest.cpp
 		Functional/Gameplay/InventoryAutoPickupOnProximityTest.cpp
 		Functional/Gameplay/InventoryEventsEmittedTest.cpp
 		Functional/Gameplay/QuestEventsEmittedTest.cpp
@@ -2119,6 +2125,17 @@ target_compile_definitions(OloEngine-Tests PRIVATE
 # flipped from inside the process that already parsed its flags.
 target_compile_definitions(OloEngine-Tests PRIVATE
     OLO_TEST_SELF_EXE="$<TARGET_FILE:OloEngine-Tests>")
+
+# OloHeaderTool's path, for OloHeaderToolModuleModeTest: it runs the tool's module
+# mode (issue #1731) on fixture trees and reads what the tool wrote and what it
+# refused, which only a second process can show. $<PATH:CMAKE_PATH,...> keeps the
+# path a valid C string literal on Windows, as for the app paths in the root
+# CMakeLists.txt. The build edge already exists through OloEngine ->
+# GenerateBindings -> OloHeaderTool; it is stated here because this test needs
+# the BINARY, and must keep getting it if that chain is ever rearranged.
+target_compile_definitions(OloEngine-Tests PRIVATE
+    "OLO_TEST_HEADERTOOL_EXE=\"$<PATH:CMAKE_PATH,$<TARGET_FILE:OloHeaderTool>>\"")
+add_dependencies(OloEngine-Tests OloHeaderTool)
 
 # Fix UTF-8 compilation issue
 if(MSVC)

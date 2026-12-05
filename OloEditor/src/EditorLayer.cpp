@@ -6,6 +6,7 @@
 #include "Automation/AutomationEvents.h"
 #include "Automation/AutomationSceneDocument.h"
 #include "Panels/AssetPackBuilderPanel.h"
+#include "Panels/GameModuleInspector.h"
 #include "Panels/BuildGamePanel.h"
 #include "MCP/McpScriptTools.h"
 #include "MCP/McpInputInject.h"
@@ -438,8 +439,7 @@ namespace OloEngine
         const auto launch = ParseProjectLaunchArguments(commandLine.Count, commandLine.Args);
         if (!launch.MissingValueFor.empty())
         {
-            OLO_CORE_ERROR("[Editor] Missing path after {}", launch.MissingValueFor);
-            Application::Get().Close();
+            Application::Get().CloseWithFailure("[Editor] Missing path after " + std::string(launch.MissingValueFor));
             return;
         }
 
@@ -447,20 +447,41 @@ namespace OloEngine
         const auto selection = ResolveProjectSelection(launch, workingDirectory, ReadRecentProject(workingDirectory));
         if (selection.Path.empty())
         {
-            Application::Get().Close();
+            // ResolveProjectSelection has logged why (an ambiguous scene path).
+            Application::Get().CloseWithFailure("[Editor] No project to open (see the log above)");
             return;
         }
         const auto launchScene = launch.Scene.empty() ? std::filesystem::path{} : workingDirectory / launch.Scene;
         bool opened = OpenProject(selection.Path, launchScene);
-        if (!opened && selection.Source == ProjectSelectionSource::Recent)
+        const bool recentRefused = !opened && selection.Source == ProjectSelectionSource::Recent;
+        // The later attempts overwrite the queued error with their own; the dialog is
+        // about the project the user last used.
+        const std::string recentRefusal = recentRefused ? m_ProjectOpenError : std::string{};
+        if (recentRefused)
             opened = OpenProject(ResolveProjectSelection({}, workingDirectory).Path, launchScene);
         const bool automaticProject = selection.Source == ProjectSelectionSource::Recent ||
                                       selection.Source == ProjectSelectionSource::SandboxFallback;
         if (!opened && automaticProject && launchScene.empty())
             opened = OpenProject();
+        // The recent project was refused and another one opened in its place. The
+        // dialog OpenProject queued for the refusal stays: it is the only place the
+        // user learns why the editor is not showing the project they last used. It
+        // says which project is open instead, so it does not read as a failure of
+        // the project on screen.
+        if (opened && recentRefused && !recentRefusal.empty() && Project::GetActive())
+        {
+            m_ProjectOpenError = recentRefusal + "\n\nThe editor opened '" + Project::GetActive()->GetConfig().Name + "' instead.";
+            m_ShowProjectOpenError = true;
+        }
         if (!opened)
         {
-            Application::Get().Close();
+            // An editor that cannot open the project it was started for has nothing
+            // to show. When the project was refused (a native game module this
+            // binary was not built with, issue #1731), exit non-zero with the
+            // sentence that names it rather than closing as if nothing was asked.
+            const std::string& loadError = Project::GetLastLoadError();
+            Application::Get().CloseWithFailure(loadError.empty() ? std::string("[Editor] No project was opened (see the log above)")
+                                                                  : loadError);
             return;
         }
         m_EditorCamera = EditorCamera(30.0f, 1.778f, 0.1f, EditorCamera::DefaultFarClip);
@@ -593,7 +614,13 @@ namespace OloEngine
                                                       dirty);
             };
             m_CommandHistory.BeforeUndoRedo = [this]()
-            { m_TerrainEditorPanel.SettleEdits(); };
+            {
+                m_TerrainEditorPanel.SettleEdits();
+                // A game module field edit still being dragged is recorded before Undo
+                // or Redo picks its command: recording it afterwards, from inside the
+                // command, would clear the redo stack under the command being run.
+                GameModuleInspector::SettlePendingEdit();
+            };
             mcpContext.GetCommandHistory = [this]() -> CommandHistory*
             {
                 // Only expose the undo stack in Edit mode. In Play / Simulate the
@@ -2606,6 +2633,7 @@ namespace OloEngine
         UI_DebugTools();
         UI_ChildPanels();
         UI_AutoSaveRecoveryModal();
+        UI_ProjectOpenErrorModal();
 
         ImGui::End();
     }
@@ -4386,6 +4414,9 @@ namespace OloEngine
                     OpenScene(path);
                     break;
                 }
+                // A game module field still being dragged has changed the scene without
+                // an undo step yet: record it so the dirty check below sees it.
+                GameModuleInspector::SettlePendingEdit();
                 if (policy == UnsavedChangesPolicy::Refuse && m_CommandHistory.IsDirty())
                 {
                     outcome.BlockedByUnsaved = true;
@@ -4722,7 +4753,44 @@ namespace OloEngine
 
             return true;
         }
+
+        // The project could not be opened. Project carries a sentence for the
+        // refusals a user can act on (a native game module this binary was not
+        // built with, issue #1731); show it instead of silently staying where we
+        // are. The modal only informs (one OK button), so it is shown in automated
+        // runs too: it never waits for an answer the way a prompt does.
+        if (!Project::GetLastLoadError().empty())
+        {
+            m_ProjectOpenError = Project::GetLastLoadError();
+            m_ShowProjectOpenError = true;
+        }
         return false;
+    }
+
+    void EditorLayer::UI_ProjectOpenErrorModal()
+    {
+        if (m_ShowProjectOpenError)
+        {
+            ImGui::OpenPopup("Cannot Open Project");
+            m_ShowProjectOpenError = false; // open once; the popup stays until dismissed
+        }
+
+        ImGui::SetNextWindowSize(ImVec2(560, 0), ImGuiCond_Appearing);
+        if (ImGui::BeginPopupModal("Cannot Open Project", nullptr, ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse))
+        {
+            ImGui::PushTextWrapPos(ImGui::GetFontSize() * 34.0f);
+            ImGui::TextUnformatted(m_ProjectOpenError.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+            ImGui::Separator();
+            ImGui::Spacing();
+            if (ImGui::Button("OK", ImVec2(120, 0)))
+            {
+                m_ProjectOpenError.clear();
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
     }
 
     void EditorLayer::SaveProject()
@@ -5445,6 +5513,7 @@ namespace OloEngine
         // Finish the departing terrain edit while its document and undo stack
         // still match. A clear also settles a stroke if the scene is reinstalled.
         m_TerrainEditorPanel.SettleEdits();
+        GameModuleInspector::SettlePendingEdit(); // the same for a game module field edit
         if (clearHistory)
             m_CommandHistory.Clear();
 
@@ -5531,6 +5600,9 @@ namespace OloEngine
 
     bool EditorLayer::ConfirmDiscardChanges()
     {
+        // A game module field still being dragged has changed the scene without an
+        // undo step yet; record it so the dirty check sees it.
+        GameModuleInspector::SettlePendingEdit();
         if (!m_CommandHistory.IsDirty())
         {
             return true;

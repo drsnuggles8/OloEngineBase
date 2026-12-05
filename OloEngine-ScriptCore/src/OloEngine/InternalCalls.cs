@@ -842,5 +842,23 @@ namespace OloEngine
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern string Localization_FormatRelativeTime(long epochSeconds, string localeCode);
 		#endregion
+
+		#region Native game module (issue #1731)
+		// Null when accepted (id is the receipt), the refusal reason otherwise.
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string GameCommands_Submit(string command, byte[] payload, out ulong id);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int GameCommands_GetOutcomeStatus(ulong id);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string GameCommands_GetOutcomeReason(ulong id);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern ulong GameState_GetVersion(string view);
+		// Rows, or a negative GameState error code.
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int GameState_GetRowCount(string view);
+		// Rows copied into `destination`, or a negative GameState error code.
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int GameState_ReadColumn(string view, string column, Array destination, int expectedType);
+		#endregion
 	}
 }

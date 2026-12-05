@@ -249,6 +249,9 @@ namespace OloEngine
         [[nodiscard("Store this!")]] static ScriptFieldMap& GetScriptFieldMap(Entity entity);
 
         [[nodiscard("Store this!")]] static MonoImage* GetCoreAssemblyImage();
+        // The project (app) assembly's image, or null when none is loaded. A native
+        // game module's managed component classes live there (issue #1731).
+        [[nodiscard("Store this!")]] static MonoImage* GetAppAssemblyImage();
 
         [[nodiscard("Store this!")]] static MonoObject* GetManagedInstance(UUID uuid);
 

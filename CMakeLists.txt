@@ -315,6 +315,14 @@ if(CMAKE_TOOLCHAIN_FILE MATCHES "${_olo_vs_vcpkg_re}" OR "$ENV{VCPKG_ROOT}" MATC
 endif()
 unset(_olo_vs_vcpkg_re)
 
+# Native game module (issue #1731, ADR 0027 §4). The NAME of a project directory under
+# OloEditor/ whose Source/CMakeLists.txt builds a static library of game simulation code that
+# OloEditor, OloRuntime and OloServer then link (cmake/GameModule.cmake). Empty, the default,
+# builds the apps with no game code in them, exactly as before the option existed; a project
+# that names a module in its .oloproj is then refused at open with an error naming the module.
+# Example: -DOLO_GAME_PROJECT=KestrelProject
+set(OLO_GAME_PROJECT "" CACHE STRING "Project directory under OloEditor/ whose native game module is linked into the apps (empty: none)")
+
 # Build optimization options
 option(OLO_ENABLE_LTO "Enable Link Time Optimization" ON)
 option(OLO_ENABLE_PCH "Enable Precompiled Headers" ON)
@@ -759,6 +767,13 @@ if(OLO_WITH_OPENVDB)
     add_subdirectory(OloEngine-VolumeCook)
 endif()
 
+# The configured project's native game module (issue #1731). After OloEngine, which it links,
+# and before the C# block, which makes that project's assembly depend on the module's codegen.
+include(cmake/GameModule.cmake)
+if(OLO_GAME_PROJECT)
+    olo_add_game_project("${OLO_GAME_PROJECT}")
+endif()
+
 # C# scripting assemblies (#1405): `dotnet build` on tracked .csproj files, under any generator.
 include(cmake/CSharpAssembly.cmake)
 if(OLO_WITH_CSHARP)
@@ -777,6 +792,17 @@ set_target_properties(OloRuntime PROPERTIES FOLDER "Applications")
 add_dependencies(OloEditor OloRuntime)
 
 add_subdirectory(OloServer)
+
+# All three hosts link the configured native game module (issue #1731). Plain signature, like
+# every other link line of these targets (CMake refuses to mix it with the keyword one). The
+# module's INTERFACE definition OLO_GAME_MODULE_NAME reaches the hosts' own sources only, which
+# is how their entry points know to register it (GameModuleLink.h); no engine object changes.
+get_property(_olo_game_module GLOBAL PROPERTY OLO_GAME_MODULE_TARGET)
+if(_olo_game_module)
+    foreach(host IN ITEMS OloEditor OloRuntime OloServer)
+        target_link_libraries(${host} ${_olo_game_module})
+    endforeach()
+endif()
 
 # All three hosts can launch a loose project and load its scripts.
 if(OLO_WITH_CSHARP)

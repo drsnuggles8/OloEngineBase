@@ -500,6 +500,16 @@ namespace OloEngine
         m_Running = false;
     }
 
+    void Application::CloseWithFailure(std::string_view reason)
+    {
+        OLO_CORE_ERROR("Application: closing with a failure exit code: {}", reason);
+        // The log may be a file nobody is tailing; a console launch gets the
+        // reason where the command was typed.
+        std::fprintf(stderr, "%.*s\n", static_cast<int>(reason.size()), reason.data());
+        m_ExitCode = EXIT_FAILURE;
+        m_Running = false;
+    }
+
     void Application::CancelClose()
     {
         OLO_PROFILE_FUNCTION();

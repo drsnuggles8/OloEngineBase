@@ -1,0 +1,74 @@
+#pragma once
+
+// Shared pieces of Kestrel-Tests, KESTREL's own GoogleTest target (issue #1731).
+// It is built only with -DOLO_GAME_PROJECT=KestrelProject and is the one place
+// KESTREL's code is tested; OloEngine-Tests never links the module.
+
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Ref.h"
+#include "OloEngine/Core/Timestep.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Renderer/Water/WaterDisturbanceSystem.h"
+#include "OloEngine/Renderer/Water/WaterRainRippleSystem.h"
+#include "OloEngine/Renderer/Water/WaterSpraySystem.h"
+#include "OloEngine/Renderer/Water/WaterWakeSystem.h"
+#include "OloEngine/Scene/Scene.h"
+
+#include <gtest/gtest.h>
+
+#include <filesystem>
+#include <string_view>
+
+namespace Kestrel::Tests
+{
+    // The project and repository directories, from the paths the test target's
+    // CMake defines (cmake/GameModule.cmake). Defined in KestrelTestMain.cpp, the
+    // one file that needs those definitions, so this header parses on its own.
+    [[nodiscard]] std::filesystem::path ProjectDirectory();
+    [[nodiscard]] std::filesystem::path RepositoryRoot();
+
+    // A fresh, empty directory that belongs to this process and `name` only:
+    // ::testing::TempDir() is shared by every test run on the machine, so two
+    // worktrees running Kestrel-Tests at once would remove each other's files.
+    [[nodiscard]] std::filesystem::path FreshTempDir(std::string_view name);
+    // Removes every FreshTempDir of this process (KestrelTestMain, after the run).
+    void RemoveProcessTempRoot();
+
+    // A headless scene driven by the real Scene::OnUpdateRuntime, with the KESTREL
+    // project open (KestrelTestMain opens it once for the process), so the module
+    // is active exactly as it is in the editor and the runtime.
+    class KestrelSceneTest : public ::testing::Test
+    {
+      protected:
+        void SetUp() override
+        {
+            m_Scene = OloEngine::Scene::Create();
+            // No GL context in this process: keep OnUpdateRuntime out of the renderer.
+            m_Scene->SetRenderingEnabled(false);
+            OloEngine::Renderer3D::ResetFrameCamera();
+            OloEngine::Renderer3D::ResetSceneState();
+            // Process-static state a scene load resets (Scene.cpp); without it one
+            // test's water fields carry into the next.
+            OloEngine::WaterDisturbanceSystem::Reset();
+            OloEngine::WaterWakeSystem::Reset();
+            OloEngine::WaterRainRippleSystem::Reset();
+            OloEngine::WaterSpraySystem::Reset();
+        }
+
+        void TearDown() override
+        {
+            m_Scene.Reset();
+            OloEngine::Renderer3D::ResetSceneState();
+        }
+
+        void RunFrames(u32 count, f32 dtSeconds = kStep)
+        {
+            for (u32 i = 0; i < count; ++i)
+                m_Scene->OnUpdateRuntime(OloEngine::Timestep{ dtSeconds });
+        }
+
+        static constexpr f32 kStep = 1.0f / 60.0f;
+        OloEngine::Ref<OloEngine::Scene> m_Scene;
+    };
+} // namespace Kestrel::Tests

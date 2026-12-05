@@ -49,7 +49,12 @@ endif()
 #     PROJECT  <path to .csproj>
 #     OUTPUT   <path of the assembly the csproj writes>
 #     SOURCES  <glob patterns for every .cs the csproj compiles>
-#     [DEPENDS <files or targets the build must see first>])
+#     [DEPENDS <files or targets the build must see first>]
+#     [CHECK_GENERATED_DIR <dir>])
+#
+# CHECK_GENERATED_DIR names the directory a native game module writes its generated C#
+# into; before each build the project must prove, with MSBuild's evaluated Compile items,
+# that it compiles both files there (cmake/CheckGameModuleCompileItems.cmake).
 #
 # Adds <target>, which runs `dotnet build -c <config>` on PROJECT. Incremental in two layers:
 # the build graph re-runs the command only when the csproj, the shared props, a matched .cs
@@ -73,7 +78,7 @@ endif()
 # same tree the csproj's single Compile glob names; AssetCSharpScriptValidityTest pins that
 # glob, so the two cannot drift apart the way the old hand-kept CMake SOURCES lists did.
 function(olo_add_csharp_assembly target)
-    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;OUTPUT" "SOURCES;DEPENDS")
+    cmake_parse_arguments(PARSE_ARGV 1 arg "" "PROJECT;OUTPUT;CHECK_GENERATED_DIR" "SOURCES;DEPENDS")
     if(NOT arg_PROJECT OR NOT arg_OUTPUT OR NOT arg_SOURCES)
         message(FATAL_ERROR "olo_add_csharp_assembly(${target}): PROJECT, OUTPUT and SOURCES are required")
     endif()
@@ -96,12 +101,23 @@ function(olo_add_csharp_assembly target)
         list(APPEND _all_markers "${_outdir}/.${target}.${_c}.built")
     endforeach()
 
+    # The project that owns a native game module's generated C# first proves, with
+    # MSBuild's own evaluation, that it compiles those files (cmake/CheckGameModuleCompileItems.cmake).
+    set(_check_command "")
+    if(arg_CHECK_GENERATED_DIR)
+        set(_check_command
+            COMMAND "${CMAKE_COMMAND}" "-DOLO_DOTNET=${OLO_DOTNET_EXECUTABLE}" "-DOLO_CSPROJ=${arg_PROJECT}"
+                    "-DOLO_GENERATED_DIR=${arg_CHECK_GENERATED_DIR}" "-DOLO_CONFIG=${_config}" "-DOLO_OBJ=${_obj}"
+                    -P "${CMAKE_SOURCE_DIR}/cmake/CheckGameModuleCompileItems.cmake")
+    endif()
+
     add_custom_command(
         OUTPUT "${_marker}"
         BYPRODUCTS "${arg_OUTPUT}"
         # BaseIntermediateOutputPath keeps obj/ in the build tree, one per tree, so two build
         # trees never share restore or compile state. It must be a global property: MSBuild
         # reads it before the project body is evaluated.
+        ${_check_command}
         COMMAND "${OLO_DOTNET_EXECUTABLE}" build "${arg_PROJECT}"
                 --configuration ${_config}
                 --nologo
@@ -115,6 +131,7 @@ function(olo_add_csharp_assembly target)
         COMMAND "${CMAKE_COMMAND}" -E rm -f ${_all_markers}
         COMMAND "${CMAKE_COMMAND}" -E touch "${_marker}"
         DEPENDS "${arg_PROJECT}" "${_props}" ${_sources} ${arg_DEPENDS}
+                $<$<BOOL:${arg_CHECK_GENERATED_DIR}>:${CMAKE_SOURCE_DIR}/cmake/CheckGameModuleCompileItems.cmake>
         COMMENT "Building C# assembly ${target} (dotnet build, ${_config})"
         VERBATIM
     )
@@ -129,14 +146,48 @@ function(olo_add_project_assemblies target)
     set_target_properties(${target} PROPERTIES FOLDER "Scripting")
     add_dependencies(${target} OloEngine-ScriptCore)
     file(GLOB projects CONFIGURE_DEPENDS "${CMAKE_SOURCE_DIR}/OloEditor/*Project/Assets/Scripts/*.csproj")
+    # A configured native game module (OLO_GAME_PROJECT, cmake/GameModule.cmake) generates C#
+    # classes for its components into its project's Source/ tree. That project's assembly must
+    # build after the codegen, and re-run when the codegen ran: the generated .cs are not
+    # declared outputs, so the stamp is the only thing that says so within one build.
+    get_property(_module_codegen GLOBAL PROPERTY OLO_GAME_MODULE_CODEGEN_TARGET)
+    get_property(_module_stamp GLOBAL PROPERTY OLO_GAME_MODULE_CODEGEN_STAMP)
+    get_property(_module_script_dir GLOBAL PROPERTY OLO_GAME_MODULE_SCRIPT_GENERATED_DIR)
+    get_property(_module_tests GLOBAL PROPERTY OLO_GAME_MODULE_TESTS_TARGET)
+    set(_module_assembly_found FALSE)
     foreach(project IN LISTS projects)
         get_filename_component(name "${project}" NAME_WE)
         get_filename_component(directory "${project}" DIRECTORY)
+        set(_extra_depends "")
+        set(_check_dir "")
+        set(_owns_module_scripts FALSE)
+        if(_module_codegen)
+            cmake_path(IS_PREFIX directory "${_module_script_dir}" NORMALIZE _owns_module_scripts)
+        endif()
+        if(_owns_module_scripts)
+            set(_extra_depends "${_module_stamp}")
+            set(_check_dir "${_module_script_dir}")
+            set(_module_assembly_found TRUE)
+        endif()
         olo_add_csharp_assembly(${name}
             PROJECT "${project}"
             OUTPUT "${directory}/Binaries/${name}.dll"
+            CHECK_GENERATED_DIR "${_check_dir}"
             SOURCES "${directory}/Source/*.cs"
-            DEPENDS OloEngine-ScriptCore "${CMAKE_SOURCE_DIR}/OloEditor/Resources/Scripts/OloEngine-ScriptCore.dll")
+            DEPENDS OloEngine-ScriptCore "${CMAKE_SOURCE_DIR}/OloEditor/Resources/Scripts/OloEngine-ScriptCore.dll"
+                    ${_extra_depends})
         add_dependencies(${target} ${name})
+        if(_owns_module_scripts)
+            add_dependencies(${name} ${_module_codegen})
+            if(_module_tests)
+                add_dependencies(${_module_tests} ${name})
+            endif()
+        endif()
     endforeach()
+    if(_module_codegen AND NOT _module_assembly_found)
+        message(FATAL_ERROR
+            "The native game module's generated C# goes to ${_module_script_dir}, but no project "
+            "assembly under OloEditor/*Project/Assets/Scripts/ compiles that directory. Pass "
+            "SCRIPT_GENERATED_DIR to olo_add_game_module() or add the project's .csproj.")
+    endif()
 endfunction()
