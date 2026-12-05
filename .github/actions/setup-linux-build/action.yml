@@ -293,7 +293,7 @@ runs:
     - name: Preflight — Vulkan SDK (self-hosted)
       if: runner.environment != 'github-hosted'
       shell: bash
-      run: |
+      run: | # zizmor: ignore[github-env] -- The loader is found under the runner-provisioned Vulkan SDK root.
         set -euo pipefail
         # Rocky packages the loader but none of shaderc / glslang / SPIRV-Tools /
         # SPIRV-Cross, and OloEngine/CMakeLists.txt raises FATAL_ERROR on the first

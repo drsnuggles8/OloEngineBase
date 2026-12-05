@@ -116,10 +116,6 @@ on:
 # can write to issues.
 permissions:
   contents: read
-  # Lets save-vcpkg-cache list the Actions cache before a non-master save and delete
-  # its own entry if a parallel save filled the store, so a branch cannot evict
-  # master's entries (#1682). Deleting a cache entry is `actions: write`.
-  actions: write
 
 # A dispatch is a one-off measurement (a gtest_filter or a negative control),
 # so each gets its own group: two dispatched on one branch must not cancel
@@ -161,6 +157,10 @@ env:
 
 jobs:
   lavapipe:
+    permissions:
+      contents: read
+      # List cache usage and retract an over-budget vcpkg save.
+      actions: write
     name: Windows / Mesa lavapipe (software Vulkan)
     runs-on: windows-2025
     # Under GitHub's 360-minute hosted limit on purpose (#1705): runs that
@@ -170,6 +170,8 @@ jobs:
     timeout-minutes: 345
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Restore full model and groom assets
         uses: ./.github/actions/restore-lfs-assets
@@ -260,11 +262,12 @@ jobs:
       - name: Set aside the restored object manifest
         shell: pwsh
         env:
+          OLO_CACHE_PREFIX: ${{ steps.cache_identity.outputs.prefix }}
           OLO_CACHE_RESTORED_KEY: ${{ steps.sccache_restore.outputs.cache-matched-key }}
           OLO_COLD_CACHE: ${{ inputs.cold_cache }}
         run: |
           if (-not $env:OLO_CACHE_RESTORED_KEY -and $env:OLO_COLD_CACHE -ne 'true') {
-            Write-Output "::warning::No Windows.yml sccache entry matched ${{ steps.cache_identity.outputs.prefix }}; this build runs cold and can take hours."
+            Write-Output "::warning::No Windows.yml sccache entry matched $env:OLO_CACHE_PREFIX; this build runs cold and can take hours."
           }
           $manifest = Join-Path $env:SCCACHE_DIR 'olo-object-manifest.json'
           if (Test-Path -LiteralPath $manifest) {

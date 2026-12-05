@@ -546,19 +546,26 @@ jobs:
         #   cache entry and the cap silently does nothing, which is the exact
         #   shape of bug the pool's own comment refuses. Ninja honours
         #   CMAKE_<LANG>_COMPILER_LAUNCHER too, so ccache still engages.
+        env:
+          OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+          OLO_LINUX_ARGS: ${{ steps.linux.outputs.extra-cmake-args }}
+          OLO_LINUX_PYTHON: ${{ steps.linux.outputs.python-exe }}
+          OLO_CXX: ${{ steps.linux.outputs.cxx }}
+          OLO_CC: ${{ steps.linux.outputs.cc }}
+          OLO_ARM_CMAKE_FLAG: ${{ steps.arm.outputs.cmake-flag }}
         run: >
           cmake -S . -B build -G Ninja
-          ${{ steps.vcpkg.outputs.toolchain-args }}
-          ${{ steps.linux.outputs.extra-cmake-args }}
-          -DPython_EXECUTABLE=${{ steps.linux.outputs.python-exe }}
+          ${OLO_VCPKG_ARGS}
+          ${OLO_LINUX_ARGS}
+          -DPython_EXECUTABLE="${OLO_LINUX_PYTHON}"
           -DOLO_VIDEO_FFMPEG=OFF
           -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF
-          -DCMAKE_CXX_COMPILER=${{ steps.linux.outputs.cxx }}
-          -DCMAKE_C_COMPILER=${{ steps.linux.outputs.cc }}
+          -DCMAKE_CXX_COMPILER="${OLO_CXX}"
+          -DCMAKE_C_COMPILER="${OLO_CC}"
           -DCMAKE_BUILD_TYPE=Debug
           -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
           -DOLO_ENABLE_COMPILER_CACHE=ON
-          ${{ steps.arm.outputs.cmake-flag }}
+          ${OLO_ARM_CMAKE_FLAG}
           -DBUILD_TESTS=ON
           -DOLO_LINK_SEMAPHORE_SLOTS=1
           -DOLO_LINK_JOBS=1
@@ -596,7 +603,9 @@ jobs:
         run: ccache --show-stats
 
       - name: Create test results directory
-        run: mkdir -p "${GITHUB_WORKSPACE}/test_results/${{ matrix.sanitizer }}"
+        env:
+          OLO_SANITIZER: ${{ matrix.sanitizer }}
+        run: mkdir -p "${GITHUB_WORKSPACE}/test_results/${OLO_SANITIZER}"
 
       - name: Run tests under ${{ matrix.sanitizer }} (GPU tests required)
         working-directory: ${{ github.workspace }}/build/OloEngine/tests
@@ -618,8 +627,9 @@ jobs:
         # ~100 shaders x ~3 stages through shaderc, 3-5x slower instrumented)
         # plus the GPU tests, which are slower still under a sanitizer because
         # the driver's own allocations and threads are now instrumented too.
-        run: ctest --parallel 2 --output-on-failure --timeout 600 --exclude-regex '${{ steps.arm.outputs.exclude }}'
+        run: ctest --parallel 2 --output-on-failure --timeout 600 --exclude-regex "${OLO_TEST_EXCLUDE}"
         env:
+          OLO_TEST_EXCLUDE: ${{ steps.arm.outputs.exclude }}
           # The twin's runtime options, per arm (empty for the other two
           # sanitizers -- an empty *_OPTIONS is a no-op).
           ASAN_OPTIONS: ${{ steps.arm.outputs.asan-options }}

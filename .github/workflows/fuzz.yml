@@ -18,12 +18,19 @@ on:
   schedule:
     - cron: '13 4 * * *' # Nightly at 04:13 UTC.
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
   fuzz:
+    permissions:
+      contents: read
+      # List cache usage and retract an over-budget vcpkg save.
+      actions: write
     # Two parallel jobs — `asan` and `ubsan` — because compiler-rt's Windows
     # packaging ships `sanitizer_coverage_win_sections.cpp.obj` (defining the
     # `__start___sancov_*` section markers) in BOTH `clang_rt.asan_dynamic_
@@ -39,6 +46,8 @@ jobs:
         sanitizer: [asan, ubsan]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install Python 3.10
         id: py
@@ -141,6 +150,10 @@ jobs:
         # `Llvm\x64\bin` first on PATH, so unqualified `clang-cl` /
         # `lld-link` would still resolve to whatever LLVM ships with VS2022
         # — not the pinned LLVM we just installed.
+        env:
+          OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+          OLO_SETUP_PYTHON: ${{ steps.py.outputs.python-path }}
+          OLO_SANITIZER: ${{ matrix.sanitizer }}
         run: |
           $clang = "$env:LLVM_PATH/bin/clang-cl.exe" -replace '\\','/'
           $lld = "$env:LLVM_PATH/bin/lld-link.exe" -replace '\\','/'
@@ -157,7 +170,7 @@ jobs:
           $rc = "$env:LLVM_PATH/bin/llvm-rc.exe" -replace '\\','/'
           cmake -S . -B build-clang `
                 -G "Ninja Multi-Config" `
-                ${{ steps.vcpkg.outputs.toolchain-args }} `
+                ($env:OLO_VCPKG_ARGS -split ' +') `
                 "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/ClangCLToolchain.cmake" `
                 "-DCMAKE_C_COMPILER=$clang" `
                 "-DCMAKE_CXX_COMPILER=$clang" `
@@ -165,9 +178,9 @@ jobs:
                 "-DCMAKE_RC_COMPILER=$rc" `
                 "-DFETCHCONTENT_BASE_DIR=${{ github.workspace }}/OloEngine/vendor/clang" `
                 -DBUILD_TESTS=ON `
-                "-DPython_EXECUTABLE=${{ steps.py.outputs.python-path }}" `
+                "-DPython_EXECUTABLE=$env:OLO_SETUP_PYTHON" `
                 -DOLO_ENABLE_FUZZING=ON `
-                -DOLO_FUZZ_SANITIZER=${{ matrix.sanitizer }} `
+                "-DOLO_FUZZ_SANITIZER=$env:OLO_SANITIZER" `
                 -DOLO_VIDEO_FFMPEG=OFF `
                 -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF `
                 -DOLO_ENABLE_LTO=OFF

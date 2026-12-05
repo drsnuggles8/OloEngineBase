@@ -103,6 +103,9 @@ on:
         type: boolean
         default: false
 
+permissions:
+  contents: read
+
 concurrency:
   # THE EVENT NAME IS PART OF THE GROUP (#1084). A `push` warm and the `schedule`
   # nightly both run on `refs/heads/master`, so without it they share one group --
@@ -1360,11 +1363,13 @@ jobs:
       continue-on-error: true
 
     - name: Prove the shards covered the whole suite
+      env:
+        OLO_EXPECTED_TOTAL: ${{ needs.build.outputs.ctest-total }}
       run: >
         python3 scripts/verify_test_shards.py
         --dir shard_counts
         --label "Windows / build"
-        --expected-total ${{ needs.build.outputs.ctest-total }}
+        --expected-total "${OLO_EXPECTED_TOTAL}"
 
     # THE COUNTS ARE RECORDED BEFORE THE RUN, so the check above proves the shards'
     # SELECTIONS partition the suite -- not that every selected case executed. A shard

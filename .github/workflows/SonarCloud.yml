@@ -35,6 +35,9 @@ on:
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # Never cancel. Every trigger left on this workflow is a default-branch or manual
@@ -46,6 +49,10 @@ concurrency:
 
 jobs:
   build:
+    permissions:
+      contents: read
+      # List cache usage and retract an over-budget vcpkg save.
+      actions: write
     runs-on: windows-2025
     env:
       BUILD_WRAPPER_OUT_DIR: build_wrapper_output_directory # Directory where build-wrapper output will be placed
@@ -115,10 +122,12 @@ jobs:
         # production-analysis value. Dropping them shrinks BOTH the build and the
         # C-family scan. (Test code is no longer analysed; it was already heavily
         # rule-excluded — see sonar-project.properties tst_* ignores.)
+        env:
+          OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
         run: |
           New-Item -ItemType directory -Path build
-          cmake -S . -B build -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPython_EXECUTABLE="${{ env.pythonLocation }}/python.exe" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DOLO_VIDEO_FFMPEG=OFF -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF -DBUILD_TESTS=OFF ${{ steps.vcpkg.outputs.toolchain-args }}
-          build-wrapper-win-x86-64 --out-dir ${{ env.BUILD_WRAPPER_OUT_DIR }} cmake --build build/ --config Release --parallel
+          cmake -S . -B build -G "Ninja Multi-Config" -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPython_EXECUTABLE="$env:pythonLocation/python.exe" -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DOLO_VIDEO_FFMPEG=OFF -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF -DBUILD_TESTS=OFF ($env:OLO_VCPKG_ARGS -split ' +')
+          build-wrapper-win-x86-64 --out-dir $env:BUILD_WRAPPER_OUT_DIR cmake --build build/ --config Release --parallel
 
       # The other half of setup-vcpkg's restore/save split (#1009). `if: always()`
       # is the whole point: the combined actions/cache action saves in a POST-JOB

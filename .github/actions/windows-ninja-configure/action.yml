@@ -42,6 +42,7 @@ runs:
     - name: Configure CMake
       shell: bash
       env:
+        OLO_VCPKG_ARGS: ${{ inputs.toolchain-args }}
         OLO_PYTHON: ${{ inputs.python-path }}
       run: |
         if [ -z "${OLO_FFMPEG_CACHE_DIR:-}" ]; then
@@ -56,4 +57,4 @@ runs:
           -DPython_EXECUTABLE="${OLO_PYTHON}" \
           -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF \
           -DOLO_FFMPEG_CACHE_DIR="${OLO_FFMPEG_CACHE_DIR}" \
-          ${{ inputs.toolchain-args }}
+          ${OLO_VCPKG_ARGS}

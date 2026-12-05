@@ -1,0 +1,5 @@
+rules:
+  self-repository:
+    # Local actions intentionally load from the workspace checkout so CI tests
+    # the actions at the same revision as the checked-out source.
+    disable: true

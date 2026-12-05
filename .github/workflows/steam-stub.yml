@@ -84,9 +84,6 @@ on:
 # from a repo-level default. Matches asan.yml / reflection-status-check.yml.
 permissions:
   contents: read
-  # dorny/paths-filter falls back to the REST API for PR-base detection when the
-  # shallow clone lacks the base commit; that needs pull-requests: read. Same as asan.yml.
-  pull-requests: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -101,6 +98,10 @@ jobs:
   # "not a pull_request OR the filter matched", so those run unconditionally.
   # Same mechanism and pinned action as asan.yml's detect-changes.
   detect-changes:
+    permissions:
+      contents: read
+      # dorny/paths-filter uses the pull request files API on PR runs.
+      pull-requests: read
     name: Detect Steam-seam changes
     runs-on: ubuntu-latest
     outputs:
@@ -108,6 +109,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
       - name: Detect changed paths
         id: filter
@@ -296,18 +298,24 @@ jobs:
       # lld either way — the default linker can OOM a hosted runner while linking the full
       # static engine.
       - name: Configure (Steam ON, stub SDK)
+        env:
+          OLO_CXX: ${{ steps.linux.outputs.cxx }}
+          OLO_CC: ${{ steps.linux.outputs.cc }}
+          OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+          OLO_LINUX_ARGS: ${{ steps.linux.outputs.extra-cmake-args }}
+          OLO_LINUX_PYTHON: ${{ steps.linux.outputs.python-exe }}
         run: |
           cmake -S . -B build \
             -DOLO_WITH_STEAM_STUB_SDK=ON \
             -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF \
             -DOLO_VIDEO_FFMPEG=OFF \
-            -DCMAKE_CXX_COMPILER=${{ steps.linux.outputs.cxx }} \
-            -DCMAKE_C_COMPILER=${{ steps.linux.outputs.cc }} \
+            -DCMAKE_CXX_COMPILER="${OLO_CXX}" \
+            -DCMAKE_C_COMPILER="${OLO_CC}" \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
-            ${{ steps.vcpkg.outputs.toolchain-args }} \
-            ${{ steps.linux.outputs.extra-cmake-args }} \
-            -DPython_EXECUTABLE="${{ steps.linux.outputs.python-exe }}"
+            ${OLO_VCPKG_ARGS} \
+            ${OLO_LINUX_ARGS} \
+            -DPython_EXECUTABLE="${OLO_LINUX_PYTHON}"
 
       # Fail loudly if the option plumbing did not actually take. Without this the job could pass
       # green while quietly building OLO_WITH_STEAM=0 — which would make the whole workflow a

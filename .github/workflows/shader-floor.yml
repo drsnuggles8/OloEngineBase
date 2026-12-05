@@ -64,6 +64,8 @@ jobs:
       # gate here would mean the engine had lost the capability.
       - name: Record where Ubuntu's own toolchain stands (informational)
         continue-on-error: true
+        env:
+          OLO_SPIRV_CROSS_ROOT: ${{ steps.shaderc.outputs.spirv-cross-root }}
         run: |
           set -uo pipefail
           sudo apt-get update -qq
@@ -78,6 +80,6 @@ jobs:
           echo "::endgroup::"
           # The STAGED spirv-cross, deliberately: this comparison is about apt's
           # COMPILER, and apt ships no spirv-cross binary to reflect with at all.
-          python3 scripts/check_shader_extension_floor.py --glslc "$apt_glslc"             --spirv-cross "${{ steps.shaderc.outputs.spirv-cross-root }}/bin/spirv-cross" || {
+          python3 scripts/check_shader_extension_floor.py --glslc "$apt_glslc"             --spirv-cross "${OLO_SPIRV_CROSS_ROOT}/bin/spirv-cross" || {
             echo "::notice title=apt's shader toolchain is below the floor::Expected — see ADR 0011 amendment (97). The pinned prefix above is what the build uses."
           }

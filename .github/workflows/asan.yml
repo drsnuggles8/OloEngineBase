@@ -197,14 +197,13 @@ env:
 
 permissions:
   contents: read
-  # dorny/paths-filter@v4 falls back to the GitHub REST API for PR-base
-  # detection on forks / when the git shallow-clone lacks the base commit,
-  # which needs pull-requests: read. Granting it here keeps the detect-changes
-  # job working even when the default GITHUB_TOKEN has PR scope stripped.
-  pull-requests: read
 
 jobs:
   detect-changes:
+    permissions:
+      contents: read
+      # dorny/paths-filter uses the pull request files API on PR runs.
+      pull-requests: read
     name: Detect sanitizer-relevant changes
     runs-on: ubuntu-latest
     outputs:
@@ -433,6 +432,8 @@ jobs:
       contents: read
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Restore full model and groom assets
       uses: ./.github/actions/restore-lfs-assets
@@ -531,6 +532,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     # From `lfs-objects`, which made the run's only LFS fetch (#1682). On `push` that
     # job is skipped and this is the run's only restore-or-fetch: it restores the master
@@ -744,20 +747,23 @@ jobs:
       # -DOLO_ENABLE_LTO=OFF: Release defaults LTO on; /GL + ASan is unsupported. CI binaries
       #   are for testing, not shipping, so dropping LTO is free here. It also keeps /GL
       #   away from sccache, which cannot cache an object compiled with it.
+      env:
+        OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+        OLO_SETUP_PYTHON: ${{ steps.py.outputs.python-path }}
       run: >
         cmake -S . -B build
         -G "Ninja Multi-Config"
-        ${{ steps.vcpkg.outputs.toolchain-args }}
-        "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=${{ github.workspace }}/cmake/ClangCLToolchain.cmake"
-        "-DCMAKE_C_COMPILER=${{ env.OLO_CLANG_CL }}"
-        "-DCMAKE_CXX_COMPILER=${{ env.OLO_CLANG_CL }}"
-        "-DCMAKE_LINKER=${{ env.OLO_LLD_LINK }}"
-        "-DCMAKE_RC_COMPILER=${{ env.OLO_LLVM_RC }}"
+        ($env:OLO_VCPKG_ARGS -split ' +')
+        "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$env:GITHUB_WORKSPACE/cmake/ClangCLToolchain.cmake"
+        "-DCMAKE_C_COMPILER=$env:OLO_CLANG_CL"
+        "-DCMAKE_CXX_COMPILER=$env:OLO_CLANG_CL"
+        "-DCMAKE_LINKER=$env:OLO_LLD_LINK"
+        "-DCMAKE_RC_COMPILER=$env:OLO_LLVM_RC"
         -DOLO_VIDEO_FFMPEG=OFF
         -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF
         -DOLO_ENABLE_LTO=OFF
         -DOLO_ENABLE_COMPILER_CACHE=ON
-        -DPython_EXECUTABLE="${{ steps.py.outputs.python-path }}"
+        "-DPython_EXECUTABLE=$env:OLO_SETUP_PYTHON"
         -DOLO_ENABLE_ASAN=ON
         -DBUILD_TESTS=ON
 
@@ -1341,11 +1347,13 @@ jobs:
       continue-on-error: true
 
     - name: Prove the shards covered the whole suite
+      env:
+        OLO_EXPECTED_TOTAL: ${{ needs.asan-windows.outputs.ctest-total }}
       run: >
         python3 scripts/verify_test_shards.py
         --dir shard_counts
         --label "ASan (Windows)"
-        --expected-total ${{ needs.asan-windows.outputs.ctest-total }}
+        --expected-total "${OLO_EXPECTED_TOTAL}"
 
     # NO `merge-multiple`, deliberately. Since #1372 the test binary names its own
     # report file (filter + shard + pid), so the shards no longer collide the way
@@ -1590,6 +1598,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     # Disk reclamation, Python + jinja2, the Vulkan/shader toolchain and the
     # compiler, resolved for whichever runner kind this job landed on. The apt
@@ -1706,15 +1716,21 @@ jobs:
       # took an ICU 70 build beside the pinned prefix, because the tarball's lld
       # is linked against an ICU this distro does not have
       # (docs/ops/self-hosted-linux-toolchain.md).
+      env:
+        OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+        OLO_LINUX_ARGS: ${{ steps.linux.outputs.extra-cmake-args }}
+        OLO_LINUX_PYTHON: ${{ steps.linux.outputs.python-exe }}
+        OLO_CXX: ${{ steps.linux.outputs.cxx }}
+        OLO_CC: ${{ steps.linux.outputs.cc }}
       run: >
         cmake -S . -B build
-        ${{ steps.vcpkg.outputs.toolchain-args }}
-        ${{ steps.linux.outputs.extra-cmake-args }}
-        -DPython_EXECUTABLE=${{ steps.linux.outputs.python-exe }}
+        ${OLO_VCPKG_ARGS}
+        ${OLO_LINUX_ARGS}
+        -DPython_EXECUTABLE="${OLO_LINUX_PYTHON}"
         -DOLO_VIDEO_FFMPEG=OFF
         -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF
-        -DCMAKE_CXX_COMPILER=${{ steps.linux.outputs.cxx }}
-        -DCMAKE_C_COMPILER=${{ steps.linux.outputs.cc }}
+        -DCMAKE_CXX_COMPILER="${OLO_CXX}"
+        -DCMAKE_C_COMPILER="${OLO_CC}"
         -DCMAKE_BUILD_TYPE=Debug
         -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
         -DOLO_ENABLE_COMPILER_CACHE=ON
@@ -1791,7 +1807,7 @@ jobs:
       if: always()
       shell: bash
       run: |
-        if [ "${{ runner.environment }}" = "github-hosted" ]; then
+        if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ]; then
           sccache --show-stats
         else
           ccache --show-stats
@@ -2108,6 +2124,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     # Disk reclamation, Python + jinja2, the Vulkan/shader toolchain and the
     # compiler, resolved for whichever runner kind this job landed on. The apt
@@ -2214,15 +2232,21 @@ jobs:
     - name: Configure CMake (UBSan)
       # -fuse-ld=lld: see the ASan + LSan configure step above — BFD ld can
       # OOM the runner during the final OloEngine-Tests link.
+      env:
+        OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+        OLO_LINUX_ARGS: ${{ steps.linux.outputs.extra-cmake-args }}
+        OLO_LINUX_PYTHON: ${{ steps.linux.outputs.python-exe }}
+        OLO_CXX: ${{ steps.linux.outputs.cxx }}
+        OLO_CC: ${{ steps.linux.outputs.cc }}
       run: >
         cmake -S . -B build
-        ${{ steps.vcpkg.outputs.toolchain-args }}
-        ${{ steps.linux.outputs.extra-cmake-args }}
-        -DPython_EXECUTABLE=${{ steps.linux.outputs.python-exe }}
+        ${OLO_VCPKG_ARGS}
+        ${OLO_LINUX_ARGS}
+        -DPython_EXECUTABLE="${OLO_LINUX_PYTHON}"
         -DOLO_VIDEO_FFMPEG=OFF
         -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF
-        -DCMAKE_CXX_COMPILER=${{ steps.linux.outputs.cxx }}
-        -DCMAKE_C_COMPILER=${{ steps.linux.outputs.cc }}
+        -DCMAKE_CXX_COMPILER="${OLO_CXX}"
+        -DCMAKE_C_COMPILER="${OLO_CC}"
         -DCMAKE_BUILD_TYPE=Debug
         -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
         -DOLO_ENABLE_COMPILER_CACHE=ON
@@ -2315,7 +2339,7 @@ jobs:
       if: always()
       shell: bash
       run: |
-        if [ "${{ runner.environment }}" = "github-hosted" ]; then
+        if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ]; then
           sccache --show-stats
         else
           ccache --show-stats
@@ -2629,6 +2653,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     # Disk reclamation, Python + jinja2, the Vulkan/shader toolchain and the
     # compiler, resolved for whichever runner kind this job landed on. The apt
@@ -2735,15 +2761,21 @@ jobs:
     - name: Configure CMake (TSan)
       # -fuse-ld=lld: see the ASan + LSan configure step above — BFD ld can
       # OOM the runner during the final OloEngine-Tests link.
+      env:
+        OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+        OLO_LINUX_ARGS: ${{ steps.linux.outputs.extra-cmake-args }}
+        OLO_LINUX_PYTHON: ${{ steps.linux.outputs.python-exe }}
+        OLO_CXX: ${{ steps.linux.outputs.cxx }}
+        OLO_CC: ${{ steps.linux.outputs.cc }}
       run: >
         cmake -S . -B build
-        ${{ steps.vcpkg.outputs.toolchain-args }}
-        ${{ steps.linux.outputs.extra-cmake-args }}
-        -DPython_EXECUTABLE=${{ steps.linux.outputs.python-exe }}
+        ${OLO_VCPKG_ARGS}
+        ${OLO_LINUX_ARGS}
+        -DPython_EXECUTABLE="${OLO_LINUX_PYTHON}"
         -DOLO_VIDEO_FFMPEG=OFF
         -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF
-        -DCMAKE_CXX_COMPILER=${{ steps.linux.outputs.cxx }}
-        -DCMAKE_C_COMPILER=${{ steps.linux.outputs.cc }}
+        -DCMAKE_CXX_COMPILER="${OLO_CXX}"
+        -DCMAKE_C_COMPILER="${OLO_CC}"
         -DCMAKE_BUILD_TYPE=Debug
         -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld
         -DOLO_ENABLE_COMPILER_CACHE=ON
@@ -2802,7 +2834,7 @@ jobs:
       if: always()
       shell: bash
       run: |
-        if [ "${{ runner.environment }}" = "github-hosted" ]; then
+        if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ]; then
           sccache --show-stats
         else
           ccache --show-stats
@@ -3027,9 +3059,6 @@ jobs:
     if: ${{ !cancelled() && needs.asan-lsan-linux.result == 'success'
         && needs.detect-changes.outputs.asan-lsan-shards != '1' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      checks: write
     strategy:
       # A red shard must not cancel its siblings: they are independent partitions
       # and the coverage proof wants every one of their counts.
@@ -3043,6 +3072,8 @@ jobs:
       OLO_ASAN_LSAN_LINUX_CTEST_EXCLUDE: '^NetworkIntegrationTest\.|^WorkerRestartTest\.'
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     # The shards need the Vulkan loader the instrumented binary links against and
     # the llvm-symbolizer the sanitizer runtime resolves reports through, and the
@@ -3140,8 +3171,9 @@ jobs:
 
     - name: Run tests under ASan + LSan
       working-directory: ${{github.workspace}}/build/OloEngine/tests
-      run: ctest --parallel 2 --output-on-failure --timeout 600 -I "${{ matrix.shard }},,${OLO_CTEST_SHARDS}" --exclude-regex "${OLO_ASAN_LSAN_LINUX_CTEST_EXCLUDE}"
+      run: ctest --parallel 2 --output-on-failure --timeout 600 -I "${OLO_SHARD},,${OLO_CTEST_SHARDS}" --exclude-regex "${OLO_ASAN_LSAN_LINUX_CTEST_EXCLUDE}"
       env:
+        OLO_SHARD: ${{ matrix.shard }}
         # THE SYMBOLIZER IS NAMED IN *_OPTIONS, NOT ONLY IN ASAN_SYMBOLIZER_PATH.
         #
         # The sanitizer runtime resolves `llvm-symbolizer` from PATH, and the pinned
@@ -3223,11 +3255,13 @@ jobs:
       continue-on-error: true
 
     - name: Prove the shards covered the whole suite
+      env:
+        OLO_EXPECTED_TOTAL: ${{ needs.asan-lsan-linux.outputs.ctest-total }}
       run: >
         python3 scripts/verify_test_shards.py
         --dir shard_counts
         --label "ASan + LSan (Linux)"
-        --expected-total ${{ needs.asan-lsan-linux.outputs.ctest-total }}
+        --expected-total "${OLO_EXPECTED_TOTAL}"
 
     # NO `merge-multiple`. Since #1372 the test binary names its own report file,
     # so shards no longer collide the way they did when gtest chose the name by
@@ -3291,9 +3325,6 @@ jobs:
     if: ${{ !cancelled() && needs.ubsan-linux.result == 'success'
         && needs.detect-changes.outputs.ubsan-shards != '1' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      checks: write
     strategy:
       # A red shard must not cancel its siblings: they are independent partitions
       # and the coverage proof wants every one of their counts.
@@ -3307,6 +3338,8 @@ jobs:
       OLO_UBSAN_LINUX_CTEST_EXCLUDE: '^NetworkIntegrationTest\.|^NetworkManagerTest\.|^NetworkThreadDispatchTest\.|^ServerAuthoritativeLoopTest\.|^WorkerRestartTest\.'
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     # The shards need the Vulkan loader the instrumented binary links against and
     # the llvm-symbolizer the sanitizer runtime resolves reports through, and the
@@ -3404,8 +3437,9 @@ jobs:
 
     - name: Run tests under UBSan
       working-directory: ${{github.workspace}}/build/OloEngine/tests
-      run: ctest --parallel 2 --output-on-failure --timeout 600 -I "${{ matrix.shard }},,${OLO_CTEST_SHARDS}" --exclude-regex "${OLO_UBSAN_LINUX_CTEST_EXCLUDE}"
+      run: ctest --parallel 2 --output-on-failure --timeout 600 -I "${OLO_SHARD},,${OLO_CTEST_SHARDS}" --exclude-regex "${OLO_UBSAN_LINUX_CTEST_EXCLUDE}"
       env:
+        OLO_SHARD: ${{ matrix.shard }}
         # THE SYMBOLIZER IS NAMED IN *_OPTIONS, NOT ONLY IN ASAN_SYMBOLIZER_PATH.
         #
         # The sanitizer runtime resolves `llvm-symbolizer` from PATH, and the pinned
@@ -3486,11 +3520,13 @@ jobs:
       continue-on-error: true
 
     - name: Prove the shards covered the whole suite
+      env:
+        OLO_EXPECTED_TOTAL: ${{ needs.ubsan-linux.outputs.ctest-total }}
       run: >
         python3 scripts/verify_test_shards.py
         --dir shard_counts
         --label "UBSan (Linux)"
-        --expected-total ${{ needs.ubsan-linux.outputs.ctest-total }}
+        --expected-total "${OLO_EXPECTED_TOTAL}"
 
     # NO `merge-multiple`. Since #1372 the test binary names its own report file,
     # so shards no longer collide the way they did when gtest chose the name by
@@ -3557,9 +3593,6 @@ jobs:
     if: ${{ !cancelled() && needs.tsan-linux.result == 'success'
         && needs.detect-changes.outputs.tsan-shards != '1' }}
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-      checks: write
     strategy:
       # A red shard must not cancel its siblings: they are independent partitions
       # and the coverage proof wants every one of their counts.
@@ -3573,6 +3606,8 @@ jobs:
       OLO_TSAN_LINUX_CTEST_EXCLUDE: '^NetworkIntegrationTest\.|^ServerAuthoritativeLoopTest\.|^WorkerRestartTest\.'
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     # The shards need the Vulkan loader the instrumented binary links against and
     # the llvm-symbolizer the sanitizer runtime resolves reports through, and the
@@ -3688,7 +3723,7 @@ jobs:
           done
         ) &
         sampler=$!
-        ctest --parallel 2 --output-on-failure --timeout 600 -I "${{ matrix.shard }},,${OLO_CTEST_SHARDS}" --exclude-regex "${OLO_TSAN_LINUX_CTEST_EXCLUDE}"
+        ctest --parallel 2 --output-on-failure --timeout 600 -I "${OLO_SHARD},,${OLO_CTEST_SHARDS}" --exclude-regex "${OLO_TSAN_LINUX_CTEST_EXCLUDE}"
         rc=$?
         kill "$sampler" 2>/dev/null || true
         exit "$rc"
@@ -3696,6 +3731,7 @@ jobs:
         # suppressions: vendored-code races we accept rather than patch — see
         # the rationale comments in tsan.txt (currently: Jolt's assert-build
         # lock-ownership bookkeeping in JPH::Mutex/SharedMutex).
+        OLO_SHARD: ${{ matrix.shard }}
         TSAN_OPTIONS: external_symbolizer_path=${{ steps.linux.outputs.symbolizer }}:suppressions=${{github.workspace}}/.github/sanitizer-suppressions/tsan.txt:halt_on_error=1:second_deadlock_stack=1:symbolize=1
         # See the symbolizer note in the ASan+LSan job. The claim that used to sit
         # here -- that ASAN_SYMBOLIZER_PATH "is read by every sanitizer runtime, TSan
@@ -3758,11 +3794,13 @@ jobs:
       continue-on-error: true
 
     - name: Prove the shards covered the whole suite
+      env:
+        OLO_EXPECTED_TOTAL: ${{ needs.tsan-linux.outputs.ctest-total }}
       run: >
         python3 scripts/verify_test_shards.py
         --dir shard_counts
         --label "TSan (Linux)"
-        --expected-total ${{ needs.tsan-linux.outputs.ctest-total }}
+        --expected-total "${OLO_EXPECTED_TOTAL}"
 
     # NO `merge-multiple`. Since #1372 the test binary names its own report file,
     # so shards no longer collide the way they did when gtest chose the name by
