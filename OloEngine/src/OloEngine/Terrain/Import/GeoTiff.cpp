@@ -13,7 +13,7 @@
 #include <limits>
 #include <system_error>
 #include <unordered_map>
-#include <vector>
+#include <string_view>
 
 namespace OloEngine
 {
@@ -77,10 +77,10 @@ namespace OloEngine
         // unsigned type is undefined behaviour).
         struct TagValue
         {
-            std::vector<f64> Numbers;
-            std::vector<u64> Unsigned;
+            TArray<f64> Numbers;
+            TArray<u64> Unsigned;
             bool AllUnsigned = true;
-            std::string Text;
+            FString Text;
         };
 
         using TagMap = std::unordered_map<u16, TagValue>;
@@ -157,18 +157,18 @@ namespace OloEngine
             {
                 const auto text = in.Span(at, count);
                 const auto end = std::find(text.begin(), text.end(), u8{ 0 });
-                out.Text.assign(reinterpret_cast<const char*>(text.data()), static_cast<sizet>(end - text.begin()));
+                out.Text = FString(std::string_view(reinterpret_cast<const char*>(text.data()), static_cast<sizet>(end - text.begin())));
                 out.AllUnsigned = false;
                 return true;
             }
-            out.Numbers.reserve(count);
+            out.Numbers.Reserve(static_cast<TArray<f64>::SizeType>(count));
             const auto integer = [&out](i64 v)
             {
-                out.Numbers.push_back(static_cast<f64>(v));
+                out.Numbers.Add(static_cast<f64>(v));
                 if (v < 0)
                     out.AllUnsigned = false;
                 else
-                    out.Unsigned.push_back(static_cast<u64>(v));
+                    out.Unsigned.Add(static_cast<u64>(v));
             };
             for (u32 i = 0; i < count; ++i)
             {
@@ -195,11 +195,11 @@ namespace OloEngine
                         integer(static_cast<i32>(in.U32(p)));
                         break;
                     case 11:
-                        out.Numbers.push_back(std::bit_cast<f32>(in.U32(p)));
+                        out.Numbers.Add(std::bit_cast<f32>(in.U32(p)));
                         out.AllUnsigned = false;
                         break;
                     case 12:
-                        out.Numbers.push_back(std::bit_cast<f64>(in.U64(p)));
+                        out.Numbers.Add(std::bit_cast<f64>(in.U64(p)));
                         out.AllUnsigned = false;
                         break;
                     case 5:
@@ -209,7 +209,7 @@ namespace OloEngine
                         const u32 rawDen = in.U32(p + 4);
                         const f64 num = type == 5 ? f64(rawNum) : f64(static_cast<i32>(rawNum));
                         const f64 den = type == 5 ? f64(rawDen) : f64(static_cast<i32>(rawDen));
-                        out.Numbers.push_back(rawDen == 0 ? std::numeric_limits<f64>::quiet_NaN() : num / den);
+                        out.Numbers.Add(rawDen == 0 ? std::numeric_limits<f64>::quiet_NaN() : num / den);
                         out.AllUnsigned = false;
                         break;
                     }
@@ -220,7 +220,7 @@ namespace OloEngine
             return true;
         }
 
-        [[nodiscard]] bool Fail(FString& outError, const std::string& message)
+        [[nodiscard]] bool Fail(FString& outError, std::string_view message)
         {
             outError = FString(message);
             return false;
@@ -242,7 +242,7 @@ namespace OloEngine
                 return true;
             }
             const TagValue& v = it->second;
-            if (!v.AllUnsigned || v.Unsigned.empty() || v.Unsigned[0] > max)
+            if (!v.AllUnsigned || v.Unsigned.IsEmpty() || v.Unsigned[0] > max)
                 return Fail(outError, std::format("tag {} is not an unsigned integer up to {}", tag, max));
             out = v.Unsigned[0];
             return true;
@@ -250,10 +250,10 @@ namespace OloEngine
 
         // Every element of a structural array tag (strip / tile offsets and
         // byte counts, the GeoKey directory), refused like Structural().
-        [[nodiscard]] const std::vector<u64>* StructuralArray(const TagMap& tags, u16 tag, FString& outError)
+        [[nodiscard]] const TArray<u64>* StructuralArray(const TagMap& tags, u16 tag, FString& outError)
         {
             const auto it = tags.find(tag);
-            if (it == tags.end() || !it->second.AllUnsigned || it->second.Unsigned.empty())
+            if (it == tags.end() || !it->second.AllUnsigned || it->second.Unsigned.IsEmpty())
             {
                 (void)Fail(outError, std::format("tag {} is missing or not a list of unsigned integers", tag));
                 return nullptr;
@@ -308,7 +308,9 @@ namespace OloEngine
                 {
                     row[i] = static_cast<u8>(row[i] + row[i - 1]);
                 }
-                std::vector<u8> planes(row, row + rowBytes);
+                TArray<u8> planes;
+                planes.SetNumUninitialized(static_cast<TArray<u8>::SizeType>(rowBytes));
+                std::memcpy(planes.GetData(), row, rowBytes);
                 for (u32 i = 0; i < samples; ++i)
                 {
                     for (u32 b = 0; b < bytesPerSample; ++b)
@@ -347,13 +349,18 @@ namespace OloEngine
         {
             return Fail(outError, std::format("'{}' is empty", path.string()));
         }
-        std::vector<u8> bytes(static_cast<sizet>(size));
+        if (size > std::numeric_limits<i32>::max())
+        {
+            return Fail(outError, std::format("'{}' is larger than 2 GiB", path.string()));
+        }
+        TArray<u8> bytes;
+        bytes.SetNumUninitialized(static_cast<TArray<u8>::SizeType>(size));
         file.seekg(0);
-        if (!file.read(reinterpret_cast<char*>(bytes.data()), size))
+        if (!file.read(reinterpret_cast<char*>(bytes.GetData()), size))
         {
             return Fail(outError, std::format("cannot read '{}'", path.string()));
         }
-        if (!ReadGeoTiff(std::span<const u8>(bytes), outRaster, outError))
+        if (!ReadGeoTiff(std::span<const u8>(bytes.GetData(), static_cast<sizet>(bytes.Num())), outRaster, outError))
         {
             outError = FString(std::format("'{}': {}", path.string(), outError.ToView()));
             return false;
@@ -379,8 +386,8 @@ namespace OloEngine
             u64 Across = 0;
             u64 Down = 0;
             u64 MaxExpansion = 1; // decoded bytes per stored byte, at most
-            const std::vector<u64>* Offsets = nullptr;
-            const std::vector<u64>* Counts = nullptr;
+            const TArray<u64>* Offsets = nullptr;
+            const TArray<u64>* Counts = nullptr;
         };
 
         [[nodiscard]] u64 RoundUp16(u64 v)
@@ -490,8 +497,12 @@ namespace OloEngine
                 if (!Structural(tags, TagTileWidth, std::nullopt, RoundUp16(p.Width), p.BlockW, outError) ||
                     !Structural(tags, TagTileLength, std::nullopt, RoundUp16(p.Height), p.BlockH, outError))
                     return false;
-                if (p.BlockW == 0 || p.BlockH == 0)
-                    return Fail(outError, "malformed tile size");
+                // TIFF 6.0: tile sides are multiples of 16. And a tile's samples
+                // obey the same ceiling as the image's, so its decode buffer
+                // stays bounded whatever the image's shape.
+                if (p.BlockW == 0 || p.BlockH == 0 || p.BlockW % 16 != 0 || p.BlockH % 16 != 0 ||
+                    p.BlockW * p.BlockH > MaxSamples)
+                    return Fail(outError, std::format("malformed tile size {}x{}", p.BlockW, p.BlockH));
                 offsetsTag = TagTileOffsets;
                 countsTag = TagTileByteCounts;
             }
@@ -512,7 +523,7 @@ namespace OloEngine
             p.Across = (p.Width + p.BlockW - 1) / p.BlockW;
             p.Down = (p.Height + p.BlockH - 1) / p.BlockH;
             const u64 blocks = p.Across * p.Down;
-            if (p.Offsets->size() < blocks || p.Counts->size() < blocks)
+            if (static_cast<u64>(p.Offsets->Num()) < blocks || static_cast<u64>(p.Counts->Num()) < blocks)
                 return Fail(outError, "fewer strip / tile offsets than the image needs");
 
             // Every block must lie inside the file, and together they must be
@@ -533,13 +544,13 @@ namespace OloEngine
 
         [[nodiscard]] bool ReadGeoKeys(const TagMap& tags, std::unordered_map<u16, u64>& keys, FString& outError)
         {
-            const std::vector<u64>* dir = StructuralArray(tags, TagGeoKeyDirectory, outError);
+            const TArray<u64>* dir = StructuralArray(tags, TagGeoKeyDirectory, outError);
             if (dir == nullptr)
                 return Fail(outError, "no readable GeoKeyDirectory: the raster's coordinate system is unknown");
-            if (dir->size() < 4)
+            if (dir->Num() < 4)
                 return Fail(outError, "malformed GeoKeyDirectory");
             const u64 count = (*dir)[3];
-            if ((dir->size() - 4) / 4 < count)
+            if ((static_cast<u64>(dir->Num()) - 4) / 4 < count)
                 return Fail(outError, "GeoKeyDirectory is shorter than its key count");
             for (u64 k = 0; k < count; ++k)
             {
@@ -571,8 +582,8 @@ namespace OloEngine
                 return Fail(outError, "a ModelTransformation (rotated or sheared raster) is not supported");
             const auto scaleIt = tags.find(TagModelPixelScale);
             const auto tieIt = tags.find(TagModelTiepoint);
-            if (scaleIt == tags.end() || tieIt == tags.end() || scaleIt->second.Numbers.size() < 2 ||
-                tieIt->second.Numbers.size() < 6)
+            if (scaleIt == tags.end() || tieIt == tags.end() || scaleIt->second.Numbers.Num() < 2 ||
+                tieIt->second.Numbers.Num() < 6)
                 return Fail(outError, "no ModelPixelScale / ModelTiepoint: the raster is not georeferenced");
             std::unordered_map<u16, u64> keys;
             if (!ReadGeoKeys(tags, keys, outError))
@@ -582,9 +593,11 @@ namespace OloEngine
             const auto& tie = tieIt->second.Numbers;
             if (!std::isfinite(scale[0]) || !std::isfinite(scale[1]) || !(scale[0] > 0.0) || !(scale[1] > 0.0))
                 return Fail(outError, "ModelPixelScale must be positive (a north-up raster)");
-            if (!std::all_of(tie.begin(), tie.begin() + 6, [](f64 v)
-                             { return std::isfinite(v); }))
-                return Fail(outError, "ModelTiepoint is not finite");
+            for (TArray<f64>::SizeType i = 0; i < 6; ++i)
+            {
+                if (!std::isfinite(tie[i]))
+                    return Fail(outError, "ModelTiepoint is not finite");
+            }
             out.OriginLonDeg = tie[3] - tie[0] * scale[0];
             out.OriginLatDeg = tie[4] + tie[1] * scale[1];
             const auto rasterType = keys.find(KeyRasterType);
@@ -604,20 +617,24 @@ namespace OloEngine
             const auto it = tags.find(TagGdalNoData);
             if (it == tags.end())
                 return true;
-            std::string text = it->second.Text;
-            std::erase_if(text, [](char c)
-                          { return c == ' ' || c == '\t'; });
-            if (text.empty())
+            FString text;
+            for (const char c : it->second.Text.ToView())
+            {
+                if (c != ' ' && c != '\t')
+                    text += c;
+            }
+            if (text.IsEmpty())
                 return true;
-            if (text == "nan" || text == "NaN" || text == "-nan")
+            const std::string_view value = text.ToView();
+            if (value == "nan" || value == "NaN" || value == "-nan")
             {
                 out = std::numeric_limits<f32>::quiet_NaN();
                 return true;
             }
             f64 parsed = 0.0;
-            const auto [end, ec] = std::from_chars(text.data(), text.data() + text.size(), parsed);
-            if (ec != std::errc{} || end != text.data() + text.size())
-                return Fail(outError, std::format("unreadable GDAL no-data value '{}'", text));
+            const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed);
+            if (ec != std::errc{} || end != value.data() + value.size())
+                return Fail(outError, std::format("unreadable GDAL no-data value '{}'", value));
             out = static_cast<f32>(parsed);
             return true;
         }
@@ -628,7 +645,7 @@ namespace OloEngine
             out.Width = static_cast<u32>(p.Width);
             out.Height = static_cast<u32>(p.Height);
             out.Samples.SetNumUninitialized(static_cast<TArray<f32>::SizeType>(p.Width * p.Height));
-            std::vector<u8> block;
+            TArray<u8> block;
             for (u64 index = 0; index < p.Across * p.Down; ++index)
             {
                 const u64 by = index / p.Across;
@@ -642,15 +659,15 @@ namespace OloEngine
                     return Fail(outError, std::format("block {} holds {} bytes, too few for {} decoded", index, count,
                                                       expected));
 
-                block.assign(static_cast<sizet>(expected), 0);
+                block.SetNumZeroed(static_cast<TArray<u8>::SizeType>(expected), EAllowShrinking::No);
                 if (p.Compression == CompressionNone)
                 {
-                    std::memcpy(block.data(), bytes.data() + offset, static_cast<sizet>(expected));
+                    std::memcpy(block.GetData(), bytes.data() + offset, static_cast<sizet>(expected));
                 }
                 else
                 {
                     uLongf produced = static_cast<uLongf>(expected);
-                    const int rc = uncompress(block.data(), &produced, bytes.data() + offset, static_cast<uLong>(count));
+                    const int rc = uncompress(block.GetData(), &produced, bytes.data() + offset, static_cast<uLong>(count));
                     if (rc != Z_OK || produced != expected)
                         return Fail(outError, std::format("block {} does not inflate to {} bytes (zlib {})", index,
                                                           expected, rc));
@@ -662,7 +679,7 @@ namespace OloEngine
                 const u64 colsToCopy = std::min(p.BlockW, p.Width - x0);
                 for (u64 r = 0; r < rowsHere; ++r)
                 {
-                    u8* row = block.data() + r * p.BlockW * p.BytesPerSample;
+                    u8* row = block.GetData() + r * p.BlockW * p.BytesPerSample;
                     if (p.Predictor != PredictorNone)
                         UndoPredictor(row, static_cast<u32>(p.BlockW), p.BytesPerSample, p.Predictor, little);
                     if (r >= rowsToCopy)
@@ -707,175 +724,116 @@ namespace OloEngine
             return Fail(outError, "raster has no samples or the wrong number of them");
         if (!(raster.PixelLonDeg > 0.0) || !(raster.PixelLatDeg > 0.0))
             return Fail(outError, "pixel size must be positive");
-
-        std::vector<u8> out;
-        const auto put16 = [&](u16 v)
-        {
-            out.push_back(static_cast<u8>(v & 0xFF));
-            out.push_back(static_cast<u8>(v >> 8));
-        };
-        const auto put32 = [&](u32 v)
-        {
-            for (u32 b = 0; b < 4; ++b)
-                out.push_back(static_cast<u8>((v >> (8 * b)) & 0xFF));
-        };
-
         // One strip; the reader and every TIFF reader take any strip height.
         const u64 dataBytes = static_cast<u64>(raster.Samples.Num()) * 4;
-        if (dataBytes > std::numeric_limits<u32>::max() - 4096)
-            return Fail(outError, "raster too large for a classic TIFF");
+        if (dataBytes > static_cast<u64>(std::numeric_limits<i32>::max()) - 4096)
+            return Fail(outError, "raster too large to write");
 
-        const std::vector<u16> keyDirectory = {
-            1,
-            1,
-            0,
-            4,
-            KeyModelType,
-            0,
-            1,
-            ModelTypeGeographic,
-            KeyRasterType,
-            0,
-            1,
-            RasterPixelIsPoint,
-            KeyGeographicType,
-            0,
-            1,
-            EpsgWgs84,
-            KeyGeogAngularUnits,
-            0,
-            1,
-            AngularUnitDegree,
-        };
-        std::string noDataText;
+        // The fixed tag set, in ascending tag order as TIFF requires. Values
+        // over four bytes live after the IFD, in this order: pixel scale (3
+        // doubles), tiepoint (6 doubles), GeoKey directory (20 shorts), then
+        // the GDAL no-data text when it does not fit inline.
+        FString noData;
         if (raster.NoData.has_value())
-            noDataText = std::isnan(*raster.NoData) ? std::string("nan") : std::format("{}", *raster.NoData);
-
-        struct Entry
-        {
-            u16 Tag;
-            u16 Type;
-            u32 Count;
-            std::vector<u8> Payload;
-        };
-        std::vector<Entry> entries;
-        const auto shorts = [](std::initializer_list<u16> v)
-        {
-            std::vector<u8> p;
-            for (u16 s : v)
-            {
-                p.push_back(static_cast<u8>(s & 0xFF));
-                p.push_back(static_cast<u8>(s >> 8));
-            }
-            return p;
-        };
-        const auto longs = [](std::initializer_list<u32> v)
-        {
-            std::vector<u8> p;
-            for (u32 l : v)
-                for (u32 b = 0; b < 4; ++b)
-                    p.push_back(static_cast<u8>((l >> (8 * b)) & 0xFF));
-            return p;
-        };
-        const auto doubles = [](std::initializer_list<f64> v)
-        {
-            std::vector<u8> p;
-            for (f64 d : v)
-            {
-                const u64 bitsOf = std::bit_cast<u64>(d);
-                for (u32 b = 0; b < 8; ++b)
-                    p.push_back(static_cast<u8>((bitsOf >> (8 * b)) & 0xFF));
-            }
-            return p;
-        };
-        std::vector<u8> keyPayload;
-        for (u16 s : keyDirectory)
-        {
-            keyPayload.push_back(static_cast<u8>(s & 0xFF));
-            keyPayload.push_back(static_cast<u8>(s >> 8));
-        }
-
-        entries.push_back({ TagWidth, 4, 1, longs({ raster.Width }) });
-        entries.push_back({ TagHeight, 4, 1, longs({ raster.Height }) });
-        entries.push_back({ TagBitsPerSample, 3, 1, shorts({ 32 }) });
-        entries.push_back({ TagCompression, 3, 1, shorts({ CompressionNone }) });
-        entries.push_back({ TagPhotometric, 3, 1, shorts({ 1 }) });
-        entries.push_back({ TagStripOffsets, 4, 1, longs({ 0 }) }); // patched below
-        entries.push_back({ TagSamplesPerPixel, 3, 1, shorts({ 1 }) });
-        entries.push_back({ TagRowsPerStrip, 4, 1, longs({ raster.Height }) });
-        entries.push_back({ TagStripByteCounts, 4, 1, longs({ static_cast<u32>(dataBytes) }) });
-        entries.push_back({ TagPlanarConfig, 3, 1, shorts({ 1 }) });
-        entries.push_back({ TagSampleFormat, 3, 1, shorts({ SampleFormatFloat }) });
-        entries.push_back({ TagModelPixelScale, 12, 3, doubles({ raster.PixelLonDeg, raster.PixelLatDeg, 0.0 }) });
-        entries.push_back({ TagModelTiepoint, 12, 6, doubles({ 0.0, 0.0, 0.0, raster.OriginLonDeg, raster.OriginLatDeg, 0.0 }) });
-        entries.push_back({ TagGeoKeyDirectory, 3, static_cast<u32>(keyDirectory.size()), keyPayload });
-        if (!noDataText.empty())
-        {
-            std::vector<u8> text(noDataText.begin(), noDataText.end());
-            text.push_back(0);
-            entries.push_back({ TagGdalNoData, 2, static_cast<u32>(text.size()), text });
-        }
-        std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b)
-                  { return a.Tag < b.Tag; });
-
-        // Header, IFD, out-of-line values, then the pixels on a 4-byte boundary.
+            noData = std::isnan(*raster.NoData) ? FString("nan") : FString(std::format("{}", *raster.NoData));
+        const u32 noDataBytes = noData.IsEmpty() ? 0u : static_cast<u32>(noData.ToView().size()) + 1u; // with NUL
+        const u32 entryCount = noDataBytes == 0 ? 14u : 15u;
         const u32 ifdOffset = 8;
-        const u32 ifdSize = 2 + 12 * static_cast<u32>(entries.size()) + 4;
-        u32 extraCursor = ifdOffset + ifdSize;
-        std::vector<u32> valueOffsets(entries.size(), 0);
-        for (sizet i = 0; i < entries.size(); ++i)
-        {
-            if (entries[i].Payload.size() > 4)
-            {
-                extraCursor += extraCursor & 1u; // word-align each out-of-line value
-                valueOffsets[i] = extraCursor;
-                extraCursor += static_cast<u32>(entries[i].Payload.size());
-            }
-        }
-        const u32 dataOffset = (extraCursor + 3u) & ~3u;
-        for (auto& e : entries)
-        {
-            if (e.Tag == TagStripOffsets)
-                e.Payload = longs({ dataOffset });
-        }
+        const u32 scaleAt = ifdOffset + 2 + 12 * entryCount + 4;
+        const u32 tieAt = scaleAt + 3 * 8;
+        const u32 keysAt = tieAt + 6 * 8;
+        const u32 noDataAt = keysAt + 20 * 2;
+        const u32 extraEnd = noDataAt + (noDataBytes > 4 ? noDataBytes : 0u);
+        const u32 dataAt = (extraEnd + 3u) & ~3u;
 
-        out.reserve(static_cast<sizet>(dataOffset + dataBytes));
-        out.push_back('I');
-        out.push_back('I');
+        TArray<u8> out;
+        out.Reserve(static_cast<TArray<u8>::SizeType>(dataAt + dataBytes));
+        const auto put16 = [&out](u16 v)
+        {
+            out.Add(static_cast<u8>(v & 0xFF));
+            out.Add(static_cast<u8>(v >> 8));
+        };
+        const auto put32 = [&out](u32 v)
+        {
+            for (u32 b = 0; b < 4; ++b)
+                out.Add(static_cast<u8>((v >> (8 * b)) & 0xFF));
+        };
+        const auto putF64 = [&out](f64 d)
+        {
+            const u64 v = std::bit_cast<u64>(d);
+            for (u32 b = 0; b < 8; ++b)
+                out.Add(static_cast<u8>((v >> (8 * b)) & 0xFF));
+        };
+        // An entry whose value fits in its four bytes, or points past the IFD.
+        const auto entry = [&](u16 tag, u16 type, u32 count, u32 valueOrOffset)
+        {
+            put16(tag);
+            put16(type);
+            put32(count);
+            put32(valueOrOffset); // little-endian: a SHORT value lands in the first two bytes
+        };
+
+        out.Add('I');
+        out.Add('I');
         put16(42);
         put32(ifdOffset);
-        put16(static_cast<u16>(entries.size()));
-        for (sizet i = 0; i < entries.size(); ++i)
+        put16(static_cast<u16>(entryCount));
+        entry(TagWidth, 4, 1, raster.Width);
+        entry(TagHeight, 4, 1, raster.Height);
+        entry(TagBitsPerSample, 3, 1, 32);
+        entry(TagCompression, 3, 1, CompressionNone);
+        entry(TagPhotometric, 3, 1, 1); // BlackIsZero
+        entry(TagStripOffsets, 4, 1, dataAt);
+        entry(TagSamplesPerPixel, 3, 1, 1);
+        entry(TagRowsPerStrip, 4, 1, raster.Height);
+        entry(TagStripByteCounts, 4, 1, static_cast<u32>(dataBytes));
+        entry(TagPlanarConfig, 3, 1, 1);
+        entry(TagSampleFormat, 3, 1, SampleFormatFloat);
+        entry(TagModelPixelScale, 12, 3, scaleAt);
+        entry(TagModelTiepoint, 12, 6, tieAt);
+        entry(TagGeoKeyDirectory, 3, 20, keysAt);
+        if (noDataBytes > 0)
         {
-            const auto& e = entries[i];
-            put16(e.Tag);
-            put16(e.Type);
-            put32(e.Count);
-            if (e.Payload.size() <= 4)
+            put16(TagGdalNoData);
+            put16(2); // ASCII
+            put32(noDataBytes);
+            if (noDataBytes > 4)
             {
-                for (sizet b = 0; b < 4; ++b)
-                    out.push_back(b < e.Payload.size() ? e.Payload[b] : u8{ 0 });
+                put32(noDataAt);
             }
             else
             {
-                put32(valueOffsets[i]);
+                const std::string_view text = noData.ToView();
+                for (u32 b = 0; b < 4; ++b)
+                    out.Add(b < text.size() ? static_cast<u8>(text[b]) : u8{ 0 });
             }
         }
         put32(0); // no further IFD
-        for (sizet i = 0; i < entries.size(); ++i)
+
+        putF64(raster.PixelLonDeg);
+        putF64(raster.PixelLatDeg);
+        putF64(0.0);
+        for (const f64 v : { 0.0, 0.0, 0.0, raster.OriginLonDeg, raster.OriginLatDeg, 0.0 })
+            putF64(v);
+        for (const u16 v : { u16{ 1 }, u16{ 1 }, u16{ 0 }, u16{ 4 },
+                             KeyModelType, u16{ 0 }, u16{ 1 }, ModelTypeGeographic,
+                             KeyRasterType, u16{ 0 }, u16{ 1 }, RasterPixelIsPoint,
+                             KeyGeographicType, u16{ 0 }, u16{ 1 }, EpsgWgs84,
+                             KeyGeogAngularUnits, u16{ 0 }, u16{ 1 }, AngularUnitDegree })
+            put16(v);
+        if (noDataBytes > 4)
         {
-            if (entries[i].Payload.size() > 4)
-            {
-                out.resize(valueOffsets[i], 0);
-                out.insert(out.end(), entries[i].Payload.begin(), entries[i].Payload.end());
-            }
+            for (const char c : noData.ToView())
+                out.Add(static_cast<u8>(c));
+            out.Add(0);
         }
-        out.resize(dataOffset, 0);
-        for (f32 v : raster.Samples)
+        while (static_cast<u32>(out.Num()) < dataAt)
+            out.Add(0);
+        for (const f32 v : raster.Samples)
             put32(std::bit_cast<u32>(v));
 
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
-        if (!file || !file.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size())))
+        if (!file || !file.write(reinterpret_cast<const char*>(out.GetData()), static_cast<std::streamsize>(out.Num())))
             return Fail(outError, std::format("cannot write '{}'", path.string()));
         return true;
     }

@@ -11,7 +11,7 @@
 #include <fstream>
 #include <limits>
 #include <numbers>
-#include <vector>
+#include <string_view>
 
 namespace OloEngine
 {
@@ -72,7 +72,7 @@ namespace OloEngine
             return { lat, lon };
         }
 
-        [[nodiscard]] bool Fail(FString& outError, const std::string& message)
+        [[nodiscard]] bool Fail(FString& outError, std::string_view message)
         {
             outError = FString(message);
             return false;
@@ -116,7 +116,9 @@ namespace OloEngine
         // posts floor and floor + 1 (a node exactly on the last post reads only
         // that post); Catmull-Rom reads floor - 1 to floor + 2. Every post read
         // must exist and hold data.
-        [[nodiscard]] SampleResult SampleDem(const GeoRaster& dem, f64 col, f64 row, bool catmullRom, f64& outValue)
+        // On NoData, `outPost` names the post (column, row) that held it.
+        [[nodiscard]] SampleResult SampleDem(const GeoRaster& dem, f64 col, f64 row, bool catmullRom, f64& outValue,
+                                             glm::uvec2& outPost)
         {
             const f64 col0 = std::floor(col);
             const f64 row0 = std::floor(row);
@@ -136,10 +138,18 @@ namespace OloEngine
             {
                 const u32 x1 = std::min(cx + 1, dem.Width - 1);
                 const u32 y1 = std::min(cy + 1, dem.Height - 1);
-                const std::array<f32, 4> s = { dem.At(cx, cy), dem.At(x1, cy), dem.At(cx, y1), dem.At(x1, y1) };
-                if (std::any_of(s.begin(), s.end(), [&dem](f32 v)
-                                { return IsNoData(dem, v); }))
-                    return SampleResult::NoData;
+                const std::array<glm::uvec2, 4> posts = { glm::uvec2{ cx, cy }, glm::uvec2{ x1, cy }, glm::uvec2{ cx, y1 },
+                                                          glm::uvec2{ x1, y1 } };
+                std::array<f32, 4> s{};
+                for (sizet k = 0; k < posts.size(); ++k)
+                {
+                    s[k] = dem.At(posts[k].x, posts[k].y);
+                    if (IsNoData(dem, s[k]))
+                    {
+                        outPost = posts[k];
+                        return SampleResult::NoData;
+                    }
+                }
                 outValue = (1.0 - ty) * ((1.0 - tx) * s[0] + tx * s[1]) + ty * ((1.0 - tx) * s[2] + tx * s[3]);
                 return SampleResult::Ok;
             }
@@ -151,7 +161,10 @@ namespace OloEngine
                 {
                     const f32 sample = dem.At(cx - 1 + kx, cy - 1 + ky);
                     if (IsNoData(dem, sample))
+                    {
+                        outPost = { cx - 1 + kx, cy - 1 + ky };
                         return SampleResult::NoData;
+                    }
                     value += wy * CatmullRomWeight(tx, static_cast<int>(kx)) * static_cast<f64>(sample);
                 }
             }
@@ -159,21 +172,22 @@ namespace OloEngine
             return SampleResult::Ok;
         }
 
-        void PutU32BigEndian(std::vector<u8>& out, u32 v)
+        void PutU32BigEndian(TArray<u8>& out, u32 v)
         {
-            out.push_back(static_cast<u8>(v >> 24));
-            out.push_back(static_cast<u8>(v >> 16));
-            out.push_back(static_cast<u8>(v >> 8));
-            out.push_back(static_cast<u8>(v));
+            out.Add(static_cast<u8>(v >> 24));
+            out.Add(static_cast<u8>(v >> 16));
+            out.Add(static_cast<u8>(v >> 8));
+            out.Add(static_cast<u8>(v));
         }
 
-        void PutPngChunk(std::vector<u8>& out, const char (&type)[5], const std::vector<u8>& data)
+        void PutPngChunk(TArray<u8>& out, const char (&type)[5], const u8* data, sizet size)
         {
-            PutU32BigEndian(out, static_cast<u32>(data.size()));
-            const sizet typeAt = out.size();
-            out.insert(out.end(), type, type + 4);
-            out.insert(out.end(), data.begin(), data.end());
-            const uLong crc = crc32(crc32(0L, Z_NULL, 0), out.data() + typeAt, static_cast<uInt>(4 + data.size()));
+            PutU32BigEndian(out, static_cast<u32>(size));
+            const auto typeAt = static_cast<sizet>(out.Num());
+            out.Append(reinterpret_cast<const u8*>(type), 4);
+            if (size > 0)
+                out.Append(data, static_cast<TArray<u8>::SizeType>(size));
+            const uLong crc = crc32(crc32(0L, Z_NULL, 0), out.GetData() + typeAt, static_cast<uInt>(4 + size));
             PutU32BigEndian(out, static_cast<u32>(crc));
         }
     } // namespace
@@ -247,7 +261,8 @@ namespace OloEngine
                 const glm::dvec2 latLon =
                     TangentPlaneToGeodetic(settings.CentreLatDeg, settings.CentreLonDeg, eastMetres, northMetres);
                 f64 value = 0.0;
-                switch (SampleDem(dem, dem.ColumnOf(latLon.y), dem.RowOf(latLon.x), catmullRom, value))
+                glm::uvec2 post{ 0 };
+                switch (SampleDem(dem, dem.ColumnOf(latLon.y), dem.RowOf(latLon.x), catmullRom, value, post))
                 {
                     case SampleResult::Ok:
                         break;
@@ -258,9 +273,9 @@ namespace OloEngine
                                                 i, j, latLon.x, latLon.y, dem.Width, dem.Height, dem.OriginLatDeg,
                                                 dem.OriginLonDeg));
                     case SampleResult::NoData:
-                        return Fail(outError, std::format("terrain node ({}, {}) at {:.6f} N, {:.6f} E reads a no-data DEM "
-                                                          "post",
-                                                          i, j, latLon.x, latLon.y));
+                        return Fail(outError, std::format("DEM post (column {}, row {}) is no-data; terrain node ({}, {}) at "
+                                                          "{:.6f} N, {:.6f} E reads it",
+                                                          post.x, post.y, i, j, latLon.x, latLon.y));
                 }
 
                 const f32 h = static_cast<f32>(value);
@@ -307,9 +322,12 @@ namespace OloEngine
         // Scanlines, each led by its filter byte: Up (2) for every row after
         // the first. A terrain is smooth, so the row differences deflate well.
         const sizet rowBytes = static_cast<sizet>(resolution) * 2;
-        std::vector<u8> raw(static_cast<sizet>(resolution) * (rowBytes + 1));
-        std::vector<u8> previous(rowBytes, 0);
-        std::vector<u8> current(rowBytes, 0);
+        TArray<u8> raw;
+        raw.SetNumUninitialized(static_cast<TArray<u8>::SizeType>(static_cast<sizet>(resolution) * (rowBytes + 1)));
+        TArray<u8> previous;
+        TArray<u8> current;
+        previous.SetNumZeroed(static_cast<TArray<u8>::SizeType>(rowBytes));
+        current.SetNumZeroed(static_cast<TArray<u8>::SizeType>(rowBytes));
         for (u32 y = 0; y < resolution; ++y)
         {
             for (u32 x = 0; x < resolution; ++x)
@@ -321,30 +339,30 @@ namespace OloEngine
                 current[2 * x] = static_cast<u8>(q >> 8);
                 current[2 * x + 1] = static_cast<u8>(q & 0xFF);
             }
-            u8* line = raw.data() + static_cast<sizet>(y) * (rowBytes + 1);
+            u8* line = raw.GetData() + static_cast<sizet>(y) * (rowBytes + 1);
             line[0] = y == 0 ? 0 : 2;
             for (sizet b = 0; b < rowBytes; ++b)
                 line[1 + b] = y == 0 ? current[b] : static_cast<u8>(current[b] - previous[b]);
             std::swap(previous, current);
         }
 
-        uLongf packedSize = compressBound(static_cast<uLong>(raw.size()));
-        std::vector<u8> packed(packedSize);
-        if (compress2(packed.data(), &packedSize, raw.data(), static_cast<uLong>(raw.size()), Z_BEST_COMPRESSION) != Z_OK)
+        uLongf packedSize = compressBound(static_cast<uLong>(raw.Num()));
+        TArray<u8> packed;
+        packed.SetNumUninitialized(static_cast<TArray<u8>::SizeType>(packedSize));
+        if (compress2(packed.GetData(), &packedSize, raw.GetData(), static_cast<uLong>(raw.Num()), Z_BEST_COMPRESSION) != Z_OK)
             return Fail(outError, "zlib could not compress the height field");
-        packed.resize(packedSize);
 
-        std::vector<u8> png = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
-        std::vector<u8> ihdr;
+        TArray<u8> png = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
+        TArray<u8> ihdr;
         PutU32BigEndian(ihdr, resolution);
         PutU32BigEndian(ihdr, resolution);
-        ihdr.insert(ihdr.end(), { 16, 0, 0, 0, 0 }); // 16-bit, grey, deflate, adaptive filtering, no interlace
-        PutPngChunk(png, "IHDR", ihdr);
-        PutPngChunk(png, "IDAT", packed);
-        PutPngChunk(png, "IEND", {});
+        ihdr.Append({ 16, 0, 0, 0, 0 }); // 16-bit, grey, deflate, adaptive filtering, no interlace
+        PutPngChunk(png, "IHDR", ihdr.GetData(), static_cast<sizet>(ihdr.Num()));
+        PutPngChunk(png, "IDAT", packed.GetData(), packedSize);
+        PutPngChunk(png, "IEND", nullptr, 0);
 
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
-        if (!file || !file.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size())))
+        if (!file || !file.write(reinterpret_cast<const char*>(png.GetData()), static_cast<std::streamsize>(png.Num())))
             return Fail(outError, std::format("cannot write '{}'", path.string()));
         return true;
     }

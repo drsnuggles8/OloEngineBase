@@ -568,6 +568,23 @@ namespace OloEngine::Tests
         EXPECT_NE(error.ToView().find("geographic"), std::string_view::npos) << error.ToView();
     }
 
+    TEST(ElevationImport, ReaderRefusesTilesTheImageCannotNeed)
+    {
+        // TIFF tiles are multiples of 16, and never larger than the image
+        // rounded up to one: a tiny image cannot make the reader allocate a
+        // huge tile buffer.
+        const GeoRaster dem = MakeSyntheticDem(20, 20);
+        GeoRaster back;
+        FString error;
+        const std::vector<u8> notSixteen = EncodeGlo30Style(dem, true, 24, false);
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(notSixteen), back, error));
+        EXPECT_NE(error.ToView().find("tile"), std::string_view::npos) << error.ToView();
+        const std::vector<u8> tooBig = EncodeGlo30Style(dem, true, 48, false); // image rounds up to 32
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(tooBig), back, error));
+        const std::vector<u8> fits = EncodeGlo30Style(dem, true, 32, false);
+        EXPECT_TRUE(ReadGeoTiff(std::span<const u8>(fits), back, error)) << error.ToView();
+    }
+
     TEST(ElevationImport, ReaderSurvivesCorruptedFiles)
     {
         // A deterministic slice of what FuzzGeoTiff does, run on every PR and

@@ -12,6 +12,7 @@ scale, the raster type (PixelIsArea or PixelIsPoint) and GDAL's no-data value.
 
 from __future__ import annotations
 
+import math
 import struct
 import zlib
 from dataclasses import dataclass, field
@@ -183,6 +184,8 @@ def read_geotiff(path) -> GeoRaster:
     dtype_code = {(3, 32): "f4", (2, 16): "i2", (1, 16): "u2"}.get((sample_format, bits))
     if dtype_code is None:
         raise GeoTiffError(f"{path}: unsupported sample format {sample_format} / {bits} bits")
+    if predictor == 3 and dtype_code != "f4":
+        raise GeoTiffError(f"{path}: the floating-point predictor on integer samples is malformed")
     dtype = np.dtype(dtype_code).newbyteorder(bo)
     nbytes = bits // 8
 
@@ -199,6 +202,8 @@ def read_geotiff(path) -> GeoRaster:
         counts = tags[TAG_STRIP_BYTE_COUNTS]
     across = (width + block_w - 1) // block_w
     down = (height + block_h - 1) // block_h
+    if len(offsets) < across * down or len(counts) < across * down:
+        raise GeoTiffError(f"{path}: fewer strip / tile offsets than the image needs")
 
     out = np.empty((height, width), dtype=np.float32)
     for index, (offset, count) in enumerate(zip(offsets, counts)):
@@ -245,8 +250,10 @@ def read_geotiff(path) -> GeoRaster:
         raise GeoTiffError(f"{path}: no ModelPixelScale / ModelTiepoint: not georeferenced")
     scale = tags[TAG_MODEL_PIXEL_SCALE]
     tie = tags[TAG_MODEL_TIEPOINT]
-    if not (scale[0] > 0 and scale[1] > 0):
+    if not (math.isfinite(scale[0]) and math.isfinite(scale[1]) and scale[0] > 0 and scale[1] > 0):
         raise GeoTiffError(f"{path}: ModelPixelScale must be positive (a north-up raster)")
+    if len(tie) < 6 or not all(math.isfinite(v) for v in tie[:6]):
+        raise GeoTiffError(f"{path}: ModelTiepoint is not finite")
     raster_type = geo_keys.get(KEY_RASTER_TYPE, RASTER_PIXEL_IS_AREA)
     if raster_type not in (RASTER_PIXEL_IS_AREA, RASTER_PIXEL_IS_POINT):
         raise GeoTiffError(f"{path}: unknown raster type {raster_type}")
