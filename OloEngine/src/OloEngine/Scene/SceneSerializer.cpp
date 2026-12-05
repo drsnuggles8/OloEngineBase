@@ -1,3 +1,4 @@
+// Draft CI canary for changes to the scene serializer.
 #include "OloEnginePCH.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
