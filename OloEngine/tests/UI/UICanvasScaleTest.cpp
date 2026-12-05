@@ -200,4 +200,3 @@ TEST_F(UICanvasScaleTest, ANestedCanvasTakesNoGridCell)
     ExpectRect(a, { 0.0f, 0.0f }, { 100.0f, 50.0f }, 1.0f);
     ExpectRect(b, { 100.0f, 0.0f }, { 100.0f, 50.0f }, 1.0f);
 }
-
