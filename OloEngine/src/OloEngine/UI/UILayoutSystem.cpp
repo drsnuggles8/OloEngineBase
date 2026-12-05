@@ -156,7 +156,7 @@ namespace OloEngine
             // Cells go to laid-out children only: a nested canvas (resolved by its own
             // pass) or a missing child takes no cell and leaves no gap.
             i32 cell = 0;
-            for (sizet i = 0; i < children.Num(); ++i)
+            for (i32 i = 0; i < children.Num(); ++i)
             {
                 auto childOpt = scene.TryGetEntityWithUUID(children[i]);
                 if (!childOpt || childOpt->HasComponent<UICanvasComponent>())
