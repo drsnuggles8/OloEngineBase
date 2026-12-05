@@ -115,9 +115,10 @@ Both are tracked in git. Rules that differ from an engine component:
   `OloEngine::AssetHandle`, `OloEngine::UUID`, `OloEngine::TArray<T>`.
 - **The scan is line-based, so a header keeps to its shapes:** `struct <Name>Component` starts its own
   line (not the line of its `namespace`), a component is not defined inside `#if`/`#ifdef` (an include
-  guard is fine), two members may not map to one scene-file key (`Rate` and `m_Rate`), and a member
-  type qualified with a name that two structs share (`OloEngine::Settings` beside a module
-  `Settings`) is refused rather than guessed. Each is an error naming the component, before any file
+  guard is fine), two members may not map to one scene-file key (`Rate` and `m_Rate`), a member whose
+  struct type shares its name with another struct (a module `Settings` beside an engine
+  `Settings`, qualified or not) is refused rather than guessed, and an `alignas(...)` member is
+  refused. Each is an error naming the component, before any file
   is written.
 - **Generated accessors are checked too:** an `OLO_PROPERTY` name may not be a C# keyword, two
   properties may not produce the same accessor name, and a custom `Get=` expression sees the component

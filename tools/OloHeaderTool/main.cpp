@@ -4843,8 +4843,10 @@ static int RunModuleMode(int argc, char* argv[])
     }
 
     // Module headers FIRST. The classifier resolves a member's struct type by leaf
-    // name, first definition wins; a module component that names a struct of its
-    // own must get that one, not an engine struct that happens to share the name.
+    // name, first definition wins. A name with two different definitions (a module
+    // struct that shares its name with an engine struct, say) is refused for any
+    // member that uses it, since the scan cannot know which one C++ lookup picks;
+    // the error asks for a rename.
     std::vector<std::string_view> classifierSources;
     classifierSources.reserve(moduleSources.size() + engineSources.size());
     for (auto const& source : moduleSources)

@@ -494,13 +494,12 @@ namespace OloHeaderTool
         bool ambiguous{ false };
     };
 
-    // True when `spelled` is a qualified type (`OloEngine::Settings`) whose leaf
-    // names a record defined more than once: the leaf-keyed lookup cannot tell
-    // which one the qualifier means.
-    static bool IsAmbiguousQualifiedRecord(const std::string& spelled, const std::map<std::string, StructDef>& structDefs)
+    // True when `spelled` (qualified or not) names a record whose leaf name has two
+    // different definitions: the leaf-keyed registry keeps one of them, which may
+    // not be the one C++ name lookup resolves to (`Config` inside namespace Game
+    // means Game::Config, but the registry prefers a struct over a class).
+    static bool IsAmbiguousRecord(const std::string& spelled, const std::map<std::string, StructDef>& structDefs)
     {
-        if (spelled.find("::") == std::string::npos)
-            return false;
         const auto it = structDefs.find(LeafTypeName(spelled));
         return it != structDefs.end() && it->second.ambiguous;
     }
@@ -616,9 +615,14 @@ namespace OloHeaderTool
         Function,
         FunctionPointerMember,
         TemplateArgumentMember,
+        AlignedMember,
     };
     static ParenDeclarator ClassifyParenDeclarator(const std::string& decl)
     {
+        // `alignas(16) f32 Height`: the first '(' is the specifier's, not a
+        // function's parameter list. A data member, which the scan does not read.
+        if (static const std::regex kAlignas(R"(^\s*alignas\s*\()"); std::regex_search(decl, kAlignas))
+            return ParenDeclarator::AlignedMember;
         int depth = 0;
         for (size_t i = 0; i < decl.size(); ++i)
         {
@@ -873,6 +877,10 @@ namespace OloHeaderTool
                         info.unscanned.push_back({ decl, "a member whose template arguments contain parentheses is "
                                                          "stepped over by the field scan" });
                         break;
+                    case ParenDeclarator::AlignedMember:
+                        info.unscanned.push_back({ decl, "a member with an alignas(...) specifier is stepped over by "
+                                                         "the field scan" });
+                        break;
                     case ParenDeclarator::Function:
                         break;
                 }
@@ -903,10 +911,10 @@ namespace OloHeaderTool
                 // stays non-trivial (nested templates aren't parsed here).
                 std::optional<std::vector<SerField>> elemStruct;
                 std::vector<RejectedMember> elemUnscanned;
-                if (ept == PropType::Unknown && IsAmbiguousQualifiedRecord(inner, structDefs))
+                if (ept == PropType::Unknown && IsAmbiguousRecord(inner, structDefs))
                 {
-                    reject(decl, "the element type is qualified, and more than one struct of its name is visible to the "
-                                 "scan, which matches struct types by name alone; rename one of them");
+                    reject(decl, "more than one struct of the element type's name is visible to the scan, which matches "
+                                 "struct types by name alone; rename one of them");
                     continue;
                 }
                 if (ept == PropType::Unknown && inner.find('<') == std::string::npos)
@@ -1131,10 +1139,10 @@ namespace OloHeaderTool
             // `ParticleSystemComponent.System.Emitter.RateOverTime` writable without a
             // second type classifier.
             std::optional<ComponentSerInfo> nested;
-            if (pt == PropType::Unknown && IsAmbiguousQualifiedRecord(type, structDefs))
+            if (pt == PropType::Unknown && IsAmbiguousRecord(type, structDefs))
             {
-                reject(decl, "the member's type is qualified, and more than one struct of its name is visible to the "
-                             "scan, which matches struct types by name alone; rename one of them");
+                reject(decl, "more than one struct of the member type's name is visible to the scan, which matches "
+                             "struct types by name alone; rename one of them");
                 continue;
             }
             if (pt == PropType::Unknown)
@@ -1310,6 +1318,8 @@ namespace OloHeaderTool
                         existing->second.ambiguous = true;
                     // A struct definition supersedes a class one of the same leaf name;
                     // otherwise the first definition wins (matches CollectComponentStructs).
+                    // Either way a name with two different bodies is marked ambiguous
+                    // above, and a member of that type is refused (IsAmbiguousRecord).
                     if (isClass || !existing->second.defaultPrivate)
                         continue;
                     const bool ambiguous = existing->second.ambiguous;

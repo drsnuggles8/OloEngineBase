@@ -898,6 +898,7 @@ namespace Kestrel
                 int (Target::*Callback)() = nullptr;
                 struct Payload Data;
                 struct Payload Braced{};
+                alignas(16) f32 Aligned = 0.0f;
                 void Set(OloEngine::Payload* p);
             };
             struct SlotsComponent
@@ -914,10 +915,11 @@ namespace Kestrel
 
         const auto& declarations = result.at("DeclarationsComponent");
         EXPECT_FALSE(declarations.trivial);
-        ASSERT_EQ(declarations.unscanned.size(), 3u);
+        ASSERT_EQ(declarations.unscanned.size(), 4u);
         EXPECT_EQ(declarations.unscanned[0].declaration, "int (Target::*Callback)()");
         EXPECT_EQ(declarations.unscanned[1].declaration, "struct Payload Data");
         EXPECT_EQ(declarations.unscanned[2].declaration, "struct Payload Braced");
+        EXPECT_EQ(declarations.unscanned[3].declaration, "alignas(16) f32 Aligned");
 
         const auto& slots = result.at("SlotsComponent");
         EXPECT_FALSE(slots.trivial);
@@ -946,10 +948,14 @@ namespace Kestrel
             {
                 std::vector<Game::Config> Items;
             };
+            struct UnqualifiedConfigComponent
+            {
+                Config Data;
+            };
         )HDR";
         const std::array sources{ source };
         const auto result = OloHeaderTool::ClassifyComponents(sources);
-        for (const char* name : { "ScalarConfigComponent", "SequenceConfigComponent" })
+        for (const char* name : { "ScalarConfigComponent", "SequenceConfigComponent", "UnqualifiedConfigComponent" })
         {
             SCOPED_TRACE(name);
             const auto& info = result.at(name);
