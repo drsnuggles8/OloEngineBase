@@ -30,6 +30,12 @@ namespace OloEngine
         // being torn down): the slot must not keep the scene alive past the renderer.
         void DiscardPendingEdit();
 
+        // Records the pending edit now, even if its widget is still active (the
+        // user pressed Ctrl+N mid-drag): called before a dirty check and before the
+        // scene and its history are replaced, so the edit is neither lost from the
+        // unsaved-changes prompt nor pushed onto the next scene's history.
+        void SettlePendingEdit();
+
         // Draws every component of the ACTIVE game module that `entity` carries.
         // Nothing when no module is active. `history` may be null (no undo).
         void DrawComponents(Entity entity, const Ref<Scene>& scene, CommandHistory* history);

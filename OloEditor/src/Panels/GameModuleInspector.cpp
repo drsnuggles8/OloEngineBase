@@ -153,14 +153,10 @@ namespace OloEngine::GameModuleInspector
         // entity was deselected or its drawer closed mid-edit (a string field keeps
         // its new text without a deactivation event). Finished here, against the
         // scene and entity it changed, so the change is not left without an undo step.
-        void FinishOrphanedEdit()
+        // Pushes the pending edit if it changed anything, then empties the slot.
+        void RecordPendingEdit(PendingEdit& edit)
         {
-            PendingEdit& edit = ActiveEdit();
-            if (!edit.Before || edit.LastFrameDrawn == static_cast<u64>(ImGui::GetFrameCount()))
-                return;
-            if (ImGui::GetActiveID() == edit.Widget && edit.Widget != 0)
-                return;
-            if (edit.Changed && edit.History && edit.EditScene)
+            if (edit.Changed && edit.History && edit.EditScene && edit.Before)
             {
                 const auto entity = edit.EditScene->TryGetEntityWithUUID(UUID(edit.Entity));
                 const GameComponentInfo* info = GameModuleHost::FindActiveComponent(edit.Component);
@@ -168,6 +164,16 @@ namespace OloEngine::GameModuleInspector
                     PushEdit(*edit.History, edit.EditScene, *entity, *info, std::move(edit.Before));
             }
             edit = {};
+        }
+
+        void FinishOrphanedEdit()
+        {
+            PendingEdit& edit = ActiveEdit();
+            if (!edit.Before || edit.LastFrameDrawn == static_cast<u64>(ImGui::GetFrameCount()))
+                return;
+            if (ImGui::GetActiveID() == edit.Widget && edit.Widget != 0)
+                return;
+            RecordPendingEdit(edit);
         }
 
         // An item becomes active only on a frame with a mouse button or key press,
@@ -272,6 +278,18 @@ namespace OloEngine::GameModuleInspector
     void DiscardPendingEdit()
     {
         ActiveEdit() = {};
+    }
+
+    void SettlePendingEdit()
+    {
+        PendingEdit& edit = ActiveEdit();
+        if (!edit.Before)
+            return;
+        // End the drag too, so the widget does not go on editing a document that is
+        // about to change hands.
+        if (ImGui::GetCurrentContext() && edit.Widget != 0 && ImGui::GetActiveID() == edit.Widget)
+            ImGui::ClearActiveID();
+        RecordPendingEdit(edit);
     }
 
     void DrawComponents(Entity entity, const Ref<Scene>& scene, CommandHistory* history)

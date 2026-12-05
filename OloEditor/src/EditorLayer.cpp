@@ -6,6 +6,7 @@
 #include "Automation/AutomationEvents.h"
 #include "Automation/AutomationSceneDocument.h"
 #include "Panels/AssetPackBuilderPanel.h"
+#include "Panels/GameModuleInspector.h"
 #include "Panels/BuildGamePanel.h"
 #include "MCP/McpScriptTools.h"
 #include "MCP/McpInputInject.h"
@@ -5453,6 +5454,7 @@ namespace OloEngine
         // Finish the departing terrain edit while its document and undo stack
         // still match. A clear also settles a stroke if the scene is reinstalled.
         m_TerrainEditorPanel.SettleEdits();
+        GameModuleInspector::SettlePendingEdit(); // the same for a game module field edit
         if (clearHistory)
             m_CommandHistory.Clear();
 
@@ -5538,6 +5540,9 @@ namespace OloEngine
 
     bool EditorLayer::ConfirmDiscardChanges()
     {
+        // A game module field still being dragged has changed the scene without an
+        // undo step yet; record it so the dirty check sees it.
+        GameModuleInspector::SettlePendingEdit();
         if (!m_CommandHistory.IsDirty())
         {
             return true;

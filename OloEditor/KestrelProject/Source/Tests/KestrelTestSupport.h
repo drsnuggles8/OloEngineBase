@@ -9,6 +9,10 @@
 #include "OloEngine/Core/Timestep.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Renderer/Water/WaterDisturbanceSystem.h"
+#include "OloEngine/Renderer/Water/WaterRainRippleSystem.h"
+#include "OloEngine/Renderer/Water/WaterSpraySystem.h"
+#include "OloEngine/Renderer/Water/WaterWakeSystem.h"
 #include "OloEngine/Scene/Scene.h"
 
 #include <gtest/gtest.h>
@@ -36,6 +40,12 @@ namespace Kestrel::Tests
             m_Scene->SetRenderingEnabled(false);
             OloEngine::Renderer3D::ResetFrameCamera();
             OloEngine::Renderer3D::ResetSceneState();
+            // Process-static state a scene load resets (Scene.cpp); without it one
+            // test's water fields carry into the next.
+            OloEngine::WaterDisturbanceSystem::Reset();
+            OloEngine::WaterWakeSystem::Reset();
+            OloEngine::WaterRainRippleSystem::Reset();
+            OloEngine::WaterSpraySystem::Reset();
         }
 
         void TearDown() override

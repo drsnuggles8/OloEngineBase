@@ -82,14 +82,34 @@ namespace OloEngine::Tests
             return contents.str();
         }
 
-        // Puts the process-wide project back, whatever a test opened.
+        // Puts the process-wide project back, whatever a test opened, and the
+        // process-wide physics settings and collision layers a project load sets.
         struct RestoreProject
         {
             Ref<Project> Previous = Project::GetActive();
             Ref<AssetManagerBase> PreviousAssets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+            PhysicsSettings PreviousPhysics = Physics3DSystem::GetSettings();
+            std::vector<PhysicsLayer> PreviousLayers = PhysicsLayerManager::GetLayers();
             ~RestoreProject()
             {
                 Project::RestoreActive(Previous, PreviousAssets);
+                Physics3DSystem::SetSettings(PreviousPhysics);
+                PhysicsLayerManager::ClearLayers();
+                std::vector<std::pair<const PhysicsLayer*, u32>> restored;
+                for (const PhysicsLayer& layer : PreviousLayers)
+                {
+                    const u32 id = PhysicsLayerManager::AddLayer(layer.m_Name, false);
+                    PhysicsLayerManager::SetLayerSelfCollision(id, layer.m_CollidesWithSelf);
+                    restored.emplace_back(&layer, id);
+                }
+                for (const auto& [layer, id] : restored)
+                {
+                    for (const auto& [other, otherId] : restored)
+                    {
+                        if (layer != other && (layer->m_CollidesWith & other->m_BitValue) != 0)
+                            PhysicsLayerManager::SetLayerCollision(id, otherId, true);
+                    }
+                }
             }
         };
     } // namespace
@@ -623,6 +643,42 @@ namespace OloEngine::Tests
         ASSERT_TRUE(entity.HasComponent<GameModuleTestCounter>());
         EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Step, 7.0f);
         EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Total, 3.0f);
+    }
+
+    // Adding a module component to a prefab instance, or removing one, is recorded
+    // as an added / removed override in the same undo step, so the next update from
+    // the prefab neither removes the addition nor copies the removal back.
+    TEST_F(GameModuleSceneTest, AddingOrRemovingOnAPrefabInstanceRecordsTheOverride)
+    {
+        Entity entity = m_Scene->CreateEntity("Instance");
+        auto& prefab = entity.AddComponent<PrefabComponent>();
+        prefab.m_PrefabID = UUID{ 4242 };
+        prefab.m_PrefabEntityID = UUID{ 4343 };
+        const GameComponentInfo* info = GameModuleHost::FindActiveComponent("GameModuleTestCounter");
+        ASSERT_NE(info, nullptr);
+        CommandHistory history;
+
+        history.Execute(MakeAddGameComponentCommand(m_Scene, entity, *info));
+        ASSERT_TRUE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_TRUE(entity.GetComponent<PrefabComponent>().IsComponentAdded("GameModuleTestCounter"));
+
+        history.Execute(MakeRemoveGameComponentCommand(m_Scene, entity, *info));
+        EXPECT_FALSE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_FALSE(entity.GetComponent<PrefabComponent>().IsComponentAdded("GameModuleTestCounter"))
+            << "removing an added component clears the mark instead of marking it removed";
+        EXPECT_FALSE(entity.GetComponent<PrefabComponent>().IsComponentRemoved("GameModuleTestCounter"));
+
+        ASSERT_TRUE(history.Undo());
+        EXPECT_TRUE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_TRUE(entity.GetComponent<PrefabComponent>().IsComponentAdded("GameModuleTestCounter"));
+        ASSERT_TRUE(history.Undo());
+        EXPECT_FALSE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_FALSE(entity.GetComponent<PrefabComponent>().HasAnyOverrides());
+
+        // A component the prefab contains, removed from the instance: marked removed.
+        entity.AddComponent<GameModuleTestCounter>();
+        history.Execute(MakeRemoveGameComponentCommand(m_Scene, entity, *info));
+        EXPECT_TRUE(entity.GetComponent<PrefabComponent>().IsComponentRemoved("GameModuleTestCounter"));
     }
 
     // An inspector edit of a module component on a prefab instance marks the

@@ -124,77 +124,62 @@ endfunction()
 
 # A native game module's generated C# must actually be compiled by the project
 # assembly that owns its directory: a .csproj can sit above the directory and
-# still leave the files out (`<Compile Remove="Source/Generated/**" />`, a Remove
-# naming one file, or default items off with an Include that does not reach
-# them). Then a script using a generated class fails to compile, far from the
-# cause. Checked at configure time: every Include / Remove pattern is turned into
-# a regular expression with MSBuild's wildcard rules (`**` any directories, `*`
-# and `?` within one path segment) and matched against the paths of the two files
-# module mode writes.
-function(_olo_msbuild_glob_to_regex glob out)
-    string(REPLACE "\\" "/" _r "${glob}")
-    string(STRIP "${_r}" _r)
-    string(REGEX REPLACE "([][.+^$(){}|])" "\\\\\\1" _r "${_r}")
-    string(REPLACE "**/" "@OLO_ANY_DIRS@" _r "${_r}")
-    string(REPLACE "**" "@OLO_ANY@" _r "${_r}")
-    string(REPLACE "*" "[^/]*" _r "${_r}")
-    string(REPLACE "?" "[^/]" _r "${_r}")
-    string(REPLACE "@OLO_ANY_DIRS@" "(.*/)?" _r "${_r}")
-    string(REPLACE "@OLO_ANY@" ".*" _r "${_r}")
-    set(${out} "^${_r}$" PARENT_SCOPE)
-endfunction()
-
-# The patterns of every `<Compile <attribute>="...">` item, split at ';'. The ';' are
-# masked while the items are matched: MATCHALL returns a CMake list, which would split
-# `Include="Source/**/*.cs;Extras/**/*.cs"` inside the attribute before its value is
-# extracted.
-function(_olo_csproj_compile_patterns text attribute out)
-    string(REPLACE ";" "@OLO_SEMICOLON@" _masked "${text}")
-    string(REGEX MATCHALL "<Compile[ \t\r\n]+${attribute}=\"[^\"]*\"" _items "${_masked}")
-    set(_patterns "")
-    foreach(_item IN LISTS _items)
-        string(REGEX REPLACE ".*${attribute}=\"([^\"]*)\"" "\\1" _value "${_item}")
-        string(REPLACE "@OLO_SEMICOLON@" ";" _value "${_value}")
-        list(APPEND _patterns ${_value})
+# still leave the files out (a Compile Remove, default items off with an Include
+# that does not reach them, a condition). Then a script using a generated class
+# fails to compile, far from the cause. Checked at configure time on the items
+# MSBuild itself evaluates (`dotnet msbuild -getItem:Compile`), for every
+# configuration the assembly can be built in, so conditions and wildcards mean
+# exactly what they mean to `dotnet build`. A generated file that does not exist
+# yet (a new module before its first codegen) cannot be matched and is skipped.
+function(_olo_check_csproj_compiles_dir csproj generated_dir)
+    set(_generated_files "")
+    foreach(_name IN ITEMS Components.Generated.cs InternalCalls.Generated.cs)
+        if(EXISTS "${generated_dir}/${_name}")
+            file(REAL_PATH "${generated_dir}/${_name}" _real)
+            list(APPEND _generated_files "${_real}")
+        endif()
     endforeach()
-    set(${out} "${_patterns}" PARENT_SCOPE)
-endfunction()
-
-function(_olo_check_csproj_compiles_dir csproj relative_dir)
-    file(READ "${csproj}" _text)
-    string(REPLACE "\\" "/" _text "${_text}")
-    # The two files module mode writes there (tools/OloHeaderTool/main.cpp, RunModuleMode).
-    set(_generated_files "${relative_dir}/Components.Generated.cs" "${relative_dir}/InternalCalls.Generated.cs")
-
-    _olo_csproj_compile_patterns("${_text}" "Remove" _removes)
-    foreach(_pattern IN LISTS _removes)
-        _olo_msbuild_glob_to_regex("${_pattern}" _regex)
-        foreach(_file IN LISTS _generated_files)
-            if(_file MATCHES "${_regex}")
-                message(FATAL_ERROR
-                    "${csproj} removes \"${_pattern}\" from compilation, which matches ${_file}, a file the native "
-                    "game module generates. Scripts could not use the module's components.")
-            endif()
-        endforeach()
-    endforeach()
-
-    if(_text MATCHES "<EnableDefaultCompileItems>[ \t]*false[ \t]*</EnableDefaultCompileItems>")
-        _olo_csproj_compile_patterns("${_text}" "Include" _includes)
-        foreach(_file IN LISTS _generated_files)
-            set(_included FALSE)
-            foreach(_pattern IN LISTS _includes)
-                _olo_msbuild_glob_to_regex("${_pattern}" _regex)
-                if(_file MATCHES "${_regex}")
-                    set(_included TRUE)
-                endif()
-            endforeach()
-            if(NOT _included)
-                message(FATAL_ERROR
-                    "${csproj} turns default compile items off and no <Compile Include=\"...\"> matches ${_file}, "
-                    "a file the native game module generates.")
-            endif()
-        endforeach()
+    if(NOT _generated_files)
+        return()
     endif()
+
+    set(_configs Debug Release ${CMAKE_CONFIGURATION_TYPES} ${CMAKE_BUILD_TYPE})
+    list(REMOVE_DUPLICATES _configs)
+    foreach(_config IN LISTS _configs)
+        execute_process(
+            COMMAND "${OLO_DOTNET_EXECUTABLE}" msbuild "${csproj}" -getItem:Compile -nologo
+                    "-property:Configuration=${_config}"
+            RESULT_VARIABLE _result
+            OUTPUT_VARIABLE _json
+            ERROR_VARIABLE _error)
+        if(NOT _result EQUAL 0)
+            message(FATAL_ERROR
+                "Could not evaluate the Compile items of ${csproj} (${_config}) with "
+                "`${OLO_DOTNET_EXECUTABLE} msbuild -getItem:Compile`:\n${_json}${_error}")
+        endif()
+        string(JSON _count ERROR_VARIABLE _json_error LENGTH "${_json}" Items Compile)
+        if(_json_error)
+            set(_count 0)
+        endif()
+        set(_compiled "")
+        if(_count GREATER 0)
+            math(EXPR _last "${_count} - 1")
+            foreach(_i RANGE ${_last})
+                string(JSON _path GET "${_json}" Items Compile ${_i} FullPath)
+                file(TO_CMAKE_PATH "${_path}" _path)
+                file(REAL_PATH "${_path}" _path)
+                list(APPEND _compiled "${_path}")
+            endforeach()
+        endif()
+        foreach(_file IN LISTS _generated_files)
+            if(NOT _file IN_LIST _compiled)
+                message(FATAL_ERROR
+                    "${csproj} does not compile ${_file} in its ${_config} configuration (MSBuild's evaluated "
+                    "Compile items leave it out). It is a file the native game module generates; scripts could "
+                    "not use the module's components.")
+            endif()
+        endforeach()
+    endforeach()
 endfunction()
 
 # A project assembly follows the same layout as ScriptModulePath in its
@@ -224,8 +209,7 @@ function(olo_add_project_assemblies target)
         if(_owns_module_scripts)
             set(_extra_depends "${_module_stamp}")
             set(_module_assembly_found TRUE)
-            cmake_path(RELATIVE_PATH _module_script_dir BASE_DIRECTORY "${directory}" OUTPUT_VARIABLE _relative_scripts)
-            _olo_check_csproj_compiles_dir("${project}" "${_relative_scripts}")
+            _olo_check_csproj_compiles_dir("${project}" "${_module_script_dir}")
         endif()
         olo_add_csharp_assembly(${name}
             PROJECT "${project}"

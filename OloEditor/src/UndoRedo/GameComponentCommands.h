@@ -75,6 +75,39 @@ namespace OloEngine
         std::shared_ptr<void> m_After;
     };
 
+    namespace Detail
+    {
+        // On a prefab instance, adding or removing a game component is recorded as
+        // an override in the same undo step: Prefab::UpdateInstanceFromPrefab would
+        // otherwise remove the added component, or copy the removed one back. Adding
+        // a component the instance had marked removed (or removing one it had marked
+        // added) clears that mark instead.
+        [[nodiscard]] inline std::unique_ptr<EditorCommand> WithPrefabPresenceOverride(const Ref<Scene>& scene, Entity entity,
+                                                                                       const GameComponentInfo& info,
+                                                                                       std::unique_ptr<EditorCommand> change,
+                                                                                       bool adding)
+        {
+            if (!entity.HasComponent<PrefabComponent>() || !entity.GetComponent<PrefabComponent>().IsValid())
+                return change;
+            const PrefabComponent before = entity.GetComponent<PrefabComponent>();
+            PrefabComponent after = before;
+            const bool undoesTheOpposite = adding ? after.IsComponentRemoved(info.Name) : after.IsComponentAdded(info.Name);
+            after.ClearComponentOverride(info.Name);
+            if (!undoesTheOpposite)
+            {
+                if (adding)
+                    after.MarkComponentAdded(info.Name);
+                else
+                    after.MarkComponentRemoved(info.Name);
+            }
+            auto compound = std::make_unique<CompoundCommand>((adding ? "Add " : "Remove ") + info.DisplayName);
+            compound->Add(std::move(change));
+            compound->Add(std::make_unique<ComponentChangeCommand<PrefabComponent>>(scene, entity.GetUUID(), before, after,
+                                                                                    "Mark Override"));
+            return compound;
+        }
+    } // namespace Detail
+
     // Adds a default-constructed game component, undoably. Returns the command for
     // CommandHistory::Execute; null when the entity already carries it.
     [[nodiscard]] inline std::unique_ptr<EditorCommand> MakeAddGameComponentCommand(const Ref<Scene>& scene, Entity entity,
@@ -82,8 +115,11 @@ namespace OloEngine
     {
         if (info.Has(entity))
             return nullptr;
-        return std::make_unique<GameComponentStateCommand>(scene, entity.GetUUID(), info.Name, "Add " + info.DisplayName, nullptr,
-                                                           info.MakeDefault());
+        return Detail::WithPrefabPresenceOverride(
+            scene, entity, info,
+            std::make_unique<GameComponentStateCommand>(scene, entity.GetUUID(), info.Name, "Add " + info.DisplayName, nullptr,
+                                                        info.MakeDefault()),
+            /*adding=*/true);
     }
 
     // Removes a game component, undoably. Null when the entity does not carry it.
@@ -93,8 +129,11 @@ namespace OloEngine
         std::shared_ptr<void> current = info.Snapshot(entity);
         if (!current)
             return nullptr;
-        return std::make_unique<GameComponentStateCommand>(scene, entity.GetUUID(), info.Name, "Remove " + info.DisplayName,
-                                                           std::move(current), nullptr);
+        return Detail::WithPrefabPresenceOverride(
+            scene, entity, info,
+            std::make_unique<GameComponentStateCommand>(scene, entity.GetUUID(), info.Name, "Remove " + info.DisplayName,
+                                                        std::move(current), nullptr),
+            /*adding=*/false);
     }
 
     // The undo step for a finished field edit (the inspector), for

@@ -148,8 +148,16 @@ namespace Kestrel::Tests
     // server opens to see the module work (its ProbeSelfTest script logs the result).
     TEST_F(KestrelProbeScene, TheCommittedModuleProbeSceneLoadsWithItsProbe)
     {
-        const std::filesystem::path scene = ProjectDirectory() / "Assets" / "Scenes" / "ModuleProbe.olo";
-        ASSERT_TRUE(std::filesystem::is_regular_file(scene)) << scene;
+        const std::filesystem::path committed = ProjectDirectory() / "Assets" / "Scenes" / "ModuleProbe.olo";
+        ASSERT_TRUE(std::filesystem::is_regular_file(committed)) << committed;
+        // A copy in the test's own directory: a load writes a .scenebin sidecar next
+        // to the file, which in the checkout would make the next run load the sidecar
+        // instead of the YAML this test is about.
+        const std::filesystem::path directory = std::filesystem::path(::testing::TempDir()) / "KestrelProbeScene_Committed";
+        std::filesystem::remove_all(directory);
+        std::filesystem::create_directories(directory);
+        const std::filesystem::path scene = directory / "ModuleProbe.olo";
+        std::filesystem::copy_file(committed, scene);
         ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(scene));
 
         Entity probe = m_Scene->TryGetEntityWithUUID(UUID(173100000000001ull)).value_or(Entity{});
