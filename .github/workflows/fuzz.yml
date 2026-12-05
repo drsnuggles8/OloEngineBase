@@ -36,15 +36,18 @@ jobs:
     concurrency:
       group: clusterfuzzlite-corpus
       cancel-in-progress: false
+    env:
+      OLO_CFLITE_CACHE_PATH: olo-cflite-vcpkg-cache
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Cache vcpkg binaries
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - name: Restore vcpkg binaries
+        id: vcpkg-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: olo-cflite-vcpkg-cache
+          path: ${{ env.OLO_CFLITE_CACHE_PATH }}
           key: cflite-vcpkg-${{ runner.arch }}-${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux.cmake', 'cmake/overlay-ports/**') }}
 
       - name: Build fuzzers
@@ -54,26 +57,16 @@ jobs:
           sanitizer: address
           keep-unaffected-fuzz-targets: true
 
+      - name: Save vcpkg binaries
+        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true' && steps.vcpkg-cache.outputs.cache-primary-key != ''
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.OLO_CFLITE_CACHE_PATH }}
+          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+
       - name: Prepare the corpus mirror
-        run: |
-          store="$GITHUB_WORKSPACE/olo-cflite-corpus.git"
-          remote="https://github.com/$GITHUB_REPOSITORY.git"
-          corpus_ref=refs/heads/fuzz-corpus
-          git init --bare --initial-branch=fuzz-corpus "$store"
-          git -C "$store" remote add origin "$remote"
-          branch=$(git ls-remote "$remote" "$corpus_ref")
-          if [[ -n "$branch" ]]; then
-            git -C "$store" fetch --no-tags origin "$corpus_ref:$corpus_ref"
-          else
-            # Use an empty root so the store contains only generated inputs.
-            tree=$(git -C "$store" mktree </dev/null)
-            commit=$(git -C "$store" -c user.name='ClusterFuzzLite' \
-              -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit-tree "$tree" -m 'Initialize ClusterFuzzLite corpus')
-            git -C "$store" update-ref "$corpus_ref" "$commit"
-          fi
-          # Git in the Docker action checks ownership of its local remote.
-          sudo chown -R root:root "$store"
+        run: bash .clusterfuzzlite/prepare-corpus.sh
 
       - name: Grow corpus
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1

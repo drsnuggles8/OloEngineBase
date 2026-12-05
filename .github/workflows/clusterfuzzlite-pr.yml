@@ -56,6 +56,9 @@ jobs:
           sanitizer: ${{ matrix.sanitizer }}
           keep-unaffected-fuzz-targets: true
 
+      - name: Prepare the corpus mirror
+        run: bash .clusterfuzzlite/prepare-corpus.sh
+
       - name: Fuzz the PR
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
@@ -63,3 +66,5 @@ jobs:
           sanitizer: ${{ matrix.sanitizer }}
           mode: code-change
           fuzz-seconds: 840
+          storage-repo: file:///github/workspace/olo-cflite-corpus.git
+          storage-repo-branch: fuzz-corpus

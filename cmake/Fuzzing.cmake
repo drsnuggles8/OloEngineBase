@@ -56,7 +56,7 @@
 # =============================================================================
 
 option(OLO_ENABLE_FUZZING "Build libFuzzer harnesses (Clang only)" OFF)
-set(OLO_LIB_FUZZING_ENGINE "" CACHE STRING "External libFuzzer driver flag or archive")
+set(OLO_LIB_FUZZING_ENGINE "" CACHE STRING "External libFuzzer driver flag or archive (relative to the source root or absolute)")
 
 # Which sanitiser the fuzz harnesses link against. We can't link ASan and
 # UBSan together on Windows: compiler-rt ships
@@ -107,9 +107,15 @@ message(STATUS "OloEngine fuzzing: enabled (Clang/libFuzzer + ${OLO_FUZZ_SANITIZ
 set(TRACY_ENABLE OFF CACHE BOOL "Disabled automatically because OLO_ENABLE_FUZZING=ON (Tracy's static-init globals conflict with ASan/UBSan instrumentation)." FORCE)
 
 if(OLO_LIB_FUZZING_ENGINE)
-    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR
-        (NOT OLO_LIB_FUZZING_ENGINE STREQUAL "-fsanitize=fuzzer" AND NOT EXISTS "${OLO_LIB_FUZZING_ENGINE}"))
-        message(FATAL_ERROR "OLO_LIB_FUZZING_ENGINE must select the Clang fuzzer driver or an existing archive on Linux")
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        message(FATAL_ERROR "OLO_LIB_FUZZING_ENGINE is only supported on Linux")
+    endif()
+    if(NOT OLO_LIB_FUZZING_ENGINE STREQUAL "-fsanitize=fuzzer")
+        cmake_path(ABSOLUTE_PATH OLO_LIB_FUZZING_ENGINE BASE_DIRECTORY "${CMAKE_SOURCE_DIR}"
+            NORMALIZE OUTPUT_VARIABLE _olo_fuzz_engine_archive)
+        if(NOT EXISTS "${_olo_fuzz_engine_archive}" OR IS_DIRECTORY "${_olo_fuzz_engine_archive}")
+            message(FATAL_ERROR "libFuzzer archive not found: ${_olo_fuzz_engine_archive}")
+        endif()
     endif()
 
     # Keep instrumentation on engine and harness targets. Configure probes and
@@ -131,7 +137,7 @@ if(OLO_LIB_FUZZING_ENGINE)
             target_link_options(${_target} PRIVATE "${OLO_LIB_FUZZING_ENGINE}")
         else()
             target_link_options(${_target} PRIVATE -fsanitize=fuzzer-no-link)
-            target_link_libraries(${_target} PRIVATE "${OLO_LIB_FUZZING_ENGINE}")
+            target_link_libraries(${_target} PRIVATE "${_olo_fuzz_engine_archive}")
         endif()
     endfunction()
     return()
