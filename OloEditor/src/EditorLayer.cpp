@@ -463,7 +463,7 @@ namespace OloEngine
             Application::Get().Close();
             return;
         }
-        m_EditorCamera = EditorCamera(30.0f, 1.778f, 0.1f, 1000.0f);
+        m_EditorCamera = EditorCamera(30.0f, 1.778f, 0.1f, EditorCamera::DefaultFarClip);
 
         // Reapply preferences loaded by OpenProject() since the camera was just reconstructed
         m_EditorCamera.SetFlySpeed(m_Prefs.CameraFlySpeed);
@@ -5400,6 +5400,17 @@ namespace OloEngine
 
         m_EditorScene = scene;
         ResetRendererForSceneSwap();
+
+        // See as far as the scene's game camera does (#1732): the KESTREL
+        // valley is 10 km across and its strategy camera draws to 50 km.
+        f32 gameFarClip = 0.0f;
+        if (Entity camera = m_EditorScene->GetPrimaryCameraEntity(); camera && camera.HasComponent<CameraComponent>())
+        {
+            const SceneCamera& sceneCamera = camera.GetComponent<CameraComponent>().Camera;
+            if (sceneCamera.GetProjectionType() == SceneCamera::ProjectionType::Perspective)
+                gameFarClip = sceneCamera.GetPerspectiveFarClip();
+        }
+        m_EditorCamera.SetFarClip(EditorCamera::FarClipToMatch(gameFarClip));
         m_SceneHierarchyPanel.SetContext(m_EditorScene);
         m_SceneHierarchyPanel.SetCommandHistory(&m_CommandHistory);
         m_AnimationPanel.SetContext(m_EditorScene);

@@ -28,6 +28,7 @@
 #include <glm/gtc/epsilon.hpp>
 
 #include <cmath>
+#include <limits>
 
 namespace OloEngine::Tests
 {
@@ -195,5 +196,37 @@ namespace OloEngine::Tests
         ExpectVec3Near(restored.GetPosition(), savedPosition, "restored eye");
         EXPECT_LT(MaxElementDelta(restored.GetViewMatrix(), source.GetViewMatrix()), kEps)
             << "a restored camera bookmark must reproduce the saved view";
+    }
+    // ── The far plane follows the game camera (#1732) ──
+    // A 10 km terrain vanished past the editor's fixed 1000 m far plane while
+    // the scene's game camera drew it to 50 km.
+
+    TEST(EditorCameraPoseTest, FarClipMatchesAFartherGameCameraButNeverShrinks)
+    {
+        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(50000.0f), 50000.0f) << "KESTREL's strategy camera";
+        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(300.0f), EditorCamera::DefaultFarClip) << "a short game camera keeps the default";
+        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(0.0f), EditorCamera::DefaultFarClip) << "no game camera";
+        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(std::numeric_limits<f32>::infinity()), EditorCamera::DefaultFarClip);
+        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(std::numeric_limits<f32>::quiet_NaN()), EditorCamera::DefaultFarClip);
+        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(1.0e9f), EditorCamera::MaxFarClip);
+    }
+
+    TEST(EditorCameraPoseTest, SetFarClipRebuildsTheProjection)
+    {
+        EditorCamera camera(30.0f, 16.0f / 9.0f, 0.1f, EditorCamera::DefaultFarClip);
+        camera.SetViewportSize(1280.0f, 720.0f);
+        // A point 5 km ahead: outside the default frustum, inside a 50 km one.
+        const auto clipDepth = [&camera]()
+        {
+            const glm::vec4 clip = camera.GetProjection() * glm::vec4(0.0f, 0.0f, -5000.0f, 1.0f);
+            return clip.z / clip.w;
+        };
+        EXPECT_GT(clipDepth(), 1.0f) << "5 km is past a 1000 m far plane";
+        camera.SetFarClip(50000.0f);
+        EXPECT_FLOAT_EQ(camera.GetFarClip(), 50000.0f);
+        EXPECT_LT(clipDepth(), 1.0f) << "and inside a 50 km one";
+        camera.SetFarClip(0.05f); // not beyond the near plane
+        camera.SetFarClip(std::numeric_limits<f32>::quiet_NaN());
+        EXPECT_FLOAT_EQ(camera.GetFarClip(), 50000.0f) << "an unusable far plane is ignored";
     }
 } // namespace OloEngine::Tests

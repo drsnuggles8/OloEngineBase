@@ -7,6 +7,7 @@
 
 #include <glm/glm.hpp>
 
+#include <cmath>
 #include <algorithm> // std::clamp (SetFOV), std::max (SetFlySpeed) — keep the header self-contained
 
 namespace OloEngine
@@ -152,6 +153,32 @@ namespace OloEngine
             return m_FarClip;
         }
 
+        // The editor's far plane when nothing asks for more, and the most any
+        // scene may ask for.
+        static constexpr f32 DefaultFarClip = 1000.0F;
+        static constexpr f32 MaxFarClip = 1.0e6F;
+
+        // The far plane that lets the editor see what the scene's game camera
+        // sees (#1732): a 10 km KESTREL valley disappeared past the editor's
+        // fixed 1000 m while the game camera drew it to 50 km. Never nearer
+        // than DefaultFarClip, so an ordinary scene keeps its depth precision;
+        // a non-finite or absent value (no perspective game camera) is the
+        // default.
+        [[nodiscard("Store this!")]] static f32 FarClipToMatch(f32 gameFarClip)
+        {
+            if (!std::isfinite(gameFarClip) || gameFarClip <= DefaultFarClip)
+                return DefaultFarClip;
+            return std::min(gameFarClip, MaxFarClip);
+        }
+        // Rebuilds the projection. Ignored unless finite and beyond the near plane.
+        void SetFarClip(f32 farClip)
+        {
+            if (!std::isfinite(farClip) || farClip <= m_NearClip)
+                return;
+            m_FarClip = farClip;
+            UpdateProjection();
+        }
+
         [[nodiscard("Store this!")]] glm::vec3 GetUpDirection() const;
         [[nodiscard("Store this!")]] glm::vec3 GetRightDirection() const;
         [[nodiscard("Store this!")]] glm::vec3 GetForwardDirection() const;
@@ -207,7 +234,7 @@ namespace OloEngine
         f32 m_FOV = 45.0F;
         f32 m_AspectRatio = 1.778F;
         f32 m_NearClip = 0.1F;
-        f32 m_FarClip = 1000.0F;
+        f32 m_FarClip = DefaultFarClip;
 
         glm::mat4 m_ViewMatrix{};
         glm::vec3 m_Position = { 0.0F, 0.0F, 0.0F };
