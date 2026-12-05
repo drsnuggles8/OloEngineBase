@@ -480,6 +480,9 @@ TEST(GameBuildPipelineTest, SceneReferencedContentStagesEveryFileAScenePathOpens
         << R"("images":[{"uri":"rock_albedo.png"}]})";
     std::ofstream(project / "Assets/Models/Rock/rock data.bin") << "bytes";
     WritePngSignature(project / "Assets/Models/Rock/rock_albedo.png");
+    // Third-party terms beside the data travel with it (#1732); a notice in a
+    // folder nothing references stays home.
+    std::ofstream(project / "Assets/Models/Rock/LICENSE.txt") << "CC-BY 4.0, credit the author";
     // A binary glTF keeps its mesh inside the file but may still name its
     // images outside it: every kit model under Models/KenneyVehicles does.
     fs::create_directories(project / "Assets/Models/Kit/Textures");
@@ -490,6 +493,7 @@ TEST(GameBuildPipelineTest, SceneReferencedContentStagesEveryFileAScenePathOpens
     // read for nothing.
     std::ofstream(project / "Assets/Models/Kit/broken.glb", std::ios::binary) << "glTF";
     std::ofstream(project / "Assets/Models/Unused/unused.obj") << "v 0 0 0\n";
+    std::ofstream(project / "Assets/Models/Unused/NOTICE.txt") << "unused";
     fs::create_directories(project / "Assets/Audio");
     std::ofstream(project / "Assets/Audio/Wind.ogg") << "ogg";
     WritePngSignature(project / "Assets/Skies/Day/right.png");
@@ -554,6 +558,7 @@ TEST(GameBuildPipelineTest, SceneReferencedContentStagesEveryFileAScenePathOpens
         fs::path{ "Assets/Models/Rock/rock.gltf" },
         fs::path{ "Assets/Models/Rock/rock data.bin" },
         fs::path{ "Assets/Models/Rock/rock_albedo.png" },
+        fs::path{ "Assets/Models/Rock/LICENSE.txt" }, // the licence beside a staged model
         fs::path{ "Assets/Models/Kit/ship.glb" },
         fs::path{ "Assets/Models/Kit/Textures/colormap.png" }, // named in the .glb's JSON chunk
         fs::path{ "Assets/Models/Kit/broken.glb" },
@@ -575,6 +580,7 @@ TEST(GameBuildPipelineTest, SceneReferencedContentStagesEveryFileAScenePathOpens
     EXPECT_EQ(copiedCount, staged.size() + 1u);
     EXPECT_TRUE(fs::is_regular_file(output / "Assets/Shared/Tex.png"));
     EXPECT_FALSE(fs::exists(output / "Assets/Models/Unused/unused.obj")) << "an unreferenced model was staged";
+    EXPECT_FALSE(fs::exists(output / "Assets/Models/Unused/NOTICE.txt")) << "a notice with no staged data was staged";
     EXPECT_FALSE(fs::exists(output / "Assets/Scenes")) << "the scenes ship through CopySceneFiles, not here";
 
     // Missing, outside the project, escaping the asset root, and colliding:

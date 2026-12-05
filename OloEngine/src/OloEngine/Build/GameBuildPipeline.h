@@ -102,8 +102,10 @@ namespace OloEngine
      * stages the files directly inside it (a cubemap face folder).
      *
      * The files a staged file opens by itself come along: an .obj's `mtllib`, an
-     * .mtl's texture maps, a .gltf's buffer and image URIs, and a `<file>.oloimport`
-     * import-settings sidecar.
+     * .mtl's texture maps, a .gltf's buffer and image URIs, a `<file>.oloimport`
+     * import-settings sidecar, and the licence notices in the file's folder
+     * (`NOTICE`, `NOTICE.txt`, `NOTICE.md`, `LICENSE`, `LICENSE.txt`, `LICENSE.md`):
+     * third-party data must ship with its notice.
      *
      * A reference that cannot ship — missing, absolute, or spelled `../` out of the
      * project — is appended to `unresolved` as "<scene>: <reference> (<why>)" and

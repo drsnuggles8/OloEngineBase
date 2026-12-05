@@ -773,6 +773,17 @@ namespace OloEngine
             importSettings += ".oloimport";
             if (std::filesystem::is_regular_file(reference.Base / importSettings, ec))
                 enqueueSibling(importSettings);
+
+            // So do the licence notices beside it. Third-party content (a
+            // Copernicus height map, a CC-BY model) ships under terms that
+            // require its notice wherever it is distributed; a package that
+            // carries the data and drops the NOTICE breaches them (#1732).
+            for (const char* notice : { "NOTICE", "NOTICE.txt", "NOTICE.md", "LICENSE", "LICENSE.txt", "LICENSE.md" })
+            {
+                const std::filesystem::path stored = reference.Stored.parent_path() / notice;
+                if (std::filesystem::is_regular_file(reference.Base / stored, ec))
+                    enqueueSibling(stored);
+            }
         }
 
         return true;
