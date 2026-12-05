@@ -38,11 +38,15 @@ What gets latched depends on the query:
   latch even when it starts and ends between two frame polls.
 - **Actions and gamepad buttons** are latched from the per-frame samples only: a tap sets the
   latch if it is held across at least one frame poll, and a press and release that both fall
-  between two polls is missed. An action edge appears only when the action's aggregate state
-  changes: tapping one binding while another binding of the same action is held produces none.
+  between two polls is missed. A sampled press produces an edge only when the previous sample
+  was released, so a release and a new press that both fall between two polls produce none. An
+  action edge appears only when the action's aggregate state changes: tapping one binding while
+  another binding of the same action is held produces none.
 
 A latch is a flag, not a count: several taps between two steps reach the next step as one
-edge.
+edge. Switching the active input context (`SetInputContext`, `PushContext`, `PopContext`) clears
+the action latches too, so an action edge latched before the switch and not yet read by a
+script is dropped, along with the first post-switch update's suppressed edges.
 
 A paused frame that runs no step drops the latches: input made while Play is paused is not
 replayed on resume. Engine C++ that runs once per frame keeps the per-frame
