@@ -246,7 +246,7 @@ OpenUSD and FFmpeg have their own build paths (see [CLAUDE.md](CLAUDE.md)).
 
 ## Code style & pre-commit hooks
 
-We enforce a small set of formatting rules via [`pre-commit`](https://pre-commit.com/):
+Install [`pre-commit`](https://pre-commit.com/) with Python 3.11 or newer for the zizmor hook.
 
 ```sh
 python -m pip install --user pre-commit
@@ -254,7 +254,9 @@ pre-commit install                 # enable the git hook (run in the repo root)
 pre-commit run --all-files         # optional: apply across the whole repo
 ```
 
-Included hooks: `trailing-whitespace`, `end-of-file-fixer`, and `clang-format` for C/C++ (uses the repo-root `.clang-format`). An `.editorconfig` mirrors the whitespace rules for editors. The hooks ignore `vendor/`, `build/`, and IDE metadata folders. A GitHub Action runs `pre-commit` on every push and PR.
+The hooks cover formatting, repository consistency, and GitHub Actions. Actionlint checks workflows,
+and zizmor audits workflows and composite actions. The hooks ignore `vendor/`, `build/`, and IDE
+metadata folders. A GitHub Action runs all hooks on PRs and pushes to `master`.
 
 ## Documentation
 

@@ -47,6 +47,9 @@ on:
         required: false
         default: "2"
 
+permissions:
+  contents: read
+
 concurrency:
   group: flaky-repro-281
   cancel-in-progress: false
@@ -82,6 +85,8 @@ jobs:
 
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
 
     - name: Restore full model and groom assets
       uses: ./.github/actions/restore-lfs-assets
@@ -141,6 +146,9 @@ jobs:
     # Windows.yml (cacheable objects, no slow LTCG).
     - name: Configure CMake
       shell: bash
+      env:
+        OLO_SETUP_PYTHON: ${{ steps.py.outputs.python-path }}
+        OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
       run: |
         # MSYS_NO_PATHCONV=1: stop Git Bash from rewriting the leading-slash
         # linker flag `/DEBUG` into a Windows path (C:/Program Files/Git/DEBUG),
@@ -151,10 +159,10 @@ jobs:
           -DOLO_ENABLE_COMPILER_CACHE=ON \
           -DOLO_ENABLE_LTO=OFF \
           -DCMAKE_EXE_LINKER_FLAGS_RELEASE=/DEBUG \
-          -DPython_EXECUTABLE="${{ steps.py.outputs.python-path }}" \
+          -DPython_EXECUTABLE="${OLO_SETUP_PYTHON}" \
           -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF \
           -DOLO_FFMPEG_CACHE_DIR="${OLO_FFMPEG_CACHE_DIR}" \
-          ${{ steps.vcpkg.outputs.toolchain-args }}
+          ${OLO_VCPKG_ARGS}
 
     # The other half of setup-vcpkg's restore/save split (#1009). `if: always()`
     # is the whole point: the combined actions/cache action saves in a POST-JOB
@@ -280,36 +288,45 @@ jobs:
       timeout-minutes: 55
       shell: pwsh
       env:
+        OLO_REPRO_AFFINITY: ${{ github.event.inputs.affinity || '0x3' }}
+        OLO_REPRO_ITERATIONS: ${{ github.event.inputs.iterations || '300' }}
+        OLO_REPRO_REPEAT: ${{ github.event.inputs.repeat || '400' }}
+        OLO_CDB_PATH: ${{ steps.cdb.outputs.path }}
         OLO_TASK_GRAPH_NUM_WORKERS: ${{ github.event.inputs.num_workers || '2' }}
       run: |
+        if ($env:OLO_REPRO_REPEAT -notmatch '\A[1-9][0-9]*\z') {
+          throw 'Repeat must be a positive integer.'
+        }
         # Splatting (not backtick line-continuations, which silently break on a
         # trailing space) so -Filter is reliably passed — the previous run lost
         # the filter and hunted the whole suite instead of the #281 test.
         $p = @{
-          TestExe        = "build/OloEngine/tests/${{env.BUILD_TYPE}}/OloEngine-Tests.exe"
+          TestExe        = "build/OloEngine/tests/$env:BUILD_TYPE/OloEngine-Tests.exe"
           Filter         = 'PhysicsLayerFilteringTest.AlphaPassesThroughBetaAndBothLandOnGround'
-          AffinityMask   = '${{ github.event.inputs.affinity || '0x3' }}'
-          Iterations     = [int]'${{ github.event.inputs.iterations || '300' }}'
-          GtestArgs      = @('--gtest_repeat=${{ github.event.inputs.repeat || '400' }}', '--gtest_brief=1')
+          AffinityMask   = $env:OLO_REPRO_AFFINITY
+          Iterations     = [int]$env:OLO_REPRO_ITERATIONS
+          GtestArgs      = @("--gtest_repeat=$env:OLO_REPRO_REPEAT", '--gtest_brief=1')
           StallSec       = 40
           HardTimeoutSec = 240
           CaptureStack   = $true
           StopOnFailure  = $true
           LogDir         = 'build/repro-logs'
         }
-        if ("${{ steps.cdb.outputs.path }}") { $p.CdbPath = "${{ steps.cdb.outputs.path }}" }
+        if ("$env:OLO_CDB_PATH") { $p.CdbPath = "$env:OLO_CDB_PATH" }
         & scripts/repro-flaky-test.ps1 @p
         "exitcode=$LASTEXITCODE" >> $env:GITHUB_OUTPUT
 
     - name: Report result
       shell: pwsh
+      env:
+        OLO_HUNT_EXIT_CODE: ${{ steps.hunt.outputs.exitcode }}
       run: |
         # A real repro is signalled by a captured artifact OR the harness's own
         # failure exit (exactly "1"). NOT a step-timeout: that kills the hunt
         # before it writes exitcode, leaving it empty — which must NOT read as a
         # repro (the harness produces no .stacks.txt/.dmp in that case).
         $repro = (Get-ChildItem build/repro-logs/*.stacks.txt,build/repro-logs/*.dmp -ErrorAction SilentlyContinue).Count -gt 0
-        if ($repro -or "${{ steps.hunt.outputs.exitcode }}" -eq "1") {
+        if ($repro -or "$env:OLO_HUNT_EXIT_CODE" -eq "1") {
           Write-Host "::warning::#281 flake REPRODUCED — see the uploaded repro-281-evidence artifact (stacks.txt + .dmp)."
           "## :rotating_light: #281 flake REPRODUCED" >> $env:GITHUB_STEP_SUMMARY
           Get-ChildItem build/repro-logs/*.stacks.txt -ErrorAction SilentlyContinue | ForEach-Object {

@@ -43,9 +43,15 @@ runs:
   steps:
     - name: Download and unpack LLVM ${{ inputs.version }}
       shell: pwsh
-      run: |
-        $version = '${{ inputs.version }}'
-        $sha256  = '${{ inputs.sha256 }}'.ToLower()
+      env:
+        LLVM_VERSION: ${{ inputs.version }}
+        LLVM_SHA256: ${{ inputs.sha256 }}
+      run: | # zizmor: ignore[github-env] -- LLVM_PATH is under RUNNER_TEMP with a validated version suffix.
+        $version = $env:LLVM_VERSION
+        $sha256 = $env:LLVM_SHA256.ToLowerInvariant()
+        if ($version -notmatch '\A\d+\.\d+\.\d+\z' -or $sha256 -notmatch '\A[0-9a-f]{64}\z') {
+          throw 'Expected an LLVM release version and a 64-digit SHA-256 checksum.'
+        }
         $asset   = "clang+llvm-$version-x86_64-pc-windows-msvc"
         $url     = "https://github.com/llvm/llvm-project/releases/download/llvmorg-$version/$asset.tar.zst"
         $archive = Join-Path $env:RUNNER_TEMP 'llvm.tar.zst'
@@ -75,8 +81,10 @@ runs:
 
     - name: Verify the pinned clang-cl
       shell: pwsh
-      run: |
-        $expected = '${{ inputs.version }}'.Split('.')[0]
+      env:
+        LLVM_VERSION: ${{ inputs.version }}
+      run: | # zizmor: ignore[github-env] -- Exports fixed executable names from the verified LLVM archive.
+        $expected = $env:LLVM_VERSION.Split('.')[0]
         $bin = Join-Path "$env:LLVM_PATH" 'bin'
         $clangcl = Join-Path $bin 'clang-cl.exe'
         if (-not (Test-Path $clangcl)) {

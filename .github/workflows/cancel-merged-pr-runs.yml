@@ -11,8 +11,7 @@ on:
   pull_request:
     types: [closed]
 
-permissions:
-  actions: write
+permissions: {}
 
 concurrency:
   group: cancel-merged-pr-runs-${{ github.event.pull_request.number }}
@@ -20,6 +19,8 @@ concurrency:
 
 jobs:
   cancel:
+    permissions:
+      actions: write
     runs-on: ubuntu-latest
     steps:
       - name: Cancel in-progress / queued runs for the closed PR's branch

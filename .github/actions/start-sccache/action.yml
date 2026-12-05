@@ -34,7 +34,7 @@ runs:
     - name: Start the sccache server
       if: inputs.report != 'true'
       shell: bash
-      run: |
+      run: | # zizmor: ignore[github-env] -- Only the default log path under RUNNER_TEMP is exported.
         set -u
         # A job may already point the log elsewhere (Windows.yml's cache probe).
         if [ -z "${SCCACHE_ERROR_LOG:-}" ]; then

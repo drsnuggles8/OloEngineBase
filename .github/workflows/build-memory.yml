@@ -73,10 +73,6 @@ on:
 # cannot quietly acquire write scopes — same as asan.yml and steam-stub.yml.
 permissions:
   contents: read
-  # Lets save-vcpkg-cache list the Actions cache before a non-master save and delete
-  # its own entry if a parallel save filled the store, so a branch cannot evict
-  # master's entries (#1682). Deleting a cache entry is `actions: write`.
-  actions: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -86,6 +82,10 @@ concurrency:
 
 jobs:
   windows:
+    permissions:
+      contents: read
+      # List cache usage and retract an over-budget vcpkg save.
+      actions: write
     # Hosted capacity: reduced census, not the full local USD link. Keep GHASH
     # opt-in; promotion also requires full-input local one/two-link evidence.
     name: Windows CodeView without USD (${{ matrix.ghash }})
@@ -185,6 +185,10 @@ jobs:
           if-no-files-found: error
           retention-days: 90
   rank:
+    permissions:
+      contents: read
+      # List cache usage and retract an over-budget vcpkg save.
+      actions: write
     name: Rank ${{ matrix.label }}
     # SELF-HOSTED WHEN THE CODE IS OURS, hosted Ubuntu when it is not. The condition IS
     # the security boundary — see vulkan-off.yml for the full reasoning. NOT ON THE BOX
@@ -296,23 +300,30 @@ jobs:
       # keep the same forced-off settings the cached CI jobs build with, and via
       # CCACHE_DISABLE at build time as a belt-and-braces guard.
       - name: Configure (instrumented)
+        env:
+          OLO_CXX: ${{ steps.linux.outputs.cxx }}
+          OLO_CC: ${{ steps.linux.outputs.cc }}
+          OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+          OLO_LINUX_ARGS: ${{ steps.linux.outputs.extra-cmake-args }}
+          OLO_MATRIX_CMAKE_ARGS: ${{ matrix.cmake-args }}
+          OLO_LINUX_PYTHON: ${{ steps.linux.outputs.python-exe }}
         run: |
           cmake -S . -B build \
             -DOLO_BUILD_INSTRUMENTATION=ON \
             -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF \
             -DOLO_VIDEO_FFMPEG=OFF \
-            -DCMAKE_CXX_COMPILER=${{ steps.linux.outputs.cxx }} \
-            -DCMAKE_C_COMPILER=${{ steps.linux.outputs.cc }} \
+            -DCMAKE_CXX_COMPILER="${OLO_CXX}" \
+            -DCMAKE_C_COMPILER="${OLO_CC}" \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
             -DBUILD_TESTS=ON \
-            ${{ steps.vcpkg.outputs.toolchain-args }} \
-            ${{ steps.linux.outputs.extra-cmake-args }} \
-            ${{ matrix.cmake-args }} \
+            ${OLO_VCPKG_ARGS} \
+            ${OLO_LINUX_ARGS} \
+            ${OLO_MATRIX_CMAKE_ARGS} \
             -DOLO_ENABLE_COMPILER_CACHE=OFF \
             -DOLO_ENABLE_PCH=OFF \
             -DOLO_ENABLE_UNITY_BUILD=OFF \
-            -DPython_EXECUTABLE="${{ steps.linux.outputs.python-exe }}"
+            -DPython_EXECUTABLE="${OLO_LINUX_PYTHON}"
 
       # Fail loudly if the instrumentation did not actually take. Without this the job
       # publishes an empty ranking and reads as "nothing used much memory" — the precise
@@ -415,6 +426,8 @@ jobs:
       - name: Rank by peak RSS
         id: rank
         if: ${{ !cancelled() && steps.linux.conclusion == 'success' }}
+        env:
+          OLO_LINUX_PYTHON: ${{ steps.linux.outputs.python-exe }}
         run: |
           mkdir -p build-memory-report
           # The BUILD TREE is the argument, not a file: the Makefiles generator writes
@@ -423,7 +436,7 @@ jobs:
           # future reader can re-derive the ranking without trusting this script.
           find build -name olo-proc-stat.csv -print -exec cat {} \; \
             > build-memory-report/olo-proc-stat.raw.txt
-          "${{ steps.linux.outputs.python-exe }}" scripts/analyze_proc_stat.py \
+          "${OLO_LINUX_PYTHON}" scripts/analyze_proc_stat.py \
             build \
             --build-dir build \
             --top 20 \
@@ -438,10 +451,12 @@ jobs:
       # nobody downloads decays the same way an uncommitted number does.
       - name: Publish the ranking to the job summary
         if: always()
+        env:
+          OLO_BUILD_LABEL: ${{ matrix.label }}
         run: |
           if [ -f build-memory-report/report.md ]; then
             {
-              echo "# ${{ matrix.label }} — ${{ runner.name }}"
+              echo "# ${OLO_BUILD_LABEL} — ${RUNNER_NAME}"
               echo
               cat build-memory-report/report.md
             } >> "$GITHUB_STEP_SUMMARY"

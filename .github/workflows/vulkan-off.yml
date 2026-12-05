@@ -99,10 +99,6 @@ on:
 # explicitly rather than inherited so a future step cannot quietly acquire write scopes.
 permissions:
   contents: read
-  # Lets save-vcpkg-cache list the Actions cache before a non-master save and delete
-  # its own entry if a parallel save filled the store, so a branch cannot evict
-  # master's entries (#1682). Deleting a cache entry is `actions: write`.
-  actions: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
@@ -113,6 +109,10 @@ concurrency:
 
 jobs:
   build-vulkan-off:
+    permissions:
+      contents: read
+      # List cache usage and retract an over-budget vcpkg save.
+      actions: write
     name: Configure + build OLO_WITH_VULKAN=OFF
     # SELF-HOSTED WHEN THE CODE IS OURS, hosted Ubuntu when it is not (#1009).
     #
@@ -182,18 +182,24 @@ jobs:
       # Linux workflows already answer that, and every minute spent building OpenUSD here is a
       # minute not spent on the thing under test.
       - name: Configure (OLO_WITH_VULKAN=OFF)
+        env:
+          OLO_CXX: ${{ steps.linux.outputs.cxx }}
+          OLO_CC: ${{ steps.linux.outputs.cc }}
+          OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+          OLO_LINUX_ARGS: ${{ steps.linux.outputs.extra-cmake-args }}
+          OLO_LINUX_PYTHON: ${{ steps.linux.outputs.python-exe }}
         run: |
           cmake -S . -B build \
             -DOLO_WITH_VULKAN=OFF \
             -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF \
             -DOLO_VIDEO_FFMPEG=OFF \
-            -DCMAKE_CXX_COMPILER=${{ steps.linux.outputs.cxx }} \
-            -DCMAKE_C_COMPILER=${{ steps.linux.outputs.cc }} \
+            -DCMAKE_CXX_COMPILER="${OLO_CXX}" \
+            -DCMAKE_C_COMPILER="${OLO_CC}" \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld \
-            ${{ steps.vcpkg.outputs.toolchain-args }} \
-            ${{ steps.linux.outputs.extra-cmake-args }} \
-            -DPython_EXECUTABLE="${{ steps.linux.outputs.python-exe }}"
+            ${OLO_VCPKG_ARGS} \
+            ${OLO_LINUX_ARGS} \
+            -DPython_EXECUTABLE="${OLO_LINUX_PYTHON}"
 
       # Fail loudly if the option plumbing did not take. Without this the job could pass green
       # while quietly building the default ON path — which would make the whole workflow a
@@ -230,6 +236,8 @@ jobs:
       # Self-hosted only: that is where base_dir is set and ccache is the launcher.
       - name: Verify a cached PCH cannot cross runner slots (self-hosted)
         if: runner.environment != 'github-hosted'
+        env:
+          OLO_CXX: ${{ steps.linux.outputs.cxx }}
         run: |
           set -euo pipefail
           # The real tree first: the launcher must be on this build's compile lines, or the
@@ -240,7 +248,7 @@ jobs:
             echo "::error::cmake/CompilerCache.cmake did not wire scripts/ccache-pch-launcher.sh into this tree (#1460)"
             exit 1
           fi
-          bash scripts/check-ccache-pch-two-root.sh "$OLO_COMPILER_CACHE_TOOL" "${{ steps.linux.outputs.cxx }}"
+          bash scripts/check-ccache-pch-two-root.sh "$OLO_COMPILER_CACHE_TOOL" "${OLO_CXX}"
 
       # The other half of setup-vcpkg's restore/save split (#1009). `if: always()`
       # is the whole point: the combined actions/cache action saves in a POST-JOB

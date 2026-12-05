@@ -1,0 +1,33 @@
+name: CodeQL (C and C++)
+
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+  # The first scan can run before GitHub registers workflow_dispatch on master.
+  # Subsequent changes to the scanner configuration also get a verification run.
+  push:
+    paths:
+      - '.github/workflows/codeql.yml'
+      - '.github/codeql/cpp.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      security-events: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5
+        with:
+          languages: c-cpp
+          build-mode: none
+          config-file: .github/codeql/cpp.yml
+      - uses: github/codeql-action/analyze@e274593ecfcbcdc39c8f034978d84614cebcb71d # v4.39.5

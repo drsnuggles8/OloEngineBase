@@ -98,8 +98,12 @@ runs:
       env:
         OLO_SHADERC_TAG: ${{ inputs.shaderc-version }}
         OLO_SPIRV_CROSS_TAG: ${{ inputs.spirv-cross-version }}
-      run: |
+      run: | # zizmor: ignore[github-env] -- The library prefix comes from validated toolchain tags.
         set -euo pipefail
+        if [[ ! "$OLO_SHADERC_TAG" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ || ! "$OLO_SPIRV_CROSS_TAG" =~ ^vulkan-sdk-[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo '::error::Expected a shaderc release tag and a SPIRV-Cross Vulkan SDK tag.'
+          exit 1
+        fi
         # /opt, matching setup-llvm-linux: an absolute, predictable prefix is what
         # lets a hosted/self-hosted A/B read one path in both logs.
         #
