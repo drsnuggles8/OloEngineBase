@@ -26,6 +26,12 @@ namespace Kestrel
         private readonly Func<Vector2, Vector3?> m_SampleNormal;
         public long Balance { get; private set; }
 
+        /// <summary>Placed buildings, oldest first; read only.</summary>
+        public IReadOnlyList<BuildingPlacement> Placements => m_Placements;
+
+        /// <summary>Changes whenever a building is placed or removed.</summary>
+        public long Version { get; private set; }
+
         public BuildingSite(long balance, Func<Vector2, Vector3?> sampleNormal)
         {
             Balance = balance;
@@ -51,12 +57,14 @@ namespace Kestrel
         {
             m_Placements.Add(placement);
             Balance -= cost;
+            ++Version;
         }
 
         public void Remove(BuildingPlacement placement, long cost)
         {
             m_Placements.Remove(placement);
             Balance += cost;
+            ++Version;
         }
     }
 
@@ -69,7 +77,12 @@ namespace Kestrel
         private bool m_Applied;
 
         public BuildFootprint Footprint { get; }
-        private Vector3 Center { get; }
+        public Vector3 Center { get; }
+        public string Name => m_Definition.Name;
+        public long Cost => m_Definition.Cost;
+        public Vector3 Size => m_Definition.Size;
+        /// <summary>The placed entity's ID; it stays the same across undo and redo.</summary>
+        public ulong EntityId => m_Entity?.ID ?? 0;
 
         public BuildingPlacement(BuildingSite site, BuildingDefinition definition, Vector3 groundPoint,
                                  Action<Vector3, Vector3, bool> showGhost)

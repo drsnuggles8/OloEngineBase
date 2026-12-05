@@ -1145,6 +1145,7 @@ add_executable(OloEngine-Tests
 		SyntheticInputTest.cpp
 		InputRebindControllerTest.cpp
 		UI/RuntimeInputRebindMenuTest.cpp
+		UI/UICanvasScaleTest.cpp
 		GamepadTest.cpp
 		Networking/NetworkMessageTest.cpp
 		Networking/NetworkMessageDispatcherTest.cpp
@@ -1230,6 +1231,8 @@ add_executable(OloEngine-Tests
 		SaveGame/AnimationClipRequestSaveLoadTest.cpp
 		SaveGame/InstancePlacementSaveLoadTest.cpp
 		Scripting/CrowdManagedBindingTest.cpp
+		Scripting/KestrelHudSeamTest.cpp
+		Scripting/ScriptInstanceGcTest.cpp
 		SaveGame/BoneAttachmentSaveLoadTest.cpp
 		SaveGame/PlayComponentsSaveLoadTest.cpp
 		SaveGame/FoliageInteractionSaveLoadTest.cpp
@@ -1814,6 +1817,7 @@ add_executable(OloEngine-Tests
 		# Functional / cross-subsystem world-tick tests (see ADR 0001).
 		Functional/FunctionalTest.cpp
 		Functional/UI/UINavigationTest.cpp
+		Functional/UI/ScriptInputTickTest.cpp
 		Functional/Cinematic/CinematicDrivesEntitiesTest.cpp
 		Functional/Cinematic/CinematicAssetPlaybackTest.cpp
 		Functional/AnimationPhysics/FreeFallLandingTest.cpp

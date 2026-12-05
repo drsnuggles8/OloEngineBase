@@ -11,6 +11,21 @@ namespace OloEngine
     static constexpr i32 s_MaxKeys = GLFW_KEY_LAST + 1;
     static bool s_CurrentKeys[s_MaxKeys]{};
     static bool s_PreviousKeys[s_MaxKeys]{};
+    // Edges since the last script tick (Input::EndScriptTick). Scripts run on the
+    // fixed simulation step, so a per-frame edge is missed when frames outpace
+    // ticks and repeated when ticks outpace frames; these latch every frame edge
+    // until the scripts have had one tick to see it.
+    static bool s_PressedSinceScriptTick[s_MaxKeys]{};
+    static bool s_ReleasedSinceScriptTick[s_MaxKeys]{};
+
+    static void LatchScriptTickEdges()
+    {
+        for (i32 key = 0; key < s_MaxKeys; ++key)
+        {
+            s_PressedSinceScriptTick[key] = s_PressedSinceScriptTick[key] || (s_CurrentKeys[key] && !s_PreviousKeys[key]);
+            s_ReleasedSinceScriptTick[key] = s_ReleasedSinceScriptTick[key] || (!s_CurrentKeys[key] && s_PreviousKeys[key]);
+        }
+    }
 
     // Typed-character (text-entry) double buffer. The char callback appends to
     // s_TypedCharsPending; Update() rotates it into s_TypedCharsFrame so readers
@@ -105,6 +120,7 @@ namespace OloEngine
                     s_CurrentKeys[key] = SyntheticInput::IsKeyDown(static_cast<KeyCode>(key));
                 }
             }
+            LatchScriptTickEdges();
             return;
         }
 
@@ -118,6 +134,7 @@ namespace OloEngine
             s_CurrentKeys[key] = (GLFWAPI::glfwGetKey(window, key) == GLFW_PRESS) ||
                                  (anySynthetic && SyntheticInput::IsKeyDown(static_cast<KeyCode>(key)));
         }
+        LatchScriptTickEdges();
     }
 
     bool Input::IsKeyPressed(const KeyCode key)
@@ -149,6 +166,35 @@ namespace OloEngine
             return false;
         }
         return !s_CurrentKeys[k] && s_PreviousKeys[k];
+    }
+
+    bool Input::WasKeyPressedSinceScriptTick(const KeyCode key)
+    {
+        const auto k = static_cast<i32>(key);
+        return k >= 0 && k < s_MaxKeys && s_PressedSinceScriptTick[k];
+    }
+
+    bool Input::WasKeyReleasedSinceScriptTick(const KeyCode key)
+    {
+        const auto k = static_cast<i32>(key);
+        return k >= 0 && k < s_MaxKeys && s_ReleasedSinceScriptTick[k];
+    }
+
+    void Input::OnKeyAction(const KeyCode key, const bool pressed)
+    {
+        const auto k = static_cast<i32>(key);
+        if (k < 0 || k >= s_MaxKeys)
+            return;
+        if (pressed)
+            s_PressedSinceScriptTick[k] = true;
+        else
+            s_ReleasedSinceScriptTick[k] = true;
+    }
+
+    void Input::EndScriptTick()
+    {
+        std::memset(s_PressedSinceScriptTick, 0, sizeof(s_PressedSinceScriptTick));
+        std::memset(s_ReleasedSinceScriptTick, 0, sizeof(s_ReleasedSinceScriptTick));
     }
 
     bool Input::IsMouseButtonPressed(const MouseCode button)

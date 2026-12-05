@@ -1,0 +1,117 @@
+using System;
+using System.Collections.Generic;
+using OloEngine;
+
+namespace Kestrel.UI
+{
+    // Small helpers over today's runtime UI widgets, for what the engine does not
+    // offer scripts yet (#1929 tracks the engine side): a click event, showing and
+    // hiding a subtree, and asking whether the pointer is over a widget.
+
+    /// <summary>A button click: pressed, then released while still over it.</summary>
+    public sealed class ButtonClick
+    {
+        private readonly UIButtonComponent m_Button;
+        private int m_LastState;
+
+        public ButtonClick(Entity entity)
+        {
+            m_Button = entity?.GetComponent<UIButtonComponent>();
+        }
+
+        public bool IsBound => m_Button != null;
+
+        /// <summary>Call once per frame; true on the frame the click completes.</summary>
+        public bool Poll()
+        {
+            if (m_Button == null)
+                return false;
+            int state = m_Button.State; // 0 Normal, 1 Hovered, 2 Pressed, 3 Disabled
+            bool clicked = m_LastState == 2 && state == 1;
+            m_LastState = state;
+            return clicked;
+        }
+    }
+
+    /// <summary>Shows and hides a widget subtree. The runtime UI has no visibility
+    /// flag, so a hidden widget's anchored position is parked far outside the
+    /// canvas; children follow their parent, and an off-screen button can be
+    /// neither hovered nor clicked.</summary>
+    public sealed class WidgetVisibility
+    {
+        private const float ParkedOffset = 100000.0f;
+        private const float Tolerance = 0.01f;
+        private readonly Dictionary<ulong, Vector2> m_Authored = new Dictionary<ulong, Vector2>();
+
+        public void SetShown(Entity entity, bool shown)
+        {
+            var rect = entity?.GetComponent<UIRectTransformComponent>();
+            if (rect == null)
+                return;
+            if (!m_Authored.TryGetValue(entity.ID, out Vector2 authored))
+            {
+                authored = rect.AnchoredPosition;
+                m_Authored[entity.ID] = authored;
+            }
+            Vector2 target = shown ? authored : new Vector2(authored.X + ParkedOffset, authored.Y);
+            Vector2 current = rect.AnchoredPosition;
+            if (Math.Abs(current.X - target.X) > Tolerance || Math.Abs(current.Y - target.Y) > Tolerance)
+                rect.AnchoredPosition = target;
+        }
+
+        public bool IsShown(Entity entity)
+        {
+            var rect = entity?.GetComponent<UIRectTransformComponent>();
+            return rect != null && (!m_Authored.TryGetValue(entity.ID, out Vector2 authored) ||
+                                    Math.Abs(rect.AnchoredPosition.X - authored.X) < ParkedOffset * 0.5f);
+        }
+    }
+
+    /// <summary>The pixel rect of a widget parented directly under a
+    /// ScaleWithScreenSize canvas, computed the way UILayoutSystem resolves it.</summary>
+    public static class CanvasRect
+    {
+        public static float Scale(Vector2 viewport, Vector2 reference)
+        {
+            if (reference.X <= 0 || reference.Y <= 0 || viewport.X <= 0 || viewport.Y <= 0)
+                return 1.0f;
+            return Math.Min(viewport.X / reference.X, viewport.Y / reference.Y);
+        }
+
+        public static bool Contains(Entity widget, Vector2 cursor, Vector2 viewport, Vector2 reference)
+        {
+            var rect = widget?.GetComponent<UIRectTransformComponent>();
+            if (rect == null)
+                return false;
+            float scale = Scale(viewport, reference);
+            var canvas = new Vector2(viewport.X / scale, viewport.Y / scale);
+            Vector2 anchorMin = rect.AnchorMin, anchorMax = rect.AnchorMax, pivot = rect.Pivot, size = rect.SizeDelta;
+            Vector2 localScale = rect.Scale;
+            float minX = anchorMin.X * canvas.X, minY = anchorMin.Y * canvas.Y;
+            float maxX = anchorMax.X * canvas.X, maxY = anchorMax.Y * canvas.Y;
+            Vector2 offset = rect.AnchoredPosition;
+            float x0, y0, w, h;
+            if (Math.Abs(anchorMin.X - anchorMax.X) < 1e-5f && Math.Abs(anchorMin.Y - anchorMax.Y) < 1e-5f)
+            {
+                w = size.X * localScale.X;
+                h = size.Y * localScale.Y;
+                x0 = minX + offset.X - pivot.X * w;
+                y0 = minY + offset.Y - pivot.Y * h;
+            }
+            else
+            {
+                // Stretched: resolve, then scale around the pivot, as ResolveRect does.
+                x0 = minX + offset.X - size.X * pivot.X;
+                y0 = minY + offset.Y - size.Y * pivot.Y;
+                float uw = maxX + offset.X + size.X * (1 - pivot.X) - x0;
+                float uh = maxY + offset.Y + size.Y * (1 - pivot.Y) - y0;
+                w = uw * localScale.X;
+                h = uh * localScale.Y;
+                x0 += (uw - w) * pivot.X;
+                y0 += (uh - h) * pivot.Y;
+            }
+            float px = cursor.X / scale, py = cursor.Y / scale;
+            return px >= x0 && py >= y0 && px < x0 + w && py < y0 + h;
+        }
+    }
+}

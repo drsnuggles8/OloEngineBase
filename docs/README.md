@@ -81,6 +81,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/player-camera-rigs.md](guides/player-camera-rigs.md) — reusable player + camera rigs (first-person / third-person follow spring arm).
 - [guides/native-game-module.md](guides/native-game-module.md) — what goes in a project's native game module versus `OloEngine/`, building with `OLO_GAME_PROJECT`, and the component, system, command and state-view interfaces a module registers (#1731).
 - [guides/strategy-build-tools.md](guides/strategy-build-tools.md) — KESTREL controls and the strategy camera and build command APIs for new tools.
+- [guides/kestrel-game-ui.md](guides/kestrel-game-ui.md) — KESTREL HUD, lift info panel and notification feed: the read-only state seam they read and where the style lives.
 - [guides/procedural-terrain.md](guides/procedural-terrain.md) — procedural terrain generation.
 - [guides/ui-system.md](guides/ui-system.md) — runtime UI system.
 - [guides/video-playback.md](guides/video-playback.md) — video playback component.

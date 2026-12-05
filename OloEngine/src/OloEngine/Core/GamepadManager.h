@@ -24,6 +24,8 @@ namespace OloEngine
 
         // Call each frame before input processing
         static void Update();
+        // Clear every gamepad's script-tick button edges (Scene::UpdateScripts).
+        static void EndScriptTick();
 
         // Retrieve a specific gamepad (nullptr if out of range)
         [[nodiscard]] static OloEngine::Gamepad* GetGamepad(i32 index = 0);

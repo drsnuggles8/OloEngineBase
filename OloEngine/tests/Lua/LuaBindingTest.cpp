@@ -39,6 +39,9 @@
 // ensure a GPU is available (or skip).
 #include "PropertyTests/RenderPropertyTest.h"
 
+#include "OloEngine/Core/Input.h"
+#include "OloEngine/Core/SyntheticInput.h"
+
 #include <glm/glm.hpp>
 
 #include <algorithm>
@@ -81,6 +84,27 @@ TEST_F(LuaBindingTest, InputRequestRebindMenuCarriesAuthoredContextToHost)
     EXPECT_EQ(*request, InputContextType::Vehicle);
 
     InputActionManager::Shutdown();
+}
+
+// Lua scripts tick on the fixed simulation step (#1753): Input.IsKeyJustPressed
+// reports a tap that began and ended between two script ticks, once.
+TEST_F(LuaBindingTest, InputIsKeyJustPressedIsPerScriptTick)
+{
+    Input::Update();
+    Input::EndScriptTick();
+    SyntheticInput::SetKey(Key::Space, true);
+    Input::Update();
+    SyntheticInput::SetKey(Key::Space, false);
+    Input::Update(); // the tap is over; no script has ticked yet
+
+    const std::string query = "return Input.IsKeyJustPressed(" + std::to_string(static_cast<int>(Key::Space)) + ")";
+    EXPECT_TRUE(lua.script(query).get<bool>());
+    Input::EndScriptTick();
+    EXPECT_FALSE(lua.script(query).get<bool>()) << "a second tick does not see it again";
+
+    Input::Update();
+    Input::EndScriptTick();
+    SyntheticInput::Reset();
 }
 
 TEST_F(LuaBindingTest, UIButtonStateConstantsMatchComponentStateValues)

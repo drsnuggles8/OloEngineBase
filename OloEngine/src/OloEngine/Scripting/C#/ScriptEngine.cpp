@@ -16,9 +16,11 @@
 #include <mono/jit/jit.h>
 #include <mono/metadata/assembly.h>
 #include <mono/metadata/blob.h>
+#include <mono/metadata/class.h>
 #include <mono/metadata/loader.h>
 #include <mono/metadata/metadata.h>
 #include <mono/metadata/object.h>
+#include <mono/metadata/tokentype.h>
 #include "mono/metadata/tabledefs.h"
 #include "mono/metadata/mono-debug.h"
 #include "mono/metadata/threads.h"
@@ -271,7 +273,16 @@ namespace OloEngine
     void ScriptEngine::InitMono()
     {
         OLO_PROFILE_FUNCTION();
-        ::mono_set_assemblies_path("mono/lib");
+        // mono/lib alone holds no class library: Mono special-cases only corlib into
+        // mono/lib/mono/4.5, so System.dll and System.Core.dll (HashSet<T>, LINQ, ...)
+        // were never found and a script field of such a type threw TypeLoadException.
+        // The framework directory goes on the search path too; Facades stay reachable
+        // through corlib's directory as before.
+#ifdef OLO_PLATFORM_WINDOWS
+        ::mono_set_assemblies_path("mono/lib;mono/lib/mono/4.5");
+#else
+        ::mono_set_assemblies_path("mono/lib:mono/lib/mono/4.5");
+#endif
 
         ::mono_trace_set_print_handler(MonoPrintCallback);
         ::mono_trace_set_printerr_handler(MonoPrintCallback);
@@ -503,6 +514,12 @@ namespace OloEngine
         }
     }
 
+    void ScriptEngine::OnDestroyEntity(UUID entityID)
+    {
+        if (s_Data)
+            s_Data->EntityInstances.erase(entityID);
+    }
+
     void ScriptEngine::OnUpdateEntity(Entity entity, Timestep ts)
     {
         if (!s_Data)
@@ -623,8 +640,14 @@ namespace OloEngine
                 fullName = className;
             }
 
-            MonoClass* monoClass = ::mono_class_from_name(s_Data->AppAssemblyImage, nameSpace, className);
-            if (monoClass == entityClass)
+            // Resolve the row by its own TypeDef token. A nested type (a helper class
+            // inside a script, or the closure class the C# compiler emits for a
+            // lambda) has an empty namespace and its bare name, so a namespace + name
+            // lookup returns null and mono_class_is_subclass_of(null) aborts the
+            // process on Mono's `klass` assertion. Entity scripts are addressed as
+            // Namespace.Name, so a nested type is never one: skip it.
+            MonoClass* monoClass = ::mono_class_get(s_Data->AppAssemblyImage, MONO_TOKEN_TYPE_DEF | static_cast<u32>(i + 1));
+            if (monoClass == nullptr || ::mono_class_get_nesting_type(monoClass) != nullptr || monoClass == entityClass)
             {
                 continue;
             }
@@ -777,7 +800,16 @@ namespace OloEngine
     ScriptInstance::ScriptInstance(const Ref<ScriptClass>& scriptClass, Entity entity)
         : m_ScriptClass(scriptClass)
     {
-        m_Instance = scriptClass->Instantiate();
+        // Allocate, root and pin, and only then run managed code: the default
+        // constructor and field initializers (and OnCreate later) can allocate
+        // enough to trigger a collection.
+        m_Instance = ::mono_object_new(s_Data->AppDomain, scriptClass->GetMonoClass());
+        if (m_Instance != nullptr)
+        {
+            m_GCHandle = ::mono_gchandle_new_v2(m_Instance, true);
+            m_GCHandleDomain = s_Data->AppDomain;
+            ::mono_runtime_object_init(m_Instance);
+        }
 
         m_Constructor = s_Data->EntityClass->GetMethod(".ctor", 1);
         m_OnCreateMethod = scriptClass->GetMethod("OnCreate", 0);
@@ -789,6 +821,19 @@ namespace OloEngine
             void* param = &entityID;
             m_ScriptClass->InvokeMethod(m_Instance, m_Constructor, &param);
         }
+    }
+
+    ScriptInstance::~ScriptInstance()
+    {
+        // A handle belongs to the domain it was made in; once that domain is
+        // unloaded (shutdown or an assembly reload) there is nothing left to free.
+        if (m_GCHandle != nullptr && s_Data != nullptr && s_Data->AppDomain != nullptr &&
+            s_Data->AppDomain == m_GCHandleDomain)
+        {
+            ::mono_gchandle_free_v2(m_GCHandle);
+        }
+        m_GCHandle = nullptr;
+        m_Instance = nullptr;
     }
 
     void ScriptInstance::InvokeOnCreate()
@@ -879,6 +924,7 @@ namespace OloEngine
     void ScriptEngine::RebindStartupInstance(UUID, const Ref<ScriptInstance>&) {}
     void ScriptEngine::OnCreateEntity(Entity) {}
     void ScriptEngine::OnUpdateEntity(Entity, Timestep) {}
+    void ScriptEngine::OnDestroyEntity(UUID) {}
     Scene* ScriptEngine::GetSceneContext()
     {
         return s_SceneContext;
@@ -963,6 +1009,7 @@ namespace OloEngine
     }
 
     ScriptInstance::ScriptInstance(const Ref<ScriptClass>&, Entity) {}
+    ScriptInstance::~ScriptInstance() = default;
     void ScriptInstance::InvokeOnCreate() {}
     void ScriptInstance::InvokeOnUpdate(f32) {}
     bool ScriptInstance::GetFieldValueInternal(const std::string&, void*)
