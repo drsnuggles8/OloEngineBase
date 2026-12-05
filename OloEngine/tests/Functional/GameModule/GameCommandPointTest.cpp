@@ -32,6 +32,7 @@
 #include "Functional/FunctionalTest.h"
 
 #include "GameModule/GameModuleTestModule.h"
+#include "UndoRedo/GameComponentCommands.h"
 
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -88,6 +89,34 @@ TEST_F(GameCommandPointTest, ACommandIssuedWhileTheSimulationIsPausedStillLands)
     EXPECT_EQ(GetScene().GetGameState().Commands.GetOutcome(receipt.Id).Status, GameCommandStatus::Applied);
     EXPECT_FLOAT_EQ(m_Counter.GetComponent<GameModuleTestCounter>().Step, 3.0f);
     EXPECT_EQ(GetScene().GetSimulationTick(), 0u) << "the paused frame must not have simulated";
+}
+
+// The inspector's no-history path (Play / Simulate) adds a module component the
+// prefab does not have to an instance: the command records the added override,
+// so the next update from the prefab keeps the component instead of removing it.
+TEST_F(GameCommandPointTest, AComponentAddedToAPrefabInstanceWithoutHistorySurvivesAPrefabUpdate)
+{
+    EnableAssetManager({});
+    GameModuleHost::SetRequiredModule(kTestGameModule); // the staged project names no module
+    Entity source = GetScene().CreateEntity("PlainSource");
+    auto prefab = Ref<Prefab>::Create();
+    ASSERT_NE(static_cast<u64>(AssetManager::AddMemoryOnlyAsset<Prefab>(prefab)), 0u);
+    prefab->Create(source, /*serialize=*/false);
+    GetScene().DestroyEntityAndChildren(source);
+
+    Entity instance = prefab->Instantiate(GetScene());
+    ASSERT_TRUE(instance);
+    ASSERT_TRUE(instance.HasComponent<PrefabComponent>());
+    ASSERT_FALSE(instance.HasComponent<GameModuleTestCounter>());
+    const GameComponentInfo* info = GameModuleHost::FindActiveComponent("GameModuleTestCounter");
+    ASSERT_NE(info, nullptr);
+
+    MakeAddGameComponentCommand(GetSceneRef(), instance, *info)->Execute(); // no history
+    ASSERT_TRUE(instance.HasComponent<GameModuleTestCounter>());
+    EXPECT_TRUE(instance.GetComponent<PrefabComponent>().IsComponentAdded("GameModuleTestCounter"));
+
+    prefab->UpdateInstanceFromPrefab(instance);
+    EXPECT_TRUE(instance.HasComponent<GameModuleTestCounter>()) << "the prefab update removed the added component";
 }
 
 TEST_F(GameCommandPointTest, AScriptCannotDestroyOrSpawnModuleStateButStillManagesOtherEntities)

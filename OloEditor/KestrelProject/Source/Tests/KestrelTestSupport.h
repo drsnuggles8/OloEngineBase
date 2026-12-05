@@ -32,6 +32,8 @@ namespace Kestrel::Tests
     // ::testing::TempDir() is shared by every test run on the machine, so two
     // worktrees running Kestrel-Tests at once would remove each other's files.
     [[nodiscard]] std::filesystem::path FreshTempDir(std::string_view name);
+    // Removes every FreshTempDir of this process (KestrelTestMain, after the run).
+    void RemoveProcessTempRoot();
 
     // A headless scene driven by the real Scene::OnUpdateRuntime, with the KESTREL
     // project open (KestrelTestMain opens it once for the process), so the module

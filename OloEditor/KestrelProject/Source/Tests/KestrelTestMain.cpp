@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <exception>
 #include <random>
+#include <stdexcept>
 #include <string>
 #include <filesystem>
 #include <system_error>
@@ -45,23 +46,47 @@ namespace Kestrel::Tests
         return std::filesystem::path{ OLO_TEST_EDITOR_ROOT }.parent_path();
     }
 
+    namespace
+    {
+        // The process's own temporary root, claimed atomically: create_directory
+        // fails on an existing directory, so of two processes that draw the same
+        // tag only one owns it and the other draws again.
+        const std::filesystem::path& ProcessTempRoot()
+        {
+            static const std::filesystem::path s_Root = []
+            {
+                const std::filesystem::path base(::testing::TempDir());
+                std::filesystem::create_directories(base);
+                std::random_device random;
+                for (int attempt = 0; attempt < 100; ++attempt)
+                {
+                    const auto tag = std::to_string(static_cast<unsigned long long>(
+                                         std::chrono::steady_clock::now().time_since_epoch().count())) +
+                                     "-" + std::to_string(random());
+                    const std::filesystem::path candidate = base / ("Kestrel-Tests-" + tag);
+                    std::error_code ec;
+                    if (std::filesystem::create_directory(candidate, ec))
+                        return candidate;
+                }
+                throw std::runtime_error("Kestrel-Tests: could not claim a temporary directory under " + base.string());
+            }();
+            return s_Root;
+        }
+    } // namespace
+
     std::filesystem::path FreshTempDir(std::string_view name)
     {
-        // One directory per process (its id plus a random tag), one subdirectory per
-        // name. Removed when the run ends.
-        static const std::filesystem::path s_ProcessRoot = []
-        {
-            std::random_device random;
-            const auto tag = std::to_string(static_cast<unsigned long long>(
-                                 std::chrono::steady_clock::now().time_since_epoch().count())) +
-                             "-" + std::to_string(random());
-            return std::filesystem::path(::testing::TempDir()) / ("Kestrel-Tests-" + tag);
-        }();
-        const std::filesystem::path directory = s_ProcessRoot / std::string(name);
+        const std::filesystem::path directory = ProcessTempRoot() / std::string(name);
         std::error_code ec;
         std::filesystem::remove_all(directory, ec);
         std::filesystem::create_directories(directory);
         return directory;
+    }
+
+    void RemoveProcessTempRoot()
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(ProcessTempRoot(), ec);
     }
 } // namespace Kestrel::Tests
 
@@ -99,6 +124,9 @@ namespace
         ::testing::InitGoogleTest(&argc, argv);
         const int result = RUN_ALL_TESTS();
         OloEngine::Project::Unload();
+        // Whatever the tests left (an assertion can end a test before its own
+        // cleanup): the whole per-process root goes.
+        Kestrel::Tests::RemoveProcessTempRoot();
         return result;
     }
 } // namespace
