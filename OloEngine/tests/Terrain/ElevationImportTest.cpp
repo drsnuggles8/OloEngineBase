@@ -726,6 +726,7 @@ namespace OloEngine::Tests
         std::vector<u8> twoTies = valid;
         twoTies[tieEntry + 4] = 12;
         EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(twoTies), back, error));
+        EXPECT_NE(error.ToView().find("only a single ModelTiepoint"), std::string_view::npos) << error.ToView();
 
         // 3. Tile 0 declares 1 byte while the others more than cover the image:
         //    refused from the layout, before the raster is allocated.

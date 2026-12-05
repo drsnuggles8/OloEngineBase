@@ -449,8 +449,7 @@ namespace OloEngine
                 case TagGeoKeyDirectory:
                     return 4 + 4 * 1024;
                 case TagModelTiepoint:
-                    return 6; // one tiepoint: the subset this reader places
-
+                    return 6 * 16; // room to say "only one" below, not to decode a flood
                 case TagModelTransformation:
                     return 16;
                 case TagModelPixelScale:
@@ -750,6 +749,9 @@ namespace OloEngine
             const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed);
             if (ec != std::errc{} || end != value.data() + value.size())
                 return FailTiff(outError, std::format("unreadable GDAL no-data value '{}'", value));
+            if (std::isfinite(parsed) && std::abs(parsed) > static_cast<f64>(std::numeric_limits<f32>::max()))
+                // Narrowing it would be undefined behaviour.
+                return FailTiff(outError, std::format("GDAL no-data value '{}' does not fit a float", value));
             out = static_cast<f32>(parsed);
             return true;
         }
