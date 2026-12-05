@@ -423,7 +423,8 @@ and its config templates, and re-diffing all of them on every baseline bump.
 The one user today is Assimp: both triplets include
 [`cmake/triplets/shared/assimp-importers.cmake`](../../cmake/triplets/shared/assimp-importers.cmake)
 under `if(PORT STREQUAL "assimp")`, which turns `ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT` off and
-builds only the FBX, glTF, OBJ, COLLADA and PLY importers. The extension a file carries does not
+builds only the FBX, glTF, OBJ, COLLADA and PLY importers, and only the glTF exporter that
+`AssimpMeshExporter` uses. The extension a file carries does not
 choose its importer. When several importers claim an extension and none accepts the file, or
 none claims it, Assimp probes every compiled-in importer by signature. #1917's first batch fuzz
 run reached the Quick3D importer through that probe (an attempted 3 TB allocation), and a PR run

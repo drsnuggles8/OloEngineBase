@@ -11,13 +11,18 @@
 # CSM-looking file hung the CSM importer. Formats the engine never opens are
 # not compiled in.
 #
-# Included from the triplets inside `if(PORT STREQUAL "assimp")`. Exporters are
-# untouched: AssimpMeshExporter writes engine data, not untrusted input.
+# Exporters are limited the same way, to the glTF exporter AssimpMeshExporter
+# uses (gltf2/glb2). Exporter.cpp references every enabled exporter, and some
+# (3DS, 3MF) include importer-side code that is no longer compiled.
+#
+# Included from the triplets inside `if(PORT STREQUAL "assimp")`.
 list(APPEND VCPKG_CMAKE_CONFIGURE_OPTIONS
     -DASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT=OFF
     -DASSIMP_BUILD_FBX_IMPORTER=ON
     -DASSIMP_BUILD_GLTF_IMPORTER=ON
     -DASSIMP_BUILD_OBJ_IMPORTER=ON
     -DASSIMP_BUILD_COLLADA_IMPORTER=ON
-    -DASSIMP_BUILD_PLY_IMPORTER=ON)
+    -DASSIMP_BUILD_PLY_IMPORTER=ON
+    -DASSIMP_BUILD_ALL_EXPORTERS_BY_DEFAULT=OFF
+    -DASSIMP_BUILD_GLTF_EXPORTER=ON)
 list(APPEND VCPKG_HASH_ADDITIONAL_FILES "${CMAKE_CURRENT_LIST_FILE}")
