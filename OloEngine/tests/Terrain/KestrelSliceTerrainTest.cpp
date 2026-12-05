@@ -426,8 +426,14 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(reloaded.GetComponent<TransformComponent>().Translation.x, static_cast<f32>(-0.5 * r.Import.ExtentEastMetres));
 
         // The path the physics height field and the navmesh read (#1559),
-        // resolved against the KESTREL project.
-        ASSERT_TRUE(Project::Load(ProjectDir() / "Kestrel.oloproj"));
+        // resolved against the KESTREL project. Mounted, not opened:
+        // Kestrel.oloproj names the native game module, which this binary is
+        // not linked with, so Project::Load refuses it (#1731); resolving
+        // "Assets/..." needs only the project directory and asset folder.
+        ProjectConfig kestrel;
+        kestrel.Name = "KESTREL terrain";
+        kestrel.AssetDirectory = "Assets";
+        ASSERT_TRUE(Project::NewInMemory(ProjectDir(), kestrel));
         TArray<f32> scratch;
         std::span<const f32> heights;
         u32 resolution = 0;
