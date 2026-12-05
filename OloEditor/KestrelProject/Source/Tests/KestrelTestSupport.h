@@ -15,24 +15,13 @@
 
 #include <filesystem>
 
-#ifndef OLO_GAME_PROJECT_DIR
-#error "OLO_GAME_PROJECT_DIR must be defined by the test target's CMake (cmake/GameModule.cmake)"
-#endif
-#ifndef OLO_TEST_EDITOR_ROOT
-#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake (cmake/GameModule.cmake)"
-#endif
-
 namespace Kestrel::Tests
 {
-    [[nodiscard]] inline std::filesystem::path ProjectDirectory()
-    {
-        return std::filesystem::path{ OLO_GAME_PROJECT_DIR };
-    }
-
-    [[nodiscard]] inline std::filesystem::path RepositoryRoot()
-    {
-        return std::filesystem::path{ OLO_TEST_EDITOR_ROOT }.parent_path();
-    }
+    // The project and repository directories, from the paths the test target's
+    // CMake defines (cmake/GameModule.cmake). Defined in KestrelTestMain.cpp, the
+    // one file that needs those definitions, so this header parses on its own.
+    [[nodiscard]] std::filesystem::path ProjectDirectory();
+    [[nodiscard]] std::filesystem::path RepositoryRoot();
 
     // A headless scene driven by the real Scene::OnUpdateRuntime, with the KESTREL
     // project open (KestrelTestMain opens it once for the process), so the module

@@ -23,6 +23,26 @@
 #include <filesystem>
 #include <system_error>
 
+#ifndef OLO_GAME_PROJECT_DIR
+#error "OLO_GAME_PROJECT_DIR must be defined by the test target's CMake (cmake/GameModule.cmake)"
+#endif
+#ifndef OLO_TEST_EDITOR_ROOT
+#error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake (cmake/GameModule.cmake)"
+#endif
+
+namespace Kestrel::Tests
+{
+    std::filesystem::path ProjectDirectory()
+    {
+        return std::filesystem::path{ OLO_GAME_PROJECT_DIR };
+    }
+
+    std::filesystem::path RepositoryRoot()
+    {
+        return std::filesystem::path{ OLO_TEST_EDITOR_ROOT }.parent_path();
+    }
+} // namespace Kestrel::Tests
+
 namespace
 {
     int RunKestrelTests(int argc, char** argv)
