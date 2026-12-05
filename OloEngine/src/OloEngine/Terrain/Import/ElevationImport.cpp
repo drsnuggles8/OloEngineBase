@@ -22,6 +22,10 @@ namespace OloEngine
         constexpr f64 Flattening = 1.0 / 298.257223563;
         constexpr f64 EccentricitySq = Flattening * (2.0 - Flattening);
 
+        // Nodes per side, at most: 16385^2 heights and a 16-bit PNG's
+        // scanlines both stay under 2^31 bytes.
+        constexpr u32 MaxResolution = 16385;
+
         [[nodiscard]] f64 Radians(f64 degrees)
         {
             return degrees * (std::numbers::pi / 180.0);
@@ -72,7 +76,7 @@ namespace OloEngine
             return { lat, lon };
         }
 
-        [[nodiscard]] bool Fail(FString& outError, std::string_view message)
+        [[nodiscard]] bool FailImport(FString& outError, std::string_view message)
         {
             outError = FString(message);
             return false;
@@ -210,8 +214,14 @@ namespace OloEngine
                                                                    u32 resolution)
     {
         ElevationImportSettings s;
+        // A box may cross the antimeridian: east is then numerically below
+        // west, and the box runs eastward through 180.
+        if (eastDeg < westDeg)
+            eastDeg += 360.0;
         s.CentreLatDeg = 0.5 * (southDeg + northDeg);
         s.CentreLonDeg = 0.5 * (westDeg + eastDeg);
+        if (s.CentreLonDeg > 180.0)
+            s.CentreLonDeg -= 360.0;
         const glm::dvec2 west = GeodeticToTangentPlane(s.CentreLatDeg, s.CentreLonDeg, s.CentreLatDeg, westDeg);
         const glm::dvec2 east = GeodeticToTangentPlane(s.CentreLatDeg, s.CentreLonDeg, s.CentreLatDeg, eastDeg);
         const glm::dvec2 south = GeodeticToTangentPlane(s.CentreLatDeg, s.CentreLonDeg, southDeg, s.CentreLonDeg);
@@ -229,22 +239,23 @@ namespace OloEngine
         out = ImportedElevation{};
 
         if (dem.Width < 2 || dem.Height < 2 || static_cast<sizet>(dem.Samples.Num()) != static_cast<sizet>(dem.Width) * dem.Height)
-            return Fail(outError, "the DEM has no samples or the wrong number of them");
+            return FailImport(outError, "the DEM has no samples or the wrong number of them");
         if (!(dem.PixelLonDeg > 0.0) || !(dem.PixelLatDeg > 0.0))
-            return Fail(outError, "the DEM's pixel size is not positive");
-        if (settings.Resolution < 2 || settings.Resolution > 16385)
-            return Fail(outError, std::format("resolution {} is outside [2, 16385]", settings.Resolution));
+            return FailImport(outError, "the DEM's pixel size is not positive");
+        if (settings.Resolution < 2 || settings.Resolution > MaxResolution)
+            return FailImport(outError, std::format("resolution {} is outside [2, {}]", settings.Resolution, MaxResolution));
         if (!std::isfinite(settings.CentreLatDeg) || !std::isfinite(settings.CentreLonDeg) ||
             std::abs(settings.CentreLatDeg) >= 89.0)
-            return Fail(outError, "the box centre is not a usable latitude / longitude");
+            return FailImport(outError, "the box centre is not a usable latitude / longitude");
         if (!std::isfinite(settings.ExtentEastMetres) || !std::isfinite(settings.ExtentNorthMetres) ||
             !(settings.ExtentEastMetres > 0.0) || !(settings.ExtentNorthMetres > 0.0) ||
             settings.ExtentEastMetres > 200000.0 || settings.ExtentNorthMetres > 200000.0)
-            return Fail(outError, "box extents must be positive and at most 200 km (the tangent plane's flat-world "
+            return FailImport(outError, "box extents must be positive and at most 200 km (the tangent plane's flat-world "
                                   "error grows with the square of the size)");
 
         const bool catmullRom = settings.Filter == ElevationResampleFilter::CatmullRom;
         const u32 n = settings.Resolution;
+        const f64 rasterMidLon = dem.OriginLonDeg + 0.5 * static_cast<f64>(dem.Width - 1) * dem.PixelLonDeg;
         const f64 step = 1.0 / static_cast<f64>(n - 1);
         out.Resolution = n;
         out.Settings = settings;
@@ -262,18 +273,22 @@ namespace OloEngine
                     TangentPlaneToGeodetic(settings.CentreLatDeg, settings.CentreLonDeg, eastMetres, northMetres);
                 f64 value = 0.0;
                 glm::uvec2 post{ 0 };
-                switch (SampleDem(dem, dem.ColumnOf(latLon.y), dem.RowOf(latLon.x), catmullRom, value, post))
+                // The longitude in the raster's own continuous domain: across
+                // the antimeridian, atan2 answers -179.99 for a raster that
+                // runs 179.9 .. 180.1.
+                const f64 lon = latLon.y - 360.0 * std::round((latLon.y - rasterMidLon) / 360.0);
+                switch (SampleDem(dem, dem.ColumnOf(lon), dem.RowOf(latLon.x), catmullRom, value, post))
                 {
                     case SampleResult::Ok:
                         break;
                     case SampleResult::OutsideRaster:
-                        return Fail(outError,
+                        return FailImport(outError,
                                     std::format("the box leaves the DEM: terrain node ({}, {}) at {:.6f} N, {:.6f} E needs "
                                                 "DEM posts the raster ({}x{} from {:.6f} N, {:.6f} E) does not have",
                                                 i, j, latLon.x, latLon.y, dem.Width, dem.Height, dem.OriginLatDeg,
                                                 dem.OriginLonDeg));
                     case SampleResult::NoData:
-                        return Fail(outError, std::format("DEM post (column {}, row {}) is no-data; terrain node ({}, {}) at "
+                        return FailImport(outError, std::format("DEM post (column {}, row {}) is no-data; terrain node ({}, {}) at "
                                                           "{:.6f} N, {:.6f} E reads it",
                                                           post.x, post.y, i, j, latLon.x, latLon.y));
                 }
@@ -294,13 +309,13 @@ namespace OloEngine
     {
         outNormalised.Reset();
         if (!std::isfinite(baseMetres) || !std::isfinite(heightScaleMetres) || !(heightScaleMetres > 0.0f))
-            return Fail(outError, "base and height scale must be finite and the scale positive");
+            return FailImport(outError, "base and height scale must be finite and the scale positive");
         // In f64, the precision the samples are normalised in: an f32 sum of
         // base and scale can round up past a height that then normalises > 1.
         const f64 base = baseMetres;
         const f64 scale = heightScaleMetres;
         if (static_cast<f64>(elevation.MinMetres) - base < 0.0 || (static_cast<f64>(elevation.MaxMetres) - base) / scale > 1.0)
-            return Fail(outError, std::format("heights span [{:.2f}, {:.2f}] m but the terrain's range is [{:.2f}, {:.2f}] m",
+            return FailImport(outError, std::format("heights span [{:.2f}, {:.2f}] m but the terrain's range is [{:.2f}, {:.2f}] m",
                                               elevation.MinMetres, elevation.MaxMetres, baseMetres,
                                               baseMetres + heightScaleMetres));
         outNormalised.SetNumUninitialized(elevation.HeightsMetres.Num());
@@ -316,8 +331,10 @@ namespace OloEngine
                              FString& outError)
     {
         OLO_PROFILE_FUNCTION();
-        if (resolution < 2 || static_cast<sizet>(normalised.Num()) != static_cast<sizet>(resolution) * resolution)
-            return Fail(outError, "height field has no samples or the wrong number of them");
+        // The importer's own resolution ceiling keeps every buffer below (2^31 - 1).
+        if (resolution < 2 || resolution > MaxResolution ||
+            static_cast<sizet>(normalised.Num()) != static_cast<sizet>(resolution) * resolution)
+            return FailImport(outError, "height field has no samples or the wrong number of them");
 
         // Scanlines, each led by its filter byte: Up (2) for every row after
         // the first. A terrain is smooth, so the row differences deflate well.
@@ -334,7 +351,7 @@ namespace OloEngine
             {
                 const f32 h = normalised[static_cast<sizet>(y) * resolution + x];
                 if (!std::isfinite(h) || h < 0.0f || h > 1.0f)
-                    return Fail(outError, std::format("height ({}, {}) = {} is outside [0, 1]", x, y, h));
+                    return FailImport(outError, std::format("height ({}, {}) = {} is outside [0, 1]", x, y, h));
                 const auto q = static_cast<u16>(std::lround(static_cast<f64>(h) * 65535.0));
                 current[2 * x] = static_cast<u8>(q >> 8);
                 current[2 * x + 1] = static_cast<u8>(q & 0xFF);
@@ -350,7 +367,7 @@ namespace OloEngine
         TArray<u8> packed;
         packed.SetNumUninitialized(static_cast<TArray<u8>::SizeType>(packedSize));
         if (compress2(packed.GetData(), &packedSize, raw.GetData(), static_cast<uLong>(raw.Num()), Z_BEST_COMPRESSION) != Z_OK)
-            return Fail(outError, "zlib could not compress the height field");
+            return FailImport(outError, "zlib could not compress the height field");
 
         TArray<u8> png = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A };
         TArray<u8> ihdr;
@@ -363,7 +380,7 @@ namespace OloEngine
 
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
         if (!file || !file.write(reinterpret_cast<const char*>(png.GetData()), static_cast<std::streamsize>(png.Num())))
-            return Fail(outError, std::format("cannot write '{}'", path.string()));
+            return FailImport(outError, std::format("cannot write '{}'", path.string()));
         return true;
     }
 } // namespace OloEngine

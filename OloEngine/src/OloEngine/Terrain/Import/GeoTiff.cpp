@@ -220,7 +220,7 @@ namespace OloEngine
             return true;
         }
 
-        [[nodiscard]] bool Fail(FString& outError, std::string_view message)
+        [[nodiscard]] bool FailTiff(FString& outError, std::string_view message)
         {
             outError = FString(message);
             return false;
@@ -237,13 +237,13 @@ namespace OloEngine
             if (it == tags.end())
             {
                 if (!fallback.has_value())
-                    return Fail(outError, std::format("required tag {} is missing", tag));
+                    return FailTiff(outError, std::format("required tag {} is missing", tag));
                 out = *fallback;
                 return true;
             }
             const TagValue& v = it->second;
             if (!v.AllUnsigned || v.Unsigned.IsEmpty() || v.Unsigned[0] > max)
-                return Fail(outError, std::format("tag {} is not an unsigned integer up to {}", tag, max));
+                return FailTiff(outError, std::format("tag {} is not an unsigned integer up to {}", tag, max));
             out = v.Unsigned[0];
             return true;
         }
@@ -255,7 +255,7 @@ namespace OloEngine
             const auto it = tags.find(tag);
             if (it == tags.end() || !it->second.AllUnsigned || it->second.Unsigned.IsEmpty())
             {
-                (void)Fail(outError, std::format("tag {} is missing or not a list of unsigned integers", tag));
+                (void)FailTiff(outError, std::format("tag {} is missing or not a list of unsigned integers", tag));
                 return nullptr;
             }
             return &it->second.Unsigned;
@@ -342,23 +342,23 @@ namespace OloEngine
         std::ifstream file(path, std::ios::binary | std::ios::ate);
         if (!file)
         {
-            return Fail(outError, std::format("cannot open '{}'", path.string()));
+            return FailTiff(outError, std::format("cannot open '{}'", path.string()));
         }
         const std::streamoff size = file.tellg();
         if (size <= 0)
         {
-            return Fail(outError, std::format("'{}' is empty", path.string()));
+            return FailTiff(outError, std::format("'{}' is empty", path.string()));
         }
         if (size > std::numeric_limits<i32>::max())
         {
-            return Fail(outError, std::format("'{}' is larger than 2 GiB", path.string()));
+            return FailTiff(outError, std::format("'{}' is larger than 2 GiB", path.string()));
         }
         TArray<u8> bytes;
         bytes.SetNumUninitialized(static_cast<TArray<u8>::SizeType>(size));
         file.seekg(0);
         if (!file.read(reinterpret_cast<char*>(bytes.GetData()), size))
         {
-            return Fail(outError, std::format("cannot read '{}'", path.string()));
+            return FailTiff(outError, std::format("cannot read '{}'", path.string()));
         }
         if (!ReadGeoTiff(std::span<const u8>(bytes.GetData(), static_cast<sizet>(bytes.Num())), outRaster, outError))
         {
@@ -395,20 +395,55 @@ namespace OloEngine
             return (v + 15) / 16 * 16;
         }
 
+        // The largest tile side accepted for an image smaller than it: GDAL
+        // writes 256 x 256 tiles by default even for a tiny raster, so a tile
+        // may exceed the image, but not by enough to buy a large buffer.
+        constexpr u64 MaxPaddedTileSide = 4096;
+
+        [[nodiscard]] bool IsUsedTag(u16 tag)
+        {
+            switch (tag)
+            {
+                case TagWidth:
+                case TagHeight:
+                case TagBitsPerSample:
+                case TagCompression:
+                case TagStripOffsets:
+                case TagSamplesPerPixel:
+                case TagRowsPerStrip:
+                case TagStripByteCounts:
+                case TagPlanarConfig:
+                case TagPredictor:
+                case TagTileWidth:
+                case TagTileLength:
+                case TagTileOffsets:
+                case TagTileByteCounts:
+                case TagSampleFormat:
+                case TagModelPixelScale:
+                case TagModelTiepoint:
+                case TagModelTransformation:
+                case TagGeoKeyDirectory:
+                case TagGdalNoData:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         [[nodiscard]] bool ParseFirstIfd(const ByteReader& in, TagMap& tags, FString& outError)
         {
             const u16 magic = in.U16(2);
             if (magic == 43)
-                return Fail(outError, "BigTIFF is not supported");
+                return FailTiff(outError, "BigTIFF is not supported");
             if (magic != 42)
-                return Fail(outError, std::format("not a TIFF (magic {})", magic));
+                return FailTiff(outError, std::format("not a TIFF (magic {})", magic));
 
             const u64 ifd = in.U32(4);
             if (!in.Has(ifd, 2))
-                return Fail(outError, "first IFD lies past the end of the file");
+                return FailTiff(outError, "first IFD lies past the end of the file");
             const u16 entryCount = in.U16(ifd);
             if (!in.Has(ifd + 2, u64{ entryCount } * 12))
-                return Fail(outError, "first IFD runs past the end of the file");
+                return FailTiff(outError, "first IFD runs past the end of the file");
 
             for (u16 e = 0; e < entryCount; ++e)
             {
@@ -417,15 +452,21 @@ namespace OloEngine
                 const u16 type = in.U16(entry + 2);
                 const u32 count = in.U32(entry + 4);
                 const u32 size = TypeSize(type);
+                // Only the tags this reader uses are materialised, so a file
+                // cannot spend memory on metadata it never reads; the rest
+                // are skipped unread. A used tag of an unknown type is an
+                // error, not "absent": a default would misread the file.
+                if (!IsUsedTag(tag))
+                    continue;
                 if (size == 0)
-                    continue; // An unknown type: a tag this reader never needs.
+                    return FailTiff(outError, std::format("tag {} has an unknown field type {}", tag, type));
                 const u64 total = u64{ size } * count;
                 const u64 at = total <= 4 ? entry + 8 : in.U32(entry + 8);
                 if (!in.Has(at, total))
-                    return Fail(outError, std::format("tag {} runs past the end of the file", tag));
+                    return FailTiff(outError, std::format("tag {} runs past the end of the file", tag));
                 TagValue value;
                 if (!ReadTagValue(in, type, count, at, value))
-                    return Fail(outError, std::format("tag {} has an unreadable type {}", tag, type));
+                    return FailTiff(outError, std::format("tag {} has an unreadable type {}", tag, type));
                 tags.emplace(tag, std::move(value));
             }
             return true;
@@ -453,25 +494,25 @@ namespace OloEngine
                 !Structural(tags, TagPlanarConfig, 1, U16Max, planar, outError))
                 return false;
             if (width == 0 || height == 0 || width * height > MaxSamples)
-                return Fail(outError, std::format("unsupported image size {}x{}", width, height));
+                return FailTiff(outError, std::format("unsupported image size {}x{}", width, height));
             if (samplesPerPixel != 1)
-                return Fail(outError, "only single-band rasters are supported");
+                return FailTiff(outError, "only single-band rasters are supported");
             if (planar != 1)
-                return Fail(outError, "only chunky (contiguous) planar configuration is supported");
+                return FailTiff(outError, "only chunky (contiguous) planar configuration is supported");
 
             const bool float32 = format == SampleFormatFloat && bits == 32;
             const bool int16 = (format == SampleFormatInt || format == SampleFormatUInt) && bits == 16;
             if (!float32 && !int16)
-                return Fail(outError, std::format("unsupported samples: format {} at {} bits (Float32, Int16 and UInt16 "
+                return FailTiff(outError, std::format("unsupported samples: format {} at {} bits (Float32, Int16 and UInt16 "
                                                   "are read)",
                                                   format, bits));
             if (compression != CompressionNone && compression != CompressionDeflate &&
                 compression != CompressionDeflateLegacy)
-                return Fail(outError, std::format("unsupported compression {} (none and DEFLATE are read)", compression));
+                return FailTiff(outError, std::format("unsupported compression {} (none and DEFLATE are read)", compression));
             if (predictor != PredictorNone && predictor != PredictorHorizontal && predictor != PredictorFloatingPoint)
-                return Fail(outError, std::format("unsupported predictor {}", predictor));
+                return FailTiff(outError, std::format("unsupported predictor {}", predictor));
             if (predictor == PredictorFloatingPoint && !float32)
-                return Fail(outError, "the floating-point predictor on integer samples is malformed");
+                return FailTiff(outError, "the floating-point predictor on integer samples is malformed");
 
             p.Width = width;
             p.Height = height;
@@ -492,17 +533,20 @@ namespace OloEngine
             u16 countsTag = TagStripByteCounts;
             if (p.Tiled)
             {
-                // A tile is a multiple of 16 and never larger than the image
-                // rounded up to one: a 1 x 1 image cannot declare 16 k tiles.
-                if (!Structural(tags, TagTileWidth, std::nullopt, RoundUp16(p.Width), p.BlockW, outError) ||
-                    !Structural(tags, TagTileLength, std::nullopt, RoundUp16(p.Height), p.BlockH, outError))
+                // A tile side up to the image rounded up to 16, or up to 4096
+                // for an image smaller than that (GDAL's default 256 x 256
+                // tiles on a small raster are valid, padded TIFF).
+                if (!Structural(tags, TagTileWidth, std::nullopt, std::max(RoundUp16(p.Width), MaxPaddedTileSide), p.BlockW,
+                                outError) ||
+                    !Structural(tags, TagTileLength, std::nullopt, std::max(RoundUp16(p.Height), MaxPaddedTileSide), p.BlockH,
+                                outError))
                     return false;
                 // TIFF 6.0 asks for multiples of 16, but GDAL and libtiff read
                 // other sizes with a warning, so only the memory bounds refuse:
-                // a side within the image rounded up to 16 (above) and an area
-                // under the image's own sample ceiling.
+                // the side bound above and an area under the image's own
+                // sample ceiling.
                 if (p.BlockW == 0 || p.BlockH == 0 || p.BlockW * p.BlockH > MaxSamples)
-                    return Fail(outError, std::format("malformed tile size {}x{}", p.BlockW, p.BlockH));
+                    return FailTiff(outError, std::format("malformed tile size {}x{}", p.BlockW, p.BlockH));
                 offsetsTag = TagTileOffsets;
                 countsTag = TagTileByteCounts;
             }
@@ -514,7 +558,7 @@ namespace OloEngine
                 p.BlockW = p.Width;
                 p.BlockH = std::min(rowsPerStrip, p.Height);
                 if (p.BlockH == 0)
-                    return Fail(outError, "RowsPerStrip is zero");
+                    return FailTiff(outError, "RowsPerStrip is zero");
             }
             p.Offsets = StructuralArray(tags, offsetsTag, outError);
             p.Counts = StructuralArray(tags, countsTag, outError);
@@ -524,7 +568,7 @@ namespace OloEngine
             p.Down = (p.Height + p.BlockH - 1) / p.BlockH;
             const u64 blocks = p.Across * p.Down;
             if (static_cast<u64>(p.Offsets->Num()) < blocks || static_cast<u64>(p.Counts->Num()) < blocks)
-                return Fail(outError, "fewer strip / tile offsets than the image needs");
+                return FailTiff(outError, "fewer strip / tile offsets than the image needs");
 
             // Every block must lie inside the file, and together they must be
             // able to hold the image before anything is allocated: a corrupt
@@ -533,11 +577,11 @@ namespace OloEngine
             for (u64 index = 0; index < blocks; ++index)
             {
                 if (!in.Has((*p.Offsets)[index], (*p.Counts)[index]))
-                    return Fail(outError, std::format("block {} lies past the end of the file", index));
+                    return FailTiff(outError, std::format("block {} lies past the end of the file", index));
                 declaredBytes += (*p.Counts)[index];
             }
             if (declaredBytes * p.MaxExpansion < p.Width * p.Height * p.BytesPerSample)
-                return Fail(outError, std::format("the image's blocks hold {} bytes, too few for {}x{} samples",
+                return FailTiff(outError, std::format("the image's blocks hold {} bytes, too few for {}x{} samples",
                                                   declaredBytes, p.Width, p.Height));
             return true;
         }
@@ -546,17 +590,24 @@ namespace OloEngine
         {
             const TArray<u64>* dir = StructuralArray(tags, TagGeoKeyDirectory, outError);
             if (dir == nullptr)
-                return Fail(outError, "no readable GeoKeyDirectory: the raster's coordinate system is unknown");
+                return FailTiff(outError, "no readable GeoKeyDirectory: the raster's coordinate system is unknown");
             if (dir->Num() < 4)
-                return Fail(outError, "malformed GeoKeyDirectory");
+                return FailTiff(outError, "malformed GeoKeyDirectory");
             const u64 count = (*dir)[3];
             if ((static_cast<u64>(dir->Num()) - 4) / 4 < count)
-                return Fail(outError, "GeoKeyDirectory is shorter than its key count");
+                return FailTiff(outError, "GeoKeyDirectory is shorter than its key count");
             for (u64 k = 0; k < count; ++k)
             {
                 const auto at = static_cast<sizet>(4 + 4 * k);
+                const auto key = static_cast<u16>((*dir)[at]);
                 if ((*dir)[at + 1] == 0) // the value is inline
-                    keys[static_cast<u16>((*dir)[at])] = (*dir)[at + 3];
+                    keys[key] = (*dir)[at + 3];
+                else if (key == KeyModelType || key == KeyRasterType || key == KeyGeographicType ||
+                         key == KeyGeogAngularUnits)
+                    // SHORT keys a conforming file always stores inline; a
+                    // default for a misplaced one could shift the grid by half
+                    // a post.
+                    return FailTiff(outError, std::format("GeoKey {} must be stored inline", key));
             }
             const auto key = [&keys](u16 id) -> std::optional<u64>
             {
@@ -564,27 +615,27 @@ namespace OloEngine
                 return it == keys.end() ? std::nullopt : std::optional<u64>(it->second);
             };
             if (key(KeyModelType) != std::optional<u64>(ModelTypeGeographic))
-                return Fail(outError, "only geographic (latitude / longitude) rasters are supported; reproject a "
+                return FailTiff(outError, "only geographic (latitude / longitude) rasters are supported; reproject a "
                                       "projected DEM to EPSG:4326 first");
             if (key(KeyGeographicType) != std::optional<u64>(EpsgWgs84))
-                return Fail(outError, "only WGS 84 (EPSG:4326) geographic rasters are supported");
+                return FailTiff(outError, "only WGS 84 (EPSG:4326) geographic rasters are supported");
             if (const auto units = key(KeyGeogAngularUnits); units.has_value() && *units != AngularUnitDegree)
-                return Fail(outError, "only angular units of degrees are supported");
+                return FailTiff(outError, "only angular units of degrees are supported");
             const u64 rasterType = key(KeyRasterType).value_or(RasterPixelIsArea);
             if (rasterType != RasterPixelIsArea && rasterType != RasterPixelIsPoint)
-                return Fail(outError, std::format("unknown raster type {}", rasterType));
+                return FailTiff(outError, std::format("unknown raster type {}", rasterType));
             return true;
         }
 
         [[nodiscard]] bool ReadGeoreference(const TagMap& tags, GeoRaster& out, FString& outError)
         {
             if (tags.contains(TagModelTransformation))
-                return Fail(outError, "a ModelTransformation (rotated or sheared raster) is not supported");
+                return FailTiff(outError, "a ModelTransformation (rotated or sheared raster) is not supported");
             const auto scaleIt = tags.find(TagModelPixelScale);
             const auto tieIt = tags.find(TagModelTiepoint);
             if (scaleIt == tags.end() || tieIt == tags.end() || scaleIt->second.Numbers.Num() < 2 ||
                 tieIt->second.Numbers.Num() < 6)
-                return Fail(outError, "no ModelPixelScale / ModelTiepoint: the raster is not georeferenced");
+                return FailTiff(outError, "no ModelPixelScale / ModelTiepoint: the raster is not georeferenced");
             std::unordered_map<u16, u64> keys;
             if (!ReadGeoKeys(tags, keys, outError))
                 return false;
@@ -592,11 +643,11 @@ namespace OloEngine
             const auto& scale = scaleIt->second.Numbers;
             const auto& tie = tieIt->second.Numbers;
             if (!std::isfinite(scale[0]) || !std::isfinite(scale[1]) || !(scale[0] > 0.0) || !(scale[1] > 0.0))
-                return Fail(outError, "ModelPixelScale must be positive (a north-up raster)");
+                return FailTiff(outError, "ModelPixelScale must be positive (a north-up raster)");
             for (TArray<f64>::SizeType i = 0; i < 6; ++i)
             {
                 if (!std::isfinite(tie[i]))
-                    return Fail(outError, "ModelTiepoint is not finite");
+                    return FailTiff(outError, "ModelTiepoint is not finite");
             }
             out.OriginLonDeg = tie[3] - tie[0] * scale[0];
             out.OriginLatDeg = tie[4] + tie[1] * scale[1];
@@ -634,7 +685,7 @@ namespace OloEngine
             f64 parsed = 0.0;
             const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), parsed);
             if (ec != std::errc{} || end != value.data() + value.size())
-                return Fail(outError, std::format("unreadable GDAL no-data value '{}'", value));
+                return FailTiff(outError, std::format("unreadable GDAL no-data value '{}'", value));
             out = static_cast<f32>(parsed);
             return true;
         }
@@ -656,7 +707,7 @@ namespace OloEngine
                 const u64 offset = (*p.Offsets)[index];
                 const u64 count = (*p.Counts)[index];
                 if (count * p.MaxExpansion < expected)
-                    return Fail(outError, std::format("block {} holds {} bytes, too few for {} decoded", index, count,
+                    return FailTiff(outError, std::format("block {} holds {} bytes, too few for {} decoded", index, count,
                                                       expected));
 
                 block.SetNumZeroed(static_cast<TArray<u8>::SizeType>(expected), EAllowShrinking::No);
@@ -669,7 +720,7 @@ namespace OloEngine
                     uLongf produced = static_cast<uLongf>(expected);
                     const int rc = uncompress(block.GetData(), &produced, bytes.data() + offset, static_cast<uLong>(count));
                     if (rc != Z_OK || produced != expected)
-                        return Fail(outError, std::format("block {} does not inflate to {} bytes (zlib {})", index,
+                        return FailTiff(outError, std::format("block {} does not inflate to {} bytes (zlib {})", index,
                                                           expected, rc));
                 }
 
@@ -699,10 +750,10 @@ namespace OloEngine
         outRaster = GeoRaster{};
 
         if (bytes.size() < 8)
-            return Fail(outError, "not a TIFF (shorter than its header)");
+            return FailTiff(outError, "not a TIFF (shorter than its header)");
         const bool little = bytes[0] == 'I' && bytes[1] == 'I';
         if (!little && !(bytes[0] == 'M' && bytes[1] == 'M'))
-            return Fail(outError, "not a TIFF (no byte-order mark)");
+            return FailTiff(outError, "not a TIFF (no byte-order mark)");
 
         const ByteReader in(bytes, little);
         TagMap tags;
@@ -721,13 +772,15 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
         if (raster.Width == 0 || raster.Height == 0 ||
             static_cast<sizet>(raster.Samples.Num()) != static_cast<sizet>(raster.Width) * raster.Height)
-            return Fail(outError, "raster has no samples or the wrong number of them");
+            return FailTiff(outError, "raster has no samples or the wrong number of them");
         if (!(raster.PixelLonDeg > 0.0) || !(raster.PixelLatDeg > 0.0))
-            return Fail(outError, "pixel size must be positive");
+            return FailTiff(outError, "pixel size must be positive");
+        if (static_cast<u64>(raster.Width) * raster.Height > MaxSamples)
+            return FailTiff(outError, std::format("{}x{} is more samples than the reader accepts", raster.Width, raster.Height));
         // One strip; the reader and every TIFF reader take any strip height.
         const u64 dataBytes = static_cast<u64>(raster.Samples.Num()) * 4;
         if (dataBytes > static_cast<u64>(std::numeric_limits<i32>::max()) - 4096)
-            return Fail(outError, "raster too large to write");
+            return FailTiff(outError, "raster too large to write");
 
         // The fixed tag set, in ascending tag order as TIFF requires. Values
         // over four bytes live after the IFD, in this order: pixel scale (3
@@ -834,7 +887,7 @@ namespace OloEngine
 
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
         if (!file || !file.write(reinterpret_cast<const char*>(out.GetData()), static_cast<std::streamsize>(out.Num())))
-            return Fail(outError, std::format("cannot write '{}'", path.string()));
+            return FailTiff(outError, std::format("cannot write '{}'", path.string()));
         return true;
     }
 } // namespace OloEngine

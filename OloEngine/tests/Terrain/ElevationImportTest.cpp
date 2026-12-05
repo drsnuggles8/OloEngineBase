@@ -422,6 +422,33 @@ namespace OloEngine::Tests
         EXPECT_EQ(s.Resolution, 257u);
     }
 
+    TEST(ElevationImport, ABoxAcrossTheAntimeridianSamplesTheRastersOwnLongitudes)
+    {
+        // A raster running 179.9 .. 180.1 E: east of 180 the tangent plane
+        // maps back to -179.99, which must be read as 180.01.
+        GeoRaster dem;
+        dem.Width = 721;
+        dem.Height = 360;
+        dem.PixelLonDeg = kArcSecond;
+        dem.PixelLatDeg = kArcSecond;
+        dem.OriginLonDeg = 179.9;
+        dem.OriginLatDeg = -16.95; // Fiji's latitude band
+        dem.Samples.SetNumUninitialized(static_cast<TArray<f32>::SizeType>(static_cast<sizet>(dem.Width) * dem.Height));
+        for (u32 r = 0; r < dem.Height; ++r)
+            for (u32 c = 0; c < dem.Width; ++c)
+                dem.Samples[static_cast<sizet>(r) * dem.Width + c] = static_cast<f32>(100.0 + 0.1 * c); // rises eastward
+        const ElevationImportSettings s = ElevationImportSettings::FromLatLonBox(-17.0, 179.95, -16.98, -179.95, 33);
+        EXPECT_NEAR(s.CentreLonDeg, 180.0, 1.0e-9) << "the box centres on the antimeridian";
+        EXPECT_GT(s.ExtentEastMetres, 10000.0) << "0.1 deg east-west, not 359.9";
+        EXPECT_LT(s.ExtentEastMetres, 11000.0);
+        ImportedElevation out;
+        FString error;
+        ASSERT_TRUE(ImportElevation(dem, s, out, error)) << error.ToView();
+        // West edge at post 180 (179.95 E), east edge at post 540 (-179.95 = 180.05 E).
+        EXPECT_NEAR(out.HeightsMetres[0], 100.0 + 0.1 * 180.0, 0.05);
+        EXPECT_NEAR(out.HeightsMetres[out.Resolution - 1], 100.0 + 0.1 * 540.0, 0.05);
+    }
+
     // ── Refusals: nothing padded, clamped or filled ──
 
     TEST(ElevationImport, ABoxThatLeavesTheRasterIsRefused)
@@ -570,13 +597,17 @@ namespace OloEngine::Tests
 
     TEST(ElevationImport, ReaderRefusesTilesTheImageCannotNeed)
     {
-        // A tile never larger than the image rounded up to 16: a tiny image
-        // cannot make the reader allocate a huge tile buffer. A side that is
-        // not a multiple of 16 is off-spec but readable, as GDAL reads it.
+        // A tile may exceed a small image (GDAL writes 256 x 256 tiles for
+        // any raster), but only up to 4096: a tiny image cannot make the
+        // reader allocate a huge tile buffer. A side that is not a multiple
+        // of 16 is off-spec but readable, as GDAL reads it.
         const GeoRaster dem = MakeSyntheticDem(20, 20);
         GeoRaster back;
         FString error;
-        const std::vector<u8> tooBig = EncodeGlo30Style(dem, true, 48, false); // image rounds up to 32
+        const std::vector<u8> gdalDefault = EncodeGlo30Style(dem, true, 256, false);
+        ASSERT_TRUE(ReadGeoTiff(std::span<const u8>(gdalDefault), back, error)) << error.ToView();
+        EXPECT_EQ(std::memcmp(back.Samples.GetData(), dem.Samples.GetData(), static_cast<sizet>(dem.Samples.Num()) * 4), 0);
+        const std::vector<u8> tooBig = EncodeGlo30Style(dem, true, 4112, false);
         EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(tooBig), back, error));
         EXPECT_NE(error.ToView().find("tag 322"), std::string_view::npos) << "refused for its tile width: " << error.ToView();
         const std::vector<u8> offSpec = EncodeGlo30Style(dem, true, 24, false);

@@ -56,7 +56,9 @@ namespace OloEngine
 
         // The box whose centre lines run between the given parallels and
         // meridians: centre at the box's mid latitude / longitude, extents the
-        // tangent-plane distances across it along those centre lines.
+        // tangent-plane distances across it along those centre lines. The box
+        // runs EAST from westDeg to eastDeg, so eastDeg < westDeg is a box
+        // across the antimeridian (179.9 .. -179.9 is 0.2 degrees wide).
         [[nodiscard]] static ElevationImportSettings FromLatLonBox(f64 southDeg, f64 westDeg, f64 northDeg, f64 eastDeg,
                                                                    u32 resolution);
     };
