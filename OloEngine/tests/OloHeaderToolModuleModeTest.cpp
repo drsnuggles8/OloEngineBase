@@ -926,6 +926,9 @@ namespace Kestrel
                 struct Payload Samples[2];
                 void Set(OloEngine::Payload* p);
                 decltype(auto) Compute() const;
+                int (Outer<void(int)>::*Nested)() = nullptr;
+                volatile decltype(0.0f) Qualified{};
+                decltype(1 == 1) Ready() const;
             };
             struct SlotsComponent
             {
@@ -941,7 +944,7 @@ namespace Kestrel
 
         const auto& declarations = result.at("DeclarationsComponent");
         EXPECT_FALSE(declarations.trivial);
-        ASSERT_EQ(declarations.unscanned.size(), 8u);
+        ASSERT_EQ(declarations.unscanned.size(), 10u);
         EXPECT_EQ(declarations.unscanned[0].declaration, "int (Target::*Callback)()");
         EXPECT_EQ(declarations.unscanned[1].declaration, "struct Payload Data");
         EXPECT_EQ(declarations.unscanned[2].declaration, "struct Payload Braced");
@@ -950,6 +953,8 @@ namespace Kestrel
         EXPECT_EQ(declarations.unscanned[5].declaration, "int (Outer<int>::*Templated)()");
         EXPECT_EQ(declarations.unscanned[6].declaration, "decltype(0.0f) Typed");
         EXPECT_EQ(declarations.unscanned[7].declaration, "struct Payload Samples[2]");
+        EXPECT_EQ(declarations.unscanned[8].declaration, "int (Outer<void(int)>::*Nested)()");
+        EXPECT_EQ(declarations.unscanned[9].declaration, "volatile decltype(0.0f) Qualified");
 
         const auto& slots = result.at("SlotsComponent");
         EXPECT_FALSE(slots.trivial);

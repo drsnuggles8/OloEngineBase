@@ -623,7 +623,8 @@ namespace OloHeaderTool
         // `decltype(0.0f) Height`: the first '(' is the type specifier's. Skip its
         // balanced parentheses; a '(' after them is a parameter list (a method,
         // `decltype(auto) Get()`), none means a data member.
-        if (static const std::regex kDecltype(R"(^\s*(?:\[\[[^\]]*\]\]\s*)*decltype\s*\()"); std::regex_search(decl, kDecltype))
+        if (static const std::regex kDecltype(R"(^\s*(?:\[\[[^\]]*\]\]\s*)*(?:(?:const|volatile)\s+)*decltype\s*\()");
+            std::regex_search(decl, kDecltype))
         {
             size_t i = decl.find('(');
             int parens = 0;
@@ -652,11 +653,23 @@ namespace OloHeaderTool
             else if (c == '(' && depth == 0)
             {
                 // `(*Name)` is a function pointer and `(Target::*Name)` a pointer to
-                // a member function: data members both. A qualified name must end in
-                // `::` right before the `*`, so a parameter like `(ns::T* p)` stays a
-                // function.
-                static const std::regex kPointerDeclarator(R"(^\s*(?:[A-Za-z_]\w*\s*(?:<[^()]*>)?\s*::\s*)*\*)");
-                return std::regex_search(decl.cbegin() + static_cast<std::ptrdiff_t>(i + 1), decl.cend(), kPointerDeclarator)
+                // a member function: data members both. The group is read whole, so
+                // a qualifier whose template arguments hold parentheses
+                // (`(Outer<void(int)>::*Name)`) is still seen. A `::` must come right
+                // before the `*`, so a parameter like `(ns::T* p)` stays a function.
+                size_t close = i;
+                int parens = 0;
+                for (; close < decl.size(); ++close)
+                {
+                    if (decl[close] == '(')
+                        ++parens;
+                    else if (decl[close] == ')' && --parens == 0)
+                        break;
+                }
+                const std::string group = decl.substr(i + 1, close - i - 1);
+                static const std::regex kLeadingStar(R"(^\s*\*)");
+                static const std::regex kMemberPointer(R"(::\s*\*\s*[A-Za-z_]\w*\s*$)");
+                return std::regex_search(group, kLeadingStar) || std::regex_search(group, kMemberPointer)
                            ? ParenDeclarator::FunctionPointerMember
                            : ParenDeclarator::Function;
             }
@@ -833,11 +846,24 @@ namespace OloHeaderTool
 
             // The declarator is everything before the first '=' (default initializer)
             // or '{' (braced initializer / method body).
+            // Outside parentheses only: `decltype(1 == 1) Ready() const` keeps its
+            // return type whole.
             size_t cut = s.size();
-            if (auto k = s.find('='); k != std::string::npos)
-                cut = std::min(cut, k);
-            if (auto k = s.find('{'); k != std::string::npos)
-                cut = std::min(cut, k);
+            {
+                int parens = 0;
+                for (size_t k = 0; k < s.size(); ++k)
+                {
+                    if (s[k] == '(')
+                        ++parens;
+                    else if (s[k] == ')' && parens > 0)
+                        --parens;
+                    else if (parens == 0 && (s[k] == '=' || s[k] == '{'))
+                    {
+                        cut = k;
+                        break;
+                    }
+                }
+            }
             std::string decl = Trim(s.substr(0, cut));
             if (decl.empty())
                 continue;
