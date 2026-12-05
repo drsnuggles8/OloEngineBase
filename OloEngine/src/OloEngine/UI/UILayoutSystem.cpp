@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "UILayoutSystem.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Containers/Array.h"
 
 #include "OloEngine/Scene/Scene.h"
@@ -32,6 +33,32 @@ namespace OloEngine
             }
 
             OffsetSubtree(scene, static_cast<entt::entity>(*childOpt), delta);
+        }
+    }
+
+    // Convert a subtree resolved in canvas units to pixels: multiply every resolved
+    // rect by the canvas scale and record it so widgets scale their own metrics.
+    static void ScaleSubtree(Scene& scene, entt::entity entity, f32 scale)
+    {
+        Entity ent{ entity, &scene };
+        if (ent.HasComponent<UIResolvedRectComponent>())
+        {
+            auto& resolved = ent.GetComponent<UIResolvedRectComponent>();
+            resolved.m_Position *= scale;
+            resolved.m_Size *= scale;
+            resolved.m_Scale = scale;
+        }
+        if (!ent.HasComponent<RelationshipComponent>())
+        {
+            return;
+        }
+        for (const UUID childUUID : ent.GetComponent<RelationshipComponent>().m_Children)
+        {
+            // A nested canvas is laid out and scaled by its own pass.
+            if (auto childOpt = scene.TryGetEntityWithUUID(childUUID); childOpt && !childOpt->HasComponent<UICanvasComponent>())
+            {
+                ScaleSubtree(scene, static_cast<entt::entity>(*childOpt), scale);
+            }
         }
     }
 
@@ -126,10 +153,13 @@ namespace OloEngine
                 // No additional handling required.
             }
 
-            for (sizet i = 0; i < children.Num(); ++i)
+            // Cells go to laid-out children only: a nested canvas (resolved by its own
+            // pass) or a missing child takes no cell and leaves no gap.
+            i32 cell = 0;
+            for (i32 i = 0; i < children.Num(); ++i)
             {
                 auto childOpt = scene.TryGetEntityWithUUID(children[i]);
-                if (!childOpt)
+                if (!childOpt || childOpt->HasComponent<UICanvasComponent>())
                 {
                     continue;
                 }
@@ -137,14 +167,15 @@ namespace OloEngine
                 i32 row, col;
                 if (grid.m_StartAxis == UIGridLayoutAxis::Horizontal)
                 {
-                    row = static_cast<i32>(i) / columns;
-                    col = static_cast<i32>(i) % columns;
+                    row = cell / columns;
+                    col = cell % columns;
                 }
                 else
                 {
-                    col = static_cast<i32>(i) / columns;
-                    row = static_cast<i32>(i) % columns;
+                    col = cell / columns;
+                    row = cell % columns;
                 }
+                ++cell;
 
                 // Flip based on start corner
                 f32 cellX = paddingLeft + static_cast<f32>(col) * (grid.m_CellSize.x + grid.m_Spacing.x);
@@ -171,7 +202,7 @@ namespace OloEngine
                     for (const UUID grandchild : childEnt.GetComponent<RelationshipComponent>().m_Children)
                     {
                         auto grandchildOpt = scene.TryGetEntityWithUUID(grandchild);
-                        if (grandchildOpt)
+                        if (grandchildOpt && !grandchildOpt->HasComponent<UICanvasComponent>())
                         {
                             ResolveRect(scene, static_cast<entt::entity>(*grandchildOpt), childResolved.m_Position, childResolved.m_Size);
                         }
@@ -188,7 +219,8 @@ namespace OloEngine
             for (const UUID childUUID : children)
             {
                 auto childOpt = scene.TryGetEntityWithUUID(childUUID);
-                if (childOpt)
+                // A nested canvas is resolved by its own pass, in its own scale mode.
+                if (childOpt && !childOpt->HasComponent<UICanvasComponent>())
                 {
                     ResolveRect(scene, static_cast<entt::entity>(*childOpt), resolvedPos + childOffset, resolvedSize);
                 }
@@ -200,6 +232,7 @@ namespace OloEngine
                                        const glm::mat4& cameraVP)
     {
         OLO_PROFILE_FUNCTION();
+        OLO_PERF_SCOPE_AUTO("UILayoutSystem::ResolveLayout");
         const glm::vec2 viewport{ static_cast<f32>(viewportWidth), static_cast<f32>(viewportHeight) };
 
         // Clear stale resolved rects so removed UIRectTransformComponents don't linger
@@ -223,26 +256,33 @@ namespace OloEngine
             const auto& canvas = canvasView.get<UICanvasComponent>(entity);
             Entity canvasEntity{ entity, &scene };
 
-            glm::vec2 canvasSize = viewport;
-            glm::vec2 canvasPos{ 0.0f, 0.0f };
-
+            // ScaleWithScreenSize lays the canvas out in reference units across the
+            // whole viewport (the shorter axis matches the reference resolution), then
+            // scales every resolved rect to pixels. Content — sizes, offsets, font
+            // sizes — therefore grows with the screen, and edge anchors still reach
+            // the screen edges at any aspect ratio.
+            f32 scaleFactor = 1.0f;
             if (canvas.m_RenderMode == UICanvasRenderMode::ScreenSpaceOverlay &&
                 canvas.m_ScaleMode == UICanvasScaleMode::ScaleWithScreenSize)
             {
-                const glm::vec2 targetSize = canvas.m_ReferenceResolution;
-                if (targetSize.x > 0.0f && targetSize.y > 0.0f)
+                if (const glm::vec2 reference = canvas.m_ReferenceResolution; reference.x > 0.0f && reference.y > 0.0f)
                 {
-                    const glm::vec2 scale = viewport / targetSize;
-                    const f32 scaleFactor = glm::min(scale.x, scale.y);
-                    canvasSize = targetSize * scaleFactor;
-                    canvasPos = (viewport - canvasSize) * 0.5f;
+                    const glm::vec2 scale = viewport / reference;
+                    scaleFactor = glm::min(scale.x, scale.y);
+                    if (!std::isfinite(scaleFactor) || scaleFactor <= 0.0f)
+                    {
+                        scaleFactor = 1.0f;
+                    }
                 }
             }
+            const glm::vec2 canvasPos{ 0.0f, 0.0f };
+            const glm::vec2 canvasSize = viewport / scaleFactor;
 
             // Resolve the canvas entity and its children via a single tree walk
             if (canvasEntity.HasComponent<UIRectTransformComponent>())
             {
                 ResolveRect(scene, entity, canvasPos, canvasSize);
+                ScaleSubtree(scene, entity, scaleFactor);
             }
             else if (canvasEntity.HasComponent<RelationshipComponent>())
             {
@@ -251,9 +291,11 @@ namespace OloEngine
                 for (const UUID childUUID : children)
                 {
                     auto childOpt = scene.TryGetEntityWithUUID(childUUID);
-                    if (childOpt)
+                    // A nested canvas is resolved and scaled by its own pass.
+                    if (childOpt && !childOpt->HasComponent<UICanvasComponent>())
                     {
                         ResolveRect(scene, static_cast<entt::entity>(*childOpt), canvasPos, canvasSize);
+                        ScaleSubtree(scene, static_cast<entt::entity>(*childOpt), scaleFactor);
                     }
                 }
             }

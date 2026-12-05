@@ -19,9 +19,20 @@ namespace OloEngine
         m_PreviousButtons = m_CurrentButtons;
         m_HadInput = false;
 
+        // Forget every button, telling scripts each held one was released.
+        const auto releaseAll = [this]()
+        {
+            for (u32 i = 0; i < ButtonCount; ++i)
+            {
+                m_ReleasedSinceScriptTick[i] = m_ReleasedSinceScriptTick[i] || m_CurrentButtons[i];
+            }
+            m_CurrentButtons.fill(false);
+        };
+
         if (m_JoystickId < 0)
         {
             m_Connected = false;
+            releaseAll();
             return;
         }
 
@@ -33,7 +44,7 @@ namespace OloEngine
             }
             m_Connected = false;
             m_Name.clear();
-            m_CurrentButtons.fill(false);
+            releaseAll();
             m_Axes.fill(0.0f);
             return;
         }
@@ -58,6 +69,8 @@ namespace OloEngine
                 {
                     m_HadInput = true;
                 }
+                m_PressedSinceScriptTick[i] = m_PressedSinceScriptTick[i] || (m_CurrentButtons[i] && !m_PreviousButtons[i]);
+                m_ReleasedSinceScriptTick[i] = m_ReleasedSinceScriptTick[i] || (!m_CurrentButtons[i] && m_PreviousButtons[i]);
             }
 
             for (u32 i = 0; i < AxisCount; ++i)
@@ -69,6 +82,11 @@ namespace OloEngine
                 }
                 m_Axes[i] = newAxis;
             }
+        }
+        else
+        {
+            // No state this frame: do not leave last frame's buttons held.
+            releaseAll();
         }
     }
 
@@ -88,6 +106,24 @@ namespace OloEngine
     {
         auto idx = static_cast<u32>(std::to_underlying(button));
         return (idx < ButtonCount) && !m_CurrentButtons[idx] && m_PreviousButtons[idx];
+    }
+
+    bool Gamepad::WasButtonPressedSinceScriptTick(GamepadButton button) const
+    {
+        auto idx = static_cast<u32>(std::to_underlying(button));
+        return (idx < ButtonCount) && m_PressedSinceScriptTick[idx];
+    }
+
+    bool Gamepad::WasButtonReleasedSinceScriptTick(GamepadButton button) const
+    {
+        auto idx = static_cast<u32>(std::to_underlying(button));
+        return (idx < ButtonCount) && m_ReleasedSinceScriptTick[idx];
+    }
+
+    void Gamepad::EndScriptTick()
+    {
+        m_PressedSinceScriptTick.fill(false);
+        m_ReleasedSinceScriptTick.fill(false);
     }
 
     f32 Gamepad::GetAxis(GamepadAxis axis) const

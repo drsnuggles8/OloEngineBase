@@ -1265,7 +1265,26 @@ namespace OloEngine
             // and this fires shortly after that. OnDetach restores without waiting.
             if (m_McpCursorRestoreCountdown > 0 && --m_McpCursorRestoreCountdown == 0)
                 RestoreCursorOverWindowState();
+            m_McpInputPacedTickValid = false;
             return;
+        }
+
+        // Pace the plan to the simulation while playing (see m_McpInputPacedTick).
+        // The first frame of a plan applies at once; each later one waits for a
+        // fixed step. Held input stays held while it waits.
+        if (m_SceneState == SceneState::Play && m_ActiveScene && !m_ActiveScene->IsPaused())
+        {
+            const u64 tick = m_ActiveScene->GetSimulationTick();
+            const auto now = std::chrono::steady_clock::now();
+            if (m_McpInputPacedTickValid && tick == m_McpInputPacedTick &&
+                now - m_McpInputPaceWaitStart < s_McpInputPaceMaxWait)
+            {
+                AssertSyntheticCursorOverWindow();
+                return;
+            }
+            m_McpInputPacedTick = tick;
+            m_McpInputPacedTickValid = true;
+            m_McpInputPaceWaitStart = now;
         }
         // A new plan supersedes any pending hand-back: it is about to re-assert the
         // latch anyway, and letting the countdown fire mid-plan would drop it.

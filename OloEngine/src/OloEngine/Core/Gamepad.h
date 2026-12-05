@@ -41,6 +41,11 @@ namespace OloEngine
         [[nodiscard]] bool IsButtonPressed(GamepadButton button) const;
         [[nodiscard]] bool IsButtonJustPressed(GamepadButton button) const;
         [[nodiscard]] bool IsButtonJustReleased(GamepadButton button) const;
+        // Edges since the last EndScriptTick(), for scripts on the fixed simulation
+        // step (see Input::WasKeyPressedSinceScriptTick).
+        [[nodiscard]] bool WasButtonPressedSinceScriptTick(GamepadButton button) const;
+        [[nodiscard]] bool WasButtonReleasedSinceScriptTick(GamepadButton button) const;
+        void EndScriptTick();
 
         // Axis state (raw)
         [[nodiscard]] f32 GetAxis(GamepadAxis axis) const;
@@ -76,6 +81,8 @@ namespace OloEngine
         std::string m_Name;
         std::array<bool, ButtonCount> m_CurrentButtons{};
         std::array<bool, ButtonCount> m_PreviousButtons{};
+        std::array<bool, ButtonCount> m_PressedSinceScriptTick{};
+        std::array<bool, ButtonCount> m_ReleasedSinceScriptTick{};
         std::array<f32, AxisCount> m_Axes{};
         bool m_Connected = false;
         bool m_HadInput = false;

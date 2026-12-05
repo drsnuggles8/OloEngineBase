@@ -46,14 +46,14 @@ namespace OloEngine
         // Widget draw helpers
         static void DrawImage(const glm::vec2& position, const glm::vec2& size, const UIImageComponent& image, int entityID = -1);
         static void DrawPanel(const glm::vec2& position, const glm::vec2& size, const UIPanelComponent& panel, int entityID = -1);
-        static void DrawUIText(const glm::vec2& position, const glm::vec2& size, const UITextComponent& text, int entityID = -1);
+        static void DrawUIText(const glm::vec2& position, const glm::vec2& size, const UITextComponent& text, int entityID = -1, f32 canvasScale = 1.0f);
         static void DrawButton(const glm::vec2& position, const glm::vec2& size, const UIButtonComponent& button, int entityID = -1);
         static void DrawSlider(const glm::vec2& position, const glm::vec2& size, const UISliderComponent& slider, int entityID = -1);
         static void DrawCheckbox(const glm::vec2& position, const glm::vec2& size, const UICheckboxComponent& checkbox, int entityID = -1);
         static void DrawProgressBar(const glm::vec2& position, const glm::vec2& size, const UIProgressBarComponent& progressBar, int entityID = -1);
-        static void DrawInputField(const glm::vec2& position, const glm::vec2& size, const UIInputFieldComponent& inputField, int entityID = -1);
-        static void DrawScrollView(const glm::vec2& position, const glm::vec2& size, const UIScrollViewComponent& scrollView, int entityID = -1);
-        static void DrawDropdown(const glm::vec2& position, const glm::vec2& size, const UIDropdownComponent& dropdown, int entityID = -1);
+        static void DrawInputField(const glm::vec2& position, const glm::vec2& size, const UIInputFieldComponent& inputField, int entityID = -1, f32 canvasScale = 1.0f);
+        static void DrawScrollView(const glm::vec2& position, const glm::vec2& size, const UIScrollViewComponent& scrollView, int entityID = -1, f32 canvasScale = 1.0f);
+        static void DrawDropdown(const glm::vec2& position, const glm::vec2& size, const UIDropdownComponent& dropdown, int entityID = -1, f32 canvasScale = 1.0f);
         static void DrawToggle(const glm::vec2& position, const glm::vec2& size, const UIToggleComponent& toggle, int entityID = -1);
     };
 } // namespace OloEngine

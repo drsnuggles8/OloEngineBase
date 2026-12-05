@@ -221,7 +221,33 @@ namespace OloEngine::MCP
             // consequence, not a frame from before the click.
             const auto baseFrame = accepted.value("baseFrame", static_cast<u64>(0));
             const auto frameCount = accepted.value("frameCount", static_cast<u32>(0));
-            const bool timedOut = !AwaitRenderedFrames(host, baseFrame, static_cast<int>(frameCount) + 1);
+            bool timedOut = !AwaitRenderedFrames(host, baseFrame, static_cast<int>(frameCount) + 1);
+            // In Play the editor paces plan frames to simulation steps, so the plan can
+            // outlast frameCount rendered frames: wait for the queue to drain, then for
+            // one more rendered frame, before reading back.
+            if (!timedOut)
+            {
+                // Each plan frame waits at most 100 ms for a simulation step (EditorLayer
+                // s_McpInputPaceMaxWait) plus one rendered frame, which can itself be slow
+                // on a loaded editor: budget 500 ms a plan frame over the old 10 s floor.
+                const auto drainDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(10) +
+                                           std::chrono::milliseconds(500) * static_cast<i64>(frameCount);
+                bool pending = true;
+                while (pending && std::chrono::steady_clock::now() < drainDeadline && !host.IsCurrentCallCancelled())
+                {
+                    const Json probe = host.MarshalRead([&context]() -> Json
+                                                        { return Json{ { "pending", context.GetInputState().Pending },
+                                                                       { "frame", context.GetFrameIndex ? context.GetFrameIndex() : 0 } }; });
+                    pending = probe.value("pending", false);
+                    // Let at least one frame render between probes: back-to-back
+                    // MarshalReads keep the game thread's queue busy and can delay the
+                    // very frame that drains the plan.
+                    timedOut = !AwaitRenderedFrames(host, probe.value("frame", static_cast<u64>(0)), 1);
+                    if (timedOut)
+                        break;
+                }
+                timedOut = timedOut || pending;
+            }
 
             // Step 3 (main thread): read back what the injection changed — plus the
             // liveness, so a timeout can name its cause instead of leaving the caller
@@ -393,7 +419,12 @@ namespace OloEngine::MCP
             "hold, release across frames — a same-frame press+release is invisible to ImGui) and the call "
             "returns only once those frames have been rendered, so you can immediately follow with "
             "olo_screenshot / olo_scene_summary and see the result. The response's 'after' block already "
-            "reports the resulting selected/hovered entity and cursor position.";
+            "reports the resulting selected/hovered entity and cursor position. In unpaused Play, each frame "
+            "of the plan waits for a fixed simulation step (at most 100 ms), so game scripts, which tick on "
+            "that step rather than per rendered frame, see the press, hold and release at any frame rate "
+            "while the simulation keeps stepping. If no step comes within 100 ms the plan moves on and a "
+            "script may miss the hold. In Edit mode and paused Play the plan advances one rendered frame at "
+            "a time and no script runs.";
         tool.InputSchema = Inject::InputSchema();
         tool.OutputSchema = Schema::Object()
                                 .Prop("available", Schema::Bool())

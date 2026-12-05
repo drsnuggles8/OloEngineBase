@@ -616,11 +616,11 @@ namespace OloEngine
         };
         inputTable["IsKeyJustPressed"] = [](u16 keycode)
         {
-            return Input::IsKeyJustPressed(static_cast<KeyCode>(keycode));
+            return Input::WasKeyPressedSinceScriptTick(static_cast<KeyCode>(keycode));
         };
         inputTable["IsKeyJustReleased"] = [](u16 keycode)
         {
-            return Input::IsKeyJustReleased(static_cast<KeyCode>(keycode));
+            return Input::WasKeyReleasedSinceScriptTick(static_cast<KeyCode>(keycode));
         };
         inputTable["IsMouseButtonDown"] = [](u16 button)
         {
@@ -632,11 +632,11 @@ namespace OloEngine
         };
         inputTable["IsActionJustPressed"] = [](const std::string& name)
         {
-            return InputActionManager::IsActionJustPressed(name);
+            return InputActionManager::WasActionPressedSinceScriptTick(name);
         };
         inputTable["IsActionJustReleased"] = [](const std::string& name)
         {
-            return InputActionManager::IsActionJustReleased(name);
+            return InputActionManager::WasActionReleasedSinceScriptTick(name);
         };
         inputTable["GetActionAxisValue"] = [](const std::string& name)
         {
@@ -742,7 +742,7 @@ namespace OloEngine
                     return false;
                 }
                 const auto* gp = GamepadManager::GetGamepad(index);
-                return gp && gp->IsButtonJustPressed(static_cast<GamepadButton>(button));
+                return gp && gp->WasButtonPressedSinceScriptTick(static_cast<GamepadButton>(button));
             };
             gamepadTable["IsButtonJustReleased"] = [](u8 button, i32 index) -> bool
             {
@@ -751,7 +751,7 @@ namespace OloEngine
                     return false;
                 }
                 const auto* gp = GamepadManager::GetGamepad(index);
-                return gp && gp->IsButtonJustReleased(static_cast<GamepadButton>(button));
+                return gp && gp->WasButtonReleasedSinceScriptTick(static_cast<GamepadButton>(button));
             };
             gamepadTable["GetAxis"] = [](u8 axis, i32 index) -> f32
             {

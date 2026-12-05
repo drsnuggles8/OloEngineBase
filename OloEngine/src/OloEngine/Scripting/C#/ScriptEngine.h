@@ -102,6 +102,10 @@ namespace OloEngine
         ScriptClass(const std::string& classNamespace, const std::string& className, bool isCore = false);
 
         MonoObject* Instantiate() const;
+        [[nodiscard("Store this!")]] MonoClass* GetMonoClass() const
+        {
+            return m_MonoClass;
+        }
         MonoMethod* GetMethod(const std::string& name, int parameterCount) const;
         /// `outThrew` (optional) reports whether the managed call raised an
         /// unhandled exception. The return value cannot answer that — a void
@@ -142,6 +146,9 @@ namespace OloEngine
     {
       public:
         ScriptInstance(const Ref<ScriptClass>& scriptClass, Entity entity);
+        ~ScriptInstance() override;
+        ScriptInstance(const ScriptInstance&) = delete;
+        ScriptInstance& operator=(const ScriptInstance&) = delete;
 
         void InvokeOnCreate();
         void InvokeOnUpdate(f32 ts);
@@ -185,6 +192,12 @@ namespace OloEngine
         Ref<ScriptClass> m_ScriptClass;
 
         MonoObject* m_Instance = nullptr;
+        // Pinned GC handle on m_Instance. SGen is a moving collector and never scans
+        // the C++ heap: without a handle the first collection after Play moves or
+        // frees the script object and m_Instance dangles (MonoGCHandle, a void*).
+        void* m_GCHandle = nullptr;
+        // The app domain the handle lives in; a reload replaces the domain.
+        void* m_GCHandleDomain = nullptr;
         MonoMethod* m_Constructor = nullptr;
         MonoMethod* m_OnCreateMethod = nullptr;
         MonoMethod* m_OnUpdateMethod = nullptr;
@@ -220,6 +233,9 @@ namespace OloEngine
         static bool EntityClassExists(const std::string& fullClassName);
         static void OnCreateEntity(Entity entity);
         static void OnUpdateEntity(Entity entity, Timestep ts);
+        // Drop the entity's script instance, releasing its GC handle. A callback that
+        // is running holds its own Ref, so the object lives until it returns.
+        static void OnDestroyEntity(UUID entityID);
 
         [[nodiscard("Store this!")]] static Scene* GetSceneContext();
 

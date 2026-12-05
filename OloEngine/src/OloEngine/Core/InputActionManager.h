@@ -57,6 +57,12 @@ namespace OloEngine
         [[nodiscard]] static bool IsActionJustPressed(std::string_view actionName);
         [[nodiscard]] static bool IsActionJustReleased(std::string_view actionName);
 
+        // Action edges since the last EndScriptTick(), for scripts on the fixed
+        // simulation step (see Input::WasKeyPressedSinceScriptTick).
+        [[nodiscard]] static bool WasActionPressedSinceScriptTick(std::string_view actionName);
+        [[nodiscard]] static bool WasActionReleasedSinceScriptTick(std::string_view actionName);
+        static void EndScriptTick();
+
         // Returns the analog value for the first GamepadAxis binding in the action.
         // Keyboard/mouse bindings return 0/1; gamepad axis bindings return the raw axis value.
         [[nodiscard]] static f32 GetActionAxisValue(std::string_view actionName);
@@ -198,6 +204,8 @@ namespace OloEngine
         inline static bool s_SuppressTransientOnNextUpdate = false;
         inline static std::unordered_map<std::string, bool, StringHash, StringEqual> s_CurrentState;
         inline static std::unordered_map<std::string, bool, StringHash, StringEqual> s_PreviousState;
+        inline static std::unordered_map<std::string, bool, StringHash, StringEqual> s_PressedSinceScriptTick;
+        inline static std::unordered_map<std::string, bool, StringHash, StringEqual> s_ReleasedSinceScriptTick;
         inline static std::unordered_map<std::string, f32, StringHash, StringEqual> s_AxisValues;
         inline static std::optional<InputContextType> s_PendingRebindMenuContext;
         static IInputProvider* s_InputProvider;

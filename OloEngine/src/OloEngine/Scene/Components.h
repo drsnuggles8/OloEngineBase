@@ -4184,6 +4184,10 @@ namespace OloEngine
     {
         glm::vec2 m_Position = { 0.0f, 0.0f }; // Top-left corner in pixels
         glm::vec2 m_Size = { 0.0f, 0.0f };     // Width/height in pixels
+        // Pixels per canvas unit: 1 for ConstantPixelSize, the reference-to-viewport
+        // factor for ScaleWithScreenSize. Widgets scale their own pixel metrics (font
+        // size, dropdown item height) by it so content scales with the rect.
+        f32 m_Scale = 1.0f;
 
         UIResolvedRectComponent() = default;
         UIResolvedRectComponent(const UIResolvedRectComponent&) = default;

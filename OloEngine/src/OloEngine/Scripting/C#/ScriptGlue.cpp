@@ -2472,12 +2472,12 @@ namespace OloEngine
 
     static bool Input_IsKeyJustPressed(KeyCode keycode)
     {
-        return Input::IsKeyJustPressed(keycode);
+        return Input::WasKeyPressedSinceScriptTick(keycode);
     }
 
     static bool Input_IsKeyJustReleased(KeyCode keycode)
     {
-        return Input::IsKeyJustReleased(keycode);
+        return Input::WasKeyReleasedSinceScriptTick(keycode);
     }
 
     static void Input_GetMousePosition(glm::vec2* outPosition)
@@ -2604,7 +2604,7 @@ namespace OloEngine
             return false;
         }
         const auto* gp = GamepadManager::GetGamepad(gamepadIndex);
-        return gp && gp->IsButtonJustPressed(static_cast<GamepadButton>(button));
+        return gp && gp->WasButtonPressedSinceScriptTick(static_cast<GamepadButton>(button));
     }
 
     static bool Input_IsGamepadButtonJustReleased(u8 button, i32 gamepadIndex)
@@ -2614,7 +2614,7 @@ namespace OloEngine
             return false;
         }
         const auto* gp = GamepadManager::GetGamepad(gamepadIndex);
-        return gp && gp->IsButtonJustReleased(static_cast<GamepadButton>(button));
+        return gp && gp->WasButtonReleasedSinceScriptTick(static_cast<GamepadButton>(button));
     }
 
     static f32 Input_GetGamepadAxis(u8 axis, i32 gamepadIndex)
@@ -2687,7 +2687,7 @@ namespace OloEngine
             return false;
         }
         char* name = mono_string_to_utf8(actionName);
-        bool result = InputActionManager::IsActionJustPressed(name);
+        bool result = InputActionManager::WasActionPressedSinceScriptTick(name);
         mono_free(name);
         return result;
     }
@@ -2701,7 +2701,7 @@ namespace OloEngine
             return false;
         }
         char* name = mono_string_to_utf8(actionName);
-        bool result = InputActionManager::IsActionJustReleased(name);
+        bool result = InputActionManager::WasActionReleasedSinceScriptTick(name);
         mono_free(name);
         return result;
     }

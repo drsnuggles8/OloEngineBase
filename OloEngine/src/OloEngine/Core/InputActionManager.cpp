@@ -193,6 +193,8 @@ namespace OloEngine
         s_CurrentState.clear();
         s_PreviousState.clear();
         s_AxisValues.clear();
+        s_PressedSinceScriptTick.clear();
+        s_ReleasedSinceScriptTick.clear();
         s_SuppressTransientOnNextUpdate = false;
         s_PendingRebindMenuContext.reset();
         s_SteamDigitalHandles.clear();
@@ -209,6 +211,8 @@ namespace OloEngine
         s_CurrentState.clear();
         s_PreviousState.clear();
         s_AxisValues.clear();
+        s_PressedSinceScriptTick.clear();
+        s_ReleasedSinceScriptTick.clear();
         s_SuppressTransientOnNextUpdate = false;
         s_PendingRebindMenuContext.reset();
         s_SteamDigitalHandles.clear();
@@ -375,6 +379,35 @@ namespace OloEngine
             s_PreviousState = s_CurrentState;
             s_SuppressTransientOnNextUpdate = false;
         }
+
+        // Latch this frame's edges until the scripts have ticked (EndScriptTick).
+        for (const auto& [name, pressed] : s_CurrentState)
+        {
+            const auto prevIt = s_PreviousState.find(name);
+            const bool wasPressed = prevIt != s_PreviousState.end() && prevIt->second;
+            if (pressed && !wasPressed)
+                s_PressedSinceScriptTick[name] = true;
+            else if (!pressed && wasPressed)
+                s_ReleasedSinceScriptTick[name] = true;
+        }
+    }
+
+    bool InputActionManager::WasActionPressedSinceScriptTick(std::string_view actionName)
+    {
+        const auto it = s_PressedSinceScriptTick.find(actionName);
+        return it != s_PressedSinceScriptTick.end() && it->second;
+    }
+
+    bool InputActionManager::WasActionReleasedSinceScriptTick(std::string_view actionName)
+    {
+        const auto it = s_ReleasedSinceScriptTick.find(actionName);
+        return it != s_ReleasedSinceScriptTick.end() && it->second;
+    }
+
+    void InputActionManager::EndScriptTick()
+    {
+        s_PressedSinceScriptTick.clear();
+        s_ReleasedSinceScriptTick.clear();
     }
 
     bool InputActionManager::IsActionPressed(std::string_view actionName)
@@ -417,6 +450,8 @@ namespace OloEngine
         s_CurrentState.clear();
         s_PreviousState.clear();
         s_AxisValues.clear();
+        s_PressedSinceScriptTick.clear();
+        s_ReleasedSinceScriptTick.clear();
         s_SuppressTransientOnNextUpdate = true;
     }
 
