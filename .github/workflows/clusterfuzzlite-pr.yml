@@ -9,6 +9,9 @@ on:
       - 'cmake/**'
       - 'vcpkg.json'
       - 'OloEngine/CMakeLists.txt'
+      - 'OloEngine/src/CMakeLists.txt'
+      - 'tools/OloHeaderTool/**'
+      - 'OloEngine/src/OloEngine/Core/YAMLConverters*'
       - 'OloEngine/vendor/CMakeLists.txt'
       - 'OloEngine/tests/Fuzzing/**'
       - 'OloEngine/src/OloEngine/Scene/**'
@@ -47,6 +50,9 @@ jobs:
         with:
           path: olo-cflite-vcpkg-cache
           key: cflite-vcpkg-${{ runner.arch }}-${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux*.cmake', 'cmake/triplets/shared/**', 'cmake/overlay-ports/**') }}
+          # vcpkg reuses every port whose ABI hash is unchanged from an older cache,
+          # so a PR that edits vcpkg.json or a triplet rebuilds only what changed.
+          restore-keys: cflite-vcpkg-${{ runner.arch }}-
 
       - name: Build fuzzers
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1

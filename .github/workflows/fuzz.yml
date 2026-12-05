@@ -1,20 +1,29 @@
 name: Fuzz Smoke
 
 # Layer 11 of the renderer testing pyramid (docs/agent-rules/testing-architecture.md,
-# row "L11 Sanitizers & fuzzing") — build the libFuzzer
-# harnesses with Clang, run each for ~30s against the checked-in corpus,
-# and upload any crashers as artifacts. This is a continuous safety net
-# for the data-ingestion code paths (mesh / animation / input action YAML /
-# image decoders (stb_image) / scene YAML / Assimp mesh importers /
-# SPIRV-Cross decompilation).
+# row "L11 Sanitizers & fuzzing"), for the data-ingestion code paths (mesh /
+# animation / input action YAML / image decoders (stb_image) / scene YAML /
+# Assimp mesh importers / SPIRV-Cross decompilation). Two jobs, nightly and on
+# manual dispatch:
 #
-# Manual-dispatch + scheduled nightly. Fuzzers are slow to bootstrap
-# against a cold corpus; the goal here is regression coverage of known-
-# good seeds, not open-ended novelty hunting. For that, invoke the
-# `OloEngine-FuzzSmoke` target locally with a larger `-max_total_time`.
+# - clusterfuzzlite-batch: an hour of ClusterFuzzLite batch fuzzing on Linux
+#   with ASan, then a corpus prune, then a push of the pruned corpus to the
+#   corpus-only `fuzz-corpus` branch, which the PR workflow
+#   (clusterfuzzlite-pr.yml) starts from. This is the job that grows the
+#   corpus between runs.
+# - fuzz: each harness for ~30s against the checked-in corpus on Windows with
+#   clang-cl ASan and UBSan, the runtime the Linux build does not cover.
+#
+# Both fail on a crash and upload the reproducers. docs/testing.md (L11) has
+# the overview.
 
 on:
   workflow_dispatch:
+    inputs:
+      publish-corpus:
+        description: 'Push the pruned corpus to the fuzz-corpus branch. The nightly on the default branch always does; a run on another branch only when this is set.'
+        type: boolean
+        default: false
   schedule:
     - cron: '13 4 * * *' # Nightly at 04:13 UTC.
 
@@ -49,6 +58,9 @@ jobs:
         with:
           path: ${{ env.OLO_CFLITE_CACHE_PATH }}
           key: cflite-vcpkg-${{ runner.arch }}-${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux*.cmake', 'cmake/triplets/shared/**', 'cmake/overlay-ports/**') }}
+          # No restore-keys here: this job saves, and a partial restore would carry
+          # every superseded port archive into the new entry. The PR jobs only
+          # restore, so they take the prefix match.
 
       - name: Build fuzzers
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
@@ -94,8 +106,10 @@ jobs:
           storage-repo: file:///github/workspace/olo-cflite-corpus.git
           storage-repo-branch: fuzz-corpus
 
+      # Only the default branch's corpus is shared: a run on another branch
+      # pruned against that branch's harnesses, so it publishes only on request.
       - name: Verify and publish the corpus
-        if: ${{ !cancelled() && steps.grow.outcome != 'skipped' }}
+        if: ${{ !cancelled() && steps.grow.outcome != 'skipped' && (github.ref_name == github.event.repository.default_branch || inputs.publish-corpus) }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

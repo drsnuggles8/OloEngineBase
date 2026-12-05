@@ -39,7 +39,7 @@ Every new test belongs to exactly one renderer Layer **or** carries the `"Functi
 | L8 Golden image | SSIM cascade over scene fixtures | `OloEngine/tests/Rendering/PropertyTests/GoldenImageTests.cpp` + `OloEditor/assets/tests/golden/` |
 | L9 Cross-vendor | llvmpipe conformance in CI, plus a CPU-only audit of the committed per-vendor baselines | `.github/workflows/cross-vendor.yml` + `OloEngine/tests/Rendering/PropertyTests/GoldenBaselineAuditTest.cpp` |
 | L10 Diagnostic escalation | auto-capture framebuffer + metadata on `ASSERT_` failure | `TestFailureCapture.{h,cpp}` (consumed automatically) |
-| L11 Sanitizers & fuzzing | libFuzzer harnesses + ASan / UBSan in CI | `OloEngine/tests/Fuzzing/Fuzz*.cpp` + `.github/workflows/fuzz.yml` |
+| L11 Sanitizers & fuzzing | libFuzzer harnesses + ASan / UBSan in CI | `OloEngine/tests/Fuzzing/Fuzz*.cpp` + `.github/workflows/fuzz.yml` (nightly) + `.github/workflows/clusterfuzzlite-pr.yml` (PRs) |
 
 Files outside `PropertyTests/` are also classified — see the generated `docs/test-catalogue.renderer.md` (run `generate_test_catalogue.py`) for the full inventory.
 
