@@ -8,7 +8,7 @@ slice valley's recipe and provenance record live in
 python tools/kestrel-terrain/build_terrain.py               # fetch, crop, import (writes the crop and the height map)
 python tools/kestrel-terrain/build_terrain.py --crop-only   # fetch and crop only
 python tools/kestrel-terrain/build_terrain.py --check       # regenerate both, compare, write nothing
-python tools/kestrel-terrain/build_terrain.py --recipe <path/to/Name.terrain.json>
+python tools/kestrel-terrain/build_terrain.py --recipe <path/to/Name.terrain.json> --crop-only   # another recipe: crop only
 ```
 
 The reader's offline tests (pre-commit hook `kestrel-terrain-geotiff-tests`; it must refuse what the engine refuses; the fixtures are shared with
