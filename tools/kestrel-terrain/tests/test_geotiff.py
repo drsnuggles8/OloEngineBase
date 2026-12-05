@@ -142,7 +142,7 @@ class GeoTiffParity(unittest.TestCase):
         self.assertEqual(read("-Infinity"), -np.inf)
         # float32's maximum as tools print it, a hair above the exact value, reads as the maximum.
         self.assertEqual(read("3.4028235e+38"), float(np.finfo(np.float32).max))
-        for bad in ("+5", "+-inf", "1e", "3.5e38"):
+        for bad in ("+5", "+-inf", "1e", "3.5e38", "1e400", "1e-400", "1e-39"):
             with self.assertRaises(GeoTiffError, msg=bad):
                 read(bad)
 

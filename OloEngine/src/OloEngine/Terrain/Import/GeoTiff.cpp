@@ -769,7 +769,12 @@ namespace OloEngine
             // Clamped explicitly: narrowing a double above FLT_MAX is UB.
             constexpr f64 floatMax = static_cast<f64>(std::numeric_limits<f32>::max());
             const f64 midpoint = std::ldexp(1.0, 128) - std::ldexp(1.0, 103);
-            if (std::isfinite(parsed) && std::abs(parsed) >= midpoint)
+            // A non-zero marker below float32's smallest normal does not fit
+            // either; from_chars already refuses (out of range) whatever
+            // overflows or underflows a double.
+            const bool tiny = std::fpclassify(parsed) != FP_ZERO &&
+                              std::abs(parsed) < static_cast<f64>(std::numeric_limits<f32>::min());
+            if ((std::isfinite(parsed) && std::abs(parsed) >= midpoint) || tiny)
                 return FailTiff(outError, std::format("GDAL no-data value '{}' does not fit a float", value));
             out = std::isfinite(parsed) && std::abs(parsed) > floatMax ? static_cast<f32>(std::copysign(floatMax, parsed))
                                                                        : static_cast<f32>(parsed);

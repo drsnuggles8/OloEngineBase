@@ -290,7 +290,12 @@ def _nodata(path, tags: dict, types: dict) -> float | None:
     if match.group("inf"):
         return -math.inf if negative else math.inf
     value = float(text)
-    if abs(value) >= _FLOAT32_MIDPOINT:
+    mantissa = match.group("num").lower().split("e")[0]
+    if not math.isfinite(value) or (value == 0.0 and any(c in "123456789" for c in mantissa)):
+        # Overflowing or underflowing a double: from_chars reports it out of range, so the engine
+        # refuses it as unreadable; Python's float() would have made it inf or 0.
+        raise GeoTiffError(f"{path}: unreadable GDAL no-data value '{text}'")
+    if abs(value) >= _FLOAT32_MIDPOINT or (value != 0.0 and abs(value) < float(np.finfo(np.float32).tiny)):
         raise GeoTiffError(f"{path}: GDAL no-data value '{text}' does not fit a float")
     if abs(value) > _FLOAT32_MAX:
         value = math.copysign(_FLOAT32_MAX, value)
