@@ -10,6 +10,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Networking/Core/NetworkManager.h"
 #include "OloEngine/Core/Timer.h"
+#include "OloEngine/Project/GameModule/GameModuleLink.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Project/ProjectSelection.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
@@ -46,7 +47,14 @@ namespace OloEngine
 
             if (!MountProject())
             {
-                Application::Get().Close();
+                // A server that cannot mount its project has nothing to serve:
+                // exit non-zero so a launcher or supervisor sees the failure. When
+                // the project itself was refused (a native game module this binary
+                // was not built with, issue #1731), Project carries the sentence.
+                const std::string& loadError = Project::GetLastLoadError();
+                Application::Get().CloseWithFailure(
+                    loadError.empty() ? std::string_view("[Server] Could not mount the project (see the log above)")
+                                      : std::string_view(loadError));
                 return;
             }
 
@@ -55,8 +63,7 @@ namespace OloEngine
             {
                 if (!LoadScene(m_Config.ScenePath))
                 {
-                    OLO_CORE_ERROR("[Server] Aborting startup — scene load failed");
-                    Application::Get().Close();
+                    Application::Get().CloseWithFailure("[Server] Aborting startup — scene load failed");
                     return;
                 }
             }
@@ -64,15 +71,14 @@ namespace OloEngine
             // Start listening for network connections
             if (!NetworkManager::IsInitialized())
             {
-                OLO_CORE_ERROR("[Server] NetworkManager not initialized — aborting startup");
-                Application::Get().Close();
+                Application::Get().CloseWithFailure("[Server] NetworkManager not initialized — aborting startup");
                 return;
             }
 
             if (!NetworkManager::StartServer(m_Config.Port))
             {
-                OLO_CORE_ERROR("[Server] Failed to start network server on port {} — aborting startup", m_Config.Port);
-                Application::Get().Close();
+                Application::Get().CloseWithFailure("[Server] Failed to start network server on port " +
+                                                    std::to_string(m_Config.Port) + " — aborting startup");
                 return;
             }
 
@@ -184,6 +190,7 @@ namespace OloEngine
                 if (const auto name = selection.Path.filename().string(); !name.empty())
                     config.Name = name;
                 config.AssetDirectory = "Assets";
+                // Cannot be refused: a legacy directory names no game module.
                 Project::NewInMemory(selection.Path, config);
             }
             else if (selection.Source == ProjectSelectionSource::SandboxFallback)
@@ -410,6 +417,10 @@ namespace OloEngine
 
     Application* CreateApplication(ApplicationCommandLineArgs const args)
     {
+        // Hand the linked native game module (if this binary was configured with
+        // one) to the engine before anything can open a project (issue #1731).
+        OLO_REGISTER_LINKED_GAME_MODULE();
+
         // Parse server configuration from command line
         ServerConfig config = ServerConfigSerializer::ParseCommandLine(args.Count, args.Args);
 

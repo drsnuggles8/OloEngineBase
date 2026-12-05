@@ -123,6 +123,9 @@ Targets: `OloEngine` (static lib), `OloEditor`, `OloRuntime`, `OloServer`, `OloE
 under any generator; needs the .NET SDK, `OLO_WITH_CSHARP` defaults ON on Windows).
 `OloEngine` and `OloEngine-ScriptCore` depend on `GenerateBindings` (OloHeaderTool, see
 [.claude/rules/ecs-components.md](.claude/rules/ecs-components.md)).
+`-DOLO_GAME_PROJECT=KestrelProject` adds KESTREL's native game module to the three apps
+(`Kestrel-GameModule`, `Kestrel-Tests`); without it no binary opens KestrelProject
+([native-game-module.md](docs/guides/native-game-module.md)).
 
 ## Tests
 

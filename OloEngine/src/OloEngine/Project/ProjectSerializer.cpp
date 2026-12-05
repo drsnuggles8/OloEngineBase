@@ -355,6 +355,10 @@ namespace OloEngine
                 out << YAML::Key << "StartScene" << YAML::Value << config.StartScene.string();
                 out << YAML::Key << "AssetDirectory" << YAML::Value << config.AssetDirectory.string();
                 out << YAML::Key << "ScriptModulePath" << YAML::Value << config.ScriptModulePath.string();
+                // Written only when set, so a project without a native game module
+                // keeps the file it always had.
+                if (!config.GameModule.empty())
+                    out << YAML::Key << "GameModule" << YAML::Value << config.GameModule;
                 out << YAML::Key << "EnableAutoSave" << YAML::Value << config.EnableAutoSave;
                 out << YAML::Key << "AutoSaveIntervalSeconds" << YAML::Value << config.AutoSaveIntervalSeconds;
                 out << YAML::EndMap; // Project
@@ -639,17 +643,44 @@ namespace OloEngine
             scriptModulePathValid = safeGetAssetPath(projectNode, "ScriptModulePath", scriptModulePath, assetDirectory);
         }
 
-        // Check if all validations succeeded
-        bool allValid = nameValid && startSceneValid && assetDirectoryValid && scriptModulePathValid;
-
-        // Only update config if all validations succeeded (atomic update)
-        if (allValid)
+        // The native game module this project needs (issue #1731). Optional: most
+        // projects have none. Present-but-malformed fails the load rather than
+        // reading as "no module", because that reading is the dangerous one: the
+        // project would open in a binary that cannot see its game components.
+        std::string gameModule;
+        bool gameModuleValid = true;
+        if (auto gameModuleNode = projectNode["GameModule"]; gameModuleNode)
         {
-            config.Name = std::move(name);
-            config.StartScene = std::move(startScene);
-            config.AssetDirectory = std::move(assetDirectory);
-            config.ScriptModulePath = std::move(scriptModulePath);
+            if (gameModuleNode.IsScalar())
+                gameModule = gameModuleNode.as<std::string>();
+            const bool wellFormed = !gameModule.empty() &&
+                                    std::ranges::all_of(gameModule, [](unsigned char c)
+                                                        { return std::isalnum(c) != 0 || c == '_' || c == '-'; });
+            if (!wellFormed)
+            {
+                OLO_CORE_ERROR("Failed to load project file '{0}' - 'GameModule' must be a module name made of letters, "
+                               "digits, '_' and '-' (for example 'Kestrel'); remove the key if the project has no native "
+                               "game module",
+                               filepath);
+                gameModuleValid = false;
+            }
         }
+
+        // Check if all validations succeeded
+        bool allValid = nameValid && startSceneValid && assetDirectoryValid && scriptModulePathValid && gameModuleValid;
+
+        // A file that does not validate changes nothing. Its physics block is not
+        // even read here: physics settings and layers are process-wide, so they are
+        // applied by ApplyPhysicsSettings once the caller has decided to open the
+        // project (a project can still be refused after this, for its game module).
+        if (!allValid)
+            return false;
+
+        config.Name = std::move(name);
+        config.StartScene = std::move(startScene);
+        config.AssetDirectory = std::move(assetDirectory);
+        config.ScriptModulePath = std::move(scriptModulePath);
+        config.GameModule = std::move(gameModule);
 
         // Auto-save settings (optional, defaults apply if absent)
         if (auto autoSaveNode = projectNode["EnableAutoSave"]; autoSaveNode && autoSaveNode.IsScalar())
@@ -667,10 +698,37 @@ namespace OloEngine
             DeserializeQualityTiering(tieringNode, config.QualityTiering);
         }
 
-        // Physics settings deserialization
-        auto physicsNode = data["Physics"];
+        m_PhysicsNode = data["Physics"];
+        m_SourcePath = filepath;
+        return true;
+    }
+
+    void ProjectSerializer::ApplyPhysicsSettings()
+    {
+        // Physics settings deserialization, deferred from Deserialize: everything
+        // below writes process-wide state.
+        const std::filesystem::path& filepath = m_SourcePath;
+        const YAML::Node physicsNode = m_PhysicsNode;
         bool physicsValid = true;
-        if (physicsNode)
+
+        // Every opened project starts from the engine's defaults. The settings and
+        // layers are process-wide, so a block that is missing, partial or not a map
+        // must not leave the previous project's gravity or layers in effect. No
+        // layers is the state a fresh process starts in (every body collides).
+        const auto resetLayers = []
+        { PhysicsLayerManager::ClearLayers(); };
+        if (!physicsNode)
+        {
+            Physics3DSystem::SetSettings(PhysicsSettings::GetDefaults());
+            resetLayers();
+        }
+        else if (!physicsNode.IsMap())
+        {
+            OLO_CORE_ERROR("Physics settings in '{}' are not a map; using the defaults", filepath.string());
+            resetLayers();
+            physicsValid = false; // applies the defaults below
+        }
+        else
         {
             // Physics field counts organized by category for maintainability
             constexpr u32 basicSimulationFields = 4;     // FixedTimestep, Gravity, PositionSolverIterations, VelocitySolverIterations
@@ -686,7 +744,9 @@ namespace OloEngine
             // Track applied physics fields for validation
             u32 appliedPhysicsFields = 0;
 
-            auto& physicsSettings = Physics3DSystem::GetSettings();
+            // A field the file leaves out takes its default, not the value the
+            // previous project left in the global settings.
+            PhysicsSettings physicsSettings = PhysicsSettings::GetDefaults();
 
             // Helper lambda to reduce duplication in physics field deserialization
             auto deserializeField = [&physicsNode, &appliedPhysicsFields](const char* fieldName, auto& targetField)
@@ -753,7 +813,8 @@ namespace OloEngine
             {
                 if (!physicsLayers.IsSequence())
                 {
-                    OLO_CORE_ERROR("Physics deserialization: 'Layers' is not a sequence");
+                    OLO_CORE_ERROR("Physics deserialization: 'Layers' is not a sequence; using no layers");
+                    resetLayers(); // not the previous project's
                     physicsValid = false;
                 }
                 else
@@ -828,6 +889,10 @@ namespace OloEngine
                     }
                 }
             }
+            else
+            {
+                resetLayers(); // no Layers: none, as in a fresh process
+            }
 
             // Log physics deserialization summary
             if (appliedPhysicsFields == 0)
@@ -861,7 +926,5 @@ namespace OloEngine
             // Note: physicsValid failure does not prevent project load - we gracefully degrade
             // Callers can check project validity vs physics degradation separately if needed
         }
-
-        return allValid;
     }
 } // namespace OloEngine

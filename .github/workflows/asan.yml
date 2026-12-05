@@ -1016,6 +1016,7 @@ jobs:
           build/OloEngine/tests/olo-build-workspace.txt
           build/OloEngine/tests/Release/*.exe
           build/OloEngine/tests/Release/*.dll
+          build/tools/OloHeaderTool/Release/OloHeaderTool.exe
         if-no-files-found: error
         retention-days: 1
         compression-level: 1
@@ -1092,7 +1093,9 @@ jobs:
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: asan-windows-test-tree
-        path: build/OloEngine/tests
+        # The artifact also carries OloHeaderTool (OloHeaderToolModuleMode.* launches
+        # it), so its root is build/, the common ancestor of every path uploaded.
+        path: build
 
     # THE ASSERTION THE BAKED ABSOLUTE PATHS DESERVE. If the build job's workspace
     # differed from this one's, every add_test() would name an exe that is not there
@@ -1115,6 +1118,11 @@ jobs:
         test -f "$exe" || { echo "::error::$exe missing from the artifact"; exit 1; }
         test -f build/OloEngine/tests/Release/clang_rt.asan_dynamic-x86_64.dll \
           || { echo "::error::ASan runtime DLL missing from the artifact; the instrumented exe will not start"; exit 1; }
+        # OloHeaderToolModuleMode.* launches OloHeaderTool from its build path. It is
+        # built in this instrumented tree too, so it gets the runtime DLL beside it.
+        tool=build/tools/OloHeaderTool/Release/OloHeaderTool.exe
+        test -f "$tool" || { echo "::error::$tool missing from the artifact"; exit 1; }
+        cp build/OloEngine/tests/Release/clang_rt.asan_dynamic-x86_64.dll "$(dirname "$tool")/"
         echo "workspace matches: ${here}"
 
         # AND PROVE IT STARTS. A missing runtime DLL fails in the OS loader before
@@ -1916,6 +1924,7 @@ jobs:
           build/OloEngine/tests/*.cmake
           build/OloEngine/tests/olo-build-workspace.txt
           build/OloEngine/tests/OloEngine-Tests
+          build/tools/OloHeaderTool/OloHeaderTool
         if-no-files-found: error
         retention-days: 1
         compression-level: 1
@@ -2448,6 +2457,7 @@ jobs:
           build/OloEngine/tests/*.cmake
           build/OloEngine/tests/olo-build-workspace.txt
           build/OloEngine/tests/OloEngine-Tests
+          build/tools/OloHeaderTool/OloHeaderTool
         if-no-files-found: error
         retention-days: 1
         compression-level: 1
@@ -2536,6 +2546,33 @@ jobs:
         reporter: java-junit
         fail-on-error: false
         list-tests: 'failed'
+
+    # ---------------------------------------------------------------- #1731
+    #
+    # THE SECOND CONFIGURATION, ON LINUX: KESTREL's native game module under Clang,
+    # libstdc++ and UBSan. The Windows build job does the same on MSVC; this is the
+    # half that catches what only libstdc++ shows (a std::string relocated by a
+    # container, a header the Windows PCH was masking).
+    #
+    # Last in the job, on the same tree: the option changes no engine compile line,
+    # so only the module, its generated registration and Kestrel-Tests compile. It
+    # runs after the default tree was uploaded for the shards; nothing after these
+    # steps may assume the default configuration.
+    # ---------------------------------------------------------------------------
+    - name: Reconfigure with the KESTREL game module
+      run: cmake -S . -B build -DOLO_GAME_PROJECT=KestrelProject
+
+    - name: Build Kestrel-Tests
+      run: cmake --build build --target Kestrel-Tests --parallel 2
+
+    - name: Run Kestrel-Tests under UBSan
+      working-directory: ${{github.workspace}}/OloEditor
+      env:
+        UBSAN_OPTIONS: external_symbolizer_path=${{ steps.linux.outputs.symbolizer }}:halt_on_error=1:print_stacktrace=1:symbolize=1
+      run: |
+        set -euo pipefail
+        ../build/GameModule/KestrelProject/Kestrel-Tests \
+          --gtest_output="xml:${GITHUB_WORKSPACE}/test_results/kestrel-tests-ubsan.xml"
 
   tsan-linux:
     name: TSan (Linux/Clang)
@@ -2943,6 +2980,7 @@ jobs:
           build/OloEngine/tests/*.cmake
           build/OloEngine/tests/olo-build-workspace.txt
           build/OloEngine/tests/OloEngine-Tests
+          build/tools/OloHeaderTool/OloHeaderTool
         if-no-files-found: error
         retention-days: 1
         compression-level: 1
@@ -3103,7 +3141,9 @@ jobs:
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: asan-lsan-linux-test-tree
-        path: build/OloEngine/tests
+        # The artifact also carries OloHeaderTool (OloHeaderToolModuleMode.* launches
+        # it), so its root is build/, the common ancestor of every path uploaded.
+        path: build
 
     # gtest_discover_tests bakes ABSOLUTE paths into the generated *_tests.cmake,
     # so the tree cannot be moved between the build job and this one. If it were,
@@ -3124,6 +3164,10 @@ jobs:
         # 0644, so the binary arrives non-executable and all ~7600 ctest entries
         # would fail to launch with a permission error that names no cause.
         chmod +x "$exe"
+        # OloHeaderToolModuleMode.* launches the tool from its build path.
+        tool=build/tools/OloHeaderTool/OloHeaderTool
+        test -f "$tool" || { echo "::error::$tool missing from the artifact"; exit 1; }
+        chmod +x "$tool"
         # Prove it starts before running a shard against it (#1083). An instrumented
         # binary that cannot load its runtime dies before main(), which would arrive
         # as thousands of identical ctest failures rather than one readable line.
@@ -3369,7 +3413,9 @@ jobs:
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: ubsan-linux-test-tree
-        path: build/OloEngine/tests
+        # The artifact also carries OloHeaderTool (OloHeaderToolModuleMode.* launches
+        # it), so its root is build/, the common ancestor of every path uploaded.
+        path: build
 
     # gtest_discover_tests bakes ABSOLUTE paths into the generated *_tests.cmake,
     # so the tree cannot be moved between the build job and this one. If it were,
@@ -3390,6 +3436,10 @@ jobs:
         # 0644, so the binary arrives non-executable and all ~7600 ctest entries
         # would fail to launch with a permission error that names no cause.
         chmod +x "$exe"
+        # OloHeaderToolModuleMode.* launches the tool from its build path.
+        tool=build/tools/OloHeaderTool/OloHeaderTool
+        test -f "$tool" || { echo "::error::$tool missing from the artifact"; exit 1; }
+        chmod +x "$tool"
         # Prove it starts before running a shard against it (#1083). An instrumented
         # binary that cannot load its runtime dies before main(), which would arrive
         # as thousands of identical ctest failures rather than one readable line.
@@ -3637,7 +3687,9 @@ jobs:
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: tsan-linux-test-tree
-        path: build/OloEngine/tests
+        # The artifact also carries OloHeaderTool (OloHeaderToolModuleMode.* launches
+        # it), so its root is build/, the common ancestor of every path uploaded.
+        path: build
 
     # gtest_discover_tests bakes ABSOLUTE paths into the generated *_tests.cmake,
     # so the tree cannot be moved between the build job and this one. If it were,
@@ -3658,6 +3710,10 @@ jobs:
         # 0644, so the binary arrives non-executable and all ~7600 ctest entries
         # would fail to launch with a permission error that names no cause.
         chmod +x "$exe"
+        # OloHeaderToolModuleMode.* launches the tool from its build path.
+        tool=build/tools/OloHeaderTool/OloHeaderTool
+        test -f "$tool" || { echo "::error::$tool missing from the artifact"; exit 1; }
+        chmod +x "$tool"
         # Prove it starts before running a shard against it (#1083). An instrumented
         # binary that cannot load its runtime dies before main(), which would arrive
         # as thousands of identical ctest failures rather than one readable line.

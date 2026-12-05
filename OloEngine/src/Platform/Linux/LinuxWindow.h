@@ -51,6 +51,10 @@ namespace OloEngine
         }
 
         void SetTitle(const std::string& title) override;
+        [[nodiscard]] const std::string& GetTitle() const override
+        {
+            return m_Data.Title;
+        }
 
       private:
         virtual void Init(const WindowProps& props);

@@ -47,7 +47,8 @@ namespace OloEngine::Automation
                 Json types = Json::array();
                 for (const auto& entry : ComponentTypes())
                 {
-                    types.push_back(TypeDescription(entry));
+                    if (IsComponentTypeAvailable(entry))
+                        types.push_back(TypeDescription(entry));
                 }
                 return Json{ { "components", std::move(types) }, { "changed", false }, { "undoable", false } }; }));
         }

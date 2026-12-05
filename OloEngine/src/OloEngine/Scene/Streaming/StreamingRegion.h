@@ -90,6 +90,10 @@ namespace OloEngine
         bool m_ManuallyLoaded = false;  // loaded by an explicit request: never freed for deferred demand
         bool m_UnloadRequested = false; // unload asked for while the region was being instantiated
         u64 m_InLoadRadiusFrame = 0;    // last frame an activation point was inside its load radius
+        // GameModuleHost::GetGeneration() + 1 when the region was refused for the game
+        // module it was saved with (0: not refused). The streamer does not load it
+        // again by distance until the active module changes or LoadRegion asks.
+        u64 m_GameModuleRefusal = 0;
     };
 
     [[nodiscard]] const char* ToString(StreamingRegion::State state) noexcept;
