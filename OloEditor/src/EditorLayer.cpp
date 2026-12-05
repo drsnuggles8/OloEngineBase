@@ -2161,7 +2161,9 @@ namespace OloEngine
             Renderer3D::SetSelectionOutlineEntityIDs({});
         }
 
-        if (m_EditorScene)
+        // Only while the editor camera draws (Edit, Simulate); Play renders
+        // through the runtime camera.
+        if (m_EditorScene && m_SceneState != SceneState::Play)
             FitEditorCameraClipToScene(*m_EditorScene);
 
         // Camera updates always run so the editor stays responsive even when
@@ -5387,7 +5389,8 @@ namespace OloEngine
     // rather than once per scene: the launch path rebuilds m_EditorCamera
     // after OpenProject installs the scene, and editing the primary camera's
     // planes, adding one or switching which is primary must follow too. The
-    // cost is one CameraComponent view walk.
+    // cost is one walk over the CameraComponent view (camera entities only,
+    // not the scene), outside Play.
     void EditorLayer::FitEditorCameraClipToScene(const Scene& scene)
     {
         f32 gameNearClip = 0.0f;

@@ -225,6 +225,9 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(EditorCamera::ClipPlanesToMatch(std::numeric_limits<f32>::quiet_NaN(), 50000.0f).Near,
                         EditorCamera::DefaultNearClip);
         EXPECT_FLOAT_EQ(EditorCamera::ClipPlanesToMatch(0.5f, 1.0e9f).Far, EditorCamera::MaxFarClip);
+        // A flyover camera's 50 m near plane is adopted only up to 1 m, so
+        // close-up editing keeps working.
+        EXPECT_FLOAT_EQ(EditorCamera::ClipPlanesToMatch(50.0f, 2000.0f).Near, EditorCamera::MaxAdoptedNearClip);
     }
 
     TEST(EditorCameraPoseTest, SetClipPlanesRebuildsTheProjection)

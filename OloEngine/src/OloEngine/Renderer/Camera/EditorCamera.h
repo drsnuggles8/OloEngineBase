@@ -156,6 +156,7 @@ namespace OloEngine
         // The editor's clip planes when nothing asks for more, and the
         // farthest any scene may ask for.
         static constexpr f32 DefaultNearClip = 0.1F;
+        static constexpr f32 MaxAdoptedNearClip = 1.0F; // close-up editing must keep working
         static constexpr f32 DefaultFarClip = 1000.0F;
         static constexpr f32 MaxFarClip = 1.0e6F;
 
@@ -164,9 +165,10 @@ namespace OloEngine
         // fixed 1000 m while the game camera drew it to 50 km. A farther game
         // camera lends the editor its far plane AND its near plane, so the
         // editor's depth range is never worse than the game's (the depth
-        // buffer is standard-Z: precision follows far / near). A game camera
-        // that sees no farther than the default, or a non-finite one, leaves
-        // the defaults.
+        // buffer is standard-Z: precision follows far / near), up to 1 m: a
+        // flyover camera's 50 m near plane would clip every gizmo and brush
+        // close to the editor eye. A game camera that sees no farther than
+        // the default, or a non-finite one, leaves the defaults.
         struct ClipPlanes
         {
             f32 Near = DefaultNearClip;
@@ -177,8 +179,8 @@ namespace OloEngine
             if (!std::isfinite(gameFarClip) || gameFarClip <= DefaultFarClip)
                 return {};
             const f32 farClip = std::min(gameFarClip, MaxFarClip);
-            const f32 nearClip = std::isfinite(gameNearClip) && gameNearClip > DefaultNearClip && gameNearClip < farClip
-                                     ? gameNearClip
+            const f32 nearClip = std::isfinite(gameNearClip) && gameNearClip > DefaultNearClip
+                                     ? std::min(gameNearClip, MaxAdoptedNearClip)
                                      : DefaultNearClip;
             return { nearClip, farClip };
         }
