@@ -2161,11 +2161,8 @@ namespace OloEngine
             Renderer3D::SetSelectionOutlineEntityIDs({});
         }
 
-        if (m_EditorCameraNeedsSceneFit && m_EditorScene)
-        {
-            m_EditorCameraNeedsSceneFit = false;
-            FitEditorCameraFarClipToScene(*m_EditorScene);
-        }
+        if (m_EditorScene)
+            FitEditorCameraClipToScene(*m_EditorScene);
 
         // Camera updates always run so the editor stays responsive even when
         // scene rendering is throttled.
@@ -5386,19 +5383,28 @@ namespace OloEngine
     }
 
     // See as far as the scene's game camera does (#1732): the KESTREL valley
-    // is 10 km across and its strategy camera draws to 50 km. Called from
-    // OnUpdate, not SetEditorScene directly, because the launch path rebuilds
-    // m_EditorCamera after OpenProject has installed the scene.
-    void EditorLayer::FitEditorCameraFarClipToScene(const Scene& scene)
+    // is 10 km across and its strategy camera draws to 50 km. Run every update
+    // rather than once per scene: the launch path rebuilds m_EditorCamera
+    // after OpenProject installs the scene, and editing the primary camera's
+    // planes, adding one or switching which is primary must follow too. The
+    // cost is one CameraComponent view walk.
+    void EditorLayer::FitEditorCameraClipToScene(const Scene& scene)
     {
+        f32 gameNearClip = 0.0f;
         f32 gameFarClip = 0.0f;
         if (const Entity camera = scene.GetPrimaryCameraEntity(); camera && camera.HasComponent<CameraComponent>())
         {
             const SceneCamera& sceneCamera = camera.GetComponent<CameraComponent>().Camera;
             if (sceneCamera.GetProjectionType() == SceneCamera::ProjectionType::Perspective)
+            {
+                gameNearClip = sceneCamera.GetPerspectiveNearClip();
                 gameFarClip = sceneCamera.GetPerspectiveFarClip();
+            }
         }
-        m_EditorCamera.SetFarClip(EditorCamera::FarClipToMatch(gameFarClip));
+        const EditorCamera::ClipPlanes target = EditorCamera::ClipPlanesToMatch(gameNearClip, gameFarClip);
+        if (!Math::BitwiseEqual(target.Near, m_EditorCamera.GetNearClip()) ||
+            !Math::BitwiseEqual(target.Far, m_EditorCamera.GetFarClip()))
+            m_EditorCamera.SetClipPlanes(target.Near, target.Far);
     }
 
     void EditorLayer::SetEditorScene(const Ref<Scene>& scene, bool clearHistory)
@@ -5423,9 +5429,6 @@ namespace OloEngine
         m_EditorScene = scene;
         ResetRendererForSceneSwap();
 
-        // The editor far plane follows the new scene's game camera (#1732),
-        // applied on the next update: see FitEditorCameraFarClipToScene.
-        m_EditorCameraNeedsSceneFit = true;
         m_SceneHierarchyPanel.SetContext(m_EditorScene);
         m_SceneHierarchyPanel.SetCommandHistory(&m_CommandHistory);
         m_AnimationPanel.SetContext(m_EditorScene);

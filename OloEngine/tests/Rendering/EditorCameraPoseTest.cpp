@@ -201,32 +201,53 @@ namespace OloEngine::Tests
     // A 10 km terrain vanished past the editor's fixed 1000 m far plane while
     // the scene's game camera drew it to 50 km.
 
-    TEST(EditorCameraPoseTest, FarClipMatchesAFartherGameCameraButNeverShrinks)
+    TEST(EditorCameraPoseTest, ClipPlanesMatchAFartherGameCameraButNeverShrink)
     {
-        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(50000.0f), 50000.0f) << "KESTREL's strategy camera";
-        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(300.0f), EditorCamera::DefaultFarClip) << "a short game camera keeps the default";
-        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(0.0f), EditorCamera::DefaultFarClip) << "no game camera";
-        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(std::numeric_limits<f32>::infinity()), EditorCamera::DefaultFarClip);
-        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(std::numeric_limits<f32>::quiet_NaN()), EditorCamera::DefaultFarClip);
-        EXPECT_FLOAT_EQ(EditorCamera::FarClipToMatch(1.0e9f), EditorCamera::MaxFarClip);
+        // KESTREL's strategy camera: 0.5 m to 50 km. The editor takes both
+        // planes, so its depth range is never worse than the game's.
+        const auto kestrel = EditorCamera::ClipPlanesToMatch(0.5f, 50000.0f);
+        EXPECT_FLOAT_EQ(kestrel.Far, 50000.0f);
+        EXPECT_FLOAT_EQ(kestrel.Near, 0.5f);
+        // A game camera that sees no farther than the default leaves both defaults.
+        const auto shortCamera = EditorCamera::ClipPlanesToMatch(1.0f, 300.0f);
+        EXPECT_FLOAT_EQ(shortCamera.Far, EditorCamera::DefaultFarClip);
+        EXPECT_FLOAT_EQ(shortCamera.Near, EditorCamera::DefaultNearClip);
+        // No game camera, or a non-finite one.
+        for (const f32 farClip : { 0.0f, std::numeric_limits<f32>::infinity(), std::numeric_limits<f32>::quiet_NaN() })
+        {
+            const auto planes = EditorCamera::ClipPlanesToMatch(0.5f, farClip);
+            EXPECT_FLOAT_EQ(planes.Far, EditorCamera::DefaultFarClip);
+            EXPECT_FLOAT_EQ(planes.Near, EditorCamera::DefaultNearClip);
+        }
+        // A far game camera with a nearer-than-default (or unusable) near
+        // plane keeps the editor's near plane; an absurd far plane is capped.
+        EXPECT_FLOAT_EQ(EditorCamera::ClipPlanesToMatch(0.01f, 50000.0f).Near, EditorCamera::DefaultNearClip);
+        EXPECT_FLOAT_EQ(EditorCamera::ClipPlanesToMatch(std::numeric_limits<f32>::quiet_NaN(), 50000.0f).Near,
+                        EditorCamera::DefaultNearClip);
+        EXPECT_FLOAT_EQ(EditorCamera::ClipPlanesToMatch(0.5f, 1.0e9f).Far, EditorCamera::MaxFarClip);
     }
 
-    TEST(EditorCameraPoseTest, SetFarClipRebuildsTheProjection)
+    TEST(EditorCameraPoseTest, SetClipPlanesRebuildsTheProjection)
     {
-        EditorCamera camera(30.0f, 16.0f / 9.0f, 0.1f, EditorCamera::DefaultFarClip);
+        EditorCamera camera(30.0f, 16.0f / 9.0f, EditorCamera::DefaultNearClip, EditorCamera::DefaultFarClip);
         camera.SetViewportSize(1280.0f, 720.0f);
         // A point 5 km ahead: outside the default frustum, inside a 50 km one.
-        const auto clipDepth = [&camera]()
+        const auto clipDepth = [&camera](f32 distance)
         {
-            const glm::vec4 clip = camera.GetProjection() * glm::vec4(0.0f, 0.0f, -5000.0f, 1.0f);
+            const glm::vec4 clip = camera.GetProjection() * glm::vec4(0.0f, 0.0f, -distance, 1.0f);
             return clip.z / clip.w;
         };
-        EXPECT_GT(clipDepth(), 1.0f) << "5 km is past a 1000 m far plane";
-        camera.SetFarClip(50000.0f);
+        EXPECT_GT(clipDepth(5000.0f), 1.0f) << "5 km is past a 1000 m far plane";
+        camera.SetClipPlanes(0.5f, 50000.0f);
+        EXPECT_FLOAT_EQ(camera.GetNearClip(), 0.5f);
         EXPECT_FLOAT_EQ(camera.GetFarClip(), 50000.0f);
-        EXPECT_LT(clipDepth(), 1.0f) << "and inside a 50 km one";
-        camera.SetFarClip(0.05f); // not beyond the near plane
-        camera.SetFarClip(std::numeric_limits<f32>::quiet_NaN());
-        EXPECT_FLOAT_EQ(camera.GetFarClip(), 50000.0f) << "an unusable far plane is ignored";
+        EXPECT_LT(clipDepth(5000.0f), 1.0f) << "and inside a 50 km one";
+        EXPECT_LT(clipDepth(0.3f), -1.0f) << "0.3 m is now in front of the near plane";
+        // Unusable planes are ignored, both kept.
+        camera.SetClipPlanes(10.0f, 5.0f);
+        camera.SetClipPlanes(0.0f, 100.0f);
+        camera.SetClipPlanes(0.5f, std::numeric_limits<f32>::quiet_NaN());
+        EXPECT_FLOAT_EQ(camera.GetNearClip(), 0.5f);
+        EXPECT_FLOAT_EQ(camera.GetFarClip(), 50000.0f);
     }
 } // namespace OloEngine::Tests
