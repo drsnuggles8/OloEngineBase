@@ -1481,6 +1481,15 @@ path, exactly as a real click does. (The engine's poll-based `Input::IsKeyPresse
 event can move; `OloEngine::SyntheticInput` is the overlay that makes them agree, so an
 injected Ctrl+click really is a Ctrl+click.)
 
+**In Play, injected frames are paced to the simulation (#1753).** Scripts run on the fixed
+simulation step, not once per rendered frame. A plan's press, hold and release are frames,
+so at 500 fps a two-frame hold lasted 4 ms and fell between two 60 Hz script ticks: a
+script polling `Input.IsKeyDown` or a button's `State` never saw it. While a scene plays
+unpaused, the editor applies each plan frame only after the simulation has stepped since the
+previous one. Each wait is capped at 100 ms of wall time, so a clock that does not step cannot
+hang the plan. The call waits for the plan to drain before it reads back. Edit mode and paused
+Play keep one plan frame per rendered frame.
+
 **Why the injected position can be overruled — and how you know (issue #854)**
 
 An injected cursor position is a *request* to the ImGui GLFW backend, not a guarantee.

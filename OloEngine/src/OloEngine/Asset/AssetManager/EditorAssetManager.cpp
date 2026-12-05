@@ -1560,6 +1560,8 @@ namespace OloEngine
     }
 
 #if OLO_ASYNC_ASSETS
+    static bool IsInsideMsBuildOutput(const std::filesystem::path& file, const std::filesystem::path& projectRoot);
+
     void EditorAssetManager::OnFileSystemEvent(const std::string& file, const filewatch::Event change_type)
     {
         // Convert to filesystem path for easier manipulation
@@ -1627,6 +1629,8 @@ namespace OloEngine
             return;
         }
         if (!isPresenceEvent)
+            return;
+        if (IsInsideMsBuildOutput(m_ProjectPath / filePath, m_ProjectPath))
             return;
 
         // Filter by asset extensions to avoid processing non-asset files
@@ -1833,6 +1837,47 @@ namespace OloEngine
         }
     }
 
+    // An MSBuild intermediate or output directory: `obj` or `bin` beside a .csproj.
+    // `dotnet build` writes generated sources there (AssemblyInfo.cs and friends);
+    // they are build products, not project assets, and declare no script class, so
+    // registering them made every Build Game log "declares no class" errors.
+    static bool IsMsBuildOutputDirectory(const std::filesystem::path& directory)
+    {
+        const auto name = directory.filename().string();
+        const auto equalsIgnoreCase = [&name](std::string_view other)
+        {
+            return name.size() == other.size() &&
+                   std::equal(name.begin(), name.end(), other.begin(), [](unsigned char a, unsigned char b)
+                              { return std::tolower(a) == std::tolower(b); });
+        };
+        if (!equalsIgnoreCase("obj") && !equalsIgnoreCase("bin"))
+            return false;
+        std::error_code ec;
+        for (std::filesystem::directory_iterator it(directory.parent_path(), ec), end; !ec && it != end; it.increment(ec))
+        {
+            auto extension = it->path().extension().string();
+            std::ranges::transform(extension, extension.begin(), [](unsigned char c)
+                                   { return static_cast<char>(std::tolower(c)); });
+            if (extension == ".csproj")
+                return true;
+        }
+        return false;
+    }
+
+    // Only directories inside the project count: a `bin` above the project root
+    // (C:/work/bin/MyGame) must not hide the whole project from the watcher.
+    static bool IsInsideMsBuildOutput(const std::filesystem::path& file, const std::filesystem::path& projectRoot)
+    {
+        const auto root = projectRoot.lexically_normal();
+        for (auto dir = file.lexically_normal().parent_path(); !dir.empty() && dir != dir.parent_path() && dir != root;
+             dir = dir.parent_path())
+        {
+            if (IsMsBuildOutputDirectory(dir))
+                return true;
+        }
+        return false;
+    }
+
     void EditorAssetManager::ScanDirectoryForAssets(const std::filesystem::path& directory)
     {
         OLO_PROFILER_SCOPE("EditorAssetManager::ScanDirectoryForAssets");
@@ -1863,6 +1908,13 @@ namespace OloEngine
             try
             {
                 const auto& entry = *it;
+
+                std::error_code dir_ec;
+                if (entry.is_directory(dir_ec) && !dir_ec && IsMsBuildOutputDirectory(entry.path()))
+                {
+                    it.disable_recursion_pending();
+                    continue;
+                }
 
                 // Check if it's a regular file using error_code overload
                 std::error_code file_ec;

@@ -40,6 +40,8 @@
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
+#include "OloEngine/Core/InputActionManager.h"
+#include "OloEngine/Core/GamepadManager.h"
 #include "OloEngine/Debug/DiagnosticsEventLog.h"
 #include "OloEngine/Renderer/Renderer2D.h"
 #include "OloEngine/Renderer/Renderer3D.h"
@@ -868,6 +870,10 @@ namespace OloEngine
         // The Lua callback may have re-entrantly destroyed this entity already.
         if (!m_Registry.valid(entity))
             return;
+
+        // A destroyed entity's C# instance must not stay rooted until Play stops.
+        if (m_IsRunning && entity.HasComponent<ScriptComponent>())
+            ScriptEngine::OnDestroyEntity(entityUUID);
 
         // Remove from name cache before destroying
         if (entity.HasComponent<TagComponent>())
@@ -1717,8 +1723,12 @@ namespace OloEngine
         }
     } // namespace
 
+    static void EndScriptInputTick(); // defined beside SimulateRuntimeStep
+
     void Scene::OnRuntimeStart()
     {
+        // Edges latched while nothing ran scripts (edit mode) belong to no tick.
+        EndScriptInputTick();
         m_IsRunning = true;
         OLO_PROFILE_SECTION_LEAVE(m_SessionProfileSection);
         m_SessionProfileSection = OLO_PROFILE_SECTION_ENTER(EProfileSection::Session, "Play %s", m_Name.ToStdString().c_str());
@@ -4119,6 +4129,10 @@ namespace OloEngine
         {
             SimulateRuntimeStep(ts);
         }
+        else
+        {
+            EndScriptInputTick();
+        }
 
         RenderRuntime(ts);
     }
@@ -4196,6 +4210,10 @@ namespace OloEngine
                 {
                     --m_StepFrames;
                     SimulateRuntimeStep(fixedDt);
+                }
+                else
+                {
+                    EndScriptInputTick();
                 }
 
                 // Render the live (frozen or just-stepped) pose exactly while
@@ -5529,6 +5547,19 @@ namespace OloEngine
         return GetGameplayScheduler().GetOrderedNames();
     }
 
+    // Scripts see key, action and gamepad edges latched since the previous
+    // simulation step (Input::WasKeyPressedSinceScriptTick). The step ends after
+    // EVERY system has run, not after the Scripts node alone: visual-script
+    // bridges call into C# and Lua later in the same step and must see the same
+    // edges. A paused frame that runs no step drops them, so keys typed while
+    // paused are not replayed on resume.
+    static void EndScriptInputTick()
+    {
+        Input::EndScriptTick();
+        InputActionManager::EndScriptTick();
+        GamepadManager::EndScriptTick();
+    }
+
     void Scene::SimulateRuntimeStep(Timestep const ts)
     {
         // The guide simulation's clock (#1250). ACCUMULATED here rather than
@@ -5558,10 +5589,12 @@ namespace OloEngine
         // system — it is a presentation concern advanced once per displayed frame
         // by RenderRuntime, frozen while paused (issue #452).
         GetGameplayScheduler().Execute(*this, ts);
+        EndScriptInputTick();
     }
 
     void Scene::UpdateScripts(Timestep ts)
     {
+        OLO_PERF_SCOPE_AUTO("Scene::UpdateScripts");
         // ── The script spawn/destroy safe point (issue #643) ─────────────────
         // Scripts request entity creation/destruction through Scene::Script*,
         // which only QUEUES the work; this node is where it is applied. The two
@@ -9644,6 +9677,7 @@ namespace OloEngine
     void Scene::RenderUIOverlay()
     {
         OLO_PROFILE_FUNCTION();
+        OLO_PERF_SCOPE_AUTO("Scene::RenderUIOverlay");
         if (m_ViewportWidth == 0 || m_ViewportHeight == 0)
         {
             OLO_CORE_WARN("RenderUIOverlay: viewport is {}x{} — skipping", m_ViewportWidth, m_ViewportHeight);
@@ -9715,7 +9749,7 @@ namespace OloEngine
 
             if (m_Registry.all_of<UITextComponent>(entity))
             {
-                UIRenderer::DrawUIText(resolved.m_Position, resolved.m_Size, m_Registry.get<UITextComponent>(entity), eid);
+                UIRenderer::DrawUIText(resolved.m_Position, resolved.m_Size, m_Registry.get<UITextComponent>(entity), eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UISliderComponent>(entity))
@@ -9735,17 +9769,17 @@ namespace OloEngine
 
             if (m_Registry.all_of<UIInputFieldComponent>(entity))
             {
-                UIRenderer::DrawInputField(resolved.m_Position, resolved.m_Size, m_Registry.get<UIInputFieldComponent>(entity), eid);
+                UIRenderer::DrawInputField(resolved.m_Position, resolved.m_Size, m_Registry.get<UIInputFieldComponent>(entity), eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIScrollViewComponent>(entity))
             {
-                UIRenderer::DrawScrollView(resolved.m_Position, resolved.m_Size, m_Registry.get<UIScrollViewComponent>(entity), eid);
+                UIRenderer::DrawScrollView(resolved.m_Position, resolved.m_Size, m_Registry.get<UIScrollViewComponent>(entity), eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIDropdownComponent>(entity))
             {
-                UIRenderer::DrawDropdown(resolved.m_Position, resolved.m_Size, m_Registry.get<UIDropdownComponent>(entity), eid);
+                UIRenderer::DrawDropdown(resolved.m_Position, resolved.m_Size, m_Registry.get<UIDropdownComponent>(entity), eid, resolved.m_Scale);
             }
 
             if (m_Registry.all_of<UIToggleComponent>(entity))

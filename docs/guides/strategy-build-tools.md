@@ -11,6 +11,8 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | 1–5 | Select ticket office, ski school, restaurant, parking, or hut |
 | Left click / Esc | Confirm the green preview or cancel the active tool |
 | Ctrl+Z / Ctrl+Y | Undo or redo the last placement |
+| Space, - / = | Pause or resume, slower or faster ([kestrel-game-ui.md](kestrel-game-ui.md)) |
+| Left click a lift (no tool active) | Open its info panel |
 
 ## Add a build tool
 
@@ -59,7 +61,8 @@ for authoring tools.
 
 ## Verify the ten-placement replay
 
-1. Enter Play and record the initial entity IDs and balance. With MCP, list the entities using
+1. Enter Play and record the initial entity IDs and balance (the HUD's **Funds** indicator,
+   [kestrel-game-ui.md](kestrel-game-ui.md)). With MCP, list the entities using
    `olo_scene_list_entities`. Read each building's `TransformComponent` with
    `olo_scene_get_entity`. Exclude the transient entity named `Placement preview`.
 2. Select tools 1 through 5 twice. Confirm each at a separate green preview on flat terrain.

@@ -202,12 +202,14 @@ namespace OloEngine
 			{
 				case GLFW_PRESS:
 				{
+					Input::OnKeyAction(static_cast<OloEngine::KeyCode>(key), true);
 					KeyPressedEvent event(static_cast<OloEngine::KeyCode>(key), false);
 					data.EventCallback(event);
 					break;
 				}
 				case GLFW_RELEASE:
 				{
+					Input::OnKeyAction(static_cast<OloEngine::KeyCode>(key), false);
 					KeyReleasedEvent event(static_cast<OloEngine::KeyCode>(key));
 					data.EventCallback(event);
 					break;

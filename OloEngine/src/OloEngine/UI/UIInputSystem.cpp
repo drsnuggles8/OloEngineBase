@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "UIInputSystem.h"
+#include "OloEngine/Core/PerformanceProfiler.h"
 
 #include "OloEngine/Core/UTF8.h"
 #include "OloEngine/Scene/Scene.h"
@@ -124,6 +125,7 @@ namespace OloEngine
 
     void UIInputSystem::ProcessInput(Scene& scene, const glm::vec2& mousePos, bool mouseDown, bool mousePressed, f32 scrollDeltaX, f32 scrollDeltaY, const UIKeyboardInput& keyboard)
     {
+        OLO_PERF_SCOPE_AUTO("UIInputSystem::ProcessInput");
         OLO_PROFILE_FUNCTION();
 
         // Track whether a click has been consumed by a higher-priority widget.
@@ -149,7 +151,8 @@ namespace OloEngine
 
                 if (dropdown.m_IsOpen && !dropdown.m_Options.IsEmpty())
                 {
-                    const f32 itemHeight = glm::max(dropdown.m_ItemHeight, 1.0f);
+                    // Same canvas-scaled item height the renderer draws the list with.
+                    const f32 itemHeight = glm::max(dropdown.m_ItemHeight * resolved.m_Scale, 1.0f);
                     const f32 listHeight = static_cast<f32>(dropdown.m_Options.Num()) * itemHeight;
                     const glm::vec2 listPos = { resolved.m_Position.x, resolved.m_Position.y + resolved.m_Size.y };
                     const bool hoveredList = PointInRect(mousePos, listPos, { resolved.m_Size.x, listHeight });
@@ -378,12 +381,15 @@ namespace OloEngine
                 }
 
                 constexpr f32 scrollEpsilon = 1e-6f;
+                // Scroll position and content size are canvas units; the resolved
+                // rect is pixels (canvas units times the canvas scale).
+                const glm::vec2 viewUnits = resolved.m_Size / glm::max(resolved.m_Scale, 1e-6f);
                 if (std::abs(scrollDeltaY) > scrollEpsilon &&
                     (scrollView.m_ScrollDirection == UIScrollDirection::Vertical ||
                      scrollView.m_ScrollDirection == UIScrollDirection::Both))
                 {
                     scrollView.m_ScrollPosition.y -= scrollDeltaY * scrollView.m_ScrollSpeed;
-                    const f32 maxScrollY = glm::max(scrollView.m_ContentSize.y - resolved.m_Size.y, 0.0f);
+                    const f32 maxScrollY = glm::max(scrollView.m_ContentSize.y - viewUnits.y, 0.0f);
                     scrollView.m_ScrollPosition.y = glm::clamp(scrollView.m_ScrollPosition.y, 0.0f, maxScrollY);
                 }
                 if (std::abs(scrollDeltaX) > scrollEpsilon &&
@@ -391,7 +397,7 @@ namespace OloEngine
                      scrollView.m_ScrollDirection == UIScrollDirection::Both))
                 {
                     scrollView.m_ScrollPosition.x -= scrollDeltaX * scrollView.m_ScrollSpeed;
-                    const f32 maxScrollX = glm::max(scrollView.m_ContentSize.x - resolved.m_Size.x, 0.0f);
+                    const f32 maxScrollX = glm::max(scrollView.m_ContentSize.x - viewUnits.x, 0.0f);
                     scrollView.m_ScrollPosition.x = glm::clamp(scrollView.m_ScrollPosition.x, 0.0f, maxScrollX);
                 }
             }

@@ -76,16 +76,16 @@ Entities:
       ParentHandle: 173000000000005
       Children: []
     UIRectTransformComponent:
-      AnchorMin: [0, 0]
-      AnchorMax: [0, 0]
-      AnchoredPosition: [24, 24]
-      SizeDelta: [900, 56]
-      Pivot: [0, 0]
+      AnchorMin: [0, 1]
+      AnchorMax: [0, 1]
+      AnchoredPosition: [24, -84]
+      SizeDelta: [900, 52]
+      Pivot: [0, 1]
     UITextComponent:
-      Text: Balance 10,000
-      FontSize: 20
+      Text: "Undo 0   Redo 0"
+      FontSize: 17
       Color: [1, 1, 1, 1]
-      Alignment: 0
+      Alignment: 6
   - Entity: 173000000000007
     TagComponent:
       Tag: Build Controls
@@ -103,3 +103,830 @@ Entities:
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 6
+  - Entity: 173000000001001
+    TagComponent:
+      Tag: Kestrel HUD
+    ScriptComponent:
+      ClassName: Kestrel.UI.KestrelHud
+    RelationshipComponent:
+      ParentHandle: 0
+      Children:
+        - 173000000001002
+        - 173000000001004
+        - 173000000001020
+        - 173000000001037
+    UICanvasComponent:
+      RenderMode: 0
+      ScaleMode: 1
+      SortOrder: 20
+      ReferenceResolution: [1280, 720]
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [1, 1]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [0, 0]
+      Pivot: [0, 0]
+  - Entity: 173000000001002
+    TagComponent:
+      Tag: HUD Bar
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173000000001003
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 10]
+      SizeDelta: [760, 30]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 173000000001003
+    TagComponent:
+      Tag: HUD Indicators
+    RelationshipComponent:
+      ParentHandle: 173000000001002
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 0]
+      SizeDelta: [736, 30]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Sat 16 Dec 1950  08:20   |   Snowfall -9 °C, snow 85 cm   |   Funds 10,000   |   Guests 0   |   Rating 3.9 / 5"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001004
+    TagComponent:
+      Tag: HUD Speed
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173000000001005
+        - 173000000001007
+        - 173000000001009
+        - 173000000001011
+        - 173000000001013
+        - 173000000001015
+        - 173000000001017
+        - 173000000001018
+        - 173000000001019
+    UIRectTransformComponent:
+      AnchorMin: [1, 0]
+      AnchorMax: [1, 0]
+      AnchoredPosition: [-12, 10]
+      SizeDelta: [300, 76]
+      Pivot: [1, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 173000000001005
+    TagComponent:
+      Tag: Speed Button 0
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children:
+        - 173000000001006
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [6, 4]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001006
+    TagComponent:
+      Tag: Speed Label 0
+    RelationshipComponent:
+      ParentHandle: 173000000001005
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "||"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001007
+    TagComponent:
+      Tag: Speed Button 1
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children:
+        - 173000000001008
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [44, 4]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001008
+    TagComponent:
+      Tag: Speed Label 1
+    RelationshipComponent:
+      ParentHandle: 173000000001007
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "1"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001009
+    TagComponent:
+      Tag: Speed Button 2
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children:
+        - 173000000001010
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [82, 4]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001010
+    TagComponent:
+      Tag: Speed Label 2
+    RelationshipComponent:
+      ParentHandle: 173000000001009
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "2"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001011
+    TagComponent:
+      Tag: Speed Button 3
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children:
+        - 173000000001012
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [120, 4]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001012
+    TagComponent:
+      Tag: Speed Label 3
+    RelationshipComponent:
+      ParentHandle: 173000000001011
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "3"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001013
+    TagComponent:
+      Tag: Speed Button 4
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children:
+        - 173000000001014
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [158, 4]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001014
+    TagComponent:
+      Tag: Speed Label 4
+    RelationshipComponent:
+      ParentHandle: 173000000001013
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "4"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001015
+    TagComponent:
+      Tag: Speed Button 5
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children:
+        - 173000000001016
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [196, 4]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001016
+    TagComponent:
+      Tag: Speed Label 5
+    RelationshipComponent:
+      ParentHandle: 173000000001015
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [32, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "5"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001017
+    TagComponent:
+      Tag: Speed Marker
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [48, 29]
+      SizeDelta: [24, 3]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [1, 1, 1, 1]
+  - Entity: 173000000001018
+    TagComponent:
+      Tag: HUD Clock
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 36]
+      SizeDelta: [286, 18]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Speed 1"
+      FontSize: 13
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001019
+    TagComponent:
+      Tag: HUD Keys
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [8, 56]
+      SizeDelta: [286, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Space pause   - slower   = faster   N newest alert"
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001020
+    TagComponent:
+      Tag: HUD Feed
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173000000001021
+        - 173000000001025
+        - 173000000001029
+        - 173000000001033
+    UIRectTransformComponent:
+      AnchorMin: [1, 0]
+      AnchorMax: [1, 0]
+      AnchoredPosition: [-12, 94]
+      SizeDelta: [420, 136]
+      Pivot: [1, 0]
+  - Entity: 173000000001021
+    TagComponent:
+      Tag: Feed Row 0
+    RelationshipComponent:
+      ParentHandle: 173000000001020
+      Children:
+        - 173000000001022
+        - 173000000001024
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [420, 30]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001022
+    TagComponent:
+      Tag: Feed Badge 0
+    RelationshipComponent:
+      ParentHandle: 173000000001021
+      Children:
+        - 173000000001023
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [4, 4]
+      SizeDelta: [22, 22]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 173000000001023
+    TagComponent:
+      Tag: Feed Glyph 0
+    RelationshipComponent:
+      ParentHandle: 173000000001022
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [22, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "i"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001024
+    TagComponent:
+      Tag: Feed Text 0
+    RelationshipComponent:
+      ParentHandle: 173000000001021
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [34, 0]
+      SizeDelta: [380, 30]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001025
+    TagComponent:
+      Tag: Feed Row 1
+    RelationshipComponent:
+      ParentHandle: 173000000001020
+      Children:
+        - 173000000001026
+        - 173000000001028
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 34]
+      SizeDelta: [420, 30]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001026
+    TagComponent:
+      Tag: Feed Badge 1
+    RelationshipComponent:
+      ParentHandle: 173000000001025
+      Children:
+        - 173000000001027
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [4, 4]
+      SizeDelta: [22, 22]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 173000000001027
+    TagComponent:
+      Tag: Feed Glyph 1
+    RelationshipComponent:
+      ParentHandle: 173000000001026
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [22, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "i"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001028
+    TagComponent:
+      Tag: Feed Text 1
+    RelationshipComponent:
+      ParentHandle: 173000000001025
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [34, 0]
+      SizeDelta: [380, 30]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001029
+    TagComponent:
+      Tag: Feed Row 2
+    RelationshipComponent:
+      ParentHandle: 173000000001020
+      Children:
+        - 173000000001030
+        - 173000000001032
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 68]
+      SizeDelta: [420, 30]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001030
+    TagComponent:
+      Tag: Feed Badge 2
+    RelationshipComponent:
+      ParentHandle: 173000000001029
+      Children:
+        - 173000000001031
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [4, 4]
+      SizeDelta: [22, 22]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 173000000001031
+    TagComponent:
+      Tag: Feed Glyph 2
+    RelationshipComponent:
+      ParentHandle: 173000000001030
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [22, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "i"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001032
+    TagComponent:
+      Tag: Feed Text 2
+    RelationshipComponent:
+      ParentHandle: 173000000001029
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [34, 0]
+      SizeDelta: [380, 30]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001033
+    TagComponent:
+      Tag: Feed Row 3
+    RelationshipComponent:
+      ParentHandle: 173000000001020
+      Children:
+        - 173000000001034
+        - 173000000001036
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 102]
+      SizeDelta: [420, 30]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001034
+    TagComponent:
+      Tag: Feed Badge 3
+    RelationshipComponent:
+      ParentHandle: 173000000001033
+      Children:
+        - 173000000001035
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [4, 4]
+      SizeDelta: [22, 22]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 173000000001035
+    TagComponent:
+      Tag: Feed Glyph 3
+    RelationshipComponent:
+      ParentHandle: 173000000001034
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [22, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "i"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001036
+    TagComponent:
+      Tag: Feed Text 3
+    RelationshipComponent:
+      ParentHandle: 173000000001033
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [34, 0]
+      SizeDelta: [380, 30]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001037
+    TagComponent:
+      Tag: Lift Panel
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173000000001038
+        - 173000000001039
+        - 173000000001041
+        - 173000000001042
+        - 173000000001044
+        - 173000000001045
+        - 173000000001047
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 92]
+      SizeDelta: [340, 160]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 173000000001038
+    TagComponent:
+      Tag: Lift Title
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 8]
+      SizeDelta: [280, 26]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 17
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001039
+    TagComponent:
+      Tag: Lift Close
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 173000000001040
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [306, 8]
+      SizeDelta: [24, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001040
+    TagComponent:
+      Tag: Lift Close Label
+    RelationshipComponent:
+      ParentHandle: 173000000001039
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [24, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "x"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001041
+    TagComponent:
+      Tag: Lift Subtitle
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 34]
+      SizeDelta: [316, 18]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001042
+    TagComponent:
+      Tag: Lift Badge
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 173000000001043
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 60]
+      SizeDelta: [22, 22]
+      Pivot: [0, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 173000000001043
+    TagComponent:
+      Tag: Lift Badge Glyph
+    RelationshipComponent:
+      ParentHandle: 173000000001042
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [22, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001044
+    TagComponent:
+      Tag: Lift Summary
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [42, 58]
+      SizeDelta: [290, 60]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 13
+      Color: [1, 1, 1, 1]
+      Alignment: 0
+  - Entity: 173000000001045
+    TagComponent:
+      Tag: Lift Details Button
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children:
+        - 173000000001046
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 124]
+      SizeDelta: [120, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001046
+    TagComponent:
+      Tag: Lift Details Label
+    RelationshipComponent:
+      ParentHandle: 173000000001045
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [120, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Show details"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001047
+    TagComponent:
+      Tag: Lift Detail
+    RelationshipComponent:
+      ParentHandle: 173000000001037
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [12, 158]
+      SizeDelta: [316, 100]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 0

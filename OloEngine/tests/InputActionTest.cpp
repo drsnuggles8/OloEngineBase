@@ -796,6 +796,26 @@ TEST_F(InputStateTransitionTest, KeyPressedOnFirstFrame)
     EXPECT_FALSE(InputActionManager::IsActionJustReleased("Jump"));
 }
 
+// Scripts tick on the fixed simulation step, not once per rendered frame
+// (#1753). A press that begins and ends between two script ticks must still
+// reach the next tick, exactly once.
+TEST_F(InputStateTransitionTest, AnEdgeBetweenScriptTicksReachesTheNextTickOnce)
+{
+    InputActionManager::EndScriptTick();
+    m_Mock.PressKey(Key::Space);
+    InputActionManager::Update(); // frame 1: pressed
+    m_Mock.ReleaseKey(Key::Space);
+    InputActionManager::Update(); // frame 2: released, no script tick yet
+
+    EXPECT_FALSE(InputActionManager::IsActionJustPressed("Jump")) << "the per-frame edge is gone";
+    EXPECT_TRUE(InputActionManager::WasActionPressedSinceScriptTick("Jump"));
+    EXPECT_TRUE(InputActionManager::WasActionReleasedSinceScriptTick("Jump"));
+
+    InputActionManager::EndScriptTick(); // the tick saw it
+    EXPECT_FALSE(InputActionManager::WasActionPressedSinceScriptTick("Jump")) << "a second tick in the same frame must not repeat it";
+    EXPECT_FALSE(InputActionManager::WasActionReleasedSinceScriptTick("Jump"));
+}
+
 TEST_F(InputStateTransitionTest, KeyHeldAcrossFrames)
 {
     // Frame 1: press

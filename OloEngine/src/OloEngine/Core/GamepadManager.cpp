@@ -33,6 +33,14 @@ namespace OloEngine
         OnDeviceChanged = nullptr;
     }
 
+    void GamepadManager::EndScriptTick()
+    {
+        for (auto& gamepad : s_Gamepads)
+        {
+            gamepad.EndScriptTick();
+        }
+    }
+
     void GamepadManager::Update()
     {
         OLO_PROFILE_FUNCTION();
