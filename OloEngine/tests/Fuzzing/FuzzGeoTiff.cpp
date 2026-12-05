@@ -9,8 +9,8 @@
 // checks see the fuzzed georeferencing too.
 //
 // The reader caps a raster at 2^28 samples (1 GiB of floats) before it
-// allocates; the harness additionally skips the import for rasters over
-// 4 M samples to keep each iteration fast.
+// allocates; the harness lowers that ceiling to 4 M samples so each
+// iteration stays fast.
 // =============================================================================
 
 #include "OloEnginePCH.h"
@@ -28,12 +28,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size)
 
     OloEngine::GeoRaster raster;
     OloEngine::FString error;
-    if (!OloEngine::ReadGeoTiff(std::span<const u8>(data, size), raster, error))
+    // A 4 M-sample budget, checked from the header before the reader
+    // allocates, keeps each iteration small.
+    if (!OloEngine::ReadGeoTiff(std::span<const u8>(data, size), raster, error, u64{ 1 } << 22))
         return 0;
     if (static_cast<sizet>(raster.Samples.Num()) != static_cast<sizet>(raster.Width) * raster.Height)
         __builtin_trap(); // accepted, but the sample count disagrees with the header
-    if (static_cast<u64>(raster.Width) * raster.Height > (u64{ 1 } << 22))
-        return 0;
 
     // A small box at the raster's centre: in range for any sane file, and an
     // exercise of the refusal paths for an insane one.

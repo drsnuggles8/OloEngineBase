@@ -384,6 +384,9 @@ namespace OloEngine
         std::ofstream file(path, std::ios::binary | std::ios::trunc);
         if (!file || !file.write(reinterpret_cast<const char*>(png.GetData()), static_cast<std::streamsize>(png.Num())))
             return FailImport(outError, std::format("cannot write '{}'", path.string()));
+        file.close(); // the last bytes may still be buffered: a failed flush is a failed write
+        if (!file)
+            return FailImport(outError, std::format("cannot finish writing '{}'", path.string()));
         return true;
     }
 } // namespace OloEngine

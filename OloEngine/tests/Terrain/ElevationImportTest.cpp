@@ -515,6 +515,7 @@ namespace OloEngine::Tests
         u32 resolution = 0;
         ASSERT_TRUE(TerrainData::DecodeHeightmapFile(png.string(), decoded, resolution));
         ASSERT_EQ(resolution, out.Resolution);
+        ASSERT_EQ(decoded.Num(), normalised.Num()) << "a shape regression must fail here, not read past the array";
         f64 worstMetres = 0.0;
         for (sizet k = 0; k < static_cast<sizet>(decoded.Num()); ++k)
         {
@@ -691,6 +692,53 @@ namespace OloEngine::Tests
         twice[23] = 0x01;
         EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(twice), back, error));
         EXPECT_NE(error.ToView().find("appears twice"), std::string_view::npos) << error.ToView();
+    }
+
+    TEST(ElevationImport, ReaderRefusesAmbiguousGeoreferencingAndShortBlocks)
+    {
+        // A small valid tiled file, rewritten three ways. Entries are sorted by
+        // tag, so ModelTiepoint (33922) is the 15th IFD entry and
+        // TileByteCounts (325) the 12th.
+        const GeoRaster dem = MakeSyntheticDem(40, 40); // four 32 x 32 tiles
+        const std::vector<u8> valid = EncodeGlo30Style(dem, true, 32, false);
+        const auto u16At = [&valid](sizet at)
+        { return static_cast<u32>(valid[at] | (valid[at + 1] << 8)); };
+        const auto u32At = [&valid](sizet at)
+        { return static_cast<u32>(valid[at] | (valid[at + 1] << 8) | (valid[at + 2] << 16) | (valid[at + 3] << 24)); };
+        GeoRaster back;
+        FString error;
+        ASSERT_TRUE(ReadGeoTiff(std::span<const u8>(valid), back, error)) << error.ToView();
+
+        // 1. The GeographicType key (2048) rewritten as a second RasterType
+        //    (1025): the order of two raster types must not decide the grid.
+        std::vector<u8> twiceKey = valid;
+        const u8 geographic[] = { 0x00, 0x08, 0x00, 0x00, 0x01, 0x00, 0xE6, 0x10 }; // 2048, inline, 1, 4326
+        auto at = std::search(twiceKey.begin(), twiceKey.end(), std::begin(geographic), std::end(geographic));
+        ASSERT_NE(at, twiceKey.end());
+        at[0] = 0x01;
+        at[1] = 0x04; // 1025
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(twiceKey), back, error));
+        EXPECT_NE(error.ToView().find("GeoKey 1025 appears twice"), std::string_view::npos) << error.ToView();
+
+        // 2. Two tiepoints (count 12): the reader places one, so it refuses more.
+        const sizet tieEntry = 10 + 12 * 14;
+        ASSERT_EQ(u16At(tieEntry), 33922u);
+        std::vector<u8> twoTies = valid;
+        twoTies[tieEntry + 4] = 12;
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(twoTies), back, error));
+
+        // 3. Tile 0 declares 1 byte while the others more than cover the image:
+        //    refused from the layout, before the raster is allocated.
+        const sizet countsEntry = 10 + 12 * 11;
+        ASSERT_EQ(u16At(countsEntry), 325u);
+        std::vector<u8> shortTile = valid;
+        const sizet firstCount = u32At(countsEntry + 8);
+        shortTile[firstCount] = 1;
+        shortTile[firstCount + 1] = 0;
+        shortTile[firstCount + 2] = 0;
+        shortTile[firstCount + 3] = 0;
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(shortTile), back, error));
+        EXPECT_NE(error.ToView().find("block 0 holds 1 bytes"), std::string_view::npos) << error.ToView();
     }
 
     TEST(ElevationImport, ReaderRefusesADeflateBlockThatInflatesTooFar)

@@ -54,7 +54,12 @@ namespace OloEngine
     //
     // tools/kestrel-terrain/olo_dem/geotiff.py reads and writes the same subset.
     [[nodiscard]] bool ReadGeoTiff(const std::filesystem::path& path, GeoRaster& outRaster, FString& outError);
-    [[nodiscard]] bool ReadGeoTiff(std::span<const u8> bytes, GeoRaster& outRaster, FString& outError);
+    // The most samples a raster may hold (16 k x 16 k). `maxSamples` lowers it
+    // for a caller with a tighter budget (the fuzzer); it is checked from the
+    // header, before anything is allocated.
+    inline constexpr u64 GeoTiffMaxSamples = u64{ 1 } << 28;
+    [[nodiscard]] bool ReadGeoTiff(std::span<const u8> bytes, GeoRaster& outRaster, FString& outError,
+                                   u64 maxSamples = GeoTiffMaxSamples);
 
     // Writes an uncompressed little-endian Float32 PixelIsPoint GeoTIFF in
     // WGS 84 (EPSG:4326) that ReadGeoTiff reads back sample for sample.
