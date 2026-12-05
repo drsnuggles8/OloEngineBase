@@ -46,6 +46,7 @@ namespace OloEngine
         {
             OLO_CORE_ERROR("[ServerConsole] Failed to create platform abort state — aborting initialization");
             m_Commands.clear();
+            m_Descriptions.clear();
             m_Initialized = false;
             return;
         }
@@ -88,6 +89,7 @@ namespace OloEngine
         std::cin.clear();
 
         m_Commands.clear();
+        m_Descriptions.clear();
         {
             TUniqueLock<FMutex> lock(m_InputQueueMutex);
             std::queue<std::string> empty;

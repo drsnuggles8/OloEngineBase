@@ -12,9 +12,11 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Probe/KestrelProbeComponent.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 
+#include "OloEngine/Asset/AssetSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 
@@ -33,7 +35,7 @@ namespace Kestrel::Tests
 
     namespace
     {
-        constexpr u64 kTargetTick = 240;  // four simulated seconds at 60 Hz
+        constexpr u64 kTargetTick = 240; // four simulated seconds at 60 Hz
         constexpr f32 kFixedStep = 1.0f / 60.0f;
 
         struct CameraPose
@@ -169,6 +171,13 @@ namespace Kestrel::Tests
     // The editor plays a COPY of the edit scene (Scene::Copy); the dedicated
     // server LOADS the scene file. Both enter simulation with the same state and
     // must reach the same digest.
+    //
+    // Scene::OnRuntimeStart is not called: it needs Application::Get(), which
+    // this process has none of. It cannot change module state either way. The
+    // module has no start hook, and a command a script submits from OnCreate is
+    // queued and applied only at the first step's command point. The live check
+    // compares the real binaries (the server digests after OnRuntimeStart, the
+    // editor in edit mode).
     TEST_F(KestrelDigestInvariance, TheEditorPlayCopyAndTheServerSceneLoadReachTheSameDigest)
     {
         BuildWorld(*m_Scene);
@@ -187,6 +196,30 @@ namespace Kestrel::Tests
         SimulateTo(*editorPlay, kPacings[2], kFixedStep, kTargetTick); // the editor at a 144 Hz display
         SimulateTo(*serverLoad, kPacings[1], kFixedStep, kTargetTick); // the server at its tick rate
         EXPECT_EQ(StateDigest::Compute(*editorPlay).ToString(), StateDigest::Compute(*serverLoad).ToString());
+    }
+
+    // The authored starting state (the world seed above all) reaches the digest
+    // identically from memory, from the scene file and from the cooked scene an
+    // asset pack ships, so a packaged server starts from the editor's state.
+    TEST_F(KestrelDigestInvariance, TheSceneFileAndTheCookedSceneCarryTheWholeStartingState)
+    {
+        BuildWorld(*m_Scene);
+        const GameStateDigest authored = StateDigest::Compute(*m_Scene);
+
+        Ref<Scene> fromYaml = NewHeadlessScene();
+        ASSERT_TRUE(SceneSerializer(fromYaml).DeserializeFromYAML(SceneSerializer(m_Scene).SerializeToYAML()));
+        EXPECT_EQ(StateDigest::Compute(*fromYaml), authored) << "scene YAML";
+
+        const SceneAssetSerializer cookedSerializer;
+        const std::string cooked = cookedSerializer.SerializeToString(m_Scene);
+        EXPECT_NE(cooked.find("KestrelSimulationComponent"), std::string::npos);
+        Ref<Scene> fromCooked = NewHeadlessScene();
+        ASSERT_TRUE(cookedSerializer.DeserializeFromString(cooked, fromCooked));
+        EXPECT_EQ(StateDigest::Compute(*fromCooked), authored) << "cooked scene (asset pack)";
+
+        // Control: the seed is in the digest, so a scene that lost it would differ.
+        Simulation::Find(*fromCooked)->WorldSeed ^= 1u;
+        EXPECT_NE(StateDigest::Compute(*fromCooked), authored);
     }
 
     // Negative control: the fixed step IS configuration (Application's fixed

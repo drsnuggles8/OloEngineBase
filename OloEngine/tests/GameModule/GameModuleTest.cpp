@@ -160,7 +160,7 @@ namespace OloEngine::Tests
         twice.SetStateDigest({});
         EXPECT_EQ(twice.GetErrors().size(), 2u);
 
-        const Ref<Scene> scene = Scene::Create();
+        Ref<Scene> scene = Scene::Create();
         std::string reason;
         ASSERT_EQ(GameModuleHost::GetActive(), nullptr);
         EXPECT_FALSE(GameModuleHost::ComputeActiveStateDigest(*scene, &reason).has_value());
@@ -181,8 +181,7 @@ namespace OloEngine::Tests
                                         u64 entities = 0;
                                         for ([[maybe_unused]] const auto entity : digested.GetAllEntitiesWith<IDComponent>())
                                             ++entities;
-                                        return GameStateDigest{ "testgame-state", 3, 0xABCDull + entities };
-                                    });
+                                        return GameStateDigest{ "testgame-state", 3, 0xABCDull + entities }; });
         };
         GameModuleHost::ScopedModuleForTesting withDigest(kTestGameModule, registerWithDigest);
         ASSERT_TRUE(withDigest.IsInstalled());

@@ -124,7 +124,7 @@ namespace Kestrel::Tests
             probes[i] = { 1'000'000ull + i, static_cast<f32>(i), static_cast<f32>(i) * 0.5f, i };
         u64 probeBytes = 0;
         const Stats probeStats = Measure(kRepetitions, [&]
-                                                                {
+                                         {
                                                                     CanonicalHasher hasher;
                                                                     for (const ProbeRow& row : probes)
                                                                     {
@@ -134,8 +134,7 @@ namespace Kestrel::Tests
                                                                         hasher.WriteU32(row.Ticks);
                                                                     }
                                                                     probeBytes = hasher.GetByteCount();
-                                                                    (void)hasher.Finish();
-                                                                });
+                                                                    (void)hasher.Finish(); });
         Print("hash only, 20 000 x 20-byte probe rows", probeStats, probeBytes);
 
         // 64 bytes: an id, 12 floats and two integers.
@@ -144,7 +143,7 @@ namespace Kestrel::Tests
             floats[i] = static_cast<f32>(i) * 0.01f;
         u64 skierBytes = 0;
         const Stats skierStats = Measure(kRepetitions, [&]
-                                                                          {
+                                         {
                                                                               CanonicalHasher hasher;
                                                                               for (u32 i = 0; i < kAgents; ++i)
                                                                               {
@@ -155,8 +154,7 @@ namespace Kestrel::Tests
                                                                                   hasher.WriteU32(i ^ 0x5Au);
                                                                               }
                                                                               skierBytes = hasher.GetByteCount();
-                                                                              (void)hasher.Finish();
-                                                                          });
+                                                                              (void)hasher.Finish(); });
         Print("hash only, 20 000 x 64-byte synthetic skier rows", skierStats, skierBytes);
     }
 } // namespace Kestrel::Tests

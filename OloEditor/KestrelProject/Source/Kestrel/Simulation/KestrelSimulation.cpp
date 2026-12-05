@@ -12,6 +12,7 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Serialization/Archive.h"
 
+#include <array>
 #include <format>
 #include <string>
 
@@ -67,18 +68,18 @@ namespace Kestrel
         // system of this step draws.
         void EnsureSimulationSystem(Scene& scene, Timestep)
         {
+            KestrelSimulationComponent& simulation = Simulation::Ensure(scene);
             // More than one is an authoring mistake (a duplicated entity). Every
-            // reader uses the lowest id; say so once per scene rather than per step.
-            static const Scene* s_ReportedScene = nullptr;
+            // reader uses the lowest id; say so once per scene, remembered on the
+            // component that is simulated, rather than every step.
             const auto count = scene.GetAllEntitiesWith<KestrelSimulationComponent>().size();
-            if (count > 1 && s_ReportedScene != &scene)
+            if (count > 1 && !simulation.DuplicatesReported)
             {
-                s_ReportedScene = &scene;
+                simulation.DuplicatesReported = true;
                 OLO_CORE_ERROR("[Kestrel] The scene holds {} KestrelSimulationComponents; only the one on the entity with "
                                "the lowest id is simulated. Remove the others.",
                                count);
             }
-            (void)Simulation::Ensure(scene);
         }
 
         GameCommandVerdict ValidateReseed(const Scene&, const ReseedFutureUncertaintyCommand& command)
@@ -106,7 +107,15 @@ namespace Kestrel
                 names += names.empty() ? "" : ", ";
                 names += RngDomainName(domain);
             }
-            simulation.Lineage.Reseeds.push_back({ scene.GetSimulationTick(), command.NewSeed, command.DomainMask, 0 });
+            // Keep the lineage within what a load accepts: the oldest record goes,
+            // and is counted, rather than writing a save that cannot be loaded.
+            auto& reseeds = simulation.Lineage.Reseeds;
+            if (reseeds.size() >= Simulation::kMaxLineageRecords)
+            {
+                reseeds.erase(reseeds.begin());
+                ++simulation.Lineage.DroppedReseeds;
+            }
+            reseeds.push_back({ scene.GetSimulationTick(), command.NewSeed, command.DomainMask, 0 });
             OLO_CORE_INFO("[Kestrel] Reseeded future uncertainty at simulation tick {}: {} from seed {:#018x}",
                           scene.GetSimulationTick(), names, command.NewSeed);
         }
@@ -114,7 +123,8 @@ namespace Kestrel
         // The save-game block. Version 1:
         //   u32 version, u64 WorldSeed,
         //   u32 domain count, then per domain u64 stream id, u64 State, u64 Increment,
-        //   u32 lineage count, then per record u64 tick, u64 seed, u32 mask, u32 reserved.
+        //   u64 dropped lineage records, u32 lineage count, then per record u64 tick,
+        //   u64 seed, u32 mask, u32 reserved.
         // Domains are matched by stream id (the hash of the name), not by position.
         constexpr u32 kSaveGameVersion = 1;
         constexpr u32 kMaxSavedDomains = 64;
@@ -143,7 +153,7 @@ namespace Kestrel
                     ar << stream << rng.State << rng.Increment;
                 }
                 u32 lineageCount = static_cast<u32>(simulation.Lineage.Reseeds.size());
-                ar << lineageCount;
+                ar << simulation.Lineage.DroppedReseeds << lineageCount;
                 for (KestrelRngReseedRecord& record : simulation.Lineage.Reseeds)
                     ar << record.SimulationTick << record.NewSeed << record.DomainMask << record.Reserved;
                 return;
@@ -160,6 +170,7 @@ namespace Kestrel
                 ar.SetError();
                 return;
             }
+            std::array<bool, kRngDomainCount> loaded{};
             for (u32 n = 0; n < count; ++n)
             {
                 u64 stream = 0;
@@ -180,6 +191,13 @@ namespace Kestrel
                         ar.SetError();
                         return;
                     }
+                    if (loaded[i])
+                    {
+                        OLO_CORE_ERROR("[Kestrel] The save lists the generator for {} twice; the block is malformed", RngDomainName(domain));
+                        ar.SetError();
+                        return;
+                    }
+                    loaded[i] = true;
                     simulation.Rng[domain] = rng;
                     matched = true;
                     break;
@@ -193,7 +211,7 @@ namespace Kestrel
             }
 
             u32 lineageCount = 0;
-            ar << lineageCount;
+            ar << simulation.Lineage.DroppedReseeds << lineageCount;
             if (ar.IsError() || lineageCount > Simulation::kMaxLineageRecords)
             {
                 ar.SetError();

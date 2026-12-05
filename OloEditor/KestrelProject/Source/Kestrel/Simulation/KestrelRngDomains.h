@@ -23,12 +23,12 @@ namespace Kestrel
 {
     enum class RngDomain : u8
     {
-        Weather,  // weather and snowfall
-        Snow,     // snowpack, grooming and snowmaking outcomes
-        Guests,   // arrivals, preferences and choices of skiers and visitors
-        Lifts,    // lift breakdowns and operations
-        Economy,  // prices, demand shocks and finance
-        Events,   // scenario and world events
+        Weather, // weather and snowfall
+        Snow,    // snowpack, grooming and snowmaking outcomes
+        Guests,  // arrivals, preferences and choices of skiers and visitors
+        Lifts,   // lift breakdowns and operations
+        Economy, // prices, demand shocks and finance
+        Events,  // scenario and world events
         Count
     };
 
@@ -36,7 +36,12 @@ namespace Kestrel
 
     // The stable names. A domain's stream id is the FNV-1a-64 hash of its name.
     inline constexpr std::array<std::string_view, kRngDomainCount> kRngDomainNames = {
-        "Kestrel.Weather", "Kestrel.Snow", "Kestrel.Guests", "Kestrel.Lifts", "Kestrel.Economy", "Kestrel.Events",
+        "Kestrel.Weather",
+        "Kestrel.Snow",
+        "Kestrel.Guests",
+        "Kestrel.Lifts",
+        "Kestrel.Economy",
+        "Kestrel.Events",
     };
 
     [[nodiscard]] constexpr std::string_view RngDomainName(RngDomain domain) noexcept
@@ -86,7 +91,12 @@ namespace Kestrel
 
     struct KestrelRngLineage
     {
+        // The most recent reseeds, oldest first, at most
+        // Simulation::kMaxLineageRecords of them.
         std::vector<KestrelRngReseedRecord> Reseeds;
+        // Reseeds older than those, dropped to keep a save loadable. Counted, so
+        // the lineage still says how many reseeds the world has had.
+        u64 DroppedReseeds = 0;
 
         [[nodiscard]] bool operator==(const KestrelRngLineage&) const = default;
     };

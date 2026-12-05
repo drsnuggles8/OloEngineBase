@@ -19,8 +19,9 @@ namespace Kestrel
     // changes them.
     struct KestrelSimulationComponent
     {
-        // The seed every domain starts from. Authored; the provenance of the
-        // world's randomness, unchanged by a later reseed.
+        // The seed every domain starts from. Authored in the scene file (the
+        // inspector shows it read-only, as it does every u64); the provenance of
+        // the world's randomness, unchanged by a later reseed.
         OLO_PROPERTY()
         u64 WorldSeed = 0x4B45535452454C31ull; // "KESTREL1"
 
@@ -29,6 +30,11 @@ namespace Kestrel
         // access seeds them.
         OLO_SERIALIZE(Skip)
         bool RngSeeded = false;
+
+        // Whether the Kestrel.Simulation system has logged that the scene holds
+        // more than one of these. Diagnostic; not saved, not digested.
+        OLO_SERIALIZE(Skip)
+        bool DuplicatesReported = false;
 
         // One generator per RngDomain. Runtime state; saved with a save-game.
         OLO_SERIALIZE(Skip)

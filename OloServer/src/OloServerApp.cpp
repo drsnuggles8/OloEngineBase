@@ -242,7 +242,11 @@ namespace OloEngine
                 OLO_CORE_INFO("[Server] Scene loaded and started");
                 // The loaded state's digest, before any step: the editor's
                 // olo_game_state_digest on the same scene file must print the same.
-                if (GameModuleHost::IsActive())
+                // OnRuntimeStart above cannot change module state: commands a
+                // script submits from OnCreate apply at the first step.
+                // A module without a digest has nothing to print here (the explicit
+                // `digest` command still says why).
+                if (const GameModuleRegistry* module = GameModuleHost::GetActive(); module && module->GetStateDigest())
                     CmdDigest();
                 return true;
             }

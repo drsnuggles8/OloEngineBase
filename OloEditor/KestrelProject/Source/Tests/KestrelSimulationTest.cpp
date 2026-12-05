@@ -164,6 +164,33 @@ namespace Kestrel::Tests
         EXPECT_EQ(after.WorldSeed, KestrelSimulationComponent{}.WorldSeed) << "the world seed is provenance; a reseed does not rewrite it";
     }
 
+    // The lineage never outgrows what a load accepts: the oldest record goes and
+    // is counted, so every save the game writes can be loaded again.
+    TEST_F(KestrelSimulation, AFullLineageDropsItsOldestRecordAndStaysLoadable)
+    {
+        KestrelSimulationComponent& simulation = Simulation::Ensure(*m_Scene);
+        simulation.Lineage.Reseeds.resize(Simulation::kMaxLineageRecords);
+        for (u32 i = 0; i < Simulation::kMaxLineageRecords; ++i)
+            simulation.Lineage.Reseeds[i] = { i, i, 1, 0 };
+
+        ReseedFutureUncertaintyCommand reseed;
+        reseed.NewSeed = 7;
+        reseed.DomainMask = RngDomainBit(RngDomain::Economy);
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Simulation::kReseedCommand, reseed).Accepted);
+        RunFrames(1);
+
+        const KestrelRngLineage& lineage = Simulation::Find(*m_Scene)->Lineage;
+        ASSERT_EQ(lineage.Reseeds.size(), Simulation::kMaxLineageRecords);
+        EXPECT_EQ(lineage.DroppedReseeds, 1u);
+        EXPECT_EQ(lineage.Reseeds.front().SimulationTick, 1u) << "the oldest record went";
+        EXPECT_EQ(lineage.Reseeds.back().NewSeed, 7u);
+
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save)) << "a full lineage must still load";
+        EXPECT_EQ(Simulation::Find(*m_Scene)->Lineage.DroppedReseeds, 1u);
+        EXPECT_EQ(Simulation::Find(*m_Scene)->Lineage.Reseeds.size(), Simulation::kMaxLineageRecords);
+    }
+
     // Reseeding every domain with S gives the domains of a new world seeded with S.
     TEST_F(KestrelSimulation, ReseedingEveryDomainEqualsANewWorldWithThatSeed)
     {
@@ -220,14 +247,18 @@ namespace Kestrel::Tests
         const GameComponentInfo& info = SimulationInfo();
         ASSERT_TRUE(static_cast<bool>(info.SerializeSaveGame));
 
-        const auto writeBlock = [](u32 version, u64 stream, u64 increment, u32 lineageCount)
+        const auto writeBlock = [](u32 version, u64 stream, u64 increment, u32 lineageCount, bool streamTwice = false)
         {
             std::vector<u8> bytes;
             FMemoryWriter writer(bytes);
             u64 seed = 5;
-            u32 count = 1;
+            u32 count = streamTwice ? 2 : 1;
             u64 state = 77;
-            writer << version << seed << count << stream << state << increment << lineageCount;
+            u64 dropped = 0;
+            writer << version << seed << count << stream << state << increment;
+            if (streamTwice)
+                writer << stream << state << increment;
+            writer << dropped << lineageCount;
             return bytes;
         };
         const auto load = [&info](const std::vector<u8>& bytes)
@@ -245,5 +276,6 @@ namespace Kestrel::Tests
         EXPECT_FALSE(load(writeBlock(1, 0xDEADBEEFull, 3, 0))) << "a domain this build does not have";
         EXPECT_FALSE(load(writeBlock(1, weatherStream, 4, 0))) << "an even increment is no PCG32 stream";
         EXPECT_FALSE(load(writeBlock(1, weatherStream, 3, Simulation::kMaxLineageRecords + 1))) << "an absurd lineage count";
+        EXPECT_FALSE(load(writeBlock(1, weatherStream, 3, 0, /*streamTwice=*/true))) << "one domain listed twice";
     }
 } // namespace Kestrel::Tests

@@ -215,6 +215,8 @@ namespace OloEngine
 
     u64 Hash::XXH64(const void* data, sizet size, u64 seed) noexcept
     {
+        // A null buffer with a length is a caller bug, not an empty input.
+        OLO_CORE_ASSERT(data || size == 0, "Hash::XXH64 called with a null pointer and a non-zero size");
         static constexpr u8 kEmpty = 0;
         const u8* p = data ? static_cast<const u8*>(data) : &kEmpty;
         if (!data)
@@ -240,6 +242,7 @@ namespace OloEngine
 
     void Hash::XXH64Stream::Update(const void* data, sizet size) noexcept
     {
+        OLO_CORE_ASSERT(data || size == 0, "Hash::XXH64Stream::Update called with a null pointer and a non-zero size");
         if (!data || size == 0)
             return;
         const auto* p = static_cast<const u8*>(data);

@@ -28,14 +28,14 @@ A counter-based generator (Philox) would let a draw be keyed by an entity and a 
 
 ### Where the state lives
 
-The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scene file), the six generators and the reseed lineage. There is one per scene. A scene that does not author it gets one, with the default seed `0x4B45535452454C31` ("KESTREL1"), on a fixed entity (`0x4B45535452454C53`) at its first simulation step. A random entity id would make two runs of one scene differ. With two components (a duplicated entity), every reader uses the one with the lowest entity id, and the `Kestrel.Simulation` system logs an error.
+The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scene file; the inspector shows it read-only, as it shows every 64-bit field), the six generators and the reseed lineage. There is one per scene. A scene that does not author it gets one, with the default seed `0x4B45535452454C31` ("KESTREL1"), on a fixed entity (`0x4B45535452454C53`) at its first simulation step. A random entity id would make two runs of one scene differ. With two components (a duplicated entity), every reader uses the one with the lowest entity id, and the `Kestrel.Simulation` system logs an error.
 
 ### Saving, loading and reseeding
 
 - **Generator state is authoritative state.** It is copied into Play, saved by every save-game and restored by every load. A reloaded game draws exactly the numbers the saved one would have. There is no Ironman mode and no reload penalty ([AUD-03](../gameplay/time-and-history.md#aud-03)).
 - **Reseeding is one explicit command, `Kestrel.ReseedFutureUncertainty`** (`NewSeed`, `DomainMask`). It replaces the masked domains with the generators `NewSeed` gives them and leaves everything already simulated alone. Reseeding every domain with `S` gives exactly the domains of a new world seeded with `S`. `WorldSeed` stays the world's provenance.
-- **Every reseed is recorded in the lineage**: simulation tick, seed and mask. The lineage is saved with the game for diagnostics and is not in the state digest, because the generators it changed are.
-- The save block is versioned (version 1). Domains are matched by stream id, not position. A domain the save lacks starts from the world seed. A domain the build lacks, an even PCG32 increment, or more than 65 536 lineage records fails the load instead of loading wrong state.
+- **Every reseed is recorded in the lineage**: simulation tick, seed and mask. The lineage keeps the latest 65 536 records and counts the older ones it dropped, so every save stays loadable. It is saved with the game for diagnostics and is not in the state digest, because the generators it changed are.
+- The save block is versioned (version 1). Domains are matched by stream id, not position. A domain the save lacks starts from the world seed. A domain the build lacks, a domain listed twice, an even PCG32 increment, or more than 65 536 lineage records fails the load instead of loading wrong state.
 
 ## The state digest
 
