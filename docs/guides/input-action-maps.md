@@ -24,16 +24,24 @@ lives in `OloEngine/src/OloEngine/Core/InputActionManager.h`; persistence lives 
 **Scripts get edges per simulation step, not per frame.** C# and Lua scripts run on the
 fixed simulation step. Their `IsKeyJustPressed` / `IsKeyJustReleased`, `IsActionJustPressed` /
 `IsActionJustReleased` and gamepad `IsButtonJustPressed` / `IsButtonJustReleased` report an
-edge latched since the previous step ended (`Input::WasKeyPressedSinceScriptTick`): a tap that
-starts and ends between two steps counts once, and several steps inside one rendered frame see
-it only in the first. The latch is global, not per script: it clears at the end of each step
-(`Scene::SimulateRuntimeStep`), after every system has run, so visual-script bridges into C#
-and Lua see the same edges, and a script that did not run in that step does not see it later.
-Raw key edges (`IsKeyJustPressed` / `IsKeyJustReleased`) are also latched from the window's
-key callback (`Input::OnKeyAction`), so a key tap that starts and ends between two frame polls,
-which the per-frame snapshot cannot see, still reaches the next step. Action and gamepad edges
-come from the per-frame samples, so a tap shorter than one frame is not seen by an action query. A paused frame that runs no step drops the latches: a key typed while
-Play is paused is not replayed on resume. Engine C++ that runs once per frame keeps the per-frame
+edge latched since the previous step ended (`Input::WasKeyPressedSinceScriptTick`). An edge
+that was latched counts once, even if it happened between two steps, and several steps inside
+one rendered frame see it only in the first. The latch is global, not per script: it clears at
+the end of each step (`Scene::SimulateRuntimeStep`), after every system has run, so
+visual-script bridges into C# and Lua see the same edges, and a script that did not run in that
+step does not see it later.
+
+What gets latched depends on the query:
+
+- **Raw keys** (`IsKeyJustPressed` / `IsKeyJustReleased`) are latched from the per-frame
+  snapshot and from the window's key callback (`Input::OnKeyAction`), so every key tap counts,
+  even one that starts and ends between two frame polls.
+- **Actions and gamepad buttons** are latched from the per-frame samples only: a tap counts if
+  it is held across at least one frame poll, and a press and release that both fall between
+  two polls is missed.
+
+A paused frame that runs no step drops the latches: input made while Play is paused is not
+replayed on resume. Engine C++ that runs once per frame keeps the per-frame
 `Input::IsKeyJustPressed`.
 
 ## Persistence (`Config/InputActions.yaml`)
