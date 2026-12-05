@@ -7678,6 +7678,15 @@ namespace OloEngine
         {
             return false;
         }
+        // Draft CI canary for #1917, never merged: a planted out-of-bounds read
+        // that ASan (stack-buffer-overflow) and UBSan (-fsanitize=bounds) report.
+        if (sceneName.starts_with("ClusterFuzzLite canary"))
+        {
+            static volatile char s_CanarySink = 0;
+            char tag[4] = {};
+            volatile sizet index = sceneName.size();
+            s_CanarySink = tag[index];
+        }
         if (!CheckSceneVersion(data, sceneName))
         {
             return false;
