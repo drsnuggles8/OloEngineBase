@@ -19,9 +19,31 @@
 | Vulkan SDK  | **1.4.357.0+, enforced** | `VULKAN_SDK` env var must be set. An older SDK's glslang lacks `GL_EXT_descriptor_heap`, which seven production shaders declare `: require`, and an older SPIRV-Cross cannot parse the SPIR-V a conforming glslang emits — since #1139 the configure REFUSES a below-floor toolchain by name (`Shader toolchain is BELOW the floor this engine requires`) instead of failing two tests 4,000 cases in. There is no fallback: ADR 0011 amendment (97). |
 | C++ compiler| C++23 support   | Known-working: MSVC 17.x / GCC 14+ / Clang 17+. CMake enforces `CMAKE_CXX_STANDARD = 23` (required) but does not enforce specific compiler versions; older compilers with full C++23 support may work but are untested. |
 | .NET SDK    | 8+ (Windows) | Builds the C# scripting assemblies with `dotnet build` (#1405). Required when `OLO_WITH_CSHARP` is ON, the Windows default; configure stops with a named error if `dotnet` or an SDK is missing. `-DOLO_WITH_CSHARP=OFF` builds without C# scripting. |
+| nasm + GNU make | any recent | Build FFmpeg for the video backend when `OLO_VIDEO_FFMPEG` is ON: the default on Windows, off in the Linux presets. Also needs a MSYS/Git bash. [See below](#ffmpeg-build-tools-nasm-and-gnu-make). |
 | Steamworks SDK | 1.65+ | **Optional, and not in this repo — you download it yourself.** Only needed to work on Steam features (#644); everything builds and tests without it. `STEAMWORKS_SDK_ROOT` env var. [See below](#steamworks-sdk-optional--you-must-obtain-it-yourself). |
 
 The Vulkan SDK must include `glslc` and `glslangValidator`.
+
+### FFmpeg build tools (nasm and GNU make)
+
+Put `nasm` and GNU make on `PATH` before the first build when `OLO_VIDEO_FFMPEG` is ON (the
+Windows default). The `ffmpeg_external` target runs `scripts/build-ffmpeg.sh` through bash, and
+without these tools the build stops there with `error MSB8066`, before any engine code compiles.
+
+On Windows, Strawberry Perl provides both: its installer adds `C:\Strawberry\c\bin`, which holds
+`nasm` and `gmake`, to `PATH`. Git for Windows provides the bash.
+
+```powershell
+winget install StrawberryPerl.StrawberryPerl
+```
+
+The standalone `NASM.NASM` winget package does not add itself to `PATH`, so on its own it does not
+fix the build. On Linux, install `nasm` and `make` with your package manager before passing
+`-DOLO_VIDEO_FFMPEG=ON`.
+
+FFmpeg builds once per machine into `%LOCALAPPDATA%\OloEngine\ffmpeg-<tag>`
+(`~/.cache/oloengine/ffmpeg-<tag>` on Linux), and later builds and worktrees reuse it.
+`-DOLO_VIDEO_FFMPEG=OFF` skips FFmpeg and leaves only the MPEG-1 video backend.
 
 ### vcpkg (one time per machine)
 
