@@ -192,6 +192,11 @@ def read_geotiff(path) -> GeoRaster:
     if TAG_TILE_WIDTH in tags:
         block_w = tags[TAG_TILE_WIDTH][0]
         block_h = tags[TAG_TILE_LENGTH][0]
+        # The engine's memory bounds (GeoTiff.cpp ReadBlockLayout): a side within the image rounded
+        # up to 16, an area within 2^28 samples.
+        if not (0 < block_w <= -(-width // 16) * 16 and 0 < block_h <= -(-height // 16) * 16) or \
+                block_w * block_h > (1 << 28):
+            raise GeoTiffError(f"{path}: malformed tile size {block_w}x{block_h}")
         offsets = tags[TAG_TILE_OFFSETS]
         counts = tags[TAG_TILE_BYTE_COUNTS]
     else:
@@ -206,10 +211,9 @@ def read_geotiff(path) -> GeoRaster:
         raise GeoTiffError(f"{path}: fewer strip / tile offsets than the image needs")
 
     out = np.empty((height, width), dtype=np.float32)
-    for index, (offset, count) in enumerate(zip(offsets, counts)):
+    for index in range(across * down):
+        offset, count = offsets[index], counts[index]
         by, bx = divmod(index, across)
-        if by >= down:
-            break
         raw = data[offset : offset + count]
         if compression != 1:
             raw = zlib.decompress(raw)
@@ -250,7 +254,7 @@ def read_geotiff(path) -> GeoRaster:
         raise GeoTiffError(f"{path}: no ModelPixelScale / ModelTiepoint: not georeferenced")
     scale = tags[TAG_MODEL_PIXEL_SCALE]
     tie = tags[TAG_MODEL_TIEPOINT]
-    if not (math.isfinite(scale[0]) and math.isfinite(scale[1]) and scale[0] > 0 and scale[1] > 0):
+    if len(scale) < 2 or not (math.isfinite(scale[0]) and math.isfinite(scale[1]) and scale[0] > 0 and scale[1] > 0):
         raise GeoTiffError(f"{path}: ModelPixelScale must be positive (a north-up raster)")
     if len(tie) < 6 or not all(math.isfinite(v) for v in tie[:6]):
         raise GeoTiffError(f"{path}: ModelTiepoint is not finite")

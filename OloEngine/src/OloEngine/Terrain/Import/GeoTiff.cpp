@@ -497,11 +497,11 @@ namespace OloEngine
                 if (!Structural(tags, TagTileWidth, std::nullopt, RoundUp16(p.Width), p.BlockW, outError) ||
                     !Structural(tags, TagTileLength, std::nullopt, RoundUp16(p.Height), p.BlockH, outError))
                     return false;
-                // TIFF 6.0: tile sides are multiples of 16. And a tile's samples
-                // obey the same ceiling as the image's, so its decode buffer
-                // stays bounded whatever the image's shape.
-                if (p.BlockW == 0 || p.BlockH == 0 || p.BlockW % 16 != 0 || p.BlockH % 16 != 0 ||
-                    p.BlockW * p.BlockH > MaxSamples)
+                // TIFF 6.0 asks for multiples of 16, but GDAL and libtiff read
+                // other sizes with a warning, so only the memory bounds refuse:
+                // a side within the image rounded up to 16 (above) and an area
+                // under the image's own sample ceiling.
+                if (p.BlockW == 0 || p.BlockH == 0 || p.BlockW * p.BlockH > MaxSamples)
                     return Fail(outError, std::format("malformed tile size {}x{}", p.BlockW, p.BlockH));
                 offsetsTag = TagTileOffsets;
                 countsTag = TagTileByteCounts;

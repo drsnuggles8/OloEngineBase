@@ -570,19 +570,18 @@ namespace OloEngine::Tests
 
     TEST(ElevationImport, ReaderRefusesTilesTheImageCannotNeed)
     {
-        // TIFF tiles are multiples of 16, and never larger than the image
-        // rounded up to one: a tiny image cannot make the reader allocate a
-        // huge tile buffer.
+        // A tile never larger than the image rounded up to 16: a tiny image
+        // cannot make the reader allocate a huge tile buffer. A side that is
+        // not a multiple of 16 is off-spec but readable, as GDAL reads it.
         const GeoRaster dem = MakeSyntheticDem(20, 20);
         GeoRaster back;
         FString error;
-        const std::vector<u8> notSixteen = EncodeGlo30Style(dem, true, 24, false);
-        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(notSixteen), back, error));
-        EXPECT_NE(error.ToView().find("tile"), std::string_view::npos) << error.ToView();
         const std::vector<u8> tooBig = EncodeGlo30Style(dem, true, 48, false); // image rounds up to 32
         EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(tooBig), back, error));
-        const std::vector<u8> fits = EncodeGlo30Style(dem, true, 32, false);
-        EXPECT_TRUE(ReadGeoTiff(std::span<const u8>(fits), back, error)) << error.ToView();
+        EXPECT_NE(error.ToView().find("tag 322"), std::string_view::npos) << "refused for its tile width: " << error.ToView();
+        const std::vector<u8> offSpec = EncodeGlo30Style(dem, true, 24, false);
+        ASSERT_TRUE(ReadGeoTiff(std::span<const u8>(offSpec), back, error)) << error.ToView();
+        EXPECT_EQ(std::memcmp(back.Samples.GetData(), dem.Samples.GetData(), static_cast<sizet>(dem.Samples.Num()) * 4), 0);
     }
 
     TEST(ElevationImport, ReaderSurvivesCorruptedFiles)
