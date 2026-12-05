@@ -137,7 +137,8 @@ namespace OloEngine
                 const u32 x1 = std::min(cx + 1, dem.Width - 1);
                 const u32 y1 = std::min(cy + 1, dem.Height - 1);
                 const std::array<f32, 4> s = { dem.At(cx, cy), dem.At(x1, cy), dem.At(cx, y1), dem.At(x1, y1) };
-                if (std::any_of(s.begin(), s.end(), [&dem](f32 v) { return IsNoData(dem, v); }))
+                if (std::any_of(s.begin(), s.end(), [&dem](f32 v)
+                                { return IsNoData(dem, v); }))
                     return SampleResult::NoData;
                 outValue = (1.0 - ty) * ((1.0 - tx) * s[0] + tx * s[1]) + ty * ((1.0 - tx) * s[2] + tx * s[3]);
                 return SampleResult::Ok;

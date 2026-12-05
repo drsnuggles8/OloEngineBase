@@ -582,7 +582,8 @@ namespace OloEngine
             const auto& tie = tieIt->second.Numbers;
             if (!std::isfinite(scale[0]) || !std::isfinite(scale[1]) || !(scale[0] > 0.0) || !(scale[1] > 0.0))
                 return Fail(outError, "ModelPixelScale must be positive (a north-up raster)");
-            if (!std::all_of(tie.begin(), tie.begin() + 6, [](f64 v) { return std::isfinite(v); }))
+            if (!std::all_of(tie.begin(), tie.begin() + 6, [](f64 v)
+                             { return std::isfinite(v); }))
                 return Fail(outError, "ModelTiepoint is not finite");
             out.OriginLonDeg = tie[3] - tie[0] * scale[0];
             out.OriginLatDeg = tie[4] + tie[1] * scale[1];
@@ -604,7 +605,8 @@ namespace OloEngine
             if (it == tags.end())
                 return true;
             std::string text = it->second.Text;
-            std::erase_if(text, [](char c) { return c == ' ' || c == '\t'; });
+            std::erase_if(text, [](char c)
+                          { return c == ' ' || c == '\t'; });
             if (text.empty())
                 return true;
             if (text == "nan" || text == "NaN" || text == "-nan")
