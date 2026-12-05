@@ -621,7 +621,8 @@ namespace OloHeaderTool
     {
         // `alignas(16) f32 Height`: the first '(' is the specifier's, not a
         // function's parameter list. A data member, which the scan does not read.
-        if (static const std::regex kAlignas(R"(^\s*alignas\s*\()"); std::regex_search(decl, kAlignas))
+        // Attributes may come first (`[[maybe_unused]] alignas(16) f32 Hidden`).
+        if (static const std::regex kAlignas(R"(^\s*(?:\[\[[^\]]*\]\]\s*)*alignas\s*\()"); std::regex_search(decl, kAlignas))
             return ParenDeclarator::AlignedMember;
         int depth = 0;
         for (size_t i = 0; i < decl.size(); ++i)

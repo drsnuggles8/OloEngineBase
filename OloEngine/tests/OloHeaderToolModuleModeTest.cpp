@@ -899,6 +899,7 @@ namespace Kestrel
                 struct Payload Data;
                 struct Payload Braced{};
                 alignas(16) f32 Aligned = 0.0f;
+                [[maybe_unused]] alignas(16) f32 Attributed = 0.0f;
                 void Set(OloEngine::Payload* p);
             };
             struct SlotsComponent
@@ -915,11 +916,12 @@ namespace Kestrel
 
         const auto& declarations = result.at("DeclarationsComponent");
         EXPECT_FALSE(declarations.trivial);
-        ASSERT_EQ(declarations.unscanned.size(), 4u);
+        ASSERT_EQ(declarations.unscanned.size(), 5u);
         EXPECT_EQ(declarations.unscanned[0].declaration, "int (Target::*Callback)()");
         EXPECT_EQ(declarations.unscanned[1].declaration, "struct Payload Data");
         EXPECT_EQ(declarations.unscanned[2].declaration, "struct Payload Braced");
         EXPECT_EQ(declarations.unscanned[3].declaration, "alignas(16) f32 Aligned");
+        EXPECT_EQ(declarations.unscanned[4].declaration, "[[maybe_unused]] alignas(16) f32 Attributed");
 
         const auto& slots = result.at("SlotsComponent");
         EXPECT_FALSE(slots.trivial);

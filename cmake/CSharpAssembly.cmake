@@ -144,13 +144,17 @@ function(_olo_msbuild_glob_to_regex glob out)
     set(${out} "^${_r}$" PARENT_SCOPE)
 endfunction()
 
-# The patterns of every `<Compile <attribute>="...">` item, split at ';'.
+# The patterns of every `<Compile <attribute>="...">` item, split at ';'. The ';' are
+# masked while the items are matched: MATCHALL returns a CMake list, which would split
+# `Include="Source/**/*.cs;Extras/**/*.cs"` inside the attribute before its value is
+# extracted.
 function(_olo_csproj_compile_patterns text attribute out)
-    string(REGEX MATCHALL "<Compile[ \t\r\n]+${attribute}=\"[^\"]*\"" _items "${text}")
+    string(REPLACE ";" "@OLO_SEMICOLON@" _masked "${text}")
+    string(REGEX MATCHALL "<Compile[ \t\r\n]+${attribute}=\"[^\"]*\"" _items "${_masked}")
     set(_patterns "")
     foreach(_item IN LISTS _items)
         string(REGEX REPLACE ".*${attribute}=\"([^\"]*)\"" "\\1" _value "${_item}")
-        string(REPLACE ";" "\\;" _value "${_value}")
+        string(REPLACE "@OLO_SEMICOLON@" ";" _value "${_value}")
         list(APPEND _patterns ${_value})
     endforeach()
     set(${out} "${_patterns}" PARENT_SCOPE)
