@@ -106,7 +106,9 @@ namespace OloEngine
                 return true;
             if (!dem.NoData.has_value() || std::isnan(*dem.NoData))
                 return false;
-            return Math::BitwiseEqual(v, *dem.NoData);
+            // Numeric equality: a -0.0 sample is the marker 0 too.
+            const bool bothZero = std::fpclassify(v) == FP_ZERO && std::fpclassify(*dem.NoData) == FP_ZERO;
+            return bothZero || Math::BitwiseEqual(v, *dem.NoData);
         }
 
         enum class SampleResult : u8
@@ -220,6 +222,18 @@ namespace OloEngine
         // east 12) keeps its negative extent, which ImportElevation refuses.
         if (eastDeg < westDeg && eastDeg + 360.0 - westDeg <= 180.0)
             eastDeg += 360.0;
+        // A span past half the globe would fold on the tangent plane into a
+        // small box around the opposite meridian; refuse it (NaN extents are
+        // refused by ImportElevation) rather than project it.
+        if (eastDeg - westDeg > 180.0 || std::abs(northDeg - southDeg) > 180.0)
+        {
+            s.CentreLatDeg = 0.5 * (southDeg + northDeg);
+            s.CentreLonDeg = 0.5 * (westDeg + eastDeg);
+            s.ExtentEastMetres = std::numeric_limits<f64>::quiet_NaN();
+            s.ExtentNorthMetres = std::numeric_limits<f64>::quiet_NaN();
+            s.Resolution = resolution;
+            return s;
+        }
         s.CentreLatDeg = 0.5 * (southDeg + northDeg);
         s.CentreLonDeg = 0.5 * (westDeg + eastDeg);
         if (s.CentreLonDeg > 180.0)

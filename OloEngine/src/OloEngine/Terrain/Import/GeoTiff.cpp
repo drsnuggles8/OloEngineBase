@@ -81,6 +81,7 @@ namespace OloEngine
             TArray<u64> Unsigned;
             bool AllUnsigned = true;
             bool IsText = false; // an ASCII entry
+            u16 Type = 0;        // the TIFF field type
             FString Text;
         };
 
@@ -504,6 +505,7 @@ namespace OloEngine
                 if (!in.Has(at, total))
                     return FailTiff(outError, std::format("tag {} runs past the end of the file", tag));
                 TagValue value;
+                value.Type = type;
                 if (!ReadTagValue(in, type, count, at, value))
                     return FailTiff(outError, std::format("tag {} has an unreadable type {}", tag, type));
                 tags.emplace(tag, std::move(value));
@@ -640,8 +642,9 @@ namespace OloEngine
         [[nodiscard]] bool ReadGeoKeys(const TagMap& tags, std::unordered_map<u16, u64>& keys, FString& outError)
         {
             const TArray<u64>* dir = StructuralArray(tags, TagGeoKeyDirectory, outError);
-            if (dir == nullptr)
-                return FailTiff(outError, "no readable GeoKeyDirectory: the raster's coordinate system is unknown");
+            // SHORT only: a LONG directory's key 66560 would narrow to 1024.
+            if (dir == nullptr || tags.at(TagGeoKeyDirectory).Type != 3)
+                return FailTiff(outError, "no SHORT GeoKeyDirectory: the raster's coordinate system is unknown");
             if (dir->Num() < 4)
                 return FailTiff(outError, "malformed GeoKeyDirectory");
             const u64 count = (*dir)[3];
@@ -655,14 +658,15 @@ namespace OloEngine
                     // A second PixelIsArea after a PixelIsPoint would move the
                     // grid by half a post depending on the order.
                     return FailTiff(outError, std::format("GeoKey {} appears twice", key));
+                const bool consumed = key == KeyModelType || key == KeyRasterType || key == KeyGeographicType ||
+                                      key == KeyGeogAngularUnits;
+                if (consumed && ((*dir)[at + 1] != 0 || (*dir)[at + 2] != 1))
+                    // SHORT keys a conforming file stores inline, one value
+                    // each; a default for a misplaced one could shift the grid
+                    // by half a post.
+                    return FailTiff(outError, std::format("GeoKey {} must be one inline value", key));
                 if ((*dir)[at + 1] == 0) // the value is inline
                     keys[key] = (*dir)[at + 3];
-                else if (key == KeyModelType || key == KeyRasterType || key == KeyGeographicType ||
-                         key == KeyGeogAngularUnits)
-                    // SHORT keys a conforming file always stores inline; a
-                    // default for a misplaced one could shift the grid by half
-                    // a post.
-                    return FailTiff(outError, std::format("GeoKey {} must be stored inline", key));
             }
             const auto key = [&keys](u16 id) -> std::optional<u64>
             {
@@ -855,7 +859,11 @@ namespace OloEngine
         // the GDAL no-data text when it does not fit inline.
         FString noData;
         if (raster.NoData.has_value())
-            noData = std::isnan(*raster.NoData) ? FString("nan") : FString(std::format("{}", *raster.NoData));
+            // At double precision: float32's largest value printed as a float
+            // ("3.4028235e+38") parses as a double above it, which the reader
+            // would refuse.
+            noData = std::isnan(*raster.NoData) ? FString("nan")
+                                                : FString(std::format("{}", static_cast<f64>(*raster.NoData)));
         const u32 noDataBytes = noData.IsEmpty() ? 0u : static_cast<u32>(noData.ToView().size()) + 1u; // with NUL
         const u32 entryCount = noDataBytes == 0 ? 14u : 15u;
         const u32 ifdOffset = 8;

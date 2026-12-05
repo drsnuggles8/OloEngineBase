@@ -742,6 +742,43 @@ namespace OloEngine::Tests
         EXPECT_NE(error.ToView().find("block 0 holds 1 bytes"), std::string_view::npos) << error.ToView();
     }
 
+    TEST(ElevationImport, EdgeCasesOfTheMarkerTheBoxAndTheKeys)
+    {
+        FString error;
+        // float32's largest value as the no-data marker survives a write / read.
+        GeoRaster dem = MakeSyntheticDem(8, 8);
+        dem.NoData = std::numeric_limits<f32>::max();
+        const std::filesystem::path file = TempFile("max-nodata.tif");
+        ASSERT_TRUE(WriteGeoTiff(file, dem, error)) << error.ToView();
+        GeoRaster back;
+        ASSERT_TRUE(ReadGeoTiff(file, back, error)) << error.ToView();
+        ASSERT_TRUE(back.NoData.has_value());
+        EXPECT_FLOAT_EQ(*back.NoData, std::numeric_limits<f32>::max());
+
+        // A -0.0 post under a marker of 0 is no-data.
+        GeoRaster zeros = MakeSyntheticDem();
+        zeros.NoData = 0.0f;
+        zeros.Samples[static_cast<sizet>(180) * zeros.Width + 260] = -0.0f;
+        ImportedElevation out;
+        EXPECT_FALSE(ImportElevation(zeros, TenKilometreBox(), out, error));
+        EXPECT_NE(error.ToView().find("no-data"), std::string_view::npos) << error.ToView();
+
+        // A box spanning nearly 360 degrees is refused, not folded into a
+        // small box around Greenwich.
+        const ElevationImportSettings wide = ElevationImportSettings::FromLatLonBox(-0.01, -179.99, 0.01, 179.99, 8);
+        EXPECT_TRUE(std::isnan(wide.ExtentEastMetres));
+        EXPECT_FALSE(ImportElevation(MakeSyntheticDem(), wide, out, error));
+
+        // The RasterType key with a count of 2 is refused, not read.
+        std::vector<u8> bytes = EncodeGlo30Style(MakeSyntheticDem(20, 20), true, 32, false);
+        const u8 rasterType[] = { 0x01, 0x04, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00 }; // 1025, inline, 1, Point
+        auto at = std::search(bytes.begin(), bytes.end(), std::begin(rasterType), std::end(rasterType));
+        ASSERT_NE(at, bytes.end());
+        at[4] = 2;
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(bytes), back, error));
+        EXPECT_NE(error.ToView().find("one inline value"), std::string_view::npos) << error.ToView();
+    }
+
     TEST(ElevationImport, ReaderRefusesADeflateBlockThatInflatesTooFar)
     {
         // The fixture the Python reader's test reads too

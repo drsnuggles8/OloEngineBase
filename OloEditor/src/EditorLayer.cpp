@@ -2209,7 +2209,10 @@ namespace OloEngine
 
         // Only while the editor camera draws (Edit, Simulate); Play renders
         // through the runtime camera.
-        if (m_EditorScene && m_SceneState != SceneState::Play)
+        // In Simulate the inspector edits the running copy, so follow that.
+        if (m_SceneState == SceneState::Simulate && m_ActiveScene)
+            FitEditorCameraClipToScene(*m_ActiveScene);
+        else if (m_EditorScene && m_SceneState != SceneState::Play)
             FitEditorCameraClipToScene(*m_EditorScene);
 
         // Camera updates always run so the editor stays responsive even when
