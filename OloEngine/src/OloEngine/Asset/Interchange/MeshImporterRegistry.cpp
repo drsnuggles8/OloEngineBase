@@ -47,17 +47,14 @@ namespace OloEngine
                        {
                            auto* self = const_cast<MeshImporterRegistry*>(this);
 
-                           // Assimp is the fallback: every extension that reached the old
-                           // Model/Assimp path still resolves to it, so this refactor changes
-                           // no behaviour for FBX/glTF/OBJ/DAE/VRM/PLY. Only add a builtin
-                           // when the slot is free so an external Register() (a game/plugin
-                           // overriding a format) always wins.
-                           if (!self->m_Fallback)
-                               self->m_Fallback = CreateScope<AssimpMeshImporter>();
-
-                           // Also claim the classic Assimp extensions explicitly so
-                           // IsSupported()/GetRegisteredExtensions() report them without
-                           // relying on the fallback catch-all.
+                           // Assimp handles exactly these extensions, and is built with only
+                           // their importers (cmake/triplets/shared/assimp-importers.cmake): keep
+                           // the two lists in step. There is no built-in catch-all. Assimp probes
+                           // every compiled-in importer by signature when no importer claims an
+                           // extension, which is how fuzzing reached importers the engine never
+                           // meant to open (#1917); an unknown extension now fails by name.
+                           // Only add a builtin when the slot is free so an external Register()
+                           // (a game/plugin overriding a format) always wins.
                            constexpr std::string_view kAssimpExtensions[] = {
                                "fbx", "gltf", "glb", "obj", "dae", "vrm", "ply"
                            };
@@ -115,8 +112,11 @@ namespace OloEngine
         MeshImporter* importer = Find(extension);
         if (!importer)
         {
-            return MeshImportResult::Failure(
-                "No mesh importer registered for extension '" + extension + "' (path: " + path.string() + ")");
+            std::string supported;
+            for (const std::string& registered : GetRegisteredExtensions())
+                supported += (supported.empty() ? "" : ", ") + registered;
+            return MeshImportResult::Failure("No mesh importer registered for extension '" + extension +
+                                             "' (path: " + path.string() + "); supported: " + supported);
         }
 
         MeshImportResult result = importer->Import(path, options);
