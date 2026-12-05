@@ -119,6 +119,18 @@ class GeoTiffParity(unittest.TestCase):
         data[entry + 2 : entry + 4] = (1).to_bytes(2, "little")  # ASCII -> BYTE
         self._refuses(data, "not ASCII")
 
+    def test_a_short_header_is_a_geotiff_error(self):
+        self._refuses(b"II", "shorter than its header")
+
+    def test_a_finite_nodata_marker_is_held_at_float32_precision(self):
+        heights = np.full((2, 2), -9999.1, dtype=np.float32)
+        raster = GeoRaster(heights, 12.0, 47.0, 1 / 3600, 1 / 3600, -9999.1, 2, {})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "p.tif"
+            write_geotiff(path, raster)
+            back = read_geotiff(path)
+        self.assertEqual(back.nodata, float(back.heights[0, 0]), "a float32 sample equals the marker")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -90,6 +90,7 @@ def crop_window(raster, centre_lat: float, centre_lon: float, east_m: float, nor
 def run_engine(tests_exe: Path, gtest_filter: str, export: bool) -> None:
     """Run the engine's tests and require that they ran: an executable older than the tests selects
     nothing and exits 0, which must not read as a regenerated or checked height map."""
+    tests_exe = tests_exe.resolve()  # it runs with cwd = REPO: a relative path must not move
     if not tests_exe.exists():
         raise SystemExit(f"{tests_exe} not found: build OloEngine-Tests first, or pass --tests-exe")
     env = dict(os.environ)
