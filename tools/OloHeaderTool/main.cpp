@@ -5022,15 +5022,19 @@ static int RunModuleMode(int argc, char* argv[])
                                      prop.cppField + "` is not an identifier");
                     continue;
                 }
-                // `Entity` is the base Component's property (the getters read
-                // `Entity.ID`), and a member named like its class does not compile.
-                if (prop.scriptName == "Entity" || prop.scriptName == site.name)
+                // Names the generated getter body uses: `Entity` (the base Component's
+                // property, read as `Entity.ID`), `InternalCalls` (the class holding
+                // the native calls) and `OloEngine` (the namespace of Vector2/3/4). A
+                // property with one of them hides it inside the class, and a member
+                // named like its class does not compile either.
+                if (prop.scriptName == "Entity" || prop.scriptName == "InternalCalls" || prop.scriptName == "OloEngine" ||
+                    prop.scriptName == site.name)
                 {
-                    errors.push_back(where + ": OLO_PROPERTY name '" + prop.scriptName + "' on member `" +
-                                     prop.cppField + "` would hide " +
-                                     (prop.scriptName == "Entity" ? std::string("the base Component's Entity property")
-                                                                  : std::string("the generated class's own name")) +
-                                     " in C#; give it another Name");
+                    errors.push_back(std::format("{}: OLO_PROPERTY name '{}' on member `{}` would hide {} in the generated C#; "
+                                                 "give it another Name",
+                                                 where, prop.scriptName, prop.cppField,
+                                                 prop.scriptName == site.name ? std::string("the class's own name")
+                                                                              : "'" + prop.scriptName + "', which the getters use"));
                     continue;
                 }
                 if (IsCSharpKeyword(prop.scriptName))

@@ -759,6 +759,9 @@ namespace Kestrel
         expectRefusal("#pragma once\nnamespace Kestrel\n{\n    struct KestrelHidingComponent\n    {\n"
                       "        OLO_PROPERTY(Name = \"Entity\")\n        f32 Value = 0.0f;\n    };\n}\n",
                       "Entity");
+        expectRefusal("#pragma once\nnamespace Kestrel\n{\n    struct KestrelCallsComponent\n    {\n"
+                      "        OLO_PROPERTY(Name = \"InternalCalls\")\n        f32 Value = 0.0f;\n    };\n}\n",
+                      "InternalCalls");
         // Two components whose accessor names concatenate alike.
         expectRefusal("#pragma once\nnamespace Kestrel\n{\n    struct LiftComponent\n    {\n"
                       "        OLO_PROPERTY(Name = \"DoorComponent_GetRate\")\n        f32 Speed = 0.0f;\n    };\n"
@@ -929,6 +932,11 @@ namespace Kestrel
                 int (Outer<void(int)>::*Nested)() = nullptr;
                 volatile decltype(0.0f) Qualified{};
                 decltype(1 == 1) Ready() const;
+                void Bind(int Target::*field);
+                int (Target::*const ConstCallback)() = nullptr;
+                int (Target::*Table[2])() = {};
+                [[deprecated("old")]] decltype(0.0f) Attributed2{};
+                decltype(0.0f) (*TypedCallback)() = nullptr;
             };
             struct SlotsComponent
             {
@@ -944,7 +952,7 @@ namespace Kestrel
 
         const auto& declarations = result.at("DeclarationsComponent");
         EXPECT_FALSE(declarations.trivial);
-        ASSERT_EQ(declarations.unscanned.size(), 10u);
+        ASSERT_EQ(declarations.unscanned.size(), 14u);
         EXPECT_EQ(declarations.unscanned[0].declaration, "int (Target::*Callback)()");
         EXPECT_EQ(declarations.unscanned[1].declaration, "struct Payload Data");
         EXPECT_EQ(declarations.unscanned[2].declaration, "struct Payload Braced");
@@ -955,6 +963,10 @@ namespace Kestrel
         EXPECT_EQ(declarations.unscanned[7].declaration, "struct Payload Samples[2]");
         EXPECT_EQ(declarations.unscanned[8].declaration, "int (Outer<void(int)>::*Nested)()");
         EXPECT_EQ(declarations.unscanned[9].declaration, "volatile decltype(0.0f) Qualified");
+        EXPECT_EQ(declarations.unscanned[10].declaration, "int (Target::*const ConstCallback)()");
+        EXPECT_EQ(declarations.unscanned[11].declaration, "int (Target::*Table[2])()");
+        EXPECT_EQ(declarations.unscanned[12].declaration, "[[deprecated(\"old\")]] decltype(0.0f) Attributed2");
+        EXPECT_EQ(declarations.unscanned[13].declaration, "decltype(0.0f) (*TypedCallback)()");
 
         const auto& slots = result.at("SlotsComponent");
         EXPECT_FALSE(slots.trivial);

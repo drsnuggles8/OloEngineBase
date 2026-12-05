@@ -610,6 +610,75 @@ namespace OloHeaderTool
     // m_X(*other.m_X)` are functions, `void (*OnHit)(int)` is a data member. With no
     // '(' outside one, as in `std::function<void()> Callback` or
     // `std::array<f32, Count(3)> Values`, the statement is a data member too.
+    // True when a parenthesised declarator group starts like a pointer declarator:
+    // `*Name...` or `Qualifier::*Name...`, a qualifier being `Name` with optional,
+    // balanced template arguments (`Outer<void(int)>::`). A parameter list starts
+    // with a type word instead (`int Target::*field`, `ns::T* p`).
+    static bool StartsWithPointerDeclarator(const std::string& group)
+    {
+        size_t i = 0;
+        const auto skipSpace = [&]
+        {
+            while (i < group.size() && std::isspace(static_cast<unsigned char>(group[i])))
+                ++i;
+        };
+        while (true)
+        {
+            skipSpace();
+            if (i < group.size() && group[i] == '*')
+                return true;
+            if (i >= group.size() || !(std::isalpha(static_cast<unsigned char>(group[i])) || group[i] == '_'))
+                return false;
+            while (i < group.size() && (std::isalnum(static_cast<unsigned char>(group[i])) || group[i] == '_'))
+                ++i;
+            skipSpace();
+            if (i < group.size() && group[i] == '<')
+            {
+                int angles = 0;
+                int parens = 0;
+                for (; i < group.size(); ++i)
+                {
+                    const char c = group[i];
+                    if (c == '(')
+                        ++parens;
+                    else if (c == ')')
+                        --parens;
+                    else if (c == '<' && parens == 0)
+                        ++angles;
+                    else if (c == '>' && parens == 0 && --angles == 0)
+                    {
+                        ++i;
+                        break;
+                    }
+                }
+                skipSpace();
+            }
+            if (i + 1 < group.size() && group[i] == ':' && group[i + 1] == ':')
+            {
+                i += 2;
+                continue; // the next qualifier, or the '*'
+            }
+            return false; // a word not followed by `::`: a type, so a parameter list
+        }
+    }
+
+    // The contents of the balanced parenthesised group that opens at `open`.
+    static std::string ParenGroupAt(const std::string& text, size_t open, size_t* closeOut = nullptr)
+    {
+        size_t close = open;
+        int parens = 0;
+        for (; close < text.size(); ++close)
+        {
+            if (text[close] == '(')
+                ++parens;
+            else if (text[close] == ')' && --parens == 0)
+                break;
+        }
+        if (closeOut)
+            *closeOut = close;
+        return text.substr(open + 1, close - open - 1);
+    }
+
     enum class ParenDeclarator
     {
         Function,
@@ -623,19 +692,19 @@ namespace OloHeaderTool
         // `decltype(0.0f) Height`: the first '(' is the type specifier's. Skip its
         // balanced parentheses; a '(' after them is a parameter list (a method,
         // `decltype(auto) Get()`), none means a data member.
-        if (static const std::regex kDecltype(R"(^\s*(?:\[\[[^\]]*\]\]\s*)*(?:(?:const|volatile)\s+)*decltype\s*\()");
-            std::regex_search(decl, kDecltype))
+        // The scan starts at decltype's own '(' (an attribute before it may hold
+        // parentheses too); a pointer declarator after the type, `decltype(x) (*Cb)()`,
+        // is a data member like any function pointer.
+        static const std::regex kDecltype(R"(^\s*(?:\[\[[^\]]*\]\]\s*)*(?:(?:const|volatile)\s+)*decltype\s*\()");
+        if (std::smatch match; std::regex_search(decl, match, kDecltype))
         {
-            size_t i = decl.find('(');
-            int parens = 0;
-            for (; i < decl.size(); ++i)
-            {
-                if (decl[i] == '(')
-                    ++parens;
-                else if (decl[i] == ')' && --parens == 0)
-                    break;
-            }
-            return decl.find('(', i + 1) == std::string::npos ? ParenDeclarator::DecltypeMember : ParenDeclarator::Function;
+            size_t close = 0;
+            ParenGroupAt(decl, static_cast<size_t>(match.position(0) + match.length(0) - 1), &close);
+            const size_t next = decl.find('(', close + 1);
+            if (next == std::string::npos)
+                return ParenDeclarator::DecltypeMember;
+            return StartsWithPointerDeclarator(ParenGroupAt(decl, next)) ? ParenDeclarator::FunctionPointerMember
+                                                                         : ParenDeclarator::Function;
         }
         // `alignas(16) f32 Height`: the first '(' is the specifier's, not a
         // function's parameter list. A data member, which the scan does not read.
@@ -653,25 +722,12 @@ namespace OloHeaderTool
             else if (c == '(' && depth == 0)
             {
                 // `(*Name)` is a function pointer and `(Target::*Name)` a pointer to
-                // a member function: data members both. The group is read whole, so
-                // a qualifier whose template arguments hold parentheses
-                // (`(Outer<void(int)>::*Name)`) is still seen. A `::` must come right
-                // before the `*`, so a parameter like `(ns::T* p)` stays a function.
-                size_t close = i;
-                int parens = 0;
-                for (; close < decl.size(); ++close)
-                {
-                    if (decl[close] == '(')
-                        ++parens;
-                    else if (decl[close] == ')' && --parens == 0)
-                        break;
-                }
-                const std::string group = decl.substr(i + 1, close - i - 1);
-                static const std::regex kLeadingStar(R"(^\s*\*)");
-                static const std::regex kMemberPointer(R"(::\s*\*\s*[A-Za-z_]\w*\s*$)");
-                return std::regex_search(group, kLeadingStar) || std::regex_search(group, kMemberPointer)
-                           ? ParenDeclarator::FunctionPointerMember
-                           : ParenDeclarator::Function;
+                // a member function: data members both, whatever follows the name
+                // (`*const Cb`, `Table[2]`). The group is read whole, so a qualifier
+                // whose template arguments hold parentheses (`Outer<void(int)>::*`)
+                // is still seen; a parameter list starts with a type word instead.
+                return StartsWithPointerDeclarator(ParenGroupAt(decl, i)) ? ParenDeclarator::FunctionPointerMember
+                                                                          : ParenDeclarator::Function;
             }
             else
             {
