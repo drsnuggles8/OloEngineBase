@@ -13,6 +13,7 @@ scale, the raster type (PixelIsArea or PixelIsPoint) and GDAL's no-data value.
 from __future__ import annotations
 
 import math
+import re
 import struct
 import zlib
 from dataclasses import dataclass, field
@@ -106,7 +107,7 @@ class GeoRaster:
 _MAX_VALUES = {
     TAG_STRIP_OFFSETS: 1 << 20, TAG_STRIP_BYTE_COUNTS: 1 << 20,
     TAG_TILE_OFFSETS: 1 << 20, TAG_TILE_BYTE_COUNTS: 1 << 20,
-    TAG_GEO_KEY_DIRECTORY: 4 + 4 * 1024, TAG_MODEL_TIEPOINT: 6, TAG_MODEL_TRANSFORMATION: 16,
+    TAG_GEO_KEY_DIRECTORY: 4 + 4 * 1024, TAG_MODEL_TIEPOINT: 6 * 16, TAG_MODEL_TRANSFORMATION: 16,
     TAG_MODEL_PIXEL_SCALE: 3, TAG_GDAL_NODATA: 128, TAG_BITS_PER_SAMPLE: 16, TAG_SAMPLE_FORMAT: 16,
     TAG_WIDTH: 1, TAG_HEIGHT: 1, TAG_COMPRESSION: 1, TAG_SAMPLES_PER_PIXEL: 1, TAG_ROWS_PER_STRIP: 1,
     TAG_PLANAR_CONFIG: 1, TAG_PREDICTOR: 1, TAG_TILE_WIDTH: 1, TAG_TILE_LENGTH: 1,
@@ -224,9 +225,15 @@ def read_geotiff(path) -> GeoRaster:
     dtype = np.dtype(dtype_code).newbyteorder(bo)
     nbytes = bits // 8
 
-    if TAG_TILE_WIDTH in tags:
-        block_w = tags[TAG_TILE_WIDTH][0]
-        block_h = tags[TAG_TILE_LENGTH][0]
+    def required(tag: int) -> tuple:
+        if tag not in tags:
+            raise GeoTiffError(f"{path}: required tag {tag} is missing")
+        return tags[tag]
+
+    tiled = TAG_TILE_WIDTH in tags
+    if tiled:
+        block_w = required(TAG_TILE_WIDTH)[0]
+        block_h = required(TAG_TILE_LENGTH)[0]
         # The engine's memory bounds (GeoTiff.cpp ReadBlockLayout): a side within the image rounded
         # up to 16 or 512, whichever is larger; an area within the image's rounded area or 512^2,
         # and within 2^28 samples.
@@ -235,28 +242,43 @@ def read_geotiff(path) -> GeoRaster:
         if not (0 < block_w <= max(round_w, 512) and 0 < block_h <= max(round_h, 512)) or \
                 block_w * block_h > min(1 << 28, padded_area):
             raise GeoTiffError(f"{path}: malformed tile size {block_w}x{block_h}")
-        offsets = tags[TAG_TILE_OFFSETS]
-        counts = tags[TAG_TILE_BYTE_COUNTS]
+        offsets = required(TAG_TILE_OFFSETS)
+        counts = required(TAG_TILE_BYTE_COUNTS)
     else:
         block_w = width
-        block_h = tags.get(TAG_ROWS_PER_STRIP, (height,))[0]
-        block_h = min(block_h, height)
-        offsets = tags[TAG_STRIP_OFFSETS]
-        counts = tags[TAG_STRIP_BYTE_COUNTS]
+        block_h = min(tags.get(TAG_ROWS_PER_STRIP, (height,))[0], height)
+        if block_h <= 0:
+            raise GeoTiffError(f"{path}: RowsPerStrip is zero")
+        offsets = required(TAG_STRIP_OFFSETS)
+        counts = required(TAG_STRIP_BYTE_COUNTS)
     across = (width + block_w - 1) // block_w
     down = (height + block_h - 1) // block_h
     if len(offsets) < across * down or len(counts) < across * down:
         raise GeoTiffError(f"{path}: fewer strip / tile offsets than the image needs")
 
+    # Every block inside the file and able to hold its rows, and all of them the image, before
+    # the raster is allocated (GeoTiff.cpp ReadBlockLayout): DEFLATE expands at most ~1032:1.
+    max_expansion = 1 if compression == 1 else 1100
+    declared = 0
+    for index in range(across * down):
+        offset, count = offsets[index], counts[index]
+        if offset + count > len(data):
+            raise GeoTiffError(f"{path}: block {index} lies past the end of the file")
+        rows_here = block_h if tiled else min(block_h, height - (index // across) * block_h)
+        expected = rows_here * block_w * nbytes
+        if count * max_expansion < expected:
+            raise GeoTiffError(f"{path}: block {index} holds {count} bytes, too few for {expected} decoded")
+        declared += count
+    if declared * max_expansion < width * height * nbytes:
+        raise GeoTiffError(f"{path}: the image's blocks hold {declared} bytes, too few for {width}x{height} samples")
+
     out = np.empty((height, width), dtype=np.float32)
     for index in range(across * down):
         offset, count = offsets[index], counts[index]
         by, bx = divmod(index, across)
-        if offset + count > len(data):
-            raise GeoTiffError(f"{path}: block {index} lies past the end of the file")
         raw = data[offset : offset + count]
         # A strip's last block may be short; a tile is always full size.
-        rows_here = block_h if TAG_TILE_WIDTH in tags else min(block_h, height - by * block_h)
+        rows_here = block_h if tiled else min(block_h, height - by * block_h)
         expected = rows_here * block_w * nbytes
         if compression != 1:
             # Inflate at most one byte past the block, so an oversized stream cannot allocate its
@@ -329,9 +351,19 @@ def read_geotiff(path) -> GeoRaster:
     if TAG_GDAL_NODATA in tags and types[TAG_GDAL_NODATA] != 2:
         raise GeoTiffError(f"{path}: the GDAL no-data tag is not ASCII")
     if TAG_GDAL_NODATA in tags:
-        text = tags[TAG_GDAL_NODATA][0].strip()
-        if text:
+        # As the engine reads it: spaces and tabs removed, "nan" spellings, else a plain number
+        # that fits a float32.
+        text = tags[TAG_GDAL_NODATA][0].replace(" ", "").replace("\t", "")
+        if text in ("nan", "NaN", "-nan"):
+            nodata = math.nan
+        elif text.lower().lstrip("+-") in ("inf", "infinity"):
             nodata = float(text)
+        elif text:
+            if not re.fullmatch(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?", text):
+                raise GeoTiffError(f"{path}: unreadable GDAL no-data value '{text}'")
+            nodata = float(text)
+            if abs(nodata) > float(np.finfo(np.float32).max):
+                raise GeoTiffError(f"{path}: GDAL no-data value '{text}' does not fit a float32")
 
     return GeoRaster(out, origin_lon, origin_lat, scale[0], scale[1], nodata, raster_type, geo_keys)
 

@@ -67,6 +67,58 @@ class GeoTiffParity(unittest.TestCase):
         window.heights[0, 0] = -1.0
         self.assertEqual(source.heights[1, 0], 4.0)
 
+    # ---- the C++ ReaderRefusesAmbiguousGeoreferencingAndShortBlocks rewrites, on the same seed ----
+
+    def _seed(self) -> bytearray:
+        data = bytearray((CORPUS / "tiled_deflate_fp_le.tif").read_bytes())
+        read_geotiff(CORPUS / "tiled_deflate_fp_le.tif")  # the unmodified seed reads
+        return data
+
+    def _refuses(self, data: bytes, pattern: str) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "x.tif"
+            path.write_bytes(bytes(data))
+            with self.assertRaisesRegex(GeoTiffError, pattern):
+                read_geotiff(path)
+
+    def test_a_repeated_geokey_is_refused(self):
+        data = self._seed()
+        geographic = bytes([0x00, 0x08, 0x00, 0x00, 0x01, 0x00, 0xE6, 0x10])  # 2048, inline, 1, 4326
+        at = data.find(geographic)
+        self.assertGreater(at, 0)
+        data[at : at + 2] = (1025).to_bytes(2, "little")
+        self._refuses(data, "GeoKey 1025 appears twice")
+
+    def test_more_than_one_tiepoint_is_refused(self):
+        data = self._seed()
+        entry = 10 + 12 * 14
+        self.assertEqual(int.from_bytes(data[entry : entry + 2], "little"), 33922)
+        data[entry + 4 : entry + 8] = (12).to_bytes(4, "little")
+        self._refuses(data, "only a single ModelTiepoint")
+
+    def test_a_short_block_is_refused_before_the_raster_is_allocated(self):
+        data = self._seed()
+        entry = 10 + 12 * 11
+        self.assertEqual(int.from_bytes(data[entry : entry + 2], "little"), 325)
+        first = int.from_bytes(data[entry + 8 : entry + 12], "little")
+        # The seed's tiles are 16 x 16 (1024 bytes), so even one byte could inflate that far: zero
+        # cannot.
+        data[first : first + 4] = (0).to_bytes(4, "little")
+        self._refuses(data, "block 0 holds 0 bytes")
+
+    def test_a_numeric_nodata_tag_is_refused(self):
+        heights = np.zeros((2, 2), dtype=np.float32)
+        raster = GeoRaster(heights, 12.0, 47.0, 1 / 3600, 1 / 3600, -32767.0, 2, {})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "n.tif"
+            write_geotiff(path, raster)
+            data = bytearray(path.read_bytes())
+        count = int.from_bytes(data[8:10], "little")
+        entries = [10 + 12 * i for i in range(count)]
+        entry = next(e for e in entries if int.from_bytes(data[e : e + 2], "little") == 42113)
+        data[entry + 2 : entry + 4] = (1).to_bytes(2, "little")  # ASCII -> BYTE
+        self._refuses(data, "not ASCII")
+
 
 if __name__ == "__main__":
     unittest.main()
