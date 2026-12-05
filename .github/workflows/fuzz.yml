@@ -42,6 +42,8 @@ jobs:
     permissions:
       # Only the scheduled/manual batch publishes to the corpus branch.
       contents: write
+      # save-cache-pruned verifies its save and retracts the superseded entry.
+      actions: write
     concurrency:
       group: clusterfuzzlite-corpus
       cancel-in-progress: false
@@ -52,15 +54,24 @@ jobs:
         with:
           persist-credentials: false
 
+      # The repo's cache key shape, <prefix>-<run_id>-<attempt>
+      # (docs/agent-rules/actions-cache-budget-details.md, "Adding a cache").
+      - name: vcpkg cache key
+        id: cache-key
+        env:
+          OLO_CFLITE_HASH: ${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux*.cmake', 'cmake/triplets/shared/**', 'cmake/overlay-ports/**') }}
+        run: echo "prefix=cflite-vcpkg-${RUNNER_ARCH}-${OLO_CFLITE_HASH}" >> "$GITHUB_OUTPUT"
+
       - name: Restore vcpkg binaries
         id: vcpkg-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.OLO_CFLITE_CACHE_PATH }}
-          key: cflite-vcpkg-${{ runner.arch }}-${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux*.cmake', 'cmake/triplets/shared/**', 'cmake/overlay-ports/**') }}
-          # No restore-keys here: this job saves, and a partial restore would carry
-          # every superseded port archive into the new entry. The PR jobs only
-          # restore, so they take the prefix match.
+          key: ${{ steps.cache-key.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # Only this manifest's lineage. This job saves, and a restore from an
+          # older manifest would carry every superseded port archive into the new
+          # entry. The PR jobs only restore, so they also take older lineages.
+          restore-keys: ${{ steps.cache-key.outputs.prefix }}-
 
       - name: Build fuzzers
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
@@ -69,13 +80,19 @@ jobs:
           sanitizer: address
           keep-unaffected-fuzz-targets: true
 
+      # A restore from this manifest's lineage already holds every port, so
+      # only a new manifest banks an entry, and only after a complete build: a
+      # partial entry would match the lineage from then on and never be
+      # replaced. save-cache-pruned verifies the save and deletes the
+      # superseded entry for this ref.
       - name: Save vcpkg binaries
-        if: always() && steps.vcpkg-cache.outputs.cache-hit != 'true' && steps.vcpkg-cache.outputs.cache-primary-key != ''
+        if: steps.vcpkg-cache.outputs.cache-matched-key == ''
         continue-on-error: true
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: ./.github/actions/save-cache-pruned
         with:
+          key: ${{ steps.cache-key.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.OLO_CFLITE_CACHE_PATH }}
-          key: ${{ steps.vcpkg-cache.outputs.cache-primary-key }}
+          token: ${{ github.token }}
 
       - name: Prepare the corpus mirror
         run: bash .clusterfuzzlite/prepare-corpus.sh

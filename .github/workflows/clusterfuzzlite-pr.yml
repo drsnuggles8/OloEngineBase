@@ -45,14 +45,26 @@ jobs:
         with:
           persist-credentials: false
 
+      # The repo's cache key shape, <prefix>-<run_id>-<attempt>
+      # (docs/agent-rules/actions-cache-budget-details.md, "Adding a cache").
+      - name: vcpkg cache key
+        id: cache-key
+        env:
+          OLO_CFLITE_HASH: ${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux*.cmake', 'cmake/triplets/shared/**', 'cmake/overlay-ports/**') }}
+        run: echo "prefix=cflite-vcpkg-${RUNNER_ARCH}-${OLO_CFLITE_HASH}" >> "$GITHUB_OUTPUT"
+
       - name: Restore vcpkg binaries
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: olo-cflite-vcpkg-cache
-          key: cflite-vcpkg-${{ runner.arch }}-${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux*.cmake', 'cmake/triplets/shared/**', 'cmake/overlay-ports/**') }}
-          # vcpkg reuses every port whose ABI hash is unchanged from an older cache,
-          # so a PR that edits vcpkg.json or a triplet rebuilds only what changed.
-          restore-keys: cflite-vcpkg-${{ runner.arch }}-
+          key: ${{ steps.cache-key.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # The nightly batch on the default branch saves these; PR runs only
+          # restore. vcpkg reuses every port whose ABI hash is unchanged, so an
+          # older manifest's entry still saves a PR that edits vcpkg.json or a
+          # triplet most of its port builds.
+          restore-keys: |
+            ${{ steps.cache-key.outputs.prefix }}-
+            cflite-vcpkg-${{ runner.arch }}-
 
       - name: Build fuzzers
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
