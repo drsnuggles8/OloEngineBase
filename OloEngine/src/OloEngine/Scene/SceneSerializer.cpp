@@ -3,6 +3,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Terrain/Foliage/FoliageLodTransition.h"
 #include "OloEngine/Scene/SceneBinaryIO.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Core/YAMLConverters.h"
 
 #include "OloEngine/Math/Math.h"
@@ -4382,6 +4383,12 @@ namespace OloEngine
         // Floats are validated with std::isfinite; a missing key keeps the default.
 #include "OloEngine/Scene/Generated/SceneDeserializeComponents.Generated.inl"
 
+        // ...and the active native game module's components (issue #1731). A scene
+        // that carries them can only reach this point with the module active:
+        // CheckSceneGameModule refuses the load otherwise.
+        for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+            info.DeserializeYaml(entity, deserializedEntity);
+
         // AN INVENTED MaterialComponent MUST NOT SHADOW THE ENTITY'S OWN PATCHES
         // (#1259). The animated model is re-wired above, before the generated
         // blocks add the MaterialOverridesComponent, so ModelImporter could not
@@ -4396,6 +4403,32 @@ namespace OloEngine
         {
             deserializedEntity.RemoveComponent<MaterialComponent>();
         }
+    }
+
+    bool SceneSerializer::CheckSceneGameModule(const YAML::Node& data, std::string_view source, bool logRefusal)
+    {
+        const auto moduleNode = data["GameModule"];
+        if (!moduleNode)
+            return true;
+
+        std::string sceneModule;
+        if (moduleNode.IsScalar())
+            sceneModule = moduleNode.as<std::string>(std::string{});
+        const std::string_view activeModule = GameModuleHost::GetActiveName();
+        if (!sceneModule.empty() && sceneModule == activeModule)
+            return true;
+
+        if (logRefusal)
+        {
+            const std::string have = activeModule.empty()
+                                         ? std::string("no game module is active for the open project")
+                                         : "the active game module is '" + std::string(activeModule) + "'";
+            OLO_CORE_ERROR("SceneSerializer: scene '{}' was saved with the native game module '{}' and may hold its "
+                           "components, but {}. Refusing to load it: those components would be dropped here and lost "
+                           "on the next save. Open the scene from its own project, in a binary built with that module.",
+                           source, sceneModule, have);
+        }
+        return false;
     }
 
     SceneSerializer::SceneSerializer(const Ref<Scene>& scene, AssetLoadCache* sharedAssets)
@@ -6647,6 +6680,12 @@ namespace OloEngine
         // of this file: a new trivial component is serialized with zero edits here.
 #include "OloEngine/Scene/Generated/SceneSerializeComponents.Generated.inl"
 
+        // The active native game module's components (issue #1731). They are not
+        // in the generated file above — that one is built from OloEngine/src only —
+        // so each registered component writes its own block here.
+        for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+            info.SerializeYaml(out, entity);
+
         out << YAML::EndMap; // Entity
     }
 
@@ -7403,6 +7442,10 @@ namespace OloEngine
         {
             return false;
         }
+        if (!CheckSceneGameModule(data, filepath.string(), /*logRefusal=*/true))
+        {
+            return false;
+        }
 
         OLO_CORE_TRACE("Deserializing scene '{0}'", sceneName);
         m_Scene->SetName(sceneName);
@@ -7517,6 +7560,11 @@ namespace OloEngine
         out << YAML::BeginMap;
         out << YAML::Key << "Scene" << YAML::Value << m_Scene->GetName();
         out << YAML::Key << "Version" << YAML::Value << SceneSerializer::CurrentVersion;
+        // Record the native game module the scene was saved with (issue #1731), so
+        // a load without it is refused instead of dropping its components. Written
+        // only while a module is active: every other scene keeps its exact bytes.
+        if (GameModuleHost::IsActive())
+            out << YAML::Key << "GameModule" << YAML::Value << std::string(GameModuleHost::GetActiveName());
 
         out << YAML::Key << "PostProcessSettings";
         out << YAML::BeginMap;
@@ -7631,6 +7679,10 @@ namespace OloEngine
             return false;
         }
         if (!CheckSceneVersion(data, sceneName))
+        {
+            return false;
+        }
+        if (!CheckSceneGameModule(data, sceneName, /*logRefusal=*/true))
         {
             return false;
         }

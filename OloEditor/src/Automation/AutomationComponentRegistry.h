@@ -34,6 +34,12 @@ namespace OloEngine::Automation
     struct ComponentTypeEntry
     {
         std::string Name;
+        // Set only for a native game module's component (issue #1731): false while
+        // its module is not the active one. Such an entry stays in ComponentTypes()
+        // (callers keep pointers to entries, so none is ever removed) but is hidden
+        // from FindComponentType and the type listing; its Has() is false and its
+        // operations do nothing until the module is active again.
+        std::function<bool()> Available;
         bool Authored = false;
         bool Addable = false;
         bool Removable = false;
@@ -61,8 +67,12 @@ namespace OloEngine::Automation
         std::function<std::unique_ptr<EditorCommand>(Ref<Scene>, UUID)> MakeRemoveCommand;
     };
 
-    // Generated type coverage, materialized once without constructing components.
+    // Generated type coverage, materialized once without constructing components,
+    // plus every native game module component seen while its module was active.
+    // Entries are only ever appended, so a pointer to one stays valid.
     [[nodiscard]] const std::vector<ComponentTypeEntry>& ComponentTypes();
+    // False for a game module entry whose module is not active.
+    [[nodiscard]] bool IsComponentTypeAvailable(const ComponentTypeEntry& entry);
     [[nodiscard]] const ComponentTypeEntry* FindComponentType(std::string_view name);
 
     // Empty means every authored component can be restored. Derived transform/UI

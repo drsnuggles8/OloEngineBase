@@ -13,6 +13,8 @@
 #include "OloEngine/Core/Gamepad.h"
 #include "OloEngine/Core/GamepadManager.h"
 
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Streaming/SceneStreamer.h"
@@ -34,6 +36,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <span>
 #include "OloEngine/Animation/MorphTargets/FacialExpressionLibrary.h"
 #include "OloEngine/AI/AIComponents.h"
 #include "OloEngine/Gameplay/Inventory/InventoryComponents.h"
@@ -4294,6 +4298,174 @@ namespace OloEngine
         return ScriptEngine::CreateString(LocalizationManager::FormatRelativeTime(tp, loc).c_str());
     }
 
+    ///////////////////////////////////////////////////////////////////////////////////////////
+    // Native game module (issue #1731) ///////////////////////////////////////////////////////
+    ///////////////////////////////////////////////////////////////////////////////////////////
+    //
+    // The generic half of the contract between C# and a native game module. C# never
+    // writes a module's authoritative state: it SUBMITS A COMMAND, which the module
+    // validates and applies or refuses with a reason, and it READS published state
+    // views, one bulk copy per column. Nothing here names a game type; the typed
+    // wrappers live in the project's own assembly.
+
+    // Returns null when the command was accepted (outId is then its receipt id) and
+    // the refusal reason otherwise.
+    static MonoString* GameCommands_Submit(MonoString* command, MonoArray* payload, u64* outId)
+    {
+        *outId = 0;
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return ScriptEngine::CreateString("no scene is running, so there is no simulation to command");
+        if (!command)
+            return ScriptEngine::CreateString("the command name is null");
+
+        std::span<const std::byte> bytes;
+        if (payload)
+        {
+            bytes = { reinterpret_cast<const std::byte*>(mono_array_addr_with_size(payload, 1, 0)),
+                      static_cast<sizet>(mono_array_length(payload)) };
+        }
+        const GameCommandReceipt receipt =
+            scene->GetGameState().Commands.SubmitBytes(*scene, Utils::MonoStringToString(command), bytes);
+        if (!receipt.Accepted)
+            return ScriptEngine::CreateString(receipt.Reason.c_str());
+        *outId = receipt.Id;
+        return nullptr;
+    }
+
+    // GameCommandStatus as an int; Unknown when no scene is running.
+    static i32 GameCommands_GetOutcomeStatus(u64 id)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return static_cast<i32>(GameCommandStatus::Unknown);
+        return static_cast<i32>(scene->GetGameState().Commands.GetOutcome(id).Status);
+    }
+
+    static MonoString* GameCommands_GetOutcomeReason(u64 id)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return ScriptEngine::CreateString("");
+        return ScriptEngine::CreateString(scene->GetGameState().Commands.GetOutcome(id).Reason.c_str());
+    }
+
+    // Negative results of the GameState_* calls. Mirrored by GameState.cs, which
+    // turns each into an exception naming the view and column.
+    enum class GameStateReadError : i32
+    {
+        NoScene = -1,
+        UnknownView = -2,
+        UnknownColumn = -3,
+        TypeMismatch = -4,
+        BufferTooSmall = -5,
+    };
+
+    // The declaration of `view` in the active module, or null.
+    static const GameStateViewDecl* FindDeclaredGameStateView(MonoString* view)
+    {
+        const GameModuleRegistry* module = GameModuleHost::GetActive();
+        if (!module || !view)
+            return nullptr;
+        return module->FindStateView(Utils::MonoStringToString(view));
+    }
+
+    // 0 until the view is first published.
+    static u64 GameState_GetVersion(MonoString* view)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        const GameStateViewDecl* decl = FindDeclaredGameStateView(view);
+        return scene && decl ? scene->GetGameState().Views.GetVersion(decl->Name) : 0;
+    }
+
+    // Rows in the latest publish (0 before the first), or a GameStateReadError.
+    static i32 GameState_GetRowCount(MonoString* view)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return static_cast<i32>(GameStateReadError::NoScene);
+        const GameStateViewDecl* decl = FindDeclaredGameStateView(view);
+        if (!decl)
+            return static_cast<i32>(GameStateReadError::UnknownView);
+        return static_cast<i32>(scene->GetGameState().Views.GetRowCount(decl->Name));
+    }
+
+    // Copies a whole column into `destination` in one call: the bulk read that keeps
+    // 20 000 rows from costing 20 000 managed/native transitions. Returns the rows
+    // copied, or a GameStateReadError.
+    static i32 GameState_ReadColumn(MonoString* view, MonoString* column, MonoArray* destination, i32 expectedType)
+    {
+        Scene* scene = ScriptEngine::GetSceneContext();
+        if (!scene)
+            return static_cast<i32>(GameStateReadError::NoScene);
+        const GameStateViewDecl* decl = FindDeclaredGameStateView(view);
+        if (!decl)
+            return static_cast<i32>(GameStateReadError::UnknownView);
+        if (!column || !destination)
+            return static_cast<i32>(GameStateReadError::UnknownColumn);
+
+        const std::string columnName = Utils::MonoStringToString(column);
+        const auto declared = std::ranges::find_if(decl->Columns, [&columnName](const GameStateViewColumnDecl& candidate)
+                                                   { return candidate.Name == columnName; });
+        if (declared == decl->Columns.end())
+            return static_cast<i32>(GameStateReadError::UnknownColumn);
+
+        // Both the caller's stated type and the array's real element size must
+        // match: a float[] handed to a u64 column would otherwise be overrun.
+        const u32 stride = GameViewColumnStride(declared->Type);
+        const i32 elementSize = ::mono_array_element_size(::mono_object_get_class(reinterpret_cast<MonoObject*>(destination)));
+        if (expectedType != static_cast<i32>(declared->Type) || elementSize != static_cast<i32>(stride))
+            return static_cast<i32>(GameStateReadError::TypeMismatch);
+
+        GameStateViewColumn published;
+        if (!scene->GetGameState().Views.TryGetColumn(decl->Name, columnName, published))
+            return 0; // declared, not published yet
+        if (mono_array_length(destination) < published.RowCount)
+            return static_cast<i32>(GameStateReadError::BufferTooSmall);
+        if (published.RowCount > 0)
+        {
+            std::memcpy(mono_array_addr_with_size(destination, elementSize, 0), published.Data,
+                        static_cast<sizet>(published.RowCount) * stride);
+        }
+        return static_cast<i32>(published.RowCount);
+    }
+
+    void ScriptGlue::RegisterGameModule()
+    {
+        const GameModuleRegistry* module = GameModuleHost::GetActive();
+        if (!module)
+            return;
+
+        // The module's generated read-only accessors. Registered here rather than in
+        // RegisterFunctions because the module becomes ACTIVE when a project that
+        // names it opens, which is after the script runtime started. Re-registering
+        // on a reload is harmless: Mono keys internal calls by name.
+        for (const GameScriptBinding& binding : module->GetScriptBindings())
+            ::mono_add_internal_call(binding.QualifiedName.c_str(), binding.Function);
+
+        // The module's managed component classes live in the PROJECT assembly, not
+        // in OloEngine-ScriptCore, so they are looked up there. Without an entry,
+        // Entity.HasComponent<T>() has no answer for the type.
+        MonoImage* projectImage = ScriptEngine::GetAppAssemblyImage();
+        for (const GameComponentInfo& info : module->GetComponents())
+        {
+            if (info.ManagedNamespace.empty())
+                continue;
+            MonoClass* managedClass = projectImage ? ::mono_class_from_name(projectImage, info.ManagedNamespace.c_str(), info.Name.c_str())
+                                                   : nullptr;
+            if (!managedClass)
+            {
+                OLO_CORE_ERROR("[ScriptGlue] The project assembly has no class {}.{} for the game module component of "
+                               "that name, so C# cannot see it. Rebuild the project's scripts (they are generated from "
+                               "the module's headers)",
+                               info.ManagedNamespace, info.Name);
+                continue;
+            }
+            s_EntityHasComponentFuncs[::mono_class_get_type(managedClass)] = [has = info.Has](Entity entity)
+            { return has(entity); };
+        }
+    }
+
     void ScriptGlue::RegisterComponents()
     {
         RegisterComponent(AllComponents{});
@@ -4781,6 +4953,14 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(Localization_FormatDate);
         OLO_ADD_INTERNAL_CALL(Localization_FormatTime);
         OLO_ADD_INTERNAL_CALL(Localization_FormatRelativeTime);
+
+        // Native game module contract (issue #1731)
+        OLO_ADD_INTERNAL_CALL(GameCommands_Submit);
+        OLO_ADD_INTERNAL_CALL(GameCommands_GetOutcomeStatus);
+        OLO_ADD_INTERNAL_CALL(GameCommands_GetOutcomeReason);
+        OLO_ADD_INTERNAL_CALL(GameState_GetVersion);
+        OLO_ADD_INTERNAL_CALL(GameState_GetRowCount);
+        OLO_ADD_INTERNAL_CALL(GameState_ReadColumn);
     }
 
 } // namespace OloEngine
@@ -4791,6 +4971,7 @@ namespace OloEngine
 {
     void ScriptGlue::RegisterComponents() {}
     void ScriptGlue::RegisterFunctions() {}
+    void ScriptGlue::RegisterGameModule() {}
 } // namespace OloEngine
 
 #endif // OLO_ENABLE_CSHARP_SCRIPTING

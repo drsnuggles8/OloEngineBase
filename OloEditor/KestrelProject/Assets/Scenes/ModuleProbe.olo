@@ -1,0 +1,34 @@
+Scene: ModuleProbe
+Version: 2
+GameModule: Kestrel
+Entities:
+  - Entity: 173100000000001
+    TagComponent:
+      Tag: Module Probe
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    KestrelProbeComponent:
+      Rate: 2
+    ScriptComponent:
+      ClassName: Kestrel.ProbeSelfTest
+  - Entity: 173100000000002
+    TagComponent:
+      Tag: Camera
+    TransformComponent:
+      Translation: [0, 2, 8]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 0.7853982
+        PerspectiveNear: 0.1
+        PerspectiveFar: 1000
+        OrthographicSize: 10
+        OrthographicNear: -1
+        OrthographicFar: 1
+      Primary: true
+      FixedAspectRatio: false
+      RuntimeControl: false

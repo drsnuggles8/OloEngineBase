@@ -21,11 +21,13 @@ fi
 unset CFLAGS CXXFLAGS
 export CC=/opt/olo-llvm/bin/clang
 export CXX=/opt/olo-llvm/bin/clang++
+export OLO_CFLITE_SANITIZER="$SANITIZER"
 cmake -S . -B "$build_dir" -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
     -DCMAKE_CXX_FLAGS_RELEASE="-O1 -gline-tables-only -DNDEBUG" \
     -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+    -DVCPKG_TARGET_TRIPLET=x64-linux-cflite -DVCPKG_HOST_TRIPLET=x64-linux \
     -DVCPKG_OVERLAY_TRIPLETS="$PWD/cmake/triplets" \
     -DVCPKG_OVERLAY_PORTS="$PWD/cmake/overlay-ports" \
     -DBUILD_TESTS=OFF -DOLO_ENABLE_LTO=OFF -DOLO_WITH_VULKAN=OFF \

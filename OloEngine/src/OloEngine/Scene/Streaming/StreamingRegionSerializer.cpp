@@ -5,6 +5,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Core/YAMLConverters.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 
 #include <fstream>
 
@@ -25,6 +26,11 @@ namespace OloEngine
         out << YAML::Key << "RegionID" << YAML::Value << static_cast<u64>(region->m_RegionID);
         out << YAML::Key << "BoundsMin" << YAML::Value << region->m_BoundsMin;
         out << YAML::Key << "BoundsMax" << YAML::Value << region->m_BoundsMax;
+        // The same rule as a full scene (issue #1731): a region written while a
+        // native game module is active may hold its components, so it records the
+        // module, and SceneStreamer refuses to instantiate it without that module.
+        if (GameModuleHost::IsActive())
+            out << YAML::Key << "GameModule" << YAML::Value << std::string(GameModuleHost::GetActiveName());
 
         out << YAML::Key << "Entities" << YAML::Value << YAML::BeginSeq;
 

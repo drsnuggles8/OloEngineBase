@@ -14,6 +14,7 @@
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Events/KeyEvent.h"
 #include "OloEngine/Networking/Core/NetworkManager.h"
+#include "OloEngine/Project/GameModule/GameModuleLink.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Project/ProjectSelection.h"
 #include "OloEngine/Project/ProjectSerializer.h"
@@ -66,8 +67,7 @@ namespace OloEngine
             const auto launch = ParseProjectLaunchArguments(commandLine.Count, commandLine.Args);
             if (!launch.MissingValueFor.empty())
             {
-                OLO_CORE_ERROR("[Runtime] Missing path after {}", launch.MissingValueFor);
-                Application::Get().Close();
+                Application::Get().CloseWithFailure("[Runtime] Missing path after " + std::string(launch.MissingValueFor));
                 return;
             }
 
@@ -75,7 +75,8 @@ namespace OloEngine
             const auto selection = ResolveProjectSelection(launch, workingDirectory);
             if (selection.Path.empty())
             {
-                Application::Get().Close();
+                // ResolveProjectSelection has logged why (an ambiguous scene path).
+                Application::Get().CloseWithFailure("[Runtime] No project to open (see the log above)");
                 return;
             }
             const std::filesystem::path packPath = "Assets/AssetPack.olopack";
@@ -98,7 +99,16 @@ namespace OloEngine
             // The manifest is read once here and handed to each consumer, so
             // the project config, the start scene and the rendering mode can't
             // disagree about what the file said.
-            const YAML::Node manifest = usePackage ? LoadGameManifest() : YAML::Node{};
+            std::string manifestError;
+            const YAML::Node manifest = usePackage ? LoadGameManifest(manifestError) : YAML::Node{};
+            if (!manifestError.empty())
+            {
+                // A manifest that exists but cannot be read is not "no manifest":
+                // starting without it would skip what it requires (its native game
+                // module, issue #1731) and pick a start scene by guesswork.
+                Application::Get().CloseWithFailure(manifestError);
+                return;
+            }
 
             // Build identity (#894) — read from the manifest first so a shipped
             // build (which may be OLDER than the engine that's now reading it,
@@ -138,7 +148,11 @@ namespace OloEngine
 
             if (usePackage)
             {
-                MountGameProject(manifest, workingDirectory);
+                if (std::string mountError; !MountGameProject(manifest, workingDirectory, mountError))
+                {
+                    Application::Get().CloseWithFailure(mountError);
+                    return;
+                }
                 auto assets = Ref<RuntimeAssetManager>::Create();
                 Project::SetAssetManager(assets);
                 if (!std::filesystem::exists(packPath))
@@ -155,8 +169,7 @@ namespace OloEngine
                 const auto project = Project::Load(selection.Path);
                 if (!project)
                 {
-                    OLO_CORE_ERROR("[Runtime] Could not open project '{}'", selection.Path.string());
-                    Application::Get().Close();
+                    Application::Get().CloseWithFailure(Project::GetLastLoadError());
                     return;
                 }
                 auto assets = Ref<EditorAssetManager>::Create();
@@ -176,8 +189,7 @@ namespace OloEngine
                 startScenePath = workingDirectory / launch.Scene;
             if (startScenePath.empty())
             {
-                OLO_CORE_ERROR("[Runtime] No scene files found. Cannot start game.");
-                Application::Get().Close();
+                Application::Get().CloseWithFailure("[Runtime] No scene files found. Cannot start game.");
                 return;
             }
 
@@ -255,7 +267,9 @@ namespace OloEngine
             // start happens on the frame its pipelines are ready (#1886).
             if (!OpenScene(startScenePath))
             {
-                Application::Get().Close();
+                // OpenScene has logged why the scene was refused.
+                Application::Get().CloseWithFailure("[Runtime] Cannot start: the start scene '" + startScenePath.string() +
+                                                    "' could not be opened (see the log above)");
                 return;
             }
 
@@ -566,10 +580,37 @@ namespace OloEngine
         /// `AssetDirectory` really matters at runtime — it is what turns a
         /// project-relative `LuaScriptComponent::ScriptFile` into a real file —
         /// but Name/StartScene are filled in so diagnostics read sensibly.
-        static void MountGameProject(const YAML::Node& manifest, const std::filesystem::path& gameRoot)
+        ///
+        /// Returns false, with the reason in `outError`, when the manifest names a
+        /// native game module this binary was not built with, or names one in a
+        /// form that cannot be read (issue #1731).
+        [[nodiscard]] static bool MountGameProject(const YAML::Node& manifest, const std::filesystem::path& gameRoot,
+                                                   std::string& outError)
         {
             ProjectConfig config;
             config.AssetDirectory = "Assets";
+
+            // The module key first, and failing closed: a malformed value must not
+            // read as "no module", which would run the game with its components
+            // silently missing (the same rule ProjectSerializer applies).
+            if (manifest.IsMap())
+            {
+                if (const auto gameModule = manifest["GameModule"]; gameModule)
+                {
+                    std::string name;
+                    if (gameModule.IsScalar())
+                        name = gameModule.Scalar();
+                    const bool wellFormed = !name.empty() && std::ranges::all_of(name, [](unsigned char c)
+                                                                                 { return std::isalnum(c) != 0 || c == '_' || c == '-'; });
+                    if (!wellFormed)
+                    {
+                        outError = "[Runtime] game.manifest has a GameModule entry that is not a module name; refusing to "
+                                   "start the game without the components it may need";
+                        return false;
+                    }
+                    config.GameModule = std::move(name);
+                }
+            }
 
             try
             {
@@ -592,9 +633,14 @@ namespace OloEngine
             }
 
             config.ScriptModulePath = PackagedScriptAssembly(manifest, gameRoot / "Resources" / "Scripts");
-            Project::NewInMemory(gameRoot, config);
+            if (!Project::NewInMemory(gameRoot, config))
+            {
+                outError = Project::GetLastLoadError();
+                return false;
+            }
             OLO_CORE_INFO("[Runtime] Mounted game project '{}' at '{}' (assets: '{}')",
                           config.Name, Project::GetProjectDirectory().string(), Project::GetAssetDirectory().string());
+            return true;
         }
 
         static bool HasPackagedLayout(const std::filesystem::path& pack, const std::filesystem::path& fallback)
@@ -656,7 +702,9 @@ namespace OloEngine
         /// document. Returns an invalid Node when the manifest is missing or
         /// unparseable; every consumer already treats "key absent" as "use the
         /// default", and an invalid Node answers `operator[]` that way.
-        [[nodiscard]] static YAML::Node LoadGameManifest()
+        // An absent manifest (a loose build) is an empty node. One that exists but is
+        // not a readable mapping sets `outError` and the game refuses to start.
+        [[nodiscard]] static YAML::Node LoadGameManifest(std::string& outError)
         {
             const std::filesystem::path manifestPath = "game.manifest";
             if (!std::filesystem::exists(manifestPath))
@@ -669,12 +717,13 @@ namespace OloEngine
                 auto manifest = YAML::LoadFile(manifestPath.string());
                 if (manifest.IsMap())
                     return manifest;
-                OLO_CORE_WARN("[Runtime] Expected a mapping in game.manifest");
+                outError = "[Runtime] game.manifest is not a mapping; refusing to start the game from a manifest it cannot read";
                 return {};
             }
             catch (const std::exception& e)
             {
-                OLO_CORE_WARN("[Runtime] Failed to parse game manifest: {}", e.what());
+                outError = std::string("[Runtime] game.manifest cannot be parsed (") + e.what() +
+                           "); refusing to start the game from a manifest it cannot read";
                 return {};
             }
         }
@@ -837,8 +886,7 @@ namespace OloEngine
                 // validated at load time, so a failure here means the file
                 // changed or vanished underneath us. There is nothing sane
                 // left to run.
-                OLO_CORE_ERROR("[Runtime] Failed to reload scene — closing.");
-                Application::Get().Close();
+                Application::Get().CloseWithFailure("[Runtime] Failed to reload scene — closing.");
             }
         }
 
@@ -1112,6 +1160,10 @@ namespace OloEngine
 
     Application* CreateApplication(ApplicationCommandLineArgs const args)
     {
+        // Hand the linked native game module (if this binary was configured with
+        // one) to the engine before anything can open a project (issue #1731).
+        OLO_REGISTER_LINKED_GAME_MODULE();
+
         ApplicationSpecification spec;
         spec.Name = "OloEngine Game";
         spec.CommandLineArgs = args;

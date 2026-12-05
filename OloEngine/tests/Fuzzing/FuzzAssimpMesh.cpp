@@ -8,10 +8,12 @@
 // LWO, IFC, X, BVH parsers among others); we drive `ReadFileFromMemory` with
 // arbitrary bytes so ASan / UBSan observe the full import pipeline.
 //
-// The harness tries the same byte buffer with several extension hints
-// ("", "obj", "gltf", "fbx") so a single corpus file drives multiple parser
-// code paths. All standard post-processing flags are disabled — we want to
-// fuzz the importers, not the triangulator.
+// The harness tries the same byte buffer with the extension hints of the
+// formats the engine opens, plus "" for Assimp's signature probe, which the
+// registry's fallback reaches with any unknown extension. Assimp is built
+// with only those importers (cmake/triplets/shared/assimp-importers.cmake).
+// All standard post-processing flags are disabled — we want to fuzz the
+// importers, not the triangulator.
 // =============================================================================
 
 #include "OloEnginePCH.h"
@@ -25,8 +27,9 @@
 namespace
 {
     // Format hints passed as the `pHint` parameter. Empty string lets Assimp
-    // sniff the content; explicit hints force specific parsers.
-    const char* const kHints[] = { "", "obj", "gltf", "fbx", "dae", "blend" };
+    // sniff the content; explicit hints force specific parsers. glb and vrm
+    // reach the same glTF importers as gltf.
+    const char* const kHints[] = { "", "obj", "gltf", "fbx", "dae", "ply" };
 
     constexpr unsigned int kFlags = 0; // No post-processing — fuzz the parser.
 } // namespace

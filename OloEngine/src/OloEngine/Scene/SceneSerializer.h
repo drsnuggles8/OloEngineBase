@@ -10,6 +10,7 @@
 #include <functional>
 #include <ostream>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -21,6 +22,14 @@ namespace OloEngine
     class SceneSerializer
     {
       public:
+        // True when the scene document may be loaded with the native game module
+        // that is active now (issue #1731): it names none, or names the active
+        // one. A scene saved with a module (top-level `GameModule:`) holds that
+        // module's components, which a load without it would drop silently.
+        // `data` is the scene document, the sidecar's settings blob, or a
+        // streamed region document (SceneStreamer).
+        [[nodiscard]] static bool CheckSceneGameModule(const YAML::Node& data, std::string_view source, bool logRefusal);
+
         // Scene YAML schema version, written as the required top-level
         // `Version` key. A scene whose Version is missing or differs from this
         // is rejected on every deserialize entry point. Bumping it means
@@ -83,6 +92,7 @@ namespace OloEngine
         // SceneBinarySerializer.cpp. `settingsData` is the parsed (post-migration)
         // scene document, used to snapshot scene-level settings into the sidecar.
         [[nodiscard]] bool TryLoadBinarySidecar(const std::filesystem::path& sourcePath);
+
         void WriteBinarySidecar(const std::filesystem::path& sourcePath, const YAML::Node& settingsData) const;
 
         // Per-entity binary component read/write for the sidecar's kBinary records.

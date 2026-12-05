@@ -347,7 +347,9 @@ runs:
         # bump that rebuilds everything. Only THIS triplet's file: each OS builds one
         # triplet (its host triplet is the same one), and hashing the whole directory
         # made an edit to the Linux triplet re-key, and re-bank, the Windows cache too.
-        OLO_VCPKG_CACHE_HASH: ${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', format('cmake/triplets/{0}.cmake', inputs.triplet), 'cmake/overlay-ports/**') }}
+        # cmake/triplets/shared/ holds per-port settings both triplets include (and list
+        # in VCPKG_HASH_ADDITIONAL_FILES): an edit there changes the ABI on every OS.
+        OLO_VCPKG_CACHE_HASH: ${{ hashFiles('vcpkg.json', 'vcpkg-configuration.json', format('cmake/triplets/{0}.cmake', inputs.triplet), 'cmake/triplets/shared/**', 'cmake/overlay-ports/**') }}
         # "true" exactly when this run cannot write the cache service: a
         # pull_request from a fork, whose GITHUB_TOKEN is read-only. Derived from
         # the event here rather than from the `read-only` input, because no caller

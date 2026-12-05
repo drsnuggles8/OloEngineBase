@@ -11,6 +11,8 @@
 #include "OloEngine/Cinematic/CinematicComponent.h"
 #include "OloEngine/Core/Hash.h"
 #include "OloEngine/Core/FileSystem.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Dialogue/DialogueVariables.h"
 #include "OloEngine/Gameplay/Abilities/AbilityComponents.h"
 #include "OloEngine/Gameplay/Inventory/InventoryComponents.h"
@@ -33,6 +35,7 @@
 #include <box2d/box2d.h>
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <optional>
 #include <string_view>
 #include <unordered_set>
@@ -49,6 +52,15 @@ namespace OloEngine
 
     // Reserved typeHash for ISaveable custom state blob
     static constexpr u32 kSaveableTypeHash = 0x53415645; // "SAVE"
+    // A native game module's component block (issue #1731): the block's payload is
+    // the FNV-1a hash of the module's name, the module component's own save-game
+    // hash, then its bytes. The module hash keeps a same-named component of another
+    // module (whose layout may differ) from being read as this one. The wrapper
+    // keeps module hashes out of the engine's block-id space (a module component
+    // can never be matched as an engine one), and it lets a load tell a module block
+    // it cannot restore from an engine type it does not know: the first fails the
+    // load, the second is skipped for forward compatibility.
+    static constexpr u32 kGameModuleBlockHash = 0x474D4F44; // "GMOD"
 
 // Save: serialize a component with typeHash + dataSize for skip-ability
 #define SAVE_COMPONENT(ComponentType, entity, writer)                       \
@@ -583,6 +595,40 @@ namespace OloEngine
                 // next GenerateBindings run adds the component here automatically.
                 // Guarded by SaveGameComponentSerializerCoverageTest.
 #include "OloEngine/SaveGame/Generated/SaveGameComponentCapture.Generated.inl"
+
+                // The active native game module's components (issue #1731), in the
+                // same `typeHash, size, blob` framing SAVE_COMPONENT writes. A
+                // component the module excluded from save-games (with a stated
+                // reason, GameModuleRegistry::ExcludeFromSaveGames) has no
+                // serializer and is skipped here on purpose.
+                const u32 activeModuleNameHash = Hash::GenerateFNVHash(GameModuleHost::GetActiveName());
+                for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+                {
+                    void* component = info.SerializeSaveGame ? info.TryGet(entity) : nullptr;
+                    if (!component)
+                        continue;
+                    std::vector<u8> compBuf;
+                    {
+                        FMemoryWriter cw(compBuf);
+                        cw.ArIsSaveGame = true;
+                        info.SerializeSaveGame(cw, component);
+                        if (cw.IsError())
+                        {
+                            OLO_CORE_ERROR("[SaveGameSerializer] The game module's serializer for {} failed", info.Name);
+                            writer.SetError();
+                            break;
+                        }
+                    }
+                    u32 hashToWrite = kGameModuleBlockHash;
+                    u32 moduleNameHash = activeModuleNameHash;
+                    u32 componentHash = info.SaveGameHash;
+                    u32 dataSize = static_cast<u32>(2 * sizeof(u32) + compBuf.size());
+                    writer << hashToWrite << dataSize << moduleNameHash << componentHash;
+                    if (!compBuf.empty())
+                        writer.Serialize(compBuf.data(), static_cast<i64>(compBuf.size()));
+                }
+                if (writer.IsError())
+                    break;
             }
 
             // ISaveable blob for ScriptComponent custom state
@@ -774,6 +820,54 @@ namespace OloEngine
 #include "OloEngine/SaveGame/Generated/SaveGameComponentRestore.Generated.inl"
 
 #undef TRY_LOAD_COMPONENT
+
+                // A block of a native game module (issue #1731), restored through
+                // the serializer the active module registered. Mirrors
+                // LOAD_COMPONENT. Unlike an unknown engine type, a module block the
+                // active module cannot restore fails the load: the checkpoint would
+                // otherwise come back without that game state and report success
+                // (a save copied into a project without the module, or a module
+                // that dropped the component).
+                if (!matched && typeHash == kGameModuleBlockHash)
+                {
+                    matched = true;
+                    u32 moduleNameHash = 0;
+                    u32 componentHash = 0;
+                    const bool framed = compData.size() >= 2 * sizeof(u32);
+                    if (framed)
+                    {
+                        std::memcpy(&moduleNameHash, compData.data(), sizeof(u32));
+                        std::memcpy(&componentHash, compData.data() + sizeof(u32), sizeof(u32));
+                    }
+                    const GameModuleRegistry* gameModule = GameModuleHost::GetActive();
+                    const bool sameModule = gameModule && Hash::GenerateFNVHash(gameModule->GetModuleName()) == moduleNameHash;
+                    const GameComponentInfo* info = sameModule ? gameModule->FindComponentBySaveGameHash(componentHash) : nullptr;
+                    if (!framed || !info || !info->SerializeSaveGame)
+                    {
+                        OLO_CORE_ERROR("[SaveGameSerializer] The save holds a component of a native game module (module hash "
+                                       "{:#010x}, component hash {:#010x}) that {} cannot restore; the load was refused "
+                                       "rather than dropping or misreading that game state",
+                                       moduleNameHash, componentHash,
+                                       gameModule ? "the active game module '" + gameModule->GetModuleName() + "'"
+                                                  : std::string("this project (no game module is active)"));
+                        loadFailed = true;
+                        continue;
+                    }
+                    const std::vector<u8> body(compData.begin() + 2 * sizeof(u32), compData.end());
+                    const bool wasAdded = !info->Has(entity);
+                    void* component = info->AddDefault(entity);
+                    FMemoryReader cr(body);
+                    cr.ArIsSaveGame = true;
+                    info->SerializeSaveGame(cr, component);
+                    if (cr.IsError() || cr.Tell() != static_cast<i64>(body.size()))
+                    {
+                        OLO_CORE_WARN("[SaveGameSerializer] Incomplete deserialization of {} ({}/{} bytes)", info->Name,
+                                      cr.Tell(), body.size());
+                        if (wasAdded)
+                            info->Remove(entity);
+                        loadFailed = true;
+                    }
+                }
 
                 // ISaveable blob: defer restore until after staging is committed
                 if (!matched && typeHash == kSaveableTypeHash)
@@ -1099,6 +1193,17 @@ namespace OloEngine
         }
         std::swap(scene.m_Registry, staging->m_Registry);
         std::swap(scene.m_EntityMap, staging->m_EntityMap);
+
+        // The native game module's per-scene state belongs to the world just
+        // replaced (issue #1731): a command queued against it must not be applied
+        // to the restored one, and a published view must not show its rows until the
+        // module publishes again. Emptied, not destroyed: a module command's apply
+        // may be what called this, from inside the queue's own ApplyPending.
+        if (scene.m_GameState)
+        {
+            scene.m_GameState->Commands.DiscardForReplacedWorld();
+            scene.m_GameState->Views.Clear();
+        }
 
         // World matrices are derived and do not travel in the checkpoint.
         // Publish the restored hierarchy before restore callbacks or the next
