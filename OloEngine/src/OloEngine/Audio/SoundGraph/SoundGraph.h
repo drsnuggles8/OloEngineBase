@@ -84,7 +84,7 @@ namespace OloEngine::Audio::SoundGraph
         };
 
         explicit SoundGraph(std::string_view debugName, UUID id)
-            : NodeProcessor(debugName.data(), id)
+            : NodeProcessor(debugName, id)
         {
             AddInEvent(IDs::Play);
 

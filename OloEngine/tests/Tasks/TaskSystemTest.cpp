@@ -640,6 +640,18 @@ TEST_F(TaskDependenciesTest, MultiplePrerequisites)
     EXPECT_TRUE(TaskExecuted.load());
 }
 
+TEST_F(TaskDependenciesTest, TemporaryPrerequisitesAreReturnedByValue)
+{
+    using TaskList = std::vector<FTask>;
+    static_assert(std::is_same_v<decltype(Prerequisites(TaskList{})), TaskList>);
+
+    FTask Prereq = Launch("Prereq", [] {});
+    const auto& PrerequisitesFromTemporary = Prerequisites(TaskList{ Prereq });
+    ASSERT_EQ(PrerequisitesFromTemporary.size(), 1u);
+    PrerequisitesFromTemporary.front().Wait();
+    EXPECT_TRUE(Prereq.IsCompleted());
+}
+
 TEST_F(TaskDependenciesTest, PipedTaskWithPrerequisite)
 {
     // A piped task blocked by a prerequisite doesn't block the pipe

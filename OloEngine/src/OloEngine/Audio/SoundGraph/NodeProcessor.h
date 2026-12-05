@@ -14,6 +14,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
@@ -44,7 +45,7 @@ namespace OloEngine::Audio::SoundGraph
     /// NodeProcessor - Base class for all sound graph nodes
     struct NodeProcessor
     {
-        explicit NodeProcessor(const char* dbgName, UUID id) noexcept
+        explicit NodeProcessor(std::string_view dbgName, UUID id)
             : m_DebugName(dbgName), m_ID(id)
         {
         }

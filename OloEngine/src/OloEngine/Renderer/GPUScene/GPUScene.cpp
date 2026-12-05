@@ -475,6 +475,7 @@ namespace OloEngine
         // since the last Upload.
         TArray<u32> m_LiveLightSlots;
         Ref<StorageBuffer> m_LiveLightListBuffer;
+        u32 m_PublishedLiveLightCount = 0;
         bool m_LiveLightListDirty = false;
 
         // After every commit or kill of the light table.
@@ -507,21 +508,28 @@ namespace OloEngine
             // Cleared only once a list is published: a failed allocation keeps
             // it pending, so the next Upload retries instead of leaving the new
             // lights unreachable until the light set changes again.
-            if (m_LiveLightSlots.IsEmpty())
+            const u32 count = static_cast<u32>(m_LiveLightSlots.Num());
+            if (count == 0u && RendererAPI::GetAPI() != RendererAPI::API::Vulkan)
             {
                 m_LiveLightListBuffer.Reset();
+                m_PublishedLiveLightCount = 0u;
                 m_LiveLightListDirty = false;
                 return;
             }
+            // lavapipe can issue the slot load with no active lanes during a
+            // ray-query draw (#1939). Keep a readable slot zero in an empty
+            // list and publish zero reachable lights independently of its size.
+            const u32 emptySlot = 0u;
             const RendererMemoryOwnerScope memoryOwner("GPUScene", MemoryLifetime::Persistent);
-            const auto bytes = static_cast<u32>(static_cast<sizet>(m_LiveLightSlots.Num()) * sizeof(u32));
+            const auto bytes = static_cast<u32>(std::max(count, 1u) * sizeof(u32));
             auto buffer = StorageBuffer::Create(bytes, StorageBuffer::kNoBinding, StorageBufferUsage::DynamicDraw);
             if (!buffer)
             {
                 throw std::runtime_error("GPUScene live light list allocation failed");
             }
-            buffer->SetData(m_LiveLightSlots.GetData(), bytes);
+            buffer->SetData(count > 0u ? m_LiveLightSlots.GetData() : &emptySlot, bytes);
             m_LiveLightListBuffer = std::move(buffer);
+            m_PublishedLiveLightCount = count;
             m_LiveLightListDirty = false;
         }
 
@@ -837,6 +845,10 @@ namespace OloEngine
         m_Impl->m_Materials.InitializeGPU(capacities.m_Materials);
         m_Impl->m_Lights.InitializeGPU(capacities.m_Lights);
         m_Impl->m_Environments.InitializeGPU(capacities.m_Environments);
+        // The first Vulkan upload needs a backing slot even if extraction
+        // has always published an empty CPU list.
+        if (RendererAPI::GetAPI() == RendererAPI::API::Vulkan)
+            m_Impl->m_LiveLightListDirty = true;
 
         m_Impl->PublishPendingDirtyRanges();
         m_Impl->RefreshCapacityStats();
@@ -907,6 +919,7 @@ namespace OloEngine
         m_Impl->ForEachTable([](auto& table)
                              { table.Shutdown(); });
         m_Impl->m_LiveLightListBuffer.Reset();
+        m_Impl->m_PublishedLiveLightCount = 0;
         // A later InitializeGPU starts with no buffer: republish whatever list
         // the CPU side still holds.
         m_Impl->m_LiveLightListDirty = !m_Impl->m_LiveLightSlots.IsEmpty();
@@ -1120,9 +1133,7 @@ namespace OloEngine
         // changed the list and that Upload, the address names the previous
         // list, so the count must come from the same publication. An absent
         // buffer is zero reachable lights, never a count with no list.
-        const u32 published = address != 0u && m_Impl->m_LiveLightListBuffer
-                                  ? m_Impl->m_LiveLightListBuffer->GetSize() / static_cast<u32>(sizeof(u32))
-                                  : 0u;
+        const u32 published = address != 0u ? m_Impl->m_PublishedLiveLightCount : 0u;
         const u32 reachable = std::min(published, maxLights);
         return { static_cast<u32>(address & 0xFFFFFFFFull), static_cast<u32>(address >> 32u), reachable,
                  published - reachable };

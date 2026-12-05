@@ -226,3 +226,10 @@ reservoir and is unaffected.
 Pinned by `GPUScene.LiveLightSlotsHoldTheCurrentLightsWhateverEarlierScenesLeft` and
 `ReSTIRLiveLightEvidenceTest.LightsAnEarlierSceneHadDoNotChangeTheFrame`, which measured 0 px of drift
 with the list and fails with the slot range published in its place.
+
+**Publish one zero-filled backing slot for an empty Vulkan light list.** Keep the reachable count
+at zero. On Windows lavapipe 26.2.0, 26.2.8 and 26.3.1, the shader load added by #1910 could run
+with no active lanes. The Cornell frame-graph crash dump showed a 32-bit read from address zero
+in JIT-generated code called by `vulkan_lvp.dll` (#1939). Removing just the device-address load in
+a diagnostic shader made both Cornell and `ReSTIRPTDevice.InitialRecordsAndDisabledTemporalCopyPreserveTheDeviceABI`
+finish. The fix keeps live slot lookup and publishes the buffer and its logical count together.

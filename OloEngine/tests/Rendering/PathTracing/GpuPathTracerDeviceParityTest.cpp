@@ -443,18 +443,17 @@ namespace OloEngine::Tests
             if (!twin.InstanceSsbo || !twin.GeometrySsbo || !twin.MaterialSsbo || !twin.LightSsbo || !twin.EmissiveSsbo)
                 return false;
             // The live light list the shader's light loops walk (issue #1897):
-            // every twin light is live, in slot order, as GPUScene publishes it.
-            if (!twin.Lights.empty())
-            {
-                std::vector<u32> live(twin.Lights.size());
-                for (u32 i = 0; i < static_cast<u32>(live.size()); ++i)
-                    live[i] = i;
-                twin.LiveLightListSsbo = StorageBuffer::Create(static_cast<u32>(live.size() * sizeof(u32)),
-                                                               StorageBuffer::kNoBinding);
-                if (!twin.LiveLightListSsbo || twin.LiveLightListSsbo->GetDeviceAddress() == 0u)
-                    return false;
-                twin.LiveLightListSsbo->SetData(live.data(), static_cast<u32>(live.size() * sizeof(u32)));
-            }
+            // every twin light is live, in slot order. Like GPUScene, keep a
+            // readable slot zero when the list is empty (#1939).
+            const auto backedSlotCount = static_cast<u32>(std::max<sizet>(twin.Lights.size(), 1u));
+            std::vector<u32> live(backedSlotCount);
+            for (u32 i = 0; i < backedSlotCount; ++i)
+                live[i] = i;
+            const auto lightListBytes = static_cast<u32>(backedSlotCount * sizeof(u32));
+            twin.LiveLightListSsbo = StorageBuffer::Create(lightListBytes, StorageBuffer::kNoBinding);
+            if (!twin.LiveLightListSsbo || twin.LiveLightListSsbo->GetDeviceAddress() == 0u)
+                return false;
+            twin.LiveLightListSsbo->SetData(live.data(), lightListBytes);
 
             twin.InstanceSsbo->SetData(twin.Instances.data(), static_cast<u32>(twin.Instances.size() * sizeof(GPUSceneInstance)));
             twin.GeometrySsbo->SetData(twin.Geometries.data(), static_cast<u32>(twin.Geometries.size() * sizeof(GPUSceneGeometry)));
@@ -813,11 +812,8 @@ namespace OloEngine::Tests
                                            static_cast<u32>(rig.Twin.Geometries.size()),
                                            static_cast<u32>(rig.Twin.Materials.size()),
                                            static_cast<u32>(rig.Twin.Lights.size()));
-            if (rig.Twin.LiveLightListSsbo)
-            {
-                const auto list = SplitAddress(rig.Twin.LiveLightListSsbo->GetDeviceAddress());
-                params.LightList = glm::uvec4(list.x, list.y, static_cast<u32>(rig.Twin.Lights.size()), 0u);
-            }
+            const auto list = SplitAddress(rig.Twin.LiveLightListSsbo->GetDeviceAddress());
+            params.LightList = glm::uvec4(list, static_cast<u32>(rig.Twin.Lights.size()), 0u);
             const auto emissive = SplitAddress(rig.Twin.EmissiveSsbo->GetDeviceAddress());
             const u32 flags = kGpuPathTracerFlagNextEventEstimation | (historyIndex ? kGpuPathTracerFlagHistoryValid : 0u) |
                               (rig.Twin.Textured ? kGpuPathTracerFlagTextures : 0u);

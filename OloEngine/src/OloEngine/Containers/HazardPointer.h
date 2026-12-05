@@ -44,7 +44,7 @@ namespace OloEngine
     {
         /**
          * @class FHazardDeleter
-         * @brief Type-erased base class for calling the correct destructor
+         * @brief Type-erased callback for deleting the retired object
          *
          * Used to erase the type of a class so that we can call the correct destructor
          * when reclaiming memory.
@@ -53,43 +53,29 @@ namespace OloEngine
         {
             friend class ::OloEngine::FHazardPointerCollection;
 
-          protected:
-            void* Pointer;
-            FHazardDeleter(void* InPointer) : Pointer(InPointer) {}
-
           public:
-            virtual void Delete()
+            template<typename D>
+            explicit FHazardDeleter(D* InPointer)
+                : Pointer(InPointer), m_Delete([](void* Value)
+                                               { delete static_cast<D*>(Value); })
             {
-                OLO_CORE_ASSERT(false, "FHazardDeleter::Delete called on base class");
             }
 
-          public:
-            FHazardDeleter(const FHazardDeleter& Other)
+            void Delete() const
             {
-                // Deliberately stomp over the vtable pointer so that this FHazardDeleter becomes a THazardDeleter
-                FMemory::Memcpy(this, &Other, sizeof(FHazardDeleter)); //-V598
-            }
-
-            FHazardDeleter& operator=(const FHazardDeleter& Other)
-            {
-                // Deliberately stomp over the vtable pointer so that this FHazardDeleter becomes a THazardDeleter
-                FMemory::Memcpy(this, &Other, sizeof(FHazardDeleter)); //-V598
-                return *this;
+                m_Delete(Pointer);
             }
 
             bool operator==(const FHazardDeleter& Other) const
             {
                 return Other.Pointer == Pointer;
             }
+
+          private:
+            void* Pointer;
+            void (*m_Delete)(void*);
         };
     } // namespace HazardPointer_Impl
-
-    // Position-independent virtual dispatch plus an external retired-object pointer.
-    template<>
-    struct TIsTriviallyRelocatable<HazardPointer_Impl::FHazardDeleter>
-    {
-        static constexpr bool Value = true;
-    };
 
     // Forward declaration
     template<typename, bool>
@@ -290,27 +276,6 @@ namespace OloEngine
             }
         };
 
-        /**
-         * @class THazardDeleter
-         * @brief Type-specific deleter that calls the correct destructor
-         */
-        template<typename D>
-        class THazardDeleter final : public HazardPointer_Impl::FHazardDeleter
-        {
-          public:
-            THazardDeleter(D* InPointer) : HazardPointer_Impl::FHazardDeleter(reinterpret_cast<void*>(InPointer))
-            {
-                static_assert(sizeof(THazardDeleter<D>) == sizeof(FHazardDeleter),
-                              "Size mismatch: we want to store a THazardDeleter in an FHazardDeleter array");
-            }
-
-            void Delete() override
-            {
-                D* Ptr = reinterpret_cast<D*>(Pointer);
-                delete Ptr;
-            }
-        };
-
         static constexpr u32 HazardChunkSize = 32;
 
         /**
@@ -487,7 +452,7 @@ namespace OloEngine
         {
             if (Pointer)
             {
-                Delete(THazardDeleter<D>(Pointer), CollectLimit);
+                Delete(HazardPointer_Impl::FHazardDeleter(Pointer), CollectLimit);
             }
         }
     };
