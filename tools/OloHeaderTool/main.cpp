@@ -87,6 +87,7 @@
 #else
 #include <unistd.h>
 #endif
+#include <format>
 #include <fstream>
 #include <functional>
 #include <iostream>
@@ -800,7 +801,7 @@ static std::vector<ComponentDef> ParseHeaders(const fs::path& scanDir,
                         if (meta.find("Get") == meta.end())
                         {
                             if (unmappedProperties)
-                                unmappedProperties->push_back(currentComponent + "::" + fieldName);
+                                unmappedProperties->push_back(std::format("{}::{}", currentComponent, fieldName));
                             continue;
                         }
                         std::cerr << "WARNING: OLO_PROPERTY on " << currentComponent
@@ -4013,7 +4014,7 @@ static void CollectModuleTypeSites(const std::string& source, const std::string&
     {
         const std::string trimmed = Trim(StripBlockComments(Trim(line), inBlockComment));
 
-        if (trimmed.starts_with("#"))
+        if (trimmed.starts_with('#'))
         {
             // Directive name and first argument: "#  ifndef FOO" -> ("ifndef", "FOO").
             std::istringstream directive(trimmed.substr(1));
@@ -4153,7 +4154,7 @@ static void CollectModuleTypeSites(const std::string& source, const std::string&
             std::string text = StripBlockComments(line, inComment);
             if (const size_t slash = text.find("//"); slash != std::string::npos)
                 text.erase(slash);
-            if (!Trim(text).starts_with("#"))
+            if (!Trim(text).starts_with('#'))
                 code += text + '\n';
         }
     }
@@ -4167,10 +4168,10 @@ static void CollectModuleTypeSites(const std::string& source, const std::string&
                                           { return site.name == name; });
         if (!recorded)
         {
-            errors.push_back("module component '" + name + "' (" + includePath +
-                             ") is defined on a line the scan does not read as a component definition (for example on "
-                             "the same line as its `namespace`); start `struct " +
-                             name + "` on a line of its own");
+            errors.push_back(std::format("module component '{}' ({}) is defined on a line the scan does not read as a "
+                                         "component definition (for example on the same line as its `namespace`); "
+                                         "start `struct {}` on a line of its own",
+                                         name, includePath, name));
         }
     }
 }
@@ -4963,16 +4964,16 @@ static int RunModuleMode(int argc, char* argv[])
         }
         for (auto const& rejected : info.rejected)
         {
-            errors.push_back(where + ": member `" + rejected.declaration + "` cannot be serialized (" +
-                             rejected.reason + ")." + fixHint);
+            errors.push_back(std::format("{}: member `{}` cannot be serialized ({}).{}", where, rejected.declaration,
+                                         rejected.reason, fixHint));
         }
         // Members the field scan steps over without a word. Engine mode generates
         // the component anyway and leaves them out of its scene block; here that
         // would be the silent loss this mode exists to refuse.
         for (auto const& unscanned : info.unscanned)
         {
-            errors.push_back(where + ": member `" + unscanned.declaration +
-                             "` would be left out of the scene without a word (" + unscanned.reason + ")." + fixHint);
+            errors.push_back(std::format("{}: member `{}` would be left out of the scene without a word ({}).{}", where,
+                                         unscanned.declaration, unscanned.reason, fixHint));
         }
         // Reading a Ref<T> back goes through RestoreSceneAssetReference, which exists
         // only inside SceneSerializer.cpp's translation unit (it records failed
@@ -4981,10 +4982,11 @@ static int RunModuleMode(int argc, char* argv[])
         CollectRefMembers(info.fields, "", refMembers);
         for (auto const& refMember : refMembers)
         {
-            errors.push_back(where + ": member `" + refMember +
-                             "` is a Ref<T>, which module mode cannot deserialize (the engine's asset-reference "
-                             "restore is private to SceneSerializer.cpp). Store an AssetHandle and resolve it at "
-                             "runtime, or annotate the member OLO_SERIALIZE(Skip).");
+            errors.push_back(std::format("{}: member `{}` is a Ref<T>, which module mode cannot deserialize (the "
+                                         "engine's asset-reference restore is private to SceneSerializer.cpp). Store an "
+                                         "AssetHandle and resolve it at runtime, or annotate the member "
+                                         "OLO_SERIALIZE(Skip).",
+                                         where, refMember));
         }
 
         ModuleTypeModel type;
@@ -5039,8 +5041,9 @@ static int RunModuleMode(int argc, char* argv[])
             {
                 if (auto [it, inserted] = owners.emplace(field.key, field.member); !inserted)
                 {
-                    errors.push_back(where + ": members `" + path + it->second + "` and `" + path + field.member +
-                                     "` are both saved under the scene-file key '" + field.key + "'; rename one");
+                    errors.push_back(std::format("{}: members `{}{}` and `{}{}` are both saved under the scene-file key "
+                                                 "'{}'; rename one",
+                                                 where, path, it->second, path, field.member, field.key));
                 }
                 if (field.type == PropType::Struct && !field.subFields.empty())
                     checkKeys(field.subFields, path + field.member + (field.isVector ? "[]." : "."));
@@ -5065,8 +5068,9 @@ static int RunModuleMode(int argc, char* argv[])
                 const std::string owner = type.name + "." + prop.scriptName;
                 if (auto [it, inserted] = getterOwners.emplace(getter, owner); !inserted)
                 {
-                    errors.push_back("OLO_PROPERTY " + it->second + " and " + owner +
-                                     " both generate the accessor '" + getter + "'; rename one of the properties");
+                    errors.push_back(std::format("OLO_PROPERTY {} and {} both generate the accessor '{}'; rename one of "
+                                                 "the properties",
+                                                 it->second, owner, getter));
                 }
             }
         }
@@ -5140,7 +5144,24 @@ static void PrintUsage()
                  "                    rewritten when their content changes, so they cannot serve).\n";
 }
 
+static int RunTool(int argc, char* argv[]);
+
+// A std::filesystem or allocation failure would otherwise end the build step in
+// std::terminate with no message.
 int main(int argc, char* argv[])
+{
+    try
+    {
+        return RunTool(argc, argv);
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "ERROR: OloHeaderTool stopped on an exception: " << e.what() << "\n";
+        return 1;
+    }
+}
+
+static int RunTool(int argc, char* argv[])
 {
     // --module anywhere on the command line selects module mode (issue #1731), which
     // has its own argument grammar and shares no output with what follows.

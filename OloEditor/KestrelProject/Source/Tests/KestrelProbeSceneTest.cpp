@@ -53,10 +53,10 @@ namespace Kestrel::Tests
 
         Ref<Scene> reloaded = Scene::Create();
         ASSERT_TRUE(SceneSerializer(reloaded).DeserializeFromYAML(yaml));
-        const auto loaded = reloaded->TryGetEntityWithUUID(id);
-        ASSERT_TRUE(loaded.has_value());
-        ASSERT_TRUE(loaded->HasComponent<KestrelProbeComponent>());
-        const auto& restored = loaded->GetComponent<KestrelProbeComponent>();
+        Entity loaded = reloaded->TryGetEntityWithUUID(id).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(loaded));
+        ASSERT_TRUE(loaded.HasComponent<KestrelProbeComponent>());
+        const auto& restored = loaded.GetComponent<KestrelProbeComponent>();
         EXPECT_FLOAT_EQ(restored.Rate, 7.5f);
         EXPECT_FLOAT_EQ(restored.Accumulated, 0.0f);
         EXPECT_EQ(restored.Ticks, 0u);
@@ -76,9 +76,9 @@ namespace Kestrel::Tests
 
         Ref<Scene> reloaded = Scene::Create();
         ASSERT_TRUE(SceneSerializer(reloaded).DeserializeFromYAML(yaml));
-        const auto loaded = reloaded->TryGetEntityWithUUID(id);
-        ASSERT_TRUE(loaded.has_value());
-        EXPECT_FLOAT_EQ(loaded->GetComponent<KestrelProbeComponent>().Rate, 1000.0f);
+        Entity loaded = reloaded->TryGetEntityWithUUID(id).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(loaded));
+        EXPECT_FLOAT_EQ(loaded.GetComponent<KestrelProbeComponent>().Rate, 1000.0f);
     }
 
     // The scene-level half of the refusal: a scene saved with one module cannot be
@@ -103,13 +103,13 @@ namespace Kestrel::Tests
         const UUID id = AddProbe("Probe", 3.25f).GetUUID();
 
         Ref<Scene> playing = Scene::Copy(m_Scene);
-        auto copied = playing->TryGetEntityWithUUID(id);
-        ASSERT_TRUE(copied.has_value());
-        ASSERT_TRUE(copied->HasComponent<KestrelProbeComponent>());
-        EXPECT_FLOAT_EQ(copied->GetComponent<KestrelProbeComponent>().Rate, 3.25f);
+        Entity copied = playing->TryGetEntityWithUUID(id).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(copied));
+        ASSERT_TRUE(copied.HasComponent<KestrelProbeComponent>());
+        EXPECT_FLOAT_EQ(copied.GetComponent<KestrelProbeComponent>().Rate, 3.25f);
 
         // ...and it is a copy: the play scene's simulation must not write the edit scene.
-        copied->GetComponent<KestrelProbeComponent>().Rate = 99.0f;
+        copied.GetComponent<KestrelProbeComponent>().Rate = 99.0f;
         EXPECT_FLOAT_EQ(m_Scene->GetEntityByUUID(id).GetComponent<KestrelProbeComponent>().Rate, 3.25f);
     }
 
@@ -152,12 +152,12 @@ namespace Kestrel::Tests
         ASSERT_TRUE(std::filesystem::is_regular_file(scene)) << scene;
         ASSERT_TRUE(SceneSerializer(m_Scene).Deserialize(scene));
 
-        const auto probe = m_Scene->TryGetEntityWithUUID(UUID(173100000000001ull));
-        ASSERT_TRUE(probe.has_value());
-        ASSERT_TRUE(probe->HasComponent<KestrelProbeComponent>());
-        EXPECT_FLOAT_EQ(probe->GetComponent<KestrelProbeComponent>().Rate, 2.0f);
-        ASSERT_TRUE(probe->HasComponent<ScriptComponent>());
-        EXPECT_EQ(probe->GetComponent<ScriptComponent>().ClassName, "Kestrel.ProbeSelfTest");
+        Entity probe = m_Scene->TryGetEntityWithUUID(UUID(173100000000001ull)).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(probe));
+        ASSERT_TRUE(probe.HasComponent<KestrelProbeComponent>());
+        EXPECT_FLOAT_EQ(probe.GetComponent<KestrelProbeComponent>().Rate, 2.0f);
+        ASSERT_TRUE(probe.HasComponent<ScriptComponent>());
+        EXPECT_EQ(probe.GetComponent<ScriptComponent>().ClassName, "Kestrel.ProbeSelfTest");
     }
 
     // The amendment to #1731: nothing outside the module writes its state, and a
@@ -201,10 +201,10 @@ namespace Kestrel::Tests
         ASSERT_EQ(probe.GetComponent<KestrelProbeComponent>().Ticks, 60u);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
 
-        const auto restored = m_Scene->TryGetEntityWithUUID(id);
-        ASSERT_TRUE(restored.has_value());
-        ASSERT_TRUE(restored->HasComponent<KestrelProbeComponent>());
-        const auto& after = restored->GetComponent<KestrelProbeComponent>();
+        Entity restored = m_Scene->TryGetEntityWithUUID(id).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(restored));
+        ASSERT_TRUE(restored.HasComponent<KestrelProbeComponent>());
+        const auto& after = restored.GetComponent<KestrelProbeComponent>();
         EXPECT_FLOAT_EQ(after.Rate, saved.Rate);
         EXPECT_FLOAT_EQ(after.Accumulated, saved.Accumulated);
         EXPECT_EQ(after.Ticks, saved.Ticks);

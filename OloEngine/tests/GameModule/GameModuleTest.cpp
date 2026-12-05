@@ -234,7 +234,7 @@ namespace OloEngine::Tests
 
         const fs::path kestrel = WriteProject(directory / "needs", "Needs", "  GameModule: Kestrel\n");
         EXPECT_EQ(Project::Load(kestrel), nullptr);
-        const std::string error = Project::GetLastLoadError();
+        const std::string& error = Project::GetLastLoadError();
         EXPECT_NE(error.find("'Kestrel'"), std::string::npos) << error;
         EXPECT_NE(error.find("built without a game module"), std::string::npos) << error;
         EXPECT_NE(error.find("OLO_GAME_PROJECT"), std::string::npos) << "the refusal says how to fix it: " << error;
@@ -397,10 +397,10 @@ namespace OloEngine::Tests
 
         Ref<Scene> reloaded = Scene::Create();
         ASSERT_TRUE(SceneSerializer(reloaded).DeserializeFromYAML(yaml));
-        const auto loaded = reloaded->TryGetEntityWithUUID(id);
-        ASSERT_TRUE(loaded.has_value());
-        ASSERT_TRUE(loaded->HasComponent<GameModuleTestCounter>());
-        EXPECT_FLOAT_EQ(loaded->GetComponent<GameModuleTestCounter>().Step, 2.5f);
+        Entity loaded = reloaded->TryGetEntityWithUUID(id).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(loaded));
+        ASSERT_TRUE(loaded.HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(loaded.GetComponent<GameModuleTestCounter>().Step, 2.5f);
         EXPECT_EQ(SceneSerializer(reloaded).SerializeToYAML(), yaml);
     }
 
@@ -434,7 +434,8 @@ namespace OloEngine::Tests
         // Loading with the module active succeeds and writes the sidecar next to the file.
         Ref<Scene> first = Scene::Create();
         ASSERT_TRUE(SceneSerializer(first).Deserialize(file));
-        ASSERT_TRUE(first->TryGetEntityWithUUID(id)->HasComponent<GameModuleTestCounter>());
+        ASSERT_TRUE(first->TryGetEntityWithUUID(id).has_value());
+        ASSERT_TRUE(first->GetEntityByUUID(id).HasComponent<GameModuleTestCounter>());
         ASSERT_TRUE(fs::is_regular_file(fs::path(file).concat(".scenebin"))) << "the first load wrote no sidecar";
 
         // Garbage of the same length and modification time in the .olo: the
@@ -453,8 +454,8 @@ namespace OloEngine::Tests
         Ref<Scene> second = Scene::Create();
         ASSERT_TRUE(SceneSerializer(second).Deserialize(file)) << "the load did not come from the sidecar";
         ASSERT_TRUE(second->TryGetEntityWithUUID(id).has_value());
-        EXPECT_TRUE(second->TryGetEntityWithUUID(id)->HasComponent<GameModuleTestCounter>());
-        EXPECT_FLOAT_EQ(second->TryGetEntityWithUUID(id)->GetComponent<GameModuleTestCounter>().Step, 6.0f);
+        EXPECT_TRUE(second->GetEntityByUUID(id).HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(second->GetEntityByUUID(id).GetComponent<GameModuleTestCounter>().Step, 6.0f);
 
         // Without the module the sidecar must refuse too: it is the only path that
         // could load this file, so a missing gate would make this load succeed.
@@ -478,10 +479,10 @@ namespace OloEngine::Tests
 
         Ref<Scene> loaded = Scene::Create();
         ASSERT_TRUE(serializer.DeserializeFromString(cooked, loaded));
-        const auto entity = loaded->TryGetEntityWithUUID(id);
-        ASSERT_TRUE(entity.has_value());
-        ASSERT_TRUE(entity->HasComponent<GameModuleTestCounter>());
-        EXPECT_FLOAT_EQ(entity->GetComponent<GameModuleTestCounter>().Step, 5.5f);
+        Entity entity = loaded->TryGetEntityWithUUID(id).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(entity));
+        ASSERT_TRUE(entity.HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(entity.GetComponent<GameModuleTestCounter>().Step, 5.5f);
 
         GameModuleHost::SetRequiredModule({});
         Ref<Scene> withoutModule = Scene::Create();
@@ -495,10 +496,10 @@ namespace OloEngine::Tests
         const UUID id = original.GetUUID();
 
         Ref<Scene> copy = Scene::Copy(m_Scene);
-        const auto copied = copy->TryGetEntityWithUUID(id);
-        ASSERT_TRUE(copied.has_value());
-        ASSERT_TRUE(copied->HasComponent<GameModuleTestCounter>());
-        EXPECT_FLOAT_EQ(copied->GetComponent<GameModuleTestCounter>().Step, 4.0f);
+        Entity copied = copy->TryGetEntityWithUUID(id).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(copied));
+        ASSERT_TRUE(copied.HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(copied.GetComponent<GameModuleTestCounter>().Step, 4.0f);
 
         Entity duplicate = m_Scene->DuplicateEntity(original);
         ASSERT_TRUE(duplicate.HasComponent<GameModuleTestCounter>());
@@ -507,9 +508,9 @@ namespace OloEngine::Tests
         // Inactive, the module contributes nothing: a copy made then leaves it behind.
         GameModuleHost::SetRequiredModule({});
         Ref<Scene> withoutModule = Scene::Copy(m_Scene);
-        const auto leftBehind = withoutModule->TryGetEntityWithUUID(id);
-        ASSERT_TRUE(leftBehind.has_value());
-        EXPECT_FALSE(leftBehind->HasComponent<GameModuleTestCounter>());
+        Entity leftBehind = withoutModule->TryGetEntityWithUUID(id).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(leftBehind));
+        EXPECT_FALSE(leftBehind.HasComponent<GameModuleTestCounter>());
         GameModuleHost::SetRequiredModule(kTestGameModule);
     }
 
@@ -524,11 +525,11 @@ namespace OloEngine::Tests
         counter.GetComponent<GameModuleTestCounter>() = { 9.0f, 9.0f };
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
 
-        const auto restored = m_Scene->TryGetEntityWithUUID(id);
-        ASSERT_TRUE(restored.has_value());
-        ASSERT_TRUE(restored->HasComponent<GameModuleTestCounter>());
-        EXPECT_FLOAT_EQ(restored->GetComponent<GameModuleTestCounter>().Step, 3.0f);
-        EXPECT_FLOAT_EQ(restored->GetComponent<GameModuleTestCounter>().Total, 42.0f);
+        Entity restored = m_Scene->TryGetEntityWithUUID(id).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(restored));
+        ASSERT_TRUE(restored.HasComponent<GameModuleTestCounter>());
+        EXPECT_FLOAT_EQ(restored.GetComponent<GameModuleTestCounter>().Step, 3.0f);
+        EXPECT_FLOAT_EQ(restored.GetComponent<GameModuleTestCounter>().Total, 42.0f);
     }
 
     // A checkpoint holding game module state that the active module cannot restore
@@ -731,9 +732,9 @@ namespace OloEngine::Tests
         EXPECT_EQ(dropped.Status, GameCommandStatus::Refused);
         EXPECT_NE(dropped.Reason.find("replaced"), std::string::npos) << dropped.Reason;
         m_Scene->ApplyGameCommands();
-        const auto restored = m_Scene->TryGetEntityWithUUID(counterId);
-        ASSERT_TRUE(restored.has_value());
-        EXPECT_FLOAT_EQ(restored->GetComponent<GameModuleTestCounter>().Step, 1.0f);
+        Entity restored = m_Scene->TryGetEntityWithUUID(counterId).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(restored));
+        EXPECT_FLOAT_EQ(restored.GetComponent<GameModuleTestCounter>().Step, 1.0f);
     }
 
     // A module command may load a checkpoint (a "retry" or "load game" button), so a

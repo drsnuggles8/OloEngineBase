@@ -19,11 +19,14 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <system_error>
 
-int main(int argc, char** argv)
+namespace
 {
+    int RunKestrelTests(int argc, char** argv)
+    {
     // Like the apps, the engine resolves its own resources (Resources/Scripts, the
     // Mono class libraries) relative to OloEditor/. Tests must not depend on where
     // the binary was started from.
@@ -55,4 +58,20 @@ int main(int argc, char** argv)
     const int result = RUN_ALL_TESTS();
     OloEngine::Project::Unload();
     return result;
+    }
+} // namespace
+
+// An exception out of start-up (the project load, the module registration) would
+// otherwise end the run in std::terminate with no message.
+int main(int argc, char** argv)
+{
+    try
+    {
+        return RunKestrelTests(argc, argv);
+    }
+    catch (const std::exception& e)
+    {
+        std::fprintf(stderr, "Kestrel-Tests: stopped on an exception: %s\n", e.what());
+        return EXIT_FAILURE;
+    }
 }
