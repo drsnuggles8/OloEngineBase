@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl-dev libglu1-mesa-dev libvulkan-dev \
     libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libxext-dev \
     libwayland-dev wayland-protocols libxkbcommon-dev \
-    glslang-dev libshaderc-dev libspirv-cross-c-shared-dev spirv-tools \
+    glslang-dev libshaderc-dev spirv-tools \
     patchelf zip \
     && rm -rf /var/lib/apt/lists/*
 
@@ -36,6 +36,16 @@ RUN git init "$VCPKG_ROOT" \
     && git -C "$VCPKG_ROOT" fetch --depth 1 origin "$(python3 -c 'import json; print(json.load(open("/tmp/olo-vcpkg.json"))["builtin-baseline"])')" \
     && git -C "$VCPKG_ROOT" checkout --detach FETCH_HEAD \
     && "$VCPKG_ROOT/bootstrap-vcpkg.sh" -disableMetrics
+
+# SPIRV-Cross is the library FuzzSpirvCross exercises, so build.sh compiles it
+# with the harness's sanitizer and coverage flags instead of linking Ubuntu's
+# uninstrumented 2021 package. This is the commit of the vulkan-sdk-1.4.357.0
+# tag that Linux CI stages (.github/actions/setup-shader-toolchain-linux): move
+# the two together.
+RUN git init "$SRC/spirv-cross" \
+    && git -C "$SRC/spirv-cross" remote add origin https://github.com/KhronosGroup/SPIRV-Cross.git \
+    && git -C "$SRC/spirv-cross" fetch --depth 1 origin 6c09849fe88c48eaed08413aa022aaa136a3a057 \
+    && git -C "$SRC/spirv-cross" checkout --detach FETCH_HEAD
 
 COPY . $SRC/oloengine
 WORKDIR $SRC/oloengine
