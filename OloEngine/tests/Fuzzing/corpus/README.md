@@ -63,3 +63,13 @@ spirv-val." `FuzzSpirvCross` now pre-validates with `spvValidateBinary` to
 match the contract, so this seed is dropped on entry; it stays in the
 corpus as documentation of the originally-discovered crasher and to guard
 against the validator regressing.
+
+### `assimp_mesh/regression_1917_q3d_huge_alloc.bin` and `assimp_mesh/regression_1917_csm_hang.bin`
+
+The first ClusterFuzzLite runs for #1917 found both in Assimp importers the engine never meant to
+open. `quick3ds*0` followed by `0xAD` bytes made `Q3DImporter::InternReadFile` try to allocate
+0x2d747474470 bytes (an ASan out-of-memory abort). `$filename#` kept `CSMImporter::InternReadFile`
+looping past libFuzzer's 25-second timeout. A malformed `.glb` reaches either, because Assimp falls
+back to probing every compiled-in importer by signature. Assimp is now built with only the engine's
+importers ([assimp-importers.cmake](../../../../cmake/triplets/shared/assimp-importers.cmake)), so
+both inputs are rejected on entry. They stay here so that adding an importer back is caught.

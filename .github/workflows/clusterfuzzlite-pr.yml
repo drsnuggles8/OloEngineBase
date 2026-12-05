@@ -46,7 +46,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: olo-cflite-vcpkg-cache
-          key: cflite-vcpkg-${{ runner.arch }}-${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux*.cmake', 'cmake/overlay-ports/**') }}
+          key: cflite-vcpkg-${{ runner.arch }}-${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux*.cmake', 'cmake/triplets/shared/**', 'cmake/overlay-ports/**') }}
 
       - name: Build fuzzers
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
