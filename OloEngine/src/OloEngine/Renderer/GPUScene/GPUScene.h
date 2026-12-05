@@ -197,9 +197,10 @@ namespace OloEngine
         // stable, so a reservoir that names a slot across frames still resolves.
         [[nodiscard]] std::span<const u32> GetLiveLightSlots() const;
         // The same list on the GPU, read by device address
-        // (OloLiveLightSlot in include/LightSampling.glsl), published by Upload(). Zero when the
-        // backend has no device addresses or no light is live. Resolve it every
-        // frame: a changed list is a fresh allocation.
+        // (OloLiveLightSlot in include/LightSampling.glsl), published by Upload(). Zero before
+        // the first upload or on a backend without device addresses. A published empty list has
+        // one zero-filled backing slot (#1939). Resolve the address every frame: a changed list
+        // is a fresh allocation.
         [[nodiscard]] u64 GetLiveLightListDeviceAddress() const;
         // The lane every light-list consumer's params block carries:
         // xy = the list's device address, z = live lights the shader may reach

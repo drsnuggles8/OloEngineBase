@@ -112,9 +112,8 @@ on:
       - '.github/actions/windows-sccache-identity/**'
       - '.github/actions/windows-ninja-configure/**'
 
-# Read-only: this job builds and runs tests, it never comments, labels or
-# publishes. Declared explicitly so a future step cannot quietly acquire write
-# scopes.
+# The conformance job builds and runs tests. Only the separate red-streak job
+# can write to issues.
 permissions:
   contents: read
   # Lets save-vcpkg-cache list the Actions cache before a non-master save and delete
@@ -661,3 +660,33 @@ jobs:
             OloEditor/assets/tests/visual/FramePredecessorPoison_*.png
             OloEditor/assets/tests/visual/FrameBindingKnockout_*.png
           if-no-files-found: ignore
+
+  # Track two consecutive red scheduled runs (#1939). Other triggers exercise
+  # the alert in dry-run mode. Keep issue writes out of the conformance job.
+  red-streak:
+    name: Red-streak alert
+    needs: lavapipe
+    if: always() && github.repository == 'drsnuggles8/OloEngineBase'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/nightly_red_streak.py
+            .github/actions/red-streak-alert
+          sparse-checkout-cone-mode: false
+
+      - name: Open, update or close the red-streak issue
+        uses: ./.github/actions/red-streak-alert
+        with:
+          workflow: vulkan-software.yml
+          jobs: Windows / Mesa lavapipe (software Vulkan)
+          result: ${{ needs.lavapipe.result }}
+          timeout-minutes: 345
+          threshold: 2

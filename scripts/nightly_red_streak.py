@@ -10,7 +10,8 @@ the owner's notifications.
 Run by the `red-streak` job of .github/workflows/gpu-conformance-amd.yml, after the
 hardware job, on a hosted runner: the self-hosted job keeps its read-only token.
 The `red-streak` job of .github/workflows/video-ffmpeg.yml runs it too (#1711), judging
-a weekly run by its two matrix legs.
+a weekly run by its two matrix legs. .github/workflows/vulkan-software.yml judges
+its nightly by the Windows lavapipe job (#1939).
 
     python3 scripts/nightly_red_streak.py --workflow gpu-conformance-amd.yml \\
         --job "<hardware job name>" [--job "<another>"] --timeout-minutes <its timeout> \\
@@ -34,6 +35,10 @@ included:
                         retitle and comment on an open one on every red night;
   * otherwise        -> nothing.
 
+When the only open alert is the one `fleet.py ci nightly --file` opened for this
+workflow, the script comments there instead (red: "still red", green: "green again")
+and never retitles or closes it: closing an orchestrator alert is the user's call.
+
 `--dry-run` prints the decision and touches nothing; a workflow_dispatch runs it that
 way, so the mechanism can be exercised without writing to the tracker.
 
@@ -50,6 +55,9 @@ import sys
 from datetime import datetime
 
 LABEL = "ci-nightly-red"
+OWNERSHIP_LINE = "This issue is maintained by `scripts/nightly_red_streak.py` (#1473):"
+# The orchestrator's alert for the same streak (nightly_issue_body in .claude/scripts/fleet_ci.py).
+FLEET_SIGNATURE = "filed by `fleet.py ci nightly --file`"
 SCORE_BLOCK = """<!-- olo-score:begin -->
 ## Score
 ```olo-score
@@ -180,12 +188,20 @@ def streak(repo: str, runs: list[dict], this_run_id: int, job_names: list[str],
     return red, None
 
 
-def open_issue(repo: str, workflow: str) -> dict | None:
-    issues = gh_json("api", f"repos/{repo}/issues?labels={LABEL}&state=open&per_page=100")
-    for issue in issues or []:
-        if workflow in (issue.get("body") or ""):
-            return issue
-    return None
+def open_issues(repo: str, workflow: str) -> tuple[dict | None, dict | None]:
+    """This script's open issue for the workflow, and the orchestrator's alert for it.
+
+    The label is also used on hand-written reports: only this script's own issue is retitled or
+    closed. The orchestrator's alert is only commented on, so one streak never gets two issues."""
+    owned = fleet = None
+    for issue in gh_json("api", f"repos/{repo}/issues?labels={LABEL}&state=open&per_page=100") or []:
+        body = issue.get("body") or ""
+        if owned is None and body.startswith(f"`{workflow}` has been red on ") and f"\n{OWNERSHIP_LINE}" in body:
+            owned = issue
+        elif (fleet is None and body.startswith("The scheduled **") and FLEET_SIGNATURE in body
+              and f"(`{workflow}`)" in body):
+            fleet = issue
+    return owned, fleet
 
 
 def run_url(repo: str, run_id: int) -> str:
@@ -225,10 +241,17 @@ def main(argv: list[str]) -> int:
         print(f"this run's result is {args.result!r}: neither red nor green, nothing to do")
         return 0
 
-    issue = open_issue(args.repo, args.workflow)
+    issue, fleet_issue = open_issues(args.repo, args.workflow)
     prefix = "[dry run] would" if args.dry_run else "will"
 
     if tonight_verdict == "green":
+        if issue is None and fleet_issue is not None:
+            print(f"{prefix} comment 'green again' on the orchestrator's alert #{fleet_issue['number']}; "
+                  "closing it is the user's")
+            if not args.dry_run:
+                gh("issue", "comment", str(fleet_issue["number"]), "--repo", args.repo,
+                   "--body", f"Green again: {run_url(args.repo, args.run_id)}.")
+            return 0
         if issue is None:
             print("green, no open red-streak issue: nothing to do")
             return 0
@@ -245,7 +268,7 @@ def main(argv: list[str]) -> int:
     print(f"{args.workflow}: this run {args.result}; {len(red)} red scheduled run(s) in a row; "
           f"last green scheduled run: {since}")
 
-    if issue is None and len(red) < args.threshold:
+    if issue is None and fleet_issue is None and len(red) < args.threshold:
         print(f"streak {len(red)} < threshold {args.threshold} and no open issue: nothing to do")
         return 0
 
@@ -260,6 +283,14 @@ def main(argv: list[str]) -> int:
                "--body", f"Still red, scheduled run {len(red)} in a row: {tonight}")
         return 0
 
+    if fleet_issue is not None:
+        print(f"{prefix} comment tonight's run on the orchestrator's alert #{fleet_issue['number']} "
+              "instead of opening a second issue")
+        if not args.dry_run:
+            gh("issue", "comment", str(fleet_issue["number"]), "--repo", args.repo,
+               "--body", f"Still red, scheduled run {len(red)} in a row: {tonight}")
+        return 0
+
     rows = "\n".join(
         f"- {run['created_at']}: {run['html_url'] or run_url(args.repo, args.run_id)}"
         for run in red[:30]
@@ -268,7 +299,7 @@ def main(argv: list[str]) -> int:
         f"`{args.workflow}` has been red on {len(red)} scheduled runs in a row "
         f"(last green scheduled run: {since}).\n\n"
         f"This run: {tonight}\n\nThe streak, newest first:\n{rows}\n\n"
-        "This issue is maintained by `scripts/nightly_red_streak.py` (#1473): it is retitled and "
+        f"{OWNERSHIP_LINE} it is retitled and "
         "commented on each red scheduled run, and closed by the first green one.\n\n"
         f"{SCORE_BLOCK}\n"
     )

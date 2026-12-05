@@ -10,6 +10,7 @@
 #include "OloEngine/Renderer/Debug/RenderGraphDebugRuntime.h"
 #include "OloEngine/Renderer/Debug/RenderGraphPassSnapshot.h"
 #include "OloEngine/Renderer/Framebuffer.h"
+#include "OloEngine/Renderer/GPUScene/GPUScene.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Passes/GpuPathTracerPass.h"
 #include "OloEngine/Renderer/RayTracing/RayTracingScene.h"
@@ -229,6 +230,10 @@ namespace OloEngine::Tests
         ASSERT_TRUE(tracer->GetStats().Active) << ToString(tracer->GetStats().Fallback);
         EXPECT_GT(tracer->GetStats().AccumulatedSamplesPerPixel, 1u);
         EXPECT_GT(tracer->GetStats().EmissiveTriangles, 0u);
+        const auto lightList = Renderer3D::GetGPUScene().GetLiveLightListLane(kGpuPathTracerMaxLights);
+        EXPECT_NE(lightList.x | lightList.y, 0u) << "Empty light lists still need a readable backing slot";
+        EXPECT_EQ(lightList.z, 0u) << "The Cornell emitter is not a GPU Scene light";
+        EXPECT_EQ(lightList.w, 0u);
         auto graph = RenderGraphDebugRuntime::GetActiveGraph();
         ASSERT_TRUE(graph);
         ASSERT_EQ(static_cast<bool>(graph->GetNode<RenderGraphNode>("DeferredLightingPass")), GetParam() == RenderingPath::Deferred);
