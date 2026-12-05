@@ -196,10 +196,12 @@ def read_geotiff(path) -> GeoRaster:
         block_w = tags[TAG_TILE_WIDTH][0]
         block_h = tags[TAG_TILE_LENGTH][0]
         # The engine's memory bounds (GeoTiff.cpp ReadBlockLayout): a side within the image rounded
-        # up to 16 or 4096, whichever is larger, and an area within 2^28 samples.
-        max_w = max(-(-width // 16) * 16, 4096)
-        max_h = max(-(-height // 16) * 16, 4096)
-        if not (0 < block_w <= max_w and 0 < block_h <= max_h) or block_w * block_h > (1 << 28):
+        # up to 16 or 512, whichever is larger; an area within the image's rounded area or 512^2,
+        # and within 2^28 samples.
+        round_w, round_h = -(-width // 16) * 16, -(-height // 16) * 16
+        padded_area = max(round_w * round_h, 512 * 512)
+        if not (0 < block_w <= max(round_w, 512) and 0 < block_h <= max(round_h, 512)) or \
+                block_w * block_h > min(1 << 28, padded_area):
             raise GeoTiffError(f"{path}: malformed tile size {block_w}x{block_h}")
         offsets = tags[TAG_TILE_OFFSETS]
         counts = tags[TAG_TILE_BYTE_COUNTS]

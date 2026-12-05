@@ -215,8 +215,10 @@ namespace OloEngine
     {
         ElevationImportSettings s;
         // A box may cross the antimeridian: east is then numerically below
-        // west, and the box runs eastward through 180.
-        if (eastDeg < westDeg)
+        // west, and the box runs eastward through 180. Only a box narrower
+        // than half the globe is read that way; a swapped pair (west 13,
+        // east 12) keeps its negative extent, which ImportElevation refuses.
+        if (eastDeg < westDeg && eastDeg + 360.0 - westDeg <= 180.0)
             eastDeg += 360.0;
         s.CentreLatDeg = 0.5 * (southDeg + northDeg);
         s.CentreLonDeg = 0.5 * (westDeg + eastDeg);
@@ -285,12 +287,12 @@ namespace OloEngine
                         return FailImport(outError,
                                           std::format("the box leaves the DEM: terrain node ({}, {}) at {:.6f} N, {:.6f} E needs "
                                                       "DEM posts the raster ({}x{} from {:.6f} N, {:.6f} E) does not have",
-                                                      i, j, latLon.x, latLon.y, dem.Width, dem.Height, dem.OriginLatDeg,
+                                                      i, j, latLon.x, lon, dem.Width, dem.Height, dem.OriginLatDeg,
                                                       dem.OriginLonDeg));
                     case SampleResult::NoData:
                         return FailImport(outError, std::format("DEM post (column {}, row {}) is no-data; terrain node ({}, {}) at "
                                                                 "{:.6f} N, {:.6f} E reads it",
-                                                                post.x, post.y, i, j, latLon.x, latLon.y));
+                                                                post.x, post.y, i, j, latLon.x, lon));
                 }
 
                 const f32 h = static_cast<f32>(value);
@@ -332,8 +334,9 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
         // The importer's own resolution ceiling keeps every buffer below (2^31 - 1).
-        if (resolution < 2 || resolution > MaxResolution ||
-            static_cast<sizet>(normalised.Num()) != static_cast<sizet>(resolution) * resolution)
+        if (resolution > MaxResolution)
+            return FailImport(outError, std::format("resolution {} is above {}", resolution, MaxResolution));
+        if (resolution < 2 || static_cast<sizet>(normalised.Num()) != static_cast<sizet>(resolution) * resolution)
             return FailImport(outError, "height field has no samples or the wrong number of them");
 
         // Scanlines, each led by its filter byte: Up (2) for every row after

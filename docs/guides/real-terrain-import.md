@@ -36,8 +36,11 @@ that names the place.
 
 **What it does not do.** Projected (UTM) DEMs, other datums, BigTIFF, LZW and multi-band files are
 refused with the reason. Mosaicking several tiles is not implemented: choose a box inside one 1°
-GLO-30 tile, or merge tiles first. A box may cross the antimeridian when the raster does (`FromLatLonBox` reads east < west as a box running east through 180°). It adds no detail finer than the source; erosion, noise and the
-sculpt brushes are later authoring steps.
+GLO-30 tile, or merge tiles first. A box across the antimeridian needs a raster that runs
+continuously past 180° (a merged raster such as 179.9 to 180.1; no single 1° GLO-30 tile crosses
+it, and a global raster's -180 / 180 seam is not wrapped). `FromLatLonBox` reads east < west as
+such a box when it is narrower than 180°. It adds no detail finer than the source; erosion, noise
+and the sculpt brushes are later authoring steps.
 
 **Tools.** `tools/kestrel-terrain/` is KESTREL's reproducible pipeline: it fetches and
 SHA-256-checks a tile, writes the crop with its Python reader / writer (the same GeoTIFF subset),

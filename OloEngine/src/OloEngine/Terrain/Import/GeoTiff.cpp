@@ -395,10 +395,11 @@ namespace OloEngine
             return (v + 15) / 16 * 16;
         }
 
-        // The largest tile side accepted for an image smaller than it: GDAL
-        // writes 256 x 256 tiles by default even for a tiny raster, so a tile
-        // may exceed the image, but not by enough to buy a large buffer.
-        constexpr u64 MaxPaddedTileSide = 4096;
+        // An image smaller than one tile may still use tiles up to this side
+        // (GDAL writes 256 x 256 tiles by default even for a tiny raster),
+        // and its tile area up to this side squared (1 MiB of Float32), so a
+        // tiny file cannot buy a large decode buffer.
+        constexpr u64 MaxPaddedTileSide = 512;
 
         [[nodiscard]] bool IsUsedTag(u16 tag)
         {
@@ -533,7 +534,7 @@ namespace OloEngine
             u16 countsTag = TagStripByteCounts;
             if (p.Tiled)
             {
-                // A tile side up to the image rounded up to 16, or up to 4096
+                // A tile side up to the image rounded up to 16, or up to 512
                 // for an image smaller than that (GDAL's default 256 x 256
                 // tiles on a small raster are valid, padded TIFF).
                 if (!Structural(tags, TagTileWidth, std::nullopt, std::max(RoundUp16(p.Width), MaxPaddedTileSide), p.BlockW,
@@ -543,9 +544,11 @@ namespace OloEngine
                     return false;
                 // TIFF 6.0 asks for multiples of 16, but GDAL and libtiff read
                 // other sizes with a warning, so only the memory bounds refuse:
-                // the side bound above and an area under the image's own
-                // sample ceiling.
-                if (p.BlockW == 0 || p.BlockH == 0 || p.BlockW * p.BlockH > MaxSamples)
+                // the side bound above, and an area no larger than the image's
+                // own (rounded up to 16, or 512 x 512 for a small image) and
+                // under its sample ceiling.
+                const u64 paddedArea = std::max(RoundUp16(p.Width) * RoundUp16(p.Height), MaxPaddedTileSide * MaxPaddedTileSide);
+                if (p.BlockW == 0 || p.BlockH == 0 || p.BlockW * p.BlockH > MaxSamples || p.BlockW * p.BlockH > paddedArea)
                     return FailTiff(outError, std::format("malformed tile size {}x{}", p.BlockW, p.BlockH));
                 offsetsTag = TagTileOffsets;
                 countsTag = TagTileByteCounts;

@@ -441,6 +441,10 @@ namespace OloEngine::Tests
         EXPECT_NEAR(s.CentreLonDeg, 180.0, 1.0e-9) << "the box centres on the antimeridian";
         EXPECT_GT(s.ExtentEastMetres, 10000.0) << "0.1 deg east-west, not 359.9";
         EXPECT_LT(s.ExtentEastMetres, 11000.0);
+        // A swapped pair (meant 12 .. 13 E) is not an antimeridian box: it
+        // keeps a negative extent, and the import refuses it.
+        const ElevationImportSettings swapped = ElevationImportSettings::FromLatLonBox(47.0, 13.0, 47.1, 12.0, 33);
+        EXPECT_LT(swapped.ExtentEastMetres, 0.0);
         ImportedElevation out;
         FString error;
         ASSERT_TRUE(ImportElevation(dem, s, out, error)) << error.ToView();
@@ -598,8 +602,8 @@ namespace OloEngine::Tests
     TEST(ElevationImport, ReaderRefusesTilesTheImageCannotNeed)
     {
         // A tile may exceed a small image (GDAL writes 256 x 256 tiles for
-        // any raster), but only up to 4096: a tiny image cannot make the
-        // reader allocate a huge tile buffer. A side that is not a multiple
+        // any raster), but only up to 512: a tiny image cannot make the
+        // reader allocate a large tile buffer. A side that is not a multiple
         // of 16 is off-spec but readable, as GDAL reads it.
         const GeoRaster dem = MakeSyntheticDem(20, 20);
         GeoRaster back;
@@ -607,7 +611,7 @@ namespace OloEngine::Tests
         const std::vector<u8> gdalDefault = EncodeGlo30Style(dem, true, 256, false);
         ASSERT_TRUE(ReadGeoTiff(std::span<const u8>(gdalDefault), back, error)) << error.ToView();
         EXPECT_EQ(std::memcmp(back.Samples.GetData(), dem.Samples.GetData(), static_cast<sizet>(dem.Samples.Num()) * 4), 0);
-        const std::vector<u8> tooBig = EncodeGlo30Style(dem, true, 4112, false);
+        const std::vector<u8> tooBig = EncodeGlo30Style(dem, true, 528, false);
         EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(tooBig), back, error));
         EXPECT_NE(error.ToView().find("tag 322"), std::string_view::npos) << "refused for its tile width: " << error.ToView();
         const std::vector<u8> offSpec = EncodeGlo30Style(dem, true, 24, false);
