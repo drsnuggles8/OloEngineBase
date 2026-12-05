@@ -1053,9 +1053,13 @@ jobs:
     - name: Check the game module's generated sources are committed
       shell: bash
       run: |
-        if ! git diff --exit-code -- OloEditor/KestrelProject/Source/Generated \
-             OloEditor/KestrelProject/Assets/Scripts/Source/Generated; then
-          echo "::error::OloHeaderTool (module mode) regenerated files that differ from the committed ones. Build Kestrel-GenerateBindings locally and commit the result."
+        # --untracked-files=all: a generated file that was never committed and is
+        # recreated by the build shows as untracked, which `git diff` would not see.
+        changes=$(git status --porcelain --untracked-files=all -- OloEditor/KestrelProject/Source/Generated \
+                  OloEditor/KestrelProject/Assets/Scripts/Source/Generated)
+        if [ -n "$changes" ]; then
+          printf '%s\n' "$changes"
+          echo "::error::OloHeaderTool (module mode) regenerated files that differ from the committed ones, or that are not committed. Build Kestrel-GenerateBindings locally and commit the result."
           exit 1
         fi
 

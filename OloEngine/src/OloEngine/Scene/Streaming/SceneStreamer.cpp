@@ -7,6 +7,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Audio/AudioTransform.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Physics3D/JoltScene.h"
 #include "OloEngine/Project/ContentPath.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
@@ -337,7 +338,10 @@ namespace OloEngine
                 region->m_InLoadRadiusFrame = frameNumber;
             }
 
-            if (insideLoad && region->m_State == StreamingRegion::State::Unloaded)
+            // A region refused for its game module would be read and refused again on
+            // every frame: it waits for the active module to change (or LoadRegion).
+            const bool refusedForModule = region->m_GameModuleRefusal == GameModuleHost::GetGeneration() + 1;
+            if (insideLoad && region->m_State == StreamingRegion::State::Unloaded && !refusedForModule)
             {
                 region->m_LastUsedFrame = frameNumber;
                 RequestRegionLoad(regionId);
@@ -386,6 +390,7 @@ namespace OloEngine
             return EStreamingAdmission::NotRequestable;
         }
 
+        it->second->m_GameModuleRefusal = 0; // an explicit request retries a refused region
         if (it->second->m_State != StreamingRegion::State::Unloaded)
         {
             return EStreamingAdmission::NotRequestable;
@@ -800,6 +805,8 @@ namespace OloEngine
                     region->m_ManuallyLoaded = false;
                 }
                 region->m_UnloadRequested = false;
+                if (!moduleOk)
+                    region->m_GameModuleRefusal = GameModuleHost::GetGeneration() + 1;
             }
         }
     }

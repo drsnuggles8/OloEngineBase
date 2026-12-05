@@ -69,8 +69,10 @@ namespace OloEngine
         if (!m_View)
             return;
         m_View->RowCount = m_RowCount;
-        m_View->Publishing = false;
         ++m_View->Version;
+        // Released last, so the row count and version are written inside the claim:
+        // a second publisher cannot claim the view before they are.
+        m_View->Publishing.store(false, std::memory_order_release);
     }
 
     void* GameStateViewStore::Writer::ColumnData(std::string_view name, GameViewColumnType type)

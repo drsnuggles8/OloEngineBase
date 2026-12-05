@@ -280,38 +280,62 @@ TEST_F(SceneStreamerAsyncTest, ARegionSavedWithAGameModuleIsNotStreamedInWithout
         StreamingRegionSerializer(source).Serialize(region, directory / "with_module.oloregion");
     }
 
-    const auto stream = [&directory]
+    // `byVolume`: requested by a proximity volume around the activation point, as in
+    // play, instead of LoadRegion. Returns the loaded-region count, the counters that
+    // streamed in, and how many frames after the first completion asked for the
+    // region again.
+    const auto stream = [&directory](bool byVolume)
     {
         Ref<Scene> scene = Scene::Create();
         scene->SetRenderingEnabled(false);
+        if (byVolume)
+        {
+            Entity volume = scene->CreateEntity("Volume");
+            auto& component = volume.AddComponent<StreamingVolumeComponent>();
+            component.RegionAssetHandle = AssetHandle(7);
+            component.LoadRadius = 100.0f;
+            component.UnloadRadius = 150.0f;
+        }
         SceneStreamerConfig config;
         config.RegionDirectory = directory.string();
         SceneStreamer streamer;
         streamer.Initialize(scene.Raw(), config);
-        streamer.LoadRegion(UUID{ 7 });
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         u64 frame = 0;
+        if (byVolume)
+            streamer.Update(glm::vec3{ 0.0f }, ++frame); // the volume requests the region
+        else
+            streamer.LoadRegion(UUID{ 7 });
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (streamer.GetPendingLoadCount() != 0 && std::chrono::steady_clock::now() < deadline)
         {
             streamer.Update(glm::vec3{ 0.0f }, ++frame);
             std::this_thread::yield();
+        }
+        u32 reRequests = 0;
+        for (int i = 0; i < 5; ++i)
+        {
+            streamer.Update(glm::vec3{ 0.0f }, ++frame);
+            reRequests += streamer.GetPendingLoadCount() != 0 ? 1u : 0u;
         }
         const u32 loaded = streamer.GetLoadedRegionCount();
         sizet counters = 0;
         for ([[maybe_unused]] const auto entity : scene->GetAllEntitiesWith<GameModuleTestCounter>())
             ++counters;
         streamer.Shutdown();
-        return std::pair{ loaded, counters };
+        return std::tuple{ loaded, counters, reRequests };
     };
 
-    const auto [loadedWith, countersWith] = stream();
+    const auto [loadedWith, countersWith, reRequestsWith] = stream(false);
     EXPECT_EQ(loadedWith, 1u);
     EXPECT_EQ(countersWith, 1u) << "the module component did not stream in with its module active";
 
     GameModuleHost::SetRequiredModule({});
-    const auto [loadedWithout, countersWithout] = stream();
+    const auto [loadedWithout, countersWithout, reRequestsWithout] = stream(true);
     EXPECT_EQ(loadedWithout, 0u) << "a region saved with a game module was instantiated without it";
     EXPECT_EQ(countersWithout, 0u);
+    // A refused region stays refused until the module changes: the volume that still
+    // wants it must not have it read and refused again every frame.
+    EXPECT_EQ(reRequestsWithout, 0u) << "the refused region was requested again";
 }
 
 // ============================================================

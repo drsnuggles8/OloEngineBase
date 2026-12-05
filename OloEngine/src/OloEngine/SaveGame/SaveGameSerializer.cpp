@@ -53,7 +53,9 @@ namespace OloEngine
     // Reserved typeHash for ISaveable custom state blob
     static constexpr u32 kSaveableTypeHash = 0x53415645; // "SAVE"
     // A native game module's component block (issue #1731): the block's payload is
-    // the module component's own save-game hash followed by its bytes. The wrapper
+    // the FNV-1a hash of the module's name, the module component's own save-game
+    // hash, then its bytes. The module hash keeps a same-named component of another
+    // module (whose layout may differ) from being read as this one. The wrapper
     // keeps module hashes out of the engine's block-id space (a module component
     // can never be matched as an engine one), and it lets a load tell a module block
     // it cannot restore from an engine type it does not know: the first fails the
@@ -599,6 +601,7 @@ namespace OloEngine
                 // component the module excluded from save-games (with a stated
                 // reason, GameModuleRegistry::ExcludeFromSaveGames) has no
                 // serializer and is skipped here on purpose.
+                const u32 activeModuleNameHash = Hash::GenerateFNVHash(GameModuleHost::GetActiveName());
                 for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
                 {
                     void* component = info.SerializeSaveGame ? info.TryGet(entity) : nullptr;
@@ -617,9 +620,10 @@ namespace OloEngine
                         }
                     }
                     u32 hashToWrite = kGameModuleBlockHash;
-                    u32 moduleHash = info.SaveGameHash;
-                    u32 dataSize = static_cast<u32>(sizeof(u32) + compBuf.size());
-                    writer << hashToWrite << dataSize << moduleHash;
+                    u32 moduleNameHash = activeModuleNameHash;
+                    u32 componentHash = info.SaveGameHash;
+                    u32 dataSize = static_cast<u32>(2 * sizeof(u32) + compBuf.size());
+                    writer << hashToWrite << dataSize << moduleNameHash << componentHash;
                     if (!compBuf.empty())
                         writer.Serialize(compBuf.data(), static_cast<i64>(compBuf.size()));
                 }
@@ -827,23 +831,29 @@ namespace OloEngine
                 if (!matched && typeHash == kGameModuleBlockHash)
                 {
                     matched = true;
-                    u32 moduleHash = 0;
-                    if (compData.size() >= sizeof(u32))
-                        std::memcpy(&moduleHash, compData.data(), sizeof(u32));
-                    const GameModuleRegistry* gameModule = GameModuleHost::GetActive();
-                    const GameComponentInfo* info = gameModule ? gameModule->FindComponentBySaveGameHash(moduleHash) : nullptr;
-                    if (compData.size() < sizeof(u32) || !info || !info->SerializeSaveGame)
+                    u32 moduleNameHash = 0;
+                    u32 componentHash = 0;
+                    const bool framed = compData.size() >= 2 * sizeof(u32);
+                    if (framed)
                     {
-                        OLO_CORE_ERROR("[SaveGameSerializer] The save holds a native game module component (save-game hash "
-                                       "{:#010x}) that {} cannot restore; the load was refused rather than dropping that "
-                                       "game state",
-                                       moduleHash,
+                        std::memcpy(&moduleNameHash, compData.data(), sizeof(u32));
+                        std::memcpy(&componentHash, compData.data() + sizeof(u32), sizeof(u32));
+                    }
+                    const GameModuleRegistry* gameModule = GameModuleHost::GetActive();
+                    const bool sameModule = gameModule && Hash::GenerateFNVHash(gameModule->GetModuleName()) == moduleNameHash;
+                    const GameComponentInfo* info = sameModule ? gameModule->FindComponentBySaveGameHash(componentHash) : nullptr;
+                    if (!framed || !info || !info->SerializeSaveGame)
+                    {
+                        OLO_CORE_ERROR("[SaveGameSerializer] The save holds a component of a native game module (module hash "
+                                       "{:#010x}, component hash {:#010x}) that {} cannot restore; the load was refused "
+                                       "rather than dropping or misreading that game state",
+                                       moduleNameHash, componentHash,
                                        gameModule ? "the active game module '" + gameModule->GetModuleName() + "'"
                                                   : std::string("this project (no game module is active)"));
                         loadFailed = true;
                         continue;
                     }
-                    const std::vector<u8> body(compData.begin() + sizeof(u32), compData.end());
+                    const std::vector<u8> body(compData.begin() + 2 * sizeof(u32), compData.end());
                     const bool wasAdded = !info->Has(entity);
                     void* component = info->AddDefault(entity);
                     FMemoryReader cr(body);

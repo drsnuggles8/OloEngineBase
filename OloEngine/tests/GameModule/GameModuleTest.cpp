@@ -554,6 +554,30 @@ namespace OloEngine::Tests
         EXPECT_FALSE(m_Scene->TryGetEntityWithUUID(marker).has_value());
     }
 
+    // A component of another module with the same name has the same save-game hash
+    // and possibly another layout: the checkpoint records its module, and a load
+    // under a different module is refused instead of reading the bytes as its own.
+    TEST(GameModuleSaveGameTest, ACheckpointFromAnotherModuleWithTheSameComponentIsRefused)
+    {
+        std::vector<u8> save;
+        UUID marker;
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        {
+            GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, &RegisterTestGameModule };
+            ASSERT_TRUE(module.IsInstalled());
+            scene->CreateEntity("Counter").AddComponent<GameModuleTestCounter>().Step = 3.0f;
+            save = SaveGameSerializer::CaptureSceneState(*scene);
+            ASSERT_FALSE(save.empty());
+        }
+        marker = scene->CreateEntity("AfterTheSave").GetUUID();
+
+        GameModuleHost::ScopedModuleForTesting other{ "OtherGame", &RegisterTestGameModule };
+        ASSERT_TRUE(other.IsInstalled());
+        EXPECT_FALSE(SaveGameSerializer::RestoreSceneState(*scene, save)) << "another module's checkpoint was restored";
+        EXPECT_TRUE(scene->TryGetEntityWithUUID(marker).has_value()) << "a refused load changed the scene";
+    }
+
     // ── The editor's paths ──────────────────────────────────────────────────────
 
     // The inspector's Add Component entry, a field edit and Remove component, as the

@@ -13,7 +13,8 @@
 // per row. A single value is a view with one row.
 //
 // Lifetime: a column's memory belongs to the store and stays valid until the next
-// publish of that view. Publishing happens inside the module's own scheduler
+// publish of that view, or until the scene's world is replaced (a save-game restore
+// clears the store, Clear()), whichever comes first. Publishing happens inside the module's own scheduler
 // systems; readers run on the game thread between them (C# script update, UI), so
 // a reader uses a column within the frame it fetched it and fetches again next
 // frame. GetVersion() says whether anything was published since.

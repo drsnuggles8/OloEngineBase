@@ -26,6 +26,10 @@ namespace OloEngine
         // the selection changed or the drawer closed.
         void FinishPendingEdit();
 
+        // Drops a pending edit without recording it (the panel and its history are
+        // being torn down): the slot must not keep the scene alive past the renderer.
+        void DiscardPendingEdit();
+
         // Draws every component of the ACTIVE game module that `entity` carries.
         // Nothing when no module is active. `history` may be null (no undo).
         void DrawComponents(Entity entity, const Ref<Scene>& scene, CommandHistory* history);

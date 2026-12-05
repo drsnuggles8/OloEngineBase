@@ -269,6 +269,11 @@ namespace OloEngine::GameModuleInspector
         FinishOrphanedEdit();
     }
 
+    void DiscardPendingEdit()
+    {
+        ActiveEdit() = {};
+    }
+
     void DrawComponents(Entity entity, const Ref<Scene>& scene, CommandHistory* history)
     {
         const ImGuiTreeNodeFlags treeNodeFlags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_Framed | ImGuiTreeNodeFlags_SpanAvailWidth |

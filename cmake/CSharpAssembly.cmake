@@ -124,69 +124,72 @@ endfunction()
 
 # A native game module's generated C# must actually be compiled by the project
 # assembly that owns its directory: a .csproj can sit above the directory and
-# still leave it out (`<Compile Remove="Source/Generated/**" />`, or default items
-# off with an Include that does not reach it). Then a script using a generated
-# class fails to compile, far from the cause. Checked at configure time from the
-# .csproj's Include / Remove patterns, compared by their literal prefix before the
-# first wildcard (the shapes a project file uses for a directory).
+# still leave the files out (`<Compile Remove="Source/Generated/**" />`, a Remove
+# naming one file, or default items off with an Include that does not reach
+# them). Then a script using a generated class fails to compile, far from the
+# cause. Checked at configure time: every Include / Remove pattern is turned into
+# a regular expression with MSBuild's wildcard rules (`**` any directories, `*`
+# and `?` within one path segment) and matched against the paths of the two files
+# module mode writes.
+function(_olo_msbuild_glob_to_regex glob out)
+    string(REPLACE "\\" "/" _r "${glob}")
+    string(STRIP "${_r}" _r)
+    string(REGEX REPLACE "([][.+^$(){}|])" "\\\\\\1" _r "${_r}")
+    string(REPLACE "**/" "@OLO_ANY_DIRS@" _r "${_r}")
+    string(REPLACE "**" "@OLO_ANY@" _r "${_r}")
+    string(REPLACE "*" "[^/]*" _r "${_r}")
+    string(REPLACE "?" "[^/]" _r "${_r}")
+    string(REPLACE "@OLO_ANY_DIRS@" "(.*/)?" _r "${_r}")
+    string(REPLACE "@OLO_ANY@" ".*" _r "${_r}")
+    set(${out} "^${_r}$" PARENT_SCOPE)
+endfunction()
+
+# The patterns of every `<Compile <attribute>="...">` item, split at ';'.
+function(_olo_csproj_compile_patterns text attribute out)
+    string(REGEX MATCHALL "<Compile[ \t\r\n]+${attribute}=\"[^\"]*\"" _items "${text}")
+    set(_patterns "")
+    foreach(_item IN LISTS _items)
+        string(REGEX REPLACE ".*${attribute}=\"([^\"]*)\"" "\\1" _value "${_item}")
+        string(REPLACE ";" "\\;" _value "${_value}")
+        list(APPEND _patterns ${_value})
+    endforeach()
+    set(${out} "${_patterns}" PARENT_SCOPE)
+endfunction()
+
 function(_olo_check_csproj_compiles_dir csproj relative_dir)
     file(READ "${csproj}" _text)
     string(REPLACE "\\" "/" _text "${_text}")
-    set(_dir "${relative_dir}/")
     # The two files module mode writes there (tools/OloHeaderTool/main.cpp, RunModuleMode).
-    set(_generated_files "${_dir}Components.Generated.cs" "${_dir}InternalCalls.Generated.cs")
-    string(REGEX MATCHALL "<Compile[ \t\r\n]+Remove=\"[^\"]*\"" _removes "${_text}")
-    foreach(_remove IN LISTS _removes)
-        string(REGEX REPLACE ".*Remove=\"([^\"]*)\"" "\\1" _pattern "${_remove}")
-        string(REGEX REPLACE "\\*.*$" "" _prefix "${_pattern}")
-        string(FIND "${_dir}" "${_prefix}" _at)
-        # A pattern with no literal prefix (`**/*.Designer.cs`) covers the directory only when it
-        # removes every .cs file.
-        if(_prefix STREQUAL "" AND NOT _pattern MATCHES "^[*/]*(\\.cs)?$")
-            set(_at -1)
-        endif()
-        # A pattern that names (or starts) one generated file's path removes that file. A pattern
-        # with no literal prefix (`**/*.Generated.cs`) removes it when its last segment, as a
-        # glob, matches the file's name.
-        string(REGEX REPLACE "^.*/" "" _leaf_glob "${_pattern}")
-        string(REPLACE "." "\\." _leaf_regex "${_leaf_glob}")
-        string(REPLACE "*" ".*" _leaf_regex "${_leaf_regex}")
-        string(REPLACE "?" "." _leaf_regex "${_leaf_regex}")
+    set(_generated_files "${relative_dir}/Components.Generated.cs" "${relative_dir}/InternalCalls.Generated.cs")
+
+    _olo_csproj_compile_patterns("${_text}" "Remove" _removes)
+    foreach(_pattern IN LISTS _removes)
+        _olo_msbuild_glob_to_regex("${_pattern}" _regex)
         foreach(_file IN LISTS _generated_files)
-            if(NOT _prefix STREQUAL "")
-                string(FIND "${_file}" "${_prefix}" _file_at)
-                if(_file_at EQUAL 0)
-                    set(_at 0)
-                endif()
-            else()
-                get_filename_component(_file_name "${_file}" NAME)
-                if(_file_name MATCHES "^${_leaf_regex}$")
-                    set(_at 0)
-                endif()
+            if(_file MATCHES "${_regex}")
+                message(FATAL_ERROR
+                    "${csproj} removes \"${_pattern}\" from compilation, which matches ${_file}, a file the native "
+                    "game module generates. Scripts could not use the module's components.")
             endif()
         endforeach()
-        if(_at EQUAL 0)
-            message(FATAL_ERROR
-                "${csproj} removes \"${_pattern}\" from compilation, which covers ${relative_dir}, where the "
-                "native game module writes its generated C#. Scripts could not use the module's components.")
-        endif()
     endforeach()
+
     if(_text MATCHES "<EnableDefaultCompileItems>[ \t]*false[ \t]*</EnableDefaultCompileItems>")
-        set(_included FALSE)
-        string(REGEX MATCHALL "<Compile[ \t\r\n]+Include=\"[^\"]*\"" _includes "${_text}")
-        foreach(_include IN LISTS _includes)
-            string(REGEX REPLACE ".*Include=\"([^\"]*)\"" "\\1" _pattern "${_include}")
-            string(REGEX REPLACE "\\*.*$" "" _prefix "${_pattern}")
-            string(FIND "${_dir}" "${_prefix}" _at)
-            if(_at EQUAL 0 AND _pattern MATCHES "\\*\\*/\\*\\.cs$")
-                set(_included TRUE)
+        _olo_csproj_compile_patterns("${_text}" "Include" _includes)
+        foreach(_file IN LISTS _generated_files)
+            set(_included FALSE)
+            foreach(_pattern IN LISTS _includes)
+                _olo_msbuild_glob_to_regex("${_pattern}" _regex)
+                if(_file MATCHES "${_regex}")
+                    set(_included TRUE)
+                endif()
+            endforeach()
+            if(NOT _included)
+                message(FATAL_ERROR
+                    "${csproj} turns default compile items off and no <Compile Include=\"...\"> matches ${_file}, "
+                    "a file the native game module generates.")
             endif()
         endforeach()
-        if(NOT _included)
-            message(FATAL_ERROR
-                "${csproj} turns default compile items off and no <Compile Include=\".../**/*.cs\"> covers "
-                "${relative_dir}, where the native game module writes its generated C#.")
-        endif()
     endif()
 endfunction()
 

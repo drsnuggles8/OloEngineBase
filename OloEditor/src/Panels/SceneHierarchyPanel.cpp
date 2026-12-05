@@ -137,6 +137,7 @@ namespace OloEngine
         // before Renderer::Shutdown() — so anything the snapshots pin is released while
         // the graphics context is still alive, which is the deadline that matters (#839).
         ClearComponentEditSnapshots();
+        GameModuleInspector::DiscardPendingEdit(); // its slot holds a Ref<Scene> too
     }
 
     void SceneHierarchyPanel::ClearComponentEditSnapshots()

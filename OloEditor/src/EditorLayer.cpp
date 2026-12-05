@@ -453,6 +453,9 @@ namespace OloEngine
         const auto launchScene = launch.Scene.empty() ? std::filesystem::path{} : workingDirectory / launch.Scene;
         bool opened = OpenProject(selection.Path, launchScene);
         const bool recentRefused = !opened && selection.Source == ProjectSelectionSource::Recent;
+        // The later attempts overwrite the queued error with their own; the dialog is
+        // about the project the user last used.
+        const std::string recentRefusal = recentRefused ? m_ProjectOpenError : std::string{};
         if (recentRefused)
             opened = OpenProject(ResolveProjectSelection({}, workingDirectory).Path, launchScene);
         const bool automaticProject = selection.Source == ProjectSelectionSource::Recent ||
@@ -464,9 +467,10 @@ namespace OloEngine
         // user learns why the editor is not showing the project they last used. It
         // says which project is open instead, so it does not read as a failure of
         // the project on screen.
-        if (opened && recentRefused && m_ShowProjectOpenError && Project::GetActive())
+        if (opened && recentRefused && !recentRefusal.empty() && Project::GetActive())
         {
-            m_ProjectOpenError += "\n\nThe editor opened '" + Project::GetActive()->GetConfig().Name + "' instead.";
+            m_ProjectOpenError = recentRefusal + "\n\nThe editor opened '" + Project::GetActive()->GetConfig().Name + "' instead.";
+            m_ShowProjectOpenError = true;
         }
         if (!opened)
         {
