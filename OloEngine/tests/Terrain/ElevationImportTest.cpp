@@ -1,0 +1,617 @@
+// OLO_TEST_LAYER: unit
+#include "OloEnginePCH.h"
+#include <gtest/gtest.h>
+
+#include "../TestTempDir.h"
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Terrain/Import/ElevationImport.h"
+#include "OloEngine/Terrain/Import/GeoTiff.h"
+#include "OloEngine/Terrain/TerrainData.h"
+
+#include <zlib.h>
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+#include <cstring>
+#include <limits>
+#include <numbers>
+#include <span>
+#include <string>
+#include <vector>
+
+// =============================================================================
+// Real-world elevation import (issue #1732): GeoTIFF in, metric height field
+// out. A synthetic DEM with a known analytic surface stands in for a GLO-30
+// tile, so every height the importer produces is checked against the truth at
+// the latitude / longitude its node lies on. The real crop is checked in
+// KestrelSliceTerrainTest.cpp.
+// =============================================================================
+
+namespace OloEngine::Tests
+{
+    namespace
+    {
+        constexpr f64 kArcSecond = 1.0 / 3600.0;
+        constexpr f64 kCentreLat = 47.36;
+        constexpr f64 kCentreLon = 12.68;
+
+        // The analytic mountain, in tangent-plane metres about the centre: a
+        // valley floor near 900 m tilting up to the south, and a 1400 m rise
+        // 2 km east and 1.5 km north of the centre (north-east, so a flipped
+        // axis moves it into the wrong quadrant).
+        constexpr f64 kSummitEast = 2000.0;
+        constexpr f64 kSummitNorth = 1500.0;
+        constexpr f64 kFloor = 900.0;
+        constexpr f64 kSummitRise = 1400.0;
+
+        [[nodiscard]] f64 TruthAt(f64 east, f64 north)
+        {
+            const f64 de = east - kSummitEast;
+            const f64 dn = north - kSummitNorth;
+            const f64 peak = kSummitRise * std::exp(-(de * de + dn * dn) / (2.0 * 1300.0 * 1300.0));
+            return kFloor + peak - 0.02 * north + 40.0 * std::sin(east / 900.0);
+        }
+
+        [[nodiscard]] f64 TruthAtLatLon(f64 lat, f64 lon)
+        {
+            const glm::dvec2 en = GeodeticToTangentPlane(kCentreLat, kCentreLon, lat, lon);
+            return TruthAt(en.x, en.y);
+        }
+
+        // A GLO-30-shaped raster: 1 arc-second posts around the centre, by
+        // default wide enough for a 10 km box plus the resampling margin.
+        [[nodiscard]] GeoRaster MakeSyntheticDem(u32 width = 520, u32 height = 360)
+        {
+            GeoRaster dem;
+            dem.Width = width;
+            dem.Height = height;
+            dem.PixelLonDeg = kArcSecond;
+            dem.PixelLatDeg = kArcSecond;
+            dem.OriginLonDeg = kCentreLon - 0.5 * (width - 1) * kArcSecond;
+            dem.OriginLatDeg = kCentreLat + 0.5 * (height - 1) * kArcSecond;
+            dem.Samples.SetNumUninitialized(static_cast<TArray<f32>::SizeType>(static_cast<sizet>(width) * height));
+            for (u32 r = 0; r < height; ++r)
+            {
+                for (u32 c = 0; c < width; ++c)
+                {
+                    const f64 lat = dem.OriginLatDeg - r * dem.PixelLatDeg;
+                    const f64 lon = dem.OriginLonDeg + c * dem.PixelLonDeg;
+                    dem.Samples[static_cast<sizet>(r) * width + c] = static_cast<f32>(TruthAtLatLon(lat, lon));
+                }
+            }
+            return dem;
+        }
+
+        [[nodiscard]] ElevationImportSettings TenKilometreBox(u32 resolution = 513)
+        {
+            ElevationImportSettings s;
+            s.CentreLatDeg = kCentreLat;
+            s.CentreLonDeg = kCentreLon;
+            s.ExtentEastMetres = 10000.0;
+            s.ExtentNorthMetres = 10000.0;
+            s.Resolution = resolution;
+            return s;
+        }
+
+        // ── A tiled, DEFLATE-compressed, floating-point-predicted GeoTIFF:
+        //    the encoding every GLO-30 tile uses, built byte by byte so the
+        //    reader's decode path is pinned without a downloaded fixture. ──
+        struct TiffBuilder
+        {
+            bool Little = true;
+            std::vector<u8> Bytes;
+
+            void U16(u16 v)
+            {
+                Bytes.push_back(static_cast<u8>(Little ? v : v >> 8));
+                Bytes.push_back(static_cast<u8>(Little ? v >> 8 : v));
+            }
+            void U32(u32 v)
+            {
+                for (int b = 0; b < 4; ++b)
+                    Bytes.push_back(static_cast<u8>(v >> (Little ? 8 * b : 8 * (3 - b))));
+            }
+            void F64(f64 d)
+            {
+                const u64 v = std::bit_cast<u64>(d);
+                for (int b = 0; b < 8; ++b)
+                    Bytes.push_back(static_cast<u8>(v >> (Little ? 8 * b : 8 * (7 - b))));
+            }
+            void Patch16(sizet at, u16 v)
+            {
+                Bytes[at] = static_cast<u8>(Little ? v : v >> 8);
+                Bytes[at + 1] = static_cast<u8>(Little ? v >> 8 : v);
+            }
+            void Patch32(sizet at, u32 v)
+            {
+                for (int b = 0; b < 4; ++b)
+                    Bytes[at + b] = static_cast<u8>(v >> (Little ? 8 * b : 8 * (3 - b)));
+            }
+        };
+
+        [[nodiscard]] std::vector<u8> EncodeGlo30Style(const GeoRaster& dem, bool little, u32 tile, bool pixelIsArea,
+                                                       u16 modelType = 2)
+        {
+            const u32 across = (dem.Width + tile - 1) / tile;
+            const u32 down = (dem.Height + tile - 1) / tile;
+            std::vector<std::vector<u8>> blocks;
+            for (u32 ty = 0; ty < down; ++ty)
+            {
+                for (u32 tx = 0; tx < across; ++tx)
+                {
+                    std::vector<u8> raw(static_cast<sizet>(tile) * tile * 4, 0);
+                    for (u32 r = 0; r < tile; ++r)
+                    {
+                        // Byte planes, most significant first, then a running
+                        // difference over the whole row (TIFF Tech Note 3).
+                        u8* row = raw.data() + static_cast<sizet>(r) * tile * 4;
+                        for (u32 c = 0; c < tile; ++c)
+                        {
+                            const u32 x = tx * tile + c;
+                            const u32 y = ty * tile + r;
+                            const f32 v = (x < dem.Width && y < dem.Height) ? dem.At(x, y) : 0.0f;
+                            const u32 bits = std::bit_cast<u32>(v);
+                            for (u32 b = 0; b < 4; ++b)
+                                row[static_cast<sizet>(b) * tile + c] = static_cast<u8>(bits >> (8 * (3 - b)));
+                        }
+                        for (u32 i = tile * 4 - 1; i > 0; --i)
+                            row[i] = static_cast<u8>(row[i] - row[i - 1]);
+                    }
+                    uLongf size = compressBound(static_cast<uLong>(raw.size()));
+                    std::vector<u8> packed(size);
+                    EXPECT_EQ(compress2(packed.data(), &size, raw.data(), static_cast<uLong>(raw.size()), 6), Z_OK);
+                    packed.resize(size);
+                    blocks.push_back(std::move(packed));
+                }
+            }
+
+            struct Entry
+            {
+                u16 Tag;
+                u16 Type; // 3 SHORT, 4 LONG, 12 DOUBLE
+                std::vector<u32> Ints;
+                std::vector<f64> Reals;
+            };
+            const u32 tileCount = across * down;
+            const u32 rasterType = pixelIsArea ? 1u : 2u;
+            f64 tieLon = dem.OriginLonDeg;
+            f64 tieLat = dem.OriginLatDeg;
+            if (pixelIsArea)
+            {
+                tieLon -= 0.5 * dem.PixelLonDeg;
+                tieLat += 0.5 * dem.PixelLatDeg;
+            }
+            std::vector<u32> sizes;
+            for (const auto& b : blocks)
+                sizes.push_back(static_cast<u32>(b.size()));
+            const std::vector<Entry> entries = {
+                { 256, 3, { dem.Width }, {} },
+                { 257, 3, { dem.Height }, {} },
+                { 258, 3, { 32 }, {} },
+                { 259, 3, { 8 }, {} },
+                { 262, 3, { 1 }, {} },
+                { 277, 3, { 1 }, {} },
+                { 284, 3, { 1 }, {} },
+                { 317, 3, { 3 }, {} },
+                { 322, 3, { tile }, {} },
+                { 323, 3, { tile }, {} },
+                { 324, 4, std::vector<u32>(tileCount, 0), {} },
+                { 325, 4, sizes, {} },
+                { 339, 3, { 3 }, {} },
+                { 33550, 12, {}, { dem.PixelLonDeg, dem.PixelLatDeg, 0.0 } },
+                { 33922, 12, {}, { 0.0, 0.0, 0.0, tieLon, tieLat, 0.0 } },
+                { 34735, 3, { 1, 1, 0, 3, 1024, 0, 1, modelType, 1025, 0, 1, rasterType, 2048, 0, 1, 4326 }, {} },
+            };
+
+            TiffBuilder t;
+            t.Little = little;
+            t.Bytes = { static_cast<u8>(little ? 'I' : 'M'), static_cast<u8>(little ? 'I' : 'M') };
+            t.U16(42);
+            t.U32(8);
+            t.U16(static_cast<u16>(entries.size()));
+            std::vector<sizet> slots;
+            for (const auto& e : entries)
+            {
+                t.U16(e.Tag);
+                t.U16(e.Type);
+                t.U32(static_cast<u32>(e.Type == 12 ? e.Reals.size() : e.Ints.size()));
+                slots.push_back(t.Bytes.size());
+                t.U32(0);
+            }
+            t.U32(0); // no next IFD
+
+            sizet tileOffsetsAt = 0;
+            for (sizet i = 0; i < entries.size(); ++i)
+            {
+                const Entry& e = entries[i];
+                const sizet count = e.Type == 12 ? e.Reals.size() : e.Ints.size();
+                const sizet size = (e.Type == 3 ? 2 : e.Type == 4 ? 4 : 8) * count;
+                if (size <= 4)
+                {
+                    if (e.Type == 3)
+                        t.Patch16(slots[i], static_cast<u16>(e.Ints[0]));
+                    else
+                        t.Patch32(slots[i], e.Ints[0]);
+                    continue;
+                }
+                if (t.Bytes.size() % 2)
+                    t.Bytes.push_back(0);
+                t.Patch32(slots[i], static_cast<u32>(t.Bytes.size()));
+                if (e.Tag == 324)
+                    tileOffsetsAt = t.Bytes.size();
+                for (u32 v : e.Ints)
+                {
+                    if (e.Type == 3)
+                        t.U16(static_cast<u16>(v));
+                    else
+                        t.U32(v);
+                }
+                for (f64 d : e.Reals)
+                    t.F64(d);
+            }
+            for (u32 k = 0; k < tileCount; ++k)
+            {
+                if (tileCount == 1)
+                    t.Patch32(slots[10], static_cast<u32>(t.Bytes.size()));
+                else
+                    t.Patch32(tileOffsetsAt + 4 * k, static_cast<u32>(t.Bytes.size()));
+                t.Bytes.insert(t.Bytes.end(), blocks[k].begin(), blocks[k].end());
+            }
+            return t.Bytes;
+        }
+    } // namespace
+
+    // ── Geodesy ──
+
+    TEST(ElevationImport, TangentPlaneRoundTripsToMillimetres)
+    {
+        for (const glm::dvec2 en : { glm::dvec2{ 0.0, 0.0 }, glm::dvec2{ 5000.0, 5000.0 }, glm::dvec2{ -5000.0, 2000.0 },
+                                     glm::dvec2{ 3000.0, -5000.0 } })
+        {
+            const glm::dvec2 latLon = TangentPlaneToGeodetic(kCentreLat, kCentreLon, en.x, en.y);
+            const glm::dvec2 back = GeodeticToTangentPlane(kCentreLat, kCentreLon, latLon.x, latLon.y);
+            EXPECT_NEAR(back.x, en.x, 0.005) << "east " << en.x << " north " << en.y;
+            EXPECT_NEAR(back.y, en.y, 0.005) << "east " << en.x << " north " << en.y;
+        }
+    }
+
+    TEST(ElevationImport, OneArcSecondIsTheEllipsoidsDistanceAtThisLatitude)
+    {
+        // Meridional radius M and prime-vertical radius N of WGS 84 at 47.36 N:
+        // one arc-second north is M * pi / 648000 metres, one east is
+        // N * cos(lat) * pi / 648000. A sphere would miss both by ~0.3 %.
+        const f64 a = 6378137.0;
+        const f64 f = 1.0 / 298.257223563;
+        const f64 e2 = f * (2.0 - f);
+        const f64 phi = kCentreLat * std::numbers::pi / 180.0;
+        const f64 w = std::sqrt(1.0 - e2 * std::sin(phi) * std::sin(phi));
+        const f64 northPerArcSec = a * (1.0 - e2) / (w * w * w) * std::numbers::pi / 648000.0;
+        const f64 eastPerArcSec = a / w * std::cos(phi) * std::numbers::pi / 648000.0;
+
+        const glm::dvec2 north = GeodeticToTangentPlane(kCentreLat, kCentreLon, kCentreLat + kArcSecond, kCentreLon);
+        const glm::dvec2 east = GeodeticToTangentPlane(kCentreLat, kCentreLon, kCentreLat, kCentreLon + kArcSecond);
+        EXPECT_NEAR(north.y, northPerArcSec, 0.001);
+        EXPECT_NEAR(north.x, 0.0, 0.001);
+        EXPECT_NEAR(east.x, eastPerArcSec, 0.001);
+        EXPECT_NEAR(north.y, 30.89, 0.02) << "a GLO-30 post spacing north-south at 47.36 N";
+        EXPECT_NEAR(east.x, 20.97, 0.02) << "a GLO-30 post spacing east-west at 47.36 N";
+    }
+
+    // ── The import: the acceptance's synthetic GeoTIFF ──
+
+    TEST(ElevationImport, SummitAndValleyHeightsMatchTheSourceWithinOneMetre)
+    {
+        const GeoRaster dem = MakeSyntheticDem();
+        ImportedElevation out;
+        FString error;
+        ASSERT_TRUE(ImportElevation(dem, TenKilometreBox(1025), out, error)) << error.ToView();
+        ASSERT_EQ(out.Resolution, 1025u);
+        ASSERT_EQ(out.HeightsMetres.Num(), 1025 * 1025);
+
+        // Every 37th node, the corners and the summit's node: each must land
+        // within 1 m of the truth AT THE NODE'S OWN latitude / longitude.
+        const u32 n = out.Resolution;
+        f64 worst = 0.0;
+        const auto check = [&](u32 i, u32 j)
+        {
+            const f64 east = (static_cast<f64>(i) / (n - 1) - 0.5) * 10000.0;
+            const f64 north = (0.5 - static_cast<f64>(j) / (n - 1)) * 10000.0;
+            const glm::dvec2 latLon = TangentPlaneToGeodetic(kCentreLat, kCentreLon, east, north);
+            const f64 truth = TruthAtLatLon(latLon.x, latLon.y);
+            const f64 got = out.HeightsMetres[static_cast<sizet>(j) * n + i];
+            worst = std::max(worst, std::abs(got - truth));
+            EXPECT_NEAR(got, truth, 1.0) << "node (" << i << ", " << j << ")";
+        };
+        for (u32 j = 0; j < n; j += 37)
+            for (u32 i = 0; i < n; i += 37)
+                check(i, j);
+        for (const auto& [i, j] : { std::pair{ 0u, 0u }, std::pair{ n - 1, 0u }, std::pair{ 0u, n - 1 }, std::pair{ n - 1, n - 1 } })
+            check(i, j);
+
+        // The summit: the highest imported node is the truth's summit, in the
+        // north-east quadrant (row 0 is north, column 0 west).
+        sizet top = 0;
+        for (sizet k = 1; k < static_cast<sizet>(out.HeightsMetres.Num()); ++k)
+        {
+            if (out.HeightsMetres[k] > out.HeightsMetres[top])
+                top = k;
+        }
+        const u32 topRow = static_cast<u32>(top / n);
+        const u32 topCol = static_cast<u32>(top % n);
+        check(topCol, topRow);
+        EXPECT_GT(topCol, n / 2) << "the summit lies east of the centre";
+        EXPECT_LT(topRow, n / 2) << "the summit lies north of the centre";
+        const f64 summitEast = (static_cast<f64>(topCol) / (n - 1) - 0.5) * 10000.0;
+        const f64 summitNorth = (0.5 - static_cast<f64>(topRow) / (n - 1)) * 10000.0;
+        EXPECT_NEAR(summitEast, kSummitEast, 150.0);
+        EXPECT_NEAR(summitNorth, kSummitNorth, 150.0);
+        EXPECT_FLOAT_EQ(out.MaxMetres, out.HeightsMetres[top]);
+        EXPECT_LT(worst, 1.0);
+    }
+
+    TEST(ElevationImport, BilinearReadsThePostANodeLandsOn)
+    {
+        // A tiny box centred on post (31, 20): both nodes lie within half a
+        // millimetre of it, so bilinear returns that post's height.
+        const GeoRaster dem = MakeSyntheticDem(64, 64);
+        ElevationImportSettings s;
+        s.CentreLatDeg = dem.OriginLatDeg - 20.0 * dem.PixelLatDeg;
+        s.CentreLonDeg = dem.OriginLonDeg + 31.0 * dem.PixelLonDeg;
+        s.ExtentEastMetres = 0.001;
+        s.ExtentNorthMetres = 0.001;
+        s.Resolution = 2;
+        s.Filter = ElevationResampleFilter::Bilinear;
+        ImportedElevation out;
+        FString error;
+        ASSERT_TRUE(ImportElevation(dem, s, out, error)) << error.ToView();
+        for (f32 h : out.HeightsMetres)
+            EXPECT_NEAR(h, dem.At(31, 20), 1.0e-3f);
+    }
+
+    TEST(ElevationImport, CatmullRomIsSmootherThanBilinearBetweenPosts)
+    {
+        // Upsampling 30 m posts to ~10 m: bilinear leaves a slope crease at
+        // every post, Catmull-Rom does not. Measured as the largest second
+        // difference along a row through the summit's latitude band.
+        const GeoRaster dem = MakeSyntheticDem();
+        ImportedElevation smooth;
+        ImportedElevation linear;
+        FString error;
+        ASSERT_TRUE(ImportElevation(dem, TenKilometreBox(1025), smooth, error)) << error.ToView();
+        ElevationImportSettings s = TenKilometreBox(1025);
+        s.Filter = ElevationResampleFilter::Bilinear;
+        ASSERT_TRUE(ImportElevation(dem, s, linear, error)) << error.ToView();
+
+        const auto worstCurvature = [](const ImportedElevation& e, u32 row)
+        {
+            f64 worst = 0.0;
+            const sizet base = static_cast<sizet>(row) * e.Resolution;
+            for (u32 i = 1; i + 1 < e.Resolution; ++i)
+            {
+                const f64 c = static_cast<f64>(e.HeightsMetres[base + i - 1]) - 2.0 * e.HeightsMetres[base + i] +
+                              e.HeightsMetres[base + i + 1];
+                worst = std::max(worst, std::abs(c));
+            }
+            return worst;
+        };
+        const u32 row = 360;
+        EXPECT_LT(worstCurvature(smooth, row), 0.5 * worstCurvature(linear, row));
+    }
+
+    TEST(ElevationImport, FromLatLonBoxSpansTheBoxOnTheTangentPlane)
+    {
+        const ElevationImportSettings s =
+            ElevationImportSettings::FromLatLonBox(47.3150, 12.6140, 47.4050, 12.7460, 257);
+        EXPECT_NEAR(s.CentreLatDeg, 47.36, 1.0e-12);
+        EXPECT_NEAR(s.CentreLonDeg, 12.68, 1.0e-12);
+        // 0.09 deg of latitude and 0.132 deg of longitude at 47.36 N: the
+        // meridian arc M * dphi and the parallel arc N * cos(phi) * dlambda.
+        // Over 5 km the plane and the arc differ by under a millimetre.
+        const f64 a = 6378137.0;
+        const f64 f = 1.0 / 298.257223563;
+        const f64 e2 = f * (2.0 - f);
+        const f64 phi = kCentreLat * std::numbers::pi / 180.0;
+        const f64 w = std::sqrt(1.0 - e2 * std::sin(phi) * std::sin(phi));
+        const f64 meridional = a * (1.0 - e2) / (w * w * w);
+        const f64 primeVertical = a / w;
+        EXPECT_NEAR(s.ExtentNorthMetres, meridional * 0.09 * std::numbers::pi / 180.0, 0.5);
+        EXPECT_NEAR(s.ExtentEastMetres, primeVertical * std::cos(phi) * 0.132 * std::numbers::pi / 180.0, 0.05);
+        EXPECT_EQ(s.Resolution, 257u);
+    }
+
+    // ── Refusals: nothing padded, clamped or filled ──
+
+    TEST(ElevationImport, ABoxThatLeavesTheRasterIsRefused)
+    {
+        const GeoRaster dem = MakeSyntheticDem(200, 200); // ~4 x 6 km: too small for 10 km
+        ImportedElevation out;
+        FString error;
+        EXPECT_FALSE(ImportElevation(dem, TenKilometreBox(), out, error));
+        EXPECT_NE(error.ToView().find("leaves the DEM"), std::string_view::npos) << error.ToView();
+    }
+
+    TEST(ElevationImport, ANoDataPostUnderTheBoxIsRefused)
+    {
+        GeoRaster dem = MakeSyntheticDem();
+        dem.NoData = -32767.0f;
+        dem.Samples[static_cast<sizet>(180) * dem.Width + 260] = -32767.0f; // the centre
+        ImportedElevation out;
+        FString error;
+        EXPECT_FALSE(ImportElevation(dem, TenKilometreBox(), out, error));
+        EXPECT_NE(error.ToView().find("no-data"), std::string_view::npos) << error.ToView();
+
+        dem.NoData.reset();
+        dem.Samples[static_cast<sizet>(180) * dem.Width + 260] = std::numeric_limits<f32>::quiet_NaN();
+        EXPECT_FALSE(ImportElevation(dem, TenKilometreBox(), out, error)) << "a NaN post is no-data without a tag too";
+    }
+
+    TEST(ElevationImport, NormaliseRefusesARangeThatClipsTheSummit)
+    {
+        ImportedElevation e;
+        e.Resolution = 2;
+        e.HeightsMetres = { 900.0f, 1000.0f, 1500.0f, 2300.0f };
+        e.MinMetres = 900.0f;
+        e.MaxMetres = 2300.0f;
+        TArray<f32> normalised;
+        FString error;
+        EXPECT_FALSE(NormaliseElevation(e, 800.0f, 1400.0f, normalised, error)) << "2300 m is above 800 + 1400";
+        EXPECT_NE(error.ToView().find("2300.00"), std::string_view::npos) << error.ToView();
+        ASSERT_TRUE(NormaliseElevation(e, 800.0f, 1500.0f, normalised, error)) << error.ToView();
+        EXPECT_NEAR(normalised[0], 100.0f / 1500.0f, 1.0e-7f);
+        EXPECT_NEAR(normalised[3], 1.0f, 1.0e-7f);
+    }
+
+    // ── The file formats ──
+
+    TEST(ElevationImport, Png16RoundTripsThroughTheTerrainDecoder)
+    {
+        const GeoRaster dem = MakeSyntheticDem();
+        ImportedElevation out;
+        FString error;
+        ASSERT_TRUE(ImportElevation(dem, TenKilometreBox(257), out, error)) << error.ToView();
+        TArray<f32> normalised;
+        // The synthetic surface spans about 760-2310 m.
+        ASSERT_TRUE(NormaliseElevation(out, 700.0f, 1700.0f, normalised, error)) << error.ToView();
+        const std::filesystem::path png = TempFile("elevation.png");
+        ASSERT_TRUE(WriteHeightmapPng16(png, out.Resolution, normalised, error)) << error.ToView();
+
+        TArray<f32> decoded;
+        u32 resolution = 0;
+        ASSERT_TRUE(TerrainData::DecodeHeightmapFile(png.string(), decoded, resolution));
+        ASSERT_EQ(resolution, out.Resolution);
+        f64 worstMetres = 0.0;
+        for (sizet k = 0; k < static_cast<sizet>(decoded.Num()); ++k)
+        {
+            EXPECT_NEAR(decoded[k], normalised[k], 0.5f / 65535.0f + 1.0e-7f);
+            worstMetres = std::max(worstMetres, std::abs((700.0 + 1700.0 * decoded[k]) - out.HeightsMetres[k]));
+        }
+        EXPECT_LT(worstMetres, 0.02) << "16 bits over a 1700 m range quantise to 2.6 cm steps, 1.3 cm at worst";
+        // Row 0 is north: the summit (north-east) lands in the top-right quarter.
+        const u32 n = resolution;
+        f32 topRight = 0.0f;
+        f32 bottomLeft = 0.0f;
+        for (u32 j = 0; j < n / 2; ++j)
+            for (u32 i = n / 2; i < n; ++i)
+                topRight = std::max(topRight, decoded[static_cast<sizet>(j) * n + i]);
+        for (u32 j = n / 2; j < n; ++j)
+            for (u32 i = 0; i < n / 2; ++i)
+                bottomLeft = std::max(bottomLeft, decoded[static_cast<sizet>(j) * n + i]);
+        EXPECT_GT(topRight, bottomLeft + 0.5f);
+    }
+
+    TEST(ElevationImport, GeoTiffWriteThenReadKeepsEverySampleAndThePosition)
+    {
+        GeoRaster dem = MakeSyntheticDem(37, 23);
+        dem.NoData = -32767.0f;
+        const std::filesystem::path file = TempFile("dem.tif");
+        FString error;
+        ASSERT_TRUE(WriteGeoTiff(file, dem, error)) << error.ToView();
+        GeoRaster back;
+        ASSERT_TRUE(ReadGeoTiff(file, back, error)) << error.ToView();
+        EXPECT_EQ(back.Width, dem.Width);
+        EXPECT_EQ(back.Height, dem.Height);
+        EXPECT_DOUBLE_EQ(back.OriginLonDeg, dem.OriginLonDeg);
+        EXPECT_DOUBLE_EQ(back.OriginLatDeg, dem.OriginLatDeg);
+        EXPECT_DOUBLE_EQ(back.PixelLonDeg, dem.PixelLonDeg);
+        EXPECT_DOUBLE_EQ(back.PixelLatDeg, dem.PixelLatDeg);
+        ASSERT_TRUE(back.NoData.has_value());
+        EXPECT_FLOAT_EQ(*back.NoData, -32767.0f);
+        ASSERT_EQ(back.Samples.Num(), dem.Samples.Num());
+        EXPECT_EQ(std::memcmp(back.Samples.GetData(), dem.Samples.GetData(), static_cast<sizet>(dem.Samples.Num()) * 4), 0);
+    }
+
+    TEST(ElevationImport, ReadsTheGlo30EncodingInEitherByteOrderAndRasterType)
+    {
+        // 3 x 2 tiles of 64 (the last column and row partial), DEFLATE with
+        // the floating-point predictor, as every GLO-30 tile is stored.
+        const GeoRaster dem = MakeSyntheticDem(150, 100);
+        for (const bool little : { true, false })
+        {
+            for (const bool area : { false, true })
+            {
+                SCOPED_TRACE(std::string(little ? "little-endian" : "big-endian") + (area ? ", PixelIsArea" : ", PixelIsPoint"));
+                const std::vector<u8> bytes = EncodeGlo30Style(dem, little, 64, area);
+                GeoRaster back;
+                FString error;
+                ASSERT_TRUE(ReadGeoTiff(std::span<const u8>(bytes), back, error)) << error.ToView();
+                ASSERT_EQ(back.Width, dem.Width);
+                ASSERT_EQ(back.Height, dem.Height);
+                // Pixel centres, whichever the file's raster type.
+                EXPECT_NEAR(back.OriginLonDeg, dem.OriginLonDeg, 1.0e-12);
+                EXPECT_NEAR(back.OriginLatDeg, dem.OriginLatDeg, 1.0e-12);
+                EXPECT_EQ(std::memcmp(back.Samples.GetData(), dem.Samples.GetData(), static_cast<sizet>(dem.Samples.Num()) * 4), 0);
+            }
+        }
+    }
+
+    TEST(ElevationImport, ReaderRefusesWhatItCannotPlace)
+    {
+        const GeoRaster dem = MakeSyntheticDem(40, 40);
+        const std::vector<u8> bytes = EncodeGlo30Style(dem, true, 32, false);
+        GeoRaster back;
+        FString error;
+        ASSERT_TRUE(ReadGeoTiff(std::span<const u8>(bytes), back, error)) << error.ToView();
+
+        // Truncated: the last tile is cut off.
+        const std::vector<u8> cut(bytes.begin(), bytes.end() - 10);
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(cut), back, error));
+        // Not a TIFF at all.
+        const std::vector<u8> junk = { 'P', 'K', 3, 4, 0, 0, 0, 0, 0, 0 };
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(junk), back, error));
+        // A projected model (GTModelType 1, e.g. UTM metres) is refused, not
+        // misread as degrees.
+        const std::vector<u8> projected = EncodeGlo30Style(dem, true, 32, false, 1);
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(projected), back, error));
+        EXPECT_NE(error.ToView().find("geographic"), std::string_view::npos) << error.ToView();
+    }
+
+    TEST(ElevationImport, ReaderSurvivesCorruptedFiles)
+    {
+        // A deterministic slice of what FuzzGeoTiff does, run on every PR and
+        // under the sanitizer jobs: flip a few bytes of a valid GLO-30-style
+        // file, anywhere (header, IFD, offsets, compressed tiles). The reader
+        // must refuse or accept; an accepted raster must be whole.
+        const GeoRaster dem = MakeSyntheticDem(48, 40);
+        u64 state = 0x2545F4914F6CDD1DULL;
+        const auto next = [&state]()
+        {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            return state;
+        };
+        u32 accepted = 0;
+        for (const bool little : { true, false })
+        {
+            const std::vector<u8> valid = EncodeGlo30Style(dem, little, 16, false);
+            for (int iteration = 0; iteration < 1500; ++iteration)
+            {
+                std::vector<u8> bytes = valid;
+                const int flips = 1 + static_cast<int>(next() % 4);
+                for (int f = 0; f < flips; ++f)
+                {
+                    // Half the flips land in the first 256 bytes, where the
+                    // header and IFD live.
+                    const sizet limit = (next() & 1) ? std::min<sizet>(256, bytes.size()) : bytes.size();
+                    bytes[next() % limit] = static_cast<u8>(next());
+                }
+                if (next() % 8 == 0)
+                    bytes.resize(next() % bytes.size());
+                GeoRaster back;
+                FString error;
+                if (ReadGeoTiff(std::span<const u8>(bytes), back, error))
+                {
+                    ++accepted;
+                    ASSERT_EQ(static_cast<sizet>(back.Samples.Num()), static_cast<sizet>(back.Width) * back.Height);
+                }
+                else
+                {
+                    EXPECT_FALSE(error.IsEmpty()) << "a refusal says why";
+                }
+            }
+        }
+        EXPECT_GT(accepted, 0u) << "some flips land in sample bytes and must still read";
+    }
+} // namespace OloEngine::Tests

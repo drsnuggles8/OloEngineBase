@@ -1,0 +1,99 @@
+#pragma once
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Terrain/Import/GeoTiff.h"
+
+#include <glm/glm.hpp>
+
+#include <filesystem>
+
+namespace OloEngine
+{
+    // ── Real-world elevation into a terrain height field ──
+    //
+    // A digital elevation model (DEM) is a lat/lon raster of heights in
+    // metres. A terrain is a square grid of heights over a flat, metric
+    // rectangle. The import between them:
+    //
+    //   1. crop: the box is a centre and an east/north extent in metres (or a
+    //      lat/lon box, ElevationImportSettings::FromLatLonBox);
+    //   2. reproject: every terrain node is a point on the LOCAL TANGENT PLANE
+    //      touching the WGS 84 ellipsoid at the box centre, east along +X and
+    //      north along -Z, mapped back to latitude / longitude exactly (plane
+    //      point to ECEF, ECEF to geodetic);
+    //   3. resample: the DEM is interpolated at that latitude / longitude,
+    //      Catmull-Rom by default, which passes through every source post and
+    //      is smooth between them, so upsampling a 30 m DEM to a 10 m grid
+    //      does not leave facets on the slopes.
+    //
+    // Heights stay what the DEM says (for GLO-30: metres above the EGM2008
+    // geoid). The game world is flat: the ellipsoid falls away below the
+    // tangent plane by d^2 / 2R, about 2 m at the edge of a 10 km box and 4 m
+    // at its corners, and that drop is NOT applied. Horizontal positions are
+    // exact to millimetres over that box.
+    //
+    // Grid layout matches TerrainData: row-major, row 0 is the z = 0 edge
+    // (NORTH), column 0 the x = 0 edge (WEST), and node (i, j) lies at
+    // (i / (N - 1) * ExtentEast, j / (N - 1) * ExtentNorth) from the
+    // north-west corner.
+
+    enum class ElevationResampleFilter : u8
+    {
+        Bilinear,
+        CatmullRom,
+    };
+
+    struct ElevationImportSettings
+    {
+        f64 CentreLatDeg = 0.0;
+        f64 CentreLonDeg = 0.0;
+        f64 ExtentEastMetres = 0.0;  // terrain X: TerrainComponent::m_WorldSizeX
+        f64 ExtentNorthMetres = 0.0; // terrain Z: TerrainComponent::m_WorldSizeZ
+        u32 Resolution = 0;          // nodes per side, at least 2
+        ElevationResampleFilter Filter = ElevationResampleFilter::CatmullRom;
+
+        // The box whose centre lines run between the given parallels and
+        // meridians: centre at the box's mid latitude / longitude, extents the
+        // tangent-plane distances across it along those centre lines.
+        [[nodiscard]] static ElevationImportSettings FromLatLonBox(f64 southDeg, f64 westDeg, f64 northDeg, f64 eastDeg,
+                                                                   u32 resolution);
+    };
+
+    struct ImportedElevation
+    {
+        u32 Resolution = 0;
+        TArray<f32> HeightsMetres; // Resolution * Resolution, row 0 north
+        f32 MinMetres = 0.0f;
+        f32 MaxMetres = 0.0f;
+        ElevationImportSettings Settings;
+    };
+
+    // Crops, reprojects and resamples `dem` into `out`. Fails, saying why, if
+    // the box (plus the filter's support of one post for bilinear, two for
+    // Catmull-Rom) leaves the raster, if a sample it reads is no-data or not
+    // finite, or if the settings are not usable. Never pads, clamps or fills.
+    [[nodiscard]] bool ImportElevation(const GeoRaster& dem, const ElevationImportSettings& settings,
+                                       ImportedElevation& out, FString& outError);
+
+    // Heights in [0, 1] for a TerrainComponent placed with its height range
+    // [baseMetres, baseMetres + heightScaleMetres]: world height above the
+    // entity = normalised * heightScale, so a sample's elevation is
+    // entity Y + baseMetres + normalised * heightScale. Fails, naming the
+    // offending range, if any height falls outside it; a range that clips the
+    // summit is a recipe error, not something to clamp quietly.
+    [[nodiscard]] bool NormaliseElevation(const ImportedElevation& elevation, f32 baseMetres, f32 heightScaleMetres,
+                                          TArray<f32>& outNormalised, FString& outError);
+
+    // A square 16-bit grey PNG that TerrainData::DecodeHeightmapFile reads back
+    // to within 1 / 65535 of each normalised height: row 0 written first.
+    [[nodiscard]] bool WriteHeightmapPng16(const std::filesystem::path& path, u32 resolution,
+                                           const TArray<f32>& normalised, FString& outError);
+
+    // ── WGS 84 local tangent plane, exposed for tests and tools ──
+    // East / north metres on the plane touching the ellipsoid at the centre.
+    [[nodiscard]] glm::dvec2 GeodeticToTangentPlane(f64 centreLatDeg, f64 centreLonDeg, f64 latDeg, f64 lonDeg);
+    // The latitude / longitude (x = lat, y = lon, degrees) under a plane point.
+    [[nodiscard]] glm::dvec2 TangentPlaneToGeodetic(f64 centreLatDeg, f64 centreLonDeg, f64 eastMetres, f64 northMetres);
+} // namespace OloEngine
