@@ -504,8 +504,8 @@ namespace OloEngine
             const bool int16 = (format == SampleFormatInt || format == SampleFormatUInt) && bits == 16;
             if (!float32 && !int16)
                 return FailTiff(outError, std::format("unsupported samples: format {} at {} bits (Float32, Int16 and UInt16 "
-                                                  "are read)",
-                                                  format, bits));
+                                                      "are read)",
+                                                      format, bits));
             if (compression != CompressionNone && compression != CompressionDeflate &&
                 compression != CompressionDeflateLegacy)
                 return FailTiff(outError, std::format("unsupported compression {} (none and DEFLATE are read)", compression));
@@ -582,7 +582,7 @@ namespace OloEngine
             }
             if (declaredBytes * p.MaxExpansion < p.Width * p.Height * p.BytesPerSample)
                 return FailTiff(outError, std::format("the image's blocks hold {} bytes, too few for {}x{} samples",
-                                                  declaredBytes, p.Width, p.Height));
+                                                      declaredBytes, p.Width, p.Height));
             return true;
         }
 
@@ -616,7 +616,7 @@ namespace OloEngine
             };
             if (key(KeyModelType) != std::optional<u64>(ModelTypeGeographic))
                 return FailTiff(outError, "only geographic (latitude / longitude) rasters are supported; reproject a "
-                                      "projected DEM to EPSG:4326 first");
+                                          "projected DEM to EPSG:4326 first");
             if (key(KeyGeographicType) != std::optional<u64>(EpsgWgs84))
                 return FailTiff(outError, "only WGS 84 (EPSG:4326) geographic rasters are supported");
             if (const auto units = key(KeyGeogAngularUnits); units.has_value() && *units != AngularUnitDegree)
@@ -708,7 +708,7 @@ namespace OloEngine
                 const u64 count = (*p.Counts)[index];
                 if (count * p.MaxExpansion < expected)
                     return FailTiff(outError, std::format("block {} holds {} bytes, too few for {} decoded", index, count,
-                                                      expected));
+                                                          expected));
 
                 block.SetNumZeroed(static_cast<TArray<u8>::SizeType>(expected), EAllowShrinking::No);
                 if (p.Compression == CompressionNone)
@@ -721,7 +721,7 @@ namespace OloEngine
                     const int rc = uncompress(block.GetData(), &produced, bytes.data() + offset, static_cast<uLong>(count));
                     if (rc != Z_OK || produced != expected)
                         return FailTiff(outError, std::format("block {} does not inflate to {} bytes (zlib {})", index,
-                                                          expected, rc));
+                                                              expected, rc));
                 }
 
                 const u64 y0 = by * p.BlockH;

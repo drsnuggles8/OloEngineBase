@@ -251,7 +251,7 @@ namespace OloEngine
             !(settings.ExtentEastMetres > 0.0) || !(settings.ExtentNorthMetres > 0.0) ||
             settings.ExtentEastMetres > 200000.0 || settings.ExtentNorthMetres > 200000.0)
             return FailImport(outError, "box extents must be positive and at most 200 km (the tangent plane's flat-world "
-                                  "error grows with the square of the size)");
+                                        "error grows with the square of the size)");
 
         const bool catmullRom = settings.Filter == ElevationResampleFilter::CatmullRom;
         const u32 n = settings.Resolution;
@@ -283,14 +283,14 @@ namespace OloEngine
                         break;
                     case SampleResult::OutsideRaster:
                         return FailImport(outError,
-                                    std::format("the box leaves the DEM: terrain node ({}, {}) at {:.6f} N, {:.6f} E needs "
-                                                "DEM posts the raster ({}x{} from {:.6f} N, {:.6f} E) does not have",
-                                                i, j, latLon.x, latLon.y, dem.Width, dem.Height, dem.OriginLatDeg,
-                                                dem.OriginLonDeg));
+                                          std::format("the box leaves the DEM: terrain node ({}, {}) at {:.6f} N, {:.6f} E needs "
+                                                      "DEM posts the raster ({}x{} from {:.6f} N, {:.6f} E) does not have",
+                                                      i, j, latLon.x, latLon.y, dem.Width, dem.Height, dem.OriginLatDeg,
+                                                      dem.OriginLonDeg));
                     case SampleResult::NoData:
                         return FailImport(outError, std::format("DEM post (column {}, row {}) is no-data; terrain node ({}, {}) at "
-                                                          "{:.6f} N, {:.6f} E reads it",
-                                                          post.x, post.y, i, j, latLon.x, latLon.y));
+                                                                "{:.6f} N, {:.6f} E reads it",
+                                                                post.x, post.y, i, j, latLon.x, latLon.y));
                 }
 
                 const f32 h = static_cast<f32>(value);
@@ -316,8 +316,8 @@ namespace OloEngine
         const f64 scale = heightScaleMetres;
         if (static_cast<f64>(elevation.MinMetres) - base < 0.0 || (static_cast<f64>(elevation.MaxMetres) - base) / scale > 1.0)
             return FailImport(outError, std::format("heights span [{:.2f}, {:.2f}] m but the terrain's range is [{:.2f}, {:.2f}] m",
-                                              elevation.MinMetres, elevation.MaxMetres, baseMetres,
-                                              baseMetres + heightScaleMetres));
+                                                    elevation.MinMetres, elevation.MaxMetres, baseMetres,
+                                                    baseMetres + heightScaleMetres));
         outNormalised.SetNumUninitialized(elevation.HeightsMetres.Num());
         const f64 inv = 1.0 / static_cast<f64>(heightScaleMetres);
         for (TArray<f32>::SizeType k = 0; k < elevation.HeightsMetres.Num(); ++k)
