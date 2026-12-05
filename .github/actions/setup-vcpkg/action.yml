@@ -100,13 +100,13 @@ runs:
         # the actual condition; keep the apt-get/sudo checks as a fallback so a
         # hosted image that ever lacks them lands on the message, not on a
         # sudo error.
-        if [ "${{ runner.environment }}" = "github-hosted" ] \
+        if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ] \
            && command -v apt-get >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             autoconf autoconf-archive automake libtool pkg-config curl zip unzip tar
         else
-          echo "::error::build prerequisites missing (${missing[*]}) on a ${{ runner.environment }} runner."
+          echo "::error::build prerequisites missing (${missing[*]}) on a ${RUNNER_ENVIRONMENT} runner."
           echo "::error::Self-hosted runners are provisioned system-wide, ahead of time -- this step verifies, never installs."
           echo "::error::Provision the runner system-wide: sudo dnf install -y autoconf autoconf-archive automake libtool pkgconf-pkg-config curl zip unzip tar"
           echo "::error::See docs/ops/self-hosted-gpu-runner.md (Host provisioning)."
@@ -115,7 +115,7 @@ runs:
 
     - name: Resolve vcpkg root
       shell: bash
-      run: |
+      run: | # zizmor: ignore[github-env] -- The root comes from runner provisioning or RUNNER_TEMP.
         set -euo pipefail
         # Retry transient network failures. The vcpkg clone/fetch and the bootstrap
         # download hit GitHub's git/download endpoints, which intermittently drop
@@ -165,7 +165,7 @@ runs:
         # across runs, so each gets its own clone and keeps its own warmth.
         root="${VCPKG_INSTALLATION_ROOT:-}"
         if [ -z "$root" ] || [ ! -d "$root/.git" ]; then
-          if [ "${{ runner.environment }}" = "github-hosted" ]; then
+          if [ "${RUNNER_ENVIRONMENT}" = "github-hosted" ]; then
             root="${RUNNER_TEMP}/vcpkg"
           else
             root="${OLO_VCPKG_PERSISTENT_ROOT:-$HOME/.cache/olo/vcpkg-${RUNNER_NAME:-default}}"
@@ -353,7 +353,7 @@ runs:
         # the event here rather than from the `read-only` input, because no caller
         # passes that input and a guard nothing reaches is not a guard.
         OLO_VCPKG_FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
-      run: |
+      run: | # zizmor: ignore[github-env] -- Cache paths and concurrency come from runner configuration and fixed defaults.
         set -euo pipefail
 
         # WHERE THE ARCHIVES LIVE, and it differs by runner kind on purpose.
@@ -644,6 +644,8 @@ runs:
     - name: Emit toolchain args
       id: emit
       shell: bash
+      env:
+        OLO_VCPKG_TRIPLET: ${{ inputs.triplet }}
       run: |
         set -euo pipefail
         # Normalise BOTH paths to forward slashes before they go anywhere near a
@@ -660,14 +662,14 @@ runs:
         ws="${GITHUB_WORKSPACE//\\//}"
         vr="${VCPKG_ROOT//\\//}"
         args="-DCMAKE_TOOLCHAIN_FILE=${vr}/scripts/buildsystems/vcpkg.cmake"
-        args="$args -DVCPKG_TARGET_TRIPLET=${{ inputs.triplet }}"
+        args="$args -DVCPKG_TARGET_TRIPLET=${OLO_VCPKG_TRIPLET}"
         args="$args -DVCPKG_OVERLAY_PORTS=${ws}/cmake/overlay-ports"
         # Every triplet this repo builds has an overlay in cmake/triplets: the
         # Windows one pins the CRT, the Linux one turns off FP contraction in the
         # ports (#1674). Both keep vcpkg's stock names, so a job that drops this
         # flag silently builds the stock triplet; the root CMakeLists.txt refuses that.
         args="$args -DVCPKG_OVERLAY_TRIPLETS=${ws}/cmake/triplets"
-        case "${{ inputs.triplet }}" in
+        case "${OLO_VCPKG_TRIPLET}" in
           x64-windows-static-md)
             args="$args -DVCPKG_HOST_TRIPLET=x64-windows-static-md"
             ;;

@@ -41,6 +41,13 @@ jobs:
           filter: blob:none
           persist-credentials: false
 
+      - name: Require .clang-tidy on the PR head
+        run: |
+          if [[ ! -f .clang-tidy ]]; then
+            echo '::error::.clang-tidy is missing from the PR head. Merge the base branch into this branch and rerun.'
+            exit 1
+          fi
+
       - name: Collect changed C and C++ lines
         id: diff
         env:

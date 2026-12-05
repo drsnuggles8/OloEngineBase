@@ -58,13 +58,13 @@ concurrency:
 
 permissions:
   contents: read
-  # Lets save-vcpkg-cache list the Actions cache before a non-master save and delete
-  # its own entry if a parallel save filled the store, so a branch cannot evict
-  # master's entries (#1682). Deleting a cache entry is `actions: write`.
-  actions: write
 
 jobs:
   archive:
+    permissions:
+      contents: read
+      # List cache usage and retract an over-budget vcpkg save.
+      actions: write
     runs-on: windows-2025
     timeout-minutes: 240
 
@@ -111,6 +111,9 @@ jobs:
 
       - name: Configure CMake
         shell: bash
+        env:
+          OLO_SETUP_PYTHON: ${{ steps.py.outputs.python-path }}
+          OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
         run: |
           # -DOLO_ENABLE_LTO is left at its ON default ON PURPOSE — it is the entire point of this
           # job, and the one thing every other Windows workflow turns off.
@@ -119,10 +122,10 @@ jobs:
           cmake -S . -B "${GITHUB_WORKSPACE}/build" \
             -G "Ninja Multi-Config" \
             -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl \
-            -DPython_EXECUTABLE="${{ steps.py.outputs.python-path }}" \
+            -DPython_EXECUTABLE="${OLO_SETUP_PYTHON}" \
             -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF \
             -DOLO_VIDEO_FFMPEG=OFF \
-            ${{ steps.vcpkg.outputs.toolchain-args }}
+            ${OLO_VCPKG_ARGS}
 
       # The other half of setup-vcpkg's restore/save split (#1009). `if: always()`
       # is the whole point: the combined actions/cache action saves in a POST-JOB

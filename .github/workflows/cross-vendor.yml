@@ -29,6 +29,9 @@ on:
     # Nightly at 03:47 UTC — odd minute to avoid the on-the-hour CI surge.
     - cron: '47 3 * * *'
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   # Only workflow_dispatch and schedule trigger this workflow, so cancelling
@@ -40,10 +43,16 @@ env:
 
 jobs:
   llvmpipe:
+    permissions:
+      contents: read
+      # List cache usage and retract an over-budget vcpkg save.
+      actions: write
     name: Windows / Mesa llvmpipe (software)
     runs-on: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Restore full model and groom assets
         uses: ./.github/actions/restore-lfs-assets
@@ -82,7 +91,10 @@ jobs:
         # dominated by the llvmpipe TEST run, not the build — caching the minority
         # build slice on a nightly cadence (where the shared GHA cache is often
         # cold) is a marginal win for a real complexity cost. Left as a cold build.
-        run: cmake -S . -B build -DPython_EXECUTABLE="${{ steps.py.outputs.python-path }}" -DOLO_VIDEO_FFMPEG=OFF -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF ${{ steps.vcpkg.outputs.toolchain-args }}
+        env:
+          OLO_SETUP_PYTHON: ${{ steps.py.outputs.python-path }}
+          OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+        run: cmake -S . -B build "-DPython_EXECUTABLE=$env:OLO_SETUP_PYTHON" -DOLO_VIDEO_FFMPEG=OFF -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF ($env:OLO_VCPKG_ARGS -split ' +')
 
       # The other half of setup-vcpkg's restore/save split (#1009). `if: always()`
       # is the whole point: the combined actions/cache action saves in a POST-JOB
@@ -154,7 +166,9 @@ jobs:
         # Use the setup-python-provided interpreter path (same as the
         # CMake configure step) instead of bare `python` so the trend
         # script always runs under the pinned 3.10 toolchain.
-        run: ${{ steps.py.outputs.python-path }} OloEngine/tests/scripts/perf_trend.py
+        env:
+          OLO_SETUP_PYTHON: ${{ steps.py.outputs.python-path }}
+        run: '& $env:OLO_SETUP_PYTHON OloEngine/tests/scripts/perf_trend.py'
 
       - name: Upload cross-vendor test results
         if: always()

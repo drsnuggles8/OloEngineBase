@@ -63,6 +63,8 @@ Metallic and dielectric PBR spheres (a roughness sweep) reflecting a procedural 
 - **Python 3.10+** with the `jinja2` package (needed to build glad2).
 - **Vulkan SDK** — for SPIR-V shader compilation. On Windows, Debug builds also need its optional Debug libraries component: [docs/ops/build.md](docs/ops/build.md#vulkan-sdk-debug-libraries).
 - **nasm and GNU make** — needed on Windows to build FFmpeg for the video backend (`OLO_VIDEO_FFMPEG`, on by default; `-DOLO_VIDEO_FFMPEG=OFF` skips it). Install [Strawberry Perl](https://strawberryperl.com/), which puts both on `PATH`; the bash comes from Git for Windows. Setup: [docs/ops/build.md](docs/ops/build.md#ffmpeg-build-tools-nasm-and-gnu-make).
+- **PowerShell 7** (`pwsh`) on Windows — the repo's scripts and build lock run under it: `winget install Microsoft.PowerShell`.
+- **For the `dev-cached` / `clangcl` presets** — Visual Studio's "C++ Clang tools for Windows" and "C++ CMake tools for Windows" components, a Visual Studio developer shell to configure from, and ccache: [docs/ops/build.md](docs/ops/build.md#ninja-presets-dev-cached-clangcl).
 - **Steamworks SDK** — *optional*, and **you must download it yourself**: its licence forbids redistribution, so it is neither in this repo nor available through vcpkg. Needed only to work on Steam features (achievements, Steam Cloud, rich presence/overlay). Steam support is **auto-detected**: `OLO_WITH_STEAM` turns on when `STEAMWORKS_SDK_ROOT` points at a real SDK (a `public/steam` directory) and stays off otherwise — so without the SDK everything builds, runs and tests exactly as before, and with it installed you get the Steam path without passing a flag. The SDK itself is free — an ordinary Steam account and the Steamworks SDK Access Agreement, not the $100 Steam Direct publishing fee. Setup: [docs/ops/build.md](docs/ops/build.md#steamworks-sdk-optional--you-must-obtain-it-yourself).
 
 **Clone**
@@ -246,7 +248,7 @@ OpenUSD and FFmpeg have their own build paths (see [CLAUDE.md](CLAUDE.md)).
 
 ## Code style & pre-commit hooks
 
-We enforce a small set of formatting rules via [`pre-commit`](https://pre-commit.com/):
+Install [`pre-commit`](https://pre-commit.com/) with Python 3.11 or newer for the zizmor hook.
 
 ```sh
 python -m pip install --user pre-commit
@@ -254,7 +256,9 @@ pre-commit install                 # enable the git hook (run in the repo root)
 pre-commit run --all-files         # optional: apply across the whole repo
 ```
 
-Included hooks: `trailing-whitespace`, `end-of-file-fixer`, and `clang-format` for C/C++ (uses the repo-root `.clang-format`). An `.editorconfig` mirrors the whitespace rules for editors. The hooks ignore `vendor/`, `build/`, and IDE metadata folders. A GitHub Action runs `pre-commit` on every push and PR.
+The hooks cover formatting, repository consistency, and GitHub Actions. Actionlint checks workflows,
+and zizmor audits workflows and composite actions. The hooks ignore `vendor/`, `build/`, and IDE
+metadata folders. A GitHub Action runs all hooks on PRs and pushes to `master`.
 
 ## Documentation
 

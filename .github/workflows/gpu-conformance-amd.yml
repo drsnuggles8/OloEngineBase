@@ -506,10 +506,12 @@ jobs:
         # lines into ONE shell line, so a `#` line inside it comments out every
         # argument after it. That is how -DOLO_LINK_SEMAPHORE_SLOTS=1 went missing
         # here: the configure log said "Link semaphore: ON, 2 permit(s)".
+        env:
+          OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
         run: >
           cmake -S . -B build -G Ninja
-          ${{ steps.vcpkg.outputs.toolchain-args }}
-          -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
+          ${OLO_VCPKG_ARGS}
+          -DCMAKE_BUILD_TYPE="${BUILD_TYPE}"
           -DCMAKE_PREFIX_PATH="$VULKAN_SDK"
           -DVulkan_LIBRARY="$OLO_VULKAN_LIBRARY"
           -DCMAKE_C_COMPILER_LAUNCHER=ccache

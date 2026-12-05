@@ -7,7 +7,7 @@ We use `pre-commit` to enforce formatting and basic repository checks (e.g., tra
 
 Please run hooks locally before opening a PR:
 
-1. Install pre-commit: `pip install pre-commit`
+1. Install pre-commit with Python 3.11 or newer for the zizmor hook (`python -m pip install pre-commit`).
 2. Install the git hooks in your repo: `pre-commit install`
 3. Run all hooks across the repo to verify and auto-fix issues: `pre-commit run --all-files`
 
