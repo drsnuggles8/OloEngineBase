@@ -4,6 +4,7 @@
 #include "Scene.h"
 #include "Components.h"
 #include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 
 namespace OloEngine
 {
@@ -286,6 +287,12 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         FOR_EACH_COPYABLE_COMPONENT(COPY_COMPONENT)
+
+        // The active native game module's components are not in the list above
+        // (they are registered at run time, issue #1731); without this a prefab
+        // would silently lose them on every instantiate.
+        for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+            info.CopyIfExists(targetEntity, sourceEntity);
     }
 
     // ─────────────────────────────────────────────────────────────────────────
@@ -466,6 +473,15 @@ namespace OloEngine
 
         // Check each copyable component for presence differences
         FOR_EACH_COPYABLE_COMPONENT(CHECK_COMPONENT_PRESENCE)
+        for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+        {
+            const bool inPrefab = info.Has(prefabRoot);
+            const bool inInstance = info.Has(instanceEntity);
+            if (inPrefab && !inInstance)
+                outRemoved.insert(info.Name);
+            else if (!inPrefab && inInstance)
+                outAdded.insert(info.Name);
+        }
 
         // For components present in both, populate outOverridden from the instance's
         // tracked overrides. The editor manages OverriddenComponents as the user edits.
@@ -492,6 +508,15 @@ namespace OloEngine
 
         FOR_EACH_COPYABLE_COMPONENT(REVERT_COMPONENT)
 
+        if (const GameComponentInfo* info = GameModuleHost::FindActiveComponent(componentName))
+        {
+            if (info->Has(prefabRoot))
+                info->CopyIfExists(instanceEntity, prefabRoot);
+            else
+                info->Remove(instanceEntity);
+            return true;
+        }
+
         OLO_CORE_WARN("Prefab::RevertComponent - Unknown component name: {}", componentName);
         return false;
     }
@@ -510,6 +535,18 @@ namespace OloEngine
         Entity prefabRoot = ResolvePrefabEntity(instanceEntity);
 
         FOR_EACH_COPYABLE_COMPONENT(APPLY_COMPONENT)
+
+        if (const GameComponentInfo* info = GameModuleHost::FindActiveComponent(componentName))
+        {
+            if (instanceEntity.HasComponent<PrefabComponent>() &&
+                instanceEntity.GetComponent<PrefabComponent>().IsComponentRemoved(componentName))
+            {
+                info->Remove(prefabRoot);
+                return true;
+            }
+            info->CopyIfExists(prefabRoot, instanceEntity);
+            return true;
+        }
 
         OLO_CORE_WARN("Prefab::ApplyComponentToPrefab - Unknown component name: {}", componentName);
         return false;
@@ -533,6 +570,16 @@ namespace OloEngine
         Entity prefabRoot = ResolvePrefabEntity(instanceEntity);
 
         FOR_EACH_COPYABLE_COMPONENT(UPDATE_COMPONENT)
+
+        for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+        {
+            if (pc.IsComponentOverridden(info.Name) || pc.IsComponentAdded(info.Name) || pc.IsComponentRemoved(info.Name))
+                continue;
+            if (info.Has(prefabRoot))
+                info.CopyIfExists(instanceEntity, prefabRoot);
+            else
+                info.Remove(instanceEntity);
+        }
     }
 
     // ─────────────────────────────────────────────────────────────────────────

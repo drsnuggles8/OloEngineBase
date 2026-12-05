@@ -1853,6 +1853,11 @@ namespace OloEngine
                                             ? project->GetConfig().ScriptModulePath.filename().generic_string()
                                             : std::string{};
             out << YAML::Key << "ScriptAssembly" << YAML::Value << scriptAssembly;
+            // The native game module the project needs (issue #1731). A shipped
+            // game has no .oloproj, so the manifest is what lets the runtime
+            // refuse to start a game whose module it was not built with.
+            if (!project->GetConfig().GameModule.empty())
+                out << YAML::Key << "GameModule" << YAML::Value << project->GetConfig().GameModule;
             out << YAML::Key << "QualityTiering" << YAML::Value;
             SerializeQualityTiering(out, project->GetConfig().QualityTiering);
         }

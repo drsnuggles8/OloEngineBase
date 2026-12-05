@@ -1072,6 +1072,14 @@ The conventional file header comment names the seam the test pins:
 | `.github/workflows/vulkan-software.yml` | nightly 04:23 UTC + manual + PRs touching `vulkan-software.yml`, `VulkanCapabilities.*`, `vulkan_scene_filter.txt`, the ray-query coverage script or the Windows cache-identity actions | Device-gated Vulkan suites on Mesa lavapipe (software), with `--olo-require-vulkan`; the L7 ray-query suites are not in the filter (lavapipe runs 17 of 25 of them on dispatch, [matrix](agent-rules/vulkan-support-matrix.md)) |
 | `.github/workflows/fuzz.yml` | nightly 04:13 UTC + manual | L11 fuzzers for 30 s each, uploads crash / leak artefacts on failure |
 
+`Kestrel-Tests` is a second GoogleTest binary: KESTREL's native game module and nothing else
+(#1731). It exists only in a tree configured with `-DOLO_GAME_PROJECT=KestrelProject`, its `main`
+registers the module and opens the real `Kestrel.oloproj`, and `OloEngine-Tests` never depends on it.
+The engine half of the module support is tested in `OloEngine-Tests` with a module the tests define
+(`OloEngine/tests/GameModule/`, `Functional/GameModule/`). The Windows workflow's build job
+reconfigures its tree with the option at the end, builds the module, the three apps and
+`Kestrel-Tests` and runs the suite; the Linux UBSan job does the same under Clang and libstdc++. Guide: [guides/native-game-module.md](guides/native-game-module.md).
+
 ### 8.2 Vulkan: which machine can run what
 
 Ordinary PR CI executes no Vulkan device test: the self-hosted AMD runner is refused by the ADR 0010

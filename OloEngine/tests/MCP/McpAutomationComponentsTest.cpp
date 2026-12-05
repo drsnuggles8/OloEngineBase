@@ -12,6 +12,7 @@
 #include "OloEngine/Scene/Entity.h"
 #include "UndoRedo/EditorCommand.h"
 
+#include <algorithm>
 #include <concepts>
 #include <functional>
 #include <string>
@@ -158,7 +159,9 @@ namespace OloEngine::Automation
             }
         }
         EXPECT_EQ(authored, TupleSize(AllComponents{}));
-        EXPECT_EQ(types.size(), ComponentTypes().size());
+        // ComponentTypes() also keeps the entries of native game module components
+        // whose module is not active (never removed, #1731); the listing hides them.
+        EXPECT_EQ(types.size(), static_cast<sizet>(std::ranges::count_if(ComponentTypes(), IsComponentTypeAvailable)));
         EXPECT_TRUE(names.contains("SkeletonComponent"));
         EXPECT_TRUE(names.contains("TagComponent"));
         EXPECT_TRUE(names.contains("WorldTransformComponent"));
@@ -173,7 +176,9 @@ namespace OloEngine::Automation
     {
         for (const auto& type : ComponentTypes())
         {
-            if (!type.Addable)
+            // An entry of an inactive game module (left by an earlier test in this
+            // process) is hidden from the tools and does nothing.
+            if (!type.Addable || !IsComponentTypeAvailable(type))
                 continue;
             SCOPED_TRACE(type.Name);
             ASSERT_FALSE(type.Has(m_Entity));

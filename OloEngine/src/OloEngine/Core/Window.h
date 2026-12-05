@@ -54,6 +54,8 @@ namespace OloEngine
         [[nodiscard("Store this!")]] virtual GraphicsContext* GetGraphicsContext() const = 0;
 
         virtual void SetTitle(const std::string& title) = 0;
+        // The title last set (or the one the window was created with).
+        [[nodiscard]] virtual const std::string& GetTitle() const = 0;
 
         static Scope<Window> Create(const WindowProps& props = WindowProps());
 

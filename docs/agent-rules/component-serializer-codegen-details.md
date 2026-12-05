@@ -129,6 +129,15 @@ non-sortable element, a `std::vector` of a *non-trivial* struct, and `Ref<T>` of
 non-`Asset`-derived type. The parser classifies these non-trivial and **skips the component
 automatically** — no exclusion entry needed.
 
+Four member shapes are not parsed as data members at all: a `mutable` member, a function
+pointer, a member whose template arguments contain parentheses (`std::function<void()>`), and a
+member declared together with its type (`struct { … } m_X;`). Until #1731 the scan stepped over
+them and still generated the component, so its scene block left the member out without a word.
+They are now recorded (`ComponentSerInfo::unscanned`) and make the component non-trivial, the
+same fail-safe answer an unknown type gets; mark a runtime member `OLO_SERIALIZE(Skip)` to keep
+the component generated. No engine component changed classification when this landed
+(`SkeletonComponent` and `InventoryComponent` hold such members and were already non-trivial).
+
 ### A non-public member fails safe
 
 The parser tracks `private:`/`protected:`. A non-public data member can't be reached as

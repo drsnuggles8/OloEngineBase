@@ -1,0 +1,20 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/KestrelModule.h"
+
+#include "Kestrel/Probe/KestrelProbeSystem.h"
+
+#include "OloEngine/Project/GameModule/GameModule.h"
+
+namespace OloEngine
+{
+    // Everything KESTREL adds to the engine, in one list. Components first: the
+    // generated registration adds every `struct *Component` under Source/, and the
+    // feature registrations after it attach save-game behaviour to them.
+    void RegisterGameModule(GameModuleRegistry& registry)
+    {
+        RegisterGeneratedGameComponents(registry);
+
+        Kestrel::RegisterProbe(registry);
+    }
+} // namespace OloEngine

@@ -188,7 +188,11 @@ namespace OloEngine::Tests
         EXPECT_TRUE(result.at("RealComponent").trivial);
     }
 
-    TEST(OloHeaderToolClassifier, StructDefinitionWinsOverClassAndFirstStructWins)
+    // The registry is keyed by leaf name. When one name has different definitions
+    // (here a class and two structs), the scan cannot know which one a member's
+    // type resolves to, so the member is refused instead of given one of their
+    // schemas. One definition seen more than once (the same body) is not ambiguous.
+    TEST(OloHeaderToolClassifier, AMemberOfAnAmbiguousRecordNameIsRefused)
     {
         const std::array<std::string_view, 3> sources{
             "class Settings { int Hidden; };",
@@ -197,10 +201,16 @@ namespace OloEngine::Tests
         };
         const auto result = OloHeaderTool::ClassifyComponents(sources);
         const auto& info = result.at("TestComponent");
-        ASSERT_TRUE(info.trivial);
-        ASSERT_EQ(info.fields.size(), 1u);
-        ASSERT_EQ(info.fields[0].subFields.size(), 1u);
-        EXPECT_EQ(info.fields[0].subFields[0].member, "First");
+        EXPECT_FALSE(info.trivial);
+        ASSERT_EQ(info.rejected.size(), 1u);
+        EXPECT_NE(info.rejected[0].reason.find("more than one struct"), std::string::npos) << info.rejected[0].reason;
+
+        const std::array<std::string_view, 2> repeated{
+            "struct Shared { float Value; }; struct RepeatComponent { Shared Data; };",
+            "struct Shared { float Value; };"
+        };
+        const auto same = OloHeaderTool::ClassifyComponents(repeated);
+        EXPECT_TRUE(same.at("RepeatComponent").trivial) << "an identical repeated definition is not ambiguous";
     }
 
     TEST(OloHeaderToolClassifier, TArrayAndVectorShareWireShapeButKeepTheirStorageApis)
