@@ -6,6 +6,7 @@
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Asset/AssetTypes.h"
+#include "OloEngine/Content/ContentDefinitionsAsset.h"
 #include "OloEngine/Project/Project.h"
 
 #include <memory>
@@ -78,6 +79,7 @@ namespace OloEngine
         serializers[AssetType::SkinProfile] = CreateScope<SkinProfileSerializer>();
         serializers[AssetType::Groom] = CreateScope<GroomSerializer>();
         serializers[AssetType::GroomBinding] = CreateScope<GroomBindingSerializer>();
+        serializers[AssetType::ContentDefinitions] = CreateScope<ContentDefinitionsSerializer>();
     }
 
     void AssetImporter::Shutdown()

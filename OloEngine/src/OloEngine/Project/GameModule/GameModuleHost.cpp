@@ -2,12 +2,20 @@
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Content/ContentDefinitionsAsset.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Project/Project.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SystemScheduler.h"
 
+#include <algorithm>
+#include <format>
 #include <atomic>
 #include <memory>
+#include <mutex>
+#include <span>
+#include <utility>
 
 namespace OloEngine
 {
@@ -35,6 +43,31 @@ namespace OloEngine
             // the project refusal names the real cause instead of claiming the
             // binary has no module.
             std::string FailedLinkedModule;
+
+            // The active content (GetActiveContent) and what it was built from: the
+            // module, the asset manager, and every definition asset's handle and
+            // reload generation. Any change in those rebuilds it.
+            std::mutex ContentMutex;
+            Ref<GameContentState> Content;
+            struct ContentAsset
+            {
+                u64 Handle = 0;
+                u32 Generation = 0;
+                auto operator<=>(const ContentAsset&) const = default;
+            };
+            struct ContentKey
+            {
+                u64 ModuleInstance = 0;
+                const void* AssetManager = nullptr;
+                TArray<ContentAsset> Assets; // by handle
+
+                [[nodiscard]] bool Matches(const ContentKey& other) const
+                {
+                    return ModuleInstance == other.ModuleInstance && AssetManager == other.AssetManager &&
+                           std::ranges::equal(std::span(Assets.GetData(), static_cast<sizet>(Assets.Num())),
+                                              std::span(other.Assets.GetData(), static_cast<sizet>(other.Assets.Num())));
+                }
+            } ContentBuiltFrom;
         };
 
         HostState& State()
@@ -248,6 +281,86 @@ namespace OloEngine
             return std::nullopt;
         }
         return active->GetStateDigest()(scene);
+    }
+
+    namespace
+    {
+        Ref<GameContentState> Unavailable(std::string reason)
+        {
+            auto state = Ref<GameContentState>::Create();
+            state->Reason = std::move(reason);
+            return state;
+        }
+
+        Ref<GameContentState> BuildContent(const GameModuleRegistry& module)
+        {
+            auto state = Ref<GameContentState>::Create();
+            CollectedContentSources collected = CollectContentSourcesFromAssetManager();
+            state->SourceCount = static_cast<u32>(collected.Sources.Num());
+
+            auto result = ContentDatabase::Build(module.GetContentScheme(), module.GetContentTypes(),
+                                                 { collected.Sources.GetData(), static_cast<sizet>(collected.Sources.Num()) });
+            for (ContentError& error : collected.Errors)
+                result.Errors.Add(std::move(error));
+            if (!result.Errors.IsEmpty())
+            {
+                // One unloadable file is enough to refuse: content is never built
+                // from a silently shorter list.
+                result.Database = nullptr;
+                state->Errors = std::move(result.Errors);
+                state->Reason = std::format("The content of game module '{}' was refused: {} error(s) in {} definition file(s); the first is: {}",
+                                            module.GetModuleName(), state->Errors.Num(), state->SourceCount, state->Errors[0].Format());
+                OLO_CORE_ERROR("[GameContent] {}", state->Reason);
+                for (const ContentError& error : state->Errors)
+                    OLO_CORE_ERROR("[GameContent]   {}", error.Format());
+                return state;
+            }
+
+            state->Database = result.Database;
+            OLO_CORE_INFO("[GameContent] '{}': {} definitions from {} file(s), fingerprint {}", module.GetModuleName(),
+                          state->Database->GetFingerprint().DefinitionCount, state->SourceCount,
+                          state->Database->GetFingerprint().ToString());
+            return state;
+        }
+    } // namespace
+
+    Ref<GameContentState> GameModuleHost::GetActiveContent()
+    {
+        const GameModuleRegistry* active = GetActive();
+        if (!active)
+            return Unavailable("No game module is active: the open project names none, or this binary was built without it.");
+        if (active->GetContentTypes().empty())
+            return Unavailable("The active game module '" + active->GetModuleName() + "' declares no content types.");
+        if (!Project::HasAssetManager())
+            return Unavailable("No asset manager is running, so there are no content definition files to read.");
+
+        HostState& state = State();
+        HostState::ContentKey key;
+        key.ModuleInstance = active->GetInstanceId();
+        key.AssetManager = Project::GetAssetManager().Raw();
+        for (const AssetHandle handle : AssetManager::GetAllAssetsWithType<ContentDefinitionsAsset>())
+            key.Assets.Add({ static_cast<u64>(handle), AssetManager::GetAssetGeneration(handle) });
+        std::ranges::sort(std::span(key.Assets.GetData(), static_cast<sizet>(key.Assets.Num())));
+
+        std::scoped_lock lock(state.ContentMutex);
+        if (!state.Content || !state.ContentBuiltFrom.Matches(key))
+        {
+            state.Content = BuildContent(*active);
+            state.ContentBuiltFrom = std::move(key);
+        }
+        return state.Content;
+    }
+
+    std::optional<ContentFingerprint> GameModuleHost::GetActiveContentFingerprint(std::string* outReason)
+    {
+        const Ref<GameContentState> content = GetActiveContent();
+        if (!content->Database)
+        {
+            if (outReason)
+                *outReason = content->Reason;
+            return std::nullopt;
+        }
+        return content->Database->GetFingerprint();
     }
 
     std::span<const GameComponentInfo> GameModuleHost::GetActiveComponents()

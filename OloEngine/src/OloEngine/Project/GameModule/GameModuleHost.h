@@ -15,7 +15,10 @@
 // naming the module). Loading it anyway would read scenes whose game components
 // the binary cannot see, and drop them on the next save.
 
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Ref.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 
 #include <optional>
@@ -26,6 +29,19 @@
 namespace OloEngine
 {
     class SystemScheduler;
+
+    // The active module's content definitions as last loaded (issue #1843).
+    struct GameContentState : public RefCounted
+    {
+        // Null when there is no usable content; Reason then says why.
+        Ref<ContentDatabase> Database;
+        // Every problem, when the content was refused; empty otherwise.
+        TArray<ContentError> Errors;
+        // A full sentence when Database is null; empty otherwise.
+        std::string Reason;
+        // Definition files read.
+        u32 SourceCount = 0;
+    };
 
     class GameModuleHost
     {
@@ -81,6 +97,22 @@ namespace OloEngine
         // `outReason` (when given) says which, as a full sentence.
         [[nodiscard]] static std::optional<GameStateDigest> ComputeActiveStateDigest(const Scene& scene,
                                                                                      std::string* outReason = nullptr);
+
+        // ── Content definitions (issue #1843) ───────────────────────────────
+        // The active module's content: every `.olocontent` asset of the open
+        // project, checked against the module's content types
+        // (GameModuleRegistry::AddContentType). Built on first use, and again
+        // whenever a definition file is added, removed or reloaded or the active
+        // module changes. Never null. Its Database is null when no module is active,
+        // the module declares no content types, or the content was refused; refused
+        // content is logged as errors once per distinct set of files. Game thread:
+        // building it loads assets.
+        [[nodiscard]] static Ref<GameContentState> GetActiveContent();
+
+        // The fingerprint of the active content, the value a save, trace,
+        // experiment or feedback report records. Empty when GetActiveContent has
+        // no database; `outReason` (when given) then says why, as a full sentence.
+        [[nodiscard]] static std::optional<ContentFingerprint> GetActiveContentFingerprint(std::string* outReason = nullptr);
 
         // The active module's components; empty when none is active.
         [[nodiscard]] static std::span<const GameComponentInfo> GetActiveComponents();

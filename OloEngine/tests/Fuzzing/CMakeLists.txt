@@ -73,6 +73,11 @@ olo_add_fuzzer(FuzzInputActionYaml
     CORPUS corpus/input_action_yaml
 )
 
+olo_add_fuzzer(FuzzContentDefinitions
+    SOURCES FuzzContentDefinitions.cpp
+    CORPUS corpus/content_definitions
+)
+
 olo_add_fuzzer(FuzzImageDecoder
     SOURCES FuzzImageDecoder.cpp
     CORPUS corpus/image_decoder

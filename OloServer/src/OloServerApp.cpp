@@ -409,9 +409,16 @@ namespace OloEngine
 
         // The active game module's digest of the running scene's authoritative
         // state (issue #1841), in the form the editor's olo_game_state_digest and
-        // the module's tests print.
+        // the module's tests print, and the fingerprint of the content definitions
+        // the run uses (issue #1843).
         void CmdDigest() const
         {
+            std::string contentReason;
+            if (const auto content = GameModuleHost::GetActiveContentFingerprint(&contentReason))
+                OLO_CORE_INFO("[Server] Content fingerprint: {} ({} definitions)", content->ToString(), content->DefinitionCount);
+            else
+                OLO_CORE_WARN("[Server] No content fingerprint: {}", contentReason);
+
             if (!m_ActiveScene)
             {
                 OLO_CORE_WARN("[Server] No state digest: no scene is loaded.");
