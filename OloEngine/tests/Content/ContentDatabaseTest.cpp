@@ -733,12 +733,21 @@ TEST(GameContentHostTest, TheActiveContentFingerprintFollowsTheProjectsFiles)
         EXPECT_FALSE(GameModuleHost::GetActiveContentFingerprint(&reason).has_value());
         EXPECT_EQ(reason, refused->Reason.ToView());
 
-        // A reload that fails (the file vanished, or another program holds it) must
-        // not leave the previous content in service: it refuses, naming the file.
+        // A loose definition file deleted outside the editor (its watcher ignores
+        // removals, so it stays registered) takes its definitions with it.
         fs::remove(dir / "Assets" / "Broken.olocontent", ec);
+        const auto afterDelete = GameModuleHost::GetActiveContentFingerprint(&reason);
+        ASSERT_TRUE(afterDelete.has_value()) << reason;
+        EXPECT_EQ(afterDelete->Value, second->Value) << "the content is back to the six definitions before the broken file";
+
+        // A reload that fails while the file is there (here: a directory took its
+        // place, so it cannot be read) must not leave the previous, usable content
+        // in service: it refuses, naming the file.
         const AssetHandle radio = editorAssets->ImportAsset(dir / "Assets" / "Radio.olocontent");
-        ASSERT_TRUE(GameModuleHost::GetActiveContent()->Database == nullptr); // Broken is still registered
+        ASSERT_NE(GameModuleHost::GetActiveContent()->Database, nullptr) << "usable content before the failed reload";
         fs::remove(dir / "Assets" / "Radio.olocontent", ec);
+        fs::create_directory(dir / "Assets" / "Radio.olocontent", ec);
+        ASSERT_FALSE(ec) << ec.message();
         // The manager answers a failed reload by caching a generic placeholder in
         // the asset's place; content must read that as a file it cannot load.
         (void)editorAssets->ReloadData(radio);
@@ -822,6 +831,16 @@ TEST(GameContentHostTest, WithoutAnAssetManagerTheProjectsFilesAreReadFromDisk)
         const auto second = GameModuleHost::GetActiveContentFingerprint(&reason);
         ASSERT_TRUE(second.has_value()) << reason;
         EXPECT_EQ(second->DefinitionCount, 6u);
+
+        // A same-length edit that keeps the file's time is still a change: the key
+        // is the bytes, not the size and time.
+        const fs::path radio = dir / "Assets" / "Content" / "Radio.OLOCONTENT";
+        const auto written = fs::last_write_time(radio, ec);
+        WriteText(radio, File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1931}\n"));
+        fs::last_write_time(radio, written, ec);
+        const auto third = GameModuleHost::GetActiveContentFingerprint(&reason);
+        ASSERT_TRUE(third.has_value()) << reason;
+        EXPECT_NE(third->Value, second->Value) << "Year 1930 -> 1931, same length, same time";
     }
 
     Project::Unload();

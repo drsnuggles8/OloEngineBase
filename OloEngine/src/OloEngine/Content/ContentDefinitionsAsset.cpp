@@ -3,6 +3,7 @@
 
 #include "OloEngine/Asset/AssetExtensions.h"
 #include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Serialization/FileStream.h"
@@ -11,7 +12,6 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <iterator>
 #include <optional>
 #include <string>
 
@@ -24,28 +24,34 @@ namespace OloEngine
             return FString(path.generic_string());
         }
 
-        // The whole file, or nothing. It reads to the end (a file that grew since
-        // file_size is read in full) and fails on a short read (one that shrank or
-        // could not be read), so a prefix is never mistaken for the source.
         std::optional<std::string> ReadWholeFile(const std::filesystem::path& path)
         {
-            std::error_code ec;
-            const auto size = std::filesystem::file_size(path, ec);
-            if (ec)
-                return std::nullopt;
-            std::ifstream file(path, std::ios::binary);
-            if (!file.is_open())
-                return std::nullopt;
-            std::string text(static_cast<sizet>(size), '\0');
-            if (size > 0 && (!file.read(text.data(), static_cast<std::streamsize>(size)) ||
-                             file.gcount() != static_cast<std::streamsize>(size)))
-                return std::nullopt;
-            text.append(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-            if (file.bad())
-                return std::nullopt;
-            return text;
+            return ReadContentFile(path);
         }
     } // namespace
+
+    std::optional<std::string> ReadContentFile(const std::filesystem::path& path)
+    {
+        std::error_code ec;
+        const auto size = std::filesystem::file_size(path, ec);
+        if (ec)
+            return std::nullopt;
+        std::ifstream file(path, std::ios::binary);
+        if (!file.is_open())
+            return std::nullopt;
+        std::string text(static_cast<sizet>(size), '\0');
+        if (size > 0 && (!file.read(text.data(), static_cast<std::streamsize>(size)) ||
+                         file.gcount() != static_cast<std::streamsize>(size)))
+            return std::nullopt;
+        // The rest, if the file grew since file_size. istream::read reports an error
+        // through badbit rather than throwing, so the check below sees it.
+        char chunk[4096];
+        while (file.read(chunk, sizeof(chunk)) || file.gcount() > 0)
+            text.append(chunk, static_cast<sizet>(file.gcount()));
+        if (file.bad())
+            return std::nullopt;
+        return text;
+    }
 
     bool ContentDefinitionsSerializer::Serialize(const AssetMetadata& metadata, const Ref<Asset>& asset) const
     {
@@ -132,6 +138,10 @@ namespace OloEngine
 
         for (const AssetHandle handle : AssetManager::GetAllAssetsWithType<ContentDefinitionsAsset>())
         {
+            // A loose definition file deleted outside the editor stays registered (the
+            // file watcher ignores removals); its definitions are gone with it.
+            if (IsRemovedLooseContentFile(handle))
+                continue;
             const auto content = AssetManager::GetAsset<ContentDefinitionsAsset>(handle);
             if (!content)
             {
@@ -158,12 +168,25 @@ namespace OloEngine
         for (auto it = std::filesystem::recursive_directory_iterator(assetDirectory, ec);
              !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
         {
-            std::error_code fileEc;
             // The classifier the editor registers files with (case-insensitive), so
             // the server reads exactly the files the editor would.
-            if (!it->is_regular_file(fileEc) || AssetExtensions::GetAssetTypeFromPath(it->path().string()) != AssetType::ContentDefinitions)
+            if (AssetExtensions::GetAssetTypeFromPath(it->path().string()) != AssetType::ContentDefinitions)
                 continue;
             const FString path = DisplayPath(it->path().lexically_relative(projectDirectory));
+            std::error_code fileEc;
+            const bool isFile = it->is_regular_file(fileEc);
+            if (fileEc)
+            {
+                // A definition file whose status cannot be read is not skipped: the
+                // content would be built without it.
+                ContentError error;
+                error.File = path;
+                error.Message = FString(std::format("could not be checked: {}", fileEc.message()));
+                collected.Errors.Add(std::move(error));
+                continue;
+            }
+            if (!isFile)
+                continue;
             const auto text = ReadWholeFile(it->path());
             if (!text)
             {
@@ -184,6 +207,21 @@ namespace OloEngine
         }
         SortSources(collected.Sources);
         return collected;
+    }
+
+    bool IsRemovedLooseContentFile(AssetHandle handle)
+    {
+        // Only loose files can be deleted under a running manager; a packed asset
+        // has no file of its own to check.
+        if (!Project::HasAssetManager() || !Project::GetAssetManager().As<EditorAssetManager>())
+            return false;
+        const AssetMetadata metadata = AssetManager::GetAssetMetadata(handle);
+        if (!metadata.IsValid())
+            return false;
+        std::error_code ec;
+        const bool present = std::filesystem::exists(Project::GetProjectDirectory() / metadata.FilePath, ec);
+        // A status error is not a deletion: the load reports it instead.
+        return !ec && !present;
     }
 
     void SortSources(TArray<ContentSource>& sources)

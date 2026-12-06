@@ -18,6 +18,8 @@
 #include "OloEngine/Content/ContentDatabase.h"
 
 #include <filesystem>
+#include <optional>
+#include <string>
 
 namespace OloEngine
 {
@@ -90,4 +92,14 @@ namespace OloEngine
 
     // Orders sources by path, as both collectors return them.
     void SortSources(TArray<ContentSource>& sources);
+
+    // A definition file's whole text, or nothing: it reads to the end and fails on
+    // a short read or a stream error, so a prefix is never taken for the source.
+    [[nodiscard]] std::optional<std::string> ReadContentFile(const std::filesystem::path& path);
+
+    // True for a definition asset whose loose file was deleted from disk while it
+    // stays registered (the editor's file watcher ignores removals). Such a file's
+    // definitions are gone: the collector leaves it out and the host's rebuild key
+    // notices. Always false for a packed asset.
+    [[nodiscard]] bool IsRemovedLooseContentFile(AssetHandle handle);
 } // namespace OloEngine

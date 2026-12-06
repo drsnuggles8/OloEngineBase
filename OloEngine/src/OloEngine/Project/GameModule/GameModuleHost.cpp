@@ -61,6 +61,9 @@ namespace OloEngine
                 // holds none: a reload, a failed reload (placeholder) and a pack
                 // remount under the same handle each replace it.
                 const Asset* Loaded = nullptr;
+                // False once a loose definition file is deleted from disk while it
+                // stays registered: its definitions are gone.
+                bool OnDisk = true;
                 auto operator<=>(const ContentAsset&) const = default;
             };
             struct ContentKey
@@ -398,13 +401,19 @@ namespace OloEngine
                 for (auto it = std::filesystem::recursive_directory_iterator(Project::GetAssetDirectory(), ec);
                      !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
                 {
+                    if (AssetExtensions::GetAssetTypeFromPath(it->path().string()) != AssetType::ContentDefinitions)
+                        continue;
+                    // The bytes, not the size and time: a same-length edit that keeps
+                    // its time is still a change, and a file that could not be read
+                    // (a status error, a lock) is read again once it can be, because
+                    // its readable text then hashes differently from "unreadable".
                     std::error_code fileEc;
-                    if (it->is_regular_file(fileEc) && AssetExtensions::GetAssetTypeFromPath(it->path().string()) == AssetType::ContentDefinitions)
-                    {
-                        const auto size = std::filesystem::file_size(it->path(), fileEc);
-                        const auto written = std::filesystem::last_write_time(it->path(), fileEc).time_since_epoch().count();
-                        files.Add(FString(std::format("{}|{}|{}", it->path().generic_string(), size, written)));
-                    }
+                    const bool isFile = it->is_regular_file(fileEc);
+                    if (!fileEc && !isFile)
+                        continue;
+                    const auto text = fileEc ? std::nullopt : ReadContentFile(it->path());
+                    files.Add(FString(text ? std::format("{}|{:016x}", it->path().generic_string(), Hash::XXH64(text->data(), text->size()))
+                                           : std::format("{}|unreadable", it->path().generic_string())));
                 }
                 std::ranges::sort(std::span(files.GetData(), static_cast<sizet>(files.Num())), {}, &FString::ToView);
                 for (const FString& file : files)
@@ -427,7 +436,7 @@ namespace OloEngine
             {
                 const auto found = loaded.find(handle);
                 const Asset* object = found != loaded.end() ? found->second.Raw() : nullptr;
-                key.Assets.Add({ static_cast<u64>(handle), AssetManager::GetAssetGeneration(handle), object });
+                key.Assets.Add({ static_cast<u64>(handle), AssetManager::GetAssetGeneration(handle), object, !IsRemovedLooseContentFile(handle) });
                 if (object)
                     key.LoadedRefs.Add(WeakRef<Asset>(found->second));
             }
