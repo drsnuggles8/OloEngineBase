@@ -35,7 +35,10 @@ posts), a no-data or non-finite post under it, or a height outside the stated ra
 that names the place.
 
 **What it does not do.** Projected (UTM) DEMs, other datums, BigTIFF, LZW and multi-band files are
-refused with the reason. Mosaicking several tiles is not implemented: choose a box inside one 1°
+refused with the reason. Samples are read as metres: a file that declares a vertical unit other
+than metres, a vertical CRS not known to be in metres (EGM2008, EGM96, mean sea level and NAVD88 in
+metres are; NAVD88 in US survey feet is not), or a vertical mapping (`ScaleZ`, tiepoint Z) is
+refused, not converted. A file with no vertical keys, as GLO-30's, is read as metres. Mosaicking several tiles is not implemented: choose a box inside one 1°
 GLO-30 tile, or merge tiles first. A box across the antimeridian needs a raster that runs
 continuously past 180° (a merged raster such as 179.9 to 180.1; no single 1° GLO-30 tile crosses
 it, and a global raster's -180 / 180 seam is not wrapped). `FromLatLonBox` reads east < west as

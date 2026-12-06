@@ -1,5 +1,7 @@
 // OLO_TEST_LAYER: unit
 #include "OloEnginePCH.h"
+#include <array>
+#include <fstream>
 #include <gtest/gtest.h>
 
 #include "../TestTempDir.h"
@@ -743,6 +745,50 @@ namespace OloEngine::Tests
         EXPECT_NE(error.ToView().find("block 0 holds 1 bytes"), std::string_view::npos) << error.ToView();
     }
 
+    TEST(ElevationImport, ElevationsMustBeMetresAndTheWriterWritesOnlyWhatReadsBack)
+    {
+        FString error;
+        const GeoRaster dem = MakeSyntheticDem(8, 8);
+        const std::filesystem::path file = TempFile("vertical-keys.tif");
+        ASSERT_TRUE(WriteGeoTiff(file, dem, error)) << error.ToView();
+        std::vector<u8> written;
+        {
+            std::ifstream in(file, std::ios::binary);
+            written.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        // The writer's GeoKey entry (2054, 0, 1, 9102) becomes a vertical key:
+        // the angular unit then defaults to degrees, so only the new key differs.
+        const std::array<u8, 8> angularUnits{ 0x06, 0x08, 0, 0, 1, 0, 0x8E, 0x23 };
+        const auto entry = std::search(written.begin(), written.end(), angularUnits.begin(), angularUnits.end());
+        ASSERT_NE(entry, written.end());
+        const auto withKey = [&](u16 key, u16 value)
+        {
+            std::vector<u8> bytes = written;
+            const auto at = static_cast<sizet>(entry - written.begin());
+            bytes[at] = static_cast<u8>(key);
+            bytes[at + 1] = static_cast<u8>(key >> 8);
+            bytes[at + 6] = static_cast<u8>(value);
+            bytes[at + 7] = static_cast<u8>(value >> 8);
+            return bytes;
+        };
+        GeoRaster back;
+        EXPECT_TRUE(ReadGeoTiff(std::span<const u8>(withKey(4099, 9001)), back, error)) << error.ToView(); // metres
+        EXPECT_TRUE(ReadGeoTiff(std::span<const u8>(withKey(4096, 3855)), back, error)) << error.ToView(); // EGM2008
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(withKey(4099, 9002)), back, error));                 // feet
+        EXPECT_NE(error.ToView().find("vertical unit 9002"), std::string_view::npos) << error.ToView();
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(withKey(4096, 6360)), back, error)); // NAVD88 in US feet
+        EXPECT_NE(error.ToView().find("vertical CRS 6360"), std::string_view::npos) << error.ToView();
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(withKey(4096, 32767)), back, error)) << "user-defined, no unit";
+
+        // The writer refuses what no reader would take back.
+        GeoRaster bad = dem;
+        bad.PixelLonDeg = std::numeric_limits<f64>::infinity();
+        EXPECT_FALSE(WriteGeoTiff(TempFile("inf-pixel.tif"), bad, error));
+        bad = dem;
+        bad.OriginLatDeg = std::numeric_limits<f64>::quiet_NaN();
+        EXPECT_FALSE(WriteGeoTiff(TempFile("nan-origin.tif"), bad, error));
+    }
+
     TEST(ElevationImport, EdgeCasesOfTheMarkerTheBoxAndTheKeys)
     {
         FString error;
@@ -813,9 +859,12 @@ namespace OloEngine::Tests
             const std::vector<u8> padded = EncodeGlo30Style(column, true, 512, false, 2, 16);
             EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(padded), back, error));
             EXPECT_NE(error.ToView().find("decode"), std::string_view::npos) << error.ToView();
-            const std::vector<u8> fine = EncodeGlo30Style(MakeSyntheticDem(64, 64), true, 64, false);
-            EXPECT_TRUE(ReadGeoTiff(std::span<const u8>(fine), back, error)) << error.ToView();
-            EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(fine), back, error, 64 * 64 - 1)) << "the raster is past the budget";
+            // A 1 x 1 raster in a 256 x 256 tile: the raster fits any budget,
+            // so only the tile check can refuse it, one sample short.
+            const std::vector<u8> oneInATile = EncodeGlo30Style(MakeSyntheticDem(1, 1), true, 256, false);
+            EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(oneInATile), back, error, 256 * 256 - 1));
+            EXPECT_NE(error.ToView().find("tile"), std::string_view::npos) << error.ToView();
+            EXPECT_TRUE(ReadGeoTiff(std::span<const u8>(oneInATile), back, error, 256 * 256)) << error.ToView();
         }
 
         // The RasterType key with a count of 2 is refused, not read.

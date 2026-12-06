@@ -46,12 +46,24 @@ namespace OloEngine
         constexpr u16 KeyRasterType = 1025;
         constexpr u16 KeyGeographicType = 2048;
         constexpr u16 KeyGeogAngularUnits = 2054;
+        constexpr u16 KeyVertical = 4096;      // VerticalGeoKey (VerticalCSTypeGeoKey in GeoTIFF 1.0)
+        constexpr u16 KeyVerticalUnits = 4099; // VerticalUnitsGeoKey
 
         constexpr u16 ModelTypeGeographic = 2;
         constexpr u16 RasterPixelIsArea = 1;
         constexpr u16 RasterPixelIsPoint = 2;
         constexpr u16 EpsgWgs84 = 4326;
         constexpr u16 AngularUnitDegree = 9102;
+        constexpr u16 LinearUnitMetre = 9001;
+        constexpr u16 UserDefined = 32767;
+
+        // Vertical CRSs whose heights are metres: EGM2008 (GLO-30's), EGM96,
+        // mean sea level, NAVD88 in metres. Any other is refused rather than
+        // guessed: NAVD88 in US survey feet (6360) would read 3.28x too high.
+        [[nodiscard]] bool IsMetreVerticalCrs(u64 code)
+        {
+            return code == 3855 || code == 5773 || code == 5714 || code == 5703;
+        }
 
         constexpr u16 CompressionNone = 1;
         constexpr u16 CompressionDeflate = 8;
@@ -680,7 +692,7 @@ namespace OloEngine
                     // grid by half a post depending on the order.
                     return FailTiff(outError, std::format("GeoKey {} appears twice", key));
                 const bool consumed = key == KeyModelType || key == KeyRasterType || key == KeyGeographicType ||
-                                      key == KeyGeogAngularUnits;
+                                      key == KeyGeogAngularUnits || key == KeyVertical || key == KeyVerticalUnits;
                 if (consumed && ((*dir)[at + 1] != 0 || (*dir)[at + 2] != 1))
                     // SHORT keys a conforming file stores inline, one value
                     // each; a default for a misplaced one could shift the grid
@@ -704,6 +716,18 @@ namespace OloEngine
             const u64 rasterType = key(KeyRasterType).value_or(RasterPixelIsArea);
             if (rasterType != RasterPixelIsArea && rasterType != RasterPixelIsPoint)
                 return FailTiff(outError, std::format("unknown raster type {}", rasterType));
+            // Samples are read as metres: a declared vertical unit or vertical
+            // CRS must say so. A file without vertical keys (GLO-30) is metres.
+            const std::optional<u64> verticalUnits = key(KeyVerticalUnits);
+            if (verticalUnits.has_value() && *verticalUnits != LinearUnitMetre)
+                return FailTiff(outError, std::format("vertical unit {} is not metres (EPSG 9001)", *verticalUnits));
+            if (const auto vertical = key(KeyVertical); vertical.has_value())
+            {
+                const bool userDefinedInMetres = *vertical == UserDefined && verticalUnits.has_value();
+                if (!IsMetreVerticalCrs(*vertical) && !userDefinedInMetres)
+                    return FailTiff(outError,
+                                    std::format("vertical CRS {} is not one whose heights are known to be metres", *vertical));
+            }
             return true;
         }
 
@@ -888,8 +912,13 @@ namespace OloEngine
         if (raster.Width == 0 || raster.Height == 0 ||
             static_cast<sizet>(raster.Samples.Num()) != static_cast<sizet>(raster.Width) * raster.Height)
             return FailTiff(outError, "raster has no samples or the wrong number of them");
-        if (!(raster.PixelLonDeg > 0.0) || !(raster.PixelLatDeg > 0.0))
-            return FailTiff(outError, "pixel size must be positive");
+        // What the reader accepts back: finite positive pixel sizes and a
+        // finite origin (so a finite tiepoint).
+        if (!std::isfinite(raster.PixelLonDeg) || !std::isfinite(raster.PixelLatDeg) || !(raster.PixelLonDeg > 0.0) ||
+            !(raster.PixelLatDeg > 0.0))
+            return FailTiff(outError, "pixel size must be finite and positive");
+        if (!std::isfinite(raster.OriginLonDeg) || !std::isfinite(raster.OriginLatDeg))
+            return FailTiff(outError, "origin must be finite");
         if (static_cast<u64>(raster.Width) * raster.Height > MaxSamples)
             return FailTiff(outError, std::format("{}x{} is more samples than the reader accepts", raster.Width, raster.Height));
         // One strip; the reader and every TIFF reader take any strip height.

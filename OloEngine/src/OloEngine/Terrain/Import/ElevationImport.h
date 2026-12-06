@@ -81,10 +81,11 @@ namespace OloEngine
     [[nodiscard]] bool ImportElevation(const GeoRaster& dem, const ElevationImportSettings& settings,
                                        ImportedElevation& out, FString& outError);
 
-    // Heights in [0, 1] for a TerrainComponent placed with its height range
-    // [baseMetres, baseMetres + heightScaleMetres]: world height above the
-    // entity = normalised * heightScale, so a sample's elevation is
-    // entity Y + baseMetres + normalised * heightScale. Fails, naming the
+    // Heights in [0, 1] for a TerrainComponent whose height range covers the
+    // source elevations [baseMetres, baseMetres + heightScaleMetres]: a
+    // sample's source elevation is baseMetres + normalised * heightScale, and
+    // its world height is entity Y + normalised * heightScale (so an entity at
+    // Y = baseMetres puts elevations at their own height). Fails, naming the
     // offending range, if any height falls outside it; a range that clips the
     // summit is a recipe error, not something to clamp quietly.
     [[nodiscard]] bool NormaliseElevation(const ImportedElevation& elevation, f32 baseMetres, f32 heightScaleMetres,

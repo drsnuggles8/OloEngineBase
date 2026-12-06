@@ -185,11 +185,14 @@ namespace OloEngine::Tests
         ImportedElevation imported;
         FString error;
         ASSERT_TRUE(ImportElevation(crop, r.Import, imported, error)) << error.ToView();
+        // Printed before normalising: a new box's range is read here, then
+        // set in the recipe's Terrain block (tools/kestrel-terrain/README.md).
+        std::cout << "[ KESTREL ] imported " << imported.Resolution << "^2, " << imported.MinMetres << " .. "
+                  << imported.MaxMetres << " m\n";
         TArray<f32> normalised;
         ASSERT_TRUE(NormaliseElevation(imported, r.BaseMetres, r.HeightScaleMetres, normalised, error)) << error.ToView();
         ASSERT_TRUE(WriteHeightmapPng16(r.Heightmap, imported.Resolution, normalised, error)) << error.ToView();
-        std::cout << "[ KESTREL ] wrote " << r.Heightmap.generic_string() << ": " << imported.Resolution << "^2, "
-                  << imported.MinMetres << " .. " << imported.MaxMetres << " m\n";
+        std::cout << "[ KESTREL ] wrote " << r.Heightmap.generic_string() << "\n";
     }
 
     TEST(KestrelSliceTerrain, CommittedHeightmapIsTheImportOfTheCommittedCrop)
