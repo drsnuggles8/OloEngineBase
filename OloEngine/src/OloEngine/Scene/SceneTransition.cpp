@@ -204,14 +204,6 @@ namespace OloEngine::SceneTransition
             return result;
         }
 
-        if (requirePrimaryCamera && !scene->GetPrimaryCameraEntity())
-        {
-            result.Error = "scene '" + path.string() +
-                           "' has no entity with a primary CameraComponent — it would render nothing. "
-                           "Add one in the editor and rebuild.";
-            return result;
-        }
-
         if (!saveSlot.empty())
         {
             if (const auto loadResult = SaveGameManager::Load(*scene, std::string(saveSlot));
@@ -221,6 +213,13 @@ namespace OloEngine::SceneTransition
                                path.string() + "' (result " + std::to_string(static_cast<int>(loadResult)) + ")";
                 return result;
             }
+        }
+
+        if (requirePrimaryCamera && !scene->GetPrimaryCameraEntity())
+        {
+            result.Error = "scene '" + path.string() +
+                           "' has no entity with a primary CameraComponent — it would render nothing.";
+            return result;
         }
 
         result.LoadedScene = scene;
