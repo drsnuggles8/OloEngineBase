@@ -34,12 +34,12 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 
 - **Generator state is authoritative state.** It is copied into Play, saved by every save-game and restored by every load. A reloaded game draws exactly the numbers the saved one would have. There is no Ironman mode and no reload penalty ([AUD-03](../gameplay/time-and-history.md#aud-03)).
 - **Reseeding is one explicit command, `Kestrel.ReseedFutureUncertainty`** (`NewSeed`, `DomainMask`). It replaces the masked domains with the generators `NewSeed` gives them and leaves everything already simulated alone. Reseeding every domain with `S` gives exactly the domains of a new world seeded with `S`. `WorldSeed` stays the world's provenance.
-- **Every reseed is recorded in the lineage**: simulation tick, seed and mask. The lineage keeps the latest 65 536 records and counts the older ones it dropped, so every save stays loadable. It is saved with the game for diagnostics and is not in the state digest, because the generators it changed are.
-- The save block is versioned (version 1). Domains are matched by stream id, not position. A domain the save lacks starts from the world seed. A domain the build lacks, a domain listed twice, an even PCG32 increment, or more than 65 536 lineage records fails the load instead of loading wrong state.
+- **Every reseed is recorded in the lineage**: the simulated second it applied at (the [clock](simulation-clock.md)'s current second, the same at every speed), seed and mask. The lineage keeps the latest 65 536 records and counts the older ones it dropped, so every save stays loadable. It is saved with the game for diagnostics and is not in the state digest, because the generators it changed are.
+- The save block is versioned (version 2; version 1 recorded the engine's step count in the lineage and is refused). Domains are matched by stream id, not position. A domain the save lacks starts from the world seed. A domain the build lacks, a domain listed twice, an even PCG32 increment, or more than 65 536 lineage records fails the load instead of loading wrong state.
 
 ## The state digest
 
-`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value, printed as `kestrel-state-v1:<16 hex digits>`. It is the same value everywhere it is shown:
+`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value, printed as `kestrel-state-v2:<16 hex digits>`. It is the same value everywhere it is shown:
 
 | where | how |
 |---|---|
@@ -47,13 +47,14 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 | editor | MCP tool `olo_game_state_digest` (the playing copy in Play mode) |
 | OloServer | console command `digest`, and one log line after every scene load |
 
-### Definition, version 1
+### Definition, version 2
 
 The digest is XXH64 (seed 0) over this sequence of writes, made with the engine's `CanonicalHasher`:
 
-1. Header: the string `kestrel-state`, then `u32` version `1`.
-2. Section `Kestrel.Probe`: `u64` probe count, then for every `KestrelProbeComponent` in ascending entity-id order: `u64` entity id, `f32` Rate, `f32` Accumulated, `u32` Ticks.
-3. Section `Kestrel.Simulation`: `u64` WorldSeed, `u32` domain count, then for every domain in table order: its name as a string, `u64` State, `u64` Increment. A scene without the component is digested as the default component, because its first step creates exactly that. The reseed lineage is not included.
+1. Header: the string `kestrel-state`, then `u32` version `2`.
+2. Section `Kestrel.Clock` ([simulation-clock.md](simulation-clock.md)): the calendar's rules (`i32` StartYear, then `u32` StartMonth, StartDay, TickSeconds, SkiSeasonOpenMonth, SkiSeasonOpenDay, SkiSeasonCloseMonth, SkiSeasonCloseDay, LiftsOpenMinute, LiftsCloseMinute), then the clock's state: `u64` Now, CalendarCursor, NextSequence, the accrued LiftsOpen, Night and OffSeason seconds, `u32` event-class count and a `u64` delivered count per class, then `u64` queued-event count and every queued event in (Due, Sequence) order as `u64` Due, Sequence, Payload, `u32` Kind, `u8` Class. The pacing (speed, owed real time, an advance in progress, the last stop) and the rate report are not included. A scene without the clock is digested as the default clock, which its first step creates.
+3. Section `Kestrel.Probe`: `u64` probe count, then for every `KestrelProbeComponent` in ascending entity-id order: `u64` entity id, `f32` Rate, `f32` Accumulated, `u32` Ticks.
+4. Section `Kestrel.Simulation`: `u64` WorldSeed, `u32` domain count, then for every domain in table order: its name as a string, `u64` State, `u64` Increment. A scene without the component is digested as the default component, because its first step creates exactly that. The reseed lineage is not included.
 
 Sections are digested in name order. The encoding rules are the `CanonicalHasher`'s:
 
@@ -61,7 +62,7 @@ Sections are digested in name order. The encoding rules are the `CanonicalHasher
 - a string or section name is written as a `u64` byte count followed by its bytes, and each section starts with a marker byte;
 - **floats are canonicalised**: `-0` is written as `+0`, and every NaN as the one quiet NaN (`0x7FC00000` for `f32`). Values that compare equal therefore hash equal, and a NaN's payload bits, which differ between compilers and instruction sets, never reach the hash. Authoritative state should hold no NaN, so the digest counts them: `nanCount` in the MCP result, and a warning from OloServer.
 
-**What is not in the digest:** engine components (transforms, cameras, render and post-process settings), the scene's simulation tick and clock, pending commands (inputs, recorded by #1849), published state views (derived from covered state), and the reseed lineage. KESTREL's own clock will be covered when #1842 adds it.
+**What is not in the digest:** engine components (transforms, cameras, render and post-process settings), the engine's simulation tick and fixed-step clock, the KESTREL clock's pacing, pending commands (inputs, recorded by #1849), published state views (derived from covered state), and the reseed lineage.
 
 **Every module component is either covered by a section or excluded with a reason** (`GetComponentCoverage()`), and `KestrelStateDigestTest` fails for a component that is neither. A change to what is covered, its order or its encoding bumps the version, and this section changes with it.
 
@@ -69,7 +70,7 @@ Sections are digested in name order. The encoding rules are the `CanonicalHasher
 
 **Two digests are equal when the build, the configuration and the content fingerprint are the same and the simulated state is the same.** Configuration includes the fixed simulation step (`Application::GetFixedTimeStep`). Content fingerprints arrive with #1843. Nothing is promised across builds, versions or platforms: a different compiler may round a float expression differently, and the digest will rightly see it. Digests of different schemes or versions never compare equal.
 
-**Camera, render settings, frame rate and editor-versus-headless execution never change the digest.** `KestrelDigestInvarianceTest` simulates one world to tick 240 under two cameras, two presentation settings and four frame pacings (sixteen runs, one digest). It also runs the editor's Play copy against the server's scene-file load. A negative control changes the fixed step and must differ. Time speed is not covered yet: no speed control exists before the clock and calendar (#1842), which must keep it out of the simulated state the same way.
+**Camera, render settings, frame rate, time speed and editor-versus-headless execution never change the digest.** `KestrelDigestInvarianceTest` simulates one world to tick 240 under two cameras, two presentation settings and four frame pacings (sixteen runs, one digest). It also runs the editor's Play copy against the server's scene-file load. A negative control changes the fixed step and must differ. `KestrelClockScene.EverySpeedAndFrameRateGivesTheSameStateForTheSameCommands` plays the same commands at the same simulated instants at every speed, at three frame rates and with pauses, and compares the full state and the digest.
 
 ### Cost
 

@@ -5,6 +5,7 @@
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Project/GameModule/GameModule.h"
 
@@ -18,6 +19,7 @@ namespace OloEngine
         RegisterGeneratedGameComponents(registry);
 
         Kestrel::RegisterSimulation(registry);
+        Kestrel::RegisterClock(registry);
         Kestrel::RegisterProbe(registry);
 
         // The digest of everything above that is authoritative state.

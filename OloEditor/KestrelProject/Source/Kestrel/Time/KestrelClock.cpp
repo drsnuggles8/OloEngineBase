@@ -1,0 +1,354 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Time/KestrelClock.h"
+
+#include "OloEngine/Core/Log.h"
+
+#include <algorithm>
+#include <chrono>
+#include <utility>
+
+namespace Kestrel
+{
+    namespace
+    {
+        [[nodiscard]] bool Before(const ClockEvent& a, const ClockEvent& b) noexcept
+        {
+            return a.Due != b.Due ? a.Due < b.Due : a.Sequence < b.Sequence;
+        }
+
+        [[nodiscard]] u64 SaturatingAdd(u64 a, u64 b) noexcept
+        {
+            return a > Clock::kNever - b ? Clock::kNever : a + b;
+        }
+
+        [[nodiscard]] u64 SaturatingMul(u64 a, u64 b) noexcept
+        {
+            return b != 0 && a > Clock::kNever / b ? Clock::kNever : a * b;
+        }
+    } // namespace
+
+    // ── ClockEventQueue ─────────────────────────────────────────────────────
+
+    void ClockEventQueue::Push(const ClockEvent& event)
+    {
+        m_Heap.push_back(event);
+        sizet i = m_Heap.size() - 1;
+        while (i > 0)
+        {
+            const sizet parent = (i - 1) / 2;
+            if (!Before(m_Heap[i], m_Heap[parent]))
+                break;
+            std::swap(m_Heap[i], m_Heap[parent]);
+            i = parent;
+        }
+    }
+
+    ClockEvent ClockEventQueue::Pop()
+    {
+        OLO_CORE_ASSERT(!m_Heap.empty(), "Pop on an empty clock event queue");
+        const ClockEvent top = m_Heap.front();
+        m_Heap.front() = m_Heap.back();
+        m_Heap.pop_back();
+        const sizet count = m_Heap.size();
+        sizet i = 0;
+        for (;;)
+        {
+            const sizet left = 2 * i + 1;
+            const sizet right = left + 1;
+            sizet smallest = i;
+            if (left < count && Before(m_Heap[left], m_Heap[smallest]))
+                smallest = left;
+            if (right < count && Before(m_Heap[right], m_Heap[smallest]))
+                smallest = right;
+            if (smallest == i)
+                break;
+            std::swap(m_Heap[i], m_Heap[smallest]);
+            i = smallest;
+        }
+        return top;
+    }
+
+    bool ClockEventQueue::Assign(std::vector<ClockEvent> heap)
+    {
+        for (sizet i = 1; i < heap.size(); ++i)
+        {
+            if (Before(heap[i], heap[(i - 1) / 2]))
+                return false;
+        }
+        m_Heap = std::move(heap);
+        return true;
+    }
+
+    // ── ClockListener defaults: no per-tick work, no handlers ───────────────
+
+    u64 ClockListener::NextElementaryTick(const ClockState&, u64) const
+    {
+        return Clock::kNever;
+    }
+
+    void ClockListener::OnTick(ClockState&, u64, u32) {}
+
+    void ClockListener::OnEvent(ClockState&, const ClockEvent&) {}
+
+    // ── Names ───────────────────────────────────────────────────────────────
+
+    const char* ClockEventClassName(ClockEventClass eventClass) noexcept
+    {
+        switch (eventClass)
+        {
+            case ClockEventClass::Year:
+                return "Year";
+            case ClockEventClass::Season:
+                return "Season";
+            case ClockEventClass::Month:
+                return "Month";
+            case ClockEventClass::Day:
+                return "Day";
+            case ClockEventClass::SkiSeasonClose:
+                return "SkiSeasonClose";
+            case ClockEventClass::SkiSeasonOpen:
+                return "SkiSeasonOpen";
+            case ClockEventClass::LiftsOpen:
+                return "LiftsOpen";
+            case ClockEventClass::LiftsClose:
+                return "LiftsClose";
+            case ClockEventClass::Scheduled:
+                return "Scheduled";
+            case ClockEventClass::Alert:
+                return "Alert";
+            case ClockEventClass::Count:
+                break;
+        }
+        return "?";
+    }
+
+    const char* AdvanceStopName(AdvanceStop stop) noexcept
+    {
+        switch (stop)
+        {
+            case AdvanceStop::TicksSpent:
+                return "TicksSpent";
+            case AdvanceStop::Target:
+                return "Target";
+            case AdvanceStop::Event:
+                return "Event";
+            case AdvanceStop::InstantLimit:
+                return "InstantLimit";
+            case AdvanceStop::WallBudget:
+                return "WallBudget";
+        }
+        return "?";
+    }
+
+    namespace Clock
+    {
+        u64 Schedule(ClockState& state, u64 due, ClockEventClass eventClass, u32 kind, u64 payload)
+        {
+            if (eventClass != ClockEventClass::Scheduled && eventClass != ClockEventClass::Alert)
+            {
+                OLO_CORE_ERROR("[Kestrel] Refused to queue a {} event: calendar events come from the calendar, only Scheduled and "
+                               "Alert events are queued",
+                               ClockEventClassName(eventClass));
+                return 0;
+            }
+            ClockEvent event;
+            event.Due = due;
+            event.Sequence = state.NextSequence++;
+            event.Payload = payload;
+            event.Kind = kind;
+            event.Class = eventClass;
+            state.Queue.Push(event);
+            return event.Sequence;
+        }
+
+        u64 RaiseAlert(ClockState& state, u32 code, u64 payload)
+        {
+            return Schedule(state, state.Now, ClockEventClass::Alert, code, payload);
+        }
+
+        Boundary NextCalendarBoundary(u64 after, const CalendarConfig& config) noexcept
+        {
+            const u64 dayStart = after - after % kSecondsPerDay;
+            const CalendarDate today = Calendar::DateOf(after, config);
+            // Within today: the lifts open and close on ski-season days. Both lie
+            // strictly inside the day (ValidateCalendarConfig), never on midnight.
+            if (Calendar::IsSkiSeasonDay(today.Month, today.Day, config))
+            {
+                if (today.SecondOfDay < config.LiftsOpenSecond)
+                    return { dayStart + config.LiftsOpenSecond, ClockEventBit(ClockEventClass::LiftsOpen) };
+                if (today.SecondOfDay < config.LiftsCloseSecond)
+                    return { dayStart + config.LiftsCloseSecond, ClockEventBit(ClockEventClass::LiftsClose) };
+            }
+
+            // Otherwise the next midnight, and everything that starts on it.
+            const u64 midnight = dayStart + kSecondsPerDay;
+            const CalendarDate next = Calendar::DateOf(midnight, config);
+            u32 classes = ClockEventBit(ClockEventClass::Day);
+            if (next.Day == 1)
+            {
+                classes |= ClockEventBit(ClockEventClass::Month);
+                if (next.Month % 3 == 0)
+                    classes |= ClockEventBit(ClockEventClass::Season);
+                if (next.Month == 1)
+                    classes |= ClockEventBit(ClockEventClass::Year);
+            }
+            const bool wasSeason = Calendar::IsSkiSeasonDay(today.Month, today.Day, config);
+            const bool isSeason = Calendar::IsSkiSeasonDay(next.Month, next.Day, config);
+            if (isSeason && !wasSeason)
+                classes |= ClockEventBit(ClockEventClass::SkiSeasonOpen);
+            if (wasSeason && !isSeason)
+                classes |= ClockEventBit(ClockEventClass::SkiSeasonClose);
+            return { midnight, classes };
+        }
+
+        namespace
+        {
+            // One Advance call's bookkeeping.
+            struct Run
+            {
+                ClockState& State;
+                const CalendarConfig& Config;
+                const AdvanceRequest& Request;
+                ClockListener* Listener;
+                AdvanceResult Result;
+                bool StopRequested = false;
+                Boundary NextBoundary;
+
+                void Deliver(const ClockEvent& event)
+                {
+                    ++State.Delivered[static_cast<sizet>(event.Class)];
+                    ++Result.EventsDelivered;
+                    if (Listener)
+                        Listener->OnEvent(State, event);
+                    if (!StopRequested && (Request.StopMask & ClockEventBit(event.Class)) != 0)
+                    {
+                        StopRequested = true;
+                        Result.StopEvent = event;
+                    }
+                }
+
+                // Delivers everything due at or before State.Now, in canonical order:
+                // by due time; at one due time calendar events first (in class order),
+                // then queued events by sequence. Handlers may queue more for now.
+                void Drain()
+                {
+                    u64 delivered = 0;
+                    for (;;)
+                    {
+                        if (++delivered > kMaxEventsPerInstant)
+                        {
+                            OLO_CORE_ERROR("[Kestrel] More than {} events were delivered at simulated second {}: a handler keeps "
+                                           "scheduling events for the current instant. The rest wait for the next instant.",
+                                           kMaxEventsPerInstant, State.Now);
+                            return;
+                        }
+                        const ClockEvent* queued = State.Queue.Top();
+                        const bool calendarDue = NextBoundary.Time <= State.Now;
+                        if (calendarDue && (!queued || NextBoundary.Time <= queued->Due))
+                        {
+                            const Boundary boundary = NextBoundary;
+                            State.CalendarCursor = boundary.Time;
+                            NextBoundary = NextCalendarBoundary(boundary.Time, Config);
+                            for (sizet c = 0; c < kClockEventClassCount; ++c)
+                            {
+                                if ((boundary.Classes & (1u << c)) == 0)
+                                    continue;
+                                ClockEvent event;
+                                event.Due = boundary.Time;
+                                event.Class = static_cast<ClockEventClass>(c);
+                                Deliver(event);
+                            }
+                            continue;
+                        }
+                        if (queued && queued->Due <= State.Now)
+                        {
+                            Deliver(State.Queue.Pop());
+                            continue;
+                        }
+                        return;
+                    }
+                }
+            };
+        } // namespace
+
+        AdvanceResult Advance(ClockState& state, const CalendarConfig& config, const AdvanceRequest& request, ClockListener* listener)
+        {
+            OLO_CORE_ASSERT(ValidateCalendarConfig(config).empty(), "Clock::Advance with an invalid calendar");
+            const u64 tick = config.TickSeconds;
+            const auto wallStart = std::chrono::steady_clock::now();
+
+            Run run{ state, config, request, listener, {}, false, NextCalendarBoundary(state.CalendarCursor, config) };
+
+            const u64 limit = SaturatingAdd(state.Now, SaturatingMul(request.MaxTicks, tick));
+            const u64 target = request.Target == AdvanceRequest::kUnlimited ? Clock::kNever : Calendar::CeilToTick(request.Target, config);
+
+            // Whatever came due at Now since the last call (an alert raised by a
+            // command, an event queued for the current instant) is part of Now.
+            run.Drain();
+
+            for (;;)
+            {
+                if (run.StopRequested)
+                {
+                    run.Result.Stop = AdvanceStop::Event;
+                    break;
+                }
+                if (state.Now >= target)
+                {
+                    run.Result.Stop = AdvanceStop::Target;
+                    break;
+                }
+                if (state.Now >= limit)
+                {
+                    run.Result.Stop = AdvanceStop::TicksSpent;
+                    break;
+                }
+                if (run.Result.Instants >= request.MaxInstants)
+                {
+                    run.Result.Stop = AdvanceStop::InstantLimit;
+                    break;
+                }
+                // The clock is read every 16 instants: often enough for a budget of a
+                // few milliseconds, rarely enough to cost nothing.
+                if (request.WallBudgetMicroseconds != 0 && (run.Result.Instants & 15u) == 0 && run.Result.Instants != 0)
+                {
+                    const auto spent = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - wallStart);
+                    if (static_cast<u64>(spent.count()) >= request.WallBudgetMicroseconds)
+                    {
+                        run.Result.Stop = AdvanceStop::WallBudget;
+                        break;
+                    }
+                }
+
+                const u64 now = state.Now;
+                // Held to the grid and to the future, whatever the listener answers.
+                const u64 workAt = listener ? std::max(now, Calendar::CeilToTick(listener->NextElementaryTick(state, now), config)) : kNever;
+                const bool tickRuns = workAt == now;
+
+                // The next instant: one tick on, or, when this tick needs no work and
+                // the reference is not asked for, the first instant something happens.
+                u64 next = now + tick;
+                if (!tickRuns && !request.ElementaryTicks)
+                {
+                    u64 horizon = std::min({ target, limit, workAt, Calendar::CeilToTick(run.NextBoundary.Time, config) });
+                    if (const ClockEvent* queued = state.Queue.Top())
+                        horizon = std::min(horizon, Calendar::CeilToTick(std::max(queued->Due, now + 1), config));
+                    next = std::max(next, horizon);
+                }
+
+                state.Accrued += Calendar::PhaseSecondsBetween(now, next, config);
+                if (tickRuns)
+                {
+                    listener->OnTick(state, now, config.TickSeconds);
+                    ++run.Result.ElementaryRuns;
+                }
+                state.Now = next;
+                run.Result.Ticks += (next - now) / tick;
+                ++run.Result.Instants;
+                run.Drain();
+            }
+            return run.Result;
+        }
+    } // namespace Clock
+} // namespace Kestrel
