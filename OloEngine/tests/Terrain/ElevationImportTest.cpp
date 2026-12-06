@@ -376,6 +376,51 @@ namespace OloEngine::Tests
             EXPECT_NEAR(h, dem.At(31, 20), 1.0e-3f);
     }
 
+    // Between posts, bilinear weighs the four around a node: every node of a
+    // 9 x 9 import over a 200 m box is checked against an independent
+    // bilinear of the synthetic DEM's posts, and some nodes sit well inside a
+    // cell, where the nearest post differs (nearest-neighbour would fail).
+    TEST(ElevationImport, BilinearWeighsTheFourPostsAroundANode)
+    {
+        const GeoRaster dem = MakeSyntheticDem(64, 64);
+        ElevationImportSettings s;
+        s.CentreLatDeg = dem.OriginLatDeg - 31.3 * dem.PixelLatDeg;
+        s.CentreLonDeg = dem.OriginLonDeg + 30.6 * dem.PixelLonDeg;
+        s.ExtentEastMetres = 200.0;
+        s.ExtentNorthMetres = 200.0;
+        s.Resolution = 9;
+        s.Filter = ElevationResampleFilter::Bilinear;
+        ImportedElevation out;
+        FString error;
+        ASSERT_TRUE(ImportElevation(dem, s, out, error)) << error.ToView();
+        u32 insideACell = 0;
+        for (u32 j = 0; j < 9; ++j)
+        {
+            for (u32 i = 0; i < 9; ++i)
+            {
+                const glm::dvec2 ll = TangentPlaneToGeodetic(s.CentreLatDeg, s.CentreLonDeg, (i / 8.0 - 0.5) * 200.0,
+                                                             (0.5 - j / 8.0) * 200.0);
+                const f64 fx = dem.ColumnOf(ll.y);
+                const f64 fy = dem.RowOf(ll.x);
+                const u32 x0 = static_cast<u32>(std::floor(fx));
+                const u32 y0 = static_cast<u32>(std::floor(fy));
+                const f64 tx = fx - x0;
+                const f64 ty = fy - y0;
+                const f64 expected = (1 - tx) * (1 - ty) * dem.At(x0, y0) + tx * (1 - ty) * dem.At(x0 + 1, y0) +
+                                     (1 - tx) * ty * dem.At(x0, y0 + 1) + tx * ty * dem.At(x0 + 1, y0 + 1);
+                const f32 got = out.HeightsMetres[static_cast<sizet>(j) * 9 + i];
+                EXPECT_NEAR(got, expected, 1.0e-3) << "node (" << i << ", " << j << ")";
+                if (tx > 0.25 && tx < 0.75 && ty > 0.25 && ty < 0.75)
+                {
+                    ++insideACell;
+                    const f32 nearest = dem.At(static_cast<u32>(std::lround(fx)), static_cast<u32>(std::lround(fy)));
+                    EXPECT_GT(std::abs(got - nearest), 1.0e-2f) << "the nearest post would pass here";
+                }
+            }
+        }
+        EXPECT_GT(insideACell, 0u) << "no node lies inside a cell";
+    }
+
     TEST(ElevationImport, CatmullRomIsSmootherThanBilinearBetweenPosts)
     {
         // Upsampling 30 m posts to ~10 m: bilinear leaves a slope crease at
@@ -581,6 +626,7 @@ namespace OloEngine::Tests
                 // Pixel centres, whichever the file's raster type.
                 EXPECT_NEAR(back.OriginLonDeg, dem.OriginLonDeg, 1.0e-12);
                 EXPECT_NEAR(back.OriginLatDeg, dem.OriginLatDeg, 1.0e-12);
+                ASSERT_EQ(back.Samples.Num(), dem.Samples.Num());
                 EXPECT_EQ(std::memcmp(back.Samples.GetData(), dem.Samples.GetData(), static_cast<sizet>(dem.Samples.Num()) * 4), 0);
             }
         }
@@ -618,12 +664,14 @@ namespace OloEngine::Tests
         FString error;
         const std::vector<u8> gdalDefault = EncodeGlo30Style(dem, true, 256, false);
         ASSERT_TRUE(ReadGeoTiff(std::span<const u8>(gdalDefault), back, error)) << error.ToView();
+        ASSERT_EQ(back.Samples.Num(), dem.Samples.Num());
         EXPECT_EQ(std::memcmp(back.Samples.GetData(), dem.Samples.GetData(), static_cast<sizet>(dem.Samples.Num()) * 4), 0);
         const std::vector<u8> tooBig = EncodeGlo30Style(dem, true, 528, false);
         EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(tooBig), back, error));
         EXPECT_NE(error.ToView().find("tag 322"), std::string_view::npos) << "refused for its tile width: " << error.ToView();
         const std::vector<u8> offSpec = EncodeGlo30Style(dem, true, 24, false);
         ASSERT_TRUE(ReadGeoTiff(std::span<const u8>(offSpec), back, error)) << error.ToView();
+        ASSERT_EQ(back.Samples.Num(), dem.Samples.Num());
         EXPECT_EQ(std::memcmp(back.Samples.GetData(), dem.Samples.GetData(), static_cast<sizet>(dem.Samples.Num()) * 4), 0);
     }
 
@@ -1048,10 +1096,27 @@ namespace OloEngine::Tests
         ASSERT_TRUE(ImportElevation(dem, out.Settings, out, error)) << error.ToView();
         EXPECT_TRUE(out.HeightsMetres == first) << "the same settings import the same heights";
 
+        // The near-pole box a doubling search once overshot past the pole.
+        const ElevationImportSettings polar = ElevationImportSettings::FromLatLonBox(88.1037143863, 12.0, 89.8762807296, 12.5, 65);
+        ASSERT_TRUE(std::isfinite(polar.ExtentNorthMetres));
+        EXPECT_LE(polar.ExtentNorthMetres, 200000.0);
+        EXPECT_NEAR(TangentPlaneToGeodetic(polar.CentreLatDeg, polar.CentreLonDeg, 0.0, 0.5 * polar.ExtentNorthMetres).x,
+                    89.8762807296, 1e-9);
+
         TArray<f32> expected;
         ASSERT_TRUE(NormaliseElevation(out, 0.0f, 3000.0f, expected, error)) << error.ToView();
         ASSERT_TRUE(NormaliseElevation(out, 0.0f, 3000.0f, out.HeightsMetres, error)) << error.ToView();
         EXPECT_TRUE(out.HeightsMetres == expected) << "normalised in place";
+
+        // The range comes from the samples, not stale extrema.
+        ImportedElevation edited;
+        edited.HeightsMetres = { 900.0f, 2000.0f };
+        edited.MinMetres = 900.0f;
+        edited.MaxMetres = 2300.0f; // stale
+        TArray<f32> normalised;
+        EXPECT_TRUE(NormaliseElevation(edited, 800.0f, 1400.0f, normalised, error)) << error.ToView();
+        edited.HeightsMetres[1] = 2300.0f;
+        EXPECT_FALSE(NormaliseElevation(edited, 800.0f, 1400.0f, normalised, error));
     }
 
     TEST(ElevationImport, CropRasterCopiesPostsAndMovesTheOrigin)

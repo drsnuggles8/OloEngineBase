@@ -236,13 +236,19 @@ namespace OloEngine
             const f64 want = eastAxis ? targetDeg - centreLonDeg - 360.0 * std::round((targetDeg - centreLonDeg) / 360.0)
                                       : targetDeg - centreLatDeg;
             const f64 sign = want < 0.0 ? -1.0 : 1.0;
+            // Searched only up to the importer's largest half-extent (100 km):
+            // with the centre below 89 degrees that stays on the near side of
+            // the pole, where each axis is monotone. A target past it is out
+            // of an importable box's reach.
+            constexpr f64 maxHalfExtent = 100000.0;
             f64 lo = 0.0;
             f64 hi = 1000.0;
             while (sign * coordinate(sign * hi) < sign * want)
             {
-                hi *= 2.0;
-                if (hi > 1.0e8) // past a quarter of the globe: never reached
+                if (hi >= maxHalfExtent)
                     return sign * std::numeric_limits<f64>::infinity();
+                lo = hi;
+                hi = std::min(2.0 * hi, maxHalfExtent);
             }
             for (u32 i = 0; i < 200 && hi - lo > 1.0e-9; ++i)
             {
@@ -504,14 +510,24 @@ namespace OloEngine
     {
         if (!std::isfinite(baseMetres) || !std::isfinite(heightScaleMetres) || !(heightScaleMetres > 0.0f))
             return FailImport(outError, "base and height scale must be finite and the scale positive");
-        // In f64, the precision the samples are normalised in: an f32 sum of
-        // base and scale can round up past a height that then normalises > 1.
+        // The range of the samples being converted, not the stored MinMetres /
+        // MaxMetres, which an edited field may have left stale. In f64, the
+        // precision the samples are normalised in: an f32 sum of base and
+        // scale can round up past a height that then normalises > 1.
         const f64 base = baseMetres;
         const f64 scale = heightScaleMetres;
-        if (static_cast<f64>(elevation.MinMetres) - base < 0.0 || (static_cast<f64>(elevation.MaxMetres) - base) / scale > 1.0)
-            return FailImport(outError, std::format("heights span [{:.2f}, {:.2f}] m but the terrain's range is [{:.2f}, {:.2f}] m",
-                                                    elevation.MinMetres, elevation.MaxMetres, baseMetres,
-                                                    baseMetres + heightScaleMetres));
+        f32 lo = std::numeric_limits<f32>::infinity();
+        f32 hi = -lo;
+        for (const f32 h : elevation.HeightsMetres)
+        {
+            if (!std::isfinite(h))
+                return FailImport(outError, "a height is not finite");
+            lo = std::min(lo, h);
+            hi = std::max(hi, h);
+        }
+        if (!elevation.HeightsMetres.IsEmpty() && (static_cast<f64>(lo) - base < 0.0 || (static_cast<f64>(hi) - base) / scale > 1.0))
+            return FailImport(outError, std::format("heights span [{:.2f}, {:.2f}] m but the terrain's range is [{:.2f}, {:.2f}] m", lo,
+                                                    hi, baseMetres, baseMetres + heightScaleMetres));
         // Into a separate array, published at the end: the caller may pass
         // elevation.HeightsMetres itself as the destination.
         TArray<f32> normalised;
