@@ -114,7 +114,11 @@ try {
 }
 
 $logText = Get-Content -LiteralPath (Join-Path $evidence 'launch.log') -Raw
-foreach ($expected in @($marker, "[Runtime] Build: $buildId", "[Runtime] Commit: $commit", '[Runtime] Asset pack loaded successfully')) {
+$appName = if ($Backend -eq 'Headless') { 'OloEngine Game' } else { 'KESTREL' }
+foreach ($expected in @(
+    $marker, "[$appName] Build: $buildId", "[Runtime] Build: $buildId",
+    "[Runtime] Commit: $commit", '[Runtime] Asset pack loaded successfully'
+)) {
     if (-not $logText.Contains($expected)) {
         throw "Missing launch assertion: $expected"
     }
