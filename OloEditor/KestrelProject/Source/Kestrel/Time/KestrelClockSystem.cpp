@@ -103,21 +103,23 @@ namespace Kestrel
             ResetRateWindow(clock.Rate);
         }
 
-        // Closes the rate window once a real second has been fed, and says so in the
-        // log when the clock saturates or recovers.
         // The speed the clock runs at: an advance's own speed while one runs.
         [[nodiscard]] u32 EffectiveSpeed(const KestrelClockPacing& pacing) noexcept
         {
             return pacing.Advancing ? pacing.AdvanceSpeed : pacing.Speed;
         }
 
-        void RecordRate(KestrelClockComponent& clock, u64 realMicros, u64 simulatedSeconds, bool saturated, u64 targetRate)
+        // Closes the rate window once a real second has been fed (or at once with
+        // `closeNow`: an advance that ends publishes its own rate, not one diluted by
+        // the paused steps after it), and says so in the log when the clock saturates
+        // or recovers.
+        void RecordRate(KestrelClockComponent& clock, u64 realMicros, u64 simulatedSeconds, bool saturated, u64 targetRate, bool closeNow = false)
         {
             KestrelClockRate& rate = clock.Rate;
             rate.WindowRealMicroseconds += realMicros;
             rate.WindowSimulatedSeconds += simulatedSeconds;
             rate.WindowSaturated = rate.WindowSaturated || saturated;
-            if (rate.WindowRealMicroseconds < kMicrosPerSecond)
+            if (rate.WindowRealMicroseconds == 0 || (rate.WindowRealMicroseconds < kMicrosPerSecond && !closeNow))
                 return;
 
             rate.LastRealMicroseconds = rate.WindowRealMicroseconds;
@@ -212,13 +214,13 @@ namespace Kestrel
             if (result.Stop == AdvanceStop::Target || result.Stop == AdvanceStop::Event)
             {
                 const bool byEvent = result.Stop == AdvanceStop::Event;
+                RecordRate(clock, realMicros, simulated, false, rate, /*closeNow=*/true);
                 FinishAdvance(clock, byEvent ? ClockStopReason::Event : ClockStopReason::Target, byEvent ? &result.StopEvent : nullptr);
                 const CalendarDate date = Calendar::DateOf(clock.State.Now, config);
                 OLO_CORE_INFO("[Kestrel] The advance stopped at {:04}-{:02}-{:02} {:02}:{:02} (simulated second {}): {}", date.Year, date.Month,
                               date.Day, date.SecondOfDay / 3600, date.SecondOfDay / 60 % 60, clock.State.Now,
                               byEvent ? std::format("a {} event (code {})", ClockEventClassName(result.StopEvent.Class), result.StopEvent.Kind)
                                       : std::string("it reached its target"));
-                RecordRate(clock, realMicros, simulated, false, rate);
                 return;
             }
             // An advance as fast as possible always spends its budget; that is its
@@ -283,7 +285,9 @@ namespace Kestrel
             // The first enabled TimeOfDayComponent, as the engine's own sun lookup
             // takes it. The time shown includes the part of a tick owed but not yet
             // simulated, so the sun moves smoothly between ticks at speed 1.
-            auto timeOfDayView = scene.GetAllEntitiesWith<IDComponent, TimeOfDayComponent>();
+            // The single-component view, the same iteration order as the engine's
+            // lookup; a view led by another pool could pick another component.
+            auto timeOfDayView = scene.GetAllEntitiesWith<TimeOfDayComponent>();
             for (const auto entity : timeOfDayView)
             {
                 auto& timeOfDay = timeOfDayView.get<TimeOfDayComponent>(entity);
@@ -297,7 +301,7 @@ namespace Kestrel
                 // The engine's own clock would otherwise move the sun on its own.
                 // Remembered, so turning DriveTimeOfDay off hands the sun back.
                 timeOfDay.m_Paused = true;
-                clock->Rate.PausedTimeOfDayEntity = static_cast<u64>(timeOfDayView.get<IDComponent>(entity).ID);
+                clock->Rate.PausedTimeOfDayEntity = static_cast<u64>(Entity{ entity, &scene }.GetComponent<IDComponent>().ID);
                 break;
             }
         }
@@ -331,6 +335,14 @@ namespace Kestrel
             {
                 return GameCommandVerdict::Refuse(
                     std::format("an advance runs at speed 1 to {}, or 0 for as fast as possible, and {} is not", Clock::kMaxSpeed, command.Speed));
+            }
+            // Every tick divides a day, so a target within a day of the end of u64
+            // could round up past it: such a target, and the reserved "no target"
+            // value, can never be reached.
+            if (command.Target > AdvanceRequest::kUnlimited - kSecondsPerDay)
+            {
+                return GameCommandVerdict::Refuse(std::format("the target, simulated second {}, is past the last instant the clock can reach",
+                                                              command.Target));
             }
             if (const u64 now = Clock::Now(scene); command.Target != 0 && command.Target <= now)
             {
@@ -429,6 +441,16 @@ namespace Kestrel
                 if (ar.IsError() || eventCount > Clock::kMaxSavedEvents)
                 {
                     (void)Malformed(ar, std::format("it holds {} queued events; at most {} are accepted", eventCount, Clock::kMaxSavedEvents));
+                    return;
+                }
+                // A count longer than what is left is a truncated block: refused
+                // before the allocation, not after it.
+                constexpr i64 kSerializedEventBytes = 8 + 8 + 8 + 4 + 1 + 1 + 2;
+                const i64 position = ar.Tell();
+                const i64 size = ar.TotalSize();
+                if (position != INDEX_NONE && size != INDEX_NONE && static_cast<i64>(eventCount) * kSerializedEventBytes > size - position)
+                {
+                    (void)Malformed(ar, std::format("it counts {} queued events but holds only {} bytes for them", eventCount, size - position));
                     return;
                 }
                 events.resize(eventCount);

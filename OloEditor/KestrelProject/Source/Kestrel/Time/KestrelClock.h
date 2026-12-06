@@ -163,7 +163,11 @@ namespace Kestrel
         [[nodiscard]] virtual u64 NextElementaryTick(const ClockState& state, u64 from) const;
 
         // Per-tick work for [tickStart, tickStart + tickSeconds), for exactly the
-        // ticks NextElementaryTick names. state.Now is tickStart.
+        // ticks NextElementaryTick names. state.Now is tickStart. An event it queues
+        // for the current instant (an alert it raises) is delivered when the tick
+        // ends, at tickStart + tickSeconds: the work spans the whole tick, and
+        // delivering at tickStart would leave a stop there with the tick already
+        // run, to run again on resume.
         virtual void OnTick(ClockState& state, u64 tickStart, u32 tickSeconds);
 
         // One delivered event. state.Now is the instant it is delivered at. A handler

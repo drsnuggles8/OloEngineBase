@@ -169,10 +169,11 @@ declare the real reads and writes, and mark nothing `Parallelizable()` without t
 channel names are in [GameplayChannels.h](../../OloEngine/src/OloEngine/Scene/GameplayChannels.h);
 a module prefixes its own system and channel names with the module name.
 
-**A game's own simulated time is the game's.** The gameplay schedule runs at the engine's fixed step
-(60 Hz, at most 15 steps a frame), which tops out near 15 times real time. A game that needs faster
-time, or time with a calendar, runs its own clock from one system: the step's `Timestep` is the real
-time fed in, and the game decides how much simulated time that is. KESTREL's clock is the worked
+**A game's own simulated time is the game's.** The gameplay schedule runs once per engine fixed step
+(1/60 s of engine time; at most 15 steps in one frame, to catch up after a slow frame), so it advances
+with engine time and no faster. A game that needs faster time, or time with a calendar, runs its own
+clock from one system: the step's `Timestep` is the engine time that step covers (the fixed step, not a
+wall-clock measurement), and the game decides how much simulated time that is. KESTREL's clock is the worked
 example ([simulation-clock.md](../../OloEditor/KestrelProject/docs/validation/simulation-clock.md)):
 its speed changes how many of its own ticks one engine step covers, never what a tick does.
 

@@ -70,12 +70,22 @@ namespace Kestrel::Tests
             {
                 if (event.Class != ClockEventClass::Scheduled || event.Kind != kAgentKind)
                     return;
+                m_Woke[event.Payload] = true;
                 m_Energy[event.Payload] /= 2;
                 const u64 delay = 60ull * (1 + m_Rng.UniformU32(30)) + m_Rng.UniformU32(60);
                 (void)Clock::Schedule(state, state.Now + delay, ClockEventClass::Scheduled, kAgentKind, event.Payload);
             }
 
+            // Agents that woke since the last call, and forget them.
+            [[nodiscard]] u32 TakeWokenCount()
+            {
+                const auto count = static_cast<u32>(std::ranges::count(m_Woke, true));
+                std::ranges::fill(m_Woke, false);
+                return count;
+            }
+
           private:
+            std::vector<bool> m_Woke = std::vector<bool>(kAgents, false);
             bool m_PerTickPass;
             KestrelRng m_Rng;
             std::vector<u32> m_Energy;
@@ -125,6 +135,7 @@ namespace Kestrel::Tests
                 AdvanceRequest warm;
                 warm.Target = kSecondsPerDay;
                 (void)Clock::Advance(state, config, warm, &listener);
+                (void)listener.TakeWokenCount();
 
                 AdvanceRequest request;
                 request.Target = state.Now + simulatedSeconds;
@@ -134,6 +145,9 @@ namespace Kestrel::Tests
                 const f64 elapsed = std::chrono::duration<f64, std::milli>(std::chrono::steady_clock::now() - start).count();
                 EXPECT_EQ(result.Stop, AdvanceStop::Target);
                 EXPECT_EQ(state.Queue.Size(), static_cast<sizet>(c.Agents)) << "every agent stays scheduled";
+                // Every agent wakes at least every 31 minutes, so a measured hour must
+                // have woken all of them: the scheduler's work was really measured.
+                EXPECT_EQ(listener.TakeWokenCount(), c.Agents) << c.Name;
                 if (r == 0)
                     continue; // the first repetition warms caches and the allocator
                 ms.push_back(elapsed);

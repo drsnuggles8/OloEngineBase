@@ -17,7 +17,9 @@
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
@@ -25,6 +27,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <functional>
 #include <iostream>
@@ -277,6 +280,10 @@ namespace Kestrel::Tests
         scene->OnUpdateRuntime(Timestep{ k60Hz });
         EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewStopReason), static_cast<u32>(ClockStopReason::Target));
         EXPECT_EQ(ViewValue<u64>(*scene, Clock::kViewStopAt), clock.State.Now);
+        // The advance finished within one step; its own rate is published, not one
+        // diluted by the paused steps after it.
+        EXPECT_GT(ViewValue<f32>(*scene, Clock::kViewAchievedRate), 1e6f);
+        EXPECT_EQ(ViewValue<f32>(*scene, Clock::kViewTargetRate), 0.0f) << "0: as fast as possible";
         EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewMonth), 3u);
         EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewPhase), static_cast<u32>(OperatingPhase::LiftsOpen));
         EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Day)], 1u + 31u + 28u + 13u) << "the start day, then every midnight";
@@ -337,6 +344,11 @@ namespace Kestrel::Tests
         EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 0, 0, 0 }).find("never stop"), std::string::npos);
         EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 0, 1u << 20u, 0 }).find("stop mask"), std::string::npos);
         EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 1'000'000, 0, 6 }).find("speed"), std::string::npos);
+        // The reserved "no target" value, and targets the grid cannot reach.
+        EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ AdvanceRequest::kUnlimited, 0, 0 }).find("last instant"),
+                  std::string::npos);
+        EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ AdvanceRequest::kUnlimited - 5, kDefaultStopMask, 0 }).find("last instant"),
+                  std::string::npos);
         AdvanceTo(*scene, 600, 0, k60Hz);
         EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 600, 0, 0 }).find("not in the future"), std::string::npos);
         EXPECT_NE(Refusal(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 6, 0 }).find("speed"), std::string::npos);
@@ -445,6 +457,39 @@ namespace Kestrel::Tests
                 { c.State.CalendarCursor = 120; });
         refused("a speed above 5", [](KestrelClockComponent& c)
                 { c.Pacing.Speed = 6; });
+        refused("an advance that would never stop", [](KestrelClockComponent& c)
+                {
+                    c.Pacing.Advancing = true;
+                    c.Pacing.AdvanceTarget = AdvanceRequest::kUnlimited;
+                    c.Pacing.AdvanceStopMask = 0;
+                });
+
+        // A truncated block that claims a million queued events is refused before
+        // anything is allocated for them. The event count sits just before the
+        // pacing (62 bytes) in the block layout of KestrelClockSystem.cpp.
+        {
+            const GameComponentInfo* info = GameModuleHost::FindActiveComponent("KestrelClockComponent");
+            ASSERT_NE(info, nullptr);
+            KestrelClockComponent source = clock;
+            source.State.Queue.Clear();
+            std::vector<u8> bytes;
+            FMemoryWriter writer(bytes);
+            info->SerializeSaveGame(writer, &source);
+            constexpr sizet kPacingBytes = 1 + 4 + 8 + 1 + 4 + 8 + 4 + 1 + 1 + 2 + 4 + 8 + 8 + 8;
+            ASSERT_GT(bytes.size(), kPacingBytes + 4);
+            const sizet countAt = bytes.size() - kPacingBytes - 4;
+            u32 count = 0;
+            std::memcpy(&count, bytes.data() + countAt, sizeof(count));
+            ASSERT_EQ(count, 0u) << "the layout moved: find the event count again";
+            count = 1'000'000;
+            std::memcpy(bytes.data() + countAt, &count, sizeof(count));
+            bytes.resize(countAt + 4);
+            KestrelClockComponent target;
+            FMemoryReader reader(bytes);
+            info->SerializeSaveGame(reader, &target);
+            EXPECT_TRUE(reader.IsError());
+            EXPECT_TRUE(target.State.Queue.Empty());
+        }
 
         const std::vector<u8> control = SaveGameSerializer::CaptureSceneState(*scene);
         EXPECT_TRUE(SaveGameSerializer::RestoreSceneState(*NewScene(), control)) << "the unspoilt control loads";
@@ -523,6 +568,42 @@ namespace Kestrel::Tests
             Clock::Find(*scene)->DriveTimeOfDay = false;
             scene->OnUpdateRuntime(Timestep{ k60Hz });
             EXPECT_FALSE(timeOfDay.m_Paused);
+        }
+    }
+
+    // With two suns, the clock drives the one the engine renders: the first enabled
+    // TimeOfDayComponent in the engine's own (single-component) view order, whatever
+    // order the entities and the clock were created in.
+    TEST_F(KestrelClockScene, TheClockDrivesTheSunTheEngineRenders)
+    {
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        Entity a = scene->CreateEntity("A");
+        Entity b = scene->CreateEntity("B");
+        a.AddComponent<KestrelSimulationComponent>();
+        a.AddComponent<KestrelClockComponent>().StepBudgetMicroseconds = 0;
+        b.AddComponent<TimeOfDayComponent>().m_TimeOfDayHours = 3.0f;
+        a.AddComponent<TimeOfDayComponent>().m_TimeOfDayHours = 3.0f;
+        AdvanceTo(*scene, At(1950, 1, 1, 12), 0, k60Hz);
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+
+        entt::entity engineSun = entt::null;
+        for (const auto entity : scene->GetAllEntitiesWith<TimeOfDayComponent>())
+        {
+            if (scene->GetAllEntitiesWith<TimeOfDayComponent>().get<TimeOfDayComponent>(entity).m_Enabled)
+            {
+                engineSun = entity;
+                break;
+            }
+        }
+        ASSERT_NE(engineSun, entt::null);
+        for (Entity sun : { a, b })
+        {
+            const auto& timeOfDay = sun.GetComponent<TimeOfDayComponent>();
+            if (static_cast<entt::entity>(sun) == engineSun)
+                EXPECT_NEAR(timeOfDay.m_TimeOfDayHours, 12.0f, 1e-4f) << "the rendered sun follows the clock";
+            else
+                EXPECT_NEAR(timeOfDay.m_TimeOfDayHours, 3.0f, 1e-4f) << "the other is left alone";
         }
     }
 
