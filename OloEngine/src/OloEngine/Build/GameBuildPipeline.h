@@ -72,7 +72,9 @@ namespace OloEngine
      *
      * Runtime scene deserialization still resolves UIImage/Sprite texture paths
      * through Texture2D::Create, so those files must remain available beside the
-     * asset pack until scene serialization stores pack handles instead.
+     * asset pack until scene serialization stores pack handles instead. The
+     * licence notices in each copied texture's folder (`NOTICE`, `LICENSE`, and
+     * their .txt / .md forms) are copied with it.
      */
     bool StageLooseRuntimeTextures(
         const std::filesystem::path& projectAssetsDir,
@@ -102,13 +104,16 @@ namespace OloEngine
      * stages the files directly inside it (a cubemap face folder).
      *
      * The files a staged file opens by itself come along: an .obj's `mtllib`, an
-     * .mtl's texture maps, a .gltf's buffer and image URIs, and a `<file>.oloimport`
-     * import-settings sidecar.
+     * .mtl's texture maps, a .gltf's buffer and image URIs, a `<file>.oloimport`
+     * import-settings sidecar, and the licence notices in the file's folder
+     * (`NOTICE`, `NOTICE.txt`, `NOTICE.md`, `LICENSE`, `LICENSE.txt`, `LICENSE.md`):
+     * third-party data must ship with its notice.
      *
      * A reference that cannot ship — missing, absolute, or spelled `../` out of the
      * project — is appended to `unresolved` as "<scene>: <reference> (<why>)" and
      * does not fail the step; the editor cannot open it either. A copy that fails
-     * does fail it.
+     * does fail it, and so do two different licence notices that would ship at the
+     * same path once `Assets/` and `assets/` share a directory.
      */
     bool StageSceneReferencedContent(
         const std::vector<std::filesystem::path>& sceneFiles,
