@@ -133,6 +133,19 @@ namespace OloEngine
                 return false;
             }
             ++copiedCount;
+
+            auto notice = srcDll;
+            notice += ".LICENSE.txt";
+            if (std::filesystem::is_regular_file(notice, ec))
+            {
+                std::filesystem::copy_file(notice, outputDir / notice.filename(),
+                                           std::filesystem::copy_options::overwrite_existing, ec);
+                if (ec)
+                {
+                    errorMessage = "Failed to copy runtime notice " + notice.filename().string() + ": " + ec.message();
+                    return false;
+                }
+            }
         }
 
         return true;
