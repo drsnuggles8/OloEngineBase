@@ -70,7 +70,7 @@ namespace OloEngine
     // One field of a definition type. Build it with the named constructors and
     // the chained modifiers:
     //
-    //     ContentFieldSchema::Integer("Cost").Range(0, 100'000'000)
+    //     ContentFieldSchema::Integer("Cost").Range(i64{ 0 }, i64{ 100'000'000 })
     //     ContentFieldSchema::ReferenceList("Prerequisites", "TechNode").Acyclic().Optional(ContentValue::MakeReferenceList())
     struct ContentFieldSchema
     {
@@ -84,7 +84,9 @@ namespace OloEngine
         ContentValue Default;
 
         // Inclusive bounds. Integer fields use the integer pair; Number, Vec3 and
-        // Vec4 fields check every component against the number pair.
+        // Vec4 fields check every component against the number pair. A range of
+        // the other kind is a schema error. Spell integer bounds as i64{ ... }:
+        // plain int literals are ambiguous between the two Range overloads.
         i64 IntegerMin = std::numeric_limits<i64>::min();
         i64 IntegerMax = std::numeric_limits<i64>::max();
         f64 NumberMin = std::numeric_limits<f64>::lowest();

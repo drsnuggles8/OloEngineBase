@@ -106,7 +106,7 @@ namespace Kestrel::Content
     {
         const Ref<GameContentState> content = GameModuleHost::GetActiveContent();
         if (!content->Database && outReason)
-            *outReason = content->Reason;
+            *outReason = content->Reason.ToStdString();
         return content->Database;
     }
 

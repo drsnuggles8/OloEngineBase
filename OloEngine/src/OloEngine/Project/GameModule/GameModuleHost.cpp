@@ -53,6 +53,7 @@ namespace OloEngine
             {
                 u64 Handle = 0;
                 u32 Generation = 0;
+                bool Loaded = false;
                 auto operator<=>(const ContentAsset&) const = default;
             };
             struct ContentKey
@@ -285,10 +286,21 @@ namespace OloEngine
 
     namespace
     {
-        Ref<GameContentState> Unavailable(std::string reason)
+        Ref<GameContentState> Unavailable(std::string_view reason)
         {
             auto state = Ref<GameContentState>::Create();
-            state->Reason = std::move(reason);
+            state->Reason = FString(reason);
+            return state;
+        }
+
+        Ref<GameContentState> Refused(const GameModuleRegistry& module, Ref<GameContentState> state, TArray<ContentError> errors)
+        {
+            state->Errors = std::move(errors);
+            state->Reason = FString(std::format("The content of game module '{}' was refused: {} error(s) in {} definition file(s); the first is: {}",
+                                                module.GetModuleName(), state->Errors.Num(), state->SourceCount, state->Errors[0].Format()));
+            OLO_CORE_ERROR("[GameContent] {}", state->Reason.ToView());
+            for (const ContentError& error : state->Errors)
+                OLO_CORE_ERROR("[GameContent]   {}", error.Format());
             return state;
         }
 
@@ -298,23 +310,25 @@ namespace OloEngine
             CollectedContentSources collected = CollectContentSourcesFromAssetManager();
             state->SourceCount = static_cast<u32>(collected.Sources.Num());
 
+            // A file that could not be loaded refuses the content on its own: building
+            // without it would report its definitions as dangling references and hide
+            // the real cause. Content is never built from a silently shorter list.
+            if (!collected.Errors.IsEmpty())
+                return Refused(module, state, std::move(collected.Errors));
+            if (collected.Sources.IsEmpty())
+            {
+                ContentError error;
+                error.File = FString(Project::GetAssetDirectory().generic_string());
+                error.Message = FString("holds no .olocontent definition file, but the game module declares content types");
+                TArray<ContentError> errors;
+                errors.Add(std::move(error));
+                return Refused(module, state, std::move(errors));
+            }
+
             auto result = ContentDatabase::Build(module.GetContentScheme(), module.GetContentTypes(),
                                                  { collected.Sources.GetData(), static_cast<sizet>(collected.Sources.Num()) });
-            for (ContentError& error : collected.Errors)
-                result.Errors.Add(std::move(error));
-            if (!result.Errors.IsEmpty())
-            {
-                // One unloadable file is enough to refuse: content is never built
-                // from a silently shorter list.
-                result.Database = nullptr;
-                state->Errors = std::move(result.Errors);
-                state->Reason = std::format("The content of game module '{}' was refused: {} error(s) in {} definition file(s); the first is: {}",
-                                            module.GetModuleName(), state->Errors.Num(), state->SourceCount, state->Errors[0].Format());
-                OLO_CORE_ERROR("[GameContent] {}", state->Reason);
-                for (const ContentError& error : state->Errors)
-                    OLO_CORE_ERROR("[GameContent]   {}", error.Format());
-                return state;
-            }
+            if (!result.Succeeded())
+                return Refused(module, state, std::move(result.Errors));
 
             state->Database = result.Database;
             OLO_CORE_INFO("[GameContent] '{}': {} definitions from {} file(s), fingerprint {}", module.GetModuleName(),
@@ -338,8 +352,11 @@ namespace OloEngine
         HostState::ContentKey key;
         key.ModuleInstance = active->GetInstanceId();
         key.AssetManager = Project::GetAssetManager().Raw();
+        // The load state as well as the generation: a reload that fails leaves the
+        // generation alone and the asset unloaded, and must not keep serving the
+        // content built from its previous text.
         for (const AssetHandle handle : AssetManager::GetAllAssetsWithType<ContentDefinitionsAsset>())
-            key.Assets.Add({ static_cast<u64>(handle), AssetManager::GetAssetGeneration(handle) });
+            key.Assets.Add({ static_cast<u64>(handle), AssetManager::GetAssetGeneration(handle), AssetManager::IsAssetLoaded(handle) });
         std::ranges::sort(std::span(key.Assets.GetData(), static_cast<sizet>(key.Assets.Num())));
 
         std::scoped_lock lock(state.ContentMutex);
@@ -351,13 +368,26 @@ namespace OloEngine
         return state.Content;
     }
 
+    Ref<GameContentState> GameModuleHost::GetLastActiveContent()
+    {
+        HostState& state = State();
+        {
+            std::scoped_lock lock(state.ContentMutex);
+            const GameModuleRegistry* active = GetActive();
+            if (state.Content && active && state.ContentBuiltFrom.ModuleInstance == active->GetInstanceId() &&
+                Project::HasAssetManager() && state.ContentBuiltFrom.AssetManager == Project::GetAssetManager().Raw())
+                return state.Content;
+        }
+        return GetActiveContent();
+    }
+
     std::optional<ContentFingerprint> GameModuleHost::GetActiveContentFingerprint(std::string* outReason)
     {
         const Ref<GameContentState> content = GetActiveContent();
         if (!content->Database)
         {
             if (outReason)
-                *outReason = content->Reason;
+                *outReason = content->Reason.ToStdString();
             return std::nullopt;
         }
         return content->Database->GetFingerprint();

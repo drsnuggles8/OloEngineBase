@@ -16,6 +16,7 @@
 // the binary cannot see, and drop them on the next save.
 
 #include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
@@ -38,7 +39,7 @@ namespace OloEngine
         // Every problem, when the content was refused; empty otherwise.
         TArray<ContentError> Errors;
         // A full sentence when Database is null; empty otherwise.
-        std::string Reason;
+        FString Reason;
         // Definition files read.
         u32 SourceCount = 0;
     };
@@ -108,6 +109,12 @@ namespace OloEngine
         // content is logged as errors once per distinct set of files. Game thread:
         // building it loads assets.
         [[nodiscard]] static Ref<GameContentState> GetActiveContent();
+
+        // The content GetActiveContent last returned, without checking the files
+        // again: for a caller that reads many fields right after a full read (the
+        // C# GameContent getters). Falls back to GetActiveContent when there is no
+        // state for the active module and asset manager yet.
+        [[nodiscard]] static Ref<GameContentState> GetLastActiveContent();
 
         // The fingerprint of the active content, the value a save, trace,
         // experiment or feedback report records. Empty when GetActiveContent has

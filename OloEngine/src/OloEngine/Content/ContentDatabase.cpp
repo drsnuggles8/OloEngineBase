@@ -6,9 +6,11 @@
 #include <yaml-cpp/yaml.h>
 
 #include <algorithm>
+#include <bit>
 #include <charconv>
 #include <cmath>
 #include <format>
+#include <limits>
 #include <ranges>
 #include <tuple>
 #include <unordered_set>
@@ -307,7 +309,7 @@ namespace OloEngine
 
     std::string ContentFingerprint::ToString() const
     {
-        return std::format("{}-v{}:{:016x}", Scheme, Version, Value);
+        return std::format("{}-v{}:{:016x}", Scheme.ToView(), Version, Value);
     }
 
     // ── ContentDefinition ───────────────────────────────────────────────────
@@ -511,6 +513,7 @@ namespace OloEngine
         i32 SchemaIndex = -1;
         i32 Line = 0;
         TArray<i32> FieldLines; // per schema field; the definition's line for a default
+        TArray<bool> FieldOk;   // per schema field: false when its value was refused
     };
 
     template<>
@@ -520,7 +523,8 @@ namespace OloEngine
             TIsTriviallyRelocatable_V<decltype(ContentParsedDefinition::Definition)> &&
             TIsTriviallyRelocatable_V<decltype(ContentParsedDefinition::SchemaIndex)> &&
             TIsTriviallyRelocatable_V<decltype(ContentParsedDefinition::Line)> &&
-            TIsTriviallyRelocatable_V<decltype(ContentParsedDefinition::FieldLines)>;
+            TIsTriviallyRelocatable_V<decltype(ContentParsedDefinition::FieldLines)> &&
+            TIsTriviallyRelocatable_V<decltype(ContentParsedDefinition::FieldOk)>;
     };
 
     struct ContentDatabaseBuilder
@@ -597,6 +601,17 @@ namespace OloEngine
                     Error(kSchemaFile, 0, {}, {}, std::format("{}: declared twice", where));
                 if (field.IntegerMin > field.IntegerMax || !(field.NumberMin <= field.NumberMax))
                     Error(kSchemaFile, 0, {}, {}, std::format("{}: its range is empty", where));
+                // A range of the other kind would be stored and never checked.
+                const bool numeric = field.Kind == ContentFieldKind::Number || field.Kind == ContentFieldKind::Vec3 ||
+                                     field.Kind == ContentFieldKind::Vec4;
+                const bool hasIntegerRange = field.IntegerMin != std::numeric_limits<i64>::min() ||
+                                             field.IntegerMax != std::numeric_limits<i64>::max();
+                const bool hasNumberRange = std::bit_cast<u64>(field.NumberMin) != std::bit_cast<u64>(std::numeric_limits<f64>::lowest()) ||
+                                            std::bit_cast<u64>(field.NumberMax) != std::bit_cast<u64>(std::numeric_limits<f64>::max());
+                if (hasIntegerRange && field.Kind != ContentFieldKind::Integer)
+                    Error(kSchemaFile, 0, {}, {}, std::format("{}: an integer range on a {} field is never checked; use Range(f64, f64)", where, ContentFieldKindName(field.Kind)));
+                if (hasNumberRange && !numeric)
+                    Error(kSchemaFile, 0, {}, {}, std::format("{}: a number range on a {} field is never checked{}", where, ContentFieldKindName(field.Kind), field.Kind == ContentFieldKind::Integer ? "; use Range(i64, i64)" : ""));
                 if (field.Kind == ContentFieldKind::Enum && field.EnumValues.IsEmpty())
                     Error(kSchemaFile, 0, {}, {}, std::format("{}: an enum with no values", where));
                 const bool isReference = field.Kind == ContentFieldKind::Reference || field.Kind == ContentFieldKind::ReferenceList;
@@ -633,7 +648,8 @@ namespace OloEngine
                 return;
             }
             YAML::Node definitions;
-            if (!CheckKeys(path, root, {}, [&](std::string_view key, const YAML::Node& value)
+            if (!CheckKeys(path, root, {}, std::format("is not a top-level key of a definition file (the only one is '{}')", kDefinitionsKey),
+                           [&](std::string_view key, const YAML::Node& value)
                            {
                                if (key != kDefinitionsKey)
                                    return false;
@@ -654,7 +670,7 @@ namespace OloEngine
         // silently), and `accept` says whether a key is known. False when any key
         // was refused.
         template<typename Accept>
-        bool CheckKeys(std::string_view path, const YAML::Node& map, std::string_view id, Accept&& accept)
+        bool CheckKeys(std::string_view path, const YAML::Node& map, std::string_view id, std::string_view refusal, Accept&& accept)
         {
             bool ok = true;
             std::unordered_set<std::string> seen;
@@ -675,7 +691,7 @@ namespace OloEngine
                 }
                 if (!accept(std::string_view(key), it->second))
                 {
-                    Error(path, LineOf(it->first), id, key, "is not a field of this definition type");
+                    Error(path, LineOf(it->first), id, key, std::string(refusal));
                     ok = false;
                 }
             }
@@ -728,9 +744,10 @@ namespace OloEngine
 
             if (idOk && !id.starts_with(schema.IdPrefix.ToView()))
             {
+                // Reported, and the definition is kept: the ID is well formed, so
+                // references to it still resolve instead of reading as dangling.
                 Error(path, LineOf(idNode), id, kContentIdKey,
                       std::format("a {} ID must start with '{}'", schema.Type.ToView(), schema.IdPrefix.ToView()));
-                idOk = false;
             }
 
             std::optional<i64> version;
@@ -750,10 +767,11 @@ namespace OloEngine
             parsed.Definition.SourcePath = FString(path);
             parsed.Definition.Values.SetNum(schema.Fields.Num());
             parsed.FieldLines.Init(parsed.Line, schema.Fields.Num());
+            parsed.FieldOk.Init(true, schema.Fields.Num());
             TArray<bool> written;
             written.Init(false, schema.Fields.Num());
 
-            CheckKeys(path, node, id, [&](std::string_view key, const YAML::Node& value)
+            CheckKeys(path, node, id, "is not a field of this definition type", [&](std::string_view key, const YAML::Node& value)
                       {
                           if (key == kContentTypeKey || key == kContentIdKey || key == kContentSchemaVersionKey)
                               return true;
@@ -762,7 +780,7 @@ namespace OloEngine
                               return false;
                           written[fieldIndex] = true;
                           parsed.FieldLines[fieldIndex] = LineOf(value);
-                          ParseField(path, id, schema.Fields[fieldIndex], value, parsed.Definition.Values[fieldIndex]);
+                          parsed.FieldOk[fieldIndex] = ParseField(path, id, schema.Fields[fieldIndex], value, parsed.Definition.Values[fieldIndex]);
                           return true; });
 
             for (i32 i = 0; i < schema.Fields.Num(); ++i)
@@ -771,7 +789,10 @@ namespace OloEngine
                     continue;
                 const ContentFieldSchema& field = schema.Fields[i];
                 if (field.Required)
+                {
                     Error(path, parsed.Line, id, field.Name.ToView(), std::format("is missing; it is a required {}", ContentFieldKindName(field.Kind)));
+                    parsed.FieldOk[i] = false;
+                }
                 else
                     parsed.Definition.Values[i] = field.Default;
             }
@@ -782,14 +803,18 @@ namespace OloEngine
                 Definitions.Add(std::move(parsed));
         }
 
-        void ParseField(std::string_view path, std::string_view id, const ContentFieldSchema& field, const YAML::Node& node, ContentValue& out)
+        // False when the value was refused (and reported).
+        bool ParseField(std::string_view path, std::string_view id, const ContentFieldSchema& field, const YAML::Node& node, ContentValue& out)
         {
             const std::string_view name = field.Name.ToView();
             const i32 line = LineOf(node);
             out.Kind = field.Kind;
 
             auto expect = [&](std::string_view what)
-            { Error(path, line, id, name, std::format("is {}; expected {}", DescribeScalar(node), what)); };
+            {
+                Error(path, line, id, name, std::format("is {}; expected {}", DescribeScalar(node), what));
+                return false;
+            };
 
             switch (field.Kind)
             {
@@ -835,7 +860,7 @@ namespace OloEngine
                         {
                             Error(path, LineOf(component), id, std::format("{}[{}]", name, i),
                                   std::format("is {}; expected a finite number", DescribeScalar(component)));
-                            return;
+                            return false;
                         }
                         out.Components[i] = *value;
                     }
@@ -850,7 +875,7 @@ namespace OloEngine
                         if (!item.IsScalar())
                         {
                             Error(path, LineOf(item), id, name, std::format("lists {}; expected a content ID", DescribeScalar(item)));
-                            return;
+                            return false;
                         }
                         out.References.Add(FString(item.Scalar()));
                     }
@@ -865,7 +890,9 @@ namespace OloEngine
             {
                 const std::string fieldPath = component >= 0 ? std::format("{}[{}]", name, component) : std::string(name);
                 Error(path, line, id, fieldPath, *problem);
+                return false;
             }
+            return true;
         }
 
         // ── Across files ────────────────────────────────────────────────────
@@ -902,6 +929,10 @@ namespace OloEngine
                 const ContentTypeSchema& schema = Database->m_Schemas[parsed.SchemaIndex];
                 for (i32 f = 0; f < schema.Fields.Num(); ++f)
                 {
+                    // A value already refused was reported once; resolving its
+                    // half-read IDs would only add misleading errors.
+                    if (!parsed.FieldOk[f])
+                        continue;
                     const ContentFieldSchema& field = schema.Fields[f];
                     const ContentValue& value = parsed.Definition.Values[f];
                     auto check = [&](std::string_view target)
@@ -1035,7 +1066,7 @@ namespace OloEngine
             }
 
             Commit();
-            Database->m_Fingerprint.Scheme = std::string(Scheme);
+            Database->m_Fingerprint.Scheme = FString(Scheme);
             Database->m_Fingerprint.Version = kContentFingerprintVersion;
             Database->m_Fingerprint.DefinitionCount = static_cast<u32>(Database->m_Definitions.Num());
             CanonicalHasher hasher(0);
@@ -1073,7 +1104,7 @@ namespace OloEngine
 
             str("magic", "olo-content");
             u32v("format", kContentFingerprintVersion);
-            str("scheme", db.m_Fingerprint.Scheme);
+            str("scheme", db.m_Fingerprint.Scheme.ToView());
 
             for (const ContentTypeSchema& schema : db.m_Schemas) // sorted by type name
             {

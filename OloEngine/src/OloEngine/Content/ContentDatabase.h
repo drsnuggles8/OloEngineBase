@@ -80,7 +80,7 @@ namespace OloEngine
     // the same scheme, version and value.
     struct ContentFingerprint
     {
-        std::string Scheme; // the game's content scheme, e.g. "kestrel-content"
+        FString Scheme; // the game's content scheme, e.g. "kestrel-content"
         u32 Version = kContentFingerprintVersion;
         u64 Value = 0;
         u32 DefinitionCount = 0;

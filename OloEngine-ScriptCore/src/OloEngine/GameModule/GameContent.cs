@@ -10,7 +10,11 @@ namespace OloEngine
 	///
 	/// A getter throws when content is unavailable (refused or absent; <see cref="UnavailableReason"/>
 	/// says why), when the ID or field does not exist, or when the field is another kind.
-	/// Read definitions once (in OnCreate) rather than every frame.
+	///
+	/// <see cref="GetIds"/>, <see cref="UnavailableReason"/> and <see cref="Fingerprint"/> check the
+	/// definition files again and see an edit at once; the field getters read the content those
+	/// calls last saw, so start a read with one of them. Read definitions once (in OnCreate) rather
+	/// than every frame.
 	/// </summary>
 	public static class GameContent
 	{

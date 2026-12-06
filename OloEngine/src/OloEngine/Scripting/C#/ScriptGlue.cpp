@@ -4362,10 +4362,17 @@ namespace OloEngine
         KindMismatch = 4,
     };
 
-    // The active content's database, or null.
+    // The active content's database, or null. The calls that start a read (IDs,
+    // the fingerprint, availability) check the definition files again; the field
+    // getters that follow read that same content without another file check, so a
+    // script reading many fields does not rescan the asset registry for each one.
     static Ref<ContentDatabase> ActiveContentDatabase()
     {
         return GameModuleHost::GetActiveContent()->Database;
+    }
+    static Ref<ContentDatabase> LastContentDatabase()
+    {
+        return GameModuleHost::GetLastActiveContent()->Database;
     }
 
     // Finds `field` of definition `id`; `result` says what failed when it returns null.
@@ -4400,7 +4407,7 @@ namespace OloEngine
     static MonoString* GameContent_GetUnavailableReason()
     {
         const Ref<GameContentState> content = GameModuleHost::GetActiveContent();
-        return content->Database ? nullptr : ScriptEngine::CreateString(content->Reason.c_str());
+        return content->Database ? nullptr : ScriptEngine::CreateString(content->Reason.ToStdString().c_str());
     }
 
     // The fingerprint's scheme (null when content is unavailable); the rest by out-parameter.
@@ -4416,7 +4423,7 @@ namespace OloEngine
         *outValue = fingerprint.Value;
         *outVersion = fingerprint.Version;
         *outDefinitionCount = fingerprint.DefinitionCount;
-        return ScriptEngine::CreateString(fingerprint.Scheme.c_str());
+        return ScriptEngine::CreateString(fingerprint.Scheme.ToStdString().c_str());
     }
 
     // The IDs of every definition of `type`, ascending; empty when content is unavailable.
@@ -4434,7 +4441,7 @@ namespace OloEngine
     static i32 GameContent_GetString(MonoString* id, MonoString* field, MonoString** outValue)
     {
         *outValue = nullptr;
-        const Ref<ContentDatabase> database = ActiveContentDatabase();
+        const Ref<ContentDatabase> database = LastContentDatabase();
         GameContentReadResult result{};
         const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
         if (!value)
@@ -4448,7 +4455,7 @@ namespace OloEngine
     static i32 GameContent_GetInteger(MonoString* id, MonoString* field, i64* outValue)
     {
         *outValue = 0;
-        const Ref<ContentDatabase> database = ActiveContentDatabase();
+        const Ref<ContentDatabase> database = LastContentDatabase();
         GameContentReadResult result{};
         const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
         if (!value)
@@ -4462,7 +4469,7 @@ namespace OloEngine
     static i32 GameContent_GetNumber(MonoString* id, MonoString* field, f64* outValue)
     {
         *outValue = 0.0;
-        const Ref<ContentDatabase> database = ActiveContentDatabase();
+        const Ref<ContentDatabase> database = LastContentDatabase();
         GameContentReadResult result{};
         const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
         if (!value)
@@ -4477,7 +4484,7 @@ namespace OloEngine
     static i32 GameContent_GetBool(MonoString* id, MonoString* field, i32* outValue)
     {
         *outValue = 0;
-        const Ref<ContentDatabase> database = ActiveContentDatabase();
+        const Ref<ContentDatabase> database = LastContentDatabase();
         GameContentReadResult result{};
         const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
         if (!value)
@@ -4491,7 +4498,7 @@ namespace OloEngine
     static i32 GameContent_GetVector3(MonoString* id, MonoString* field, glm::vec3* outValue)
     {
         *outValue = {};
-        const Ref<ContentDatabase> database = ActiveContentDatabase();
+        const Ref<ContentDatabase> database = LastContentDatabase();
         GameContentReadResult result{};
         const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
         if (!value)
@@ -4506,7 +4513,7 @@ namespace OloEngine
     static i32 GameContent_GetVector4(MonoString* id, MonoString* field, glm::vec4* outValue)
     {
         *outValue = {};
-        const Ref<ContentDatabase> database = ActiveContentDatabase();
+        const Ref<ContentDatabase> database = LastContentDatabase();
         GameContentReadResult result{};
         const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
         if (!value)
@@ -4521,7 +4528,7 @@ namespace OloEngine
     static i32 GameContent_GetReferences(MonoString* id, MonoString* field, MonoArray** outValue)
     {
         *outValue = nullptr;
-        const Ref<ContentDatabase> database = ActiveContentDatabase();
+        const Ref<ContentDatabase> database = LastContentDatabase();
         GameContentReadResult result{};
         const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
         if (!value)

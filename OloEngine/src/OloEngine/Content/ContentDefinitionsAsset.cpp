@@ -31,8 +31,10 @@ namespace OloEngine
             OLO_CORE_ERROR("ContentDefinitionsSerializer::Serialize - the asset is not a content definitions asset ({})", metadata.FilePath.string());
             return false;
         }
+        // Bytes back as they were read: TryLoadData keeps the file's line endings,
+        // so a text-mode write would turn each CRLF into CR CR LF.
         const auto fullPath = Project::GetProjectDirectory() / metadata.FilePath;
-        return FileSystem::WriteFileAtomically(fullPath, content->GetText().ToView(), { .TextMode = true, .CreateParentDirectories = true });
+        return FileSystem::WriteFileAtomically(fullPath, content->GetText().ToView(), { .TextMode = false, .CreateParentDirectories = true });
     }
 
     bool ContentDefinitionsSerializer::TryLoadData(const AssetMetadata& metadata, Ref<Asset>& asset) const

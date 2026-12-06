@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -154,13 +155,14 @@ namespace Kestrel::Tests
             EXPECT_EQ(building->GetInteger("MenuOrder"), static_cast<i64>(i + 1)) << "key " << i + 1 << " selects it, as before";
             EXPECT_EQ(building->GetInteger("Cost"), legacy.Cost);
             // The build mode reads them as floats (GameContent narrows doubles), so
-            // the float of the file's value must be the literal's float exactly.
+            // the float of the file's value must be the literal's float bit for bit:
+            // compared as bits, not with a tolerance, on purpose.
             const glm::dvec3 size = *building->GetVec3("Size");
             const glm::dvec4 color = *building->GetVec4("Color");
             for (int c = 0; c < 3; ++c)
-                EXPECT_EQ(static_cast<f32>(size[c]), legacy.Size[c]) << "Size[" << c << "]";
+                EXPECT_EQ(std::bit_cast<u32>(static_cast<f32>(size[c])), std::bit_cast<u32>(legacy.Size[c])) << "Size[" << c << "]";
             for (int c = 0; c < 4; ++c)
-                EXPECT_EQ(static_cast<f32>(color[c]), legacy.Color[c]) << "Color[" << c << "]";
+                EXPECT_EQ(std::bit_cast<u32>(static_cast<f32>(color[c])), std::bit_cast<u32>(legacy.Color[c])) << "Color[" << c << "]";
             EXPECT_TRUE(building->GetReferences("RequiresTech").empty()) << "every slice building is available from the start";
         }
     }

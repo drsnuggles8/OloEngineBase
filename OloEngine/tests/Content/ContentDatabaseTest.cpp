@@ -298,6 +298,9 @@ TEST(ContentDatabaseTest, ADanglingReferenceNamesTheFileAndField)
                    "testgame.gadget.lamp", "RequiresTech", "which is a Gadget, not a Tech");
     ExpectOneError(Edited("RequiresTech: [testgame.tech.electric]", "RequiresTech: [testgame.tech.electric, testgame.tech.electric]"),
                    "Content/All.olocontent", "testgame.gadget.lamp", "RequiresTech", "more than once");
+    // A malformed ID is one mistake, reported once: not again as a dangling reference.
+    ExpectOneError(Edited("RequiresTech: [testgame.tech.electric]", "RequiresTech: [TestGame.Tech.Electric]"), "Content/All.olocontent",
+                   "testgame.gadget.lamp", "RequiresTech", "not a valid content ID");
 }
 
 TEST(ContentDatabaseTest, ACyclicReferenceNamesTheFileFieldAndTheWholeLoop)
@@ -330,6 +333,7 @@ TEST(ContentDatabaseTest, AFileThatIsNotDefinitionsIsRefused)
     const auto extraKey = Build({ Source("Extra.olocontent", File(kTechNone) + "Other: 1\n") });
     ASSERT_FALSE(extraKey.Succeeded());
     EXPECT_EQ(extraKey.Errors[0].Field.ToView(), "Other") << extraKey.Errors[0].Format();
+    EXPECT_NE(extraKey.Errors[0].Message.ToView().find("not a top-level key"), std::string_view::npos) << extraKey.Errors[0].Format();
 }
 
 TEST(ContentDatabaseTest, EveryMistakeIsReportedNotOnlyTheFirst)
@@ -360,6 +364,20 @@ TEST(ContentDatabaseTest, ASchemaMistakeIsReportedAgainstTheSchema)
     }
     EXPECT_NE(all.find("references unknown type 'Widget'"), std::string::npos) << all;
     EXPECT_NE(all.find("field 'Rank': its default is 9, outside the allowed range"), std::string::npos) << all;
+
+    // A range of the other kind would be stored and never checked.
+    auto wrongRange = TestSchemas();
+    wrongRange[1].Fields.Add(ContentFieldSchema::Integer("Era").Range(1900.0, 2100.0));
+    wrongRange[1].Fields.Add(ContentFieldSchema::Number("Speed").Range(i64{ 0 }, i64{ 10 }));
+    wrongRange[1].Fields.Add(ContentFieldSchema::String("Label").Range(0.0, 1.0));
+    const auto ranged = ContentDatabase::Build(kScheme, wrongRange, OneFile());
+    std::string rangeErrors;
+    for (const ContentError& error : ranged.Errors)
+        rangeErrors += error.Format() + "\n";
+    EXPECT_EQ(ranged.Errors.Num(), 3) << rangeErrors;
+    EXPECT_NE(rangeErrors.find("field 'Era': a number range on a Integer field is never checked; use Range(i64, i64)"), std::string::npos) << rangeErrors;
+    EXPECT_NE(rangeErrors.find("field 'Speed': an integer range on a Number field is never checked"), std::string::npos) << rangeErrors;
+    EXPECT_NE(rangeErrors.find("field 'Label': a number range on a String field"), std::string::npos) << rangeErrors;
 }
 
 // ── The fingerprint ─────────────────────────────────────────────────────────
@@ -481,7 +499,7 @@ TEST(ContentDatabaseTest, TheFingerprintOfFixedContentIsPinned)
     const auto result = Build(OneFile());
     ASSERT_TRUE(result.Succeeded()) << FirstError(result);
     const ContentFingerprint& fingerprint = result.Database->GetFingerprint();
-    EXPECT_EQ(fingerprint.Scheme, kScheme);
+    EXPECT_EQ(fingerprint.Scheme.ToView(), kScheme);
     EXPECT_EQ(fingerprint.Version, kContentFingerprintVersion);
     EXPECT_EQ(fingerprint.DefinitionCount, 5u);
 
@@ -681,9 +699,44 @@ TEST(GameContentHostTest, TheActiveContentFingerprintFollowsTheProjectsFiles)
         const Ref<GameContentState> refused = GameModuleHost::GetActiveContent();
         EXPECT_EQ(refused->Database, nullptr);
         ASSERT_EQ(refused->Errors.Num(), 1);
-        EXPECT_NE(refused->Reason.find("Assets/Broken.olocontent"), std::string::npos) << refused->Reason;
+        EXPECT_NE(refused->Reason.ToView().find("Assets/Broken.olocontent"), std::string_view::npos) << refused->Reason.ToView();
         EXPECT_FALSE(GameModuleHost::GetActiveContentFingerprint(&reason).has_value());
-        EXPECT_EQ(reason, refused->Reason);
+        EXPECT_EQ(reason, refused->Reason.ToView());
+
+        // A reload that fails (the file vanished, or another program holds it) must
+        // not leave the previous content in service: it refuses, naming the file.
+        fs::remove(dir / "Assets" / "Broken.olocontent", ec);
+        const AssetHandle radio = editorAssets->ImportAsset(dir / "Assets" / "Radio.olocontent");
+        ASSERT_TRUE(GameModuleHost::GetActiveContent()->Database == nullptr); // Broken is still registered
+        fs::remove(dir / "Assets" / "Radio.olocontent", ec);
+        // The manager answers a failed reload by caching a generic placeholder in
+        // the asset's place; content must read that as a file it cannot load.
+        (void)editorAssets->ReloadData(radio);
+        const Ref<GameContentState> unloadable = GameModuleHost::GetActiveContent();
+        EXPECT_EQ(unloadable->Database, nullptr);
+        EXPECT_NE(unloadable->Reason.ToView().find("Assets/Radio.olocontent"), std::string_view::npos) << unloadable->Reason.ToView();
+        EXPECT_NE(unloadable->Reason.ToView().find("could not be loaded"), std::string_view::npos) << unloadable->Reason.ToView();
+    }
+
+    // A module that declares content but whose project has no definition file is
+    // refused, not given an empty content with a normal-looking fingerprint.
+    {
+        const fs::path empty = OloEngine::Tests::TempDir() / "ContentHostEmpty";
+        fs::remove_all(empty, ec);
+        fs::create_directories(empty / "Assets", ec);
+        WriteProject(empty, "ContentHostEmpty");
+        ASSERT_TRUE(Project::Load(empty / "Test.oloproj"));
+        auto emptyAssets = Ref<EditorAssetManager>::Create();
+        emptyAssets->Initialize(/*startFileWatcher=*/false);
+        Project::SetAssetManager(emptyAssets);
+        GameModuleHost::ScopedModuleForTesting module("ContentHostEmptyGame", [](GameModuleRegistry& registry)
+                                                      {
+                                                          registry.SetContentScheme(std::string(kScheme));
+                                                          for (ContentTypeSchema& schema : TestSchemas())
+                                                              registry.AddContentType(std::move(schema)); });
+        ASSERT_TRUE(module.IsInstalled());
+        EXPECT_FALSE(GameModuleHost::GetActiveContentFingerprint(&reason).has_value());
+        EXPECT_NE(reason.find("holds no .olocontent definition file"), std::string::npos) << reason;
     }
 
     // A module whose schemas are wrong never installs.

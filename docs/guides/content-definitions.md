@@ -37,7 +37,10 @@ registry.AddContentType(std::move(building));
 Field kinds: `String`, `Integer` (i64), `Number` (finite double), `Bool`, `Vec3`, `Vec4`, `Enum`,
 `Reference` and `ReferenceList` (IDs of another type's definitions). Modifiers:
 
-- `.Range(min, max)`: inclusive bounds; on a vector they apply to every component.
+- `.Range(min, max)`: inclusive bounds; on a vector they apply to every component. An `Integer`
+  takes `Range(i64{ a }, i64{ b })`, a `Number` or vector `Range(a, b)` in doubles; a range of the
+  other kind, or on a field with no numbers, is a schema error rather than a bound that is never
+  checked.
 - `.Optional(default)`: the field may be left out and then takes the default. Without it the field
   is required.
 - `.Acyclic()`: the references form a dependency graph that must have no cycle.
@@ -114,7 +117,10 @@ list; a duplicate ID; and a dependency cycle, named in full (`a -> b -> a`) on t
 the walk entered it.
 
 One error refuses the whole content: `GameModuleHost::GetActiveContent` then has no database, logs
-every error once, and says why in `Reason`. A game never runs on part of its content.
+every error once, and says why in `Reason`. A game never runs on part of its content. Two more
+refusals come from the host, not the files: a registered definition file that cannot be loaded
+(reported alone, since building without it would only show its definitions as dangling references),
+and a module that declares content types while the project holds no `.olocontent` file at all.
 
 ## The fingerprint
 
@@ -156,7 +162,9 @@ The printed form is `<scheme>-v<version>:<16 hex digits>`, the same shape as the
 - **C#:** `GameContent.GetIds("Building")`, `GameContent.GetString(id, "Name")`, `GetInteger`,
   `GetNumber`, `GetBool`, `GetVector3`, `GetVector4`, `GetReferences`, and `GameContent.Fingerprint`.
   A getter throws when content is unavailable (`GameContent.UnavailableReason`), the ID or field does
-  not exist, or the field is another kind. Read once, in `OnCreate`, not per frame.
+  not exist, or the field is another kind. `GetIds`, `UnavailableReason` and `Fingerprint` check the
+  definition files again; the field getters read the content those calls last saw, so a script reads
+  many fields without rescanning the asset registry for each. Read once, in `OnCreate`, not per frame.
 - **Where it is shown:** OloServer's `digest` console command (and its log line after every scene
   load) and the editor's MCP tool `olo_game_state_digest` print the content fingerprint beside the
   state digest. The host logs `[GameContent] '<module>': N definitions from M file(s), fingerprint …`
