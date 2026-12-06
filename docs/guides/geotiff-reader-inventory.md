@@ -16,7 +16,7 @@ now only downloads ([real-terrain-import.md](real-terrain-import.md)).
 | id | value | rule |
 |---|---|---|
 | F1 | byte-order mark | `II` or `MM`; both byte orders read |
-| F2 | magic | 42; 43 (BigTIFF) and anything else refused |
+| F2 | magic | 42; 43 (BigTIFF) and anything else refused; the path overload checks it before reading the file into memory |
 | F3 | first-IFD offset | the IFD's entry count lies inside the file |
 | F4 | IFD entry count | every entry lies inside the file |
 | F5 | a read tag's field type | a TIFF 6.0 type; an unknown type is refused, not treated as absent |
@@ -34,7 +34,7 @@ now only downloads ([real-terrain-import.md](real-terrain-import.md)).
 | I1 | ImageWidth, ImageLength | required; non-zero; width x height within the caller's sample budget (2^28, or less) |
 | I2 | SamplesPerPixel | 1 (absent: 1) |
 | I3 | PlanarConfiguration | 1 (absent: 1) |
-| I4 | BitsPerSample, SampleFormat | Float32, Int16 or UInt16 |
+| I4 | BitsPerSample, SampleFormat | one value each; Float32, Int16 or UInt16 |
 | I5 | Compression | 1 (none), 8 or 32946 (DEFLATE) |
 | I6 | Predictor | 1, 2, or 3 (floating point, Float32 only) |
 | I7 | PhotometricInterpretation | 1 (BlackIsZero) or absent; 0 (WhiteIsZero) inverts an integer sample |
@@ -44,7 +44,7 @@ now only downloads ([real-terrain-import.md](real-terrain-import.md)).
 | I11 | Orientation | 1 or absent: any other flips or rotates the raster against its georeferencing |
 | I12 | ExtraSamples | absent |
 | I13 | every size, count, offset and enum | BYTE, SHORT or LONG, non-negative, in range; never cast from a signed, float or rational field |
-| I14 | GDAL_METADATA (42112) | ASCII; a band item with `role="scale"` must be 1, `role="offset"` 0 and `role="unittype"` metres (or empty); its other items are not read |
+| I14 | GDAL_METADATA (42112) | ASCII; every `<Item>` element parses (attributes in any XML spelling); one with `role` scale must hold 1, offset 0, unittype metres (or empty); other items are not read |
 
 ## Blocks
 
@@ -58,6 +58,7 @@ now only downloads ([real-terrain-import.md](real-terrain-import.md)).
 | B6 | each block's byte count | enough for its decoded rows (DEFLATE: at most 1100:1), and all blocks together enough for the image |
 | B7 | decode work across all blocks | at most twice the image, or one 512 x 512 tile for a tiny image |
 | B8 | each DEFLATE stream | inflates to exactly its block's size |
+| B9 | storage layout | strips or tiles, not both: any tile tag beside any strip tag is refused |
 
 ## Georeferencing
 
@@ -65,7 +66,7 @@ now only downloads ([real-terrain-import.md](real-terrain-import.md)).
 |---|---|---|
 | G1 | ModelTransformation | absent: rotated or sheared rasters are refused |
 | G2 | ModelPixelScale | DOUBLE, exactly 3 values; x and y finite and positive; ScaleZ 0 or 1 |
-| G3 | ModelTiepoint | DOUBLE, exactly one (6 values), finite; raster K and model Z 0; the origin derived from it and the scale finite |
+| G3 | ModelTiepoint | DOUBLE, exactly one (6 values), finite; raster K and model Z 0; the origin derived from it and the scale finite, and every row's post centre within [-90, 90] |
 | G4 | GeoKeyDirectory header | SHORT; version 1.1.0 or 1.1.1; as long as its key count says |
 | G5 | GeoKey ids | each key at most once |
 | G6 | the keys below read as numbers | inline, one value each |

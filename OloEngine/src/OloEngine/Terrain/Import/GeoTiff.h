@@ -53,6 +53,9 @@ namespace OloEngine
     // GeoTIFF carries after the first image are ignored. Every value taken
     // from the file, and its rule, is listed in
     // docs/guides/geotiff-reader-inventory.md.
+    //
+    // Both overloads leave `outRaster` empty (a default GeoRaster) when they
+    // return false, and set `outError`.
     [[nodiscard]] bool ReadGeoTiff(const std::filesystem::path& path, GeoRaster& outRaster, FString& outError);
     // The most samples a raster may hold (16 k x 16 k). `maxSamples` lowers it
     // for a caller with a tighter budget (the fuzzer); it is checked from the

@@ -429,6 +429,14 @@ namespace OloEngine::Tests
             { "I14 a band unit", [](InvTiff& t)
               { t.Tags[42112] = Ascii("<GDALMetadata><Item name=\"UNITTYPE\" sample=\"0\" role=\"unittype\">ft</Item></GDALMetadata>"); }, "unit 'ft' is not metres" },
 
+            { "I4 one SampleFormat value", [](InvTiff& t)
+              { t.Tags[339] = InvTag{ 3, { 3, 2 }, {}, {} }; }, "declares 2 values" },
+            { "I4 one BitsPerSample value", [](InvTiff& t)
+              { t.Tags[258] = InvTag{ 3, { 32, 16 }, {}, {} }; }, "declares 2 values" },
+            { "I14 any attribute spelling", [](InvTiff& t)
+              { t.Tags[42112] = Ascii("<GDALMetadata><Item name='SCALE' sample = \"0\" role = 'scale' >0.5</Item></GDALMetadata>"); }, "band scale of '0.5'" },
+            { "I14 metadata that does not parse", [](InvTiff& t)
+              { t.Tags[42112] = Ascii("<GDALMetadata><Item role=scale>0.5</Item></GDALMetadata>"); }, "does not parse" },
             // ── blocks ──
             { "B1 RowsPerStrip", [](InvTiff& t)
               { t.Tags[278] = Long({ 0 }); }, "RowsPerStrip is zero" },
@@ -436,6 +444,7 @@ namespace OloEngine::Tests
               {
                   t.Tags.erase(273);
                   t.Tags.erase(279);
+                  t.Tags.erase(278);
                   t.Tags[322] = Short(1024);
                   t.Tags[323] = Short(16);
                   t.Tags[324] = Long({});
@@ -446,6 +455,7 @@ namespace OloEngine::Tests
               {
                   t.Tags.erase(273);
                   t.Tags.erase(279);
+                  t.Tags.erase(278);
                   t.Tags[322] = Short(256);
                   t.Tags[323] = Short(256);
                   t.Tags[324] = Long({});
@@ -487,6 +497,13 @@ namespace OloEngine::Tests
               },
               "does not inflate" },
 
+            { "B9 strips or tiles, not both", [](InvTiff& t)
+              {
+                  t.Tags[322] = Short(16);
+                  t.Tags[323] = Short(16);
+              },
+              "both a strip and a tile layout" },
+
             // ── georeferencing ──
             { "G1 no ModelTransformation", [](InvTiff& t)
               { t.Tags[34264] = Doubles(std::vector<f64>(16, 0.0)); }, "ModelTransformation" },
@@ -506,6 +523,8 @@ namespace OloEngine::Tests
                   t.Tags[33922] = Doubles({ 2.0, 0.0, 0.0, -1.7e308, 47.0, 0.0 });
               },
               "origin is not finite" },
+            { "G3 post centres within the poles", [](InvTiff& t)
+              { t.Tags[33922] = Doubles({ 0.0, 0.0, 0.0, 12.0, 90.5, 0.0 }); }, "beyond a pole" },
             { "G3 one tiepoint", [](InvTiff& t)
               { t.Tags[33922] = Doubles({ 0.0, 0.0, 0.0, 12.0, 47.0, 0.0, 1.0, 1.0, 0.0, 12.1, 46.9, 0.0 }); }, "single ModelTiepoint" },
             { "G3 finite", [nan](InvTiff& t)

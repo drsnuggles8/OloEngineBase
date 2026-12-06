@@ -6,6 +6,7 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <charconv>
 #include <string>
@@ -389,6 +390,7 @@ namespace OloEngine
 
     bool ReadGeoTiff(const std::filesystem::path& path, GeoRaster& outRaster, FString& outError)
     {
+        outRaster = GeoRaster{}; // empty on any failure, as the span overload leaves it
         std::ifstream file(path, std::ios::binary | std::ios::ate);
         if (!file)
         {
@@ -402,6 +404,23 @@ namespace OloEngine
         if (size > std::numeric_limits<i32>::max())
         {
             return FailTiff(outError, std::format("'{}' is larger than 2 GiB", path.string()));
+        }
+        // The fixed header first: a file that is not a classic TIFF is refused
+        // before its bytes are read into memory.
+        {
+            std::array<u8, 8> header{};
+            file.seekg(0);
+            if (size < 8 || !file.read(reinterpret_cast<char*>(header.data()), 8))
+                return FailTiff(outError, std::format("'{}': not a TIFF (shorter than its header)", path.string()));
+            const bool little = header[0] == 'I' && header[1] == 'I';
+            const bool big = header[0] == 'M' && header[1] == 'M';
+            const u16 magic = little ? static_cast<u16>(header[2] | (header[3] << 8)) : static_cast<u16>((header[2] << 8) | header[3]);
+            if (!little && !big)
+                return FailTiff(outError, std::format("'{}': not a TIFF (no byte-order mark)", path.string()));
+            if (magic != 42)
+                return FailTiff(outError, std::format("'{}': {}", path.string(),
+                                                      magic == 43 ? std::string("BigTIFF is not supported")
+                                                                  : std::format("not a TIFF (magic {})", magic)));
         }
         TArray<u8> bytes;
         bytes.SetNumUninitialized(static_cast<TArray<u8>::SizeType>(size));
@@ -549,7 +568,7 @@ namespace OloEngine
                     return 128;
                 case TagBitsPerSample:
                 case TagSampleFormat:
-                    return 16; // one per sample; more than one band is refused later
+                    return 1; // one per sample, and one band
                 default:
                     return 1;
             }
@@ -690,6 +709,14 @@ namespace OloEngine
 
         [[nodiscard]] bool ReadBlockLayout(const TagMap& tags, const ByteReader& in, PixelLayout& p, FString& outError)
         {
+            // Exactly one storage layout (inventory B9): with both, which one
+            // holds the elevations would be the reader's guess.
+            const bool anyTile = tags.contains(TagTileWidth) || tags.contains(TagTileLength) ||
+                                 tags.contains(TagTileOffsets) || tags.contains(TagTileByteCounts);
+            const bool anyStrip = tags.contains(TagStripOffsets) || tags.contains(TagStripByteCounts) ||
+                                  tags.contains(TagRowsPerStrip);
+            if (anyTile && anyStrip)
+                return FailTiff(outError, "the file declares both a strip and a tile layout");
             p.Tiled = tags.contains(TagTileWidth);
             u16 offsetsTag = TagStripOffsets;
             u16 countsTag = TagStripByteCounts;
@@ -953,6 +980,21 @@ namespace OloEngine
         // GDAL_METADATA's band items that change what a sample means: a scale
         // must be 1, an offset 0 and a unit type metres. Its other items
         // (statistics, descriptions) are not read.
+        [[nodiscard]] std::string_view TrimXml(std::string_view v)
+        {
+            while (!v.empty() && (v.front() == ' ' || v.front() == '\t' || v.front() == '\r' || v.front() == '\n'))
+                v.remove_prefix(1);
+            while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '\r' || v.back() == '\n'))
+                v.remove_suffix(1);
+            return v;
+        }
+
+        // GDAL_METADATA's band items that change what a sample means: a scale
+        // must be 1, an offset 0 and a unit type metres (inventory I14). Each
+        // <Item ...> element's attributes are parsed as XML attributes (any
+        // whitespace around '=', single or double quotes), so no spelling of
+        // role="scale" slips past; metadata that does not parse is refused.
+        // Other items (statistics, descriptions) are not read.
         [[nodiscard]] bool ReadGdalMetadata(const TagMap& tags, FString& outError)
         {
             const auto it = tags.find(TagGdalMetadata);
@@ -961,42 +1003,68 @@ namespace OloEngine
             if (!it->second.IsText)
                 return FailTiff(outError, "the GDAL metadata tag is not ASCII");
             const std::string_view xml = it->second.Text.ToView();
-            const auto trim = [](std::string_view v)
+            const auto isSpace = [](char c)
+            { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+            for (sizet at = xml.find("<Item"); at != std::string_view::npos; at = xml.find("<Item", at + 1))
             {
-                while (!v.empty() && (v.front() == ' ' || v.front() == '\t' || v.front() == '\r' || v.front() == '\n'))
-                    v.remove_prefix(1);
-                while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '\r' || v.back() == '\n'))
-                    v.remove_suffix(1);
-                return v;
-            };
-            for (const std::string_view role : { std::string_view("scale"), std::string_view("offset"), std::string_view("unittype") })
-            {
-                const std::string attribute = std::format("role=\"{}\"", role);
-                for (sizet at = xml.find(attribute); at != std::string_view::npos; at = xml.find(attribute, at + 1))
+                sizet i = at + 5;
+                if (i < xml.size() && !isSpace(xml[i]) && xml[i] != '>')
+                    continue; // <Items...>, not an Item
+                std::string role;
+                bool parsed = false;
+                while (i < xml.size())
                 {
-                    const sizet open = xml.find('>', at);
-                    const sizet close = open == std::string_view::npos ? open : xml.find("</Item>", open);
-                    if (close == std::string_view::npos)
-                        return FailTiff(outError, std::format("unreadable GDAL metadata item '{}'", role));
-                    const std::string_view value = trim(xml.substr(open + 1, close - open - 1));
-                    if (role == "unittype")
+                    while (i < xml.size() && isSpace(xml[i]))
+                        ++i;
+                    if (i < xml.size() && xml[i] == '>')
                     {
-                        std::string lower(value);
-                        std::ranges::transform(lower, lower.begin(), [](char c)
-                                               { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-                        if (!lower.empty() && lower != "m" && lower != "metre" && lower != "metres" && lower != "meter" &&
-                            lower != "meters")
-                            return FailTiff(outError, std::format("the band's unit '{}' is not metres", value));
-                        continue;
+                        parsed = true;
+                        break;
                     }
-                    f64 number = 0.0;
-                    const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), number);
-                    const bool identity = ec == std::errc{} && end == value.data() + value.size() &&
-                                          (role == "scale" ? Math::BitwiseEqual(number, 1.0) : std::fpclassify(number) == FP_ZERO);
-                    if (!identity)
-                        return FailTiff(outError, std::format("a band {} of '{}' is not supported (stored values are read as metres)",
-                                                              role, value));
+                    const sizet nameStart = i;
+                    while (i < xml.size() && !isSpace(xml[i]) && xml[i] != '=' && xml[i] != '>')
+                        ++i;
+                    const std::string_view name = xml.substr(nameStart, i - nameStart);
+                    while (i < xml.size() && isSpace(xml[i]))
+                        ++i;
+                    if (name.empty() || i >= xml.size() || xml[i] != '=')
+                        break;
+                    ++i;
+                    while (i < xml.size() && isSpace(xml[i]))
+                        ++i;
+                    if (i >= xml.size() || (xml[i] != '"' && xml[i] != '\''))
+                        break;
+                    const char quote = xml[i++];
+                    const sizet valueEnd = xml.find(quote, i);
+                    if (valueEnd == std::string_view::npos)
+                        break;
+                    if (name == "role")
+                        role = std::string(xml.substr(i, valueEnd - i));
+                    i = valueEnd + 1;
                 }
+                const sizet close = parsed ? xml.find("</Item>", i) : std::string_view::npos;
+                if (close == std::string_view::npos)
+                    return FailTiff(outError, "unreadable GDAL metadata (an Item element does not parse)");
+                if (role != "scale" && role != "offset" && role != "unittype")
+                    continue;
+                const std::string_view value = TrimXml(xml.substr(i + 1, close - i - 1));
+                if (role == "unittype")
+                {
+                    std::string lower(value);
+                    std::ranges::transform(lower, lower.begin(), [](char c)
+                                           { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+                    if (!lower.empty() && lower != "m" && lower != "metre" && lower != "metres" && lower != "meter" &&
+                        lower != "meters")
+                        return FailTiff(outError, std::format("the band's unit '{}' is not metres", value));
+                    continue;
+                }
+                f64 number = 0.0;
+                const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), number);
+                const bool identity = ec == std::errc{} && end == value.data() + value.size() &&
+                                      (role == "scale" ? Math::BitwiseEqual(number, 1.0) : std::fpclassify(number) == FP_ZERO);
+                if (!identity)
+                    return FailTiff(outError, std::format("a band {} of '{}' is not supported (stored values are read as metres)",
+                                                          role, value));
             }
             return true;
         }
@@ -1121,8 +1189,13 @@ namespace OloEngine
         GeoRaster raster;
         if (!ParseFirstIfd(in, tags, outError) || !ReadSampleEncoding(tags, layout, maxSamples, outError) ||
             !ReadBlockLayout(tags, in, layout, outError) || !ReadGeoreference(tags, raster, outError) ||
-            !ReadNoData(tags, raster.NoData, outError) || !ReadGdalMetadata(tags, outError) ||
-            !DecodeBlocks(bytes, little, layout, raster, outError))
+            !ReadNoData(tags, raster.NoData, outError) || !ReadGdalMetadata(tags, outError))
+            return false;
+        // Every post centre is a real latitude (inventory G3): a raster
+        // starting at 90.5 N would hand the importer posts past the pole.
+        if (raster.OriginLatDeg > 90.0 || raster.OriginLatDeg - static_cast<f64>(layout.Height - 1) * raster.PixelLatDeg < -90.0)
+            return FailTiff(outError, "the raster's post centres extend beyond a pole");
+        if (!DecodeBlocks(bytes, little, layout, raster, outError))
             return false;
         outRaster = std::move(raster);
         return true;
@@ -1141,6 +1214,8 @@ namespace OloEngine
             return FailTiff(outError, "pixel size must be finite and positive");
         if (!std::isfinite(raster.OriginLonDeg) || !std::isfinite(raster.OriginLatDeg))
             return FailTiff(outError, "origin must be finite");
+        if (raster.OriginLatDeg > 90.0 || raster.OriginLatDeg - static_cast<f64>(raster.Height - 1) * raster.PixelLatDeg < -90.0)
+            return FailTiff(outError, "the raster's post centres extend beyond a pole");
         if (static_cast<u64>(raster.Width) * raster.Height > MaxSamples)
             return FailTiff(outError, std::format("{}x{} is more samples than the reader accepts", raster.Width, raster.Height));
         // One strip; the reader and every TIFF reader take any strip height.
