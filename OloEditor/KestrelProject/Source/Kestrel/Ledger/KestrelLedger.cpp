@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <format>
 #include <limits>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -45,11 +46,14 @@ namespace Kestrel::Ledger
         // a + b, clamped to the range. Only the read side (summaries, balance
         // sheets, year rows) uses it: sums of values that each fit need not, and
         // there saturating is better than wrapping. Postings never saturate.
-        [[nodiscard]] Money SaturatingAdd(Money a, Money b)
+        // `saturated` is set when it clamps, so a figure that hit the end of the
+        // range is reported as such instead of passing for a real one.
+        [[nodiscard]] Money SaturatingAdd(Money a, Money b, bool& saturated)
         {
             Money sum = a;
             if (AddChecked(sum, b))
                 return sum;
+            saturated = true;
             return b > 0 ? kMoneyMax : -kMoneyMax;
         }
 
@@ -338,8 +342,11 @@ namespace Kestrel::Ledger
                     const i32 year = LedgerMonth::FromIndex(month.MonthIndex).Year;
                     if (YearRow* existing = FindYearRow(s_YearRows, month.Key, year, static_cast<Account>(a)))
                     {
-                        existing->Debits = SaturatingAdd(existing->Debits, month.Debits[a]);
-                        existing->Credits = SaturatingAdd(existing->Credits, month.Credits[a]);
+                        // Year totals of monthly totals that each fit: a year row has no
+                        // column to flag a clamp, and YearSummary's flag reports it.
+                        bool clamped = false;
+                        existing->Debits = SaturatingAdd(existing->Debits, month.Debits[a], clamped);
+                        existing->Credits = SaturatingAdd(existing->Credits, month.Credits[a], clamped);
                     }
                     else
                     {
@@ -348,8 +355,10 @@ namespace Kestrel::Ledger
                 }
             }
 
-            // Months: the latest kMonthsViewWindow month records of each book, so
-            // the cost of a publish stops growing with the length of the game.
+            // Months: the kMonthsViewWindow calendar months of each book that end
+            // with its latest month with a posting, so the rows a publish writes
+            // stop growing with the length of the game. Finding them still walks
+            // the book's records, as the year rows above do.
             static TArray<i32> s_WindowRecords;
             s_WindowRecords.SetNumUninitialized(0, EAllowShrinking::No);
             u32 monthRows = 0;
@@ -358,8 +367,11 @@ namespace Kestrel::Ledger
                 i32 end = begin + 1;
                 while (end < ledger->Months.Num() && ledger->Months[end].Key == ledger->Months[begin].Key)
                     ++end;
+                const i32 firstMonth = ledger->Months[end - 1].MonthIndex - (kMonthsViewWindow - 1);
                 for (i32 i = std::max(begin, end - kMonthsViewWindow); i < end; ++i)
                 {
+                    if (ledger->Months[i].MonthIndex < firstMonth)
+                        continue;
                     s_WindowRecords.Add(i);
                     const MonthRecord& month = ledger->Months[i];
                     for (sizet a = 0; a < kAccountCount; ++a)
@@ -458,16 +470,23 @@ namespace Kestrel::Ledger
         }
 
         template<typename T, typename SerializeOne>
-        void SerializeRecords(FArchive& ar, TArray<T>& records, u64 bytesPerRecord, SerializeOne&& serializeOne)
+        void SerializeRecords(FArchive& ar, TArray<T>& records, std::string_view kind, u64 bytesPerRecord, SerializeOne&& serializeOne)
         {
             u32 count = static_cast<u32>(records.Num());
             ar << count;
             if (ar.IsLoading())
             {
+                // The bytes left, when the archive knows both its size and its position.
                 const i64 total = ar.TotalSize();
-                const bool fitsInSave = total < 0 || static_cast<u64>(count) * bytesPerRecord <= static_cast<u64>(std::max<i64>(total - ar.Tell(), 0));
+                const i64 position = ar.Tell();
+                const bool sizeKnown = total >= 0 && position >= 0 && position <= total;
+                const u64 bytesLeft = sizeKnown ? static_cast<u64>(total - position) : 0;
+                const bool fitsInSave = !sizeKnown || static_cast<u64>(count) * bytesPerRecord <= bytesLeft;
                 if (ar.IsError() || count > kMaxSavedRecords || !fitsInSave)
                 {
+                    OLO_ERROR("[Kestrel.Ledger] The save's ledger claims {} {} records{}; the load is refused rather than "
+                              "reading a truncated or corrupt ledger.",
+                              count, kind, sizeKnown ? std::format(" but has {} bytes left", bytesLeft) : std::string());
                     ar.SetError();
                     return;
                 }
@@ -477,7 +496,10 @@ namespace Kestrel::Ledger
             {
                 serializeOne(record);
                 if (ar.IsError())
+                {
+                    OLO_ERROR("[Kestrel.Ledger] The save ends inside its {} records; the load is refused.", kind);
                     return;
+                }
             }
         }
 
@@ -498,18 +520,18 @@ namespace Kestrel::Ledger
             }
 
             ar << ledger.PostingCount;
-            SerializeRecords(ar, ledger.Books, kSavedBookBytes, [&ar](BookRecord& book)
+            SerializeRecords(ar, ledger.Books, "book", kSavedBookBytes, [&ar](BookRecord& book)
                              {
                                  SerializeKey(ar, book.Key);
                                  ar << book.PostingCount;
                                  SerializeAmounts(ar, book.Balances); });
-            SerializeRecords(ar, ledger.Months, kSavedMonthBytes, [&ar](MonthRecord& month)
+            SerializeRecords(ar, ledger.Months, "month", kSavedMonthBytes, [&ar](MonthRecord& month)
                              {
                                  SerializeKey(ar, month.Key);
                                  ar << month.MonthIndex << month.PostingCount;
                                  SerializeAmounts(ar, month.Debits);
                                  SerializeAmounts(ar, month.Credits); });
-            SerializeRecords(ar, ledger.Assets, kSavedAssetBytes, [&ar](FixedAssetRecord& asset)
+            SerializeRecords(ar, ledger.Assets, "fixed-asset", kSavedAssetBytes, [&ar](FixedAssetRecord& asset)
                              {
                                  SerializeKey(ar, asset.Key);
                                  auto method = static_cast<u8>(asset.Policy.Method);
@@ -710,8 +732,18 @@ namespace Kestrel::Ledger
             return PostingError::InvalidMonth;
         const i32 last = through.ToIndex();
         // All or nothing, like every rule: if any month's charge is refused (only
-        // an overflow can refuse one), the ledger goes back to this copy.
-        KestrelLedgerComponent before = ledger;
+        // an overflow can refuse one), the ledger goes back to this copy. Taken
+        // only when some asset has a month left to charge, so the month ends that
+        // post nothing copy nothing.
+        const bool mayCharge = std::ranges::any_of(ledger.Assets, [last](const FixedAssetRecord& asset)
+                                                   {
+                                                       const i32 endOfLife = asset.AcquiredMonth + static_cast<i32>(asset.Policy.UsefulLifeMonths);
+                                                       return asset.Policy.Method != DepreciationMethod::None &&
+                                                              std::min(last, endOfLife) > asset.DepreciatedThrough;
+                                                   });
+        std::optional<KestrelLedgerComponent> before;
+        if (mayCharge)
+            before = ledger;
         for (FixedAssetRecord& asset : ledger.Assets)
         {
             const i32 endOfLife = asset.AcquiredMonth + static_cast<i32>(asset.Policy.UsefulLifeMonths);
@@ -724,7 +756,7 @@ namespace Kestrel::Ledger
                     const std::array<Line, 2> lines{ { { Account::Depreciation, charge }, { Account::AccumulatedDepreciation, -charge } } };
                     if (const PostingError error = PostLines(ledger, asset.Key, m, lines); error != PostingError::None)
                     {
-                        ledger = std::move(before);
+                        ledger = std::move(*before); // a charge was attempted, so mayCharge held
                         return error;
                     }
                     asset.Accumulated += charge;
@@ -768,19 +800,19 @@ namespace Kestrel::Ledger
         sheet.Cash = Balance(book, Account::Cash);
         sheet.FixedAssetsAtCost = Balance(book, Account::FixedAssets);
         sheet.AccumulatedDepreciation = Balance(book, Account::AccumulatedDepreciation);
-        sheet.NetFixedAssets = SaturatingAdd(sheet.FixedAssetsAtCost, -sheet.AccumulatedDepreciation);
-        sheet.TotalAssets = SaturatingAdd(sheet.Cash, sheet.NetFixedAssets);
+        sheet.NetFixedAssets = SaturatingAdd(sheet.FixedAssetsAtCost, -sheet.AccumulatedDepreciation, sheet.Saturated);
+        sheet.TotalAssets = SaturatingAdd(sheet.Cash, sheet.NetFixedAssets, sheet.Saturated);
         sheet.Loans = Balance(book, Account::Loans);
         sheet.TotalLiabilities = sheet.Loans;
         sheet.OwnerCapital = Balance(book, Account::OwnerCapital);
         for (const AccountInfo& info : kAccounts)
         {
             if (info.Class == AccountClass::Revenue)
-                sheet.RetainedEarnings = SaturatingAdd(sheet.RetainedEarnings, Balance(book, info.Id));
+                sheet.RetainedEarnings = SaturatingAdd(sheet.RetainedEarnings, Balance(book, info.Id), sheet.Saturated);
             else if (info.Class == AccountClass::Expense)
-                sheet.RetainedEarnings = SaturatingAdd(sheet.RetainedEarnings, -Balance(book, info.Id));
+                sheet.RetainedEarnings = SaturatingAdd(sheet.RetainedEarnings, -Balance(book, info.Id), sheet.Saturated);
         }
-        sheet.TotalEquity = SaturatingAdd(sheet.OwnerCapital, sheet.RetainedEarnings);
+        sheet.TotalEquity = SaturatingAdd(sheet.OwnerCapital, sheet.RetainedEarnings, sheet.Saturated);
         return sheet;
     }
 
@@ -798,8 +830,8 @@ namespace Kestrel::Ledger
             summary.PostingCount += month.PostingCount;
             for (sizet a = 0; a < kAccountCount; ++a)
             {
-                summary.Debits[a] = SaturatingAdd(summary.Debits[a], month.Debits[a]);
-                summary.Credits[a] = SaturatingAdd(summary.Credits[a], month.Credits[a]);
+                summary.Debits[a] = SaturatingAdd(summary.Debits[a], month.Debits[a], summary.Saturated);
+                summary.Credits[a] = SaturatingAdd(summary.Credits[a], month.Credits[a], summary.Saturated);
             }
         }
 
@@ -811,20 +843,20 @@ namespace Kestrel::Ledger
                 if (info.Class == AccountClass::Revenue)
                 {
                     Money& line = info.Operating ? summary.Revenue : summary.OtherIncome;
-                    line = SaturatingAdd(line, flow);
-                    summary.NetProfit = SaturatingAdd(summary.NetProfit, flow);
+                    line = SaturatingAdd(line, flow, summary.Saturated);
+                    summary.NetProfit = SaturatingAdd(summary.NetProfit, flow, summary.Saturated);
                 }
                 else if (info.Class == AccountClass::Expense)
                 {
                     if (info.Operating)
-                        summary.OperatingExpenses = SaturatingAdd(summary.OperatingExpenses, flow);
-                    summary.NetProfit = SaturatingAdd(summary.NetProfit, -flow);
+                        summary.OperatingExpenses = SaturatingAdd(summary.OperatingExpenses, flow, summary.Saturated);
+                    summary.NetProfit = SaturatingAdd(summary.NetProfit, -flow, summary.Saturated);
                 }
             }
             summary.Interest = summary.Flow(Account::Interest);
             summary.Depreciation = summary.Flow(Account::Depreciation);
             summary.LossOnDisposal = summary.Flow(Account::LossOnDisposal);
-            summary.OperatingProfit = SaturatingAdd(summary.Revenue, -summary.OperatingExpenses);
+            summary.OperatingProfit = SaturatingAdd(summary.Revenue, -summary.OperatingExpenses, summary.Saturated);
 
             const auto cash = static_cast<sizet>(Account::Cash);
             summary.CashIn = summary.Debits[cash];

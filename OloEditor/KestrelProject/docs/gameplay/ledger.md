@@ -114,11 +114,12 @@ C# and UI read three state views, published when the books change:
 | View | One row per | Columns |
 |---|---|---|
 | `Kestrel.LedgerBalances` | book and account | `ResortId`, `OwnerId`, `Account`, `Balance` (natural sign) |
-| `Kestrel.LedgerMonths` | book, month and account with activity, for each book's latest 24 months with a posting | `ResortId`, `OwnerId`, `Year`, `Month`, `Account`, `Debits`, `Credits` |
+| `Kestrel.LedgerMonths` | book, month and account with activity, in the 24 calendar months ending with the book's latest month with a posting | `ResortId`, `OwnerId`, `Year`, `Month`, `Account`, `Debits`, `Credits` |
 | `Kestrel.LedgerYears` | book, year and account with activity | `ResortId`, `OwnerId`, `Year`, `Account`, `Debits`, `Credits` |
 
 `Account` is the `Ledger::Account` enum value; money columns are `i64`. Older months stay in the books and
-in `MonthSummary`; the window keeps the cost of a publish from growing with the length of the game.
+in `MonthSummary`; the window keeps the rows a publish writes from growing with the length of the game.
+Summaries and balance sheets that reach the end of the `i64` range clamp there and set `Saturated`.
 
 ## State and saves
 

@@ -42,9 +42,10 @@ namespace Kestrel::Ledger
     // One row per book and account, books by key, accounts in chart order.
     inline constexpr std::string_view kBalancesView = "Kestrel.LedgerBalances";
     // One row per book, month and account with activity in that month, in that
-    // order, for the latest kMonthsViewWindow months of each book that had a
-    // posting. Older months stay in the books and in MonthSummary; the window
-    // keeps a publish from growing with the length of the game.
+    // order, for the kMonthsViewWindow calendar months of each book that end with
+    // its latest month with a posting. Older months stay in the books and in
+    // MonthSummary; the window keeps the rows a publish writes from growing with
+    // the length of the game.
     inline constexpr std::string_view kMonthsView = "Kestrel.LedgerMonths";
     // One row per book, year and account with activity in that year, in that order.
     inline constexpr std::string_view kYearsView = "Kestrel.LedgerYears";
@@ -143,6 +144,11 @@ namespace Kestrel::Ledger
         Money OwnerCapital = 0;
         Money RetainedEarnings = 0; // every revenue less every expense, since the book opened
         Money TotalEquity = 0;
+
+        // A total reached the end of Money's range and was clamped there: the
+        // figures are not exact and the sheet may not balance. Unreachable with
+        // real amounts; reported rather than passed off as exact.
+        bool Saturated = false;
     };
     [[nodiscard]] BalanceSheet GetBalanceSheet(const BookRecord& book);
 
@@ -174,6 +180,10 @@ namespace Kestrel::Ledger
         Money LoanDrawn = 0;          // principal received
         Money LoanRepaid = 0;         // principal paid back
         Money OwnerContributions = 0; // capital put in
+
+        // A total reached the end of Money's range and was clamped there, as for
+        // BalanceSheet::Saturated.
+        bool Saturated = false;
 
         // The natural-sign net movement of one account.
         [[nodiscard]] Money Flow(Account account) const;

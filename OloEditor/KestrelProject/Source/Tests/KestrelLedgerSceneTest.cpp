@@ -15,11 +15,13 @@
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Serialization/Archive.h"
 
 #include <gtest/gtest.h>
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -142,6 +144,63 @@ namespace Kestrel::Tests
         fresh->SetRenderingEnabled(false);
         EXPECT_FALSE(SaveGameSerializer::RestoreSceneState(*fresh, corrupt)) << "the load must be refused";
         EXPECT_EQ(Find(*fresh), nullptr) << "and nothing of the corrupt ledger may be left behind";
+    }
+
+    // A record count larger than the bytes left in the save is refused before
+    // anything is allocated: a corrupt count must not ask for gigabytes.
+    TEST_F(KestrelLedgerScene, ASaveWhoseRecordCountExceedsItsBytesIsRefusedBeforeAllocating)
+    {
+        const GameComponentInfo* info = GameModuleHost::FindActiveComponent("KestrelLedgerComponent");
+        ASSERT_NE(info, nullptr);
+        KestrelLedgerComponent ledger;
+        FillLedger(ledger);
+        std::vector<u8> bytes;
+        {
+            FMemoryWriter writer(bytes);
+            info->SerializeSaveGame(writer, &ledger);
+        }
+
+        // The months count follows the header (version, account count, posting
+        // count), the book count and the books.
+        constexpr sizet kBookBytes = 2 * 8 + 8 + kAccountCount * 8;
+        const sizet monthsCountAt = 4 + 4 + 8 + 4 + static_cast<sizet>(ledger.Books.Num()) * kBookBytes;
+        ASSERT_LT(monthsCountAt + sizeof(u32), bytes.size());
+        u32 savedMonths = 0;
+        std::memcpy(&savedMonths, bytes.data() + monthsCountAt, sizeof(u32));
+        ASSERT_EQ(savedMonths, static_cast<u32>(ledger.Months.Num())) << "the offset no longer points at the months count";
+
+        // An intact save loads.
+        {
+            KestrelLedgerComponent loaded;
+            FMemoryReader reader(bytes);
+            info->SerializeSaveGame(reader, &loaded);
+            EXPECT_FALSE(reader.IsError());
+            EXPECT_TRUE(SameBooks(loaded, ledger));
+        }
+        // A million month records cannot fit in what is left.
+        const u32 corrupt = 1'000'000;
+        std::memcpy(bytes.data() + monthsCountAt, &corrupt, sizeof(u32));
+        KestrelLedgerComponent loaded;
+        FMemoryReader reader(bytes);
+        info->SerializeSaveGame(reader, &loaded);
+        EXPECT_TRUE(reader.IsError()) << "the load must be refused";
+        EXPECT_EQ(loaded.Months.Num(), 0) << "nothing may be allocated for the corrupt count";
+        EXPECT_EQ(loaded.Books.Num(), 0) << "a refused load leaves no books behind";
+    }
+
+    // The months view covers 24 calendar months, not 24 records: a book that posts
+    // once a year shows the last two of those months, not decades of them.
+    TEST_F(KestrelLedgerScene, TheMonthsViewCoversTwentyFourCalendarMonths)
+    {
+        KestrelLedgerComponent& ledger = Ensure(*m_Scene);
+        ASSERT_TRUE(Posted(OpenBook(ledger, kValley, { 1950, 3 }, 1'000)));
+        for (i32 year = 1950; year <= 1960; ++year)
+            ASSERT_TRUE(Posted(RecordRevenue(ledger, kValley, { year, 3 }, RevenueCategory::Lodging, 10)));
+        RunFrames(1);
+        const auto years = m_Scene->GetGameState().Views.GetColumn<i32>(kMonthsView, kColumnYear);
+        ASSERT_FALSE(years.empty());
+        EXPECT_EQ(*std::ranges::min_element(years), 1959) << "March 1958 is 24 months before March 1960, outside the window";
+        EXPECT_EQ(*std::ranges::max_element(years), 1960);
     }
 
     // Play runs on a copy of the edit scene; the books must come along, and the

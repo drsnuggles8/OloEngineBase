@@ -329,6 +329,18 @@ namespace Kestrel::Tests
         EXPECT_EQ(ContributeCapital(m_Ledger, kBook, kJan1951, 1), PostingError::Overflow);
         EXPECT_EQ(Balance(Book(), Account::OwnerCapital), kMax);
         ExpectConsistent();
+        EXPECT_FALSE(GetBalanceSheet(Book()).Saturated) << "every total here fits";
+
+        // Two months whose revenue each fills the range cannot be summed into one
+        // year exactly: the year summary clamps and says so; each month does not.
+        EXPECT_FALSE(YearSummary(m_Ledger, kBook, 1951).Saturated);
+        ASSERT_TRUE(Posted(RecordRevenue(m_Ledger, kBook, kFeb1951, RevenueCategory::PassSales, kMax)));
+        ASSERT_TRUE(Posted(RecordExpense(m_Ledger, kBook, kFeb1951, ExpenseCategory::Energy, kMax)));
+        ASSERT_TRUE(Posted(RecordRevenue(m_Ledger, kBook, { 1951, 3 }, RevenueCategory::Lodging, kMax)));
+        EXPECT_FALSE(MonthSummary(m_Ledger, kBook, { 1951, 3 }).Saturated);
+        const PeriodSummary year = YearSummary(m_Ledger, kBook, 1951);
+        EXPECT_TRUE(year.Saturated) << "two revenues of the full range cannot add up exactly";
+        EXPECT_EQ(year.Revenue, kMax);
     }
 
     // The finance screen's data, against figures worked out by hand.
