@@ -126,8 +126,9 @@ The ledger is the `KestrelLedgerComponent` on one entity per scene (`Ledger::Ens
 each book's balances, each book's monthly totals and the fixed-asset register; individual postings are not
 kept. It is saved by save-games through the module's save-game serializer and carried into Play. A save
 whose books break any invariant (unbalanced, monthly totals that disagree with balances, a register that
-disagrees with `FixedAssets`) is refused with the whole load. Coverage by the state digest (#1841) is
-verified at CP1 (#1865).
+disagrees with `FixedAssets`) is refused with the whole load. The state digest (#1841) covers it as the
+`Kestrel.Ledger` section ([deterministic-core.md](../validation/deterministic-core.md#the-state-digest));
+end-to-end coverage is verified at CP1 (#1865).
 
 ## Verification
 

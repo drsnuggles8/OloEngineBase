@@ -10,6 +10,8 @@
 
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -53,12 +55,51 @@ namespace Kestrel::Tests
 
         // The definition, written out from the document rather than calling the
         // module: version header, then the sections in name order.
-        u64 DigestByDefinition(std::vector<ProbeRow> probes, u64 worldSeed, const KestrelRngDomainSet& rng)
+        u64 DigestByDefinition(std::vector<ProbeRow> probes, u64 worldSeed, const KestrelRngDomainSet& rng,
+                               const KestrelLedgerComponent& ledger = {})
         {
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(1);
+            hasher.WriteU32(2);
+            hasher.BeginSection("Kestrel.Ledger");
+            hasher.WriteU32(static_cast<u32>(Ledger::kAccountCount));
+            hasher.WriteU64(static_cast<u64>(ledger.Books.Num()));
+            for (const Ledger::BookRecord& book : ledger.Books)
+            {
+                hasher.WriteU64(book.Key.Resort);
+                hasher.WriteU64(book.Key.Owner);
+                hasher.WriteU64(book.PostingCount);
+                for (const Ledger::Money balance : book.Balances)
+                    hasher.WriteI64(balance);
+            }
+            hasher.WriteU64(static_cast<u64>(ledger.Months.Num()));
+            for (const Ledger::MonthRecord& month : ledger.Months)
+            {
+                hasher.WriteU64(month.Key.Resort);
+                hasher.WriteU64(month.Key.Owner);
+                hasher.WriteI32(month.MonthIndex);
+                hasher.WriteU64(month.PostingCount);
+                for (const Ledger::Money debit : month.Debits)
+                    hasher.WriteI64(debit);
+                for (const Ledger::Money credit : month.Credits)
+                    hasher.WriteI64(credit);
+            }
+            hasher.WriteU64(static_cast<u64>(ledger.Assets.Num()));
+            for (const Ledger::FixedAssetRecord& asset : ledger.Assets)
+            {
+                hasher.WriteU64(asset.Key.Resort);
+                hasher.WriteU64(asset.Key.Owner);
+                hasher.WriteU64(asset.AssetId);
+                hasher.WriteI64(asset.Cost);
+                hasher.WriteI64(asset.Accumulated);
+                hasher.WriteU8(static_cast<u8>(asset.Policy.Method));
+                hasher.WriteU16(asset.Policy.UsefulLifeMonths);
+                hasher.WriteU16(asset.Policy.ResidualBasisPoints);
+                hasher.WriteU16(asset.Policy.AnnualRateBasisPoints);
+                hasher.WriteI32(asset.AcquiredMonth);
+                hasher.WriteI32(asset.DepreciatedThrough);
+            }
             hasher.BeginSection("Kestrel.Probe");
             hasher.WriteU64(probes.size());
             for (const ProbeRow& row : probes)
@@ -110,7 +151,7 @@ namespace Kestrel::Tests
 
         const GameStateDigest digest = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(digest.Scheme, "kestrel-state");
-        EXPECT_EQ(digest.Version, 1u);
+        EXPECT_EQ(digest.Version, 2u);
         EXPECT_EQ(digest.NaNCount, 0u);
         EXPECT_EQ(digest.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng));
     }
@@ -124,7 +165,33 @@ namespace Kestrel::Tests
         const auto viaHost = GameModuleHost::ComputeActiveStateDigest(*m_Scene, &reason);
         ASSERT_TRUE(viaHost.has_value()) << reason;
         EXPECT_EQ(*viaHost, StateDigest::Compute(*m_Scene));
-        EXPECT_EQ(viaHost->ToString().rfind("kestrel-state-v1:", 0), 0u) << viaHost->ToString();
+        EXPECT_EQ(viaHost->ToString().rfind("kestrel-state-v2:", 0), 0u) << viaHost->ToString();
+    }
+
+    // The resort ledger (#1844) is authoritative state: its books, monthly totals
+    // and fixed-asset register are in the digest, and one posting changes it.
+    TEST_F(KestrelStateDigest, TheLedgerIsCoveredAndOnePostingChangesTheDigest)
+    {
+        constexpr Ledger::BookKey kBook{ 3, 4 };
+        KestrelLedgerComponent& ledger = Ledger::Ensure(*m_Scene);
+        ASSERT_EQ(Ledger::OpenBook(ledger, kBook, { 1951, 1 }, 250'000), Ledger::PostingError::None);
+        ASSERT_EQ(Ledger::Capitalize(ledger, kBook, { 1951, 1 }, 9, 120'000), Ledger::PostingError::None);
+        ASSERT_EQ(Ledger::DepreciateThrough(ledger, { 1951, 3 }), Ledger::PostingError::None);
+
+        const GameStateDigest withBooks = StateDigest::Compute(*m_Scene);
+        const KestrelSimulationComponent defaults;
+        EXPECT_EQ(withBooks.Value, DigestByDefinition({}, defaults.WorldSeed, SeededDomains(defaults.WorldSeed), *Ledger::Find(*m_Scene)));
+
+        ASSERT_EQ(Ledger::RecordRevenue(*Ledger::Find(*m_Scene), kBook, { 1951, 3 }, Ledger::RevenueCategory::PassSales, 1),
+                  Ledger::PostingError::None);
+        EXPECT_NE(StateDigest::Compute(*m_Scene).Value, withBooks.Value) << "a posting of one minor unit must change the digest";
+
+        // The publisher's bookkeeping is not state.
+        KestrelLedgerComponent& live = *Ledger::Find(*m_Scene);
+        const GameStateDigest beforeBookkeeping = StateDigest::Compute(*m_Scene);
+        live.Revision += 17;
+        live.PublishedRevision += 3;
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), beforeBookkeeping);
     }
 
     // A scene with no simulation component digests as the default one: its first
