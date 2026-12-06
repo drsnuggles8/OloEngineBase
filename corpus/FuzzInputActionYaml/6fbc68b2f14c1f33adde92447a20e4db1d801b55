@@ -1,9 +1,0 @@
-InputActionCont¼xts:
-ntext: Gameplay
-p:
-      Name: Test
-      Actions:
-        - Name: {nested: thing}
-          Cindings:
-            - Type: Keyboard
-          e: 65

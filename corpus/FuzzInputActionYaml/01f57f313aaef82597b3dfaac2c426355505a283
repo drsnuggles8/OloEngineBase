@@ -1,5 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    M - Context: Gameplay
-    Map:
-      Name: !stext0

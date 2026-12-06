@@ -1,7 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      Name: Tet_a_scns:Testnullt
-    ionContexts:
-  - Context: Game
-          = [1, 2, 3]

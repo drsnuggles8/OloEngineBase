@@ -1,8 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    .ap:ctionContexts:
-  - Context: Gameplay
-    .ap:
-  - Context: Gameplay
-    Mað:
-      Name: Test_aa
