@@ -8,6 +8,7 @@
 #include "OloEngine/Terrain/Import/ElevationImport.h"
 #include "OloEngine/Terrain/Import/GeoTiff.h"
 #include "OloEngine/Terrain/TerrainData.h"
+#include "OloEngine/Math/Math.h"
 
 #include <zlib.h>
 
@@ -755,6 +756,14 @@ namespace OloEngine::Tests
         ASSERT_TRUE(back.NoData.has_value());
         EXPECT_FLOAT_EQ(*back.NoData, std::numeric_limits<f32>::max());
 
+        // A float subnormal marker (2^-140) survives too.
+        dem.NoData = std::ldexp(1.0f, -140);
+        const std::filesystem::path subnormalFile = TempFile("subnormal-nodata.tif");
+        ASSERT_TRUE(WriteGeoTiff(subnormalFile, dem, error)) << error.ToView();
+        ASSERT_TRUE(ReadGeoTiff(subnormalFile, back, error)) << error.ToView();
+        ASSERT_TRUE(back.NoData.has_value());
+        EXPECT_TRUE(Math::BitwiseEqual(*back.NoData, std::ldexp(1.0f, -140)));
+
         // A -0.0 post under a marker of 0 is no-data.
         GeoRaster zeros = MakeSyntheticDem();
         zeros.NoData = 0.0f;
@@ -779,6 +788,34 @@ namespace OloEngine::Tests
             signedWidth[12] = 8; // SSHORT
             EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(signedWidth), back, error));
             EXPECT_NE(error.ToView().find("tag 256"), std::string_view::npos) << error.ToView();
+        }
+
+        // A vertical mapping (tiepoint model Z = 100) is refused: the importer
+        // would read stored values as metres. The tiepoint is the 15th entry.
+        {
+            std::vector<u8> vertical = EncodeGlo30Style(MakeSyntheticDem(20, 20), true, 32, false);
+            const sizet tieEntry = 10 + 12 * 14;
+            ASSERT_EQ(vertical[tieEntry] | (vertical[tieEntry + 1] << 8), 33922);
+            const sizet tieAt = static_cast<sizet>(vertical[tieEntry + 8] | (vertical[tieEntry + 9] << 8) |
+                                                   (vertical[tieEntry + 10] << 16) | (vertical[tieEntry + 11] << 24));
+            const u64 hundred = std::bit_cast<u64>(100.0);
+            for (int b = 0; b < 8; ++b)
+                vertical[tieAt + 5 * 8 + b] = static_cast<u8>(hundred >> (8 * b)); // model Z
+            EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(vertical), back, error));
+            EXPECT_NE(error.ToView().find("vertical"), std::string_view::npos) << error.ToView();
+        }
+
+        // Tiles that decode far more than the image (a one-column image in
+        // 512 x 16 tiles) are refused before any block is decoded, and a
+        // caller's sample budget bounds a tile as well as the raster.
+        {
+            const GeoRaster column = MakeSyntheticDem(1, 2048); // 128 tiles decode 2^20 samples for 2048
+            const std::vector<u8> padded = EncodeGlo30Style(column, true, 512, false, 2, 16);
+            EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(padded), back, error));
+            EXPECT_NE(error.ToView().find("decode"), std::string_view::npos) << error.ToView();
+            const std::vector<u8> fine = EncodeGlo30Style(MakeSyntheticDem(64, 64), true, 64, false);
+            EXPECT_TRUE(ReadGeoTiff(std::span<const u8>(fine), back, error)) << error.ToView();
+            EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(fine), back, error, 64 * 64 - 1)) << "the raster is past the budget";
         }
 
         // The RasterType key with a count of 2 is refused, not read.

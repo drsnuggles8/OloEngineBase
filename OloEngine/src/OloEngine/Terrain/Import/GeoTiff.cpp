@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Terrain/Import/GeoTiff.h"
+#include "OloEngine/Math/Math.h"
 
 #include <zlib.h>
 
@@ -396,6 +397,7 @@ namespace OloEngine
             u64 Across = 0;
             u64 Down = 0;
             u64 MaxExpansion = 1; // decoded bytes per stored byte, at most
+            u64 SampleBudget = 0; // the caller's sample ceiling: bounds the raster AND each tile
             const TArray<u64>* Offsets = nullptr;
             const TArray<u64>* Counts = nullptr;
         };
@@ -571,6 +573,7 @@ namespace OloEngine
             p.Predictor = static_cast<u16>(predictor);
             // DEFLATE expands at most ~1032:1.
             p.MaxExpansion = p.Compression == CompressionNone ? 1 : 1100;
+            p.SampleBudget = maxSamples;
             return true;
         }
 
@@ -595,7 +598,7 @@ namespace OloEngine
                 // own (rounded up to 16, or 512 x 512 for a small image) and
                 // under its sample ceiling.
                 const u64 paddedArea = std::max(RoundUp16(p.Width) * RoundUp16(p.Height), MaxPaddedTileSide * MaxPaddedTileSide);
-                if (p.BlockW == 0 || p.BlockH == 0 || p.BlockW * p.BlockH > MaxSamples || p.BlockW * p.BlockH > paddedArea)
+                if (p.BlockW == 0 || p.BlockH == 0 || p.BlockW * p.BlockH > p.SampleBudget || p.BlockW * p.BlockH > paddedArea)
                     return FailTiff(outError, std::format("malformed tile size {}x{}", p.BlockW, p.BlockH));
                 offsetsTag = TagTileOffsets;
                 countsTag = TagTileByteCounts;
@@ -626,6 +629,7 @@ namespace OloEngine
             // Each block on its own, too: one short block must not hide behind
             // another's surplus until the raster is already allocated.
             u64 declaredBytes = 0;
+            u64 decodedBytes = 0;
             for (u64 index = 0; index < blocks; ++index)
             {
                 const u64 count = (*p.Counts)[index];
@@ -639,10 +643,20 @@ namespace OloEngine
                     return FailTiff(outError, std::format("block {} holds {} bytes, too few for {} decoded", index, count,
                                                           expected));
                 declaredBytes += count;
+                decodedBytes += expected;
             }
             if (declaredBytes * p.MaxExpansion < p.Width * p.Height * p.BytesPerSample)
                 return FailTiff(outError, std::format("the image's blocks hold {} bytes, too few for {}x{} samples",
                                                       declaredBytes, p.Width, p.Height));
+            // The decode work across all blocks: tiles padded past the image
+            // edge may cost at most twice the image (a GLO-30 tile's 1024
+            // tiles over 3600 posts cost 1.3x), or a 512 x 512 tile for a
+            // tiny image. A one-column image in 512-wide tiles would decode
+            // 512 times its samples.
+            const u64 workBudget = std::max(2 * p.Width * p.Height, MaxPaddedTileSide * MaxPaddedTileSide) * p.BytesPerSample;
+            if (decodedBytes > workBudget)
+                return FailTiff(outError, std::format("the blocks decode {} bytes for a {}x{} image", decodedBytes, p.Width,
+                                                      p.Height));
             return true;
         }
 
@@ -719,6 +733,14 @@ namespace OloEngine
                 if (!std::isfinite(tie[i]))
                     return FailTiff(outError, "ModelTiepoint is not finite");
             }
+            // A vertical mapping (ScaleZ, or a tiepoint raster K / model Z)
+            // would turn stored values into elevations the importer never
+            // applies; only the no-mapping convention (ScaleZ 0, or 1 as
+            // identity, with K = Z = 0) is read.
+            const auto isZero = [](f64 v) { return std::fpclassify(v) == FP_ZERO; };
+            const f64 scaleZ = scale.Num() > 2 ? scale[2] : 0.0;
+            if (!(isZero(scaleZ) || Math::BitwiseEqual(scaleZ, 1.0)) || !isZero(tie[2]) || !isZero(tie[5]))
+                return FailTiff(outError, "a vertical (ScaleZ / tiepoint Z) mapping is not supported");
             out.OriginLonDeg = tie[3] - tie[0] * scale[0];
             out.OriginLatDeg = tie[4] + tie[1] * scale[1];
             const auto rasterType = keys.find(KeyRasterType);
@@ -769,11 +791,11 @@ namespace OloEngine
             // Clamped explicitly: narrowing a double above FLT_MAX is UB.
             constexpr f64 floatMax = static_cast<f64>(std::numeric_limits<f32>::max());
             const f64 midpoint = std::ldexp(1.0, 128) - std::ldexp(1.0, 103);
-            // A non-zero marker below float32's smallest normal does not fit
-            // either; from_chars already refuses (out of range) whatever
-            // overflows or underflows a double.
+            // A non-zero marker that would round to a zero float does not fit
+            // either (a float subnormal such as 2^-140 is kept); from_chars
+            // already refuses (out of range) what overflows or underflows a double.
             const bool tiny = std::fpclassify(parsed) != FP_ZERO &&
-                              std::abs(parsed) < static_cast<f64>(std::numeric_limits<f32>::min());
+                              std::abs(parsed) <= 0.5 * static_cast<f64>(std::numeric_limits<f32>::denorm_min());
             if ((std::isfinite(parsed) && std::abs(parsed) >= midpoint) || tiny)
                 return FailTiff(outError, std::format("GDAL no-data value '{}' does not fit a float", value));
             out = std::isfinite(parsed) && std::abs(parsed) > floatMax ? static_cast<f32>(std::copysign(floatMax, parsed))
