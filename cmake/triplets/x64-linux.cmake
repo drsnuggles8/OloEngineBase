@@ -23,3 +23,8 @@ set(VCPKG_CMAKE_SYSTEM_NAME Linux)
 
 set(VCPKG_C_FLAGS "-ffp-contract=off")
 set(VCPKG_CXX_FLAGS "-ffp-contract=off")
+
+# Assimp is built with only the importers the engine uses: shared/assimp-importers.cmake.
+if(PORT STREQUAL "assimp")
+    include("${CMAKE_CURRENT_LIST_DIR}/shared/assimp-importers.cmake")
+endif()

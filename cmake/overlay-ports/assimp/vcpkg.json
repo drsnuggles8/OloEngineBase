@@ -1,0 +1,35 @@
+{
+  "name": "assimp",
+  "version": "6.0.6",
+  "port-version": 1,
+  "description": "The Open Asset import library (OloEngine overlay: upstream FBX parser leak fix #6851 backported, see issue #1917)",
+  "homepage": "https://github.com/assimp/assimp",
+  "license": "BSD-2-Clause AND BSD-3-Clause AND ISC AND MIT",
+  "dependencies": [
+    "jhasse-poly2tri",
+    "kubazip",
+    "minizip",
+    "polyclipping",
+    "pugixml",
+    "rapidjson",
+    "stb",
+    "utfcpp",
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    },
+    "zlib"
+  ],
+  "features": {
+    "draco": {
+      "description": "Enable Draco compressed mesh support",
+      "dependencies": [
+        "draco"
+      ]
+    }
+  }
+}

@@ -9,11 +9,14 @@ CMake for these deps.
 
 Import no longer hard-codes Assimp. `MeshSourceSerializer::TryLoadData` dispatches through a
 **`MeshImporterRegistry`** (`Asset/Interchange/MeshImporterRegistry.h`) keyed by lower-cased file
-extension, with a **fallback importer**:
+extension, and **no catch-all**: an unregistered extension fails by name, listing the supported ones.
 
-- `AssimpMeshImporter` is the fallback (and claims fbx/gltf/glb/obj/dae/vrm/ply) — it just wraps the
-  existing `Model` + `CreateCombinedMeshSource` path, so FBX/glTF/OBJ/DAE/VRM/PLY are byte-for-byte
-  unchanged (including the `.omesh` geometry cache).
+- `AssimpMeshImporter` claims fbx/gltf/glb/obj/dae/vrm/ply — it just wraps the existing `Model` +
+  `CreateCombinedMeshSource` path, so FBX/glTF/OBJ/DAE/VRM/PLY are byte-for-byte unchanged (including
+  the `.omesh` geometry cache). Assimp is built with only those importers
+  ([assimp-importers.cmake](../../cmake/triplets/shared/assimp-importers.cmake)); the registry used to
+  hand every unknown extension to Assimp, whose signature probe then reached importers the engine
+  never meant to open (#1917). `SetFallback` remains for a game or plugin that opts in.
 - `UsdMeshImporter` / `AlembicMeshImporter` claim their own extensions, compiled in only under
   `OLO_WITH_USD` / `OLO_WITH_ALEMBIC`.
 - Every importer returns a `Ref<MeshSource>` **without** calling `Build()` (the serializer builds;
