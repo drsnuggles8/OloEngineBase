@@ -774,7 +774,7 @@ namespace OloEngine::Tests
         GeoRaster back;
         EXPECT_TRUE(ReadGeoTiff(std::span<const u8>(withKey(4099, 9001)), back, error)) << error.ToView(); // metres
         EXPECT_TRUE(ReadGeoTiff(std::span<const u8>(withKey(4096, 3855)), back, error)) << error.ToView(); // EGM2008
-        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(withKey(4099, 9002)), back, error));                 // feet
+        EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(withKey(4099, 9002)), back, error));                  // feet
         EXPECT_NE(error.ToView().find("vertical unit 9002"), std::string_view::npos) << error.ToView();
         EXPECT_FALSE(ReadGeoTiff(std::span<const u8>(withKey(4096, 6360)), back, error)); // NAVD88 in US feet
         EXPECT_NE(error.ToView().find("vertical CRS 6360"), std::string_view::npos) << error.ToView();
