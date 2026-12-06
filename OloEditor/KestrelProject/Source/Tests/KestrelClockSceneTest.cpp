@@ -461,8 +461,7 @@ namespace Kestrel::Tests
                 {
                     c.Pacing.Advancing = true;
                     c.Pacing.AdvanceTarget = AdvanceRequest::kUnlimited;
-                    c.Pacing.AdvanceStopMask = 0;
-                });
+                    c.Pacing.AdvanceStopMask = 0; });
 
         // A truncated block that claims a million queued events is refused before
         // anything is allocated for them. The event count sits just before the
