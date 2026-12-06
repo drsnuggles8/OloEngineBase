@@ -1,0 +1,15 @@
+Scene: WindFuzz
+Version: 2
+Etnitils:
+  riadComponeblﬂd: trdFuzz
+Vñññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññññersion: 2
+rsion: 3
+Entities:
+  - Eia1Component:
+      EEntities:
+  - Entity: 5800
+    itrMaealCompone!nt:
+      Enabled: true
+      ed: true
+    NetworkIdentityComponent: 
+nne: {ing}

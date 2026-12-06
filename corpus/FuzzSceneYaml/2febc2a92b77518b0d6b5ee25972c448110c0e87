@@ -1,0 +1,8 @@
+Scene: Wz
+Version: 2
+Entities:
+  - Entity: 7974
+    NavAgentComponent:
+    []
+Versionrs:
+     renWindBran chWe

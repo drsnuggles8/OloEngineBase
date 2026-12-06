@@ -1,0 +1,37 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialCobugdisc|paememponSnowEjectaSettings: true
+    Entiaememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    Materiamprnent:
+      E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Eties:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Entities:
+  - Entity: 1236
+    Materiamprnent:
+      E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E indDebugdisc|paememponent:
+      Enabled: true
+      Layers:
+      abled: true
+      Layers:
+        - : Layers:
+        - Name:

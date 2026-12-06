@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    RagdollComponent:
+      Enabled: true
+      Layers:
+      ÿÿÿñN       yers:
+        - N    anhWeight: -1
+          WindLeX     WindDebugDisplacement: true

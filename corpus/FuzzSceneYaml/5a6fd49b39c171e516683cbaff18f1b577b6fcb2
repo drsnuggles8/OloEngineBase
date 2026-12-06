@@ -1,0 +1,55 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponeRotation     Layers:
+        - N         WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßed: .inf
+          WindStiffness: .nan
+          WindBranhWeight1236: -1
+          WindCtiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßt: 2
+          WinÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿdDebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          Winÿÿÿÿÿÿ÷dLeafWe-ight: 2
+          UseAltitudeBand: .nan
+          WindBranhWeight1236: -1
+          WindCtiffness: .nan
+          WindBranhWeight: -1
+          WindLea: true
+      Layers:
+        - N         WindBranhWeigßßßßßßßßßßßßßßßßßed: .inf
+          WindStiffness: .nan
+          WindBranhWeight1236: -1
+          WindCtiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WidneDbugDi     WindLeafWeighßßßßßßßßßßßßßßt: 2
+          WinÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿdDebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWe-ight: 2
+          UseAltitudeBand: .nan
+          WindBranhWeight1236: -1
+          WindCtiffness: .nan
+          Wind#ranhWeigfWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßt: 2
+          Winÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt1236: -1
+          WiugDi     WindLeafWeighßßßßßßßßßßßßßßt: 2
+          WindDebugDisplacement: true

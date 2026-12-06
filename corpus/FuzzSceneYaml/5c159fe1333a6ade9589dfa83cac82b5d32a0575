@@ -1,0 +1,16 @@
+Scene: WindFuzz
+Version: 2
+EnScene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 7974
+    TilemapComponent:
+      Enabled: true
+      Layers:
+        - Name: Wÿÿÿÿÿÿÿÿÿÿÿtrue
+        - Name: Wind
+          WidS    WSeCompo   es:
+!ntsDebuntlacemetTransmissionWrapitiesÿÿÿÿÿÿÿnot_a_se: not_a_seNNNN~NNNNNNNNNNNUIToggleComponent !apecNled
+VerEna_seNNNNNNNNNNNNNNNNNqeNNNNNNNNNNNNNNNNqersiOn: 3
+Ena_seNennt   es:
+ ntseHebucgD

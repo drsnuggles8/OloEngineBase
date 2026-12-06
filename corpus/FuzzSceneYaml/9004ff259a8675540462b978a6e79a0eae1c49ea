@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 9843
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - 
+      Enrs:
+        megt:

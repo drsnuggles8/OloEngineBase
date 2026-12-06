@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Enies:
+  - Entœnabled: true
+  
+  - Entity: 1235
+    IKTargetruetComponeEntity: 1235
+    BuoyancyComponent:
+     eC am

@@ -1,0 +1,70 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Vehicity: 1236
+    VehicleComponent:
+    PlayerRigComponent:
+  - Entity: 1236
+  
+  - Entity:ies':
+  - E: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageCëípnt:
+      únabled: true
+  
+  - Entity:ies'AimTargetEntity:
+  - EntÈty: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageCëípnt:
+      únabled: true
+  
+  - Entity: 1235
+    QuestJournalComponent:  1235
+    IKTargepomentCoEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    lia‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘ntÈty: 1235
+    IKTargetCo      únabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit   IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageCëípnt:
+      únabled: true
+  
+  - Entity:ies':
+  - E: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageCëípnt:
+      únabled: true
+  
+  - Entity:ies'AimTargetEntity:
+  - EntÈty: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageCëípnt:
+      únabled: true
+  
+  - Entity: 12235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageCëípnt:
+      únabled: true
+  
+  - Entity: 1235
+    IKTargetCompony:  1235
+    IKTargetComponeEntity: 1235
+    IKiTargetComponent:
+      E
+    TilemapComponen       nntity: 1236
+    F}

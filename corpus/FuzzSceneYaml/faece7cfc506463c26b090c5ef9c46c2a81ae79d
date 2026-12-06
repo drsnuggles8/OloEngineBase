@@ -1,0 +1,57 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Vehicity: 1236
+    VehicleComponent:
+    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComp?nent:
+      E  RagdollC6
+    Vehicity: 1236
+    VehicleComponent:
+    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingComponentd: true
+      Layers:
+        - N    cnhWeight: -1
+          WindLeafWeight:
+    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComp?nent:
+      E  RagdollC6
+    Vehicity: 1236
+    VehicleComponent:
+    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingComponeyers:
+        - N    cnhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLffnesComponent:
+    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComp?nent:
+      E  RagdollC6
+    Vehicity: 1236
+    VehicleComponent:
+    PlayerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+       EnableRetargetingComponentd: true
+      Layers:
+        - N    anhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLffness: .nan
+          WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          Winabled: true
+      LayAers:
+        nntity: 1236
+    F}

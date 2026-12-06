@@ -1,0 +1,102 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterL a  WindDebugdisc|paememponent:
+      EnaBled: true
+    E   L a  WindDebugdis     En  E   y   L a  WindDebugdisc|paememponent:
+      EnaBled: true
+    E   L a  WindDebugdisc|pa     E     Lay    WindDebugdisc|paememponent:
+      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1234
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿTTilemapCitiesÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+ 
+      Enabled: true
+    E   L a  WindDebugdisc|paemempemempsc|paemempememponent:
+      Enabled: true
+    En     eLodComponent:
+      EnablCompo0Entities:
+  - Entity: 1235
+    IKTargetCoComponeEntity: 4005
+    GroomLodComponent:
+      EnablCompo1Entities:
+  - Entity: 2470
+    IKTargetComponeEn Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿTimeOfDayComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+ 
+      Enabled: true
+    E   L a  WindDebugdisc|paemempememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MateriTargetComponeEntity: 4005
+    GroomLodComponent:
+      mponeEntityeC‘    IKTargetComponeEntity: 4005
+    GroomLodComÿÿÿÿÿ Lay    t:
+ 
+      Enabled: true
+    E   L a  WindDebugdisc|paemempememponent:
+      Enabled: true
+    En    'ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugd›sc|paememponent:
+      En  E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿTimeOfDayComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+ 
+      Enabled: true
+    E   L a  WindDebugdisc|paemempememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿalComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿomponeEntity: 4005
+    GroomLodComponent:
+      EnablCompo1Entities:
+  - Entity: 1235
+    IKTargetComponeEntityeC‘    IKTargetComponeEntity: 4005
+    GroomLodComponent:
+      mponeEntityeC‘    IKTargetComponeempememponent:
+      Enabled: true
+    En    'ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿTimeOfDayComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+ 
+      Enabled: true
+    E   L a  WindDebugdisc|paemempememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - Name:

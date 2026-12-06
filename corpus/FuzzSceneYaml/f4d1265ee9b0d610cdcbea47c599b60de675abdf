@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1336
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name:ÿÿÿÿÿÿÿ        WindStrenpeed: .inf
+          Win        eight: -1
+          LodHysteresis: .nan
+          WindBplacem1ent: true

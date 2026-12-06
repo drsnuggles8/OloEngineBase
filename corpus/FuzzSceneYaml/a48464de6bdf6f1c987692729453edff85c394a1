@@ -1,0 +1,20 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterL a ÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚÚ WindDebugdisc|p:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|pae
+    E  L a  WEntity: 1235
+    IKTargetComponeEntityeC‘    IKTargetComponeEntity: 4005
+    GroomLodComponent:
+      mponeEntityeC‘    IKTargetComponeEntity: 4005
+    GroomLodComÿÿÿÿÿ Lay    t:
+ 
+      aemempememponent:
+      Enabled: true
+    En    'ememponent:
+      Enabled       - Name:

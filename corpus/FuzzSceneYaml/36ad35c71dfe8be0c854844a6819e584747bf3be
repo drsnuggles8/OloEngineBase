@@ -1,0 +1,8 @@
+Scene: WindBuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    GroomLodComponent:
+      EnablComponent:
+      Enabled: true
+    liageC am

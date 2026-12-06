@@ -1,0 +1,9 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComponent:
+       nntt yi:1236
+    FoliageComp  WidDebugdisplaty: 1235
+    emempon: true
+nne: {ing}

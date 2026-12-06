@@ -1,0 +1,18 @@
+Scene: Wi,ndFuzz
+Version: 2
+Entities:
+  - Entit Foli:
+  - Entity: 1236
+    TilemapComponent:
+    ties:
+  - Entity: 1236
+    TilemapComponent:
+    0        Wintities:
+  - Entity: 1236
+    TilemapComponent:
+        Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+ñåèla0cement: tru,
+nne: {ing}

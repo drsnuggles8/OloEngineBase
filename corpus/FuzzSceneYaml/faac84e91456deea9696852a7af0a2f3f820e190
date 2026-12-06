@@ -1,0 +1,7 @@
+Scene: WinnulLdFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageCompone     E.abl   Layers:
+    :    - Namty: 36
+    SpriteRendererComponent

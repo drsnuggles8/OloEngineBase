@@ -1,0 +1,15 @@
+Scene: WindFuzz
+Verÿÿÿÿÿÿ÷EnScene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Ebled: true
+      Layers:
+    T    -Ens:
+  - Entity: 1236
+    TilemapComponent:
+      ‹nabled: true
+      Layers:
+        - Name: NullWind
+          WindStrengthÚÚÚÚMinSlopeAngleplacement: true

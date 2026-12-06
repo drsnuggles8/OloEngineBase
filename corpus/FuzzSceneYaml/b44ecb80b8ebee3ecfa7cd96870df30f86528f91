@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComponent:
+      Enabled: true
+      La: true
+ 
+    GroomLodComponent:
+      EnablC
+    Foliagnne: {ing}

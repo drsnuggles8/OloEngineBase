@@ -1,0 +1,7 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 2
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 11ˆ“acement:4 true

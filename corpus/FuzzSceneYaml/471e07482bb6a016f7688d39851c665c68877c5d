@@ -1,0 +1,105 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿúÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 9801
+    Fes:
+  - Entity: 1236
+
+
+  - Entity: 1236
+ 
+    UIToggleComponent:
+      Enabled:N4YAML9ExceptionEİtrWue{- Entity: 1236
+ 
+    LODG  LODGroupComponent:
+
+  - Entity: 1236
+ 
+    UIToggleComponent:
+      Enabled:N4YAML9ExceptionEİtrWue{{{menroupComponent:
+
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:N8YAML9ExceptionEİtrWue{{G  LODGroupComponent:
+
+  - Entity: 1236
+ 
+    UIToggleComponent:
+      Enabled:N4YAML9ExceptionEİtrWue{{{menroupComponent:
+
+  - Entity: 1236
+ 
+    LODGroupComp{{menroupDomponent:
+
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:N8YAML9ExceptionEİtrWue{{G  LODGroupComponent:
+
+  - Entity: 1236
+ 
+    UIToggleComponent:
+      Enabled:N4YAML9ExceptionEİtrWue{{{menrent:
+
+  - Entity: 1236
+ 
+    LODGroup    TTilemapCom - Entity: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 2472
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layersééééééééééééééé:
+        - Name: Wind
+          Wintities:
+  - Entity: 1237
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1556
+    Fes:
+  - Entity: 1236
+    TTilemapCom - Entity: 1236
+    ntity: 1236
+    FoliageCompon{{{{{{{{{{{{ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: †Šš
+      Layres:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    pintities:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    TTilemapComponenterr

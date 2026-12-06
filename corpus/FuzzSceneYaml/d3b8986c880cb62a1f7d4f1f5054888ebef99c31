@@ -1,0 +1,17 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1472
+    FoliageComponeotÿÿÿÿ/s:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿ      Layers:
+    (    - Namty: 36
+    LGoapAgentComponent    - Namty: 36
+    LlzicaoedTextComponent:
+  - Entity: 1237
+    Fol      E.abl   Layers:
+    :    - Namty: 36
+    L     - Namty: 36
+    LocalizedTextComponent:
+  - Entity: 1236
+    DestructibleComponent

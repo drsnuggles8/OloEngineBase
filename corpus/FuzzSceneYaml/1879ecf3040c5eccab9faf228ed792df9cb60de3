@@ -1,0 +1,68 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoTerrainComponentliTilemapCompone     Wantiti,s:
+  - Entity: 1236
+    FoliageCompo¼neDnt:
+      EnabLed: true
+      Layers:
+        nntity: 1236
+    FoliageCompone]nt:
+      Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:
+            Wantiti,s:
+  - Entity: 1236
+    TimeOfDayComponent:
+      Enabled: true
+      Layers:
+        ities:
+  - Entity: 1235
+    FoTerrainCompon£‘‹“iTilemapComponent          Wantiti,s:
+  - Entity: 1236
+    FoliageCompo¼neDnt:
+      Enabled: true
+      Layers:
+        nntity: 1236
+    FoliägeComponent:
+      Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo›››››Cast.Shadows››››››››››››››››nt:
+            Wantiti,s:
+  - Entity: 1236
+    FoliageCompo¼neDnt:
+     antiti,s:
+  - Entity: 1236
+    TimeOfDayComponent:
+      Enabled: true
+      Layers:
+        nntity: 1236
+    FeComponent:
+      Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››     Layers:
+        nntity: 123.
+    FoliageComponent:
+      Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:nntity: 1236
+    FeComponent:
+      Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››     Layers:
+        nntity: 123.
+    FoliageComponent:
+      Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:
+            Wanti true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››› nn››

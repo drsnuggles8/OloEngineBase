@@ -1,0 +1,33 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponðððððððððððððent:
+      Enabledent:
+      Enable: true
+      LayersLayers:
+        - Naoe: Wind
+      ÿÿÿqô  - Wintities:
+  - Entity: 1236
+    FoliageC‘’ponent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    TerrainComFoliageComponent:
+      Enabled: true
+      Lay    WindDItemContainerComponentebugdisplacemempty: 1236
+    FoliageC‘’ponent:
+      Enabled: true
+    es:
+  - Entity: 1236
+    GroomCoatComponent: WinnulldFuzz
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageC:
+        - Namty: 36
+    L     - Namty: 36
+    LocaVer-sion: 2
+Entities:
+li zedT e

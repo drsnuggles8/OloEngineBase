@@ -1,0 +1,9 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponent:
+      Enabled: true
+      LayersLayers:
+        - Namind
+      ÿ÷ÿô  - Wintitie    am

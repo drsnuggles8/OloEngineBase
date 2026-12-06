@@ -1,0 +1,85 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    Foliagntity: 1235
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Lay  Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enaîled: true
+      Layers:
+        nntity: 1236
+    FoliageComponent:
+      Enabled: true
+      Lay    Wincem  LdDebugdisplacememponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintiternt:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enaed: true
+      Layers:
+        - Nae: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enaîled: true
+      Layers:
+        nntity: 1236
+    FoliageCeComponent:
+      Enabled: true
+      Lay  Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enaîled: true
+      Layers:
+        nntity: 1236
+    FoliageComponent:
+      Enabled: true
+      Lay    Wincem  LdDebugdisplacememponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintiternt:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enaed: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+nt: true
+nne: {ing}

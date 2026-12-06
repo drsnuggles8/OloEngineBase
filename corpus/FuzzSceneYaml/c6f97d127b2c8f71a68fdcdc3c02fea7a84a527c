@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Enion: 2
+Entities:
+  - Entity: null
+    Foltities:
+  - Entity: null
+Ž   Fomponent:
+    EnablWind
+ue

@@ -1,0 +1,7 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    AbilityComponent:
+      Enabled: true
+      Laye    rue

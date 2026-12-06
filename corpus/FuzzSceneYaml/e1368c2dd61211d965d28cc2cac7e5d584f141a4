@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    AircraftComponent:
+      Ena··················bled: true
+      LayersLayers:
+        - Nity: 1236
+    UIPanelComponent:
+      Enabled: true
+      Layers:ng}

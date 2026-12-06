@@ -1,0 +1,7 @@
+Scene: WindFz
+Version: 2
+Entities:
+  - Entity: 72
+    AbilityComponent:
+      Enab
+    rue
