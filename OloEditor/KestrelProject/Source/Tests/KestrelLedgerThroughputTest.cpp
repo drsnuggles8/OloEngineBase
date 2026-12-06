@@ -161,9 +161,9 @@ namespace Kestrel::Tests
         RecordProperty("step_with_republish_ms", std::format("{:.3f}", publishMs));
     }
 
-    // The views republish the whole history when anything changes. A ledger twenty
-    // years old, with every account active every month in two books, is the size
-    // that cost has to stay small at.
+    // The views republish when anything changes. A ledger twenty years old, with
+    // every account active every month in two books, is the size that cost has
+    // to stay small at: the months view is a window, the years view the whole game.
     TEST_F(KestrelLedgerThroughput, PublishingTwentyYearsOfBooksIsOneSimulationStep)
     {
         KestrelLedgerComponent& ledger = Ensure(*m_Scene);
@@ -183,8 +183,17 @@ namespace Kestrel::Tests
         }
         RunFrames(1);
         const u32 monthRows = m_Scene->GetGameState().Views.GetRowCount(kMonthsView);
-        EXPECT_EQ(monthRows, 2u * 240u * 16u + 2u)
-            << "two books, 240 months, 16 active accounts (cash and 15 categories), and each book's opening capital";
+        EXPECT_EQ(monthRows, 2u * static_cast<u32>(kMonthsViewWindow) * 16u)
+            << "two books, the latest 24 months each, 16 active accounts (cash and 15 categories)";
+        const auto years = m_Scene->GetGameState().Views.GetColumn<i32>(kMonthsView, kColumnYear);
+        const auto months = m_Scene->GetGameState().Views.GetColumn<u32>(kMonthsView, kColumnMonth);
+        ASSERT_EQ(years.size(), monthRows);
+        EXPECT_EQ(years.front(), 1968);
+        EXPECT_EQ(months.front(), 1u) << "the window starts 24 months before the latest";
+        EXPECT_EQ(years.back(), 1969);
+        EXPECT_EQ(months.back(), 12u);
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetRowCount(kYearsView), 2u * 20u * 16u + 2u)
+            << "the years view keeps every year: 20 years of 16 accounts per book, and each book's opening capital";
 
         ASSERT_TRUE(Posted(RecordRevenue(ledger, books[0], { 1969, 12 }, RevenueCategory::OtherRevenue, 1)));
         const auto start = Clock::now();

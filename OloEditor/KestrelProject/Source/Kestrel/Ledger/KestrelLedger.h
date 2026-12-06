@@ -41,19 +41,24 @@ namespace Kestrel::Ledger
 
     // One row per book and account, books by key, accounts in chart order.
     inline constexpr std::string_view kBalancesView = "Kestrel.LedgerBalances";
-    // One row per book, month and account with activity in that month, in that order.
+    // One row per book, month and account with activity in that month, in that
+    // order, for the latest kMonthsViewWindow months of each book that had a
+    // posting. Older months stay in the books and in MonthSummary; the window
+    // keeps a publish from growing with the length of the game.
     inline constexpr std::string_view kMonthsView = "Kestrel.LedgerMonths";
     // One row per book, year and account with activity in that year, in that order.
     inline constexpr std::string_view kYearsView = "Kestrel.LedgerYears";
 
-    inline constexpr std::string_view kColumnResort = "ResortId";   // u64
-    inline constexpr std::string_view kColumnOwner = "OwnerId";     // u64
-    inline constexpr std::string_view kColumnYear = "Year";         // i32
-    inline constexpr std::string_view kColumnMonth = "Month";       // u32, 1-12
-    inline constexpr std::string_view kColumnAccount = "Account";   // u32, the Account enum value
-    inline constexpr std::string_view kColumnBalance = "Balance";   // i64, natural sign
-    inline constexpr std::string_view kColumnDebits = "Debits";     // i64, positive sum
-    inline constexpr std::string_view kColumnCredits = "Credits";   // i64, positive sum
+    inline constexpr i32 kMonthsViewWindow = 24;
+
+    inline constexpr std::string_view kColumnResort = "ResortId"; // u64
+    inline constexpr std::string_view kColumnOwner = "OwnerId";   // u64
+    inline constexpr std::string_view kColumnYear = "Year";       // i32
+    inline constexpr std::string_view kColumnMonth = "Month";     // u32, 1-12
+    inline constexpr std::string_view kColumnAccount = "Account"; // u32, the Account enum value
+    inline constexpr std::string_view kColumnBalance = "Balance"; // i64, natural sign
+    inline constexpr std::string_view kColumnDebits = "Debits";   // i64, positive sum
+    inline constexpr std::string_view kColumnCredits = "Credits"; // i64, positive sum
 
     // ── Finding the ledger ──────────────────────────────────────────────────────
 

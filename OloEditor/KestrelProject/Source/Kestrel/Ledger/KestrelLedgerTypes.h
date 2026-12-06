@@ -25,8 +25,10 @@ namespace Kestrel::Ledger
     // A DEFAULT under EXP-07 (the accounting convention is open), not a decision:
     // the categories are what the slice's systems post (#1743, #1750, #1751,
     // #1738, #1859) and what the finance screen (#1751, #1753) needs to say where
-    // money went. Appending an account is cheap; reordering one changes the save
-    // format (kSaveFormatVersion in KestrelLedger.cpp).
+    // money went. Any change to the chart, an added account included, changes the
+    // save format (bump kSaveFormatVersion in KestrelLedger.cpp). A new revenue
+    // or expense account goes inside its block, so ToAccount keeps mapping the
+    // category enums onto contiguous accounts.
 
     enum class AccountClass : u8
     {
@@ -266,17 +268,17 @@ namespace Kestrel::Ledger
     enum class PostingError : u8
     {
         None,
-        InvalidMonth,      // month outside 1-12 or year outside the supported range
-        InvalidAmount,     // an amount a rule needs to be positive is zero or negative
-        InvalidCategory,   // a revenue or expense category outside its enum
-        UnknownBook,       // no book was opened for that resort and owner
-        BookExists,        // OpenBook for a book that is already open
-        UnknownAsset,      // RetireAsset for an asset id the book does not hold
-        DuplicateAsset,    // Capitalize with an asset id the book already holds
-        InvalidPolicy,     // a depreciation policy outside its documented ranges
+        InvalidMonth,       // month outside 1-12 or year outside the supported range
+        InvalidAmount,      // an amount a rule needs to be positive is zero or negative
+        InvalidCategory,    // a revenue or expense category outside its enum
+        UnknownBook,        // no book was opened for that resort and owner
+        BookExists,         // OpenBook for a book that is already open
+        UnknownAsset,       // RetireAsset for an asset id the book does not hold
+        DuplicateAsset,     // Capitalize with an asset id the book already holds
+        InvalidPolicy,      // a depreciation policy outside its documented ranges
         ExceedsOutstanding, // RepayLoan for more principal than is outstanding
-        Overflow,          // a balance or a period total would leave the range of Money
-        Unbalanced,        // internal: a posting whose lines do not sum to zero
+        Overflow,           // a balance or a period total would leave the range of Money
+        Unbalanced,         // internal: a posting whose lines do not sum to zero
     };
 
     [[nodiscard]] constexpr std::string_view Describe(PostingError error)

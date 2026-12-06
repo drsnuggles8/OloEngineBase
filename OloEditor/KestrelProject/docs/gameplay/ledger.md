@@ -34,7 +34,8 @@ are nominal, and a later inflation model only changes what callers post.
 | Non-operating expense | `Interest`, `Depreciation`, `LossOnDisposal` | debit |
 
 `Concessions` is the rent or fee a third-party business pays, never its turnover ([E-02](economy.md#e-02)).
-Appending an account is cheap; reordering one changes the save format.
+Any change to the chart, an added account included, changes the save format. A new revenue or expense account
+goes inside its block, next to its category.
 
 ## Sign conventions
 
@@ -113,10 +114,11 @@ C# and UI read three state views, published when the books change:
 | View | One row per | Columns |
 |---|---|---|
 | `Kestrel.LedgerBalances` | book and account | `ResortId`, `OwnerId`, `Account`, `Balance` (natural sign) |
-| `Kestrel.LedgerMonths` | book, month and account with activity | `ResortId`, `OwnerId`, `Year`, `Month`, `Account`, `Debits`, `Credits` |
+| `Kestrel.LedgerMonths` | book, month and account with activity, for each book's latest 24 months with a posting | `ResortId`, `OwnerId`, `Year`, `Month`, `Account`, `Debits`, `Credits` |
 | `Kestrel.LedgerYears` | book, year and account with activity | `ResortId`, `OwnerId`, `Year`, `Account`, `Debits`, `Credits` |
 
-`Account` is the `Ledger::Account` enum value; money columns are `i64`.
+`Account` is the `Ledger::Account` enum value; money columns are `i64`. Older months stay in the books and
+in `MonthSummary`; the window keeps the cost of a publish from growing with the length of the game.
 
 ## State and saves
 

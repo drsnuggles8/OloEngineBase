@@ -231,6 +231,9 @@ namespace Kestrel::Tests
                   PostingError::InvalidPolicy);
         EXPECT_EQ(Capitalize(m_Ledger, kBook, kJan1951, 3, 1, { static_cast<DepreciationMethod>(7), 0, 12, 0, 0 }),
                   PostingError::InvalidPolicy);
+        // A residual above the cost is refused whatever the method: accepted, it
+        // would write a save the invariant check then refuses to load.
+        EXPECT_EQ(Capitalize(m_Ledger, kBook, kJan1951, 3, 1'000, { DepreciationMethod::None, 0, 0, 20000, 0 }), PostingError::InvalidPolicy);
         ExpectConsistent();
     }
 
@@ -288,6 +291,43 @@ namespace Kestrel::Tests
             << "cash already holds 1 010 000, so it cannot take this much more";
 
         EXPECT_TRUE(SameBooks(m_Ledger, before)) << "a refused rule must leave the books exactly as they were";
+        ExpectConsistent();
+    }
+
+    // Depreciation over many assets is one rule: when one month's charge is refused,
+    // the charges already made in the same call are undone too.
+    TEST_F(KestrelLedgerRules, ARefusedDepreciationRunChangesNothing)
+    {
+        constexpr Money kHalf = 5'000'000'000'000'000'000;
+        const DepreciationPolicy oneMonth{ DepreciationMethod::StraightLine, 0, 1, 0, 0 };
+        // A huge asset written off in February and retired: its charge stays in the
+        // Depreciation balance.
+        ASSERT_TRUE(Posted(Capitalize(m_Ledger, kBook, kJan1951, 1, kHalf, oneMonth)));
+        ASSERT_TRUE(Posted(DepreciateThrough(m_Ledger, kFeb1951)));
+        ASSERT_TRUE(Posted(RetireAsset(m_Ledger, kBook, kFeb1951, 1, 0)));
+        ASSERT_TRUE(Posted(ContributeCapital(m_Ledger, kBook, kFeb1951, kHalf)));
+        // A small asset charged first, then a second huge one whose charge cannot fit.
+        ASSERT_TRUE(Posted(Capitalize(m_Ledger, kBook, kFeb1951, 2, 12'000, { DepreciationMethod::StraightLine, 0, 12, 0, 0 })));
+        ASSERT_TRUE(Posted(Capitalize(m_Ledger, kBook, kFeb1951, 3, kHalf, oneMonth)));
+        const KestrelLedgerComponent before = m_Ledger;
+
+        EXPECT_EQ(DepreciateThrough(m_Ledger, { 1951, 3 }), PostingError::Overflow);
+        EXPECT_TRUE(SameBooks(m_Ledger, before)) << "asset 2's March charge must be undone with the refused run";
+        EXPECT_EQ(FindAsset(m_Ledger, kBook, 2)->DepreciatedThrough, before.Assets[0].DepreciatedThrough);
+        ExpectConsistent();
+    }
+
+    // The ledger's range is symmetric, so every balance can be shown in its natural
+    // sign: a posting that would leave a balance at the one value that cannot be
+    // negated is refused.
+    TEST_F(KestrelLedgerRules, NoBalanceCanReachTheValueThatCannotBeNegated)
+    {
+        constexpr Money kMax = std::numeric_limits<Money>::max();
+        ASSERT_TRUE(Posted(ContributeCapital(m_Ledger, kBook, kJan1951, kMax - 1'000'000)));
+        ASSERT_TRUE(Posted(RecordExpense(m_Ledger, kBook, kJan1951, ExpenseCategory::Wages, kMax)));
+        EXPECT_EQ(Balance(Book(), Account::OwnerCapital), kMax);
+        EXPECT_EQ(ContributeCapital(m_Ledger, kBook, kJan1951, 1), PostingError::Overflow);
+        EXPECT_EQ(Balance(Book(), Account::OwnerCapital), kMax);
         ExpectConsistent();
     }
 
@@ -411,6 +451,16 @@ namespace Kestrel::Tests
         drifted.Months[0].Debits[static_cast<sizet>(Account::Cash)] += 1;
         drifted.Months[0].Credits[static_cast<sizet>(Account::OwnerCapital)] += 1;
         EXPECT_NE(CheckInvariants(drifted).find("monthly totals"), std::string::npos) << CheckInvariants(drifted);
+
+        KestrelLedgerComponent outOfRange = ledger;
+        outOfRange.Books[0].Balances[static_cast<sizet>(Account::Cash)] = std::numeric_limits<Money>::min();
+        outOfRange.Books[0].Balances[static_cast<sizet>(Account::OwnerCapital)] = 0;
+        EXPECT_NE(CheckInvariants(outOfRange), "") << "a balance that cannot be negated must be refused";
+
+        KestrelLedgerComponent farFuture = ledger;
+        ASSERT_TRUE(Posted(Capitalize(farFuture, kBook, kJan1951, 1, 1'000)));
+        farFuture.Assets[0].DepreciatedThrough = std::numeric_limits<i32>::max();
+        EXPECT_NE(CheckInvariants(farFuture).find("inconsistent months"), std::string::npos) << CheckInvariants(farFuture);
 
         KestrelLedgerComponent orphanAsset = ledger;
         ASSERT_TRUE(Posted(Capitalize(orphanAsset, kBook, kJan1951, 1, 1'000)));
