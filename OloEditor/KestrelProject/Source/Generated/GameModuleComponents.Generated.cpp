@@ -34,12 +34,21 @@
 // root, which the module target has on its include path.
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
 
 namespace OloEngine
 {
     // The engine declares these two per component type and defines them only for
     // its own components; without a definition here AddComponent<T> and
     // RemoveComponent<T> of a game component do not link.
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelClockComponent>(Entity, ::Kestrel::KestrelClockComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelClockComponent>(Entity, ::Kestrel::KestrelClockComponent&)
+    {
+    }
     template<>
     void Scene::OnComponentAdded<::Kestrel::KestrelProbeComponent>(Entity, ::Kestrel::KestrelProbeComponent&)
     {
@@ -62,6 +71,68 @@ namespace OloEngine
         // The field emitters are shared with the engine's own serializer codegen and
         // write expressions (Clamp bounds) exactly as the module's headers spell them.
         using namespace ::Kestrel;
+
+        // ── KestrelClockComponent ──
+
+        void SerializeYaml_KestrelClockComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelClockComponent>())
+                return;
+            out << YAML::Key << "KestrelClockComponent";
+            out << YAML::BeginMap; // KestrelClockComponent
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelClockComponent>();
+            out << YAML::Key << "StartYear" << YAML::Value << comp.StartYear;
+            out << YAML::Key << "StartMonth" << YAML::Value << comp.StartMonth;
+            out << YAML::Key << "StartDay" << YAML::Value << comp.StartDay;
+            out << YAML::Key << "TickSeconds" << YAML::Value << comp.TickSeconds;
+            out << YAML::Key << "SkiSeasonOpenMonth" << YAML::Value << comp.SkiSeasonOpenMonth;
+            out << YAML::Key << "SkiSeasonOpenDay" << YAML::Value << comp.SkiSeasonOpenDay;
+            out << YAML::Key << "SkiSeasonCloseMonth" << YAML::Value << comp.SkiSeasonCloseMonth;
+            out << YAML::Key << "SkiSeasonCloseDay" << YAML::Value << comp.SkiSeasonCloseDay;
+            out << YAML::Key << "LiftsOpenMinute" << YAML::Value << comp.LiftsOpenMinute;
+            out << YAML::Key << "LiftsCloseMinute" << YAML::Value << comp.LiftsCloseMinute;
+            out << YAML::Key << "Speed1Rate" << YAML::Value << comp.Speed1Rate;
+            out << YAML::Key << "Speed2Rate" << YAML::Value << comp.Speed2Rate;
+            out << YAML::Key << "Speed3Rate" << YAML::Value << comp.Speed3Rate;
+            out << YAML::Key << "Speed4Rate" << YAML::Value << comp.Speed4Rate;
+            out << YAML::Key << "Speed5Rate" << YAML::Value << comp.Speed5Rate;
+            out << YAML::Key << "StartSpeed" << YAML::Value << comp.StartSpeed;
+            out << YAML::Key << "MaxInstantsPerStep" << YAML::Value << comp.MaxInstantsPerStep;
+            out << YAML::Key << "StepBudgetMicroseconds" << YAML::Value << comp.StepBudgetMicroseconds;
+            out << YAML::Key << "DefaultStopMask" << YAML::Value << comp.DefaultStopMask;
+            out << YAML::Key << "ElementaryTicks" << YAML::Value << comp.ElementaryTicks;
+            out << YAML::Key << "DriveTimeOfDay" << YAML::Value << comp.DriveTimeOfDay;
+            out << YAML::EndMap; // KestrelClockComponent
+        }
+
+        void DeserializeYaml_KestrelClockComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelClockComponent"]; node)
+            {
+                auto& comp = deserializedEntity.AddComponent<::Kestrel::KestrelClockComponent>();
+                comp.StartYear = std::clamp(node["StartYear"].as<i32>(comp.StartYear), static_cast<i32>(1), static_cast<i32>(9999));
+                comp.StartMonth = std::clamp(node["StartMonth"].as<u32>(comp.StartMonth), static_cast<u32>(1), static_cast<u32>(12));
+                comp.StartDay = std::clamp(node["StartDay"].as<u32>(comp.StartDay), static_cast<u32>(1), static_cast<u32>(31));
+                comp.TickSeconds = std::clamp(node["TickSeconds"].as<u32>(comp.TickSeconds), static_cast<u32>(1), static_cast<u32>(86400));
+                comp.SkiSeasonOpenMonth = std::clamp(node["SkiSeasonOpenMonth"].as<u32>(comp.SkiSeasonOpenMonth), static_cast<u32>(1), static_cast<u32>(12));
+                comp.SkiSeasonOpenDay = std::clamp(node["SkiSeasonOpenDay"].as<u32>(comp.SkiSeasonOpenDay), static_cast<u32>(1), static_cast<u32>(31));
+                comp.SkiSeasonCloseMonth = std::clamp(node["SkiSeasonCloseMonth"].as<u32>(comp.SkiSeasonCloseMonth), static_cast<u32>(1), static_cast<u32>(12));
+                comp.SkiSeasonCloseDay = std::clamp(node["SkiSeasonCloseDay"].as<u32>(comp.SkiSeasonCloseDay), static_cast<u32>(1), static_cast<u32>(31));
+                comp.LiftsOpenMinute = std::clamp(node["LiftsOpenMinute"].as<u32>(comp.LiftsOpenMinute), static_cast<u32>(1), static_cast<u32>(1439));
+                comp.LiftsCloseMinute = std::clamp(node["LiftsCloseMinute"].as<u32>(comp.LiftsCloseMinute), static_cast<u32>(1), static_cast<u32>(1439));
+                comp.Speed1Rate = std::clamp(node["Speed1Rate"].as<u32>(comp.Speed1Rate), static_cast<u32>(1), static_cast<u32>(10000000));
+                comp.Speed2Rate = std::clamp(node["Speed2Rate"].as<u32>(comp.Speed2Rate), static_cast<u32>(1), static_cast<u32>(10000000));
+                comp.Speed3Rate = std::clamp(node["Speed3Rate"].as<u32>(comp.Speed3Rate), static_cast<u32>(1), static_cast<u32>(10000000));
+                comp.Speed4Rate = std::clamp(node["Speed4Rate"].as<u32>(comp.Speed4Rate), static_cast<u32>(1), static_cast<u32>(10000000));
+                comp.Speed5Rate = std::clamp(node["Speed5Rate"].as<u32>(comp.Speed5Rate), static_cast<u32>(1), static_cast<u32>(10000000));
+                comp.StartSpeed = std::clamp(node["StartSpeed"].as<u32>(comp.StartSpeed), static_cast<u32>(0), static_cast<u32>(5));
+                comp.MaxInstantsPerStep = std::clamp(node["MaxInstantsPerStep"].as<u32>(comp.MaxInstantsPerStep), static_cast<u32>(1), static_cast<u32>(1000000));
+                comp.StepBudgetMicroseconds = std::clamp(node["StepBudgetMicroseconds"].as<u32>(comp.StepBudgetMicroseconds), static_cast<u32>(0), static_cast<u32>(1000000));
+                comp.DefaultStopMask = std::clamp(node["DefaultStopMask"].as<u32>(comp.DefaultStopMask), static_cast<u32>(0), static_cast<u32>(1023));
+                comp.ElementaryTicks = node["ElementaryTicks"].as<bool>(comp.ElementaryTicks);
+                comp.DriveTimeOfDay = node["DriveTimeOfDay"].as<bool>(comp.DriveTimeOfDay);
+            }
+        }
 
         // ── KestrelProbeComponent ──
 
@@ -155,6 +226,278 @@ namespace OloEngine
 
     void RegisterGeneratedGameComponents(GameModuleRegistry& registry)
     {
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelClockComponent>("KestrelClockComponent", "Kestrel Clock");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelClockComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelClockComponent;
+            {
+                GameFieldInfo field;
+                field.Name = "StartYear";
+                field.Type = GameFieldType::Int;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->StartYear; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(9999);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "StartMonth";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->StartMonth; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(12);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "StartDay";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->StartDay; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(31);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "TickSeconds";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->TickSeconds; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(86400);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "SkiSeasonOpenMonth";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->SkiSeasonOpenMonth; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(12);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "SkiSeasonOpenDay";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->SkiSeasonOpenDay; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(31);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "SkiSeasonCloseMonth";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->SkiSeasonCloseMonth; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(12);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "SkiSeasonCloseDay";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->SkiSeasonCloseDay; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(31);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "LiftsOpenMinute";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->LiftsOpenMinute; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(1439);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "LiftsCloseMinute";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->LiftsCloseMinute; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(1439);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "Speed1Rate";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->Speed1Rate; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(10000000);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "Speed2Rate";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->Speed2Rate; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(10000000);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "Speed3Rate";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->Speed3Rate; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(10000000);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "Speed4Rate";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->Speed4Rate; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(10000000);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "Speed5Rate";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->Speed5Rate; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(10000000);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "StartSpeed";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->StartSpeed; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(5);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "MaxInstantsPerStep";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->MaxInstantsPerStep; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(1);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(1000000);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "StepBudgetMicroseconds";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->StepBudgetMicroseconds; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(1000000);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "DefaultStopMask";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->DefaultStopMask; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(1023);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "ElementaryTicks";
+                field.Type = GameFieldType::Bool;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->ElementaryTicks; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "DriveTimeOfDay";
+                field.Type = GameFieldType::Bool;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->DriveTimeOfDay; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            registry.AddComponent(std::move(info));
+        }
         {
             GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelProbeComponent>("KestrelProbeComponent", "Kestrel Probe");
             info.ManagedNamespace = "Kestrel";

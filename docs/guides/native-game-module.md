@@ -169,6 +169,16 @@ declare the real reads and writes, and mark nothing `Parallelizable()` without t
 channel names are in [GameplayChannels.h](../../OloEngine/src/OloEngine/Scene/GameplayChannels.h);
 a module prefixes its own system and channel names with the module name.
 
+**A game's own simulated time is the game's.** The gameplay schedule runs once per engine step, so it
+advances with engine time and no faster. The editor and the runtime step it at the fixed step
+(`Scene::OnUpdateRuntimeFixed`: 1/60 s of engine time, at most 15 steps in one frame to catch up after a
+slow frame); a host that calls `Scene::OnUpdateRuntime(ts)` itself (the headless server, tests) steps it
+by the timestep it passes. A game that needs faster time, or time with a calendar, runs its own clock
+from one system: the step's `Timestep` is the engine time that step covers, never a wall-clock
+measurement, and the game decides how much simulated time that is. KESTREL's clock is the worked
+example ([simulation-clock.md](../../OloEditor/KestrelProject/docs/validation/simulation-clock.md)):
+its speed changes how many of its own ticks one engine step covers, never what a tick does.
+
 ### Commands and state views
 
 **Nothing outside the module writes its authoritative state.** C# input and presentation submit a

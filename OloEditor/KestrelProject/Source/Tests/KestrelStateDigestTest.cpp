@@ -14,6 +14,8 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -22,6 +24,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <format>
 #include <limits>
 #include <string>
 #include <utility>
@@ -53,12 +56,39 @@ namespace Kestrel::Tests
 
         // The definition, written out from the document rather than calling the
         // module: version header, then the sections in name order.
-        u64 DigestByDefinition(std::vector<ProbeRow> probes, u64 worldSeed, const KestrelRngDomainSet& rng)
+        u64 DigestByDefinition(std::vector<ProbeRow> probes, u64 worldSeed, const KestrelRngDomainSet& rng,
+                               const KestrelClockComponent& clock = {})
         {
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(1);
+            hasher.WriteU32(2);
+            hasher.BeginSection("Kestrel.Clock");
+            hasher.WriteI32(clock.StartYear);
+            for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
+                                     clock.SkiSeasonCloseMonth, clock.SkiSeasonCloseDay, clock.LiftsOpenMinute, clock.LiftsCloseMinute })
+                hasher.WriteU32(field);
+            hasher.WriteU64(clock.State.Now);
+            hasher.WriteU64(clock.State.CalendarCursor);
+            hasher.WriteU8(clock.State.StartDelivered ? 1 : 0);
+            hasher.WriteU64(clock.State.DeliveredAtNow);
+            for (const u64 field : { clock.State.NextSequence, clock.State.Accrued.LiftsOpen, clock.State.Accrued.Night, clock.State.Accrued.OffSeason })
+                hasher.WriteU64(field);
+            hasher.WriteU32(static_cast<u32>(kClockEventClassCount));
+            for (const u64 delivered : clock.State.Delivered)
+                hasher.WriteU64(delivered);
+            std::vector<ClockEvent> events = clock.State.Queue.Events();
+            std::ranges::sort(events, [](const ClockEvent& a, const ClockEvent& b)
+                              { return a.Due != b.Due ? a.Due < b.Due : a.Sequence < b.Sequence; });
+            hasher.WriteU64(events.size());
+            for (const ClockEvent& event : events)
+            {
+                hasher.WriteU64(event.Due);
+                hasher.WriteU64(event.Sequence);
+                hasher.WriteU64(event.Payload);
+                hasher.WriteU32(event.Kind);
+                hasher.WriteU8(static_cast<u8>(event.Class));
+            }
             hasher.BeginSection("Kestrel.Probe");
             hasher.WriteU64(probes.size());
             for (const ProbeRow& row : probes)
@@ -110,9 +140,23 @@ namespace Kestrel::Tests
 
         const GameStateDigest digest = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(digest.Scheme, "kestrel-state");
-        EXPECT_EQ(digest.Version, 1u);
+        EXPECT_EQ(digest.Version, StateDigest::kVersion);
         EXPECT_EQ(digest.NaNCount, 0u);
         EXPECT_EQ(digest.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng));
+
+        // With a clock that has run, and has events queued out of order.
+        KestrelClockComponent& clock = Clock::Ensure(*m_Scene);
+        clock.TickSeconds = 300;
+        clock.State.Now = 86'400 * 40;
+        clock.State.CalendarCursor = 86'400 * 40;
+        clock.State.StartDelivered = true;
+        clock.State.DeliveredAtNow = 2;
+        clock.State.Accrued = { 1, 2, 3 };
+        clock.State.Delivered[static_cast<sizet>(ClockEventClass::Day)] = 40;
+        (void)Clock::Schedule(clock.State, 90'000'000, ClockEventClass::Scheduled, 7, 99);
+        (void)Clock::Schedule(clock.State, 4'000'000, ClockEventClass::Alert, 3);
+        (void)Clock::Schedule(clock.State, 4'000'000, ClockEventClass::Scheduled, 1);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene).Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
     }
 
     // The same digest through the engine's seam the editor (MCP
@@ -124,7 +168,7 @@ namespace Kestrel::Tests
         const auto viaHost = GameModuleHost::ComputeActiveStateDigest(*m_Scene, &reason);
         ASSERT_TRUE(viaHost.has_value()) << reason;
         EXPECT_EQ(*viaHost, StateDigest::Compute(*m_Scene));
-        EXPECT_EQ(viaHost->ToString().rfind("kestrel-state-v1:", 0), 0u) << viaHost->ToString();
+        EXPECT_EQ(viaHost->ToString().rfind(std::format("kestrel-state-v{}:", StateDigest::kVersion), 0), 0u) << viaHost->ToString();
     }
 
     // A scene with no simulation component digests as the default one: its first
@@ -133,7 +177,10 @@ namespace Kestrel::Tests
     {
         const GameStateDigest before = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(before.Value, DigestByDefinition({}, KestrelSimulationComponent{}.WorldSeed, SeededDomains(KestrelSimulationComponent{}.WorldSeed)));
-        RunFrames(1);
+        // What the first step creates. (The step itself then delivers the world's
+        // first instant, which is a change of state.)
+        (void)Simulation::Ensure(*m_Scene);
+        (void)Clock::Ensure(*m_Scene);
         ASSERT_NE(Simulation::Find(*m_Scene), nullptr);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
     }
@@ -188,6 +235,80 @@ namespace Kestrel::Tests
 
         Simulation::Find(*m_Scene)->WorldSeed ^= 1u;
         EXPECT_NE(StateDigest::Compute(*m_Scene), base) << "the world seed";
+        Simulation::Find(*m_Scene)->WorldSeed ^= 1u;
+
+        KestrelClockComponent& clock = Clock::Ensure(*m_Scene);
+        const GameStateDigest withClock = StateDigest::Compute(*m_Scene);
+        EXPECT_EQ(withClock, base) << "creating the default clock changes no state";
+        const auto changes = [&](const char* what, auto&& change)
+        {
+            const KestrelClockComponent saved = clock;
+            change(clock);
+            EXPECT_NE(StateDigest::Compute(*m_Scene), withClock) << what;
+            clock = saved;
+            EXPECT_EQ(StateDigest::Compute(*m_Scene), withClock) << what << ", restored";
+        };
+        changes("StartYear", [](KestrelClockComponent& c)
+                { ++c.StartYear; });
+        changes("StartDay", [](KestrelClockComponent& c)
+                { ++c.StartDay; });
+        changes("TickSeconds", [](KestrelClockComponent& c)
+                { c.TickSeconds = 30; });
+        changes("ski season opening", [](KestrelClockComponent& c)
+                { ++c.SkiSeasonOpenDay; });
+        changes("ski season closing", [](KestrelClockComponent& c)
+                { ++c.SkiSeasonCloseMonth; });
+        changes("lifts open", [](KestrelClockComponent& c)
+                { ++c.LiftsOpenMinute; });
+        changes("lifts close", [](KestrelClockComponent& c)
+                { ++c.LiftsCloseMinute; });
+        changes("Now", [](KestrelClockComponent& c)
+                { c.State.Now += 60; });
+        changes("calendar cursor", [](KestrelClockComponent& c)
+                { ++c.State.CalendarCursor; });
+        changes("start delivered", [](KestrelClockComponent& c)
+                { c.State.StartDelivered = !c.State.StartDelivered; });
+        changes("deliveries at now", [](KestrelClockComponent& c)
+                { ++c.State.DeliveredAtNow; });
+        changes("next sequence", [](KestrelClockComponent& c)
+                { ++c.State.NextSequence; });
+        changes("accrued lifts-open seconds", [](KestrelClockComponent& c)
+                { ++c.State.Accrued.LiftsOpen; });
+        changes("accrued night seconds", [](KestrelClockComponent& c)
+                { ++c.State.Accrued.Night; });
+        changes("accrued off-season seconds", [](KestrelClockComponent& c)
+                { ++c.State.Accrued.OffSeason; });
+        changes("a delivered count", [](KestrelClockComponent& c)
+                { ++c.State.Delivered[static_cast<sizet>(ClockEventClass::Alert)]; });
+        changes("a queued event", [](KestrelClockComponent& c)
+                { (void)Clock::Schedule(c.State, 1'000, ClockEventClass::Scheduled, 0); });
+    }
+
+    // Pacing is not state: the speed, the real time owed, an advance in progress,
+    // the last stop and the rate report decide how fast simulated time passes,
+    // never what happens in it (T-04, G-17).
+    TEST_F(KestrelStateDigest, TheClocksPacingIsNotCovered)
+    {
+        KestrelClockComponent& clock = Clock::Ensure(*m_Scene);
+        const GameStateDigest base = StateDigest::Compute(*m_Scene);
+        clock.Pacing.Speed = 5;
+        clock.Pacing.OwedMicroseconds = 12'345;
+        clock.Pacing.Advancing = true;
+        clock.Pacing.AdvanceSpeed = 3;
+        clock.Pacing.AdvanceTarget = 999'960;
+        clock.Pacing.AdvanceStopMask = kDefaultStopMask;
+        clock.Pacing.LastStop.Reason = ClockStopReason::Event;
+        clock.Pacing.LastStop.At = 600;
+        clock.Rate.LastSimulatedSeconds = 21'600;
+        clock.Rate.LastRealMicroseconds = 1'000'000;
+        clock.Rate.Saturated = true;
+        clock.Speed5Rate = 1;
+        clock.MaxInstantsPerStep = 3;
+        clock.StepBudgetMicroseconds = 0;
+        clock.ElementaryTicks = true;
+        clock.DriveTimeOfDay = false;
+        clock.DefaultStopMask = 0;
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), base);
     }
 
     // The lineage is diagnostic: a record alone, with the generators unchanged,

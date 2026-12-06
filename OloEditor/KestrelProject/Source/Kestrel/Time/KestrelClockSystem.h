@@ -1,0 +1,127 @@
+#pragma once
+
+// The simulation clock in a scene (issue #1842): the KestrelClockComponent, the
+// two systems that move it and show it, the player's two commands, the state view
+// the HUD reads, and the save-game block. The clock itself is KestrelClock.h.
+//
+// One engine step of the Kestrel.Clock system:
+//
+//   real time of the step (Timestep)  x  the speed's rate  ->  simulated time owed
+//   owed time, whole ticks of it      ->  Clock::Advance (bounded by the step's
+//                                          instant and wall-clock budgets)
+//
+// The engine supplies the step and nothing else (T-11): the engine's fixed
+// physics step and frame rate decide how often the clock is asked, never what
+// happens at a simulated instant. When the budgets stop an advance short at a
+// speed, the clock is saturated: it reports the rate it achieved, logs it, and
+// lets go of the real time it could not keep up with. It never skips an instant
+// or an event.
+
+#include "Kestrel/Time/KestrelClock.h"
+
+#include "OloEngine/Core/Base.h"
+
+#include <string>
+#include <string_view>
+
+namespace OloEngine
+{
+    class GameModuleRegistry;
+    class Scene;
+} // namespace OloEngine
+
+namespace Kestrel
+{
+    struct KestrelClockComponent;
+
+    namespace Clock
+    {
+        // Scheduler systems and channels.
+        inline constexpr std::string_view kClockSystem = "Kestrel.Clock";
+        inline constexpr std::string_view kClockChannel = "Kestrel.Clock";
+        inline constexpr std::string_view kPresentationSystem = "Kestrel.ClockPresentation";
+        inline constexpr std::string_view kPresentationChannel = "Kestrel.ClockPresentation";
+
+        // Commands.
+        inline constexpr std::string_view kSetSpeedCommand = "Kestrel.SetSimulationSpeed";
+        inline constexpr std::string_view kAdvanceToCommand = "Kestrel.AdvanceTo";
+
+        inline constexpr u32 kMaxSpeed = 5;
+
+        // State view: one row.
+        inline constexpr std::string_view kView = "Kestrel.Clock";
+        inline constexpr std::string_view kViewNow = "Now";                         // u64 simulated seconds
+        inline constexpr std::string_view kViewYear = "Year";                       // i32
+        inline constexpr std::string_view kViewMonth = "Month";                     // u32 1..12
+        inline constexpr std::string_view kViewDay = "Day";                         // u32 1..31
+        inline constexpr std::string_view kViewDayOfYear = "DayOfYear";             // u32 1..366
+        inline constexpr std::string_view kViewSecondOfDay = "SecondOfDay";         // u32
+        inline constexpr std::string_view kViewSeason = "Season";                   // u32 Season
+        inline constexpr std::string_view kViewPhase = "Phase";                     // u32 OperatingPhase
+        inline constexpr std::string_view kViewSpeed = "Speed";                     // u32 0..5, the player's speed
+        inline constexpr std::string_view kViewAdvancing = "Advancing";             // u32 0/1
+        inline constexpr std::string_view kViewAdvanceSpeed = "AdvanceSpeed";       // u32; 0 = as fast as possible
+        inline constexpr std::string_view kViewAdvanceTarget = "AdvanceTarget";     // u64; max = none
+        inline constexpr std::string_view kViewAdvanceStopMask = "AdvanceStopMask"; // u32
+        inline constexpr std::string_view kViewDefaultStopMask = "DefaultStopMask"; // u32
+        inline constexpr std::string_view kViewStopReason = "StopReason";           // u32 ClockStopReason
+        inline constexpr std::string_view kViewStopClass = "StopClass";             // u32 ClockEventClass
+        inline constexpr std::string_view kViewStopCode = "StopCode";               // u32
+        inline constexpr std::string_view kViewStopAt = "StopAt";                   // u64
+        inline constexpr std::string_view kViewTargetRate = "TargetRate";           // f32; 0 = as fast as possible
+        inline constexpr std::string_view kViewAchievedRate = "AchievedRate";       // f32 simulated s per real s
+        inline constexpr std::string_view kViewSaturated = "Saturated";             // u32 0/1
+        inline constexpr std::string_view kViewTickSeconds = "TickSeconds";         // u32
+
+        // A save holds at most this many queued events; more is a malformed save.
+        inline constexpr u32 kMaxSavedEvents = 1u << 24u;
+
+        // The scene's clock, or null when it has none: with more than one, the one on
+        // the entity with the lowest id, as for the simulation component.
+        [[nodiscard]] KestrelClockComponent* Find(OloEngine::Scene& scene);
+        [[nodiscard]] const KestrelClockComponent* Find(const OloEngine::Scene& scene);
+
+        // Find, adding the clock to the simulation entity when the scene has none.
+        // Game thread, outside any parallel system.
+        KestrelClockComponent& Ensure(OloEngine::Scene& scene);
+
+        // The calendar the component's authored fields describe, unchecked (check it
+        // with IsCalendarConfigUsable).
+        [[nodiscard]] CalendarConfig ConfigOf(const KestrelClockComponent& clock);
+        // The same, with every reason it is not usable in `errors` (empty when it is).
+        [[nodiscard]] CalendarConfig ConfigOf(const KestrelClockComponent& clock, std::string& errors);
+
+        // Simulated seconds per real second at `speed` (1..5); 0 for speed 0.
+        [[nodiscard]] u64 RateOf(const KestrelClockComponent& clock, u32 speed) noexcept;
+
+        // The scene's simulated second now (0 for a scene without a clock yet: its
+        // first step gives it one at second 0).
+        [[nodiscard]] u64 Now(const OloEngine::Scene& scene);
+    } // namespace Clock
+
+    // Payload of Kestrel.SetSimulationSpeed: 0 pauses, 1..5 run. Choosing a speed
+    // ends an advance-to-target in progress (reported as Cancelled).
+    struct SetSimulationSpeedCommand
+    {
+        u32 Speed = 0;
+        u32 Reserved = 0;
+    };
+    static_assert(sizeof(SetSimulationSpeedCommand) == 8);
+
+    // Payload of Kestrel.AdvanceTo: run until the first instant at or after Target
+    // (0 = no date), or until an event whose class is in StopMask is delivered
+    // (ClockEventBit), whichever comes first; then pause and report why. Speed is
+    // the speed it runs at, 0 = as fast as the step budgets allow. At least one of
+    // Target and StopMask must be set.
+    struct AdvanceToCommand
+    {
+        u64 Target = 0;
+        u32 StopMask = 0;
+        u32 Speed = 0;
+    };
+    static_assert(sizeof(AdvanceToCommand) == 16);
+
+    // Adds the two systems, the two commands, the state view and the clock's
+    // save-game behaviour. The component itself is registered by the generated code.
+    void RegisterClock(OloEngine::GameModuleRegistry& registry);
+} // namespace Kestrel

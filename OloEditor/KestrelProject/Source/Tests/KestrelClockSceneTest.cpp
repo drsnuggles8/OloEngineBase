@@ -1,0 +1,649 @@
+// KESTREL's simulation clock on the real gameplay schedule (issue #1842): speed is
+// pacing, never rules (T-04, G-17); advance-to-target stops for the reasons it
+// reports; saturation reports the achieved rate and drops nothing; the clock is
+// saved, digested and identical for the editor's Play copy and the server's scene
+// load; and it drives the sun one way.
+//
+// OLO_TEST_LAYER: Functional
+
+#include "OloEnginePCH.h"
+
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Core/Log.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Serialization/Archive.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstring>
+#include <format>
+#include <functional>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        constexpr f32 k60Hz = 1.0f / 60.0f;
+
+        // Everything authoritative the clock and the systems beside it hold.
+        struct Snapshot
+        {
+            ClockState Clock;
+            KestrelRngDomainSet Rng;
+            KestrelRngLineage Lineage;
+            std::string Digest;
+
+            [[nodiscard]] bool operator==(const Snapshot&) const = default;
+        };
+
+        Snapshot Take(const Scene& scene)
+        {
+            const KestrelClockComponent* clock = Clock::Find(scene);
+            const KestrelSimulationComponent* simulation = Simulation::Find(scene);
+            EXPECT_NE(clock, nullptr);
+            EXPECT_NE(simulation, nullptr);
+            if (!clock || !simulation)
+                return {};
+            return { clock->State, simulation->Rng, simulation->Lineage, StateDigest::Compute(scene).ToString() };
+        }
+
+        Ref<Scene> NewScene()
+        {
+            Ref<Scene> scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            KestrelClockComponent& clock = Clock::Ensure(*scene);
+            clock.StepBudgetMicroseconds = 0; // timings must not decide how far a step gets in a test
+            // The first step: the world's first instant is delivered (its day, month,
+            // year and ski season begin), as it is before a player can act.
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+            return scene;
+        }
+
+        template<typename T>
+        void Submit(Scene& scene, std::string_view command, const T& payload)
+        {
+            const GameCommandReceipt receipt = scene.GetGameState().Commands.Submit(scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << command << ": " << receipt.Reason;
+        }
+
+        template<typename T>
+        std::string Refusal(Scene& scene, std::string_view command, const T& payload)
+        {
+            const GameCommandReceipt receipt = scene.GetGameState().Commands.Submit(scene, command, payload);
+            EXPECT_FALSE(receipt.Accepted) << command;
+            return receipt.Reason;
+        }
+
+        // Frames until the advance in progress ends; false if it never does.
+        bool RunUntilStopped(Scene& scene, f32 dt, u32 maxFrames = 400'000)
+        {
+            for (u32 i = 0; i < maxFrames; ++i)
+            {
+                scene.OnUpdateRuntime(Timestep{ dt });
+                if (!Clock::Find(scene)->Pacing.Advancing)
+                    return true;
+            }
+            return false;
+        }
+
+        void AdvanceTo(Scene& scene, u64 target, u32 speed, f32 dt, u32 stopMask = 0)
+        {
+            Submit(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, stopMask, speed });
+            ASSERT_TRUE(RunUntilStopped(scene, dt)) << "the advance to " << target << " never stopped";
+        }
+
+        template<typename T>
+        T ViewValue(Scene& scene, std::string_view column)
+        {
+            const auto values = scene.GetGameState().Views.GetColumn<T>(Clock::kView, column);
+            EXPECT_EQ(values.size(), 1u) << column;
+            return values.empty() ? T{} : values[0];
+        }
+
+        u64 At(i32 year, u32 month, u32 day, u32 hour, u32 minute = 0)
+        {
+            return Calendar::SecondsOf(year, month, day, hour * 3600 + minute * 60, CalendarConfig{});
+        }
+
+        // One day of play: the same commands at the same simulated instants, played
+        // at a given speed and frame rate. Each instant is reached by an advance at
+        // that speed, as a player who pauses to act would reach it.
+        struct PlanStep
+        {
+            u64 At;
+            std::function<void(Scene&)> Act;
+        };
+
+        std::vector<PlanStep> ThePlan()
+        {
+            return {
+                { At(1950, 1, 1, 7), [](Scene& s)
+                  {
+                      ReseedFutureUncertaintyCommand reseed;
+                      reseed.NewSeed = 11;
+                      reseed.DomainMask = RngDomainBit(RngDomain::Weather);
+                      Submit(s, Simulation::kReseedCommand, reseed);
+                  } },
+                { At(1950, 1, 1, 8, 31), [](Scene& s)
+                  { (void)Clock::Schedule(Clock::Find(s)->State, At(1950, 1, 1, 10, 6) + 13, ClockEventClass::Scheduled, 3, 99); } },
+                { At(1950, 1, 1, 12), [](Scene& s)
+                  { (void)Clock::RaiseAlert(Clock::Find(s)->State, 7); } },
+                { At(1950, 1, 1, 16, 45), [](Scene& s)
+                  {
+                      ReseedFutureUncertaintyCommand reseed;
+                      reseed.NewSeed = 22;
+                      reseed.DomainMask = RngDomainBit(RngDomain::Events) | RngDomainBit(RngDomain::Guests);
+                      Submit(s, Simulation::kReseedCommand, reseed);
+                  } },
+                { At(1950, 1, 2, 3), [](Scene&) {} },
+            };
+        }
+
+        Snapshot PlayThePlan(u32 speed, f32 dt, u32 pausedFramesBetween = 0)
+        {
+            Ref<Scene> scene = NewScene();
+            for (const PlanStep& step : ThePlan())
+            {
+                AdvanceTo(*scene, step.At, speed, dt);
+                EXPECT_EQ(Clock::Now(*scene), step.At) << "speed " << speed;
+                for (u32 i = 0; i < pausedFramesBetween; ++i)
+                    scene->OnUpdateRuntime(Timestep{ dt });
+                step.Act(*scene);
+                scene->OnUpdateRuntime(Timestep{ dt }); // the command point; the clock is paused
+                EXPECT_EQ(Clock::Now(*scene), step.At) << "a paused clock does not move";
+            }
+            return Take(*scene);
+        }
+    } // namespace
+
+    using KestrelClockScene = KestrelSceneTest;
+
+    TEST_F(KestrelClockScene, TheFirstStepGivesTheWorldItsClockAtTheStartDateAndStartSpeed)
+    {
+        EXPECT_EQ(Clock::Find(*m_Scene), nullptr);
+        RunFrames(1);
+        const KestrelClockComponent* clock = Clock::Find(*m_Scene);
+        ASSERT_NE(clock, nullptr);
+        Entity entity = m_Scene->TryGetEntityWithUUID(UUID(Simulation::kSimulationEntityId)).value_or(Entity{});
+        ASSERT_TRUE(static_cast<bool>(entity));
+        EXPECT_EQ(&entity.GetComponent<KestrelClockComponent>(), clock) << "beside the simulation component";
+        EXPECT_EQ(clock->Pacing.Speed, KestrelClockComponent{}.StartSpeed);
+        // The first instant is delivered: the world starts on a new day, month and
+        // year, inside the ski season.
+        EXPECT_TRUE(clock->State.StartDelivered);
+        for (const ClockEventClass started : { ClockEventClass::Day, ClockEventClass::Month, ClockEventClass::Year, ClockEventClass::SkiSeasonOpen })
+            EXPECT_EQ(clock->State.Delivered[static_cast<sizet>(started)], 1u) << ClockEventClassName(started);
+        EXPECT_EQ(clock->State.Delivered[static_cast<sizet>(ClockEventClass::Season)], 0u) << "winter began on December 1";
+        EXPECT_EQ(ViewValue<i32>(*m_Scene, Clock::kViewYear), 1950);
+        EXPECT_EQ(ViewValue<u32>(*m_Scene, Clock::kViewMonth), 1u);
+        EXPECT_EQ(ViewValue<u32>(*m_Scene, Clock::kViewDay), 1u);
+        EXPECT_EQ(ViewValue<u32>(*m_Scene, Clock::kViewPhase), static_cast<u32>(OperatingPhase::Night));
+        EXPECT_EQ(ViewValue<u32>(*m_Scene, Clock::kViewSeason), static_cast<u32>(Season::Winter));
+        EXPECT_EQ(ViewValue<u32>(*m_Scene, Clock::kViewDefaultStopMask), kDefaultStopMask);
+        RunFrames(10);
+        EXPECT_EQ(m_Scene->GetAllEntitiesWith<KestrelClockComponent>().size(), 1u);
+    }
+
+    // T-01: each speed is a rate of simulated seconds per real second, and nothing
+    // else. The clock keeps exact count of the real time fed in.
+    TEST_F(KestrelClockScene, EachSpeedRunsAtItsRateAndReportsTheRateItAchieved)
+    {
+        for (u32 speed = 0; speed <= Clock::kMaxSpeed; ++speed)
+        {
+            Ref<Scene> scene = NewScene();
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 });
+            constexpr u32 kFrames = 600;
+            for (u32 i = 0; i < kFrames; ++i)
+                scene->OnUpdateRuntime(Timestep{ k60Hz });
+
+            const KestrelClockComponent& clock = *Clock::Find(*scene);
+            const u64 rate = Clock::RateOf(clock, speed);
+            const u64 realMicros = static_cast<u64>(std::llround(static_cast<f64>(k60Hz) * 1e6));
+            const u64 tickMicros = 60ull * 1'000'000ull;
+            // NewScene's first step ran at the start speed (1, 60 s per s) and left its
+            // owed time; every step after it ran at `speed`.
+            const u64 owed = realMicros * Clock::RateOf(clock, 1) + kFrames * realMicros * rate;
+            EXPECT_EQ(clock.State.Now, owed / tickMicros * 60ull) << "speed " << speed;
+            EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewSpeed), speed);
+            EXPECT_EQ(ViewValue<f32>(*scene, Clock::kViewTargetRate), static_cast<f32>(rate));
+            const f32 achieved = ViewValue<f32>(*scene, Clock::kViewAchievedRate);
+            EXPECT_NEAR(achieved, static_cast<f32>(rate), 0.05f * static_cast<f32>(rate) + 1e-3f) << "speed " << speed;
+            EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewSaturated), 0u);
+            std::cout << std::format("[KestrelClock] speed {}: target {} simulated s per real s, achieved {:.1f}\n", speed, rate, achieved);
+        }
+    }
+
+    // T-04, G-17, the issue's acceptance: the same commands at the same simulated
+    // instants give identical authoritative state at every speed and frame rate,
+    // with or without pauses. Full state, and the digest form of it.
+    TEST_F(KestrelClockScene, EverySpeedAndFrameRateGivesTheSameStateForTheSameCommands)
+    {
+        const Snapshot reference = PlayThePlan(5, k60Hz);
+        EXPECT_EQ(reference.Lineage.Reseeds.size(), 2u);
+        if (reference.Lineage.Reseeds.size() == 2)
+        {
+            EXPECT_EQ(reference.Lineage.Reseeds[0].SimulatedSecond, At(1950, 1, 1, 7));
+            EXPECT_EQ(reference.Lineage.Reseeds[1].SimulatedSecond, At(1950, 1, 1, 16, 45));
+        }
+        EXPECT_EQ(reference.Clock.Delivered[static_cast<sizet>(ClockEventClass::Alert)], 1u);
+        EXPECT_EQ(reference.Clock.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)], 1u);
+        EXPECT_EQ(reference.Clock.Delivered[static_cast<sizet>(ClockEventClass::LiftsOpen)], 1u);
+        EXPECT_EQ(reference.Clock.Delivered[static_cast<sizet>(ClockEventClass::LiftsClose)], 1u);
+
+        struct Variant
+        {
+            const char* Name;
+            u32 Speed;
+            f32 Dt;
+            u32 PausedFrames;
+        };
+        for (const Variant& v : { Variant{ "speed 1 at 30 Hz", 1, 1.0f / 30.0f, 0 }, Variant{ "speed 2", 2, k60Hz, 0 },
+                                  Variant{ "speed 3 at 144 Hz", 3, 1.0f / 144.0f, 0 }, Variant{ "speed 3 at 30 Hz", 3, 1.0f / 30.0f, 0 },
+                                  Variant{ "speed 4 with pauses", 4, k60Hz, 90 }, Variant{ "as fast as possible", 0, k60Hz, 0 } })
+        {
+            const Snapshot other = PlayThePlan(v.Speed, v.Dt, v.PausedFrames);
+            EXPECT_EQ(other.Clock, reference.Clock) << v.Name;
+            EXPECT_EQ(other.Rng, reference.Rng) << v.Name;
+            EXPECT_EQ(other.Lineage, reference.Lineage) << v.Name;
+            EXPECT_EQ(other.Digest, reference.Digest) << v.Name;
+        }
+    }
+
+    // T-04: advance-to-target, to a date or until a stop condition, reporting why.
+    TEST_F(KestrelClockScene, AnAdvanceToADateStopsThereAndReportsIt)
+    {
+        Ref<Scene> scene = NewScene();
+        const u64 target = At(1950, 3, 14, 13, 7) + 20; // off the grid: stops at 13:08
+        AdvanceTo(*scene, target, 0, k60Hz);
+        const KestrelClockComponent& clock = *Clock::Find(*scene);
+        EXPECT_EQ(clock.State.Now, At(1950, 3, 14, 13, 8));
+        EXPECT_EQ(clock.Pacing.Speed, 0u) << "an advance ends paused";
+        EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::Target);
+        EXPECT_EQ(clock.Pacing.LastStop.At, clock.State.Now);
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewStopReason), static_cast<u32>(ClockStopReason::Target));
+        EXPECT_EQ(ViewValue<u64>(*scene, Clock::kViewStopAt), clock.State.Now);
+        // The advance finished within one step; its own rate is published, not one
+        // diluted by the paused steps after it.
+        EXPECT_GT(ViewValue<f32>(*scene, Clock::kViewAchievedRate), 1e6f);
+        EXPECT_EQ(ViewValue<f32>(*scene, Clock::kViewTargetRate), 0.0f) << "0: as fast as possible";
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewMonth), 3u);
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewPhase), static_cast<u32>(OperatingPhase::LiftsOpen));
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Day)], 1u + 31u + 28u + 13u) << "the start day, then every midnight";
+    }
+
+    TEST_F(KestrelClockScene, AnAdvanceStopsForAnEventClassAndReportsWhichEvent)
+    {
+        Ref<Scene> scene = NewScene();
+        AdvanceTo(*scene, 0, 0, k60Hz, kDefaultStopMask);
+        const KestrelClockComponent& clock = *Clock::Find(*scene);
+        EXPECT_EQ(clock.State.Now, At(1950, 4, 15, 0)) << "the first default stop: the ski season closes";
+        EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::Event);
+        EXPECT_EQ(clock.Pacing.LastStop.EventClass, ClockEventClass::SkiSeasonClose);
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewStopClass), static_cast<u32>(ClockEventClass::SkiSeasonClose));
+
+        // Through the off-season, every consequence processed, to the next opening.
+        AdvanceTo(*scene, 0, 0, k60Hz, kDefaultStopMask);
+        EXPECT_EQ(clock.State.Now, At(1950, 12, 15, 0));
+        EXPECT_EQ(clock.Pacing.LastStop.EventClass, ClockEventClass::SkiSeasonOpen);
+        EXPECT_EQ(clock.State.Accrued.OffSeason, (At(1950, 12, 15, 0) - At(1950, 4, 15, 0)));
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Month)], 12u) << "January (the start) to December";
+    }
+
+    TEST_F(KestrelClockScene, AnAdvanceStopsForAnAlertAndReportsItsCode)
+    {
+        Ref<Scene> scene = NewScene();
+        KestrelClockComponent& clock = *Clock::Find(*scene);
+        (void)Clock::Schedule(clock.State, At(1950, 1, 9, 10, 30), ClockEventClass::Alert, 1234, 5);
+        AdvanceTo(*scene, At(1950, 2, 1, 0), 5, k60Hz, ClockEventBit(ClockEventClass::Alert));
+        EXPECT_EQ(clock.State.Now, At(1950, 1, 9, 10, 30));
+        EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::Event);
+        EXPECT_EQ(clock.Pacing.LastStop.EventClass, ClockEventClass::Alert);
+        EXPECT_EQ(clock.Pacing.LastStop.Code, 1234u);
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewStopCode), 1234u);
+
+        Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ At(1950, 2, 1, 0), 0, 4 });
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewAdvancing), 1u);
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewAdvanceSpeed), 4u) << "the speed the advance runs at";
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewSpeed), 0u) << "the player's own speed, which an ended advance left at 0";
+    }
+
+    TEST_F(KestrelClockScene, ChoosingASpeedCancelsAnAdvanceAndBadAdvancesAreRefused)
+    {
+        Ref<Scene> scene = NewScene();
+        Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ At(1951, 1, 1, 0), 0, 1 });
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        ASSERT_TRUE(Clock::Find(*scene)->Pacing.Advancing);
+        Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 2, 0 });
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        const KestrelClockComponent& clock = *Clock::Find(*scene);
+        EXPECT_FALSE(clock.Pacing.Advancing);
+        EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::Cancelled);
+        EXPECT_EQ(clock.Pacing.Speed, 2u);
+
+        EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 0, 0, 0 }).find("never stop"), std::string::npos);
+        EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 0, 1u << 20u, 0 }).find("stop mask"), std::string::npos);
+        EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 1'000'000, 0, 6 }).find("speed"), std::string::npos);
+        // The reserved "no target" value, and targets the grid cannot reach.
+        EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ AdvanceRequest::kUnlimited, 0, 0 }).find("last instant"),
+                  std::string::npos);
+        EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ AdvanceRequest::kUnlimited - 5, kDefaultStopMask, 0 }).find("last instant"),
+                  std::string::npos);
+        AdvanceTo(*scene, 600, 0, k60Hz);
+        EXPECT_NE(Refusal(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ 600, 0, 0 }).find("not in the future"), std::string::npos);
+        EXPECT_NE(Refusal(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 6, 0 }).find("speed"), std::string::npos);
+    }
+
+    // When the step budget cannot keep up with the speed, the clock reports the
+    // rate it achieved, logs it, and delivers every event, only later in real time.
+    TEST_F(KestrelClockScene, ASaturatedClockReportsTheAchievedRateLogsItAndDropsNoEvent)
+    {
+        const u64 end = At(1950, 1, 1, 8);
+        const auto scheduleEvents = [](Scene& scene)
+        {
+            for (u64 minute = 1; minute < 360; minute += 2)
+                (void)Clock::Schedule(Clock::Find(scene)->State, minute * 60 + 17, ClockEventClass::Scheduled, static_cast<u32>(minute));
+        };
+        Ref<Scene> reference = NewScene();
+        scheduleEvents(*reference);
+        AdvanceTo(*reference, end, 0, k60Hz);
+
+        Ref<Scene> scene = NewScene();
+        KestrelClockComponent& clock = *Clock::Find(*scene);
+        clock.MaxInstantsPerStep = 2;
+        clock.ElementaryTicks = true;
+        scheduleEvents(*scene);
+        Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
+        for (u32 i = 0; i < 3 * 60; ++i)
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+
+        // Speed 5 asks 21 600 simulated s per real s, 6 ticks per step; 2 instants
+        // per step give 2 ticks: 7 200 s per real s.
+        EXPECT_TRUE(clock.Rate.Saturated);
+        EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewSaturated), 1u);
+        const f32 achieved = ViewValue<f32>(*scene, Clock::kViewAchievedRate);
+        EXPECT_NEAR(achieved, 7200.0f, 7200.0f * 0.01f);
+        EXPECT_EQ(ViewValue<f32>(*scene, Clock::kViewTargetRate), 21600.0f);
+        EXPECT_LT(clock.Pacing.OwedMicroseconds, 60ull * 1'000'000ull) << "real time it could not keep up with is let go, not banked";
+        bool logged = false;
+        for (const std::string& line : Log::Get().GetRecentLogMessages())
+            logged = logged || line.find("The simulation is saturated at speed 5") != std::string::npos;
+        EXPECT_TRUE(logged) << "the saturation is logged";
+        std::cout << std::format("[KestrelClock] saturated: {:.0f} simulated s per real s of 21600\n", achieved);
+
+        // Run on until the same instant: the same events, the same state.
+        Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ end, 0, 5 });
+        ASSERT_TRUE(RunUntilStopped(*scene, k60Hz));
+        EXPECT_EQ(clock.State, Clock::Find(*reference)->State);
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)], 180u);
+    }
+
+    // The clock is saved with the game and restored exactly; a restored game goes
+    // on to the same state the saved one would have reached.
+    TEST_F(KestrelClockScene, ASaveGameRestoresTheClockAndTheGameGoesOnIdentically)
+    {
+        Ref<Scene> scene = NewScene();
+        KestrelClockComponent& clock = *Clock::Find(*scene);
+        clock.TickSeconds = 300;
+        for (u32 i = 0; i < 50; ++i)
+            (void)Clock::Schedule(clock.State, 7'000ull * i + 11, ClockEventClass::Scheduled, i, i * 3);
+        AdvanceTo(*scene, At(1950, 1, 3, 9), 0, k60Hz);
+        Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ At(1950, 2, 1, 0), kDefaultStopMask, 5 });
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+
+        const KestrelClockComponent saved = *Clock::Find(*scene);
+        ASSERT_TRUE(saved.Pacing.Advancing);
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+        ASSERT_FALSE(save.empty());
+        ASSERT_TRUE(RunUntilStopped(*scene, k60Hz));
+        const ClockState continued = Clock::Find(*scene)->State;
+
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*scene, save));
+        const KestrelClockComponent* restored = Clock::Find(*scene);
+        ASSERT_NE(restored, nullptr);
+        EXPECT_EQ(restored->State, saved.State);
+        EXPECT_EQ(restored->Pacing, saved.Pacing);
+        EXPECT_EQ(restored->TickSeconds, 300u);
+        ASSERT_TRUE(RunUntilStopped(*scene, k60Hz));
+        EXPECT_EQ(Clock::Find(*scene)->State, continued) << "the restored game reaches the same state";
+    }
+
+    // A save the build cannot simulate from is refused, not loaded wrong.
+    TEST_F(KestrelClockScene, ASaveTheBuildCannotSimulateFromIsRefused)
+    {
+        Ref<Scene> scene = NewScene();
+        KestrelClockComponent& clock = *Clock::Find(*scene);
+        const auto refused = [&](const char* what, auto&& spoil)
+        {
+            const KestrelClockComponent good = clock;
+            spoil(clock);
+            const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+            clock = good;
+            ASSERT_FALSE(save.empty());
+            Ref<Scene> other = NewScene();
+            EXPECT_FALSE(SaveGameSerializer::RestoreSceneState(*other, save)) << what;
+        };
+        refused("a tick that does not divide a day", [](KestrelClockComponent& c)
+                { c.TickSeconds = 7; });
+        refused("lift minutes that would wrap when made seconds", [](KestrelClockComponent& c)
+                { c.LiftsCloseMinute = 0x0444'4445u; });
+        refused("a speed with a rate of 0", [](KestrelClockComponent& c)
+                { c.Speed3Rate = 0; });
+        refused("no instants per step", [](KestrelClockComponent& c)
+                { c.MaxInstantsPerStep = 0; });
+        refused("a clock off its grid", [](KestrelClockComponent& c)
+                { c.State.Now = 61; });
+        refused("a calendar delivered past the clock", [](KestrelClockComponent& c)
+                { c.State.CalendarCursor = 120; });
+        refused("a speed above 5", [](KestrelClockComponent& c)
+                { c.Pacing.Speed = 6; });
+        refused("an advance that would never stop", [](KestrelClockComponent& c)
+                {
+                    c.Pacing.Advancing = true;
+                    c.Pacing.AdvanceTarget = AdvanceRequest::kUnlimited;
+                    c.Pacing.AdvanceStopMask = 0; });
+
+        // A truncated block that claims a million queued events is refused before
+        // anything is allocated for them. The event count sits just before the
+        // pacing (62 bytes) in the block layout of KestrelClockSystem.cpp.
+        {
+            const GameComponentInfo* info = GameModuleHost::FindActiveComponent("KestrelClockComponent");
+            ASSERT_NE(info, nullptr);
+            KestrelClockComponent source = clock;
+            source.State.Queue.Clear();
+            std::vector<u8> bytes;
+            FMemoryWriter writer(bytes);
+            info->SerializeSaveGame(writer, &source);
+            constexpr sizet kPacingBytes = 1 + 4 + 8 + 1 + 4 + 8 + 4 + 1 + 1 + 2 + 4 + 8 + 8 + 8;
+            ASSERT_GT(bytes.size(), kPacingBytes + 4);
+            const sizet countAt = bytes.size() - kPacingBytes - 4;
+            u32 count = 0;
+            std::memcpy(&count, bytes.data() + countAt, sizeof(count));
+            ASSERT_EQ(count, 0u) << "the layout moved: find the event count again";
+            count = 1'000'000;
+            std::memcpy(bytes.data() + countAt, &count, sizeof(count));
+            bytes.resize(countAt + 4);
+            KestrelClockComponent target;
+            FMemoryReader reader(bytes);
+            info->SerializeSaveGame(reader, &target);
+            EXPECT_TRUE(reader.IsError());
+            EXPECT_TRUE(target.State.Queue.Empty());
+        }
+
+        const std::vector<u8> control = SaveGameSerializer::CaptureSceneState(*scene);
+        EXPECT_TRUE(SaveGameSerializer::RestoreSceneState(*NewScene(), control)) << "the unspoilt control loads";
+    }
+
+    // The editor plays a copy of the edit scene; the server loads the scene file.
+    // The same commands at the same instants reach the same state either way.
+    TEST_F(KestrelClockScene, TheEditorPlayCopyAndTheServerSceneLoadReachTheSameClock)
+    {
+        Entity world = m_Scene->CreateEntity("World");
+        world.AddComponent<KestrelSimulationComponent>().WorldSeed = 0xC10Cull;
+        auto& authored = world.AddComponent<KestrelClockComponent>();
+        authored.StartYear = 1951;
+        authored.TickSeconds = 120;
+        authored.LiftsOpenMinute = 9 * 60;
+        authored.StepBudgetMicroseconds = 0;
+        const std::string yaml = SceneSerializer(m_Scene).SerializeToYAML();
+        EXPECT_NE(yaml.find("KestrelClockComponent"), std::string::npos);
+
+        Ref<Scene> editorPlay = Scene::Copy(m_Scene);
+        editorPlay->SetRenderingEnabled(false);
+        Ref<Scene> serverLoad = Scene::Create();
+        serverLoad->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(serverLoad).DeserializeFromYAML(yaml));
+        ASSERT_NE(Clock::Find(*serverLoad), nullptr);
+        EXPECT_EQ(Clock::Find(*serverLoad)->LiftsOpenMinute, 9u * 60u);
+
+        std::string errors;
+        const u64 target = Calendar::SecondsOf(1951, 1, 2, 10 * 3600, Clock::ConfigOf(authored, errors));
+        ASSERT_TRUE(errors.empty()) << errors;
+        AdvanceTo(*editorPlay, target, 4, 1.0f / 144.0f);
+        AdvanceTo(*serverLoad, target, 0, k60Hz);
+        EXPECT_EQ(Take(*editorPlay), Take(*serverLoad));
+        EXPECT_EQ(Clock::Find(*serverLoad)->State.Delivered[static_cast<sizet>(ClockEventClass::LiftsOpen)], 2u);
+    }
+
+    // The clock drives the engine's TimeOfDay presentation, one way: the sun follows
+    // simulated time at every speed, and moving the sun changes no simulated state.
+    TEST_F(KestrelClockScene, TheSunFollowsSimulatedTimeAndNeverFeedsBack)
+    {
+        for (const u32 speed : { 1u, 3u })
+        {
+            Ref<Scene> scene = NewScene();
+            Entity sun = scene->CreateEntity("Sun");
+            auto& timeOfDay = sun.AddComponent<TimeOfDayComponent>();
+            timeOfDay.m_TimeOfDayHours = 3.0f;
+            timeOfDay.m_DayOfYear = 300;
+
+            AdvanceTo(*scene, At(1950, 2, 10, 13, 30), 0, k60Hz);
+            scene->OnUpdateRuntime(Timestep{ k60Hz }); // paused: presents the stopped instant
+            EXPECT_NEAR(timeOfDay.m_TimeOfDayHours, 13.5f, 1e-4f) << "speed " << speed;
+            EXPECT_EQ(timeOfDay.m_DayOfYear, 41);
+            EXPECT_TRUE(timeOfDay.m_Paused) << "the engine's own clock does not move it";
+
+            // Running: the sun keeps up with the clock, including the part of a tick
+            // owed but not yet simulated.
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 });
+            for (u32 i = 0; i < 600; ++i)
+            {
+                scene->OnUpdateRuntime(Timestep{ k60Hz });
+                const KestrelClockComponent& clock = *Clock::Find(*scene);
+                const f64 expected = (static_cast<f64>(clock.State.Now % kSecondsPerDay) + static_cast<f64>(clock.Pacing.OwedMicroseconds) * 1e-6) / 3600.0;
+                ASSERT_NEAR(timeOfDay.m_TimeOfDayHours, expected, 1e-3) << "speed " << speed << ", frame " << i;
+            }
+
+            const std::string before = StateDigest::Compute(*scene).ToString();
+            timeOfDay.m_TimeOfDayHours = 22.0f;
+            timeOfDay.m_DayOfYear = 200;
+            EXPECT_EQ(StateDigest::Compute(*scene).ToString(), before);
+            const ClockState clockBefore = Clock::Find(*scene)->State;
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+            EXPECT_EQ(Clock::Find(*scene)->State, clockBefore) << "the clock never reads the sun back";
+
+            // Turning the drive off hands the sun back to the engine's own clock.
+            Clock::Find(*scene)->DriveTimeOfDay = false;
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+            EXPECT_FALSE(timeOfDay.m_Paused);
+        }
+    }
+
+    // With two suns, the clock drives the one the engine renders: the first enabled
+    // TimeOfDayComponent in the engine's own (single-component) view order, whatever
+    // order the entities and the clock were created in.
+    TEST_F(KestrelClockScene, TheClockDrivesTheSunTheEngineRenders)
+    {
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        Entity a = scene->CreateEntity("A");
+        Entity b = scene->CreateEntity("B");
+        a.AddComponent<KestrelSimulationComponent>();
+        a.AddComponent<KestrelClockComponent>().StepBudgetMicroseconds = 0;
+        b.AddComponent<TimeOfDayComponent>().m_TimeOfDayHours = 3.0f;
+        a.AddComponent<TimeOfDayComponent>().m_TimeOfDayHours = 3.0f;
+        AdvanceTo(*scene, At(1950, 1, 1, 12), 0, k60Hz);
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+
+        entt::entity engineSun = entt::null;
+        for (const auto entity : scene->GetAllEntitiesWith<TimeOfDayComponent>())
+        {
+            if (scene->GetAllEntitiesWith<TimeOfDayComponent>().get<TimeOfDayComponent>(entity).m_Enabled)
+            {
+                engineSun = entity;
+                break;
+            }
+        }
+        ASSERT_NE(engineSun, entt::null);
+        for (Entity sun : { a, b })
+        {
+            const auto& timeOfDay = sun.GetComponent<TimeOfDayComponent>();
+            if (static_cast<entt::entity>(sun) == engineSun)
+                EXPECT_NEAR(timeOfDay.m_TimeOfDayHours, 12.0f, 1e-4f) << "the rendered sun follows the clock";
+            else
+                EXPECT_NEAR(timeOfDay.m_TimeOfDayHours, 3.0f, 1e-4f) << "the other is left alone";
+        }
+    }
+
+    // A tick changed during Play leaves the clock off its grid: it stops, and says
+    // so once, rather than drifting from its own step-by-step reference.
+    TEST_F(KestrelClockScene, ATickChangedDuringPlayStopsTheClockLoudly)
+    {
+        Ref<Scene> scene = NewScene();
+        AdvanceTo(*scene, 120, 0, k60Hz);
+        KestrelClockComponent& clock = *Clock::Find(*scene);
+        clock.TickSeconds = 3600;
+        Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
+        for (u32 i = 0; i < 60; ++i)
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+        EXPECT_EQ(clock.State.Now, 120u);
+        u32 lines = 0;
+        for (const std::string& line : Log::Get().GetRecentLogMessages())
+            lines += line.find("off the 3600 s tick grid") != std::string::npos ? 1u : 0u;
+        EXPECT_EQ(lines, 1u);
+
+        clock.TickSeconds = 60; // restored: it runs again
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        EXPECT_GT(clock.State.Now, 120u);
+    }
+
+    // An unusable calendar stops the clock and says so once, rather than running on
+    // a guess.
+    TEST_F(KestrelClockScene, AnUnusableCalendarStopsTheClockLoudly)
+    {
+        Ref<Scene> scene = NewScene();
+        KestrelClockComponent& clock = *Clock::Find(*scene);
+        clock.StartMonth = 2;
+        clock.StartDay = 31;
+        Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
+        for (u32 i = 0; i < 120; ++i)
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+        EXPECT_EQ(clock.State.Now, 0u);
+        EXPECT_TRUE(clock.Rate.ConfigErrorReported);
+        u32 lines = 0;
+        for (const std::string& line : Log::Get().GetRecentLogMessages())
+            lines += line.find("The simulation clock is stopped: its calendar is not usable") != std::string::npos ? 1u : 0u;
+        EXPECT_EQ(lines, 1u) << "said once, not every step";
+    }
+} // namespace Kestrel::Tests

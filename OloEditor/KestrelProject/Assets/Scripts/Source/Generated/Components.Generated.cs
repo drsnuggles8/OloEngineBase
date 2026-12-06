@@ -6,6 +6,10 @@
 
 namespace Kestrel
 {
+	public partial class KestrelClockComponent : OloEngine.Component
+	{
+	}
+
 	public partial class KestrelProbeComponent : OloEngine.Component
 	{
 		public float Rate => InternalCalls.KestrelProbeComponent_GetRate(Entity.ID);

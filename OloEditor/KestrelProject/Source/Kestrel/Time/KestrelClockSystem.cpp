@@ -1,0 +1,681 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+
+#include "OloEngine/Core/Log.h"
+#include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Serialization/Archive.h"
+
+#include <algorithm>
+#include <cmath>
+#include <format>
+#include <limits>
+#include <string>
+#include <vector>
+
+namespace Kestrel
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        constexpr u64 kMicrosPerSecond = 1'000'000;
+
+        [[nodiscard]] u64 SaturatingAdd(u64 a, u64 b) noexcept
+        {
+            return a > std::numeric_limits<u64>::max() - b ? std::numeric_limits<u64>::max() : a + b;
+        }
+
+        [[nodiscard]] u64 SaturatingMul(u64 a, u64 b) noexcept
+        {
+            return b != 0 && a > std::numeric_limits<u64>::max() / b ? std::numeric_limits<u64>::max() : a * b;
+        }
+
+        // The real time of one engine step, in whole microseconds. A non-finite or
+        // negative step is no time at all.
+        [[nodiscard]] u64 RealMicroseconds(Timestep ts) noexcept
+        {
+            const f64 seconds = static_cast<f64>(static_cast<f32>(ts));
+            if (!std::isfinite(seconds) || seconds <= 0.0)
+                return 0;
+            return static_cast<u64>(std::llround(std::min(seconds, 3600.0) * static_cast<f64>(kMicrosPerSecond)));
+        }
+
+        template<typename SceneT, typename ResultT>
+        ResultT* FindIn(SceneT& scene)
+        {
+            ResultT* found = nullptr;
+            u64 foundId = 0;
+            auto view = scene.template GetAllEntitiesWith<IDComponent, KestrelClockComponent>();
+            for (const auto entity : view)
+            {
+                const u64 id = static_cast<u64>(view.template get<IDComponent>(entity).ID);
+                if (!found || id < foundId)
+                {
+                    found = &view.template get<KestrelClockComponent>(entity);
+                    foundId = id;
+                }
+            }
+            return found;
+        }
+
+        // A fresh rate window: after a change of speed the old window measured
+        // another target.
+        void ResetRateWindow(KestrelClockRate& rate)
+        {
+            rate.WindowRealMicroseconds = 0;
+            rate.WindowSimulatedSeconds = 0;
+            rate.WindowSaturated = false;
+        }
+
+        [[nodiscard]] f64 AchievedRate(const KestrelClockRate& rate) noexcept
+        {
+            if (rate.LastRealMicroseconds == 0)
+                return 0.0;
+            return static_cast<f64>(rate.LastSimulatedSeconds) * static_cast<f64>(kMicrosPerSecond) /
+                   static_cast<f64>(rate.LastRealMicroseconds);
+        }
+
+        void FinishAdvance(KestrelClockComponent& clock, ClockStopReason reason, const ClockEvent* event)
+        {
+            KestrelClockPacing& pacing = clock.Pacing;
+            pacing.Advancing = false;
+            pacing.Speed = 0;
+            pacing.OwedMicroseconds = 0;
+            pacing.LastStop = {};
+            pacing.LastStop.Reason = reason;
+            pacing.LastStop.At = clock.State.Now;
+            if (event)
+            {
+                pacing.LastStop.EventClass = event->Class;
+                pacing.LastStop.Code = event->Kind;
+                pacing.LastStop.EventDue = event->Due;
+                pacing.LastStop.EventSequence = event->Sequence;
+            }
+            ResetRateWindow(clock.Rate);
+        }
+
+        // The speed the clock runs at: an advance's own speed while one runs.
+        [[nodiscard]] u32 EffectiveSpeed(const KestrelClockPacing& pacing) noexcept
+        {
+            return pacing.Advancing ? pacing.AdvanceSpeed : pacing.Speed;
+        }
+
+        // Closes the rate window once a real second has been fed (or at once with
+        // `closeNow`: an advance that ends publishes its own rate, not one diluted by
+        // the paused steps after it), and says so in the log when the clock saturates
+        // or recovers.
+        void RecordRate(KestrelClockComponent& clock, u64 realMicros, u64 simulatedSeconds, bool saturated, u64 targetRate, bool closeNow = false)
+        {
+            KestrelClockRate& rate = clock.Rate;
+            rate.WindowRealMicroseconds += realMicros;
+            rate.WindowSimulatedSeconds += simulatedSeconds;
+            rate.WindowSaturated = rate.WindowSaturated || saturated;
+            if (rate.WindowRealMicroseconds == 0 || (rate.WindowRealMicroseconds < kMicrosPerSecond && !closeNow))
+                return;
+
+            rate.LastRealMicroseconds = rate.WindowRealMicroseconds;
+            rate.LastSimulatedSeconds = rate.WindowSimulatedSeconds;
+            rate.LastTargetRate = targetRate;
+            const bool wasSaturated = rate.Saturated;
+            rate.Saturated = rate.WindowSaturated;
+            ResetRateWindow(rate);
+
+            if (rate.Saturated)
+            {
+                // On entering saturation, then once every ten seconds while it lasts.
+                if (!wasSaturated || ++rate.SaturatedWindows % 10 == 0)
+                {
+                    OLO_CORE_WARN("[Kestrel] The simulation is saturated at speed {}: {:.0f} simulated seconds per real second achieved "
+                                  "of the {} asked. Simulated time runs slower; no event is skipped.",
+                                  EffectiveSpeed(clock.Pacing), AchievedRate(rate), targetRate);
+                }
+                if (!wasSaturated)
+                    rate.SaturatedWindows = 0;
+            }
+            else if (wasSaturated)
+            {
+                rate.SaturatedWindows = 0;
+                OLO_CORE_INFO("[Kestrel] The simulation keeps up again: {:.0f} simulated seconds per real second of the {} asked.",
+                              AchievedRate(rate), targetRate);
+            }
+        }
+
+        // Kestrel.Clock: turn this engine step's real time into simulated time.
+        void ClockSystem(Scene& scene, Timestep ts)
+        {
+            KestrelClockComponent& clock = Clock::Ensure(scene);
+            const CalendarConfig config = Clock::ConfigOf(clock);
+            // A tick changed during Play leaves Now off the new grid: the clock
+            // would no longer agree with its own step-by-step reference. Stopped,
+            // loudly, like any calendar it cannot run on.
+            const bool usable = IsCalendarConfigUsable(config);
+            if (!usable || clock.State.Now % config.TickSeconds != 0)
+            {
+                if (!clock.Rate.ConfigErrorReported)
+                {
+                    clock.Rate.ConfigErrorReported = true;
+                    OLO_CORE_ERROR("[Kestrel] The simulation clock is stopped: {}",
+                                   usable ? std::format("simulated second {} is off the {} s tick grid (the tick was changed during play); "
+                                                        "restore TickSeconds or start the world again",
+                                                        clock.State.Now, config.TickSeconds)
+                                          : std::format("its calendar is not usable. {}", ValidateCalendarConfig(config)));
+                }
+                return;
+            }
+            clock.Rate.ConfigErrorReported = false;
+
+            KestrelClockPacing& pacing = clock.Pacing;
+            const u64 realMicros = RealMicroseconds(ts);
+            const u64 tickMicros = static_cast<u64>(config.TickSeconds) * kMicrosPerSecond;
+            const bool asFastAsPossible = pacing.Advancing && pacing.AdvanceSpeed == 0;
+            const u64 rate = asFastAsPossible ? 0 : Clock::RateOf(clock, pacing.Advancing ? pacing.AdvanceSpeed : pacing.Speed);
+
+            AdvanceRequest request;
+            request.MaxInstants = clock.MaxInstantsPerStep;
+            request.WallBudgetMicroseconds = clock.StepBudgetMicroseconds;
+            request.ElementaryTicks = clock.ElementaryTicks;
+            if (!asFastAsPossible)
+            {
+                if (rate == 0)
+                {
+                    RecordRate(clock, realMicros, 0, false, 0); // paused
+                    return;
+                }
+                pacing.OwedMicroseconds = SaturatingAdd(pacing.OwedMicroseconds, SaturatingMul(realMicros, rate));
+                request.MaxTicks = pacing.OwedMicroseconds / tickMicros;
+            }
+            if (pacing.Advancing)
+            {
+                request.Target = pacing.AdvanceTarget;
+                request.StopMask = pacing.AdvanceStopMask;
+            }
+
+            const AdvanceResult result = Clock::Advance(clock.State, config, request);
+            const bool budgetStopped = result.Stop == AdvanceStop::InstantLimit || result.Stop == AdvanceStop::WallBudget;
+            if (!asFastAsPossible)
+            {
+                pacing.OwedMicroseconds -= std::min(pacing.OwedMicroseconds, SaturatingMul(result.Ticks, tickMicros));
+                // Real time the budgets could not turn into simulated time is let go:
+                // the next steps are not rushed to catch up, and nothing is skipped.
+                if (budgetStopped)
+                    pacing.OwedMicroseconds %= tickMicros;
+            }
+            const u64 simulated = SaturatingMul(result.Ticks, config.TickSeconds);
+
+            if (result.Stop == AdvanceStop::Target || result.Stop == AdvanceStop::Event)
+            {
+                const bool byEvent = result.Stop == AdvanceStop::Event;
+                RecordRate(clock, realMicros, simulated, false, rate, /*closeNow=*/true);
+                FinishAdvance(clock, byEvent ? ClockStopReason::Event : ClockStopReason::Target, byEvent ? &result.StopEvent : nullptr);
+                const CalendarDate date = Calendar::DateOf(clock.State.Now, config);
+                OLO_CORE_INFO("[Kestrel] The advance stopped at {:04}-{:02}-{:02} {:02}:{:02} (simulated second {}): {}", date.Year, date.Month,
+                              date.Day, date.SecondOfDay / 3600, date.SecondOfDay / 60 % 60, clock.State.Now,
+                              byEvent ? std::format("a {} event (code {})", ClockEventClassName(result.StopEvent.Class), result.StopEvent.Kind)
+                                      : std::string("it reached its target"));
+                return;
+            }
+            // An advance as fast as possible always spends its budget; that is its
+            // speed, not saturation.
+            RecordRate(clock, realMicros, simulated, budgetStopped && !asFastAsPossible, rate);
+        }
+
+        // Kestrel.ClockPresentation: publish the clock for the HUD, and drive the sun.
+        // Reads the clock; nothing it writes is read back by the simulation.
+        void PresentClockSystem(Scene& scene, Timestep)
+        {
+            KestrelClockComponent* clock = Clock::Find(scene);
+            if (!clock)
+                return;
+            const CalendarConfig config = Clock::ConfigOf(*clock);
+            if (!IsCalendarConfigUsable(config) || clock->State.Now % config.TickSeconds != 0)
+                return; // ClockSystem said why
+            const CalendarDate date = Calendar::DateOf(clock->State.Now, config);
+            const KestrelClockPacing& pacing = clock->Pacing;
+
+            auto writer = scene.GetGameState().Views.BeginPublish(Clock::kView, 1);
+            const auto put = [&writer]<typename T>(std::string_view column, T value)
+            {
+                if (const auto values = writer.template Column<T>(column); values.size() == 1)
+                    values[0] = value;
+            };
+            put(Clock::kViewNow, clock->State.Now);
+            put(Clock::kViewYear, date.Year);
+            put(Clock::kViewMonth, date.Month);
+            put(Clock::kViewDay, date.Day);
+            put(Clock::kViewDayOfYear, date.DayOfYear);
+            put(Clock::kViewSecondOfDay, date.SecondOfDay);
+            put(Clock::kViewSeason, static_cast<u32>(Calendar::SeasonOf(date.Month)));
+            put(Clock::kViewPhase, static_cast<u32>(Calendar::PhaseAt(clock->State.Now, config)));
+            put(Clock::kViewSpeed, pacing.Speed);
+            put(Clock::kViewAdvancing, pacing.Advancing ? 1u : 0u);
+            put(Clock::kViewAdvanceSpeed, pacing.AdvanceSpeed);
+            put(Clock::kViewAdvanceTarget, pacing.AdvanceTarget);
+            put(Clock::kViewAdvanceStopMask, pacing.AdvanceStopMask);
+            put(Clock::kViewDefaultStopMask, clock->DefaultStopMask);
+            put(Clock::kViewStopReason, static_cast<u32>(pacing.LastStop.Reason));
+            put(Clock::kViewStopClass, static_cast<u32>(pacing.LastStop.EventClass));
+            put(Clock::kViewStopCode, pacing.LastStop.Code);
+            put(Clock::kViewStopAt, pacing.LastStop.At);
+            put(Clock::kViewTargetRate, static_cast<f32>(clock->Rate.LastTargetRate));
+            put(Clock::kViewAchievedRate, static_cast<f32>(AchievedRate(clock->Rate)));
+            put(Clock::kViewSaturated, clock->Rate.Saturated ? 1u : 0u);
+            put(Clock::kViewTickSeconds, config.TickSeconds);
+
+            if (!clock->DriveTimeOfDay)
+            {
+                // Hand the sun back: the engine's own clock moves it again.
+                if (clock->Rate.PausedTimeOfDayEntity != 0)
+                {
+                    if (auto entity = scene.TryGetEntityWithUUID(UUID(clock->Rate.PausedTimeOfDayEntity));
+                        entity && entity->HasComponent<TimeOfDayComponent>())
+                        entity->GetComponent<TimeOfDayComponent>().m_Paused = false;
+                    clock->Rate.PausedTimeOfDayEntity = 0;
+                }
+                return;
+            }
+            // The first enabled TimeOfDayComponent, as the engine's own sun lookup
+            // takes it. The time shown includes the part of a tick owed but not yet
+            // simulated, so the sun moves smoothly between ticks at speed 1.
+            // The single-component view, the same iteration order as the engine's
+            // lookup; a view led by another pool could pick another component.
+            auto timeOfDayView = scene.GetAllEntitiesWith<TimeOfDayComponent>();
+            for (const auto entity : timeOfDayView)
+            {
+                auto& timeOfDay = timeOfDayView.get<TimeOfDayComponent>(entity);
+                if (!timeOfDay.m_Enabled)
+                    continue;
+                const f64 owedSeconds = static_cast<f64>(std::min<u64>(pacing.OwedMicroseconds, static_cast<u64>(config.TickSeconds) * kMicrosPerSecond)) /
+                                        static_cast<f64>(kMicrosPerSecond);
+                const f64 secondOfDay = std::fmod(static_cast<f64>(date.SecondOfDay) + owedSeconds, static_cast<f64>(kSecondsPerDay));
+                timeOfDay.m_TimeOfDayHours = static_cast<f32>(secondOfDay / 3600.0);
+                timeOfDay.m_DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u));
+                // The engine's own clock would otherwise move the sun on its own.
+                // Remembered, so turning DriveTimeOfDay off hands the sun back.
+                timeOfDay.m_Paused = true;
+                clock->Rate.PausedTimeOfDayEntity = static_cast<u64>(Entity{ entity, &scene }.GetComponent<IDComponent>().ID);
+                break;
+            }
+        }
+
+        GameCommandVerdict ValidateSetSpeed(const Scene&, const SetSimulationSpeedCommand& command)
+        {
+            if (command.Speed > Clock::kMaxSpeed)
+                return GameCommandVerdict::Refuse(std::format("the speed is 0 (paused) to {}, and {} is not", Clock::kMaxSpeed, command.Speed));
+            return GameCommandVerdict::Accept();
+        }
+
+        void ApplySetSpeed(Scene& scene, const SetSimulationSpeedCommand& command)
+        {
+            KestrelClockComponent& clock = Clock::Ensure(scene);
+            if (clock.Pacing.Advancing)
+                FinishAdvance(clock, ClockStopReason::Cancelled, nullptr);
+            clock.Pacing.Speed = command.Speed;
+            ResetRateWindow(clock.Rate);
+        }
+
+        GameCommandVerdict ValidateAdvanceTo(const Scene& scene, const AdvanceToCommand& command)
+        {
+            if (command.Target == 0 && command.StopMask == 0)
+                return GameCommandVerdict::Refuse("an advance needs a target date, a stop condition or both; it has neither and would never stop");
+            if ((command.StopMask & ~kAllClockEventsMask) != 0)
+            {
+                return GameCommandVerdict::Refuse(
+                    std::format("stop mask {:#x} names an event class that does not exist; the classes are {:#x}", command.StopMask, kAllClockEventsMask));
+            }
+            if (command.Speed > Clock::kMaxSpeed)
+            {
+                return GameCommandVerdict::Refuse(
+                    std::format("an advance runs at speed 1 to {}, or 0 for as fast as possible, and {} is not", Clock::kMaxSpeed, command.Speed));
+            }
+            // Every tick divides a day, so a target within a day of the end of u64
+            // could round up past it: such a target, and the reserved "no target"
+            // value, can never be reached.
+            if (command.Target > AdvanceRequest::kUnlimited - kSecondsPerDay)
+            {
+                return GameCommandVerdict::Refuse(std::format("the target, simulated second {}, is past the last instant the clock can reach",
+                                                              command.Target));
+            }
+            if (const u64 now = Clock::Now(scene); command.Target != 0 && command.Target <= now)
+            {
+                return GameCommandVerdict::Refuse(
+                    std::format("the target, simulated second {}, is not in the future: the clock is at {}", command.Target, now));
+            }
+            return GameCommandVerdict::Accept();
+        }
+
+        void ApplyAdvanceTo(Scene& scene, const AdvanceToCommand& command)
+        {
+            KestrelClockComponent& clock = Clock::Ensure(scene);
+            KestrelClockPacing& pacing = clock.Pacing;
+            pacing.Advancing = true;
+            pacing.AdvanceTarget = command.Target != 0 ? command.Target : AdvanceRequest::kUnlimited;
+            pacing.AdvanceStopMask = command.StopMask;
+            pacing.AdvanceSpeed = command.Speed;
+            pacing.LastStop = {};
+            ResetRateWindow(clock.Rate);
+        }
+
+        // ── Save-game block ─────────────────────────────────────────────────
+        // Version 1:
+        //   u32 version;
+        //   authored fields, in declaration order: i32 StartYear, u32 StartMonth,
+        //     StartDay, TickSeconds, SkiSeasonOpenMonth, SkiSeasonOpenDay,
+        //     SkiSeasonCloseMonth, SkiSeasonCloseDay, LiftsOpenMinute,
+        //     LiftsCloseMinute, Speed1Rate..Speed5Rate, StartSpeed,
+        //     MaxInstantsPerStep, StepBudgetMicroseconds, DefaultStopMask,
+        //     u8 ElementaryTicks, u8 DriveTimeOfDay;
+        //   state: u64 Now, CalendarCursor, u8 StartDelivered, u64 DeliveredAtNow,
+        //     NextSequence, Accrued LiftsOpen, Night,
+        //     OffSeason; u32 class count, u64 per class Delivered; u32 event count,
+        //     then per event (heap order) u64 Due, Sequence, Payload, u32 Kind,
+        //     u8 Class, u8 Reserved0, u16 Reserved1;
+        //   pacing: u8 Initialized, u32 Speed, u64 OwedMicroseconds, u8 Advancing,
+        //     u32 AdvanceSpeed, u64 AdvanceTarget, u32 AdvanceStopMask, then the last
+        //     stop: u8 Reason, u8 EventClass, u16 Reserved, u32 Code, u64 At,
+        //     EventDue, EventSequence.
+        // The rate window is diagnostic and not saved.
+        constexpr u32 kSaveGameVersion = 1;
+
+        void SerializeBool(FArchive& ar, bool& value)
+        {
+            u8 byte = value ? 1 : 0;
+            ar << byte;
+            value = byte != 0;
+        }
+
+        [[nodiscard]] bool Malformed(FArchive& ar, std::string_view why)
+        {
+            OLO_CORE_ERROR("[Kestrel] The save's clock block is malformed: {}", why);
+            ar.SetError();
+            return false;
+        }
+
+        void SerializeClockSaveGame(FArchive& ar, KestrelClockComponent& clock)
+        {
+            u32 version = kSaveGameVersion;
+            ar << version;
+            if (ar.IsLoading() && version != kSaveGameVersion)
+            {
+                OLO_CORE_ERROR("[Kestrel] The save's clock block is version {}; this build reads version {}. The save is from another "
+                               "build: load it with that build, or start a new game in this one.",
+                               version, kSaveGameVersion);
+                ar.SetError();
+                return;
+            }
+
+            ar << clock.StartYear << clock.StartMonth << clock.StartDay << clock.TickSeconds << clock.SkiSeasonOpenMonth << clock.SkiSeasonOpenDay
+               << clock.SkiSeasonCloseMonth << clock.SkiSeasonCloseDay << clock.LiftsOpenMinute << clock.LiftsCloseMinute;
+            ar << clock.Speed1Rate << clock.Speed2Rate << clock.Speed3Rate << clock.Speed4Rate << clock.Speed5Rate << clock.StartSpeed
+               << clock.MaxInstantsPerStep << clock.StepBudgetMicroseconds << clock.DefaultStopMask;
+            SerializeBool(ar, clock.ElementaryTicks);
+            SerializeBool(ar, clock.DriveTimeOfDay);
+
+            ClockState& state = clock.State;
+            ar << state.Now << state.CalendarCursor;
+            SerializeBool(ar, state.StartDelivered);
+            ar << state.DeliveredAtNow << state.NextSequence << state.Accrued.LiftsOpen << state.Accrued.Night << state.Accrued.OffSeason;
+            u32 classCount = static_cast<u32>(kClockEventClassCount);
+            ar << classCount;
+            if (ar.IsLoading() && classCount != kClockEventClassCount)
+            {
+                (void)Malformed(ar, std::format("it counts {} event classes; this build has {}", classCount, kClockEventClassCount));
+                return;
+            }
+            for (u64& delivered : state.Delivered)
+                ar << delivered;
+
+            std::vector<ClockEvent> events = ar.IsLoading() ? std::vector<ClockEvent>{} : state.Queue.Events();
+            u32 eventCount = static_cast<u32>(events.size());
+            ar << eventCount;
+            if (ar.IsLoading())
+            {
+                if (ar.IsError() || eventCount > Clock::kMaxSavedEvents)
+                {
+                    (void)Malformed(ar, std::format("it holds {} queued events; at most {} are accepted", eventCount, Clock::kMaxSavedEvents));
+                    return;
+                }
+                // A count longer than what is left is a truncated block: refused
+                // before the allocation, not after it.
+                constexpr i64 kSerializedEventBytes = 8 + 8 + 8 + 4 + 1 + 1 + 2;
+                const i64 position = ar.Tell();
+                const i64 size = ar.TotalSize();
+                if (position != INDEX_NONE && size != INDEX_NONE && static_cast<i64>(eventCount) * kSerializedEventBytes > size - position)
+                {
+                    (void)Malformed(ar, std::format("it counts {} queued events but holds only {} bytes for them", eventCount, size - position));
+                    return;
+                }
+                events.resize(eventCount);
+            }
+            for (ClockEvent& event : events)
+            {
+                u8 eventClass = static_cast<u8>(event.Class);
+                ar << event.Due << event.Sequence << event.Payload << event.Kind << eventClass << event.Reserved0 << event.Reserved1;
+                event.Class = static_cast<ClockEventClass>(eventClass);
+                if (ar.IsLoading() && (event.Class != ClockEventClass::Scheduled && event.Class != ClockEventClass::Alert))
+                {
+                    (void)Malformed(ar, std::format("a queued event has class {}; only Scheduled and Alert events are queued", eventClass));
+                    return;
+                }
+            }
+
+            KestrelClockPacing& pacing = clock.Pacing;
+            SerializeBool(ar, pacing.Initialized);
+            ar << pacing.Speed << pacing.OwedMicroseconds;
+            SerializeBool(ar, pacing.Advancing);
+            ar << pacing.AdvanceSpeed << pacing.AdvanceTarget << pacing.AdvanceStopMask;
+            u8 reason = static_cast<u8>(pacing.LastStop.Reason);
+            u8 stopClass = static_cast<u8>(pacing.LastStop.EventClass);
+            ar << reason << stopClass << pacing.LastStop.Reserved << pacing.LastStop.Code << pacing.LastStop.At << pacing.LastStop.EventDue
+               << pacing.LastStop.EventSequence;
+            if (!ar.IsLoading() || ar.IsError())
+                return;
+
+            // Loading: refuse anything this build could not simulate from, rather
+            // than load wrong state.
+            pacing.LastStop.Reason = static_cast<ClockStopReason>(reason);
+            pacing.LastStop.EventClass = static_cast<ClockEventClass>(stopClass);
+            std::string errors;
+            const CalendarConfig config = Clock::ConfigOf(clock, errors);
+            if (!errors.empty())
+            {
+                (void)Malformed(ar, errors);
+                return;
+            }
+            if (state.Now % config.TickSeconds != 0)
+            {
+                (void)Malformed(ar, std::format("simulated second {} is not on its {} s tick grid", state.Now, config.TickSeconds));
+                return;
+            }
+            if (state.CalendarCursor > state.Now)
+            {
+                (void)Malformed(ar, "its calendar is delivered past its clock");
+                return;
+            }
+            for (const ClockEvent& event : events)
+            {
+                if (event.Sequence == 0 || event.Sequence >= state.NextSequence)
+                {
+                    (void)Malformed(ar, std::format("a queued event has sequence {}, not below the next sequence {}", event.Sequence, state.NextSequence));
+                    return;
+                }
+            }
+            if (!state.Queue.Assign(std::move(events)))
+            {
+                (void)Malformed(ar, "its event queue is not in heap order");
+                return;
+            }
+            for (u32 speed = 1; speed <= Clock::kMaxSpeed; ++speed)
+            {
+                if (Clock::RateOf(clock, speed) == 0)
+                {
+                    (void)Malformed(ar, std::format("speed {} has a rate of 0", speed));
+                    return;
+                }
+            }
+            if (clock.MaxInstantsPerStep == 0 || clock.StartSpeed > Clock::kMaxSpeed || (clock.DefaultStopMask & ~kAllClockEventsMask) != 0)
+            {
+                (void)Malformed(ar, "its step budget, start speed or default stop mask is out of range");
+                return;
+            }
+            if (pacing.Advancing && pacing.AdvanceTarget == AdvanceRequest::kUnlimited && pacing.AdvanceStopMask == 0)
+            {
+                (void)Malformed(ar, "it holds an advance with neither a target nor a stop condition, which would never stop");
+                return;
+            }
+            if (pacing.Speed > Clock::kMaxSpeed || pacing.AdvanceSpeed > Clock::kMaxSpeed || (pacing.AdvanceStopMask & ~kAllClockEventsMask) != 0 ||
+                reason > static_cast<u8>(ClockStopReason::Cancelled) || stopClass > static_cast<u8>(ClockEventClass::Count))
+            {
+                (void)Malformed(ar, "its speed, advance or last stop is out of range");
+                return;
+            }
+            clock.Rate = {};
+        }
+    } // namespace
+
+    namespace Clock
+    {
+        KestrelClockComponent* Find(Scene& scene)
+        {
+            return FindIn<Scene, KestrelClockComponent>(scene);
+        }
+
+        const KestrelClockComponent* Find(const Scene& scene)
+        {
+            return FindIn<const Scene, const KestrelClockComponent>(scene);
+        }
+
+        KestrelClockComponent& Ensure(Scene& scene)
+        {
+            KestrelClockComponent* clock = Find(scene);
+            if (!clock)
+            {
+                // Beside the simulation component that is simulated: the one on the
+                // entity with the lowest id (Simulation::Find), authored or created.
+                (void)Simulation::Ensure(scene);
+                entt::entity owner = entt::null;
+                u64 ownerId = 0;
+                auto view = scene.GetAllEntitiesWith<IDComponent, KestrelSimulationComponent>();
+                for (const auto entity : view)
+                {
+                    const u64 id = static_cast<u64>(view.get<IDComponent>(entity).ID);
+                    if (owner == entt::null || id < ownerId)
+                    {
+                        owner = entity;
+                        ownerId = id;
+                    }
+                }
+                clock = &Entity{ owner, &scene }.AddComponent<KestrelClockComponent>();
+            }
+            if (!clock->Pacing.Initialized)
+            {
+                clock->Pacing.Initialized = true;
+                clock->Pacing.Speed = std::min(clock->StartSpeed, kMaxSpeed);
+            }
+            return *clock;
+        }
+
+        CalendarConfig ConfigOf(const KestrelClockComponent& clock, std::string& errors)
+        {
+            const CalendarConfig config = ConfigOf(clock);
+            errors = ValidateCalendarConfig(config);
+            return config;
+        }
+
+        CalendarConfig ConfigOf(const KestrelClockComponent& clock)
+        {
+            CalendarConfig config;
+            config.StartYear = clock.StartYear;
+            config.StartMonth = clock.StartMonth;
+            config.StartDay = clock.StartDay;
+            config.TickSeconds = clock.TickSeconds;
+            config.SkiSeasonOpenMonth = clock.SkiSeasonOpenMonth;
+            config.SkiSeasonOpenDay = clock.SkiSeasonOpenDay;
+            config.SkiSeasonCloseMonth = clock.SkiSeasonCloseMonth;
+            config.SkiSeasonCloseDay = clock.SkiSeasonCloseDay;
+            // Minutes of a day; a larger value (from a save, not the clamped scene
+            // file) must not wrap into a plausible second when multiplied.
+            config.LiftsOpenSecond = std::min(clock.LiftsOpenMinute, 1440u) * 60;
+            config.LiftsCloseSecond = std::min(clock.LiftsCloseMinute, 1440u) * 60;
+            return config;
+        }
+
+        u64 RateOf(const KestrelClockComponent& clock, u32 speed) noexcept
+        {
+            switch (speed)
+            {
+                case 1:
+                    return clock.Speed1Rate;
+                case 2:
+                    return clock.Speed2Rate;
+                case 3:
+                    return clock.Speed3Rate;
+                case 4:
+                    return clock.Speed4Rate;
+                case 5:
+                    return clock.Speed5Rate;
+                default:
+                    return 0;
+            }
+        }
+
+        u64 Now(const Scene& scene)
+        {
+            const KestrelClockComponent* clock = Find(scene);
+            return clock ? clock->State.Now : 0;
+        }
+    } // namespace Clock
+
+    void RegisterClock(GameModuleRegistry& registry)
+    {
+        registry.SetSaveGameSerializer<KestrelClockComponent>(&SerializeClockSaveGame);
+
+        // Game thread, unmarked: Ensure may add a component, which no parallel system
+        // may do. It reads the simulation channel so the simulation entity exists.
+        registry.AddSystem(std::string(Clock::kClockSystem), &ClockSystem)
+            .Reads(Simulation::kSimulationChannel)
+            .Writes(Clock::kClockChannel);
+        // Presentation only: it writes the state view and the engine's
+        // TimeOfDayComponent, and no simulation system reads either.
+        registry.AddSystem(std::string(Clock::kPresentationSystem), &PresentClockSystem)
+            .Reads(Clock::kClockChannel)
+            .Writes(Clock::kPresentationChannel);
+
+        registry.AddCommand<SetSimulationSpeedCommand>(std::string(Clock::kSetSpeedCommand), &ValidateSetSpeed, &ApplySetSpeed);
+        registry.AddCommand<AdvanceToCommand>(std::string(Clock::kAdvanceToCommand), &ValidateAdvanceTo, &ApplyAdvanceTo);
+
+        registry.AddStateView({ std::string(Clock::kView),
+                                {
+                                    { std::string(Clock::kViewNow), GameViewColumnType::U64 },
+                                    { std::string(Clock::kViewYear), GameViewColumnType::I32 },
+                                    { std::string(Clock::kViewMonth), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewDay), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewDayOfYear), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewSecondOfDay), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewSeason), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewPhase), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewSpeed), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewAdvancing), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewAdvanceSpeed), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewAdvanceTarget), GameViewColumnType::U64 },
+                                    { std::string(Clock::kViewAdvanceStopMask), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewDefaultStopMask), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewStopReason), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewStopClass), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewStopCode), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewStopAt), GameViewColumnType::U64 },
+                                    { std::string(Clock::kViewTargetRate), GameViewColumnType::F32 },
+                                    { std::string(Clock::kViewAchievedRate), GameViewColumnType::F32 },
+                                    { std::string(Clock::kViewSaturated), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewTickSeconds), GameViewColumnType::U32 },
+                                } });
+    }
+} // namespace Kestrel
