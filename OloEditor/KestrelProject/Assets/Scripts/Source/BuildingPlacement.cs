@@ -41,11 +41,21 @@ namespace Kestrel
         /// </summary>
         public static BuildingDefinition[] Load(out string problem)
         {
-            problem = GameContent.UnavailableReason;
-            if (problem != null)
+            problem = null;
+            // One content read: GetIds checks the definition files once, and the field
+            // getters below read the content it saw. Content refused at that check
+            // (an edit can break a file at any moment) is a problem to report, not an
+            // exception out of the build mode.
+            string[] ids;
+            try
+            {
+                ids = GameContent.GetIds(Type);
+            }
+            catch (InvalidOperationException e)
+            {
+                problem = GameContent.UnavailableReason ?? e.Message;
                 return Array.Empty<BuildingDefinition>();
-
-            string[] ids = GameContent.GetIds(Type);
+            }
             var ordered = new List<KeyValuePair<long, string>>(ids.Length);
             foreach (string id in ids)
                 ordered.Add(new KeyValuePair<long, string>(GameContent.GetInteger(id, "MenuOrder"), id));
