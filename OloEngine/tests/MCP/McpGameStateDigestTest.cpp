@@ -72,7 +72,11 @@ namespace
         full.HasActiveScene = true;
         full.ModuleName = "Kestrel";
         full.Digest = GameStateDigest{ "kestrel-state", 1, 1, 0 };
-        for (const auto& [key, value] : GameStateDigestTool::ToJson(full).items())
+        // A named object: items() only points at it, and before C++23's range-for
+        // lifetime extension (GCC 14, a supported toolchain) a temporary would be
+        // destroyed before the loop reads it.
+        const auto emitted = GameStateDigestTool::ToJson(full);
+        for (const auto& [key, value] : emitted.items())
             EXPECT_TRUE(schema.at("properties").contains(key)) << key;
     }
 } // namespace

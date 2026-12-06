@@ -110,9 +110,12 @@ namespace Kestrel::Tests
             GTEST_SKIP() << "Set OLO_KESTREL_DIGEST_COST=1 for the timing run (Release build, quiet machine)";
 
         constexpr u32 kRepetitions = 300;
+        // Every timed result is added in here and read after the measurements, so
+        // an optimising build cannot drop the work it times.
+        u64 sink = 0;
         BuildAgents(*m_Scene);
-        Print("StateDigest::Compute, 20 000 probe agents", Measure(kRepetitions, [this]
-                                                                   { (void)StateDigest::Compute(*m_Scene); }),
+        Print("StateDigest::Compute, 20 000 probe agents", Measure(kRepetitions, [this, &sink]
+                                                                   { sink += StateDigest::Compute(*m_Scene).Value; }),
               0);
 
         struct ProbeRow
@@ -136,7 +139,7 @@ namespace Kestrel::Tests
                                                                         hasher.WriteU32(row.Ticks);
                                                                     }
                                                                     probeBytes = hasher.GetByteCount();
-                                                                    (void)hasher.Finish(); });
+                                                                    sink += hasher.Finish(); });
         Print("hash only, 20 000 x 20-byte probe rows", probeStats, probeBytes);
 
         // 64 bytes: an id, 12 floats and two integers.
@@ -156,7 +159,7 @@ namespace Kestrel::Tests
                                                                                   hasher.WriteU32(i ^ 0x5Au);
                                                                               }
                                                                               skierBytes = hasher.GetByteCount();
-                                                                              (void)hasher.Finish(); });
+                                                                              sink += hasher.Finish(); });
         Print("hash only, 20 000 x 64-byte synthetic skier rows", skierStats, skierBytes);
 
         // The hash function alone, over the same 1.28 MB as one buffer: XXH64
@@ -165,13 +168,12 @@ namespace Kestrel::Tests
         std::vector<u8> raw(static_cast<sizet>(kAgents) * 64u);
         for (sizet i = 0; i < raw.size(); ++i)
             raw[i] = static_cast<u8>(i * 131u);
-        u64 sink = 0;
         const Stats xxhStats = Measure(kRepetitions, [&]
-                                       { sink ^= Hash::XXH64(raw.data(), raw.size()); });
+                                       { sink += Hash::XXH64(raw.data(), raw.size()); });
         Print("XXH64 over one 1.28 MB buffer", xxhStats, raw.size());
         const Stats fnvStats = Measure(kRepetitions, [&]
-                                       { sink ^= Hash::FNV1a64(raw.data(), raw.size()); });
+                                       { sink += Hash::FNV1a64(raw.data(), raw.size()); });
         Print("FNV-1a-64 over the same buffer", fnvStats, raw.size());
-        EXPECT_NE(sink, 1u); // keeps the hashes from being optimised away
+        EXPECT_NE(sink, 0u); // reads every timed result
     }
 } // namespace Kestrel::Tests
