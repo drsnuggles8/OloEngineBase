@@ -179,18 +179,6 @@ namespace Kestrel
 
         private string PreviewAndConfirm(Vector2 cursor, Vector2 viewport, bool overViewport, bool confirm)
         {
-            if (confirm)
-            {
-                // A click pays: check the content first, so the charge never uses a
-                // definition the fingerprint no longer names. Refused content clears
-                // the tools; a building that is gone drops its tool.
-                RefreshBuildingsIfStale();
-                if (m_Catalog.Selected < 0)
-                {
-                    HideGhost();
-                    return m_Catalog.ToolList;
-                }
-            }
             BuildingDefinition definition = m_Catalog.SelectedBuilding;
             var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
             if (!overViewport || !Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) ||
@@ -200,12 +188,29 @@ namespace Kestrel
                 return $"{definition.Name}   Cost {definition.Cost:N0}   |   Point at terrain";
             }
 
-            var placement = new BuildingPlacement(m_Site, definition, hit.Position, ShowGhost, m_Catalog.Revision);
-            if (confirm && m_History.TryConfirm(placement))
+            if (confirm)
             {
-                HideGhost();
-                return $"{definition.Name} placed   |   Paid {definition.Cost:N0}";
+                // A click pays, through the catalog: it checks the content first, so
+                // the charge never uses a definition the fingerprint no longer names,
+                // and refused content places nothing (BuildModeChecks drives this path).
+                var placed = m_Catalog.TryPlace(m_History, (building, revision) =>
+                    new BuildingPlacement(m_Site, building, hit.Position, ShowGhost, revision));
+                LogCatalogProblem();
+                if (placed == null)
+                {
+                    HideGhost();
+                    return m_Catalog.ToolList;
+                }
+                if (placed.Value.Placed)
+                {
+                    HideGhost();
+                    BuildingDefinition paid = m_Catalog.SelectedBuilding ?? definition;
+                    return $"{paid.Name} placed   |   Paid {placed.Value.Command.Preview().Cost:N0}";
+                }
+                definition = m_Catalog.SelectedBuilding;
             }
+
+            var placement = new BuildingPlacement(m_Site, definition, hit.Position, ShowGhost, m_Catalog.Revision);
 
             BuildPreview preview = placement.Preview();
             placement.ShowGhost(preview);

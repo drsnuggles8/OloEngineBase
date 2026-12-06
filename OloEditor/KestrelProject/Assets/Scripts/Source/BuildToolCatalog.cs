@@ -101,6 +101,26 @@ namespace Kestrel
 
         public void Cancel() => Selected = -1;
 
+        /// <summary>
+        /// The click that pays for a building: check the content first (refused content clears the
+        /// tools, a building that is gone drops its tool), then confirm a placement of the selected
+        /// building priced under the content now held. <paramref name="makePlacement"/> builds the
+        /// command from the definition and that content revision. Null when there is no building to
+        /// place; otherwise the command and whether the history accepted it.
+        /// </summary>
+        public (IBuildCommand Command, bool Placed)? TryPlace(BuildHistory history, Func<BuildingDefinition, ulong, IBuildCommand> makePlacement)
+        {
+            if (history == null)
+                throw new ArgumentNullException(nameof(history));
+            if (makePlacement == null)
+                throw new ArgumentNullException(nameof(makePlacement));
+            RefreshIfStale(history);
+            if (Selected < 0)
+                return null;
+            IBuildCommand command = makePlacement(SelectedBuilding, Revision);
+            return (command, history.TryConfirm(command));
+        }
+
         /// <summary>Only a command priced under the content the catalog holds may be replayed.</summary>
         public bool RedoStillApplies(IBuildCommand command) =>
             command is IContentPriced priced && priced.ContentRevision == Revision;

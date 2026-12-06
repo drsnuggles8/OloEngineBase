@@ -98,13 +98,12 @@ namespace Kestrel
             Building("Parking", 600), Building("Hut", hutCost)
         };
 
-        // What a paid click does: check the content, then charge the selected building.
+        // A paid click through the production path, BuildToolCatalog.TryPlace, as
+        // StrategyBuildMode makes it; only the placement is the fake one.
         private static bool Click(BuildToolCatalog catalog, BuildHistory history, Ledger ledger)
         {
-            catalog.RefreshIfStale(history);
-            if (catalog.Selected < 0)
-                return false;
-            return history.TryConfirm(new FakePlacement(ledger, catalog.SelectedBuilding, catalog.Revision));
+            var placed = catalog.TryPlace(history, (building, revision) => new FakePlacement(ledger, building, revision));
+            return placed != null && placed.Value.Placed;
         }
 
         private static void AClickBeforeTheNextPollChargesTheCurrentCost()

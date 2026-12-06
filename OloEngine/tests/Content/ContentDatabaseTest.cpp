@@ -718,6 +718,10 @@ TEST(GameContentHostTest, TheActiveContentFingerprintFollowsTheProjectsFiles)
         ASSERT_TRUE(second.has_value()) << reason;
         EXPECT_NE(second->Value, first->Value);
         EXPECT_EQ(second->DefinitionCount, 6u);
+        // The rebuild a fingerprint query triggers moves the revision C# reads as
+        // GameContent.Revision, the value the build mode checks before a click pays.
+        EXPECT_NE(GameModuleHost::GetActiveContent()->Revision, built->Revision);
+        EXPECT_NE(built->Revision, 0u);
 
         // A broken file refuses the whole content, with the file in the reason.
         WriteText(dir / "Assets" / "Broken.olocontent", File("\n  - {Type: Tech, Id: testgame.tech.broken, SchemaVersion: 1, Year: 1700}\n"));
