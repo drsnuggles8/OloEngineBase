@@ -1845,6 +1845,7 @@ namespace OloEngine
         // packaged from, so a bug report can name its exact build. See
         // BuildInfo.h and docs/ops/shipping.md.
         out << YAML::Key << "BuildId" << YAML::Value << BuildInfo::GetBuildId();
+        out << YAML::Key << "Commit" << YAML::Value << BuildInfo::GetGitHash();
         out << YAML::EndMap;
 
         out << YAML::Key << "Assets" << YAML::Value << YAML::BeginMap;

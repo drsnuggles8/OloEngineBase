@@ -1,25 +1,5 @@
-# Steam release tooling validation (#894).
-#
-# WHY THIS WORKFLOW DOES NOT PUBLISH ANYTHING
-# --------------------------------------------
-# `steamcmd` normally needs an interactive Steam Guard login on first use per machine, and Steam
-# publish credentials are exactly the kind of secret that should never sit in a public repo's CI
-# environment — the same reasoning that keeps the Steamworks SDK itself off every runner (see
-# steam-stub.yml and docs/ops/build.md). There is also no GameBuildPipeline output to publish:
-# that pipeline runs inside the editor's GUI (Build Game panel), which a headless runner can't
-# drive.
-#
-# So this job validates the *tooling* — scripts/steam/Publish-ToSteam.ps1 and its VDF templates —
-# against a synthetic fixture, entirely with -WhatIf, and never installs or invokes steamcmd. It
-# proves the template substitution is correct and the safety guards (the beta-branch-only
-# default, the steam_appid.txt refusal) actually fire. A real publish stays a documented, human-run
-# local action — see docs/ops/shipping.md#doing-a-real-publish.
-#
-# WHAT IT DOES NOT PROVE
-# -----------------------
-# Nothing about a real steamcmd upload, Valve's servers, or the Steamworks partner site. Live
-# behaviour is manually verified by a human with Steam partner access, per the shipping doc.
-name: Release (Steam tooling validation)
+# Manual candidate and Steam tooling validation. Only logs are retained from CI.
+name: Release (playtest candidate and Steam dry run)
 
 # Manual-dispatch only, per CLAUDE.md: publishing tooling is deliberately never triggered
 # automatically, even for validation-only runs like this one.
@@ -34,6 +14,10 @@ on:
         description: "Steam Depot ID to render the fixture VDFs with"
         required: false
         default: "481"
+      build_kestrel:
+        description: "Cook and verify a Windows KESTREL playtest candidate"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -43,6 +27,109 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  kestrel-playtest:
+    if: inputs.build_kestrel
+    name: Windows / KESTREL playtest candidate
+    runs-on: windows-2025
+    timeout-minutes: 360
+    env:
+      # Same pinned Mesa distribution used by vulkan-software.yml.
+      MESA_VERSION: '26.2.0'
+      MESA_SHA256: 'dcb2719ef346dab5b609fcb193a5f13cfc4b0502e3f4de1ad43d349477402f47'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+      - name: Install build tools
+        shell: pwsh
+        run: |
+          "OLO_FFMPEG_CACHE_DIR=$env:RUNNER_TEMP/olo-ffmpeg" >> $env:GITHUB_ENV
+          python -m pip install jinja2==3.1.6
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          choco install nasm -y --no-progress
+      - uses: ./.github/actions/setup-vulkan
+      - uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
+      - uses: ./.github/actions/setup-vcpkg
+        id: vcpkg
+        with:
+          triplet: x64-windows-static-md
+          read-only: true
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.OLO_FFMPEG_CACHE_DIR }}/install
+          key: ffmpeg-${{ runner.os }}-${{ hashFiles('scripts/build-ffmpeg.sh', 'cmake/ffmpeg.cmake') }}
+      - name: Configure KESTREL in Release
+        shell: bash
+        env:
+          OLO_VCPKG_ARGS: ${{ steps.vcpkg.outputs.toolchain-args }}
+        run: |
+          cmake -S . -B build -G "Ninja Multi-Config" \
+            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl \
+            -DOLO_GAME_PROJECT=KestrelProject -DBUILD_TESTS=OFF \
+            -DOLO_WITH_CSHARP=ON -DOLO_WITH_STEAM=OFF -DOLO_ENABLE_LTO=OFF \
+            -DOLO_WITH_USD=OFF -DOLO_WITH_ALEMBIC=OFF -DOLO_WITH_MATERIALX=OFF \
+            -DOLO_FFMPEG_CACHE_DIR="$OLO_FFMPEG_CACHE_DIR" $OLO_VCPKG_ARGS
+      - name: Build the editor and native-module runtime
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command 'cmake --build build --config Release --target OloEditor OloRuntime --parallel 4'
+      - name: Provision software OpenGL for the asset cooker
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'mesa3d.7z'
+          $mesa = Join-Path $env:RUNNER_TEMP 'mesa3d'
+          $url = "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-msvc.7z"
+          curl.exe --fail --silent --show-error --location --retry 3 --retry-all-errors --output $archive $url
+          if ($LASTEXITCODE -ne 0 -or (Get-FileHash $archive).Hash -ne $env:MESA_SHA256) {
+            throw 'The Mesa archive download or SHA256 check failed.'
+          }
+          7z x $archive "-o$mesa" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw 'Could not extract Mesa.' }
+          Copy-Item "$mesa/x64/opengl32.dll" -Destination bin/Release/OloEditor/
+          $wgl = "$mesa/x64/libgallium_wgl.dll"
+          if (Test-Path -LiteralPath $wgl) { Copy-Item -LiteralPath $wgl -Destination bin/Release/OloEditor/ }
+      - name: Cook the versioned candidate and dry-run Steam
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'kestrel-evidence'
+          New-Item -ItemType Directory -Path $evidence | Out-Null
+          $package = ./scripts/steam/Build-KestrelPlaytest.ps1 -OutputRoot "$env:RUNNER_TEMP/kestrel-candidate"
+          Copy-Item (Join-Path (Split-Path $package) 'package-build.log') $evidence
+          Copy-Item (Join-Path $package 'game.manifest') $evidence
+          pwsh -NoProfile -File scripts/steam/Publish-ToSteam.ps1 -BuildPath $package -AppId 480 -DepotId 481 -BetaBranch playtest -OutputDir "$env:RUNNER_TEMP/kestrel-steam-preview" -WhatIf *> "$evidence/steam-dry-run.log"
+          if ($LASTEXITCODE -ne 0) { throw 'The candidate Steam dry run failed.' }
+          "OLO_KESTREL_PACKAGE=$package" >> $env:GITHUB_ENV
+      - name: Verify the package inside Windows Server Core
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'kestrel-evidence'
+          Copy-Item scripts/steam/Test-KestrelPlaytest.ps1 $evidence
+          # Only the candidate and the check are mounted. The checkout and SDKs stay on the host.
+          docker run --rm --isolation process --mount "type=bind,source=$env:OLO_KESTREL_PACKAGE,target=C:\candidate,readonly" --mount "type=bind,source=$evidence,target=C:\evidence" mcr.microsoft.com/windows/servercore:ltsc2025 powershell.exe -NoProfile -File C:\evidence\Test-KestrelPlaytest.ps1 -PackagePath C:\candidate -EvidenceDirectory C:\evidence\clean
+          if ($LASTEXITCODE -ne 0) { throw 'The clean Windows install check failed.' }
+      - name: Verify graphical launch and benchmark report with software OpenGL
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'kestrel-evidence'
+          ./scripts/steam/Test-KestrelPlaytest.ps1 -PackagePath $env:OLO_KESTREL_PACKAGE -EvidenceDirectory "$evidence/benchmark" -Backend OpenGL -Benchmark -SoftwareOpenGLDirectory "$env:RUNNER_TEMP/mesa3d/x64"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: kestrel-release-evidence-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/kestrel-evidence/package-build.log
+            ${{ runner.temp }}/kestrel-evidence/game.manifest
+            ${{ runner.temp }}/kestrel-evidence/steam-dry-run.log
+            ${{ runner.temp }}/kestrel-evidence/clean/launch.log
+            ${{ runner.temp }}/kestrel-evidence/benchmark/launch.log
+            ${{ runner.temp }}/kestrel-evidence/benchmark/session.json
+            ${{ runner.temp }}/kestrel-evidence/benchmark/benchmark.json
+
   validate-publish-tooling:
     name: Validate Publish-ToSteam.ps1 (dry run only)
     runs-on: ubuntu-24.04

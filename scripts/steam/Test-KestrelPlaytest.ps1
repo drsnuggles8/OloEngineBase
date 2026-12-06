@@ -1,0 +1,155 @@
+#requires -Version 5.1
+param(
+    [Parameter(Mandatory)]
+    [string]$PackagePath,
+
+    [Parameter(Mandatory)]
+    [string]$EvidenceDirectory,
+
+    [ValidateSet('Headless', 'OpenGL', 'Vulkan')]
+    [string]$Backend = 'Headless',
+
+    [switch]$Benchmark,
+
+    [string]$SoftwareOpenGLDirectory
+)
+
+$ErrorActionPreference = 'Stop'
+$source = (Resolve-Path -LiteralPath $PackagePath).Path
+$evidence = [IO.Path]::GetFullPath($EvidenceDirectory)
+if ($evidence.TrimEnd('\', '/') -eq $source -or $evidence.StartsWith("$source\", [StringComparison]::OrdinalIgnoreCase)) {
+    throw 'Keep verification evidence outside the candidate directory.'
+}
+if ($Benchmark -and $Backend -eq 'Headless') {
+    throw 'The benchmark needs a graphics backend.'
+}
+if ($SoftwareOpenGLDirectory -and $Backend -ne 'OpenGL') {
+    throw 'SoftwareOpenGLDirectory applies only to the OpenGL check.'
+}
+$isolated = Join-Path $evidence 'install'
+if (Test-Path -LiteralPath $isolated) {
+    throw "Select a fresh evidence directory. An install already exists at $isolated."
+}
+New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+Copy-Item -LiteralPath $source -Destination $isolated -Recurse
+if ($SoftwareOpenGLDirectory) {
+    # Stays in this install copy. The clean-container check uses the exact candidate.
+    Copy-Item -LiteralPath (Join-Path $SoftwareOpenGLDirectory 'opengl32.dll') -Destination $isolated
+    $wgl = Join-Path $SoftwareOpenGLDirectory 'libgallium_wgl.dll'
+    if (Test-Path -LiteralPath $wgl -PathType Leaf) {
+        Copy-Item -LiteralPath $wgl -Destination $isolated
+    }
+}
+
+foreach ($file in @(
+    'KESTREL.exe', 'game.manifest', 'Assets/AssetPack.olopack',
+    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo',
+    'Resources/Scripts/OloEngine-ScriptCore.dll', 'Resources/Scripts/Kestrel-Scripting.dll',
+    'mono/lib/mono/4.5/mscorlib.dll', 'msvcp140.dll', 'vcruntime140.dll',
+    'shaderc_shared.dll', 'shaderc_shared.dll.LICENSE.txt'
+)) {
+    $path = Join-Path $isolated $file
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf) -or (Get-Item -LiteralPath $path).Length -eq 0) {
+        throw "Missing or empty package file: $file"
+    }
+}
+
+$manifest = Get-Content -LiteralPath (Join-Path $isolated 'game.manifest') -Raw
+$buildId = [regex]::Match($manifest, '(?m)^  BuildId: ([A-Za-z0-9.+-]+)\s*$').Groups[1].Value
+$commit = [regex]::Match($manifest, '(?m)^  Commit: ([0-9a-f]{10,40})\s*$').Groups[1].Value
+if (-not $buildId -or -not $commit -or $manifest -notmatch '(?m)^StartScene: Scenes/KestrelShell\.olo\s*$' -or
+    $manifest -notmatch '(?m)^GameModule: Kestrel\s*$' -or
+    $manifest -notmatch '(?m)^ScriptAssembly: Kestrel-Scripting\.dll\s*$') {
+    throw 'Expected a versioned KESTREL launcher manifest.'
+}
+
+$profile = Join-Path $evidence 'profile'
+foreach ($subdir in @('Local', 'Roaming', 'Temp')) {
+    New-Item -ItemType Directory -Path (Join-Path $profile $subdir) | Out-Null
+}
+
+$start = New-Object Diagnostics.ProcessStartInfo
+$start.FileName = Join-Path $isolated 'KESTREL.exe'
+$start.WorkingDirectory = $isolated
+$start.UseShellExecute = $false
+$start.CreateNoWindow = $true
+$start.EnvironmentVariables.Clear()
+$start.EnvironmentVariables['SystemRoot'] = $env:SystemRoot
+$start.EnvironmentVariables['WINDIR'] = $env:SystemRoot
+$start.EnvironmentVariables['PATH'] = "$env:SystemRoot\System32;$env:SystemRoot"
+$start.EnvironmentVariables['USERPROFILE'] = $profile
+$start.EnvironmentVariables['LOCALAPPDATA'] = Join-Path $profile 'Local'
+$start.EnvironmentVariables['APPDATA'] = Join-Path $profile 'Roaming'
+$start.EnvironmentVariables['TEMP'] = Join-Path $profile 'Temp'
+$start.EnvironmentVariables['TMP'] = $start.EnvironmentVariables['TEMP']
+$marker = '[Runtime] Package verified: KestrelShell.olo'
+if ($Backend -eq 'Headless') {
+    $start.Arguments = '--verify-package'
+} elseif ($Benchmark) {
+    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-benchmark"
+    $marker = '[Playtest] Wrote benchmark-'
+} else {
+    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-smoke"
+    $marker = '[Playtest] Launcher rendered and exiting'
+}
+
+$process = [Diagnostics.Process]::Start($start)
+try {
+    # Software renderers also compile the cold shader cache before the two-minute run.
+    $timeoutMs = if ($Benchmark) { 900000 } else { 360000 }
+    if (-not $process.WaitForExit($timeoutMs)) {
+        $process.Kill()
+        $process.WaitForExit()
+        throw 'The packaged runtime timed out.'
+    }
+    if ($process.ExitCode -ne 0) {
+        throw "The packaged runtime exited with $($process.ExitCode)."
+    }
+} finally {
+    $process.Dispose()
+    $log = Join-Path $isolated 'OloEngine.log'
+    if (Test-Path -LiteralPath $log -PathType Leaf) {
+        Copy-Item -LiteralPath $log -Destination (Join-Path $evidence 'launch.log')
+    }
+}
+
+$logText = Get-Content -LiteralPath (Join-Path $evidence 'launch.log') -Raw
+foreach ($expected in @($marker, "[Runtime] Build: $buildId", "[Runtime] Commit: $commit", '[Runtime] Asset pack loaded successfully')) {
+    if (-not $logText.Contains($expected)) {
+        throw "Missing launch assertion: $expected"
+    }
+}
+
+if ($Backend -ne 'Headless') {
+    if (-not $logText.Contains('KESTREL startup script ran.')) {
+        throw 'The launcher did not execute its packaged C# script.'
+    }
+    $reports = Join-Path $profile 'Local/KESTREL/PlaytestReports'
+    $modes = @('session')
+    if ($Benchmark) { $modes += 'benchmark' }
+    foreach ($mode in $modes) {
+        $files = @(Get-ChildItem -LiteralPath $reports -Filter "$mode-*.json")
+        if ($files.Count -ne 1) { throw "Expected one $mode report." }
+        $report = Get-Content -LiteralPath $files[0].FullName -Raw | ConvertFrom-Json
+        $fields = @(
+            'schemaVersion', 'mode', 'benchmarkScene', 'elapsedSeconds', 'buildId', 'commit',
+            'contentFingerprint', 'gpu', 'driver', 'backend', 'preset', 'renderingPath', 'resolution',
+            'frameCount', 'frameTimeMs', 'peakTrackedVramBytes', 'peakProcessRamBytes', 'population',
+            'simulationSpeed'
+        )
+        if (Compare-Object $fields @($report.PSObject.Properties.Name)) {
+            throw "Unexpected fields in the $mode report."
+        }
+        if ($report.schemaVersion -ne 1 -or $report.mode -ne $mode -or $report.buildId -ne $buildId -or
+            $report.commit -ne $commit -or $report.backend -ne $Backend -or $report.frameCount -lt 1 -or
+            $report.resolution.width -lt 1 -or $report.resolution.height -lt 1 -or
+            $report.frameTimeMs.p50 -le 0 -or $report.frameTimeMs.p95 -lt $report.frameTimeMs.p50 -or
+            $report.frameTimeMs.p99 -lt $report.frameTimeMs.p95 -or
+            ($mode -eq 'benchmark' -and $report.elapsedSeconds -lt 120)) {
+            throw "The $mode report did not match the launched build and frame samples."
+        }
+        Copy-Item -LiteralPath $files[0].FullName -Destination (Join-Path $evidence "$mode.json")
+    }
+}
+
+Write-Host "Verified KESTREL $buildId ($commit), $Backend, exit 0. Evidence in $evidence."

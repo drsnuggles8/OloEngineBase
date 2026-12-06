@@ -1,0 +1,29 @@
+Scene: KestrelShell
+Version: 2
+# Loose project data staged by GameBuildPipeline's scene reference scan once #1732 supplies it.
+Credits: Assets/Credits/Credits.yaml
+Entities:
+  - Entity: 184600000000001
+    TagComponent:
+      Tag: Playtest Camera
+    TransformComponent:
+      Translation: [0, 0, 5]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 0.7853982
+        PerspectiveNear: 0.1
+        PerspectiveFar: 1000
+        OrthographicSize: 10
+        OrthographicNear: -1
+        OrthographicFar: 1
+      Primary: true
+      FixedAspectRatio: false
+      RuntimeControl: false
+  - Entity: 184600000000002
+    TagComponent:
+      Tag: Startup Smoke
+    ScriptComponent:
+      ClassName: Kestrel.StartupSmoke
