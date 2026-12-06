@@ -112,6 +112,14 @@ jobs:
       # mirror. Prune and publish it anyway, as ClusterFuzzLite's own git
       # storage would; the crash keeps the job red. A failed build skips Grow,
       # and with it these steps.
+      #
+      # Grow has already uploaded the crash as a workflow artifact, and
+      # run_fuzzers refuses to start while out/artifacts still holds it
+      # ("exists and is not an empty directory").
+      - name: Clear uploaded crash artifacts
+        if: ${{ !cancelled() && steps.grow.outcome == 'failure' }}
+        run: sudo rm -rf -- "$GITHUB_WORKSPACE/out/artifacts"
+
       - name: Prune corpus
         if: ${{ !cancelled() && steps.grow.outcome != 'skipped' }}
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
