@@ -145,8 +145,8 @@ jobs:
           sudo chown -R "$(id -u):$(id -g)" "$store"
           targets=$(git -C "$store" ls-tree --name-only HEAD:corpus)
           echo "$targets"
-          for target in FuzzAnimationBinary FuzzAssimpMesh FuzzImageDecoder FuzzInputActionYaml \
-                        FuzzMeshBinary FuzzSceneYaml FuzzSpirvCross; do
+          for target in FuzzAnimationBinary FuzzAssimpMesh FuzzContentDefinitions FuzzImageDecoder \
+                        FuzzInputActionYaml FuzzMeshBinary FuzzSceneYaml FuzzSpirvCross; do
             if ! grep -Fxq "$target" <<< "$targets"; then
               echo "::error::Stored corpus is missing $target"
               exit 1
