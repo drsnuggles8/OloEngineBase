@@ -78,6 +78,15 @@ back to probing every compiled-in importer by signature. Assimp is now built wit
 importers ([assimp-importers.cmake](../../../../cmake/triplets/shared/assimp-importers.cmake)), so
 both inputs are rejected on entry. They stay here so that adding an importer back is caught.
 
+### `assimp_mesh/regression_1917_fbx_parser_leak.bin`
+
+The first batch run with Assimp instrumented found that this 35-byte malformed FBX leaked 8 bytes
+in `FBX::Element::Element`. The FBX parser builds `Scope` and `Element` in a `StackAllocator` and
+destroys them by explicit destructor calls, so a parse error mid-tree skipped the children already
+parsed. The fix is upstream assimp/assimp@589717add (#6851), carried as a patch in
+[`cmake/overlay-ports/assimp`](../../../../cmake/overlay-ports/assimp/) until the vcpkg baseline ships
+it. LeakSanitizer reports a leak without changing the runner's exit code, so check for the report.
+
 ### `spirv_cross/valid_vulkan10_{vert,frag,comp}.spv`
 
 The only seeds that pass the harness's `spvValidateBinary` gate, so the only way the fuzzer reaches
