@@ -283,7 +283,7 @@ TEST_F(SceneTransitionTest, AContinueSaveWithoutAPrimaryCameraIsRefused)
     const auto scenePath = m_Root / "Scenes" / "Sandbox.olo";
     WriteSceneFile(scenePath, "AuthoredMarker", /*withCamera=*/true);
 
-    const auto savedScene = Scene::Create();
+    auto savedScene = Scene::Create();
     savedScene->SetName("Sandbox");
     (void)savedScene->CreateEntity("RestoredMarker");
     const auto payload = SaveGameSerializer::CaptureSceneState(*savedScene);
