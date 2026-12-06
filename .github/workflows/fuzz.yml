@@ -121,6 +121,7 @@ jobs:
         run: sudo rm -rf -- "$GITHUB_WORKSPACE/out/artifacts"
 
       - name: Prune corpus
+        id: prune
         if: ${{ !cancelled() && steps.grow.outcome != 'skipped' }}
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
@@ -133,8 +134,10 @@ jobs:
 
       # Only the default branch's corpus is shared: a run on another branch
       # pruned against that branch's harnesses, so it publishes only on request.
+      # Only a pruned corpus is published: a failed Prune leaves the grown one
+      # in the mirror, and the next night starts from the published branch.
       - name: Verify and publish the corpus
-        if: ${{ !cancelled() && steps.grow.outcome != 'skipped' && (github.ref_name == github.event.repository.default_branch || inputs.publish-corpus) }}
+        if: ${{ !cancelled() && steps.prune.outcome == 'success' && (github.ref_name == github.event.repository.default_branch || inputs.publish-corpus) }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
