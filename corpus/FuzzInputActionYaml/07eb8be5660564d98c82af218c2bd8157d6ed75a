@@ -1,0 +1,29 @@
+InputActionContexts:
+  - Context: Gameplaeplay
+ 
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^Map:
+      Name: Tes_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^texts:
+  - Context: Gameplay
+    Map:
+    - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActiontActionContContext: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scal^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  ActionsÎ
+        - Names:
+  - Co'ctionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    ø Actions:
+        - just_a_sxt: Gameplay
+    Map:
+      Nam^^^^^^^^^^^^^^^^^Þ^^^^^^^^^^^^^^^^^^^Null 08

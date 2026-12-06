@@ -1,0 +1,8 @@
+InputActionContexts:
+  - C      Nantexts:
+  - Context: Gameplay
+    Mað:
+     lay
+    Map:
+      Name: Test
+    nulltio

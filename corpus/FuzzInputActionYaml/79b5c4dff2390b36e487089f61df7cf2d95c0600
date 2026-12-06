@@ -1,0 +1,21 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Nameioe: Test
+      Actions:
+      àßÒæNames:
+  - Context: Gameplay
+    Map:
+      : Test!
+      Acÿÿÿÿÿÿÿ.ÿßÿÿ:
+       Nameioe: Test
+      Actions:
+      àßÒæNames:
+  - Context: Gameplay
+    Map:
+      : Test!
+      Actions:Name: Test
+      Actions:
+        - Name Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿ
+        - N: Test
+      AÛCode: 32

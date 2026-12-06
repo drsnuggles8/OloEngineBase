@@ -1,0 +1,19 @@
+InputActionContexts:
+  - Context: GameeNaplay
+    Map:
+      NaCon - Names:
+  - Context: Gameplay
+    Map:
+      : Tes      : Test
+      Actions:
+       apN4YAML9ExÿïÿÿÿÿÿA:
+      : Test
+      Actionsames:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : Test
+      Actions:
+       ap:
+      : Test
+      Acode: 11

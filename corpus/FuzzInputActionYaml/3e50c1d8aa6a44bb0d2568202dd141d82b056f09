@@ -1,0 +1,34 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      NameionContexts:xt: Gameplÿÿÿÿÿþÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿes0
+      Actions:
+        -      Name: TesT
+      ActionsŠ::
+      Name: Test
+      Actio:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿest
+      Actions:
+        - e: Test
+      ActionsŠ::
+      Name: Test
+      Actt: Gameplay
+    Map:
+    
+    Actions:
+        - Names:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      #Name: Test
+      ActionsŠ::
+      Name: Test
+      Actions:
+       ; àÛGameplay
+    Map:
+ 

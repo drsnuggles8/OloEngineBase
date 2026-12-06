@@ -1,0 +1,5 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+        Actions:
+        -      Name: !m&at

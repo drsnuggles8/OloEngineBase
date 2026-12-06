@@ -1,0 +1,19 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      onContexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿ@ÿÿÿÿÿÿÿ:
+      Nameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿp:
+      Nÿÿÿÿÿÿap:
+      Nÿÿÿùÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Namp:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿþÿÿÿÿÿÿÿ:
+      Nameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Actions:
+
+         e:ons:
+
+            àÛCode: 32

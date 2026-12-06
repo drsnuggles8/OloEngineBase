@@ -1,0 +1,7 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Nam: Test
+      Act  st_a_scalarIgct  Map:
+      Name: Test
+%  65

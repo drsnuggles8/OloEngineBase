@@ -1,0 +1,14 @@
+InputActionContexts:
+  - Context: Gam›pláy
+    Map:
+      Name: Test
+      ActtionContexts:
+  - Context: Gam›play
+    Map:
+      Name:ctions:
+        - NAme:{nested: thing
+          BindinnContexts:
+  - Context: Gam›play
+    M- NameContexts:
+  - Context: Gam›play
+Ke

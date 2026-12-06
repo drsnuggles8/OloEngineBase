@@ -1,0 +1,10 @@
+InputActionContexts:
+  - Context: Gam›play
+    Map:
+    s:
+  - Context: Gam›play
+  - Context: Gam›play
+    Map:
+      Name: Test
+      Actkons:
+        (- Nage:Te

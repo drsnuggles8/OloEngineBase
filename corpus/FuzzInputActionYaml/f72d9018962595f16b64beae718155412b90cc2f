@@ -1,0 +1,37 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Names:
+  - Context: Gameplay
+    t: Gameplay
+    Map:
+      Na    Actions:s:
+        - just_a_scalar
+    ÿÿns:
+        - Names:
+  - Context: Gameplay
+    t: Gameplay
+    Map:
+      Nae: Test
+      Actions:
+    ÿÿÿ^^^^^^^^^^^   Map:
+        - Names:
+  - Context: Gameplay
+    t: Gameplay
+    Map:
+      Name: Test
+      Actions:
+    ^^^^^^^^^^^   Map:
+      Name: Test
+      Actions:
+        amtstnputctÿ¢:- Names:
+  - Context: Gameplay
+    t: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - êust_a_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^^^^^^^-nputActiI/P^^^^^^^^^^^ontexts:
+  - Cont^ex^t

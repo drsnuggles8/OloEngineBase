@@ -1,0 +1,10 @@
+InputActionContexts:
+  - Contt: Gaeplay
+  - Context: Menu
+    nulltiot: Gameplay
+    Map:
+      NÿÿÿÿÿÿAs:
+  - Context: Gameplay
+    Map:
+      :
+ts  I-n

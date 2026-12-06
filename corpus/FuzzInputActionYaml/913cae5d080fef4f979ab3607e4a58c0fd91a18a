@@ -1,0 +1,19 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+     y
+    Map:
+      Name: Te∞t
+    onMap:
+      : T
+  - Context: Gameplay
+    Map:
+      NameionCony
+    Map:
+      Name: Te∞t
+      Ac: Gamay
+    Map:
+      Name: Test
+      Actions:
+
+          ‡€Code: 65

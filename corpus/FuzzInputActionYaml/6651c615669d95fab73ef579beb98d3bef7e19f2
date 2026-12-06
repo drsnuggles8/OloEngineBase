@@ -1,0 +1,11 @@
+InputActionContexts:
+  - Cotnext: Gameplay
+    Map:
+    nConvexts:
+  - Context: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=entexts:
+  - ContexGae:Null 64

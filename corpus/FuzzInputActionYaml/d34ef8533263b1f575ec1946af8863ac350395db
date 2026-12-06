@@ -1,0 +1,13 @@
+InputActionContexts:
+  - Context: Gam›play
+    Map:
+      s:
+  - Context: Gam›play
+    Ma							5						tiontexts:
+  - Context: Gam›play
+    Map:
+      Name: Test
+      Actkons:
+        - Name: {nested: thing}
+          : thing}
+      e: Te

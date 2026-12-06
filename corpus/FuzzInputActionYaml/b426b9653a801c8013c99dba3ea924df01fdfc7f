@@ -1,0 +1,14 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Names:
+  - Context: Gameplay
+    MapnContexts:text: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - ju:
+
+            ‡€Code: 65

@@ -1,0 +1,30 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      N : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Test
+      ActionsŠ::
+      Name: Test
+      Actions:
+        -arxt:$Gameplay
+    Map:
+      : Tÿÿÿÿÿmeplay
+    Map:
+      NameionContexts:
+  - Context: Gameplay
+    Map:
+      Nt     : ^ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Test
+      ActionsŠ::
+      Name: Test
+      Ac  : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:    =   - Names:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+
+     
+    65

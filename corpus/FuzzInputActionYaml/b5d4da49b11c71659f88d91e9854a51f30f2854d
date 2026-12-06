@@ -1,0 +1,96 @@
+InputActionContexts:
+  - Context:
+    Map:
+    nContexts:text:
+    Map:
+    nContexts:
+  - Cïnt:
+      Name: !-=entexts:
+  - Cont: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:nt: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=eexts:
+  - Context:
+    Map:
+    nContexts:textionContexts:
+  - Context:
+    Map:
+    nContexts:text:
+    Map:
+    nContexts:
+  - Cïnt:
+      Name: !-=entexts:
+  - Cont: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:nt: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=eexts:
+  - Context:
+    Map:
+    nContexts:text:
+    Map:
+    nContexts:
+  - Cïnt:
+      Name: !-=entexts:
+  - Cont:: !-exts:
+  - Context: Gameplay
+    Map:nt: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=entexts:
+  - Context: Gameplay
+    Map:nt: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=entexts:
+  - Context:ntexts:
+  - Context: Gae
+  - Cont:
+  - Context: Gameplay
+    Map:nt: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=entexts::
+  - Cont:: !-exts:
+  - Context: Gameplay
+    Map:nt: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=entexts:
+  - Context: Gameplay
+    Map:nt: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=entexts:
+  - Context:ntexts:
+  - Context: Gae
+  - Cont:
+  - Context: Gameplay
+    Map:nt: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=entexts:
+  - Context: Gae:Null 32

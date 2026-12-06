@@ -1,0 +1,20 @@
+InputActionContexts:
+  - Con    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:nt: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=entexts:
+  - Context: Gae
+  - Cont:
+  - Context: Gameplay
+    Map:nt: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=entexts:
+  - Context: Gae:Null 32

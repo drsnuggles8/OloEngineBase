@@ -1,0 +1,90 @@
+InputActionContexts:
+  - CNeot     - juste_a_   †nputActÿ@io   †nputActionotCxtens:
+  - ontxeCt: Gameplay
+    Mfp:
+    NactionContexts:
+  - Context:- Con -N ames:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes²²²²²²²²²²²²²²²²²²²²²t
+      AcionCont Context: Game
+  - Cojtext: Gameplay
+    Map:
+      Nte    NameionContames:
+  - Con -N ames:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes²²²²²²²²²²²²²²²²²²²²²t
+      ActionsŠ::
+      Name: Test
+      Actiomÿÿÿ4ÿÿÿÿÿÿÿÿÿÿÉÿÿÿÿÿ÷xt:
+  - Con -N ames:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes²²²²²²²²²²²²²²²²²²²²²tameplay
+    Map:
+      Nte    NameionContames:
+  - Con -N ames:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes²²²²²²²²²²²²²²²²²²²²²t
+      ActionsŠ::
+      Name: Test
+      Actiomÿÿÿ0ÿÿÿÿÿÿÿÿÿÿÉÿÿÿÿÿ÷xt: Gameplay
+    Map:
+    NamÿÿÿÿInputActionContexts:
+  - Cneot     - juste_a_   †nputAontext: Gameplay
+    Map:
+      Naeis:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes²²²²²²²²²²²²²²²²t
+      ActionsŠtActionContexts:
+  - Cne:
+  - Context: Gameplay
+    Map:
+      : TÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿTÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes²²²²²²²²²²²²²²²²²²²²²t
+      ActionsŠtActionContexts:
+  - Cne:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes²²²²²²²²²²²²²²²²²²²²²t
+      ActionsŠ::
+      Name: Test
+      Actiomÿÿÿ1ÿÿÿÿÿÿÿÿÿÿÉÿÿÿÿÿ÷xt: Gameplay
+    Ma1       -“ 1, 2, 3Èÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Map:
+  - Con -N ames:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: sTe²²²²²²²²²²²²²²²²²²²²²t
+      ActionsŠ::
+      Name: Test
+      Actiomÿÿÿ1ÿÿÿÿÿÿÿÿÿÿÉÿÿÿÿÿ÷xt: Gameplay
+    Map:
+    NamÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿputAc::
+      Name: Test
+      Actiomÿÿÿ1ÿÿÿÿÿÿÿÿÿÿÉÿÿÿÿÿ÷xt: Gameplay
+    Map:
+    Namÿÿÿÿÿÿÿÿÿÿt: Gameplay
+    Map:
+      Nte    NameionContames:
+  - Con -N ames:
+  - Context: Gameplay
+    Map:
+      : TÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿutAct
