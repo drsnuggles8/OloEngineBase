@@ -514,6 +514,7 @@
 		"OloEngine/Core/TaskTag.cpp"
 		"OloEngine/Core/TaskTag.h"
 		"OloEngine/Core/Timer.h"
+		"OloEngine/Core/ThreadSafetyAnnotations.h"
 		"OloEngine/Core/Timestep.h"
 		"OloEngine/Core/UUID.cpp"
 		"OloEngine/Core/UUID.h"
