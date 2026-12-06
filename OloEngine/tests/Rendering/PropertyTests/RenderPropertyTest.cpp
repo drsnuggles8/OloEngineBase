@@ -109,6 +109,7 @@ namespace OloEngine::Tests
                                    if (backend != GlBackend::Egl && TryInitGlfw())
                                    {
                                        m_Available = true;
+                                       LogAdapter();
                                        return;
                                    }
 
@@ -116,10 +117,27 @@ namespace OloEngine::Tests
                                    if (backend != GlBackend::Glfw && TryInitEgl())
                                    {
                                        m_Available = true;
+                                       LogAdapter();
                                        return;
                                    }
 #endif
                                });
+            }
+
+            // Name the adapter the context landed on, once per process. A hybrid
+            // laptop that ignores the discrete-GPU exports (DiscreteGpuPreference.h)
+            // runs every GPU test on its iGPU, whose memory is system RAM, and the
+            // only visible symptom is a larger working set. The editor logs the same
+            // three strings from OpenGLContext::Init.
+            static void LogAdapter()
+            {
+                const auto glString = [](GLenum name)
+                {
+                    const auto* value = reinterpret_cast<const char*>(::glGetString(name));
+                    return value != nullptr ? value : "(null)";
+                };
+                OLO_CORE_INFO("OloEngine-Tests GL context: {} | {} | {}", glString(GL_VENDOR),
+                              glString(GL_RENDERER), glString(GL_VERSION));
             }
 
             // Shared by both backends: glad resolves against whichever loader

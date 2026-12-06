@@ -672,6 +672,18 @@ Install the Vulkan SDK's Debug libraries and reconfigure; see
 The shell is not a Visual Studio developer shell. Configure the Ninja presets from one; see
 [Ninja presets](#ninja-presets-dev-cached-clangcl).
 
+### A laptop's tests run out of memory, or its editor uses the integrated GPU
+On a laptop with both an integrated and a discrete GPU, Windows starts a program on the integrated
+GPU unless the program asks for the discrete one. That GPU's memory is system RAM, so a program
+using it counts its textures and buffers in its own resident set. One scene-load test peaked at
+6.3 GB there and at 3.65 GB on the discrete GPU, and 6.3 GB is over the test suite's 6144 MB
+per-process ceiling (exit code 77). OloEditor, OloRuntime, OloServer and OloEngine-Tests ask for
+the discrete GPU by exporting `NvOptimusEnablement` and `AmdPowerXpressRequestHighPerformance`
+([`DiscreteGpuPreference.h`](../../OloEngine/src/OloEngine/Core/DiscreteGpuPreference.h)). The
+test log names the GPU in use in its `OloEngine-Tests GL context:` line. A choice made for the
+program in **Settings → System → Display → Graphics** still overrides the request: set it to
+**High performance**, or remove it.
+
 ### GLFW build errors on Linux
 Install the X11/Wayland development packages listed above. GLFW needs the display
 server headers at compile time.
