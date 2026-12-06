@@ -88,6 +88,14 @@ namespace OloEngine
             m_Undo.Push(m_Redo.Pop());
             return true;
         }
+
+        /// <summary>
+        /// Drop every redo step. Call it when the rules the steps were quoted under have changed
+        /// (the game's content definitions were edited or refused): a redo replays its original
+        /// quote and would apply an edit the current rules price differently or forbid. Undo steps
+        /// stay, so an undo still refunds what was charged.
+        /// </summary>
+        public void ClearRedo() => m_Redo.Clear();
     }
 
     /// <summary>One axis-aligned piece of a build footprint on the XZ plane.</summary>

@@ -9,14 +9,22 @@ namespace Kestrel
         private const float GroundBottom = -100;
         private const float GroundTop = 2000;
         private static readonly Vector3 s_Down = new Vector3(0, -1, 0);
-        private static readonly BuildingDefinition[] s_Buildings =
-        {
-            new BuildingDefinition("Ticket office", new Vector3(10, 5, 8), 450, new Vector4(0.44f, 0.23f, 0.11f, 1)),
-            new BuildingDefinition("Ski school", new Vector3(15, 7, 11), 800, new Vector4(0.17f, 0.38f, 0.60f, 1)),
-            new BuildingDefinition("Restaurant", new Vector3(20, 8, 16), 1600, new Vector4(0.60f, 0.24f, 0.12f, 1)),
-            new BuildingDefinition("Parking", new Vector3(32, 0.55f, 24), 600, new Vector4(0.17f, 0.19f, 0.21f, 1)),
-            new BuildingDefinition("Hut", new Vector3(7, 4, 7), 250, new Vector4(0.35f, 0.26f, 0.15f, 1))
-        };
+        // Keys 1 to 9 select a building; pressing the same key again moves nine
+        // buildings further down the list (key 1: the 1st, then the 10th, ...).
+        // The control bits after them are fixed.
+        private const int ToolKeys = 9;
+        private const int EscapeBit = 1 << 16;
+        private const int UndoBit = 1 << 17;
+        private const int RedoBit = 1 << 18;
+
+        // From the content definitions (BuildingCatalog), in key order.
+        private BuildingDefinition[] m_Buildings = System.Array.Empty<BuildingDefinition>();
+        private string m_ToolList;
+        // The content revision m_Buildings was read at; checked about once a second
+        // so an edited definition reaches the tools as it reaches the fingerprint.
+        private const float ContentCheckSeconds = 1.0f;
+        private ulong m_ContentRevision;
+        private float m_SinceContentCheck;
 
         private readonly BuildHistory m_History = new BuildHistory();
         private StrategyCamera m_Camera;
@@ -70,11 +78,68 @@ namespace Kestrel
             }, Vector2.Zero, height, 0, 1.0f, 600);
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
             m_Site = new BuildingSite(10000, SampleNormal);
+            LoadBuildings();
+        }
+
+        // Reads the buildings again. Placed buildings keep the definition they were
+        // placed with, so undo refunds what was charged; a selected tool follows its
+        // building's ID, or is dropped when the building is gone.
+        private void LoadBuildings()
+        {
+            string selectedId = m_Selected >= 0 && m_Selected < m_Buildings.Length ? m_Buildings[m_Selected].Id : null;
+            m_Selected = -1;
+            m_ContentRevision = GameContent.Revision;
+            // A redo replays its original quote and definition: after a content change
+            // it could place a building at a price, or under rules, that no longer
+            // hold. Undo keeps working and still refunds what was charged.
+            m_History.ClearRedo();
+            m_Buildings = BuildingCatalog.Load(out string problem);
+            if (problem != null)
+            {
+                Debug.LogError($"[Kestrel] The build mode has no buildings to place: {problem}");
+                m_ToolList = $"No buildings: {problem}";
+                return;
+            }
+            var tools = new System.Text.StringBuilder();
+            for (int i = 0; i < m_Buildings.Length; ++i)
+            {
+                tools.Append(i == 0 ? "" : "   ").Append(ToolLabel(i)).Append(' ').Append(m_Buildings[i].Name);
+                if (m_Buildings[i].Id == selectedId)
+                    m_Selected = i;
+            }
+            m_ToolList = tools.ToString();
+        }
+
+        // "1" for the first building on key 1, "1x2" for the one a second press of
+        // key 1 reaches (the tenth), and so on.
+        private static string ToolLabel(int index)
+        {
+            int key = index % ToolKeys + 1;
+            int presses = index / ToolKeys + 1;
+            return presses == 1 ? key.ToString() : $"{key}x{presses}";
+        }
+
+        // Reads the buildings again if the content was rebuilt since: before a
+        // building is paid for, so the cost charged is always the current content's.
+        private void RefreshBuildingsIfStale()
+        {
+            if (GameContent.Revision != m_ContentRevision)
+                LoadBuildings();
+        }
+
+        private void RefreshBuildingsWhenContentChanges(float dt)
+        {
+            m_SinceContentCheck += dt;
+            if (m_SinceContentCheck < ContentCheckSeconds)
+                return;
+            m_SinceContentCheck = 0;
+            RefreshBuildingsIfStale();
         }
 
         private void OnUpdate(float dt)
         {
             ++UpdateCount;
+            RefreshBuildingsWhenContentChanges(dt);
             ToolActiveBeforeInput = m_Selected >= 0;
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
@@ -92,7 +157,7 @@ namespace Kestrel
             m_LeftWasDown = left;
             UpdateToolAndHistory(overViewport);
 
-            string detail = "1 Ticket office   2 Ski school   3 Restaurant   4 Parking   5 Hut";
+            string detail = m_ToolList;
             if (m_Selected >= 0)
                 detail = PreviewAndConfirm(cursor, viewport, overWorld, confirm);
             else
@@ -111,40 +176,60 @@ namespace Kestrel
         private void UpdateToolAndHistory(bool active)
         {
             int controls = 0;
-            for (int i = 0; i < s_Buildings.Length; ++i)
+            for (int i = 0; i < ToolKeys && i < m_Buildings.Length; ++i)
             {
                 if (Input.IsKeyDown((KeyCode)((int)KeyCode.D1 + i)))
                     controls |= 1 << i;
             }
             bool control = Input.IsKeyDown(KeyCode.LeftControl) || Input.IsKeyDown(KeyCode.RightControl);
             if (Input.IsKeyDown(KeyCode.Escape))
-                controls |= 1 << 5;
+                controls |= EscapeBit;
             if (control && Input.IsKeyDown(KeyCode.Z))
-                controls |= 1 << 6;
+                controls |= UndoBit;
             if (control && Input.IsKeyDown(KeyCode.Y))
-                controls |= 1 << 7;
+                controls |= RedoBit;
 
             int pressed = controls & ~m_PreviousControls;
             m_PreviousControls = controls;
             if (!active)
                 return;
 
-            for (int i = 0; i < s_Buildings.Length; ++i)
+            for (int key = 0; key < ToolKeys && key < m_Buildings.Length; ++key)
             {
-                if ((pressed & (1 << i)) != 0)
-                    m_Selected = i;
+                if ((pressed & (1 << key)) == 0)
+                    continue;
+                // The same key again steps nine buildings down, wrapping back to its first.
+                bool again = m_Selected >= 0 && m_Selected % ToolKeys == key;
+                int next = again ? m_Selected + ToolKeys : key;
+                m_Selected = next < m_Buildings.Length ? next : key;
             }
-            if ((pressed & (1 << 5)) != 0)
+            if ((pressed & EscapeBit) != 0)
                 m_Selected = -1;
-            if ((pressed & (1 << 6)) != 0)
+            if ((pressed & UndoBit) != 0)
                 m_History.TryUndo();
-            else if ((pressed & (1 << 7)) != 0)
+            else if ((pressed & RedoBit) != 0)
+            {
+                // A redo pays too: a content change since drops the redo steps first.
+                RefreshBuildingsIfStale();
                 m_History.TryRedo();
+            }
         }
 
         private string PreviewAndConfirm(Vector2 cursor, Vector2 viewport, bool overViewport, bool confirm)
         {
-            BuildingDefinition definition = s_Buildings[m_Selected];
+            if (confirm)
+            {
+                // A click pays: check the content first, so the charge never uses a
+                // definition the fingerprint no longer names. Refused content clears
+                // the tools; a building that is gone drops its tool.
+                RefreshBuildingsIfStale();
+                if (m_Selected < 0)
+                {
+                    HideGhost();
+                    return m_ToolList;
+                }
+            }
+            BuildingDefinition definition = m_Buildings[m_Selected];
             var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
             if (!overViewport || !Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) ||
                 !TryTerrainRay(origin, direction, 40000, out RaycastHit hit))

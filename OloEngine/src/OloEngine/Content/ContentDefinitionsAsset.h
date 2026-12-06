@@ -1,0 +1,93 @@
+#pragma once
+
+// A content definition file (`.olocontent`, issue #1843) as an AssetManager asset,
+// so definitions ride the same paths as every other asset (ADR 0006): the editor
+// registers and hot-reloads them, the asset pack carries them into a cooked build,
+// and OloRuntime / OloServer read them from either.
+//
+// The asset is the file's text and the path it was registered under, nothing
+// more. It is not parsed on load: definitions reference each other across files,
+// so they are checked together by ContentDatabase::Build, which names the file in
+// every message. The same text reaches Build loose or cooked, so the two give the
+// same database and the same fingerprint.
+
+#include "OloEngine/Asset/Asset.h"
+#include "OloEngine/Asset/AssetSerializer.h"
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
+#include "OloEngine/Content/ContentDatabase.h"
+
+#include <filesystem>
+
+namespace OloEngine
+{
+    class ContentDefinitionsAsset : public Asset
+    {
+      public:
+        ContentDefinitionsAsset() = default;
+        ContentDefinitionsAsset(FString sourcePath, FString text)
+            : m_SourcePath(std::move(sourcePath)), m_Text(std::move(text))
+        {
+        }
+
+        static AssetType GetStaticType()
+        {
+            return AssetType::ContentDefinitions;
+        }
+        AssetType GetAssetType() const override
+        {
+            return GetStaticType();
+        }
+
+        // Project-relative, with forward slashes: what messages and the pack call it.
+        [[nodiscard]] const FString& GetSourcePath() const
+        {
+            return m_SourcePath;
+        }
+        [[nodiscard]] const FString& GetText() const
+        {
+            return m_Text;
+        }
+
+      private:
+        FString m_SourcePath;
+        FString m_Text;
+    };
+
+    // Loads the file's text as it is; writes it back unchanged. In the pack: the
+    // source path, then the text, each length-prefixed.
+    class ContentDefinitionsSerializer : public AssetSerializer
+    {
+      public:
+        [[nodiscard]] bool Serialize(const AssetMetadata& metadata, const Ref<Asset>& asset) const override;
+        [[nodiscard]] bool TryLoadData(const AssetMetadata& metadata, Ref<Asset>& asset) const override;
+
+        [[nodiscard]] bool SerializeToAssetPack(AssetHandle handle, FileStreamWriter& stream, AssetSerializationInfo& outInfo) const override;
+        Ref<Asset> DeserializeFromAssetPack(FileStreamReader& stream, const AssetPackFile::AssetInfo& assetInfo) const override;
+        [[nodiscard]] bool CanDeserializeFromAssetPackOffThread() const override
+        {
+            return true; // CPU-only text
+        }
+    };
+
+    // Every content definition asset the active AssetManager knows, loaded, as
+    // ContentDatabase::Build's input, ordered by source path. An asset that is
+    // registered but cannot be loaded is an error naming its path: content is
+    // never built from a silently shorter list. Game thread (it loads assets).
+    struct CollectedContentSources
+    {
+        TArray<ContentSource> Sources;
+        TArray<ContentError> Errors;
+    };
+    [[nodiscard]] CollectedContentSources CollectContentSourcesFromAssetManager();
+
+    // Every `.olocontent` file under `assetDirectory`, read straight from disk and
+    // named relative to `projectDirectory`: the same text and names the asset
+    // manager gives for loose files. For a process that runs without an asset
+    // manager (the headless OloServer, which must not load GPU assets).
+    [[nodiscard]] CollectedContentSources CollectContentSourcesFromDirectory(const std::filesystem::path& projectDirectory,
+                                                                             const std::filesystem::path& assetDirectory);
+
+    // Orders sources by path, as both collectors return them.
+    void SortSources(TArray<ContentSource>& sources);
+} // namespace OloEngine

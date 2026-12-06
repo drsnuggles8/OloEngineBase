@@ -26,6 +26,8 @@
 // its project directory (ADR 0027 §3); how to tell which side a piece belongs on:
 // docs/guides/native-game-module.md.
 
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Content/ContentSchema.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
 #include "OloEngine/Project/GameModule/GameComponentInfo.h"
@@ -176,6 +178,14 @@ namespace OloEngine
         // changes it. A module without one simply has no digest to show.
         void SetStateDigest(GameStateDigestFn digest);
 
+        // The module's content definition types (issue #1843, ContentSchema.h).
+        // The definitions themselves are `.olocontent` files in the project;
+        // GameModuleHost::GetActiveContent loads and checks every one of them
+        // against these. `scheme` names the content in its fingerprint
+        // ("kestrel-content"); it is set once, before the first type.
+        void SetContentScheme(std::string scheme);
+        void AddContentType(ContentTypeSchema schema);
+
         // Every component declares its save-game behaviour, one way or the other
         // (GameComponentInfo::SerializeSaveGame). T must already be registered.
         template<typename T, typename SerializeFn>
@@ -233,6 +243,16 @@ namespace OloEngine
             return m_StateDigest;
         }
 
+        [[nodiscard]] const std::string& GetContentScheme() const
+        {
+            return m_ContentScheme;
+        }
+        // Empty when the module declares no content.
+        [[nodiscard]] std::span<const ContentTypeSchema> GetContentTypes() const
+        {
+            return { m_ContentTypes.GetData(), static_cast<sizet>(m_ContentTypes.Num()) };
+        }
+
         // Registration mistakes (a duplicate name, an unnamed entry, a missing
         // callback), in the order they happened. Empty for a usable registry.
         [[nodiscard]] const std::vector<std::string>& GetErrors() const
@@ -259,6 +279,8 @@ namespace OloEngine
         std::vector<GameScriptBinding> m_ScriptBindings;
         GameStateDigestFn m_StateDigest;
         std::vector<std::string> m_Errors;
+        std::string m_ContentScheme;
+        TArray<ContentTypeSchema> m_ContentTypes;
     };
 
     // Implemented by the game module the tree was configured with

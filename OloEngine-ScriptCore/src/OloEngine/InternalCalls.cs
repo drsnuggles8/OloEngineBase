@@ -860,5 +860,34 @@ namespace OloEngine
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern int GameState_ReadColumn(string view, string column, Array destination, int expectedType);
 		#endregion
+
+		#region Content definitions (issue #1843)
+		// Null when content is available, the reason otherwise.
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string GameContent_GetUnavailableReason();
+		// Changes whenever the content is built again.
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern ulong GameContent_GetRevision();
+		// The scheme, or null when content is unavailable.
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string GameContent_GetFingerprint(out ulong value, out uint version, out uint definitionCount);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern string[] GameContent_GetIds(string type);
+		// Each getter returns a GameContent result code (0 = ok).
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int GameContent_GetString(string id, string field, out string value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int GameContent_GetInteger(string id, string field, out long value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int GameContent_GetNumber(string id, string field, out double value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int GameContent_GetBool(string id, string field, out int value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int GameContent_GetVector3(string id, string field, out Vector3 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int GameContent_GetVector4(string id, string field, out Vector4 value);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern int GameContent_GetReferences(string id, string field, out string[] value);
+		#endregion
 	}
 }

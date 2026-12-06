@@ -169,6 +169,7 @@ namespace OloEngine
         friend class TilesetSerializer;
         friend class SkinProfileSerializer;
         friend class GroomSerializer;
+        friend class ContentDefinitionsSerializer;
 
         bool IsValid() const
         {

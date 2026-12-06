@@ -73,6 +73,11 @@ olo_add_fuzzer(FuzzInputActionYaml
     CORPUS corpus/input_action_yaml
 )
 
+olo_add_fuzzer(FuzzContentDefinitions
+    SOURCES FuzzContentDefinitions.cpp
+    CORPUS corpus/content_definitions
+)
+
 olo_add_fuzzer(FuzzImageDecoder
     SOURCES FuzzImageDecoder.cpp
     CORPUS corpus/image_decoder
@@ -96,7 +101,7 @@ olo_add_fuzzer(FuzzSpirvCross
 # Aggregate target that runs every fuzzer smoke for the full CI budget.
 add_custom_target(OloEngine-FuzzSmoke
     DEPENDS FuzzAnimationBinary-smoke FuzzMeshBinary-smoke FuzzInputActionYaml-smoke
-            FuzzImageDecoder-smoke FuzzSceneYaml-smoke
+            FuzzContentDefinitions-smoke FuzzImageDecoder-smoke FuzzSceneYaml-smoke
             FuzzAssimpMesh-smoke FuzzSpirvCross-smoke
 )
 
@@ -105,6 +110,6 @@ add_custom_target(OloEngine-FuzzSmoke
 # smoke run would blow the iteration budget.
 add_custom_target(OloEngine-Fuzz
     DEPENDS FuzzAnimationBinary FuzzMeshBinary FuzzInputActionYaml
-            FuzzImageDecoder FuzzSceneYaml
+            FuzzContentDefinitions FuzzImageDecoder FuzzSceneYaml
             FuzzAssimpMesh FuzzSpirvCross
 )

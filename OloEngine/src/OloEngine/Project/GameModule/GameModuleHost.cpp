@@ -2,12 +2,24 @@
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Content/ContentDefinitionsAsset.h"
+#include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Project/Project.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/SystemScheduler.h"
 
+#include <algorithm>
+#include <filesystem>
+#include <unordered_map>
+#include <unordered_set>
+#include <format>
 #include <atomic>
 #include <memory>
+#include <mutex>
+#include <span>
+#include <utility>
 
 namespace OloEngine
 {
@@ -35,6 +47,53 @@ namespace OloEngine
             // the project refusal names the real cause instead of claiming the
             // binary has no module.
             std::string FailedLinkedModule;
+
+            // The active content (GetActiveContent) and what it was built from. Any
+            // change in the key rebuilds it.
+            std::mutex ContentMutex;
+            Ref<GameContentState> Content;
+            struct ContentAsset
+            {
+                u64 Handle = 0;
+                u32 Generation = 0;
+                // The object the manager holds for the handle now, or null when it
+                // holds none: a reload, a failed reload (placeholder) and a pack
+                // remount under the same handle each replace it.
+                const Asset* Loaded = nullptr;
+                auto operator<=>(const ContentAsset&) const = default;
+            };
+            struct ContentKey
+            {
+                u64 ModuleInstance = 0;
+                // With an asset manager: which one, and every definition asset in it.
+                WeakRef<AssetManagerBase> Manager;
+                const AssetManagerBase* ManagerAddress = nullptr;
+                TArray<ContentAsset> Assets; // by handle
+                // Alive while the addresses in Assets name the objects recorded; a
+                // freed object's address can be reused, its WeakRef never revives.
+                TArray<WeakRef<Asset>> LoadedRefs;
+                // Without one (the headless server): the project directory and every
+                // definition file's path, size and modification time, hashed.
+                bool FromDirectory = false;
+                u64 DirectoryDigest = 0;
+
+                [[nodiscard]] bool StillNamesLiveObjects() const
+                {
+                    if (!FromDirectory && !Manager.IsValid())
+                        return false;
+                    return std::ranges::all_of(std::span(LoadedRefs.GetData(), static_cast<sizet>(LoadedRefs.Num())),
+                                               [](const WeakRef<Asset>& ref)
+                                               { return ref.IsValid(); });
+                }
+
+                [[nodiscard]] bool Matches(const ContentKey& now) const
+                {
+                    return StillNamesLiveObjects() && ModuleInstance == now.ModuleInstance && FromDirectory == now.FromDirectory &&
+                           ManagerAddress == now.ManagerAddress && DirectoryDigest == now.DirectoryDigest &&
+                           std::ranges::equal(std::span(Assets.GetData(), static_cast<sizet>(Assets.Num())),
+                                              std::span(now.Assets.GetData(), static_cast<sizet>(now.Assets.Num())));
+                }
+            } ContentBuiltFrom;
         };
 
         HostState& State()
@@ -248,6 +307,172 @@ namespace OloEngine
             return std::nullopt;
         }
         return active->GetStateDigest()(scene);
+    }
+
+    namespace
+    {
+        Ref<GameContentState> Unavailable(std::string_view reason)
+        {
+            auto state = Ref<GameContentState>::Create();
+            state->Reason = FString(reason);
+            return state;
+        }
+
+        Ref<GameContentState> Refused(const GameModuleRegistry& module, Ref<GameContentState> state, TArray<ContentError> errors)
+        {
+            state->Errors = std::move(errors);
+            state->Reason = FString(std::format("The content of game module '{}' was refused: {} error(s) in {} definition file(s); the first is: {}",
+                                                module.GetModuleName(), state->Errors.Num(), state->SourceCount, state->Errors[0].Format()));
+            OLO_CORE_ERROR("[GameContent] {}", state->Reason.ToView());
+            for (const ContentError& error : state->Errors)
+                OLO_CORE_ERROR("[GameContent]   {}", error.Format());
+            return state;
+        }
+
+        Ref<GameContentState> BuildContent(const GameModuleRegistry& module, bool fromDirectory)
+        {
+            static std::atomic<u64> s_Revision{ 0 };
+            auto state = Ref<GameContentState>::Create();
+            state->Revision = ++s_Revision;
+            CollectedContentSources collected =
+                fromDirectory ? CollectContentSourcesFromDirectory(Project::GetProjectDirectory(), Project::GetAssetDirectory())
+                              : CollectContentSourcesFromAssetManager();
+            if (fromDirectory)
+                OLO_CORE_INFO("[GameContent] no asset manager is running: reading definition files from '{}'",
+                              Project::GetAssetDirectory().generic_string());
+            state->SourceCount = static_cast<u32>(collected.Sources.Num());
+
+            // A file that could not be loaded refuses the content on its own: building
+            // without it would report its definitions as dangling references and hide
+            // the real cause. Content is never built from a silently shorter list.
+            if (!collected.Errors.IsEmpty())
+                return Refused(module, state, std::move(collected.Errors));
+            if (collected.Sources.IsEmpty())
+            {
+                ContentError error;
+                error.File = FString(Project::GetAssetDirectory().generic_string());
+                error.Message = FString("holds no .olocontent definition file, but the game module declares content types");
+                TArray<ContentError> errors;
+                errors.Add(std::move(error));
+                return Refused(module, state, std::move(errors));
+            }
+
+            auto result = ContentDatabase::Build(module.GetContentScheme(), module.GetContentTypes(),
+                                                 { collected.Sources.GetData(), static_cast<sizet>(collected.Sources.Num()) });
+            if (!result.Succeeded())
+                return Refused(module, state, std::move(result.Errors));
+
+            state->Database = result.Database;
+            OLO_CORE_INFO("[GameContent] '{}': {} definitions from {} file(s), fingerprint {}", module.GetModuleName(),
+                          state->Database->GetFingerprint().DefinitionCount, state->SourceCount,
+                          state->Database->GetFingerprint().ToString());
+            return state;
+        }
+    } // namespace
+
+    Ref<GameContentState> GameModuleHost::GetActiveContent()
+    {
+        const GameModuleRegistry* active = GetActive();
+        if (!active)
+            return Unavailable("No game module is active: the open project names none, or this binary was built without it.");
+        if (active->GetContentTypes().empty())
+            return Unavailable("The active game module '" + active->GetModuleName() + "' declares no content types.");
+        if (!Project::GetActive())
+            return Unavailable("No project is open, so there are no content definition files to read.");
+
+        // With an asset manager the definitions are its assets (loose or packed);
+        // without one, the headless server's case, they are the project's files.
+        const bool fromDirectory = !Project::HasAssetManager();
+        const auto currentKey = [active, fromDirectory]
+        {
+            HostState::ContentKey key;
+            key.ModuleInstance = active->GetInstanceId();
+            key.FromDirectory = fromDirectory;
+            if (fromDirectory)
+            {
+                CanonicalHasher hasher(0);
+                hasher.WriteString(Project::GetProjectDirectory().generic_string());
+                std::error_code ec;
+                TArray<FString> files;
+                for (auto it = std::filesystem::recursive_directory_iterator(Project::GetAssetDirectory(), ec);
+                     !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
+                {
+                    std::error_code fileEc;
+                    if (it->is_regular_file(fileEc) && it->path().extension() == ".olocontent")
+                    {
+                        const auto size = std::filesystem::file_size(it->path(), fileEc);
+                        const auto written = std::filesystem::last_write_time(it->path(), fileEc).time_since_epoch().count();
+                        files.Add(FString(std::format("{}|{}|{}", it->path().generic_string(), size, written)));
+                    }
+                }
+                std::ranges::sort(std::span(files.GetData(), static_cast<sizet>(files.Num())), {}, &FString::ToView);
+                for (const FString& file : files)
+                    hasher.WriteString(file.ToView());
+                key.DirectoryDigest = hasher.Finish();
+                return key;
+            }
+
+            const Ref<AssetManagerBase> manager = Project::GetAssetManager();
+            key.Manager = WeakRef<AssetManagerBase>(manager);
+            key.ManagerAddress = manager.Raw();
+            std::unordered_set<AssetHandle> handles = AssetManager::GetAllAssetsWithType<ContentDefinitionsAsset>();
+            std::unordered_map<AssetHandle, Ref<Asset>> loaded;
+            manager->ForEachLoadedAsset([&](AssetHandle handle, const Ref<Asset>& asset)
+                                        {
+                                            if (handles.contains(handle))
+                                                loaded.emplace(handle, asset);
+                                            return true; });
+            for (const AssetHandle handle : handles)
+            {
+                const auto found = loaded.find(handle);
+                const Asset* object = found != loaded.end() ? found->second.Raw() : nullptr;
+                key.Assets.Add({ static_cast<u64>(handle), AssetManager::GetAssetGeneration(handle), object });
+                if (object)
+                    key.LoadedRefs.Add(WeakRef<Asset>(found->second));
+            }
+            std::ranges::sort(std::span(key.Assets.GetData(), static_cast<sizet>(key.Assets.Num())));
+            return key;
+        };
+
+        HostState& state = State();
+        std::scoped_lock lock(state.ContentMutex);
+        if (!state.Content || !state.ContentBuiltFrom.Matches(currentKey()))
+        {
+            state.Content = BuildContent(*active, fromDirectory);
+            // Taken after the build, which loads every definition asset: the key
+            // from before it (assets not yet loaded) would never match again.
+            state.ContentBuiltFrom = currentKey();
+        }
+        return state.Content;
+    }
+
+    Ref<GameContentState> GameModuleHost::GetLastActiveContent()
+    {
+        HostState& state = State();
+        {
+            std::scoped_lock lock(state.ContentMutex);
+            const GameModuleRegistry* active = GetActive();
+            const HostState::ContentKey& built = state.ContentBuiltFrom;
+            const bool sameSource = built.FromDirectory ? !Project::HasAssetManager()
+                                                        : Project::HasAssetManager() && built.ManagerAddress == Project::GetAssetManager().Raw();
+            // The manager is compared by a WeakRef too: a new manager at a freed
+            // one's address is another manager.
+            if (state.Content && active && built.ModuleInstance == active->GetInstanceId() && sameSource && built.StillNamesLiveObjects())
+                return state.Content;
+        }
+        return GetActiveContent();
+    }
+
+    std::optional<ContentFingerprint> GameModuleHost::GetActiveContentFingerprint(std::string* outReason)
+    {
+        const Ref<GameContentState> content = GetActiveContent();
+        if (!content->Database)
+        {
+            if (outReason)
+                *outReason = content->Reason.ToStdString();
+            return std::nullopt;
+        }
+        return content->Database->GetFingerprint();
     }
 
     std::span<const GameComponentInfo> GameModuleHost::GetActiveComponents()

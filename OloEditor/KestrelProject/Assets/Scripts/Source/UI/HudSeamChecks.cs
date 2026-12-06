@@ -232,12 +232,15 @@ namespace Kestrel.UI
             Expect(!snowDropped, "snow depth is kept from day to day");
         }
 
+        // A placed building as the build mode reports it: a test fixture, not a
+        // definition. The build mode's real buildings are content data
+        // (Assets/Content/Buildings.olocontent, #1843).
+        private static BuildingRecord PlacedTicketOfficeFixture() =>
+            new BuildingRecord(42, "Ticket office", 450, new OloEngine.Vector3(1, 2, 3), new OloEngine.Vector3(10, 5, 8));
+
         private static void BuildingsMirrorTheBuildToolsAndFillThePanel()
         {
-            var placed = new List<BuildingRecord>
-            {
-                new BuildingRecord(42, "Ticket office", 450, new OloEngine.Vector3(1, 2, 3), new OloEngine.Vector3(10, 5, 8))
-            };
+            var placed = new List<BuildingRecord> { PlacedTicketOfficeFixture() };
             var resort = new PlaceholderResort(() => 0, () => placed);
             resort.Advance(0);
             ExpectEqual(1, resort.Buildings.Count, "a placed building appears in the view");
@@ -260,7 +263,7 @@ namespace Kestrel.UI
             // Redo restores the same entity: it keeps its original build date.
             for (int i = 0; i < 600; ++i)
                 resort.Advance(1.0f);
-            placed.Add(new BuildingRecord(42, "Ticket office", 450, new OloEngine.Vector3(1, 2, 3), new OloEngine.Vector3(10, 5, 8)));
+            placed.Add(PlacedTicketOfficeFixture());
             resort.Advance(0);
             IBuildingView redone = resort.FindBuilding(42);
             Expect(redone != null && office != null &&

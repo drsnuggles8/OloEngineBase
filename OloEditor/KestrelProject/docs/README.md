@@ -34,6 +34,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Human playtesting and findings](validation/playtesting.md)
 - [Automated balancing, replay and acceptance](validation/automated-balancing.md)
 - [Deterministic core: random-number domains and the state digest](validation/deterministic-core.md) — technical contract of the native module (#1841).
+- [Content definitions: schemas, IDs and the content fingerprint](validation/content-definitions.md) — technical contract of the native module (#1843).
 - [Steam distribution, feedback and privacy](validation/steam-and-feedback.md)
 - [Integrated checkpoints and roadmap reconciliation](validation/production-checkpoints.md)
 - [Scenario catalogue](content/scenario-catalogue.md) — candidate scenarios.
