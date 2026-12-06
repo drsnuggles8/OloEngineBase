@@ -32,7 +32,11 @@ jobs:
   changed-lines:
     name: Clang-tidy changed lines
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # Room for a cold vcpkg install. This job only restores the Linux port
+    # cache, so a PR that changes the cache's inputs (vcpkg.json, a triplet, an
+    # overlay port) builds every port itself: 116 ports took 29 min 51 s of a
+    # 30-minute limit on #1955, and the next two runs were cancelled mid-build.
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
