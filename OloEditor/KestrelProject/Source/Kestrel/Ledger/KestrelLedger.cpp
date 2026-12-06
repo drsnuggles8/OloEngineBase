@@ -257,6 +257,16 @@ namespace Kestrel::Ledger
             return std::clamp<Money>(charge, 0, remaining);
         }
 
+        // The last month up to `last` that may carry a depreciation charge for the
+        // asset: the end of its useful life, or nothing for an undepreciated one.
+        // DepreciateThrough's loop and its snapshot decision both use it.
+        [[nodiscard]] i32 LastChargeableMonth(const FixedAssetRecord& asset, i32 last)
+        {
+            if (asset.Policy.Method == DepreciationMethod::None)
+                return asset.DepreciatedThrough;
+            return std::min(last, asset.AcquiredMonth + static_cast<i32>(asset.Policy.UsefulLifeMonths));
+        }
+
         // ── Views ───────────────────────────────────────────────────────────────
 
         // The year rows are built per publish; kept between calls so a steady
@@ -269,6 +279,7 @@ namespace Kestrel::Ledger
             Account Target;
             Money Debits;
             Money Credits;
+            bool Clamped; // a total reached the end of Money's range
         };
 
         // The row of (key, year, account) among the rows of the year being built,
@@ -342,15 +353,12 @@ namespace Kestrel::Ledger
                     const i32 year = LedgerMonth::FromIndex(month.MonthIndex).Year;
                     if (YearRow* existing = FindYearRow(s_YearRows, month.Key, year, static_cast<Account>(a)))
                     {
-                        // Year totals of monthly totals that each fit: a year row has no
-                        // column to flag a clamp, and YearSummary's flag reports it.
-                        bool clamped = false;
-                        existing->Debits = SaturatingAdd(existing->Debits, month.Debits[a], clamped);
-                        existing->Credits = SaturatingAdd(existing->Credits, month.Credits[a], clamped);
+                        existing->Debits = SaturatingAdd(existing->Debits, month.Debits[a], existing->Clamped);
+                        existing->Credits = SaturatingAdd(existing->Credits, month.Credits[a], existing->Clamped);
                     }
                     else
                     {
-                        s_YearRows.Add({ month.Key, year, static_cast<Account>(a), month.Debits[a], month.Credits[a] });
+                        s_YearRows.Add({ month.Key, year, static_cast<Account>(a), month.Debits[a], month.Credits[a], false });
                     }
                 }
             }
@@ -427,8 +435,9 @@ namespace Kestrel::Ledger
                 const auto account = writer.Column<u32>(kColumnAccount);
                 const auto debits = writer.Column<i64>(kColumnDebits);
                 const auto credits = writer.Column<i64>(kColumnCredits);
+                const auto clamped = writer.Column<u32>(kColumnClamped);
                 if (resort.size() == rows && owner.size() == rows && yearColumn.size() == rows && account.size() == rows &&
-                    debits.size() == rows && credits.size() == rows)
+                    debits.size() == rows && credits.size() == rows && clamped.size() == rows)
                 {
                     for (sizet row = 0; row < rows; ++row)
                     {
@@ -438,6 +447,7 @@ namespace Kestrel::Ledger
                         account[row] = static_cast<u32>(sorted[row].Target);
                         debits[row] = sorted[row].Debits;
                         credits[row] = sorted[row].Credits;
+                        clamped[row] = sorted[row].Clamped ? 1u : 0u;
                     }
                 }
             }
@@ -472,6 +482,10 @@ namespace Kestrel::Ledger
         template<typename T, typename SerializeOne>
         void SerializeRecords(FArchive& ar, TArray<T>& records, std::string_view kind, u64 bytesPerRecord, SerializeOne&& serializeOne)
         {
+            // An earlier part of the save already failed and said why; a refusal
+            // here would only report the leftovers of that failure.
+            if (ar.IsLoading() && ar.IsError())
+                return;
             u32 count = static_cast<u32>(records.Num());
             ar << count;
             if (ar.IsLoading())
@@ -734,20 +748,16 @@ namespace Kestrel::Ledger
         // All or nothing, like every rule: if any month's charge is refused (only
         // an overflow can refuse one), the ledger goes back to this copy. Taken
         // only when some asset has a month left to charge, so the month ends that
-        // post nothing copy nothing.
+        // post nothing copy nothing. The loop below charges exactly the months
+        // LastChargeableMonth allows, so a charge implies the copy exists.
         const bool mayCharge = std::ranges::any_of(ledger.Assets, [last](const FixedAssetRecord& asset)
-                                                   {
-                                                       const i32 endOfLife = asset.AcquiredMonth + static_cast<i32>(asset.Policy.UsefulLifeMonths);
-                                                       return asset.Policy.Method != DepreciationMethod::None &&
-                                                              std::min(last, endOfLife) > asset.DepreciatedThrough;
-                                                   });
+                                                   { return LastChargeableMonth(asset, last) > asset.DepreciatedThrough; });
         std::optional<KestrelLedgerComponent> before;
         if (mayCharge)
             before = ledger;
         for (FixedAssetRecord& asset : ledger.Assets)
         {
-            const i32 endOfLife = asset.AcquiredMonth + static_cast<i32>(asset.Policy.UsefulLifeMonths);
-            const i32 stop = asset.Policy.Method == DepreciationMethod::None ? asset.DepreciatedThrough : std::min(last, endOfLife);
+            const i32 stop = LastChargeableMonth(asset, last);
             for (i32 m = asset.DepreciatedThrough + 1; m <= stop; ++m)
             {
                 const Money charge = MonthlyCharge(asset, m - asset.AcquiredMonth);
@@ -756,7 +766,8 @@ namespace Kestrel::Ledger
                     const std::array<Line, 2> lines{ { { Account::Depreciation, charge }, { Account::AccumulatedDepreciation, -charge } } };
                     if (const PostingError error = PostLines(ledger, asset.Key, m, lines); error != PostingError::None)
                     {
-                        ledger = std::move(*before); // a charge was attempted, so mayCharge held
+                        OLO_CORE_ASSERT(before.has_value(), "a charge was attempted without the ledger's snapshot");
+                        ledger = std::move(*before);
                         return error;
                     }
                     asset.Accumulated += charge;
@@ -1041,6 +1052,7 @@ namespace Kestrel::Ledger
                                   { std::string(kColumnYear), GameViewColumnType::I32 },
                                   { std::string(kColumnAccount), GameViewColumnType::U32 },
                                   { std::string(kColumnDebits), GameViewColumnType::I64 },
-                                  { std::string(kColumnCredits), GameViewColumnType::I64 } } });
+                                  { std::string(kColumnCredits), GameViewColumnType::I64 },
+                                  { std::string(kColumnClamped), GameViewColumnType::U32 } } });
     }
 } // namespace Kestrel::Ledger

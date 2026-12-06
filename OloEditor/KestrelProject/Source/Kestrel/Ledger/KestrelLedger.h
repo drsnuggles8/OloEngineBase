@@ -60,6 +60,7 @@ namespace Kestrel::Ledger
     inline constexpr std::string_view kColumnBalance = "Balance"; // i64, natural sign
     inline constexpr std::string_view kColumnDebits = "Debits";   // i64, positive sum
     inline constexpr std::string_view kColumnCredits = "Credits"; // i64, positive sum
+    inline constexpr std::string_view kColumnClamped = "Clamped"; // u32, years view: 1 when a total reached the end of the i64 range
 
     // ── Finding the ledger ──────────────────────────────────────────────────────
 

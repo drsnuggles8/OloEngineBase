@@ -184,7 +184,10 @@ namespace Kestrel::Tests
         FMemoryReader reader(bytes);
         info->SerializeSaveGame(reader, &loaded);
         EXPECT_TRUE(reader.IsError()) << "the load must be refused";
-        EXPECT_EQ(loaded.Months.Num(), 0) << "nothing may be allocated for the corrupt count";
+        // Refused at the count: the reader stopped right after it. A loader that
+        // allocated and then read records until the bytes ran out would stand at
+        // the end of the save instead.
+        EXPECT_EQ(reader.Tell(), static_cast<i64>(monthsCountAt + sizeof(u32))) << "the count was not refused before reading records";
         EXPECT_EQ(loaded.Books.Num(), 0) << "a refused load leaves no books behind";
     }
 
@@ -284,6 +287,8 @@ namespace Kestrel::Tests
             }
         }
         EXPECT_TRUE(sawPassSales);
+        for (const u32 clamped : views.GetColumn<u32>(kYearsView, kColumnClamped))
+            EXPECT_EQ(clamped, 0u) << "no year total here reaches the end of the range";
 
         // Unchanged books are not published again; a posting is.
         const u64 version = views.GetVersion(kBalancesView);

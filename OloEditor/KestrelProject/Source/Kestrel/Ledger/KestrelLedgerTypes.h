@@ -4,7 +4,7 @@
 // accounts, the book key, the month a posting lands in, and the depreciation
 // policy a fixed asset carries. The ledger's state and its rules are in
 // KestrelLedgerComponent.h and KestrelLedger.h; the account model and sign
-// conventions are written up in docs/gameplay/ledger.md under the KESTREL docs.
+// conventions are written up in OloEditor/KestrelProject/docs/gameplay/ledger.md.
 
 #include "OloEngine/Core/Base.h"
 

@@ -64,10 +64,14 @@ namespace Kestrel
         public void Refresh()
         {
             Version = GameState.GetVersion(KestrelLedgerViews.Balances);
-            Count = GameState.ReadColumn(KestrelLedgerViews.Balances, "ResortId", ref m_Resorts);
-            GameState.ReadColumn(KestrelLedgerViews.Balances, "OwnerId", ref m_Owners);
-            GameState.ReadColumn(KestrelLedgerViews.Balances, "Account", ref m_Accounts);
-            GameState.ReadColumn(KestrelLedgerViews.Balances, "Balance", ref m_Balances);
+            int resorts = GameState.ReadColumn(KestrelLedgerViews.Balances, "ResortId", ref m_Resorts);
+            int owners = GameState.ReadColumn(KestrelLedgerViews.Balances, "OwnerId", ref m_Owners);
+            int accounts = GameState.ReadColumn(KestrelLedgerViews.Balances, "Account", ref m_Accounts);
+            int balances = GameState.ReadColumn(KestrelLedgerViews.Balances, "Balance", ref m_Balances);
+            // Only whole books every column holds: a column read short (republished
+            // between reads) must not leave rows that index past it.
+            int rows = Math.Min(Math.Min(resorts, owners), Math.Min(accounts, balances));
+            Count = rows - rows % (int)LedgerAccount.Count;
         }
 
         /// <summary>
@@ -76,6 +80,8 @@ namespace Kestrel
         /// </summary>
         public long? Balance(ulong resort, ulong owner, LedgerAccount account)
         {
+            if ((uint)account >= (uint)LedgerAccount.Count)
+                throw new ArgumentOutOfRangeException(nameof(account), account, "not an account of the ledger's chart");
             int accounts = (int)LedgerAccount.Count;
             for (int book = 0; book + accounts <= Count; book += accounts)
             {
