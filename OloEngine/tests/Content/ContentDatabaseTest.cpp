@@ -171,6 +171,19 @@ namespace
         file << text;
     }
 
+    // Puts the open project and its asset manager back as they were on every exit
+    // from a test that switches projects, an assertion's included, so no later test
+    // inherits a temporary project or manager.
+    struct ProjectStateGuard
+    {
+        Ref<Project> Active = Project::GetActive();
+        Ref<AssetManagerBase> Assets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+        ~ProjectStateGuard()
+        {
+            Project::RestoreActive(Active, Assets);
+        }
+    };
+
     void WriteProject(const std::filesystem::path& dir, std::string_view name)
     {
         WriteText(dir / "Test.oloproj", std::string("Project:\n  Name: ") + std::string(name) +
@@ -600,6 +613,7 @@ TEST(ContentDefinitionsAssetTest, LooseAndCookedContentGiveTheSameFingerprint)
     WriteText(dir / "Assets" / "Content" / "Techs" / "Early.olocontent", File(kTechs));
     WriteText(dir / "Assets" / "Content" / "Techs" / "None.olocontent", File(kTechNone));
 
+    const ProjectStateGuard restoreProject;
     ASSERT_TRUE(Project::Load(dir / "Test.oloproj"));
     auto editorAssets = Ref<EditorAssetManager>::Create();
     editorAssets->Initialize(/*startFileWatcher=*/false); // registers the three files by extension
@@ -662,6 +676,7 @@ TEST(GameContentHostTest, TheActiveContentFingerprintFollowsTheProjectsFiles)
     WriteProject(dir, "ContentHost");
     WriteText(dir / "Assets" / "All.olocontent", OneFile()[0].Text.ToView());
 
+    const ProjectStateGuard restoreProject;
     ASSERT_TRUE(Project::Load(dir / "Test.oloproj"));
     auto editorAssets = Ref<EditorAssetManager>::Create();
     editorAssets->Initialize(/*startFileWatcher=*/false);
@@ -777,6 +792,7 @@ TEST(GameContentHostTest, WithoutAnAssetManagerTheProjectsFilesAreReadFromDisk)
     ASSERT_FALSE(ec) << ec.message();
     WriteProject(dir, "ContentHostNoManager");
     WriteText(dir / "Assets" / "Content" / "All.olocontent", OneFile()[0].Text.ToView());
+    const ProjectStateGuard restoreProject;
     ASSERT_TRUE(Project::Load(dir / "Test.oloproj"));
     ASSERT_FALSE(Project::HasAssetManager());
 

@@ -223,14 +223,15 @@ namespace Kestrel::Tests
         fs::copy(ContentDirectory(), dir / "Assets" / "Content", fs::copy_options::recursive);
         WriteText(dir / "Kestrel.oloproj", "Project:\n  Name: KESTREL content copy\n  StartScene: \"\"\n  AssetDirectory: Assets\n"
                                            "  ScriptModulePath: \"\"\n  GameModule: Kestrel\n");
-        // Back to the real project on every exit, an assertion's included: the
-        // tests after this one expect it open (its script assembly, its scenes).
+        // Back to the real project and its asset manager (none) on every exit, an
+        // assertion's included: the tests after this one expect exactly that.
         struct RestoreProject
         {
+            Ref<Project> Active = Project::GetActive();
+            Ref<AssetManagerBase> Assets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
             ~RestoreProject()
             {
-                if (!Project::Load(ProjectDirectory() / "Kestrel.oloproj"))
-                    ADD_FAILURE() << "could not reopen Kestrel.oloproj: " << Project::GetLastLoadError();
+                Project::RestoreActive(Active, Assets);
             }
         } restoreProject;
         ASSERT_TRUE(Project::Load(dir / "Kestrel.oloproj"));
