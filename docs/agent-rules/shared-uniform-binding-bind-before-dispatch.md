@@ -128,6 +128,8 @@ is back for the next program). These rules come with it:
   names the program and the binding, on OpenGL when the program is first walked and on Vulkan when
   the shader is reflected. It is not refused: a refusal on a missing name zeroes every block the
   program reads.
+- **Ignore anonymous, zero-byte OpenGL entries that match no reflected block.** Some drivers
+  enumerate unused binding points this way. Keep validating reflected and nonempty blocks.
 
 When the check first shipped it took the names from `glGetProgramResourceName`. Every block read on
 Mesa was "another layout", every block was replaced by zeros, and the AMD nightly rendered black in
