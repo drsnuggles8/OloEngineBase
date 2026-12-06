@@ -232,6 +232,24 @@ namespace OloEngine
         return active ? std::string_view(active->GetModuleName()) : std::string_view();
     }
 
+    std::optional<GameStateDigest> GameModuleHost::ComputeActiveStateDigest(const Scene& scene, std::string* outReason)
+    {
+        const GameModuleRegistry* active = GetActive();
+        if (!active)
+        {
+            if (outReason)
+                *outReason = "No game module is active: the open project names none, or this binary was built without it.";
+            return std::nullopt;
+        }
+        if (!active->GetStateDigest())
+        {
+            if (outReason)
+                *outReason = "The active game module '" + active->GetModuleName() + "' registers no state digest.";
+            return std::nullopt;
+        }
+        return active->GetStateDigest()(scene);
+    }
+
     std::span<const GameComponentInfo> GameModuleHost::GetActiveComponents()
     {
         const GameModuleRegistry* active = GetActive();

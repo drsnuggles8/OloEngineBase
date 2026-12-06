@@ -18,6 +18,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -74,6 +75,12 @@ namespace OloEngine
         }
         // The active module's name, or empty.
         [[nodiscard]] static std::string_view GetActiveName();
+
+        // The active module's state digest of `scene` (GameStateDigest). Empty
+        // when no module is active or the active one registered no digest; then
+        // `outReason` (when given) says which, as a full sentence.
+        [[nodiscard]] static std::optional<GameStateDigest> ComputeActiveStateDigest(const Scene& scene,
+                                                                                     std::string* outReason = nullptr);
 
         // The active module's components; empty when none is active.
         [[nodiscard]] static std::span<const GameComponentInfo> GetActiveComponents();

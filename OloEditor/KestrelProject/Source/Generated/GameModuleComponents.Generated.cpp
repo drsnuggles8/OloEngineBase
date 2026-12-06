@@ -33,6 +33,7 @@
 // Every module header that defines a component, relative to the module's source
 // root, which the module target has on its include path.
 #include "Kestrel/Probe/KestrelProbeComponent.h"
+#include "Kestrel/Simulation/KestrelSimulationComponent.h"
 
 namespace OloEngine
 {
@@ -45,6 +46,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelProbeComponent>(Entity, ::Kestrel::KestrelProbeComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelSimulationComponent>(Entity, ::Kestrel::KestrelSimulationComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelSimulationComponent>(Entity, ::Kestrel::KestrelSimulationComponent&)
     {
     }
 
@@ -108,6 +117,40 @@ namespace OloEngine
             auto const& comp = entity.GetComponent<::Kestrel::KestrelProbeComponent>();
             return comp.Ticks;
         }
+
+        // ── KestrelSimulationComponent ──
+
+        void SerializeYaml_KestrelSimulationComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelSimulationComponent>())
+                return;
+            out << YAML::Key << "KestrelSimulationComponent";
+            out << YAML::BeginMap; // KestrelSimulationComponent
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelSimulationComponent>();
+            out << YAML::Key << "WorldSeed" << YAML::Value << comp.WorldSeed;
+            out << YAML::EndMap; // KestrelSimulationComponent
+        }
+
+        void DeserializeYaml_KestrelSimulationComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelSimulationComponent"]; node)
+            {
+                auto& comp = deserializedEntity.AddComponent<::Kestrel::KestrelSimulationComponent>();
+                comp.WorldSeed = node["WorldSeed"].as<u64>(comp.WorldSeed);
+            }
+        }
+
+        // Read-only C# accessors, one per OLO_PROPERTY. There are no setters: C#
+        // never writes a game module's authoritative state, it submits commands.
+        u64 KestrelSimulationComponent_GetWorldSeed(UUID entityID)
+        {
+            Scene* scene = ScriptEngine::GetSceneContext();
+            OLO_CORE_ASSERT(scene);
+            Entity entity = scene->GetEntityByUUID(entityID);
+            OLO_CORE_ASSERT(entity);
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelSimulationComponent>();
+            return comp.WorldSeed;
+        }
     } // namespace
 
     void RegisterGeneratedGameComponents(GameModuleRegistry& registry)
@@ -150,9 +193,26 @@ namespace OloEngine
             }
             registry.AddComponent(std::move(info));
         }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelSimulationComponent>("KestrelSimulationComponent", "Kestrel Simulation");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelSimulationComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelSimulationComponent;
+            {
+                GameFieldInfo field;
+                field.Name = "WorldSeed";
+                field.Type = GameFieldType::U64;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelSimulationComponent*>(component)->WorldSeed; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            registry.AddComponent(std::move(info));
+        }
 
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetRate", reinterpret_cast<const void*>(&KestrelProbeComponent_GetRate));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetAccumulated", reinterpret_cast<const void*>(&KestrelProbeComponent_GetAccumulated));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetTicks", reinterpret_cast<const void*>(&KestrelProbeComponent_GetTicks));
+        registry.AddScriptBinding("Kestrel.InternalCalls::KestrelSimulationComponent_GetWorldSeed", reinterpret_cast<const void*>(&KestrelSimulationComponent_GetWorldSeed));
     }
 } // namespace OloEngine

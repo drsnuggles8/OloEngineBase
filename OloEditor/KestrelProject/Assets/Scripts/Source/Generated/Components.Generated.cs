@@ -14,4 +14,9 @@ namespace Kestrel
 
 		public uint Ticks => InternalCalls.KestrelProbeComponent_GetTicks(Entity.ID);
 	}
+
+	public partial class KestrelSimulationComponent : OloEngine.Component
+	{
+		public ulong WorldSeed => InternalCalls.KestrelSimulationComponent_GetWorldSeed(Entity.ID);
+	}
 }

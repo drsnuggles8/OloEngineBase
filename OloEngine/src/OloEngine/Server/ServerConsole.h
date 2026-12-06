@@ -55,8 +55,13 @@ namespace OloEngine
         void AddTaggedMessage(const std::string& tag, const std::string& message) override;
         void SetMessageSendCallback(MessageSendCallback callback) override;
 
-        // Register a custom command handler
-        void RegisterCommand(const std::string& name, CommandHandler handler);
+        // Register a custom command handler. `description` is the one line `help`
+        // prints for it.
+        void RegisterCommand(const std::string& name, CommandHandler handler, std::string description = {});
+
+        // What `help` prints: one line per registered command, built-in or not,
+        // sorted by name.
+        [[nodiscard]] std::vector<std::string> GetHelpLines() const;
 
         // Inject a command string for testing — queues it as if typed on stdin
         void InjectInput(const std::string& line);
@@ -73,6 +78,7 @@ namespace OloEngine
 
       private:
         std::unordered_map<std::string, CommandHandler> m_Commands;
+        std::unordered_map<std::string, std::string> m_Descriptions;
         bool m_Initialized = false;
 
         // Background input thread + thread-safe queue
