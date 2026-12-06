@@ -50,20 +50,25 @@ def sha256(path: Path) -> str:
 
 def fetch(url: str, expected_sha256: str, cache: Path) -> Path:
     cache.mkdir(parents=True, exist_ok=True)
-    # Named by the expected digest: two recipes that pin different bytes under one file name
-    # never share a path, so a concurrent run cannot swap the tile after this one verified it.
-    target = cache / f"{expected_sha256[:16]}-{url.rsplit('/', 1)[-1]}"
-    if not target.exists() or sha256(target) != expected_sha256:
-        print(f"fetch {url}")
-        partial = target.with_suffix(f".{os.getpid()}.part")
+    # Named by the full expected digest, and only verified bytes are ever moved there: two recipes
+    # that pin different bytes never share a path, and a concurrent run can only replace the file
+    # with the same verified bytes.
+    target = cache / f"{expected_sha256}-{url.rsplit('/', 1)[-1]}"
+    if target.exists() and sha256(target) == expected_sha256:
+        return target
+    print(f"fetch {url}")
+    partial = target.with_suffix(f".{os.getpid()}.part")
+    try:
         urllib.request.urlretrieve(url, partial)
+        actual = sha256(partial)
+        if actual != expected_sha256:
+            raise SystemExit(
+                f"{url}: SHA-256 {actual} is not the recipe's {expected_sha256}. The mirror changed the "
+                "tile; review the new data and its licence before updating the recipe."
+            )
         partial.replace(target)
-    actual = sha256(target)
-    if actual != expected_sha256:
-        raise SystemExit(
-            f"{target.name}: SHA-256 {actual} is not the recipe's {expected_sha256}. The mirror changed the "
-            "tile; review the new data and its licence before updating the recipe."
-        )
+    finally:
+        partial.unlink(missing_ok=True)
     return target
 
 

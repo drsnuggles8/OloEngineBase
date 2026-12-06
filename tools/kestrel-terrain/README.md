@@ -13,7 +13,8 @@ python tools/kestrel-terrain/build_terrain.py --check       # crop byte-compared
 The script only downloads: every GeoTIFF is read and written by the engine
 (`OloEngine/src/OloEngine/Terrain/Import/`), through tests of a built `OloEngine-Tests`
 (`build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe` by default, `--tests-exe` otherwise).
-Needs Python 3.10+ (standard library only).
+Needs Python 3.10+ (standard library only) and the committed crop fetched from Git LFS
+(`git lfs pull`): an unfetched pointer fails every step, and the crop step says it is a pointer.
 
 ## What each step does
 
@@ -42,12 +43,17 @@ test run, without the tile.
 
 ## Changing the mountain
 
-Edit the recipe's `Import` block (centre, extents, resolution), set `Source` to the tile that holds
-the box (with its SHA-256 and its `Columns` / `Rows`: 3600 x 3600 below 50° N), run the script,
-copy the window it prints into `Crop.Window`, and run it again. The import step prints the imported range (`[ KESTREL ] imported 1025^2, <min> .. <max> m`)
-before it normalises; if the recipe's range does not hold it, normalisation then fails naming the
-same span. Set `Terrain.BaseElevationMetres` / `HeightScaleMetres` to a range that holds it (the
-importer refuses one that clips) and run it a third time. The source checks require at least 90 % of
-the posts the box should hold, so any box size works. Update `KestrelStart.olo`'s terrain
-(`WorldSizeX/Z`, `HeightScale`, the entity's X/Z at minus half the extents) and the provenance
-README. `KestrelSliceTerrainTest` fails until all of it agrees.
+1. Edit the recipe's `Import` block (centre, extents, resolution) and set `Source` to the tile that
+   holds the box (its SHA-256, and its `Columns` / `Rows`: 3600 x 3600 below 50° N). The box must
+   be at least 200 m on each side: the source checks leave out an edge band (two terrain cells, and
+   20 m) and require at least 90 % of the posts the rest should hold.
+2. Run the script with `--crop-only` and copy the window it prints into `Crop.Window`. The crop step
+   trial-imports the crop before writing it, so a `Crop.MarginPosts` too small for the filter's
+   reach (Catmull-Rom reads two posts past a node) fails there instead of writing a crop.
+3. Run the script. The import step prints the imported range
+   (`[ KESTREL ] imported 1025^2, <min> .. <max> m`) before it normalises; if the recipe's range does
+   not hold it, normalisation then fails naming the same span.
+4. Set `Terrain.BaseElevationMetres` / `HeightScaleMetres` to a range that holds it (the importer
+   refuses one that clips), update `KestrelStart.olo`'s terrain (`WorldSizeX/Z`, `HeightScale`, the
+   entity's X/Z at minus half the extents) and the provenance README.
+5. Run the script again. `KestrelSliceTerrainTest` fails until all of it agrees.

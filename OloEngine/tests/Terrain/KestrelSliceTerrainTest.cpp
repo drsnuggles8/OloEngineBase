@@ -151,8 +151,9 @@ namespace OloEngine::Tests
             const f64 rad = std::numbers::pi / 180.0;
             const f64 northSpacing = crop.PixelLatDeg * rad * radius;
             const f64 eastSpacing = crop.PixelLonDeg * rad * radius * std::cos(r.Import.CentreLatDeg * rad);
-            const f64 area = (r.Import.ExtentEastMetres - 2.0 * insetMetres) * (r.Import.ExtentNorthMetres - 2.0 * insetMetres);
-            return static_cast<u32>(area / (northSpacing * eastSpacing));
+            const f64 east = std::max(0.0, r.Import.ExtentEastMetres - 2.0 * insetMetres);
+            const f64 north = std::max(0.0, r.Import.ExtentNorthMetres - 2.0 * insetMetres);
+            return static_cast<u32>(std::min(east * north / (northSpacing * eastSpacing), 1.0e9));
         }
 
         // Catmull-Rom on the terrain's own node grid, written here rather than
@@ -259,6 +260,11 @@ namespace OloEngine::Tests
         ASSERT_EQ(Describe(window), Describe(r.Window)) << "copy the crop window above into the recipe's Crop.Window";
         GeoRaster crop;
         ASSERT_TRUE(CropRaster(tile, window, crop, error)) << error.ToView();
+        // The import must find every post it reads in the crop: a margin too
+        // small for the filter's reach fails here, before a crop is written.
+        ImportedElevation trial;
+        ASSERT_TRUE(ImportElevation(crop, r.Import, trial, error))
+            << error.ToView() << " (raise the recipe's Crop.MarginPosts)";
 
         const fs::path target = mode == "write" ? r.Crop : TempFile("SliceValley_GLO30_Crop.tif");
         ASSERT_TRUE(WriteGeoTiff(target, crop, error)) << error.ToView();
@@ -269,8 +275,13 @@ namespace OloEngine::Tests
                 std::ifstream in(path, std::ios::binary);
                 return std::vector<char>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
             };
-            EXPECT_TRUE(bytes(target) == bytes(r.Crop)) << r.Crop.filename().string() << " is not the engine's crop of the "
-                                                                                         "source tile";
+            const std::vector<char> committed = bytes(r.Crop);
+            constexpr std::string_view lfsPointer = "version https://git-lfs";
+            ASSERT_FALSE(committed.size() >= lfsPointer.size() &&
+                         std::string_view(committed.data(), lfsPointer.size()) == lfsPointer)
+                << r.Crop.filename().string() << " is an unfetched Git LFS pointer: git lfs pull";
+            EXPECT_TRUE(bytes(target) == committed) << r.Crop.filename().string() << " is not the engine's crop of the "
+                                                                                     "source tile";
         }
         else
         {
@@ -382,6 +393,7 @@ namespace OloEngine::Tests
                                   << post << " m, terrain " << terrain << " m";
             }
         }
+        ASSERT_GT(checked, 0u) << "the box is too small for this check (tools/kestrel-terrain/README.md)";
         ASSERT_GE(checked, PostsInside(r, crop, inset) * 9 / 10) << "the check lost the box's posts";
         std::cout << "[ KESTREL ] " << checked << " posts, worst |terrain - source| = " << worst << " m; summit "
                   << summit << " m, valley " << valley << " m\n";
@@ -461,6 +473,7 @@ namespace OloEngine::Tests
                 }
             }
         }
+        ASSERT_GT(checked, 0u) << "the box is too small for this check (tools/kestrel-terrain/README.md)";
         ASSERT_GE(checked, PostsInside(r, crop, 20.0) * 9 / 10) << "the check lost the box's posts";
         std::cout << "[ KESTREL ] runtime surface: " << checked << " posts, worst " << worst << " m, " << overOneMetre
                   << " past 1 m; summit " << summitRuntime << " vs " << summit << ", valley " << valleyRuntime << " vs "
