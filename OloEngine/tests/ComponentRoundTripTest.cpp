@@ -3453,7 +3453,8 @@ Version: 2
 Entities:
   - Entity: 1234567890123456790
     TagComponent:
-      Tag: )" + std::string(kTestTag) + R"(
+      Tag: )" + std::string(kTestTag) +
+                                 R"(
     MaterialComponent:
       Roughness: 0.25
       AlbedoMapPath:
