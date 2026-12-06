@@ -77,10 +77,20 @@ jobs:
       - name: Prepare the corpus mirror
         run: bash .clusterfuzzlite/prepare-corpus.sh
 
+      # No API token, on purpose. After a reproducible crash, code-change mode
+      # looks for a build of the base commit to tell a new crash from an old
+      # one. Nothing here keeps per-commit builds, so the lookup can only page
+      # through every artifact in the repository: on run 47631461492 it read
+      # 4992 pages over 23 minutes and exhausted the installation's API quota
+      # that every workflow shares. The token serves nothing else in this mode:
+      # the corpus comes from the local mirror and crashes upload with the
+      # Actions runtime token. Without it the lookup fails on its first request
+      # and ClusterFuzzLite reports the crash as new, which is what a missing
+      # base build means anyway.
       - name: Fuzz the PR
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
-          github-token: ${{ github.token }}
+          github-token: ''
           sanitizer: ${{ matrix.sanitizer }}
           mode: code-change
           fuzz-seconds: 840
