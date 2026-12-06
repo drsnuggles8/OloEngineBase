@@ -202,6 +202,19 @@ namespace OloEngine
 #endif
     }
 
+    void EditorAssetManager::InitializeReadOnly()
+    {
+        if (!Project::GetActive())
+            return;
+
+        m_ProjectPath = Project::GetProjectDirectory();
+        const auto registry = Project::GetAssetRegistryPath();
+        std::error_code error;
+        if (std::filesystem::is_regular_file(registry, error) && !m_AssetRegistry.Deserialize(registry))
+            m_AssetRegistry.Clear();
+        // Leave m_RegistryPath empty so the shutdown and asset-import paths cannot write it.
+    }
+
     void EditorAssetManager::Shutdown() noexcept
     {
         if (m_IsShutDown.exchange(true))

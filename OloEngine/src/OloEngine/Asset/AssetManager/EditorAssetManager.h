@@ -64,6 +64,8 @@ namespace OloEngine
         // enqueues onto the FNamedThreadManager singleton, which races its global
         // destructor at process exit (caught by TSan on Linux CI).
         virtual void Initialize(bool startFileWatcher = true);
+        // Mount the saved handles without scanning, watching, or rewriting the project registry.
+        void InitializeReadOnly();
         void Shutdown() noexcept override;
 
         AssetType GetAssetType(AssetHandle assetHandle) const noexcept override;
