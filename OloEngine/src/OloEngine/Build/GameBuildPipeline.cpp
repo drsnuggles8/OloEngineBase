@@ -15,6 +15,9 @@
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Renderer/BackendSelection.h"
 
+#include <string_view>
+#include <set>
+#include <array>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -184,6 +187,25 @@ namespace OloEngine
         return result;
     }
 
+    namespace
+    {
+        // Licence notices: third-party content (a Copernicus height map, a CC-BY
+        // model) ships under terms that require its notice wherever it is
+        // distributed, so a package that carries the data carries these from its
+        // folder too (#1732).
+        constexpr std::array<std::string_view, 6> kNoticeFileNames{ "NOTICE", "NOTICE.txt", "NOTICE.md",
+                                                                    "LICENSE", "LICENSE.txt", "LICENSE.md" };
+
+        [[nodiscard]] bool IsNoticeFile(const std::filesystem::path& path)
+        {
+            const std::string name = path.filename().string();
+            return std::ranges::any_of(kNoticeFileNames, [&](std::string_view notice)
+                                       { return std::ranges::equal(name, notice, [](char a, char b)
+                                                                   { return std::tolower(static_cast<unsigned char>(a)) ==
+                                                                            std::tolower(static_cast<unsigned char>(b)); }); });
+        }
+    } // namespace
+
     bool StageLooseRuntimeTextures(
         const std::filesystem::path& projectAssetsDir,
         const std::filesystem::path& outputAssetsDir,
@@ -224,6 +246,7 @@ namespace OloEngine
         }
 
         std::ranges::sort(textures);
+        std::set<std::filesystem::path> noticeFolders;
         for (const auto& texture : textures)
         {
             const auto relative = std::filesystem::relative(texture, projectAssetsDir, ec);
@@ -249,6 +272,23 @@ namespace OloEngine
                 return false;
             }
             ++copiedCount;
+
+            // The texture's licence notices travel with it, as for scene-referenced content.
+            if (!noticeFolders.insert(relative.parent_path()).second)
+                continue;
+            for (const std::string_view notice : kNoticeFileNames)
+            {
+                const auto noticeSource = texture.parent_path() / notice;
+                if (!std::filesystem::is_regular_file(noticeSource, ec))
+                    continue;
+                std::filesystem::copy_file(noticeSource, destination.parent_path() / notice,
+                                           std::filesystem::copy_options::overwrite_existing, ec);
+                if (ec)
+                {
+                    errorMessage = "Failed to copy the licence notice beside " + relative.generic_string() + ": " + ec.message();
+                    return false;
+                }
+            }
         }
 
         return true;
@@ -675,6 +715,15 @@ namespace OloEngine
                                    { return static_cast<char>(std::tolower(c)); });
             if (const auto earlier = stagedFrom.find(key); earlier != stagedFrom.end())
             {
+                if (!SameBytes(earlier->second, source) && IsNoticeFile(stored))
+                {
+                    // Shipping one of two different notices would drop the other's
+                    // required terms: the build fails rather than warn.
+                    errorMessage = "Two different licence notices would ship as " + stored.generic_string() + " (" +
+                                   earlier->second.generic_string() + " and " + source.generic_string() +
+                                   "); move one of the contents to its own folder";
+                    return false;
+                }
                 if (!SameBytes(earlier->second, source))
                 {
                     report(referrer + ": " + stored.generic_string() + " (collides with " +
@@ -774,11 +823,8 @@ namespace OloEngine
             if (std::filesystem::is_regular_file(reference.Base / importSettings, ec))
                 enqueueSibling(importSettings);
 
-            // So do the licence notices beside it. Third-party content (a
-            // Copernicus height map, a CC-BY model) ships under terms that
-            // require its notice wherever it is distributed; a package that
-            // carries the data and drops the NOTICE breaches them (#1732).
-            for (const char* notice : { "NOTICE", "NOTICE.txt", "NOTICE.md", "LICENSE", "LICENSE.txt", "LICENSE.md" })
+            // So do the licence notices beside it (kNoticeFileNames).
+            for (const std::string_view notice : kNoticeFileNames)
             {
                 const std::filesystem::path stored = reference.Stored.parent_path() / notice;
                 if (std::filesystem::is_regular_file(reference.Base / stored, ec))

@@ -436,6 +436,62 @@ TEST(GameBuildPipelineTest, LooseRuntimeTexturesPreserveTheirProjectRelativePath
     EXPECT_FALSE(std::filesystem::exists(outputAssets / "Textures/Menu/readme.txt"));
 }
 
+// #1732: a loose texture is staged whether or not a scene references it, so its
+// licence notice must come with it; a folder with a notice and no texture ships
+// nothing.
+TEST(GameBuildPipelineTest, LooseRuntimeTexturesCarryTheirLicenceNotices)
+{
+    const auto projectAssets = OloEngine::Tests::TempDir("notice-assets");
+    const auto outputAssets = OloEngine::Tests::TempDir("notice-output");
+    std::filesystem::create_directories(projectAssets / "Terrain/Unreferenced");
+    std::filesystem::create_directories(projectAssets / "Docs");
+    std::ofstream(projectAssets / "Terrain/Unreferenced/height.png") << "png";
+    std::ofstream(projectAssets / "Terrain/Unreferenced/NOTICE.txt") << "the 6(b) notice";
+    std::ofstream(projectAssets / "Docs/LICENSE") << "no texture here";
+
+    sizet copiedCount = 0;
+    std::string errorMessage;
+    ASSERT_TRUE(StageLooseRuntimeTextures(projectAssets, outputAssets, copiedCount, errorMessage)) << errorMessage;
+    EXPECT_EQ(copiedCount, 1u);
+    EXPECT_TRUE(std::filesystem::is_regular_file(outputAssets / "Terrain/Unreferenced/NOTICE.txt"));
+    EXPECT_FALSE(std::filesystem::exists(outputAssets / "Docs/LICENSE"));
+}
+
+// Two different licence notices staged at one case-insensitive path would ship
+// one and drop the other's terms: the staging fails. Identical notices are one.
+TEST(GameBuildPipelineTest, ConflictingLicenceNoticesFailTheStaging)
+{
+    namespace fs = std::filesystem;
+    const auto run = [](std::string_view projectNotice, std::string_view engineNotice, std::string& errorMessage)
+    {
+        const auto project = OloEngine::Tests::TempDir("notice-project");
+        const auto engine = OloEngine::Tests::TempDir("notice-engine");
+        const auto output = OloEngine::Tests::TempDir("notice-out");
+        fs::create_directories(project / "Assets/Scenes");
+        fs::create_directories(project / "Assets/Shared");
+        fs::create_directories(engine / "assets/shared");
+        WritePngSignature(project / "Assets/Shared/a.png");
+        WritePngSignature(engine / "assets/shared/b.png");
+        std::ofstream(project / "Assets/Shared/LICENSE.txt") << projectNotice;
+        std::ofstream(engine / "assets/shared/LICENSE.txt") << engineNotice;
+        const fs::path scene = project / "Assets/Scenes/Two.olo";
+        std::ofstream(scene) << "Scene: Two.olo\n"
+                                "Entities:\n"
+                                "  - Entity: 1\n"
+                                "    MaterialA: Assets/Shared/a.png\n"
+                                "    MaterialB: assets/shared/b.png\n";
+        sizet copiedCount = 0;
+        std::vector<std::string> unresolved;
+        return StageSceneReferencedContent({ scene }, project, "Assets", engine, output, copiedCount, unresolved,
+                                           errorMessage);
+    };
+    std::string errorMessage;
+    EXPECT_FALSE(run("CC-BY 4.0, credit A", "CC-BY 4.0, credit B", errorMessage));
+    EXPECT_NE(errorMessage.find("LICENSE.txt"), std::string::npos) << errorMessage;
+    errorMessage.clear();
+    EXPECT_TRUE(run("the same terms", "the same terms", errorMessage)) << errorMessage;
+}
+
 // Issue #1392: a foliage layer opens its MeshPath from disk, not from the pack,
 // so a packaged game without the .obj (and the .mtl and textures it pulls in)
 // drew every authored plant as a flat card. The staging follows a scene's path
