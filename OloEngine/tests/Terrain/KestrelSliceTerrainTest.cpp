@@ -82,6 +82,8 @@ namespace OloEngine::Tests
             f32 HeightScaleMetres = 0.0f;
             fs::path Crop;
             u32 MarginPosts = 0;
+            u32 TileColumns = 0; // the source tile's grid, as the recipe records it
+            u32 TileRows = 0;
             PostWindow Window; // as the recipe records it
             fs::path Heightmap;
             std::string HeightmapContentPath; // as a scene stores it
@@ -106,6 +108,8 @@ namespace OloEngine::Tests
             r.HeightScaleMetres = j.at("Terrain").at("HeightScaleMetres").get<f32>();
             r.Crop = TerrainDir() / j.at("Crop").at("File").get<std::string>();
             r.MarginPosts = j.at("Crop").at("MarginPosts").get<u32>();
+            r.TileColumns = j.at("Source").at("Columns").get<u32>();
+            r.TileRows = j.at("Source").at("Rows").get<u32>();
             const auto& window = j.at("Crop").at("Window");
             r.Window = PostWindow{ window.at("Row").get<u32>(), window.at("Column").get<u32>(), window.at("Rows").get<u32>(),
                                    window.at("Columns").get<u32>() };
@@ -190,17 +194,18 @@ namespace OloEngine::Tests
     } // namespace
 
     // The engine's crop window for the recipe's box is the window the recipe
-    // records. Needs only the source tile's grid, which the committed crop
-    // gives back: its first post is the tile's (Row, Column) post, and a 1°
-    // GLO-30 tile at 1 arc-second below 50° N has 3600 x 3600 posts.
+    // records. Needs only the source tile's grid: its size is in the recipe
+    // (CropsTheSourceTile checks it against the tile), and its origin comes
+    // back from the committed crop, whose first post is the tile's (Row,
+    // Column) post.
     TEST(KestrelSliceTerrain, TheRecipesCropWindowIsTheEnginesWindow)
     {
         const Recipe r = LoadRecipe();
         GeoRaster crop;
         ASSERT_TRUE(LoadCrop(r, crop));
         GeoRaster tileGrid; // the grid only: CropWindowForBox reads no samples
-        tileGrid.Width = 3600;
-        tileGrid.Height = 3600;
+        tileGrid.Width = r.TileColumns;
+        tileGrid.Height = r.TileRows;
         tileGrid.PixelLonDeg = crop.PixelLonDeg;
         tileGrid.PixelLatDeg = crop.PixelLatDeg;
         tileGrid.OriginLonDeg = crop.OriginLonDeg - static_cast<f64>(r.Window.Column) * crop.PixelLonDeg;
@@ -230,15 +235,19 @@ namespace OloEngine::Tests
         GeoRaster tile;
         FString error;
         ASSERT_TRUE(ReadGeoTiff(fs::path(source), tile, error)) << error.ToView();
+        EXPECT_EQ(tile.Width, r.TileColumns) << "the recipe's Source.Columns";
+        EXPECT_EQ(tile.Height, r.TileRows) << "the recipe's Source.Rows";
         PostWindow window;
         ASSERT_TRUE(CropWindowForBox(tile, r.Import, r.MarginPosts, window, error)) << error.ToView();
         std::cout << "[ KESTREL ] crop window " << Describe(window) << "\n";
+        // Before anything is written: a crop that disagrees with its recipe
+        // must not replace the committed one.
+        ASSERT_EQ(Describe(window), Describe(r.Window)) << "copy the crop window above into the recipe's Crop.Window";
         GeoRaster crop;
         ASSERT_TRUE(CropRaster(tile, window, crop, error)) << error.ToView();
 
         const fs::path target = mode == "write" ? r.Crop : TempFile("SliceValley_GLO30_Crop.tif");
         ASSERT_TRUE(WriteGeoTiff(target, crop, error)) << error.ToView();
-        EXPECT_EQ(Describe(window), Describe(r.Window)) << "copy the crop window above into the recipe's Crop.Window";
         if (mode == "check")
         {
             const auto bytes = [](const fs::path& path)

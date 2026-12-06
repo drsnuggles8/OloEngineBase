@@ -5,6 +5,8 @@
     "Licence": "Licence for Copernicus DEM instance COP-DEM-GLO-30-F Global 30m Full, Free & Open",
     "LicenceUrl": "https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf",
     "Tile": "Copernicus_DSM_COG_10_N47_00_E012_00_DEM",
+    "Columns": 3600,
+    "Rows": 3600,
     "Url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N47_00_E012_00_DEM/Copernicus_DSM_COG_10_N47_00_E012_00_DEM.tif",
     "Sha256": "e7bce586555fa9f6c9b4739d62d3979251566d10e53019b64ab0f7a83a4f4180",
     "ETag": "a96066a28d9f104967f4da4780e8159f",

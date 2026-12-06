@@ -24,7 +24,7 @@ now only downloads ([real-terrain-import.md](real-terrain-import.md)).
 | F7 | value count | at most the tag's own limit (1 for a scalar, 2^20 block offsets, 4 + 4 x 1024 GeoKey shorts, 96 tiepoint values, 64 GeoDoubleParams, 128 no-data characters), checked before decoding |
 | F8 | value offset | the values lie inside the file |
 | F9 | any tag not read and not ignored | refused: a tag the reader does not know might change what a sample means |
-| F10 | ignored tags | never parsed: DocumentName, ImageDescription, Make, Model, Min/MaxSampleValue, X/YResolution, PageName, ResolutionUnit, Software, DateTime, Artist, HostComputer, SMin/SMaxSampleValue, Copyright, GeoAsciiParams, GDAL_METADATA |
+| F10 | ignored tags | never parsed: DocumentName, ImageDescription, Make, Model, Min/MaxSampleValue, X/YResolution, PageName, ResolutionUnit, Software, DateTime, Artist, HostComputer, SMin/SMaxSampleValue, Copyright, GeoAsciiParams |
 | F11 | next-IFD offset | not read: a cloud-optimised GeoTIFF's overviews follow the first image |
 
 ## The image
@@ -37,13 +37,14 @@ now only downloads ([real-terrain-import.md](real-terrain-import.md)).
 | I4 | BitsPerSample, SampleFormat | Float32, Int16 or UInt16 |
 | I5 | Compression | 1 (none), 8 or 32946 (DEFLATE) |
 | I6 | Predictor | 1, 2, or 3 (floating point, Float32 only) |
-| I7 | PhotometricInterpretation | 0 or 1, or absent: a grey band |
+| I7 | PhotometricInterpretation | 1 (BlackIsZero) or absent; 0 (WhiteIsZero) inverts an integer sample |
 | I8 | NewSubfileType | 0 or absent: the first image is the full-resolution raster |
 | I9 | SubfileType | 1 or absent |
 | I10 | FillOrder | 1 or absent |
 | I11 | Orientation | 1 or absent: any other flips or rotates the raster against its georeferencing |
 | I12 | ExtraSamples | absent |
 | I13 | every size, count, offset and enum | BYTE, SHORT or LONG, non-negative, in range; never cast from a signed, float or rational field |
+| I14 | GDAL_METADATA (42112) | ASCII; a band item with `role="scale"` must be 1, `role="offset"` 0 and `role="unittype"` metres (or empty); its other items are not read |
 
 ## Blocks
 
@@ -78,7 +79,7 @@ now only downloads ([real-terrain-import.md](real-terrain-import.md)).
 | G14 | citations (1026, 2049, 4097) | not read |
 | G15 | WGS 84 restated (2050, 2051, 2052, 2056 inline; 2057, 2058, 2059, 2061 in GeoDoubleParams) | WGS 84's values; a double key names one value inside GeoDoubleParams |
 | G16 | any other GeoKey | refused |
-| G17 | GeoDoubleParams | DOUBLE |
+| G17 | GeoDoubleParams | DOUBLE, whenever present |
 
 ## No-data
 

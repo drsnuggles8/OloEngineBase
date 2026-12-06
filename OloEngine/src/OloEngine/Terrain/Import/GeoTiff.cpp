@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <bit>
 #include <charconv>
+#include <string>
+#include <cctype>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -51,6 +53,7 @@ namespace OloEngine
         constexpr u16 TagModelTransformation = 34264;
         constexpr u16 TagGeoKeyDirectory = 34735;
         constexpr u16 TagGeoDoubleParams = 34736;
+        constexpr u16 TagGdalMetadata = 42112;
         constexpr u16 TagGdalNoData = 42113;
 
         constexpr u16 KeyModelType = 1024;
@@ -488,6 +491,7 @@ namespace OloEngine
                 case TagModelTiepoint:
                 case TagModelTransformation:
                 case TagGeoKeyDirectory:
+                case TagGdalMetadata:
                 case TagGdalNoData:
                     return TagUse::Read;
                 case 269:   // DocumentName
@@ -508,7 +512,6 @@ namespace OloEngine
                 case 341:   // SMaxSampleValue
                 case 33432: // Copyright
                 case 34737: // GeoAsciiParams: only citations point into it
-                case 42112: // GDAL_METADATA
                     return TagUse::Ignored;
                 default:
                     return TagUse::Refused;
@@ -538,6 +541,8 @@ namespace OloEngine
                     return 3;
                 case TagGeoDoubleParams:
                     return 64;
+                case TagGdalMetadata:
+                    return 1u << 16; // XML text
                 case TagExtraSamples:
                 case TagGdalNoData:
                     return 128;
@@ -633,8 +638,9 @@ namespace OloEngine
                 !Structural(tags, TagOrientation, 1, U16Max, orientation, outError))
                 return false;
             // A palette, RGB or other interpretation is not an elevation band.
-            if (photometric > 1)
-                return FailTiff(outError, std::format("photometric interpretation {} is not a grey band (0 or 1)", photometric));
+            // BlackIsZero; WhiteIsZero (0) inverts an integer sample's meaning.
+            if (photometric != 1)
+                return FailTiff(outError, std::format("photometric interpretation {} is not BlackIsZero (1)", photometric));
             // The first image must be the full-resolution raster, not an
             // overview, a page of a multi-page file or a mask.
             if (newSubfile != 0 || subfile != 1)
@@ -767,6 +773,8 @@ namespace OloEngine
         [[nodiscard]] bool ReadGeoKeys(const TagMap& tags, std::unordered_map<u16, u64>& keys, FString& outError)
         {
             std::unordered_map<u16, f64> doubles;
+            if (const auto params = tags.find(TagGeoDoubleParams); params != tags.end() && params->second.Type != 12)
+                return FailTiff(outError, "GeoDoubleParams must be DOUBLE");
             const TArray<u64>* dir = StructuralArray(tags, TagGeoKeyDirectory, outError);
             // SHORT only: a LONG directory's key 66560 would narrow to 1024.
             if (dir == nullptr || tags.at(TagGeoKeyDirectory).Type != 3)
@@ -936,6 +944,57 @@ namespace OloEngine
             return true;
         }
 
+        // GDAL_METADATA's band items that change what a sample means: a scale
+        // must be 1, an offset 0 and a unit type metres. Its other items
+        // (statistics, descriptions) are not read.
+        [[nodiscard]] bool ReadGdalMetadata(const TagMap& tags, FString& outError)
+        {
+            const auto it = tags.find(TagGdalMetadata);
+            if (it == tags.end())
+                return true;
+            if (!it->second.IsText)
+                return FailTiff(outError, "the GDAL metadata tag is not ASCII");
+            const std::string_view xml = it->second.Text.ToView();
+            const auto trim = [](std::string_view v)
+            {
+                while (!v.empty() && (v.front() == ' ' || v.front() == '\t' || v.front() == '\r' || v.front() == '\n'))
+                    v.remove_prefix(1);
+                while (!v.empty() && (v.back() == ' ' || v.back() == '\t' || v.back() == '\r' || v.back() == '\n'))
+                    v.remove_suffix(1);
+                return v;
+            };
+            for (const std::string_view role : { std::string_view("scale"), std::string_view("offset"), std::string_view("unittype") })
+            {
+                const std::string attribute = std::format("role=\"{}\"", role);
+                for (sizet at = xml.find(attribute); at != std::string_view::npos; at = xml.find(attribute, at + 1))
+                {
+                    const sizet open = xml.find('>', at);
+                    const sizet close = open == std::string_view::npos ? open : xml.find("</Item>", open);
+                    if (close == std::string_view::npos)
+                        return FailTiff(outError, std::format("unreadable GDAL metadata item '{}'", role));
+                    const std::string_view value = trim(xml.substr(open + 1, close - open - 1));
+                    if (role == "unittype")
+                    {
+                        std::string lower(value);
+                        std::ranges::transform(lower, lower.begin(), [](char c)
+                                               { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+                        if (!lower.empty() && lower != "m" && lower != "metre" && lower != "metres" && lower != "meter" &&
+                            lower != "meters")
+                            return FailTiff(outError, std::format("the band's unit '{}' is not metres", value));
+                        continue;
+                    }
+                    f64 number = 0.0;
+                    const auto [end, ec] = std::from_chars(value.data(), value.data() + value.size(), number);
+                    const bool identity = ec == std::errc{} && end == value.data() + value.size() &&
+                                          (role == "scale" ? Math::BitwiseEqual(number, 1.0) : std::fpclassify(number) == FP_ZERO);
+                    if (!identity)
+                        return FailTiff(outError, std::format("a band {} of '{}' is not supported (stored values are read as metres)",
+                                                              role, value));
+                }
+            }
+            return true;
+        }
+
         [[nodiscard]] bool ReadNoData(const TagMap& tags, std::optional<f32>& out, FString& outError)
         {
             const auto it = tags.find(TagGdalNoData);
@@ -1056,7 +1115,8 @@ namespace OloEngine
         GeoRaster raster;
         if (!ParseFirstIfd(in, tags, outError) || !ReadSampleEncoding(tags, layout, maxSamples, outError) ||
             !ReadBlockLayout(tags, in, layout, outError) || !ReadGeoreference(tags, raster, outError) ||
-            !ReadNoData(tags, raster.NoData, outError) || !DecodeBlocks(bytes, little, layout, raster, outError))
+            !ReadNoData(tags, raster.NoData, outError) || !ReadGdalMetadata(tags, outError) ||
+            !DecodeBlocks(bytes, little, layout, raster, outError))
             return false;
         outRaster = std::move(raster);
         return true;

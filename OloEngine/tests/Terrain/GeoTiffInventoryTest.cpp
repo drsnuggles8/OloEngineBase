@@ -362,7 +362,6 @@ namespace OloEngine::Tests
             { "F10 metadata is ignored", [](InvTiff& t)
               {
                   t.Tags[305] = Ascii("GDAL 3.8");
-                  t.Tags[42112] = Ascii("<GDALMetadata/>");
                   t.Tags[34737] = Ascii("WGS 84|");
               },
               nullptr },
@@ -399,7 +398,7 @@ namespace OloEngine::Tests
               },
               "floating-point predictor" },
             { "I7 photometric", [](InvTiff& t)
-              { t.Tags[262] = Short(2); }, "photometric interpretation 2" },
+              { t.Tags[262] = Short(0); }, "photometric interpretation 0" },
             { "I8 full-resolution image", [](InvTiff& t)
               { t.Tags[254] = Long({ 1 }); }, "full-resolution" },
             { "I9 subfile type", [](InvTiff& t)
@@ -414,6 +413,21 @@ namespace OloEngine::Tests
               { t.Tags[256] = InvTag{ 8, { 4 }, {}, {} }; }, "tag 256 is not an unsigned integer" },
             { "I13 not FLOAT either", [](InvTiff& t)
               { t.Tags[256] = InvTag{ 11, {}, { 4.0 }, {} }; }, "tag 256 is not an unsigned integer" },
+
+            { "I14 GDAL metadata: identity items and statistics read", [](InvTiff& t)
+              {
+                  t.Tags[42112] = Ascii("<GDALMetadata><Item name=\"STATISTICS_MEAN\" sample=\"0\">1200</Item>"
+                                        "<Item name=\"SCALE\" sample=\"0\" role=\"scale\">1</Item>"
+                                        "<Item name=\"OFFSET\" sample=\"0\" role=\"offset\">0</Item>"
+                                        "<Item name=\"UNITTYPE\" sample=\"0\" role=\"unittype\">metre</Item></GDALMetadata>");
+              },
+              nullptr },
+            { "I14 a band scale", [](InvTiff& t)
+              { t.Tags[42112] = Ascii("<GDALMetadata><Item name=\"SCALE\" sample=\"0\" role=\"scale\">0.1</Item></GDALMetadata>"); }, "band scale of '0.1'" },
+            { "I14 a band offset", [](InvTiff& t)
+              { t.Tags[42112] = Ascii("<GDALMetadata><Item name=\"OFFSET\" sample=\"0\" role=\"offset\">-500</Item></GDALMetadata>"); }, "band offset of '-500'" },
+            { "I14 a band unit", [](InvTiff& t)
+              { t.Tags[42112] = Ascii("<GDALMetadata><Item name=\"UNITTYPE\" sample=\"0\" role=\"unittype\">ft</Item></GDALMetadata>"); }, "unit 'ft' is not metres" },
 
             // ── blocks ──
             { "B1 RowsPerStrip", [](InvTiff& t)
@@ -559,12 +573,8 @@ namespace OloEngine::Tests
               "must be one value in GeoDoubleParams" },
             { "G16 any other key", [](InvTiff& t)
               { SetKey(t, { 3072, 0, 1, 32633 }); }, "GeoKey 3072 is not supported" },
-            { "G17 GeoDoubleParams are DOUBLE", [](InvTiff& t)
-              {
-                  SetKey(t, { 2057, 34736, 1, 0 });
-                  t.Tags[34736] = InvTag{ 11, {}, { 6378137.0 }, {} };
-              },
-              "must be one value in GeoDoubleParams" },
+            { "G17 GeoDoubleParams are DOUBLE, referenced or not", [](InvTiff& t)
+              { t.Tags[34736] = InvTag{ 3, { 1 }, {}, {} }; }, "GeoDoubleParams must be DOUBLE" },
 
             // ── no-data ──
             { "N1 ASCII", [](InvTiff& t)

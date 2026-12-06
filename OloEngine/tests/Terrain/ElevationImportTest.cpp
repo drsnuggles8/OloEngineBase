@@ -1012,6 +1012,8 @@ namespace OloEngine::Tests
         EXPECT_FALSE(CropWindowForBox(grid, Box(47.36, 12.6801, 10025.0, 10000.0), 60, w, error));
         EXPECT_NE(error.ToView().find("outside"), std::string_view::npos) << error.ToView();
         EXPECT_FALSE(CropWindowForBox(grid, Box(47.36, 12.6801, -1.0, 10000.0), 0, w, error));
+        EXPECT_FALSE(CropWindowForBox(grid, Box(47.36, 12.6801, 250000.0, 10000.0), 0, w, error)) << "past 200 km";
+        EXPECT_FALSE(CropWindowForBox(grid, Box(89.5, 12.6801, 10000.0, 10000.0), 0, w, error)) << "near the pole";
     }
 
     TEST(ElevationImport, CropRasterCopiesPostsAndMovesTheOrigin)
@@ -1034,5 +1036,8 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(*crop.NoData, -32767.0f);
         EXPECT_FALSE(CropRaster(dem, PostWindow{ 25, 7, 10, 12 }, crop, error)) << "past the last row";
         EXPECT_FALSE(CropRaster(dem, PostWindow{ 0, 0, 0, 12 }, crop, error)) << "empty";
+        GeoRaster gridOnly = dem;
+        gridOnly.Samples = TArray<f32>{};
+        EXPECT_FALSE(CropRaster(gridOnly, PostWindow{ 5, 7, 10, 12 }, crop, error)) << "a grid without samples";
     }
 } // namespace OloEngine::Tests

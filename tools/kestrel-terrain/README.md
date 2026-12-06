@@ -41,11 +41,10 @@ test run, without the tile.
 ## Changing the mountain
 
 Edit the recipe's `Import` block (centre, extents, resolution), set `Source` to the tile that holds
-the box (with its SHA-256), run the script, copy the window it prints into `Crop.Window`, and run it
-again. The import step prints the imported range (`[ KESTREL ] imported 1025^2, <min> .. <max> m`)
+the box (with its SHA-256 and its `Columns` / `Rows`: 3600 x 3600 below 50° N), run the script,
+copy the window it prints into `Crop.Window`, and run it again. The import step prints the imported range (`[ KESTREL ] imported 1025^2, <min> .. <max> m`)
 before it normalises; if the recipe's range does not hold it, normalisation then fails naming the
 same span. Set `Terrain.BaseElevationMetres` / `HeightScaleMetres` to a range that holds it (the
 importer refuses one that clips) and run it a third time. Update `KestrelStart.olo`'s terrain
-(`WorldSizeX/Z`, `HeightScale`, the entity's X/Z at minus half the extents), the tile grid in
-`TheRecipesCropWindowIsTheEnginesWindow` if the new tile is not 3600 x 3600, and the provenance
+(`WorldSizeX/Z`, `HeightScale`, the entity's X/Z at minus half the extents) and the provenance
 README. `KestrelSliceTerrainTest` fails until all of it agrees.

@@ -331,10 +331,12 @@ namespace OloEngine
             return FailImport(outError, "the DEM has no posts");
         const f64 east = settings.ExtentEastMetres;
         const f64 north = settings.ExtentNorthMetres;
-        if (!std::isfinite(east) || !std::isfinite(north) || !(east > 0.0) || !(north > 0.0) ||
-            !std::isfinite(settings.CentreLatDeg) || !std::isfinite(settings.CentreLonDeg) ||
-            std::abs(settings.CentreLatDeg) > 90.0)
-            return FailImport(outError, "the box needs a finite centre and positive finite extents");
+        // ImportElevation's own limits: the monotonicity argument below needs
+        // the outline clear of the poles.
+        if (!std::isfinite(east) || !std::isfinite(north) || !(east > 0.0) || !(north > 0.0) || east > 200000.0 ||
+            north > 200000.0 || !std::isfinite(settings.CentreLatDeg) || !std::isfinite(settings.CentreLonDeg) ||
+            std::abs(settings.CentreLatDeg) >= 89.0)
+            return FailImport(outError, "the box needs a centre below 89 degrees of latitude and extents of at most 200 km");
 
         // ImportElevation samples inside the box outline on the tangent plane,
         // mapped exactly by TangentPlaneToGeodetic. Along a meridian edge (east
@@ -381,6 +383,8 @@ namespace OloEngine
             const f64 lon = latLon.y - 360.0 * std::round((latLon.y - rasterMidLon) / 360.0);
             const f64 row = dem.RowOf(latLon.x);
             const f64 col = dem.ColumnOf(lon);
+            if (!std::isfinite(row) || !std::isfinite(col))
+                return FailImport(outError, "the box outline maps to no DEM post");
             minRow = std::min(minRow, row);
             maxRow = std::max(maxRow, row);
             minCol = std::min(minCol, col);
@@ -406,6 +410,8 @@ namespace OloEngine
     bool CropRaster(const GeoRaster& dem, const PostWindow& window, GeoRaster& out, FString& outError)
     {
         OLO_PROFILE_FUNCTION();
+        if (static_cast<sizet>(dem.Samples.Num()) != static_cast<sizet>(dem.Width) * dem.Height)
+            return FailImport(outError, "the DEM has the wrong number of samples");
         if (window.Rows == 0 || window.Columns == 0 || u64{ window.Row } + window.Rows > dem.Height ||
             u64{ window.Column } + window.Columns > dem.Width)
             return FailImport(outError, std::format("crop window {} x {} at row {}, column {} leaves the {}x{} DEM", window.Rows,
