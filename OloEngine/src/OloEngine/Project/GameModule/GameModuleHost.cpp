@@ -348,22 +348,28 @@ namespace OloEngine
         if (!Project::HasAssetManager())
             return Unavailable("No asset manager is running, so there are no content definition files to read.");
 
-        HostState& state = State();
-        HostState::ContentKey key;
-        key.ModuleInstance = active->GetInstanceId();
-        key.AssetManager = Project::GetAssetManager().Raw();
         // The load state as well as the generation: a reload that fails leaves the
         // generation alone and the asset unloaded, and must not keep serving the
         // content built from its previous text.
-        for (const AssetHandle handle : AssetManager::GetAllAssetsWithType<ContentDefinitionsAsset>())
-            key.Assets.Add({ static_cast<u64>(handle), AssetManager::GetAssetGeneration(handle), AssetManager::IsAssetLoaded(handle) });
-        std::ranges::sort(std::span(key.Assets.GetData(), static_cast<sizet>(key.Assets.Num())));
+        const auto currentKey = [active]
+        {
+            HostState::ContentKey key;
+            key.ModuleInstance = active->GetInstanceId();
+            key.AssetManager = Project::GetAssetManager().Raw();
+            for (const AssetHandle handle : AssetManager::GetAllAssetsWithType<ContentDefinitionsAsset>())
+                key.Assets.Add({ static_cast<u64>(handle), AssetManager::GetAssetGeneration(handle), AssetManager::IsAssetLoaded(handle) });
+            std::ranges::sort(std::span(key.Assets.GetData(), static_cast<sizet>(key.Assets.Num())));
+            return key;
+        };
 
+        HostState& state = State();
         std::scoped_lock lock(state.ContentMutex);
-        if (!state.Content || !state.ContentBuiltFrom.Matches(key))
+        if (!state.Content || !state.ContentBuiltFrom.Matches(currentKey()))
         {
             state.Content = BuildContent(*active);
-            state.ContentBuiltFrom = std::move(key);
+            // Taken after the build, which loads every definition asset: the key
+            // from before it (assets not yet loaded) would never match again.
+            state.ContentBuiltFrom = currentKey();
         }
         return state.Content;
     }

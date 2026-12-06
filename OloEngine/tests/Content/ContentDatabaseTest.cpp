@@ -679,11 +679,16 @@ TEST(GameContentHostTest, TheActiveContentFingerprintFollowsTheProjectsFiles)
                                                           for (ContentTypeSchema& schema : TestSchemas())
                                                               registry.AddContentType(std::move(schema)); });
         ASSERT_TRUE(module.IsInstalled());
+        // The first read builds (and loads the definition assets); the next reads
+        // of unchanged files serve that same build.
+        const Ref<GameContentState> built = GameModuleHost::GetActiveContent();
+        ASSERT_NE(built->Database, nullptr) << built->Reason.ToView();
+        EXPECT_EQ(GameModuleHost::GetActiveContent().Raw(), built.Raw()) << "unchanged files are not rebuilt";
+        EXPECT_EQ(GameModuleHost::GetLastActiveContent().Raw(), built.Raw());
         const auto first = GameModuleHost::GetActiveContentFingerprint(&reason);
         ASSERT_TRUE(first.has_value()) << reason;
         EXPECT_EQ(first->Value, FingerprintOf(OneFile()));
         EXPECT_EQ(first->DefinitionCount, 5u);
-        EXPECT_EQ(GameModuleHost::GetActiveContent().Raw(), GameModuleHost::GetActiveContent().Raw()) << "unchanged files are not rebuilt";
 
         // A new definition file appears: the next read sees it.
         WriteText(dir / "Assets" / "Radio.olocontent", File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1930}\n"));
