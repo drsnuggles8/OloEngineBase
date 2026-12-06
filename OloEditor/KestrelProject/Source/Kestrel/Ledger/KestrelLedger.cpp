@@ -241,6 +241,10 @@ namespace Kestrel::Ledger
         // month `UsefulLifeMonths` takes whatever is left down to residual.
         [[nodiscard]] Money MonthlyCharge(const FixedAssetRecord& asset, i32 k)
         {
+            // Before the end-of-life write-down below, which would otherwise give an
+            // undepreciated asset with a useful life set a charge in its last month.
+            if (asset.Policy.Method == DepreciationMethod::None)
+                return 0;
             const Money residual = ResidualValue(asset);
             const Money remaining = std::max<Money>(asset.Cost - asset.Accumulated - residual, 0);
             const i32 life = asset.Policy.UsefulLifeMonths;

@@ -114,6 +114,23 @@ namespace Kestrel::Tests
         EXPECT_EQ(FindAsset(resumed, kValley, 1)->Accumulated, 20'000);
     }
 
+    // An undepreciated asset whose policy also names a useful life saves and loads.
+    TEST_F(KestrelLedgerScene, ASaveWithAnUndepreciatedAssetPastItsLifeLoads)
+    {
+        KestrelLedgerComponent& ledger = Ensure(*m_Scene);
+        ASSERT_TRUE(Posted(OpenBook(ledger, kValley, kDec1950, 50'000)));
+        ASSERT_TRUE(Posted(Capitalize(ledger, kValley, kDec1950, 1, 12'000, { DepreciationMethod::None, 0, 12, 0, 0 })));
+        ASSERT_TRUE(Posted(DepreciateThrough(ledger, { 1952, 6 })));
+        const KestrelLedgerComponent saved = ledger;
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+
+        Ref<Scene> fresh = Scene::Create();
+        fresh->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*fresh, save)) << "the ledger refused its own save";
+        ASSERT_NE(Find(*fresh), nullptr);
+        EXPECT_TRUE(SameBooks(*Find(*fresh), saved));
+    }
+
     // A restore into a scene that never had a ledger brings the ledger's entity back.
     TEST_F(KestrelLedgerScene, ASaveRestoresIntoASceneThatHasNoLedger)
     {

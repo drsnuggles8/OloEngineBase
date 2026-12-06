@@ -332,6 +332,17 @@ namespace Kestrel::Tests
         ExpectConsistent();
     }
 
+    // An undepreciated asset is never charged, whatever useful life its policy
+    // also carries, and its books still pass the load check.
+    TEST_F(KestrelLedgerRules, AnUndepreciatedAssetWithAUsefulLifeIsNeverCharged)
+    {
+        ASSERT_TRUE(Posted(Capitalize(m_Ledger, kBook, kJan1951, 1, 12'000, { DepreciationMethod::None, 0, 12, 0, 0 })));
+        ASSERT_TRUE(Posted(DepreciateThrough(m_Ledger, { 1953, 1 })));
+        EXPECT_EQ(FindAsset(m_Ledger, kBook, 1)->Accumulated, 0);
+        EXPECT_EQ(Balance(Book(), Account::Depreciation), 0);
+        ExpectConsistent();
+    }
+
     // A disposal whose proceeds and accumulated depreciation together exceed the
     // range of Money still balances, and posts.
     TEST_F(KestrelLedgerRules, ADisposalOfHugeAmountsPosts)
