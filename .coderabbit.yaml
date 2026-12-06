@@ -22,6 +22,29 @@ reviews:
     - '!**/*.oar'
     - '!**/*.ologroom'
     - '!**/*.ologroombinding'
+    # Binary files GitHub serves no diff for. A PR that adds one fails its review with "some file
+    # diffs could not be obtained" (#1953, #1955). Only types CodeRabbit's defaults miss need an
+    # entry; the defaults *.png and *.tiff are listed so the intent survives a change of defaults.
+    - '!**/*.png'
+    - '!**/*.tif'
+    - '!**/*.tiff'
+    - '!**/*.hdr'
+    - '!**/*.exr'
+    - '!**/*.ktx2'
+    - '!**/*.webp'
+    - '!**/*.glb'
+    - '!**/*.ply'
+    - '!**/*.spv'
+    # Debug symbols and static libraries of the checked-in Mono runtime (OloEngine/mono, OloEditor/mono).
+    - '!**/*.pdb'
+    - '!**/*.mdb'
+    - '!**/*.lib'
+    # libFuzzer seeds, one directory per harness: binary seeds often have no extension (empty,
+    # magic_only, bigtiff_magic), and the text seeds are fuzz inputs, not source. The corpus
+    # README.md sits above the per-harness directories and stays reviewed: both patterns need at
+    # least two path segments below corpus/ (a trailing `**` alone may match zero segments).
+    - '!OloEngine/tests/Fuzzing/corpus/*/*'
+    - '!OloEngine/tests/Fuzzing/corpus/*/*/**'
     # Patches of upstream sources for vcpkg overlay ports (REVIEW.md: skip vendor code).
     - '!cmake/overlay-ports/**/*.patch'
     - '!cmake/overlay-ports/**/*.diff'
