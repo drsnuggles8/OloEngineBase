@@ -142,9 +142,18 @@ class GeoTiffParity(unittest.TestCase):
         self.assertEqual(read("-Infinity"), -np.inf)
         # float32's maximum as tools print it, a hair above the exact value, reads as the maximum.
         self.assertEqual(read("3.4028235e+38"), float(np.finfo(np.float32).max))
-        for bad in ("+5", "+-inf", "1e", "3.5e38", "1e400", "1e-400", "1e-39"):
+        for bad in ("+5", "+-inf", "1e", "3.5e38", "1e400", "1e-400", "1e-46"):
             with self.assertRaises(GeoTiffError, msg=bad):
                 read(bad)
+
+    def test_a_subnormal_nodata_marker_round_trips(self):
+        # As ElevationImport.EdgeCasesOfTheMarkerTheBoxAndTheKeys: 2^-140 is a float32 subnormal.
+        marker = 2.0**-140
+        raster = GeoRaster(np.zeros((2, 2), dtype=np.float32), 12.0, 47.0, 1 / 3600, 1 / 3600, marker, 2, {})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "s.tif"
+            write_geotiff(path, raster)
+            self.assertEqual(read_geotiff(path).nodata, marker)
 
 
 if __name__ == "__main__":

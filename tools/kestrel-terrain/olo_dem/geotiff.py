@@ -13,6 +13,7 @@ scale, the raster type (PixelIsArea or PixelIsPoint) and GDAL's no-data value.
 from __future__ import annotations
 
 import math
+import os
 import re
 import struct
 import zlib
@@ -252,6 +253,12 @@ def _georeference(path, tags: dict, types: dict):
         raise GeoTiffError(f"{path}: ModelPixelScale must be positive (a north-up raster)")
     if not all(math.isfinite(v) for v in tie):
         raise GeoTiffError(f"{path}: ModelTiepoint is not finite")
+    # Only the no-mapping vertical convention (ScaleZ 0, or 1 as identity, tiepoint K = Z = 0): a
+    # vertical mapping would make stored values into elevations the importer never applies, and
+    # the crop writer would drop it.
+    scale_z = scale[2] if len(scale) > 2 else 0.0
+    if scale_z not in (0.0, 1.0) or tie[2] != 0.0 or tie[5] != 0.0:
+        raise GeoTiffError(f"{path}: a vertical (ScaleZ / tiepoint Z) mapping is not supported")
     origin_lon = tie[3] - tie[0] * scale[0]
     origin_lat = tie[4] + tie[1] * scale[1]
     if raster_type == RASTER_PIXEL_IS_AREA:
@@ -295,15 +302,22 @@ def _nodata(path, tags: dict, types: dict) -> float | None:
         # Overflowing or underflowing a double: from_chars reports it out of range, so the engine
         # refuses it as unreadable; Python's float() would have made it inf or 0.
         raise GeoTiffError(f"{path}: unreadable GDAL no-data value '{text}'")
-    if abs(value) >= _FLOAT32_MIDPOINT or (value != 0.0 and abs(value) < float(np.finfo(np.float32).tiny)):
+    # Rounding to a zero float does not fit; a float32 subnormal (2^-140) does.
+    if abs(value) >= _FLOAT32_MIDPOINT or (value != 0.0 and np.float32(value) == 0.0):
         raise GeoTiffError(f"{path}: GDAL no-data value '{text}' does not fit a float")
     if abs(value) > _FLOAT32_MAX:
         value = math.copysign(_FLOAT32_MAX, value)
     return float(np.float32(value))
 
 
+_MAX_FILE_BYTES = (1 << 31) - 1  # the engine's ReadGeoTiff(path) refuses a file larger than 2 GiB
+
+
 def read_geotiff(path) -> GeoRaster:
     with open(path, "rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        if size > _MAX_FILE_BYTES:
+            raise GeoTiffError(f"{path}: larger than 2 GiB")
         data = f.read()
     if len(data) < 8:
         raise GeoTiffError(f"{path}: not a TIFF (shorter than its header)")
@@ -385,6 +399,12 @@ def read_geotiff(path) -> GeoRaster:
         declared += count
     if declared * max_expansion < width * height * nbytes:
         raise GeoTiffError(f"{path}: the image's blocks hold {declared} bytes, too few for {width}x{height} samples")
+    # The decode work across all blocks, as the engine bounds it: at most twice the image, or one
+    # 512 x 512 tile for a tiny image.
+    decoded = sum((block_h if tiled else min(block_h, height - (i // across) * block_h)) * block_w * nbytes
+                  for i in range(across * down))
+    if decoded > max(2 * width * height, 512 * 512) * nbytes:
+        raise GeoTiffError(f"{path}: the blocks decode {decoded} bytes for a {width}x{height} image")
 
     # The georeferencing and the no-data marker are refused or accepted before any pixel work.
     origin_lon, origin_lat, pixel_lon, pixel_lat, raster_type, geo_keys = _georeference(path, tags, types)
@@ -495,6 +515,8 @@ def write_geotiff(path, raster: GeoRaster, rows_per_strip: int = 16) -> None:
         marker = float(raster.nodata)
         if math.isfinite(marker) and abs(marker) >= _FLOAT32_MIDPOINT:
             raise GeoTiffError(f"{path}: no-data marker {marker!r} does not fit a float32")
+        if marker != 0.0 and math.isfinite(marker) and np.float32(marker) == 0.0:
+            raise GeoTiffError(f"{path}: no-data marker {marker!r} rounds to zero as a float32")
         add(TAG_GDAL_NODATA, 2, "nan" if math.isnan(marker) else repr(marker))
     entries.sort(key=lambda e: e[0])
 

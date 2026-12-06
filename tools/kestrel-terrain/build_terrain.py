@@ -65,23 +65,51 @@ def fetch(url: str, expected_sha256: str, cache: Path) -> Path:
     return target
 
 
-def crop_window(raster, centre_lat: float, centre_lon: float, east_m: float, north_m: float, margin_posts: int):
-    """Whole-post rows/cols covering the import box plus `margin_posts` on every side.
+def tangent_plane_to_geodetic(centre_lat: float, centre_lon: float, east: float, north: float):
+    """(lat, lon) in degrees under a point of the WGS 84 tangent plane at the centre: the engine's
+    TangentPlaneToGeodetic (plane point to ECEF, ECEF to geodetic), so the crop covers exactly the
+    positions the importer will sample."""
+    lat0, lon0 = math.radians(centre_lat), math.radians(centre_lon)
+    n0 = A / math.sqrt(1.0 - E2 * math.sin(lat0) ** 2)
+    origin = (n0 * math.cos(lat0) * math.cos(lon0), n0 * math.cos(lat0) * math.sin(lon0),
+              n0 * (1.0 - E2) * math.sin(lat0))
+    e_axis = (-math.sin(lon0), math.cos(lon0), 0.0)
+    n_axis = (-math.sin(lat0) * math.cos(lon0), -math.sin(lat0) * math.sin(lon0), math.cos(lat0))
+    x, y, z = (origin[i] + east * e_axis[i] + north * n_axis[i] for i in range(3))
+    lon = math.atan2(y, x)
+    r = math.hypot(x, y)
+    lat = math.atan2(z, r * (1.0 - E2))
+    for _ in range(8):
+        n = A / math.sqrt(1.0 - E2 * math.sin(lat) ** 2)
+        h = r / math.cos(lat) - n
+        lat = math.atan2(z, r * (1.0 - E2 * n / (n + h)))
+    return math.degrees(lat), math.degrees(lon)
 
-    Uses the ellipsoid's meridional and prime-vertical radii at the centre, then widens by the
-    margin: the box's true outline differs from this by under a metre over 10 km, far inside one
-    post, and the engine importer refuses a box that leaves the crop, so a short crop fails loudly.
+
+def crop_window(raster, centre_lat: float, centre_lon: float, east_m: float, north_m: float, margin_posts: int):
+    """Whole-post rows/cols covering every position the importer samples, plus `margin_posts` on
+    every side (Catmull-Rom reads two posts past a node: the recipe's margin of 4 covers it).
+
+    The bound comes from the geometry, not an estimate: the box outline on the tangent plane is
+    mapped exactly as the importer maps it, densely along every edge (a parallel's extreme can lie
+    inside an edge, not only at a corner), and the extreme rows and columns are taken over it.
+    Between samples 25 m apart the outline bends by far less than a post.
     """
-    phi = math.radians(centre_lat)
-    w = math.sqrt(1.0 - E2 * math.sin(phi) ** 2)
-    meridional = A * (1.0 - E2) / w**3
-    prime_vertical = A / w
-    half_lat = math.degrees(0.5 * north_m / meridional)
-    half_lon = math.degrees(0.5 * east_m / (prime_vertical * math.cos(phi)))
-    row0 = math.floor(raster.row_of_lat(centre_lat + half_lat)) - margin_posts
-    row1 = math.ceil(raster.row_of_lat(centre_lat - half_lat)) + margin_posts
-    col0 = math.floor(raster.col_of_lon(centre_lon - half_lon)) - margin_posts
-    col1 = math.ceil(raster.col_of_lon(centre_lon + half_lon)) + margin_posts
+    steps = max(8, int(max(east_m, north_m) / 25.0))
+    outline = []
+    for k in range(steps + 1):
+        t = k / steps - 0.5
+        outline += [(t * east_m, 0.5 * north_m), (t * east_m, -0.5 * north_m),
+                    (0.5 * east_m, t * north_m), (-0.5 * east_m, t * north_m)]
+    cols, rows = [], []
+    for east, north in outline:
+        lat, lon = tangent_plane_to_geodetic(centre_lat, centre_lon, east, north)
+        cols.append(raster.col_of_lon(lon))
+        rows.append(raster.row_of_lat(lat))
+    row0 = math.floor(min(rows)) - margin_posts
+    row1 = math.ceil(max(rows)) + margin_posts
+    col0 = math.floor(min(cols)) - margin_posts
+    col1 = math.ceil(max(cols)) + margin_posts
     if row0 < 0 or col0 < 0 or row1 >= raster.rows or col1 >= raster.cols:
         raise SystemExit("the import box (with its margin) leaves the source tile; pick another centre")
     return row0, col0, row1 - row0 + 1, col1 - col0 + 1
