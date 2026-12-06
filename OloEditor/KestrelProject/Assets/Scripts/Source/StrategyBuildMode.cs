@@ -18,6 +18,11 @@ namespace Kestrel
         // From the content definitions (BuildingCatalog), in key order.
         private BuildingDefinition[] m_Buildings = System.Array.Empty<BuildingDefinition>();
         private string m_ToolList;
+        // The content revision m_Buildings was read at; checked about once a second
+        // so an edited definition reaches the tools as it reaches the fingerprint.
+        private const float ContentCheckSeconds = 1.0f;
+        private ulong m_ContentRevision;
+        private float m_SinceContentCheck;
 
         private readonly BuildHistory m_History = new BuildHistory();
         private StrategyCamera m_Camera;
@@ -74,8 +79,14 @@ namespace Kestrel
             LoadBuildings();
         }
 
+        // Reads the buildings again. Placed buildings keep the definition they were
+        // placed with, so undo refunds what was charged; a selected tool follows its
+        // building's ID, or is dropped when the building is gone.
         private void LoadBuildings()
         {
+            string selectedId = m_Selected >= 0 && m_Selected < m_Buildings.Length ? m_Buildings[m_Selected].Id : null;
+            m_Selected = -1;
+            m_ContentRevision = GameContent.Revision;
             m_Buildings = BuildingCatalog.Load(out string problem);
             if (problem != null)
             {
@@ -83,20 +94,39 @@ namespace Kestrel
                 m_ToolList = $"No buildings: {problem}";
                 return;
             }
+            int beyondKeys = 0;
             if (m_Buildings.Length > MaxTools)
             {
-                Debug.LogWarning($"[Kestrel] {m_Buildings.Length} buildings are defined; keys 1 to {MaxTools} select the first {MaxTools}.");
+                beyondKeys = m_Buildings.Length - MaxTools;
+                Debug.LogWarning($"[Kestrel] {m_Buildings.Length} buildings are defined; keys 1 to {MaxTools} select the first {MaxTools} by MenuOrder.");
                 System.Array.Resize(ref m_Buildings, MaxTools);
             }
             var tools = new System.Text.StringBuilder();
             for (int i = 0; i < m_Buildings.Length; ++i)
+            {
                 tools.Append(i == 0 ? "" : "   ").Append(i + 1).Append(' ').Append(m_Buildings[i].Name);
+                if (m_Buildings[i].Id == selectedId)
+                    m_Selected = i;
+            }
+            if (beyondKeys > 0)
+                tools.Append($"   (+{beyondKeys} more, past key {MaxTools})");
             m_ToolList = tools.ToString();
+        }
+
+        private void RefreshBuildingsWhenContentChanges(float dt)
+        {
+            m_SinceContentCheck += dt;
+            if (m_SinceContentCheck < ContentCheckSeconds)
+                return;
+            m_SinceContentCheck = 0;
+            if (GameContent.Revision != m_ContentRevision)
+                LoadBuildings();
         }
 
         private void OnUpdate(float dt)
         {
             ++UpdateCount;
+            RefreshBuildingsWhenContentChanges(dt);
             ToolActiveBeforeInput = m_Selected >= 0;
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();

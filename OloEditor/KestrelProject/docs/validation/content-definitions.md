@@ -10,12 +10,12 @@ Every definition carries `Type`, `Id` and `SchemaVersion`. The fields below are 
 
 ### Building
 
-IDs `kestrel.building.*`. File: `Buildings.olocontent`. The build mode (`StrategyBuildMode.cs`) offers every building on keys 1 to 9.
+IDs `kestrel.building.*`. File: `Buildings.olocontent`. The build mode (`StrategyBuildMode.cs`) offers the first nine buildings, ordered by `MenuOrder` and then ID, on keys 1 to 9; its status line counts any beyond key 9. It reads the content again within about a second of a definition file changing.
 
 | field | kind | rule |
 |---|---|---|
 | `Name` | string | presentation; the build-mode label |
-| `MenuOrder` | integer 1–99 | presentation; key order, lowest first, ties by ID |
+| `MenuOrder` | integer 1–99 | key order, lowest first, ties by ID; gameplay, since it decides which nine buildings the keys reach |
 | `Size` | vec3, each 0.1–500 | width, height, depth in metres: the footprint and height placement checks |
 | `Cost` | integer ≥ 0 | price charged on placement |
 | `Color` | vec4, each 0–1 | presentation; optional, default grey `[0.5, 0.5, 0.5, 1]` |

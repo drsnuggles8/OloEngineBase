@@ -23,8 +23,10 @@ namespace Kestrel::Content
             schema.Version = 1;
             schema.IdPrefix = "kestrel.building.";
             schema.Fields.Add(F::String("Name").Presentation());
-            // The build-mode tool order (key 1 is the lowest); presentation.
-            schema.Fields.Add(F::Integer("MenuOrder").Range(i64{ 1 }, i64{ 99 }).Presentation());
+            // The build-mode tool order (key 1 is the lowest). Gameplay, not
+            // presentation: keys reach only the first nine, so the order decides
+            // which buildings can be placed.
+            schema.Fields.Add(F::Integer("MenuOrder").Range(i64{ 1 }, i64{ 99 }));
             // Width (x), height (y), depth (z) in metres: the footprint and height
             // the placement checks use.
             schema.Fields.Add(F::Vec3("Size").Range(0.1, 500.0));
