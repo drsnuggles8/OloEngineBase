@@ -31,6 +31,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -42,10 +43,9 @@ namespace Kestrel::Tests
         namespace fs = std::filesystem;
 
         // The five buildings StrategyBuildMode.cs declared as C# literals before
-        // #1843, in its key order. This fixture is the only hard-coded copy left:
-        // the data files must keep these values (the move changes nothing a player
-        // sees), and a balancing change edits Buildings.olocontent and this table
-        // together, on purpose.
+        // #1843, in its key order: the proof that the move changed nothing a player
+        // sees. Adding a building needs no change here; a deliberate balancing
+        // change to one of these five updates this named fixture in the same commit.
         struct LegacyBuilding
         {
             std::string_view Id;
@@ -142,8 +142,7 @@ namespace Kestrel::Tests
     {
         const auto result = BuildWithModuleSchemas(ProjectSources());
         ASSERT_TRUE(result.Succeeded()) << Errors(result);
-        const auto buildings = result.Database->GetDefinitions(Content::kBuilding);
-        ASSERT_EQ(buildings.Num(), static_cast<i32>(kLegacyBuildModeBuildings.size()));
+        ASSERT_GE(result.Database->GetDefinitions(Content::kBuilding).Num(), static_cast<i32>(kLegacyBuildModeBuildings.size()));
 
         for (sizet i = 0; i < kLegacyBuildModeBuildings.size(); ++i)
         {
@@ -165,6 +164,15 @@ namespace Kestrel::Tests
                 EXPECT_EQ(std::bit_cast<u32>(static_cast<f32>(color[c])), std::bit_cast<u32>(legacy.Color[c])) << "Color[" << c << "]";
             EXPECT_TRUE(building->GetReferences("RequiresTech").empty()) << "every slice building is available from the start";
         }
+
+        // The build mode's key order (MenuOrder, then ID): a later building may not
+        // sort ahead of these five, or keys 1 to 5 would select something else.
+        std::vector<std::pair<i64, std::string>> order;
+        for (const ContentDefinition* building : result.Database->GetDefinitions(Content::kBuilding))
+            order.emplace_back(*building->GetInteger("MenuOrder"), building->Id.ToStdString());
+        std::ranges::sort(order);
+        for (sizet i = 0; i < kLegacyBuildModeBuildings.size(); ++i)
+            EXPECT_EQ(order[i].second, kLegacyBuildModeBuildings[i].Id) << "key " << i + 1;
     }
 
     // Adding a definition is a data edit: a new file with a new building and the
@@ -246,7 +254,7 @@ namespace Kestrel::Tests
         const auto cooked = Content::CurrentFingerprint(&reason);
         ASSERT_TRUE(cooked.has_value()) << reason;
         EXPECT_EQ(*cooked, expected);
-        EXPECT_EQ(Content::CurrentIds(Content::kBuilding).Num(), static_cast<i32>(kLegacyBuildModeBuildings.size()));
+        EXPECT_EQ(Content::CurrentIds(Content::kBuilding).Num(), direct.Database->GetDefinitions(Content::kBuilding).Num());
 
         Project::SetAssetManager(editorAssets);
         runtimeAssets.Reset();

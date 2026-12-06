@@ -165,6 +165,8 @@ The printed form is `<scheme>-v<version>:<16 hex digits>`, the same shape as the
   not exist, or the field is another kind. `GetIds`, `UnavailableReason` and `Fingerprint` check the
   definition files again; the field getters read the content those calls last saw, so a script reads
   many fields without rescanning the asset registry for each. Read once, in `OnCreate`, not per frame.
+- **Lua:** not bound. Like the rest of the game-module contract (commands, state views), content is
+  read from C#; KESTREL scripts are C# ([native-game-module.md](native-game-module.md)).
 - **Where it is shown:** OloServer's `digest` console command (and its log line after every scene
   load) and the editor's MCP tool `olo_game_state_digest` print the content fingerprint beside the
   state digest. The host logs `[GameContent] '<module>': N definitions from M file(s), fingerprint …`

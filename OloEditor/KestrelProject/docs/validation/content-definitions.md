@@ -21,7 +21,9 @@ IDs `kestrel.building.*`. File: `Buildings.olocontent`. The build mode (`Strateg
 | `Color` | vec4, each 0–1 | presentation; optional, default grey `[0.5, 0.5, 0.5, 1]` |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; no game system reads it yet |
 
-The five buildings are the values the build mode carried as C# literals before #1843, unchanged. The only hard-coded copy left is the test fixture `kLegacyBuildModeBuildings` in `KestrelContentTest.cpp`.
+The five buildings are the values the build mode carried as C# literals before #1843, unchanged. Hard-coded copies left are named test fixtures: `kLegacyBuildModeBuildings` in `KestrelContentTest.cpp` (the proof of the move; a deliberate balancing change to one of the five updates it in the same commit) and `PlacedTicketOfficeFixture` in `HudSeamChecks.cs` (a placed building the HUD seam check feeds the panel).
+
+`PlaceholderResort.cs` still carries lift values in C#: two placed lifts and a staff count and daily operating cost per lift kind. It is the HUD's stand-in for simulation state until the lift work replaces it, and no simulation reads it. When a system first needs staffing or operating cost per lift type, they become `LiftType` fields (a schema version bump) and the stand-in reads them.
 
 ### LiftType
 
@@ -63,7 +65,7 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 
 ## Changing content
 
-- **Adding or changing a definition is a data edit.** No code changes, and the next read sees it: the editor hot-reloads the file, and the host rebuilds the content when a definition file is added, removed or reloaded.
+- **Adding or changing a definition is a data edit.** No game or engine code changes, and the next read sees it: the editor hot-reloads the file, and the host rebuilds the content when a definition file is added, removed or reloaded. The one exception is deliberate: changing one of the five original buildings also updates the `kLegacyBuildModeBuildings` fixture above.
 - **Adding, removing or renaming a field, or changing what a field means, is a schema change** in `KestrelContent.cpp`. It bumps that type's `Version`, and every file of the type moves to the new version in the same change: there are no migrations yet (EXP-16).
 - **An ID is never reused for something else.** Retire a definition by deleting it; a later one gets a new ID.
 - **Refused content stops the game's use of all content**, with every error in the log (`[GameContent]`), each naming the file, line, definition and field. The build mode then offers no buildings and says why in its status line.
