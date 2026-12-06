@@ -39,8 +39,8 @@ namespace Kestrel::StateDigest
         // Kestrel.Ledger: the scene's ledger (Ledger::Find), or an empty one when
         // the scene has none, because a ledger with no books is what Ensure would
         // create. Books, then month records, then fixed assets, each in the
-        // ledger's own sorted order, every field at its declared width. Revision
-        // and PublishedRevision are the view publisher's bookkeeping and the
+        // ledger's own sorted order, every field at its declared width. Revision,
+        // PublishedRevision and PublishedSerial are the view publisher's bookkeeping and the
         // ledger-wide posting count is the sum of the books', so none is covered.
         void DigestLedger(const Scene& scene, CanonicalHasher& hasher)
         {

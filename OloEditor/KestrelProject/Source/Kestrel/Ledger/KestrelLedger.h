@@ -52,6 +52,9 @@ namespace Kestrel::Ledger
     inline constexpr std::string_view kMonthsView = "Kestrel.LedgerMonths";
     // One row per book, year and account with activity in that year, in that order.
     inline constexpr std::string_view kYearsView = "Kestrel.LedgerYears";
+    // One row: the serial of the publish the three views above came from. The
+    // publisher's bookkeeping; a reader may use it to tell two publishes apart.
+    inline constexpr std::string_view kPublishView = "Kestrel.LedgerPublish";
 
     inline constexpr i32 kMonthsViewWindow = 24;
 
@@ -63,6 +66,7 @@ namespace Kestrel::Ledger
     inline constexpr std::string_view kColumnBalance = "Balance"; // i64, natural sign
     inline constexpr std::string_view kColumnDebits = "Debits";   // i64, positive sum
     inline constexpr std::string_view kColumnCredits = "Credits"; // i64, positive sum
+    inline constexpr std::string_view kColumnSerial = "Serial";   // u64, Kestrel.LedgerPublish
     inline constexpr std::string_view kColumnClamped = "Clamped"; // u32, years view: 1 when a total reached the end of the i64 range
 
     // ── Finding the ledger ──────────────────────────────────────────────────────

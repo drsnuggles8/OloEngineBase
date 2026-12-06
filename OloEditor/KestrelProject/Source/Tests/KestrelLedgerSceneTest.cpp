@@ -63,7 +63,7 @@ namespace Kestrel::Tests
 
         const GameModuleRegistry* module = GameModuleHost::GetActive();
         ASSERT_NE(module, nullptr);
-        for (const std::string_view view : { kBalancesView, kMonthsView, kYearsView })
+        for (const std::string_view view : { kBalancesView, kMonthsView, kYearsView, kPublishView })
             EXPECT_NE(module->FindStateView(view), nullptr) << view;
         const auto systems = module->GetSystems();
         const auto publisher = std::ranges::find(systems, std::string(kPublishSystem), &GameSystemInfo::Name);
@@ -353,6 +353,30 @@ namespace Kestrel::Tests
         ASSERT_EQ(Find(*m_Scene), &first.GetComponent<KestrelLedgerComponent>());
         RunFrames(1);
         EXPECT_EQ(views.GetColumn<u64>(kBalancesView, kColumnResort)[0], kValley.Resort) << "the views kept B's books after A came back";
+    }
+
+    // A ledger copied into another scene (a paste, a copy between stores) carries
+    // its publish bookkeeping from the first store. Store versions start from the
+    // same small numbers everywhere, so only a serial unique to each publish tells
+    // the new store has never shown this ledger.
+    TEST_F(KestrelLedgerScene, ALedgerCopiedIntoAnotherSceneIsPublishedThere)
+    {
+        FillLedger(Ensure(*m_Scene));
+        RunFrames(1);
+        const KestrelLedgerComponent published = *Find(*m_Scene);
+        ASSERT_NE(published.PublishedSerial, 0u);
+
+        Ref<Scene> other = Scene::Create();
+        other->SetRenderingEnabled(false);
+        other->OnUpdateRuntime(Timestep{ kStep }); // no ledger yet: it publishes empty views
+        ASSERT_EQ(other->GetGameState().Views.GetRowCount(kBalancesView), 0u);
+
+        Entity pasted = other->CreateEntity("Pasted ledger");
+        pasted.AddComponent<KestrelLedgerComponent>(published);
+        other->OnUpdateRuntime(Timestep{ kStep });
+        const auto resorts = other->GetGameState().Views.GetColumn<u64>(kBalancesView, kColumnResort);
+        ASSERT_EQ(resorts.size(), 2 * kAccountCount) << "the pasted ledger's books were never published in the new scene";
+        EXPECT_EQ(resorts[0], kValley.Resort);
     }
 
     // A scene without a ledger still publishes the views, empty, so a reader sees

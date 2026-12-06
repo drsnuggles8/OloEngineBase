@@ -296,8 +296,9 @@ namespace Kestrel::Tests
         ExpectConsistent();
     }
 
-    // A retirement charges the months before it that the month end has not reached
-    // yet, so the books do not depend on whether the month end ran first.
+    // A retirement charges the asset's months up to and including the retirement
+    // month that the month end has not reached yet, so the books do not depend on
+    // whether the month end ran first.
     TEST_F(KestrelLedgerRules, RetiringBeforeTheMonthEndChargesTheMissedMonthsFirst)
     {
         // A 120 asset over 12 months, bought January 1951: charged February 1951 to

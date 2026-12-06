@@ -11,6 +11,7 @@
 #include "OloEngine/Serialization/Archive.h"
 
 #include <algorithm>
+#include <atomic>
 #include <format>
 #include <limits>
 #include <optional>
@@ -359,6 +360,10 @@ namespace Kestrel::Ledger
             return nullptr;
         }
 
+        // The serial each publish of the ledger views carries. Process-wide, so no
+        // two publishes in any scene ever share one.
+        std::atomic<u64> s_NextPublishSerial{ 1 };
+
         void PublishViews(Scene& scene, Timestep)
         {
             GameStateViewStore& views = scene.GetGameState().Views;
@@ -368,27 +373,32 @@ namespace Kestrel::Ledger
             const bool neverPublished = views.GetVersion(kBalancesView) == 0;
             if (!ledger)
             {
-                if (neverPublished || views.GetRowCount(kBalancesView) != 0)
+                if (neverPublished || views.GetRowCount(kBalancesView) != 0 || views.GetRowCount(kPublishView) != 0)
                 {
                     std::ignore = views.BeginPublish(kBalancesView, 0);
                     std::ignore = views.BeginPublish(kMonthsView, 0);
                     std::ignore = views.BeginPublish(kYearsView, 0);
+                    std::ignore = views.BeginPublish(kPublishView, 0);
                 }
                 return;
             }
             // Up to date only when nothing changed since this ledger published AND
-            // its publish is still the one in the store: another ledger (a second
-            // scene-file entry, a component an undo put back) may have published
-            // since, which moved the store's version past the one recorded here.
-            if (!neverPublished && ledger->PublishedRevision == ledger->Revision &&
-                ledger->PublishedViewVersion == views.GetVersion(kBalancesView))
+            // the store still holds that publish. The serial is unique in the
+            // process, so another ledger's publish (a second scene-file entry, a
+            // component an undo put back) and another scene's store (a component
+            // copied in) can never pass for this ledger's.
+            const auto current = views.GetColumn<u64>(kPublishView, kColumnSerial);
+            const bool storeHoldsThisPublish = current.size() == 1 && ledger->PublishedSerial != 0 && current[0] == ledger->PublishedSerial;
+            if (storeHoldsThisPublish && ledger->PublishedRevision == ledger->Revision)
                 return;
-            ledger->PublishedRevision = ledger->Revision;
+            const u64 revision = ledger->Revision;
+            bool complete = true; // every view's publish accepted by the store
 
             // Balances: every account of every book.
             {
                 const u32 rows = static_cast<u32>(ledger->Books.Num()) * static_cast<u32>(kAccountCount);
                 auto writer = views.BeginPublish(kBalancesView, rows);
+                complete = complete && writer.IsValid();
                 const auto resort = writer.Column<u64>(kColumnResort);
                 const auto owner = writer.Column<u64>(kColumnOwner);
                 const auto account = writer.Column<u32>(kColumnAccount);
@@ -408,8 +418,6 @@ namespace Kestrel::Ledger
                     }
                 }
             }
-            // The writer above has committed: this is the version the views now hold.
-            ledger->PublishedViewVersion = views.GetVersion(kBalancesView);
 
             // Years: every account with activity, summed over each year of each book.
             // Months of one book are consecutive and ascending, so the rows of the
@@ -461,6 +469,7 @@ namespace Kestrel::Ledger
             }
             {
                 auto writer = views.BeginPublish(kMonthsView, monthRows);
+                complete = complete && writer.IsValid();
                 const auto resort = writer.Column<u64>(kColumnResort);
                 const auto owner = writer.Column<u64>(kColumnOwner);
                 const auto yearColumn = writer.Column<i32>(kColumnYear);
@@ -501,6 +510,7 @@ namespace Kestrel::Ledger
                 std::ranges::sort(sorted, [](const YearRow& l, const YearRow& r)
                                   { return std::tie(l.Key, l.Year, l.Target) < std::tie(r.Key, r.Year, r.Target); });
                 auto writer = views.BeginPublish(kYearsView, rows);
+                complete = complete && writer.IsValid();
                 const auto resort = writer.Column<u64>(kColumnResort);
                 const auto owner = writer.Column<u64>(kColumnOwner);
                 const auto yearColumn = writer.Column<i32>(kColumnYear);
@@ -523,6 +533,22 @@ namespace Kestrel::Ledger
                     }
                 }
             }
+
+            // The serial last: it says the views above are this ledger's. Recorded
+            // on the ledger only when the store took every publish, so a refused
+            // one (logged by the store) is retried next step instead of passing for
+            // current.
+            const u64 serial = s_NextPublishSerial.fetch_add(1, std::memory_order_relaxed);
+            {
+                auto writer = views.BeginPublish(kPublishView, 1);
+                complete = complete && writer.IsValid();
+                if (const auto column = writer.Column<u64>(kColumnSerial); column.size() == 1)
+                    column[0] = serial;
+            }
+            if (!complete)
+                return;
+            ledger->PublishedSerial = serial;
+            ledger->PublishedRevision = revision;
         }
 
         // ── Save-games ──────────────────────────────────────────────────────────
@@ -1181,5 +1207,6 @@ namespace Kestrel::Ledger
                                   { std::string(kColumnDebits), GameViewColumnType::I64 },
                                   { std::string(kColumnCredits), GameViewColumnType::I64 },
                                   { std::string(kColumnClamped), GameViewColumnType::U32 } } });
+        registry.AddStateView({ std::string(kPublishView), { { std::string(kColumnSerial), GameViewColumnType::U64 } } });
     }
 } // namespace Kestrel::Ledger

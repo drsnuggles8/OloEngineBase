@@ -191,6 +191,7 @@ namespace Kestrel::Tests
         const GameStateDigest beforeBookkeeping = StateDigest::Compute(*m_Scene);
         live.Revision += 17;
         live.PublishedRevision += 3;
+        live.PublishedSerial += 5;
         EXPECT_EQ(StateDigest::Compute(*m_Scene), beforeBookkeeping);
     }
 

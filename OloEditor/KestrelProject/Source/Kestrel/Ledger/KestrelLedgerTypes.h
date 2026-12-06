@@ -313,8 +313,8 @@ namespace Kestrel::Ledger
         return "unknown posting error";
     }
 
-    // KestrelLedgerComponent::PublishedRevision of a ledger whose state the views
-    // do not show.
+    // KestrelLedgerComponent::PublishedRevision of a ledger that has never been
+    // published (whether the views show a ledger is decided by its publish serial).
     inline constexpr u64 kNeverPublished = ~0ull;
 
     // ── Stored records ──────────────────────────────────────────────────────────
