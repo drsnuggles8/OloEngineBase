@@ -810,7 +810,9 @@ TEST(GameContentHostTest, WithoutAnAssetManagerTheProjectsFilesAreReadFromDisk)
             << "named as the asset manager names a loose file";
         EXPECT_EQ(GameModuleHost::GetActiveContent().Raw(), first.Raw()) << "unchanged files are not read again";
 
-        WriteText(dir / "Assets" / "Content" / "Radio.olocontent",
+        // Upper case on purpose: the editor's classifier ignores the extension's case,
+        // so the server's walk must read this file too.
+        WriteText(dir / "Assets" / "Content" / "Radio.OLOCONTENT",
                   File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1930}\n"));
         std::string reason;
         const auto second = GameModuleHost::GetActiveContentFingerprint(&reason);

@@ -2,6 +2,7 @@
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 
+#include "OloEngine/Asset/AssetExtensions.h"
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Content/ContentDefinitionsAsset.h"
 #include "OloEngine/Core/CanonicalHasher.h"
@@ -398,7 +399,7 @@ namespace OloEngine
                      !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
                 {
                     std::error_code fileEc;
-                    if (it->is_regular_file(fileEc) && it->path().extension() == ".olocontent")
+                    if (it->is_regular_file(fileEc) && AssetExtensions::GetAssetTypeFromPath(it->path().string()) == AssetType::ContentDefinitions)
                     {
                         const auto size = std::filesystem::file_size(it->path(), fileEc);
                         const auto written = std::filesystem::last_write_time(it->path(), fileEc).time_since_epoch().count();
@@ -436,12 +437,16 @@ namespace OloEngine
 
         HostState& state = State();
         std::scoped_lock lock(state.ContentMutex);
-        if (!state.Content || !state.ContentBuiltFrom.Matches(currentKey()))
+        HostState::ContentKey before = currentKey();
+        if (!state.Content || !state.ContentBuiltFrom.Matches(before))
         {
             state.Content = BuildContent(*active, fromDirectory);
-            // Taken after the build, which loads every definition asset: the key
-            // from before it (assets not yet loaded) would never match again.
-            state.ContentBuiltFrom = currentKey();
+            // From disk, the key is the one taken BEFORE the build: a file edited
+            // while it ran then fails the next match and is read again, instead of
+            // its new size and time being recorded against the old text. Through the
+            // asset manager the build loads every definition asset, so the key is
+            // taken after it, or a key with nothing loaded would never match again.
+            state.ContentBuiltFrom = fromDirectory ? std::move(before) : currentKey();
         }
         return state.Content;
     }

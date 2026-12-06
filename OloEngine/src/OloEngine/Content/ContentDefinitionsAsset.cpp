@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Content/ContentDefinitionsAsset.h"
 
+#include "OloEngine/Asset/AssetExtensions.h"
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Project/Project.h"
@@ -10,6 +11,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <iterator>
 #include <optional>
 #include <string>
 
@@ -22,7 +24,9 @@ namespace OloEngine
             return FString(path.generic_string());
         }
 
-        // The whole file, or nothing: a short read is a failure, not a shorter text.
+        // The whole file, or nothing. It reads to the end (a file that grew since
+        // file_size is read in full) and fails on a short read (one that shrank or
+        // could not be read), so a prefix is never mistaken for the source.
         std::optional<std::string> ReadWholeFile(const std::filesystem::path& path)
         {
             std::error_code ec;
@@ -35,6 +39,9 @@ namespace OloEngine
             std::string text(static_cast<sizet>(size), '\0');
             if (size > 0 && (!file.read(text.data(), static_cast<std::streamsize>(size)) ||
                              file.gcount() != static_cast<std::streamsize>(size)))
+                return std::nullopt;
+            text.append(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+            if (file.bad())
                 return std::nullopt;
             return text;
         }
@@ -152,7 +159,9 @@ namespace OloEngine
              !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
         {
             std::error_code fileEc;
-            if (!it->is_regular_file(fileEc) || it->path().extension() != ".olocontent")
+            // The classifier the editor registers files with (case-insensitive), so
+            // the server reads exactly the files the editor would.
+            if (!it->is_regular_file(fileEc) || AssetExtensions::GetAssetTypeFromPath(it->path().string()) != AssetType::ContentDefinitions)
                 continue;
             const FString path = DisplayPath(it->path().lexically_relative(projectDirectory));
             const auto text = ReadWholeFile(it->path());
