@@ -680,7 +680,8 @@ using it counts its textures and buffers in its own resident set. One scene-load
 per-process ceiling (exit code 77). OloEditor, OloRuntime, OloServer and OloEngine-Tests ask for
 the discrete GPU by exporting `NvOptimusEnablement` and `AmdPowerXpressRequestHighPerformance`
 ([`DiscreteGpuPreference.h`](../../OloEngine/src/OloEngine/Core/DiscreteGpuPreference.h)). The
-test log names the GPU in use in its `OloEngine-Tests GL context:` line. A choice made for the
+test log names the GPU in use: on OpenGL, the default, in its `OloEngine-Tests GL context:` line;
+under `--olo-rhi=vulkan`, which creates no GL context, in its `[Vulkan] Device:` line. A choice made for the
 program in **Settings → System → Display → Graphics** still overrides the request: set it to
 **High performance**, or remove it.
 
