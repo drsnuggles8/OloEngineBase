@@ -44,10 +44,15 @@ namespace Kestrel
         u64 Revision = 0;
 
         // The Revision the Kestrel.Ledger* views were last published from, or
-        // Ledger::kNeverPublished. Bookkeeping of the publisher (Kestrel.LedgerView),
-        // nothing else: it sets this on the ledger it publishes and resets it on
-        // any other, so a ledger that becomes the scene's ledger is published.
+        // Ledger::kNeverPublished, and the version of the balances view that
+        // publish produced. Bookkeeping of the publisher (Kestrel.LedgerView),
+        // nothing else: the views are current for this ledger only while both
+        // still match, so a ledger that becomes the scene's ledger after another
+        // one published is published again.
         OLO_SERIALIZE(Skip)
         u64 PublishedRevision = Ledger::kNeverPublished;
+
+        OLO_SERIALIZE(Skip)
+        u64 PublishedViewVersion = 0;
     };
 } // namespace Kestrel

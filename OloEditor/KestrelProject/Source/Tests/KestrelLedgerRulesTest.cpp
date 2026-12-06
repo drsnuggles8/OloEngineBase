@@ -300,21 +300,25 @@ namespace Kestrel::Tests
     // yet, so the books do not depend on whether the month end ran first.
     TEST_F(KestrelLedgerRules, RetiringBeforeTheMonthEndChargesTheMissedMonthsFirst)
     {
+        // A 120 asset over 12 months, bought January 1951: charged February 1951 to
+        // January 1952, 10 a month. Retired in January 1952 after month ends that
+        // reached November, December and January.
         const DepreciationPolicy policy{ DepreciationMethod::StraightLine, 0, 12, 0, 0 };
-        KestrelLedgerComponent caughtUp = m_Ledger;
-        ASSERT_TRUE(Posted(Capitalize(m_Ledger, kBook, kJan1951, 1, 120, policy)));
-        ASSERT_TRUE(Posted(Capitalize(caughtUp, kBook, kJan1951, 1, 120, policy)));
-
-        // One ledger's month ends ran through November, the other's through December.
+        KestrelLedgerComponent december = m_Ledger;
+        KestrelLedgerComponent january = m_Ledger;
+        for (KestrelLedgerComponent* ledger : { &m_Ledger, &december, &january })
+            ASSERT_TRUE(Posted(Capitalize(*ledger, kBook, kJan1951, 1, 120, policy)));
         ASSERT_TRUE(Posted(DepreciateThrough(m_Ledger, { 1951, 11 })));
-        ASSERT_TRUE(Posted(DepreciateThrough(caughtUp, { 1951, 12 })));
-        ASSERT_TRUE(Posted(RetireAsset(m_Ledger, kBook, { 1952, 1 }, 1, 0)));
-        ASSERT_TRUE(Posted(RetireAsset(caughtUp, kBook, { 1952, 1 }, 1, 0)));
+        ASSERT_TRUE(Posted(DepreciateThrough(december, { 1951, 12 })));
+        ASSERT_TRUE(Posted(DepreciateThrough(january, { 1952, 1 })));
+        for (KestrelLedgerComponent* ledger : { &m_Ledger, &december, &january })
+            ASSERT_TRUE(Posted(RetireAsset(*ledger, kBook, { 1952, 1 }, 1, 0)));
 
-        EXPECT_TRUE(SameBooks(m_Ledger, caughtUp)) << "the order of month end and retirement changed the books";
+        EXPECT_TRUE(SameBooks(m_Ledger, december)) << "a retirement after the November month end differs from one after December's";
+        EXPECT_TRUE(SameBooks(m_Ledger, january)) << "a retirement after the November month end differs from one after January's";
         EXPECT_EQ(MonthSummary(m_Ledger, kBook, { 1951, 12 }).Depreciation, 10) << "December is charged before the asset leaves";
-        EXPECT_EQ(MonthSummary(m_Ledger, kBook, { 1952, 1 }).LossOnDisposal, 10) << "January loses only what was not yet charged";
-        EXPECT_EQ(MonthSummary(m_Ledger, kBook, { 1952, 1 }).Depreciation, 0) << "the month of retirement carries no charge";
+        EXPECT_EQ(MonthSummary(m_Ledger, kBook, { 1952, 1 }).Depreciation, 10) << "the month of retirement carries its charge";
+        EXPECT_EQ(MonthSummary(m_Ledger, kBook, { 1952, 1 }).LossOnDisposal, 0) << "fully depreciated, nothing is left to lose";
         ExpectConsistent();
     }
 

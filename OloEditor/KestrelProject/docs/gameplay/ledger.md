@@ -69,9 +69,9 @@ month, and `RetireAsset` first charges the asset's uncharged months.
 - `Capitalize` puts the asset in the book's fixed-asset register; an asset id already held is refused.
 - `RetireAsset` serves a sale, a demolition (proceeds 0) and #1850's pre-opening refund (proceeds = the
   refund). It removes the asset from the register, so a second retirement is refused and a refund is
-  never credited twice. It first charges the asset's months before the retirement month that are not charged
-  yet, each in its own month, so how profit splits between months does not depend on whether the month end ran
-  first; the retirement month carries no charge. It is refused before the purchase month and before a month
+  never credited twice. It first charges the asset's months up to and including the retirement month that are
+  not charged yet, each in its own month, so the retirement month carries its charge and how profit splits between
+  months does not depend on whether the month end ran first. It is refused before the purchase month and before a month
   that may already carry a charge (months of an undepreciated asset, or past its useful life, do not count).
 - Revenue and expense categories are separate enums, so interest, depreciation and disposals can only be
   posted by their own rules.

@@ -320,6 +320,10 @@ namespace Kestrel::Ledger
         // month, as DepreciateThrough and RetireAsset do.
         [[nodiscard]] Money ScheduledAccumulated(const FixedAssetRecord& asset)
         {
+            // An undepreciated asset's schedule is empty, however many months its
+            // cursor covers: no replay, so a load does not loop over them.
+            if (asset.Policy.Method == DepreciationMethod::None)
+                return 0;
             FixedAssetRecord replay = asset;
             replay.Accumulated = 0;
             const i32 months = LastChargeableMonth(asset, asset.DepreciatedThrough) - asset.AcquiredMonth;
@@ -372,18 +376,14 @@ namespace Kestrel::Ledger
                 }
                 return;
             }
-            if (!neverPublished && ledger->PublishedRevision == ledger->Revision)
+            // Up to date only when nothing changed since this ledger published AND
+            // its publish is still the one in the store: another ledger (a second
+            // scene-file entry, a component an undo put back) may have published
+            // since, which moved the store's version past the one recorded here.
+            if (!neverPublished && ledger->PublishedRevision == ledger->Revision &&
+                ledger->PublishedViewVersion == views.GetVersion(kBalancesView))
                 return;
             ledger->PublishedRevision = ledger->Revision;
-            // A scene holding a second ledger (two scene-file entries): what the
-            // views show is now this one's, so the other must publish when it
-            // becomes the scene's ledger, whatever its own revision says.
-            for (const auto entity : scene.GetAllEntitiesWith<KestrelLedgerComponent>())
-            {
-                auto& other = scene.GetAllEntitiesWith<KestrelLedgerComponent>().get<KestrelLedgerComponent>(entity);
-                if (&other != ledger)
-                    other.PublishedRevision = kNeverPublished;
-            }
 
             // Balances: every account of every book.
             {
@@ -408,6 +408,8 @@ namespace Kestrel::Ledger
                     }
                 }
             }
+            // The writer above has committed: this is the version the views now hold.
+            ledger->PublishedViewVersion = views.GetVersion(kBalancesView);
 
             // Years: every account with activity, summed over each year of each book.
             // Months of one book are consecutive and ascending, so the rows of the
@@ -801,16 +803,22 @@ namespace Kestrel::Ledger
                 return PostingError::InvalidMonth;
         }
 
-        // All or nothing: the catch-up below and the disposal succeed together.
-        KestrelLedgerComponent before = ledger;
-        // The months before the retirement that are not charged yet are charged
-        // first, each in its own month, so how profit splits between months never
-        // depends on whether the month end ran before the retirement. The month of
-        // retirement carries no charge: the asset leaves during it.
-        if (const PostingError error = ChargeAsset(ledger, assetAt, retiredIn - 1); error != PostingError::None)
+        // The asset's months up to and including the retirement month that are not
+        // charged yet are charged first, each in its own month: the retirement
+        // month carries its charge whether the month end ran before the retirement
+        // or not, so the books never depend on that order.
+        const bool catchUp = LastChargeableMonth(ledger.Assets[assetAt], retiredIn) > ledger.Assets[assetAt].DepreciatedThrough;
+        // All or nothing: a catch-up and the disposal succeed together. Without a
+        // catch-up the disposal is one posting, atomic by itself, and needs no copy.
+        std::optional<KestrelLedgerComponent> before;
+        if (catchUp)
         {
-            ledger = std::move(before);
-            return error;
+            before = ledger;
+            if (const PostingError error = ChargeAsset(ledger, assetAt, retiredIn); error != PostingError::None)
+            {
+                ledger = std::move(*before);
+                return error;
+            }
         }
 
         const FixedAssetRecord& asset = ledger.Assets[assetAt];
@@ -818,7 +826,8 @@ namespace Kestrel::Ledger
         Money gain = proceeds;
         if (!AddChecked(gain, -bookValue))
         {
-            ledger = std::move(before);
+            if (before)
+                ledger = std::move(*before);
             return PostingError::Overflow;
         }
         // The cost's credit comes before the accumulated depreciation's debit, so
@@ -831,7 +840,8 @@ namespace Kestrel::Ledger
         } };
         if (const PostingError error = PostLines(ledger, book, retiredIn, lines); error != PostingError::None)
         {
-            ledger = std::move(before);
+            if (before)
+                ledger = std::move(*before);
             return error;
         }
         ledger.Assets.RemoveAt(assetAt, 1, EAllowShrinking::No);
@@ -1108,9 +1118,9 @@ namespace Kestrel::Ledger
                 // Depreciation is charged by the asset's schedule and nothing else, so
                 // what it holds is exactly what the schedule charged through its
                 // cursor. A cursor moved without the charges would skip them forever.
-                if (asset.Accumulated != ScheduledAccumulated(asset))
+                if (const Money scheduled = ScheduledAccumulated(asset); asset.Accumulated != scheduled)
                     return std::format("{}: asset {} holds depreciation {} where its schedule charged {} through its last month", where,
-                                       asset.AssetId, asset.Accumulated, ScheduledAccumulated(asset));
+                                       asset.AssetId, asset.Accumulated, scheduled);
                 cost.Add(asset.Cost);
                 accumulated.Add(asset.Accumulated);
             }

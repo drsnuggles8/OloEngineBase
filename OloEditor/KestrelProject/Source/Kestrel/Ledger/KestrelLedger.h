@@ -114,10 +114,11 @@ namespace Kestrel::Ledger
     // AccumulatedDepreciation (what was charged), Cr FixedAssets (the cost), and
     // the difference between proceeds and book value to GainOnDisposal or
     // LossOnDisposal. An asset is retired once; a second retirement is refused, so
-    // a refund can never be credited twice. The asset's months before `month` that
-    // are not charged yet are charged first, each in its own month, so profit per
-    // month does not depend on whether the month end ran first. Refused before the
-    // purchase month and before a month that may already carry a charge.
+    // a refund can never be credited twice. The asset's months up to and including
+    // `month` that are not charged yet are charged first, each in its own month, so
+    // the retirement month carries its charge and profit per month does not depend
+    // on whether the month end ran first. Refused before the purchase month and
+    // before a month that may already carry a charge.
     [[nodiscard]] PostingError RetireAsset(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, u64 assetId, Money proceeds);
 
     // Charges depreciation on every asset of every book for every month up to and

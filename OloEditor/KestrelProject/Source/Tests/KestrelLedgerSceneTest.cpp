@@ -339,12 +339,20 @@ namespace Kestrel::Tests
 
         // ...and goes. B's own revision has not changed since it was published.
 
+        const KestrelLedgerComponent removedA = first.GetComponent<KestrelLedgerComponent>();
         first.RemoveComponent<KestrelLedgerComponent>();
         RunFrames(1);
         const auto resorts = views.GetColumn<u64>(kBalancesView, kColumnResort);
         ASSERT_EQ(resorts.size(), kAccountCount);
         EXPECT_EQ(resorts[0], kGlacier.Resort) << "the views still show the removed ledger's books";
         EXPECT_EQ(views.GetColumn<i64>(kBalancesView, kColumnBalance)[static_cast<sizet>(Account::Cash)], 200);
+
+        // An undo puts A back as it was, published counters included: it is the
+        // scene's ledger again, and the views must follow it back.
+        first.AddComponent<KestrelLedgerComponent>(removedA);
+        ASSERT_EQ(Find(*m_Scene), &first.GetComponent<KestrelLedgerComponent>());
+        RunFrames(1);
+        EXPECT_EQ(views.GetColumn<u64>(kBalancesView, kColumnResort)[0], kValley.Resort) << "the views kept B's books after A came back";
     }
 
     // A scene without a ledger still publishes the views, empty, so a reader sees
