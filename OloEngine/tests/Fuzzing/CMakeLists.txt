@@ -47,6 +47,23 @@ function(olo_add_fuzzer NAME)
     # explicit clang_rt.* libs; non-Windows uses the clang driver).
     olo_apply_fuzzer_link(${NAME})
 
+    if(OLO_LIB_FUZZING_ENGINE)
+        set(_seed_dir "${CMAKE_CURRENT_BINARY_DIR}")
+        if(CMAKE_CONFIGURATION_TYPES)
+            string(APPEND _seed_dir "/$<CONFIG>")
+        endif()
+        set(_seed_archive "${_seed_dir}/${NAME}_seed_corpus.zip")
+        # A seed change need not relink the fuzzer. These small archives are
+        # rebuilt on demand to include edits, additions and deletions.
+        add_custom_target(${NAME}-seed-corpus
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${_seed_dir}"
+            COMMAND ${CMAKE_COMMAND} -E tar cf "${_seed_archive}" --format=zip .
+            BYPRODUCTS "${_seed_archive}"
+            WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/${F_CORPUS}"
+            VERBATIM)
+        add_dependencies(${NAME} ${NAME}-seed-corpus)
+    endif()
+
     # A short smoke-run target: 30 s, corpus dir preloaded, artifacts written
     # next to the binary. Invoked from CI via `cmake --build --target ${NAME}-smoke`.
     add_custom_target(${NAME}-smoke

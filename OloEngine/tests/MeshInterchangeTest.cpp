@@ -9,9 +9,10 @@
 // exporter. Two independent things are validated:
 //
 //   1. Registry DISPATCH LOGIC — a stub MeshImporter registered for a synthetic
-//      extension resolves correctly; unknown extensions fall to the Assimp
-//      fallback; registration is case-insensitive and dot-insensitive; a later
-//      Register() overrides an earlier one.
+//      extension resolves correctly; an unknown extension has no importer and
+//      Import() refuses it by name (no catch-all reaching Assimp's signature
+//      probe, #1917); registration is case-insensitive and dot-insensitive; a
+//      later Register() overrides an earlier one.
 //
 //   2. glTF EXPORT round-trips on CPU — a synthetic MeshSource (a single coloured
 //      triangle with a PBR material) is written to a temp .gltf via
@@ -137,14 +138,22 @@ TEST(MeshInterchangeTest, RegistryImportRoutesToImporter)
     EXPECT_EQ(stubPtr->m_CallCount, 1) << "Import must dispatch to the registered importer";
 }
 
-TEST(MeshInterchangeTest, UnknownExtensionFallsToAssimpFallback)
+TEST(MeshInterchangeTest, UnknownExtensionHasNoImporter)
 {
     auto& registry = MeshImporterRegistry::Get();
-    // No importer registered for this extension: the fallback (Assimp) must answer, so
-    // every extension that reached Assimp before this refactor still resolves to it.
-    MeshImporter* importer = registry.Find("totally-unknown-ext");
-    ASSERT_NE(importer, nullptr);
-    EXPECT_EQ(importer->GetName(), std::string_view("Assimp"));
+    // No catch-all: a format nobody registered (here one Assimp could read, .3ds) is
+    // refused by name rather than handed to Assimp's signature probe (#1917).
+    for (const char* ext : { "totally-unknown-ext", "3ds", "stl", "blend" })
+    {
+        EXPECT_EQ(registry.Find(ext), nullptr) << "extension: " << ext;
+        EXPECT_FALSE(registry.IsSupported(ext)) << "extension: " << ext;
+    }
+
+    const MeshImportResult result = registry.Import("Assets/Models/Crate.3ds");
+    EXPECT_FALSE(result.Succeeded());
+    EXPECT_NE(result.Error.find("'.3ds'"), std::string::npos) << result.Error;
+    EXPECT_NE(result.Error.find("supported: "), std::string::npos) << result.Error;
+    EXPECT_NE(result.Error.find("gltf"), std::string::npos) << result.Error;
 }
 
 TEST(MeshInterchangeTest, ClassicAssimpExtensionsAreRegistered)

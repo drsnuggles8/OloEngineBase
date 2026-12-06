@@ -3439,6 +3439,49 @@ Entities:
     }
 
     // -------------------------------------------------------------------------
+    // A material map key with a null value (`AlbedoMapPath:` or `~`) means "no
+    // map". yaml-cpp's as<std::string>() reads a null node as the text "null",
+    // so every such key loaded a file named null and attached an unloaded
+    // texture; in a process without a GL context that texture then crashed on
+    // release. FuzzSceneYaml found it (#1917, corpus seed
+    // regression_1917_null_map_path.bin).
+    // -------------------------------------------------------------------------
+    TEST(ComponentRoundTrip, MaterialMapPathsWithNullValuesLoadNoMap)
+    {
+        const std::string yaml = R"(Scene: NullMaps
+Version: 2
+Entities:
+  - Entity: 1234567890123456790
+    TagComponent:
+      Tag: )" + std::string(kTestTag) +
+                                 R"(
+    MaterialComponent:
+      Roughness: 0.25
+      AlbedoMapPath:
+      NormalMapPath: ~
+      MetallicRoughnessMapPath: null
+      AOMapPath:
+      EmissiveMapPath: ~
+      ThicknessMapPath:
+)";
+
+        auto reloaded = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(reloaded).DeserializeFromYAML(yaml));
+        Entity restored = FindByTag(*reloaded, kTestTag);
+        ASSERT_TRUE(static_cast<bool>(restored));
+        ASSERT_TRUE(restored.HasComponent<MaterialComponent>());
+
+        const Material& material = restored.GetComponent<MaterialComponent>().m_Material;
+        EXPECT_NEAR(material.GetRoughnessFactor(), 0.25f, kFloatEpsilon) << "the rest of the block did not survive";
+        EXPECT_FALSE(material.GetAlbedoMap()) << "a null AlbedoMapPath loaded a texture";
+        EXPECT_FALSE(material.GetNormalMap()) << "a null NormalMapPath loaded a texture";
+        EXPECT_FALSE(material.GetMetallicRoughnessMap()) << "a null MetallicRoughnessMapPath loaded a texture";
+        EXPECT_FALSE(material.GetAOMap()) << "a null AOMapPath loaded a texture";
+        EXPECT_FALSE(material.GetEmissiveMap()) << "a null EmissiveMapPath loaded a texture";
+        EXPECT_FALSE(material.GetThicknessMap()) << "a null ThicknessMapPath loaded a texture";
+    }
+
+    // -------------------------------------------------------------------------
     // BoatComponent (issue #438) — fully generated, so this round-trip is the
     // guard that its authored hull tuning reaches disk and comes back. A boat
     // whose thrust offsets or drag coefficients silently reverted to defaults
