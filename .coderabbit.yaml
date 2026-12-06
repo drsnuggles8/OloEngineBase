@@ -35,16 +35,20 @@ reviews:
     - '!**/*.glb'
     - '!**/*.ply'
     - '!**/*.spv'
-    # Debug symbols and static libraries of the checked-in Mono runtime (OloEngine/mono, OloEditor/mono).
+    # Debug symbols and static libraries, repo-wide; today only the checked-in Mono runtime has them.
     - '!**/*.pdb'
     - '!**/*.mdb'
     - '!**/*.lib'
-    # libFuzzer seeds, one directory per harness: binary seeds often have no extension (empty,
-    # magic_only, bigtiff_magic), and the text seeds are fuzz inputs, not source. The corpus
-    # README.md sits above the per-harness directories and stays reviewed: both patterns need at
-    # least two path segments below corpus/ (a trailing `**` alone may match zero segments).
-    - '!OloEngine/tests/Fuzzing/corpus/*/*'
-    - '!OloEngine/tests/Fuzzing/corpus/*/*/**'
+    # libFuzzer seeds of the binary-format harnesses often have no extension (magic_only,
+    # bigtiff_magic), so they are excluded by directory; a new binary-format harness adds its
+    # directory here. Zero-byte seeds (`empty`) have no diff in any harness. The text seeds of the
+    # YAML and mesh harnesses record regressions and stay reviewed.
+    - '!OloEngine/tests/Fuzzing/corpus/animation_binary/**'
+    - '!OloEngine/tests/Fuzzing/corpus/mesh_binary/**'
+    - '!OloEngine/tests/Fuzzing/corpus/image_decoder/**'
+    - '!OloEngine/tests/Fuzzing/corpus/spirv_cross/**'
+    - '!OloEngine/tests/Fuzzing/corpus/geotiff/**'
+    - '!OloEngine/tests/Fuzzing/corpus/*/empty'
     # Patches of upstream sources for vcpkg overlay ports (REVIEW.md: skip vendor code).
     - '!cmake/overlay-ports/**/*.patch'
     - '!cmake/overlay-ports/**/*.diff'
