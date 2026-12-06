@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+      ≈≈≈≈ght    WindSpeedWeight: 2
+      x    WindDebu;Displacement: true

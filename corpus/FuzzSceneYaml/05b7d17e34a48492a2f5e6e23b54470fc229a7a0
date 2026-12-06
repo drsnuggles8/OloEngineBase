@@ -1,0 +1,23 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    RagdollComponent:
+      Enabled: true
+      Layers:
+        - N    anhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLStiffness: .nan
+          WindBranhWeight: -0
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDz     WindLeafWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂt: 4
+          ame: Wind
+          WindStrenGth∆ﬂ—ëûëıﬁ         WindSpeed: .inf
+          WindStiffn  WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighﬂﬂﬂﬂﬂﬂﬂﬂndStrenGthdLeafWeighﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂﬂt: 2
+          WindDebugDisplacement: true

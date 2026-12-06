@@ -1,0 +1,7 @@
+Scene: Win`dFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    AircraftComponent:
+      Enabled: true
+    liageC‘’#m

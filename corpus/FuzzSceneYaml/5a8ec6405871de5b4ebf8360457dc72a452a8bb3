@@ -1,0 +1,20 @@
+Scene: Win!dFuzz
+Version: 2
+s:
+       WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Ndddddddddddddddddddddame: Wind
+          Winntity: 1236
+    FoliageComponent:
+      Enabled: true
+      Lay    -: 1236
+    FoliageComponent:
+      E~:
+        - N- Entiy: 1236
+    FoliageComponent:
+      EnablugDicement: true

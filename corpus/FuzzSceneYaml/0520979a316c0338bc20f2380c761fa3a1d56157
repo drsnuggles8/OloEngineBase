@@ -1,0 +1,6 @@
+Scene: WindFÿÿŠzzz
+Version: 2
+Entities:
+  - Entity: 7974
+    NavAgentComponent:
+    t:

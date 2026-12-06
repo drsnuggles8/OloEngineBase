@@ -1,0 +1,9 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComponent:
+      Lay    WindDebugdisplacememponent:
+      Enabled: true
+      Layers:
+        - Name:

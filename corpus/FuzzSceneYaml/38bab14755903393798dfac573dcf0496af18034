@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1218
+    FoliageComponent:
+      Enacled: true
+      Layers:
+        - Namÿÿÿÿÿÿÿÿÿÿÿÿÿÿe: Wind
+          WindStrenGth: .nan
+          Wement: true

@@ -1,0 +1,16 @@
+Scene: ÿÿÿWindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: NullWind
+          WindUseMoisture‘ž‘õÞ         WindSpeed: .inf
+          WindStiffness: .nan
+          WindBran-hW: -1
+          Enabled: true
+      Layers:
+        - Name: Wind
+          WindStrenG     WindStiffneght: 2
+          WindDebugDisplacement: true

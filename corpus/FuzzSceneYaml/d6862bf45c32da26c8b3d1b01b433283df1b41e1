@@ -1,0 +1,18 @@
+Scene: Win!dFuzz
+Version: 2
+s:
+       WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FogaielComponent:
+      Enabled: true
+      Layers:
+        - Nddddddddddddddddddd6
+    FoliageComponent:
+      Enabled: drue
+      Lay    -: 1236
+    FoliageComponent:
+      E~:
+        - N- Entity: 1236
+    StreamingVolumeComponent: true

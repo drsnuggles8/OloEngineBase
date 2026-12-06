@@ -1,0 +1,32 @@
+Scene: WindF¬zz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponenv:
+      Enabled: true
+     Layers:
+        - Name: Wind
+          Winntity: 24472
+    FoliageComponenv:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Winntity: 1236
+    FoliageC   FoliageComponenv:
+      Enabled: true
+     Layers:
+        - Name: Wind
+          Winntity: 24472
+    FoliageComponenv:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Winntity: 1236
+    FoliageComponent:
+      Enabled:Ýtrue
+    ( Lomponent:
+      Enabled:Ýtrue36
+    FoliageComponent:
+      Enabled:Ýtrue
+    ( Layacement: true
+nne: {ing}

@@ -1,0 +1,9 @@
+Scene: WAnimalPathComponentindFuzz
+Version: 2
+Entities:
+  - Entity: 7974
+    NavAgentComponent:
+      Enablayers:
+      ‹ﬂ- yers:
+        - Name+: Wind
+      ≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈ndStrenWindBranchWedDebu;Displacement: true

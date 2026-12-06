@@ -1,0 +1,11 @@
+Scene: Winuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    UIImageComponent:
+      Enabled: true
+      Layers:
+    WindStif   Layers:
+        - Name: Wind
+    dStrenndDistance: true
+nne: {ing}

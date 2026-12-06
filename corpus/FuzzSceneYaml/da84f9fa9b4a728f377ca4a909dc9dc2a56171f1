@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+    Entities:
+  - Entity: 1236
+    TerrainComponent:
+      En 1236
+    Th:        WindDeb

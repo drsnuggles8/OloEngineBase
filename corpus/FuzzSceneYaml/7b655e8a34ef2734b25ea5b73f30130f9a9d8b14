@@ -1,0 +1,24 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageCom    TilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent$    Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:omponent:
+      Eonabled::
+      Enabled: true
+      Layers:
+   
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:omponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeComponent:
+      Enabled: true
+      Lay    WindDebugDiOOOOOOOOOOOOOOOOOOOOOOOOOOsplacement: true
+nne: {ing}

@@ -1,0 +1,16 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        nntity: 36
+    FoLDebugDisplacement: true
+nne: {ing}

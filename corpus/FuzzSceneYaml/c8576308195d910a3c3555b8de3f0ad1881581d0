@@ -1,0 +1,7 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKty: 1235
+    IKTargetComponent:
+        ’   am

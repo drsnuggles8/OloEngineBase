@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponent:
+      Enabledent:
+      ’nable: true
+      LayersLaYers:
+       y: 2472
+      Foliag

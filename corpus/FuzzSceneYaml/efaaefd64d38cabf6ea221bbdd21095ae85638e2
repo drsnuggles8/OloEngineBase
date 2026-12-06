@@ -1,0 +1,62 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindB2anhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2  e
+      Layers:
+        - N        ÿÿÿÿÿÿÿ WindBranhWeight: -1
+          WindStifftess: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßÞßßßßßßßßßßßßt: 2
+          ame: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindStiffness: .nan
+          Wind,BranhWeight: -1
+          Wiôôôôôôôôôôôôôôôôôôôôôôôôôôôôôô WindDebugDi     WindLeafWeighßßßßßßßßndStrenGthdLeafWeighßßßßß        WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßÞßßßßßßßÉßßßß        WindDebugDi     WindLeafWeighßßßßßßImpostorFramesPerAxisßßßßßßßßßßßLßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2  e
+      Lay]rs:
+        - N        ÿÿÿÿÿÿÿ WindBranhWeight: -1
+          WindStifftess: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßßßßßßßßßß+ßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßt: 2
+          ame: Wind
+          WÝindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindStiffness: .nan
+          WindBran: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßndStrenGthdLeafWeighßßßßß        WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßÉßßßß        WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßßßßLßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindStiffness: .nan
+          WindBranhWeight&: -1
+    
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßt: 2
+          WinßßßßßßßßßßßßßßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindStiffness: .nan
+          WindBranhWeight:àÒÎñ          WindStiffness: .$an
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßt: 2
+          WindDebugDisplacement: true

@@ -1,0 +1,9 @@
+Scene: WiõdFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    RagdollComponent:
+      En0abled: true
+      Layers:
+        - Na   W: 2
+          WindDebugDisplacement: true

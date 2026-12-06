@@ -1,0 +1,17 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComponent:
+  
+        nntity: 1236
+    FoliageComponent:
+      Enabled: trBaseColorue
+      Lay    WindDent:
+      Enabled: true
+      Layers:
+        -      Lay    WindDebugdisplacememponent:
+      Enabled: true
+      Lt:
+      Enabled: true
+      Layeêrz:displacememponent:g}

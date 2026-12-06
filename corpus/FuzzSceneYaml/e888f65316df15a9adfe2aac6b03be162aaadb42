@@ -1,0 +1,11 @@
+Scene: Winuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enatities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Lay%rs:
+it 

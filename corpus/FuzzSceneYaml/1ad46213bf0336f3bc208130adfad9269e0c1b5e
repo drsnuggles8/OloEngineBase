@@ -1,0 +1,14 @@
+Scene: WindFuzz
+Version: 2
+Entiti                          es:
+  - Entity: !118
+    FoliageComponent:
+      Enabled: t*rue
+      Layers:
+        - Name: W;ind
+          WindStrength: .nan
+          Wi: .inf
+          WindStiffness: .nan
+          WindBranchWeight: -1
+          WindLeafWeight: 2
+          WindDebugDisplacement: true

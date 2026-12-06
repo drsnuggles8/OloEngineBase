@@ -1,0 +1,12 @@
+Scene: WindFuz/
+Version: 2
+Entities:
+  - Entity: 1236
+    VehicleComponent:
+    1       es:
+  - Entity: 1232
+    TilemapComponent:
+      Enabled: true
+      LayAers:
+      ÿcement: tru,
+nne: {ing}

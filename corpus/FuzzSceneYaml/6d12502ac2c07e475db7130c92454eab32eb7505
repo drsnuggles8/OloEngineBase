@@ -1,0 +1,14 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCompon8Entity: 1235
+    Itity: 1235
+    IKTargetCompon8Entity: 1235
+    IKTargetComponent:
+      Enabl4
+    IKTarget: true
+    liaged t:let:
+     KTargetCompone=Entity: 1235
+    IKTarg      Enabled: true
+    liageC am

@@ -1,0 +1,9 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1237
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWßßßßßßßßßßßßßßt: 2
+          DensityLodEndDistance: true

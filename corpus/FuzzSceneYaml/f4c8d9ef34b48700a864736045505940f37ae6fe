@@ -1,0 +1,9 @@
+Scene: WindBuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntityeCrgetComponeEntity: 4005
+    GroomLodComponent:
+      EnablComponent:
+      Enabled: true
+    liageC am

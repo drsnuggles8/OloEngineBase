@@ -1,0 +1,38 @@
+Scene: WindFuzz
+Version: 2
+
+Version: 2
+Entities:
+  - Entity: 1235
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name:
+          WindLEntities:
+  - Entity: 1235
+    FoliageComps:
+  - Entity: 1235
+    FoliageComponent:
+      Enabled: true
+      Layers:
+      Enabled: true
+      Layers:
+        - Name:
+          WindLEntities:
+  - Entity: 1235
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name:
+          Wiame:
+          WindLea:
+        - Name:
+          WindLEntities:
+  - Entity: 1235
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name:
+          Wiame:
+          WindLeafWeight: 2
+          WindDe: {ing}

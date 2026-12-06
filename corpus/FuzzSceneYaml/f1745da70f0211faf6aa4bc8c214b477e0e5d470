@@ -1,0 +1,22 @@
+Scene: WindFuzz
+Versiorsion: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: txue
+      Layers:
+        - Name: Wind
+          W: Wind
+          WindStrenGth: .nan
+          WindSŸŸŸŸŸŸŸŸŸŸŸŸ0618ŸŸment:tgt:n: 2
+Entities:
+  - Entity:ageComponent:
+      Enabled: tru@e
+      Layers:
+        - NameScene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+    .inf
+  

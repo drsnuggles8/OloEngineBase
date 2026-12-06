@@ -1,0 +1,13 @@
+Scene: WindFuImpostorFramesPerAxiszz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComponent:
+       nntity: 1236
+    Folbugdisplacememp        Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layeêrs:
+nt: true
+nne: {ing}

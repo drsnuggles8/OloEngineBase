@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 2472
+    TerrainComponent:
+      Enabled: trψÿÿÿÿÿÿue
+      Layers:
+        - Name: Wind
+          WinλλλλλλλλλλλλλλλλdStreGnth: .nan
+        - WinτττλλλλdStren

@@ -1,0 +1,35 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+            Wantiti,s:
+  - Entity: 1236
+    FoliageCompo¼neDnt:
+      Enabled: true
+      Layers:
+        nntity: 1236
+    FoliageComponent:
+      Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:
+            Wantiti,s:
+  - Entity: 1236
+    FoliageCompo¼neDnt:
+      Enabled: true
+      Layers:
+        nntity: 1236
+    FoliageComponent:
+      Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››     Layers:
+        nntity: 1236
+    Fomponent:
+      Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:
+            Wantiti,s:
+  - Enti›››››››››››››››››››››››››››››››››››@ne: {ing}

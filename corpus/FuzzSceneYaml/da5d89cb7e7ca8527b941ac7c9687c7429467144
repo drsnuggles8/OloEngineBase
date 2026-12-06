@@ -1,0 +1,15 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprnent:
+      E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    EnableFluidComponentd: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+     ò E     Lay:

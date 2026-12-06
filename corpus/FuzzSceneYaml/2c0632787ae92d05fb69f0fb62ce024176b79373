@@ -1,0 +1,31 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    eoliaçeComponent:
+            Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabl     Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+      Ls:
+  - Entity: 1235
+    TilemapComponent:
+      E    Lay    WindDy: 0618
+    FoliageComponent:
+      EnablŒed: true
+      Lay    WindDebued: true
+      Layers:
+        nntit ty: 1236
+    TilemapComponent:
+      Enab
+    TilemapComrs:
+        nntity: 1236
+    FoliageComponent:
+        Layers:
+        nntit  - Entity: 1236
+    Fo           Wintities:
+  - Entity: 1235
+   

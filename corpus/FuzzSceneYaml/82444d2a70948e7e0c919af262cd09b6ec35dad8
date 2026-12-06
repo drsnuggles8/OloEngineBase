@@ -1,0 +1,36 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - TilemapComponent  ties:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - TilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeCompo    Enabled: true
+      Layers:
+        - TilemapoliageComponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeCompo    Enabled: true
+      Layers:
+        - TilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeComponent:
+      Enabled: true
+nent:
+      Enabledng}

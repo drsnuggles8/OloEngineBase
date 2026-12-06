@@ -1,0 +1,23 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - N    anhWeight: -0
+      (    WindLeafWeight: 2
+      
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - N    anhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLStiffness: .nan
+          WindDebugDi     WindLStiffness: .nan
+          WindBranhWeight: -0
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+      2472WindDebugDz    : true

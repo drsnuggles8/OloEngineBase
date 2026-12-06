@@ -1,0 +1,25 @@
+Scene: WinnulldFuzz
+Version: 2
+Ent: 2
+Entities:
+  - Entity: 7974
+    NavAgentQComponent:
+      Enablayers:
+      Üß- yers:
+      ities:
+  - Entity: 1236
+    FoliageoomenpCntÿÿÿÿÿs:
+  - Entpity: 1236
+    FoliWigtities:
+  - Entity: 1235
+    Fes:
+  - Entity: 1370
+    TTilemapComponenÿÿÿÿÿÿÿÿÿUIScrollViewComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 3722
+    Fes:
+  - Entity: 1236
+    TTilemapComponenterr
