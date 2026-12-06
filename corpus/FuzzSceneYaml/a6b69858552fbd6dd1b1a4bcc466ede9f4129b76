@@ -1,8 +1,0 @@
-Scene: WindFuzz
-Version: 2
-Entities:
-  - Entity: 1235
-    InventoryComponent:
-      œnabled: true
-  
-  -    lIageC am

@@ -1,7 +1,0 @@
-Scene: WindFz
-Version: 2
-Entities:
-  - Entity: 1236
-    FoliageComponent:
-      En   rsionities:Speed: .inf
-  

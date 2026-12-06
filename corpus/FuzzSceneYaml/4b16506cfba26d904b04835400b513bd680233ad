@@ -1,12 +1,0 @@
-Scene: WindFuzz
-Version: 2
-Entities:
-  - EntidDebugdisplacememponent:
-      Enab      Layers:
-        - Name: Wind
-          Wintities:
-  - Entity: -1236
-    FoliageComponent:
-      Enabled: true
-     Lant: true
-nne: {1ing}
