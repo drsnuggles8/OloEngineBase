@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <format>
 #include <string>
 #include <unordered_set>
 
@@ -161,6 +162,26 @@ namespace OloEngine
             return;
         }
         m_Commands.push_back(std::move(info));
+    }
+
+    std::string GameStateDigest::ToString() const
+    {
+        return std::format("{}-v{}:{:016x}", Scheme, Version, Value);
+    }
+
+    void GameModuleRegistry::SetStateDigest(GameStateDigestFn digest)
+    {
+        if (!digest)
+        {
+            RecordError("a state digest was registered without a function");
+            return;
+        }
+        if (m_StateDigest)
+        {
+            RecordError("a state digest is registered twice; a module has at most one");
+            return;
+        }
+        m_StateDigest = std::move(digest);
     }
 
     void GameModuleRegistry::AddStateView(GameStateViewDecl view)

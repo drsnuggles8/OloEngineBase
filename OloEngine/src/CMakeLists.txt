@@ -519,6 +519,8 @@
 		"OloEngine/Core/UUID.h"
 		"OloEngine/Core/Window.cpp"
 		"OloEngine/Core/Window.h"
+		"OloEngine/Core/CanonicalHasher.cpp"
+		"OloEngine/Core/CanonicalHasher.h"
 		"OloEngine/Core/Hash.cpp"
 		"OloEngine/Core/Hash.h"
 		"OloEngine/Core/Identifier.h"

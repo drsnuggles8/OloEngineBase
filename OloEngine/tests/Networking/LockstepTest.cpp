@@ -1,7 +1,11 @@
 #include "OloEnginePCH.h"
 #include <gtest/gtest.h>
 
+#include <string>
+#include <vector>
+
 #include "OloEngine/Networking/Lockstep/LockstepManager.h"
+#include "OloEngine/Core/Hash.h"
 #include "OloEngine/Networking/Lockstep/StateHash.h"
 #include "OloEngine/Scene/Scene.h"
 
@@ -97,6 +101,17 @@ TEST(StateHashTest, DifferentDataDifferentHash)
     std::vector<u8> data1 = { 1, 2, 3 };
     std::vector<u8> data2 = { 1, 2, 4 };
     EXPECT_NE(StateHash::Compute(data1), StateHash::Compute(data2));
+}
+
+// The desync hash is standard CRC-32: "123456789" is the algorithm's published
+// check value. A hand-copied table once had 91 wrong entries and still passed
+// both tests above, because a corrupted table is still deterministic.
+TEST(StateHashTest, IsStandardCrc32)
+{
+    const std::string check = "123456789";
+    EXPECT_EQ(StateHash::Compute(reinterpret_cast<const u8*>(check.data()), static_cast<u32>(check.size())), 0xCBF43926u);
+    const std::vector<u8> zeros(64, 0);
+    EXPECT_EQ(StateHash::Compute(zeros), Hash::CRC32(zeros.data(), zeros.size()));
 }
 
 TEST_F(LockstepManagerTest, DesyncDetection)

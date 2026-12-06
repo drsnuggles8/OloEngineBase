@@ -8,10 +8,14 @@
 #include "OloEngine/Server/ServerConsole.h"
 #include "OloEngine/Server/ServerMonitor.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
 
 using namespace OloEngine;
 
@@ -222,6 +226,33 @@ TEST(ServerConsole, RegisterCustomCommand)
     console.InjectInput("test");
     console.ProcessInput();
     EXPECT_TRUE(called);
+}
+
+// `help` lists every registered command, the app's own included. It used to
+// print a fixed list of the four built-ins, so OloServer's players, kick, say,
+// save, reload and stats were undiscoverable from the console.
+TEST(ServerConsole, HelpListsEveryRegisteredCommandSortedWithItsDescription)
+{
+    ServerConsole console;
+    console.Initialize();
+    console.RegisterCommand("digest", [](const std::vector<std::string>&) {}, "Print the state digest");
+    console.RegisterCommand("undocumented", [](const std::vector<std::string>&) {});
+
+    const std::vector<std::string> lines = console.GetHelpLines();
+    console.Shutdown();
+
+    const auto lineFor = [&lines](std::string_view name) -> std::string
+    {
+        for (const std::string& line : lines)
+            if (line.find(std::string("  ") + std::string(name) + " ") == 0)
+                return line;
+        return {};
+    };
+    EXPECT_NE(lineFor("digest").find("Print the state digest"), std::string::npos);
+    EXPECT_NE(lineFor("undocumented").find("(no description)"), std::string::npos);
+    for (const char* builtIn : { "help", "quit", "status", "stop" })
+        EXPECT_FALSE(lineFor(builtIn).empty()) << builtIn;
+    EXPECT_TRUE(std::ranges::is_sorted(lines));
 }
 
 TEST(ServerConsole, MessageSendCallback)
