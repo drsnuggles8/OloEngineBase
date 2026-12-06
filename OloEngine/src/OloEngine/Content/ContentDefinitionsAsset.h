@@ -17,6 +17,8 @@
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Content/ContentDatabase.h"
 
+#include <filesystem>
+
 namespace OloEngine
 {
     class ContentDefinitionsAsset : public Asset
@@ -78,4 +80,14 @@ namespace OloEngine
         TArray<ContentError> Errors;
     };
     [[nodiscard]] CollectedContentSources CollectContentSourcesFromAssetManager();
+
+    // Every `.olocontent` file under `assetDirectory`, read straight from disk and
+    // named relative to `projectDirectory`: the same text and names the asset
+    // manager gives for loose files. For a process that runs without an asset
+    // manager (the headless OloServer, which must not load GPU assets).
+    [[nodiscard]] CollectedContentSources CollectContentSourcesFromDirectory(const std::filesystem::path& projectDirectory,
+                                                                             const std::filesystem::path& assetDirectory);
+
+    // Orders sources by path, as both collectors return them.
+    void SortSources(TArray<ContentSource>& sources);
 } // namespace OloEngine

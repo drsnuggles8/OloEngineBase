@@ -330,6 +330,12 @@ TEST(ContentDatabaseTest, AFileThatIsNotDefinitionsIsRefused)
     ASSERT_FALSE(wrongRoot.Succeeded());
     EXPECT_NE(wrongRoot.Errors[0].Message.ToView().find("'Definitions' list"), std::string_view::npos) << wrongRoot.Errors[0].Format();
 
+    // A second document after `---` is refused, not silently left out.
+    const auto twoDocuments = Build(
+        { Source("Two.olocontent", File(kTechNone) + "---\nDefinitions:\n  - {Type: Tech, Id: testgame.tech.hidden, SchemaVersion: 1, Year: 1}\n") });
+    ASSERT_EQ(twoDocuments.Errors.Num(), 1) << FirstError(twoDocuments);
+    EXPECT_NE(twoDocuments.Errors[0].Message.ToView().find("holds 2 YAML documents"), std::string_view::npos) << twoDocuments.Errors[0].Format();
+
     const auto extraKey = Build({ Source("Extra.olocontent", File(kTechNone) + "Other: 1\n") });
     ASSERT_FALSE(extraKey.Succeeded());
     EXPECT_EQ(extraKey.Errors[0].Field.ToView(), "Other") << extraKey.Errors[0].Format();
@@ -754,6 +760,48 @@ TEST(GameContentHostTest, TheActiveContentFingerprintFollowsTheProjectsFiles)
     EXPECT_FALSE(broken.IsInstalled());
 
     editorAssets.Reset();
+    Project::Unload();
+    fs::remove_all(dir, ec);
+}
+
+// Without an asset manager (the headless OloServer, which must not load GPU
+// assets) the host reads the project's definition files from disk: the same text,
+// the same names, the same fingerprint, and a changed file is seen.
+TEST(GameContentHostTest, WithoutAnAssetManagerTheProjectsFilesAreReadFromDisk)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = OloEngine::Tests::TempDir() / "ContentHostNoManager";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "Assets" / "Content", ec);
+    ASSERT_FALSE(ec) << ec.message();
+    WriteProject(dir, "ContentHostNoManager");
+    WriteText(dir / "Assets" / "Content" / "All.olocontent", OneFile()[0].Text.ToView());
+    ASSERT_TRUE(Project::Load(dir / "Test.oloproj"));
+    ASSERT_FALSE(Project::HasAssetManager());
+
+    {
+        GameModuleHost::ScopedModuleForTesting module("ContentHostNoManagerGame", [](GameModuleRegistry& registry)
+                                                      {
+                                                          registry.SetContentScheme(std::string(kScheme));
+                                                          for (ContentTypeSchema& schema : TestSchemas())
+                                                              registry.AddContentType(std::move(schema)); });
+        ASSERT_TRUE(module.IsInstalled());
+        const Ref<GameContentState> first = GameModuleHost::GetActiveContent();
+        ASSERT_NE(first->Database, nullptr) << first->Reason.ToView();
+        EXPECT_EQ(first->Database->GetFingerprint().Value, FingerprintOf(OneFile()));
+        EXPECT_EQ(first->Database->Find("testgame.gadget.lamp")->SourcePath.ToView(), "Assets/Content/All.olocontent")
+            << "named as the asset manager names a loose file";
+        EXPECT_EQ(GameModuleHost::GetActiveContent().Raw(), first.Raw()) << "unchanged files are not read again";
+
+        WriteText(dir / "Assets" / "Content" / "Radio.olocontent",
+                  File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1930}\n"));
+        std::string reason;
+        const auto second = GameModuleHost::GetActiveContentFingerprint(&reason);
+        ASSERT_TRUE(second.has_value()) << reason;
+        EXPECT_EQ(second->DefinitionCount, 6u);
+    }
+
     Project::Unload();
     fs::remove_all(dir, ec);
 }

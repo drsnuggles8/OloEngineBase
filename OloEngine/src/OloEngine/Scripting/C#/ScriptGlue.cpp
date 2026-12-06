@@ -4410,6 +4410,13 @@ namespace OloEngine
         return content->Database ? nullptr : ScriptEngine::CreateString(content->Reason.ToStdString().c_str());
     }
 
+    // Changes whenever the content is built again (checks the files); 0 when no
+    // module with content is active.
+    static u64 GameContent_GetRevision()
+    {
+        return GameModuleHost::GetActiveContent()->Revision;
+    }
+
     // The fingerprint's scheme (null when content is unavailable); the rest by out-parameter.
     static MonoString* GameContent_GetFingerprint(u64* outValue, u32* outVersion, u32* outDefinitionCount)
     {
@@ -5153,6 +5160,7 @@ namespace OloEngine
 
         // Content definitions (issue #1843)
         OLO_ADD_INTERNAL_CALL(GameContent_GetUnavailableReason);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetRevision);
         OLO_ADD_INTERNAL_CALL(GameContent_GetFingerprint);
         OLO_ADD_INTERNAL_CALL(GameContent_GetIds);
         OLO_ADD_INTERNAL_CALL(GameContent_GetString);

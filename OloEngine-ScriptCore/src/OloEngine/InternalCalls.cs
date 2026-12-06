@@ -865,6 +865,9 @@ namespace OloEngine
 		// Null when content is available, the reason otherwise.
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern string GameContent_GetUnavailableReason();
+		// Changes whenever the content is built again.
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern ulong GameContent_GetRevision();
 		// The scheme, or null when content is unavailable.
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern string GameContent_GetFingerprint(out ulong value, out uint version, out uint definitionCount);

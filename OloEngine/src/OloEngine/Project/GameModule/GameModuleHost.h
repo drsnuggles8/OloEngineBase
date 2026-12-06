@@ -42,6 +42,9 @@ namespace OloEngine
         FString Reason;
         // Definition files read.
         u32 SourceCount = 0;
+        // Different for every build of the content in this process (refused ones
+        // included), so a reader can tell cheaply that it should read again.
+        u64 Revision = 0;
     };
 
     class GameModuleHost

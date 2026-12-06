@@ -27,6 +27,7 @@ building.Version = 1;                       // bump when a field's meaning chang
 building.IdPrefix = "kestrel.building.";
 building.Fields.Add(ContentFieldSchema::String("Name").Presentation());
 building.Fields.Add(ContentFieldSchema::Integer("Cost").Range(i64{ 0 }, i64{ 1'000'000'000 }));
+building.Fields.Add(ContentFieldSchema::Vec3("Size").Range(0.1, 500.0));
 building.Fields.Add(ContentFieldSchema::ReferenceList("RequiresTech", "TechNode")
                         .Optional(ContentValue::MakeReferenceList()));
 
@@ -67,6 +68,10 @@ Definitions:
   that type.
 - Files are `.olocontent` anywhere under the project's asset directory. The editor registers and
   hot-reloads them like any asset; the asset pack carries them into a cooked build, verbatim.
+- A process that runs without an asset manager (the headless OloServer, which must not load GPU
+  assets such as a scene's textures) reads the same files straight from the asset directory, under
+  the same project-relative names, and logs that it does. The text, and so the fingerprint, is the
+  same either way.
 - The file layout is free: one file per definition, one per type, or one for everything gives the
   same content and the same fingerprint.
 
@@ -159,7 +164,8 @@ The printed form is `<scheme>-v<version>:<16 hex digits>`, the same shape as the
 - **C++:** `GameModuleHost::GetActiveContent()` (game thread; it may load assets) returns the state
   with its `Database`, or the errors and the reason. `GetActiveContentFingerprint()` is the value a
   save, trace, experiment or feedback report records.
-- **C#:** `GameContent.GetIds("Building")`, `GameContent.GetString(id, "Name")`, `GetInteger`,
+- **C#:** `GameContent.Revision` changes whenever the content is built again (poll it about once a
+  second to notice an edit), `GameContent.GetIds("Building")`, `GameContent.GetString(id, "Name")`, `GetInteger`,
   `GetNumber`, `GetBool`, `GetVector3`, `GetVector4`, `GetReferences`, and `GameContent.Fingerprint`.
   A getter throws when content is unavailable (`GameContent.UnavailableReason`), the ID or field does
   not exist, or the field is another kind. `GetIds`, `UnavailableReason` and `Fingerprint` check the

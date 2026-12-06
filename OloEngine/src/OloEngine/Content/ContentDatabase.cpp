@@ -14,6 +14,7 @@
 #include <ranges>
 #include <tuple>
 #include <unordered_set>
+#include <vector>
 
 namespace OloEngine
 {
@@ -634,7 +635,17 @@ namespace OloEngine
             YAML::Node root;
             try
             {
-                root = YAML::Load(source.Text.ToStdString());
+                // Every document, not only the first: YAML::Load would drop a
+                // second document after `---` without a word.
+                std::vector<YAML::Node> documents = YAML::LoadAll(source.Text.ToStdString());
+                if (documents.size() > 1)
+                {
+                    Error(path, LineOf(documents[1]), {}, {},
+                          std::format("holds {} YAML documents; a definition file is one document with a '{}' list", documents.size(), kDefinitionsKey));
+                    return;
+                }
+                if (!documents.empty())
+                    root = documents[0];
             }
             catch (const YAML::Exception& e)
             {

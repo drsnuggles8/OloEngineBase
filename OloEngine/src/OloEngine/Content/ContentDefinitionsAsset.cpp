@@ -10,7 +10,8 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
-#include <sstream>
+#include <optional>
+#include <string>
 
 namespace OloEngine
 {
@@ -19,6 +20,23 @@ namespace OloEngine
         FString DisplayPath(const std::filesystem::path& path)
         {
             return FString(path.generic_string());
+        }
+
+        // The whole file, or nothing: a short read is a failure, not a shorter text.
+        std::optional<std::string> ReadWholeFile(const std::filesystem::path& path)
+        {
+            std::error_code ec;
+            const auto size = std::filesystem::file_size(path, ec);
+            if (ec)
+                return std::nullopt;
+            std::ifstream file(path, std::ios::binary);
+            if (!file.is_open())
+                return std::nullopt;
+            std::string text(static_cast<sizet>(size), '\0');
+            if (size > 0 && (!file.read(text.data(), static_cast<std::streamsize>(size)) ||
+                             file.gcount() != static_cast<std::streamsize>(size)))
+                return std::nullopt;
+            return text;
         }
     } // namespace
 
@@ -41,21 +59,14 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
         const auto path = Project::GetProjectDirectory() / metadata.FilePath;
-        std::ifstream file(path, std::ios::binary);
-        if (!file.is_open())
+        const auto text = ReadWholeFile(path);
+        if (!text)
         {
-            OLO_CORE_ERROR("ContentDefinitionsSerializer::TryLoadData - cannot open {}", path.string());
-            return false;
-        }
-        std::stringstream text;
-        text << file.rdbuf();
-        if (file.bad())
-        {
-            OLO_CORE_ERROR("ContentDefinitionsSerializer::TryLoadData - reading {} failed", path.string());
+            OLO_CORE_ERROR("ContentDefinitionsSerializer::TryLoadData - cannot read all of {}", path.string());
             return false;
         }
 
-        auto content = Ref<ContentDefinitionsAsset>::Create(DisplayPath(metadata.FilePath), FString(text.str()));
+        auto content = Ref<ContentDefinitionsAsset>::Create(DisplayPath(metadata.FilePath), FString(*text));
         content->SetHandle(metadata.Handle);
         asset = content;
         return true;
@@ -73,6 +84,11 @@ namespace OloEngine
         outInfo.Offset = stream.GetStreamPosition();
         stream.WriteString(content->GetSourcePath().ToStdString());
         stream.WriteString(content->GetText().ToStdString());
+        if (!stream.IsStreamGood())
+        {
+            OLO_CORE_ERROR("ContentDefinitionsSerializer::SerializeToAssetPack - writing asset {} failed", static_cast<u64>(handle));
+            return false;
+        }
         outInfo.Size = stream.GetStreamPosition() - outInfo.Offset;
         return true;
     }
@@ -85,9 +101,14 @@ namespace OloEngine
         std::string text;
         stream.ReadString(sourcePath);
         stream.ReadString(text);
-        if (sourcePath.empty())
+        // ReadString reports nothing: a truncated record leaves the stream bad, and
+        // one over its length limit comes back empty. A packed definition file is
+        // never empty (the pack copies a file that loaded), so empty is a failure too.
+        if (!stream.IsStreamGood() || sourcePath.empty() || text.empty())
         {
-            OLO_CORE_ERROR("ContentDefinitionsSerializer::DeserializeFromAssetPack - asset {} has no source path", static_cast<u64>(assetInfo.Handle));
+            OLO_CORE_ERROR("ContentDefinitionsSerializer::DeserializeFromAssetPack - asset {} could not be read from the pack "
+                           "(truncated, over the length limit, or empty)",
+                           static_cast<u64>(assetInfo.Handle));
             return nullptr;
         }
         auto content = Ref<ContentDefinitionsAsset>::Create(FString(sourcePath), FString(text));
@@ -117,11 +138,51 @@ namespace OloEngine
             collected.Sources.Add({ content->GetSourcePath(), content->GetText() });
         }
 
+        SortSources(collected.Sources);
+        return collected;
+    }
+
+    CollectedContentSources CollectContentSourcesFromDirectory(const std::filesystem::path& projectDirectory,
+                                                               const std::filesystem::path& assetDirectory)
+    {
+        OLO_PROFILE_FUNCTION();
+        CollectedContentSources collected;
+        std::error_code ec;
+        for (auto it = std::filesystem::recursive_directory_iterator(assetDirectory, ec);
+             !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
+        {
+            std::error_code fileEc;
+            if (!it->is_regular_file(fileEc) || it->path().extension() != ".olocontent")
+                continue;
+            const FString path = DisplayPath(it->path().lexically_relative(projectDirectory));
+            const auto text = ReadWholeFile(it->path());
+            if (!text)
+            {
+                ContentError error;
+                error.File = path;
+                error.Message = FString("could not be read");
+                collected.Errors.Add(std::move(error));
+                continue;
+            }
+            collected.Sources.Add({ path, FString(*text) });
+        }
+        if (ec)
+        {
+            ContentError error;
+            error.File = DisplayPath(assetDirectory);
+            error.Message = FString(std::format("could not be listed: {}", ec.message()));
+            collected.Errors.Add(std::move(error));
+        }
+        SortSources(collected.Sources);
+        return collected;
+    }
+
+    void SortSources(TArray<ContentSource>& sources)
+    {
         // The set has no order; sorting keeps Build's input, and so the order of
         // its messages, the same on every run. The fingerprint never depended on it.
-        std::ranges::sort(std::span<ContentSource>(collected.Sources.GetData(), static_cast<sizet>(collected.Sources.Num())), {},
+        std::ranges::sort(std::span<ContentSource>(sources.GetData(), static_cast<sizet>(sources.Num())), {},
                           [](const ContentSource& source)
                           { return source.Path.ToView(); });
-        return collected;
     }
 } // namespace OloEngine

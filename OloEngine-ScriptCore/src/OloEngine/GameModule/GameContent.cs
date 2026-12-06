@@ -28,6 +28,13 @@ namespace OloEngine
 		/// <summary>Null when content is available; otherwise why not, as a full sentence.</summary>
 		public static string UnavailableReason => InternalCalls.GameContent_GetUnavailableReason();
 
+		/// <summary>
+		/// Changes whenever the content is built again after a definition file was added, removed or
+		/// edited (refused content included). Checks the files, so poll it at most about once a second
+		/// and read again when it changes.
+		/// </summary>
+		public static ulong Revision => InternalCalls.GameContent_GetRevision();
+
 		/// <summary>True when the active module's content loaded and validated.</summary>
 		public static bool IsAvailable => UnavailableReason == null;
 
