@@ -37,7 +37,7 @@ namespace Kestrel::StateDigest
         } };
 
         // Kestrel.Clock: the calendar's rules, then the clock's state. The pacing
-        // (speed, owed real time, an advance in progress, the last stop) and the
+        // (speed, simulated time owed, an advance in progress, the last stop) and the
         // rate report are left out: they decide how fast simulated time passes,
         // never what happens in it (T-04, G-17). Queued events in (Due, Sequence)
         // order, not heap order, so equal queues digest equal however they were

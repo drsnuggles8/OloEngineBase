@@ -193,7 +193,11 @@ namespace Kestrel
                     AdvanceRequest drainOnly = request;
                     drainOnly.MaxTicks = 0;
                     (void)Clock::Advance(clock.State, config, drainOnly);
-                    RecordRate(clock, realMicros, 0, false, 0);
+                    // Paused is not a rate: the last running window stays published,
+                    // and nothing is saturated (nor "keeps up again") while nothing runs.
+                    ResetRateWindow(clock.Rate);
+                    clock.Rate.Saturated = false;
+                    clock.Rate.SaturatedWindows = 0;
                     return;
                 }
                 pacing.OwedMicroseconds = SaturatingAdd(pacing.OwedMicroseconds, SaturatingMul(realMicros, rate));
@@ -234,6 +238,17 @@ namespace Kestrel
             RecordRate(clock, realMicros, simulated, budgetStopped && !asFastAsPossible, rate);
         }
 
+        // Gives the sun the clock paused back to the engine's own clock, unless it is
+        // `keep` (the sun the clock goes on driving).
+        void ReleasePausedSun(Scene& scene, KestrelClockComponent& clock, u64 keep)
+        {
+            if (clock.Rate.PausedTimeOfDayEntity == 0 || clock.Rate.PausedTimeOfDayEntity == keep)
+                return;
+            if (auto previous = scene.TryGetEntityWithUUID(UUID(clock.Rate.PausedTimeOfDayEntity)); previous && previous->HasComponent<TimeOfDayComponent>())
+                previous->GetComponent<TimeOfDayComponent>().m_Paused = false;
+            clock.Rate.PausedTimeOfDayEntity = 0;
+        }
+
         // Kestrel.ClockPresentation: publish the clock for the HUD, and drive the sun.
         // Reads the clock; nothing it writes is read back by the simulation.
         void PresentClockSystem(Scene& scene, Timestep)
@@ -243,7 +258,12 @@ namespace Kestrel
                 return;
             const CalendarConfig config = Clock::ConfigOf(*clock);
             if (!IsCalendarConfigUsable(config) || clock->State.Now % config.TickSeconds != 0)
-                return; // ClockSystem said why
+            {
+                // A stopped clock drives nothing: the sun goes back to the engine
+                // rather than hanging at the last driven time. ClockSystem said why.
+                ReleasePausedSun(scene, *clock, 0);
+                return;
+            }
             const CalendarDate date = Calendar::DateOf(clock->State.Now, config);
             const KestrelClockPacing& pacing = clock->Pacing;
 
@@ -297,21 +317,18 @@ namespace Kestrel
             }
             // A sun the clock paused and no longer drives (the drive turned off, or
             // another sun now comes first) goes back to the engine's own clock.
-            if (clock->Rate.PausedTimeOfDayEntity != 0 && clock->Rate.PausedTimeOfDayEntity != drivenId)
-            {
-                if (auto previous = scene.TryGetEntityWithUUID(UUID(clock->Rate.PausedTimeOfDayEntity));
-                    previous && previous->HasComponent<TimeOfDayComponent>())
-                    previous->GetComponent<TimeOfDayComponent>().m_Paused = false;
-                clock->Rate.PausedTimeOfDayEntity = 0;
-            }
+            ReleasePausedSun(scene, *clock, drivenId);
             if (driven == entt::null)
                 return;
             {
                 auto& timeOfDay = Entity{ driven, &scene }.GetComponent<TimeOfDayComponent>();
                 // The time shown includes the part of a tick owed but not yet
                 // simulated, so the sun moves smoothly between ticks at speed 1.
-                const f64 owedSeconds = static_cast<f64>(std::min<u64>(pacing.OwedMicroseconds, static_cast<u64>(config.TickSeconds) * kMicrosPerSecond)) /
-                                        static_cast<f64>(kMicrosPerSecond);
+                // While paused the sun shows the clock's own instant, as the HUD does.
+                const bool running = pacing.Advancing || pacing.Speed > 0;
+                const f64 owedSeconds = running ? static_cast<f64>(std::min<u64>(pacing.OwedMicroseconds, static_cast<u64>(config.TickSeconds) * kMicrosPerSecond)) /
+                                                      static_cast<f64>(kMicrosPerSecond)
+                                                : 0.0;
                 const f64 secondOfDay = std::fmod(static_cast<f64>(date.SecondOfDay) + owedSeconds, static_cast<f64>(kSecondsPerDay));
                 timeOfDay.m_TimeOfDayHours = static_cast<f32>(secondOfDay / 3600.0);
                 timeOfDay.m_DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u));
@@ -514,6 +531,16 @@ namespace Kestrel
             if (state.CalendarCursor > state.Now)
             {
                 (void)Malformed(ar, "its calendar is delivered past its clock");
+                return;
+            }
+            if (!state.StartDelivered && (state.Now != 0 || state.CalendarCursor != 0))
+            {
+                (void)Malformed(ar, "its clock has run without delivering the world's first instant");
+                return;
+            }
+            if (state.DeliveredAtNow >= Clock::kMaxEventsPerInstant)
+            {
+                (void)Malformed(ar, "it counts more deliveries at its current second than any instant takes");
                 return;
             }
             for (const ClockEvent& event : events)

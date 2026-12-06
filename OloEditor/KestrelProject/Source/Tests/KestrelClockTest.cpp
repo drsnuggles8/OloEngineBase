@@ -172,6 +172,12 @@ namespace Kestrel::Tests
 
         EXPECT_EQ(Clock::Schedule(state, 5, ClockEventClass::Month, 0), 0u) << "calendar events are not queued";
         EXPECT_TRUE(state.Queue.Empty());
+
+        // A due second already past is held to now, so delivery stays in due order.
+        state.Now = 600;
+        ASSERT_NE(Clock::Schedule(state, 100, ClockEventClass::Scheduled, 1), 0u);
+        ASSERT_NE(state.Queue.Top(), nullptr);
+        EXPECT_EQ(state.Queue.Top()->Due, 600u);
     }
 
     // AUD-02 / T-04: advance processes every intervening consequence, and the

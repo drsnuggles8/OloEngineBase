@@ -228,7 +228,8 @@ namespace Kestrel
         inline constexpr u64 kMaxEventsPerInstant = 1u << 22u;
 
         // Queues an event. Only Scheduled and Alert may be queued: calendar events
-        // come from the calendar. Returns its sequence number, or 0 when refused (logged).
+        // come from the calendar. A due second already past is held to Now, with an
+        // error (a caller's bug). Returns its sequence number, or 0 when refused (logged).
         u64 Schedule(ClockState& state, u64 due, ClockEventClass eventClass, u32 kind, u64 payload = 0);
 
         // Raises an alert now: delivered in the current instant if the clock is

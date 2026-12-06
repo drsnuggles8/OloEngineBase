@@ -444,6 +444,18 @@ namespace Kestrel::Tests
         EXPECT_EQ(log.Count("The simulation is saturated at speed 5"), 1u) << "the saturation is logged, once on entering it";
         std::cout << std::format("[KestrelClock] saturated: {:.0f} simulated s per real s of 21600\n", achieved);
 
+        // Pausing is not recovery: no "keeps up again", and the saturation flag
+        // clears without a rate being claimed for the pause.
+        {
+            ScopedLogCapture pauseLog;
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
+            for (u32 i = 0; i < 2 * 60; ++i)
+                scene->OnUpdateRuntime(Timestep{ k60Hz });
+            EXPECT_EQ(pauseLog.Count("keeps up again"), 0u);
+            EXPECT_FALSE(clock.Rate.Saturated);
+            EXPECT_EQ(ViewValue<f32>(*scene, Clock::kViewTargetRate), 21600.0f) << "the last running window stays published";
+        }
+
         // Run on until the same instant: the same events, the same state.
         Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ end, 0, 5 });
         ASSERT_TRUE(RunUntilStopped(*scene, k60Hz));
@@ -510,6 +522,12 @@ namespace Kestrel::Tests
                 { c.State.CalendarCursor = 120; });
         refused("a speed above 5", [](KestrelClockComponent& c)
                 { c.Pacing.Speed = 6; });
+        refused("a clock that ran without delivering its first instant", [](KestrelClockComponent& c)
+                {
+                    c.State.Now = 600;
+                    c.State.StartDelivered = false; });
+        refused("more deliveries at one instant than the guard allows", [](KestrelClockComponent& c)
+                { c.State.DeliveredAtNow = Clock::kMaxEventsPerInstant; });
         refused("an advance that would never stop", [](KestrelClockComponent& c)
                 {
                     c.Pacing.Advancing = true;
@@ -695,6 +713,10 @@ namespace Kestrel::Tests
         Ref<Scene> scene = NewScene();
         AdvanceTo(*scene, 120, 0, k60Hz);
         KestrelClockComponent& clock = *Clock::Find(*scene);
+        Entity sun = scene->CreateEntity("Sun");
+        auto& timeOfDay = sun.AddComponent<TimeOfDayComponent>();
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        ASSERT_TRUE(timeOfDay.m_Paused) << "driven by the clock";
         clock.TickSeconds = 3600;
         ScopedLogCapture log;
         Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
@@ -702,6 +724,7 @@ namespace Kestrel::Tests
             scene->OnUpdateRuntime(Timestep{ k60Hz });
         EXPECT_EQ(clock.State.Now, 120u);
         EXPECT_EQ(log.Count("off the 3600 s tick grid"), 1u) << "said once, not every step";
+        EXPECT_FALSE(timeOfDay.m_Paused) << "a stopped clock hands the sun back instead of freezing it";
 
         clock.TickSeconds = 60; // restored: it runs again
         scene->OnUpdateRuntime(Timestep{ k60Hz });

@@ -152,6 +152,15 @@ namespace Kestrel
                                ClockEventClassName(eventClass));
                 return 0;
             }
+            // A due second already past would be delivered after events due later
+            // that went before it: held to now, and said, since it is a caller's bug.
+            if (due < state.Now)
+            {
+                OLO_CORE_ERROR("[Kestrel] A {} event (kind {}) was queued for simulated second {}, already past (the clock is at {}); "
+                               "it is delivered now",
+                               ClockEventClassName(eventClass), kind, due, state.Now);
+                due = state.Now;
+            }
             ClockEvent event;
             event.Due = due;
             event.Sequence = state.NextSequence++;

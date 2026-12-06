@@ -67,7 +67,7 @@ Each engine step is bounded by `MaxInstantsPerStep` (default 4 096) and `StepBud
 ## Saving and the digest
 
 - **Authoritative state** (`ClockState`): the current second, how far the calendar has been delivered (and whether its first instant has), the deliveries at the current instant, the event queue and its next sequence number, the seconds accrued per phase, and the count of events delivered per class (the operating history). It is saved, restored and covered by the [state digest](deterministic-core.md#the-state-digest) section `Kestrel.Clock`.
-- **Pacing** (`KestrelClockPacing`): the speed, the owed real time, an advance in progress and the last stop. Saved, so a game resumes as it was left, but not digested, because none of it changes what happens at an instant.
+- **Pacing** (`KestrelClockPacing`): the speed, the simulated time owed (real time × the speed's rate, less than one tick), an advance in progress and the last stop. Saved, so a game resumes as it was left, but not digested, because none of it changes what happens at an instant.
 - The rate report is diagnostic: neither saved nor digested.
 - The save block is versioned (version 1). A load refuses an unusable calendar, a current second off its grid, a calendar cursor past the clock, an event queue out of heap order or with a calendar class, and out-of-range pacing, instead of loading wrong state.
 
