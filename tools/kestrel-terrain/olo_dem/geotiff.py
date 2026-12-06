@@ -49,12 +49,19 @@ KEY_MODEL_TYPE = 1024
 KEY_RASTER_TYPE = 1025
 KEY_GEOGRAPHIC_TYPE = 2048
 KEY_GEOG_ANGULAR_UNITS = 2054
+KEY_VERTICAL = 4096  # VerticalGeoKey (VerticalCSTypeGeoKey in GeoTIFF 1.0)
+KEY_VERTICAL_UNITS = 4099
 
 MODEL_TYPE_GEOGRAPHIC = 2
 RASTER_PIXEL_IS_AREA = 1
 RASTER_PIXEL_IS_POINT = 2
 EPSG_WGS84 = 4326
 ANGULAR_UNIT_DEGREE = 9102
+LINEAR_UNIT_METRE = 9001
+USER_DEFINED = 32767
+# Vertical CRSs whose heights are metres, as the engine's IsMetreVerticalCrs: EGM2008, EGM96, mean
+# sea level, NAVD88 in metres.
+METRE_VERTICAL_CRS = (3855, 5773, 5714, 5703)
 
 _TYPE_SIZES = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8}
 _TYPE_FORMATS = {1: "B", 3: "H", 4: "I", 6: "b", 8: "h", 9: "i", 11: "f", 12: "d"}
@@ -226,7 +233,8 @@ def _georeference(path, tags: dict, types: dict):
         raise GeoTiffError(f"{path}: malformed GeoKeyDirectory")
     if (len(directory) - 4) // 4 < directory[3]:
         raise GeoTiffError(f"{path}: GeoKeyDirectory is shorter than its key count")
-    consumed = (KEY_MODEL_TYPE, KEY_RASTER_TYPE, KEY_GEOGRAPHIC_TYPE, KEY_GEOG_ANGULAR_UNITS)
+    consumed = (KEY_MODEL_TYPE, KEY_RASTER_TYPE, KEY_GEOGRAPHIC_TYPE, KEY_GEOG_ANGULAR_UNITS, KEY_VERTICAL,
+                KEY_VERTICAL_UNITS)
     geo_keys: dict[int, int] = {}
     for k in range(directory[3]):
         key, location, count, value = directory[4 + 4 * k : 8 + 4 * k]
@@ -248,6 +256,16 @@ def _georeference(path, tags: dict, types: dict):
     raster_type = geo_keys.get(KEY_RASTER_TYPE, RASTER_PIXEL_IS_AREA)
     if raster_type not in (RASTER_PIXEL_IS_AREA, RASTER_PIXEL_IS_POINT):
         raise GeoTiffError(f"{path}: unknown raster type {raster_type}")
+    # Heights are read as metres: a declared vertical unit or CRS must say so. The crop writer drops
+    # vertical keys, so this check must happen here, before a crop hides them from the engine.
+    vertical_units = geo_keys.get(KEY_VERTICAL_UNITS)
+    if vertical_units is not None and vertical_units != LINEAR_UNIT_METRE:
+        raise GeoTiffError(f"{path}: vertical unit {vertical_units} is not metres (EPSG 9001)")
+    vertical = geo_keys.get(KEY_VERTICAL)
+    if vertical is not None and vertical not in METRE_VERTICAL_CRS and not (
+        vertical == USER_DEFINED and vertical_units is not None
+    ):
+        raise GeoTiffError(f"{path}: vertical CRS {vertical} is not one whose heights are known to be metres")
 
     if not (math.isfinite(scale[0]) and math.isfinite(scale[1]) and scale[0] > 0 and scale[1] > 0):
         raise GeoTiffError(f"{path}: ModelPixelScale must be positive (a north-up raster)")
@@ -445,6 +463,8 @@ def read_geotiff(path) -> GeoRaster:
 
 def crop(raster: GeoRaster, row0: int, col0: int, rows: int, cols: int) -> GeoRaster:
     """A sub-window of whole posts: the samples are copied, not resampled."""
+    if rows <= 0 or cols <= 0:  # numpy would read 0:-1 as "all but the last row"
+        raise GeoTiffError(f"crop window of {rows} x {cols} posts is empty")
     if row0 < 0 or col0 < 0 or row0 + rows > raster.rows or col0 + cols > raster.cols:
         raise GeoTiffError("crop window leaves the raster")
     return GeoRaster(
@@ -472,10 +492,17 @@ def write_geotiff(path, raster: GeoRaster, rows_per_strip: int = 16) -> None:
     if strips > 1 << 20:
         raise GeoTiffError(f"{path}: {strips} strips are more than the reader accepts; raise rows_per_strip")
 
+    # What both readers accept back: finite positive pixel sizes, a finite tiepoint, a known type.
+    if not all(math.isfinite(v) and v > 0 for v in (raster.pixel_lon, raster.pixel_lat)):
+        raise GeoTiffError(f"{path}: pixel size must be finite and positive")
+    if raster.raster_type not in (RASTER_PIXEL_IS_AREA, RASTER_PIXEL_IS_POINT):
+        raise GeoTiffError(f"{path}: unknown raster type {raster.raster_type}")
     tie_lon, tie_lat = raster.origin_lon, raster.origin_lat
     if raster.raster_type == RASTER_PIXEL_IS_AREA:
         tie_lon -= 0.5 * raster.pixel_lon
         tie_lat += 0.5 * raster.pixel_lat
+    if not all(math.isfinite(v) for v in (raster.origin_lon, raster.origin_lat, tie_lon, tie_lat)):
+        raise GeoTiffError(f"{path}: origin must be finite")
     keys = [
         (KEY_MODEL_TYPE, MODEL_TYPE_GEOGRAPHIC),
         (KEY_RASTER_TYPE, raster.raster_type),

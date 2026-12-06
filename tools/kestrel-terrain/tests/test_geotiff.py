@@ -155,6 +155,45 @@ class GeoTiffParity(unittest.TestCase):
             write_geotiff(path, raster)
             self.assertEqual(read_geotiff(path).nodata, marker)
 
+    def test_elevations_must_be_metres(self):
+        # As ElevationImport.ElevationsMustBeMetresAndTheWriterWritesOnlyWhatReadsBack.
+        raster = GeoRaster(np.zeros((8, 8), dtype=np.float32), 12.0, 47.0, 1 / 3600, 1 / 3600)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "v.tif"
+            write_geotiff(path, raster)
+            written = path.read_bytes()
+            entry = written.index(bytes([0x06, 0x08, 0, 0, 1, 0, 0x8E, 0x23]))
+
+            def read_with(key, value):
+                patched = bytearray(written)
+                patched[entry : entry + 2] = key.to_bytes(2, "little")
+                patched[entry + 6 : entry + 8] = value.to_bytes(2, "little")
+                path.write_bytes(bytes(patched))
+                return read_geotiff(path)
+
+            read_with(4099, 9001)
+            read_with(4096, 3855)
+            for key, value, message in ((4099, 9002, "vertical unit 9002"), (4096, 6360, "vertical CRS 6360"),
+                                        (4096, 32767, "vertical CRS 32767")):
+                with self.assertRaisesRegex(GeoTiffError, message):
+                    read_with(key, value)
+
+    def test_the_writer_writes_only_what_reads_back_and_crops_are_not_empty(self):
+        good = GeoRaster(np.zeros((3, 4), dtype=np.float32), 12.0, 47.0, 1 / 3600, 1 / 3600)
+        bad = [
+            GeoRaster(good.heights, 12.0, 47.0, float("inf"), 1 / 3600),
+            GeoRaster(good.heights, float("inf"), 47.0, 1 / 3600, 1 / 3600),
+            GeoRaster(good.heights, 12.0, 47.0, 0.0, 1 / 3600),
+            GeoRaster(good.heights, 12.0, 47.0, 1 / 3600, 1 / 3600, None, 3),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            for raster in bad:
+                with self.assertRaises(GeoTiffError):
+                    write_geotiff(Path(tmp) / "bad.tif", raster)
+        with self.assertRaisesRegex(GeoTiffError, "empty"):
+            crop(good, 0, 0, -1, 4)
+        self.assertEqual(crop(good, 0, 0, 3, 4).heights.shape, (3, 4))
+
 
 if __name__ == "__main__":
     unittest.main()

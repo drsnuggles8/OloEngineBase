@@ -90,20 +90,30 @@ def crop_window(raster, centre_lat: float, centre_lon: float, east_m: float, nor
     """Whole-post rows/cols covering every position the importer samples, plus `margin_posts` on
     every side (Catmull-Rom reads two posts past a node: the recipe's margin of 4 covers it).
 
-    The bound comes from the geometry, not an estimate: the box outline on the tangent plane is
-    mapped exactly as the importer maps it, densely along every edge (a parallel's extreme can lie
-    inside an edge, not only at a corner), and the extreme rows and columns are taken over it.
-    Between samples 25 m apart the outline bends by far less than a post.
+    The bound comes from the geometry, not an estimate. The box outline is mapped exactly as the
+    importer maps it (tangent_plane_to_geodetic). Along a meridian edge (east fixed) latitude and
+    longitude are monotone in the north offset; along a parallel edge (north fixed) longitude is
+    monotone in the east offset and latitude is even in it and monotone in its magnitude (the
+    ellipsoid is symmetric about the central meridian). So every extreme row and column lies at a
+    corner or an edge midpoint, and those eight points are taken exactly. Dense samples along each
+    edge are added on top, which can only widen the window.
+
+    Longitudes are taken in the raster's continuous domain, as ImportElevation does: across the
+    antimeridian atan2 answers -179.99 for a raster that runs 179.9 .. 180.1.
     """
-    steps = max(8, int(max(east_m, north_m) / 25.0))
-    outline = []
+    half_e, half_n = 0.5 * east_m, 0.5 * north_m
+    points = [(se * half_e, sn * half_n) for se in (-1, 1) for sn in (-1, 1)]  # corners
+    points += [(0.0, half_n), (0.0, -half_n), (half_e, 0.0), (-half_e, 0.0)]  # edge midpoints
+    steps = 2 * max(4, int(max(east_m, north_m) / 50.0))
     for k in range(steps + 1):
         t = k / steps - 0.5
-        outline += [(t * east_m, 0.5 * north_m), (t * east_m, -0.5 * north_m),
-                    (0.5 * east_m, t * north_m), (-0.5 * east_m, t * north_m)]
+        points += [(t * east_m, half_n), (t * east_m, -half_n), (half_e, t * north_m), (-half_e, t * north_m)]
+    mid_lon = raster.origin_lon + 0.5 * (raster.cols - 1) * raster.pixel_lon
     cols, rows = [], []
-    for east, north in outline:
+    for east, north in points:
         lat, lon = tangent_plane_to_geodetic(centre_lat, centre_lon, east, north)
+        turns = (lon - mid_lon) / 360.0
+        lon -= 360.0 * math.copysign(math.floor(abs(turns) + 0.5), turns)  # std::round: half away from zero
         cols.append(raster.col_of_lon(lon))
         rows.append(raster.row_of_lat(lat))
     row0 = math.floor(min(rows)) - margin_posts
