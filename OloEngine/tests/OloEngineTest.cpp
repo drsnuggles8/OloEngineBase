@@ -3,6 +3,7 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Core/Interactivity.h"
 #include "OloEngine/Core/DebugLevers.h"
+#include "OloEngine/Core/DiscreteGpuPreference.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Renderer.h"
 #include "OloEngine/Renderer/Support/RendererSupport.h"
