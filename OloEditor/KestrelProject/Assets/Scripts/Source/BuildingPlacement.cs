@@ -112,7 +112,7 @@ namespace Kestrel
         }
     }
 
-    internal sealed class BuildingPlacement : IBuildCommand
+    internal sealed class BuildingPlacement : IBuildCommand, IContentPriced
     {
         private readonly BuildingSite m_Site;
         private readonly BuildingDefinition m_Definition;

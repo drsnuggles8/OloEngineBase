@@ -9,29 +9,27 @@ namespace Kestrel
         private const float GroundBottom = -100;
         private const float GroundTop = 2000;
         private static readonly Vector3 s_Down = new Vector3(0, -1, 0);
-        // Keys 1 to 9 select a building; pressing the same key again moves nine
-        // buildings further down the list (key 1: the 1st, then the 10th, ...).
-        // The control bits after them are fixed.
-        private const int ToolKeys = 9;
+        // The control bits after the nine building keys (BuildToolCatalog.ToolKeys).
         private const int EscapeBit = 1 << 16;
         private const int UndoBit = 1 << 17;
         private const int RedoBit = 1 << 18;
 
-        // From the content definitions (BuildingCatalog), in key order.
-        private BuildingDefinition[] m_Buildings = System.Array.Empty<BuildingDefinition>();
-        private string m_ToolList;
-        // The content revision m_Buildings was read at; checked about once a second
-        // so an edited definition reaches the tools as it reaches the fingerprint.
+        // The buildings, from the content definitions, and the rules that keep what
+        // the build mode charges on the content the fingerprint names. Checked about
+        // once a second so an edited definition reaches the tools as it reaches the
+        // fingerprint, and before every click or redo that pays.
         private const float ContentCheckSeconds = 1.0f;
-        private ulong m_ContentRevision;
+        private readonly BuildToolCatalog m_Catalog = new BuildToolCatalog(
+            () => GameContent.Revision,
+            () => (BuildingCatalog.Load(out string problem), problem));
         private float m_SinceContentCheck;
+        private string m_LoggedProblem;
 
         private readonly BuildHistory m_History = new BuildHistory();
         private StrategyCamera m_Camera;
         private BuildingSite m_Site;
         private Entity m_Terrain, m_Ghost;
         private UITextComponent m_Status;
-        private int m_Selected = -1;
         private int m_PreviousControls;
         private bool m_LeftWasDown;
         private string m_LastStatus;
@@ -41,7 +39,7 @@ namespace Kestrel
         public long Balance => m_Site?.Balance ?? 0;
 
         /// <summary>True while a building tool is selected: a click places, not selects.</summary>
-        public bool IsToolActive => m_Selected >= 0;
+        public bool IsToolActive => m_Catalog.Selected >= 0;
 
         /// <summary>Changes whenever a building is placed, undone or redone.</summary>
         public long PlacementVersion => m_Site?.Version ?? 0;
@@ -78,53 +76,22 @@ namespace Kestrel
             }, Vector2.Zero, height, 0, 1.0f, 600);
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
             m_Site = new BuildingSite(10000, SampleNormal);
-            LoadBuildings();
+            m_Catalog.Load(m_History);
+            LogCatalogProblem();
         }
 
-        // Reads the buildings again. Placed buildings keep the definition they were
-        // placed with, so undo refunds what was charged; a selected tool follows its
-        // building's ID, or is dropped when the building is gone.
-        private void LoadBuildings()
+        // Refused or absent content is an error once per distinct reason, not once a frame.
+        private void LogCatalogProblem()
         {
-            string selectedId = m_Selected >= 0 && m_Selected < m_Buildings.Length ? m_Buildings[m_Selected].Id : null;
-            m_Selected = -1;
-            m_ContentRevision = GameContent.Revision;
-            // A redo replays its original quote and definition: after a content change
-            // it could place a building at a price, or under rules, that no longer
-            // hold. Undo keeps working and still refunds what was charged.
-            m_History.ClearRedo();
-            m_Buildings = BuildingCatalog.Load(out string problem);
-            if (problem != null)
-            {
-                Debug.LogError($"[Kestrel] The build mode has no buildings to place: {problem}");
-                m_ToolList = $"No buildings: {problem}";
-                return;
-            }
-            var tools = new System.Text.StringBuilder();
-            for (int i = 0; i < m_Buildings.Length; ++i)
-            {
-                tools.Append(i == 0 ? "" : "   ").Append(ToolLabel(i)).Append(' ').Append(m_Buildings[i].Name);
-                if (m_Buildings[i].Id == selectedId)
-                    m_Selected = i;
-            }
-            m_ToolList = tools.ToString();
+            if (m_Catalog.Problem != null && m_Catalog.Problem != m_LoggedProblem)
+                Debug.LogError($"[Kestrel] The build mode has no buildings to place: {m_Catalog.Problem}");
+            m_LoggedProblem = m_Catalog.Problem;
         }
 
-        // "1" for the first building on key 1, "1x2" for the one a second press of
-        // key 1 reaches (the tenth), and so on.
-        private static string ToolLabel(int index)
-        {
-            int key = index % ToolKeys + 1;
-            int presses = index / ToolKeys + 1;
-            return presses == 1 ? key.ToString() : $"{key}x{presses}";
-        }
-
-        // Reads the buildings again if the content was rebuilt since: before a
-        // building is paid for, so the cost charged is always the current content's.
         private void RefreshBuildingsIfStale()
         {
-            if (GameContent.Revision != m_ContentRevision)
-                LoadBuildings();
+            if (m_Catalog.RefreshIfStale(m_History))
+                LogCatalogProblem();
         }
 
         private void RefreshBuildingsWhenContentChanges(float dt)
@@ -140,7 +107,7 @@ namespace Kestrel
         {
             ++UpdateCount;
             RefreshBuildingsWhenContentChanges(dt);
-            ToolActiveBeforeInput = m_Selected >= 0;
+            ToolActiveBeforeInput = m_Catalog.Selected >= 0;
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
             if (viewport.X <= 0 || viewport.Y <= 0)
@@ -157,8 +124,8 @@ namespace Kestrel
             m_LeftWasDown = left;
             UpdateToolAndHistory(overViewport);
 
-            string detail = m_ToolList;
-            if (m_Selected >= 0)
+            string detail = m_Catalog.ToolList;
+            if (m_Catalog.Selected >= 0)
                 detail = PreviewAndConfirm(cursor, viewport, overWorld, confirm);
             else
                 HideGhost();
@@ -176,7 +143,7 @@ namespace Kestrel
         private void UpdateToolAndHistory(bool active)
         {
             int controls = 0;
-            for (int i = 0; i < ToolKeys && i < m_Buildings.Length; ++i)
+            for (int i = 0; i < BuildToolCatalog.ToolKeys && i < m_Catalog.Buildings.Length; ++i)
             {
                 if (Input.IsKeyDown((KeyCode)((int)KeyCode.D1 + i)))
                     controls |= 1 << i;
@@ -194,27 +161,19 @@ namespace Kestrel
             if (!active)
                 return;
 
-            for (int key = 0; key < ToolKeys && key < m_Buildings.Length; ++key)
+            for (int key = 0; key < BuildToolCatalog.ToolKeys; ++key)
             {
-                if ((pressed & (1 << key)) == 0)
-                    continue;
-                // The same key again steps nine buildings down, wrapping back to its first.
-                bool again = m_Selected >= 0 && m_Selected % ToolKeys == key;
-                int next = again ? m_Selected + ToolKeys : key;
-                m_Selected = next < m_Buildings.Length ? next : key;
+                if ((pressed & (1 << key)) != 0)
+                    m_Catalog.PressKey(key);
             }
             if ((pressed & EscapeBit) != 0)
-                m_Selected = -1;
+                m_Catalog.Cancel();
             if ((pressed & UndoBit) != 0)
                 m_History.TryUndo();
             else if ((pressed & RedoBit) != 0)
             {
-                // A redo pays too, at the quote it was placed with: only a placement
-                // priced under the current content may be replayed. An undo after a
-                // content change puts an old placement back on the redo stack, so the
-                // revision is checked per command, not only when the content changes.
-                RefreshBuildingsIfStale();
-                m_History.TryRedo(command => command is BuildingPlacement placement && placement.ContentRevision == m_ContentRevision);
+                m_Catalog.TryRedo(m_History);
+                LogCatalogProblem();
             }
         }
 
@@ -226,13 +185,13 @@ namespace Kestrel
                 // definition the fingerprint no longer names. Refused content clears
                 // the tools; a building that is gone drops its tool.
                 RefreshBuildingsIfStale();
-                if (m_Selected < 0)
+                if (m_Catalog.Selected < 0)
                 {
                     HideGhost();
-                    return m_ToolList;
+                    return m_Catalog.ToolList;
                 }
             }
-            BuildingDefinition definition = m_Buildings[m_Selected];
+            BuildingDefinition definition = m_Catalog.SelectedBuilding;
             var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
             if (!overViewport || !Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) ||
                 !TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
@@ -241,7 +200,7 @@ namespace Kestrel
                 return $"{definition.Name}   Cost {definition.Cost:N0}   |   Point at terrain";
             }
 
-            var placement = new BuildingPlacement(m_Site, definition, hit.Position, ShowGhost, m_ContentRevision);
+            var placement = new BuildingPlacement(m_Site, definition, hit.Position, ShowGhost, m_Catalog.Revision);
             if (confirm && m_History.TryConfirm(placement))
             {
                 HideGhost();
