@@ -2,6 +2,7 @@
 #include "OloEngine.h"
 #include "OloEngine/Core/EntryPoint.h"
 
+#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Server/ServerConsole.h"
 #include "OloEngine/Server/ServerConfig.h"
 #include "OloEngine/Server/ServerConfigSerializer.h"
@@ -204,6 +205,14 @@ namespace OloEngine
                 OLO_CORE_ERROR("[Server] Project '{}' is neither a descriptor nor a directory with Assets/", selection.Path.string());
                 return false;
             }
+
+            // The project's assets, as OloRuntime mounts a loose project: every asset
+            // handle a served scene names (meshes, colliders, prefabs) and the game
+            // module's content definitions resolve through it. Without one the server
+            // ran scenes whose handles resolved to nothing.
+            auto assets = Ref<EditorAssetManager>::Create();
+            assets->Initialize(/*startFileWatcher=*/false);
+            Project::SetAssetManager(assets);
 
             OLO_CORE_INFO("[Server] Mounted project '{}' at '{}' (assets: '{}')", Project::GetActive()->GetConfig().Name,
                           Project::GetProjectDirectory().string(), Project::GetAssetDirectory().string());
