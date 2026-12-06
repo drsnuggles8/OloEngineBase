@@ -5,6 +5,7 @@
 #include "OloEngine/Events/Event.h"
 #include "OloEngine/Events/MouseEvent.h"
 
+#include <limits>
 #include <glm/glm.hpp>
 
 #include <cmath>
@@ -196,6 +197,11 @@ namespace OloEngine
             const f64 limit = static_cast<f64>(std::numeric_limits<f32>::max());
             const f64 twiceFar = 2.0 * static_cast<f64>(farClip);
             if (twiceFar > limit || twiceFar * nearClip > limit || static_cast<f64>(farClip) + nearClip > limit)
+                return;
+            // ...and one whose depth term underflows: 2 * far * near below
+            // float's smallest normal flushes towards zero and leaves a
+            // singular depth mapping that clips everything.
+            if (twiceFar * nearClip < static_cast<f64>(std::numeric_limits<f32>::min()))
                 return;
             m_NearClip = nearClip;
             m_FarClip = farClip;

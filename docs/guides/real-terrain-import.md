@@ -132,7 +132,6 @@ Article 9).
 KESTREL meets 6(b) and 6(c) with the
 [NOTICE.txt](../../OloEditor/KestrelProject/Assets/Terrain/SliceValley/NOTICE.txt) that ships in
 the package beside the data. It also plans to show both on its credits screen (#1846 / #1759):
-`OloEditor/KestrelProject/Assets/Credits/Credits.yaml` holds that screen's data. Both copies, the
-credits data and the
-[NOTICE.txt](../../OloEditor/KestrelProject/Assets/Terrain/SliceValley/NOTICE.txt) beside the
-data; `KestrelSliceTerrainTest.CreditsCarryTheLicenceNoticeVerbatim` pins both against this page.
+`OloEditor/KestrelProject/Assets/Credits/Credits.yaml` holds that screen's data.
+`KestrelSliceTerrain.CreditsCarryTheLicenceNoticeVerbatim` checks `Credits.yaml` and `NOTICE.txt`
+against this guide.
