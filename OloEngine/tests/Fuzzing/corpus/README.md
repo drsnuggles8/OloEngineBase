@@ -78,6 +78,16 @@ back to probing every compiled-in importer by signature. Assimp is now built wit
 importers ([assimp-importers.cmake](../../../../cmake/triplets/shared/assimp-importers.cmake)), so
 both inputs are rejected on entry. They stay here so that adding an importer back is caught.
 
+### `scene_yaml/regression_1917_null_map_path.bin`
+
+The PR-mode UBSan run found this 2 126-byte mutated scene (crash-9fed300f…). Among its broken
+`MaterialComponent` blocks is `ThicknessMapPath:` with no value. yaml-cpp's `as<std::string>()` reads
+a null node as the text `null`, so the deserializer loaded a file named `null`, attached the unloaded
+`OpenGLTexture2D`, and the texture's destructor then called `glDeleteTextures` in a process with no
+GL context (SEGV at `OpenGLTexture.cpp:632`). Map paths now read only scalars, and no texture
+destructor touches GL for a texture that never created a GL object.
+`ComponentRoundTrip.MaterialMapPathsWithNullValuesLoadNoMap` pins the parsing half.
+
 ### `assimp_mesh/regression_1917_fbx_parser_leak.bin`
 
 The first batch run with Assimp instrumented found that this 35-byte malformed FBX leaked 8 bytes

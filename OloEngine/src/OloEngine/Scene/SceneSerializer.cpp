@@ -171,6 +171,14 @@ namespace OloEngine
         return false;
     }
 
+    // A material map path as written, or "" when the key holds no scalar. yaml-cpp's
+    // as<std::string>() turns a null value (`AlbedoMapPath:` or `~`) into the text
+    // "null", so a cleared map loaded a file named null; the fuzzer reached it (#1917).
+    static std::string MaterialMapPath(const YAML::Node& node)
+    {
+        return node && node.IsScalar() ? node.Scalar() : std::string{};
+    }
+
     // Material maps still support paths. Prefer the registry for hot reload and
     // fall back to a direct load when the path has no editor asset.
     static Ref<Texture2D> LoadSceneTexture(const std::string& texPath)
@@ -2779,14 +2787,14 @@ namespace OloEngine
             }
             if (materialComponent["AlbedoMapPath"])
             {
-                if (auto texture = LoadSceneTexture(materialComponent["AlbedoMapPath"].as<std::string>("")))
+                if (auto texture = LoadSceneTexture(MaterialMapPath(materialComponent["AlbedoMapPath"])))
                 {
                     matc.m_Material.SetAlbedoMap(texture);
                 }
             }
             if (materialComponent["NormalMapPath"])
             {
-                if (auto texture = LoadSceneTexture(materialComponent["NormalMapPath"].as<std::string>("")))
+                if (auto texture = LoadSceneTexture(MaterialMapPath(materialComponent["NormalMapPath"])))
                 {
                     matc.m_Material.SetNormalMap(texture);
                 }
@@ -2794,21 +2802,21 @@ namespace OloEngine
             if (materialComponent["MetallicRoughnessMapPath"])
             {
                 if (auto texture =
-                        LoadSceneTexture(materialComponent["MetallicRoughnessMapPath"].as<std::string>("")))
+                        LoadSceneTexture(MaterialMapPath(materialComponent["MetallicRoughnessMapPath"])))
                 {
                     matc.m_Material.SetMetallicRoughnessMap(texture);
                 }
             }
             if (materialComponent["AOMapPath"])
             {
-                if (auto texture = LoadSceneTexture(materialComponent["AOMapPath"].as<std::string>("")))
+                if (auto texture = LoadSceneTexture(MaterialMapPath(materialComponent["AOMapPath"])))
                 {
                     matc.m_Material.SetAOMap(texture);
                 }
             }
             if (materialComponent["EmissiveMapPath"])
             {
-                if (auto texture = LoadSceneTexture(materialComponent["EmissiveMapPath"].as<std::string>("")))
+                if (auto texture = LoadSceneTexture(MaterialMapPath(materialComponent["EmissiveMapPath"])))
                 {
                     matc.m_Material.SetEmissiveMap(texture);
                 }
@@ -2825,7 +2833,7 @@ namespace OloEngine
             // degradation is answerable rather than invisible.
             if (materialComponent["ThicknessMapPath"])
             {
-                const auto path = materialComponent["ThicknessMapPath"].as<std::string>("");
+                const auto path = MaterialMapPath(materialComponent["ThicknessMapPath"]);
                 if (auto texture = LoadSceneTexture(path))
                 {
                     matc.m_Material.SetThicknessMap(texture);
