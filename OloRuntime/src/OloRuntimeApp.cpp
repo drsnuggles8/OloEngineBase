@@ -601,9 +601,9 @@ namespace OloEngine
         {
             if (manifest.IsMap())
             {
-                if (const auto game = manifest["Game"]; game.IsMap())
+                if (const auto game = manifest["Game"]; game && game.IsMap())
                 {
-                    if (const auto node = game[field]; node.IsScalar() && !node.Scalar().empty())
+                    if (const auto node = game[field]; node && node.IsScalar() && !node.Scalar().empty())
                         return node.Scalar();
                 }
             }
