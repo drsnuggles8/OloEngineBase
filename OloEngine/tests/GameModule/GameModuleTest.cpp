@@ -48,6 +48,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <span>
 #include <sstream>
 #include <string>
@@ -892,7 +893,8 @@ namespace OloEngine::Tests
                 { return GameCommandVerdict::Accept(); },
                 [](Scene&, const TestCheckpointCommand&)
                 { ++s_MarksApplied; });
-            registry.AddStateView({ std::string(kSecondView), { { "Value", GameViewColumnType::F32 } } });
+            registry.AddStateView({ std::string(kSecondView),
+                                    { { "Value", GameViewColumnType::F32 }, { "Signed", GameViewColumnType::I64 } } });
         }
     } // namespace
 
@@ -946,6 +948,33 @@ namespace OloEngine::Tests
             ASSERT_EQ(store.GetVersion(kTestGameView), 1u);
             ASSERT_EQ(store.GetVersion(kSecondView), 1u);
         }
+    }
+
+    // A signed 64-bit column carries values a u64 or i32 column cannot (money in
+    // minor units, negative balances) and is a distinct type: a typed read as u64
+    // gives nothing rather than reinterpreting the sign bit.
+    TEST(GameModuleCommandTest, AnI64ColumnRoundTripsNegativeAndLargeValues)
+    {
+        GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, &RegisterTestGameModuleWithCheckpoints };
+        ASSERT_TRUE(module.IsInstalled());
+        EXPECT_EQ(GameViewColumnStride(GameViewColumnType::I64), sizeof(i64));
+
+        GameStateViewStore store;
+        {
+            auto writer = store.BeginPublish(kSecondView, 3);
+            const auto signedColumn = writer.Column<i64>("Signed");
+            ASSERT_EQ(signedColumn.size(), 3u);
+            signedColumn[0] = -1;
+            signedColumn[1] = std::numeric_limits<i64>::min();
+            signedColumn[2] = std::numeric_limits<i64>::max();
+            EXPECT_TRUE(writer.Column<u64>("Signed").empty()) << "an i64 column must not be writable as u64";
+        }
+        const auto read = store.GetColumn<i64>(kSecondView, "Signed");
+        ASSERT_EQ(read.size(), 3u);
+        EXPECT_EQ(read[0], -1);
+        EXPECT_EQ(read[1], std::numeric_limits<i64>::min());
+        EXPECT_EQ(read[2], std::numeric_limits<i64>::max());
+        EXPECT_TRUE(store.GetColumn<u64>(kSecondView, "Signed").empty()) << "a typed read of another type must give nothing";
     }
 
     // ── Systems ─────────────────────────────────────────────────────────────────
