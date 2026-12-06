@@ -22,6 +22,7 @@
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -118,6 +119,11 @@ namespace OloEngine
         // C# GameContent getters). Falls back to GetActiveContent when there is no
         // state for the active module and asset manager yet.
         [[nodiscard]] static Ref<GameContentState> GetLastActiveContent();
+
+        // Tests only: runs right after a content build and before its rebuild key is
+        // stored, with the content lock held, so a test can change the files in that
+        // window. Pass an empty function to remove it.
+        static void SetContentBuildHookForTesting(std::function<void()> hook);
 
         // The fingerprint of the active content, the value a save, trace,
         // experiment or feedback report records. Empty when GetActiveContent has

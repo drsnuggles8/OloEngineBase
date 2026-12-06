@@ -53,6 +53,8 @@ namespace OloEngine
             // change in the key rebuilds it.
             std::mutex ContentMutex;
             Ref<GameContentState> Content;
+            // Runs right after a content build, before its key is stored (tests only).
+            std::function<void()> ContentBuildHookForTesting;
             struct ContentAsset
             {
                 u64 Handle = 0;
@@ -450,14 +452,40 @@ namespace OloEngine
         if (!state.Content || !state.ContentBuiltFrom.Matches(before))
         {
             state.Content = BuildContent(*active, fromDirectory);
+            if (state.ContentBuildHookForTesting)
+                state.ContentBuildHookForTesting();
             // From disk, the key is the one taken BEFORE the build: a file edited
             // while it ran then fails the next match and is read again, instead of
-            // its new size and time being recorded against the old text. Through the
-            // asset manager the build loads every definition asset, so the key is
-            // taken after it, or a key with nothing loaded would never match again.
-            state.ContentBuiltFrom = fromDirectory ? std::move(before) : currentKey();
+            // its new bytes being recorded against the old text.
+            if (fromDirectory)
+            {
+                state.ContentBuiltFrom = std::move(before);
+                return state.Content;
+            }
+            // Through the asset manager the build loads every definition asset, so
+            // the loaded objects are taken after it, or a key with nothing loaded
+            // would never match again. Presence on disk is taken from before it: a
+            // file deleted while the build read it must still read as present in
+            // the stored key, so the next read sees the deletion and rebuilds.
+            HostState::ContentKey after = currentKey();
+            for (auto& asset : after.Assets)
+            {
+                for (const auto& previous : before.Assets)
+                {
+                    if (previous.Handle == asset.Handle)
+                        asset.OnDisk = previous.OnDisk;
+                }
+            }
+            state.ContentBuiltFrom = std::move(after);
         }
         return state.Content;
+    }
+
+    void GameModuleHost::SetContentBuildHookForTesting(std::function<void()> hook)
+    {
+        HostState& state = State();
+        std::scoped_lock lock(state.ContentMutex);
+        state.ContentBuildHookForTesting = std::move(hook);
     }
 
     Ref<GameContentState> GameModuleHost::GetLastActiveContent()

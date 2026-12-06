@@ -846,3 +846,60 @@ TEST(GameContentHostTest, WithoutAnAssetManagerTheProjectsFilesAreReadFromDisk)
     Project::Unload();
     fs::remove_all(dir, ec);
 }
+
+// A loose definition file deleted while the content is being built, after it was
+// read and before the rebuild key is stored, must still be noticed on the next
+// read: the stored key keeps the presence seen before the build.
+TEST(GameContentHostTest, AFileDeletedDuringABuildIsSeenOnTheNextRead)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = OloEngine::Tests::TempDir() / "ContentHostDeleteDuringBuild";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "Assets", ec);
+    ASSERT_FALSE(ec) << ec.message();
+    WriteProject(dir, "ContentHostDeleteDuringBuild");
+    WriteText(dir / "Assets" / "All.olocontent", OneFile()[0].Text.ToView());
+    WriteText(dir / "Assets" / "Radio.olocontent", File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1930}\n"));
+
+    const ProjectStateGuard restoreProject;
+    ASSERT_TRUE(Project::Load(dir / "Test.oloproj"));
+    auto editorAssets = Ref<EditorAssetManager>::Create();
+    editorAssets->Initialize(/*startFileWatcher=*/false);
+    Project::SetAssetManager(editorAssets);
+
+    {
+        GameModuleHost::ScopedModuleForTesting module("ContentHostDeleteDuringBuildGame", [](GameModuleRegistry& registry)
+                                                      {
+                                                          registry.SetContentScheme(std::string(kScheme));
+                                                          for (ContentTypeSchema& schema : TestSchemas())
+                                                              registry.AddContentType(std::move(schema)); });
+        ASSERT_TRUE(module.IsInstalled());
+        struct ClearHook
+        {
+            ~ClearHook()
+            {
+                GameModuleHost::SetContentBuildHookForTesting({});
+            }
+        } clearHook;
+
+        // The build reads Radio; the hook deletes it before the key is stored.
+        GameModuleHost::SetContentBuildHookForTesting([&]
+                                                      {
+                                                          std::error_code removeEc;
+                                                          fs::remove(dir / "Assets" / "Radio.olocontent", removeEc); });
+        const Ref<GameContentState> during = GameModuleHost::GetActiveContent();
+        ASSERT_NE(during->Database, nullptr) << during->Reason.ToView();
+        EXPECT_EQ(during->Database->GetFingerprint().DefinitionCount, 6u) << "the build read Radio before it was deleted";
+        GameModuleHost::SetContentBuildHookForTesting({});
+
+        const Ref<GameContentState> next = GameModuleHost::GetActiveContent();
+        ASSERT_NE(next->Database, nullptr) << next->Reason.ToView();
+        EXPECT_NE(next.Raw(), during.Raw()) << "the deletion is seen on the next read";
+        EXPECT_EQ(next->Database->GetFingerprint().DefinitionCount, 5u);
+    }
+
+    editorAssets.Reset();
+    Project::Unload();
+    fs::remove_all(dir, ec);
+}
