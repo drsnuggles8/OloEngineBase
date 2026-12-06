@@ -201,10 +201,23 @@ namespace OloEngine
             std::error_code ec;
             if (std::filesystem::file_size(a, ec) != std::filesystem::file_size(b, ec) || ec)
                 return false;
+            // Bounded, and false (different) when either cannot be read: an
+            // unreadable notice is never taken for an identical one.
             std::ifstream fa(a, std::ios::binary);
             std::ifstream fb(b, std::ios::binary);
-            return std::equal(std::istreambuf_iterator<char>(fa), std::istreambuf_iterator<char>(),
-                              std::istreambuf_iterator<char>(fb));
+            if (!fa || !fb)
+                return false;
+            std::array<char, 4096> bufA{};
+            std::array<char, 4096> bufB{};
+            while (fa && fb)
+            {
+                fa.read(bufA.data(), bufA.size());
+                fb.read(bufB.data(), bufB.size());
+                if (fa.gcount() != fb.gcount() ||
+                    !std::equal(bufA.begin(), bufA.begin() + fa.gcount(), bufB.begin(), bufB.begin() + fb.gcount()))
+                    return false;
+            }
+            return fa.eof() && fb.eof() && !fa.bad() && !fb.bad();
         }
 
         [[nodiscard]] std::string LowerGeneric(const std::filesystem::path& path)
@@ -928,8 +941,11 @@ namespace OloEngine
                 bool present = false;
                 if (!NoticePresent(reference.Base / stored, present, errorMessage))
                     return false;
-                if (present)
-                    enqueueSibling(stored);
+                // Staged at once, not queued: the queue deduplicates by stored
+                // path, which would drop a second folder's different notice
+                // before StageNotice could see the conflict.
+                if (present && !copyOne(reference.Base / stored, stored.lexically_normal(), referrer))
+                    return false;
             }
         }
 

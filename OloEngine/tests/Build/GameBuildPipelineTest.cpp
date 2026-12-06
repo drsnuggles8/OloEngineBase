@@ -494,6 +494,34 @@ TEST(GameBuildPipelineTest, ConflictingLicenceNoticesFailTheStaging)
     EXPECT_TRUE(run("same", "the same terms", "the same terms", errorMessage)) << errorMessage;
 }
 
+// Two folders whose content lands at one stored folder (a project model and an
+// engine-root model's material in Assets/Shared): their different notices meet
+// at one stored path in the same pass and fail, whatever the queue's order.
+TEST(GameBuildPipelineTest, ConflictingNoticesFromTwoSourceFoldersFailTheStaging)
+{
+    namespace fs = std::filesystem;
+    const auto project = OloEngine::Tests::TempDir("two-folders-project");
+    const auto engine = OloEngine::Tests::TempDir("two-folders-engine");
+    const auto output = OloEngine::Tests::TempDir("two-folders-out");
+    fs::create_directories(project / "Assets/Scenes");
+    fs::create_directories(project / "Assets/Shared");
+    fs::create_directories(engine / "Assets/Shared");
+    std::ofstream(project / "Assets/Shared/a.obj") << "v 0 0 0\n";
+    std::ofstream(project / "Assets/Shared/LICENSE.txt") << "the project model's terms";
+    std::ofstream(engine / "tree.obj") << "mtllib Assets/Shared/b.mtl\nv 0 0 0\n";
+    std::ofstream(engine / "Assets/Shared/b.mtl") << "newmtl b\n";
+    std::ofstream(engine / "Assets/Shared/LICENSE.txt") << "the engine material's terms";
+    const fs::path scene = project / "Assets/Scenes/Both.olo";
+    std::ofstream(scene) << "Scene: Both.olo\nEntities:\n  - Entity: 1\n    ModelComponent:\n      FilePath: Assets/Shared/a.obj\n"
+                            "  - Entity: 2\n    LooseModel: tree.obj\n";
+    sizet copiedCount = 0;
+    std::vector<std::string> unresolved;
+    std::string errorMessage;
+    EXPECT_FALSE(StageSceneReferencedContent({ scene }, project, "Assets", engine, output, copiedCount, unresolved,
+                                             errorMessage));
+    EXPECT_NE(errorMessage.find("LICENSE.txt"), std::string::npos) << errorMessage;
+}
+
 // The same, across the two staging passes: the loose-texture pass stages a
 // project notice first, then a scene-referenced engine model brings a different
 // one to the same case-insensitive path.
