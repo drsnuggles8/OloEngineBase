@@ -118,14 +118,21 @@ Article 9).
 
 **What a game that ships GLO-30 heights owes**, from the above:
 
-1. The **6(b) notice** in its credits (an imported terrain is adapted data), and the 6(a) notice
-   beside any unmodified crop it ships.
+1. The **6(b) notice** wherever it distributes the adapted data (an imported terrain is adapted
+   data), and the 6(a) notice with any unmodified crop it ships. The licence does not say where
+   the notice must appear; how a game shows it (a credits screen, a notice file in the package) is
+   the game's choice.
 2. The **6(c) disclaimer** in its licence, legal notice or credits.
 3. **No implied endorsement** (6(d)): no Copernicus, ESA or Airbus logos, and the Copernicus
    trademark only under its own trademark licence (Article 9).
-4. If modding or the EULA lets players redistribute the terrain, they inherit 6(a)-(d) (6(e)).
+4. If its modding terms or EULA let players redistribute the terrain, the game's distributor must
+   make sure those players are bound by 6(a)-(d), for example by stating the obligations in those
+   terms (6(e)).
 
-KESTREL carries the notice and the disclaimer in `OloEditor/KestrelProject/Assets/Credits/Credits.yaml`
-(the data its credits screen will show, #1846 / #1759) and in the
+KESTREL meets 6(b) and 6(c) with the
+[NOTICE.txt](../../OloEditor/KestrelProject/Assets/Terrain/SliceValley/NOTICE.txt) that ships in
+the package beside the data. It also plans to show both on its credits screen (#1846 / #1759):
+`OloEditor/KestrelProject/Assets/Credits/Credits.yaml` holds that screen's data. Both copies, the
+credits data and the
 [NOTICE.txt](../../OloEditor/KestrelProject/Assets/Terrain/SliceValley/NOTICE.txt) beside the
 data; `KestrelSliceTerrainTest.CreditsCarryTheLicenceNoticeVerbatim` pins both against this page.

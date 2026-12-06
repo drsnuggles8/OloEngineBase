@@ -410,7 +410,9 @@ namespace OloEngine::Tests
     {
         const ElevationImportSettings s =
             ElevationImportSettings::FromLatLonBox(47.3150, 12.6140, 47.4050, 12.7460, 257);
-        EXPECT_NEAR(s.CentreLatDeg, 47.36, 1.0e-12);
+        // The centre sits a hair off the mid latitude (where the plane puts
+        // both parallels equally far; LatLonBoxesReachTheirEdges pins that).
+        EXPECT_NEAR(s.CentreLatDeg, 47.36, 1.0e-6);
         EXPECT_NEAR(s.CentreLonDeg, 12.68, 1.0e-12);
         // 0.09 deg of latitude and 0.132 deg of longitude at 47.36 N: the
         // meridian arc M * dphi and the parallel arc N * cos(phi) * dlambda.
@@ -1014,6 +1016,42 @@ namespace OloEngine::Tests
         EXPECT_FALSE(CropWindowForBox(grid, Box(47.36, 12.6801, -1.0, 10000.0), 0, w, error));
         EXPECT_FALSE(CropWindowForBox(grid, Box(47.36, 12.6801, 250000.0, 10000.0), 0, w, error)) << "past 200 km";
         EXPECT_FALSE(CropWindowForBox(grid, Box(89.5, 12.6801, 10000.0, 10000.0), 0, w, error)) << "near the pole";
+    }
+
+    // A lat/lon box's edges land on the meridians and parallels it names, as
+    // the importer maps them; repeating an import with its own settings, and
+    // normalising heights in place, both work.
+    TEST(ElevationImport, LatLonBoxesReachTheirEdgesAndAliasedCallsWork)
+    {
+        for (const auto& [south, west, north, east] : { std::array<f64, 4>{ -0.5, -0.89, 0.5, 0.89 },
+                                                        std::array<f64, 4>{ 47.31, 12.61, 47.41, 12.75 },
+                                                        std::array<f64, 4>{ 69.9, 179.9, 70.1, -179.9 } })
+        {
+            SCOPED_TRACE(north);
+            const ElevationImportSettings s = ElevationImportSettings::FromLatLonBox(south, west, north, east, 65);
+            const auto lonAt = [&](f64 x)
+            {
+                const f64 lon = TangentPlaneToGeodetic(s.CentreLatDeg, s.CentreLonDeg, x, 0.0).y;
+                return lon > 180.0 ? lon - 360.0 : lon;
+            };
+            EXPECT_NEAR(lonAt(0.5 * s.ExtentEastMetres), east, 1e-9);
+            EXPECT_NEAR(lonAt(-0.5 * s.ExtentEastMetres), west, 1e-9);
+            EXPECT_NEAR(TangentPlaneToGeodetic(s.CentreLatDeg, s.CentreLonDeg, 0.0, 0.5 * s.ExtentNorthMetres).x, north, 1e-9);
+            EXPECT_NEAR(TangentPlaneToGeodetic(s.CentreLatDeg, s.CentreLonDeg, 0.0, -0.5 * s.ExtentNorthMetres).x, south, 1e-9);
+        }
+
+        const GeoRaster dem = MakeSyntheticDem();
+        ImportedElevation out;
+        FString error;
+        ASSERT_TRUE(ImportElevation(dem, TenKilometreBox(65), out, error)) << error.ToView();
+        const TArray<f32> first = out.HeightsMetres;
+        ASSERT_TRUE(ImportElevation(dem, out.Settings, out, error)) << error.ToView();
+        EXPECT_TRUE(out.HeightsMetres == first) << "the same settings import the same heights";
+
+        TArray<f32> expected;
+        ASSERT_TRUE(NormaliseElevation(out, 0.0f, 3000.0f, expected, error)) << error.ToView();
+        ASSERT_TRUE(NormaliseElevation(out, 0.0f, 3000.0f, out.HeightsMetres, error)) << error.ToView();
+        EXPECT_TRUE(out.HeightsMetres == expected) << "normalised in place";
     }
 
     TEST(ElevationImport, CropRasterCopiesPostsAndMovesTheOrigin)

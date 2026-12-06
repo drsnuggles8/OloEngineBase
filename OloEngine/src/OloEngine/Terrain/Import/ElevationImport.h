@@ -55,8 +55,10 @@ namespace OloEngine
         ElevationResampleFilter Filter = ElevationResampleFilter::CatmullRom;
 
         // The box whose centre lines run between the given parallels and
-        // meridians: centre at the box's mid latitude / longitude, extents the
-        // tangent-plane distances across it along those centre lines. The box
+        // meridians, exactly as ImportElevation samples it: centre on the mid
+        // meridian, at the latitude that puts both parallels equally far on
+        // its tangent plane (a hair off the mid latitude), extents the plane
+        // distances along the centre lines to the requested edges. The box
         // runs EAST from westDeg to eastDeg, so eastDeg < westDeg is a box
         // across the antimeridian (179.9 .. -179.9 is 0.2 degrees wide). A box
         // wider than 180 degrees, or with a latitude past a pole, gets NaN

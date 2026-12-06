@@ -213,6 +213,46 @@ namespace OloEngine
         return { Degrees(latLon.x), Degrees(latLon.y) };
     }
 
+    namespace
+    {
+        // The offset along the plane's east (or north) axis whose geodetic
+        // longitude (latitude) is `targetDeg`: TangentPlaneToGeodetic inverted
+        // by bisection, so a box's edges land on the meridians and parallels
+        // it was asked for, exactly as ImportElevation will sample them (the
+        // forward projection GeodeticToTangentPlane would fall short: a plane
+        // point's longitude is atan of its offset, not asin). Monotone along
+        // each axis; a target the axis never reaches gives an infinite offset,
+        // which ImportElevation refuses.
+        [[nodiscard]] f64 PlaneOffsetReaching(f64 centreLatDeg, f64 centreLonDeg, bool eastAxis, f64 targetDeg)
+        {
+            const auto coordinate = [&](f64 offset)
+            {
+                const glm::dvec2 ll = eastAxis ? TangentPlaneToGeodetic(centreLatDeg, centreLonDeg, offset, 0.0)
+                                               : TangentPlaneToGeodetic(centreLatDeg, centreLonDeg, 0.0, offset);
+                if (!eastAxis)
+                    return ll.x - centreLatDeg;
+                return ll.y - centreLonDeg - 360.0 * std::round((ll.y - centreLonDeg) / 360.0);
+            };
+            const f64 want = eastAxis ? targetDeg - centreLonDeg - 360.0 * std::round((targetDeg - centreLonDeg) / 360.0)
+                                      : targetDeg - centreLatDeg;
+            const f64 sign = want < 0.0 ? -1.0 : 1.0;
+            f64 lo = 0.0;
+            f64 hi = 1000.0;
+            while (sign * coordinate(sign * hi) < sign * want)
+            {
+                hi *= 2.0;
+                if (hi > 1.0e8) // past a quarter of the globe: never reached
+                    return sign * std::numeric_limits<f64>::infinity();
+            }
+            for (u32 i = 0; i < 200 && hi - lo > 1.0e-9; ++i)
+            {
+                const f64 mid = 0.5 * (lo + hi);
+                (sign * coordinate(sign * mid) < sign * want ? lo : hi) = mid;
+            }
+            return sign * 0.5 * (lo + hi);
+        }
+    } // namespace
+
     ElevationImportSettings ElevationImportSettings::FromLatLonBox(f64 southDeg, f64 westDeg, f64 northDeg, f64 eastDeg,
                                                                    u32 resolution)
     {
@@ -238,24 +278,41 @@ namespace OloEngine
             s.Resolution = resolution;
             return s;
         }
-        s.CentreLatDeg = 0.5 * (southDeg + northDeg);
         s.CentreLonDeg = 0.5 * (westDeg + eastDeg);
         if (s.CentreLonDeg > 180.0)
             s.CentreLonDeg -= 360.0;
-        const glm::dvec2 west = GeodeticToTangentPlane(s.CentreLatDeg, s.CentreLonDeg, s.CentreLatDeg, westDeg);
-        const glm::dvec2 east = GeodeticToTangentPlane(s.CentreLatDeg, s.CentreLonDeg, s.CentreLatDeg, eastDeg);
-        const glm::dvec2 south = GeodeticToTangentPlane(s.CentreLatDeg, s.CentreLonDeg, southDeg, s.CentreLonDeg);
-        const glm::dvec2 north = GeodeticToTangentPlane(s.CentreLatDeg, s.CentreLonDeg, northDeg, s.CentreLonDeg);
-        s.ExtentEastMetres = east.x - west.x;
-        s.ExtentNorthMetres = north.y - south.y;
+        // The importer samples +-extent / 2 around the centre, so the centre
+        // latitude is the one whose plane puts the north and south parallels
+        // equally far (a hair off the mid-latitude: the plane's offset to a
+        // parallel is not symmetric). Bisection on that balance, which falls
+        // as the centre moves north.
+        f64 lo = southDeg;
+        f64 hi = northDeg;
+        const auto balance = [&](f64 lat)
+        {
+            return PlaneOffsetReaching(lat, s.CentreLonDeg, false, northDeg) +
+                   PlaneOffsetReaching(lat, s.CentreLonDeg, false, southDeg);
+        };
+        for (u32 i = 0; i < 200 && hi - lo > 1.0e-13; ++i)
+        {
+            const f64 mid = 0.5 * (lo + hi);
+            (balance(mid) > 0.0 ? lo : hi) = mid;
+        }
+        s.CentreLatDeg = 0.5 * (lo + hi);
+        s.ExtentEastMetres = PlaneOffsetReaching(s.CentreLatDeg, s.CentreLonDeg, true, eastDeg) -
+                             PlaneOffsetReaching(s.CentreLatDeg, s.CentreLonDeg, true, westDeg);
+        s.ExtentNorthMetres = PlaneOffsetReaching(s.CentreLatDeg, s.CentreLonDeg, false, northDeg) -
+                              PlaneOffsetReaching(s.CentreLatDeg, s.CentreLonDeg, false, southDeg);
         s.Resolution = resolution;
         return s;
     }
 
-    bool ImportElevation(const GeoRaster& dem, const ElevationImportSettings& settings, ImportedElevation& out,
+    bool ImportElevation(const GeoRaster& dem, const ElevationImportSettings& requestedSettings, ImportedElevation& out,
                          FString& outError)
     {
         OLO_PROFILE_FUNCTION();
+        // A copy first: the caller may pass out.Settings, which the reset clears.
+        const ElevationImportSettings settings = requestedSettings;
         out = ImportedElevation{};
 
         if (dem.Width < 2 || dem.Height < 2 || static_cast<sizet>(dem.Samples.Num()) != static_cast<sizet>(dem.Width) * dem.Height)
@@ -445,7 +502,6 @@ namespace OloEngine
     bool NormaliseElevation(const ImportedElevation& elevation, f32 baseMetres, f32 heightScaleMetres,
                             TArray<f32>& outNormalised, FString& outError)
     {
-        outNormalised.Reset();
         if (!std::isfinite(baseMetres) || !std::isfinite(heightScaleMetres) || !(heightScaleMetres > 0.0f))
             return FailImport(outError, "base and height scale must be finite and the scale positive");
         // In f64, the precision the samples are normalised in: an f32 sum of
@@ -456,12 +512,16 @@ namespace OloEngine
             return FailImport(outError, std::format("heights span [{:.2f}, {:.2f}] m but the terrain's range is [{:.2f}, {:.2f}] m",
                                                     elevation.MinMetres, elevation.MaxMetres, baseMetres,
                                                     baseMetres + heightScaleMetres));
-        outNormalised.SetNumUninitialized(elevation.HeightsMetres.Num());
+        // Into a separate array, published at the end: the caller may pass
+        // elevation.HeightsMetres itself as the destination.
+        TArray<f32> normalised;
+        normalised.SetNumUninitialized(elevation.HeightsMetres.Num());
         const f64 inv = 1.0 / static_cast<f64>(heightScaleMetres);
         for (TArray<f32>::SizeType k = 0; k < elevation.HeightsMetres.Num(); ++k)
         {
-            outNormalised[k] = static_cast<f32>((static_cast<f64>(elevation.HeightsMetres[k]) - baseMetres) * inv);
+            normalised[k] = static_cast<f32>((static_cast<f64>(elevation.HeightsMetres[k]) - baseMetres) * inv);
         }
+        outNormalised = std::move(normalised);
         return true;
     }
 
