@@ -47,7 +47,10 @@ namespace Kestrel
         [[nodiscard]] bool operator==(const CalendarConfig&) const = default;
     };
 
-    // Empty when `config` is usable; otherwise every rule it breaks, one sentence each.
+    // Whether `config` is usable: cheap, no allocation, for every step.
+    [[nodiscard]] bool IsCalendarConfigUsable(const CalendarConfig& config) noexcept;
+    // Empty when `config` is usable; otherwise every rule it breaks, one sentence
+    // each. Formats: call it to report, not to check.
     [[nodiscard]] std::string ValidateCalendarConfig(const CalendarConfig& config);
 
     enum class Season : u8

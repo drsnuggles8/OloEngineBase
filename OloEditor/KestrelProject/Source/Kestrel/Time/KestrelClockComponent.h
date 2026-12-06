@@ -62,6 +62,8 @@ namespace Kestrel
         bool Saturated = false;
         u32 SaturatedWindows = 0;
         bool ConfigErrorReported = false;
+        // The entity whose TimeOfDayComponent the clock paused to drive it (0: none).
+        u64 PausedTimeOfDayEntity = 0;
 
         [[nodiscard]] bool operator==(const KestrelClockRate&) const = default;
     };

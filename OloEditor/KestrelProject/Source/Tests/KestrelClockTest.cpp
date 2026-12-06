@@ -24,8 +24,8 @@ namespace Kestrel::Tests
 {
     namespace
     {
-        constexpr u32 kAgentKind = 1;    // an agent that wakes and reschedules itself
-        constexpr u32 kAlarmKind = 9;    // raises alert kAlarmCode when delivered
+        constexpr u32 kAgentKind = 1; // an agent that wakes and reschedules itself
+        constexpr u32 kAlarmKind = 9; // raises alert kAlarmCode when delivered
         constexpr u32 kAlarmCode = 42;
 
         // The game-side state a listener changes: everything that must come out the
@@ -113,6 +113,10 @@ namespace Kestrel::Tests
                 (void)Clock::Schedule(State, 3 * kSecondsPerDay + 1'234, ClockEventClass::Scheduled, 5, 1);
                 (void)Clock::Schedule(State, 3 * kSecondsPerDay + 1'234, ClockEventClass::Scheduled, 6, 2);
                 (void)Clock::Schedule(State, 200 * kSecondsPerDay + 7, ClockEventClass::Scheduled, 7, 3);
+                // The world's first instant, as the first engine step delivers it.
+                AdvanceRequest start;
+                start.Target = 0;
+                (void)Clock::Advance(State, Config, start, &Listener);
             }
 
             AdvanceResult To(u64 target, AdvanceRequest request = {})
@@ -205,7 +209,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(accrued.Total(), 365u * kSecondsPerDay);
         EXPECT_EQ(accrued.LiftsOpen, 121u * 8u * 3600u);
         EXPECT_EQ(accrued.OffSeason, (365u - 121u) * kSecondsPerDay);
-        EXPECT_EQ(reference.State.Delivered[static_cast<sizet>(ClockEventClass::Day)], 365u);
+        EXPECT_EQ(reference.State.Delivered[static_cast<sizet>(ClockEventClass::Day)], 366u) << "the start day and 365 midnights";
+        EXPECT_EQ(reference.State.Delivered[static_cast<sizet>(ClockEventClass::SkiSeasonOpen)], 2u) << "the world starts in season, and it opens again on December 15";
         EXPECT_EQ(reference.State.Delivered[static_cast<sizet>(ClockEventClass::LiftsClose)], 121u) << "every night";
     }
 
@@ -304,7 +309,7 @@ namespace Kestrel::Tests
         ASSERT_EQ(result.Stop, AdvanceStop::Event);
         EXPECT_EQ(result.StopEvent.Class, ClockEventClass::Month);
         EXPECT_EQ(stopping.State.Now, Calendar::SecondsOf(1950, 2, 1, 0, config));
-        EXPECT_EQ(stopping.State.Delivered[static_cast<sizet>(ClockEventClass::Day)], 31u);
+        EXPECT_EQ(stopping.State.Delivered[static_cast<sizet>(ClockEventClass::Day)], 32u) << "January 1 to February 1";
 
         // 2. An alert raised by a handler in the middle of an instant.
         request.StopMask = ClockEventBit(ClockEventClass::Alert);
@@ -339,6 +344,14 @@ namespace Kestrel::Tests
         AdvanceRequest request;
         request.MaxInstants = 2;
         request.ElementaryTicks = true;
+        const auto totalDelivered = [](const ClockState& state)
+        {
+            u64 total = 0;
+            for (const u64 count : state.Delivered)
+                total += count;
+            return total;
+        };
+        const u64 deliveredBefore = totalDelivered(saturated.State); // the world's first instant
         u64 calls = 0;
         u64 delivered = 0;
         for (;;)
@@ -354,10 +367,51 @@ namespace Kestrel::Tests
         EXPECT_EQ(calls, 7u * 1440u / 2u) << "two instants per call, the last call reaching the target";
         EXPECT_EQ(saturated.State, reference.State);
         EXPECT_EQ(saturated.Game, reference.Game);
-        u64 total = 0;
-        for (const u64 count : saturated.State.Delivered)
-            total += count;
-        EXPECT_EQ(delivered, total) << "every delivery counted once";
+        EXPECT_EQ(delivered, totalDelivered(saturated.State) - deliveredBefore) << "every delivery counted once";
+    }
+
+    // The runaway-handler guard counts per instant, in the state: however many calls
+    // land on the instant (a frame at speed 1 often advances no tick), the same
+    // events are delivered there and the rest wait for the next instant.
+    TEST(KestrelClock, TheRunawayGuardCountsPerInstantNotPerCall)
+    {
+        constexpr u32 kRunawayKind = 8;
+        class Runaway final : public ClockListener
+        {
+          public:
+            void OnEvent(ClockState& state, const ClockEvent& event) override
+            {
+                if (event.Class == ClockEventClass::Scheduled && event.Kind == kRunawayKind)
+                    (void)Clock::Schedule(state, state.Now, ClockEventClass::Scheduled, kRunawayKind, event.Payload + 1);
+            }
+        };
+        const CalendarConfig config;
+        AdvanceRequest request;
+        request.MaxEventsPerInstant = 100;
+        const auto start = [&](ClockState& state, Runaway& listener)
+        {
+            request.Target = 120;
+            (void)Clock::Advance(state, config, request, &listener);
+            (void)Clock::Schedule(state, state.Now, ClockEventClass::Scheduled, kRunawayKind, 0);
+        };
+
+        ClockState once;
+        Runaway a;
+        start(once, a);
+        request.Target = 600;
+        (void)Clock::Advance(once, config, request, &a);
+
+        ClockState manyCalls;
+        Runaway b;
+        start(manyCalls, b);
+        request.Target = 600;
+        request.MaxTicks = 0; // what a speed-1 frame between ticks asks for
+        for (u32 i = 0; i < 50; ++i)
+            (void)Clock::Advance(manyCalls, config, request, &b);
+        EXPECT_EQ(manyCalls.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)], 100u) << "100 at second 120, however many calls";
+        request.MaxTicks = AdvanceRequest::kUnlimited;
+        (void)Clock::Advance(manyCalls, config, request, &b);
+        EXPECT_EQ(manyCalls, once);
     }
 
     TEST(KestrelClock, AnAlertRaisedOutsideAnAdvanceIsDeliveredAtTheCurrentInstant)

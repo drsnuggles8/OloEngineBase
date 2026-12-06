@@ -202,6 +202,23 @@ namespace Kestrel
             return { midnight, classes };
         }
 
+        Boundary StartBoundary(const CalendarConfig& config) noexcept
+        {
+            const CalendarDate start = Calendar::DateOf(0, config);
+            u32 classes = ClockEventBit(ClockEventClass::Day);
+            if (start.Day == 1)
+            {
+                classes |= ClockEventBit(ClockEventClass::Month);
+                if (start.Month % 3 == 0)
+                    classes |= ClockEventBit(ClockEventClass::Season);
+                if (start.Month == 1)
+                    classes |= ClockEventBit(ClockEventClass::Year);
+            }
+            if (Calendar::IsSkiSeasonDay(start.Month, start.Day, config))
+                classes |= ClockEventBit(ClockEventClass::SkiSeasonOpen);
+            return { 0, classes };
+        }
+
         namespace
         {
             // One Advance call's bookkeeping.
@@ -214,9 +231,29 @@ namespace Kestrel
                 AdvanceResult Result;
                 bool StopRequested = false;
                 Boundary NextBoundary;
+                u64 Cap = kMaxEventsPerInstant;
+
+                void DeliverBoundary(const Boundary& boundary)
+                {
+                    for (sizet c = 0; c < kClockEventClassCount; ++c)
+                    {
+                        if ((boundary.Classes & (1u << c)) == 0)
+                            continue;
+                        ClockEvent event;
+                        event.Due = boundary.Time;
+                        event.Class = static_cast<ClockEventClass>(c);
+                        Deliver(event);
+                    }
+                }
 
                 void Deliver(const ClockEvent& event)
                 {
+                    if (++State.DeliveredAtNow == Cap)
+                    {
+                        OLO_CORE_ERROR("[Kestrel] {} events were delivered at simulated second {}: a handler keeps scheduling events "
+                                       "for the current instant. The rest wait for the next instant.",
+                                       Cap, State.Now);
+                    }
                     ++State.Delivered[static_cast<sizet>(event.Class)];
                     ++Result.EventsDelivered;
                     if (Listener)
@@ -233,16 +270,15 @@ namespace Kestrel
                 // then queued events by sequence. Handlers may queue more for now.
                 void Drain()
                 {
-                    u64 delivered = 0;
+                    if (!State.StartDelivered)
+                    {
+                        State.StartDelivered = true;
+                        DeliverBoundary(StartBoundary(Config));
+                    }
                     for (;;)
                     {
-                        if (++delivered > kMaxEventsPerInstant)
-                        {
-                            OLO_CORE_ERROR("[Kestrel] More than {} events were delivered at simulated second {}: a handler keeps "
-                                           "scheduling events for the current instant. The rest wait for the next instant.",
-                                           kMaxEventsPerInstant, State.Now);
-                            return;
-                        }
+                        if (State.DeliveredAtNow >= Cap)
+                            return; // logged by the delivery that reached the cap
                         const ClockEvent* queued = State.Queue.Top();
                         const bool calendarDue = NextBoundary.Time <= State.Now;
                         if (calendarDue && (!queued || NextBoundary.Time <= queued->Due))
@@ -250,15 +286,7 @@ namespace Kestrel
                             const Boundary boundary = NextBoundary;
                             State.CalendarCursor = boundary.Time;
                             NextBoundary = NextCalendarBoundary(boundary.Time, Config);
-                            for (sizet c = 0; c < kClockEventClassCount; ++c)
-                            {
-                                if ((boundary.Classes & (1u << c)) == 0)
-                                    continue;
-                                ClockEvent event;
-                                event.Due = boundary.Time;
-                                event.Class = static_cast<ClockEventClass>(c);
-                                Deliver(event);
-                            }
+                            DeliverBoundary(boundary);
                             continue;
                         }
                         if (queued && queued->Due <= State.Now)
@@ -274,11 +302,11 @@ namespace Kestrel
 
         AdvanceResult Advance(ClockState& state, const CalendarConfig& config, const AdvanceRequest& request, ClockListener* listener)
         {
-            OLO_CORE_ASSERT(ValidateCalendarConfig(config).empty(), "Clock::Advance with an invalid calendar");
+            OLO_CORE_ASSERT(IsCalendarConfigUsable(config) && state.Now % config.TickSeconds == 0, "Clock::Advance with an unusable calendar or off its grid");
             const u64 tick = config.TickSeconds;
             const auto wallStart = std::chrono::steady_clock::now();
 
-            Run run{ state, config, request, listener, {}, false, NextCalendarBoundary(state.CalendarCursor, config) };
+            Run run{ state, config, request, listener, {}, false, NextCalendarBoundary(state.CalendarCursor, config), std::min(request.MaxEventsPerInstant, kMaxEventsPerInstant) };
 
             const u64 limit = SaturatingAdd(state.Now, SaturatingMul(request.MaxTicks, tick));
             const u64 target = request.Target == AdvanceRequest::kUnlimited ? Clock::kNever : Calendar::CeilToTick(request.Target, config);
@@ -344,6 +372,7 @@ namespace Kestrel
                     ++run.Result.ElementaryRuns;
                 }
                 state.Now = next;
+                state.DeliveredAtNow = 0;
                 run.Result.Ticks += (next - now) / tick;
                 ++run.Result.Instants;
                 run.Drain();

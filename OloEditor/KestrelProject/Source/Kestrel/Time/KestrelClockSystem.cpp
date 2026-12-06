@@ -105,6 +105,12 @@ namespace Kestrel
 
         // Closes the rate window once a real second has been fed, and says so in the
         // log when the clock saturates or recovers.
+        // The speed the clock runs at: an advance's own speed while one runs.
+        [[nodiscard]] u32 EffectiveSpeed(const KestrelClockPacing& pacing) noexcept
+        {
+            return pacing.Advancing ? pacing.AdvanceSpeed : pacing.Speed;
+        }
+
         void RecordRate(KestrelClockComponent& clock, u64 realMicros, u64 simulatedSeconds, bool saturated, u64 targetRate)
         {
             KestrelClockRate& rate = clock.Rate;
@@ -128,7 +134,7 @@ namespace Kestrel
                 {
                     OLO_CORE_WARN("[Kestrel] The simulation is saturated at speed {}: {:.0f} simulated seconds per real second achieved "
                                   "of the {} asked. Simulated time runs slower; no event is skipped.",
-                                  clock.Pacing.Speed, AchievedRate(rate), targetRate);
+                                  EffectiveSpeed(clock.Pacing), AchievedRate(rate), targetRate);
                 }
                 if (!wasSaturated)
                     rate.SaturatedWindows = 0;
@@ -145,14 +151,21 @@ namespace Kestrel
         void ClockSystem(Scene& scene, Timestep ts)
         {
             KestrelClockComponent& clock = Clock::Ensure(scene);
-            std::string errors;
-            const CalendarConfig config = Clock::ConfigOf(clock, errors);
-            if (!errors.empty())
+            const CalendarConfig config = Clock::ConfigOf(clock);
+            // A tick changed during Play leaves Now off the new grid: the clock
+            // would no longer agree with its own step-by-step reference. Stopped,
+            // loudly, like any calendar it cannot run on.
+            const bool usable = IsCalendarConfigUsable(config);
+            if (!usable || clock.State.Now % config.TickSeconds != 0)
             {
                 if (!clock.Rate.ConfigErrorReported)
                 {
                     clock.Rate.ConfigErrorReported = true;
-                    OLO_CORE_ERROR("[Kestrel] The simulation clock is stopped: its calendar is not usable. {}", errors);
+                    OLO_CORE_ERROR("[Kestrel] The simulation clock is stopped: {}",
+                                   usable ? std::format("simulated second {} is off the {} s tick grid (the tick was changed during play); "
+                                                        "restore TickSeconds or start the world again",
+                                                        clock.State.Now, config.TickSeconds)
+                                          : std::format("its calendar is not usable. {}", ValidateCalendarConfig(config)));
                 }
                 return;
             }
@@ -205,7 +218,7 @@ namespace Kestrel
                               date.Day, date.SecondOfDay / 3600, date.SecondOfDay / 60 % 60, clock.State.Now,
                               byEvent ? std::format("a {} event (code {})", ClockEventClassName(result.StopEvent.Class), result.StopEvent.Kind)
                                       : std::string("it reached its target"));
-                RecordRate(clock, realMicros, simulated, false, 0);
+                RecordRate(clock, realMicros, simulated, false, rate);
                 return;
             }
             // An advance as fast as possible always spends its budget; that is its
@@ -217,12 +230,11 @@ namespace Kestrel
         // Reads the clock; nothing it writes is read back by the simulation.
         void PresentClockSystem(Scene& scene, Timestep)
         {
-            const KestrelClockComponent* clock = Clock::Find(scene);
+            KestrelClockComponent* clock = Clock::Find(scene);
             if (!clock)
                 return;
-            std::string errors;
-            const CalendarConfig config = Clock::ConfigOf(*clock, errors);
-            if (!errors.empty())
+            const CalendarConfig config = Clock::ConfigOf(*clock);
+            if (!IsCalendarConfigUsable(config) || clock->State.Now % config.TickSeconds != 0)
                 return; // ClockSystem said why
             const CalendarDate date = Calendar::DateOf(clock->State.Now, config);
             const KestrelClockPacing& pacing = clock->Pacing;
@@ -243,6 +255,7 @@ namespace Kestrel
             put(Clock::kViewPhase, static_cast<u32>(Calendar::PhaseAt(clock->State.Now, config)));
             put(Clock::kViewSpeed, pacing.Speed);
             put(Clock::kViewAdvancing, pacing.Advancing ? 1u : 0u);
+            put(Clock::kViewAdvanceSpeed, pacing.AdvanceSpeed);
             put(Clock::kViewAdvanceTarget, pacing.AdvanceTarget);
             put(Clock::kViewAdvanceStopMask, pacing.AdvanceStopMask);
             put(Clock::kViewDefaultStopMask, clock->DefaultStopMask);
@@ -256,11 +269,21 @@ namespace Kestrel
             put(Clock::kViewTickSeconds, config.TickSeconds);
 
             if (!clock->DriveTimeOfDay)
+            {
+                // Hand the sun back: the engine's own clock moves it again.
+                if (clock->Rate.PausedTimeOfDayEntity != 0)
+                {
+                    if (auto entity = scene.TryGetEntityWithUUID(UUID(clock->Rate.PausedTimeOfDayEntity));
+                        entity && entity->HasComponent<TimeOfDayComponent>())
+                        entity->GetComponent<TimeOfDayComponent>().m_Paused = false;
+                    clock->Rate.PausedTimeOfDayEntity = 0;
+                }
                 return;
+            }
             // The first enabled TimeOfDayComponent, as the engine's own sun lookup
             // takes it. The time shown includes the part of a tick owed but not yet
             // simulated, so the sun moves smoothly between ticks at speed 1.
-            auto timeOfDayView = scene.GetAllEntitiesWith<TimeOfDayComponent>();
+            auto timeOfDayView = scene.GetAllEntitiesWith<IDComponent, TimeOfDayComponent>();
             for (const auto entity : timeOfDayView)
             {
                 auto& timeOfDay = timeOfDayView.get<TimeOfDayComponent>(entity);
@@ -272,7 +295,9 @@ namespace Kestrel
                 timeOfDay.m_TimeOfDayHours = static_cast<f32>(secondOfDay / 3600.0);
                 timeOfDay.m_DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u));
                 // The engine's own clock would otherwise move the sun on its own.
+                // Remembered, so turning DriveTimeOfDay off hands the sun back.
                 timeOfDay.m_Paused = true;
+                clock->Rate.PausedTimeOfDayEntity = static_cast<u64>(timeOfDayView.get<IDComponent>(entity).ID);
                 break;
             }
         }
@@ -336,7 +361,8 @@ namespace Kestrel
         //     LiftsCloseMinute, Speed1Rate..Speed5Rate, StartSpeed,
         //     MaxInstantsPerStep, StepBudgetMicroseconds, DefaultStopMask,
         //     u8 ElementaryTicks, u8 DriveTimeOfDay;
-        //   state: u64 Now, CalendarCursor, NextSequence, Accrued LiftsOpen, Night,
+        //   state: u64 Now, CalendarCursor, u8 StartDelivered, u64 DeliveredAtNow,
+        //     NextSequence, Accrued LiftsOpen, Night,
         //     OffSeason; u32 class count, u64 per class Delivered; u32 event count,
         //     then per event (heap order) u64 Due, Sequence, Payload, u32 Kind,
         //     u8 Class, u8 Reserved0, u16 Reserved1;
@@ -367,7 +393,9 @@ namespace Kestrel
             ar << version;
             if (ar.IsLoading() && version != kSaveGameVersion)
             {
-                OLO_CORE_ERROR("[Kestrel] The save's clock block is version {}; this build reads version {}", version, kSaveGameVersion);
+                OLO_CORE_ERROR("[Kestrel] The save's clock block is version {}; this build reads version {}. The save is from another "
+                               "build: load it with that build, or start a new game in this one.",
+                               version, kSaveGameVersion);
                 ar.SetError();
                 return;
             }
@@ -380,7 +408,9 @@ namespace Kestrel
             SerializeBool(ar, clock.DriveTimeOfDay);
 
             ClockState& state = clock.State;
-            ar << state.Now << state.CalendarCursor << state.NextSequence << state.Accrued.LiftsOpen << state.Accrued.Night << state.Accrued.OffSeason;
+            ar << state.Now << state.CalendarCursor;
+            SerializeBool(ar, state.StartDelivered);
+            ar << state.DeliveredAtNow << state.NextSequence << state.Accrued.LiftsOpen << state.Accrued.Night << state.Accrued.OffSeason;
             u32 classCount = static_cast<u32>(kClockEventClassCount);
             ar << classCount;
             if (ar.IsLoading() && classCount != kClockEventClassCount)
@@ -461,6 +491,24 @@ namespace Kestrel
                 (void)Malformed(ar, "its event queue is not in heap order");
                 return;
             }
+            for (u32 speed = 1; speed <= Clock::kMaxSpeed; ++speed)
+            {
+                if (Clock::RateOf(clock, speed) == 0)
+                {
+                    (void)Malformed(ar, std::format("speed {} has a rate of 0", speed));
+                    return;
+                }
+            }
+            if (clock.MaxInstantsPerStep == 0 || clock.StartSpeed > Clock::kMaxSpeed || (clock.DefaultStopMask & ~kAllClockEventsMask) != 0)
+            {
+                (void)Malformed(ar, "its step budget, start speed or default stop mask is out of range");
+                return;
+            }
+            if (pacing.Advancing && pacing.AdvanceTarget == AdvanceRequest::kUnlimited && pacing.AdvanceStopMask == 0)
+            {
+                (void)Malformed(ar, "it holds an advance with neither a target nor a stop condition, which would never stop");
+                return;
+            }
             if (pacing.Speed > Clock::kMaxSpeed || pacing.AdvanceSpeed > Clock::kMaxSpeed || (pacing.AdvanceStopMask & ~kAllClockEventsMask) != 0 ||
                 reason > static_cast<u8>(ClockStopReason::Cancelled) || stopClass > static_cast<u8>(ClockEventClass::Count))
             {
@@ -515,6 +563,13 @@ namespace Kestrel
 
         CalendarConfig ConfigOf(const KestrelClockComponent& clock, std::string& errors)
         {
+            const CalendarConfig config = ConfigOf(clock);
+            errors = ValidateCalendarConfig(config);
+            return config;
+        }
+
+        CalendarConfig ConfigOf(const KestrelClockComponent& clock)
+        {
             CalendarConfig config;
             config.StartYear = clock.StartYear;
             config.StartMonth = clock.StartMonth;
@@ -524,9 +579,10 @@ namespace Kestrel
             config.SkiSeasonOpenDay = clock.SkiSeasonOpenDay;
             config.SkiSeasonCloseMonth = clock.SkiSeasonCloseMonth;
             config.SkiSeasonCloseDay = clock.SkiSeasonCloseDay;
-            config.LiftsOpenSecond = clock.LiftsOpenMinute * 60;
-            config.LiftsCloseSecond = clock.LiftsCloseMinute * 60;
-            errors = ValidateCalendarConfig(config);
+            // Minutes of a day; a larger value (from a save, not the clamped scene
+            // file) must not wrap into a plausible second when multiplied.
+            config.LiftsOpenSecond = std::min(clock.LiftsOpenMinute, 1440u) * 60;
+            config.LiftsCloseSecond = std::min(clock.LiftsCloseMinute, 1440u) * 60;
             return config;
         }
 
@@ -586,6 +642,7 @@ namespace Kestrel
                                     { std::string(Clock::kViewPhase), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewSpeed), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewAdvancing), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewAdvanceSpeed), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewAdvanceTarget), GameViewColumnType::U64 },
                                     { std::string(Clock::kViewAdvanceStopMask), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewDefaultStopMask), GameViewColumnType::U32 },

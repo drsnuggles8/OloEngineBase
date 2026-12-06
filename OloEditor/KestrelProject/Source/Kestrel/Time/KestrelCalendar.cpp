@@ -191,6 +191,16 @@ namespace Kestrel::Calendar
 
 namespace Kestrel
 {
+    bool IsCalendarConfigUsable(const CalendarConfig& config) noexcept
+    {
+        const auto isDate = [](u32 month, u32 day, i32 year) { return month >= 1 && month <= 12 && day >= 1 && day <= Calendar::DaysInMonth(year, month); };
+        return config.StartYear >= 1 && config.StartYear <= 9999 && isDate(config.StartMonth, config.StartDay, config.StartYear) &&
+               config.TickSeconds != 0 && kSecondsPerDay % config.TickSeconds == 0 &&
+               isDate(config.SkiSeasonOpenMonth, config.SkiSeasonOpenDay, 2000) && isDate(config.SkiSeasonCloseMonth, config.SkiSeasonCloseDay, 2000) &&
+               !(config.SkiSeasonOpenMonth == config.SkiSeasonCloseMonth && config.SkiSeasonOpenDay == config.SkiSeasonCloseDay) &&
+               config.LiftsOpenSecond != 0 && config.LiftsCloseSecond < kSecondsPerDay && config.LiftsOpenSecond < config.LiftsCloseSecond;
+    }
+
     std::string ValidateCalendarConfig(const CalendarConfig& config)
     {
         std::string errors;

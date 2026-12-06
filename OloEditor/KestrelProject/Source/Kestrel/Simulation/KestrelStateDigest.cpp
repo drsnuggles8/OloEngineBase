@@ -63,6 +63,8 @@ namespace Kestrel::StateDigest
             const ClockState& state = clock.State;
             hasher.WriteU64(state.Now);
             hasher.WriteU64(state.CalendarCursor);
+            hasher.WriteU8(state.StartDelivered ? 1 : 0);
+            hasher.WriteU64(state.DeliveredAtNow);
             hasher.WriteU64(state.NextSequence);
             hasher.WriteU64(state.Accrued.LiftsOpen);
             hasher.WriteU64(state.Accrued.Night);

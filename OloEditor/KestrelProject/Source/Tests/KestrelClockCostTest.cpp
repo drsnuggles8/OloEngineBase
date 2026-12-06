@@ -97,7 +97,8 @@ namespace Kestrel::Tests
         Stats Summarise(std::vector<f64> ms)
         {
             std::ranges::sort(ms);
-            const auto at = [&ms](f64 q) { return ms[std::min(ms.size() - 1, static_cast<sizet>(q * static_cast<f64>(ms.size())))]; };
+            const auto at = [&ms](f64 q)
+            { return ms[std::min(ms.size() - 1, static_cast<sizet>(q * static_cast<f64>(ms.size())))]; };
             return { ms.front(), at(0.5), at(0.95), ms.back() };
         }
 

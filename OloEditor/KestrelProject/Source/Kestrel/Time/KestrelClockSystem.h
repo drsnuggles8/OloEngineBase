@@ -58,8 +58,9 @@ namespace Kestrel
         inline constexpr std::string_view kViewSecondOfDay = "SecondOfDay";         // u32
         inline constexpr std::string_view kViewSeason = "Season";                   // u32 Season
         inline constexpr std::string_view kViewPhase = "Phase";                     // u32 OperatingPhase
-        inline constexpr std::string_view kViewSpeed = "Speed";                     // u32 0..5
+        inline constexpr std::string_view kViewSpeed = "Speed";                     // u32 0..5, the player's speed
         inline constexpr std::string_view kViewAdvancing = "Advancing";             // u32 0/1
+        inline constexpr std::string_view kViewAdvanceSpeed = "AdvanceSpeed";       // u32; 0 = as fast as possible
         inline constexpr std::string_view kViewAdvanceTarget = "AdvanceTarget";     // u64; max = none
         inline constexpr std::string_view kViewAdvanceStopMask = "AdvanceStopMask"; // u32
         inline constexpr std::string_view kViewDefaultStopMask = "DefaultStopMask"; // u32
@@ -84,8 +85,10 @@ namespace Kestrel
         // Game thread, outside any parallel system.
         KestrelClockComponent& Ensure(OloEngine::Scene& scene);
 
-        // The calendar the component's authored fields describe. Empty error string
-        // when it is usable; otherwise why not, and the clock does not move.
+        // The calendar the component's authored fields describe, unchecked (check it
+        // with IsCalendarConfigUsable).
+        [[nodiscard]] CalendarConfig ConfigOf(const KestrelClockComponent& clock);
+        // The same, with every reason it is not usable in `errors` (empty when it is).
         [[nodiscard]] CalendarConfig ConfigOf(const KestrelClockComponent& clock, std::string& errors);
 
         // Simulated seconds per real second at `speed` (1..5); 0 for speed 0.

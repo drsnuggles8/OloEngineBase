@@ -68,8 +68,11 @@ namespace Kestrel::Tests
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
                                      clock.SkiSeasonCloseMonth, clock.SkiSeasonCloseDay, clock.LiftsOpenMinute, clock.LiftsCloseMinute })
                 hasher.WriteU32(field);
-            for (const u64 field : { clock.State.Now, clock.State.CalendarCursor, clock.State.NextSequence, clock.State.Accrued.LiftsOpen,
-                                     clock.State.Accrued.Night, clock.State.Accrued.OffSeason })
+            hasher.WriteU64(clock.State.Now);
+            hasher.WriteU64(clock.State.CalendarCursor);
+            hasher.WriteU8(clock.State.StartDelivered ? 1 : 0);
+            hasher.WriteU64(clock.State.DeliveredAtNow);
+            for (const u64 field : { clock.State.NextSequence, clock.State.Accrued.LiftsOpen, clock.State.Accrued.Night, clock.State.Accrued.OffSeason })
                 hasher.WriteU64(field);
             hasher.WriteU32(static_cast<u32>(kClockEventClassCount));
             for (const u64 delivered : clock.State.Delivered)
@@ -146,6 +149,8 @@ namespace Kestrel::Tests
         clock.TickSeconds = 300;
         clock.State.Now = 86'400 * 40;
         clock.State.CalendarCursor = 86'400 * 40;
+        clock.State.StartDelivered = true;
+        clock.State.DeliveredAtNow = 2;
         clock.State.Accrued = { 1, 2, 3 };
         clock.State.Delivered[static_cast<sizet>(ClockEventClass::Day)] = 40;
         (void)Clock::Schedule(clock.State, 90'000'000, ClockEventClass::Scheduled, 7, 99);
@@ -172,7 +177,10 @@ namespace Kestrel::Tests
     {
         const GameStateDigest before = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(before.Value, DigestByDefinition({}, KestrelSimulationComponent{}.WorldSeed, SeededDomains(KestrelSimulationComponent{}.WorldSeed)));
-        RunFrames(1);
+        // What the first step creates. (The step itself then delivers the world's
+        // first instant, which is a change of state.)
+        (void)Simulation::Ensure(*m_Scene);
+        (void)Clock::Ensure(*m_Scene);
         ASSERT_NE(Simulation::Find(*m_Scene), nullptr);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
     }
@@ -240,21 +248,40 @@ namespace Kestrel::Tests
             clock = saved;
             EXPECT_EQ(StateDigest::Compute(*m_Scene), withClock) << what << ", restored";
         };
-        changes("StartYear", [](KestrelClockComponent& c) { ++c.StartYear; });
-        changes("StartDay", [](KestrelClockComponent& c) { ++c.StartDay; });
-        changes("TickSeconds", [](KestrelClockComponent& c) { c.TickSeconds = 30; });
-        changes("ski season opening", [](KestrelClockComponent& c) { ++c.SkiSeasonOpenDay; });
-        changes("ski season closing", [](KestrelClockComponent& c) { ++c.SkiSeasonCloseMonth; });
-        changes("lifts open", [](KestrelClockComponent& c) { ++c.LiftsOpenMinute; });
-        changes("lifts close", [](KestrelClockComponent& c) { ++c.LiftsCloseMinute; });
-        changes("Now", [](KestrelClockComponent& c) { c.State.Now += 60; });
-        changes("calendar cursor", [](KestrelClockComponent& c) { ++c.State.CalendarCursor; });
-        changes("next sequence", [](KestrelClockComponent& c) { ++c.State.NextSequence; });
-        changes("accrued lifts-open seconds", [](KestrelClockComponent& c) { ++c.State.Accrued.LiftsOpen; });
-        changes("accrued night seconds", [](KestrelClockComponent& c) { ++c.State.Accrued.Night; });
-        changes("accrued off-season seconds", [](KestrelClockComponent& c) { ++c.State.Accrued.OffSeason; });
-        changes("a delivered count", [](KestrelClockComponent& c) { ++c.State.Delivered[static_cast<sizet>(ClockEventClass::Alert)]; });
-        changes("a queued event", [](KestrelClockComponent& c) { (void)Clock::Schedule(c.State, 1'000, ClockEventClass::Scheduled, 0); });
+        changes("StartYear", [](KestrelClockComponent& c)
+                { ++c.StartYear; });
+        changes("StartDay", [](KestrelClockComponent& c)
+                { ++c.StartDay; });
+        changes("TickSeconds", [](KestrelClockComponent& c)
+                { c.TickSeconds = 30; });
+        changes("ski season opening", [](KestrelClockComponent& c)
+                { ++c.SkiSeasonOpenDay; });
+        changes("ski season closing", [](KestrelClockComponent& c)
+                { ++c.SkiSeasonCloseMonth; });
+        changes("lifts open", [](KestrelClockComponent& c)
+                { ++c.LiftsOpenMinute; });
+        changes("lifts close", [](KestrelClockComponent& c)
+                { ++c.LiftsCloseMinute; });
+        changes("Now", [](KestrelClockComponent& c)
+                { c.State.Now += 60; });
+        changes("calendar cursor", [](KestrelClockComponent& c)
+                { ++c.State.CalendarCursor; });
+        changes("start delivered", [](KestrelClockComponent& c)
+                { c.State.StartDelivered = !c.State.StartDelivered; });
+        changes("deliveries at now", [](KestrelClockComponent& c)
+                { ++c.State.DeliveredAtNow; });
+        changes("next sequence", [](KestrelClockComponent& c)
+                { ++c.State.NextSequence; });
+        changes("accrued lifts-open seconds", [](KestrelClockComponent& c)
+                { ++c.State.Accrued.LiftsOpen; });
+        changes("accrued night seconds", [](KestrelClockComponent& c)
+                { ++c.State.Accrued.Night; });
+        changes("accrued off-season seconds", [](KestrelClockComponent& c)
+                { ++c.State.Accrued.OffSeason; });
+        changes("a delivered count", [](KestrelClockComponent& c)
+                { ++c.State.Delivered[static_cast<sizet>(ClockEventClass::Alert)]; });
+        changes("a queued event", [](KestrelClockComponent& c)
+                { (void)Clock::Schedule(c.State, 1'000, ClockEventClass::Scheduled, 0); });
     }
 
     // Pacing is not state: the speed, the real time owed, an advance in progress,

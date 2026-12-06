@@ -9,7 +9,8 @@ Status: implemented by [#1842](https://github.com/drsnuggles8/OloEngineBase/issu
 - **Every instant the simulation stops at lies on the tick grid**: multiples of `TickSeconds` (default 60 s) from 00:00 on the start date. The tick divides a day, so every midnight is on the grid.
 - **One engine step of the `Kestrel.Clock` system** turns the step's real time into simulated time: real seconds times the speed's rate is owed; whole ticks of what is owed are advanced. The engine supplies the step and nothing else (T-11). The fractional tick still owed is kept for the next step and for presentation.
 - **Moving from one instant to the next** accrues the time spent in each operating phase exactly, runs per-tick work for the ticks that need it, then delivers every event that came due. An event is delivered at the first instant at or after its due second.
-- **Delivery order is canonical**: by due second; at one due second the calendar's events first, in class order (`Year`, `Season`, `Month`, `Day`, `SkiSeasonClose`, `SkiSeasonOpen`, `LiftsOpen`, `LiftsClose`), then queued events by sequence number. A handler may queue more events, including for the current instant.
+- **The world's first instant is delivered too**: the boundaries that fall on second 0 (`Day`, and `Month`, `Season`, `Year` and `SkiSeasonOpen` when the start date begins them), so a world that starts inside the ski season opens it.
+- **Delivery order is canonical**: by due second; at one due second the calendar's events first, in class order (`Year`, `Season`, `Month`, `Day`, `SkiSeasonClose`, `SkiSeasonOpen`, `LiftsOpen`, `LiftsClose`), then queued events by sequence number. A handler may queue more events, including for the current instant. A handler that keeps doing so is a bug: past 4 194 304 deliveries at one instant (counted in the state, however many calls land on it) the clock logs it once and the rest wait for the next instant.
 - **How far one call advances never changes the outcome.** The state at instant T is a function of the start state and of what was done at the instants before T. A speed, a frame's length, a pause or a saturated budget changes only how many instants one call covers.
 - **Event-driven advance.** When no per-tick work is due, the clock jumps straight to the next instant where something happens (a calendar boundary, a queued event, the target). `ElementaryTicks` forces the step-by-step reference instead; tests prove the two agree at matched instants.
 
@@ -28,7 +29,7 @@ One continuous proleptic Gregorian calendar, from the start date onward, with no
 
 Every simulated second is in exactly one **operating phase**: `LiftsOpen` (ski season, within the operating day), `Night` (ski season, outside it) or `OffSeason`. The **season** is meteorological for the Northern hemisphere (winter = December to February). The calendar's boundaries are delivered as events of the classes above, so a system that books something monthly (the ledger, #1844) handles `Month` events, and one that grooms at night handles `LiftsClose`.
 
-The calendar fields are rules: they are in the state digest and in every save. An unusable calendar (a date that does not exist, a tick that does not divide a day, lifts that open at midnight) stops the clock with one error in the log rather than running on a guess.
+The calendar fields are rules: they are in the state digest and in every save. An unusable calendar (a date that does not exist, a tick that does not divide a day, lifts that open at midnight) stops the clock with one error in the log rather than running on a guess. So does a tick changed during play that leaves the current second off the new grid.
 
 ## Speeds
 
@@ -50,6 +51,7 @@ The rates, the start speed, the tick and the step budgets are developer configur
 
 - Stop conditions are event classes (`ClockEventBit`): any calendar boundary, `Scheduled` events and `Alert`. An alert is an event a system raises with `Clock::RaiseAlert(state, code)`; its code reaches the report.
 - The default the HUD offers is `kDefaultStopMask`: an alert, the ski season opening, and the ski season closing. It is a tunable (`DefaultStopMask`).
+- While an advance runs, the state view's `AdvanceSpeed` is the speed it runs at; `Speed` stays the player's own, which an advance that ends sets to 0 (paused).
 - The report (`KestrelClockPacing::LastStop`, and the `Kestrel.Clock` state view): `Target`, `Event` (with the event's class, code and due second) or `Cancelled` (the player chose a speed while it ran), and the instant it stopped at.
 
 ## Achieved rate and saturation
@@ -60,11 +62,11 @@ Each engine step is bounded by `MaxInstantsPerStep` (default 4 096) and `StepBud
 
 ## Presentation
 
-`Kestrel.ClockPresentation` publishes the `Kestrel.Clock` state view (one row: the date, phase, speed, advance, last stop and rates) and, when `DriveTimeOfDay` is set, writes the time of day and day of year into the scene's first enabled `TimeOfDayComponent`, pausing that component's own clock. The time shown includes the part of a tick owed but not yet simulated, so the sun moves smoothly between ticks. Nothing the presentation writes is read by the simulation.
+`Kestrel.ClockPresentation` publishes the `Kestrel.Clock` state view (one row: the date, phase, speed, advance, last stop and rates) and, when `DriveTimeOfDay` is set, writes the time of day and day of year into the scene's first enabled `TimeOfDayComponent`, pausing that component's own clock; turning `DriveTimeOfDay` off hands it back. The time shown includes the part of a tick owed but not yet simulated, so the sun moves smoothly between ticks. Nothing the presentation writes is read by the simulation.
 
 ## Saving and the digest
 
-- **Authoritative state** (`ClockState`): the current second, how far the calendar has been delivered, the event queue and its next sequence number, the seconds accrued per phase, and the count of events delivered per class (the operating history). It is saved, restored and covered by the [state digest](deterministic-core.md#the-state-digest) section `Kestrel.Clock`.
+- **Authoritative state** (`ClockState`): the current second, how far the calendar has been delivered (and whether its first instant has), the deliveries at the current instant, the event queue and its next sequence number, the seconds accrued per phase, and the count of events delivered per class (the operating history). It is saved, restored and covered by the [state digest](deterministic-core.md#the-state-digest) section `Kestrel.Clock`.
 - **Pacing** (`KestrelClockPacing`): the speed, the owed real time, an advance in progress and the last stop. Saved, so a game resumes as it was left, but not digested, because none of it changes what happens at an instant.
 - The rate report is diagnostic: neither saved nor digested.
 - The save block is versioned (version 1). A load refuses an unusable calendar, a current second off its grid, a calendar cursor past the clock, an event queue out of heap order or with a calendar class, and out-of-range pacing, instead of loading wrong state.

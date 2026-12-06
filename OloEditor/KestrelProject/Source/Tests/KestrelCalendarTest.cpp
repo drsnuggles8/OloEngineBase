@@ -138,12 +138,12 @@ namespace Kestrel::Tests
         const u64 seasonOpen = Calendar::SecondsOf(1950, 12, 15, 0, config);
         const u64 seasonClose = Calendar::SecondsOf(1950, 4, 15, 0, config);
         const std::array<std::pair<u64, u64>, 6> intervals = { {
-            { 0, 3 * kSecondsPerDay },                                         // three operating days from the start
-            { 5 * kSecondsPerDay + 30'000, 7 * kSecondsPerDay + 70'001 },      // mid-day to mid-night
-            { seasonClose - 2 * kSecondsPerDay + 1, seasonClose + 86'399 },    // across the season's close
-            { seasonOpen - 40'000, seasonOpen + kSecondsPerDay + 31'000 },     // across its opening
-            { 200 * kSecondsPerDay, 201 * kSecondsPerDay },                    // a summer day
-            { 9 * kSecondsPerDay + 30'607, 9 * kSecondsPerDay + 30'608 },      // one second, the first lift second
+            { 0, 3 * kSecondsPerDay },                                      // three operating days from the start
+            { 5 * kSecondsPerDay + 30'000, 7 * kSecondsPerDay + 70'001 },   // mid-day to mid-night
+            { seasonClose - 2 * kSecondsPerDay + 1, seasonClose + 86'399 }, // across the season's close
+            { seasonOpen - 40'000, seasonOpen + kSecondsPerDay + 31'000 },  // across its opening
+            { 200 * kSecondsPerDay, 201 * kSecondsPerDay },                 // a summer day
+            { 9 * kSecondsPerDay + 30'607, 9 * kSecondsPerDay + 30'608 },   // one second, the first lift second
         } };
         for (const auto& [from, to] : intervals)
             EXPECT_EQ(Calendar::PhaseSecondsBetween(from, to, config), SampleEverySecond(from, to, config)) << from << ".." << to;
@@ -195,15 +195,24 @@ namespace Kestrel::Tests
             change(config);
             EXPECT_FALSE(ValidateCalendarConfig(config).empty()) << what;
         };
-        refused([](CalendarConfig& c) { c.StartDay = 30, c.StartMonth = 2; }, "February 30");
-        refused([](CalendarConfig& c) { c.StartYear = 1951, c.StartMonth = 2, c.StartDay = 29; }, "February 29 in a common year");
-        refused([](CalendarConfig& c) { c.TickSeconds = 7; }, "a tick that does not divide a day");
-        refused([](CalendarConfig& c) { c.TickSeconds = 0; }, "no tick");
-        refused([](CalendarConfig& c) { c.SkiSeasonOpenDay = 31, c.SkiSeasonOpenMonth = 11; }, "November 31");
-        refused([](CalendarConfig& c) { c.SkiSeasonCloseMonth = 12, c.SkiSeasonCloseDay = 15; }, "a season that opens and closes the same day");
-        refused([](CalendarConfig& c) { c.LiftsOpenSecond = 0; }, "lifts opening at midnight");
-        refused([](CalendarConfig& c) { c.LiftsCloseSecond = c.LiftsOpenSecond; }, "lifts closing as they open");
-        refused([](CalendarConfig& c) { c.LiftsCloseSecond = kSecondsPerDay; }, "lifts closing at midnight");
+        refused([](CalendarConfig& c)
+                { c.StartDay = 30, c.StartMonth = 2; }, "February 30");
+        refused([](CalendarConfig& c)
+                { c.StartYear = 1951, c.StartMonth = 2, c.StartDay = 29; }, "February 29 in a common year");
+        refused([](CalendarConfig& c)
+                { c.TickSeconds = 7; }, "a tick that does not divide a day");
+        refused([](CalendarConfig& c)
+                { c.TickSeconds = 0; }, "no tick");
+        refused([](CalendarConfig& c)
+                { c.SkiSeasonOpenDay = 31, c.SkiSeasonOpenMonth = 11; }, "November 31");
+        refused([](CalendarConfig& c)
+                { c.SkiSeasonCloseMonth = 12, c.SkiSeasonCloseDay = 15; }, "a season that opens and closes the same day");
+        refused([](CalendarConfig& c)
+                { c.LiftsOpenSecond = 0; }, "lifts opening at midnight");
+        refused([](CalendarConfig& c)
+                { c.LiftsCloseSecond = c.LiftsOpenSecond; }, "lifts closing as they open");
+        refused([](CalendarConfig& c)
+                { c.LiftsCloseSecond = kSecondsPerDay; }, "lifts closing at midnight");
 
         CalendarConfig leapSeason;
         leapSeason.SkiSeasonCloseMonth = 2;

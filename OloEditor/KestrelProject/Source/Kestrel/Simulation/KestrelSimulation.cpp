@@ -137,7 +137,9 @@ namespace Kestrel
             ar << version;
             if (ar.IsLoading() && version != kSaveGameVersion)
             {
-                OLO_CORE_ERROR("[Kestrel] The save's simulation block is version {}; this build reads version {}", version, kSaveGameVersion);
+                OLO_CORE_ERROR("[Kestrel] The save's simulation block is version {}; this build reads version {}. The save is from "
+                               "another build: load it with that build, or start a new game in this one.",
+                               version, kSaveGameVersion);
                 ar.SetError();
                 return;
             }

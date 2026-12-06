@@ -133,6 +133,12 @@ namespace Kestrel
     {
         u64 Now = 0;            // simulated seconds since the start date; on the tick grid
         u64 CalendarCursor = 0; // calendar boundaries up to and including this second are delivered
+        // Whether the world's first instant has been delivered: the boundaries that
+        // fall on second 0 (Day, and Month, Season, Year and SkiSeasonOpen when the
+        // start date begins them). Nothing is before second 0 to deliver them as.
+        bool StartDelivered = false;
+        // Events delivered at Now so far; the runaway guard counts per instant.
+        u64 DeliveredAtNow = 0;
         u64 NextSequence = 1;
         ClockEventQueue Queue;
         // Seconds simulated in each phase since the start: the calendar's accruals.
@@ -191,6 +197,9 @@ namespace Kestrel
         // happens at an instant.
         u32 MaxInstants = std::numeric_limits<u32>::max();
         u64 WallBudgetMicroseconds = 0;
+        // The runaway-handler guard: deliveries at one instant (Clock::kMaxEventsPerInstant
+        // unless a test asks for fewer). Keep it the same across calls.
+        u64 MaxEventsPerInstant = std::numeric_limits<u64>::max();
         // The step-by-step reference: visit every tick, never jump.
         bool ElementaryTicks = false;
     };
@@ -210,7 +219,8 @@ namespace Kestrel
     {
         inline constexpr u64 kNever = std::numeric_limits<u64>::max();
         // A handler that keeps scheduling events at the current instant is a bug; past
-        // this many deliveries in one instant the clock logs it and moves on.
+        // this many deliveries at one instant (counted in the state, so however many
+        // calls land on it) the clock logs it and the rest wait for the next instant.
         inline constexpr u64 kMaxEventsPerInstant = 1u << 22u;
 
         // Queues an event. Only Scheduled and Alert may be queued: calendar events
@@ -229,8 +239,11 @@ namespace Kestrel
             u32 Classes = 0;
         };
         [[nodiscard]] Boundary NextCalendarBoundary(u64 after, const CalendarConfig& config) noexcept;
+        // The boundaries that fall on second 0: what the start date begins.
+        [[nodiscard]] Boundary StartBoundary(const CalendarConfig& config) noexcept;
 
-        // Moves simulated time forward. `config` must pass ValidateCalendarConfig.
+        // Moves simulated time forward. `config` must be usable (IsCalendarConfigUsable)
+        // and state.Now on its grid.
         AdvanceResult Advance(ClockState& state, const CalendarConfig& config, const AdvanceRequest& request, ClockListener* listener = nullptr);
     } // namespace Clock
 } // namespace Kestrel
