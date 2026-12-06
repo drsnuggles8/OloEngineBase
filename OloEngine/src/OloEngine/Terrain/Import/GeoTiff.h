@@ -50,9 +50,9 @@ namespace OloEngine
     // UInt16 samples, georeferenced by a model tiepoint and pixel scale in a
     // geographic (lat/lon degrees) model. Anything else is refused with the
     // reason in `outError`; nothing is guessed. The overviews a cloud-optimised
-    // GeoTIFF carries after the first image are ignored.
-    //
-    // tools/kestrel-terrain/olo_dem/geotiff.py reads and writes the same subset.
+    // GeoTIFF carries after the first image are ignored. Every value taken
+    // from the file, and its rule, is listed in
+    // docs/guides/geotiff-reader-inventory.md.
     [[nodiscard]] bool ReadGeoTiff(const std::filesystem::path& path, GeoRaster& outRaster, FString& outError);
     // The most samples a raster may hold (16 k x 16 k). `maxSamples` lowers it
     // for a caller with a tighter budget (the fuzzer); it is checked from the

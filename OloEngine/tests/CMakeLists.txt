@@ -1279,6 +1279,7 @@ add_executable(OloEngine-Tests
 		Terrain/VolumetricChunkWindowTest.cpp
 		# Real-world elevation import (#1732)
 		Terrain/ElevationImportTest.cpp
+		Terrain/GeoTiffInventoryTest.cpp
 		Terrain/KestrelSliceTerrainTest.cpp
 		# Morph Target Tests
 		MorphTargetTest.cpp

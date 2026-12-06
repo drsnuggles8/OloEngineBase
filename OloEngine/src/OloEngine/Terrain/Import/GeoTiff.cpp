@@ -13,6 +13,7 @@
 #include <fstream>
 #include <limits>
 #include <system_error>
+#include <tuple>
 #include <unordered_map>
 #include <string_view>
 
@@ -20,12 +21,20 @@ namespace OloEngine
 {
     namespace
     {
+        // Every value the reader takes from a file, and its rule, is listed in
+        // docs/guides/geotiff-reader-inventory.md; the inventory's ids (F1,
+        // I3, G12, ...) name the checks below, and ElevationImport.ReaderInventory
+        // tests each.
+        constexpr u16 TagNewSubfileType = 254;
+        constexpr u16 TagSubfileType = 255;
         constexpr u16 TagWidth = 256;
         constexpr u16 TagHeight = 257;
         constexpr u16 TagBitsPerSample = 258;
         constexpr u16 TagCompression = 259;
         constexpr u16 TagPhotometric = 262;
+        constexpr u16 TagFillOrder = 266;
         constexpr u16 TagStripOffsets = 273;
+        constexpr u16 TagOrientation = 274;
         constexpr u16 TagSamplesPerPixel = 277;
         constexpr u16 TagRowsPerStrip = 278;
         constexpr u16 TagStripByteCounts = 279;
@@ -35,18 +44,32 @@ namespace OloEngine
         constexpr u16 TagTileLength = 323;
         constexpr u16 TagTileOffsets = 324;
         constexpr u16 TagTileByteCounts = 325;
+        constexpr u16 TagExtraSamples = 338;
         constexpr u16 TagSampleFormat = 339;
         constexpr u16 TagModelPixelScale = 33550;
         constexpr u16 TagModelTiepoint = 33922;
         constexpr u16 TagModelTransformation = 34264;
         constexpr u16 TagGeoKeyDirectory = 34735;
+        constexpr u16 TagGeoDoubleParams = 34736;
         constexpr u16 TagGdalNoData = 42113;
 
         constexpr u16 KeyModelType = 1024;
         constexpr u16 KeyRasterType = 1025;
+        constexpr u16 KeyCitation = 1026;
         constexpr u16 KeyGeographicType = 2048;
+        constexpr u16 KeyGeogCitation = 2049;
+        constexpr u16 KeyGeodeticDatum = 2050;
+        constexpr u16 KeyPrimeMeridian = 2051;
+        constexpr u16 KeyGeogLinearUnits = 2052;
         constexpr u16 KeyGeogAngularUnits = 2054;
-        constexpr u16 KeyVertical = 4096;      // VerticalGeoKey (VerticalCSTypeGeoKey in GeoTIFF 1.0)
+        constexpr u16 KeyEllipsoid = 2056;
+        constexpr u16 KeySemiMajorAxis = 2057;
+        constexpr u16 KeySemiMinorAxis = 2058;
+        constexpr u16 KeyInvFlattening = 2059;
+        constexpr u16 KeyPrimeMeridianLong = 2061;
+        constexpr u16 KeyVertical = 4096; // VerticalGeoKey (VerticalCSTypeGeoKey in GeoTIFF 1.0)
+        constexpr u16 KeyVerticalCitation = 4097;
+        constexpr u16 KeyVerticalDatum = 4098;
         constexpr u16 KeyVerticalUnits = 4099; // VerticalUnitsGeoKey
 
         constexpr u16 ModelTypeGeographic = 2;
@@ -237,7 +260,7 @@ namespace OloEngine
         }
 
         // The types a size, count, offset or enum may use (TIFF 6.0): BYTE,
-        // SHORT and LONG. tools/kestrel-terrain's reader takes the same.
+        // SHORT and LONG.
         [[nodiscard]] bool IsIntegerType(u16 type)
         {
             return type == 1 || type == 3 || type == 4;
@@ -425,10 +448,27 @@ namespace OloEngine
         // tiny file cannot buy a large decode buffer.
         constexpr u64 MaxPaddedTileSide = 512;
 
-        [[nodiscard]] bool IsUsedTag(u16 tag)
+        // Every tag of the first IFD is read (and checked), ignored (metadata
+        // that cannot change what a sample means, never parsed) or refused
+        // (inventory F9 / F10): a tag the reader does not know might.
+        enum class TagUse : u8
+        {
+            Read,
+            Ignored,
+            Refused,
+        };
+
+        [[nodiscard]] TagUse ClassifyTag(u16 tag)
         {
             switch (tag)
             {
+                case TagNewSubfileType:
+                case TagSubfileType:
+                case TagPhotometric:
+                case TagFillOrder:
+                case TagOrientation:
+                case TagExtraSamples:
+                case TagGeoDoubleParams:
                 case TagWidth:
                 case TagHeight:
                 case TagBitsPerSample:
@@ -449,9 +489,29 @@ namespace OloEngine
                 case TagModelTransformation:
                 case TagGeoKeyDirectory:
                 case TagGdalNoData:
-                    return true;
+                    return TagUse::Read;
+                case 269:   // DocumentName
+                case 270:   // ImageDescription
+                case 271:   // Make
+                case 272:   // Model
+                case 280:   // MinSampleValue
+                case 281:   // MaxSampleValue
+                case 282:   // XResolution
+                case 283:   // YResolution
+                case 285:   // PageName
+                case 296:   // ResolutionUnit
+                case 305:   // Software
+                case 306:   // DateTime
+                case 315:   // Artist
+                case 316:   // HostComputer
+                case 340:   // SMinSampleValue
+                case 341:   // SMaxSampleValue
+                case 33432: // Copyright
+                case 34737: // GeoAsciiParams: only citations point into it
+                case 42112: // GDAL_METADATA
+                    return TagUse::Ignored;
                 default:
-                    return false;
+                    return TagUse::Refused;
             }
         }
 
@@ -476,6 +536,9 @@ namespace OloEngine
                     return 16;
                 case TagModelPixelScale:
                     return 3;
+                case TagGeoDoubleParams:
+                    return 64;
+                case TagExtraSamples:
                 case TagGdalNoData:
                     return 128;
                 case TagBitsPerSample:
@@ -508,11 +571,15 @@ namespace OloEngine
                 const u16 type = in.U16(entry + 2);
                 const u32 count = in.U32(entry + 4);
                 const u32 size = TypeSize(type);
-                // Only the tags this reader uses are materialised, so a file
-                // cannot spend memory on metadata it never reads; the rest
-                // are skipped unread. A used tag of an unknown type is an
-                // error, not "absent": a default would misread the file.
-                if (!IsUsedTag(tag))
+                // Only the tags this reader reads are materialised, so a file
+                // cannot spend memory on metadata it never reads; ignored
+                // ones are skipped unread, any other is refused. A read tag
+                // of an unknown type is an error, not "absent": a default
+                // would misread the file.
+                const TagUse use = ClassifyTag(tag);
+                if (use == TagUse::Refused)
+                    return FailTiff(outError, std::format("tag {} is not supported (not in the reader's inventory)", tag));
+                if (use == TagUse::Ignored)
                     continue;
                 if (size == 0)
                     return FailTiff(outError, std::format("tag {} has an unknown field type {}", tag, type));
@@ -544,6 +611,11 @@ namespace OloEngine
             u64 predictor = 0;
             u64 samplesPerPixel = 0;
             u64 planar = 0;
+            u64 photometric = 0;
+            u64 newSubfile = 0;
+            u64 subfile = 0;
+            u64 fillOrder = 0;
+            u64 orientation = 0;
             constexpr u64 U16Max = std::numeric_limits<u16>::max();
             constexpr u64 U32Max = std::numeric_limits<u32>::max();
             if (!Structural(tags, TagWidth, std::nullopt, U32Max, width, outError) ||
@@ -553,8 +625,28 @@ namespace OloEngine
                 !Structural(tags, TagCompression, CompressionNone, U16Max, compression, outError) ||
                 !Structural(tags, TagPredictor, PredictorNone, U16Max, predictor, outError) ||
                 !Structural(tags, TagSamplesPerPixel, 1, U16Max, samplesPerPixel, outError) ||
-                !Structural(tags, TagPlanarConfig, 1, U16Max, planar, outError))
+                !Structural(tags, TagPlanarConfig, 1, U16Max, planar, outError) ||
+                !Structural(tags, TagPhotometric, 1, U16Max, photometric, outError) ||
+                !Structural(tags, TagNewSubfileType, 0, U32Max, newSubfile, outError) ||
+                !Structural(tags, TagSubfileType, 1, U16Max, subfile, outError) ||
+                !Structural(tags, TagFillOrder, 1, U16Max, fillOrder, outError) ||
+                !Structural(tags, TagOrientation, 1, U16Max, orientation, outError))
                 return false;
+            // A palette, RGB or other interpretation is not an elevation band.
+            if (photometric > 1)
+                return FailTiff(outError, std::format("photometric interpretation {} is not a grey band (0 or 1)", photometric));
+            // The first image must be the full-resolution raster, not an
+            // overview, a page of a multi-page file or a mask.
+            if (newSubfile != 0 || subfile != 1)
+                return FailTiff(outError, "the first image is not the full-resolution raster (NewSubfileType / SubfileType)");
+            if (fillOrder != 1)
+                return FailTiff(outError, std::format("fill order {} is not supported", fillOrder));
+            // Any other orientation flips or rotates the raster against its
+            // georeferencing.
+            if (orientation != 1)
+                return FailTiff(outError, std::format("orientation {} is not supported (only top-left)", orientation));
+            if (tags.contains(TagExtraSamples))
+                return FailTiff(outError, "extra samples are not supported");
             if (width == 0 || height == 0 || width * height > maxSamples)
                 return FailTiff(outError, std::format("unsupported image size {}x{}", width, height));
             if (samplesPerPixel != 1)
@@ -674,12 +766,18 @@ namespace OloEngine
 
         [[nodiscard]] bool ReadGeoKeys(const TagMap& tags, std::unordered_map<u16, u64>& keys, FString& outError)
         {
+            std::unordered_map<u16, f64> doubles;
             const TArray<u64>* dir = StructuralArray(tags, TagGeoKeyDirectory, outError);
             // SHORT only: a LONG directory's key 66560 would narrow to 1024.
             if (dir == nullptr || tags.at(TagGeoKeyDirectory).Type != 3)
                 return FailTiff(outError, "no SHORT GeoKeyDirectory: the raster's coordinate system is unknown");
             if (dir->Num() < 4)
                 return FailTiff(outError, "malformed GeoKeyDirectory");
+            // GeoTIFF 1.0 (1.1.0) or 1.1 (1.1.1); a later revision may change
+            // what a key means.
+            if ((*dir)[0] != 1 || (*dir)[1] != 1 || (*dir)[2] > 1)
+                return FailTiff(outError, std::format("GeoKeyDirectory version {}.{}.{} is not 1.1.0 or 1.1.1", (*dir)[0],
+                                                      (*dir)[1], (*dir)[2]));
             const u64 count = (*dir)[3];
             if ((static_cast<u64>(dir->Num()) - 4) / 4 < count)
                 return FailTiff(outError, "GeoKeyDirectory is shorter than its key count");
@@ -691,15 +789,51 @@ namespace OloEngine
                     // A second PixelIsArea after a PixelIsPoint would move the
                     // grid by half a post depending on the order.
                     return FailTiff(outError, std::format("GeoKey {} appears twice", key));
-                const bool consumed = key == KeyModelType || key == KeyRasterType || key == KeyGeographicType ||
-                                      key == KeyGeogAngularUnits || key == KeyVertical || key == KeyVerticalUnits;
-                if (consumed && ((*dir)[at + 1] != 0 || (*dir)[at + 2] != 1))
-                    // SHORT keys a conforming file stores inline, one value
-                    // each; a default for a misplaced one could shift the grid
-                    // by half a post.
-                    return FailTiff(outError, std::format("GeoKey {} must be one inline value", key));
-                if ((*dir)[at + 1] == 0) // the value is inline
-                    keys[key] = (*dir)[at + 3];
+                const u64 location = (*dir)[at + 1];
+                const u64 valueCount = (*dir)[at + 2];
+                const u64 value = (*dir)[at + 3];
+                switch (key)
+                {
+                    case KeyModelType:
+                    case KeyRasterType:
+                    case KeyGeographicType:
+                    case KeyGeodeticDatum:
+                    case KeyPrimeMeridian:
+                    case KeyGeogLinearUnits:
+                    case KeyGeogAngularUnits:
+                    case KeyEllipsoid:
+                    case KeyVertical:
+                    case KeyVerticalDatum:
+                    case KeyVerticalUnits:
+                        // SHORT keys a conforming file stores inline, one
+                        // value each; a default for a misplaced one could
+                        // shift the grid by half a post.
+                        if (location != 0 || valueCount != 1)
+                            return FailTiff(outError, std::format("GeoKey {} must be one inline value", key));
+                        keys[key] = value;
+                        break;
+                    case KeySemiMajorAxis:
+                    case KeySemiMinorAxis:
+                    case KeyInvFlattening:
+                    case KeyPrimeMeridianLong:
+                    {
+                        // One DOUBLE in GeoDoubleParams; checked against WGS 84 below.
+                        const auto params = tags.find(TagGeoDoubleParams);
+                        if (location != TagGeoDoubleParams || valueCount != 1 || params == tags.end() ||
+                            params->second.Type != 12 || value >= static_cast<u64>(params->second.Numbers.Num()))
+                            return FailTiff(outError, std::format("GeoKey {} must be one value in GeoDoubleParams", key));
+                        doubles[key] = params->second.Numbers[static_cast<TArray<f64>::SizeType>(value)];
+                        keys[key] = 0; // present
+                        break;
+                    }
+                    case KeyCitation:
+                    case KeyGeogCitation:
+                    case KeyVerticalCitation:
+                        keys[key] = 0; // text for people; not read
+                        break;
+                    default:
+                        return FailTiff(outError, std::format("GeoKey {} is not supported (not in the reader's inventory)", key));
+                }
             }
             const auto key = [&keys](u16 id) -> std::optional<u64>
             {
@@ -713,6 +847,22 @@ namespace OloEngine
                 return FailTiff(outError, "only WGS 84 (EPSG:4326) geographic rasters are supported");
             if (const auto units = key(KeyGeogAngularUnits); units.has_value() && *units != AngularUnitDegree)
                 return FailTiff(outError, "only angular units of degrees are supported");
+            // EPSG:4326 already fixes its datum, ellipsoid and prime meridian;
+            // a file may restate them, but only with WGS 84's values.
+            for (const auto& [id, wgs84] : { std::pair<u16, u64>{ KeyGeodeticDatum, 6326 }, { KeyPrimeMeridian, 8901 }, { KeyGeogLinearUnits, LinearUnitMetre }, { KeyEllipsoid, 7030 } })
+            {
+                if (const auto stated = key(id); stated.has_value() && *stated != wgs84)
+                    return FailTiff(outError, std::format("GeoKey {} = {} contradicts WGS 84 (EPSG:4326)", id, *stated));
+            }
+            for (const auto& [id, wgs84, tolerance] :
+                 { std::tuple<u16, f64, f64>{ KeySemiMajorAxis, 6378137.0, 1.0e-6 },
+                   { KeySemiMinorAxis, 6356752.314245179, 1.0e-3 },
+                   { KeyInvFlattening, 298.257223563, 1.0e-9 },
+                   { KeyPrimeMeridianLong, 0.0, 1.0e-12 } })
+            {
+                if (const auto it = doubles.find(id); it != doubles.end() && !(std::abs(it->second - wgs84) <= tolerance))
+                    return FailTiff(outError, std::format("GeoKey {} = {} contradicts WGS 84 (EPSG:4326)", id, it->second));
+            }
             const u64 rasterType = key(KeyRasterType).value_or(RasterPixelIsArea);
             if (rasterType != RasterPixelIsArea && rasterType != RasterPixelIsPoint)
                 return FailTiff(outError, std::format("unknown raster type {}", rasterType));
@@ -721,6 +871,10 @@ namespace OloEngine
             const std::optional<u64> verticalUnits = key(KeyVerticalUnits);
             if (verticalUnits.has_value() && *verticalUnits != LinearUnitMetre)
                 return FailTiff(outError, std::format("vertical unit {} is not metres (EPSG 9001)", *verticalUnits));
+            // A vertical datum alone says nothing about units; with a vertical
+            // CRS, the CRS (checked next) decides.
+            if (key(KeyVerticalDatum).has_value() && !key(KeyVertical).has_value())
+                return FailTiff(outError, "a VerticalDatum without a VerticalGeoKey is not supported");
             if (const auto vertical = key(KeyVertical); vertical.has_value())
             {
                 const bool userDefinedInMetres = *vertical == UserDefined && verticalUnits.has_value();
@@ -744,6 +898,8 @@ namespace OloEngine
                 // Several tiepoints may disagree with the scale; placing the
                 // grid from the first alone would ignore the rest.
                 return FailTiff(outError, "only a single ModelTiepoint is supported");
+            if (scaleIt->second.Type != 12 || tieIt->second.Type != 12)
+                return FailTiff(outError, "ModelPixelScale and ModelTiepoint must be DOUBLE");
             std::unordered_map<u16, u64> keys;
             if (!ReadGeoKeys(tags, keys, outError))
                 return false;

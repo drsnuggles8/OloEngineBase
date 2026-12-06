@@ -45,10 +45,15 @@ it, and a global raster's -180 / 180 seam is not wrapped). `FromLatLonBox` reads
 such a box when it is narrower than 180°. It adds no detail finer than the source; erosion, noise
 and the sculpt brushes are later authoring steps.
 
+**Cropping.** `CropWindowForBox` gives the whole posts a box samples (exactly: its extremes lie at
+the outline's corners and edge midpoints) plus a margin for the filter's reach, and `CropRaster`
+copies them; `WriteGeoTiff` writes the result. A game commits that crop as its source data.
+
 **Tools.** `tools/kestrel-terrain/` is KESTREL's reproducible pipeline: it fetches and
-SHA-256-checks a tile, writes the crop with its Python reader / writer (the same GeoTIFF subset),
-and runs the engine importer through `OloEngine-Tests` with `OLO_KESTREL_TERRAIN_EXPORT=1`
-([README](../../tools/kestrel-terrain/README.md)).
+SHA-256-checks a tile, then runs the engine through `OloEngine-Tests` to crop it and import the crop
+([README](../../tools/kestrel-terrain/README.md)). It reads no GeoTIFF itself: one reader, the
+engine's, decides what a file means. What that reader takes from a file, and the rule for each
+value, is listed in [geotiff-reader-inventory.md](geotiff-reader-inventory.md).
 
 ## The Copernicus DEM GLO-30 licence
 
