@@ -323,6 +323,111 @@ namespace OloEngine
         return true;
     }
 
+    bool CropWindowForBox(const GeoRaster& dem, const ElevationImportSettings& settings, u32 marginPosts, PostWindow& out,
+                          FString& outError)
+    {
+        OLO_PROFILE_FUNCTION();
+        if (dem.Width == 0 || dem.Height == 0 || !(dem.PixelLonDeg > 0.0) || !(dem.PixelLatDeg > 0.0))
+            return FailImport(outError, "the DEM has no posts");
+        const f64 east = settings.ExtentEastMetres;
+        const f64 north = settings.ExtentNorthMetres;
+        if (!std::isfinite(east) || !std::isfinite(north) || !(east > 0.0) || !(north > 0.0) ||
+            !std::isfinite(settings.CentreLatDeg) || !std::isfinite(settings.CentreLonDeg) ||
+            std::abs(settings.CentreLatDeg) > 90.0)
+            return FailImport(outError, "the box needs a finite centre and positive finite extents");
+
+        // ImportElevation samples inside the box outline on the tangent plane,
+        // mapped exactly by TangentPlaneToGeodetic. Along a meridian edge (east
+        // fixed) latitude and longitude are monotone in the north offset;
+        // along a parallel edge longitude is monotone in the east offset, and
+        // latitude is even in it and monotone in its magnitude (the ellipsoid
+        // is symmetric about the central meridian). So every extreme row and
+        // column lies at a corner or an edge midpoint: those eight points
+        // bound the window exactly. Dense samples along each edge are added on
+        // top; they can only widen it.
+        const f64 halfE = 0.5 * east;
+        const f64 halfN = 0.5 * north;
+        TArray<glm::dvec2> outline;
+        for (const f64 se : { -1.0, 1.0 })
+        {
+            for (const f64 sn : { -1.0, 1.0 })
+                outline.Add({ se * halfE, sn * halfN });
+        }
+        outline.Add({ 0.0, halfN });
+        outline.Add({ 0.0, -halfN });
+        outline.Add({ halfE, 0.0 });
+        outline.Add({ -halfE, 0.0 });
+        const u32 steps = 2 * std::max(4u, static_cast<u32>(std::min(std::max(east, north) / 50.0, 1.0e5)));
+        for (u32 k = 0; k <= steps; ++k)
+        {
+            const f64 t = static_cast<f64>(k) / steps - 0.5;
+            outline.Add({ t * east, halfN });
+            outline.Add({ t * east, -halfN });
+            outline.Add({ halfE, t * north });
+            outline.Add({ -halfE, t * north });
+        }
+
+        // Longitudes in the raster's continuous domain, as ImportElevation
+        // takes them: across the antimeridian atan2 answers -179.99 for a
+        // raster that runs 179.9 .. 180.1.
+        const f64 rasterMidLon = dem.OriginLonDeg + 0.5 * static_cast<f64>(dem.Width - 1) * dem.PixelLonDeg;
+        f64 minRow = std::numeric_limits<f64>::infinity();
+        f64 maxRow = -minRow;
+        f64 minCol = minRow;
+        f64 maxCol = -minRow;
+        for (const glm::dvec2& point : outline)
+        {
+            const glm::dvec2 latLon = TangentPlaneToGeodetic(settings.CentreLatDeg, settings.CentreLonDeg, point.x, point.y);
+            const f64 lon = latLon.y - 360.0 * std::round((latLon.y - rasterMidLon) / 360.0);
+            const f64 row = dem.RowOf(latLon.x);
+            const f64 col = dem.ColumnOf(lon);
+            minRow = std::min(minRow, row);
+            maxRow = std::max(maxRow, row);
+            minCol = std::min(minCol, col);
+            maxCol = std::max(maxCol, col);
+        }
+        const f64 margin = static_cast<f64>(marginPosts);
+        const f64 row0 = std::floor(minRow) - margin;
+        const f64 row1 = std::ceil(maxRow) + margin;
+        const f64 col0 = std::floor(minCol) - margin;
+        const f64 col1 = std::ceil(maxCol) + margin;
+        if (!std::isfinite(row0) || !std::isfinite(row1) || !std::isfinite(col0) || !std::isfinite(col1) || row0 < 0.0 ||
+            col0 < 0.0 || row1 >= static_cast<f64>(dem.Height) || col1 >= static_cast<f64>(dem.Width))
+            return FailImport(outError, std::format("the box with its {}-post margin needs rows {} .. {} and columns {} .. {}, "
+                                                    "outside the {}x{} DEM",
+                                                    marginPosts, row0, row1, col0, col1, dem.Width, dem.Height));
+        out.Row = static_cast<u32>(row0);
+        out.Column = static_cast<u32>(col0);
+        out.Rows = static_cast<u32>(row1 - row0) + 1;
+        out.Columns = static_cast<u32>(col1 - col0) + 1;
+        return true;
+    }
+
+    bool CropRaster(const GeoRaster& dem, const PostWindow& window, GeoRaster& out, FString& outError)
+    {
+        OLO_PROFILE_FUNCTION();
+        if (window.Rows == 0 || window.Columns == 0 || u64{ window.Row } + window.Rows > dem.Height ||
+            u64{ window.Column } + window.Columns > dem.Width)
+            return FailImport(outError, std::format("crop window {} x {} at row {}, column {} leaves the {}x{} DEM", window.Rows,
+                                                    window.Columns, window.Row, window.Column, dem.Width, dem.Height));
+        GeoRaster crop;
+        crop.Width = window.Columns;
+        crop.Height = window.Rows;
+        crop.OriginLonDeg = dem.OriginLonDeg + static_cast<f64>(window.Column) * dem.PixelLonDeg;
+        crop.OriginLatDeg = dem.OriginLatDeg - static_cast<f64>(window.Row) * dem.PixelLatDeg;
+        crop.PixelLonDeg = dem.PixelLonDeg;
+        crop.PixelLatDeg = dem.PixelLatDeg;
+        crop.NoData = dem.NoData;
+        crop.Samples.SetNumUninitialized(static_cast<TArray<f32>::SizeType>(u64{ window.Rows } * window.Columns));
+        for (u32 r = 0; r < window.Rows; ++r)
+        {
+            const f32* src = dem.Samples.GetData() + (u64{ window.Row } + r) * dem.Width + window.Column;
+            std::copy_n(src, window.Columns, crop.Samples.GetData() + u64{ r } * window.Columns);
+        }
+        out = std::move(crop);
+        return true;
+    }
+
     bool NormaliseElevation(const ImportedElevation& elevation, f32 baseMetres, f32 heightScaleMetres,
                             TArray<f32>& outNormalised, FString& outError)
     {

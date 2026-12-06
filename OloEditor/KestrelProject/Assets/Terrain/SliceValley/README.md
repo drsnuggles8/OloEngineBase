@@ -37,7 +37,8 @@ from the recipe; never edit those two by hand.
 
 1. **Fetch and verify** the tile against the recipe's SHA-256 (`build_terrain.py`).
 2. **Crop** posts rows 2138-2470, columns 2205-2691 of the tile (47.4061-47.3139 N,
-   12.6125-12.7475 E): the import box plus a margin of 4 posts. Samples are copied, not resampled;
+   12.6125-12.7475 E): the import box plus a margin of 4 posts, cropped by the engine
+   (`CropWindowForBox`, `CropRaster`, `WriteGeoTiff`). Samples are copied, not resampled;
    `build_terrain.py --check` proves the committed crop is byte-identical to a fresh one.
 3. **Reproject** with the engine importer (`OloEngine/src/OloEngine/Terrain/Import/`): each terrain
    node is a point on the WGS 84 tangent plane touching the ellipsoid at **47.36 N, 12.68 E**, east

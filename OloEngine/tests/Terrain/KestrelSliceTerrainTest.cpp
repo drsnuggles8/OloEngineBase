@@ -23,7 +23,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
+#include <iterator>
 #include <regex>
 #include <span>
 #include <sstream>
@@ -43,8 +45,9 @@
 //     strategy camera's terrain ray, and a packaged build ships it;
 //   * the credits data carries the licence's notice and disclaimer verbatim.
 //
-// tools/kestrel-terrain/build_terrain.py --check proves the crop is a byte-exact
-// window of the SHA-256-pinned source tile; this file takes it from there.
+// tools/kestrel-terrain/build_terrain.py --check fetches the SHA-256-pinned
+// source tile and runs CropsTheSourceTile, which proves the committed crop is
+// the engine's byte-exact crop of it; this file takes it from there.
 // Classification: unit (CPU only; reads the committed project files).
 // =============================================================================
 
@@ -78,6 +81,8 @@ namespace OloEngine::Tests
             f32 BaseMetres = 0.0f;
             f32 HeightScaleMetres = 0.0f;
             fs::path Crop;
+            u32 MarginPosts = 0;
+            PostWindow Window; // as the recipe records it
             fs::path Heightmap;
             std::string HeightmapContentPath; // as a scene stores it
         };
@@ -100,6 +105,10 @@ namespace OloEngine::Tests
             r.BaseMetres = j.at("Terrain").at("BaseElevationMetres").get<f32>();
             r.HeightScaleMetres = j.at("Terrain").at("HeightScaleMetres").get<f32>();
             r.Crop = TerrainDir() / j.at("Crop").at("File").get<std::string>();
+            r.MarginPosts = j.at("Crop").at("MarginPosts").get<u32>();
+            const auto& window = j.at("Crop").at("Window");
+            r.Window = PostWindow{ window.at("Row").get<u32>(), window.at("Column").get<u32>(), window.at("Rows").get<u32>(),
+                                   window.at("Columns").get<u32>() };
             const std::string heightmap = j.at("Terrain").at("Heightmap").get<std::string>();
             r.Heightmap = TerrainDir() / heightmap;
             r.HeightmapContentPath = "Assets/Terrain/SliceValley/" + heightmap;
@@ -169,6 +178,83 @@ namespace OloEngine::Tests
             return found;
         }
     } // namespace
+
+    namespace
+    {
+        // A window as the recipe writes it, so a mismatch reads as the fix.
+        [[nodiscard]] std::string Describe(const PostWindow& w)
+        {
+            return std::format("{{ \"Row\": {}, \"Column\": {}, \"Rows\": {}, \"Columns\": {} }}", w.Row, w.Column, w.Rows,
+                               w.Columns);
+        }
+    } // namespace
+
+    // The engine's crop window for the recipe's box is the window the recipe
+    // records. Needs only the source tile's grid, which the committed crop
+    // gives back: its first post is the tile's (Row, Column) post, and a 1°
+    // GLO-30 tile at 1 arc-second below 50° N has 3600 x 3600 posts.
+    TEST(KestrelSliceTerrain, TheRecipesCropWindowIsTheEnginesWindow)
+    {
+        const Recipe r = LoadRecipe();
+        GeoRaster crop;
+        ASSERT_TRUE(LoadCrop(r, crop));
+        GeoRaster tileGrid; // the grid only: CropWindowForBox reads no samples
+        tileGrid.Width = 3600;
+        tileGrid.Height = 3600;
+        tileGrid.PixelLonDeg = crop.PixelLonDeg;
+        tileGrid.PixelLatDeg = crop.PixelLatDeg;
+        tileGrid.OriginLonDeg = crop.OriginLonDeg - static_cast<f64>(r.Window.Column) * crop.PixelLonDeg;
+        tileGrid.OriginLatDeg = crop.OriginLatDeg + static_cast<f64>(r.Window.Row) * crop.PixelLatDeg;
+        PostWindow window;
+        FString error;
+        ASSERT_TRUE(CropWindowForBox(tileGrid, r.Import, r.MarginPosts, window, error)) << error.ToView();
+        EXPECT_EQ(Describe(window), Describe(r.Window));
+        EXPECT_EQ(crop.Width, r.Window.Columns);
+        EXPECT_EQ(crop.Height, r.Window.Rows);
+    }
+
+    // Crops the SHA-256-pinned source tile with the engine and writes the
+    // committed crop (OLO_KESTREL_TERRAIN_CROP=write) or requires it to be
+    // byte-identical (=check). Run by tools/kestrel-terrain/build_terrain.py,
+    // which fetches the tile and verifies its hash; skipped otherwise.
+    TEST(KestrelSliceTerrain, CropsTheSourceTile)
+    {
+        const char* source = std::getenv("OLO_KESTREL_TERRAIN_SOURCE");
+        const char* modeText = std::getenv("OLO_KESTREL_TERRAIN_CROP");
+        if (source == nullptr || modeText == nullptr)
+            GTEST_SKIP() << "run tools/kestrel-terrain/build_terrain.py, which fetches the source tile, to crop it";
+        const std::string_view mode = modeText;
+        ASSERT_TRUE(mode == "write" || mode == "check") << "OLO_KESTREL_TERRAIN_CROP is '" << mode << "'";
+
+        const Recipe r = LoadRecipe();
+        GeoRaster tile;
+        FString error;
+        ASSERT_TRUE(ReadGeoTiff(fs::path(source), tile, error)) << error.ToView();
+        PostWindow window;
+        ASSERT_TRUE(CropWindowForBox(tile, r.Import, r.MarginPosts, window, error)) << error.ToView();
+        std::cout << "[ KESTREL ] crop window " << Describe(window) << "\n";
+        GeoRaster crop;
+        ASSERT_TRUE(CropRaster(tile, window, crop, error)) << error.ToView();
+
+        const fs::path target = mode == "write" ? r.Crop : TempFile("SliceValley_GLO30_Crop.tif");
+        ASSERT_TRUE(WriteGeoTiff(target, crop, error)) << error.ToView();
+        EXPECT_EQ(Describe(window), Describe(r.Window)) << "copy the crop window above into the recipe's Crop.Window";
+        if (mode == "check")
+        {
+            const auto bytes = [](const fs::path& path)
+            {
+                std::ifstream in(path, std::ios::binary);
+                return std::vector<char>(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+            };
+            EXPECT_TRUE(bytes(target) == bytes(r.Crop)) << r.Crop.filename().string() << " is not the engine's crop of the "
+                                                                                         "source tile";
+        }
+        else
+        {
+            std::cout << "[ KESTREL ] wrote " << r.Crop.generic_string() << " (" << crop.Width << " x " << crop.Height
+                      << " posts)\n";
+        }
+    }
 
     // Regenerates the committed height map from the committed crop. Run by
     // tools/kestrel-terrain/build_terrain.py; skipped otherwise.

@@ -219,15 +219,3 @@ repos:
       language: system
       pass_filenames: false
       files: '^(\.claude/scripts/((test_fleet\w*|fleet\w*|worktree_status)\.py|testdata/.*\.(json|txt))|\.claude/skills/start-work/SKILL\.md)$'
-
-    - id: kestrel-terrain-geotiff-tests
-      name: kestrel-terrain's GeoTIFF reader refuses what the engine refuses
-      description: >-
-        Runs the offline tests of tools/kestrel-terrain/olo_dem/geotiff.py, the reader that
-        crops KESTREL's elevation source. They share their fixtures with the engine reader's
-        tests through the GeoTIFF fuzz corpus, so the two readers cannot drift apart (#1732).
-      entry: python -m unittest discover -s tools/kestrel-terrain/tests
-      language: python
-      additional_dependencies: [numpy]
-      pass_filenames: false
-      files: '^(tools/kestrel-terrain/.*\.py|OloEngine/tests/Fuzzing/corpus/geotiff/.*)$'

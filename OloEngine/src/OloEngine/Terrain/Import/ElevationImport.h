@@ -96,6 +96,28 @@ namespace OloEngine
     [[nodiscard]] bool WriteHeightmapPng16(const std::filesystem::path& path, u32 resolution,
                                            const TArray<f32>& normalised, FString& outError);
 
+    // A window of whole DEM posts: rows and columns of a GeoRaster.
+    struct PostWindow
+    {
+        u32 Row = 0;
+        u32 Column = 0;
+        u32 Rows = 0;
+        u32 Columns = 0;
+    };
+
+    // The smallest window of whole posts that holds every position
+    // ImportElevation can sample for `settings` (at any resolution), widened by
+    // `marginPosts` on every side for the filter's reach (bilinear reads one
+    // post past a position, Catmull-Rom two). The bound is exact, not an
+    // estimate: see the comment in the definition. Fails if the window leaves
+    // the raster or the settings are not a usable box.
+    [[nodiscard]] bool CropWindowForBox(const GeoRaster& dem, const ElevationImportSettings& settings, u32 marginPosts,
+                                        PostWindow& out, FString& outError);
+
+    // The window's posts, copied, not resampled: the origin moves to the
+    // window's first post and the no-data marker is kept.
+    [[nodiscard]] bool CropRaster(const GeoRaster& dem, const PostWindow& window, GeoRaster& out, FString& outError);
+
     // ── WGS 84 local tangent plane, exposed for tests and tools ──
     // East / north metres on the plane touching the ellipsoid at the centre.
     [[nodiscard]] glm::dvec2 GeodeticToTangentPlane(f64 centreLatDeg, f64 centreLonDeg, f64 latDeg, f64 lonDeg);

@@ -1,7 +1,5 @@
 // OLO_TEST_LAYER: unit
 #include "OloEnginePCH.h"
-#include <array>
-#include <fstream>
 #include <gtest/gtest.h>
 
 #include "../TestTempDir.h"
@@ -15,9 +13,11 @@
 #include <zlib.h>
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <fstream>
 #include <limits>
 #include <numbers>
 #include <span>
@@ -879,9 +879,8 @@ namespace OloEngine::Tests
 
     TEST(ElevationImport, ReaderRefusesADeflateBlockThatInflatesTooFar)
     {
-        // The fixture the Python reader's test reads too
-        // (tools/kestrel-terrain/tests/test_geotiff.py): a strip whose DEFLATE
-        // stream inflates to 16 bytes more than its rows. Both readers refuse it.
+        // A fuzz-corpus fixture: a strip whose DEFLATE stream inflates to 16
+        // bytes more than its rows.
         const std::filesystem::path fixture = std::filesystem::path{ OLO_TEST_EDITOR_ROOT } / ".." / "OloEngine" / "tests" /
                                               "Fuzzing" / "corpus" / "geotiff" / "overlong_deflate_strip.tif";
         ASSERT_TRUE(std::filesystem::exists(fixture)) << fixture.generic_string();
@@ -937,5 +936,103 @@ namespace OloEngine::Tests
             }
         }
         EXPECT_GT(accepted, 0u) << "some flips land in sample bytes and must still read";
+    }
+
+    namespace
+    {
+        // A 1 arc-second grid with no samples: CropWindowForBox reads only the grid.
+        [[nodiscard]] GeoRaster ArcSecondGrid(f64 originLon, f64 originLat, u32 width, u32 height)
+        {
+            GeoRaster grid;
+            grid.Width = width;
+            grid.Height = height;
+            grid.OriginLonDeg = originLon;
+            grid.OriginLatDeg = originLat;
+            grid.PixelLonDeg = 1.0 / 3600.0;
+            grid.PixelLatDeg = 1.0 / 3600.0;
+            return grid;
+        }
+
+        [[nodiscard]] ElevationImportSettings Box(f64 lat, f64 lon, f64 east, f64 north)
+        {
+            ElevationImportSettings s;
+            s.CentreLatDeg = lat;
+            s.CentreLonDeg = lon;
+            s.ExtentEastMetres = east;
+            s.ExtentNorthMetres = north;
+            s.Resolution = 1025;
+            return s;
+        }
+    } // namespace
+
+    TEST(ElevationImport, CropWindowHoldsEveryPositionTheBoxSamples)
+    {
+        FString error;
+        PostWindow w;
+        // A 10025 m east extent once put no outline sample on the north edge's
+        // centre, which sits at row 49.9999998 here; a 1025-node import samples it.
+        const GeoRaster grid = ArcSecondGrid(12.6, 47.418861684943856, 1000, 1000);
+        ASSERT_TRUE(CropWindowForBox(grid, Box(47.36, 12.6801, 10025.0, 10000.0), 0, w, error)) << error.ToView();
+        EXPECT_LT(grid.RowOf(TangentPlaneToGeodetic(47.36, 12.6801, 0.0, 5000.0).x), 50.0);
+        EXPECT_EQ(w.Row, 49u);
+
+        // Against a dense outline at five latitudes, both hemispheres: the
+        // window is the outline's floor / ceiling, no looser.
+        for (const f64 lat : { -60.0, -10.0, 0.0, 47.36, 75.0 })
+        {
+            SCOPED_TRACE(lat);
+            const GeoRaster g = ArcSecondGrid(11.8, lat + 0.4, 3000, 3000);
+            ASSERT_TRUE(CropWindowForBox(g, Box(lat, 12.0, 10025.0, 9975.0), 0, w, error)) << error.ToView();
+            f64 minRow = 1e9, maxRow = -1e9, minCol = 1e9, maxCol = -1e9;
+            for (u32 k = 0; k <= 4000; ++k)
+            {
+                const f64 t = static_cast<f64>(k) / 4000.0 - 0.5;
+                for (const glm::dvec2 p : { glm::dvec2{ t * 10025.0, 4987.5 }, glm::dvec2{ t * 10025.0, -4987.5 },
+                                            glm::dvec2{ 5012.5, t * 9975.0 }, glm::dvec2{ -5012.5, t * 9975.0 } })
+                {
+                    const glm::dvec2 ll = TangentPlaneToGeodetic(lat, 12.0, p.x, p.y);
+                    minRow = std::min(minRow, g.RowOf(ll.x));
+                    maxRow = std::max(maxRow, g.RowOf(ll.x));
+                    minCol = std::min(minCol, g.ColumnOf(ll.y));
+                    maxCol = std::max(maxCol, g.ColumnOf(ll.y));
+                }
+            }
+            EXPECT_EQ(w.Row, static_cast<u32>(std::floor(minRow)));
+            EXPECT_EQ(w.Column, static_cast<u32>(std::floor(minCol)));
+            EXPECT_EQ(w.Row + w.Rows - 1, static_cast<u32>(std::ceil(maxRow)));
+            EXPECT_EQ(w.Column + w.Columns - 1, static_cast<u32>(std::ceil(maxCol)));
+        }
+
+        // Across the antimeridian, in the raster's own longitude domain.
+        const GeoRaster seam = ArcSecondGrid(179.9, 47.5, 720, 1000); // 179.9 .. 180.1
+        ASSERT_TRUE(CropWindowForBox(seam, Box(47.4, 180.0, 10000.0, 10000.0), 2, w, error)) << error.ToView();
+        EXPECT_NEAR(w.Column + 0.5 * (w.Columns - 1), 360.0, 1.0);
+
+        // A box (with its margin) past the raster, or an unusable box, is refused.
+        EXPECT_FALSE(CropWindowForBox(grid, Box(47.36, 12.6801, 10025.0, 10000.0), 60, w, error));
+        EXPECT_NE(error.ToView().find("outside"), std::string_view::npos) << error.ToView();
+        EXPECT_FALSE(CropWindowForBox(grid, Box(47.36, 12.6801, -1.0, 10000.0), 0, w, error));
+    }
+
+    TEST(ElevationImport, CropRasterCopiesPostsAndMovesTheOrigin)
+    {
+        GeoRaster dem = MakeSyntheticDem(40, 30);
+        dem.NoData = -32767.0f;
+        GeoRaster crop;
+        FString error;
+        ASSERT_TRUE(CropRaster(dem, PostWindow{ 5, 7, 10, 12 }, crop, error)) << error.ToView();
+        ASSERT_EQ(crop.Width, 12u);
+        ASSERT_EQ(crop.Height, 10u);
+        for (u32 r = 0; r < crop.Height; ++r)
+        {
+            for (u32 c = 0; c < crop.Width; ++c)
+                EXPECT_EQ(std::bit_cast<u32>(crop.At(c, r)), std::bit_cast<u32>(dem.At(c + 7, r + 5)));
+        }
+        EXPECT_DOUBLE_EQ(crop.OriginLonDeg, dem.OriginLonDeg + 7 * dem.PixelLonDeg);
+        EXPECT_DOUBLE_EQ(crop.OriginLatDeg, dem.OriginLatDeg - 5 * dem.PixelLatDeg);
+        ASSERT_TRUE(crop.NoData.has_value());
+        EXPECT_FLOAT_EQ(*crop.NoData, -32767.0f);
+        EXPECT_FALSE(CropRaster(dem, PostWindow{ 25, 7, 10, 12 }, crop, error)) << "past the last row";
+        EXPECT_FALSE(CropRaster(dem, PostWindow{ 0, 0, 0, 12 }, crop, error)) << "empty";
     }
 } // namespace OloEngine::Tests
