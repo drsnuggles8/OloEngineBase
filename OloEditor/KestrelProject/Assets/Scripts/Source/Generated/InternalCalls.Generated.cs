@@ -22,5 +22,10 @@ namespace Kestrel
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern uint KestrelProbeComponent_GetTicks(ulong entityID);
 		#endregion
+
+		#region KestrelSimulationComponent
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern ulong KestrelSimulationComponent_GetWorldSeed(ulong entityID);
+		#endregion
 	}
 }

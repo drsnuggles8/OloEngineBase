@@ -21,6 +21,13 @@ olo_add_game_module(Kestrel
         Kestrel/Probe/KestrelProbeComponent.h
         Kestrel/Probe/KestrelProbeSystem.cpp
         Kestrel/Probe/KestrelProbeSystem.h
+        Kestrel/Simulation/KestrelRng.h
+        Kestrel/Simulation/KestrelRngDomains.h
+        Kestrel/Simulation/KestrelSimulation.cpp
+        Kestrel/Simulation/KestrelSimulation.h
+        Kestrel/Simulation/KestrelSimulationComponent.h
+        Kestrel/Simulation/KestrelStateDigest.cpp
+        Kestrel/Simulation/KestrelStateDigest.h
     TEST_SOURCES
         Tests/KestrelTestMain.cpp
         Tests/KestrelTestSupport.h
@@ -36,4 +43,9 @@ olo_add_game_module(Kestrel
         Tests/KestrelLedgerSceneTest.cpp
         Tests/KestrelLedgerScriptTest.cpp
         Tests/KestrelLedgerThroughputTest.cpp
+        Tests/KestrelRngTest.cpp
+        Tests/KestrelSimulationTest.cpp
+        Tests/KestrelStateDigestTest.cpp
+        Tests/KestrelDigestInvarianceTest.cpp
+        Tests/KestrelDigestCostTest.cpp
 )

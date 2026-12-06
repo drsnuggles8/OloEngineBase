@@ -19,6 +19,9 @@
 //                authoritative state (GameCommands.h);
 //   state views  the read-only tables C# and UI read (GameStateViews.h).
 //
+// and, optionally, one STATE DIGEST: a hash of the module's authoritative state
+// that tests, the editor and the dedicated server compare (GameStateDigest).
+//
 // Everything here is generic engine code. A game's rules, content and data stay in
 // its project directory (ADR 0027 §3); how to tell which side a piece belongs on:
 // docs/guides/native-game-module.md.
@@ -61,6 +64,35 @@ namespace OloEngine
         std::string QualifiedName;
         const void* Function = nullptr;
     };
+
+    // A module's digest of its authoritative simulation state (issue #1841). The
+    // module defines what it covers, in which order, and how floats are written;
+    // the engine only carries the result to the places that show or compare it:
+    // the editor (MCP olo_game_state_digest), OloServer (console `digest`) and the
+    // tests. Two digests are comparable only when Scheme and Version match.
+    struct GameStateDigest
+    {
+        // Names the definition ("kestrel-state"); a digest of another scheme is
+        // never equal, whatever its value.
+        std::string Scheme;
+        // The definition's version. A change to what is covered, its order or its
+        // encoding bumps it.
+        u32 Version = 0;
+        u64 Value = 0;
+        // NaNs the state held (each digested as the canonical NaN). Authoritative
+        // state should hold none; a non-zero count is worth a look.
+        u64 NaNCount = 0;
+
+        // "<Scheme>-v<Version>:<16 hex digits>", the form logs and tools print.
+        [[nodiscard]] std::string ToString() const;
+
+        [[nodiscard]] bool operator==(const GameStateDigest& other) const
+        {
+            return Scheme == other.Scheme && Version == other.Version && Value == other.Value;
+        }
+    };
+
+    using GameStateDigestFn = std::function<GameStateDigest(const Scene&)>;
 
     class GameModuleRegistry
     {
@@ -140,6 +172,10 @@ namespace OloEngine
         // Called by the generated registration, once per read-only C# accessor.
         void AddScriptBinding(std::string qualifiedManagedName, const void* function);
 
+        // The module's state digest. At most one; it reads the scene and never
+        // changes it. A module without one simply has no digest to show.
+        void SetStateDigest(GameStateDigestFn digest);
+
         // Every component declares its save-game behaviour, one way or the other
         // (GameComponentInfo::SerializeSaveGame). T must already be registered.
         template<typename T, typename SerializeFn>
@@ -191,6 +227,12 @@ namespace OloEngine
             return m_ScriptBindings;
         }
 
+        // Empty when the module registered no digest.
+        [[nodiscard]] const GameStateDigestFn& GetStateDigest() const
+        {
+            return m_StateDigest;
+        }
+
         // Registration mistakes (a duplicate name, an unnamed entry, a missing
         // callback), in the order they happened. Empty for a usable registry.
         [[nodiscard]] const std::vector<std::string>& GetErrors() const
@@ -215,6 +257,7 @@ namespace OloEngine
         std::vector<GameCommandInfo> m_Commands;
         std::vector<GameStateViewDecl> m_StateViews;
         std::vector<GameScriptBinding> m_ScriptBindings;
+        GameStateDigestFn m_StateDigest;
         std::vector<std::string> m_Errors;
     };
 

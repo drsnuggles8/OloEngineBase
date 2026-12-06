@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 #include "MCP/McpToolsCommon.h"
 #include "MCP/McpSchemaBuilder.h"
+#include "MCP/McpGameStateDigest.h"
 #include "MCP/McpGenericFieldWrite.h"
 #include "MCP/McpReflectionProbeBake.h"
 #include "MCP/McpSceneControl.h"
@@ -9,6 +10,7 @@
 #include "MCP/McpStreamingStats.h"
 #include "MCP/McpVoxelImport.h"
 #include "OloEngine/Core/UUID.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/ReflectionProbeBaker.h"
 #include "OloEngine/Scene/Components.h"
@@ -58,6 +60,31 @@ namespace OloEngine::MCP
                 return j; });
 
             return ToolResult::Structured(summary);
+        }
+
+        // ---- olo_game_state_digest (main-marshaled) ----------------------------
+        // The active game module's digest of the open scene (issue #1841). The
+        // module's digest walks the registry, so it runs on the game thread.
+        ToolResult Handle_GameStateDigest(IAutomationHost& host, const Json& /*arguments*/)
+        {
+            Json payload = host.MarshalRead([&host]() -> Json
+                                            {
+                GameStateDigestTool::Facts facts;
+                const Ref<Scene> scene = host.Context().GetActiveScene
+                                             ? host.Context().GetActiveScene()
+                                             : nullptr;
+                facts.IsPlaying = host.Context().IsPlaying && host.Context().IsPlaying();
+                facts.ModuleName = std::string(GameModuleHost::GetActiveName());
+                if (!scene)
+                {
+                    facts.Reason = "No scene is loaded.";
+                    return GameStateDigestTool::ToJson(facts);
+                }
+                facts.HasActiveScene = true;
+                facts.SimulationTick = scene->GetSimulationTick();
+                facts.Digest = GameModuleHost::ComputeActiveStateDigest(*scene, &facts.Reason);
+                return GameStateDigestTool::ToJson(facts); });
+            return ToolResult::Structured(payload);
         }
 
         // ---- olo_scene_get_entity (main-marshaled) -----------------------------
@@ -798,6 +825,26 @@ namespace OloEngine::MCP
                                     .Required({ "hasActiveScene", "isPlaying" });
             tool.MainMarshaled = true;
             tool.Handler = Handle_SceneSummary;
+            registry.Register(std::move(tool));
+        }
+
+        {
+            ToolDef tool;
+            tool.Name = "olo_game_state_digest";
+            tool.Toolset = "scene";
+            tool.Title = "Game state digest";
+            tool.Annotations = ReadOnlyAnnotations();
+            tool.Description =
+                "The active game module's digest of its authoritative simulation state for the open "
+                "scene (the playing copy in Play mode), with the simulation tick it describes. The "
+                "same value OloServer's `digest` console command prints and the module's tests "
+                "compute: equal digests at the same tick, build and content mean equal simulation "
+                "state. Camera, render settings and frame rate never change it. Unavailable, with a "
+                "reason, when no scene is loaded or no module (or no digest) is active.";
+            tool.InputSchema = Schema::EmptyObject();
+            tool.OutputSchema = GameStateDigestTool::OutputSchema();
+            tool.MainMarshaled = true;
+            tool.Handler = Handle_GameStateDigest;
             registry.Register(std::move(tool));
         }
 
