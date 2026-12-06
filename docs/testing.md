@@ -753,6 +753,8 @@ checked-in corpus; the aggregate target is `OloEngine-FuzzSmoke`.
 - `FuzzAnimationBinary` → `AnimationBinarySerializer::Read`.
 - `FuzzMeshBinary` → `MeshBinarySerializer::Read`.
 - `FuzzInputActionYaml` → `InputActionSerializer::DeserializeContexts`.
+- `FuzzContentDefinitions` → `ContentDatabase::Build`: `.olocontent` YAML through the schema
+  checks, cross-file references, the cycle check and the fingerprint (#1843).
 - `FuzzImageDecoder` → `stb_image`'s decode paths (PNG / JPG / BMP /
   TGA / PSD / GIF / HDR).
 - `FuzzSceneYaml` → `SceneSerializer::DeserializeFromYAML`.

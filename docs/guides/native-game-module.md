@@ -80,6 +80,7 @@ blocks, no systems.
 and its include root.
 
 The module implements one function and registers four kinds of thing through it, plus an optional state digest
+and optional content definition types
 ([GameModule.h](../../OloEngine/src/OloEngine/Project/GameModule/GameModule.h)):
 
 ```cpp
@@ -206,6 +207,14 @@ little-endian, folds `-0` into `+0` and every NaN into one canonical NaN, frames
 so adjacent values cannot be re-split, and hashes with XXH64 (`Hash::XXH64`, checked against the
 reference values). Which state is covered, in which order, is the game's definition. KESTREL's is
 [deterministic-core.md](../../OloEditor/KestrelProject/docs/validation/deterministic-core.md).
+
+### Content definitions
+
+A module declares its gameplay definition types with `registry.SetContentScheme("<game>-content")` and
+`registry.AddContentType(schema)`; the definitions themselves are `.olocontent` data files in the project.
+`GameModuleHost::GetActiveContent()` loads and checks them, and C# reads them through `GameContent`.
+The schemas, the file format, the validator and the fingerprint are in
+[content-definitions.md](content-definitions.md).
 
 ## Tests
 
