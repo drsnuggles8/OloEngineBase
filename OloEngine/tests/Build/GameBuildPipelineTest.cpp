@@ -462,11 +462,13 @@ TEST(GameBuildPipelineTest, LooseRuntimeTexturesCarryTheirLicenceNotices)
 TEST(GameBuildPipelineTest, ConflictingLicenceNoticesFailTheStaging)
 {
     namespace fs = std::filesystem;
-    const auto run = [](std::string_view projectNotice, std::string_view engineNotice, std::string& errorMessage)
+    const auto run = [](std::string_view tag, std::string_view projectNotice, std::string_view engineNotice,
+                        std::string& errorMessage)
     {
-        const auto project = OloEngine::Tests::TempDir("notice-project");
-        const auto engine = OloEngine::Tests::TempDir("notice-engine");
-        const auto output = OloEngine::Tests::TempDir("notice-out");
+        // Fresh directories per run: the second must not find the first's output.
+        const auto project = OloEngine::Tests::TempDir(std::string("notice-project-") + std::string(tag));
+        const auto engine = OloEngine::Tests::TempDir(std::string("notice-engine-") + std::string(tag));
+        const auto output = OloEngine::Tests::TempDir(std::string("notice-out-") + std::string(tag));
         fs::create_directories(project / "Assets/Scenes");
         fs::create_directories(project / "Assets/Shared");
         fs::create_directories(engine / "assets/shared");
@@ -486,10 +488,39 @@ TEST(GameBuildPipelineTest, ConflictingLicenceNoticesFailTheStaging)
                                            errorMessage);
     };
     std::string errorMessage;
-    EXPECT_FALSE(run("CC-BY 4.0, credit A", "CC-BY 4.0, credit B", errorMessage));
+    EXPECT_FALSE(run("different", "CC-BY 4.0, credit A", "CC-BY 4.0, credit B", errorMessage));
     EXPECT_NE(errorMessage.find("LICENSE.txt"), std::string::npos) << errorMessage;
     errorMessage.clear();
-    EXPECT_TRUE(run("the same terms", "the same terms", errorMessage)) << errorMessage;
+    EXPECT_TRUE(run("same", "the same terms", "the same terms", errorMessage)) << errorMessage;
+}
+
+// The same, across the two staging passes: the loose-texture pass stages a
+// project notice first, then a scene-referenced engine model brings a different
+// one to the same case-insensitive path.
+TEST(GameBuildPipelineTest, ConflictingLicenceNoticesFailAcrossStagingPasses)
+{
+    namespace fs = std::filesystem;
+    const auto project = OloEngine::Tests::TempDir("passes-project");
+    const auto engine = OloEngine::Tests::TempDir("passes-engine");
+    const auto output = OloEngine::Tests::TempDir("passes-out");
+    fs::create_directories(project / "Assets/Scenes");
+    fs::create_directories(project / "Assets/Shared");
+    fs::create_directories(engine / "assets/shared");
+    WritePngSignature(project / "Assets/Shared/unreferenced.png");
+    std::ofstream(project / "Assets/Shared/LICENSE.txt") << "the project's terms";
+    WritePngSignature(engine / "assets/shared/model.png");
+    std::ofstream(engine / "assets/shared/LICENSE.txt") << "the engine content's terms";
+    const fs::path scene = project / "Assets/Scenes/One.olo";
+    std::ofstream(scene) << "Scene: One.olo\nEntities:\n  - Entity: 1\n    Material: assets/shared/model.png\n";
+
+    sizet copiedCount = 0;
+    std::string errorMessage;
+    ASSERT_TRUE(StageLooseRuntimeTextures(project / "Assets", output / "Assets", copiedCount, errorMessage)) << errorMessage;
+    ASSERT_TRUE(fs::is_regular_file(output / "Assets/Shared/LICENSE.txt"));
+    std::vector<std::string> unresolved;
+    EXPECT_FALSE(StageSceneReferencedContent({ scene }, project, "Assets", engine, output, copiedCount, unresolved,
+                                             errorMessage));
+    EXPECT_NE(errorMessage.find("LICENSE.txt"), std::string::npos) << errorMessage;
 }
 
 // Issue #1392: a foliage layer opens its MeshPath from disk, not from the pack,
