@@ -276,7 +276,7 @@ Use a fresh output root for a second cook of the same commit. The builder writes
 beside the game folder. The dry run uses placeholder App and Depot IDs.
 
 The manually dispatched `release.yml` workflow cooks the same package and runs
-the clean-profile check in a Windows Server Core container with the candidate
+the clean-profile check in a Windows Server container with the candidate
 and test script mounted. Its evidence artifact contains the manifest, cook log,
 clean launch log, software OpenGL reports and Steam dry-run output. The package
 stays on the runner.

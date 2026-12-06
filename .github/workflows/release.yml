@@ -104,13 +104,13 @@ jobs:
           pwsh -NoProfile -File scripts/steam/Publish-ToSteam.ps1 -BuildPath $package -AppId 480 -DepotId 481 -BetaBranch playtest -OutputDir "$env:RUNNER_TEMP/kestrel-steam-preview" -WhatIf *> "$evidence/steam-dry-run.log"
           if ($LASTEXITCODE -ne 0) { throw 'The candidate Steam dry run failed.' }
           "OLO_KESTREL_PACKAGE=$package" >> $env:GITHUB_ENV
-      - name: Verify the package inside Windows Server Core
+      - name: Verify the package inside a clean Windows container
         shell: pwsh
         run: |
           $evidence = Join-Path $env:RUNNER_TEMP 'kestrel-evidence'
           Copy-Item scripts/steam/Test-KestrelPlaytest.ps1 $evidence
           # Only the candidate and the check are mounted. The checkout and SDKs stay on the host.
-          docker run --rm --isolation process --mount "type=bind,source=$env:OLO_KESTREL_PACKAGE,target=C:\candidate,readonly" --mount "type=bind,source=$evidence,target=C:\evidence" mcr.microsoft.com/windows/servercore:ltsc2025 powershell.exe -NoProfile -File C:\evidence\Test-KestrelPlaytest.ps1 -PackagePath C:\candidate -EvidenceDirectory C:\evidence\clean
+          docker run --rm --isolation process --mount "type=bind,source=$env:OLO_KESTREL_PACKAGE,target=C:\candidate,readonly" --mount "type=bind,source=$evidence,target=C:\evidence" mcr.microsoft.com/windows/server:ltsc2025 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File C:\evidence\Test-KestrelPlaytest.ps1 -PackagePath C:\candidate -EvidenceDirectory C:\evidence\clean
           if ($LASTEXITCODE -ne 0) { throw 'The clean Windows install check failed.' }
       - name: Verify graphical launch and benchmark report with software OpenGL
         shell: pwsh
