@@ -190,10 +190,12 @@ namespace OloEngine
         {
             if (!std::isfinite(nearClip) || !std::isfinite(farClip) || !(nearClip > 0.0F) || !(farClip > nearClip))
                 return;
-            // glm::perspective forms 2 * far * near and far + near in f32: a
-            // pair whose product or sum overflows gives an infinite depth term.
+            // glm::perspective forms 2 * far, then (2 * far) * near, and
+            // far + near, all in f32: a pair for which any of them overflows
+            // gives an infinite depth term.
             const f64 limit = static_cast<f64>(std::numeric_limits<f32>::max());
-            if (2.0 * static_cast<f64>(farClip) * nearClip > limit || static_cast<f64>(farClip) + nearClip > limit)
+            const f64 twiceFar = 2.0 * static_cast<f64>(farClip);
+            if (twiceFar > limit || twiceFar * nearClip > limit || static_cast<f64>(farClip) + nearClip > limit)
                 return;
             m_NearClip = nearClip;
             m_FarClip = farClip;
