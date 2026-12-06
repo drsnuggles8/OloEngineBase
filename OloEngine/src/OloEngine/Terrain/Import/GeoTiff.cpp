@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Terrain/Import/GeoTiff.h"
+#include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Math/Math.h"
 
 #include <zlib.h>
@@ -908,6 +909,8 @@ namespace OloEngine
                 return FailTiff(outError, "only a single ModelTiepoint is supported");
             if (scaleIt->second.Type != 12 || tieIt->second.Type != 12)
                 return FailTiff(outError, "ModelPixelScale and ModelTiepoint must be DOUBLE");
+            if (scaleIt->second.Numbers.Num() != 3)
+                return FailTiff(outError, "ModelPixelScale must hold three values (x, y, z)");
             std::unordered_map<u16, u64> keys;
             if (!ReadGeoKeys(tags, keys, outError))
                 return false;
@@ -939,6 +942,9 @@ namespace OloEngine
                 out.OriginLonDeg += 0.5 * scale[0];
                 out.OriginLatDeg -= 0.5 * scale[1];
             }
+            // Finite operands can still overflow (a 1e308 scale times a column).
+            if (!std::isfinite(out.OriginLonDeg) || !std::isfinite(out.OriginLatDeg))
+                return FailTiff(outError, "the raster's origin is not finite");
             out.PixelLonDeg = scale[0];
             out.PixelLatDeg = scale[1];
             return true;
@@ -1249,12 +1255,11 @@ namespace OloEngine
         for (const f32 v : raster.Samples)
             put32(std::bit_cast<u32>(v));
 
-        std::ofstream file(path, std::ios::binary | std::ios::trunc);
-        if (!file || !file.write(reinterpret_cast<const char*>(out.GetData()), static_cast<std::streamsize>(out.Num())))
-            return FailTiff(outError, std::format("cannot write '{}'", path.string()));
-        file.close(); // the last bytes may still be buffered: a failed flush is a failed write
-        if (!file)
-            return FailTiff(outError, std::format("cannot finish writing '{}'", path.string()));
+        // Atomically: a failed write leaves the previous file in place.
+        std::string writeError;
+        if (!FileSystem::WriteFileAtomically(path, std::span<const u8>(out.GetData(), static_cast<sizet>(out.Num())), {},
+                                             &writeError))
+            return FailTiff(outError, std::format("cannot write '{}': {}", path.string(), writeError));
         return true;
     }
 } // namespace OloEngine

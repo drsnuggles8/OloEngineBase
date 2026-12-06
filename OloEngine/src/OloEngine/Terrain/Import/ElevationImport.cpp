@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Terrain/Import/ElevationImport.h"
+#include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Math/Math.h"
 
 #include <zlib.h>
@@ -312,6 +313,13 @@ namespace OloEngine
                                                                 post.x, post.y, i, j, latLon.x, lon));
                 }
 
+                // Catmull-Rom overshoots its posts; between -M, M, M, -M (M =
+                // FLT_MAX) it reaches 1.125 M, which narrowing would make
+                // undefined. Refused, naming the node.
+                if (!(std::abs(value) <= static_cast<f64>(std::numeric_limits<f32>::max())))
+                    return FailImport(outError, std::format("terrain node ({}, {}) at {:.6f} N, {:.6f} E resamples to {} m, "
+                                                            "outside the float range",
+                                                            i, j, latLon.x, lon, value));
                 const f32 h = static_cast<f32>(value);
                 out.HeightsMetres[static_cast<sizet>(j) * n + i] = h;
                 lo = std::min(lo, h);
@@ -509,12 +517,11 @@ namespace OloEngine
         PutPngChunk(png, "IDAT", packed.GetData(), packedSize);
         PutPngChunk(png, "IEND", nullptr, 0);
 
-        std::ofstream file(path, std::ios::binary | std::ios::trunc);
-        if (!file || !file.write(reinterpret_cast<const char*>(png.GetData()), static_cast<std::streamsize>(png.Num())))
-            return FailImport(outError, std::format("cannot write '{}'", path.string()));
-        file.close(); // the last bytes may still be buffered: a failed flush is a failed write
-        if (!file)
-            return FailImport(outError, std::format("cannot finish writing '{}'", path.string()));
+        // Atomically: a failed export leaves the previous height map in place.
+        std::string writeError;
+        if (!FileSystem::WriteFileAtomically(path, std::span<const u8>(png.GetData(), static_cast<sizet>(png.Num())), {},
+                                             &writeError))
+            return FailImport(outError, std::format("cannot write '{}': {}", path.string(), writeError));
         return true;
     }
 } // namespace OloEngine

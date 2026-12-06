@@ -26,6 +26,7 @@
 #include <format>
 #include <fstream>
 #include <iterator>
+#include <numbers>
 #include <regex>
 #include <span>
 #include <sstream>
@@ -139,6 +140,19 @@ namespace OloEngine::Tests
             for (f32& h : metres)
                 h = r.BaseMetres + h * r.HeightScaleMetres;
             return true;
+        }
+
+        // About how many crop posts lie inside the box less `insetMetres` on
+        // each side (a sphere is close enough for a floor): a check that
+        // covers fewer than 90 % of them has lost its posts, whatever the box.
+        [[nodiscard]] u32 PostsInside(const Recipe& r, const GeoRaster& crop, f64 insetMetres)
+        {
+            constexpr f64 radius = 6371008.8;
+            const f64 rad = std::numbers::pi / 180.0;
+            const f64 northSpacing = crop.PixelLatDeg * rad * radius;
+            const f64 eastSpacing = crop.PixelLonDeg * rad * radius * std::cos(r.Import.CentreLatDeg * rad);
+            const f64 area = (r.Import.ExtentEastMetres - 2.0 * insetMetres) * (r.Import.ExtentNorthMetres - 2.0 * insetMetres);
+            return static_cast<u32>(area / (northSpacing * eastSpacing));
         }
 
         // Catmull-Rom on the terrain's own node grid, written here rather than
@@ -368,7 +382,7 @@ namespace OloEngine::Tests
                                   << post << " m, terrain " << terrain << " m";
             }
         }
-        ASSERT_GT(checked, 100000u) << "a 10 km box holds ~160 000 GLO-30 posts";
+        ASSERT_GE(checked, PostsInside(r, crop, inset) * 9 / 10) << "the check lost the box's posts";
         std::cout << "[ KESTREL ] " << checked << " posts, worst |terrain - source| = " << worst << " m; summit "
                   << summit << " m, valley " << valley << " m\n";
 
@@ -447,7 +461,7 @@ namespace OloEngine::Tests
                 }
             }
         }
-        ASSERT_GT(checked, 100000u);
+        ASSERT_GE(checked, PostsInside(r, crop, 20.0) * 9 / 10) << "the check lost the box's posts";
         std::cout << "[ KESTREL ] runtime surface: " << checked << " posts, worst " << worst << " m, " << overOneMetre
                   << " past 1 m; summit " << summitRuntime << " vs " << summit << ", valley " << valleyRuntime << " vs "
                   << valley << '\n';

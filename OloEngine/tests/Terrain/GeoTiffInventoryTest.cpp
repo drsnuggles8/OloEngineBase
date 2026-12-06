@@ -498,6 +498,14 @@ namespace OloEngine::Tests
               { t.Tags[33550] = Doubles({ 0.0, 1.0 / 3600.0, 0.0 }); }, "must be positive" },
             { "G2 no ScaleZ mapping", [](InvTiff& t)
               { t.Tags[33550] = Doubles({ 1.0 / 3600.0, 1.0 / 3600.0, 2.0 }); }, "vertical" },
+            { "G2 three values", [](InvTiff& t)
+              { t.Tags[33550] = Doubles({ 1.0 / 3600.0, 1.0 / 3600.0 }); }, "must hold three values" },
+            { "G3 a finite derived origin", [](InvTiff& t)
+              {
+                  t.Tags[33550] = Doubles({ 1.0e308, 1.0 / 3600.0, 0.0 });
+                  t.Tags[33922] = Doubles({ 2.0, 0.0, 0.0, -1.7e308, 47.0, 0.0 });
+              },
+              "origin is not finite" },
             { "G3 one tiepoint", [](InvTiff& t)
               { t.Tags[33922] = Doubles({ 0.0, 0.0, 0.0, 12.0, 47.0, 0.0, 1.0, 1.0, 0.0, 12.1, 46.9, 0.0 }); }, "single ModelTiepoint" },
             { "G3 finite", [nan](InvTiff& t)

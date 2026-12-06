@@ -64,8 +64,8 @@ now only downloads ([real-terrain-import.md](real-terrain-import.md)).
 | id | value | rule |
 |---|---|---|
 | G1 | ModelTransformation | absent: rotated or sheared rasters are refused |
-| G2 | ModelPixelScale | DOUBLE, 2 or 3 values; x and y finite and positive; ScaleZ 0 or 1 |
-| G3 | ModelTiepoint | DOUBLE, exactly one (6 values), finite; raster K and model Z 0 |
+| G2 | ModelPixelScale | DOUBLE, exactly 3 values; x and y finite and positive; ScaleZ 0 or 1 |
+| G3 | ModelTiepoint | DOUBLE, exactly one (6 values), finite; raster K and model Z 0; the origin derived from it and the scale finite |
 | G4 | GeoKeyDirectory header | SHORT; version 1.1.0 or 1.1.1; as long as its key count says |
 | G5 | GeoKey ids | each key at most once |
 | G6 | the keys below read as numbers | inline, one value each |
