@@ -24,6 +24,9 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 
+#include <spdlog/details/log_msg.h>
+#include <spdlog/sinks/base_sink.h>
+
 #include <gtest/gtest.h>
 
 #include <cmath>
@@ -31,6 +34,8 @@
 #include <format>
 #include <functional>
 #include <iostream>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -41,6 +46,55 @@ namespace Kestrel::Tests
     namespace
     {
         constexpr f32 k60Hz = 1.0f / 60.0f;
+
+        // Counts the log lines written while it is alive that contain a marker. A
+        // sink of its own, attached through Log::AttachSink (safe while other
+        // threads log), rather than the process-wide ring of recent messages: a
+        // line from an earlier test or a --gtest_repeat pass stays in that ring.
+        class ScopedLogCapture
+        {
+          public:
+            ScopedLogCapture()
+            {
+                Log::Get().AttachSink(m_Sink);
+            }
+            ~ScopedLogCapture()
+            {
+                Log::Get().DetachSink(m_Sink);
+            }
+            ScopedLogCapture(const ScopedLogCapture&) = delete;
+            ScopedLogCapture& operator=(const ScopedLogCapture&) = delete;
+
+            [[nodiscard]] u32 Count(std::string_view marker) const
+            {
+                return m_Sink->Count(marker);
+            }
+
+          private:
+            class Sink final : public spdlog::sinks::base_sink<std::mutex>
+            {
+              public:
+                [[nodiscard]] u32 Count(std::string_view marker)
+                {
+                    std::lock_guard lock(mutex_);
+                    u32 count = 0;
+                    for (const std::string& line : m_Lines)
+                        count += line.find(marker) != std::string::npos ? 1u : 0u;
+                    return count;
+                }
+
+              protected:
+                void sink_it_(const spdlog::details::log_msg& msg) override
+                {
+                    m_Lines.emplace_back(msg.payload.data(), msg.payload.size());
+                }
+                void flush_() override {}
+
+              private:
+                std::vector<std::string> m_Lines;
+            };
+            std::shared_ptr<Sink> m_Sink = std::make_shared<Sink>();
+        };
 
         // Everything authoritative the clock and the systems beside it hold.
         struct Snapshot
@@ -320,6 +374,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(clock.Pacing.LastStop.Code, 1234u);
         scene->OnUpdateRuntime(Timestep{ k60Hz });
         EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewStopCode), 1234u);
+        EXPECT_EQ(ViewValue<u64>(*scene, Clock::kViewStopDue), At(1950, 1, 9, 10, 30)) << "when the stopping event was due";
 
         Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ At(1950, 2, 1, 0), 0, 4 });
         scene->OnUpdateRuntime(Timestep{ k60Hz });
@@ -373,6 +428,7 @@ namespace Kestrel::Tests
         clock.MaxInstantsPerStep = 2;
         clock.ElementaryTicks = true;
         scheduleEvents(*scene);
+        ScopedLogCapture log;
         Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
         for (u32 i = 0; i < 3 * 60; ++i)
             scene->OnUpdateRuntime(Timestep{ k60Hz });
@@ -385,10 +441,7 @@ namespace Kestrel::Tests
         EXPECT_NEAR(achieved, 7200.0f, 7200.0f * 0.01f);
         EXPECT_EQ(ViewValue<f32>(*scene, Clock::kViewTargetRate), 21600.0f);
         EXPECT_LT(clock.Pacing.OwedMicroseconds, 60ull * 1'000'000ull) << "real time it could not keep up with is let go, not banked";
-        bool logged = false;
-        for (const std::string& line : Log::Get().GetRecentLogMessages())
-            logged = logged || line.find("The simulation is saturated at speed 5") != std::string::npos;
-        EXPECT_TRUE(logged) << "the saturation is logged";
+        EXPECT_EQ(log.Count("The simulation is saturated at speed 5"), 1u) << "the saturation is logged, once on entering it";
         std::cout << std::format("[KestrelClock] saturated: {:.0f} simulated s per real s of 21600\n", achieved);
 
         // Run on until the same instant: the same events, the same state.
@@ -604,6 +657,35 @@ namespace Kestrel::Tests
             else
                 EXPECT_NEAR(timeOfDay.m_TimeOfDayHours, 3.0f, 1e-4f) << "the other is left alone";
         }
+
+        // The driven sun is disabled: the clock drives the other, and hands the
+        // first back to the engine's own clock rather than leaving it paused.
+        Entity first = static_cast<entt::entity>(a) == engineSun ? a : b;
+        Entity second = static_cast<entt::entity>(a) == engineSun ? b : a;
+        ASSERT_TRUE(first.GetComponent<TimeOfDayComponent>().m_Paused);
+        first.GetComponent<TimeOfDayComponent>().m_Enabled = false;
+        scene->OnUpdateRuntime(Timestep{ k60Hz });
+        EXPECT_FALSE(first.GetComponent<TimeOfDayComponent>().m_Paused) << "released";
+        EXPECT_TRUE(second.GetComponent<TimeOfDayComponent>().m_Paused);
+        EXPECT_NEAR(second.GetComponent<TimeOfDayComponent>().m_TimeOfDayHours, 12.0f, 1e-4f);
+    }
+
+    // A world authored to start paused still has its first instant delivered at its
+    // first step, without any time passing.
+    TEST_F(KestrelClockScene, AWorldThatStartsPausedStillDeliversItsFirstInstant)
+    {
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        Entity world = scene->CreateEntity("World");
+        world.AddComponent<KestrelSimulationComponent>();
+        world.AddComponent<KestrelClockComponent>().StartSpeed = 0;
+        for (u32 i = 0; i < 30; ++i)
+            scene->OnUpdateRuntime(Timestep{ k60Hz });
+        const KestrelClockComponent& clock = *Clock::Find(*scene);
+        EXPECT_EQ(clock.Pacing.Speed, 0u);
+        EXPECT_EQ(clock.State.Now, 0u);
+        EXPECT_TRUE(clock.State.StartDelivered);
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::SkiSeasonOpen)], 1u);
     }
 
     // A tick changed during Play leaves the clock off its grid: it stops, and says
@@ -614,14 +696,12 @@ namespace Kestrel::Tests
         AdvanceTo(*scene, 120, 0, k60Hz);
         KestrelClockComponent& clock = *Clock::Find(*scene);
         clock.TickSeconds = 3600;
+        ScopedLogCapture log;
         Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
         for (u32 i = 0; i < 60; ++i)
             scene->OnUpdateRuntime(Timestep{ k60Hz });
         EXPECT_EQ(clock.State.Now, 120u);
-        u32 lines = 0;
-        for (const std::string& line : Log::Get().GetRecentLogMessages())
-            lines += line.find("off the 3600 s tick grid") != std::string::npos ? 1u : 0u;
-        EXPECT_EQ(lines, 1u);
+        EXPECT_EQ(log.Count("off the 3600 s tick grid"), 1u) << "said once, not every step";
 
         clock.TickSeconds = 60; // restored: it runs again
         scene->OnUpdateRuntime(Timestep{ k60Hz });
@@ -636,14 +716,12 @@ namespace Kestrel::Tests
         KestrelClockComponent& clock = *Clock::Find(*scene);
         clock.StartMonth = 2;
         clock.StartDay = 31;
+        ScopedLogCapture log;
         Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
         for (u32 i = 0; i < 120; ++i)
             scene->OnUpdateRuntime(Timestep{ k60Hz });
         EXPECT_EQ(clock.State.Now, 0u);
         EXPECT_TRUE(clock.Rate.ConfigErrorReported);
-        u32 lines = 0;
-        for (const std::string& line : Log::Get().GetRecentLogMessages())
-            lines += line.find("The simulation clock is stopped: its calendar is not usable") != std::string::npos ? 1u : 0u;
-        EXPECT_EQ(lines, 1u) << "said once, not every step";
+        EXPECT_EQ(log.Count("The simulation clock is stopped: its calendar is not usable"), 1u) << "said once, not every step";
     }
 } // namespace Kestrel::Tests

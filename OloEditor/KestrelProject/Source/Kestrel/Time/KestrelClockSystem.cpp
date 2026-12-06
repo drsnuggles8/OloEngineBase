@@ -187,7 +187,13 @@ namespace Kestrel
             {
                 if (rate == 0)
                 {
-                    RecordRate(clock, realMicros, 0, false, 0); // paused
+                    // Paused: no time passes, but what is due now (the world's first
+                    // instant, an alert a command raised) is delivered now, as an
+                    // advance would deliver it before moving.
+                    AdvanceRequest drainOnly = request;
+                    drainOnly.MaxTicks = 0;
+                    (void)Clock::Advance(clock.State, config, drainOnly);
+                    RecordRate(clock, realMicros, 0, false, 0);
                     return;
                 }
                 pacing.OwedMicroseconds = SaturatingAdd(pacing.OwedMicroseconds, SaturatingMul(realMicros, rate));
@@ -265,34 +271,45 @@ namespace Kestrel
             put(Clock::kViewStopClass, static_cast<u32>(pacing.LastStop.EventClass));
             put(Clock::kViewStopCode, pacing.LastStop.Code);
             put(Clock::kViewStopAt, pacing.LastStop.At);
+            put(Clock::kViewStopDue, pacing.LastStop.EventDue);
             put(Clock::kViewTargetRate, static_cast<f32>(clock->Rate.LastTargetRate));
             put(Clock::kViewAchievedRate, static_cast<f32>(AchievedRate(clock->Rate)));
             put(Clock::kViewSaturated, clock->Rate.Saturated ? 1u : 0u);
             put(Clock::kViewTickSeconds, config.TickSeconds);
 
-            if (!clock->DriveTimeOfDay)
+            // The sun the clock drives: the first enabled TimeOfDayComponent in the
+            // engine's own (single-component) view order, as its sun lookup takes
+            // it; none when the drive is off.
+            entt::entity driven = entt::null;
+            u64 drivenId = 0;
+            if (clock->DriveTimeOfDay)
             {
-                // Hand the sun back: the engine's own clock moves it again.
-                if (clock->Rate.PausedTimeOfDayEntity != 0)
+                auto timeOfDayView = scene.GetAllEntitiesWith<TimeOfDayComponent>();
+                for (const auto entity : timeOfDayView)
                 {
-                    if (auto entity = scene.TryGetEntityWithUUID(UUID(clock->Rate.PausedTimeOfDayEntity));
-                        entity && entity->HasComponent<TimeOfDayComponent>())
-                        entity->GetComponent<TimeOfDayComponent>().m_Paused = false;
-                    clock->Rate.PausedTimeOfDayEntity = 0;
+                    if (timeOfDayView.get<TimeOfDayComponent>(entity).m_Enabled)
+                    {
+                        driven = entity;
+                        drivenId = static_cast<u64>(Entity{ entity, &scene }.GetComponent<IDComponent>().ID);
+                        break;
+                    }
                 }
-                return;
             }
-            // The first enabled TimeOfDayComponent, as the engine's own sun lookup
-            // takes it. The time shown includes the part of a tick owed but not yet
-            // simulated, so the sun moves smoothly between ticks at speed 1.
-            // The single-component view, the same iteration order as the engine's
-            // lookup; a view led by another pool could pick another component.
-            auto timeOfDayView = scene.GetAllEntitiesWith<TimeOfDayComponent>();
-            for (const auto entity : timeOfDayView)
+            // A sun the clock paused and no longer drives (the drive turned off, or
+            // another sun now comes first) goes back to the engine's own clock.
+            if (clock->Rate.PausedTimeOfDayEntity != 0 && clock->Rate.PausedTimeOfDayEntity != drivenId)
             {
-                auto& timeOfDay = timeOfDayView.get<TimeOfDayComponent>(entity);
-                if (!timeOfDay.m_Enabled)
-                    continue;
+                if (auto previous = scene.TryGetEntityWithUUID(UUID(clock->Rate.PausedTimeOfDayEntity));
+                    previous && previous->HasComponent<TimeOfDayComponent>())
+                    previous->GetComponent<TimeOfDayComponent>().m_Paused = false;
+                clock->Rate.PausedTimeOfDayEntity = 0;
+            }
+            if (driven == entt::null)
+                return;
+            {
+                auto& timeOfDay = Entity{ driven, &scene }.GetComponent<TimeOfDayComponent>();
+                // The time shown includes the part of a tick owed but not yet
+                // simulated, so the sun moves smoothly between ticks at speed 1.
                 const f64 owedSeconds = static_cast<f64>(std::min<u64>(pacing.OwedMicroseconds, static_cast<u64>(config.TickSeconds) * kMicrosPerSecond)) /
                                         static_cast<f64>(kMicrosPerSecond);
                 const f64 secondOfDay = std::fmod(static_cast<f64>(date.SecondOfDay) + owedSeconds, static_cast<f64>(kSecondsPerDay));
@@ -301,8 +318,7 @@ namespace Kestrel
                 // The engine's own clock would otherwise move the sun on its own.
                 // Remembered, so turning DriveTimeOfDay off hands the sun back.
                 timeOfDay.m_Paused = true;
-                clock->Rate.PausedTimeOfDayEntity = static_cast<u64>(Entity{ entity, &scene }.GetComponent<IDComponent>().ID);
-                break;
+                clock->Rate.PausedTimeOfDayEntity = drivenId;
             }
         }
 
@@ -672,6 +688,7 @@ namespace Kestrel
                                     { std::string(Clock::kViewStopClass), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewStopCode), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewStopAt), GameViewColumnType::U64 },
+                                    { std::string(Clock::kViewStopDue), GameViewColumnType::U64 },
                                     { std::string(Clock::kViewTargetRate), GameViewColumnType::F32 },
                                     { std::string(Clock::kViewAchievedRate), GameViewColumnType::F32 },
                                     { std::string(Clock::kViewSaturated), GameViewColumnType::U32 },

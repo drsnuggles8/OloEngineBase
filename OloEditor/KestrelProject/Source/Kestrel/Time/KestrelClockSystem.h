@@ -68,6 +68,7 @@ namespace Kestrel
         inline constexpr std::string_view kViewStopClass = "StopClass";             // u32 ClockEventClass
         inline constexpr std::string_view kViewStopCode = "StopCode";               // u32
         inline constexpr std::string_view kViewStopAt = "StopAt";                   // u64
+        inline constexpr std::string_view kViewStopDue = "StopDue";                 // u64; the stopping event's due second
         inline constexpr std::string_view kViewTargetRate = "TargetRate";           // f32; 0 = as fast as possible
         inline constexpr std::string_view kViewAchievedRate = "AchievedRate";       // f32 simulated s per real s
         inline constexpr std::string_view kViewSaturated = "Saturated";             // u32 0/1
