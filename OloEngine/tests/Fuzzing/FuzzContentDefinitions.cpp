@@ -40,7 +40,9 @@ namespace
         node.Version = 1;
         node.IdPrefix = "fuzz.node.";
         node.Fields.Add(ContentFieldSchema::ReferenceList("After", "Node").Acyclic().Optional(ContentValue::MakeReferenceList()));
-        node.Fields.Add(ContentFieldSchema::Reference("Next", "Node").Acyclic().Optional(ContentValue::MakeReference("fuzz.node.root")));
+        // Not acyclic: every Node has a Next (by default the root), so marking it
+        // would make every non-empty Node graph a cycle and no seed could pass.
+        node.Fields.Add(ContentFieldSchema::Reference("Next", "Node").Optional(ContentValue::MakeReference("fuzz.node.root")));
 
         TArray<ContentTypeSchema> schemas;
         schemas.Add(thing);

@@ -101,7 +101,7 @@ olo_add_fuzzer(FuzzSpirvCross
 # Aggregate target that runs every fuzzer smoke for the full CI budget.
 add_custom_target(OloEngine-FuzzSmoke
     DEPENDS FuzzAnimationBinary-smoke FuzzMeshBinary-smoke FuzzInputActionYaml-smoke
-            FuzzImageDecoder-smoke FuzzSceneYaml-smoke
+            FuzzContentDefinitions-smoke FuzzImageDecoder-smoke FuzzSceneYaml-smoke
             FuzzAssimpMesh-smoke FuzzSpirvCross-smoke
 )
 
@@ -110,6 +110,6 @@ add_custom_target(OloEngine-FuzzSmoke
 # smoke run would blow the iteration budget.
 add_custom_target(OloEngine-Fuzz
     DEPENDS FuzzAnimationBinary FuzzMeshBinary FuzzInputActionYaml
-            FuzzImageDecoder FuzzSceneYaml
+            FuzzContentDefinitions FuzzImageDecoder FuzzSceneYaml
             FuzzAssimpMesh FuzzSpirvCross
 )
