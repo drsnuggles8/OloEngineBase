@@ -3,6 +3,7 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Hash.h"
 #include "OloEngine/Core/Log.h"
@@ -115,18 +116,19 @@ namespace Kestrel
                 reseeds.erase(reseeds.begin());
                 ++simulation.Lineage.DroppedReseeds;
             }
-            reseeds.push_back({ scene.GetSimulationTick(), command.NewSeed, command.DomainMask, 0 });
-            OLO_CORE_INFO("[Kestrel] Reseeded future uncertainty at simulation tick {}: {} from seed {:#018x}",
-                          scene.GetSimulationTick(), names, command.NewSeed);
+            const u64 now = Clock::Now(scene);
+            reseeds.push_back({ now, command.NewSeed, command.DomainMask, 0 });
+            OLO_CORE_INFO("[Kestrel] Reseeded future uncertainty at simulated second {}: {} from seed {:#018x}", now, names, command.NewSeed);
         }
 
-        // The save-game block. Version 1:
+        // The save-game block. Version 2 (version 1 recorded the engine's simulation
+        // tick in each lineage record, which differs between speeds):
         //   u32 version, u64 WorldSeed,
         //   u32 domain count, then per domain u64 stream id, u64 State, u64 Increment,
-        //   u64 dropped lineage records, u32 lineage count, then per record u64 tick,
+        //   u64 dropped lineage records, u32 lineage count, then per record u64 simulated second,
         //   u64 seed, u32 mask, u32 reserved.
         // Domains are matched by stream id (the hash of the name), not by position.
-        constexpr u32 kSaveGameVersion = 1;
+        constexpr u32 kSaveGameVersion = 2;
         constexpr u32 kMaxSavedDomains = 64;
 
         void SerializeSimulationSaveGame(FArchive& ar, KestrelSimulationComponent& simulation)
@@ -155,7 +157,7 @@ namespace Kestrel
                 u32 lineageCount = static_cast<u32>(simulation.Lineage.Reseeds.size());
                 ar << simulation.Lineage.DroppedReseeds << lineageCount;
                 for (KestrelRngReseedRecord& record : simulation.Lineage.Reseeds)
-                    ar << record.SimulationTick << record.NewSeed << record.DomainMask << record.Reserved;
+                    ar << record.SimulatedSecond << record.NewSeed << record.DomainMask << record.Reserved;
                 return;
             }
 
@@ -219,7 +221,7 @@ namespace Kestrel
             }
             simulation.Lineage.Reseeds.assign(lineageCount, {});
             for (KestrelRngReseedRecord& record : simulation.Lineage.Reseeds)
-                ar << record.SimulationTick << record.NewSeed << record.DomainMask << record.Reserved;
+                ar << record.SimulatedSecond << record.NewSeed << record.DomainMask << record.Reserved;
         }
     } // namespace
 
