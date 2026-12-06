@@ -2,6 +2,7 @@
 
 #include "Kestrel/KestrelModule.h"
 
+#include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -16,5 +17,6 @@ namespace OloEngine
         RegisterGeneratedGameComponents(registry);
 
         Kestrel::RegisterProbe(registry);
+        Kestrel::Ledger::RegisterLedger(registry);
     }
 } // namespace OloEngine

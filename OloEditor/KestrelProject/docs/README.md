@@ -20,6 +20,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Time, calendar and historical operation](gameplay/time-and-history.md)
 - [Guests, transport and piste networks](gameplay/guests-and-networks.md)
 - [Economy, finance and recovery](gameplay/economy.md)
+- [Resort ledger: accounts, sign conventions and posting rules](gameplay/ledger.md) — technical contract of the native module (#1844).
 - [Snow, mountain operations and weather](gameplay/snow-and-weather.md)
 - [Geography and land development](gameplay/geography.md)
 - [Empire, ownership and acquisitions](gameplay/empire-and-acquisitions.md)
