@@ -1,5 +1,5 @@
 # KESTREL tech nodes (issue #1843). Schema: TechNode version 1,
-# docs/validation/content-definitions.md#technode.
+# OloEditor/KestrelProject/docs/validation/content-definitions.md#technode.
 #
 # PLACEHOLDER VALUES. No research system exists yet; technology dates and costs
 # remain tunable (OPEN_QUESTIONS.md). The prerequisites form the chain the lift

@@ -1,5 +1,5 @@
 # KESTREL piste classification rules (issue #1843). Schema: PisteRule version 1,
-# docs/validation/content-definitions.md#pisterule.
+# OloEditor/KestrelProject/docs/validation/content-definitions.md#pisterule.
 #
 # PLACEHOLDER VALUES. No game system reads piste rules yet. The gradients follow
 # the common European guideline (blue up to about 25 %, red up to about 40 %),

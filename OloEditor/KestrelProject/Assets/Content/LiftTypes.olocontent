@@ -1,5 +1,5 @@
 # KESTREL lift type definitions (issue #1843). Schema: LiftType version 1,
-# docs/validation/content-definitions.md#lifttype.
+# OloEditor/KestrelProject/docs/validation/content-definitions.md#lifttype.
 #
 # PLACEHOLDER VALUES. No game system reads lift types yet, and every number here
 # is an unselected tunable (OPEN_QUESTIONS.md: prices and technology dates remain
