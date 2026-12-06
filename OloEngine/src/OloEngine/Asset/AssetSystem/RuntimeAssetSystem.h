@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/ThreadSafetyAnnotations.h"
 #include "OloEngine/Asset/Asset.h"
 #include "OloEngine/Asset/AssetByteSize.h"
 #include "OloEngine/Asset/AssetMetadata.h"
@@ -235,16 +236,12 @@ namespace OloEngine
       private:
         RuntimeAssetManager* m_Manager = nullptr;
 
-        // Everything below is guarded by m_StateMutex (a UE-ported FMutex). The UE
-        // task stack has no atomic wrapper of its own — its scheduler uses
-        // std::atomic internally — so this system keeps its own state under the
-        // mutex rather than introducing parallel atomics. The one exception is each
-        // load's FAssetLoadTicket::State, which the worker reads and writes without
-        // the lock; the worker never takes m_StateMutex.
-        bool m_Running = true;
-        TCancellableLoadSet<AssetHandle, Ref<Asset>, FAssetByteSize> m_Loads;
-        u64 m_RejectedWhileStopped = 0;
-        FRuntimeAssetLoadTestHooks m_TestHooks;
+        // Workers never take this mutex. Each worker uses its own load ticket's
+        // atomic state and the callbacks copied into the task at launch.
+        bool m_Running OLO_GUARDED_BY(m_StateMutex) = true;
+        TCancellableLoadSet<AssetHandle, Ref<Asset>, FAssetByteSize> m_Loads OLO_GUARDED_BY(m_StateMutex);
+        u64 m_RejectedWhileStopped OLO_GUARDED_BY(m_StateMutex) = 0;
+        FRuntimeAssetLoadTestHooks m_TestHooks OLO_GUARDED_BY(m_StateMutex);
         mutable FMutex m_StateMutex;
     };
 
