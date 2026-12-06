@@ -34,5 +34,6 @@ olo_add_game_module(Kestrel
         Tests/KestrelLedgerRulesTest.cpp
         Tests/KestrelLedgerSeasonTest.cpp
         Tests/KestrelLedgerSceneTest.cpp
+        Tests/KestrelLedgerScriptTest.cpp
         Tests/KestrelLedgerThroughputTest.cpp
 )
