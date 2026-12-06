@@ -9,14 +9,15 @@ namespace Kestrel
         private const float GroundBottom = -100;
         private const float GroundTop = 2000;
         private static readonly Vector3 s_Down = new Vector3(0, -1, 0);
-        private static readonly BuildingDefinition[] s_Buildings =
-        {
-            new BuildingDefinition("Ticket office", new Vector3(10, 5, 8), 450, new Vector4(0.44f, 0.23f, 0.11f, 1)),
-            new BuildingDefinition("Ski school", new Vector3(15, 7, 11), 800, new Vector4(0.17f, 0.38f, 0.60f, 1)),
-            new BuildingDefinition("Restaurant", new Vector3(20, 8, 16), 1600, new Vector4(0.60f, 0.24f, 0.12f, 1)),
-            new BuildingDefinition("Parking", new Vector3(32, 0.55f, 24), 600, new Vector4(0.17f, 0.19f, 0.21f, 1)),
-            new BuildingDefinition("Hut", new Vector3(7, 4, 7), 250, new Vector4(0.35f, 0.26f, 0.15f, 1))
-        };
+        // Keys 1 to 9 select a building; the control bits after them are fixed.
+        private const int MaxTools = 9;
+        private const int EscapeBit = 1 << 16;
+        private const int UndoBit = 1 << 17;
+        private const int RedoBit = 1 << 18;
+
+        // From the content definitions (BuildingCatalog), in key order.
+        private BuildingDefinition[] m_Buildings = System.Array.Empty<BuildingDefinition>();
+        private string m_ToolList;
 
         private readonly BuildHistory m_History = new BuildHistory();
         private StrategyCamera m_Camera;
@@ -70,6 +71,27 @@ namespace Kestrel
             }, Vector2.Zero, height, 0, 1.0f, 600);
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
             m_Site = new BuildingSite(10000, SampleNormal);
+            LoadBuildings();
+        }
+
+        private void LoadBuildings()
+        {
+            m_Buildings = BuildingCatalog.Load(out string problem);
+            if (problem != null)
+            {
+                Debug.LogError($"[Kestrel] The build mode has no buildings to place: {problem}");
+                m_ToolList = $"No buildings: {problem}";
+                return;
+            }
+            if (m_Buildings.Length > MaxTools)
+            {
+                Debug.LogWarning($"[Kestrel] {m_Buildings.Length} buildings are defined; keys 1 to {MaxTools} select the first {MaxTools}.");
+                System.Array.Resize(ref m_Buildings, MaxTools);
+            }
+            var tools = new System.Text.StringBuilder();
+            for (int i = 0; i < m_Buildings.Length; ++i)
+                tools.Append(i == 0 ? "" : "   ").Append(i + 1).Append(' ').Append(m_Buildings[i].Name);
+            m_ToolList = tools.ToString();
         }
 
         private void OnUpdate(float dt)
@@ -92,7 +114,7 @@ namespace Kestrel
             m_LeftWasDown = left;
             UpdateToolAndHistory(overViewport);
 
-            string detail = "1 Ticket office   2 Ski school   3 Restaurant   4 Parking   5 Hut";
+            string detail = m_ToolList;
             if (m_Selected >= 0)
                 detail = PreviewAndConfirm(cursor, viewport, overWorld, confirm);
             else
@@ -111,40 +133,40 @@ namespace Kestrel
         private void UpdateToolAndHistory(bool active)
         {
             int controls = 0;
-            for (int i = 0; i < s_Buildings.Length; ++i)
+            for (int i = 0; i < m_Buildings.Length; ++i)
             {
                 if (Input.IsKeyDown((KeyCode)((int)KeyCode.D1 + i)))
                     controls |= 1 << i;
             }
             bool control = Input.IsKeyDown(KeyCode.LeftControl) || Input.IsKeyDown(KeyCode.RightControl);
             if (Input.IsKeyDown(KeyCode.Escape))
-                controls |= 1 << 5;
+                controls |= EscapeBit;
             if (control && Input.IsKeyDown(KeyCode.Z))
-                controls |= 1 << 6;
+                controls |= UndoBit;
             if (control && Input.IsKeyDown(KeyCode.Y))
-                controls |= 1 << 7;
+                controls |= RedoBit;
 
             int pressed = controls & ~m_PreviousControls;
             m_PreviousControls = controls;
             if (!active)
                 return;
 
-            for (int i = 0; i < s_Buildings.Length; ++i)
+            for (int i = 0; i < m_Buildings.Length; ++i)
             {
                 if ((pressed & (1 << i)) != 0)
                     m_Selected = i;
             }
-            if ((pressed & (1 << 5)) != 0)
+            if ((pressed & EscapeBit) != 0)
                 m_Selected = -1;
-            if ((pressed & (1 << 6)) != 0)
+            if ((pressed & UndoBit) != 0)
                 m_History.TryUndo();
-            else if ((pressed & (1 << 7)) != 0)
+            else if ((pressed & RedoBit) != 0)
                 m_History.TryRedo();
         }
 
         private string PreviewAndConfirm(Vector2 cursor, Vector2 viewport, bool overViewport, bool confirm)
         {
-            BuildingDefinition definition = s_Buildings[m_Selected];
+            BuildingDefinition definition = m_Buildings[m_Selected];
             var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
             if (!overViewport || !Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) ||
                 !TryTerrainRay(origin, direction, 40000, out RaycastHit hit))

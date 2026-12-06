@@ -1,0 +1,29 @@
+# KESTREL tech nodes (issue #1843). Schema: TechNode version 1,
+# docs/validation/content-definitions.md#technode.
+#
+# PLACEHOLDER VALUES. No research system exists yet; technology dates and costs
+# remain tunable (OPEN_QUESTIONS.md). The prerequisites form the chain the lift
+# types above depend on, which the validator checks for cycles.
+Definitions:
+  - Type: TechNode
+    Id: kestrel.tech.rope_tow
+    SchemaVersion: 1
+    Name: Rope tows
+    Year: 1950
+    ResearchCost: 0
+
+  - Type: TechNode
+    Id: kestrel.tech.t_bar
+    SchemaVersion: 1
+    Name: T-bar lifts
+    Year: 1950
+    ResearchCost: 5000
+    Prerequisites: [kestrel.tech.rope_tow]
+
+  - Type: TechNode
+    Id: kestrel.tech.chairlift
+    SchemaVersion: 1
+    Name: Chairlifts
+    Year: 1955
+    ResearchCost: 15000
+    Prerequisites: [kestrel.tech.t_bar]

@@ -1,0 +1,49 @@
+# KESTREL building definitions (issue #1843). Schema: Building version 1,
+# docs/validation/content-definitions.md#building. The build mode lists them by
+# MenuOrder on keys 1 to 9. The five values below are the ones the build mode
+# carried as C# literals before #1843, unchanged.
+Definitions:
+  - Type: Building
+    Id: kestrel.building.ticket_office
+    SchemaVersion: 1
+    Name: Ticket office
+    MenuOrder: 1
+    Size: [10, 5, 8]
+    Cost: 450
+    Color: [0.44, 0.23, 0.11, 1]
+
+  - Type: Building
+    Id: kestrel.building.ski_school
+    SchemaVersion: 1
+    Name: Ski school
+    MenuOrder: 2
+    Size: [15, 7, 11]
+    Cost: 800
+    Color: [0.17, 0.38, 0.60, 1]
+
+  - Type: Building
+    Id: kestrel.building.restaurant
+    SchemaVersion: 1
+    Name: Restaurant
+    MenuOrder: 3
+    Size: [20, 8, 16]
+    Cost: 1600
+    Color: [0.60, 0.24, 0.12, 1]
+
+  - Type: Building
+    Id: kestrel.building.parking
+    SchemaVersion: 1
+    Name: Parking
+    MenuOrder: 4
+    Size: [32, 0.55, 24]
+    Cost: 600
+    Color: [0.17, 0.19, 0.21, 1]
+
+  - Type: Building
+    Id: kestrel.building.hut
+    SchemaVersion: 1
+    Name: Hut
+    MenuOrder: 5
+    Size: [7, 4, 7]
+    Cost: 250
+    Color: [0.35, 0.26, 0.15, 1]

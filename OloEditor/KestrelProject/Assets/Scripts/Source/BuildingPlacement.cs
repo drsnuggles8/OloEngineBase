@@ -4,19 +4,63 @@ using OloEngine;
 
 namespace Kestrel
 {
+    /// <summary>One building the build mode can place: a Building content definition
+    /// (Assets/Content/Buildings.olocontent), read through <see cref="BuildingCatalog"/>.</summary>
     internal sealed class BuildingDefinition
     {
+        /// <summary>The stable content ID, e.g. kestrel.building.hut.</summary>
+        public string Id { get; }
         public string Name { get; }
         public Vector3 Size { get; }
         public long Cost { get; }
         public Vector4 Color { get; }
 
-        public BuildingDefinition(string name, Vector3 size, long cost, Vector4 color)
+        public BuildingDefinition(string id, string name, Vector3 size, long cost, Vector4 color)
         {
+            Id = id;
             Name = name;
             Size = size;
             Cost = cost;
             Color = color;
+        }
+    }
+
+    /// <summary>
+    /// The buildings the build mode offers, read from the game's content definitions
+    /// (issue #1843) instead of C# literals: adding or changing a building is a data
+    /// edit. Ordered by their MenuOrder field (key 1 first), then by ID.
+    /// </summary>
+    internal static class BuildingCatalog
+    {
+        public const string Type = "Building";
+
+        /// <summary>
+        /// The buildings, or none with <paramref name="problem"/> saying why: content
+        /// that was refused or is absent leaves the build mode with nothing to place,
+        /// and says so, rather than falling back to a built-in list.
+        /// </summary>
+        public static BuildingDefinition[] Load(out string problem)
+        {
+            problem = GameContent.UnavailableReason;
+            if (problem != null)
+                return Array.Empty<BuildingDefinition>();
+
+            string[] ids = GameContent.GetIds(Type);
+            var ordered = new List<KeyValuePair<long, string>>(ids.Length);
+            foreach (string id in ids)
+                ordered.Add(new KeyValuePair<long, string>(GameContent.GetInteger(id, "MenuOrder"), id));
+            ordered.Sort((a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : string.CompareOrdinal(a.Value, b.Value));
+
+            var buildings = new BuildingDefinition[ordered.Count];
+            for (int i = 0; i < ordered.Count; ++i)
+            {
+                string id = ordered[i].Value;
+                buildings[i] = new BuildingDefinition(id, GameContent.GetString(id, "Name"), GameContent.GetVector3(id, "Size"),
+                                                      GameContent.GetInteger(id, "Cost"), GameContent.GetVector4(id, "Color"));
+            }
+            if (buildings.Length == 0)
+                problem = "the content defines no buildings";
+            return buildings;
         }
     }
 

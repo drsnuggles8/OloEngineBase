@@ -1,0 +1,131 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Content/KestrelContent.h"
+
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+
+namespace Kestrel::Content
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        using F = ContentFieldSchema;
+
+        // The upper bound of every money field: far above any slice price, far
+        // below where i64 arithmetic on sums could overflow.
+        constexpr i64 kMaxPrice = 1'000'000'000'000;
+
+        ContentTypeSchema Building()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kBuilding);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.building.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            // The build-mode tool order (key 1 is the lowest); presentation.
+            schema.Fields.Add(F::Integer("MenuOrder").Range(i64{ 1 }, i64{ 99 }).Presentation());
+            // Width (x), height (y), depth (z) in metres: the footprint and height
+            // the placement checks use.
+            schema.Fields.Add(F::Vec3("Size").Range(0.1, 500.0));
+            schema.Fields.Add(F::Integer("Cost").Range(i64{ 0 }, kMaxPrice));
+            schema.Fields.Add(F::Vec4("Color").Range(0.0, 1.0).Presentation().Optional(ContentValue::MakeVec4(0.5, 0.5, 0.5, 1.0)));
+            schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
+            return schema;
+        }
+
+        ContentTypeSchema LiftType()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kLiftType);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.lift.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            schema.Fields.Add(F::Enum("Kind", { "Surface", "Aerial" }));
+            // Passengers per carrier (a tow bar, a chair, a cabin).
+            schema.Fields.Add(F::Integer("CarrierCapacity").Range(i64{ 1 }, i64{ 200 }));
+            // Rope speed in metres per second.
+            schema.Fields.Add(F::Number("RopeSpeed").Range(0.1, 15.0));
+            schema.Fields.Add(F::Integer("BaseCost").Range(i64{ 0 }, kMaxPrice));
+            schema.Fields.Add(F::Integer("CostPerMetre").Range(i64{ 0 }, kMaxPrice));
+            schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
+            return schema;
+        }
+
+        ContentTypeSchema PisteRule()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kPisteRule);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.piste_rule.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            // Which regional rating convention the class belongs to.
+            schema.Fields.Add(F::Enum("Convention", { "European", "NorthAmerican" }));
+            // Easiest first within its convention.
+            schema.Fields.Add(F::Integer("Rank").Range(i64{ 1 }, i64{ 10 }));
+            // The steepest sustained gradient, in percent, a piste may have and
+            // still be assessed at this class.
+            schema.Fields.Add(F::Number("MaxGradientPercent").Range(0.0, 200.0));
+            schema.Fields.Add(F::Vec4("Color").Range(0.0, 1.0).Presentation().Optional(ContentValue::MakeVec4(0.5, 0.5, 0.5, 1.0)));
+            return schema;
+        }
+
+        ContentTypeSchema TechNode()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kTechNode);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.tech.";
+            schema.Fields.Add(F::String("Name").Presentation());
+            // The first year the node can be researched.
+            schema.Fields.Add(F::Integer("Year").Range(i64{ 1900 }, i64{ 2100 }));
+            schema.Fields.Add(F::Integer("ResearchCost").Range(i64{ 0 }, kMaxPrice));
+            schema.Fields.Add(F::ReferenceList("Prerequisites", kTechNode).Acyclic().Optional(ContentValue::MakeReferenceList()));
+            return schema;
+        }
+    } // namespace
+
+    TArray<ContentTypeSchema> MakeSchemas()
+    {
+        TArray<ContentTypeSchema> schemas;
+        schemas.Add(Building());
+        schemas.Add(LiftType());
+        schemas.Add(PisteRule());
+        schemas.Add(TechNode());
+        return schemas;
+    }
+
+    void RegisterContent(GameModuleRegistry& registry)
+    {
+        registry.SetContentScheme(std::string(kScheme));
+        for (ContentTypeSchema& schema : MakeSchemas())
+            registry.AddContentType(std::move(schema));
+    }
+
+    Ref<ContentDatabase> Current(std::string* outReason)
+    {
+        const Ref<GameContentState> content = GameModuleHost::GetActiveContent();
+        if (!content->Database && outReason)
+            *outReason = content->Reason;
+        return content->Database;
+    }
+
+    std::optional<ContentFingerprint> CurrentFingerprint(std::string* outReason)
+    {
+        return GameModuleHost::GetActiveContentFingerprint(outReason);
+    }
+
+    TArray<FString> CurrentIds(std::string_view type)
+    {
+        TArray<FString> ids;
+        const Ref<ContentDatabase> database = Current();
+        if (!database)
+            return ids;
+        for (const ContentDefinition& definition : database->GetAllDefinitions())
+        {
+            if (type.empty() || definition.Type.ToView() == type)
+                ids.Add(definition.Id);
+        }
+        return ids;
+    }
+} // namespace Kestrel::Content
