@@ -1,0 +1,161 @@
+Scene: SkierPreview.olo
+Version: 2
+RenderingPath: Deferred
+# Play for 23 seconds. Three lanes show the same descent with different
+# ability, equipment and lift inputs. Stop and Play restarts the fixture.
+Entities:
+  - Entity: 174800000000001
+    TagComponent:
+      Tag: Slope overview
+    TransformComponent:
+      Translation: [24, 25, 24]
+      Rotation: [-0.844, 1.287, 0]
+      Scale: [1, 1, 1]
+    CameraComponent:
+      Camera:
+        ProjectionType: 0
+        PerspectiveFOV: 0.88
+        PerspectiveNear: 0.1
+        PerspectiveFar: 180
+        OrthographicSize: 10
+        OrthographicNear: -1
+        OrthographicFar: 1
+      Primary: true
+      FixedAspectRatio: false
+  - Entity: 174800000000002
+    TagComponent:
+      Tag: Alpine daylight
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    DirectionalLightComponent:
+      Direction: [-0.58, -0.75, -0.34]
+      Color: [1, 0.93, 0.81]
+      Intensity: 3.5
+      CastShadows: true
+      ShadowDepthBiasTexels: 1.5
+      ShadowNormalBias: 0.025
+      MaxShadowDistance: 85
+      CascadeSplitLambda: 0.68
+  - Entity: 174800000000003
+    TagComponent:
+      Tag: Snow bounce
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    DirectionalLightComponent:
+      Direction: [0.35, -0.25, 0.89]
+      Color: [0.65, 0.78, 1]
+      Intensity: 1.6
+      CastShadows: false
+  - Entity: 174800000000004
+    TagComponent:
+      Tag: Groomed training slope
+    TransformComponent:
+      Translation: [0, -4.628, 25.023]
+      Rotation: [0.178092938, 0, 0]
+      Scale: [32, 0.26, 50.8035]
+    MeshComponent:
+      Primitive: 1
+    MaterialComponent:
+      AlbedoColor: [0.69, 0.79, 0.86]
+      Metallic: 0
+      Roughness: 0.95
+  - Entity: 174800000000005
+    TagComponent:
+      Tag: Lift approach
+    TransformComponent:
+      Translation: [0, -1.388, -7.023]
+      Rotation: [-0.178092938, 0, 0]
+      Scale: [32, 0.26, 14.225]
+    MeshComponent:
+      Primitive: 1
+    MaterialComponent:
+      AlbedoColor: [0.69, 0.79, 0.86]
+      Metallic: 0
+      Roughness: 0.95
+  - Entity: 174800000000010
+    TagComponent:
+      Tag: Loden | chair and parallel turns
+    TransformComponent:
+      Translation: [0, -1.026, -5.7]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    AnimationStateComponent:
+      SourceFilePath: Assets/Models/Skier/ChairPreview.gltf
+      CurrentTime: 0
+      CurrentClipIndex: 0
+      IsPlaying: true
+      Loop: false
+      RootMotion: true
+  - Entity: 174800000000011
+    TagComponent:
+      Tag: Garnet | T-bar and snowplough
+    TransformComponent:
+      Translation: [-4.4, -1.026, -5.7]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    AnimationStateComponent:
+      SourceFilePath: Assets/Models/Skier/TBarPreview.gltf
+      CurrentTime: 0
+      CurrentClipIndex: 0
+      IsPlaying: true
+      Loop: false
+      RootMotion: true
+  - Entity: 174800000000012
+    TagComponent:
+      Tag: Slate | later-era carving
+    TransformComponent:
+      Translation: [4.4, -1.026, -5.7]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    AnimationStateComponent:
+      SourceFilePath: Assets/Models/Skier/CarvePreview.gltf
+      CurrentTime: 0
+      CurrentClipIndex: 0
+      IsPlaying: true
+      Loop: false
+      RootMotion: true
+  - Entity: 174800000000013
+    TagComponent:
+      Tag: Chair and T-bar carriers
+    TransformComponent:
+      Translation: [0, 0, 0]
+      Rotation: [0, 0, 0]
+      Scale: [1, 1, 1]
+    AnimationStateComponent:
+      SourceFilePath: Assets/Models/Skier/LiftFixture.gltf
+      CurrentTime: 0
+      CurrentClipIndex: 0
+      IsPlaying: true
+      Loop: false
+      RootMotion: false
+  - Entity: 174800000000020
+    TagComponent:
+      Tag: Loden | clip and LOD inspection
+    TransformComponent:
+      Translation: [8, -1.260, -7]
+      Rotation: [-0.178092938, 0, 0]
+      Scale: [1, 1, 1]
+    AnimationStateComponent:
+      SourceFilePath: Assets/Models/Skier/LodenLOD0.gltf
+      CurrentTime: 0
+      CurrentClipIndex: 13
+      IsPlaying: true
+      Loop: true
+      RootMotion: false
+    LODGroupComponent:
+      Enabled: true
+      Bias: 1
+      Levels:
+        - MeshHandle: 12353995831986350183
+          MaxDistance: 12
+          TriangleCount: 8268
+        - MeshHandle: 10019018348623993626
+          MaxDistance: 30
+          TriangleCount: 4716
+        - MeshHandle: 9426855964793693215
+          MaxDistance: 1000
+          TriangleCount: 3056
