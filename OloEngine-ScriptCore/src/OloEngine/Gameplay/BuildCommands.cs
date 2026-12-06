@@ -78,11 +78,23 @@ namespace OloEngine
             return true;
         }
 
-        public bool TryRedo()
+        public bool TryRedo() => TryRedo(null);
+
+        /// <summary>
+        /// Redo the latest undone edit if <paramref name="stillApplies"/> accepts its command. A
+        /// command it refuses (quoted under rules that have since changed) is not replayed, and the
+        /// whole redo stack is dropped, since later steps were built on top of it.
+        /// </summary>
+        public bool TryRedo(Func<IBuildCommand, bool> stillApplies)
         {
             if (m_Redo.Count == 0)
                 return false;
             var edit = m_Redo.Peek();
+            if (stillApplies != null && !stillApplies(edit.Command))
+            {
+                m_Redo.Clear();
+                return false;
+            }
             if (!edit.Command.TryCommit(edit.Cost))
                 return false;
             m_Undo.Push(m_Redo.Pop());

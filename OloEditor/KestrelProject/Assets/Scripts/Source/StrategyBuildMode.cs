@@ -209,9 +209,12 @@ namespace Kestrel
                 m_History.TryUndo();
             else if ((pressed & RedoBit) != 0)
             {
-                // A redo pays too: a content change since drops the redo steps first.
+                // A redo pays too, at the quote it was placed with: only a placement
+                // priced under the current content may be replayed. An undo after a
+                // content change puts an old placement back on the redo stack, so the
+                // revision is checked per command, not only when the content changes.
                 RefreshBuildingsIfStale();
-                m_History.TryRedo();
+                m_History.TryRedo(command => command is BuildingPlacement placement && placement.ContentRevision == m_ContentRevision);
             }
         }
 
@@ -238,7 +241,7 @@ namespace Kestrel
                 return $"{definition.Name}   Cost {definition.Cost:N0}   |   Point at terrain";
             }
 
-            var placement = new BuildingPlacement(m_Site, definition, hit.Position, ShowGhost);
+            var placement = new BuildingPlacement(m_Site, definition, hit.Position, ShowGhost, m_ContentRevision);
             if (confirm && m_History.TryConfirm(placement))
             {
                 HideGhost();

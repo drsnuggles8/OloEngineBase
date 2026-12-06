@@ -128,9 +128,14 @@ namespace Kestrel
         /// <summary>The placed entity's ID; it stays the same across undo and redo.</summary>
         public ulong EntityId => m_Entity?.ID ?? 0;
 
+        /// <summary>The content revision (GameContent.Revision) the placement was priced under.
+        /// A redo is refused once the content has changed since.</summary>
+        public ulong ContentRevision { get; }
+
         public BuildingPlacement(BuildingSite site, BuildingDefinition definition, Vector3 groundPoint,
-                                 Action<Vector3, Vector3, bool> showGhost)
+                                 Action<Vector3, Vector3, bool> showGhost, ulong contentRevision = 0)
         {
+            ContentRevision = contentRevision;
             m_Site = site;
             m_Definition = definition;
             m_ShowGhost = showGhost;
