@@ -300,6 +300,36 @@ namespace Kestrel::Tests
         EXPECT_EQ(views.GetColumn<i64>(kBalancesView, kColumnBalance)[kAccountCount + static_cast<sizet>(Account::SkiSchool)], 1'234);
     }
 
+    // A scene file can hold two ledger entries. The views show the first by
+    // entity id; when it goes, they must show the other one's books, not keep
+    // the removed one's rows.
+    TEST_F(KestrelLedgerScene, WhenTheScenesLedgerChangesTheViewsFollow)
+    {
+        // B is the scene's ledger and is published...
+        Entity second = m_Scene->CreateEntityWithUUID(UUID(2), "Ledger B");
+        ASSERT_TRUE(Posted(OpenBook(second.AddComponent<KestrelLedgerComponent>(), kGlacier, kJan1951, 200)));
+        RunFrames(1);
+        const GameStateViewStore& views = m_Scene->GetGameState().Views;
+        ASSERT_EQ(views.GetColumn<u64>(kBalancesView, kColumnResort).size(), kAccountCount);
+        EXPECT_EQ(views.GetColumn<u64>(kBalancesView, kColumnResort)[0], kGlacier.Resort);
+
+        // ...then A, with a lower id, takes over and is published in its place...
+        Entity first = m_Scene->CreateEntityWithUUID(UUID(1), "Ledger A");
+        ASSERT_TRUE(Posted(OpenBook(first.AddComponent<KestrelLedgerComponent>(), kValley, kJan1951, 100)));
+        ASSERT_EQ(Find(*m_Scene), &first.GetComponent<KestrelLedgerComponent>());
+        RunFrames(1);
+        EXPECT_EQ(views.GetColumn<u64>(kBalancesView, kColumnResort)[0], kValley.Resort);
+
+        // ...and goes. B's own revision has not changed since it was published.
+
+        first.RemoveComponent<KestrelLedgerComponent>();
+        RunFrames(1);
+        const auto resorts = views.GetColumn<u64>(kBalancesView, kColumnResort);
+        ASSERT_EQ(resorts.size(), kAccountCount);
+        EXPECT_EQ(resorts[0], kGlacier.Resort) << "the views still show the removed ledger's books";
+        EXPECT_EQ(views.GetColumn<i64>(kBalancesView, kColumnBalance)[static_cast<sizet>(Account::Cash)], 200);
+    }
+
     // A scene without a ledger still publishes the views, empty, so a reader sees
     // "no books" rather than "never published".
     TEST_F(KestrelLedgerScene, ASceneWithoutALedgerPublishesEmptyViews)

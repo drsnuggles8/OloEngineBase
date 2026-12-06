@@ -3,8 +3,11 @@
 // KESTREL's resort ledger (issue #1844): the rules that move money, the queries
 // that read it back, and the registration that saves it and publishes it.
 //
-// Every rule posts ONE balanced double-entry posting into one book, or refuses
-// with a reason and changes nothing. There is no generic "post these lines"
+// Every posting a rule makes is a balanced double-entry posting into one book,
+// and a rule either completes or refuses with a reason and changes nothing.
+// Most rules make exactly one posting; OpenBook without capital makes none,
+// DepreciateThrough makes one per charged month, and RetireAsset first charges
+// the asset's uncharged months. There is no generic "post these lines"
 // entry point: each money movement the game knows has its own rule, so a caller
 // cannot book a loan as income, count capex as an operating cost, or touch the
 // fixed-asset accounts without the register that backs them. Rules are module
@@ -111,7 +114,10 @@ namespace Kestrel::Ledger
     // AccumulatedDepreciation (what was charged), Cr FixedAssets (the cost), and
     // the difference between proceeds and book value to GainOnDisposal or
     // LossOnDisposal. An asset is retired once; a second retirement is refused, so
-    // a refund can never be credited twice.
+    // a refund can never be credited twice. The asset's months before `month` that
+    // are not charged yet are charged first, each in its own month, so profit per
+    // month does not depend on whether the month end ran first. Refused before the
+    // purchase month and before a month that may already carry a charge.
     [[nodiscard]] PostingError RetireAsset(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, u64 assetId, Money proceeds);
 
     // Charges depreciation on every asset of every book for every month up to and

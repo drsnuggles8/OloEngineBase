@@ -48,6 +48,27 @@ namespace Kestrel::Tests
         constexpr u32 kPostingsPerMonth = 4000;
         constexpr u64 kSeed = 0x4B45535452454C31ull;
 
+        // The account each category must land on, in category order.
+        constexpr std::array<Account, static_cast<sizet>(RevenueCategory::Count)> kRevenueAccounts{
+            Account::PassSales,
+            Account::FoodAndBeverage,
+            Account::Rental,
+            Account::Lodging,
+            Account::SkiSchool,
+            Account::Concessions,
+            Account::OtherRevenue,
+        };
+        constexpr std::array<Account, static_cast<sizet>(ExpenseCategory::Count)> kExpenseAccounts{
+            Account::Wages,
+            Account::Energy,
+            Account::Maintenance,
+            Account::Snowmaking,
+            Account::Grooming,
+            Account::Marketing,
+            Account::Administration,
+            Account::OtherExpense,
+        };
+
         // Uniform in [lo, hi] from the raw generator output: std:: distributions are
         // not the same across standard libraries, and this season must be.
         Money Draw(std::mt19937_64& random, Money lo, Money hi)
@@ -217,11 +238,12 @@ namespace Kestrel::Tests
             const BookRecord* book = FindBook(ledger, shadow.Key);
             ASSERT_NE(book, nullptr);
 
-            // Every revenue and expense category, against the shadow.
-            for (sizet c = 0; c < static_cast<sizet>(RevenueCategory::Count); ++c)
-                EXPECT_EQ(Balance(*book, ToAccount(static_cast<RevenueCategory>(c))), shadow.Revenue[c]);
-            for (sizet c = 0; c < static_cast<sizet>(ExpenseCategory::Count); ++c)
-                EXPECT_EQ(Balance(*book, ToAccount(static_cast<ExpenseCategory>(c))), shadow.Expense[c]);
+            // Every revenue and expense category, against the shadow, on the account
+            // named for it (written out, not derived from ToAccount).
+            for (sizet c = 0; c < kRevenueAccounts.size(); ++c)
+                EXPECT_EQ(Balance(*book, kRevenueAccounts[c]), shadow.Revenue[c]) << kAccounts[static_cast<sizet>(kRevenueAccounts[c])].Name;
+            for (sizet c = 0; c < kExpenseAccounts.size(); ++c)
+                EXPECT_EQ(Balance(*book, kExpenseAccounts[c]), shadow.Expense[c]) << kAccounts[static_cast<sizet>(kExpenseAccounts[c])].Name;
             EXPECT_EQ(Balance(*book, Account::Interest), shadow.Interest);
             EXPECT_EQ(Balance(*book, Account::Loans), shadow.Loans);
             EXPECT_EQ(Balance(*book, Account::OwnerCapital), shadow.OwnerCapital);

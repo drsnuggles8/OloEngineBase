@@ -313,6 +313,10 @@ namespace Kestrel::Ledger
         return "unknown posting error";
     }
 
+    // KestrelLedgerComponent::PublishedRevision of a ledger whose state the views
+    // do not show.
+    inline constexpr u64 kNeverPublished = ~0ull;
+
     // ── Stored records ──────────────────────────────────────────────────────────
     //
     // Trivially copyable on purpose: they live in TArrays, which relocate their

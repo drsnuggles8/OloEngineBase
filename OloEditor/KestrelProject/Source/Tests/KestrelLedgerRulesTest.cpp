@@ -13,7 +13,9 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <iterator>
 #include <limits>
+#include <utility>
 #include <string>
 
 namespace Kestrel::Tests
@@ -294,6 +296,96 @@ namespace Kestrel::Tests
         ExpectConsistent();
     }
 
+    // A retirement charges the months before it that the month end has not reached
+    // yet, so the books do not depend on whether the month end ran first.
+    TEST_F(KestrelLedgerRules, RetiringBeforeTheMonthEndChargesTheMissedMonthsFirst)
+    {
+        const DepreciationPolicy policy{ DepreciationMethod::StraightLine, 0, 12, 0, 0 };
+        KestrelLedgerComponent caughtUp = m_Ledger;
+        ASSERT_TRUE(Posted(Capitalize(m_Ledger, kBook, kJan1951, 1, 120, policy)));
+        ASSERT_TRUE(Posted(Capitalize(caughtUp, kBook, kJan1951, 1, 120, policy)));
+
+        // One ledger's month ends ran through November, the other's through December.
+        ASSERT_TRUE(Posted(DepreciateThrough(m_Ledger, { 1951, 11 })));
+        ASSERT_TRUE(Posted(DepreciateThrough(caughtUp, { 1951, 12 })));
+        ASSERT_TRUE(Posted(RetireAsset(m_Ledger, kBook, { 1952, 1 }, 1, 0)));
+        ASSERT_TRUE(Posted(RetireAsset(caughtUp, kBook, { 1952, 1 }, 1, 0)));
+
+        EXPECT_TRUE(SameBooks(m_Ledger, caughtUp)) << "the order of month end and retirement changed the books";
+        EXPECT_EQ(MonthSummary(m_Ledger, kBook, { 1951, 12 }).Depreciation, 10) << "December is charged before the asset leaves";
+        EXPECT_EQ(MonthSummary(m_Ledger, kBook, { 1952, 1 }).LossOnDisposal, 10) << "January loses only what was not yet charged";
+        EXPECT_EQ(MonthSummary(m_Ledger, kBook, { 1952, 1 }).Depreciation, 0) << "the month of retirement carries no charge";
+        ExpectConsistent();
+    }
+
+    // Months that can carry no charge do not block an earlier retirement: land,
+    // and an asset past its useful life.
+    TEST_F(KestrelLedgerRules, MonthsWithoutAChargeDoNotBlockARetirement)
+    {
+        ASSERT_TRUE(Posted(Capitalize(m_Ledger, kBook, kJan1951, 1, 50'000, kNoDepreciation)));
+        ASSERT_TRUE(Posted(Capitalize(m_Ledger, kBook, kJan1951, 2, 2'000, { DepreciationMethod::StraightLine, 0, 2, 0, 0 })));
+        ASSERT_TRUE(Posted(DepreciateThrough(m_Ledger, { 1951, 6 })));
+        EXPECT_EQ(RetireAsset(m_Ledger, kBook, { 1950, 12 }, 1, 0), PostingError::InvalidMonth) << "not before the purchase";
+        EXPECT_TRUE(Posted(RetireAsset(m_Ledger, kBook, { 1951, 3 }, 1, 50'000))) << "land carries no charge in April to June";
+        EXPECT_EQ(RetireAsset(m_Ledger, kBook, kFeb1951, 2, 0), PostingError::InvalidMonth) << "March carries the asset's last charge";
+        EXPECT_TRUE(Posted(RetireAsset(m_Ledger, kBook, { 1951, 4 }, 2, 0))) << "April to June are past its two-month life";
+        ExpectConsistent();
+    }
+
+    // A disposal whose proceeds and accumulated depreciation together exceed the
+    // range of Money still balances, and posts.
+    TEST_F(KestrelLedgerRules, ADisposalOfHugeAmountsPosts)
+    {
+        constexpr Money kCost = 6'000'000'000'000'000'000;
+        ASSERT_TRUE(Posted(Capitalize(m_Ledger, kBook, kJan1951, 1, kCost, { DepreciationMethod::StraightLine, 0, 1, 0, 0 })));
+        ASSERT_TRUE(Posted(DepreciateThrough(m_Ledger, kFeb1951)));
+        ASSERT_EQ(FindAsset(m_Ledger, kBook, 1)->Accumulated, kCost);
+        ASSERT_TRUE(Posted(RetireAsset(m_Ledger, kBook, kFeb1951, 1, 5'000'000'000'000'000'000)));
+        EXPECT_EQ(MonthSummary(m_Ledger, kBook, kFeb1951).OtherIncome, 5'000'000'000'000'000'000);
+        ExpectConsistent();
+    }
+
+    // Each category posts to the account named for it, written out here rather
+    // than derived from ToAccount, so a swap in the mapping or the chart fails.
+    TEST_F(KestrelLedgerRules, EveryCategoryPostsToTheAccountNamedForIt)
+    {
+        const std::pair<RevenueCategory, Account> revenue[] = {
+            { RevenueCategory::PassSales, Account::PassSales },
+            { RevenueCategory::FoodAndBeverage, Account::FoodAndBeverage },
+            { RevenueCategory::Rental, Account::Rental },
+            { RevenueCategory::Lodging, Account::Lodging },
+            { RevenueCategory::SkiSchool, Account::SkiSchool },
+            { RevenueCategory::Concessions, Account::Concessions },
+            { RevenueCategory::OtherRevenue, Account::OtherRevenue },
+        };
+        const std::pair<ExpenseCategory, Account> expense[] = {
+            { ExpenseCategory::Wages, Account::Wages },
+            { ExpenseCategory::Energy, Account::Energy },
+            { ExpenseCategory::Maintenance, Account::Maintenance },
+            { ExpenseCategory::Snowmaking, Account::Snowmaking },
+            { ExpenseCategory::Grooming, Account::Grooming },
+            { ExpenseCategory::Marketing, Account::Marketing },
+            { ExpenseCategory::Administration, Account::Administration },
+            { ExpenseCategory::OtherExpense, Account::OtherExpense },
+        };
+        static_assert(std::size(revenue) == static_cast<sizet>(RevenueCategory::Count));
+        static_assert(std::size(expense) == static_cast<sizet>(ExpenseCategory::Count));
+        Money amount = 101;
+        for (const auto& [category, account] : revenue)
+        {
+            ASSERT_TRUE(Posted(RecordRevenue(m_Ledger, kBook, kJan1951, category, amount)));
+            EXPECT_EQ(Balance(Book(), account), amount) << kAccounts[static_cast<sizet>(account)].Name;
+            ++amount;
+        }
+        for (const auto& [category, account] : expense)
+        {
+            ASSERT_TRUE(Posted(RecordExpense(m_Ledger, kBook, kJan1951, category, amount)));
+            EXPECT_EQ(Balance(Book(), account), amount) << kAccounts[static_cast<sizet>(account)].Name;
+            ++amount;
+        }
+        ExpectConsistent();
+    }
+
     // Depreciation over many assets is one rule: when one month's charge is refused,
     // the charges already made in the same call are undone too.
     TEST_F(KestrelLedgerRules, ARefusedDepreciationRunChangesNothing)
@@ -473,6 +565,46 @@ namespace Kestrel::Tests
         ASSERT_TRUE(Posted(Capitalize(farFuture, kBook, kJan1951, 1, 1'000)));
         farFuture.Assets[0].DepreciatedThrough = std::numeric_limits<i32>::max();
         EXPECT_NE(CheckInvariants(farFuture).find("inconsistent months"), std::string::npos) << CheckInvariants(farFuture);
+
+        // A month whose debits and credits differ, though the book's lifetime
+        // balances still reconcile: one cash debit moved between months.
+        KestrelLedgerComponent shifted = ledger;
+        ASSERT_TRUE(Posted(ContributeCapital(shifted, kBook, kFeb1951, 20)));
+        shifted.Months[0].Debits[static_cast<sizet>(Account::Cash)] += 1;
+        shifted.Months[1].Debits[static_cast<sizet>(Account::Cash)] -= 1;
+        EXPECT_NE(CheckInvariants(shifted).find("does not balance"), std::string::npos) << CheckInvariants(shifted);
+
+        // A month record no posting made.
+        KestrelLedgerComponent empty = ledger;
+        MonthRecord phantom;
+        phantom.Key = kBook;
+        phantom.MonthIndex = LedgerMonth{ 1953, 1 }.ToIndex();
+        empty.Months.Add(phantom);
+        EXPECT_NE(CheckInvariants(empty).find("holds no posting"), std::string::npos) << CheckInvariants(empty);
+
+        // Totals whose sums wrap a u64 to the stored balances: three balanced months
+        // of contributions totalling 2^64, against balances of zero.
+        KestrelLedgerComponent wrapped;
+        wrapped.Books.Add(BookRecord{ kBook, 3, {} });
+        constexpr Money kMax = std::numeric_limits<Money>::max();
+        for (const auto& [index, amount] : { std::pair{ 0, kMax }, std::pair{ 1, kMax }, std::pair{ 2, Money{ 2 } } })
+        {
+            MonthRecord month;
+            month.Key = kBook;
+            month.MonthIndex = LedgerMonth{ 1951, 1 }.ToIndex() + index;
+            month.PostingCount = 1;
+            month.Debits[static_cast<sizet>(Account::Cash)] = amount;
+            month.Credits[static_cast<sizet>(Account::OwnerCapital)] = amount;
+            wrapped.Months.Add(month);
+        }
+        wrapped.PostingCount = 3;
+        EXPECT_NE(CheckInvariants(wrapped).find("monthly totals"), std::string::npos) << CheckInvariants(wrapped);
+
+        // A cursor moved past months its schedule never charged.
+        KestrelLedgerComponent skipped = ledger;
+        ASSERT_TRUE(Posted(Capitalize(skipped, kBook, kJan1951, 1, 1'000, { DepreciationMethod::StraightLine, 0, 1, 0, 0 })));
+        skipped.Assets[0].DepreciatedThrough = LedgerMonth{ 1951, 2 }.ToIndex();
+        EXPECT_NE(CheckInvariants(skipped).find("schedule"), std::string::npos) << CheckInvariants(skipped);
 
         KestrelLedgerComponent orphanAsset = ledger;
         ASSERT_TRUE(Posted(Capitalize(orphanAsset, kBook, kJan1951, 1, 1'000)));

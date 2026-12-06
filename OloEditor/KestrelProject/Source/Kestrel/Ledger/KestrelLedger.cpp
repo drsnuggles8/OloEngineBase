@@ -67,12 +67,25 @@ namespace Kestrel::Ledger
             return q * b + (r * b) / c;
         }
 
-        // Debit-positive deltas wrap-summed as unsigned, for the invariant checks:
-        // a sum of values that must cancel is checked without signed overflow.
-        [[nodiscard]] u64 Wrap(Money value)
+        // An exact sum of non-negative amounts, 128 bits wide: the invariant checks
+        // compare totals that no Money (and no wrapping u64) can hold.
+        struct WideSum
         {
-            return static_cast<u64>(value);
-        }
+            u64 Low = 0;
+            u64 High = 0;
+
+            void Add(Money nonNegative)
+            {
+                const auto value = static_cast<u64>(nonNegative);
+                Low += value;
+                High += Low < value ? 1u : 0u;
+            }
+            [[nodiscard]] bool IsZero() const
+            {
+                return Low == 0 && High == 0;
+            }
+            [[nodiscard]] bool operator==(const WideSum&) const = default;
+        };
 
         // ── Lookup ──────────────────────────────────────────────────────────────
 
@@ -267,6 +280,50 @@ namespace Kestrel::Ledger
             return std::min(last, asset.AcquiredMonth + static_cast<i32>(asset.Policy.UsefulLifeMonths));
         }
 
+        // Charges one asset for every month after its cursor up to `last`, each
+        // month's charge in that month, and moves the cursor to `last`. Not atomic
+        // by itself: a caller that can be refused snapshots the ledger first.
+        [[nodiscard]] PostingError ChargeAsset(KestrelLedgerComponent& ledger, i32 assetIndex, i32 last)
+        {
+            // PostLines changes books and months, never the register, so this
+            // reference stays valid across the postings.
+            FixedAssetRecord& asset = ledger.Assets[assetIndex];
+            const i32 stop = LastChargeableMonth(asset, last);
+            for (i32 m = asset.DepreciatedThrough + 1; m <= stop; ++m)
+            {
+                const Money charge = MonthlyCharge(asset, m - asset.AcquiredMonth);
+                if (charge > 0)
+                {
+                    const std::array<Line, 2> lines{ { { Account::Depreciation, charge }, { Account::AccumulatedDepreciation, -charge } } };
+                    if (const PostingError error = PostLines(ledger, asset.Key, m, lines); error != PostingError::None)
+                        return error;
+                    asset.Accumulated += charge;
+                }
+                asset.DepreciatedThrough = m;
+            }
+            // Past the end of its life (or never depreciated): nothing more to
+            // charge, and the record says it is up to date.
+            if (asset.DepreciatedThrough < last)
+            {
+                asset.DepreciatedThrough = last;
+                ++ledger.Revision;
+            }
+            return PostingError::None;
+        }
+
+        // The depreciation the asset's own schedule has charged through its
+        // cursor: what Accumulated must hold. Replays MonthlyCharge month by
+        // month, as DepreciateThrough and RetireAsset do.
+        [[nodiscard]] Money ScheduledAccumulated(const FixedAssetRecord& asset)
+        {
+            FixedAssetRecord replay = asset;
+            replay.Accumulated = 0;
+            const i32 months = LastChargeableMonth(asset, asset.DepreciatedThrough) - asset.AcquiredMonth;
+            for (i32 k = 1; k <= months; ++k)
+                replay.Accumulated += MonthlyCharge(replay, k);
+            return replay.Accumulated;
+        }
+
         // ── Views ───────────────────────────────────────────────────────────────
 
         // The year rows are built per publish; kept between calls so a steady
@@ -314,6 +371,15 @@ namespace Kestrel::Ledger
             if (!neverPublished && ledger->PublishedRevision == ledger->Revision)
                 return;
             ledger->PublishedRevision = ledger->Revision;
+            // A scene holding a second ledger (two scene-file entries): what the
+            // views show is now this one's, so the other must publish when it
+            // becomes the scene's ledger, whatever its own revision says.
+            for (const auto entity : scene.GetAllEntitiesWith<KestrelLedgerComponent>())
+            {
+                auto& other = scene.GetAllEntitiesWith<KestrelLedgerComponent>().get<KestrelLedgerComponent>(entity);
+                if (&other != ledger)
+                    other.PublishedRevision = kNeverPublished;
+            }
 
             // Balances: every account of every book.
             {
@@ -718,24 +784,52 @@ namespace Kestrel::Ledger
         if (!assetExists)
             return PostingError::UnknownAsset;
 
-        const FixedAssetRecord& asset = ledger.Assets[assetAt];
-        // Before its own purchase, or before a month already depreciated, the
-        // asset's record would contradict the books.
-        if (month.ToIndex() < asset.AcquiredMonth || month.ToIndex() < asset.DepreciatedThrough)
-            return PostingError::InvalidMonth;
+        const i32 retiredIn = month.ToIndex();
+        {
+            const FixedAssetRecord& asset = ledger.Assets[assetAt];
+            // Not before its own purchase, and not before a month that may
+            // already carry a charge for it: the asset's record would contradict
+            // the books. Months with no possible charge (an undepreciated asset,
+            // months past its useful life) do not count.
+            const i32 chargedThrough = asset.Policy.Method == DepreciationMethod::None ? asset.AcquiredMonth
+                                                                                       : LastChargeableMonth(asset, asset.DepreciatedThrough);
+            if (retiredIn < asset.AcquiredMonth || retiredIn < chargedThrough)
+                return PostingError::InvalidMonth;
+        }
 
+        // All or nothing: the catch-up below and the disposal succeed together.
+        KestrelLedgerComponent before = ledger;
+        // The months before the retirement that are not charged yet are charged
+        // first, each in its own month, so how profit splits between months never
+        // depends on whether the month end ran before the retirement. The month of
+        // retirement carries no charge: the asset leaves during it.
+        if (const PostingError error = ChargeAsset(ledger, assetAt, retiredIn - 1); error != PostingError::None)
+        {
+            ledger = std::move(before);
+            return error;
+        }
+
+        const FixedAssetRecord& asset = ledger.Assets[assetAt];
         const Money bookValue = asset.Cost - asset.Accumulated;
         Money gain = proceeds;
         if (!AddChecked(gain, -bookValue))
+        {
+            ledger = std::move(before);
             return PostingError::Overflow;
+        }
+        // The cost's credit comes before the accumulated depreciation's debit, so
+        // every partial sum PostLines checks stays between -cost and the proceeds.
         const std::array<Line, 4> lines{ {
             { Account::Cash, proceeds },
-            { Account::AccumulatedDepreciation, asset.Accumulated },
             { Account::FixedAssets, -asset.Cost },
+            { Account::AccumulatedDepreciation, asset.Accumulated },
             { gain >= 0 ? Account::GainOnDisposal : Account::LossOnDisposal, -gain },
         } };
-        if (const PostingError error = PostLines(ledger, book, month.ToIndex(), lines); error != PostingError::None)
+        if (const PostingError error = PostLines(ledger, book, retiredIn, lines); error != PostingError::None)
+        {
+            ledger = std::move(before);
             return error;
+        }
         ledger.Assets.RemoveAt(assetAt, 1, EAllowShrinking::No);
         return PostingError::None;
     }
@@ -755,31 +849,13 @@ namespace Kestrel::Ledger
         std::optional<KestrelLedgerComponent> before;
         if (mayCharge)
             before = ledger;
-        for (FixedAssetRecord& asset : ledger.Assets)
+        for (i32 index = 0; index < ledger.Assets.Num(); ++index)
         {
-            const i32 stop = LastChargeableMonth(asset, last);
-            for (i32 m = asset.DepreciatedThrough + 1; m <= stop; ++m)
+            if (const PostingError error = ChargeAsset(ledger, index, last); error != PostingError::None)
             {
-                const Money charge = MonthlyCharge(asset, m - asset.AcquiredMonth);
-                if (charge > 0)
-                {
-                    const std::array<Line, 2> lines{ { { Account::Depreciation, charge }, { Account::AccumulatedDepreciation, -charge } } };
-                    if (const PostingError error = PostLines(ledger, asset.Key, m, lines); error != PostingError::None)
-                    {
-                        OLO_CORE_ASSERT(before.has_value(), "a charge was attempted without the ledger's snapshot");
-                        ledger = std::move(*before);
-                        return error;
-                    }
-                    asset.Accumulated += charge;
-                }
-                asset.DepreciatedThrough = m;
-            }
-            // Past the end of its life (or never depreciated): nothing more to
-            // charge, and the record says it is up to date.
-            if (asset.DepreciatedThrough < last)
-            {
-                asset.DepreciatedThrough = last;
-                ++ledger.Revision;
+                OLO_CORE_ASSERT(before.has_value(), "a charge was attempted without the ledger's snapshot");
+                ledger = std::move(*before);
+                return error;
             }
         }
         return PostingError::None;
@@ -938,11 +1014,23 @@ namespace Kestrel::Ledger
                 return std::format("a month record belongs to no open book (resort {}, owner {})", month.Key.Resort, month.Key.Owner);
             if (!LedgerMonth::FromIndex(month.MonthIndex).IsValid() || month.MonthIndex < 0)
                 return std::format("a month record has the invalid month index {}", month.MonthIndex);
+            WideSum debits;
+            WideSum credits;
             for (sizet a = 0; a < kAccountCount; ++a)
             {
                 if (month.Debits[a] < 0 || month.Credits[a] < 0)
                     return std::format("a month record holds a negative total for {}", kAccounts[a].Name);
+                debits.Add(month.Debits[a]);
+                credits.Add(month.Credits[a]);
             }
+            // Every posting balances, so every month does, exactly.
+            if (debits != credits)
+                return std::format("the month record {} of book (resort {}, owner {}) does not balance", month.MonthIndex, month.Key.Resort,
+                                   month.Key.Owner);
+            // A month record exists because a posting landed in it.
+            if (month.PostingCount == 0 || debits.IsZero())
+                return std::format("the month record {} of book (resort {}, owner {}) holds no posting", month.MonthIndex, month.Key.Resort,
+                                   month.Key.Owner);
         }
 
         u64 totalPostings = 0;
@@ -958,15 +1046,19 @@ namespace Kestrel::Ledger
                     return std::format("{}: the {} balance is outside the ledger's range", where, kAccounts[a].Name);
             }
 
-            // Double entry: debits equal credits, so debit-positive balances cancel.
-            u64 sum = 0;
+            // Double entry: debits equal credits, so debit-positive balances cancel
+            // exactly (summed wide, so no wrap-around can fake a zero).
+            WideSum positive;
+            WideSum negative;
             for (const Money balance : book.Balances)
-                sum += Wrap(balance);
-            if (sum != 0)
+                (balance >= 0 ? positive : negative).Add(balance >= 0 ? balance : -balance);
+            if (positive != negative)
                 return where + ": the balances do not sum to zero";
 
-            // Each balance is the sum of its months.
-            std::array<u64, kAccountCount> fromMonths{};
+            // Each balance is the sum of its months: its debits plus a credit
+            // balance's size equal its credits plus a debit balance's size.
+            std::array<WideSum, kAccountCount> monthDebits{};
+            std::array<WideSum, kAccountCount> monthCredits{};
             u64 monthPostings = 0;
             for (i32 at = LocateMonth(ledger, book.Key, std::numeric_limits<i32>::min()).first; at < ledger.Months.Num(); ++at)
             {
@@ -975,19 +1067,26 @@ namespace Kestrel::Ledger
                     break;
                 monthPostings += month.PostingCount;
                 for (sizet a = 0; a < kAccountCount; ++a)
-                    fromMonths[a] += Wrap(month.Debits[a]) - Wrap(month.Credits[a]);
+                {
+                    monthDebits[a].Add(month.Debits[a]);
+                    monthCredits[a].Add(month.Credits[a]);
+                }
             }
             for (sizet a = 0; a < kAccountCount; ++a)
             {
-                if (fromMonths[a] != Wrap(book.Balances[a]))
+                const Money balance = book.Balances[a];
+                WideSum debitSide = monthDebits[a];
+                WideSum creditSide = monthCredits[a];
+                (balance >= 0 ? creditSide : debitSide).Add(balance >= 0 ? balance : -balance);
+                if (debitSide != creditSide)
                     return std::format("{}: the {} balance differs from its monthly totals", where, kAccounts[a].Name);
             }
             if (monthPostings != book.PostingCount)
                 return where + ": the posting count differs from its monthly counts";
 
             // The register backs the fixed-asset accounts.
-            u64 cost = 0;
-            u64 accumulated = 0;
+            WideSum cost;
+            WideSum accumulated;
             for (i32 at = LocateAsset(ledger, book.Key, 0).first; at < ledger.Assets.Num(); ++at)
             {
                 const FixedAssetRecord& asset = ledger.Assets[at];
@@ -1002,12 +1101,26 @@ namespace Kestrel::Ledger
                     !LedgerMonth::FromIndex(asset.AcquiredMonth).IsValid() ||
                     asset.AcquiredMonth < 0)
                     return std::format("{}: asset {} has inconsistent months", where, asset.AssetId);
-                cost += Wrap(asset.Cost);
-                accumulated += Wrap(asset.Accumulated);
+                // Depreciation is charged by the asset's schedule and nothing else, so
+                // what it holds is exactly what the schedule charged through its
+                // cursor. A cursor moved without the charges would skip them forever.
+                if (asset.Accumulated != ScheduledAccumulated(asset))
+                    return std::format("{}: asset {} holds depreciation {} where its schedule charged {} through its last month", where,
+                                       asset.AssetId, asset.Accumulated, ScheduledAccumulated(asset));
+                cost.Add(asset.Cost);
+                accumulated.Add(asset.Accumulated);
             }
-            if (cost != Wrap(Balance(book, Account::FixedAssets)))
+            const Money fixedAssets = Balance(book, Account::FixedAssets);
+            const Money accumulatedDepreciation = Balance(book, Account::AccumulatedDepreciation);
+            WideSum fixedAssetsBalance;
+            WideSum accumulatedBalance;
+            if (fixedAssets >= 0)
+                fixedAssetsBalance.Add(fixedAssets);
+            if (accumulatedDepreciation >= 0)
+                accumulatedBalance.Add(accumulatedDepreciation);
+            if (fixedAssets < 0 || cost != fixedAssetsBalance)
                 return where + ": FixedAssets differs from the cost of the register";
-            if (accumulated != Wrap(Balance(book, Account::AccumulatedDepreciation)))
+            if (accumulatedDepreciation < 0 || accumulated != accumulatedBalance)
                 return where + ": AccumulatedDepreciation differs from the register";
             if (Balance(book, Account::Loans) < 0)
                 return where + ": more loan principal was repaid than drawn";
