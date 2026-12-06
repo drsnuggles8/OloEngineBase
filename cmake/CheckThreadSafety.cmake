@@ -1,7 +1,10 @@
 # Clang's -verify requires the unlocked diagnostic and rejects any unexpected
 # diagnostics, including one on the matching locked access.
+# Disable module scanning for this fixture. clang-scan-deps receives the compile flags
+# and runs -verify without processing the fixture's expected-warning directive.
 block()
     set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+    set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
     try_compile(thread_safety_verified
         SOURCES "${CMAKE_CURRENT_LIST_DIR}/CompileChecks/ThreadSafety.cpp"
         NO_CACHE
