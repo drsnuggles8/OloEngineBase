@@ -7,7 +7,7 @@ recipe and provenance record live in
 ```bash
 python tools/kestrel-terrain/build_terrain.py               # fetch, crop, import (writes the crop and the height map)
 python tools/kestrel-terrain/build_terrain.py --crop-only   # fetch and crop only
-python tools/kestrel-terrain/build_terrain.py --check       # crop byte-compared, height map re-imported to one 16-bit step; writes nothing
+python tools/kestrel-terrain/build_terrain.py --check       # crop byte-compared; the crop re-imported and compared with the height map; assets untouched
 ```
 
 The script only downloads: every GeoTIFF is read and written by the engine
@@ -32,9 +32,11 @@ Needs Python 3.10+ (standard library only).
    height map, so the game's terrain comes from the same code any other game would use. Then it
    runs `KestrelSliceTerrain.*` to check the result.
 
-`--check` runs `KestrelSliceTerrain.*` with `OLO_KESTREL_TERRAIN_CROP=check`: the crop step writes
-to a temporary file and requires the committed crop to be byte-identical, and the other tests
-re-import the crop and compare the height map to one 16-bit step.
+`--check` runs `KestrelSliceTerrain.*` with `OLO_KESTREL_TERRAIN_CROP=check` and leaves the terrain
+assets untouched (it may download the tile into the cache): the crop step writes a temporary crop
+and requires the committed one to be byte-identical, and the other tests re-import the committed
+crop and compare the result with the decoded height map, to one 16-bit step. Each of those tests
+must run and pass; an older `OloEngine-Tests` that lacks one fails the check.
 `KestrelSliceTerrain.TheRecipesCropWindowIsTheEnginesWindow` checks the recipe's window on every
 test run, without the tile.
 
@@ -45,6 +47,7 @@ the box (with its SHA-256 and its `Columns` / `Rows`: 3600 x 3600 below 50° N),
 copy the window it prints into `Crop.Window`, and run it again. The import step prints the imported range (`[ KESTREL ] imported 1025^2, <min> .. <max> m`)
 before it normalises; if the recipe's range does not hold it, normalisation then fails naming the
 same span. Set `Terrain.BaseElevationMetres` / `HeightScaleMetres` to a range that holds it (the
-importer refuses one that clips) and run it a third time. Update `KestrelStart.olo`'s terrain
+importer refuses one that clips) and run it a third time. The source checks require at least 90 % of
+the posts the box should hold, so any box size works. Update `KestrelStart.olo`'s terrain
 (`WorldSizeX/Z`, `HeightScale`, the entity's X/Z at minus half the extents) and the provenance
 README. `KestrelSliceTerrainTest` fails until all of it agrees.

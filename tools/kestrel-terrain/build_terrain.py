@@ -28,6 +28,16 @@ DEFAULT_TESTS = REPO / "build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe"
 CROP_TEST = "KestrelSliceTerrain.CropsTheSourceTile"
 EXPORT_TEST = "KestrelSliceTerrain.ExportsTheHeightmapFromTheCommittedCrop"
 CHECK_TESTS = "KestrelSliceTerrain.*"
+# What --check establishes: each must run and pass, not just some test of the suite (an older
+# executable may lack some). The export test is optional there: it skips by design.
+CHECK_REQUIRED = (
+    CROP_TEST,
+    "KestrelSliceTerrain.TheRecipesCropWindowIsTheEnginesWindow",
+    "KestrelSliceTerrain.CommittedHeightmapIsTheImportOfTheCommittedCrop",
+    "KestrelSliceTerrain.SummitAndValleyMatchTheSourceCropWithinOneMetre",
+    "KestrelSliceTerrain.TheRuntimeSurfaceHoldsTheSummitAndValleyWithinOneMetre",
+    "KestrelSliceTerrain.StartScenePlacesTheValleyAtTrueScale",
+)
 
 
 def sha256(path: Path) -> str:
@@ -40,10 +50,12 @@ def sha256(path: Path) -> str:
 
 def fetch(url: str, expected_sha256: str, cache: Path) -> Path:
     cache.mkdir(parents=True, exist_ok=True)
-    target = cache / url.rsplit("/", 1)[-1]
+    # Named by the expected digest: two recipes that pin different bytes under one file name
+    # never share a path, so a concurrent run cannot swap the tile after this one verified it.
+    target = cache / f"{expected_sha256[:16]}-{url.rsplit('/', 1)[-1]}"
     if not target.exists() or sha256(target) != expected_sha256:
         print(f"fetch {url}")
-        partial = target.with_suffix(".part")
+        partial = target.with_suffix(f".{os.getpid()}.part")
         urllib.request.urlretrieve(url, partial)
         partial.replace(target)
     actual = sha256(target)
@@ -55,7 +67,7 @@ def fetch(url: str, expected_sha256: str, cache: Path) -> Path:
     return target
 
 
-def run_engine(tests_exe: Path, gtest_filter: str, env_extra: dict[str, str], must_run: str | None) -> None:
+def run_engine(tests_exe: Path, gtest_filter: str, env_extra: dict[str, str], must_run: tuple[str, ...]) -> None:
     """Run the engine's tests and require that they ran: an executable older than the tests selects
     nothing and exits 0, and a skipped step must not read as a regenerated or checked file."""
     if not tests_exe.exists():
@@ -78,8 +90,9 @@ def run_engine(tests_exe: Path, gtest_filter: str, env_extra: dict[str, str], mu
            if t.get("result") == "COMPLETED" and "skipped" not in t}
     if not ran:
         raise SystemExit(f"engine step ran no test matching {gtest_filter}: is {tests_exe} older than the tests?")
-    if must_run is not None and must_run.split(".", 1)[1] not in ran:
-        raise SystemExit(f"{must_run} did not run")
+    missing = [name for name in must_run if name.split(".", 1)[1] not in ran]
+    if missing:
+        raise SystemExit(f"{', '.join(missing)} did not run: is {tests_exe} older than the tests?")
 
 
 def main() -> int:
@@ -99,12 +112,15 @@ def main() -> int:
     if args.check:
         # The crop must be the engine's byte-exact crop of the tile; the other tests re-import it
         # and compare the committed height map to one 16-bit step.
-        run_engine(tests_exe, CROP_TEST if args.crop_only else CHECK_TESTS, crop_env, CROP_TEST)
+        if args.crop_only:
+            run_engine(tests_exe, CROP_TEST, crop_env, (CROP_TEST,))
+        else:
+            run_engine(tests_exe, CHECK_TESTS, crop_env, CHECK_REQUIRED)
         return 0
-    run_engine(tests_exe, CROP_TEST, crop_env, CROP_TEST)
+    run_engine(tests_exe, CROP_TEST, crop_env, (CROP_TEST,))
     if not args.crop_only:
-        run_engine(tests_exe, EXPORT_TEST, {"OLO_KESTREL_TERRAIN_EXPORT": "1"}, EXPORT_TEST)
-        run_engine(tests_exe, CHECK_TESTS, {}, None)
+        run_engine(tests_exe, EXPORT_TEST, {"OLO_KESTREL_TERRAIN_EXPORT": "1"}, (EXPORT_TEST,))
+        run_engine(tests_exe, CHECK_TESTS, {}, CHECK_REQUIRED[1:])
     return 0
 
 
