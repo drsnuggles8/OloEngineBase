@@ -89,6 +89,10 @@ namespace Kestrel
             string selectedId = m_Selected >= 0 && m_Selected < m_Buildings.Length ? m_Buildings[m_Selected].Id : null;
             m_Selected = -1;
             m_ContentRevision = GameContent.Revision;
+            // A redo replays its original quote and definition: after a content change
+            // it could place a building at a price, or under rules, that no longer
+            // hold. Undo keeps working and still refunds what was charged.
+            m_History.ClearRedo();
             m_Buildings = BuildingCatalog.Load(out string problem);
             if (problem != null)
             {
@@ -204,7 +208,11 @@ namespace Kestrel
             if ((pressed & UndoBit) != 0)
                 m_History.TryUndo();
             else if ((pressed & RedoBit) != 0)
+            {
+                // A redo pays too: a content change since drops the redo steps first.
+                RefreshBuildingsIfStale();
                 m_History.TryRedo();
+            }
         }
 
         private string PreviewAndConfirm(Vector2 cursor, Vector2 viewport, bool overViewport, bool confirm)

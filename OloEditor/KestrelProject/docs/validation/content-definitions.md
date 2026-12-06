@@ -10,7 +10,7 @@ Every definition carries `Type`, `Id` and `SchemaVersion`. The fields below are 
 
 ### Building
 
-IDs `kestrel.building.*`. File: `Buildings.olocontent`. The build mode (`StrategyBuildMode.cs`) offers every building, ordered by `MenuOrder` and then ID, on keys 1 to 9: pressing a key again steps nine buildings down the list (key 1 selects the 1st, then the 10th, then the 19th, then back), and the status line labels them `1`, `1x2`, `1x3`. It reads the content again within about a second of a definition file changing, and always before a click pays for a building, so the cost charged is the current content's.
+IDs `kestrel.building.*`. File: `Buildings.olocontent`. The build mode (`StrategyBuildMode.cs`) offers every building, ordered by `MenuOrder` and then ID, on keys 1 to 9: pressing a key again steps nine buildings down the list (key 1 selects the 1st, then the 10th, then the 19th, then back), and the status line labels them `1`, `1x2`, `1x3`. It reads the content again within about a second of a definition file changing, and always before a click or a redo pays for a building, so the cost charged is the current content's. A content change drops the redo steps (they would replay their old price); undo still refunds what was charged.
 
 | field | kind | rule |
 |---|---|---|
