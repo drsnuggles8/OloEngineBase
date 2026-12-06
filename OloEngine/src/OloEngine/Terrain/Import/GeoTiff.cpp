@@ -737,7 +737,8 @@ namespace OloEngine
             // would turn stored values into elevations the importer never
             // applies; only the no-mapping convention (ScaleZ 0, or 1 as
             // identity, with K = Z = 0) is read.
-            const auto isZero = [](f64 v) { return std::fpclassify(v) == FP_ZERO; };
+            const auto isZero = [](f64 v)
+            { return std::fpclassify(v) == FP_ZERO; };
             const f64 scaleZ = scale.Num() > 2 ? scale[2] : 0.0;
             if (!(isZero(scaleZ) || Math::BitwiseEqual(scaleZ, 1.0)) || !isZero(tie[2]) || !isZero(tie[5]))
                 return FailTiff(outError, "a vertical (ScaleZ / tiepoint Z) mapping is not supported");
