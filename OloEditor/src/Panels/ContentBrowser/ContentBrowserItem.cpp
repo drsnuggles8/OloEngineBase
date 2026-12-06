@@ -28,8 +28,8 @@ namespace OloEngine
         { ".gltf", ContentFileType::Model3D },
         { ".glb", ContentFileType::Model3D },
         { ".dae", ContentFileType::Model3D },
-        { ".3ds", ContentFileType::Model3D },
-        { ".blend", ContentFileType::Model3D },
+        { ".vrm", ContentFileType::Model3D },
+        { ".ply", ContentFileType::Model3D },
         // Primitives
         { ".primitive", ContentFileType::Model3D },
         // Scenes

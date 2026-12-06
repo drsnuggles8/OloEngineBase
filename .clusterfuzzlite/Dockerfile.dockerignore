@@ -1,0 +1,11 @@
+.git
+.clusterfuzzlite
+!.clusterfuzzlite/build.sh
+build*/
+bin/
+olo-cflite-vcpkg-cache/
+OloEngine/vendor/*
+!OloEngine/vendor/CMakeLists.txt
+OloEditor/assets/
+OloEditor/SandboxProject/
+OloEditor/KestrelProject/
