@@ -250,6 +250,7 @@ namespace OloEngine::Tests
         camera.SetClipPlanes(10.0f, 5.0f);
         camera.SetClipPlanes(0.0f, 100.0f);
         camera.SetClipPlanes(0.5f, std::numeric_limits<f32>::quiet_NaN());
+        camera.SetClipPlanes(1.0e20f, 2.0e20f); // 2 * far * near overflows f32
         EXPECT_FLOAT_EQ(camera.GetNearClip(), 0.5f);
         EXPECT_FLOAT_EQ(camera.GetFarClip(), 50000.0f);
     }
