@@ -565,9 +565,11 @@ namespace OloEngine
 
         // Jolt stores samples in cache-friendly blocks and requires the sample count to
         // be a multiple of the block size (and at least 2 blocks per edge). Use the
-        // default block size of 2 and pad an odd resolution up by one edge-replicated
-        // row/column so the count is always even — the pad sits a fraction of a cell
-        // beyond the far edge and is collision-inert for anything inside the terrain.
+        // default block size of 2 and pad an odd resolution up by one row/column so the
+        // count is always even. The pad is a hole (cNoCollisionValue): one cell past the
+        // far edges there is no terrain to stand on, and an edge-replicated pad would
+        // add a cell-wide strip of invisible collision there (9.8 m on a 10 km, 1025²
+        // terrain).
         constexpr JPH::uint kBlockSize = 2;
         const u32 sampleCount = (resolution % kBlockSize == 0) ? resolution : resolution + (kBlockSize - resolution % kBlockSize);
 
@@ -578,6 +580,11 @@ namespace OloEngine
             for (u32 x = 0; x < sampleCount; ++x)
             {
                 const u32 srcX = std::min(x, resolution - 1);
+                if (x >= resolution || z >= resolution)
+                {
+                    samples[static_cast<sizet>(z) * sampleCount + x] = JPH::HeightFieldShapeConstants::cNoCollisionValue;
+                    continue;
+                }
                 const f32 h = heights[static_cast<sizet>(srcZ) * resolution + srcX];
                 if (!std::isfinite(h))
                 {
