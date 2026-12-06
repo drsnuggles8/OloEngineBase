@@ -1,0 +1,139 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltioutActionConnContexts:
+  - Context:  just_a_scala>r
+    putActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r/        - ns:null     - just_a_scala>r
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    putActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null    ª - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    putActionContexts:
+      - 
+  - Context:  just_a_scala>r
+    putActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nullttexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    putActionContexts:
+  - Context:     Name? Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+        = [lay
+    Map:
+    putActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+    Map:
+      Name: Test
+    nulltioutActionContexts:utActionContexts:
+  - Context:  just_a_scala>r
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    putActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r/        - ns:null     - just_a_scala>r
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    putActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null    ª - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    putActionContexts:
+      - 
+  - Context:  just_a_scala>r
+    putAcInputActionContexts:
+  - Context: Gimeplay
+    Map:
+      Name: Test
+      Actions:
+        - Names:
+  - CotionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null    ª - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nts:
+  - Context:  just_a_scalr >a 
+      - ns:null     - jus

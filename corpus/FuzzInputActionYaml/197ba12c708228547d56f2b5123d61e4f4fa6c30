@@ -1,0 +1,20 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+  - Context: Gameplay
+    Map:
+      Name: T
+      Actions:
+        ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Actions:
+
+  - Context: Gameplay
+    Map:
+  - Context: Gameplay
+    Map:
+      Name: T
+      Actions:
+        ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Actio 66

@@ -1,0 +1,39 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      NameionCony
+    Map:
+      Name: Te配
+    ontext: Gameplay
+    Map:
+      Name: Te配
+      Actioxts:
+  - Context: Gameplay
+    Map:
+      NameionCony
+    Map:
+      Nae: Te配
+      Actions:
+        - Names:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : T
+  - Context: Gameplay
+    Map:
+      NameionCony
+    M Con - Names:
+  - Context: Gameplay
+    Map:
+      : T
+  - Context: Gameplay
+    Map:
+      NameionCony
+    Map:
+      Name: Te配
+      Ac: Gameplay
+    Map:
+      Name: Test
+      Actions:
+
+            靷Code: 65

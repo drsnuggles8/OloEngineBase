@@ -1,0 +1,68 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+  
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Nam:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Nam  - Context- Name: {nested: thing}
+          Bind  $ings:
+            - Type: Keyboard
+              Codm:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - T    ap:
+      Nam:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - Type: Keyboard
+              Codm:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - Type: Keyboard
+              Cod          Bindings:
+            - eode: 31

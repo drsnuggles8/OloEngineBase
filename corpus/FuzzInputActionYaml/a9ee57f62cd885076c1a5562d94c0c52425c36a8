@@ -1,0 +1,14 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      NameionCoext:s:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : Test
+      Actions:
+        - s:
+  - Context: Gameplay
+    Map:
+      Nam¥: Test
+      : 64

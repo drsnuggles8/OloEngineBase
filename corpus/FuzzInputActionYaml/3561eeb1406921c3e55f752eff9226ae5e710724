@@ -1,0 +1,30 @@
+InputActionContexts:
+  - Context: Game3lay
+    Map:
+      Name: Test
+      Actits:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿ  Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^^^^^^^^^^s:
+  - Context: Gameplay
+    MapÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ - Context: Ga
+            àÛCode:Null 65

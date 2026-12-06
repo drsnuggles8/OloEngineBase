@@ -1,0 +1,37 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      NameionContexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿ:
+      NameionContexts:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿþÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿ:
+      NameionContexts:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Actions:
+
+            àÛCode: 32
+ions:
+
+            àÛCode: 32

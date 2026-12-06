@@ -1,0 +1,7 @@
+InputActionContexts:
+  -  - Aons:ÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionContexts:
+  - Context: Gameplay
+    Map:
+     Actions:
+        - just_a_scalar
+    ÿÿÿ

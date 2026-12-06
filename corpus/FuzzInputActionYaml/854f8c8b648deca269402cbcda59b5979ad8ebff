@@ -1,0 +1,5 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Nam: Test
+      A  - [3]

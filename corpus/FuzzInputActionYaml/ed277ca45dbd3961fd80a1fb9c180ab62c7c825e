@@ -1,0 +1,27 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  jscala>r
+        = [lay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    putActionCon!exts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_st_a_scala>r
+        - ns:null     - just_a_scala>r
+    :  just_a_scala>r
+    putActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Tost
+    nulltioutActionContexts:
+  - Context:  jus- just_a_scala>r
+        =2, 2, 3]    - ns:null     - just_a_scala>r
+        =3, 2, 3]

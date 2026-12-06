@@ -1,0 +1,69 @@
+InputActionContexts:
+  - Context: Gamaplay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    putActionContexts:
+  - Context:     Name? Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    nulltioutActionContexts:
+  - Context:  just ns:null     - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    putActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nulltiou]ActionContexts:
+  - Context: scala>r
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    putActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+        = [lay
+    Map:
+      Name: Test
+    nulluioutActionContexts:
+  - Context:  just_a_scala>r
+    putActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    nulltinutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+        = [lay
+    Map:
+     
+    nulltioutActionContexts:
+  - Context:  just_a_scala>r
+        - ns:null     - just_a_scala>r
+        =5, 2, 3]    - n
+        - ns:null     - just_a_scala>r
+        = [l]

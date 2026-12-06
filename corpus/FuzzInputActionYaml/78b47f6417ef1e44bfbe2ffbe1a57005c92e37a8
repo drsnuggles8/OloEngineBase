@@ -1,0 +1,22 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Names:
+  - Context: Gameplay
+    Mapÿÿÿÿÿap:
+      N   - Names:
+  - Context: Gameplay
+    MapÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - jÿInputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Tes
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿ           àÛCode:Null 65

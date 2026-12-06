@@ -1,0 +1,23 @@
+InputActionContexts:
+  - Context: GameeNameionCfntextsInputActionConplay
+    Map:
+      Name: Te°t
+  
+      ActNull:
+        - Names:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : Tes      : Test
+      Actions:
+       ap:
+      : Test
+      Actionsames:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : Test
+      Actions:
+       ap:
+      : Test
+      Acode: 11

@@ -1,0 +1,55 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Names:
+  - Context: Gameplay
+    Mapÿÿ: Gameplay
+ 
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^Map:
+      Name: Tes_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ÿÿÿÿÿÿÿ^^^^^^^^^^^^^^^^^^^^^^^  Actions:
+        - Names:
+  - Context:ÿÿÿap:
+      Name: Test
+      Actions:
+        - Names:
+  - Context: Gameplay
+    MapÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActiontActionContContext: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scal^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  Actions:
+        - Names:
+  - Co'ctionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+    ø Actions:
+        - just_a_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^     Actions:
+        - jusntexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿ^^^^^^^Contexts:
+  - Context: Gameplay
+    Íap:
+      Name: Test
+      Actions:
+        òòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòòò^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^Ş^^^^^^^^^^^^^^^^^^^Null 85
