@@ -9,8 +9,10 @@ namespace Kestrel
         private const float GroundBottom = -100;
         private const float GroundTop = 2000;
         private static readonly Vector3 s_Down = new Vector3(0, -1, 0);
-        // Keys 1 to 9 select a building; the control bits after them are fixed.
-        private const int MaxTools = 9;
+        // Keys 1 to 9 select a building; pressing the same key again moves nine
+        // buildings further down the list (key 1: the 1st, then the 10th, ...).
+        // The control bits after them are fixed.
+        private const int ToolKeys = 9;
         private const int EscapeBit = 1 << 16;
         private const int UndoBit = 1 << 17;
         private const int RedoBit = 1 << 18;
@@ -94,23 +96,31 @@ namespace Kestrel
                 m_ToolList = $"No buildings: {problem}";
                 return;
             }
-            int beyondKeys = 0;
-            if (m_Buildings.Length > MaxTools)
-            {
-                beyondKeys = m_Buildings.Length - MaxTools;
-                Debug.LogWarning($"[Kestrel] {m_Buildings.Length} buildings are defined; keys 1 to {MaxTools} select the first {MaxTools} by MenuOrder.");
-                System.Array.Resize(ref m_Buildings, MaxTools);
-            }
             var tools = new System.Text.StringBuilder();
             for (int i = 0; i < m_Buildings.Length; ++i)
             {
-                tools.Append(i == 0 ? "" : "   ").Append(i + 1).Append(' ').Append(m_Buildings[i].Name);
+                tools.Append(i == 0 ? "" : "   ").Append(ToolLabel(i)).Append(' ').Append(m_Buildings[i].Name);
                 if (m_Buildings[i].Id == selectedId)
                     m_Selected = i;
             }
-            if (beyondKeys > 0)
-                tools.Append($"   (+{beyondKeys} more, past key {MaxTools})");
             m_ToolList = tools.ToString();
+        }
+
+        // "1" for the first building on key 1, "1x2" for the one a second press of
+        // key 1 reaches (the tenth), and so on.
+        private static string ToolLabel(int index)
+        {
+            int key = index % ToolKeys + 1;
+            int presses = index / ToolKeys + 1;
+            return presses == 1 ? key.ToString() : $"{key}x{presses}";
+        }
+
+        // Reads the buildings again if the content was rebuilt since: before a
+        // building is paid for, so the cost charged is always the current content's.
+        private void RefreshBuildingsIfStale()
+        {
+            if (GameContent.Revision != m_ContentRevision)
+                LoadBuildings();
         }
 
         private void RefreshBuildingsWhenContentChanges(float dt)
@@ -119,8 +129,7 @@ namespace Kestrel
             if (m_SinceContentCheck < ContentCheckSeconds)
                 return;
             m_SinceContentCheck = 0;
-            if (GameContent.Revision != m_ContentRevision)
-                LoadBuildings();
+            RefreshBuildingsIfStale();
         }
 
         private void OnUpdate(float dt)
@@ -163,7 +172,7 @@ namespace Kestrel
         private void UpdateToolAndHistory(bool active)
         {
             int controls = 0;
-            for (int i = 0; i < m_Buildings.Length; ++i)
+            for (int i = 0; i < ToolKeys && i < m_Buildings.Length; ++i)
             {
                 if (Input.IsKeyDown((KeyCode)((int)KeyCode.D1 + i)))
                     controls |= 1 << i;
@@ -181,10 +190,14 @@ namespace Kestrel
             if (!active)
                 return;
 
-            for (int i = 0; i < m_Buildings.Length; ++i)
+            for (int key = 0; key < ToolKeys && key < m_Buildings.Length; ++key)
             {
-                if ((pressed & (1 << i)) != 0)
-                    m_Selected = i;
+                if ((pressed & (1 << key)) == 0)
+                    continue;
+                // The same key again steps nine buildings down, wrapping back to its first.
+                bool again = m_Selected >= 0 && m_Selected % ToolKeys == key;
+                int next = again ? m_Selected + ToolKeys : key;
+                m_Selected = next < m_Buildings.Length ? next : key;
             }
             if ((pressed & EscapeBit) != 0)
                 m_Selected = -1;
@@ -196,6 +209,18 @@ namespace Kestrel
 
         private string PreviewAndConfirm(Vector2 cursor, Vector2 viewport, bool overViewport, bool confirm)
         {
+            if (confirm)
+            {
+                // A click pays: check the content first, so the charge never uses a
+                // definition the fingerprint no longer names. Refused content clears
+                // the tools; a building that is gone drops its tool.
+                RefreshBuildingsIfStale();
+                if (m_Selected < 0)
+                {
+                    HideGhost();
+                    return m_ToolList;
+                }
+            }
             BuildingDefinition definition = m_Buildings[m_Selected];
             var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
             if (!overViewport || !Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) ||
