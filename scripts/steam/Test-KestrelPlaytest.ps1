@@ -82,6 +82,10 @@ $start.EnvironmentVariables['LOCALAPPDATA'] = Join-Path $profile 'Local'
 $start.EnvironmentVariables['APPDATA'] = Join-Path $profile 'Roaming'
 $start.EnvironmentVariables['TEMP'] = Join-Path $profile 'Temp'
 $start.EnvironmentVariables['TMP'] = $start.EnvironmentVariables['TEMP']
+if ($SoftwareOpenGLDirectory) {
+    # Mesa's Windows WGL build also offers D3D12. Force the software driver.
+    $start.EnvironmentVariables['GALLIUM_DRIVER'] = 'llvmpipe'
+}
 $marker = '[Runtime] Package verified: KestrelShell.olo'
 if ($Backend -eq 'Headless') {
     $start.Arguments = '--verify-package'
@@ -151,6 +155,9 @@ if ($Backend -ne 'Headless') {
             $report.frameTimeMs.p99 -lt $report.frameTimeMs.p95 -or
             ($mode -eq 'benchmark' -and $report.elapsedSeconds -lt 120)) {
             throw "The $mode report did not match the launched build and frame samples."
+        }
+        if ($SoftwareOpenGLDirectory -and $report.gpu -notmatch '^llvmpipe\b') {
+            throw "The $mode report did not identify Mesa's llvmpipe software renderer."
         }
         Copy-Item -LiteralPath $files[0].FullName -Destination (Join-Path $evidence "$mode.json")
     }

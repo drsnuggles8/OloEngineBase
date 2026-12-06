@@ -95,6 +95,8 @@ jobs:
           if (Test-Path -LiteralPath $wgl) { Copy-Item -LiteralPath $wgl -Destination bin/Release/OloEditor/ }
       - name: Cook the versioned candidate and dry-run Steam
         shell: pwsh
+        env:
+          GALLIUM_DRIVER: llvmpipe
         run: |
           $evidence = Join-Path $env:RUNNER_TEMP 'kestrel-evidence'
           New-Item -ItemType Directory -Path $evidence | Out-Null
