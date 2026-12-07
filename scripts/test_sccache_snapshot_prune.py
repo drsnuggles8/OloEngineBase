@@ -109,6 +109,23 @@ class PruneCliTest(unittest.TestCase):
             self.assertIn('::error::', result.stdout)
             self.assertTrue(unknown.exists())
 
+    def test_files_outside_entries_over_the_budget_alone_are_refused_before_any_delete(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mark = root / 'mark.json'
+            self.run_script('mark', '--output', str(mark), directory=root)
+            since = json.loads(mark.read_text())['since_ns']
+            used = root / 'cache' / 'a' / 'b' / ('a' * 64)
+            used.parent.mkdir(parents=True)
+            used.write_bytes(b'x' * 8)
+            os.utime(used, ns=(since + 10**6,) * 2)
+            (root / 'cache' / 'leftover.bin').write_bytes(b'x' * 200)
+            result = self.run_script('prune', '--cache', str(root / 'cache'), '--mark', str(mark),
+                                     '--budget-bytes', '100', directory=root)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn('outside sccache entries', result.stdout)
+            self.assertTrue(used.exists())
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -691,10 +691,19 @@ jobs:
     # save requires this step to succeed: a snapshot without a manifest would put
     # every run that restores it back on the raw rate, and skipping the save leaves
     # the previous snapshot, which has one, as the newest.
+    - name: Bank the object manifest with the cache
+      id: bank_manifest
+      if: always() && steps.build.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request' && !inputs.cache_probe
+      shell: pwsh
+      run: >
+        Copy-Item -LiteralPath "$env:RUNNER_TEMP/cache-manifest.json"
+        -Destination (Join-Path $env:SCCACHE_DIR 'olo-object-manifest.json') -ErrorAction Stop
+
     # Keeps the entries this build used and deletes the rest, so the snapshot is this
     # build's object set within OLO_SCCACHE_SNAPSHOT_BYTES whatever the run cap let the
     # directory grow to. Over budget it drops the entries used earliest and warns: the
-    # object set outgrew the store arithmetic and needs re-measuring. The server stops
+    # object set outgrew the store arithmetic and needs re-measuring. It runs after the
+    # manifest is banked, so the manifest's bytes count against the budget. The server stops
     # first: its in-memory index would still list the deleted entries, and the KESTREL
     # build below would read them as errors. That build starts a fresh server, which
     # indexes the pruned directory.
@@ -708,14 +717,6 @@ jobs:
         python scripts/sccache_snapshot_prune.py prune --cache "$env:SCCACHE_DIR" `
           --mark "$env:RUNNER_TEMP/cache-build-start.json" --budget-bytes $env:OLO_SCCACHE_SNAPSHOT_BYTES
         exit $LASTEXITCODE
-
-    - name: Bank the object manifest with the cache
-      id: bank_manifest
-      if: always() && steps.build.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request' && !inputs.cache_probe
-      shell: pwsh
-      run: >
-        Copy-Item -LiteralPath "$env:RUNNER_TEMP/cache-manifest.json"
-        -Destination (Join-Path $env:SCCACHE_DIR 'olo-object-manifest.json') -ErrorAction Stop
 
     # Paired with the restore above (#1009). `if: always()` is the point: the
     # combined actions/cache action saves in a POST-JOB step, and post-job steps

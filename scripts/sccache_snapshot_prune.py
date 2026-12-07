@@ -79,6 +79,11 @@ def prune(cache, mark_file, budget_bytes):
         # nothing would save the whole run-cap directory into the shared store.
         raise ValueError(f'{cache} holds {other_bytes} bytes but no sccache entries this script '
                          'recognises; refusing to save a snapshot it cannot bound')
+    if other_bytes > budget_bytes:
+        # Pruning entries cannot bring the snapshot under budget; deleting them would
+        # only lose objects while the save still went over.
+        raise ValueError(f'{cache} holds {other_bytes} bytes outside sccache entries, over the '
+                         f'{budget_bytes}-byte snapshot budget on their own')
     remove, report = plan(found, since_ns, budget_bytes, other_bytes)
     for path, _, _ in remove:
         path.unlink()
