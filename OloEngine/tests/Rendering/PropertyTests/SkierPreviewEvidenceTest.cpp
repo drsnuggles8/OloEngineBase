@@ -28,6 +28,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 
 #include <gtest/gtest.h>
+#include <glm/gtc/quaternion.hpp>
 #include <stb_image/stb_image_write.h>
 #include <yaml-cpp/yaml.h>
 
@@ -254,7 +255,11 @@ namespace OloEngine::Tests
                         const glm::mat4 rest = rig.m_GlobalTransforms[bone] * rig.m_InverseBindPoses[bone];
                         for (glm::length_t col = 0; col < 4; ++col)
                             for (glm::length_t row = 0; row < 4; ++row)
+                            {
                                 EXPECT_NEAR(rest[col][row], col == row ? 1.0f : 0.0f, 1e-4f);
+                                EXPECT_NEAR(rig.m_InverseBindPoses[bone][col][row],
+                                            referenceRig->m_InverseBindPoses[bone][col][row], 1e-4f);
+                            }
                     }
                     EXPECT_LT(mesh->GetIndices().Num(), finerIndices);
                     finerIndices = mesh->GetIndices().Num();
@@ -304,6 +309,8 @@ namespace OloEngine::Tests
             ASSERT_LT(hips, rig->m_BoneNames.size());
             ASSERT_LT(left, rig->m_BoneNames.size());
             ASSERT_LT(right, rig->m_BoneNames.size());
+            EXPECT_EQ(rig->m_ParentIndices[left], static_cast<i32>(BoneIndex(*rig, "LeftFoot")));
+            EXPECT_EQ(rig->m_ParentIndices[right], static_cast<i32>(BoneIndex(*rig, "RightFoot")));
 
             const auto fixture = YAML::LoadFile((directory / "PreviewSamples.json").string());
             const auto markers = fixture["markers"];
@@ -322,6 +329,7 @@ namespace OloEngine::Tests
             sizet keyIndex = 0;
             f32 largestStep = 0.0f;
             f32 largestBindingError = 0.0f;
+            f32 largestBindingAngle = 0.0f;
             for (sizet index = 0; index < markers.size(); ++index)
             {
                 const auto row = markers[index];
@@ -353,12 +361,19 @@ namespace OloEngine::Tests
                     const f32 step = glm::length(previous - current);
                     ASSERT_TRUE(std::isfinite(step));
                     largestStep = std::max(largestStep, step);
+                    // This trace uses mounted poses throughout. The separate
+                    // Walk clip intentionally moves the skis into the hands.
                     for (const auto ski : { left, right })
                     {
-                        const glm::vec3 attachment{ rig->m_LocalTransforms[ski][3] };
+                        const auto& attachmentTransform = rig->m_LocalTransforms[ski];
+                        const glm::vec3 attachment{ attachmentTransform[3] };
                         const f32 distance = glm::length(attachment - glm::vec3(0, -.143f, 0));
                         ASSERT_TRUE(std::isfinite(distance));
                         largestBindingError = std::max(largestBindingError, distance);
+                        const auto rotation = glm::normalize(glm::quat_cast(glm::mat3(attachmentTransform)));
+                        const f32 angle = glm::degrees(2.0f * std::acos(std::min(std::abs(rotation.w), 1.0f)));
+                        ASSERT_TRUE(std::isfinite(angle));
+                        largestBindingAngle = std::max(largestBindingAngle, angle);
                     }
                     if (expected == "Fall" && tick == start + 120)
                         heldHip = current;
@@ -376,8 +391,10 @@ namespace OloEngine::Tests
             }
             EXPECT_LT(largestStep, .03f);
             EXPECT_LT(largestBindingError, .025f);
+            EXPECT_LT(largestBindingAngle, 1.0f);
             std::cout << "[ SKIER ] Graph max hip step=" << largestStep
-                      << " m, max boot attachment deviation=" << largestBindingError << " m\n"; });
+                      << " m, max boot attachment deviation=" << largestBindingError
+                      << " m, max boot attachment angle=" << largestBindingAngle << " degrees\n"; });
     }
 
     TEST_F(SkierPreviewEvidence, CapturesLoosePreviewInEveryRenderingPath)
@@ -537,6 +554,27 @@ namespace OloEngine::Tests
         AssetHandle twill = 0;
         const fs::path packPath = runtime / "Assets/AssetPack.olopack";
         fs::create_directories(packPath.parent_path());
+        constexpr std::array lanes{
+            std::pair{ kLodenPreview, "ChairPreview" },
+            std::pair{ u64{ 174800000000011 }, "TBarPreview" },
+            std::pair{ u64{ 174800000000012 }, "CarvePreview" },
+        };
+        const auto expectPreviewClips = [&lanes](const Scene& scene, const fs::path& projectRoot)
+        {
+            for (const auto& [id, clipName] : lanes)
+            {
+                SCOPED_TRACE(clipName);
+                const auto skier = scene.GetEntityByUUID(UUID(id));
+                ASSERT_TRUE(skier && skier.HasComponent<AnimationStateComponent>());
+                const auto& animation = skier.GetComponent<AnimationStateComponent>();
+                ASSERT_TRUE(animation.m_CurrentClip);
+                EXPECT_EQ(animation.m_CurrentClip->Name, clipName);
+                EXPECT_NEAR(animation.m_CurrentClip->Duration, 23.0f, .002f);
+                EXPECT_EQ(fs::path(animation.m_SourceFilePath), projectRoot / kSkier / (std::string(clipName) + ".gltf"));
+                EXPECT_TRUE(animation.m_RootMotion);
+                EXPECT_FALSE(animation.m_Loop);
+            }
+        };
         RunInFrame([&]
                    {
             for (const char* variant : { "Loden", "Garnet", "Slate" })
@@ -560,13 +598,7 @@ namespace OloEngine::Tests
             ASSERT_TRUE(SceneSerializer(scene).Deserialize(authoring / kPreview));
             auto reloaded = Scene::Create();
             ASSERT_TRUE(SceneSerializer(reloaded).DeserializeFromYAML(SceneSerializer(scene).SerializeToYAML()));
-            const auto loden = reloaded->GetEntityByUUID(UUID(kLodenPreview));
-            ASSERT_TRUE(loden && loden.HasComponent<AnimationStateComponent>());
-            const auto& state = loden.GetComponent<AnimationStateComponent>();
-            ASSERT_TRUE(state.m_CurrentClip);
-            EXPECT_EQ(state.m_CurrentClip->Name, "ChairPreview");
-            EXPECT_TRUE(state.m_RootMotion);
-            EXPECT_FALSE(state.m_Loop);
+            ASSERT_NO_FATAL_FAILURE(expectPreviewClips(*reloaded, authoring));
 
             AssetPackBuilder::BuildSettings settings;
             settings.m_OutputPath = packPath;
@@ -586,7 +618,8 @@ namespace OloEngine::Tests
         fs::current_path(kEditor);
         std::string error;
         ASSERT_TRUE(GameBuildPipeline::StageRuntimeContent(runtime, error)) << error;
-        EXPECT_TRUE(fs::exists(runtime / kSkier / "ChairPreviewMotion.bin"));
+        for (const auto& lane : lanes)
+            EXPECT_TRUE(fs::is_regular_file(runtime / kSkier / (std::string(lane.second) + "Motion.bin"))) << lane.second;
 
         Project::Unload();
         editorAssets.Reset();
@@ -599,12 +632,7 @@ namespace OloEngine::Tests
                    {
             auto scene = Scene::Create();
             ASSERT_TRUE(SceneSerializer(scene).Deserialize(runtime / "Scenes/Scenes/SkierPreview.olo"));
-            const auto loden = scene->GetEntityByUUID(UUID(kLodenPreview));
-            ASSERT_TRUE(loden && loden.HasComponent<AnimationStateComponent>());
-            const auto& animation = loden.GetComponent<AnimationStateComponent>();
-            ASSERT_TRUE(animation.m_CurrentClip);
-            EXPECT_EQ(animation.m_CurrentClip->Name, "ChairPreview");
-            EXPECT_EQ(fs::path(animation.m_SourceFilePath), runtime / kSkier / "ChairPreview.gltf"); });
+            expectPreviewClips(*scene, runtime); });
         ASSERT_FALSE(HasFatalFailure());
         ASSERT_TRUE(runtimeAssets->LoadAssetPack(packPath));
         const auto texturePath = runtime / kSkier / "SkierTwill.png";
@@ -642,13 +670,6 @@ namespace OloEngine::Tests
                    {
             const auto scene = runtimeAssets->GetAsset(sceneHandle).As<Scene>();
             ASSERT_TRUE(scene);
-            const auto loden = scene->GetEntityByUUID(UUID(kLodenPreview));
-            ASSERT_TRUE(loden && loden.HasComponent<AnimationStateComponent>());
-            const auto& animation = loden.GetComponent<AnimationStateComponent>();
-            ASSERT_TRUE(animation.m_CurrentClip);
-            EXPECT_EQ(animation.m_CurrentClip->Name, "ChairPreview");
-            EXPECT_NEAR(animation.m_CurrentClip->Duration, 23.0f, .002f);
-            EXPECT_TRUE(animation.m_RootMotion);
-            EXPECT_FALSE(animation.m_Loop); });
+            expectPreviewClips(*scene, runtime); });
     }
 } // namespace OloEngine::Tests

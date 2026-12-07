@@ -62,6 +62,31 @@ def snow_clearance(point, faces):
     raise ValueError(f"ski is beyond the preview snow at {z:.4f} m")
 
 
+def ski_sole_mesh(surfaces, joint):
+    vertices, edges = [], []
+    for name in ("Varnished ash", "Ski tip paint", "Steel"):
+        surface = surfaces[name]
+        indices = {}
+        for i, point in enumerate(surface.positions):
+            if surface.influences[i] == ((joint, 1.0),):
+                indices[i] = len(vertices)
+                vertices.append(sub(point, JOINTS[joint][1]))
+        for triangle in surface.triangles:
+            if all(i in indices for i in triangle):
+                edges.extend((indices[a], indices[b]) for a, b in zip(triangle, triangle[1:] + triangle[:1]))
+    return vertices, edges
+
+
+def crest_clearances(vertices, edges, faces):
+    crest = faces[0][1]
+    for a, b in edges:
+        _, y, z = vertices[a]
+        _, next_y, next_z = vertices[b]
+        if (z - crest) * (next_z - crest) < 0:
+            factor = (crest - z) / (next_z - z)
+            yield snow_clearance((0, y + (next_y - y) * factor, crest), faces)
+
+
 class SkierAuthoringTest(unittest.TestCase):
     def test_signed_turn_detects_reversed_steering(self):
         def lean(time):
@@ -183,25 +208,40 @@ class SkierAuthoringTest(unittest.TestCase):
             soles = {}
             for side, _ in SIDES:
                 joint = side + "Ski"
-                soles[joint] = [sub(position, JOINTS[joint][1])
-                                for name in ("Varnished ash", "Ski tip paint", "Steel")
-                                for position, influences in zip(surfaces[name].positions, surfaces[name].influences)
-                                if influences == ((joint, 1.0),)]
-                self.assertTrue(soles[joint])
+                soles[joint] = ski_sole_mesh(surfaces, joint)
+                self.assertTrue(soles[joint][0] and soles[joint][1])
             for frame in range(184):
                 root, heading, style = preview_sample(RUN_START + frame / 24, ability, later)
                 pose = skier_pose(style, root, heading)
-                for joint, vertices in soles.items():
+                for joint, (vertices, edges) in soles.items():
                     position, orientation = pose[joint]
                     posed = [add(position, rotate(orientation, point)) for point in vertices]
                     clearances = [snow_clearance(point, faces) for point in posed]
-                    closest = min(clearances)
+                    closest = min(min(clearances), min(crest_clearances(posed, edges, faces), default=float("inf")))
                     self.assertTrue(-.005 <= closest <= .025, (ability, frame, joint, closest))
                     if frame == 0:
                         # A straight ski bridges the convex crest. The sole stays
                         # within tolerance and the tail stays near the approach.
                         tail = min(height for point, height in zip(vertices, clearances) if point[2] < -.82)
                         self.assertLess(tail, .18, (ability, joint))
+
+    def test_ski_mesh_edges_clear_the_crest_between_stations(self):
+        scene = (HERE / "../../Scenes/SkierPreview.olo").read_text(encoding="utf-8")
+        faces = [snow_face(scene, name) for name in ("Lift approach", "Groomed training slope")]
+        for outfit, (ability, later) in zip(OUTFITS, ((.68, False), (.25, False), (.98, True))):
+            surfaces = build_skier(outfit, 0)
+            for side, _ in SIDES:
+                joint = side + "Ski"
+                vertices, edges = ski_sole_mesh(surfaces, joint)
+                for step in range(7):
+                    seconds = RUN_START + .42 + step * .01
+                    root, heading, style = preview_sample(seconds, ability, later)
+                    pose = skier_pose(style, root, heading)
+                    position, orientation = pose[joint]
+                    posed = [add(position, rotate(orientation, point)) for point in vertices]
+                    crossings = list(crest_clearances(posed, edges, faces))
+                    self.assertTrue(crossings, (ability, seconds, joint))
+                    self.assertGreaterEqual(min(crossings), .0015, (ability, seconds, joint))
 
     def test_snowplough_shovels_stay_apart(self):
         for clip in ("Snowplough", "SnowploughLeft", "SnowploughRight"):

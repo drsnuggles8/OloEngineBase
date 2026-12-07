@@ -328,6 +328,14 @@ def crest_pitch(z):
     return mix(-atan(SLOPE), atan(SLOPE), ease((z + 1.1) / 2.2))
 
 
+def crest_crossing_height(first, second):
+    _, y, z = first
+    _, next_y, next_z = second
+    if z * next_z < 0:
+        return mix(y, next_y, -z / (next_z - z))
+    return float("inf")
+
+
 def crest_contact(position, heading, style):
     weight = 1 - ease((abs(position[2]) - 1.2) / .7)
     if weight == 0:
@@ -336,10 +344,20 @@ def crest_contact(position, heading, style):
     clearance = float("inf")
     for side, _ in SIDES:
         origin, orientation = pose[side + "Ski"]
+        previous = ()
         for z, width, height in SKI_PROFILE:
-            for x, y in ((-width, height - .005), (0, height - .009), (width, height - .005)):
-                _, world_y, world_z = add(origin, rotate(orientation, (x, y, z)))
+            # Bound the wood sole, painted tip and steel edge with two rails.
+            # An affine snow face needs only the endpoints. Where the snow
+            # bends, also sample the section and strip edges at the ridge.
+            station = tuple(add(origin, rotate(orientation, (x, height - .010, z)))
+                            for x in (-width - .002, width + .002))
+            for _, world_y, world_z in station:
                 clearance = min(clearance, world_y - snow_height(world_z))
+            clearance = min(clearance, crest_crossing_height(*station))
+            for first in previous:
+                for second in station:
+                    clearance = min(clearance, crest_crossing_height(first, second))
+            previous = station
     return add(position, (0, weight * max(0, .002 - clearance), 0))
 
 
