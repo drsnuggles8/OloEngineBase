@@ -146,7 +146,7 @@ if ($Backend -ne 'Headless') {
         $fields = @(
             'schemaVersion', 'mode', 'benchmarkScene', 'elapsedSeconds', 'buildId', 'commit',
             'contentFingerprint', 'gpu', 'driver', 'backend', 'preset', 'renderingPath', 'resolution',
-            'frameCount', 'frameTimeMs', 'peakTrackedVramBytes', 'peakProcessRamBytes', 'population',
+            'frameCount', 'frameTimeMs', 'peakTrackedVramBytes', 'peakProcessLifetimeRamBytes', 'population',
             'simulationSpeed'
         )
         if (Compare-Object $fields @($report.PSObject.Properties.Name)) {

@@ -305,7 +305,8 @@ On normal exit, the launcher writes one session report under
 `%LOCALAPPDATA%/KESTREL/PlaytestReports`. A completed benchmark writes its own
 report in the same format. Frame times are wall-clock render-frame intervals.
 The report records the last observed framebuffer resolution and preset, the
-renderer-tracked peak VRAM (an allocation estimate on OpenGL), and the process
-peak RAM working set. Unavailable readings are JSON `null`. The content
-fingerprint and simulation fields use authoritative game values as they become
-available. Reports stay on the PC.
+renderer-tracked peak VRAM (an allocation estimate on OpenGL), and
+`peakProcessLifetimeRamBytes`, the maximum RAM working set since process startup.
+The benchmark uses a dedicated VRAM measurement window. Unavailable readings are
+JSON `null`. The content fingerprint and simulation fields use authoritative
+game values as they become available. Reports stay on the PC.

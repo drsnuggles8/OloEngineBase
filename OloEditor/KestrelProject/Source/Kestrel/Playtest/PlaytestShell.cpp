@@ -211,7 +211,7 @@ namespace Kestrel
                 { "frameCount", samples.size() },
                 { "frameTimeMs", { { "p50", percentile(0.50f) }, { "p95", percentile(0.95f) }, { "p99", percentile(0.99f) } } },
                 { "peakTrackedVramBytes", BytesOrNull(peakGPU) },
-                { "peakProcessRamBytes", BytesOrNull(FPlatformMemory::GetStats().PeakUsedPhysical) },
+                { "peakProcessLifetimeRamBytes", BytesOrNull(FPlatformMemory::GetStats().PeakUsedPhysical) },
                 { "population", nullptr },
                 { "simulationSpeed", m_SimulationSpeed ? nlohmann::json(*m_SimulationSpeed) : nlohmann::json(nullptr) }
             };
