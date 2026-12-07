@@ -4,13 +4,14 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/ThreadSafetyAnnotations.h"
 #include "OloEngine/Threading/LockTags.h"
 #include <atomic>
 
 namespace OloEngine
 {
     // A one-byte mutex that is not fair and does not support recursive locking.
-    class FMutex final
+    class OLO_CAPABILITY("mutex") FMutex final
     {
       public:
         constexpr FMutex() = default;

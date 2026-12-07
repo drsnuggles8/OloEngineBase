@@ -304,6 +304,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 
 ## Concurrency and memory
 
+- [clang-thread-safety.md](clang-thread-safety.md): keep annotated state inside a scoped lock that Clang can track.
 - [intrusive-refcount-weakref-races.md](intrusive-refcount-weakref-races.md): a decrement-then-reread of a refcount is a double-free even with atomics.
 - [non-recursive-lock-self-locking-helper.md](non-recursive-lock-self-locking-helper.md): fix the callee that locks internally; don't wrap a self-synchronised member in an outer lock.
 - [spinlock-payload-cache-line-separation.md](spinlock-payload-cache-line-separation.md): keep a lock off its payload's cache line.
