@@ -19,6 +19,7 @@
 #include "OloEngine/Project/Project.h"
 
 #include <algorithm>
+#include <cctype>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
@@ -806,7 +807,24 @@ TEST(GameContentHostTest, WithoutAnAssetManagerTheProjectsFilesAreReadFromDisk)
     WriteProject(dir, "ContentHostNoManager");
     WriteText(dir / "Assets" / "Content" / "All.olocontent", OneFile()[0].Text.ToView());
     const ProjectStateGuard restoreProject;
-    ASSERT_TRUE(Project::Load(dir / "Test.oloproj"));
+    // Opened through a spelling of its folder that resolves to another text, as
+    // Windows CI's 8.3 temp path (`RUNNER~1` for `runneradmin`) does: the project
+    // directory keeps the spelling, the asset directory is resolved, and the names
+    // below must still be project-relative. Windows: other letter case; elsewhere:
+    // a directory symlink.
+#ifdef _WIN32
+    std::string aliasName = dir.filename().string();
+    std::ranges::transform(aliasName, aliasName.begin(), [](unsigned char c)
+                           { return static_cast<char>(std::toupper(c)); });
+    const fs::path alias = dir.parent_path() / aliasName;
+#else
+    const fs::path alias = dir.parent_path() / "ContentHostNoManagerAlias";
+    fs::remove(alias, ec);
+    fs::create_directory_symlink(dir, alias, ec);
+    ASSERT_FALSE(ec) << ec.message();
+#endif
+    ASSERT_NE(fs::weakly_canonical(alias).generic_string(), alias.generic_string()) << "the alias must resolve to another text";
+    ASSERT_TRUE(Project::Load(alias / "Test.oloproj"));
     ASSERT_FALSE(Project::HasAssetManager());
 
     {
@@ -844,6 +862,9 @@ TEST(GameContentHostTest, WithoutAnAssetManagerTheProjectsFilesAreReadFromDisk)
     }
 
     Project::Unload();
+#ifndef _WIN32
+    fs::remove(alias, ec);
+#endif
     fs::remove_all(dir, ec);
 }
 

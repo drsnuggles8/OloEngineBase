@@ -93,6 +93,14 @@ namespace OloEngine
     [[nodiscard]] CollectedContentSources CollectContentSourcesFromDirectory(const std::filesystem::path& projectDirectory,
                                                                              const std::filesystem::path& assetDirectory);
 
+    // `file`'s path relative to `projectDirectory`, with forward slashes. Both are
+    // resolved first (weakly_canonical), because one folder can be spelled two ways:
+    // the project directory as the project was opened, its asset directory as the
+    // project file resolved it (a Windows 8.3 short name against the long name, or
+    // `dir/sub/..` against `dir`). A purely textual relative path between two
+    // spellings climbs out with `../` instead of naming the file.
+    [[nodiscard]] FString ProjectRelativeContentPath(const std::filesystem::path& file, const std::filesystem::path& projectDirectory);
+
     // Orders sources by path, as both collectors return them.
     void SortSources(TArray<ContentSource>& sources);
 

@@ -449,9 +449,9 @@ namespace OloEngine
                     const bool isFile = it->is_regular_file(fileEc);
                     if (!fileEc && !isFile)
                         continue;
-                    const std::string path = it->path().lexically_relative(Project::GetProjectDirectory()).generic_string();
+                    const FString path = ProjectRelativeContentPath(it->path(), Project::GetProjectDirectory());
                     const auto text = fileEc ? std::nullopt : ReadContentFile(it->path());
-                    files.Add(text ? DirectoryEntry(path, *text) : UnreadableDirectoryEntry(path));
+                    files.Add(text ? DirectoryEntry(path.ToView(), *text) : UnreadableDirectoryEntry(path.ToView()));
                 }
                 if (ec)
                     files.Add(UnreadableDirectoryEntry(Project::GetAssetDirectory().generic_string()));

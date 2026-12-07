@@ -162,6 +162,17 @@ namespace OloEngine
         return collected;
     }
 
+    FString ProjectRelativeContentPath(const std::filesystem::path& file, const std::filesystem::path& projectDirectory)
+    {
+        std::error_code fileEc;
+        std::error_code projectEc;
+        const std::filesystem::path resolvedFile = std::filesystem::weakly_canonical(file, fileEc);
+        const std::filesystem::path resolvedProject = std::filesystem::weakly_canonical(projectDirectory, projectEc);
+        if (fileEc || projectEc)
+            return DisplayPath(file.lexically_normal().lexically_relative(projectDirectory.lexically_normal()));
+        return DisplayPath(resolvedFile.lexically_relative(resolvedProject));
+    }
+
     CollectedContentSources CollectContentSourcesFromDirectory(const std::filesystem::path& projectDirectory,
                                                                const std::filesystem::path& assetDirectory)
     {
@@ -175,7 +186,7 @@ namespace OloEngine
             // the server reads exactly the files the editor would.
             if (AssetExtensions::GetAssetTypeFromPath(it->path().string()) != AssetType::ContentDefinitions)
                 continue;
-            const FString path = DisplayPath(it->path().lexically_relative(projectDirectory));
+            const FString path = ProjectRelativeContentPath(it->path(), projectDirectory);
             std::error_code fileEc;
             const bool isFile = it->is_regular_file(fileEc);
             if (fileEc)
