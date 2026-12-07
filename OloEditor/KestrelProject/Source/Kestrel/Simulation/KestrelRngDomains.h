@@ -81,7 +81,10 @@ namespace Kestrel
     // in the state digest, because the domains it reseeded are.
     struct KestrelRngReseedRecord
     {
-        u64 SimulationTick = 0; // the scene's simulation tick at the command point
+        // The simulated second the command applied at (the KESTREL clock's Now), not
+        // the engine's step count: the same reseed at the same simulated instant
+        // records the same second at every speed and frame rate.
+        u64 SimulatedSecond = 0;
         u64 NewSeed = 0;
         u32 DomainMask = 0;
         u32 Reserved = 0;
