@@ -2,6 +2,7 @@
 
 #include "Kestrel/KestrelModule.h"
 
+#include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
@@ -19,6 +20,7 @@ namespace OloEngine
 
         Kestrel::RegisterSimulation(registry);
         Kestrel::RegisterProbe(registry);
+        Kestrel::Ledger::RegisterLedger(registry);
 
         // The digest of everything above that is authoritative state.
         Kestrel::StateDigest::RegisterStateDigest(registry);

@@ -164,4 +164,6 @@ Test liquidity versus profit, shared income, seasonal stress, debt, assistance a
 
 [AUD-01](construction.md#aud-01), [AUD-07](empire-and-acquisitions.md#aud-07), [AUD-08](empire-and-acquisitions.md#aud-08), [AUD-15](snow-and-weather.md#aud-15), [A-04](empire-and-acquisitions.md#a-04), [A-05](empire-and-acquisitions.md#a-05)
 
+The native module's ledger, its default chart of accounts and its posting rules: [ledger.md](ledger.md).
+
 See [decision index](../DECISIONS.md) and [open questions](../OPEN_QUESTIONS.md).
