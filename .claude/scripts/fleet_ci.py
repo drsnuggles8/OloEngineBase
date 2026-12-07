@@ -335,7 +335,13 @@ def rerun_candidates(failed_jobs: list[dict], runs: dict[int, dict], logged: dic
 
 # --- E: CodeRabbit ------------------------------------------------------------------------
 
-RESET = re.compile(r"Next included review available in\s+(?:(\d+)\s*hours?)?\s*(?:,|and)?\s*(?:(\d+)\s*minutes?)?", re.I)
+# The cooldown is a run of "N unit" parts: "38 minutes", "1 minute", "59 seconds" (#1968: a seconds-only
+# refusal read as an unknown reset and scheduled no slot), and joined forms such as "1 hour and 5 minutes".
+# The main comment says "Next included review available in"; a trigger's reply says "More included reviews will
+# be available in" (not read: see main_comment).
+_UNIT = r"\d+\s*(?:hours?|minutes?|seconds?)\b"
+RESET = re.compile(rf"included reviews? (?:will be )?available in\s+({_UNIT}(?:\s*(?:,\s*)?(?:and\s+)?{_UNIT})*)", re.I)
+RESET_PART = re.compile(r"(\d+)\s*(hour|minute|second)", re.I)
 SUMMARY_MARK = "auto-generated comment: summarize by coderabbit.ai"
 LIMITED_MARK = "auto-generated comment: rate limited by coderabbit.ai"
 TOO_MANY = re.compile(r"Too many files!.*?contains (\d+) files", re.S | re.I)
@@ -343,10 +349,24 @@ TOO_MANY = re.compile(r"Too many files!.*?contains (\d+) files", re.S | re.I)
 
 def main_comment(comments: list[dict]) -> dict | None:
     """CodeRabbit's first summary comment on the PR: it EDITS this one in place after a refused
-    trigger, and only this one carries the reset time (the reply to `@coderabbitai review` never
-    does: memory pushing-does-not-burn-a-coderabbit-slot)."""
+    trigger, and its edit time is what the reset counts from. The reply to `@coderabbitai review`
+    is not read: until 2026-12 it carried no time at all (memory pushing-does-not-burn-a-coderabbit-slot),
+    and since then it names the same time as the main comment's edit ("More included reviews will be
+    available in 59 seconds", #1960's 00:40Z refusal). A reply that first says "Review triggered"
+    can also be edited into a refusal some seconds later, so it is no acceptance either: the
+    CodeRabbit check run is."""
     mine = [c for c in comments if (c.get("user") or {}).get("login") in CODERABBIT_LOGINS and SUMMARY_MARK in (c.get("body") or "")]
     return min(mine, key=lambda c: c["created_at"]) if mine else None
+
+
+def reset_delta(body: str) -> timedelta | None:
+    """The cooldown CodeRabbit names in a limited comment, or None when it names none."""
+    if not (m := RESET.search(body)):
+        return None
+    total = timedelta()
+    for count, unit in RESET_PART.findall(m.group(1)):
+        total += timedelta(**{unit.lower() + "s": int(count)})
+    return total
 
 
 def coderabbit_state(comments: list[dict]) -> dict:
@@ -365,8 +385,8 @@ def coderabbit_state(comments: list[dict]) -> dict:
             edited = parse_ts(updated)
         except (TypeError, ValueError):
             edited = None
-        if (m := RESET.search(body)) and (m.group(1) or m.group(2)) and edited:
-            reset = (edited + timedelta(hours=int(m.group(1) or 0), minutes=int(m.group(2) or 0))).isoformat()
+        if (delta := reset_delta(body)) is not None and edited:
+            reset = (edited + delta).isoformat()
         return {"state": "limited", "reset": reset, "updated_at": updated}
     return {"state": "reviewed", "reset": None, "updated_at": updated}
 

@@ -175,6 +175,46 @@ class CodeRabbitTest(unittest.TestCase):
         hours = [{**c[0], "body": c[0]["body"].replace("soon.", "in 1 hour and 5 minutes.")}]
         self.assertEqual(ci.coderabbit_state(hours)["reset"], "2026-11-30T09:15:00+00:00")
 
+    def test_every_cooldown_unit_counts_from_the_edit(self):
+        """#1968: "59 seconds" read as an unknown reset and scheduled no slot. Seconds, minutes, hours
+        and their joined forms each add to the edit time; a reply's wording parses the same."""
+        edited = "2026-12-07T00:40:12Z"
+        for text, reset in [("Next included review available in 59 seconds.", "2026-12-07T00:41:11+00:00"),
+                            ("Next included review available in 1 second.", "2026-12-07T00:40:13+00:00"),
+                            ("**Next included review available in 1 minute.**", "2026-12-07T00:41:12+00:00"),
+                            ("Next included review available in 38 minutes.", "2026-12-07T01:18:12+00:00"),
+                            ("Next included review available in 1 hour.", "2026-12-07T01:40:12+00:00"),
+                            ("Next included review available in 1 hour and 5 minutes.", "2026-12-07T01:45:12+00:00"),
+                            ("Next included review available in 2 minutes and 30 seconds.", "2026-12-07T00:42:42+00:00"),
+                            ("Next included review available in 1 hour, 2 minutes and 3 seconds.", "2026-12-07T01:42:15+00:00"),
+                            ("More included reviews will be available in 9 seconds.", "2026-12-07T00:40:21+00:00")]:
+            with self.subTest(text=text):
+                c = [{"user": {"login": "coderabbitai[bot]"}, "created_at": "2026-12-06T10:14:07Z", "updated_at": edited,
+                      "body": f"<!-- auto-generated comment: summarize by coderabbit.ai -->\nReview limit reached\n{text}"}]
+                self.assertEqual(ci.coderabbit_state(c), {"state": "limited", "reset": reset, "updated_at": edited})
+
+    def test_a_missing_or_wordless_cooldown_stays_unknown(self):
+        for text in ("Next included review available soon.", "Next included review available in a while.",
+                     "Next included review available in 5 secondsish.", "Review limit reached."):
+            with self.subTest(text=text):
+                self.assertIsNone(ci.reset_delta(text))
+
+    def test_1960s_seconds_refusal_schedules_its_slot(self):
+        """The recorded #1960 main comment (edited 00:40:12Z, "59 seconds") and its reply: the repository
+        reset is 00:41:11Z and `fleet.py coderabbit` gives the PR a slot there, not "reset time UNKNOWN"."""
+        recorded = json.loads((DATA / "coderabbit_comments_2026-12-07.json").read_text(encoding="utf-8"))
+        state = ci.coderabbit_state(recorded)
+        self.assertEqual(state, {"state": "limited", "reset": "2026-12-07T00:41:11+00:00", "updated_at": "2026-12-07T00:40:12Z"})
+        self.assertEqual(ci.repo_reset({"1960": state})["reset"], "2026-12-07T00:41:11+00:00")
+        now = datetime(2026, 12, 7, 0, 40, 30, tzinfo=UTC)
+        plan = fleet.coderabbit_report({"prs": {"1960": {"checks": self.checks(), "coderabbit": state}}}, now)
+        self.assertEqual(([(s["pr"], s["at"]) for s in plan["slots"]], plan["unknown"]),
+                         ([("1960", "2026-12-07T00:41:11+00:00")], []))
+        self.assertEqual(plan["lines"][0], "reset at 00:41 (00:41Z): main comment of #1960, edited 2026-12-07T00:40:12Z")
+        self.assertTrue(fleet.coderabbit_report({"prs": {"1960": {"checks": self.checks(), "coderabbit": state}}},
+                                                datetime(2026, 12, 7, 0, 41, 30, tzinfo=UTC))["rows"][0]
+                        .startswith("coderabbit-due #1960"))
+
     def checks(self, **kw):
         return {"success": ["a"], "pending": [], "failed": [], "other": [], **kw}
 

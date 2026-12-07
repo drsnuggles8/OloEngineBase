@@ -116,8 +116,10 @@ the exclusions are partial).
 
 - **CodeRabbit** has one review quota for the whole repository. After a refusal, CodeRabbit
   **edits its main summary comment** (its first comment on the PR) to say "Next included review
-  available in N minutes"; the reply to `@coderabbitai review` never carries the time. `fleet.py`
-  reads the main comments (`updated_at` + N, the newest edit for the whole repository) and assigns
+  available in N minutes" (or "1 minute", "59 seconds", "1 hour and 5 minutes"). The reply to
+  `@coderabbitai review` is not read: it may name the same time, and one that says "Review triggered"
+  can be edited into a refusal seconds later, so only the CodeRabbit check run shows a review started. `fleet.py`
+  reads the main comments (`updated_at` + the cooldown, the newest edit for the whole repository) and assigns
   one `@coderabbitai review` per limited PR, closest to merge first: green CI (SKIPPED checks count
   as done), then MERGEABLE, then the fewest checks running (`fleet.py coderabbit`). Every hourly
   review is used: running CI does not hold a PR back. Only a head about to change does, a check
