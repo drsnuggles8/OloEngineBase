@@ -79,12 +79,17 @@ def prune(cache, mark_file, budget_bytes):
         # nothing would save the whole run-cap directory into the shared store.
         raise ValueError(f'{cache} holds {other_bytes} bytes but no sccache entries this script '
                          'recognises; refusing to save a snapshot it cannot bound')
-    if other_bytes > budget_bytes:
+    if other_bytes >= budget_bytes:
         # Pruning entries cannot bring the snapshot under budget; deleting them would
         # only lose objects while the save still went over.
         raise ValueError(f'{cache} holds {other_bytes} bytes outside sccache entries, over the '
                          f'{budget_bytes}-byte snapshot budget on their own')
     remove, report = plan(found, since_ns, budget_bytes, other_bytes)
+    if report['touched_entries'] and not report['kept_entries']:
+        # Other files fill the budget (or the newest entry alone overflows it): the
+        # snapshot would hold no objects, and every run restoring it would go cold.
+        raise ValueError(f"no entry this build used fits the {budget_bytes}-byte budget beside "
+                         f'{other_bytes} bytes of other files; refusing to save an empty snapshot')
     for path, _, _ in remove:
         path.unlink()
     return report
@@ -115,7 +120,8 @@ def main():
     if report['over_budget_removed']:
         # Loud, and the snapshot still saves: the next run then reports a shortfall on the
         # objects dropped here rather than restoring nothing at all.
-        print(f"::warning::this build used {report['touched_bytes']} bytes of compiler cache, over the "
+        print(f"::warning::this build used {report['touched_bytes']} bytes of compiler cache plus "
+              f"{report['other_bytes']} bytes of other files, over the "
               f"{report['budget_bytes']}-byte snapshot budget; dropped the {report['over_budget_removed']} "
               'entries it used earliest. Re-measure the object set and redo the store arithmetic in '
               'docs/agent-rules/actions-cache-budget.md.')

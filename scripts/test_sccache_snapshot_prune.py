@@ -126,6 +126,25 @@ class PruneCliTest(unittest.TestCase):
             self.assertIn('outside sccache entries', result.stdout)
             self.assertTrue(used.exists())
 
+    def test_other_files_filling_the_budget_are_refused_instead_of_saving_no_objects(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mark = root / 'mark.json'
+            self.run_script('mark', '--output', str(mark), directory=root)
+            since = json.loads(mark.read_text())['since_ns']
+            used = root / 'cache' / 'a' / 'b' / ('a' * 64)
+            used.parent.mkdir(parents=True)
+            used.write_bytes(b'x' * 8)
+            os.utime(used, ns=(since + 10**6,) * 2)
+            (root / 'cache' / 'olo-object-manifest.json').write_bytes(b'x' * 95)
+            for budget in ('95', '100'):  # equal to the other files; under them plus one entry
+                with self.subTest(budget=budget):
+                    result = self.run_script('prune', '--cache', str(root / 'cache'), '--mark', str(mark),
+                                             '--budget-bytes', budget, directory=root)
+                    self.assertEqual(result.returncode, 1, result.stdout)
+                    self.assertIn('::error::', result.stdout)
+                    self.assertTrue(used.exists())
+
 
 if __name__ == '__main__':
     unittest.main()
