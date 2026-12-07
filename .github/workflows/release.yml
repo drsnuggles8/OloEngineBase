@@ -33,6 +33,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 360
     env:
+      OLO_FFMPEG_CACHE_DIR: ${{ github.workspace }}/.ffmpeg-cache
       # Same pinned Mesa distribution used by vulkan-software.yml.
       MESA_VERSION: '26.2.0'
       MESA_SHA256: 'dcb2719ef346dab5b609fcb193a5f13cfc4b0502e3f4de1ad43d349477402f47'
@@ -46,7 +47,6 @@ jobs:
       - name: Install build tools
         shell: pwsh
         run: |
-          "OLO_FFMPEG_CACHE_DIR=$env:RUNNER_TEMP/olo-ffmpeg" >> $env:GITHUB_ENV
           python -m pip install jinja2==3.1.6
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           choco install nasm -y --no-progress
