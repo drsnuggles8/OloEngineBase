@@ -122,11 +122,14 @@ Article 9).
    data), and the 6(a) notice with any unmodified crop it ships. The licence does not say where
    the notice must appear; how a game shows it (a credits screen, a notice file in the package) is
    the game's choice.
-2. The **6(c) disclaimer** in its licence, legal notice or credits.
+2. The **6(c) disclaimer** in the licence, legal warning or notice that covers the distribution.
+   Credits qualify only when they serve as that legal notice; KESTREL keeps it in the packaged
+   `NOTICE.txt`, separate from its planned credits screen.
 3. **No implied endorsement** (6(d)): no Copernicus, ESA or Airbus logos, and the Copernicus
    trademark only under its own trademark licence (Article 9).
-4. If its modding terms or EULA let players redistribute the terrain, the game's distributor must
-   make sure those players are bound by 6(a)-(d), for example by stating the obligations in those
+4. If its modding terms or EULA let players redistribute the terrain or communicate it to the
+   general public (for example by sharing maps built on it), the game's distributor must make
+   sure those players are bound by 6(a)-(d), for example by stating the obligations in those
    terms (6(e)).
 
 KESTREL meets 6(b) and 6(c) with the

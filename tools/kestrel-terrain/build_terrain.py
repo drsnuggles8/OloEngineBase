@@ -72,6 +72,25 @@ def fetch(url: str, expected_sha256: str, cache: Path) -> Path:
     return target
 
 
+def require_own_build(tests_exe: Path) -> None:
+    """The tests read and write the KestrelProject of the source tree their build was configured
+    from (OLO_TEST_EDITOR_ROOT is fixed by CMake), not of the working directory: an executable built
+    in another checkout would crop, export and check THAT checkout's terrain. Refuse it."""
+    for folder in tests_exe.parents:
+        cache = folder / "CMakeCache.txt"
+        if cache.is_file():
+            for line in cache.read_text(encoding="utf-8", errors="replace").splitlines():
+                if line.startswith("CMAKE_HOME_DIRECTORY:"):
+                    source = Path(line.split("=", 1)[1].strip()).resolve()
+                    if source != REPO.resolve():
+                        raise SystemExit(f"{tests_exe} was built from {source}, not this checkout ({REPO}): its "
+                                         "terrain tests would read and write that tree's KestrelProject")
+                    return
+            break
+    raise SystemExit(f"{tests_exe}: no CMakeCache.txt above it names its source tree; pass an OloEngine-Tests "
+                     "built from this checkout")
+
+
 def run_engine(tests_exe: Path, gtest_filter: str, env_extra: dict[str, str], must_run: tuple[str, ...]) -> None:
     """Run the engine's tests and require that they ran: an executable older than the tests selects
     nothing and exits 0, and a skipped step must not read as a regenerated or checked file."""
@@ -109,6 +128,9 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="regenerate and compare; write nothing")
     args = parser.parse_args()
     tests_exe = args.tests_exe.resolve()  # the tests run with cwd = REPO: a relative path must not move
+    if not tests_exe.exists():
+        raise SystemExit(f"{tests_exe} not found: build OloEngine-Tests first, or pass --tests-exe")
+    require_own_build(tests_exe)
 
     source = json.loads(RECIPE.read_text(encoding="utf-8"))["Source"]
     tile = fetch(source["Url"], source["Sha256"], args.cache).resolve()

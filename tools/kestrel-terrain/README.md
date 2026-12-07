@@ -12,7 +12,9 @@ python tools/kestrel-terrain/build_terrain.py --check       # crop byte-compared
 
 The script only downloads: every GeoTIFF is read and written by the engine
 (`OloEngine/src/OloEngine/Terrain/Import/`), through tests of a built `OloEngine-Tests`
-(`build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe` by default, `--tests-exe` otherwise).
+(`build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe` by default, `--tests-exe` otherwise). The
+executable must be built from this checkout: the tests read and write the project tree their build
+was configured from, so the script refuses one whose `CMakeCache.txt` names another source tree.
 Needs Python 3.10+ (standard library only) and the committed crop fetched from Git LFS
 (`git lfs pull`): an unfetched pointer fails every step, and the crop step says it is a pointer.
 
@@ -46,7 +48,7 @@ test run, without the tile.
 1. Edit the recipe's `Import` block (centre, extents, resolution) and set `Source` to the tile that
    holds the box (its SHA-256, and its `Columns` / `Rows`: 3600 x 3600 below 50° N). The box must
    be at least 200 m on each side: the source checks leave out an edge band (two terrain cells, and
-   20 m) and require at least 90 % of the posts the rest should hold.
+   20 m) and require at least the whole rows and columns of posts the rest must hold.
 2. Run the script with `--crop-only` and copy the window it prints into `Crop.Window`. The crop step
    trial-imports the crop before writing it, so a `Crop.MarginPosts` too small for the filter's
    reach (Catmull-Rom reads two posts past a node) fails there instead of writing a crop.

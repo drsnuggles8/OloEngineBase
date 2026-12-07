@@ -142,18 +142,27 @@ namespace OloEngine::Tests
             return true;
         }
 
-        // About how many crop posts lie inside the box less `insetMetres` on
-        // each side (a sphere is close enough for a floor): a check that
-        // covers fewer than 90 % of them has lost its posts, whatever the box.
-        [[nodiscard]] u32 PostsInside(const Recipe& r, const GeoRaster& crop, f64 insetMetres)
+        // A lower bound on the crop posts inside the box less `insetMetres` on
+        // each side: a span of L metres holds at least floor(L / spacing)
+        // posts along an axis, one fewer allowing for the box's slight
+        // rotation against the post grid, with the WGS 84 radii at the centre
+        // for the spacing. A check that covers fewer has lost posts, whatever
+        // the box (a 201 m box has 35 inside a 20 m inset; this asks for 24).
+        [[nodiscard]] u32 MinPostsInside(const Recipe& r, const GeoRaster& crop, f64 insetMetres)
         {
-            constexpr f64 radius = 6371008.8;
+            constexpr f64 a = 6378137.0;
+            constexpr f64 f = 1.0 / 298.257223563;
+            const f64 e2 = f * (2.0 - f);
+            const f64 phi = r.Import.CentreLatDeg * std::numbers::pi / 180.0;
+            const f64 w = std::sqrt(1.0 - e2 * std::sin(phi) * std::sin(phi));
             const f64 rad = std::numbers::pi / 180.0;
-            const f64 northSpacing = crop.PixelLatDeg * rad * radius;
-            const f64 eastSpacing = crop.PixelLonDeg * rad * radius * std::cos(r.Import.CentreLatDeg * rad);
-            const f64 east = std::max(0.0, r.Import.ExtentEastMetres - 2.0 * insetMetres);
-            const f64 north = std::max(0.0, r.Import.ExtentNorthMetres - 2.0 * insetMetres);
-            return static_cast<u32>(std::min(east * north / (northSpacing * eastSpacing), 1.0e9));
+            const f64 northSpacing = crop.PixelLatDeg * rad * a * (1.0 - e2) / (w * w * w);
+            const f64 eastSpacing = crop.PixelLonDeg * rad * (a / w) * std::cos(phi);
+            const auto along = [](f64 span, f64 spacing)
+            { return std::max(0.0, std::floor(std::max(0.0, span) / spacing) - 1.0); };
+            const f64 posts = along(r.Import.ExtentEastMetres - 2.0 * insetMetres, eastSpacing) *
+                              along(r.Import.ExtentNorthMetres - 2.0 * insetMetres, northSpacing);
+            return static_cast<u32>(std::min(posts, 1.0e9));
         }
 
         // Catmull-Rom on the terrain's own node grid, written here rather than
@@ -394,7 +403,7 @@ namespace OloEngine::Tests
             }
         }
         ASSERT_GT(checked, 0u) << "the box is too small for this check (tools/kestrel-terrain/README.md)";
-        ASSERT_GE(checked, PostsInside(r, crop, inset) * 9 / 10) << "the check lost the box's posts";
+        ASSERT_GE(checked, MinPostsInside(r, crop, inset)) << "the check lost the box's posts";
         std::cout << "[ KESTREL ] " << checked << " posts, worst |terrain - source| = " << worst << " m; summit "
                   << summit << " m, valley " << valley << " m\n";
 
@@ -474,7 +483,7 @@ namespace OloEngine::Tests
             }
         }
         ASSERT_GT(checked, 0u) << "the box is too small for this check (tools/kestrel-terrain/README.md)";
-        ASSERT_GE(checked, PostsInside(r, crop, 20.0) * 9 / 10) << "the check lost the box's posts";
+        ASSERT_GE(checked, MinPostsInside(r, crop, 20.0)) << "the check lost the box's posts";
         std::cout << "[ KESTREL ] runtime surface: " << checked << " posts, worst " << worst << " m, " << overOneMetre
                   << " past 1 m; summit " << summitRuntime << " vs " << summit << ", valley " << valleyRuntime << " vs "
                   << valley << '\n';
