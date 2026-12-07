@@ -32,6 +32,7 @@
 
 // Every module header that defines a component, relative to the module's source
 // root, which the module target has on its include path.
+#include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -47,6 +48,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelClockComponent>(Entity, ::Kestrel::KestrelClockComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelLedgerComponent>(Entity, ::Kestrel::KestrelLedgerComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelLedgerComponent>(Entity, ::Kestrel::KestrelLedgerComponent&)
     {
     }
     template<>
@@ -132,6 +141,37 @@ namespace OloEngine
                 comp.ElementaryTicks = node["ElementaryTicks"].as<bool>(comp.ElementaryTicks);
                 comp.DriveTimeOfDay = node["DriveTimeOfDay"].as<bool>(comp.DriveTimeOfDay);
             }
+        }
+
+        // ── KestrelLedgerComponent ──
+
+        void SerializeYaml_KestrelLedgerComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelLedgerComponent>())
+                return;
+            out << YAML::Key << "KestrelLedgerComponent";
+            out << YAML::BeginMap; // KestrelLedgerComponent
+            out << YAML::EndMap; // KestrelLedgerComponent
+        }
+
+        void DeserializeYaml_KestrelLedgerComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelLedgerComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelLedgerComponent>();
+            }
+        }
+
+        // Read-only C# accessors, one per OLO_PROPERTY. There are no setters: C#
+        // never writes a game module's authoritative state, it submits commands.
+        u64 KestrelLedgerComponent_GetPostingCount(UUID entityID)
+        {
+            Scene* scene = ScriptEngine::GetSceneContext();
+            OLO_CORE_ASSERT(scene);
+            Entity entity = scene->GetEntityByUUID(entityID);
+            OLO_CORE_ASSERT(entity);
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelLedgerComponent>();
+            return comp.PostingCount;
         }
 
         // ── KestrelProbeComponent ──
@@ -499,6 +539,22 @@ namespace OloEngine
             registry.AddComponent(std::move(info));
         }
         {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelLedgerComponent>("KestrelLedgerComponent", "Kestrel Ledger");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelLedgerComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelLedgerComponent;
+            {
+                GameFieldInfo field;
+                field.Name = "PostingCount";
+                field.Type = GameFieldType::U64;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelLedgerComponent*>(component)->PostingCount; };
+                field.ReadOnly = true;
+                info.Fields.push_back(std::move(field));
+            }
+            registry.AddComponent(std::move(info));
+        }
+        {
             GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelProbeComponent>("KestrelProbeComponent", "Kestrel Probe");
             info.ManagedNamespace = "Kestrel";
             info.SerializeYaml = &SerializeYaml_KestrelProbeComponent;
@@ -553,6 +609,7 @@ namespace OloEngine
             registry.AddComponent(std::move(info));
         }
 
+        registry.AddScriptBinding("Kestrel.InternalCalls::KestrelLedgerComponent_GetPostingCount", reinterpret_cast<const void*>(&KestrelLedgerComponent_GetPostingCount));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetRate", reinterpret_cast<const void*>(&KestrelProbeComponent_GetRate));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetAccumulated", reinterpret_cast<const void*>(&KestrelProbeComponent_GetAccumulated));
         registry.AddScriptBinding("Kestrel.InternalCalls::KestrelProbeComponent_GetTicks", reinterpret_cast<const void*>(&KestrelProbeComponent_GetTicks));

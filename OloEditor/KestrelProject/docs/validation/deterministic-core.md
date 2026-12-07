@@ -39,7 +39,7 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 
 ## The state digest
 
-`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value, printed as `kestrel-state-v2:<16 hex digits>`. It is the same value everywhere it is shown:
+`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value, printed as `kestrel-state-v3:<16 hex digits>`. It is the same value everywhere it is shown:
 
 | where | how |
 |---|---|
@@ -47,14 +47,15 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 | editor | MCP tool `olo_game_state_digest` (the playing copy in Play mode) |
 | OloServer | console command `digest`, and one log line after every scene load |
 
-### Definition, version 2
+### Definition, version 3
 
 The digest is XXH64 (seed 0) over this sequence of writes, made with the engine's `CanonicalHasher`:
 
-1. Header: the string `kestrel-state`, then `u32` version `2`.
+1. Header: the string `kestrel-state`, then `u32` version `3`.
 2. Section `Kestrel.Clock` ([simulation-clock.md](simulation-clock.md)): the calendar's rules (`i32` StartYear, then `u32` StartMonth, StartDay, TickSeconds, SkiSeasonOpenMonth, SkiSeasonOpenDay, SkiSeasonCloseMonth, SkiSeasonCloseDay, LiftsOpenMinute, LiftsCloseMinute), then the clock's state: `u64` Now, CalendarCursor, `u8` StartDelivered, `u64` DeliveredAtNow, NextSequence, the accrued LiftsOpen, Night and OffSeason seconds, `u32` event-class count and a `u64` delivered count per class, then `u64` queued-event count and every queued event in (Due, Sequence) order as `u64` Due, Sequence, Payload, `u32` Kind, `u8` Class. The pacing (speed, simulated time owed, an advance in progress, the last stop) and the rate report are not included. A scene without the clock is digested as the default clock, which its first step creates.
-3. Section `Kestrel.Probe`: `u64` probe count, then for every `KestrelProbeComponent` in ascending entity-id order: `u64` entity id, `f32` Rate, `f32` Accumulated, `u32` Ticks.
-4. Section `Kestrel.Simulation`: `u64` WorldSeed, `u32` domain count, then for every domain in table order: its name as a string, `u64` State, `u64` Increment. A scene without the component is digested as the default component, because its first step creates exactly that. The reseed lineage is not included.
+3. Section `Kestrel.Ledger` (the resort ledger, #1844, [ledger.md](../gameplay/ledger.md)): `u32` account count; `u64` book count, then for every book in key order `u64` Resort, `u64` Owner, `u64` posting count and every account's `i64` balance in chart order; `u64` month-record count, then for every record in book-then-month order `u64` Resort, `u64` Owner, `i32` month index, `u64` posting count, every account's `i64` debits, then every account's `i64` credits; `u64` fixed-asset count, then for every asset in book-then-id order `u64` Resort, `u64` Owner, `u64` asset id, `i64` cost, `i64` accumulated depreciation, `u8` method, `u16` useful life, `u16` residual and `u16` annual rate in basis points, `i32` acquisition month, `i32` last month charged. A scene without a ledger is digested as an empty one. The view publisher's bookkeeping (revision counters and publish serial) is not included.
+4. Section `Kestrel.Probe`: `u64` probe count, then for every `KestrelProbeComponent` in ascending entity-id order: `u64` entity id, `f32` Rate, `f32` Accumulated, `u32` Ticks.
+5. Section `Kestrel.Simulation`: `u64` WorldSeed, `u32` domain count, then for every domain in table order: its name as a string, `u64` State, `u64` Increment. A scene without the component is digested as the default component, because its first step creates exactly that. The reseed lineage is not included.
 
 Sections are digested in name order. The encoding rules are the `CanonicalHasher`'s:
 

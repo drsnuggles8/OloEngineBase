@@ -14,6 +14,7 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModuleLink.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
 
 #include <gtest/gtest.h>
 
@@ -88,6 +89,54 @@ namespace Kestrel::Tests
         return directory;
     }
 
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    namespace
+    {
+        enum class ScriptRuntimeState
+        {
+            NotStarted,
+            Running,
+            Failed,
+        };
+        ScriptRuntimeState s_ScriptRuntime = ScriptRuntimeState::NotStarted;
+    } // namespace
+
+    bool StartScriptRuntimeOnce()
+    {
+        if (s_ScriptRuntime != ScriptRuntimeState::NotStarted)
+            return s_ScriptRuntime == ScriptRuntimeState::Running;
+        s_ScriptRuntime = ScriptRuntimeState::Failed;
+
+        if (!std::filesystem::is_regular_file("Resources/Scripts/OloEngine-ScriptCore.dll"))
+        {
+            ADD_FAILURE() << "OloEngine-ScriptCore.dll is missing from " << std::filesystem::current_path();
+            return false;
+        }
+        const std::filesystem::path assembly = OloEngine::Project::GetActive()->GetConfig().ScriptModulePath;
+        if (!std::filesystem::is_regular_file(assembly))
+        {
+            ADD_FAILURE() << "the project assembly is missing: " << assembly;
+            return false;
+        }
+        OloEngine::ScriptEngine::Init(false);
+        if (OloEngine::ScriptEngine::GetCoreAssemblyImage() == nullptr || !OloEngine::ScriptEngine::SetProjectAssembly(assembly))
+        {
+            ADD_FAILURE() << "the script runtime did not load OloEngine-ScriptCore and " << assembly;
+            OloEngine::ScriptEngine::Shutdown();
+            return false;
+        }
+        s_ScriptRuntime = ScriptRuntimeState::Running;
+        return true;
+    }
+
+    void StopScriptRuntime()
+    {
+        if (s_ScriptRuntime == ScriptRuntimeState::Running)
+            OloEngine::ScriptEngine::Shutdown();
+        s_ScriptRuntime = ScriptRuntimeState::NotStarted;
+    }
+#endif
+
     void RemoveProcessTempRoot()
     {
         // Only a root some test claimed: a run that never asked for one creates none.
@@ -131,6 +180,9 @@ namespace
 
         ::testing::InitGoogleTest(&argc, argv);
         const int result = RUN_ALL_TESTS();
+#if OLO_ENABLE_CSHARP_SCRIPTING
+        Kestrel::Tests::StopScriptRuntime();
+#endif
         OloEngine::Project::Unload();
         // Whatever the tests left (an assertion can end a test before its own
         // cleanup): the whole per-process root goes.
