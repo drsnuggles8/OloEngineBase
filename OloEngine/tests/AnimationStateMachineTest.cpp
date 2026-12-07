@@ -346,6 +346,97 @@ TEST(AnimationStateMachineTest, NonLoopingClipHoldsItsFinalPoseWhileAwaitingTran
     EXPECT_FLOAT_EQ(bones[0].Translation.x, 1.0f);
 }
 
+TEST(AnimationStateMachineTest, CompletedNonLoopingBlendTreeKeepsItsEndpointWhenDurationGrows)
+{
+    auto shortClip = CreateTestClip("Short", .5f);
+    auto longClip = CreateTestClip("Long", 2.0f);
+    for (auto* clip : { shortClip.Raw(), longClip.Raw() })
+    {
+        BoneAnimation root;
+        root.BoneName = "Root";
+        root.PositionKeys.push_back({ 0.0, glm::vec3(0.0f) });
+        root.PositionKeys.push_back({ static_cast<f64>(clip->Duration), glm::vec3(1.0f, 0.0f, 0.0f) });
+        clip->BoneAnimations.push_back(std::move(root));
+        clip->InitializeBoneCache();
+        clip->RootMotion.ExtractRootMotion = true;
+        clip->RootMotion.RootBoneIndex = 0;
+    }
+    auto tree = Ref<BlendTree>::Create();
+    tree->Type = BlendTree::BlendType::Simple1D;
+    tree->BlendParameterX = "Length";
+    tree->Children.push_back({ shortClip, 0.0f, {}, 1.0f, "Short" });
+    tree->Children.push_back({ longClip, 1.0f, {}, 1.0f, "Long" });
+
+    AnimationState state;
+    state.Name = "OneShot";
+    state.Type = AnimationState::MotionType::BlendTree;
+    state.Tree = tree;
+    state.Looping = false;
+    AnimationStateMachine machine;
+    machine.AddState(state);
+    machine.SetDefaultState(state.Name);
+    AnimationParameterSet params;
+    params.DefineFloat("Length", 0.0f);
+    machine.Start(params);
+
+    const std::vector<std::string> boneNames{ "Root", "Bone0" };
+    const PoseEvalContext context{ boneNames, {} };
+    std::vector<BoneTransform> bones;
+    machine.Update(.5f, params, boneNames.size(), context, bones);
+    ASSERT_EQ(bones.size(), boneNames.size());
+    EXPECT_NEAR(bones[1].Translation.x, 1.0f, 1e-4f);
+    EXPECT_TRUE(machine.GetLastRootMotion().HasMotion);
+
+    params.SetFloat("Length", 1.0f);
+    machine.Update(.25f, params, boneNames.size(), context, bones);
+    EXPECT_EQ(machine.GetCurrentStateName(), state.Name);
+    EXPECT_NEAR(bones[1].Translation.x, 1.0f, 1e-4f);
+    EXPECT_GT(machine.GetCurrentStateNormalizedTime(), 1.0f);
+    EXPECT_NEAR(glm::length(machine.GetLastRootMotion().Translation), 0.0f, 1e-4f);
+    // The old interval, normalized against the longer child, really would move the root.
+    EXPECT_NEAR(state.ExtractRootMotion(.5f, .25f, 2.0f, params, context).Translation.x, .125f, 1e-4f);
+
+    machine.Start(params);
+    machine.Update(.25f, params, boneNames.size(), context, bones);
+    EXPECT_NEAR(bones[1].Translation.x, .125f, 1e-4f);
+    EXPECT_NEAR(machine.GetLastRootMotion().Translation.x, .125f, 1e-4f);
+
+    AnimationState idle;
+    idle.Name = "Idle";
+    const glm::vec3 endpoint(1.0f, 0.0f, 0.0f);
+    idle.Clip = CreateTestClip("Idle", 1.0f, endpoint, endpoint);
+    machine.AddState(idle);
+    machine.SetDefaultState(idle.Name);
+    AnimationTransition transition;
+    transition.SourceState = idle.Name;
+    transition.DestinationState = state.Name;
+    transition.BlendDuration = 1.0f;
+    TransitionCondition condition;
+    condition.ParameterName = "Begin";
+    condition.Op = TransitionCondition::Comparison::TriggerSet;
+    transition.Conditions.push_back(condition);
+    machine.AddTransition(transition);
+    params.DefineTrigger("Begin");
+    params.SetFloat("Length", 0.0f);
+    machine.Start(params);
+    params.SetTrigger("Begin");
+    machine.Update(.01f, params, boneNames.size(), context, bones);
+    ASSERT_TRUE(machine.IsInTransition());
+    machine.Update(.5f, params, boneNames.size(), context, bones);
+    EXPECT_TRUE(machine.GetLastRootMotion().HasMotion);
+
+    params.SetFloat("Length", 1.0f);
+    machine.Update(.25f, params, boneNames.size(), context, bones);
+    EXPECT_NEAR(bones[1].Translation.x, 1.0f, 1e-4f);
+    EXPECT_NEAR(glm::length(machine.GetLastRootMotion().Translation), 0.0f, 1e-4f);
+    machine.Update(.25f, params, boneNames.size(), context, bones);
+    EXPECT_FALSE(machine.IsInTransition());
+    EXPECT_EQ(machine.GetCurrentStateName(), state.Name);
+    EXPECT_NEAR(bones[1].Translation.x, 1.0f, 1e-4f);
+    EXPECT_GT(machine.GetCurrentStateNormalizedTime(), 1.0f);
+    EXPECT_NEAR(glm::length(machine.GetLastRootMotion().Translation), 0.0f, 1e-4f);
+}
+
 TEST(AnimationStateMachineTest, CrossFadeBlending)
 {
     // Idle starts at x=0, Walk starts at x=10 — makes blended result verifiable

@@ -85,6 +85,9 @@ namespace OloEngine
         f32 m_TransitionElapsed = 0.0f;
         f32 m_CurrentStateTime = 0.0f;
         f32 m_TargetStateTime = 0.0f;
+        // A non-looping blend tree keeps the duration that finished its playback.
+        f32 m_CurrentCompletedDuration = 0.0f;
+        f32 m_TargetCompletedDuration = 0.0f;
 
         // Cached for GetCurrentStateNormalizedTime
         AnimationParameterSet m_LastParams;

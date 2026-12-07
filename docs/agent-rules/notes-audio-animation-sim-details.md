@@ -285,3 +285,8 @@ its clip while waiting for a transition. The graph previously passed the elapsed
 the key sampler, which extrapolates from the last interval. In the KESTREL skier graph, the fall
 ended after 0.9 seconds and the hips kept moving until get-up began. The state machine still uses
 the elapsed time for transitions, and the root-motion extractor already bounds each interval.
+
+A non-looping blend tree keeps the effective duration that completed playback. A longer child
+selected after that point would otherwise move normalized time below one and restart sampling and
+root-motion extraction. The state machine keeps the elapsed clock for exit times and carries the
+completed duration through cross-fade promotion. Current blend weights still select the endpoint.
