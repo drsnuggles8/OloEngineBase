@@ -366,7 +366,8 @@ namespace Kestrel::Tests
     {
         Ref<Scene> scene = NewScene();
         KestrelClockComponent& clock = *Clock::Find(*scene);
-        (void)Clock::Schedule(clock.State, At(1950, 1, 9, 10, 30), ClockEventClass::Alert, 1234, 5);
+        // Due a second before a tick: the stop is at the tick, the due second is its own.
+        (void)Clock::Schedule(clock.State, At(1950, 1, 9, 10, 30) - 1, ClockEventClass::Alert, 1234, 5);
         AdvanceTo(*scene, At(1950, 2, 1, 0), 5, k60Hz, ClockEventBit(ClockEventClass::Alert));
         EXPECT_EQ(clock.State.Now, At(1950, 1, 9, 10, 30));
         EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::Event);
@@ -374,7 +375,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(clock.Pacing.LastStop.Code, 1234u);
         scene->OnUpdateRuntime(Timestep{ k60Hz });
         EXPECT_EQ(ViewValue<u32>(*scene, Clock::kViewStopCode), 1234u);
-        EXPECT_EQ(ViewValue<u64>(*scene, Clock::kViewStopDue), At(1950, 1, 9, 10, 30)) << "when the stopping event was due";
+        EXPECT_EQ(ViewValue<u64>(*scene, Clock::kViewStopAt), At(1950, 1, 9, 10, 30));
+        EXPECT_EQ(ViewValue<u64>(*scene, Clock::kViewStopDue), At(1950, 1, 9, 10, 30) - 1) << "when the stopping event was due, not when it stopped";
 
         Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ At(1950, 2, 1, 0), 0, 4 });
         scene->OnUpdateRuntime(Timestep{ k60Hz });
@@ -516,6 +518,8 @@ namespace Kestrel::Tests
                 { c.Speed3Rate = 0; });
         refused("no instants per step", [](KestrelClockComponent& c)
                 { c.MaxInstantsPerStep = 0; });
+        refused("a clock past the last instant it can hold", [](KestrelClockComponent& c)
+                { c.State.Now = 0xFFFF'FFFF'FFFF'FFC0ull; });
         refused("a clock off its grid", [](KestrelClockComponent& c)
                 { c.State.Now = 61; });
         refused("a calendar delivered past the clock", [](KestrelClockComponent& c)

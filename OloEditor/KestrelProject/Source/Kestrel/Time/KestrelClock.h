@@ -244,6 +244,11 @@ namespace Kestrel
             u32 Classes = 0;
         };
         [[nodiscard]] Boundary NextCalendarBoundary(u64 after, const CalendarConfig& config) noexcept;
+        // The latest instant on the grid the clock may reach: a day short of the end
+        // of u64, so no step from it can wrap. Advance stops there; a save beyond it
+        // is refused.
+        [[nodiscard]] u64 LastInstant(const CalendarConfig& config) noexcept;
+
         // The boundaries that fall on second 0: what the start date begins.
         [[nodiscard]] Boundary StartBoundary(const CalendarConfig& config) noexcept;
 

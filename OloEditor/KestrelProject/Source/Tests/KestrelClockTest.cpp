@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <tuple>
 #include <vector>
 
@@ -304,6 +305,9 @@ namespace Kestrel::Tests
         const u64 alarmDue = Calendar::SecondsOf(1950, 2, 3, 9 * 3600 + 15, config);
         (void)Clock::Schedule(uninterrupted.State, alarmDue, ClockEventClass::Scheduled, kAlarmKind, 77);
         (void)Clock::Schedule(stopping.State, alarmDue, ClockEventClass::Scheduled, kAlarmKind, 77);
+        const u64 february = Calendar::SecondsOf(1950, 2, 1, 0, config);
+        (void)Clock::Schedule(uninterrupted.State, february, ClockEventClass::Scheduled, 11, 0);
+        (void)Clock::Schedule(stopping.State, february, ClockEventClass::Scheduled, 11, 0);
         const u64 end = Calendar::SecondsOf(1950, 6, 1, 0, config);
         (void)uninterrupted.To(end);
 
@@ -316,6 +320,19 @@ namespace Kestrel::Tests
         EXPECT_EQ(result.StopEvent.Class, ClockEventClass::Month);
         EXPECT_EQ(stopping.State.Now, Calendar::SecondsOf(1950, 2, 1, 0, config));
         EXPECT_EQ(stopping.State.Delivered[static_cast<sizet>(ClockEventClass::Day)], 32u) << "January 1 to February 1";
+        // At one due second the calendar's events come first, in class order, then
+        // queued ones: kind 11 was queued for February 1 at 00:00.
+        {
+            std::vector<u8> atMidnight;
+            // Only what was due exactly at midnight (an agent due at 23:59:xx is
+            // delivered here too, but first, by its earlier due second).
+            for (const auto& [at, eventClass, kind, due] : stopping.Game.Log)
+                if (at == stopping.State.Now && due == at && (eventClass != static_cast<u8>(ClockEventClass::Scheduled) || kind == 11))
+                    atMidnight.push_back(eventClass);
+            const std::vector<u8> expected = { static_cast<u8>(ClockEventClass::Month), static_cast<u8>(ClockEventClass::Day),
+                                               static_cast<u8>(ClockEventClass::Scheduled) };
+            EXPECT_EQ(atMidnight, expected);
+        }
 
         // 2. An alert raised by a handler in the middle of an instant.
         request.StopMask = ClockEventBit(ClockEventClass::Alert);
@@ -418,6 +435,37 @@ namespace Kestrel::Tests
         request.MaxTicks = AdvanceRequest::kUnlimited;
         (void)Clock::Advance(manyCalls, config, request, &b);
         EXPECT_EQ(manyCalls, once);
+    }
+
+    // The wall budget is checked before every instant after the first: one heavy
+    // instant may use it all, and a step that asks for few instants is bounded too.
+    TEST(KestrelClock, TheWallBudgetBoundsAStepOfFewHeavyInstants)
+    {
+        class HeavyTicks final : public ClockListener
+        {
+          public:
+            [[nodiscard]] u64 NextElementaryTick(const ClockState&, u64 from) const override
+            {
+                return from;
+            }
+            void OnTick(ClockState&, u64, u32) override
+            {
+                const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(2);
+                while (std::chrono::steady_clock::now() < until)
+                {
+                }
+            }
+        };
+        const CalendarConfig config;
+        ClockState state;
+        HeavyTicks listener;
+        AdvanceRequest request;
+        request.MaxTicks = 3;
+        request.WallBudgetMicroseconds = 1'000;
+        const AdvanceResult result = Clock::Advance(state, config, request, &listener);
+        EXPECT_EQ(result.Stop, AdvanceStop::WallBudget);
+        EXPECT_EQ(result.Instants, 1u) << "the first instant always runs; the budget stops the second";
+        EXPECT_EQ(state.Now, 60u);
     }
 
     TEST(KestrelClock, AnAlertRaisedOutsideAnAdvanceIsDeliveredAtTheCurrentInstant)

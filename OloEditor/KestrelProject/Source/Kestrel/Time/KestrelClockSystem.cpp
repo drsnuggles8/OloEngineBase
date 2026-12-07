@@ -528,6 +528,11 @@ namespace Kestrel
                 (void)Malformed(ar, std::format("simulated second {} is not on its {} s tick grid", state.Now, config.TickSeconds));
                 return;
             }
+            if (state.Now > Clock::LastInstant(config))
+            {
+                (void)Malformed(ar, std::format("simulated second {} is past the last instant the clock can hold", state.Now));
+                return;
+            }
             if (state.CalendarCursor > state.Now)
             {
                 (void)Malformed(ar, "its calendar is delivered past its clock");

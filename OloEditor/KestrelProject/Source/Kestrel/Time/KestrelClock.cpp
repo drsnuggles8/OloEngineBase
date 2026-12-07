@@ -211,6 +211,12 @@ namespace Kestrel
             return { midnight, classes };
         }
 
+        u64 LastInstant(const CalendarConfig& config) noexcept
+        {
+            const u64 last = kNever - kSecondsPerDay;
+            return last - last % config.TickSeconds;
+        }
+
         Boundary StartBoundary(const CalendarConfig& config) noexcept
         {
             const CalendarDate start = Calendar::DateOf(0, config);
@@ -317,7 +323,8 @@ namespace Kestrel
 
             Run run{ state, config, request, listener, {}, false, NextCalendarBoundary(state.CalendarCursor, config), std::min(request.MaxEventsPerInstant, kMaxEventsPerInstant) };
 
-            const u64 limit = SaturatingAdd(state.Now, SaturatingMul(request.MaxTicks, tick));
+            // Never past the last instant the clock can hold, so a step can never wrap.
+            const u64 limit = std::min(SaturatingAdd(state.Now, SaturatingMul(request.MaxTicks, tick)), LastInstant(config));
             const u64 target = request.Target == AdvanceRequest::kUnlimited ? Clock::kNever : Calendar::CeilToTick(request.Target, config);
 
             // Whatever came due at Now since the last call (an alert raised by a
@@ -346,9 +353,11 @@ namespace Kestrel
                     run.Result.Stop = AdvanceStop::InstantLimit;
                     break;
                 }
-                // The clock is read every 16 instants: often enough for a budget of a
-                // few milliseconds, rarely enough to cost nothing.
-                if (request.WallBudgetMicroseconds != 0 && (run.Result.Instants & 15u) == 0 && run.Result.Instants != 0)
+                // Before every instant but the first: an instant is atomic, one heavy
+                // instant may use the whole budget, and the first is always run so
+                // even a tiny budget makes progress. (A clock read costs tens of
+                // nanoseconds; an instant with work costs far more.)
+                if (request.WallBudgetMicroseconds != 0 && run.Result.Instants != 0)
                 {
                     const auto spent = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - wallStart);
                     if (static_cast<u64>(spent.count()) >= request.WallBudgetMicroseconds)
