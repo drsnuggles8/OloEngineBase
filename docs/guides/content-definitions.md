@@ -31,8 +31,14 @@ building.Fields.Add(ContentFieldSchema::Vec3("Size").Range(0.1, 500.0));
 building.Fields.Add(ContentFieldSchema::ReferenceList("RequiresTech", "TechNode")
                         .Optional(ContentValue::MakeReferenceList()));
 
+ContentTypeSchema tech;                     // the type RequiresTech refers to must be declared too
+tech.Type = "TechNode";
+tech.Version = 1;
+tech.IdPrefix = "kestrel.tech.";
+
 registry.SetContentScheme("kestrel-content");
 registry.AddContentType(std::move(building));
+registry.AddContentType(std::move(tech));
 ```
 
 Field kinds: `String`, `Integer` (i64), `Number` (finite double), `Bool`, `Vec3`, `Vec4`, `Enum`,
@@ -67,7 +73,8 @@ Definitions:
 - `Type`, `Id` and `SchemaVersion` are required in every definition; every other key is a field of
   that type.
 - Files are `.olocontent` anywhere under the project's asset directory. The editor registers and
-  hot-reloads them like any asset; the asset pack carries them into a cooked build, verbatim.
+  hot-reloads them like any asset; the asset pack carries them into a cooked build, verbatim. An
+  empty file fails the pack build, naming the file (`Definitions: []` is the smallest valid one).
 - A process that runs without an asset manager (the headless OloServer, which must not load GPU
   assets such as a scene's textures) reads the same files straight from the asset directory, under
   the same project-relative names, and logs that it does. The text, and so the fingerprint, is the

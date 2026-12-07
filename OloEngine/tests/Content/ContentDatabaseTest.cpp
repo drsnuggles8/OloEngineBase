@@ -720,6 +720,10 @@ TEST(ContentDefinitionsAssetTest, APackedRecordIsReadOnlyInsideItsOwnBytes)
     appendString(overlong, text, text.size() + nextRecord.size());
     EXPECT_FALSE(readBack(overlong + nextRecord, validSize)) << "a length past the record was read from the next record";
 
+    // A record whose declared size runs past the end of the file is refused before
+    // any length is decoded, even when the bytes that are there read cleanly.
+    EXPECT_FALSE(readBack(valid, validSize + 100)) << "a record past the end of the pack was read";
+
     // The second length prefix is cut off at the end of the file.
     std::string truncated;
     appendString(truncated, path, path.size());
@@ -742,6 +746,78 @@ TEST(ContentDefinitionsAssetTest, APackedRecordIsReadOnlyInsideItsOwnBytes)
         EXPECT_FALSE(ContentDefinitionsSerializer().DeserializeFromAssetPack(reader, info));
     }
     fs::remove_all(dir, ec);
+}
+
+// Cooking refuses an empty definition file by name (the reader refuses an empty
+// record, so the pack would carry a file no runtime can load), and two packed
+// records that share a path are two files: both reach the database.
+TEST(ContentDefinitionsAssetTest, CookingRefusesAnEmptyFileAndKeepsEveryPackedRecord)
+{
+    namespace fs = std::filesystem;
+    const fs::path root = OloEngine::Tests::TempDir() / "ContentCookingRecords";
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    const ProjectStateGuard restoreProject;
+
+    // Builds `dir`'s definition files into `pack`; false when the pack build fails.
+    const auto buildPack = [](const fs::path& dir, const fs::path& pack) -> bool
+    {
+        if (!Project::Load(dir / "Test.oloproj"))
+            return false;
+        auto editorAssets = Ref<EditorAssetManager>::Create();
+        editorAssets->Initialize(/*startFileWatcher=*/false);
+        Project::SetAssetManager(editorAssets);
+        AssetRegistry registry;
+        for (const AssetHandle handle : AssetManager::GetAllAssetsWithType<ContentDefinitionsAsset>())
+            registry.AddAsset(editorAssets->GetMetadata(handle));
+        AssetPackBuilder::BuildSettings settings;
+        settings.m_OutputPath = pack;
+        settings.m_CompressAssets = false;
+        settings.m_IncludeScriptModule = false;
+        std::atomic<f32> progress = 0.0f;
+        const auto built = AssetPackBuilder::BuildFromRegistry(registry, settings, progress);
+        return built.m_Success && built.m_FailedAssetCount == 0;
+    };
+
+    // An empty file fails the cook.
+    {
+        const fs::path dir = root / "Empty";
+        fs::create_directories(dir / "Assets", ec);
+        ASSERT_FALSE(ec) << ec.message();
+        WriteProject(dir, "ContentCookingEmpty");
+        WriteText(dir / "Assets" / "Empty.olocontent", "");
+        EXPECT_FALSE(buildPack(dir, root / "Empty.olopack")) << "an empty definition file was cooked";
+    }
+
+    // Two packs that each hold Assets/All.olocontent, with different definitions.
+    const fs::path first = root / "First";
+    const fs::path second = root / "Second";
+    for (const fs::path& dir : { first, second })
+    {
+        fs::create_directories(dir / "Assets", ec);
+        ASSERT_FALSE(ec) << ec.message();
+        WriteProject(dir, "ContentCookingSamePath");
+    }
+    WriteText(first / "Assets" / "All.olocontent", File(kGadgets));
+    WriteText(second / "Assets" / "All.olocontent", File(std::string(kTechs) + std::string(kTechNone)));
+    ASSERT_TRUE(buildPack(first, root / "First.olopack"));
+    ASSERT_TRUE(buildPack(second, root / "Second.olopack"));
+
+    auto runtimeAssets = Ref<RuntimeAssetManager>::Create(/*autoLoadDefaultPack=*/false);
+    ASSERT_TRUE(runtimeAssets->LoadAssetPack(root / "First.olopack"));
+    ASSERT_TRUE(runtimeAssets->LoadAssetPack(root / "Second.olopack"));
+    Project::SetAssetManager(runtimeAssets);
+    const CollectedContentSources cooked = CollectContentSourcesFromAssetManager();
+    EXPECT_TRUE(cooked.Errors.IsEmpty());
+    ASSERT_EQ(cooked.Sources.Num(), 2) << "a packed record that shares another's path was dropped as if it were a link";
+    EXPECT_EQ(cooked.Sources[0].Path, cooked.Sources[1].Path);
+    const auto db = ContentDatabase::Build(kScheme, TestSchemas(), { cooked.Sources.GetData(), static_cast<sizet>(cooked.Sources.Num()) });
+    ASSERT_TRUE(db.Succeeded()) << FirstError(db);
+    EXPECT_EQ(db.Database->GetFingerprint().Value, FingerprintOf(OneFile())) << "both records' definitions are in the content";
+
+    runtimeAssets.Reset();
+    Project::Unload();
+    fs::remove_all(root, ec);
 }
 
 TEST(GameContentHostTest, TheActiveContentFingerprintFollowsTheProjectsFiles)

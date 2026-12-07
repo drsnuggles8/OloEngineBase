@@ -123,6 +123,16 @@ namespace OloEngine
             OLO_CORE_ERROR("ContentDefinitionsSerializer::SerializeToAssetPack - cannot load asset {}", static_cast<u64>(handle));
             return false;
         }
+        // The reader refuses an empty record (a packed file is never empty), so an
+        // empty file fails the pack build here, by name, instead of cooking a record
+        // no runtime can load.
+        if (content->GetText().IsEmpty())
+        {
+            OLO_CORE_ERROR("ContentDefinitionsSerializer::SerializeToAssetPack - '{}' is empty; a content definition file needs at least "
+                           "a document such as `Definitions: []`",
+                           content->GetSourcePath().ToView());
+            return false;
+        }
         outInfo.Offset = stream.GetStreamPosition();
         stream.WriteString(content->GetSourcePath().ToStdString());
         stream.WriteString(content->GetText().ToStdString());
@@ -140,8 +150,12 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
         std::string sourcePath;
         std::string text;
-        // Guard the end-of-record sum against u64 overflow, as the texture reader does.
-        const bool boundsValid = assetInfo.PackedSize <= std::numeric_limits<u64>::max() - assetInfo.PackedOffset;
+        // The record must lie inside the file (checked before any length is decoded,
+        // so a corrupt index entry cannot size an allocation from bytes past it), and
+        // the end-of-record sum must not overflow u64, as the texture reader checks.
+        const std::optional<u64> streamSize = stream.GetStreamSize();
+        const bool boundsValid = streamSize && assetInfo.PackedOffset <= *streamSize &&
+                                 assetInfo.PackedSize <= *streamSize - assetInfo.PackedOffset;
         const u64 recordEnd = boundsValid ? assetInfo.PackedOffset + assetInfo.PackedSize : 0;
         bool read = false;
         if (boundsValid)
@@ -154,7 +168,7 @@ namespace OloEngine
         if (!read || sourcePath.empty() || text.empty())
         {
             OLO_CORE_ERROR("ContentDefinitionsSerializer::DeserializeFromAssetPack - asset {} could not be read from the pack "
-                           "(a length past its record of {} bytes at {}, truncated, or empty)",
+                           "(a record past the end of the pack, a length past its record of {} bytes at {}, truncated, or empty)",
                            static_cast<u64>(assetInfo.Handle), assetInfo.PackedSize, assetInfo.PackedOffset);
             return nullptr;
         }
@@ -199,8 +213,11 @@ namespace OloEngine
                 continue;
             }
             const AssetMetadata metadata = AssetManager::GetAssetMetadata(handle);
+            // A packed record is its own record: keyed by handle, so two records that
+            // share a path both reach the database (whose duplicate-ID check then
+            // speaks), never one dropped as if it were a link.
             std::string identity = loose && metadata.IsValid() ? FileIdentity(Project::GetProjectDirectory() / metadata.FilePath)
-                                                               : content->GetSourcePath().ToStdString();
+                                                               : std::format("<packed asset {}>", static_cast<u64>(handle));
             candidates.push_back({ { content->GetSourcePath(), content->GetText() }, std::move(identity) });
         }
 

@@ -503,11 +503,12 @@ namespace OloEngine
         // (#1644), so a reload changes nothing the file holds.
         //
         // A reload that failed keeps the old LastWriteTime for a few attempts, so the
-        // watcher (and EnsureCurrent) sees the file as changed and tries again: a
-        // file that was briefly unreadable (another program still writing it, a
-        // lock) is then picked up once readable, instead of staying on the
-        // placeholder until it changes again. After kMaxFailedReloadRetries failures
-        // in a row the time is recorded and the retries stop until the next edit.
+        // file still reads as changed: the polling watcher (the fallback when the
+        // native one cannot start) tries again on its next pass, as does an explicit
+        // EnsureCurrent. The native watcher reloads only on a filesystem event, so
+        // there the retry waits for the file's next change. After
+        // kMaxFailedReloadRetries failures in a row the time is recorded and the
+        // retries stop until the next edit.
         {
             TUniqueLock<FSharedMutex> lock(m_RegistryMutex);
             AssetMetadata current = m_AssetRegistry.GetMetadata(assetHandle);
@@ -531,7 +532,8 @@ namespace OloEngine
                     }
                     else
                     {
-                        OLO_CORE_WARN("Asset {} failed to reload (attempt {} of {}); it is retried while the file stays unchanged",
+                        OLO_CORE_WARN("Asset {} failed to reload (attempt {} of {}); it still reads as changed, so the polling watcher, "
+                                      "EnsureCurrent or the file's next change event tries again",
                                       current.FilePath.string(), attempts, kMaxFailedReloadRetries);
                     }
                 }
