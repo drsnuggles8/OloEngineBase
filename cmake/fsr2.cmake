@@ -136,8 +136,16 @@ endif()
 # option (even one our integration always pins) shifts every key and hands the
 # driver the wrong SPIR-V blob. Change them only in lockstep with a pin bump.
 # -----------------------------------------------------------------------------
+#
+# -num-threads=1 is ours, not upstream's, and changes no blob (#1971). On its
+# default thread pool FidelityFX_SC lists the deduplicated blobs, and indexes
+# them, in the order the threads finish, so every generation of the same
+# shaders writes a different *_permutations.h. That recompiled
+# ffx_fsr2_shaders_gl.cpp on every CI run and put these headers at the top of
+# the compiler-cache gate's "changed input files" list. One thread writes the
+# same bytes every time; the passes still generate in parallel with each other.
 set(OLO_FSR2_SC_BASE_ARGS
-	-reflection -deps=gcc -DFFX_GPU=1
+	-reflection -deps=gcc -num-threads=1 -DFFX_GPU=1
 	-DFFX_FSR2_OPTION_UPSAMPLE_SAMPLERS_USE_DATA_HALF=0
 	-DFFX_FSR2_OPTION_ACCUMULATE_SAMPLERS_USE_DATA_HALF=0
 	-DFFX_FSR2_OPTION_REPROJECT_SAMPLERS_USE_DATA_HALF=1
