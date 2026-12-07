@@ -119,8 +119,12 @@ try {
 
 $logText = Get-Content -LiteralPath (Join-Path $evidence 'launch.log') -Raw
 $appName = if ($Backend -eq 'Headless') { 'OloEngine Game' } else { 'KESTREL' }
+$appBuild = [regex]::Match($logText, "\[$([regex]::Escape($appName))\] Build: (?<id>[^\r\n]+)")
+if (-not $appBuild.Success -or $appBuild.Groups['id'].Value -cne $buildId) {
+    throw "Executable build '$($appBuild.Groups['id'].Value)' differs from the manifest build '$buildId'."
+}
 foreach ($expected in @(
-    $marker, "[$appName] Build: $buildId", "[Runtime] Build: $buildId",
+    $marker, "[Runtime] Build: $buildId",
     "[Runtime] Commit: $commit", '[Runtime] Asset pack loaded successfully'
 )) {
     if (-not $logText.Contains($expected)) {
