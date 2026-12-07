@@ -12,6 +12,7 @@
 #include "OloEngine/Scene/SystemScheduler.h"
 
 #include <algorithm>
+#include <limits>
 #include <filesystem>
 #include <unordered_map>
 #include <unordered_set>
@@ -362,6 +363,7 @@ namespace OloEngine
         struct BuildObservation
         {
             TArray<AssetHandle> Removed;
+            TArray<AssetHandle> Collected; // every definition asset the collector looked at
             TArray<FString> DirectoryEntries;
         };
 
@@ -374,6 +376,7 @@ namespace OloEngine
                 fromDirectory ? CollectContentSourcesFromDirectory(Project::GetProjectDirectory(), Project::GetAssetDirectory())
                               : CollectContentSourcesFromAssetManager();
             observed.Removed = collected.RemovedFiles;
+            observed.Collected = collected.Handles;
             if (fromDirectory)
             {
                 for (const ContentSource& source : collected.Sources)
@@ -434,26 +437,20 @@ namespace OloEngine
             key.FromDirectory = fromDirectory;
             if (fromDirectory)
             {
-                std::error_code ec;
+                // The files the directory reader would read (the same listing, so a
+                // link to a file already listed counts once), by their bytes, not
+                // their size and time: a same-length edit that keeps its time is
+                // still a change, and a file that could not be read (a status error,
+                // a lock) is read again once it can be, because its readable text then
+                // hashes differently from "unreadable".
+                const ContentDirectoryListing listing = ListContentDirectory(Project::GetProjectDirectory(), Project::GetAssetDirectory());
                 TArray<FString> files;
-                for (auto it = std::filesystem::recursive_directory_iterator(Project::GetAssetDirectory(), ec);
-                     !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
+                for (const ContentDirectoryFile& file : listing.Files)
                 {
-                    if (AssetExtensions::GetAssetTypeFromPath(it->path().string()) != AssetType::ContentDefinitions)
-                        continue;
-                    // The bytes, not the size and time: a same-length edit that keeps
-                    // its time is still a change, and a file that could not be read
-                    // (a status error, a lock) is read again once it can be, because
-                    // its readable text then hashes differently from "unreadable".
-                    std::error_code fileEc;
-                    const bool isFile = it->is_regular_file(fileEc);
-                    if (!fileEc && !isFile)
-                        continue;
-                    const FString path = ProjectRelativeContentPath(it->path(), Project::GetProjectDirectory());
-                    const auto text = fileEc ? std::nullopt : ReadContentFile(it->path());
-                    files.Add(text ? DirectoryEntry(path.ToView(), *text) : UnreadableDirectoryEntry(path.ToView()));
+                    const auto text = file.StatusError.IsEmpty() ? ReadContentFile(std::filesystem::path(file.FullPath.ToStdString())) : std::nullopt;
+                    files.Add(text ? DirectoryEntry(file.Name.ToView(), *text) : UnreadableDirectoryEntry(file.Name.ToView()));
                 }
-                if (ec)
+                if (!listing.ListError.IsEmpty())
                     files.Add(UnreadableDirectoryEntry(Project::GetAssetDirectory().generic_string()));
                 key.DirectoryDigest = DigestDirectoryEntries(files);
                 return key;
@@ -508,12 +505,31 @@ namespace OloEngine
             // whatever the disk says now: the stored key then describes the files
             // the database was built from, so a file deleted after it was read, or
             // restored after it was found missing, fails the next match and rebuilds.
+            // And the set of assets is the set the collector read: one registered
+            // while the build ran is left out of the stored key, so the next read
+            // sees it and rebuilds; one unregistered meanwhile stays in it with a
+            // generation no live asset has, so its absence fails the next match too.
             HostState::ContentKey after = currentKey();
-            for (auto& asset : after.Assets)
+            const std::span<const AssetHandle> removed(observed.Removed.GetData(), static_cast<sizet>(observed.Removed.Num()));
+            const std::span<const AssetHandle> collectedHandles(observed.Collected.GetData(), static_cast<sizet>(observed.Collected.Num()));
+            TArray<HostState::ContentAsset> stored;
+            for (auto asset : std::span(after.Assets.GetData(), static_cast<sizet>(after.Assets.Num())))
             {
-                const std::span<const AssetHandle> removed(observed.Removed.GetData(), static_cast<sizet>(observed.Removed.Num()));
+                if (std::ranges::find(collectedHandles, AssetHandle(asset.Handle)) == collectedHandles.end())
+                    continue;
                 asset.OnDisk = std::ranges::find(removed, AssetHandle(asset.Handle)) == removed.end();
+                stored.Add(asset);
             }
+            for (const AssetHandle handle : collectedHandles)
+            {
+                const bool stillThere = std::ranges::any_of(std::span(stored.GetData(), static_cast<sizet>(stored.Num())),
+                                                            [handle](const HostState::ContentAsset& asset)
+                                                            { return asset.Handle == static_cast<u64>(handle); });
+                if (!stillThere)
+                    stored.Add({ static_cast<u64>(handle), std::numeric_limits<u32>::max(), nullptr, false });
+            }
+            std::ranges::sort(std::span(stored.GetData(), static_cast<sizet>(stored.Num())));
+            after.Assets = std::move(stored);
             state.ContentBuiltFrom = std::move(after);
         }
         return state.Content;

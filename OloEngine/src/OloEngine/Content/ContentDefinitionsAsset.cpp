@@ -12,8 +12,11 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 namespace OloEngine
 {
@@ -27,6 +30,32 @@ namespace OloEngine
         std::optional<std::string> ReadWholeFile(const std::filesystem::path& path)
         {
             return ReadContentFile(path);
+        }
+        // The file a path names once links and folder spellings are resolved; the
+        // path itself when it cannot be resolved. Two names with one identity are
+        // one file on disk.
+        std::string FileIdentity(const std::filesystem::path& path)
+        {
+            std::error_code ec;
+            const std::filesystem::path resolved = std::filesystem::weakly_canonical(path, ec);
+            return (ec ? path.lexically_normal() : resolved).generic_string();
+        }
+
+        // One length-prefixed string of a packed record, read only inside the record:
+        // the prefix must be read whole before its value is used, and the payload
+        // must fit between the read position and `recordEnd`. ReadString checks
+        // neither, so a corrupt length could take bytes from the next record of the
+        // whole-pack stream, and a prefix cut off at EOF left its size unread.
+        bool ReadPackedString(FileStreamReader& stream, u64 recordEnd, std::string& out)
+        {
+            u64 size = 0;
+            if (!stream.ReadData(reinterpret_cast<char*>(&size), sizeof(size)) || !stream.IsStreamGood())
+                return false;
+            const u64 position = stream.GetStreamPosition();
+            if (position > recordEnd || size > recordEnd - position)
+                return false;
+            out.resize(static_cast<sizet>(size));
+            return size == 0 || (stream.ReadData(out.data(), static_cast<sizet>(size)) && stream.IsStreamGood());
         }
     } // namespace
 
@@ -109,19 +138,24 @@ namespace OloEngine
     Ref<Asset> ContentDefinitionsSerializer::DeserializeFromAssetPack(FileStreamReader& stream, const AssetPackFile::AssetInfo& assetInfo) const
     {
         OLO_PROFILE_FUNCTION();
-        stream.SetStreamPosition(assetInfo.PackedOffset);
         std::string sourcePath;
         std::string text;
-        stream.ReadString(sourcePath);
-        stream.ReadString(text);
-        // ReadString reports nothing: a truncated record leaves the stream bad, and
-        // one over its length limit comes back empty. A packed definition file is
-        // never empty (the pack copies a file that loaded), so empty is a failure too.
-        if (!stream.IsStreamGood() || sourcePath.empty() || text.empty())
+        // Guard the end-of-record sum against u64 overflow, as the texture reader does.
+        const bool boundsValid = assetInfo.PackedSize <= std::numeric_limits<u64>::max() - assetInfo.PackedOffset;
+        const u64 recordEnd = boundsValid ? assetInfo.PackedOffset + assetInfo.PackedSize : 0;
+        bool read = false;
+        if (boundsValid)
+        {
+            stream.SetStreamPosition(assetInfo.PackedOffset);
+            read = ReadPackedString(stream, recordEnd, sourcePath) && ReadPackedString(stream, recordEnd, text);
+        }
+        // A packed definition file is never empty (the pack copies a file that
+        // loaded), so an empty path or text is a failure too.
+        if (!read || sourcePath.empty() || text.empty())
         {
             OLO_CORE_ERROR("ContentDefinitionsSerializer::DeserializeFromAssetPack - asset {} could not be read from the pack "
-                           "(truncated, over the length limit, or empty)",
-                           static_cast<u64>(assetInfo.Handle));
+                           "(a length past its record of {} bytes at {}, truncated, or empty)",
+                           static_cast<u64>(assetInfo.Handle), assetInfo.PackedSize, assetInfo.PackedOffset);
             return nullptr;
         }
         auto content = Ref<ContentDefinitionsAsset>::Create(FString(sourcePath), FString(text));
@@ -136,8 +170,17 @@ namespace OloEngine
         if (!Project::HasAssetManager())
             return collected;
 
+        // Loose files only can be links; a packed asset is its own record.
+        const bool loose = static_cast<bool>(Project::GetAssetManager().As<EditorAssetManager>());
+        struct Candidate
+        {
+            ContentSource Source;
+            std::string Identity;
+        };
+        std::vector<Candidate> candidates;
         for (const AssetHandle handle : AssetManager::GetAllAssetsWithType<ContentDefinitionsAsset>())
         {
+            collected.Handles.Add(handle);
             // A loose definition file deleted outside the editor stays registered (the
             // file watcher ignores removals); its definitions are gone with it.
             if (IsRemovedLooseContentFile(handle))
@@ -155,29 +198,50 @@ namespace OloEngine
                 collected.Errors.Add(std::move(error));
                 continue;
             }
-            collected.Sources.Add({ content->GetSourcePath(), content->GetText() });
+            const AssetMetadata metadata = AssetManager::GetAssetMetadata(handle);
+            std::string identity = loose && metadata.IsValid() ? FileIdentity(Project::GetProjectDirectory() / metadata.FilePath)
+                                                               : content->GetSourcePath().ToStdString();
+            candidates.push_back({ { content->GetSourcePath(), content->GetText() }, std::move(identity) });
         }
 
-        SortSources(collected.Sources);
+        std::ranges::sort(candidates, {}, [](const Candidate& candidate)
+                          { return candidate.Source.Path.ToView(); });
+        std::unordered_map<std::string, FString> kept;
+        for (Candidate& candidate : candidates)
+        {
+            const auto [existing, inserted] = kept.try_emplace(candidate.Identity, candidate.Source.Path);
+            if (!inserted)
+            {
+                OLO_CORE_WARN("[GameContent] '{}' is the same file on disk as '{}' (a link); its definitions are read once, from '{}'",
+                              candidate.Source.Path.ToView(), existing->second.ToView(), existing->second.ToView());
+                continue;
+            }
+            collected.Sources.Add(std::move(candidate.Source));
+        }
         return collected;
     }
 
     FString ProjectRelativeContentPath(const std::filesystem::path& file, const std::filesystem::path& projectDirectory)
     {
-        std::error_code fileEc;
+        std::error_code folderEc;
         std::error_code projectEc;
-        const std::filesystem::path resolvedFile = std::filesystem::weakly_canonical(file, fileEc);
+        const std::filesystem::path resolvedFolder = std::filesystem::weakly_canonical(file.parent_path(), folderEc);
         const std::filesystem::path resolvedProject = std::filesystem::weakly_canonical(projectDirectory, projectEc);
-        if (fileEc || projectEc)
+        if (folderEc || projectEc)
             return DisplayPath(file.lexically_normal().lexically_relative(projectDirectory.lexically_normal()));
-        return DisplayPath(resolvedFile.lexically_relative(resolvedProject));
+        return DisplayPath((resolvedFolder / file.filename()).lexically_relative(resolvedProject));
     }
 
-    CollectedContentSources CollectContentSourcesFromDirectory(const std::filesystem::path& projectDirectory,
-                                                               const std::filesystem::path& assetDirectory)
+    ContentDirectoryListing ListContentDirectory(const std::filesystem::path& projectDirectory, const std::filesystem::path& assetDirectory)
     {
         OLO_PROFILE_FUNCTION();
-        CollectedContentSources collected;
+        struct Found
+        {
+            ContentDirectoryFile File;
+            std::string Identity;
+        };
+        std::vector<Found> found;
+        ContentDirectoryListing listing;
         std::error_code ec;
         for (auto it = std::filesystem::recursive_directory_iterator(assetDirectory, ec);
              !ec && it != std::filesystem::recursive_directory_iterator(); it.increment(ec))
@@ -186,37 +250,74 @@ namespace OloEngine
             // the server reads exactly the files the editor would.
             if (AssetExtensions::GetAssetTypeFromPath(it->path().string()) != AssetType::ContentDefinitions)
                 continue;
-            const FString path = ProjectRelativeContentPath(it->path(), projectDirectory);
             std::error_code fileEc;
             const bool isFile = it->is_regular_file(fileEc);
+            if (!fileEc && !isFile)
+                continue;
+            ContentDirectoryFile file;
+            file.Name = ProjectRelativeContentPath(it->path(), projectDirectory);
+            file.FullPath = FString(it->path().generic_string());
             if (fileEc)
+                file.StatusError = FString(fileEc.message());
+            // A file whose status cannot be read keeps its own identity: it is
+            // reported, never merged into another file.
+            std::string identity = fileEc ? it->path().generic_string() : FileIdentity(it->path());
+            found.push_back({ std::move(file), std::move(identity) });
+        }
+        if (ec)
+            listing.ListError = FString(ec.message());
+
+        std::ranges::sort(found, {}, [](const Found& entry)
+                          { return entry.File.Name.ToView(); });
+        std::unordered_map<std::string, FString> kept;
+        for (Found& entry : found)
+        {
+            const auto [existing, inserted] = kept.try_emplace(entry.Identity, entry.File.Name);
+            if (!inserted)
+            {
+                OLO_CORE_WARN("[GameContent] '{}' is the same file on disk as '{}' (a link); its definitions are read once, from '{}'",
+                              entry.File.Name.ToView(), existing->second.ToView(), existing->second.ToView());
+                continue;
+            }
+            listing.Files.Add(std::move(entry.File));
+        }
+        return listing;
+    }
+
+    CollectedContentSources CollectContentSourcesFromDirectory(const std::filesystem::path& projectDirectory,
+                                                               const std::filesystem::path& assetDirectory)
+    {
+        OLO_PROFILE_FUNCTION();
+        CollectedContentSources collected;
+        const ContentDirectoryListing listing = ListContentDirectory(projectDirectory, assetDirectory);
+        for (const ContentDirectoryFile& file : listing.Files)
+        {
+            if (!file.StatusError.IsEmpty())
             {
                 // A definition file whose status cannot be read is not skipped: the
                 // content would be built without it.
                 ContentError error;
-                error.File = path;
-                error.Message = FString(std::format("could not be checked: {}", fileEc.message()));
+                error.File = file.Name;
+                error.Message = FString(std::format("could not be checked: {}", file.StatusError.ToView()));
                 collected.Errors.Add(std::move(error));
                 continue;
             }
-            if (!isFile)
-                continue;
-            const auto text = ReadWholeFile(it->path());
+            const auto text = ReadWholeFile(std::filesystem::path(file.FullPath.ToStdString()));
             if (!text)
             {
                 ContentError error;
-                error.File = path;
+                error.File = file.Name;
                 error.Message = FString("could not be read");
                 collected.Errors.Add(std::move(error));
                 continue;
             }
-            collected.Sources.Add({ path, FString(*text) });
+            collected.Sources.Add({ file.Name, FString(*text) });
         }
-        if (ec)
+        if (!listing.ListError.IsEmpty())
         {
             ContentError error;
             error.File = DisplayPath(assetDirectory);
-            error.Message = FString(std::format("could not be listed: {}", ec.message()));
+            error.Message = FString(std::format("could not be listed: {}", listing.ListError.ToView()));
             collected.Errors.Add(std::move(error));
         }
         SortSources(collected.Sources);

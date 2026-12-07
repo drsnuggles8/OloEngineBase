@@ -17,12 +17,14 @@
 #include "OloEngine/Content/ContentDefinitionsAsset.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/Serialization/FileStream.h"
 
 #include <algorithm>
 #include <cctype>
 #include <atomic>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -666,6 +668,82 @@ TEST(ContentDefinitionsAssetTest, LooseAndCookedContentGiveTheSameFingerprint)
 
 // ── The host: the API saves, traces, experiments and feedback read ──────────
 
+// A packed record is read only inside its own bytes: a string length that runs
+// past the record (into the next record of the whole-pack stream) and a length
+// prefix cut off at the end of the file are refused, and a valid record reads.
+TEST(ContentDefinitionsAssetTest, APackedRecordIsReadOnlyInsideItsOwnBytes)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = OloEngine::Tests::TempDir() / "ContentPackRecordBounds";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir, ec);
+    ASSERT_FALSE(ec) << ec.message();
+
+    const auto appendString = [](std::string& bytes, std::string_view text, u64 length)
+    {
+        for (int i = 0; i < 8; ++i)
+            bytes.push_back(static_cast<char>((length >> (8 * i)) & 0xFF));
+        bytes.append(text);
+    };
+    const std::string path = "Assets/All.olocontent";
+    const std::string text = "Definitions: []\n";
+    const std::string nextRecord = "NEXT-RECORD-BYTES-THAT-ARE-NOT-THIS-ONE";
+
+    const auto readBack = [&](const std::string& bytes, u64 packedSize) -> Ref<Asset>
+    {
+        const fs::path file = dir / "record.bin";
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+        }
+        FileStreamReader reader(file);
+        AssetPackFile::AssetInfo info{};
+        info.Handle = AssetHandle(42);
+        info.PackedOffset = 0;
+        info.PackedSize = packedSize;
+        info.Type = AssetType::ContentDefinitions;
+        return ContentDefinitionsSerializer().DeserializeFromAssetPack(reader, info);
+    };
+
+    std::string valid;
+    appendString(valid, path, path.size());
+    appendString(valid, text, text.size());
+    const u64 validSize = valid.size();
+    const Ref<Asset> good = readBack(valid + nextRecord, validSize);
+    ASSERT_TRUE(good) << "a valid record";
+    EXPECT_EQ(good.As<ContentDefinitionsAsset>()->GetText().ToView(), text);
+
+    // The text's length claims the next record's bytes too; the file holds them.
+    std::string overlong;
+    appendString(overlong, path, path.size());
+    appendString(overlong, text, text.size() + nextRecord.size());
+    EXPECT_FALSE(readBack(overlong + nextRecord, validSize)) << "a length past the record was read from the next record";
+
+    // The second length prefix is cut off at the end of the file.
+    std::string truncated;
+    appendString(truncated, path, path.size());
+    truncated.append("\x05\x00\x00", 3);
+    EXPECT_FALSE(readBack(truncated, truncated.size())) << "a cut-off length prefix was used";
+
+    // A record whose offset and size overflow u64 is refused before any read.
+    {
+        const fs::path file = dir / "record.bin";
+        {
+            std::ofstream out(file, std::ios::binary | std::ios::trunc);
+            out.write(valid.data(), static_cast<std::streamsize>(valid.size()));
+        }
+        FileStreamReader reader(file);
+        AssetPackFile::AssetInfo info{};
+        info.Handle = AssetHandle(42);
+        info.PackedOffset = 8;
+        info.PackedSize = std::numeric_limits<u64>::max();
+        info.Type = AssetType::ContentDefinitions;
+        EXPECT_FALSE(ContentDefinitionsSerializer().DeserializeFromAssetPack(reader, info));
+    }
+    fs::remove_all(dir, ec);
+}
+
 TEST(GameContentHostTest, TheActiveContentFingerprintFollowsTheProjectsFiles)
 {
     namespace fs = std::filesystem;
@@ -854,8 +932,16 @@ TEST(GameContentHostTest, WithoutAnAssetManagerTheProjectsFilesAreReadFromDisk)
         // is the bytes, not the size and time.
         const fs::path radio = dir / "Assets" / "Content" / "Radio.OLOCONTENT";
         const auto written = fs::last_write_time(radio, ec);
+        ASSERT_FALSE(ec) << ec.message();
+        const auto sizeBefore = fs::file_size(radio, ec);
+        ASSERT_FALSE(ec) << ec.message();
         WriteText(radio, File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1931}\n"));
         fs::last_write_time(radio, written, ec);
+        ASSERT_FALSE(ec) << ec.message();
+        ASSERT_EQ(fs::file_size(radio, ec), sizeBefore) << "the edit must keep the length";
+        const auto restored = fs::last_write_time(radio, ec);
+        ASSERT_FALSE(ec) << ec.message();
+        ASSERT_EQ(restored, written) << "the file's time was not restored, so this would not test a same-time edit";
         const auto third = GameModuleHost::GetActiveContentFingerprint(&reason);
         ASSERT_TRUE(third.has_value()) << reason;
         EXPECT_NE(third->Value, second->Value) << "Year 1930 -> 1931, same length, same time";
@@ -947,6 +1033,25 @@ TEST(GameContentHostTest, AFileDeletedDuringABuildIsSeenOnTheNextRead)
         const Ref<GameContentState> seen = GameModuleHost::GetActiveContent();
         ASSERT_NE(seen->Database, nullptr) << seen->Reason.ToView();
         EXPECT_EQ(seen->Database->GetFingerprint().DefinitionCount, 6u) << "the restored file is read on the next read";
+
+        // A definition file registered while a build runs, after the collector
+        // listed the assets: the build did not read it, so the next read must.
+        WriteText(dir / "Assets" / "All.olocontent", OneFile()[0].Text.ToView()); // forces a rebuild
+        (void)editorAssets->ReloadData(editorAssets->ImportAsset(dir / "Assets" / "All.olocontent"));
+        const fs::path phone = dir / "Assets" / "Phone.olocontent";
+        WriteText(phone, File("\n  - {Type: Tech, Id: testgame.tech.phone, SchemaVersion: 1, Year: 1940}\n"));
+        GameModuleHost::SetContentBuildHookForTesting([&](Stage stage)
+                                                      {
+                                                          if (stage == Stage::AfterBuild)
+                                                              (void)editorAssets->ImportAsset(phone); });
+        const Ref<GameContentState> beforeRegistration = GameModuleHost::GetActiveContent();
+        ASSERT_NE(beforeRegistration->Database, nullptr) << beforeRegistration->Reason.ToView();
+        EXPECT_EQ(beforeRegistration->Database->Find("testgame.tech.phone"), nullptr) << "registered after the collector looked";
+        GameModuleHost::SetContentBuildHookForTesting({});
+        const Ref<GameContentState> afterRegistration = GameModuleHost::GetActiveContent();
+        ASSERT_NE(afterRegistration->Database, nullptr) << afterRegistration->Reason.ToView();
+        EXPECT_NE(afterRegistration->Database->Find("testgame.tech.phone"), nullptr) << "the asset registered during the build is read on the next read";
+        EXPECT_EQ(afterRegistration->Database->GetFingerprint().DefinitionCount, 7u);
     }
 
     editorAssets.Reset();
@@ -1018,6 +1123,63 @@ TEST(GameContentHostTest, WithoutAnAssetManagerTheKeyDescribesTheFilesTheBuildRe
         const Ref<GameContentState> reread = GameModuleHost::GetActiveContent();
         ASSERT_NE(reread->Database, nullptr) << reread->Reason.ToView();
         EXPECT_EQ(reread->Database->Find("testgame.tech.radio")->GetInteger("Year"), 1931) << "the edit made during the build is read next";
+    }
+
+    Project::Unload();
+    fs::remove_all(dir, ec);
+}
+
+// One definition file under two names (a symlink beside its target) is read once,
+// under the name that sorts first, from disk and through the asset manager alike:
+// reading it twice refused every definition in it as defined twice.
+TEST(GameContentHostTest, ADefinitionFileLinkedUnderASecondNameIsReadOnce)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = OloEngine::Tests::TempDir() / "ContentHostLinkedFile";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "Assets", ec);
+    ASSERT_FALSE(ec) << ec.message();
+    WriteProject(dir, "ContentHostLinkedFile");
+    WriteText(dir / "Assets" / "All.olocontent", OneFile()[0].Text.ToView());
+    fs::create_symlink(dir / "Assets" / "All.olocontent", dir / "Assets" / "Alias.olocontent", ec);
+    if (ec)
+        GTEST_SKIP() << "this account cannot create symlinks here (" << ec.message() << "); Linux CI runs it";
+
+    const ProjectStateGuard restoreProject;
+    ASSERT_TRUE(Project::Load(dir / "Test.oloproj"));
+    {
+        GameModuleHost::ScopedModuleForTesting module("ContentHostLinkedFileGame", [](GameModuleRegistry& registry)
+                                                      {
+                                                          registry.SetContentScheme(std::string(kScheme));
+                                                          for (ContentTypeSchema& schema : TestSchemas())
+                                                              registry.AddContentType(std::move(schema)); });
+        ASSERT_TRUE(module.IsInstalled());
+
+        ASSERT_FALSE(Project::HasAssetManager());
+        const Ref<GameContentState> fromDisk = GameModuleHost::GetActiveContent();
+        ASSERT_NE(fromDisk->Database, nullptr) << fromDisk->Reason.ToView();
+        EXPECT_EQ(fromDisk->Database->GetFingerprint().Value, FingerprintOf(OneFile()));
+        EXPECT_EQ(fromDisk->SourceCount, 1u);
+        EXPECT_EQ(fromDisk->Database->Find("testgame.gadget.lamp")->SourcePath.ToView(), "Assets/Alias.olocontent")
+            << "the name that sorts first";
+        EXPECT_EQ(GameModuleHost::GetActiveContent().Raw(), fromDisk.Raw()) << "the key counts the file once too, so nothing is rebuilt";
+
+        auto editorAssets = Ref<EditorAssetManager>::Create();
+        editorAssets->Initialize(/*startFileWatcher=*/false);
+        Project::SetAssetManager(editorAssets);
+        (void)editorAssets->ImportAsset(dir / "Assets" / "All.olocontent");
+        (void)editorAssets->ImportAsset(dir / "Assets" / "Alias.olocontent");
+        const sizet registered = AssetManager::GetAllAssetsWithType<ContentDefinitionsAsset>().size();
+        ASSERT_GE(registered, 1u);
+        const Ref<GameContentState> fromAssets = GameModuleHost::GetActiveContent();
+        ASSERT_NE(fromAssets->Database, nullptr) << fromAssets->Reason.ToView();
+        EXPECT_EQ(fromAssets->Database->GetFingerprint().Value, fromDisk->Database->GetFingerprint().Value);
+        EXPECT_EQ(fromAssets->SourceCount, 1u) << registered << " registered name(s), one file";
+        if (registered == 2u)
+            EXPECT_EQ(fromAssets->Database->Find("testgame.gadget.lamp")->SourcePath.ToView(), "Assets/Alias.olocontent")
+                << "both names registered: the one that sorts first, as from disk";
+        editorAssets.Reset();
     }
 
     Project::Unload();
