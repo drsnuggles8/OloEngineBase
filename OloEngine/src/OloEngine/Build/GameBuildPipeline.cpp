@@ -302,20 +302,33 @@ namespace OloEngine
             return true;
         }
 
-        // Whether `path` is a file. Absent is false; any other failure to look
-        // (an unreadable folder) is an error, so a required notice is never
+        // The notice files in `folder`, matched by IsNoticeFile (any case: a
+        // License.txt is a notice on a case-sensitive filesystem too). A folder
+        // that cannot be listed is an error, so a required notice is never
         // skipped as "not there".
-        [[nodiscard]] bool NoticePresent(const std::filesystem::path& path, bool& present, std::string& errorMessage)
+        [[nodiscard]] bool NoticesIn(const std::filesystem::path& folder, std::vector<std::filesystem::path>& out,
+                                     std::string& errorMessage)
         {
+            out.clear();
             std::error_code ec;
-            const std::filesystem::file_status status = std::filesystem::status(path, ec);
-            present = status.type() == std::filesystem::file_type::regular;
-            // Not found is an answer (some standard libraries also set `ec` for it).
-            if (ec && status.type() != std::filesystem::file_type::not_found)
+            for (std::filesystem::directory_iterator it(folder, ec), end; it != end && !ec; it.increment(ec))
             {
-                errorMessage = "Failed to look for the licence notice " + path.string() + ": " + ec.message();
+                std::error_code entryEc;
+                const bool regular = it->is_regular_file(entryEc);
+                if (entryEc)
+                {
+                    errorMessage = "Failed to look for licence notices in " + folder.string() + ": " + entryEc.message();
+                    return false;
+                }
+                if (regular && IsNoticeFile(it->path()))
+                    out.push_back(it->path().filename());
+            }
+            if (ec)
+            {
+                errorMessage = "Failed to look for licence notices in " + folder.string() + ": " + ec.message();
                 return false;
             }
+            std::ranges::sort(out);
             return true;
         }
     } // namespace
@@ -391,18 +404,20 @@ namespace OloEngine
             }
             ++copiedCount;
 
-            // The texture's licence notices travel with it, as for scene-referenced content.
-            if (!noticeFolders.insert(relative.parent_path()).second)
+            // The texture's licence notices travel with it, as for scene-referenced
+            // content: once per SOURCE folder (an aliased path may land a second
+            // folder's texture in the same destination folder, and its different
+            // notice must still reach StageNotice's conflict check).
+            if (!noticeFolders.insert(texture.parent_path()).second)
                 continue;
-            for (const std::string_view notice : kNoticeFileNames)
+            std::vector<std::filesystem::path> notices;
+            if (!NoticesIn(texture.parent_path(), notices, errorMessage))
+                return false;
+            for (const auto& notice : notices)
             {
-                const auto noticeSource = texture.parent_path() / notice;
-                bool present = false;
-                if (!NoticePresent(noticeSource, present, errorMessage))
-                    return false;
-                if (present && !StageNotice(noticeSource, outputRoot,
-                                            std::filesystem::relative(destination.parent_path() / notice, outputRoot),
-                                            stagedNotices, errorMessage))
+                if (!StageNotice(texture.parent_path() / notice, outputRoot,
+                                 std::filesystem::relative(destination.parent_path() / notice, outputRoot), stagedNotices,
+                                 errorMessage))
                     return false;
             }
         }
@@ -934,17 +949,17 @@ namespace OloEngine
             if (std::filesystem::is_regular_file(reference.Base / importSettings, ec))
                 enqueueSibling(importSettings);
 
-            // So do the licence notices beside it (kNoticeFileNames).
-            for (const std::string_view notice : kNoticeFileNames)
+            // So do the licence notices beside it, in any case (NoticesIn).
+            std::vector<std::filesystem::path> notices;
+            if (!NoticesIn((reference.Base / reference.Stored).parent_path(), notices, errorMessage))
+                return false;
+            for (const auto& notice : notices)
             {
                 const std::filesystem::path stored = reference.Stored.parent_path() / notice;
-                bool present = false;
-                if (!NoticePresent(reference.Base / stored, present, errorMessage))
-                    return false;
                 // Staged at once, not queued: the queue deduplicates by stored
                 // path, which would drop a second folder's different notice
                 // before StageNotice could see the conflict.
-                if (present && !copyOne(reference.Base / stored, stored.lexically_normal(), referrer))
+                if (!copyOne(reference.Base / stored, stored.lexically_normal(), referrer))
                     return false;
             }
         }

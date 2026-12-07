@@ -447,6 +447,7 @@ TEST(GameBuildPipelineTest, LooseRuntimeTexturesCarryTheirLicenceNotices)
     std::filesystem::create_directories(projectAssets / "Docs");
     std::ofstream(projectAssets / "Terrain/Unreferenced/height.png") << "png";
     std::ofstream(projectAssets / "Terrain/Unreferenced/NOTICE.txt") << "the 6(b) notice";
+    std::ofstream(projectAssets / "Terrain/Unreferenced/License.txt") << "any case is a notice";
     std::ofstream(projectAssets / "Docs/LICENSE") << "no texture here";
 
     sizet copiedCount = 0;
@@ -454,6 +455,7 @@ TEST(GameBuildPipelineTest, LooseRuntimeTexturesCarryTheirLicenceNotices)
     ASSERT_TRUE(StageLooseRuntimeTextures(projectAssets, outputAssets, copiedCount, errorMessage)) << errorMessage;
     EXPECT_EQ(copiedCount, 1u);
     EXPECT_TRUE(std::filesystem::is_regular_file(outputAssets / "Terrain/Unreferenced/NOTICE.txt"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(outputAssets / "Terrain/Unreferenced/License.txt"));
     EXPECT_FALSE(std::filesystem::exists(outputAssets / "Docs/LICENSE"));
 }
 
