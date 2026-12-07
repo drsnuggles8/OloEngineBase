@@ -44,7 +44,7 @@ now only downloads ([real-terrain-import.md](real-terrain-import.md)).
 | I11 | Orientation | 1 or absent: any other flips or rotates the raster against its georeferencing |
 | I12 | ExtraSamples | absent |
 | I13 | every size, count, offset and enum | BYTE, SHORT or LONG, non-negative, in range; never cast from a signed, float or rational field |
-| I14 | GDAL_METADATA (42112) | ASCII; read as GDAL reads it: `<Item>` and attribute names in any case, attribute values and text with XML references decoded, roles compared case-insensitively; an Item or reference that does not parse is refused. An item with role scale must hold 1, offset 0, unittype metres (or empty); other items are not read |
+| I14 | GDAL_METADATA (42112) | ASCII; read as GDAL reads it: `<Item>` and attribute names in any case, attribute values and text with XML references decoded, roles compared case-insensitively; an Item or reference that does not parse, or an attribute given twice (in any case), is refused. An item with role scale must hold 1, offset 0, unittype metres (or empty); other items are not read |
 
 ## Blocks
 

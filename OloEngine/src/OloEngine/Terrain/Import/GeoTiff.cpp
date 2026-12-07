@@ -19,6 +19,7 @@
 #include <system_error>
 #include <tuple>
 #include <unordered_map>
+#include <vector>
 #include <string_view>
 
 namespace OloEngine
@@ -1068,6 +1069,8 @@ namespace OloEngine
                 if (i < xml.size() && !isSpace(xml[i]) && xml[i] != '>' && xml[i] != '/')
                     continue; // <items...>, not an Item
                 std::string role;
+                std::vector<std::string> names; // an attribute twice (in any case) is refused:
+                bool duplicate = false;         // GDAL reads the first, a last-wins reader the last
                 bool parsed = false;
                 bool selfClosed = false;
                 while (i < xml.size())
@@ -1090,6 +1093,8 @@ namespace OloEngine
                     while (i < xml.size() && !isSpace(xml[i]) && xml[i] != '=' && xml[i] != '>' && xml[i] != '/')
                         ++i;
                     const std::string name = LowerAscii(xml.substr(nameStart, i - nameStart));
+                    duplicate = duplicate || std::ranges::find(names, name) != names.end();
+                    names.push_back(name);
                     while (i < xml.size() && isSpace(xml[i]))
                         ++i;
                     if (name.empty() || i >= xml.size() || xml[i] != '=')
@@ -1112,7 +1117,7 @@ namespace OloEngine
                     }
                     i = valueEnd + 1;
                 }
-                if (!parsed)
+                if (!parsed || duplicate)
                     return unreadable();
                 if (role != "scale" && role != "offset" && role != "unittype")
                     continue;
