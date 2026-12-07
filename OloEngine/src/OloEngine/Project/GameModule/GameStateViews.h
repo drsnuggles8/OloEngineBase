@@ -44,6 +44,9 @@ namespace OloEngine
         Vec2,
         Vec3,
         Vec4,
+        // Appended, not inserted: the values are mirrored by the type codes in
+        // OloEngine-ScriptCore's GameState.cs.
+        I64,
     };
 
     [[nodiscard]] constexpr u32 GameViewColumnStride(GameViewColumnType type)
@@ -55,6 +58,7 @@ namespace OloEngine
             case GameViewColumnType::U32:
                 return 4;
             case GameViewColumnType::U64:
+            case GameViewColumnType::I64:
             case GameViewColumnType::Vec2:
                 return 8;
             case GameViewColumnType::Vec3:
@@ -87,6 +91,11 @@ namespace OloEngine
     struct GameViewColumnTypeOf<u64>
     {
         static constexpr GameViewColumnType Value = GameViewColumnType::U64;
+    };
+    template<>
+    struct GameViewColumnTypeOf<i64>
+    {
+        static constexpr GameViewColumnType Value = GameViewColumnType::I64;
     };
     template<>
     struct GameViewColumnTypeOf<glm::vec2>

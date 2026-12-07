@@ -14,6 +14,10 @@ olo_add_game_module(Kestrel
     SOURCES
         Kestrel/KestrelModule.cpp
         Kestrel/KestrelModule.h
+        Kestrel/Ledger/KestrelLedger.cpp
+        Kestrel/Ledger/KestrelLedger.h
+        Kestrel/Ledger/KestrelLedgerComponent.h
+        Kestrel/Ledger/KestrelLedgerTypes.h
         Kestrel/Presentation/SkierAnimation.cpp
         Kestrel/Presentation/SkierAnimation.h
         Kestrel/Probe/KestrelProbeComponent.h
@@ -36,6 +40,12 @@ olo_add_game_module(Kestrel
         Tests/KestrelProbeCommandTest.cpp
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
+        Tests/KestrelLedgerTestSupport.h
+        Tests/KestrelLedgerRulesTest.cpp
+        Tests/KestrelLedgerSeasonTest.cpp
+        Tests/KestrelLedgerSceneTest.cpp
+        Tests/KestrelLedgerScriptTest.cpp
+        Tests/KestrelLedgerThroughputTest.cpp
         Tests/KestrelRngTest.cpp
         Tests/KestrelSimulationTest.cpp
         Tests/KestrelStateDigestTest.cpp

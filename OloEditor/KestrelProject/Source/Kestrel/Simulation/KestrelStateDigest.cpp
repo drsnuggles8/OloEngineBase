@@ -2,6 +2,8 @@
 
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 
+#include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -21,16 +23,69 @@ namespace Kestrel::StateDigest
 
     namespace
     {
+        constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
 
-        constexpr std::array<std::string_view, 2> kSectionOrder = { kProbeSection, kSimulationSection };
+        constexpr std::array<std::string_view, 3> kSectionOrder = { kLedgerSection, kProbeSection, kSimulationSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 2> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 3> kCoverage = { {
+            { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
             { "KestrelSimulationComponent", kSimulationSection, {} },
         } };
+
+        // Kestrel.Ledger: the scene's ledger (Ledger::Find), or an empty one when
+        // the scene has none, because a ledger with no books is what Ensure would
+        // create. Books, then month records, then fixed assets, each in the
+        // ledger's own sorted order, every field at its declared width. Revision,
+        // PublishedRevision and PublishedSerial are the view publisher's bookkeeping and the
+        // ledger-wide posting count is the sum of the books', so none is covered.
+        void DigestLedger(const Scene& scene, CanonicalHasher& hasher)
+        {
+            const KestrelLedgerComponent* found = Ledger::Find(scene);
+            const KestrelLedgerComponent empty;
+            const KestrelLedgerComponent& ledger = found ? *found : empty;
+
+            hasher.WriteU32(static_cast<u32>(Ledger::kAccountCount));
+            hasher.WriteU64(static_cast<u64>(ledger.Books.Num()));
+            for (const Ledger::BookRecord& book : ledger.Books)
+            {
+                hasher.WriteU64(book.Key.Resort);
+                hasher.WriteU64(book.Key.Owner);
+                hasher.WriteU64(book.PostingCount);
+                for (const Ledger::Money balance : book.Balances)
+                    hasher.WriteI64(balance);
+            }
+            hasher.WriteU64(static_cast<u64>(ledger.Months.Num()));
+            for (const Ledger::MonthRecord& month : ledger.Months)
+            {
+                hasher.WriteU64(month.Key.Resort);
+                hasher.WriteU64(month.Key.Owner);
+                hasher.WriteI32(month.MonthIndex);
+                hasher.WriteU64(month.PostingCount);
+                for (const Ledger::Money debit : month.Debits)
+                    hasher.WriteI64(debit);
+                for (const Ledger::Money credit : month.Credits)
+                    hasher.WriteI64(credit);
+            }
+            hasher.WriteU64(static_cast<u64>(ledger.Assets.Num()));
+            for (const Ledger::FixedAssetRecord& asset : ledger.Assets)
+            {
+                hasher.WriteU64(asset.Key.Resort);
+                hasher.WriteU64(asset.Key.Owner);
+                hasher.WriteU64(asset.AssetId);
+                hasher.WriteI64(asset.Cost);
+                hasher.WriteI64(asset.Accumulated);
+                hasher.WriteU8(static_cast<u8>(asset.Policy.Method));
+                hasher.WriteU16(asset.Policy.UsefulLifeMonths);
+                hasher.WriteU16(asset.Policy.ResidualBasisPoints);
+                hasher.WriteU16(asset.Policy.AnnualRateBasisPoints);
+                hasher.WriteI32(asset.AcquiredMonth);
+                hasher.WriteI32(asset.DepreciatedThrough);
+            }
+        }
 
         // Kestrel.Probe: every probe, by entity id ascending: id, Rate, Accumulated,
         // Ticks. The id is part of the state: equal values on different entities
@@ -93,6 +148,8 @@ namespace Kestrel::StateDigest
         hasher.WriteString(kScheme);
         hasher.WriteU32(kVersion);
 
+        hasher.BeginSection(kLedgerSection);
+        DigestLedger(scene, hasher);
         hasher.BeginSection(kProbeSection);
         DigestProbes(scene, hasher);
         hasher.BeginSection(kSimulationSection);

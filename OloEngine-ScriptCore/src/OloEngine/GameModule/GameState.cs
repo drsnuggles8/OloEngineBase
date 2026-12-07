@@ -22,6 +22,7 @@ namespace OloEngine
 		private const int TypeVec2 = 4;
 		private const int TypeVec3 = 5;
 		private const int TypeVec4 = 6;
+		private const int TypeI64 = 7;
 
 		// Negative results of the native calls; values match the native GameStateReadError.
 		private const int ErrorNoScene = -1;
@@ -64,6 +65,9 @@ namespace OloEngine
 
 		/// <inheritdoc cref="ReadColumn(string, string, ref float[])"/>
 		public static int ReadColumn(string view, string column, ref ulong[] buffer) => Read(view, column, ref buffer, TypeU64);
+
+		/// <inheritdoc cref="ReadColumn(string, string, ref float[])"/>
+		public static int ReadColumn(string view, string column, ref long[] buffer) => Read(view, column, ref buffer, TypeI64);
 
 		/// <inheritdoc cref="ReadColumn(string, string, ref float[])"/>
 		public static int ReadColumn(string view, string column, ref Vector2[] buffer) => Read(view, column, ref buffer, TypeVec2);
