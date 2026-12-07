@@ -210,7 +210,7 @@ class CodeRabbitTest(unittest.TestCase):
         plan = fleet.coderabbit_report({"prs": {"1960": {"checks": self.checks(), "coderabbit": state}}}, now)
         self.assertEqual(([(s["pr"], s["at"]) for s in plan["slots"]], plan["unknown"]),
                          ([("1960", "2026-12-07T00:41:11+00:00")], []))
-        self.assertEqual(plan["lines"][0], "reset at 00:41 (00:41Z): main comment of #1960, edited 2026-12-07T00:40:12Z")
+        self.assertEqual(plan["lines"][0], "reset at 00:41:11 (00:41:11Z): main comment of #1960, edited 2026-12-07T00:40:12Z")
         self.assertTrue(fleet.coderabbit_report({"prs": {"1960": {"checks": self.checks(), "coderabbit": state}}},
                                                 datetime(2026, 12, 7, 0, 41, 30, tzinfo=UTC))["rows"][0]
                         .startswith("coderabbit-due #1960"))
@@ -238,7 +238,7 @@ class CodeRabbitTest(unittest.TestCase):
         due = ci.coderabbit_due_rows(plan, datetime(2026, 11, 30, 9, 50, tzinfo=UTC))
         self.assertTrue(due[0].startswith("coderabbit-due #11"), "one trigger per tick, the earliest slot")
         lines = ci.coderabbit_lines(plan, datetime(2026, 11, 30, 8, 50, tzinfo=UTC), LOCAL)
-        self.assertEqual(lines[0], "reset at 10:00 (09:00Z): main comment of #13, edited 2026-11-30T08:40:00Z",
+        self.assertEqual(lines[0], "reset at 10:00:00 (09:00:00Z): main comment of #13, edited 2026-11-30T08:40:00Z",
                          "a tie: the highest PR; local time and Z")
 
     def test_repo_reset_takes_the_newest_edit(self):

@@ -603,11 +603,14 @@ def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None,
             "model": model}
 
 
-def clock(value: str | datetime, local_tz) -> str:
+def clock(value: str | datetime, local_tz, seconds: bool = False) -> str:
     """`17:22 (16:22Z)`: the local hour a person reads and the UTC hour GitHub shows. A worker's
-    UTC time read as local cost a refused trigger on 2026-11-30 (#1907)."""
+    UTC time read as local cost a refused trigger on 2026-11-30 (#1907). `seconds` for a time someone
+    acts on (the reset, a slot): a reset from "59 seconds" shown as 00:41 reads as a minute to trigger
+    in, up to 59 s before CodeRabbit accepts one (#1968)."""
     t = datetime.fromisoformat(value) if isinstance(value, str) else value
-    return f"{t.astimezone(local_tz):%H:%M} ({t.astimezone(timezone.utc):%H:%MZ})"
+    fmt = "%H:%M:%S" if seconds else "%H:%M"
+    return f"{t.astimezone(local_tz).strftime(fmt)} ({t.astimezone(timezone.utc).strftime(fmt)}Z)"
 
 
 def model_line(model: dict, local_tz) -> str:
@@ -637,14 +640,14 @@ def coderabbit_lines(plan: dict, now: datetime, local_tz) -> list[str]:
             lines.append("limited, waiting for a known reset: " + ", ".join(f"#{n}" for n in plan["unknown"]))
     elif reset:
         at = datetime.fromisoformat(reset["reset"])
-        when = f"reset {'passed' if at <= now else 'at'} {clock(at, local_tz)}"
+        when = f"reset {'passed' if at <= now else 'at'} {clock(at, local_tz, seconds=True)}"
         lines.append(f"{when}: main comment of #{reset['from_pr']}, edited {reset['updated_at']}")
     else:
         lines.append("no limited PR: no reset pending")
     if plan.get("model"):
         lines.append(model_line(plan["model"], local_tz))
     for s in plan["slots"]:
-        lines.append(f"slot #{s['pr']}: `@coderabbitai review` at ~{clock(s['at'], local_tz)}")
+        lines.append(f"slot #{s['pr']}: `@coderabbitai review` at {clock(s['at'], local_tz, seconds=True)}")
     if plan["ci_failed"]:
         lines.append("limited, its head will change first: " + ", ".join(f"#{n}" for n in plan["ci_failed"]))
     if plan.get("awaiting"):
