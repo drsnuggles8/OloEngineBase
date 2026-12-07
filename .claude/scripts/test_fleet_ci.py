@@ -177,7 +177,7 @@ class CodeRabbitTest(unittest.TestCase):
 
     def test_every_cooldown_unit_counts_from_the_edit(self):
         """#1968: "59 seconds" read as an unknown reset and scheduled no slot. Seconds, minutes, hours
-        and their joined forms each add to the edit time; a reply's wording parses the same."""
+        and their joined forms each add to the edit time."""
         edited = "2026-12-07T00:40:12Z"
         for text, reset in [("Next included review available in 59 seconds.", "2026-12-07T00:41:11+00:00"),
                             ("Next included review available in 1 second.", "2026-12-07T00:40:13+00:00"),
@@ -186,8 +186,7 @@ class CodeRabbitTest(unittest.TestCase):
                             ("Next included review available in 1 hour.", "2026-12-07T01:40:12+00:00"),
                             ("Next included review available in 1 hour and 5 minutes.", "2026-12-07T01:45:12+00:00"),
                             ("Next included review available in 2 minutes and 30 seconds.", "2026-12-07T00:42:42+00:00"),
-                            ("Next included review available in 1 hour, 2 minutes and 3 seconds.", "2026-12-07T01:42:15+00:00"),
-                            ("More included reviews will be available in 9 seconds.", "2026-12-07T00:40:21+00:00")]:
+                            ("Next included review available in 1 hour, 2 minutes and 3 seconds.", "2026-12-07T01:42:15+00:00")]:
             with self.subTest(text=text):
                 c = [{"user": {"login": "coderabbitai[bot]"}, "created_at": "2026-12-06T10:14:07Z", "updated_at": edited,
                       "body": f"<!-- auto-generated comment: summarize by coderabbit.ai -->\nReview limit reached\n{text}"}]
@@ -203,6 +202,7 @@ class CodeRabbitTest(unittest.TestCase):
         """The recorded #1960 main comment (edited 00:40:12Z, "59 seconds") and its reply: the repository
         reset is 00:41:11Z and `fleet.py coderabbit` gives the PR a slot there, not "reset time UNKNOWN"."""
         recorded = json.loads((DATA / "coderabbit_comments_2026-12-07.json").read_text(encoding="utf-8"))
+        self.assertEqual(ci.coderabbit_state(recorded[1:])["state"], "none", "the reply names a time but is never read")
         state = ci.coderabbit_state(recorded)
         self.assertEqual(state, {"state": "limited", "reset": "2026-12-07T00:41:11+00:00", "updated_at": "2026-12-07T00:40:12Z"})
         self.assertEqual(ci.repo_reset({"1960": state})["reset"], "2026-12-07T00:41:11+00:00")

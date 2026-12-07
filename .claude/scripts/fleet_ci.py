@@ -335,12 +335,11 @@ def rerun_candidates(failed_jobs: list[dict], runs: dict[int, dict], logged: dic
 
 # --- E: CodeRabbit ------------------------------------------------------------------------
 
-# The cooldown is a run of "N unit" parts: "38 minutes", "1 minute", "59 seconds" (#1968: a seconds-only
-# refusal read as an unknown reset and scheduled no slot), and joined forms such as "1 hour and 5 minutes".
-# The main comment says "Next included review available in"; a trigger's reply says "More included reviews will
-# be available in" (not read: see main_comment).
+# The cooldown in the main comment's "Next included review available in ..." is a run of "N unit" parts:
+# "38 minutes", "1 minute", "59 seconds" (#1968: a seconds-only refusal read as an unknown reset and scheduled
+# no slot), and joined forms such as "1 hour and 5 minutes".
 _UNIT = r"\d+\s*(?:hours?|minutes?|seconds?)\b"
-RESET = re.compile(rf"included reviews? (?:will be )?available in\s+({_UNIT}(?:\s*(?:,\s*)?(?:and\s+)?{_UNIT})*)", re.I)
+RESET = re.compile(rf"Next included review available in\s+({_UNIT}(?:\s*(?:,\s*)?(?:and\s+)?{_UNIT})*)", re.I)
 RESET_PART = re.compile(r"(\d+)\s*(hour|minute|second)", re.I)
 SUMMARY_MARK = "auto-generated comment: summarize by coderabbit.ai"
 LIMITED_MARK = "auto-generated comment: rate limited by coderabbit.ai"
