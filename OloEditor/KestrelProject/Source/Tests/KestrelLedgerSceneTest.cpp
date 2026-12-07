@@ -307,6 +307,12 @@ namespace Kestrel::Tests
         for (const u32 clamped : views.GetColumn<u32>(kYearsView, kColumnClamped))
             EXPECT_EQ(clamped, 0u) << "no year total here reaches the end of the range";
 
+        // A complete publish carries one serial, the one the ledger recorded.
+        const auto serial = views.GetColumn<u64>(kPublishView, kColumnSerial);
+        ASSERT_EQ(serial.size(), 1u);
+        EXPECT_NE(serial[0], 0u);
+        EXPECT_EQ(serial[0], Find(*m_Scene)->PublishedSerial);
+
         // Unchanged books are not published again; a posting is.
         const u64 version = views.GetVersion(kBalancesView);
         RunFrames(2);

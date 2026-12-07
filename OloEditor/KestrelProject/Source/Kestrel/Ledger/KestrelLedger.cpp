@@ -363,6 +363,8 @@ namespace Kestrel::Ledger
         // The serial each publish of the ledger views carries. Process-wide, so no
         // two publishes in any scene ever share one.
         std::atomic<u64> s_NextPublishSerial{ 1 };
+        // PublishedSerial of a ledger whose last publish the store refused in part.
+        constexpr u64 kRefusedPublish = ~0ull;
 
         void PublishViews(Scene& scene, Timestep)
         {
@@ -391,8 +393,18 @@ namespace Kestrel::Ledger
             const bool storeHoldsThisPublish = current.size() == 1 && ledger->PublishedSerial != 0 && current[0] == ledger->PublishedSerial;
             if (storeHoldsThisPublish && ledger->PublishedRevision == ledger->Revision)
                 return;
+            // A publish the store refused for this revision is not retried until the
+            // ledger changes: a refusal (an undeclared view or column) does not heal
+            // by itself, and rebuilding every table each step would hide its cost.
+            if (ledger->PublishedSerial == kRefusedPublish && ledger->PublishedRevision == ledger->Revision)
+                return;
             const u64 revision = ledger->Revision;
             bool complete = true; // every view's publish accepted by the store
+            // The serial view is emptied first and given the new serial only when
+            // every data view below was accepted, so a reader never sees a serial
+            // beside a mix of new and old tables: no serial means no consistent
+            // publish.
+            std::ignore = views.BeginPublish(kPublishView, 0);
 
             // Balances: every account of every book.
             {
@@ -534,21 +546,26 @@ namespace Kestrel::Ledger
                 }
             }
 
-            // The serial last: it says the views above are this ledger's. Recorded
-            // on the ledger only when the store took every publish, so a refused
-            // one (logged by the store) is retried next step instead of passing for
-            // current.
+            // The serial last, and only over a complete publish: it says the views
+            // above are this ledger's, all from one publish.
             const u64 serial = s_NextPublishSerial.fetch_add(1, std::memory_order_relaxed);
+            if (complete)
             {
                 auto writer = views.BeginPublish(kPublishView, 1);
-                complete = complete && writer.IsValid();
+                complete = writer.IsValid();
                 if (const auto column = writer.Column<u64>(kColumnSerial); column.size() == 1)
                     column[0] = serial;
             }
-            if (!complete)
-                return;
-            ledger->PublishedSerial = serial;
             ledger->PublishedRevision = revision;
+            ledger->PublishedSerial = complete ? serial : kRefusedPublish;
+            if (!complete)
+            {
+                static bool s_Reported = false;
+                if (!s_Reported)
+                    OLO_ERROR("[Kestrel.Ledger] The view store refused part of a ledger publish (see its error above). The "
+                              "Kestrel.Ledger* views are incomplete and carry no publish serial; the next change retries.");
+                s_Reported = true;
+            }
         }
 
         // ── Save-games ──────────────────────────────────────────────────────────
