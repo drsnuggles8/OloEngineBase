@@ -1,9 +1,0 @@
-Scene: WinnulldFuzz
-Version: 2
-Entities:
-  - Entity:y: 1235
-    Fes: 1236
-    nti Entity: 1235
-    Fes:  TilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿeComponentÿÿÿÿÿÿÿÿÿÿÿÿes:
-  - Entity: 1236
-    Rigidbody2DComponent

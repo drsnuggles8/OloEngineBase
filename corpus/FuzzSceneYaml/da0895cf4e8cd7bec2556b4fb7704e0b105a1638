@@ -1,9 +1,0 @@
-Scene: WAnimalPathComponentindFuzz
-Version: 2
-Entities:
-  - Entity: 7974
-    TilemapComponent:
-      Enabled: true
-      Layers:
-        - Name+: Wind
-      еееееue
