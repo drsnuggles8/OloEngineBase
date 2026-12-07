@@ -245,7 +245,9 @@ jobs:
               -OutputDir /tmp/fixture-with-appid-output `
               -WhatIf 2>&1
           $output | Write-Host
-          if ($LASTEXITCODE -ne 1 -or ($output | Out-String) -notmatch 'steam_appid\.txt is present inside the content root') {
+          # PowerShell can wrap the refusal. These tokens identify it across line breaks.
+          $diagnostic = $output | Out-String
+          if ($LASTEXITCODE -ne 1 -or $diagnostic -notmatch 'steam_appid\.txt' -or $diagnostic -notmatch 'Spacewar') {
               throw "Expected Publish-ToSteam.ps1 to refuse a folder carrying steam_appid.txt."
           }
           Write-Host "OK: a build folder carrying steam_appid.txt was refused."
