@@ -14,6 +14,7 @@
 #include "OloEngine/Renderer/Water/WaterSpraySystem.h"
 #include "OloEngine/Renderer/Water/WaterWakeSystem.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
 
 #include <gtest/gtest.h>
 
@@ -71,4 +72,40 @@ namespace Kestrel::Tests
         static constexpr f32 kStep = 1.0f / 60.0f;
         OloEngine::Ref<OloEngine::Scene> m_Scene;
     };
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    // The C# script runtime with OloEngine-ScriptCore and the project assembly loaded,
+    // started on first use and shared by every C# test of the process: Mono cannot be
+    // started again once it is shut down (mono_jit_cleanup), so no suite may stop it.
+    // False, with the reason reported as a test failure, when it cannot start.
+    // Kestrel-Tests depends on the Kestrel-Scripting target, so a missing assembly is a
+    // broken build, not a reason to skip. Defined in KestrelTestMain.cpp.
+    [[nodiscard]] bool StartScriptRuntimeOnce();
+    // Stops the runtime if a test started it (KestrelTestMain, after the run).
+    void StopScriptRuntime();
+
+    // A KestrelSceneTest whose scene runs scripts.
+    class KestrelScriptTest : public KestrelSceneTest
+    {
+      protected:
+        void SetUp() override
+        {
+            ASSERT_TRUE(StartScriptRuntimeOnce());
+            KestrelSceneTest::SetUp();
+            OloEngine::ScriptEngine::OnRuntimeStart(m_Scene.Raw());
+            m_ScriptsRunning = true;
+        }
+
+        void TearDown() override
+        {
+            if (m_ScriptsRunning)
+                OloEngine::ScriptEngine::OnRuntimeStop();
+            m_ScriptsRunning = false;
+            KestrelSceneTest::TearDown();
+        }
+
+      private:
+        bool m_ScriptsRunning = false;
+    };
+#endif
 } // namespace Kestrel::Tests

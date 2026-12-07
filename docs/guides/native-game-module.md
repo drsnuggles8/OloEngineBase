@@ -186,7 +186,8 @@ error: spawning and removing game entities are module commands too.
 - A **state view** is a named table the module publishes: a row count and one packed array per column
   ([GameStateViews.h](../../OloEngine/src/OloEngine/Project/GameModule/GameStateViews.h)). A reader
   takes a whole column with one call. KESTREL's slice simulates at least 20 000 skiers, so there is no
-  per-entity call and no managed object per row anywhere in this interface.
+  per-entity call and no managed object per row anywhere in this interface. Column types are `f32`,
+  `i32`, `u32`, `u64`, `i64` (money: KESTREL's ledger publishes balances in it) and `vec2` to `vec4`.
 
 From C# (`OloEngine-ScriptCore`): `GameCommands.Submit(name, payload)` and
 `GameState.ReadColumn(view, column, ref buffer)`. The project's assembly wraps them with typed
