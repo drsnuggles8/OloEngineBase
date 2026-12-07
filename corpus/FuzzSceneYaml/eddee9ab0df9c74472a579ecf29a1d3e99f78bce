@@ -1,0 +1,11 @@
+Scene: WindFuzzName
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntityeC‘    IKTargetComponeEntity: 4005
+    GroomLodComponent:
+      EnablComponÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿent05
+    BuoyancyComponent:
+      EnablComponent:
+Ù     EnabledL: true
+    liageC am

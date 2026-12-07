@@ -1,0 +1,20 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainerComponentMaterL a  WindoneEntityeC‘    IKTargetComponeEntel: true
+    Flu: 3328
+    Fo››››››››››››››››››››››››››››››››nt:
+            Wantiti,s:
+  - Entity: 1236
+    CinematicComponent:
+      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:‡‡‡‡‡‡‡‡  n    E     ememponent:
+      : Layent:
+        - Name:

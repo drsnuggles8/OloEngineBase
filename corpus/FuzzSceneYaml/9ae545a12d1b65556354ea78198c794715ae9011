@@ -1,0 +1,43 @@
+Scene: WinFÿzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprnent:
+      E   y      E     Lay    WindDebugdisc|paememponenntity: 1235
+    MaterialComprnent:
+      E  erialComponent:
+      E    paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿ     Enabled: true
+      Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entiÿÿ Lay    t:
+      E     ememponent:
+      Enabled: true
+    Entittities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      Eled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E!   ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿebugdisc|paememponent:
+      En    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿ     Enabled: true
+      Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entity: 1236
+    Fo››››››™›››››››››››ty: 1236
+    TilemapComponent:
+      Layers:
+        - : Layent:
+        - Name:

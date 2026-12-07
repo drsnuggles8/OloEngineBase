@@ -1,0 +1,54 @@
+Scene: WindFuzz
+Version: 2
+Entities:Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1І36
+
+  - Entity: 1236
+    GroomCoatComponent:
+      Enledabbled: true
+      L  - N- Entity: 0І36
+
+  - Entity: 1236
+    GroomCoatComponent:
+      Enabled: trDue
+      Layers:
+        -L  - N- Entity: 0І36
+
+  - Entity: 1236
+    GroomCoatComponent:
+      Enabled: trDue
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          Wind)4r- EntEntity: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDe.sityLodFadeFractionind
+          WindStr- Entity: 12¶36
+    FoliageComponent:
+      яяяt:
+      Enabled: true
+      Layers:
+        -–‘јђmponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr  яяяяяяяяяяяяяяяяяяяяяяяяяяяяяяnt:
+    " Enabled: true
+      Lay  ers:
+ ШШШШШШШШШШШШШШШШШШШШШШШШШШШШШProceduralSkyComponentШШШШШШШШШШnt:
+      Enabled: true
+      Layers:
+        -Entities:
+  - Entity: 1236
+    TerrainComponen

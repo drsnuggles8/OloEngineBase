@@ -1,0 +1,38 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Enies:
+  - Entity: 1235
+    Aes:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: RagdollComponenttrue
+      Layers:
+      
+  - Entity: 1236
+    UIPanelComponent:
+      Enabled: true
+      La   WindDebug- Entity: 1236
+    Foliage            Wintities:
+  - Entity: 1236
+    TilemapComponÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿent:
+      Enabled: true
+      Layers:
+        nntity: 0618
+    FoliageComponent:
+      Enabled: uer t 
+    Lay    WindDy: 0618
+    FoliageComponent:
+      Enabled: true
+      Lay    WindDebugdisplies:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+      9801rs:
+        nntit  - Entity: 1236
+    Foliagentity: 0618
+    FoliageComponent:
+      EnaIKTargetComponeEntity: 1235
+    GroomLodComponent:
+     $EnablSomponent:ößßßßßß³nabled: true
+    liageC am

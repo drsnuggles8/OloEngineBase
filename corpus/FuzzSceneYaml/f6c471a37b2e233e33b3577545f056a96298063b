@@ -1,0 +1,52 @@
+Scene: WinFÿzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprnent:
+      E   y   L a  WindDebugdisc|pat:
+      E     Labugdisc|paememponenntity: 1235
+    MaterialComprnent:
+      E   y   L a  Wied: trtrueue
+    Entities:
+  - Entity: 1235
+    MaWªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªindStr- Entity: 13º36
+    Fo:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Na   Lay    WindDebugdisc|paememponent:
+      Eled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿe;ugdisc|paememponent:
+      EndDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay:
+      En  E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿ     Enabled: true
+      Layers:
+        n    Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    ItemContainerComponentFo››››››™›››››››››››ty: 1236
+    TilemapComponent:
+    SailComponent: 1236
+    LuaScriptComponent:
+      Enabled: true
+      Layers:
+    ÿÿÿÿÿ     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿy onent:
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿy ÿaLÿ    t:
+      E     emem      Layers:
+        - : Layent:
+        - Name:

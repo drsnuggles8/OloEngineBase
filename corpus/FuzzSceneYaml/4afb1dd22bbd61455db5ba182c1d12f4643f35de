@@ -1,0 +1,16 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+    Enabled: true
+    liageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntity:  1236
+    SnowDeformerComponent: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageC am

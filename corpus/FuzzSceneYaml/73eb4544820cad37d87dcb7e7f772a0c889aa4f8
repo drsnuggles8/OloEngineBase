@@ -1,0 +1,25 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1897
+    ntitUIRectTransformComponenty: 1<236
+    TilemapComponentÿÿ]ÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿUIToggleCoŠonentÿÿÿÿÿÿÿÿÿÿÿÿÿåßßßWintit Entity: 1236
+    RagdollComponent:
+            Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+      Layers:
+        nntity: 0618
+    FoliageComponent:
+      Enabled: true
+      Lay     FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled:
+      Layers:
+        - Nies:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    MorphTargetComponent

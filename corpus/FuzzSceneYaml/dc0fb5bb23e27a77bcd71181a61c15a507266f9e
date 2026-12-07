@@ -1,0 +1,95 @@
+Scene: WAnimalPathComponentindFuzz
+Version: 2
+Entities:
+  - Entity: 7974
+    TilemapComponent:
+      Enabled: true
+      Layers:
+        - Name+: Wind
+      ÅÅÅÅ WindStr- EntEntity: 1236
+    Ragdo:
+  - Entity: 1236
+    FoliageComponent:
+    Entity: 1236
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - EngeComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFade;ractionind
+          WindStr- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- EntEntity: 1236
+    RagdollComponent:
+      Enabled: true
+    Enabled::
+      Enabled: true
+      Layers:
+   
+  - Entity: 1235
+    FoliageacementUIToggleComponent:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+      Enabled::
+      ±nabled: .in&true
+      Layers:
+   
+  - Entity: 1236
+    UIPanelComponent:Layers:
+   
+  - Entity: 1235
+    Foliageacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapCmponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+      EnabledÅÅÅÅÅÅÅÅÅÅÅÅÅÅÅues:
+  - Entity: 1236
+    FoliageComponent:
+    Entity: 1236
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFade;ractionind
+          WindStr- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- EntEntity: 1236
+    Ragdo:
+  - Entity: 1236
+    FoliageComponent:
+    Entity: 1236
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTd:omponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeComponent:
+      Enabled: true
+      Lay]    WindDebugDisplaceme

@@ -1,0 +1,141 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCo      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargeit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargetComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEntity: 1235
+    SprgetCo      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargetComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightCompnt:
+      lyaEabners:
+      Üß- yerstities:
+  - Entity: 7974
+    NavAgenttities:
+  - Entity: 7794
+    NavAgentComponent:
+   
+  - Entity: 7974
+    DialogueComponeonent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargetComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargeit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargetComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEntity: 1235
+    SprgetCo      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit   IKTargetComponeEntity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargetComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔtComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEntity: 1235
+    SprgetCo      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit   IKTargetComponNullity: 1235
+    IÔÔÔÔÔÔÔÔÔÔÔØÔÔÔntéty: 1235
+    IKTargetComponeEnteC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™getCompo­y:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔotLightComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔgeC am

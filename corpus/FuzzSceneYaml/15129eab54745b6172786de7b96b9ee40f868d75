@@ -1,0 +1,10 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1336
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name:ÿÿÿÿÿÿÿ        WinhWeight: -1
+          LodHysteresis: ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ.nan
+          WindBnt: true

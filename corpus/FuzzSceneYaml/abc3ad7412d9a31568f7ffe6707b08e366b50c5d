@@ -1,0 +1,20 @@
+Scene: WindFuzz
+Version: 2
+
+Version: 2
+Entities:
+  - Entity: 1235
+    FoliageComponent:
+  - Nes:
+  - Entity: 1235
+    FoliageComponent:
+      Enabled: true
+      Las:
+  - Entity: 1235
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name:
+               DiW nyers:
+        - Name:
+               DiW nde: {ing}

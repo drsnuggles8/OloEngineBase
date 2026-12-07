@@ -1,0 +1,18 @@
+Scene: Winnull2
+Entities:
+  - Entity: 1235
+    Folia    - Nam4y: 09
+    BoidComponent: 36
+    LocalizedTextComponent:
+  - Ent Layers:
+  
+  - Entity: 1235
+    AbilityComponent: 
+     Enabled2 true  ruelit :
+  - Entity: 1dFuzz
+Version: 2
+Entities:
+  - Enitty: 1236
+    FoliageComponeotÿÿÿÿ/s:
+  - En
+    SpriteRendererComponent

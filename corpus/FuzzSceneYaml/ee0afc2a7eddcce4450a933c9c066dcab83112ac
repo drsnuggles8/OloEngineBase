@@ -1,0 +1,20 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    LayersL Entity: 1236
+    FoliageCoMaterialC  FoliageCompon:
+       : 1236
+    TransformComponent: 1236
+    Foli@ageComponey    WindDebugdisplacememponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintiti«s:
+  - EnayersLayeWindÏebugdisplacemempo˜ent:
+      Enabled: truÿÿÿÿÿÿÿÿe
+      Lt:
+      Enabled: true
+      Layerz:
+nt: true
+nne: {ing}

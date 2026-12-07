@@ -1,0 +1,34 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿonent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- EntEntity: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Es:
+        - Name: WDensityLodFadeFractionind
+          WindStr- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿableers:
+        - Name: Wind
+          Wintities:led: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    ponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    ProgressionComponent

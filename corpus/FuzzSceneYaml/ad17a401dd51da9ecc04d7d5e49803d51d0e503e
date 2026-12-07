@@ -1,0 +1,13 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - E
+  - Entity: 1236
+    FoliageCompo  Layers:
+        - Name: Wind
+          Wintits:
+  - Entity: 1236
+    StarNestSkyComponent: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - EntiiageComponentÿÿÿÿÿÿÿomponent

@@ -1,0 +1,142 @@
+Scene: WindFuzz
+Version: 2
+Entities:Scene: WindFuzz
+Varsion: 2
+Entities:
+  - Entity: 1236
+    RagdollCotity: 0618
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: Ãtrue
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- EntEntity: 12³6
+    RagdollComponent:
+      Enableÿÿÿÿÿÿÿd: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- Entity: 23¶36
+    FoliageComponéent:
+      ÿÿÿÿÿÿÿÿÿÿÿ Entity:æ1236
+    FoliageCTilemapComponent     Wintities:t:
+      E    ty: 1236
+    UIPanelComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFavvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvdeFractionind
+          WindStr- EntEntity: 1236
+    RagdollC‘’‘š‘“:
+      Enabled: true
+      L  - N- Entity: 1237
+
+  - EntityoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entt:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- EntEntity: 1236
+    RagdollComponent:
+      Enabled: true
+    Enabled::
+      Enabled: true
+      Layers - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- Entity: 23¶36
+    FoliageComponéent:
+      ÿÿÿÿÿÿÿÿÿÿÿ Entity:æ1236
+    FoliageCTilemapComponent     Wintities:t:
+      E    ty: 1236
+    UIPanelComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFavvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvdeFractionind
+          WindStr- EntEntity: 1236
+    RagdollC‘’‘š‘“:
+      Enabled: true
+      L  - N- Entity: 1237
+
+  - EntityoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entt:
+      Enabled::
+   
+  - Entity: 1236
+    Foliageacement:ent     Wintities:
+  - Entity: 1235
+    FoliageCTilemapComponentÿÿÿÿÿÿity: 12¶36
+    FoliageComponent:
+    ty: 1236
+    UIPanelComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+         
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- EntEntity: 1236
+    RagdollComponent:
+      Enabled: true
+    Enabled::
+      Enabled: true
+      Layers - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainC   WindStr- Entity: 23¶36
+    FoliageComponéent:
+      ÿÿÿÿÿÿÿÿÿÿÿ Entity:æ1236
+    FoliageCTilemapComponent     Wintities:t:
+      E    ty: 1236
+    UIPanelComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFavvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvdeFractionind
+          WindStr- EntEntity: 1236
+    RagdollC‘’‘š‘“:
+      Enabled: true
+      L  - N- Entity: 1237
+
+  - tEnityoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entt:
+      Enabled::
+   
+  - Entity: 1236
+    Foliageacement:ent     Wintities:
+  - Entity: 1235
+    FoliageCTilemapComponentÿÿÿÿÿÿity: 12¶36
+    FoliageComponent:
+    ty: 1236
+    UIPanelComponent:
+      En WindStr- EntEntity: 1236
+    RagdollC‘’‘š‘“:
+      Enabled: true
+      L  - N- Entity: 1237
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+       treu
+e

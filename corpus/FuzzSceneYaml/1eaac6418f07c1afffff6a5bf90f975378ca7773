@@ -1,0 +1,15 @@
+Scene: WinuzzTransmissionWrap
+Version: 2
+Entities:
+  - Entity: 1236
+    UIImageComponent:
+      Enabled: true
+      Layers:
+    WindStif  Layeies:
+  - Entity: 1236
+    UIImageComponent:
+      Enabled: true
+      Layers:
+   
+        - Name: Windrue
+nne: {ing}

@@ -1,0 +1,17 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponeªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªªnt:
+      EnabargetComponent:
+      Enabled: true
+    liageK‘’pnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntity:  1236
+    TileRendererComponent: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageC am

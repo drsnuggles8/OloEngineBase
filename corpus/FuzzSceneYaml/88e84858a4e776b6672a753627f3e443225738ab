@@ -1,0 +1,24 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStrengt@h: .nan
+         
+          WindSpeed: .ÿinf
+          WindStif   Layers:
+        - Name: Windùÿÿÿ
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStiffness: .(an
+          CastShadows: .nan
+'         WindBranchWe11122222222      - Name: Wind
+          Win.o111      - Name: Wind
+          WindStrength: .nan
+          WindSpeed: .ÿinf
+          WindStif   Layers:
+        - Name: Windtance: true
+nne: ing}

@@ -1,0 +1,12 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComht: 2
+    ty: 1236
+    FoliageComponent:
+      Ena: true
+      Layers:
+        - Name: Wind
+          peed: .io
+          RoughnessMapPath: -1          peed:Leaf&WeiWindDebugDi     Wineﬂﬂﬂﬂtrue

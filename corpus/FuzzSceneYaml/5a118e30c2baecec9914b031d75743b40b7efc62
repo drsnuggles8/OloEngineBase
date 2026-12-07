@@ -1,0 +1,15 @@
+Scene: Win!dFuzz
+Version: 2
+s:
+       WindFuzz
+Version: 3
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ddddddddddddd6
+    FoliageComponent:
+      Enab -: 1236
+    FoliageComponent:
+      E~:
+        - N- Entity: 1236
+    FoliageComponesplacement: true

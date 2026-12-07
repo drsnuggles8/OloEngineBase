@@ -1,0 +1,30 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layerq:
+      Ü  - Name: Wind
+      inCompon:
+      Enabled: true
+      Layeent:
+      Enabled: true
+      Layee2: Wind
+ #ins         Winëëëëëëës:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layerq:
+      Ü  - Name: Wind
+      inCompon:
+      Enabled: true
+      Layeent:
+      Enabled: true
+      Layers:
+        - Name2: Wind
+ #ins         ]
+%: Untÿ $infÿÿÿÿÿÿÿotWinëëëëëëëëëëëëëëënComponent:
+      Enabled: ind
+      ioëmëCëënëëëënComponent:nent:
+    n

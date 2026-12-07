@@ -1,0 +1,7 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    nt - Entity: 1236
+    TilemapCompontity: 1236
+    MorphTargetComponent

@@ -1,0 +1,13 @@
+Scene: WinFÿzz
+Version: 2
+Entities:
+  - Entity: 1235
+    M E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities::
+      E     Lay    WindDebugdisc|paememponent:
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿ     Enabled: true
+      Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entity: 

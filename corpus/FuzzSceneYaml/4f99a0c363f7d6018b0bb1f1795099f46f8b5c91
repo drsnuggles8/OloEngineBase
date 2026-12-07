@@ -1,0 +1,6 @@
+Scene: WindFuzz
+Version: 2
+Dntiti                          es:
+  - Entityomponent:
+     :
+        - Nameindcement: true

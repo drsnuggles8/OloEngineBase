@@ -1,0 +1,29 @@
+Scene: WindFuzz
+Version: 2
+
+Version: 2
+Entities:
+  - Entity: 1235
+    FoliageComps:
+  - Entity: 1235
+    FoliageComponent:
+      Enableþd: true
+      Layers:
+      Enabled: true
+      Layers:
+        -s:
+  - Entity: 1235
+    FoliageComponent:
+      Enabled: true
+      Laymrs:
+        - Name:
+          Wiame:
+    Ùß    WindLea:ties:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - 
+        - Name:
+          Wht: 2
+          WindDe: {ing}

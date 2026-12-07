@@ -1,0 +1,26 @@
+Scene: WindFuzz
+Version: 2
+Entitieene: WindFuzz
+Version: 2
+Entit;ies:
+  - EntScene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enòùtities:
+  - Entity: 1236
+    TerrainComponent:
+      Enòùled: true
+    L  ayers:
+        - Name:  Wtrnan
+    
+    n: 1236
+    TilemapComponent:
+      Enabl
+    (    - Namty: 36
+    L     - Namty: 36
+    LocalizedTextComponent:
+  - E nt:
+  - Entity: 2472Ÿ
+    FoliagnoCepoñng}

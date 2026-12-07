@@ -1,0 +1,14 @@
+Scene: WFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: tr÷e
+      L Wies:
+  - Entity: 2472
+    FoliageComponent:
+      Enabled: true
+      Layabled: true
+      Layer„Åõß       - NamegeCompóonent:

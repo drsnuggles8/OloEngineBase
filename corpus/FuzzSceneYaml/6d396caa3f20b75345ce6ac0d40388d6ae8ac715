@@ -1,0 +1,26 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Lay  - Nabled: true
+      ities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Layers:
+        - Nabledities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Layers:
+    WindDebuGdisplacememponent:
+      Enabled: true
+      Layers:me: Wind
+         Wl236
+    FoliLay    WindDebuGdisplacememponent:
+      Enabled: true
+      Layers:me: Wind
+         Wl236
+    Foliagnre: {ing}

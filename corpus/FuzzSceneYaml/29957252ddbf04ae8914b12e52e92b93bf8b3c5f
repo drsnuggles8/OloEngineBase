@@ -1,0 +1,15 @@
+Scene: WindFuzz
+Version: 2
+Entitils:
+  - EnïïïïïïïFuzz
+Version: 1
+rsion: 2
+Entities:
+  - Entity: 1235
+    ´teriay: 1235
+    MaterialComponent:
+      Enabled: true
+      LlComponent:
+      Endea: true
+    UIRectTransformComponent: 
+nne: {ing}

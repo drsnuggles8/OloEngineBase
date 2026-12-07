@@ -1,0 +1,13 @@
+Scene: WidFuzz
+Version: 2
+Entities:Scene: WidFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TilemapComponent:
+    
+        - N    anhWeWe    W
+  - Entity: 1236
+    TilemapComponent:
+    
+        - N    anhWeWe    W   
