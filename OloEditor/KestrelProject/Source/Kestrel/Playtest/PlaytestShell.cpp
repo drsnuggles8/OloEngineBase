@@ -146,11 +146,11 @@ namespace Kestrel
 
         if (m_BenchmarkStart != Clock::time_point{} && now - m_BenchmarkStart >= kBenchmarkDuration)
         {
-            WriteReport("benchmark", { m_BenchmarkSamples.GetData(), static_cast<sizet>(m_BenchmarkSamples.Num()) },
-                        std::chrono::duration<f64>(now - m_BenchmarkStart).count());
+            const bool written = WriteReport("benchmark", { m_BenchmarkSamples.GetData(), static_cast<sizet>(m_BenchmarkSamples.Num()) },
+                                             std::chrono::duration<f64>(now - m_BenchmarkStart).count());
             m_BenchmarkSamples.Reset();
             m_BenchmarkStart = {};
-            m_BenchmarkComplete = true;
+            m_BenchmarkResult = written ? BenchmarkResult::Completed : BenchmarkResult::ReportFailed;
         }
     }
 
@@ -158,21 +158,21 @@ namespace Kestrel
     {
         if (m_Start == Clock::time_point{})
             return;
-        WriteReport("session", { m_SessionSamples.GetData(), static_cast<sizet>(m_SessionSamples.Num()) },
-                    std::chrono::duration<f64>(Clock::now() - m_Start).count());
+        (void)WriteReport("session", { m_SessionSamples.GetData(), static_cast<sizet>(m_SessionSamples.Num()) },
+                          std::chrono::duration<f64>(Clock::now() - m_Start).count());
         m_Start = {};
     }
 
     void PlaytestShell::StartBenchmark()
     {
-        m_BenchmarkComplete = false;
+        m_BenchmarkResult = BenchmarkResult::Pending;
         m_BenchmarkStart = Clock::now();
         m_LastFrame = m_BenchmarkStart;
         RendererMemoryTracker::GetInstance().BeginPeakWindow();
         OLO_CORE_INFO("[Playtest] Benchmark started on the shell scene");
     }
 
-    void PlaytestShell::WriteReport(std::string_view mode, std::span<f32> samples, f64 seconds) const
+    bool PlaytestShell::WriteReport(std::string_view mode, std::span<f32> samples, f64 seconds) const
     {
         try
         {
@@ -218,12 +218,15 @@ namespace Kestrel
             const auto json = report.dump(2, ' ', false, nlohmann::json::error_handler_t::replace) + '\n';
             AtomicWriteOptions options;
             options.CreateParentDirectories = true;
-            if (FileSystem::WriteFileAtomically(destination, json, options))
-                OLO_CORE_INFO("[Playtest] Wrote {}", destination.filename().string());
+            if (!FileSystem::WriteFileAtomically(destination, json, options))
+                return false;
+            OLO_CORE_INFO("[Playtest] Wrote {}", destination.filename().string());
+            return true;
         }
         catch (const std::exception& error)
         {
             OLO_CORE_WARN("[Playtest] Could not write {} report: {}", mode, error.what());
+            return false;
         }
     }
 
@@ -307,8 +310,10 @@ namespace Kestrel
                 }
                 if (ImGui::Button("Benchmark", buttonSize))
                     StartBenchmark();
-                if (m_BenchmarkComplete)
+                if (m_BenchmarkResult == BenchmarkResult::Completed)
                     ImGui::TextUnformatted("Benchmark finished. See the local playtest reports folder.");
+                if (m_BenchmarkResult == BenchmarkResult::ReportFailed)
+                    ImGui::TextWrapped("The benchmark report could not be saved. See OloEngine.log for details.");
                 if (ImGui::Button("Credits", buttonSize))
                     m_ShowCredits = true;
                 if (ImGui::Button("Quit", buttonSize))

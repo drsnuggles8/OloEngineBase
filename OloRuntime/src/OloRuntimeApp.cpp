@@ -465,8 +465,15 @@ namespace OloEngine
             {
                 m_Playtest->OnFrame(*m_ActiveScene);
                 using Choice = Kestrel::PlaytestShell::Choice;
+                using Result = Kestrel::PlaytestShell::BenchmarkResult;
                 const auto choice = std::exchange(m_PlaytestChoice, Choice::None);
-                if (choice == Choice::Quit || (m_PlaytestBenchmark && m_Playtest->BenchmarkComplete()))
+                const auto benchmark = m_Playtest->GetBenchmarkResult();
+                if (m_PlaytestBenchmark && benchmark == Result::ReportFailed)
+                {
+                    Application::Get().CloseWithFailure("[Playtest] The benchmark report could not be saved.");
+                    return;
+                }
+                if (choice == Choice::Quit || (m_PlaytestBenchmark && benchmark == Result::Completed))
                 {
                     Application::Get().Close();
                     return;

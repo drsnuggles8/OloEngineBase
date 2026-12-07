@@ -28,6 +28,13 @@ namespace Kestrel
             Quit
         };
 
+        enum class BenchmarkResult
+        {
+            Pending,
+            Completed,
+            ReportFailed
+        };
+
         static constexpr auto ShellScene = "Scenes/KestrelShell.olo";
         static constexpr auto SandboxScene = "Scenes/KestrelStart.olo";
 
@@ -35,9 +42,9 @@ namespace Kestrel
         void OnFrame(const OloEngine::Scene& scene);
         void Finish();
         void StartBenchmark();
-        [[nodiscard]] bool BenchmarkComplete() const
+        [[nodiscard]] BenchmarkResult GetBenchmarkResult() const
         {
-            return m_BenchmarkComplete;
+            return m_BenchmarkResult;
         }
         [[nodiscard]] Choice Draw();
         [[nodiscard]] const std::string& SaveSlot() const
@@ -55,7 +62,7 @@ namespace Kestrel
             std::string Disclaimer;
         };
 
-        void WriteReport(std::string_view mode, std::span<f32> samples, f64 seconds) const;
+        [[nodiscard]] bool WriteReport(std::string_view mode, std::span<f32> samples, f64 seconds) const;
 
         std::string m_BuildId;
         std::string m_Commit;
@@ -79,6 +86,6 @@ namespace Kestrel
         bool m_ShowCredits = false;
         bool m_ShowSaves = false;
         bool m_LoadError = false;
-        bool m_BenchmarkComplete = false;
+        BenchmarkResult m_BenchmarkResult = BenchmarkResult::Pending;
     };
 } // namespace Kestrel
