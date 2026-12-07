@@ -74,6 +74,8 @@ Definitions:
   same either way.
 - The file layout is free: one file per definition, one per type, or one for everything gives the
   same content and the same fingerprint.
+- One file under two names (a symlink beside its target) is read once, under the name that sorts
+  first, both from disk and through the asset manager.
 
 ### Why YAML
 
