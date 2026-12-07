@@ -14,7 +14,7 @@ def counter(value):
 
 
 def assess(data, restored_key, build_outcome, prediction=None, minimum_requests=500,
-           minimum_hit_rate=5.0, minimum_predicted=100, minimum_reuse_percent=50.0,
+           minimum_hit_rate=5.0, minimum_predicted=300, minimum_reuse_percent=50.0,
            minimum_manifest_coverage_percent=50.0):
     """Classify a build's compiler reuse.
 
@@ -24,6 +24,12 @@ def assess(data, restored_key, build_outcome, prediction=None, minimum_requests=
     tree (a widely included header, a compile flag) is not a broken cache. Without it -- a
     snapshot saved before the manifest existed, or one whose manifest was lost -- the
     raw-rate floor applies and the report says so.
+
+    `minimum_predicted` is the smallest pool of unchanged objects worth failing a build
+    over (#1971). A shortfall verdict fails the build job, which skips every Windows test,
+    while a pool of 104 of 2245 objects (#1961's Threading/Mutex.h edit) is under 5% of the
+    tree. 300 is about 13% of today's tree: a shortfall on fewer objects costs less
+    compile time than the tests it would hide are worth.
     """
     result = {'restored_key': restored_key, 'build_outcome': build_outcome,
               'disposition': 'unavailable'}
