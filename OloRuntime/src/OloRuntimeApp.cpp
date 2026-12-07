@@ -183,13 +183,13 @@ namespace OloEngine
 #ifdef OLO_KESTREL_PLAYTEST
             const bool playtest = config.GameModule == "Kestrel" &&
                                   startScenePath.filename() == std::filesystem::path(Kestrel::PlaytestShell::ShellScene).filename();
+            if (playtest && (!scriptLoaded || !ScriptEngine::EntityClassExists("Kestrel.StartupSmoke")))
+            {
+                Application::Get().CloseWithFailure("[Playtest] Cannot initialize the KESTREL script assembly.");
+                return;
+            }
             if (playtest && !verifyPackage)
             {
-                if (!scriptLoaded || !ScriptEngine::EntityClassExists("Kestrel.StartupSmoke"))
-                {
-                    Application::Get().CloseWithFailure("[Playtest] Cannot initialize the KESTREL script assembly.");
-                    return;
-                }
                 m_Playtest.emplace();
                 m_Playtest->Start(buildId, commit, Project::GetAssetDirectory() / "Credits" / "Credits.yaml");
                 m_PlaytestSmoke = commandLine.Contains("--playtest-smoke");
