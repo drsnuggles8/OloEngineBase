@@ -162,6 +162,8 @@ env:
   # self-hosted cap. The snapshot budget is 3712 MiB: branch dispatch 47903514936 used
   # 3,355,754,784 bytes (2245 objects), over 3200M already, plus #1584's 511.69 MiB
   # reserve. Store arithmetic: docs/agent-rules/actions-cache-budget-details.md.
+  # vulkan-software.yml restores this snapshot read-only at the same run cap; move
+  # the two together.
   SCCACHE_CACHE_SIZE: "3200M"
   OLO_SCCACHE_RUN_CAP: "8G"
   OLO_SCCACHE_SNAPSHOT_BYTES: "3892314112"
