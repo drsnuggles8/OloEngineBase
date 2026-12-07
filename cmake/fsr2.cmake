@@ -136,16 +136,8 @@ endif()
 # option (even one our integration always pins) shifts every key and hands the
 # driver the wrong SPIR-V blob. Change them only in lockstep with a pin bump.
 # -----------------------------------------------------------------------------
-#
-# -num-threads=1 is ours, not upstream's, and changes no blob (#1971). On its
-# default thread pool FidelityFX_SC lists the deduplicated blobs, and indexes
-# them, in the order the threads finish, so every generation of the same
-# shaders writes a different *_permutations.h. That recompiled
-# ffx_fsr2_shaders_gl.cpp on every CI run and put these headers at the top of
-# the compiler-cache gate's "changed input files" list. One thread writes the
-# same bytes every time; the passes still generate in parallel with each other.
 set(OLO_FSR2_SC_BASE_ARGS
-	-reflection -deps=gcc -num-threads=1 -DFFX_GPU=1
+	-reflection -deps=gcc -DFFX_GPU=1
 	-DFFX_FSR2_OPTION_UPSAMPLE_SAMPLERS_USE_DATA_HALF=0
 	-DFFX_FSR2_OPTION_ACCUMULATE_SAMPLERS_USE_DATA_HALF=0
 	-DFFX_FSR2_OPTION_REPROJECT_SAMPLERS_USE_DATA_HALF=1
@@ -166,6 +158,22 @@ set(OLO_FSR2_SC_PERMUTATION_ARGS
 	"-DFFX_FSR2_OPTION_JITTERED_MOTION_VECTORS={0,1}"
 	"-DFFX_FSR2_OPTION_INVERTED_DEPTH={0,1}"
 	"-DFFX_FSR2_OPTION_APPLY_SHARPENING={0,1}")
+
+# NOT FROM UPSTREAM, so a pin bump that re-copies the lists above keeps it
+# (#1971). On its default thread pool FidelityFX_SC lists the deduplicated
+# blobs, and indexes them, in the order its threads finish, so every
+# generation of the same shaders writes a different *_permutations.h with the
+# same blobs and the same key->blob mapping. That recompiled
+# ffx_fsr2_shaders_gl.cpp on every CI run and put these headers at the top of
+# the compiler-cache gate's "changed input files" list. One thread writes the
+# same bytes every time. Ninja only: that is where a compiler cache reads
+# these headers (CI's sccache, dev-cached's ccache) and where the eight passes
+# run as parallel edges (on CI all eight finished within ~70 s of the first).
+# The Visual Studio tree cannot cache, so it keeps upstream's thread pool.
+set(OLO_FSR2_SC_DETERMINISM_ARGS "")
+if(CMAKE_GENERATOR MATCHES "Ninja")
+	set(OLO_FSR2_SC_DETERMINISM_ARGS -num-threads=1)
+endif()
 
 set(OLO_FSR2_PASSES
 	ffx_fsr2_tcr_autogen_pass
@@ -211,7 +219,7 @@ foreach(_pass IN LISTS OLO_FSR2_PASSES)
 	add_custom_command(
 		OUTPUT "${_header}"
 		COMMAND "${OLO_FSR2_SC}"
-			${OLO_FSR2_SC_BASE_ARGS} ${OLO_FSR2_SC_GL_ARGS}
+			${OLO_FSR2_SC_BASE_ARGS} ${OLO_FSR2_SC_DETERMINISM_ARGS} ${OLO_FSR2_SC_GL_ARGS}
 			${OLO_FSR2_SC_PERMUTATION_ARGS} ${_half_arg}
 			"-name=${_pass}"
 			"-I${OLO_FSR2_API_DIR}/gl/shaders"
