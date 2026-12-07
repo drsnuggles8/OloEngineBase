@@ -418,19 +418,32 @@ endif()
 
 Prefer this to an overlay port when the fix is "build this one port differently" rather
 than "this port's options are wrong" — an overlay means copying the portfile, its patches
-and its config templates, and re-diffing all of them on every baseline bump. Nothing needs
-it today (the one user, libsodium, went away with the clang-cl triplet), but it is the
-right first reach.
+and its config templates, and re-diffing all of them on every baseline bump.
 
-## The two overlay ports we own
+The one user today is Assimp: both triplets include
+[`cmake/triplets/shared/assimp-importers.cmake`](../../cmake/triplets/shared/assimp-importers.cmake)
+under `if(PORT STREQUAL "assimp")`, which turns `ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT` off and
+builds only the FBX, glTF, OBJ, COLLADA and PLY importers, and only the glTF exporter that
+`AssimpMeshExporter` uses. The extension a file carries does not
+choose its importer. When several importers claim an extension and none accepts the file, or
+none claims it, Assimp probes every compiled-in importer by signature. #1917's first batch fuzz
+run reached the Quick3D importer through that probe (an attempted 3 TB allocation), and a PR run
+hung the CSM importer. So a format the engine does not open is not compiled in. To support a new
+Assimp format, add its importer there and its extension to `kAssimpExtensions` in
+`MeshImporterRegistry.cpp`. The included file is in `VCPKG_HASH_ADDITIONAL_FILES` and in the CI
+cache keys, so an edit to it rebuilds every port on both triplets once, like a triplet edit.
 
-Both live in `cmake/overlay-ports/`. Keep each a minimal diff against
+## The overlay ports we own
+
+All live in `cmake/overlay-ports/`. Keep each a minimal diff against
 `$VCPKG_ROOT/ports/<name>/`, and re-diff after every baseline bump.
 
 | Port | Delta | Why |
 |---|---|---|
 | `joltphysics` | `CROSS_PLATFORM_DETERMINISTIC=ON` (one line) | The registry portfile hardcodes it `OFF` as a plain option, not a feature, so it cannot be selected from a manifest. `rtti` *is* a feature and needs no override. |
 | `gamenetworkingsockets` | `USE_CRYPTO=libsodium`, `ice` off by default, explicit `sodium_*` cache seeding | The registry portfile hardcodes `USE_CRYPTO=OpenSSL` and takes an `openssl` dependency. Taking a whole TLS stack into the supply chain to avoid owning a portfile is a bad trade. GNS's bundled `Findsodium.cmake` searches a hand-rolled vendor-SDK layout that a vcpkg install does not have, *and* declares both the debug and release library paths as `REQUIRED_VARS` — so it is fed explicit cache variables instead of being allowed to search. |
+| `snappy` | `avx-needs-immintrin.patch` | The upstream source compiles an AVX block whenever the compiler predefines `__AVX__` but includes `<immintrin.h>` only for BMI2 or SSE4.2, which the registry port turns off. Rocky Linux 10's GCC targets x86-64-v3 and predefines `__AVX__`, so the port failed to build on the AMD runner (`b523fddfd`). |
+| `assimp` | `fbx-parser-leaks-6851.patch`, upstream assimp/assimp@589717add | A patch, not an option, so the triplet cannot carry it. FBX `Scope` and `Element` live in a `StackAllocator` and are destroyed by explicit destructor calls, so a parse error mid-tree leaked every child already parsed; FuzzAssimpMesh found it in #1917's batch run. The fix is upstream after v6.0.6: drop the patch, and the overlay, when the baseline ships a release that has it. The importer list stays in the triplet (`shared/assimp-importers.cmake`). |
 
 ## Sanitizer coverage for vcpkg ports
 
@@ -447,6 +460,13 @@ Jolt reports and the scope of their suppressions are documented in
 For a concrete race crossing the physics or networking boundary, evaluate a TSan configuration
 that instruments Jolt and GameNetworkingSockets before adopting separate triplets for all
 sanitizers. Separate triplets would split the Linux port cache across all three jobs.
+
+The ClusterFuzzLite build is the exception. It uses `x64-linux-cflite`, which includes
+`x64-linux` and also builds Assimp with `-fsanitize=fuzzer-no-link` and the job's sanitizer
+(read from `OLO_CFLITE_SANITIZER`, which `VCPKG_ENV_PASSTHROUGH` hashes into the ABI, so the
+ASan and UBSan builds get separate cache entries). `FuzzAssimpMesh` fuzzes Assimp itself: without
+coverage the fuzzer saw 13 edges and mutated blind, and the UBSan bad-build check rejected the
+target as partially instrumented.
 
 ## What did NOT move, and why
 

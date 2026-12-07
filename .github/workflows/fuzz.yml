@@ -1,20 +1,29 @@
 name: Fuzz Smoke
 
 # Layer 11 of the renderer testing pyramid (docs/agent-rules/testing-architecture.md,
-# row "L11 Sanitizers & fuzzing") — build the libFuzzer
-# harnesses with Clang, run each for ~30s against the checked-in corpus,
-# and upload any crashers as artifacts. This is a continuous safety net
-# for the data-ingestion code paths (mesh / animation / input action YAML /
-# image decoders (stb_image) / scene YAML / Assimp mesh importers /
-# SPIRV-Cross decompilation).
+# row "L11 Sanitizers & fuzzing"), for the data-ingestion code paths (mesh /
+# animation / input action YAML / image decoders (stb_image) / scene YAML /
+# Assimp mesh importers / SPIRV-Cross decompilation). Two jobs, nightly and on
+# manual dispatch:
 #
-# Manual-dispatch + scheduled nightly. Fuzzers are slow to bootstrap
-# against a cold corpus; the goal here is regression coverage of known-
-# good seeds, not open-ended novelty hunting. For that, invoke the
-# `OloEngine-FuzzSmoke` target locally with a larger `-max_total_time`.
+# - clusterfuzzlite-batch: an hour of ClusterFuzzLite batch fuzzing on Linux
+#   with ASan, then a corpus prune, then a push of the pruned corpus to the
+#   corpus-only `fuzz-corpus` branch, which the PR workflow
+#   (clusterfuzzlite-pr.yml) starts from. This is the job that grows the
+#   corpus between runs.
+# - fuzz: each harness for ~30s against the checked-in corpus on Windows with
+#   clang-cl ASan and UBSan, the runtime the Linux build does not cover.
+#
+# Both fail on a crash and upload the reproducers. docs/testing.md (L11) has
+# the overview.
 
 on:
   workflow_dispatch:
+    inputs:
+      publish-corpus:
+        description: 'Push the pruned corpus to the fuzz-corpus branch. The nightly on the default branch always does; a run on another branch only when this is set.'
+        type: boolean
+        default: false
   schedule:
     - cron: '13 4 * * *' # Nightly at 04:13 UTC.
 
@@ -26,6 +35,130 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 jobs:
+  clusterfuzzlite-batch:
+    name: ClusterFuzzLite batch and prune
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      # Only the scheduled/manual batch publishes to the corpus branch.
+      contents: write
+      # save-cache-pruned verifies its save and retracts the superseded entry.
+      actions: write
+    concurrency:
+      group: clusterfuzzlite-corpus
+      cancel-in-progress: false
+    env:
+      OLO_CFLITE_CACHE_PATH: olo-cflite-vcpkg-cache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The repo's cache key shape, <prefix>-<run_id>-<attempt>
+      # (docs/agent-rules/actions-cache-budget-details.md, "Adding a cache").
+      - name: vcpkg cache key
+        id: cache-key
+        env:
+          OLO_CFLITE_HASH: ${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux*.cmake', 'cmake/triplets/shared/**', 'cmake/overlay-ports/**') }}
+        run: echo "prefix=cflite-vcpkg-${RUNNER_ARCH}-${OLO_CFLITE_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore vcpkg binaries
+        id: vcpkg-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.OLO_CFLITE_CACHE_PATH }}
+          key: ${{ steps.cache-key.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # Only this manifest's lineage. This job saves, and a restore from an
+          # older manifest would carry every superseded port archive into the new
+          # entry. The PR jobs only restore, so they also take older lineages.
+          restore-keys: ${{ steps.cache-key.outputs.prefix }}-
+
+      - name: Build fuzzers
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          project-src-path: .
+          sanitizer: address
+          keep-unaffected-fuzz-targets: true
+
+      # A restore from this manifest's lineage already holds every port, so
+      # only a new manifest banks an entry, and only after a complete build: a
+      # partial entry would match the lineage from then on and never be
+      # replaced. save-cache-pruned verifies the save and deletes the
+      # superseded entry for this ref.
+      - name: Save vcpkg binaries
+        if: steps.vcpkg-cache.outputs.cache-matched-key == ''
+        continue-on-error: true
+        uses: ./.github/actions/save-cache-pruned
+        with:
+          key: ${{ steps.cache-key.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.OLO_CFLITE_CACHE_PATH }}
+          token: ${{ github.token }}
+
+      - name: Prepare the corpus mirror
+        run: bash .clusterfuzzlite/prepare-corpus.sh
+
+      - name: Grow corpus
+        id: grow
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ github.token }}
+          sanitizer: address
+          mode: batch
+          fuzz-seconds: 3600
+          storage-repo: file:///github/workspace/olo-cflite-corpus.git
+          storage-repo-branch: fuzz-corpus
+
+      # A crash fails Grow, which still stored every target's corpus in the
+      # mirror. Prune and publish it anyway, as ClusterFuzzLite's own git
+      # storage would; the crash keeps the job red. A failed build skips Grow,
+      # and with it these steps.
+      #
+      # Grow has already uploaded the crash as a workflow artifact, and
+      # run_fuzzers refuses to start while out/artifacts still holds it
+      # ("exists and is not an empty directory").
+      - name: Clear uploaded crash artifacts
+        if: ${{ !cancelled() && steps.grow.outcome == 'failure' }}
+        run: sudo rm -rf -- "$GITHUB_WORKSPACE/out/artifacts"
+
+      - name: Prune corpus
+        id: prune
+        if: ${{ !cancelled() && steps.grow.outcome != 'skipped' }}
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ github.token }}
+          sanitizer: address
+          mode: prune
+          fuzz-seconds: 1800
+          storage-repo: file:///github/workspace/olo-cflite-corpus.git
+          storage-repo-branch: fuzz-corpus
+
+      # Only the default branch's corpus is shared: a run on another branch
+      # pruned against that branch's harnesses, so it publishes only on request.
+      # Only a pruned corpus is published: a failed Prune leaves the grown one
+      # in the mirror, and the next night starts from the published branch.
+      - name: Verify and publish the corpus
+        if: ${{ !cancelled() && steps.prune.outcome == 'success' && (github.ref_name == github.event.repository.default_branch || inputs.publish-corpus) }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          store="$GITHUB_WORKSPACE/olo-cflite-corpus.git"
+          sudo chown -R "$(id -u):$(id -g)" "$store"
+          targets=$(git -C "$store" ls-tree --name-only HEAD:corpus)
+          echo "$targets"
+          for target in FuzzAnimationBinary FuzzAssimpMesh FuzzImageDecoder FuzzInputActionYaml \
+                        FuzzMeshBinary FuzzSceneYaml FuzzSpirvCross; do
+            if ! grep -Fxq "$target" <<< "$targets"; then
+              echo "::error::Stored corpus is missing $target"
+              exit 1
+            fi
+          done
+          auth=$(printf '%s' "x-access-token:$GH_TOKEN" | base64 -w0)
+          echo "::add-mask::$auth"
+          export OLO_CFL_GIT_AUTH="AUTHORIZATION: basic $auth"
+          git -C "$store" --config-env=http.https://github.com/.extraheader=OLO_CFL_GIT_AUTH \
+            push -u origin refs/heads/fuzz-corpus
+          git -C "$store" rev-parse HEAD
+
   fuzz:
     permissions:
       contents: read

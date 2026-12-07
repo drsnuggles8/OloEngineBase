@@ -148,10 +148,20 @@ namespace OloEngine
         Utils::RetireTextureViews(m_RHIHandle.Get());
 
         u32 const id = m_RendererID;
-        FrameResourceManager::Get().SubmitForDeletion([id, retireTicket]()
-                                                      {
-                                                          glDeleteTextures(1, &id);
-                                                          OLO_TRACK_RELEASE_RETIRED(retireTicket); });
+        // A texture whose load failed never created a GL object (id 0), and a
+        // process without a GL context (OloServer, the fuzz harnesses) has no
+        // glDeleteTextures to call: releasing nothing must not need GL (#1917).
+        if (id == 0)
+        {
+            OLO_TRACK_RELEASE_RETIRED(retireTicket);
+        }
+        else
+        {
+            FrameResourceManager::Get().SubmitForDeletion([id, retireTicket]()
+                                                          {
+                                                              glDeleteTextures(1, &id);
+                                                              OLO_TRACK_RELEASE_RETIRED(retireTicket); });
+        }
     }
 
     void OpenGLTextureCubemapArray::SetData(void* /*data*/, u32 /*size*/)

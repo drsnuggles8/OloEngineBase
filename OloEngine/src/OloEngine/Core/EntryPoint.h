@@ -2,6 +2,7 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/CVar.h"
+#include "OloEngine/Core/DiscreteGpuPreference.h"
 #include "OloEngine/Debug/CrashReporter.h"
 #include "OloEngine/Debug/Instrumentor.h"
 

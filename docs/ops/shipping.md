@@ -129,6 +129,9 @@ definitions):
   `GetGitDescribe()`'s text. That distinction matters: a real, permitted git tag literally named
   `release-dirty` would make a perfectly clean checkout's `describe` output end in `-dirty` too, so
   parsing the string can't tell "dirty tree" from "tag that happens to end that way" apart.
+  Only `diff-index`'s exit 1 counts as dirty; when git cannot answer (no checkout, a source
+  archive, or exit 128 for a repository owned by another user, as in a container build) the flag
+  is `false`.
 - `BuildInfo::GetBuildId()` — `"<version>+<git hash>"`, with a `-dirty` suffix appended when
   `IsWorkingTreeDirty()` is true — the one string every bug report should be able to quote. Falls
   back to just the version when the hash is `"unknown"` (no dangling `+unknown` suffix).

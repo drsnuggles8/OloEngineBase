@@ -1,0 +1,98 @@
+name: ClusterFuzzLite PR
+
+on:
+  pull_request:
+    paths:
+      - '.clusterfuzzlite/**'
+      - '.github/workflows/clusterfuzzlite-pr.yml'
+      - 'CMakeLists.txt'
+      - 'cmake/**'
+      - 'vcpkg.json'
+      - 'OloEngine/CMakeLists.txt'
+      - 'OloEngine/src/CMakeLists.txt'
+      - 'tools/OloHeaderTool/**'
+      - 'OloEngine/src/OloEngine/Core/YAMLConverters*'
+      - 'OloEngine/vendor/CMakeLists.txt'
+      - 'OloEngine/tests/Fuzzing/**'
+      - 'OloEngine/src/OloEngine/Scene/**'
+      - 'OloEngine/src/OloEngine/Serialization/**'
+      - 'OloEngine/src/OloEngine/Core/InputAction*'
+      - 'OloEngine/src/OloEngine/Animation/**'
+      - 'OloEngine/src/OloEngine/Asset/**'
+      - 'OloEngine/src/OloEngine/Renderer/MeshSource*'
+      - 'OloEngine/src/Platform/OpenGL/OpenGLShader*'
+      - 'OloEngine/src/Platform/OpenGL/OpenGLTexture.cpp'
+      - '**/stb_image/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: PR fuzz (${{ matrix.sanitizer }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, undefined]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The repo's cache key shape, <prefix>-<run_id>-<attempt>
+      # (docs/agent-rules/actions-cache-budget-details.md, "Adding a cache").
+      - name: vcpkg cache key
+        id: cache-key
+        env:
+          OLO_CFLITE_HASH: ${{ hashFiles('.clusterfuzzlite/Dockerfile', 'vcpkg.json', 'cmake/triplets/x64-linux*.cmake', 'cmake/triplets/shared/**', 'cmake/overlay-ports/**') }}
+        run: echo "prefix=cflite-vcpkg-${RUNNER_ARCH}-${OLO_CFLITE_HASH}" >> "$GITHUB_OUTPUT"
+
+      - name: Restore vcpkg binaries
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: olo-cflite-vcpkg-cache
+          key: ${{ steps.cache-key.outputs.prefix }}-${{ github.run_id }}-${{ github.run_attempt }}
+          # The nightly batch on the default branch saves these; PR runs only
+          # restore. vcpkg reuses every port whose ABI hash is unchanged, so an
+          # older manifest's entry still saves a PR that edits vcpkg.json or a
+          # triplet most of its port builds.
+          restore-keys: |
+            ${{ steps.cache-key.outputs.prefix }}-
+            cflite-vcpkg-${{ runner.arch }}-
+
+      - name: Build fuzzers
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ github.token }}
+          project-src-path: .
+          sanitizer: ${{ matrix.sanitizer }}
+          keep-unaffected-fuzz-targets: true
+
+      - name: Prepare the corpus mirror
+        run: bash .clusterfuzzlite/prepare-corpus.sh
+
+      # No API token, on purpose. After a reproducible crash, code-change mode
+      # looks for a build of the base commit to tell a new crash from an old
+      # one. Nothing here keeps per-commit builds, so the lookup can only page
+      # through every artifact in the repository: on run 47631461492 it read
+      # 4992 pages over 23 minutes and exhausted the installation's API quota
+      # that every workflow shares. The token serves nothing else in this mode:
+      # the corpus comes from the local mirror and crashes upload with the
+      # Actions runtime token. Without it the lookup fails on its first request
+      # and ClusterFuzzLite reports the crash as new, which is what a missing
+      # base build means anyway.
+      - name: Fuzz the PR
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ''
+          sanitizer: ${{ matrix.sanitizer }}
+          mode: code-change
+          fuzz-seconds: 840
+          storage-repo: file:///github/workspace/olo-cflite-corpus.git
+          storage-repo-branch: fuzz-corpus

@@ -30,9 +30,13 @@ TEST(FileTypeMapping, ModelExtensions)
     EXPECT_EQ(GetFileTypeFromExtension("hero.gltf"), ContentFileType::Model3D);
     EXPECT_EQ(GetFileTypeFromExtension("hero.glb"), ContentFileType::Model3D);
     EXPECT_EQ(GetFileTypeFromExtension("hero.dae"), ContentFileType::Model3D);
-    EXPECT_EQ(GetFileTypeFromExtension("hero.3ds"), ContentFileType::Model3D);
-    EXPECT_EQ(GetFileTypeFromExtension("hero.blend"), ContentFileType::Model3D);
+    EXPECT_EQ(GetFileTypeFromExtension("hero.vrm"), ContentFileType::Model3D);
+    EXPECT_EQ(GetFileTypeFromExtension("hero.ply"), ContentFileType::Model3D);
     EXPECT_EQ(GetFileTypeFromExtension("cube.primitive"), ContentFileType::Model3D);
+    // Only formats the engine imports are models (#1917): Assimp is built without
+    // the 3DS and Blender importers, so the browser no longer offers these.
+    EXPECT_EQ(GetFileTypeFromExtension("hero.3ds"), ContentFileType::Unknown);
+    EXPECT_EQ(GetFileTypeFromExtension("hero.blend"), ContentFileType::Unknown);
 }
 
 TEST(FileTypeMapping, SceneExtensions)

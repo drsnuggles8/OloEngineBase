@@ -26,47 +26,10 @@ namespace Kestrel::Tests
     using namespace OloEngine;
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
-    class KestrelProbeScript : public KestrelSceneTest
+    // The script runtime is shared with every other C# test of the process
+    // (KestrelScriptTest, KestrelTestSupport.h).
+    class KestrelProbeScript : public KestrelScriptTest
     {
-      protected:
-        // Mono's root domain lives as long as the process, so the runtime is started
-        // once for the suite. Kestrel-Tests depends on the Kestrel-Scripting target,
-        // so a missing assembly is a broken build, not a reason to skip.
-        static void SetUpTestSuite()
-        {
-            ASSERT_TRUE(std::filesystem::is_regular_file("Resources/Scripts/OloEngine-ScriptCore.dll"))
-                << "OloEngine-ScriptCore.dll is missing from " << std::filesystem::current_path();
-            const std::filesystem::path assembly = Project::GetActive()->GetConfig().ScriptModulePath;
-            ASSERT_TRUE(std::filesystem::is_regular_file(assembly)) << "the project assembly is missing: " << assembly;
-
-            ScriptEngine::Init(false);
-            ASSERT_NE(ScriptEngine::GetCoreAssemblyImage(), nullptr);
-            ASSERT_TRUE(ScriptEngine::SetProjectAssembly(assembly));
-            s_RuntimeReady = true;
-        }
-
-        static void TearDownTestSuite()
-        {
-            if (s_RuntimeReady)
-                ScriptEngine::Shutdown();
-            s_RuntimeReady = false;
-        }
-
-        void SetUp() override
-        {
-            ASSERT_TRUE(s_RuntimeReady);
-            KestrelSceneTest::SetUp();
-            ScriptEngine::OnRuntimeStart(m_Scene.Raw());
-        }
-
-        void TearDown() override
-        {
-            if (s_RuntimeReady)
-                ScriptEngine::OnRuntimeStop();
-            KestrelSceneTest::TearDown();
-        }
-
-        inline static bool s_RuntimeReady = false;
     };
 
     TEST_F(KestrelProbeScript, TheGeneratedComponentClassAndTheSelfTestScriptExistInTheProjectAssembly)
