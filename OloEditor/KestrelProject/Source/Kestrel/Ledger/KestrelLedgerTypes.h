@@ -236,8 +236,9 @@ namespace Kestrel::Ledger
     };
 
     // How one fixed asset is depreciated: data the caller passes with the capex
-    // (the building definition's, once #1843's definitions exist), not a rule the
-    // ledger decides. Every month after the month of acquisition is charged, up to
+    // (the building definition's, once the construction lifecycle, #1850, adds
+    // these fields to KESTREL's Building content type), not a rule the ledger
+    // decides. Every month after the month of acquisition is charged, up to
     // UsefulLifeMonths; the last month writes the asset down to its residual value
     // exactly, so the total charged never drifts from cost minus residual.
     struct DepreciationPolicy
