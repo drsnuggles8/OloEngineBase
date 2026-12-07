@@ -1,7 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      Name: Test
-      Actions:
-        - just_
-        - [1, 2, 3]

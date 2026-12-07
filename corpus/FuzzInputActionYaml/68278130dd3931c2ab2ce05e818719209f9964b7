@@ -1,9 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      Name: Test
-      Actions:
-        - Name: {nesed: g}
-          Bindings:
-        -     Type: Keyboard
-              Code: 65

@@ -1,7 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      : ÿÿÿÿÿÿÿÿÿÿÿ
-      Actions:
-        -      Name: Test
-Act
