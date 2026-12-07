@@ -440,8 +440,7 @@ namespace OloEngine::Tests
             { "I14 a role in another case, in an ITEM element", [](InvTiff& t)
               { t.Tags[42112] = Ascii("<GDALMetadata><ITEM ROLE=\"Scale\" sample=\"0\">0.5</ITEM></GDALMetadata>"); }, "band scale of '0.5'" },
             { "I14 an attribute twice, in two cases", [](InvTiff& t)
-              { t.Tags[42112] = Ascii("<GDALMetadata><Item role=\"scale\" ROLE=\"offset\" sample=\"0\">0.5</Item></GDALMetadata>"); },
-              "does not parse" },
+              { t.Tags[42112] = Ascii("<GDALMetadata><Item role=\"scale\" ROLE=\"offset\" sample=\"0\">0.5</Item></GDALMetadata>"); }, "does not parse" },
             { "I14 an undecodable reference", [](InvTiff& t)
               { t.Tags[42112] = Ascii("<GDALMetadata><Item role=\"&bogus;\">0.5</Item></GDALMetadata>"); }, "does not parse" },
             { "I14 metadata that does not parse", [](InvTiff& t)
