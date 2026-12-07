@@ -219,50 +219,54 @@ jobs:
       - name: The public/default branch guard refuses without -Force
         shell: pwsh
         run: |
-          pwsh scripts/steam/Publish-ToSteam.ps1 `
+          $output = pwsh -NoProfile -File scripts/steam/Publish-ToSteam.ps1 `
               -BuildPath /tmp/fixture-good `
               -AppId $env:INPUT_APP_ID `
               -DepotId $env:INPUT_DEPOT_ID `
               -BetaBranch public `
               -OutputDir /tmp/fixture-good-output-public `
-              -WhatIf
-          if ($LASTEXITCODE -eq 0) {
-              Write-Error "Publish-ToSteam.ps1 accepted -BetaBranch public without -Force — the safety guard regressed."
-              exit 1
+              -WhatIf 2>&1
+          $output | Write-Host
+          if ($LASTEXITCODE -ne 1 -or ($output | Out-String) -notmatch "Refusing to target the 'public' branch without -Force") {
+              throw "Expected Publish-ToSteam.ps1 to refuse the public branch without -Force."
           }
-          Write-Host "OK: -BetaBranch public was refused without -Force (exit $LASTEXITCODE)."
+          Write-Host "OK: -BetaBranch public was refused without -Force."
+          # GitHub's pwsh wrapper would otherwise return the expected child exit code.
+          exit 0
 
       - name: A build folder carrying steam_appid.txt is refused
         shell: pwsh
         run: |
-          pwsh scripts/steam/Publish-ToSteam.ps1 `
+          $output = pwsh -NoProfile -File scripts/steam/Publish-ToSteam.ps1 `
               -BuildPath /tmp/fixture-with-appid `
               -AppId $env:INPUT_APP_ID `
               -DepotId $env:INPUT_DEPOT_ID `
               -BetaBranch beta `
               -OutputDir /tmp/fixture-with-appid-output `
-              -WhatIf
-          if ($LASTEXITCODE -eq 0) {
-              Write-Error "Publish-ToSteam.ps1 accepted a build folder containing steam_appid.txt — the dev-App-ID guard regressed."
-              exit 1
+              -WhatIf 2>&1
+          $output | Write-Host
+          if ($LASTEXITCODE -ne 1 -or ($output | Out-String) -notmatch 'steam_appid\.txt is present inside the content root') {
+              throw "Expected Publish-ToSteam.ps1 to refuse a folder carrying steam_appid.txt."
           }
-          Write-Host "OK: a build folder carrying steam_appid.txt was refused (exit $LASTEXITCODE)."
+          Write-Host "OK: a build folder carrying steam_appid.txt was refused."
+          exit 0
 
       - name: A missing BuildPath / game.manifest is refused
         shell: pwsh
         run: |
-          pwsh scripts/steam/Publish-ToSteam.ps1 `
+          $output = pwsh -NoProfile -File scripts/steam/Publish-ToSteam.ps1 `
               -BuildPath /tmp/does-not-exist `
               -AppId $env:INPUT_APP_ID `
               -DepotId $env:INPUT_DEPOT_ID `
               -BetaBranch beta `
               -OutputDir /tmp/fixture-missing-output `
-              -WhatIf
-          if ($LASTEXITCODE -eq 0) {
-              Write-Error "Publish-ToSteam.ps1 accepted a nonexistent BuildPath."
-              exit 1
+              -WhatIf 2>&1
+          $output | Write-Host
+          if ($LASTEXITCODE -ne 1 -or ($output | Out-String) -notmatch 'BuildPath does not exist:') {
+              throw "Expected Publish-ToSteam.ps1 to refuse a nonexistent BuildPath."
           }
-          Write-Host "OK: a nonexistent BuildPath was refused (exit $LASTEXITCODE)."
+          Write-Host "OK: a nonexistent BuildPath was refused."
+          exit 0
 
       - name: steamcmd was never installed on this runner
         shell: bash
