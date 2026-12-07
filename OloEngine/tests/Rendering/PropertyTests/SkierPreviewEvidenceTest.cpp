@@ -20,6 +20,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/AnimatedModel.h"
 #include "OloEngine/Renderer/Camera/EditorCamera.h"
+#include "OloEngine/Renderer/Material.h"
 #include "OloEngine/Renderer/MeshSource.h"
 #include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
@@ -91,6 +92,39 @@ namespace OloEngine::Tests
         {
             return static_cast<sizet>(std::ranges::find(rig.m_BoneNames, name) - rig.m_BoneNames.begin());
         }
+
+        ProjectConfig SkierProjectConfig()
+        {
+            ProjectConfig config;
+            config.Name = "KESTREL skier evidence";
+            config.AssetDirectory = "Assets";
+            config.StartScene = "Scenes/SkierPreview.olo";
+            return config;
+        }
+
+        void CopySkierProject(const fs::path& destination)
+        {
+            fs::create_directories((destination / kPreview).parent_path());
+            fs::copy_file(kProject / kPreview, destination / kPreview);
+            fs::create_directories(destination / kSkier);
+            for (const auto& entry : fs::directory_iterator(kProject / kSkier))
+            {
+                const auto extension = entry.path().extension();
+                if (extension == ".gltf" || extension == ".bin" || extension == ".png" ||
+                    extension == ".oloimport" || extension == ".oloanimgraph" || extension == ".olomesh" ||
+                    entry.path().filename() == "PreviewSamples.json")
+                    fs::copy_file(entry.path(), destination / kSkier / entry.path().filename());
+            }
+            AssetRegistry sourceRegistry;
+            ASSERT_TRUE(sourceRegistry.Deserialize(kProject / "AssetRegistry.oar"));
+            AssetRegistry selectedRegistry;
+            for (const auto& asset : sourceRegistry.GetAllAssets())
+            {
+                if (asset.FilePath == kPreview || (asset.FilePath.parent_path() == kSkier && fs::exists(destination / asset.FilePath)))
+                    ASSERT_TRUE(selectedRegistry.AddAsset(asset));
+            }
+            ASSERT_TRUE(selectedRegistry.Serialize(destination / "AssetRegistry.oar"));
+        }
     } // namespace
 
     class SkierPreviewEvidence : public RendererAttachedTest
@@ -103,12 +137,28 @@ namespace OloEngine::Tests
 
         void BuildScene() override {}
 
-        void Capture(const std::string& cell, const glm::vec3& focus, f32 distance, std::vector<u8>& pixels)
+        void Capture(std::string cell, const glm::vec3& focus, f32 distance, std::vector<u8>& pixels, bool temporalRequest = false)
         {
             EditorCamera camera(45.0f, static_cast<f32>(kWidth) / static_cast<f32>(kHeight), 0.05f, 160.0f);
             camera.SetViewportSize(kWidth, kHeight);
             camera.Focus(focus, distance, 2.45f, 0.29f);
             RunEditorFrames(camera, 3, 0.0f);
+
+            if (temporalRequest)
+            {
+                const auto& resolution = Renderer3D::GetUpscaleResolution();
+                ASSERT_TRUE(resolution.Latched);
+                ASSERT_EQ(resolution.Mode, UpscaleMode::Quality);
+                ASSERT_EQ(resolution.Technique, UpscalerTechnique::Temporal);
+                if (resolution.Result.Resolved == TemporalUpscalePolicy::ResolvedUpscaler::Temporal)
+                    cell += "_FSR2Quality";
+                else
+                {
+                    std::cout << "[ SKIER ] " << cell << " temporal upscaling fell back (reason "
+                              << static_cast<int>(resolution.Result.Fallback) << ")\n";
+                    cell += "_TemporalFallback";
+                }
+            }
 
             u32 width = 0;
             u32 height = 0;
@@ -167,6 +217,10 @@ namespace OloEngine::Tests
     TEST_F(SkierPreviewEvidence, ImportsMatchingRigAndCompleteMotionSetAtEveryLod)
     {
         OLO_ENSURE_GPU_OR_SKIP();
+        const auto project = TempDir("skier-import");
+        ASSERT_NO_FATAL_FAILURE(CopySkierProject(project));
+        ProjectLifetime activeProject;
+        ASSERT_TRUE(Project::NewInMemory(project, SkierProjectConfig()));
         constexpr std::array names{ "Straight", "Snowplough", "SnowploughLeft", "SnowploughRight",
                                     "ParallelLeft", "ParallelRight", "CarveLeft", "CarveRight",
                                     "Fall", "GetUp", "Queue", "Chair", "TBar", "Walk" };
@@ -181,7 +235,7 @@ namespace OloEngine::Tests
                 for (i32 tier = 0; tier < 3; ++tier)
                 {
                     SCOPED_TRACE(std::string(variant) + std::to_string(tier));
-                    const auto path = kProject / kSkier / (std::string(variant) + "LOD" + std::to_string(tier) + ".gltf");
+                    const auto path = project / kSkier / (std::string(variant) + "LOD" + std::to_string(tier) + ".gltf");
                     const auto model = Ref<AnimatedModel>::Create(path.string());
                     const auto mesh = model->GetEntityMeshSource();
                     ASSERT_TRUE(mesh);
@@ -225,9 +279,13 @@ namespace OloEngine::Tests
     TEST_F(SkierPreviewEvidence, RealGraphBanksTowardTheScriptedPathAndKeepsBindingsAttached)
     {
         OLO_ENSURE_GPU_OR_SKIP();
+        const auto project = TempDir("skier-graph");
+        ASSERT_NO_FATAL_FAILURE(CopySkierProject(project));
+        ProjectLifetime activeProject;
+        ASSERT_TRUE(Project::NewInMemory(project, SkierProjectConfig()));
         RunInFrame([&]
                    {
-            const auto directory = kProject / kSkier;
+            const auto directory = project / kSkier;
             const auto model = Ref<AnimatedModel>::Create((directory / "LodenLOD0.gltf").string());
             ASSERT_TRUE(model->GetSkeleton());
             auto rig = model->GetSkeleton()->Instantiate();
@@ -277,6 +335,7 @@ namespace OloEngine::Tests
                 component.Parameters.SetInt("Motion", row["motion"].as<i32>());
                 const auto start = static_cast<i32>(std::lround(time * 120.0f));
                 const auto end = static_cast<i32>(std::lround(nextTime * 120.0f));
+                glm::vec3 heldHip{};
                 for (i32 tick = start; tick < end; ++tick)
                 {
                     if (expected == "Parallel")
@@ -291,12 +350,20 @@ namespace OloEngine::Tests
                     const auto previous = glm::vec3(rig->m_GlobalTransforms[hips][3]);
                     Animation::AnimationGraphSystem::Update(component, *rig, 1.0f / 120.0f);
                     const auto current = glm::vec3(rig->m_GlobalTransforms[hips][3]);
-                    largestStep = std::max(largestStep, glm::length(previous - current));
+                    const f32 step = glm::length(previous - current);
+                    ASSERT_TRUE(std::isfinite(step));
+                    largestStep = std::max(largestStep, step);
                     for (const auto ski : { left, right })
                     {
                         const glm::vec3 attachment{ rig->m_LocalTransforms[ski][3] };
-                        largestBindingError = std::max(largestBindingError, glm::length(attachment - glm::vec3(0, -.143f, 0)));
+                        const f32 distance = glm::length(attachment - glm::vec3(0, -.143f, 0));
+                        ASSERT_TRUE(std::isfinite(distance));
+                        largestBindingError = std::max(largestBindingError, distance);
                     }
+                    if (expected == "Fall" && tick == start + 120)
+                        heldHip = current;
+                    if (expected == "Fall" && tick > start + 120)
+                        EXPECT_LT(glm::length(current - heldHip), .001f);
                     if (tick == start + 65)
                     {
                         EXPECT_EQ(graph->GetCurrentStateName(), expected);
@@ -316,16 +383,34 @@ namespace OloEngine::Tests
     TEST_F(SkierPreviewEvidence, CapturesLoosePreviewInEveryRenderingPath)
     {
         OLO_ENSURE_GPU_OR_SKIP();
+        const auto project = TempDir("skier-loose");
+        ASSERT_NO_FATAL_FAILURE(CopySkierProject(project));
         ProjectLifetime activeProject;
-        ProjectConfig config;
-        config.Name = "KESTREL skier evidence";
-        config.AssetDirectory = "Assets";
-        ASSERT_TRUE(Project::NewInMemory(kProject, config));
+        ASSERT_TRUE(Project::NewInMemory(project, SkierProjectConfig()));
         auto manager = Ref<EditorAssetManager>::Create();
         manager->Initialize(false);
         Project::SetAssetManager(manager);
         RunInFrame([&]
-                   { ASSERT_TRUE(SceneSerializer(GetSceneRef()).Deserialize(kProject / kPreview)); });
+                   {
+            ASSERT_TRUE(SceneSerializer(GetSceneRef()).Deserialize(project / kPreview));
+            auto source = GetSceneRef();
+            auto playback = Scene::Copy(source);
+            playback->SetRenderingEnabled(false);
+            playback->SetRunning(true);
+            const auto skier = playback->GetEntityByUUID(UUID(kLodenPreview));
+            ASSERT_TRUE(skier && skier.HasComponent<AnimationStateComponent>());
+            const auto& animation = skier.GetComponent<AnimationStateComponent>();
+            ASSERT_TRUE(animation.m_RootMotion && animation.m_CurrentClip);
+            const auto* root = animation.m_CurrentClip->FindBoneAnimation("Root");
+            ASSERT_TRUE(root && !root->PositionKeys.empty());
+            const auto& transform = skier.GetComponent<TransformComponent>();
+            const auto origin = transform.Translation;
+            for (u32 tick = 0; tick < 606; ++tick)
+                playback->OnUpdateRuntime(Timestep(1.0f / 60.0f));
+            const auto displacement = transform.Translation - origin;
+            EXPECT_GT(displacement.z, 7.0f);
+            const auto expected = AnimatedModel::SampleBonePosition(root->PositionKeys, animation.m_CurrentTime) - root->PositionKeys.front().Position;
+            EXPECT_LT(glm::length(displacement - expected), .02f); });
         ASSERT_FALSE(HasFatalFailure());
         Scene& scene = GetScene();
         auto loden = scene.GetEntityByUUID(UUID(kLodenPreview));
@@ -415,11 +500,12 @@ namespace OloEngine::Tests
             post.Technique = UpscalerTechnique::Spatial;
             Renderer3D::ApplyRendererSettings();
             ASSERT_NO_FATAL_FAILURE(Capture(std::string(cell.Name) + "_FSR1Quality", downhill, 5.2f, subject));
+            EXPECT_EQ(Renderer3D::GetUpscaleResolution().Result.Resolved, TemporalUpscalePolicy::ResolvedUpscaler::Spatial);
             if (!TestRenderBackend::IsVulkanProcess() && TemporalUpscalerUsable())
             {
                 post.Technique = UpscalerTechnique::Temporal;
                 Renderer3D::ApplyRendererSettings();
-                ASSERT_NO_FATAL_FAILURE(Capture(std::string(cell.Name) + "_FSR2Quality", downhill, 5.2f, subject));
+                ASSERT_NO_FATAL_FAILURE(Capture(cell.Name, downhill, 5.2f, subject, true));
             }
             post.Technique = UpscalerTechnique::Spatial;
             post.Upscale = UpscaleMode::Off;
@@ -438,31 +524,9 @@ namespace OloEngine::Tests
         const auto temporary = TempDir("skier-pack");
         const auto authoring = temporary / "authoring";
         const auto runtime = temporary / "runtime";
-        fs::create_directories((authoring / kPreview).parent_path());
-        fs::copy_file(kProject / kPreview, authoring / kPreview);
-        fs::create_directories(authoring / kSkier);
-        for (const auto& entry : fs::directory_iterator(kProject / kSkier))
-        {
-            const auto extension = entry.path().extension();
-            if (extension == ".gltf" || extension == ".bin" || extension == ".png" ||
-                extension == ".oloimport" || extension == ".oloanimgraph" || extension == ".olomesh")
-                fs::copy_file(entry.path(), authoring / kSkier / entry.path().filename());
-        }
-        AssetRegistry sourceRegistry;
-        ASSERT_TRUE(sourceRegistry.Deserialize(kProject / "AssetRegistry.oar"));
-        AssetRegistry selectedRegistry;
-        for (const auto& asset : sourceRegistry.GetAllAssets())
-        {
-            if (asset.FilePath == kPreview || (asset.FilePath.parent_path() == kSkier && fs::exists(authoring / asset.FilePath)))
-                ASSERT_TRUE(selectedRegistry.AddAsset(asset));
-        }
-        ASSERT_TRUE(selectedRegistry.Serialize(authoring / "AssetRegistry.oar"));
-
+        ASSERT_NO_FATAL_FAILURE(CopySkierProject(authoring));
         ProjectLifetime activeProject;
-        ProjectConfig config;
-        config.Name = "Skier pack test";
-        config.AssetDirectory = "Assets";
-        config.StartScene = "Scenes/SkierPreview.olo";
+        const ProjectConfig config = SkierProjectConfig();
         ASSERT_TRUE(Project::NewInMemory(authoring, config));
         auto editorAssets = Ref<EditorAssetManager>::Create();
         editorAssets->Initialize(false);
@@ -555,6 +619,13 @@ namespace OloEngine::Tests
                 ASSERT_TRUE(mesh->GetSkeleton());
                 EXPECT_EQ(mesh->GetSkeleton()->m_BoneNames.size(), 22u);
                 EXPECT_GE(mesh->GetImportedMaterials().size(), 10u);
+                const auto materials = mesh->GetImportedMaterials();
+                const auto shell = std::ranges::find_if(materials, [](const auto& material)
+                                                       { return material && material->GetName() == "Shell"; });
+                ASSERT_NE(shell, materials.end());
+                const auto albedo = (*shell)->GetAlbedoMap();
+                ASSERT_TRUE(albedo);
+                EXPECT_EQ(albedo->GetHandle(), twill);
             }
             const auto texture = runtimeAssets->GetAsset(twill).As<Texture2D>();
             ASSERT_TRUE(texture);

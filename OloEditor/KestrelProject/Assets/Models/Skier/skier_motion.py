@@ -73,6 +73,11 @@ def aim(bind_direction, direction):
 
 
 SIDES = (("Left", 1), ("Right", -1))
+# Cross-sections in ski-local coordinates. The lift-to-slope pose uses the
+# same sidecut and shovel as the mesh when it solves contact at the crest.
+SKI_PROFILE = ((-.91, .025, .020), (-.86, .041, .014), (-.51, .040, .010),
+               (0, .036, .012), (.48, .042, .010), (.77, .048, .014),
+               (.88, .046, .037), (.97, .033, .091), (1.01, .008, .119))
 # The body proportions vary in mesh girth. Keeping these anchors shared preserves boot,
 # ski, arm and lift contact when switching bodies or detail levels.
 JOINTS = {
@@ -317,6 +322,27 @@ def slope_heading(yaw, pitch=atan(SLOPE)):
     return qmul(angles(pitch), angles(yaw=atan2(sin(yaw) * cos(pitch), cos(yaw))))
 
 
+def crest_pitch(z):
+    # A ski bridges both faces near the crest. Ease across its length so the
+    # downhill tangent takes over after the tails leave the approach.
+    return mix(-atan(SLOPE), atan(SLOPE), ease((z + 1.1) / 2.2))
+
+
+def crest_contact(position, heading, style):
+    weight = 1 - ease((abs(position[2]) - 1.2) / .7)
+    if weight == 0:
+        return position
+    pose = skier_pose(style, position, heading)
+    clearance = float("inf")
+    for side, _ in SIDES:
+        origin, orientation = pose[side + "Ski"]
+        for z, width, height in SKI_PROFILE:
+            for x, y in ((-width, height - .005), (0, height - .009), (width, height - .005)):
+                _, world_y, world_z = add(origin, rotate(orientation, (x, y, z)))
+                clearance = min(clearance, world_y - snow_height(world_z))
+    return add(position, (0, weight * max(0, .002 - clearance), 0))
+
+
 def preview_sample(seconds, ability=.54, carving_available=False):
     """Queue on skis, take a carrier, descend, fall and stand up."""
     # Before release the chair carries the skier above the slope. The T-bar uses
@@ -332,15 +358,18 @@ def preview_sample(seconds, ability=.54, carving_available=False):
         z = mix(-5.7, 0, ease((seconds - 3.2) / 5.8))
         elevation = (.78 if chair else 0) * board * (1 - dismount)
         uphill_pitch = -atan(SLOPE) * (1 - board if chair else 1)
-        pitch = mix(uphill_pitch, atan(SLOPE), dismount)
-        return (0, snow_height(z) + elevation, z), slope_heading(0, pitch), style
+        pitch = mix(uphill_pitch, crest_pitch(z), dismount)
+        heading = slope_heading(0, pitch)
+        position = crest_contact((0, snow_height(z) + elevation, z), heading, style)
+        return position, heading, style
     time_down = min(seconds, RUN_END) - RUN_START
     position, yaw, speed, rate = descent_path(time_down)
     if seconds < RUN_END:
         # The signed turn input is zero at release and gains weight as the track bends.
         style = descent_style(Descent(speed, atan(SLOPE), rate,
                                      ability, .87, carving_available), time_down * .71)
-        return position, slope_heading(yaw), style
+        heading = slope_heading(yaw, crest_pitch(position[2]))
+        return crest_contact(position, heading, style), heading, style
     after_run = seconds - RUN_END
     slide = 1.7 * (1 - (1 - clamp(after_run / .72)) ** 2)
     position = add(position, (sin(yaw) * slide, -cos(yaw) * slide * SLOPE, cos(yaw) * slide))

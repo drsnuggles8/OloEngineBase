@@ -115,20 +115,33 @@ namespace Kestrel::Tests
         graph->Start();
         EXPECT_EQ(graph->GetCurrentStateName(), "Queue");
 
-        constexpr std::array activities{ SkierActivity::RideChair, SkierActivity::Descend, SkierActivity::Fall,
-                                         SkierActivity::GetUp, SkierActivity::Walk, SkierActivity::Queue, SkierActivity::RideTBar };
-        constexpr std::array states{ "Chair", "Parallel", "Fall", "GetUp", "Walk", "Queue", "TBar" };
-        for (sizet index = 0; index < activities.size(); ++index)
+        struct Case
         {
-            const SkierPresentationSample sample{ .Activity = activities[index], .Speed = 5.0f, .Ability = 0.7f };
+            SkierPresentationSample Sample;
+            const char* State;
+        };
+        constexpr std::array cases{
+            Case{ { .Activity = SkierActivity::RideChair }, "Chair" },
+            Case{ { .Activity = SkierActivity::Descend, .Speed = 5.0f, .Ability = 0.25f }, "Snowplough" },
+            Case{ { .Activity = SkierActivity::Descend, .Speed = 5.0f, .Ability = 0.7f }, "Parallel" },
+            Case{ { .Activity = SkierActivity::Descend, .Speed = 5.0f, .Ability = 0.95f, .CarvingAvailable = true }, "Carve" },
+            Case{ { .Activity = SkierActivity::Fall }, "Fall" },
+            Case{ { .Activity = SkierActivity::GetUp }, "GetUp" },
+            Case{ { .Activity = SkierActivity::Walk }, "Walk" },
+            Case{ { .Activity = SkierActivity::Queue }, "Queue" },
+            Case{ { .Activity = SkierActivity::RideTBar }, "TBar" }
+        };
+        for (const auto& test : cases)
+        {
+            const auto& sample = test.Sample;
             const auto input = SelectSkierAnimation(sample);
             SetSkierAnimationParameters(graph->Parameters, input);
             std::vector<glm::mat4> pose;
             graph->Update(0.01f, 1, pose, { "Root" }, { -1 }, {});
-            EXPECT_TRUE(graph->IsInTransition()) << states[index];
+            EXPECT_TRUE(graph->IsInTransition()) << test.State;
             for (int step = 0; step < 6; ++step)
                 graph->Update(0.1f, 1, pose, { "Root" }, { -1 }, {});
-            EXPECT_EQ(graph->GetCurrentStateName(), states[index]);
+            EXPECT_EQ(graph->GetCurrentStateName(), test.State);
             EXPECT_FALSE(graph->IsInTransition());
             EXPECT_FALSE(graph->GetLastRootMotion().HasMotion);
         }

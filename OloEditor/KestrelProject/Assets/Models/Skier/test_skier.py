@@ -1,14 +1,15 @@
 """Asset authoring checks that run without a renderer or a shared pilot validator."""
 
 import json
+import re
 import struct
 import unittest
-from math import isfinite, sqrt
+from math import cos, isfinite, sin, sqrt
 
 from build_skier import FORMAT, HERE, WIDTH, carriers
 from skier_mesh import LOD_SEGMENTS, OUTFITS, build_skier
 from skier_motion import (
-    CLIPS, JOINTS, PREVIEW_SECONDS, RUN_END, RUN_START, SIDES, SLOPE, add, clip_style,
+    CLIPS, JOINTS, PREVIEW_SECONDS, RUN_END, RUN_START, SIDES, add, clip_style,
     descent_path, dot, preview_sample, rotate, skier_pose, sub,
 )
 
@@ -35,6 +36,30 @@ def decode(document, buffers, index):
     offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
     element = struct.Struct("<" + FORMAT[accessor["componentType"]] * WIDTH[accessor["type"]])
     return list(element.iter_unpack(buffers[view["buffer"]][offset:offset + accessor["count"] * element.size]))
+
+
+def snow_face(scene, name):
+    # Read the three inline vectors in the authored transform. Their syntax is
+    # also JSON, which keeps the asset checks dependency-free.
+    block = re.search(rf"Tag: {re.escape(name)}\s+TransformComponent:\s+"
+                      r"Translation: (\[[^\n]+\])\s+Rotation: (\[[^\n]+\])\s+Scale: (\[[^\n]+\])",
+                      scene)
+    if not block:
+        raise ValueError(f"missing snow transform for {name}")
+    (_, y, z), (pitch, yaw, roll), (_, height, length) = map(json.loads, block.groups())
+    if yaw or roll:
+        raise ValueError(f"{name} no longer slopes along the route")
+    center_z = z + .5 * height * sin(pitch)
+    half_length = .5 * length * cos(pitch)
+    return center_z - half_length, center_z + half_length, y + .5 * height / cos(pitch), z, sin(pitch) / cos(pitch)
+
+
+def snow_clearance(point, faces):
+    _, y, z = point
+    for start, end, base, center, grade in faces:
+        if start - 1e-5 <= z <= end + 1e-5:
+            return y - base + grade * (z - center)
+    raise ValueError(f"ski is beyond the preview snow at {z:.4f} m")
 
 
 class SkierAuthoringTest(unittest.TestCase):
@@ -105,8 +130,10 @@ class SkierAuthoringTest(unittest.TestCase):
         for expected, exported in zip(CLIPS, document["animations"]):
             with self.subTest(clip=expected.name):
                 self.assertEqual(exported["extras"]["loop"], expected.cycle)
-                changed = False
-                for sampler in exported["samplers"]:
+                self.assertTrue(exported["channels"])
+                moves = False
+                for channel in exported["channels"]:
+                    sampler = exported["samplers"][channel["sampler"]]
                     times = decode(document, buffers, sampler["input"])
                     self.assertEqual(times[0][0], 0)
                     self.assertAlmostEqual(times[-1][0], expected.seconds, places=5)
@@ -116,8 +143,13 @@ class SkierAuthoringTest(unittest.TestCase):
                     self.assertTrue(all(isfinite(value) for key in keys for value in key))
                     if expected.cycle:
                         self.assertEqual(keys[0], keys[-1])
-                    changed |= keys[0] != keys[-1]
-                self.assertEqual(changed, not expected.cycle)
+                    if expected.name == "Walk":
+                        joint = document["nodes"][channel["target"]["node"]]["name"]
+                        if joint == "LeftUpLeg" and channel["target"]["path"] == "rotation":
+                            moves |= any(key != keys[0] for key in keys[1:-1])
+                    else:
+                        moves |= keys[0] != keys[-1]
+                self.assertEqual(moves, expected.name == "Walk" or not expected.cycle)
         self.assertEqual(clip_style("Fall", 1), clip_style("GetUp", 0))
 
     def test_carrier_contact_during_the_ride(self):
@@ -142,17 +174,34 @@ class SkierAuthoringTest(unittest.TestCase):
                 carrier = carriers(t)[name][0]
                 self.assertGreater(pelvis[0] + lane - carrier[0], 1.0, (name, t))
 
-    def test_downhill_edges_track_the_snow_plane(self):
-        for ability, later in ((.25, False), (.68, False), (.98, True)):
-            for frame in range(24, 184):
+    def test_ski_sole_tracks_the_preview_snow(self):
+        scene = (HERE / "../../Scenes/SkierPreview.olo").read_text(encoding="utf-8")
+        faces = [snow_face(scene, name) for name in ("Lift approach", "Groomed training slope")]
+        self.assertAlmostEqual(faces[0][1], faces[1][0], places=5)
+        for outfit, (ability, later) in zip(OUTFITS, ((.68, False), (.25, False), (.98, True))):
+            surfaces = build_skier(outfit, 0)
+            soles = {}
+            for side, _ in SIDES:
+                joint = side + "Ski"
+                soles[joint] = [sub(position, JOINTS[joint][1])
+                                for name in ("Varnished ash", "Ski tip paint", "Steel")
+                                for position, influences in zip(surfaces[name].positions, surfaces[name].influences)
+                                if influences == ((joint, 1.0),)]
+                self.assertTrue(soles[joint])
+            for frame in range(184):
                 root, heading, style = preview_sample(RUN_START + frame / 24, ability, later)
                 pose = skier_pose(style, root, heading)
-                for side, _ in SIDES:
-                    position, orientation = pose[side + "Ski"]
-                    corners = (add(position, rotate(orientation, (x, .003, z)))
-                               for x in (-.036, .036) for z in (-.40, .40))
-                    lowest_edge = min(y + SLOPE * z for _, y, z in corners)
-                    self.assertTrue(-.005 <= lowest_edge <= .014, (ability, frame, side, lowest_edge))
+                for joint, vertices in soles.items():
+                    position, orientation = pose[joint]
+                    posed = [add(position, rotate(orientation, point)) for point in vertices]
+                    clearances = [snow_clearance(point, faces) for point in posed]
+                    closest = min(clearances)
+                    self.assertTrue(-.005 <= closest <= .025, (ability, frame, joint, closest))
+                    if frame == 0:
+                        # A straight ski bridges the convex crest. The sole stays
+                        # within tolerance and the tail stays near the approach.
+                        tail = min(height for point, height in zip(vertices, clearances) if point[2] < -.82)
+                        self.assertLess(tail, .18, (ability, joint))
 
     def test_snowplough_shovels_stay_apart(self):
         for clip in ("Snowplough", "SnowploughLeft", "SnowploughRight"):

@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 from math import cos, sin, tau
 
-from skier_motion import JOINTS, SIDES, add, clamp, cross, mul, sub, unit
+from skier_motion import JOINTS, SIDES, SKI_PROFILE, add, clamp, cross, mul, sub, unit
 
 
 @dataclass(frozen=True)
@@ -260,9 +260,7 @@ def equipment(model, detail):
         x, _, _ = JOINTS[ski][1]
         # Cross-section centres rise at the shovel. The steel edge wraps the
         # long sidecut and the cable loop follows the boot heel at the binding.
-        profile = ((-.91, .025, .020), (-.86, .041, .014), (-.51, .040, .010),
-                   (0, .036, .012), (.48, .042, .010), (.77, .048, .014),
-                   (.88, .046, .037), (.97, .033, .091), (1.01, .008, .119))
+        profile = SKI_PROFILE
         ski_axes = ((1, 0, 0), (0, 0, 1), (0, -1, 0))
         model["Varnished ash"].loft([(z, x, -y, halfwidth, .009, ski_weights) for z, halfwidth, y in profile],
                                     8, axes=ski_axes)

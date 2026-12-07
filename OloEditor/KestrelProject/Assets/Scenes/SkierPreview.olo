@@ -54,9 +54,9 @@ Entities:
     TagComponent:
       Tag: Groomed training slope
     TransformComponent:
-      Translation: [0, -4.628, 25.023]
+      Translation: [0, -4.62794383, 24.97697011]
       Rotation: [0.178092938, 0, 0]
-      Scale: [32, 0.26, 50.8035]
+      Scale: [32, 0.26, 50.80354318]
     MeshComponent:
       Primitive: 1
     MaterialComponent:
@@ -67,9 +67,9 @@ Entities:
     TagComponent:
       Tag: Lift approach
     TransformComponent:
-      Translation: [0, -1.388, -7.023]
+      Translation: [0, -1.38794383, -6.97697011]
       Rotation: [-0.178092938, 0, 0]
-      Scale: [32, 0.26, 14.225]
+      Scale: [32, 0.26, 14.22499209]
     MeshComponent:
       Primitive: 1
     MaterialComponent:
