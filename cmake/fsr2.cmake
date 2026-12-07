@@ -166,12 +166,13 @@ set(OLO_FSR2_SC_PERMUTATION_ARGS
 # same blobs and the same key->blob mapping. That recompiled
 # ffx_fsr2_shaders_gl.cpp on every CI run and put these headers at the top of
 # the compiler-cache gate's "changed input files" list. One thread writes the
-# same bytes every time. Ninja only: that is where a compiler cache reads
-# these headers (CI's sccache, dev-cached's ccache) and where the eight passes
-# run as parallel edges (on CI all eight finished within ~70 s of the first).
-# The Visual Studio tree cannot cache, so it keeps upstream's thread pool.
+# same bytes every time. Under Ninja (CI's sccache, dev-cached's ccache) or any
+# tree with a compiler launcher, since a cache reads these headers there; under
+# Ninja the eight passes also run as parallel edges (on CI all eight finished
+# within ~70 s of the first). A plain Visual Studio tree cannot cache, so it
+# keeps upstream's thread pool and generates faster.
 set(OLO_FSR2_SC_DETERMINISM_ARGS "")
-if(CMAKE_GENERATOR MATCHES "Ninja")
+if(CMAKE_GENERATOR MATCHES "Ninja" OR CMAKE_CXX_COMPILER_LAUNCHER)
 	set(OLO_FSR2_SC_DETERMINISM_ARGS -num-threads=1)
 endif()
 

@@ -491,6 +491,9 @@ The live REST storage-limit endpoint confirmed **25 GB**. The cache listing cont
 bytes**, and everything else cost **8,450,054,529 bytes**. Budget the new snapshot at
 its full cap, not an assumed archive-compression discount:
 
+As measured on 2026-10-11 at 3200M; superseded by the 2026-12-07 note above, under which the
+three-snapshot rows no longer fit:
+
 | Selected overlap scenario | Conservative bytes | Limit remaining |
 |---|---:|---:|
 | Other entries + one full new Release snapshot | 11,805,497,729 | 13,194,502,271 |

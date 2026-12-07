@@ -77,4 +77,6 @@ report.
 The FSR2 `*_permutations.h` headers at the top of the failure's "changed input files" list were
 not the cause. `FidelityFX_SC.exe` orders its deduplicated SPIR-V blobs, and the index table into
 them, by thread completion; `-num-threads=1` writes identical bytes on every generation, and the
-eight passes still run in parallel as separate ninja edges.
+eight passes still run in parallel as separate ninja edges. `cmake/fsr2.cmake` passes it under
+Ninja or a compiler launcher, the trees where a cache reads these headers; a plain Visual Studio
+tree keeps upstream's thread pool, so its permutation headers still differ between generations.
