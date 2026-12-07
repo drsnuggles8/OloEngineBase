@@ -73,8 +73,9 @@ in this snapshot. The native JSON and complete probe are in `windows-cache-healt
 and `windows-cache-probe` artifacts. This is sizing evidence: 58.36% reuse from a
 truncated 2G snapshot is no recovery.
 
-The saved snapshot's budget is **3200M (3,355,443,200 bytes)**, reserving **511.69 MiB / 19.03%**
-above the measured current set. Keep measuring as the compiled graph grows.
+The saved snapshot's budget was **3200M (3,355,443,200 bytes)**, reserving **511.69 MiB / 19.03%**
+above that set. By 2026-12-07 the set was 2245 objects / 3200.30 MiB, and the budget is now
+**3712 MiB** (#1971). Keep measuring as the compiled graph grows.
 
 **Run the hosted build at a cap that holds the restored snapshot plus a whole new object set,
 and prune the snapshot to the entries the build used before saving it.** At a run cap equal to

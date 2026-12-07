@@ -60,8 +60,12 @@ the store keeps. They now have separate numbers. The run cap is 8G (the probe di
 which held a restored snapshot plus a full build). Before the save, the prune deletes every entry
 whose mtime predates a mark written before the build. Checked locally with sccache 0.15.0 and two
 objects: after both entries' mtimes were set to 2020, a hit on one moved its mtime to now and
-left the other at 2020. The snapshot is then the producer's own object set, under the same 3200M
-the store arithmetic already reserves, so the Actions budget does not change.
+left the other at 2020. The snapshot is then the producer's own object set.
+
+The first prune on CI (branch dispatch 47903514936: `healthy-warm`, 2242/2245 hits) measured that
+set: 2245 entries / 3,355,754,784 bytes, 311 KB over 3200M, so it dropped one entry and warned. The
+budget moved to 3712 MiB, the set plus #1584's 511.69 MiB reserve; the store arithmetic is in
+[actions-cache-budget-details.md](actions-cache-budget-details.md#2026-10-11-msvc-release-capacity).
 
 The gate change is separate. Even with no eviction, a pool of 104 unchanged objects is under 5%
 of the tree, and a `reuse-shortfall` fails the build job, which skips every Windows test shard.

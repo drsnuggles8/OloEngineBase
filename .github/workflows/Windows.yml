@@ -153,16 +153,18 @@ env:
   # 511.69 MiB (19%) for growth; 2G evicted objects before their reuse. Re-measure
   # when this reserve shrinks rather than restoring an undersized snapshot forever.
   #
-  # 3200M is the SNAPSHOT budget, not the hosted run's cap (#1971). A build that
+  # 3200M is no longer the hosted run's cap (#1971). A build that
   # changes most of the tree writes a whole object set on top of the one it restored;
   # at 3200M its early misses evicted restored objects before their turn (34 hits for
   # 104 unchanged objects on master). Hosted runs therefore compile at
   # OLO_SCCACHE_RUN_CAP and prune the snapshot back to the entries the build used,
   # within OLO_SCCACHE_SNAPSHOT_BYTES, before saving it. SCCACHE_CACHE_SIZE stays the
-  # self-hosted cap.
+  # self-hosted cap. The snapshot budget is 3712 MiB: branch dispatch 47903514936 used
+  # 3,355,754,784 bytes (2245 objects), over 3200M already, plus #1584's 511.69 MiB
+  # reserve. Store arithmetic: docs/agent-rules/actions-cache-budget-details.md.
   SCCACHE_CACHE_SIZE: "3200M"
   OLO_SCCACHE_RUN_CAP: "8G"
-  OLO_SCCACHE_SNAPSHOT_BYTES: "3355443200"
+  OLO_SCCACHE_SNAPSHOT_BYTES: "3892314112"
   # PREVENTIVE, and copied from asan.yml where the same setting is a bug fix (#1082 --
   # that file's env block carries the full mechanism and the measurement).
   #

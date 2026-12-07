@@ -1,7 +1,7 @@
 """Keep only the compiler cache entries this build used, so the saved snapshot stays in budget.
 
 #1971: the hosted Windows job ran sccache at a 3200M cap that was also the Actions cache
-budget. A build that changes most of the tree writes about a full object set (~2.9 GB) on
+snapshot budget. A build that changes most of the tree writes about a full object set (~2.9 GB) on
 top of the ~3.2 GB it restored, so at that cap its early misses evicted the restored
 objects it had not reached yet: 34 hits for 104 unchanged objects on master, 678 for 1447
 on PR #1953. The job now runs sccache at a cap that holds both, and before the save this
