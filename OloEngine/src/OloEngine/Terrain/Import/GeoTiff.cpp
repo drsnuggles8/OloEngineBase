@@ -977,9 +977,6 @@ namespace OloEngine
             return true;
         }
 
-        // GDAL_METADATA's band items that change what a sample means: a scale
-        // must be 1, an offset 0 and a unit type metres. Its other items
-        // (statistics, descriptions) are not read.
         [[nodiscard]] std::string_view TrimXml(std::string_view v)
         {
             while (!v.empty() && (v.front() == ' ' || v.front() == '\t' || v.front() == '\r' || v.front() == '\n'))
@@ -989,12 +986,69 @@ namespace OloEngine
             return v;
         }
 
+        [[nodiscard]] std::string LowerAscii(std::string_view v)
+        {
+            std::string out(v);
+            std::ranges::transform(out, out.begin(), [](char c)
+                                   { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
+            return out;
+        }
+
+        // XML text with its references decoded (&amp; &lt; &gt; &quot; &apos;
+        // and &#N; / &#xH; for ASCII), as GDAL's parser decodes them. False for
+        // a reference it cannot decode, a non-ASCII one, or markup inside the
+        // text (CDATA, nested elements): what the reader cannot interpret
+        // exactly is refused, not guessed.
+        [[nodiscard]] bool DecodeXmlText(std::string_view v, std::string& out)
+        {
+            out.clear();
+            for (sizet i = 0; i < v.size(); ++i)
+            {
+                if (v[i] == '<')
+                    return false;
+                if (v[i] != '&')
+                {
+                    out += v[i];
+                    continue;
+                }
+                const sizet end = v.find(';', i);
+                if (end == std::string_view::npos)
+                    return false;
+                const std::string_view ref = v.substr(i + 1, end - i - 1);
+                if (ref == "amp")
+                    out += '&';
+                else if (ref == "lt")
+                    out += '<';
+                else if (ref == "gt")
+                    out += '>';
+                else if (ref == "quot")
+                    out += '"';
+                else if (ref == "apos")
+                    out += '\'';
+                else if (ref.size() > 1 && ref[0] == '#')
+                {
+                    const bool hex = ref[1] == 'x' || ref[1] == 'X';
+                    const std::string_view digits = ref.substr(hex ? 2 : 1);
+                    u32 code = 0;
+                    const auto [ptr, ec] = std::from_chars(digits.data(), digits.data() + digits.size(), code, hex ? 16 : 10);
+                    if (digits.empty() || ec != std::errc{} || ptr != digits.data() + digits.size() || code == 0 || code > 127)
+                        return false;
+                    out += static_cast<char>(code);
+                }
+                else
+                    return false;
+                i = end;
+            }
+            return true;
+        }
+
         // GDAL_METADATA's band items that change what a sample means: a scale
-        // must be 1, an offset 0 and a unit type metres (inventory I14). Each
-        // <Item ...> element's attributes are parsed as XML attributes (any
-        // whitespace around '=', single or double quotes), so no spelling of
-        // role="scale" slips past; metadata that does not parse is refused.
-        // Other items (statistics, descriptions) are not read.
+        // must be 1, an offset 0 and a unit type metres (inventory I14). Read
+        // as GDAL reads it: <Item> elements and their attribute names match
+        // case-insensitively, attribute values and item text have their XML
+        // references decoded, and the role compares case-insensitively; an
+        // Item that does not parse, or a reference that cannot be decoded, is
+        // refused. Other items (statistics, descriptions) are not read.
         [[nodiscard]] bool ReadGdalMetadata(const TagMap& tags, FString& outError)
         {
             const auto it = tags.find(TagGdalMetadata);
@@ -1003,15 +1057,19 @@ namespace OloEngine
             if (!it->second.IsText)
                 return FailTiff(outError, "the GDAL metadata tag is not ASCII");
             const std::string_view xml = it->second.Text.ToView();
+            const std::string lower = LowerAscii(xml); // same offsets: ASCII
             const auto isSpace = [](char c)
             { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
-            for (sizet at = xml.find("<Item"); at != std::string_view::npos; at = xml.find("<Item", at + 1))
+            const auto unreadable = [&outError]
+            { return FailTiff(outError, "unreadable GDAL metadata (an Item element does not parse)"); };
+            for (sizet at = lower.find("<item"); at != std::string::npos; at = lower.find("<item", at + 1))
             {
                 sizet i = at + 5;
-                if (i < xml.size() && !isSpace(xml[i]) && xml[i] != '>')
-                    continue; // <Items...>, not an Item
+                if (i < xml.size() && !isSpace(xml[i]) && xml[i] != '>' && xml[i] != '/')
+                    continue; // <items...>, not an Item
                 std::string role;
                 bool parsed = false;
+                bool selfClosed = false;
                 while (i < xml.size())
                 {
                     while (i < xml.size() && isSpace(xml[i]))
@@ -1021,10 +1079,17 @@ namespace OloEngine
                         parsed = true;
                         break;
                     }
-                    const sizet nameStart = i;
-                    while (i < xml.size() && !isSpace(xml[i]) && xml[i] != '=' && xml[i] != '>')
+                    if (i + 1 < xml.size() && xml[i] == '/' && xml[i + 1] == '>')
+                    {
+                        parsed = true;
+                        selfClosed = true;
                         ++i;
-                    const std::string_view name = xml.substr(nameStart, i - nameStart);
+                        break;
+                    }
+                    const sizet nameStart = i;
+                    while (i < xml.size() && !isSpace(xml[i]) && xml[i] != '=' && xml[i] != '>' && xml[i] != '/')
+                        ++i;
+                    const std::string name = LowerAscii(xml.substr(nameStart, i - nameStart));
                     while (i < xml.size() && isSpace(xml[i]))
                         ++i;
                     if (name.empty() || i >= xml.size() || xml[i] != '=')
@@ -1039,22 +1104,30 @@ namespace OloEngine
                     if (valueEnd == std::string_view::npos)
                         break;
                     if (name == "role")
-                        role = std::string(xml.substr(i, valueEnd - i));
+                    {
+                        std::string decoded;
+                        if (!DecodeXmlText(xml.substr(i, valueEnd - i), decoded))
+                            return unreadable();
+                        role = LowerAscii(TrimXml(decoded));
+                    }
                     i = valueEnd + 1;
                 }
-                const sizet close = parsed ? xml.find("</Item>", i) : std::string_view::npos;
-                if (close == std::string_view::npos)
-                    return FailTiff(outError, "unreadable GDAL metadata (an Item element does not parse)");
+                if (!parsed)
+                    return unreadable();
                 if (role != "scale" && role != "offset" && role != "unittype")
                     continue;
-                const std::string_view value = TrimXml(xml.substr(i + 1, close - i - 1));
+                std::string decodedValue;
+                if (!selfClosed)
+                {
+                    const sizet close = lower.find("</item>", i);
+                    if (close == std::string::npos || !DecodeXmlText(xml.substr(i + 1, close - i - 1), decodedValue))
+                        return unreadable();
+                }
+                const std::string_view value = TrimXml(decodedValue);
                 if (role == "unittype")
                 {
-                    std::string lower(value);
-                    std::ranges::transform(lower, lower.begin(), [](char c)
-                                           { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-                    if (!lower.empty() && lower != "m" && lower != "metre" && lower != "metres" && lower != "meter" &&
-                        lower != "meters")
+                    const std::string unit = LowerAscii(value);
+                    if (!unit.empty() && unit != "m" && unit != "metre" && unit != "metres" && unit != "meter" && unit != "meters")
                         return FailTiff(outError, std::format("the band's unit '{}' is not metres", value));
                     continue;
                 }

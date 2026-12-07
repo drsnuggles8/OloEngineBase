@@ -435,6 +435,12 @@ namespace OloEngine::Tests
               { t.Tags[258] = InvTag{ 3, { 32, 16 }, {}, {} }; }, "declares 2 values" },
             { "I14 any attribute spelling", [](InvTiff& t)
               { t.Tags[42112] = Ascii("<GDALMetadata><Item name='SCALE' sample = \"0\" role = 'scale' >0.5</Item></GDALMetadata>"); }, "band scale of '0.5'" },
+            { "I14 a role spelled with a character reference", [](InvTiff& t)
+              { t.Tags[42112] = Ascii("<GDALMetadata><Item name=\"SCALE\" sample=\"0\" role=\"&#115;cale\">0.5</Item></GDALMetadata>"); }, "band scale of '0.5'" },
+            { "I14 a role in another case, in an ITEM element", [](InvTiff& t)
+              { t.Tags[42112] = Ascii("<GDALMetadata><ITEM ROLE=\"Scale\" sample=\"0\">0.5</ITEM></GDALMetadata>"); }, "band scale of '0.5'" },
+            { "I14 an undecodable reference", [](InvTiff& t)
+              { t.Tags[42112] = Ascii("<GDALMetadata><Item role=\"&bogus;\">0.5</Item></GDALMetadata>"); }, "does not parse" },
             { "I14 metadata that does not parse", [](InvTiff& t)
               { t.Tags[42112] = Ascii("<GDALMetadata><Item role=scale>0.5</Item></GDALMetadata>"); }, "does not parse" },
             // ── blocks ──
