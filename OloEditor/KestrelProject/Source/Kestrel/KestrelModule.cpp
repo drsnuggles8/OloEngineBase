@@ -2,7 +2,10 @@
 
 #include "Kestrel/KestrelModule.h"
 
+#include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
 
 #include "OloEngine/Project/GameModule/GameModule.h"
 
@@ -15,6 +18,11 @@ namespace OloEngine
     {
         RegisterGeneratedGameComponents(registry);
 
+        Kestrel::RegisterSimulation(registry);
         Kestrel::RegisterProbe(registry);
+        Kestrel::Ledger::RegisterLedger(registry);
+
+        // The digest of everything above that is authoritative state.
+        Kestrel::StateDigest::RegisterStateDigest(registry);
     }
 } // namespace OloEngine

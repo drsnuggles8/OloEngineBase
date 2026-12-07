@@ -1,0 +1,77 @@
+# Deterministic core: random-number domains and the state digest
+
+Status: implemented by [#1841](https://github.com/drsnuggles8/OloEngineBase/issues/1841) in the native game module (`OloEditor/KestrelProject/Source/Kestrel/Simulation/`). This is a technical contract, not a design decision: it implements the direction of [AUD-03](../gameplay/time-and-history.md#aud-03) and answers the generator part of the open question EXP-04 in [OPEN_QUESTIONS.md](../OPEN_QUESTIONS.md). The rest of EXP-04 (reseed scope as a player feature, lineage persistence policy, replay and version compatibility) stays open.
+
+**Every KESTREL system draws random numbers from its own domain, never from the engine's thread-local stream, and every test that compares two simulation states compares their state digests.**
+
+## Random-number domains
+
+A domain is one independent generator per subsystem: `Weather`, `Snow`, `Guests`, `Lifts`, `Economy`, `Events` (`KestrelRngDomains.h`). A draw in one domain never changes the numbers another domain produces. That is what lets a later feature add a weather draw without shifting which skier falls on which run.
+
+- **A domain's sequence depends only on the world seed and the domain's name.** Domain `d` starts as `PCG32(seed = SplitMix64(WorldSeed XOR id(d)), stream = id(d))`, where `id(d)` is the FNV-1a-64 hash of the name (`"Kestrel.Weather"`). Its position in the table does not matter, so adding a domain changes no other domain. Renaming a domain makes it a new domain.
+- **A system draws only from the domains it declares.** It writes the domain's scheduler channel `Kestrel.Rng.<Domain>` and reads `Kestrel.Simulation`. Two systems that draw from one domain are then ordered by the scheduler, so their draws interleave the same way on every run (`KestrelSimulation.h` shows the pattern).
+- **Draws are defined bit for bit** in `KestrelRng.h`: 32-bit and 64-bit integers, unbiased bounded integers (Lemire's method), floats on the exact `2^-24` and `2^-53` grids, and a chance roll. No `std::` distribution is used anywhere. Their algorithms are implementation-defined, so MSVC and libstdc++ would give different numbers for the same generator state.
+- The engine's `FastRandom` global stream (#452) stays for engine use: particles, presentation, tools. KESTREL code does not draw from it.
+
+### The generator
+
+**PCG32** (XSH-RR 64/32, M. E. O'Neill 2014), with a selectable stream per domain. Chosen because:
+
+| need | PCG32 | alternatives considered |
+|---|---|---|
+| state that saves and digests cheaply | 16 bytes: two `u64` | xoshiro256++ 32 bytes; `std::mt19937` 2.5 KB |
+| independent sequences per domain | 2^63 streams by increment; starting states mixed through SplitMix64, so related seeds never give related streams | xoshiro256++ needs `jump()` per domain; the engine's `PCG32Algorithm` has one fixed increment and no state restore |
+| the same numbers under every compiler | integer arithmetic only, reference vectors pinned by a test | `std::` distributions differ between standard libraries |
+| output sized for the simulation | 32-bit draws match `f32` state; 64-bit draws on request | xoshiro256++ produces 64 bits per step, half wasted on `f32` |
+
+A counter-based generator (Philox) would let a draw be keyed by an entity and a tick rather than by order. If a later system needs per-agent keyed draws that stay stable under population changes, add that as a separate helper. It does not replace the domains.
+
+### Where the state lives
+
+The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scene file; the inspector shows it read-only, as it shows every 64-bit field), the six generators and the reseed lineage. There is one per scene. A scene that does not author it gets one, with the default seed `0x4B45535452454C31` ("KESTREL1"), on a fixed entity (`0x4B45535452454C53`) at its first simulation step. A random entity id would make two runs of one scene differ. With two components (a duplicated entity), every reader uses the one with the lowest entity id, and the `Kestrel.Simulation` system logs an error.
+
+### Saving, loading and reseeding
+
+- **Generator state is authoritative state.** It is copied into Play, saved by every save-game and restored by every load. A reloaded game draws exactly the numbers the saved one would have. There is no Ironman mode and no reload penalty ([AUD-03](../gameplay/time-and-history.md#aud-03)).
+- **Reseeding is one explicit command, `Kestrel.ReseedFutureUncertainty`** (`NewSeed`, `DomainMask`). It replaces the masked domains with the generators `NewSeed` gives them and leaves everything already simulated alone. Reseeding every domain with `S` gives exactly the domains of a new world seeded with `S`. `WorldSeed` stays the world's provenance.
+- **Every reseed is recorded in the lineage**: simulation tick, seed and mask. The lineage keeps the latest 65 536 records and counts the older ones it dropped, so every save stays loadable. It is saved with the game for diagnostics and is not in the state digest, because the generators it changed are.
+- The save block is versioned (version 1). Domains are matched by stream id, not position. A domain the save lacks starts from the world seed. A domain the build lacks, a domain listed twice, an even PCG32 increment, or more than 65 536 lineage records fails the load instead of loading wrong state.
+
+## The state digest
+
+`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value, printed as `kestrel-state-v2:<16 hex digits>`. It is the same value everywhere it is shown:
+
+| where | how |
+|---|---|
+| tests | `StateDigest::Compute`, or `GameModuleHost::ComputeActiveStateDigest` |
+| editor | MCP tool `olo_game_state_digest` (the playing copy in Play mode) |
+| OloServer | console command `digest`, and one log line after every scene load |
+
+### Definition, version 2
+
+The digest is XXH64 (seed 0) over this sequence of writes, made with the engine's `CanonicalHasher`:
+
+1. Header: the string `kestrel-state`, then `u32` version `2`.
+2. Section `Kestrel.Ledger` (the resort ledger, #1844, [ledger.md](../gameplay/ledger.md)): `u32` account count; `u64` book count, then for every book in key order `u64` Resort, `u64` Owner, `u64` posting count and every account's `i64` balance in chart order; `u64` month-record count, then for every record in book-then-month order `u64` Resort, `u64` Owner, `i32` month index, `u64` posting count, every account's `i64` debits, then every account's `i64` credits; `u64` fixed-asset count, then for every asset in book-then-id order `u64` Resort, `u64` Owner, `u64` asset id, `i64` cost, `i64` accumulated depreciation, `u8` method, `u16` useful life, `u16` residual and `u16` annual rate in basis points, `i32` acquisition month, `i32` last month charged. A scene without a ledger is digested as an empty one. The view publisher's bookkeeping (revision counters and publish serial) is not included.
+3. Section `Kestrel.Probe`: `u64` probe count, then for every `KestrelProbeComponent` in ascending entity-id order: `u64` entity id, `f32` Rate, `f32` Accumulated, `u32` Ticks.
+4. Section `Kestrel.Simulation`: `u64` WorldSeed, `u32` domain count, then for every domain in table order: its name as a string, `u64` State, `u64` Increment. A scene without the component is digested as the default component, because its first step creates exactly that. The reseed lineage is not included.
+
+Sections are digested in name order. The encoding rules are the `CanonicalHasher`'s:
+
+- integers are written little-endian at their declared width;
+- a string or section name is written as a `u64` byte count followed by its bytes, and each section starts with a marker byte;
+- **floats are canonicalised**: `-0` is written as `+0`, and every NaN as the one quiet NaN (`0x7FC00000` for `f32`). Values that compare equal therefore hash equal, and a NaN's payload bits, which differ between compilers and instruction sets, never reach the hash. Authoritative state should hold no NaN, so the digest counts them: `nanCount` in the MCP result, and a warning from OloServer.
+
+**What is not in the digest:** engine components (transforms, cameras, render and post-process settings), the scene's simulation tick and clock, pending commands (inputs, recorded by #1849), published state views (derived from covered state), and the reseed lineage. KESTREL's own clock will be covered when #1842 adds it.
+
+**Every module component is either covered by a section or excluded with a reason** (`GetComponentCoverage()`), and `KestrelStateDigestTest` fails for a component that is neither. A change to what is covered, its order or its encoding bumps the version, and this section changes with it.
+
+### Comparison semantics
+
+**Two digests are equal when the build, the configuration and the content fingerprint are the same and the simulated state is the same.** Configuration includes the fixed simulation step (`Application::GetFixedTimeStep`). Content fingerprints arrive with #1843. Nothing is promised across builds, versions or platforms: a different compiler may round a float expression differently, and the digest will rightly see it. Digests of different schemes or versions never compare equal.
+
+**Camera, render settings, frame rate and editor-versus-headless execution never change the digest.** `KestrelDigestInvarianceTest` simulates one world to tick 240 under two cameras, two presentation settings and four frame pacings (sixteen runs, one digest). It also runs the editor's Play copy against the server's scene-file load. A negative control changes the fixed step and must differ. Time speed is not covered yet: no speed control exists before the clock and calendar (#1842), which must keep it out of the simulated state the same way.
+
+### Cost
+
+Measured with `OLO_KESTREL_DIGEST_COST=1` on a Release build (`KestrelDigestCostTest`). The pull request that added the digest records the hardware and the timings.

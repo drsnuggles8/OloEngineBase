@@ -12,6 +12,10 @@
 *.dll binary
 *.lib binary
 *.dat binary
+# Raw buffers and SPIR-V. Fuzz regression seeds use these: text=auto would rewrite a
+# seed holding 0x0A but no NUL to CRLF on Windows, and it would replay a different input.
+*.bin binary
+*.spv binary
 
 # Compare the headless crane rebuild byte-for-byte on Windows and Linux.
 OloEditor/SandboxProject/Assets/Models/DriftHarbourCrane/*.gltf text eol=lf

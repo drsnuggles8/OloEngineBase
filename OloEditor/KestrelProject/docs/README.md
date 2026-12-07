@@ -20,6 +20,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Time, calendar and historical operation](gameplay/time-and-history.md)
 - [Guests, transport and piste networks](gameplay/guests-and-networks.md)
 - [Economy, finance and recovery](gameplay/economy.md)
+- [Resort ledger: accounts, sign conventions and posting rules](gameplay/ledger.md) — technical contract of the native module (#1844).
 - [Snow, mountain operations and weather](gameplay/snow-and-weather.md)
 - [Geography and land development](gameplay/geography.md)
 - [Empire, ownership and acquisitions](gameplay/empire-and-acquisitions.md)
@@ -33,6 +34,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Regional and historical data](content/regional-and-historical-data.md)
 - [Human playtesting and findings](validation/playtesting.md)
 - [Automated balancing, replay and acceptance](validation/automated-balancing.md)
+- [Deterministic core: random-number domains and the state digest](validation/deterministic-core.md) — technical contract of the native module (#1841).
 - [Steam distribution, feedback and privacy](validation/steam-and-feedback.md)
 - [Integrated checkpoints and roadmap reconciliation](validation/production-checkpoints.md)
 - [Scenario catalogue](content/scenario-catalogue.md) — candidate scenarios.

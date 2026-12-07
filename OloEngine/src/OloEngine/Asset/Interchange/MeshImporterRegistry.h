@@ -32,11 +32,12 @@ namespace OloEngine
         static MeshImporterRegistry& Get();
 
         // Register `importer` for a single normalized extension (case-insensitive, dot optional).
-        // A later registration for the same extension replaces the earlier one (USD/Alembic
-        // deliberately override the Assimp fallback for their formats).
+        // A later registration for the same extension replaces the earlier one.
         void Register(std::string_view extension, Scope<MeshImporter> importer);
 
-        // Register the importer used when no per-extension entry matches. Assimp claims this.
+        // Register the importer used when no per-extension entry matches. Nothing built in sets
+        // one: an unregistered extension fails by name instead of reaching Assimp's signature
+        // probe (#1917). A game or plugin may opt in.
         void SetFallback(Scope<MeshImporter> importer);
 
         // Resolve the importer for `extension` (per-extension entry, else the fallback, else

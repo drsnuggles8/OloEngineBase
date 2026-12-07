@@ -48,6 +48,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <span>
 #include <sstream>
 #include <string>
@@ -145,6 +146,52 @@ namespace OloEngine::Tests
         registry.AddStateView({ "Broken.NoColumns", {} });
         registry.AddScriptBinding("", nullptr);
         EXPECT_EQ(registry.GetErrors().size(), before + 3);
+    }
+
+    // A module registers at most one state digest (issue #1841), and the host
+    // computes the ACTIVE module's: none active, or none registered, is an empty
+    // answer with a reason, never a digest of nothing.
+    TEST(GameModuleRegistryTest, AStateDigestIsOptionalSingleAndComputedOnlyForTheActiveModule)
+    {
+        GameModuleRegistry twice("Twice");
+        twice.SetStateDigest([](const Scene&)
+                             { return GameStateDigest{ "twice", 1, 1 }; });
+        twice.SetStateDigest([](const Scene&)
+                             { return GameStateDigest{ "twice", 1, 2 }; });
+        twice.SetStateDigest({});
+        EXPECT_EQ(twice.GetErrors().size(), 2u);
+
+        Ref<Scene> scene = Scene::Create();
+        std::string reason;
+        ASSERT_EQ(GameModuleHost::GetActive(), nullptr);
+        EXPECT_FALSE(GameModuleHost::ComputeActiveStateDigest(*scene, &reason).has_value());
+        EXPECT_NE(reason.find("No game module is active"), std::string::npos) << reason;
+
+        {
+            GameModuleHost::ScopedModuleForTesting withoutDigest(kTestGameModule, &RegisterTestGameModule);
+            ASSERT_TRUE(withoutDigest.IsInstalled());
+            EXPECT_FALSE(GameModuleHost::ComputeActiveStateDigest(*scene, &reason).has_value());
+            EXPECT_NE(reason.find("registers no state digest"), std::string::npos) << reason;
+        }
+
+        const auto registerWithDigest = [](GameModuleRegistry& registry)
+        {
+            RegisterTestGameModule(registry);
+            registry.SetStateDigest([](const Scene& digested)
+                                    {
+                                        u64 entities = 0;
+                                        for ([[maybe_unused]] const auto entity : digested.GetAllEntitiesWith<IDComponent>())
+                                            ++entities;
+                                        return GameStateDigest{ "testgame-state", 3, 0xABCDull + entities }; });
+        };
+        GameModuleHost::ScopedModuleForTesting withDigest(kTestGameModule, registerWithDigest);
+        ASSERT_TRUE(withDigest.IsInstalled());
+        scene->CreateEntity("One");
+        const auto digest = GameModuleHost::ComputeActiveStateDigest(*scene);
+        ASSERT_TRUE(digest.has_value());
+        EXPECT_EQ(digest->Value, 0xABCEull);
+        EXPECT_EQ(digest->ToString(), "testgame-state-v3:000000000000abce");
+        EXPECT_NE(*digest, (GameStateDigest{ "testgame-state", 4, 0xABCEull })) << "another version never compares equal";
     }
 
     // The generator refuses a module component named like an engine one; a
@@ -846,7 +893,8 @@ namespace OloEngine::Tests
                 { return GameCommandVerdict::Accept(); },
                 [](Scene&, const TestCheckpointCommand&)
                 { ++s_MarksApplied; });
-            registry.AddStateView({ std::string(kSecondView), { { "Value", GameViewColumnType::F32 } } });
+            registry.AddStateView({ std::string(kSecondView),
+                                    { { "Value", GameViewColumnType::F32 }, { "Signed", GameViewColumnType::I64 } } });
         }
     } // namespace
 
@@ -900,6 +948,33 @@ namespace OloEngine::Tests
             ASSERT_EQ(store.GetVersion(kTestGameView), 1u);
             ASSERT_EQ(store.GetVersion(kSecondView), 1u);
         }
+    }
+
+    // A signed 64-bit column carries values a u64 or i32 column cannot (money in
+    // minor units, negative balances) and is a distinct type: a typed read as u64
+    // gives nothing rather than reinterpreting the sign bit.
+    TEST(GameModuleCommandTest, AnI64ColumnRoundTripsNegativeAndLargeValues)
+    {
+        GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, &RegisterTestGameModuleWithCheckpoints };
+        ASSERT_TRUE(module.IsInstalled());
+        EXPECT_EQ(GameViewColumnStride(GameViewColumnType::I64), sizeof(i64));
+
+        GameStateViewStore store;
+        {
+            auto writer = store.BeginPublish(kSecondView, 3);
+            const auto signedColumn = writer.Column<i64>("Signed");
+            ASSERT_EQ(signedColumn.size(), 3u);
+            signedColumn[0] = -1;
+            signedColumn[1] = std::numeric_limits<i64>::min();
+            signedColumn[2] = std::numeric_limits<i64>::max();
+            EXPECT_TRUE(writer.Column<u64>("Signed").empty()) << "an i64 column must not be writable as u64";
+        }
+        const auto read = store.GetColumn<i64>(kSecondView, "Signed");
+        ASSERT_EQ(read.size(), 3u);
+        EXPECT_EQ(read[0], -1);
+        EXPECT_EQ(read[1], std::numeric_limits<i64>::min());
+        EXPECT_EQ(read[2], std::numeric_limits<i64>::max());
+        EXPECT_TRUE(store.GetColumn<u64>(kSecondView, "Signed").empty()) << "a typed read of another type must give nothing";
     }
 
     // ── Systems ─────────────────────────────────────────────────────────────────

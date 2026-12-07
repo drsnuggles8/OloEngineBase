@@ -10,6 +10,7 @@
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Networking/Core/NetworkManager.h"
 #include "OloEngine/Core/Timer.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameModuleLink.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Project/ProjectSelection.h"
@@ -239,6 +240,14 @@ namespace OloEngine
                 NetworkManager::SetActiveScene(m_ActiveScene.get());
 
                 OLO_CORE_INFO("[Server] Scene loaded and started");
+                // The loaded state's digest, before any step: the editor's
+                // olo_game_state_digest on the same scene file must print the same.
+                // OnRuntimeStart above cannot change module state: commands a
+                // script submits from OnCreate apply at the first step.
+                // A module without a digest has nothing to print here (the explicit
+                // `digest` command still says why).
+                if (const GameModuleRegistry* module = GameModuleHost::GetActive(); module && module->GetStateDigest())
+                    CmdDigest();
                 return true;
             }
 
@@ -249,17 +258,19 @@ namespace OloEngine
         void RegisterConsoleCommands()
         {
             m_Console.RegisterCommand("players", [this](const std::vector<std::string>&)
-                                      { CmdPlayers(); });
+                                      { CmdPlayers(); }, "List connected players and their ping");
             m_Console.RegisterCommand("kick", [this](const std::vector<std::string>& args)
-                                      { CmdKick(args); });
+                                      { CmdKick(args); }, "kick <client_id>: disconnect a client");
             m_Console.RegisterCommand("say", [this](const std::vector<std::string>& args)
-                                      { CmdSay(args); });
+                                      { CmdSay(args); }, "say <message>: broadcast a message");
             m_Console.RegisterCommand("save", [this](const std::vector<std::string>&)
-                                      { CmdSave(); });
+                                      { CmdSave(); }, "Write the running scene to its scene file");
             m_Console.RegisterCommand("reload", [this](const std::vector<std::string>&)
-                                      { CmdReload(); });
+                                      { CmdReload(); }, "Reload the scene from its scene file");
             m_Console.RegisterCommand("stats", [this](const std::vector<std::string>&)
-                                      { CmdStats(); });
+                                      { CmdStats(); }, "Print the tick and network statistics now");
+            m_Console.RegisterCommand("digest", [this](const std::vector<std::string>&)
+                                      { CmdDigest(); }, "Print the game module's digest of the simulation state");
         }
 
         void CmdPlayers() const
@@ -394,6 +405,28 @@ namespace OloEngine
         void CmdStats()
         {
             m_Monitor.ForceReport();
+        }
+
+        // The active game module's digest of the running scene's authoritative
+        // state (issue #1841), in the form the editor's olo_game_state_digest and
+        // the module's tests print.
+        void CmdDigest() const
+        {
+            if (!m_ActiveScene)
+            {
+                OLO_CORE_WARN("[Server] No state digest: no scene is loaded.");
+                return;
+            }
+            std::string reason;
+            const auto digest = GameModuleHost::ComputeActiveStateDigest(*m_ActiveScene, &reason);
+            if (!digest)
+            {
+                OLO_CORE_WARN("[Server] No state digest: {}", reason);
+                return;
+            }
+            OLO_CORE_INFO("[Server] State digest at tick {}: {}", m_ActiveScene->GetSimulationTick(), digest->ToString());
+            if (digest->NaNCount > 0)
+                OLO_CORE_WARN("[Server] The digested state holds {} NaN value(s); authoritative state should hold none.", digest->NaNCount);
         }
 
       private:

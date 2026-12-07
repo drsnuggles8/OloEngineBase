@@ -9,6 +9,11 @@ namespace Kestrel
 {
 	internal static partial class InternalCalls
 	{
+		#region KestrelLedgerComponent
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern ulong KestrelLedgerComponent_GetPostingCount(ulong entityID);
+		#endregion
+
 		#region KestrelProbeComponent
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern float KestrelProbeComponent_GetRate(ulong entityID);
@@ -16,6 +21,11 @@ namespace Kestrel
 		internal static extern float KestrelProbeComponent_GetAccumulated(ulong entityID);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern uint KestrelProbeComponent_GetTicks(ulong entityID);
+		#endregion
+
+		#region KestrelSimulationComponent
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern ulong KestrelSimulationComponent_GetWorldSeed(ulong entityID);
 		#endregion
 	}
 }

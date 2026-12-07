@@ -132,8 +132,9 @@ Once running, the server accepts text commands from stdin:
 | `save` | Save the current scene to disk |
 | `reload` | Stop the current scene and reload from disk |
 | `stats` | Print a performance monitoring report (tick timing, network bandwidth) |
+| `digest` | Print the game module's digest of the simulation state and its tick, e.g. `kestrel-state-v2:8ba5e72702cea23d` (also logged once after every scene load); the editor's MCP `olo_game_state_digest` prints the same value for the same state |
 | `stop` / `quit` | Graceful shutdown |
-| `help` | List available commands |
+| `help` | List every registered command, with a one-line description |
 
 ---
 

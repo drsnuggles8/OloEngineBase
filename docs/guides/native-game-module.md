@@ -79,7 +79,7 @@ blocks, no systems.
 ([cmake/GameModule.cmake](../../cmake/GameModule.cmake)). The directory is the module's header scan root
 and its include root.
 
-The module implements one function and registers four kinds of thing through it
+The module implements one function and registers four kinds of thing through it, plus an optional state digest
 ([GameModule.h](../../OloEngine/src/OloEngine/Project/GameModule/GameModule.h)):
 
 ```cpp
@@ -185,12 +185,28 @@ error: spawning and removing game entities are module commands too.
 - A **state view** is a named table the module publishes: a row count and one packed array per column
   ([GameStateViews.h](../../OloEngine/src/OloEngine/Project/GameModule/GameStateViews.h)). A reader
   takes a whole column with one call. KESTREL's slice simulates at least 20 000 skiers, so there is no
-  per-entity call and no managed object per row anywhere in this interface.
+  per-entity call and no managed object per row anywhere in this interface. Column types are `f32`,
+  `i32`, `u32`, `u64`, `i64` (money: KESTREL's ledger publishes balances in it) and `vec2` to `vec4`.
 
 From C# (`OloEngine-ScriptCore`): `GameCommands.Submit(name, payload)` and
 `GameState.ReadColumn(view, column, ref buffer)`. The project's assembly wraps them with typed
 helpers; `Kestrel.KestrelProbes` and the `Kestrel.ProbeSelfTest` script are the worked example. A C#
 payload struct mirrors the C++ one field for field; a payload of the wrong size is refused.
+
+### State digest
+
+A module may register one digest of its authoritative state:
+`registry.SetStateDigest(fn)`, where `fn(const Scene&)` returns a `GameStateDigest` (scheme, version,
+64-bit value, NaN count). The engine never looks inside it. It only carries the value to the places
+that show it: the editor's MCP tool `olo_game_state_digest`, OloServer's console command `digest`
+(also logged after each scene load), and `GameModuleHost::ComputeActiveStateDigest` for tests. Two
+digests compare equal only with the same scheme, version and value.
+
+Build the digest with `CanonicalHasher` (`OloEngine/Core/CanonicalHasher.h`). It writes typed values
+little-endian, folds `-0` into `+0` and every NaN into one canonical NaN, frames strings and sections
+so adjacent values cannot be re-split, and hashes with XXH64 (`Hash::XXH64`, checked against the
+reference values). Which state is covered, in which order, is the game's definition. KESTREL's is
+[deterministic-core.md](../../OloEditor/KestrelProject/docs/validation/deterministic-core.md).
 
 ## Tests
 

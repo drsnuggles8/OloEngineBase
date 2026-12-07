@@ -68,6 +68,8 @@ add_executable(OloEngine-Tests
 		Core/FrameTimeTailTest.cpp
 		# Issue #1420: UUID() is called from several threads and must never repeat.
 		Core/UUIDTest.cpp
+		# Issue #1841: XXH64 and the canonical hasher a simulation state digest is built on.
+		Core/CanonicalHasherTest.cpp
 		# Issue #1635: the one atomic write every serializer goes through.
 		Core/AtomicFileWriteTest.cpp
 		ContainerTest.cpp
@@ -1766,6 +1768,8 @@ add_executable(OloEngine-Tests
 		# (ScriptEngine/Mono in the editor), so the test injects a fake hook and never
 		# touches Mono. Header-only on the editor side, so no extra editor TU.
 		MCP/McpReloadScriptTest.cpp
+		# Issue #1841: olo_game_state_digest payload (MCP/McpGameStateDigest.h).
+		MCP/McpGameStateDigestTest.cpp
 		# Consented MCP WRITE tool: olo_renderer_settings_set (#306 item C) — set a
 		# multi-valued, session-global renderer / post-process setting (FSR1 upscale
 		# mode, tone-map operator, rendering path). Same dispatch seam (session write

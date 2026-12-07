@@ -738,7 +738,10 @@ mysterious crash two hours into a long-running test.
 - libFuzzer harnesses: [`OloEngine/tests/Fuzzing/`](../OloEngine/tests/Fuzzing/)
 - Fuzz CMake gate: [`OloEngine/tests/Fuzzing/CMakeLists.txt`](../OloEngine/tests/Fuzzing/CMakeLists.txt) —
   toggled by `-DOLO_ENABLE_FUZZING=ON`; requires Clang / ClangCL.
-- CI: [`.github/workflows/fuzz.yml`](../.github/workflows/fuzz.yml)
+- CI: [`.github/workflows/fuzz.yml`](../.github/workflows/fuzz.yml) (nightly) and
+  [`.github/workflows/clusterfuzzlite-pr.yml`](../.github/workflows/clusterfuzzlite-pr.yml) (PRs).
+- ClusterFuzzLite build: [`.clusterfuzzlite/`](../.clusterfuzzlite/) — the Linux image and
+  `build.sh`.
 
 **How it works.** Each harness implements `LLVMFuzzerTestOneInput`,
 writes the arbitrary fuzz-provided bytes to a PID-tagged temp file,
@@ -756,19 +759,39 @@ checked-in corpus; the aggregate target is `OloEngine-FuzzSmoke`.
 - `FuzzImageDecoder` → `stb_image`'s decode paths (PNG / JPG / BMP /
   TGA / PSD / GIF / HDR).
 - `FuzzSceneYaml` → `SceneSerializer::DeserializeFromYAML`.
-- `FuzzAssimpMesh` → `Assimp::Importer::ReadFileFromMemory` with
-  rotating format hints. Assimp has a long CVE history across MDL /
-  MD2 / LWO / IFC / X / BVH parsers; this exercises the full import
-  pipeline on each input.
-- `FuzzSpirvCross` → `spirv_cross::CompilerGLSL` construction +
-  `compile()`. Drives the SPIR-V binary parser + reflection +
-  GL-decompile path.
+- `FuzzAssimpMesh` → `Assimp::Importer::ReadFileFromMemory` with the
+  hints of the formats the engine opens. Assimp is built with only the
+  FBX, glTF, OBJ, COLLADA and PLY importers
+  ([`assimp-importers.cmake`](../cmake/triplets/shared/assimp-importers.cmake)),
+  so the CVE-heavy rest (MDL, MD2, LWO, IFC, X, BVH, ...) is not reachable
+  from the engine or from this harness.
+- `FuzzSpirvCross` → `spvValidateBinary`, then `spirv_cross::CompilerGLSL`
+  construction + `compile()` on valid modules. Drives the SPIR-V binary
+  parser + reflection + GL-decompile path; only the
+  `valid_vulkan10_*.spv` seeds get past the validator.
 
 Each has a minimal seed corpus in `OloEngine/tests/Fuzzing/corpus/<target>/`.
 
-**Limitations.** 30 s per target nightly is a smoke budget — it
-catches regressions, not deep bugs. An OSS-Fuzz integration for
-sustained campaigns is a deferred follow-up.
+**Three CI runs** (#1917):
+
+- **PR mode.** `clusterfuzzlite-pr.yml` runs on a PR that touches a fuzzed parser, a harness or
+  the build inputs (its `paths` filter). ClusterFuzzLite builds all seven targets on Linux with
+  Clang 23, once with ASan and once with UBSan, and splits 840 s across them in `code-change`
+  mode. A crash fails the check and uploads the reproducer.
+- **Nightly batch.** The `clusterfuzzlite-batch` job of `fuzz.yml` fuzzes for an hour with ASan,
+  prunes the corpus, and pushes it to the corpus-only `fuzz-corpus` branch. PR runs start from
+  that corpus. A run on another branch publishes only with the `publish-corpus` dispatch input. A
+  crash still prunes and publishes, and fails the job.
+- **Windows smoke.** The `fuzz` jobs of `fuzz.yml` run each harness for 30 s against the
+  checked-in corpus with clang-cl ASan and UBSan, which the Linux build does not cover.
+
+The Linux build instruments what the harnesses fuzz, not only the engine: Assimp through the
+`x64-linux-cflite` triplet, SPIRV-Cross built from source at the commit Linux CI stages. The other
+vcpkg ports, and the SPIRV-Tools validator in front of SPIRV-Cross, run uninstrumented.
+
+**Limitations.** One hour a night across seven targets is still a modest budget, and a fuzzer
+crash in a third-party importer is fixed by not compiling the importer, or by an upstream patch
+through `cmake/overlay-ports/`.
 
 ### 6.4 Independent oracles and the cross-path lighting matrix
 
@@ -1070,7 +1093,8 @@ The conventional file header comment names the seam the test pins:
 | `OloEngine-Tests` | every PR + push | L1–L8, L10, L11 smoke, plus Functional axis and all subsystem unit tests |
 | `.github/workflows/cross-vendor.yml` | nightly 03:47 UTC + manual | L9 against Mesa llvmpipe; also runs the perf trend detector |
 | `.github/workflows/vulkan-software.yml` | nightly 04:23 UTC + manual + PRs touching `vulkan-software.yml`, `VulkanCapabilities.*`, `vulkan_scene_filter.txt`, the ray-query coverage script or the Windows cache-identity actions | Device-gated Vulkan suites on Mesa lavapipe (software), with `--olo-require-vulkan`; the L7 ray-query suites are not in the filter (lavapipe runs 17 of 25 of them on dispatch, [matrix](agent-rules/vulkan-support-matrix.md)) |
-| `.github/workflows/fuzz.yml` | nightly 04:13 UTC + manual | L11 fuzzers for 30 s each, uploads crash / leak artefacts on failure |
+| `.github/workflows/fuzz.yml` | nightly 04:13 UTC + manual | L11: ClusterFuzzLite ASan batch (1 h) + prune, published to the `fuzz-corpus` branch; Windows clang-cl ASan/UBSan smoke, 30 s per harness; uploads crash / leak artefacts on failure |
+| `.github/workflows/clusterfuzzlite-pr.yml` | PRs touching fuzzed parsers, harnesses or build inputs | L11: ClusterFuzzLite `code-change` mode, ASan and UBSan, 840 s across the seven harnesses |
 
 `Kestrel-Tests` is a second GoogleTest binary: KESTREL's native game module and nothing else
 (#1731). It exists only in a tree configured with `-DOLO_GAME_PROJECT=KestrelProject`, its `main`

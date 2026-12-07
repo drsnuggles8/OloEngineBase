@@ -189,6 +189,7 @@ project(OloEngineBase
 find_package(Git QUIET)
 set(OLO_BUILD_GIT_HASH "unknown")
 set(OLO_BUILD_GIT_DESCRIBE "unknown")
+set(OLO_BUILD_GIT_DIRTY "0")
 if(GIT_EXECUTABLE AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
     execute_process(
         COMMAND ${GIT_EXECUTABLE} rev-parse --short=10 HEAD
@@ -223,14 +224,16 @@ if(GIT_EXECUTABLE AND EXISTS "${CMAKE_SOURCE_DIR}/.git")
     # "tag that happens to end that way" apart. diff-index --quiet HEAD -- is
     # the same check `git describe --dirty` uses internally (tracked changes
     # only, matching its own semantics), just captured as its own signal.
-    set(OLO_BUILD_GIT_DIRTY "0")
     execute_process(
         COMMAND ${GIT_EXECUTABLE} diff-index --quiet HEAD --
         WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
         RESULT_VARIABLE _olo_git_dirty_result
         ERROR_QUIET
         OUTPUT_QUIET)
-    if(NOT _olo_git_dirty_result EQUAL 0)
+    # Exit 1 means "differences". Any other failure (128: dubious ownership, a
+    # broken repository) says nothing about the tree, so it stays "0" like the
+    # "unknown" hash above rather than reporting a clean checkout as dirty.
+    if(_olo_git_dirty_result EQUAL 1)
         set(OLO_BUILD_GIT_DIRTY "1")
     endif()
 endif()

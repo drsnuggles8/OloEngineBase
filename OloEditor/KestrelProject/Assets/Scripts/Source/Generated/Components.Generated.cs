@@ -6,6 +6,11 @@
 
 namespace Kestrel
 {
+	public partial class KestrelLedgerComponent : OloEngine.Component
+	{
+		public ulong PostingCount => InternalCalls.KestrelLedgerComponent_GetPostingCount(Entity.ID);
+	}
+
 	public partial class KestrelProbeComponent : OloEngine.Component
 	{
 		public float Rate => InternalCalls.KestrelProbeComponent_GetRate(Entity.ID);
@@ -13,5 +18,10 @@ namespace Kestrel
 		public float Accumulated => InternalCalls.KestrelProbeComponent_GetAccumulated(Entity.ID);
 
 		public uint Ticks => InternalCalls.KestrelProbeComponent_GetTicks(Entity.ID);
+	}
+
+	public partial class KestrelSimulationComponent : OloEngine.Component
+	{
+		public ulong WorldSeed => InternalCalls.KestrelSimulationComponent_GetWorldSeed(Entity.ID);
 	}
 }
