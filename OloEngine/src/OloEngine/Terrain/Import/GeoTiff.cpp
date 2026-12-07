@@ -1057,7 +1057,20 @@ namespace OloEngine
                 return true;
             if (!it->second.IsText)
                 return FailTiff(outError, "the GDAL metadata tag is not ASCII");
-            const std::string_view xml = it->second.Text.ToView();
+            // XML comments blanked out first (same length, so offsets hold): an
+            // <Item> inside a comment is not an item. An unterminated comment
+            // does not parse.
+            std::string uncommented(it->second.Text.ToView());
+            for (sizet open = uncommented.find("<!--"); open != std::string::npos; open = uncommented.find("<!--", open))
+            {
+                const sizet close = uncommented.find("-->", open + 4);
+                if (close == std::string::npos)
+                    return FailTiff(outError, "unreadable GDAL metadata (an unterminated comment)");
+                std::fill(uncommented.begin() + static_cast<std::ptrdiff_t>(open),
+                          uncommented.begin() + static_cast<std::ptrdiff_t>(close + 3), ' ');
+                open = close + 3;
+            }
+            const std::string_view xml = uncommented;
             const std::string lower = LowerAscii(xml); // same offsets: ASCII
             const auto isSpace = [](char c)
             { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
