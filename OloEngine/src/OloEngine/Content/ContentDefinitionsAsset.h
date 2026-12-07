@@ -80,6 +80,9 @@ namespace OloEngine
     {
         TArray<ContentSource> Sources;
         TArray<ContentError> Errors;
+        // Registered loose definition assets left out because their file was gone
+        // from disk when the collector looked (IsRemovedLooseContentFile).
+        TArray<AssetHandle> RemovedFiles;
     };
     [[nodiscard]] CollectedContentSources CollectContentSourcesFromAssetManager();
 

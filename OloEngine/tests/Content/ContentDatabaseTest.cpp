@@ -883,11 +883,16 @@ TEST(GameContentHostTest, AFileDeletedDuringABuildIsSeenOnTheNextRead)
             }
         } clearHook;
 
+        const fs::path radio = dir / "Assets" / "Radio.olocontent";
+        const std::string radioText = File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1930}\n");
+        using Stage = GameModuleHost::ContentBuildStage;
+
         // The build reads Radio; the hook deletes it before the key is stored.
-        GameModuleHost::SetContentBuildHookForTesting([&]
+        GameModuleHost::SetContentBuildHookForTesting([&](Stage stage)
                                                       {
                                                           std::error_code removeEc;
-                                                          fs::remove(dir / "Assets" / "Radio.olocontent", removeEc); });
+                                                          if (stage == Stage::AfterBuild)
+                                                              fs::remove(radio, removeEc); });
         const Ref<GameContentState> during = GameModuleHost::GetActiveContent();
         ASSERT_NE(during->Database, nullptr) << during->Reason.ToView();
         EXPECT_EQ(during->Database->GetFingerprint().DefinitionCount, 6u) << "the build read Radio before it was deleted";
@@ -897,9 +902,103 @@ TEST(GameContentHostTest, AFileDeletedDuringABuildIsSeenOnTheNextRead)
         ASSERT_NE(next->Database, nullptr) << next->Reason.ToView();
         EXPECT_NE(next.Raw(), during.Raw()) << "the deletion is seen on the next read";
         EXPECT_EQ(next->Database->GetFingerprint().DefinitionCount, 5u);
+
+        // The other order: Radio is back on disk but the collector does not see it
+        // (deleted before collection, restored before the key is stored). The next
+        // read must notice it is present and read it again.
+        WriteText(radio, radioText);
+        const Ref<GameContentState> restored = GameModuleHost::GetActiveContent();
+        ASSERT_NE(restored->Database, nullptr) << restored->Reason.ToView();
+        ASSERT_EQ(restored->Database->GetFingerprint().DefinitionCount, 6u) << "back to six once Radio is on disk again";
+        WriteText(dir / "Assets" / "All.olocontent", Edited("Cost: 450", "Cost: 451")[0].Text.ToView()); // forces a rebuild
+        (void)editorAssets->ReloadData(editorAssets->ImportAsset(dir / "Assets" / "All.olocontent"));
+        GameModuleHost::SetContentBuildHookForTesting([&](Stage stage)
+                                                      {
+                                                          std::error_code removeEc;
+                                                          if (stage == Stage::BeforeCollect)
+                                                              fs::remove(radio, removeEc);
+                                                          else
+                                                              WriteText(radio, radioText); });
+        const Ref<GameContentState> missed = GameModuleHost::GetActiveContent();
+        ASSERT_NE(missed->Database, nullptr) << missed->Reason.ToView();
+        EXPECT_EQ(missed->Database->GetFingerprint().DefinitionCount, 5u) << "the collector did not see Radio";
+        GameModuleHost::SetContentBuildHookForTesting({});
+        const Ref<GameContentState> seen = GameModuleHost::GetActiveContent();
+        ASSERT_NE(seen->Database, nullptr) << seen->Reason.ToView();
+        EXPECT_EQ(seen->Database->GetFingerprint().DefinitionCount, 6u) << "the restored file is read on the next read";
     }
 
     editorAssets.Reset();
+    Project::Unload();
+    fs::remove_all(dir, ec);
+}
+
+// From disk (no asset manager) the stored key describes the files the build read:
+// a file deleted before the walk and restored before the key is stored is read on
+// the next call, and one edited after it was read is read again.
+TEST(GameContentHostTest, WithoutAnAssetManagerTheKeyDescribesTheFilesTheBuildRead)
+{
+    namespace fs = std::filesystem;
+    const fs::path dir = OloEngine::Tests::TempDir() / "ContentHostDirectoryRace";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    fs::create_directories(dir / "Assets", ec);
+    ASSERT_FALSE(ec) << ec.message();
+    WriteProject(dir, "ContentHostDirectoryRace");
+    WriteText(dir / "Assets" / "All.olocontent", OneFile()[0].Text.ToView());
+    const fs::path radio = dir / "Assets" / "Radio.olocontent";
+    const std::string radioText = File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1930}\n");
+    WriteText(radio, radioText);
+
+    const ProjectStateGuard restoreProject;
+    ASSERT_TRUE(Project::Load(dir / "Test.oloproj"));
+    ASSERT_FALSE(Project::HasAssetManager());
+
+    {
+        GameModuleHost::ScopedModuleForTesting module("ContentHostDirectoryRaceGame", [](GameModuleRegistry& registry)
+                                                      {
+                                                          registry.SetContentScheme(std::string(kScheme));
+                                                          for (ContentTypeSchema& schema : TestSchemas())
+                                                              registry.AddContentType(std::move(schema)); });
+        ASSERT_TRUE(module.IsInstalled());
+        struct ClearHook
+        {
+            ~ClearHook()
+            {
+                GameModuleHost::SetContentBuildHookForTesting({});
+            }
+        } clearHook;
+        using Stage = GameModuleHost::ContentBuildStage;
+
+        GameModuleHost::SetContentBuildHookForTesting([&](Stage stage)
+                                                      {
+                                                          std::error_code removeEc;
+                                                          if (stage == Stage::BeforeCollect)
+                                                              fs::remove(radio, removeEc);
+                                                          else
+                                                              WriteText(radio, radioText); });
+        const Ref<GameContentState> missed = GameModuleHost::GetActiveContent();
+        ASSERT_NE(missed->Database, nullptr) << missed->Reason.ToView();
+        EXPECT_EQ(missed->Database->GetFingerprint().DefinitionCount, 5u) << "the walk did not see Radio";
+        GameModuleHost::SetContentBuildHookForTesting({});
+        const Ref<GameContentState> seen = GameModuleHost::GetActiveContent();
+        ASSERT_NE(seen->Database, nullptr) << seen->Reason.ToView();
+        EXPECT_EQ(seen->Database->GetFingerprint().DefinitionCount, 6u) << "Radio, back on disk, is read on the next call";
+
+        GameModuleHost::SetContentBuildHookForTesting([&](Stage stage)
+                                                      {
+                                                          if (stage == Stage::AfterBuild)
+                                                              WriteText(radio, File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1931}\n")); });
+        WriteText(radio, File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1932}\n"));
+        const Ref<GameContentState> edited = GameModuleHost::GetActiveContent();
+        ASSERT_NE(edited->Database, nullptr) << edited->Reason.ToView();
+        EXPECT_EQ(edited->Database->Find("testgame.tech.radio")->GetInteger("Year"), 1932) << "the build read 1932";
+        GameModuleHost::SetContentBuildHookForTesting({});
+        const Ref<GameContentState> reread = GameModuleHost::GetActiveContent();
+        ASSERT_NE(reread->Database, nullptr) << reread->Reason.ToView();
+        EXPECT_EQ(reread->Database->Find("testgame.tech.radio")->GetInteger("Year"), 1931) << "the edit made during the build is read next";
+    }
+
     Project::Unload();
     fs::remove_all(dir, ec);
 }

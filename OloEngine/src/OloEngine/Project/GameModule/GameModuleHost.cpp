@@ -54,7 +54,7 @@ namespace OloEngine
             std::mutex ContentMutex;
             Ref<GameContentState> Content;
             // Runs right after a content build, before its key is stored (tests only).
-            std::function<void()> ContentBuildHookForTesting;
+            std::function<void(GameModuleHost::ContentBuildStage)> ContentBuildHookForTesting;
             struct ContentAsset
             {
                 u64 Handle = 0;
@@ -335,7 +335,37 @@ namespace OloEngine
             return state;
         }
 
-        Ref<GameContentState> BuildContent(const GameModuleRegistry& module, bool fromDirectory)
+        // One definition file as the directory-mode rebuild key records it: its
+        // project-relative path and the hash of its bytes, or that it was unreadable.
+        FString DirectoryEntry(std::string_view path, std::string_view text)
+        {
+            return FString(std::format("{}|{:016x}", path, Hash::XXH64(text.data(), text.size())));
+        }
+        FString UnreadableDirectoryEntry(std::string_view path)
+        {
+            return FString(std::format("{}|unreadable", path));
+        }
+        u64 DigestDirectoryEntries(TArray<FString>& entries)
+        {
+            std::ranges::sort(std::span(entries.GetData(), static_cast<sizet>(entries.Num())), {}, &FString::ToView);
+            CanonicalHasher hasher(0);
+            hasher.WriteString(Project::GetProjectDirectory().generic_string());
+            for (const FString& entry : entries)
+                hasher.WriteString(entry.ToView());
+            return hasher.Finish();
+        }
+
+        // What a build read, for the rebuild key. `outRemoved`: the loose definition
+        // assets the collector left out because their file was gone when it looked.
+        // `outDirectoryEntries`: from disk, every file it read (path and byte hash)
+        // or could not read, in the form the directory key records.
+        struct BuildObservation
+        {
+            TArray<AssetHandle> Removed;
+            TArray<FString> DirectoryEntries;
+        };
+
+        Ref<GameContentState> BuildContent(const GameModuleRegistry& module, bool fromDirectory, BuildObservation& observed)
         {
             static std::atomic<u64> s_Revision{ 0 };
             auto state = Ref<GameContentState>::Create();
@@ -343,6 +373,14 @@ namespace OloEngine
             CollectedContentSources collected =
                 fromDirectory ? CollectContentSourcesFromDirectory(Project::GetProjectDirectory(), Project::GetAssetDirectory())
                               : CollectContentSourcesFromAssetManager();
+            observed.Removed = collected.RemovedFiles;
+            if (fromDirectory)
+            {
+                for (const ContentSource& source : collected.Sources)
+                    observed.DirectoryEntries.Add(DirectoryEntry(source.Path.ToView(), source.Text.ToView()));
+                for (const ContentError& error : collected.Errors)
+                    observed.DirectoryEntries.Add(UnreadableDirectoryEntry(error.File.ToView()));
+            }
             if (fromDirectory)
                 OLO_CORE_INFO("[GameContent] no asset manager is running: reading definition files from '{}'",
                               Project::GetAssetDirectory().generic_string());
@@ -396,8 +434,6 @@ namespace OloEngine
             key.FromDirectory = fromDirectory;
             if (fromDirectory)
             {
-                CanonicalHasher hasher(0);
-                hasher.WriteString(Project::GetProjectDirectory().generic_string());
                 std::error_code ec;
                 TArray<FString> files;
                 for (auto it = std::filesystem::recursive_directory_iterator(Project::GetAssetDirectory(), ec);
@@ -413,14 +449,13 @@ namespace OloEngine
                     const bool isFile = it->is_regular_file(fileEc);
                     if (!fileEc && !isFile)
                         continue;
+                    const std::string path = it->path().lexically_relative(Project::GetProjectDirectory()).generic_string();
                     const auto text = fileEc ? std::nullopt : ReadContentFile(it->path());
-                    files.Add(FString(text ? std::format("{}|{:016x}", it->path().generic_string(), Hash::XXH64(text->data(), text->size()))
-                                           : std::format("{}|unreadable", it->path().generic_string())));
+                    files.Add(text ? DirectoryEntry(path, *text) : UnreadableDirectoryEntry(path));
                 }
-                std::ranges::sort(std::span(files.GetData(), static_cast<sizet>(files.Num())), {}, &FString::ToView);
-                for (const FString& file : files)
-                    hasher.WriteString(file.ToView());
-                key.DirectoryDigest = hasher.Finish();
+                if (ec)
+                    files.Add(UnreadableDirectoryEntry(Project::GetAssetDirectory().generic_string()));
+                key.DirectoryDigest = DigestDirectoryEntries(files);
                 return key;
             }
 
@@ -451,37 +486,40 @@ namespace OloEngine
         HostState::ContentKey before = currentKey();
         if (!state.Content || !state.ContentBuiltFrom.Matches(before))
         {
-            state.Content = BuildContent(*active, fromDirectory);
             if (state.ContentBuildHookForTesting)
-                state.ContentBuildHookForTesting();
-            // From disk, the key is the one taken BEFORE the build: a file edited
-            // while it ran then fails the next match and is read again, instead of
-            // its new bytes being recorded against the old text.
+                state.ContentBuildHookForTesting(ContentBuildStage::BeforeCollect);
+            BuildObservation observed;
+            state.Content = BuildContent(*active, fromDirectory, observed);
+            if (state.ContentBuildHookForTesting)
+                state.ContentBuildHookForTesting(ContentBuildStage::AfterBuild);
+            // From disk, the stored key is computed from the files the build READ
+            // (their bytes, or that they were unreadable), not from the disk before
+            // or after it: a file edited, deleted or restored while the build ran
+            // then fails the next match and is read again.
             if (fromDirectory)
             {
+                before.DirectoryDigest = DigestDirectoryEntries(observed.DirectoryEntries);
                 state.ContentBuiltFrom = std::move(before);
                 return state.Content;
             }
             // Through the asset manager the build loads every definition asset, so
             // the loaded objects are taken after it, or a key with nothing loaded
-            // would never match again. Presence on disk is taken from before it: a
-            // file deleted while the build read it must still read as present in
-            // the stored key, so the next read sees the deletion and rebuilds.
+            // would never match again. Presence on disk is what the collector saw,
+            // whatever the disk says now: the stored key then describes the files
+            // the database was built from, so a file deleted after it was read, or
+            // restored after it was found missing, fails the next match and rebuilds.
             HostState::ContentKey after = currentKey();
             for (auto& asset : after.Assets)
             {
-                for (const auto& previous : before.Assets)
-                {
-                    if (previous.Handle == asset.Handle)
-                        asset.OnDisk = previous.OnDisk;
-                }
+                const std::span<const AssetHandle> removed(observed.Removed.GetData(), static_cast<sizet>(observed.Removed.Num()));
+                asset.OnDisk = std::ranges::find(removed, AssetHandle(asset.Handle)) == removed.end();
             }
             state.ContentBuiltFrom = std::move(after);
         }
         return state.Content;
     }
 
-    void GameModuleHost::SetContentBuildHookForTesting(std::function<void()> hook)
+    void GameModuleHost::SetContentBuildHookForTesting(std::function<void(ContentBuildStage)> hook)
     {
         HostState& state = State();
         std::scoped_lock lock(state.ContentMutex);

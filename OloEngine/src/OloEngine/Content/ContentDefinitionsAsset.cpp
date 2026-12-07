@@ -141,7 +141,10 @@ namespace OloEngine
             // A loose definition file deleted outside the editor stays registered (the
             // file watcher ignores removals); its definitions are gone with it.
             if (IsRemovedLooseContentFile(handle))
+            {
+                collected.RemovedFiles.Add(handle);
                 continue;
+            }
             const auto content = AssetManager::GetAsset<ContentDefinitionsAsset>(handle);
             if (!content)
             {
