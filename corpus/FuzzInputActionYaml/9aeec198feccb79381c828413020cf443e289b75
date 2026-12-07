@@ -1,0 +1,36 @@
+InputActionContexts:
+  - Contíxt: Game3lay
+    Map    ActiContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions::
+      Name: Test
+      Actions:
+           
+      NameionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions::
+      Name: Test
+      Actions:
+        -ar
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿnContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Ac^^^^^^^^^^^^^^^^^^^^Map:
+      Name: Test
+      Actions:
+        -            àÛCod/
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿnputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Ac^^^^^^^^^^^^^^^^^^^^Map:
+      Name: Test
+      Actions:
+        - Names:
+  - Context: ´a
+            àÛCod/:Null 64

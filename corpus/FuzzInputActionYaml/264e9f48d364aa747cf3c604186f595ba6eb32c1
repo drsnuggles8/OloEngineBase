@@ -1,0 +1,8 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+     Name: Tet_a_ÿns:Testnlt
+    Ì  is:
+  - Context: Gameplay
+    Map:
+      Name: Tet_a_scns:ÿÿtete[4, 2, 3]

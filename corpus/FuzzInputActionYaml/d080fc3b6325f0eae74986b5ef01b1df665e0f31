@@ -1,0 +1,18 @@
+InputActionContexts:
+  - Con        -exts:
+  - Context: Gameplay
+    Map:nt: Gamepay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=entexts:
+  - - Cont:
+  - Context: Gameplay
+    Map:nt: Gameplay
+    Map:
+      Name: !-exts:
+  - Context: Gameplay
+    Map:
+      Name: !-=ettn:sxe
+  - Co:Null 32

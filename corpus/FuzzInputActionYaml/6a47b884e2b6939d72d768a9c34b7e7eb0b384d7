@@ -1,0 +1,15 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Nameioÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nameÿÿÿÿÿÿÿÿÿÿÿÿíÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿ*6ÿÿÿÿ:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Actions   de: 36
+ions:
+ àÛCode: 32

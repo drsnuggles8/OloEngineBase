@@ -1,0 +1,33 @@
+InputActionContexts:
+  - Cneot  Naes:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿ
+      Actions:
+        -        : Tÿÿÿÿÿÿÿÿÿ
+      Actions:
+        -      Name: Tes²²²²²²²tÿ%ÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes²²²²²²²²²²²²²
+  - Con -N ameÿÿÿÿÿÿÿs:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt
+      Actions:
+        -      Name: Tes²²²²²²
+        -      Name: Tes²²²²²÷ NÿÿÿÿÿÿÿÿÿÿÿÿÿÿTes²²²²²²²²²²²²²
+  - Con -N ameÿÿÿÿÿÿÿs:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt
+      Actions:
+        -      Name: Tes²²²²²²
+        -      Name: Tes²²²²²÷ Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ
+      Actions:
+    N ameÿÿÿÿÿÿÿs:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt
+      Actions:
+        -      Name: Tes²²²²²²
+        -      Name: Tes²²²²²÷ NamÿÿÿÿÿÿÿputAct

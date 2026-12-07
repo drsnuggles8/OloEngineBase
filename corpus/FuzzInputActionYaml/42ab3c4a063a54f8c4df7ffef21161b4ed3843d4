@@ -1,0 +1,32 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+  
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Nam:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Mapp:
+      Nam:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bi eode: 65

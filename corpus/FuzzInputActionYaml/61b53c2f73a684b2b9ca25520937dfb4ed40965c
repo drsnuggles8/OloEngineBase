@@ -1,0 +1,13 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Nameioÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Nameÿÿÿÿÿÿÿÿÿÿÿÿíÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Acttexts:
+  - Context: Gameplay
+    Map:
+      Nÿÿÿÿÿÿÿÿÿÿÿ÷ÿÿÿÿÿ*6ÿÿÿÿ:
+      ÿÿÿÿÿÿÿÿÿ:
+      Name: Test
+      Action: 32

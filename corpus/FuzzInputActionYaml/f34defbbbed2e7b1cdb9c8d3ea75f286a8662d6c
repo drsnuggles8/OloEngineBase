@@ -1,0 +1,6 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: t_a_scns:Testnullt
+    ionContexts:
+  - Context: Ga      = [1, 2, 3]

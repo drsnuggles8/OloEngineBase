@@ -1,0 +1,17 @@
+InputActionContexts:
+  - CaCon - Names:
+  - Context: Gameplay
+    Map:
+      : Ves      : Test
+      Actions:
+      apN4YL9ExÿïÿÿÿÿÿA:
+      : Test
+      Actmes:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : Test
+      Actions:
+       ap:
+      : Test
+      Acode

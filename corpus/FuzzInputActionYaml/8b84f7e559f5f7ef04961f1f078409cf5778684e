@@ -1,0 +1,13 @@
+InputActionContexts:
+  - Context: Gameplay
+    MaCon - Names:
+  - Context: Gameplay
+    Map:
+      : ÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Test
+      ActionsŠ::
+      Name: Test
+      Aÿÿ  ÿÿÿa     - Names:
+  - Context: Ga
+      Act66

@@ -1,0 +1,17 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Nameioe: Test
+      Actions:
+      ‡ﬂ“ÊNames:
+  - Context: Gameplay
+    Map:
+      : Test!
+      Actions      Name: Test
+      Actions:
+        - Names:
+  - Context: Gameplay
+    Map:
+      : Test!
+      AcN: Test
+      e: 65

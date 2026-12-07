@@ -1,0 +1,49 @@
+InputActionContexts:
+  - Context:Mtext: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^text: Gameplay
+    Mapÿÿ: Gameplay
+    MapÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - jus.t_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionConÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ^^^^^^^^Name^^^^^^^^^^^^^^^^^iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiieiiiiiiiii^^^^^^^^^^^^^^^^^Map:
+      Name: Tes_scalar
+    ÿ^^^^^^^^^tions:
+        - Names:
+  - Context: Gameplay
+    MapÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: TesAt
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿÿ  Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputAct,ioÿÿÿ!texts:
+  - Cexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿ^^^^^^^^ p:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿ^^^^^^^Contexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      ^^^^^^^Null 86

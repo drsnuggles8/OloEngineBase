@@ -1,0 +1,12 @@
+InputActionContexts:
+  - Context: Gameplay
+    MaMapÿÿ: Gameplay
+    MapÿÿÿÿÿÿÿÿÿÿaÿÿÿÿutActionContContext: Gameplay
+    Map:
+      Name: 
+  - Context: Gameplay
+    Mapÿÿ: Gameplay
+    MapÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputAionContContext: Gameplay
+    Map:
+      Name: Test
+      All 0	4
