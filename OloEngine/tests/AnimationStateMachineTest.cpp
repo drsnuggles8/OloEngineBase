@@ -323,6 +323,29 @@ TEST(AnimationStateMachineTest, ExitTimeTransition)
     EXPECT_TRUE(sm.IsInTransition());
 }
 
+TEST(AnimationStateMachineTest, NonLoopingClipHoldsItsFinalPoseWhileAwaitingTransition)
+{
+    AnimationState state;
+    state.Name = "Fall";
+    state.Clip = CreateTestClip("Fall", 0.9f);
+    state.Looping = false;
+
+    AnimationStateMachine machine;
+    machine.AddState(state);
+    machine.SetDefaultState("Fall");
+    AnimationParameterSet params;
+    machine.Start(params);
+
+    std::vector<BoneTransform> bones;
+    machine.Update(0.9f, params, 1, s_Bone0Ctx, bones);
+    ASSERT_EQ(bones.size(), 1u);
+    EXPECT_FLOAT_EQ(bones[0].Translation.x, 1.0f);
+
+    machine.Update(1.1f, params, 1, s_Bone0Ctx, bones);
+    EXPECT_EQ(machine.GetCurrentStateName(), "Fall");
+    EXPECT_FLOAT_EQ(bones[0].Translation.x, 1.0f);
+}
+
 TEST(AnimationStateMachineTest, CrossFadeBlending)
 {
     // Idle starts at x=0, Walk starts at x=10 — makes blended result verifiable
