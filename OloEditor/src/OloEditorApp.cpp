@@ -64,6 +64,11 @@ namespace OloEngine
 
             auto assets = Ref<EditorAssetManager>::Create();
             assets->InitializeReadOnly();
+            if (!assets->RegisterProjectCacheArtefacts())
+            {
+                app.CloseWithFailure("[GameBuild] Could not register the project's cached assets. See the log.");
+                return;
+            }
             Project::SetAssetManager(assets);
             std::atomic<f32> progress = 0.0f;
             const auto result = GameBuildPipeline::Build(settings, progress);

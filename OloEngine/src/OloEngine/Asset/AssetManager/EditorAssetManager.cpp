@@ -215,6 +215,11 @@ namespace OloEngine
         // Leave m_RegistryPath empty so the shutdown and asset-import paths cannot write it.
     }
 
+    bool EditorAssetManager::RegisterProjectCacheArtefacts()
+    {
+        return RegisterCacheArtefacts(m_AssetRegistry, Project::GetAssetDirectory(), m_ProjectPath).has_value();
+    }
+
     void EditorAssetManager::Shutdown() noexcept
     {
         if (m_IsShutDown.exchange(true))
