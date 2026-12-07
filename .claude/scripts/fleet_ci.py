@@ -348,6 +348,7 @@ TOO_MANY = re.compile(r"Too many files!.*?contains (\d+) files", re.S | re.I)
 # reviewed only while one is pending ("Latest commit, not reviewed: <sha>"); after a review only
 # "Last reviewed commit: <sha>" is left (#1945, #1962 edit histories, 2026-12).
 PAUSED_MARK = "auto-generated comment: review paused by coderabbit.ai"
+PAUSED_END = "end of auto-generated comment: review paused by coderabbit.ai"
 PAUSED_BEHIND = re.compile(r"Latest commit, not reviewed:\s*([0-9a-f]{7,40})", re.I)
 WAITING_STATES = ("limited", "paused")  # a review of the head is owed: each gets a slot
 
@@ -374,6 +375,16 @@ def reset_delta(body: str) -> timedelta | None:
     return total
 
 
+def paused_block(body: str) -> str | None:
+    """The "Reviews paused" block of a main comment, or None. Only its own lines say whether a
+    commit is owed a review: the walkthrough below it may quote anything."""
+    start = body.find(PAUSED_MARK)
+    if start < 0:
+        return None
+    end = body.find(PAUSED_END, start + len(PAUSED_MARK))
+    return body[start:end] if end >= 0 else body[start:]
+
+
 def coderabbit_state(comments: list[dict]) -> dict:
     """limited (with `reset` = updated_at + N, or None when the time is missing or unparseable),
     paused (auto-review paused with a commit not reviewed: it needs a trigger, and names no reset),
@@ -394,7 +405,7 @@ def coderabbit_state(comments: list[dict]) -> dict:
         if (delta := reset_delta(body)) is not None and edited:
             reset = (edited + delta).isoformat()
         return {"state": "limited", "reset": reset, "updated_at": updated}
-    if PAUSED_MARK in body and (m := PAUSED_BEHIND.search(body)):
+    if (block := paused_block(body)) and (m := PAUSED_BEHIND.search(block)):
         return {"state": "paused", "unreviewed": m.group(1), "reset": None, "updated_at": updated}
     return {"state": "reviewed", "reset": None, "updated_at": updated}
 
@@ -567,6 +578,18 @@ def slot_rank(num: str, pr: dict) -> tuple:
             len(checks.get("pending", [])), int(num))
 
 
+def answered(state: dict, edited: datetime | None, posted: datetime, now: datetime, model: dict) -> bool:
+    """Has CodeRabbit answered the trigger posted at `posted`? A limited main comment is edited only
+    by a refusal, so an edit after the trigger is the answer. A paused one is also edited while a
+    review runs, still naming the commit as not reviewed, so an edit proves nothing: the review's
+    answer is the state leaving `paused` (the PR is then not waiting at all). A paused PR still
+    waiting a full post_gap after its trigger got no review (a refusal in a reply only, or a lost
+    trigger), and is ready again."""
+    if state.get("state") == "paused":
+        return now - posted >= timedelta(minutes=post_gap(model))
+    return bool(edited) and edited >= posted
+
+
 def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None, now: datetime,
               posts: dict[str, str] | None = None, model: dict | None = None) -> dict:
     """One `@coderabbitai review` per limited or paused PR (WAITING_STATES), the model's gap apart from first_slot, closest to
@@ -594,8 +617,8 @@ def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None,
             edited = parse_ts(state.get("updated_at"))
         except (TypeError, ValueError):
             edited = None  # unparseable is missing: the PR waits for CodeRabbit, it does not crash the plan
-        if posted and (not edited or edited < datetime.fromisoformat(posted)):
-            awaiting.append(num)  # triggered after its last limited edit: CodeRabbit has not answered yet
+        if posted and not answered(state, edited, datetime.fromisoformat(posted), now, model):
+            awaiting.append(num)  # triggered, and CodeRabbit has not answered yet
             continue
         if why := head_will_change(pr):
             ci_failed.append(f"{num} ({why})")  # its next push changes the head: no review of this one
@@ -645,7 +668,7 @@ def coderabbit_lines(plan: dict, now: datetime, local_tz) -> list[str]:
         lines.append(f"limited, reset time UNKNOWN (main comment of #{reset['from_pr']}, edited {reset['updated_at']}): "
                      "no slot is scheduled; read that comment")
         if plan.get("unknown"):
-            lines.append("limited, waiting for a known reset: " + ", ".join(f"#{n}" for n in plan["unknown"]))
+            lines.append("limited or paused, waiting for a known reset: " + ", ".join(f"#{n}" for n in plan["unknown"]))
     elif reset:
         at = datetime.fromisoformat(reset["reset"])
         when = f"reset {'passed' if at <= now else 'at'} {clock(at, local_tz, seconds=True)}"
@@ -657,7 +680,7 @@ def coderabbit_lines(plan: dict, now: datetime, local_tz) -> list[str]:
     for s in plan["slots"]:
         lines.append(f"slot #{s['pr']}: `@coderabbitai review` at {clock(s['at'], local_tz, seconds=True)}")
     if plan["ci_failed"]:
-        lines.append("limited, its head will change first: " + ", ".join(f"#{n}" for n in plan["ci_failed"]))
+        lines.append("limited or paused, its head will change first: " + ", ".join(f"#{n}" for n in plan["ci_failed"]))
     if plan.get("awaiting"):
         lines.append("triggered, waiting for CodeRabbit's answer: " + ", ".join(f"#{n}" for n in plan["awaiting"]))
     return lines + plan["flags"]

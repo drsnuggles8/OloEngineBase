@@ -240,6 +240,33 @@ class CodeRabbitTest(unittest.TestCase):
                                        datetime(2026, 12, 5, 14, 0, tzinfo=UTC))
         self.assertEqual((plan["slots"], plan["rows"]), ([], []))
 
+    def test_a_triggered_paused_pr_waits_through_mid_review_edits_and_returns_after_the_gap(self):
+        """A paused main comment is edited while its review runs, still naming the commit as not
+        reviewed: that edit is no answer, so no second trigger. Still paused a full post gap after the
+        trigger, the trigger got no review (refused in a reply only) and the PR is ready again."""
+        state = {**ci.coderabbit_state([c for c in self.PAUSED if c["pr"] == 1962]), "updated_at": "2026-12-07T11:00:30Z"}
+        prs = {"1962": {"checks": self.checks()}}
+        posts = {"1962": "2026-12-07T11:00:00+00:00"}
+        mid = ci.slot_plan(prs, {"1962": state}, None, datetime(2026, 12, 7, 11, 5, tzinfo=UTC), posts)
+        self.assertEqual((mid["awaiting"], mid["slots"]), (["1962"], []), "an edit during the review is not its answer")
+        after = ci.slot_plan(prs, {"1962": state}, None, datetime(2026, 12, 7, 12, 1, tzinfo=UTC), posts)
+        self.assertEqual((after["awaiting"], [s["pr"] for s in after["slots"]]), ([], ["1962"]))
+        limited = {"state": "limited", "reset": "2026-12-07T12:00:00+00:00", "updated_at": "2026-12-07T11:00:30Z"}
+        refused = ci.slot_plan(prs, {"1962": limited}, ci.repo_reset({"1962": limited}), datetime(2026, 12, 7, 11, 5, tzinfo=UTC), posts)
+        self.assertEqual(refused["awaiting"], [], "a limited edit after the trigger is its refusal: the answer")
+
+    def test_only_the_paused_block_says_a_commit_is_owed(self):
+        caught_up = [c for c in self.PAUSED if c["pr"] == 1945][0]
+        quoted = {**caught_up, "body": caught_up["body"] + "\nWalkthrough quoting: Latest commit, not reviewed: abcdef1234567\n"}
+        self.assertEqual(ci.coderabbit_state([quoted])["state"], "reviewed")
+
+    def test_paused_prs_are_not_called_limited(self):
+        state = ci.coderabbit_state([c for c in self.PAUSED if c["pr"] == 1962])
+        plan = ci.slot_plan({"1962": {"checks": self.checks(failed=["build"])}}, {"1962": state}, None,
+                            datetime(2026, 12, 7, 10, 30, tzinfo=UTC))
+        self.assertIn("limited or paused, its head will change first: #1962 (failed: build)",
+                      ci.coderabbit_lines(plan, datetime(2026, 12, 7, 10, 30, tzinfo=UTC), UTC))
+
     def checks(self, **kw):
         return {"success": ["a"], "pending": [], "failed": [], "other": [], **kw}
 
