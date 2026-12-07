@@ -215,6 +215,31 @@ class CodeRabbitTest(unittest.TestCase):
                                                 datetime(2026, 12, 7, 0, 41, 30, tzinfo=UTC))["rows"][0]
                         .startswith("coderabbit-due #1960"))
 
+    PAUSED = json.loads((DATA / "coderabbit_comments_paused_2026-12.json").read_text(encoding="utf-8"))
+
+    def test_a_paused_review_behind_the_head_gets_a_slot(self):
+        """#1962 at 07:29:02Z: auto-review paused with "Latest commit, not reviewed". It read as
+        `reviewed`, so fleet.py gave it no slot and the orchestrator found it by hand. It now waits for
+        a trigger like a limited PR, names no reset, and does not decide the repository's reset."""
+        behind = [c for c in self.PAUSED if c["pr"] == 1962]
+        state = ci.coderabbit_state(behind)
+        self.assertEqual((state["state"], state["unreviewed"], state["reset"]),
+                         ("paused", "c935420519920836cbdcf2e260a06cfbeabac3ea", None))
+        self.assertIsNone(ci.repo_reset({"1962": state}))
+        now = datetime(2026, 12, 7, 10, 30, tzinfo=UTC)
+        plan = fleet.coderabbit_report({"prs": {"1962": {"checks": self.checks(), "coderabbit": state}}}, now)
+        self.assertEqual(([(s["pr"], s["at"]) for s in plan["slots"]], plan["unknown"]), ([("1962", now.isoformat())], []))
+        self.assertTrue(plan["rows"][0].startswith("coderabbit-due #1962"), plan["rows"])
+
+    def test_a_paused_review_caught_up_is_reviewed(self):
+        """#1945 at 13:21:57Z: the paused block stays after a review, with only "Last reviewed commit":
+        no slot, or every tick would trigger it again."""
+        state = ci.coderabbit_state([c for c in self.PAUSED if c["pr"] == 1945])
+        self.assertEqual(state["state"], "reviewed")
+        plan = fleet.coderabbit_report({"prs": {"1945": {"checks": self.checks(), "coderabbit": state}}},
+                                       datetime(2026, 12, 5, 14, 0, tzinfo=UTC))
+        self.assertEqual((plan["slots"], plan["rows"]), ([], []))
+
     def checks(self, **kw):
         return {"success": ["a"], "pending": [], "failed": [], "other": [], **kw}
 

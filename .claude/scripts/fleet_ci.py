@@ -344,6 +344,12 @@ RESET_PART = re.compile(r"(\d+)\s*(hour|minute|second)", re.I)
 SUMMARY_MARK = "auto-generated comment: summarize by coderabbit.ai"
 LIMITED_MARK = "auto-generated comment: rate limited by coderabbit.ai"
 TOO_MANY = re.compile(r"Too many files!.*?contains (\d+) files", re.S | re.I)
+# Auto-review paused: the block stays in the main comment for good and names a commit it has not
+# reviewed only while one is pending ("Latest commit, not reviewed: <sha>"); after a review only
+# "Last reviewed commit: <sha>" is left (#1945, #1962 edit histories, 2026-12).
+PAUSED_MARK = "auto-generated comment: review paused by coderabbit.ai"
+PAUSED_BEHIND = re.compile(r"Latest commit, not reviewed:\s*([0-9a-f]{7,40})", re.I)
+WAITING_STATES = ("limited", "paused")  # a review of the head is owed: each gets a slot
 
 
 def main_comment(comments: list[dict]) -> dict | None:
@@ -370,6 +376,7 @@ def reset_delta(body: str) -> timedelta | None:
 
 def coderabbit_state(comments: list[dict]) -> dict:
     """limited (with `reset` = updated_at + N, or None when the time is missing or unparseable),
+    paused (auto-review paused with a commit not reviewed: it needs a trigger, and names no reset),
     skipped-files, reviewed, or none. Billing lines in the comment are ignored on purpose: its
     "subscription is cancelled" line was false here (2026-11-30)."""
     main = main_comment(comments)
@@ -387,6 +394,8 @@ def coderabbit_state(comments: list[dict]) -> dict:
         if (delta := reset_delta(body)) is not None and edited:
             reset = (edited + delta).isoformat()
         return {"state": "limited", "reset": reset, "updated_at": updated}
+    if PAUSED_MARK in body and (m := PAUSED_BEHIND.search(body)):
+        return {"state": "paused", "unreviewed": m.group(1), "reset": None, "updated_at": updated}
     return {"state": "reviewed", "reset": None, "updated_at": updated}
 
 
@@ -560,7 +569,7 @@ def slot_rank(num: str, pr: dict) -> tuple:
 
 def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None, now: datetime,
               posts: dict[str, str] | None = None, model: dict | None = None) -> dict:
-    """One `@coderabbitai review` per limited PR, the model's gap apart from first_slot, closest to
+    """One `@coderabbitai review` per limited or paused PR (WAITING_STATES), the model's gap apart from first_slot, closest to
     merge first (slot_rank). Every review of the hour is used: running CI does not hold a slot back
     (the owner's rule, 2026-11-30), only head_will_change does: a review of a head about to change
     is wasted. Over 100 files: CodeRabbit skips it, so no slot, a flag."""
@@ -578,7 +587,7 @@ def slot_plan(prs: dict[str, dict], states: dict[str, dict], reset: dict | None,
                          ".coderabbit.yaml's path filters); expect a skip: review locally and say so")
             continue
         state = states.get(num, {})
-        if state.get("state") != "limited":
+        if state.get("state") not in WAITING_STATES:
             continue
         posted = posts.get(num)
         try:
@@ -658,7 +667,7 @@ def coderabbit_due_rows(plan: dict, now: datetime) -> list[str]:
     rows = []
     for s in plan["slots"]:
         if datetime.fromisoformat(s["at"]) <= now:
-            rows.append(f"coderabbit-due #{s['pr']}: its slot came (review limited, head not about to change); post one `@coderabbitai review`, "
+            rows.append(f"coderabbit-due #{s['pr']}: its slot came (review limited or paused, head not about to change); post one `@coderabbitai review`, "
                         f"then `fleet.py coderabbit posted {s['pr']}`, and message the worker; the next slot is "
                         f"{post_gap(plan.get('model') or quota_model({}))} min after the trigger")
             break  # one trigger per tick: the next slot is a gap on
