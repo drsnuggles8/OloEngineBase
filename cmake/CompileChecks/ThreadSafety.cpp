@@ -1,0 +1,25 @@
+#include "OloEngine/Core/ThreadSafetyAnnotations.h"
+#include "OloEngine/Threading/Mutex.h"
+#include "OloEngine/Threading/UniqueLock.h"
+
+namespace
+{
+    class ThreadSafetyProbe
+    {
+      public:
+        void WriteWithLock()
+        {
+            OloEngine::FUniqueLock lock(m_Mutex);
+            m_Value = 1;
+        }
+
+        void WriteWithoutLock()
+        {
+            m_Value = 1; // expected-warning {{writing variable 'm_Value' requires holding mutex 'm_Mutex' exclusively}}
+        }
+
+      private:
+        OloEngine::FMutex m_Mutex;
+        int m_Value OLO_GUARDED_BY(m_Mutex) = 0;
+    };
+} // namespace

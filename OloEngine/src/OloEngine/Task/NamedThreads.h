@@ -92,6 +92,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/ThreadSafetyAnnotations.h"
 #include "OloEngine/Core/TaskTag.h"
 #include "OloEngine/Task/ExtendedTaskPriority.h"
 #include "OloEngine/HAL/EventCount.h"
@@ -445,10 +446,10 @@ namespace OloEngine::Tasks
 
       private:
         mutable FMutex m_Mutex;
-        TDeque<FNamedThreadTask> m_MainHighPriQueue;
-        TDeque<FNamedThreadTask> m_MainNormalPriQueue;
-        TDeque<FNamedThreadTask> m_LocalHighPriQueue;
-        TDeque<FNamedThreadTask> m_LocalNormalPriQueue;
+        TDeque<FNamedThreadTask> m_MainHighPriQueue OLO_GUARDED_BY(m_Mutex);
+        TDeque<FNamedThreadTask> m_MainNormalPriQueue OLO_GUARDED_BY(m_Mutex);
+        TDeque<FNamedThreadTask> m_LocalHighPriQueue OLO_GUARDED_BY(m_Mutex);
+        TDeque<FNamedThreadTask> m_LocalNormalPriQueue OLO_GUARDED_BY(m_Mutex);
         FEventCount m_TaskAvailable;
         std::atomic<bool> m_ReturnRequested{ false };
     };

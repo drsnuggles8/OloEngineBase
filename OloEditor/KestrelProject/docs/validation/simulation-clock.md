@@ -1,0 +1,80 @@
+# Simulation clock and calendar
+
+Status: implemented by [#1842](https://github.com/drsnuggles8/OloEngineBase/issues/1842) in the native game module (`OloEditor/KestrelProject/Source/Kestrel/Time/`). This is a technical contract, not a design decision. It implements [T-01](../gameplay/time-and-history.md#t-01), [T-04](../gameplay/time-and-history.md#t-04), [T-10](../gameplay/time-and-history.md#t-10), [T-11](../gameplay/time-and-history.md#t-11) and [AUD-02](../gameplay/time-and-history.md#aud-02) under [G-17](../gameplay/guests-and-networks.md#g-17). Every number below is a tunable default ([EXP-01](../OPEN_QUESTIONS.md)), not a pacing decision.
+
+**Simulated time is KESTREL's own: a whole number of seconds since the world's start date, moved only by `Clock::Advance`. The engine's frame rate and fixed physics step decide how often the clock is asked to move, never what happens at a simulated instant.**
+
+## The tick model
+
+- **Every instant the simulation stops at lies on the tick grid**: multiples of `TickSeconds` (default 60 s) from 00:00 on the start date. The tick divides a day, so every midnight is on the grid.
+- **One engine step of the `Kestrel.Clock` system** turns the step's engine time into simulated time (the fixed step in the editor, the runtime and the headless server, `Scene::OnUpdateRuntimeFixed`; the timestep the caller passes when it drives `Scene::OnUpdateRuntime` itself, as the tests do): those seconds times the speed's rate are owed; whole ticks of what is owed are advanced. The engine supplies the step and nothing else (T-11). The fractional tick still owed is kept for the next step and for presentation.
+- **Moving from one instant to the next** accrues the time spent in each operating phase exactly, runs per-tick work for the ticks that need it, then delivers every event that came due. An event is delivered at the first instant at or after its due second.
+- **The world's first instant is delivered too**: the boundaries that fall on second 0 (`Day`, and `Month`, `Season`, `Year` and `SkiSeasonOpen` when the start date begins them), so a world that starts inside the ski season opens it.
+- **Delivery order is canonical**: by due second; at one due second the calendar's events first, in class order (`Year`, `Season`, `Month`, `Day`, `SkiSeasonClose`, `SkiSeasonOpen`, `LiftsOpen`, `LiftsClose`), then queued events by sequence number. A handler may queue more events, including for the current instant. A handler that keeps doing so is a bug: past 4 194 304 deliveries at one instant (counted in the state, however many calls land on it) the clock logs it once and the rest wait for the next instant.
+- **How far one call advances never changes the outcome.** The state at instant T is a function of the start state and of what was done at the instants before T. A speed, a frame's length, a pause or a saturated budget changes only how many instants one call covers.
+- **Event-driven advance.** When no per-tick work is due, the clock jumps straight to the next instant where something happens (a calendar boundary, a queued event, the target). `ElementaryTicks` forces the step-by-step reference instead; tests prove the two agree at matched instants.
+
+A later simulation system joins through `ClockListener` (`KestrelClock.h`): `NextElementaryTick` names the next tick it needs per-tick work for (skier movement during lift hours, for example), `OnTick` does that work, and `OnEvent` handles delivered events. An event `OnTick` queues for the current instant (an alert) is delivered when the tick ends: the tick's work spans the whole tick. Gameplay state advances here, in simulated time; a system on the engine's step instead (the #1731 probe) is not speed-invariant. The clock jumps over every tick no listener needs, so nights and the off-season cost only their events.
+
+## The calendar
+
+One continuous proleptic Gregorian calendar, from the start date onward, with no player-selectable compression (T-10, AUD-02).
+
+| field | default | meaning |
+|---|---|---|
+| start date | 1950-01-01 | simulated second 0 is 00:00 on it |
+| `TickSeconds` | 60 | the grid; must divide 86 400 |
+| ski season | December 15 to April 15 | first day of the season, and first day after it; may wrap the new year |
+| operating day | 08:30 to 16:30 | lifts open and close on every ski-season day |
+
+Every simulated second is in exactly one **operating phase**: `LiftsOpen` (ski season, within the operating day), `Night` (ski season, outside it) or `OffSeason`. The **season** is meteorological for the Northern hemisphere (winter = December to February). The calendar's boundaries are delivered as events of the classes above, so a system that books something monthly (the ledger, #1844) handles `Month` events, and one that grooms at night handles `LiftsClose`.
+
+The calendar fields are rules: they are in the state digest and in every save. An unusable calendar (a date that does not exist, a tick that does not divide a day, lifts that open at midnight) stops the clock with one error in the log rather than running on a guess. So does a tick changed during play that leaves the current second off the new grid.
+
+## Speeds
+
+Pause and five speeds (T-01). A speed is a rate of simulated seconds per real second and nothing else (T-04):
+
+| speed | rate | one operating day (8 h) | one year |
+|---|---|---|---|
+| 1 | 60 | 8 min | 146 h |
+| 2 | 180 | 2 min 40 s | 49 h |
+| 3 | 600 | 48 s | 14.6 h |
+| 4 | 3 600 | 8 s | 2.4 h |
+| 5 | 21 600 | 1.3 s | 24 min |
+
+The rates, the start speed, the tick and the step budgets are developer configuration on `KestrelClockComponent` (T-10). The player chooses only a speed, with the command `Kestrel.SetSimulationSpeed` (`Speed` 0 to 5). One real hour per simulated year ([T-02](../gameplay/time-and-history.md#t-02)) remains a playtest hypothesis, not a pacing decision. What is measured is throughput: with 20 000 synthetic agents waking every 1 to 31 minutes, the clock and its scheduler sustained about 300 000 simulated seconds per real second (Release, i7-14700KF, 2026-12-06, [#1960](https://github.com/drsnuggles8/OloEngineBase/pull/1960)). One hour per year needs 8 760. That figure is the scheduler alone: the systems that will run on it (skiers, lifts) are not in it.
+
+## Advance to a target
+
+`Kestrel.AdvanceTo` (`Target`, `StopMask`, `Speed`) runs until the first instant at or after `Target` (0 = no date), or until an event whose class is in `StopMask` is delivered, then pauses and reports why. `Speed` 0 runs as fast as the step budgets allow. A stop happens after the whole instant is delivered, so stopping and resuming is the same as never stopping.
+
+- Stop conditions are event classes (`ClockEventBit`): any calendar boundary, `Scheduled` events and `Alert`. An alert is an event a system raises with `Clock::RaiseAlert(state, code)`; its code reaches the report.
+- The default the HUD offers is `kDefaultStopMask`: an alert, the ski season opening, and the ski season closing. It is a tunable (`DefaultStopMask`).
+- While an advance runs, the state view's `AdvanceSpeed` is the speed it runs at; `Speed` stays the player's own, which an advance that ends sets to 0 (paused).
+- The report (`KestrelClockPacing::LastStop`, and the `Kestrel.Clock` state view): `Target`, `Event` (with the event's class, code and due second) or `Cancelled` (the player chose a speed while it ran), and the instant it stopped at.
+
+## Achieved rate and saturation
+
+Each engine step is bounded by `MaxInstantsPerStep` (default 4 096) and `StepBudgetMicroseconds` of wall-clock time (default 8 000; 0 = none). The clock reports the simulated seconds it achieved per real second, over windows of one real second of fed time, beside the rate asked (`TargetRate`, `AchievedRate`, `Saturated` in the state view).
+
+**When a budget stops a step short at a speed, the clock is saturated:** it reports the achieved rate, logs `The simulation is saturated at speed N: R simulated seconds per real second achieved of the T asked` when saturation starts (and every ten seconds while it lasts), and lets go of the real time it could not keep up with. It never skips an instant or an event: everything is delivered, later in real time. An advance at `Speed` 0 always spends its budget; that is its speed, and it is reported but not logged as saturation.
+
+## Presentation
+
+`Kestrel.ClockPresentation` publishes the `Kestrel.Clock` state view (one row: the date, phase, speed, advance, last stop and rates) and, when `DriveTimeOfDay` is set, writes the time of day and day of year into the scene's first enabled `TimeOfDayComponent`, pausing that component's own clock; turning `DriveTimeOfDay` off hands it back. The time shown includes the part of a tick owed but not yet simulated, so the sun moves smoothly between ticks. Nothing the presentation writes is read by the simulation.
+
+## Saving and the digest
+
+- **Authoritative state** (`ClockState`): the current second, how far the calendar has been delivered (and whether its first instant has), the deliveries at the current instant, the event queue and its next sequence number, the seconds accrued per phase, and the count of events delivered per class (the operating history). It is saved, restored and covered by the [state digest](deterministic-core.md#the-state-digest) section `Kestrel.Clock`.
+- **Pacing** (`KestrelClockPacing`): the speed, the simulated time owed (real time × the speed's rate, less than one tick), an advance in progress and the last stop. Saved, so a game resumes as it was left, but not digested, because none of it changes what happens at an instant.
+- The rate report is diagnostic: neither saved nor digested.
+- The save block is versioned (version 1). A load refuses an unusable calendar, a current second off its grid, a calendar cursor past the clock, an event queue out of heap order or with a calendar class, and out-of-range pacing, instead of loading wrong state.
+
+## Not in this contract
+
+Off-season presentation and acceleration stay open (AUD-02); the clock processes the off-season's consequences either way. Climate and weather are #1735, command traces and replay #1849, and the HUD that shows speeds and stop reasons #1753.
+
+## Evidence
+
+`Kestrel-Tests`: `KestrelCalendar.*` (dates against a day-by-day walk from 1950 to 2100, accruals against per-second sampling), `KestrelClock.*` (event-driven against step-by-step at matched instants over a year, chunking invariance, stop conditions, saturation), `KestrelClockScene.*` (speed and frame-rate invariance of the full state and the digest, stop reasons, saturation log, save round trip, editor Play copy against the server's scene load, the sun) and `KestrelClockCost.*` (20 000 scheduled agents; timings with `OLO_KESTREL_CLOCK_COST=1` on a Release build).

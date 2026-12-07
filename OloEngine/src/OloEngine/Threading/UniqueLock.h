@@ -4,6 +4,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/ThreadSafetyAnnotations.h"
 #include "OloEngine/Threading/LockTags.h"
 
 namespace OloEngine
@@ -14,19 +15,19 @@ namespace OloEngine
     //
     // Use with mutex types like FMutex and FRecursiveMutex.
     template<typename LockType>
-    class TUniqueLock final
+    class OLO_SCOPED_CAPABILITY TUniqueLock final
     {
       public:
         TUniqueLock(const TUniqueLock&) = delete;
         TUniqueLock& operator=(const TUniqueLock&) = delete;
 
-        [[nodiscard]] OLO_FINLINE explicit TUniqueLock(LockType& Lock)
+        [[nodiscard]] OLO_FINLINE explicit TUniqueLock(LockType& Lock) OLO_ACQUIRE(Lock)
             : m_Mutex(Lock)
         {
             m_Mutex.Lock();
         }
 
-        OLO_FINLINE ~TUniqueLock()
+        OLO_FINLINE ~TUniqueLock() OLO_RELEASE()
         {
             m_Mutex.Unlock();
         }

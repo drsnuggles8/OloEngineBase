@@ -28,6 +28,13 @@ olo_add_game_module(Kestrel
         Kestrel/Simulation/KestrelSimulationComponent.h
         Kestrel/Simulation/KestrelStateDigest.cpp
         Kestrel/Simulation/KestrelStateDigest.h
+        Kestrel/Time/KestrelCalendar.cpp
+        Kestrel/Time/KestrelCalendar.h
+        Kestrel/Time/KestrelClock.cpp
+        Kestrel/Time/KestrelClock.h
+        Kestrel/Time/KestrelClockComponent.h
+        Kestrel/Time/KestrelClockSystem.cpp
+        Kestrel/Time/KestrelClockSystem.h
     TEST_SOURCES
         Tests/KestrelTestMain.cpp
         Tests/KestrelTestSupport.h
@@ -48,4 +55,8 @@ olo_add_game_module(Kestrel
         Tests/KestrelStateDigestTest.cpp
         Tests/KestrelDigestInvarianceTest.cpp
         Tests/KestrelDigestCostTest.cpp
+        Tests/KestrelCalendarTest.cpp
+        Tests/KestrelClockTest.cpp
+        Tests/KestrelClockSceneTest.cpp
+        Tests/KestrelClockCostTest.cpp
 )

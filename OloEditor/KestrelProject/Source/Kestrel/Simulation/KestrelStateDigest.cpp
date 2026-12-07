@@ -7,6 +7,8 @@
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/CanonicalHasher.h"
@@ -23,18 +25,75 @@ namespace Kestrel::StateDigest
 
     namespace
     {
+        constexpr std::string_view kClockSection = "Kestrel.Clock";
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
 
-        constexpr std::array<std::string_view, 3> kSectionOrder = { kLedgerSection, kProbeSection, kSimulationSection };
+        constexpr std::array<std::string_view, 4> kSectionOrder = { kClockSection, kLedgerSection, kProbeSection, kSimulationSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 3> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 4> kCoverage = { {
+            { "KestrelClockComponent", kClockSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
             { "KestrelSimulationComponent", kSimulationSection, {} },
         } };
+
+        // Kestrel.Clock: the calendar's rules, then the clock's state. The pacing
+        // (speed, simulated time owed, an advance in progress, the last stop) and the
+        // rate report are left out: they decide how fast simulated time passes,
+        // never what happens in it (T-04, G-17). Queued events in (Due, Sequence)
+        // order, not heap order, so equal queues digest equal however they were
+        // built. A scene without the clock is digested as the default clock, which
+        // its first step creates (Clock::Ensure).
+        void DigestClock(const Scene& scene, CanonicalHasher& hasher)
+        {
+            const KestrelClockComponent* found = Clock::Find(scene);
+            const KestrelClockComponent defaults;
+            const KestrelClockComponent& clock = found ? *found : defaults;
+
+            hasher.WriteI32(clock.StartYear);
+            hasher.WriteU32(clock.StartMonth);
+            hasher.WriteU32(clock.StartDay);
+            hasher.WriteU32(clock.TickSeconds);
+            hasher.WriteU32(clock.SkiSeasonOpenMonth);
+            hasher.WriteU32(clock.SkiSeasonOpenDay);
+            hasher.WriteU32(clock.SkiSeasonCloseMonth);
+            hasher.WriteU32(clock.SkiSeasonCloseDay);
+            hasher.WriteU32(clock.LiftsOpenMinute);
+            hasher.WriteU32(clock.LiftsCloseMinute);
+
+            const ClockState& state = clock.State;
+            hasher.WriteU64(state.Now);
+            hasher.WriteU64(state.CalendarCursor);
+            hasher.WriteU8(state.StartDelivered ? 1 : 0);
+            hasher.WriteU64(state.DeliveredAtNow);
+            hasher.WriteU64(state.NextSequence);
+            hasher.WriteU64(state.Accrued.LiftsOpen);
+            hasher.WriteU64(state.Accrued.Night);
+            hasher.WriteU64(state.Accrued.OffSeason);
+            hasher.WriteU32(static_cast<u32>(kClockEventClassCount));
+            for (const u64 delivered : state.Delivered)
+                hasher.WriteU64(delivered);
+
+            thread_local TArray<ClockEvent> t_Events;
+            t_Events.SetNumUninitialized(0, EAllowShrinking::No);
+            for (const ClockEvent& event : state.Queue.Events())
+                t_Events.Add(event);
+            const std::span<ClockEvent> events(t_Events.GetData(), static_cast<sizet>(t_Events.Num()));
+            std::ranges::sort(events, [](const ClockEvent& a, const ClockEvent& b)
+                              { return a.Due != b.Due ? a.Due < b.Due : a.Sequence < b.Sequence; });
+            hasher.WriteU64(static_cast<u64>(events.size()));
+            for (const ClockEvent& event : events)
+            {
+                hasher.WriteU64(event.Due);
+                hasher.WriteU64(event.Sequence);
+                hasher.WriteU64(event.Payload);
+                hasher.WriteU32(event.Kind);
+                hasher.WriteU8(static_cast<u8>(event.Class));
+            }
+        }
 
         // Kestrel.Ledger: the scene's ledger (Ledger::Find), or an empty one when
         // the scene has none, because a ledger with no books is what Ensure would
@@ -148,6 +207,8 @@ namespace Kestrel::StateDigest
         hasher.WriteString(kScheme);
         hasher.WriteU32(kVersion);
 
+        hasher.BeginSection(kClockSection);
+        DigestClock(scene, hasher);
         hasher.BeginSection(kLedgerSection);
         DigestLedger(scene, hasher);
         hasher.BeginSection(kProbeSection);

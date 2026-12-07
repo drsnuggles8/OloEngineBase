@@ -69,6 +69,15 @@ olo_enable_lto(OloEngine)
 olo_enable_pch(OloEngine src/OloEnginePCH.h)
 olo_set_compiler_options(OloEngine)
 
+if(CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
+	foreach(_olo_part IN LISTS OLO_ENGINE_LIBRARY_PARTS)
+		target_compile_options(${_olo_part} PRIVATE -Wthread-safety)
+	endforeach()
+	if(BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		include("${CMAKE_SOURCE_DIR}/cmake/CheckThreadSafety.cmake")
+	endif()
+endif()
+
 # Propagate C++23 as a transitive requirement so anything that links OloEngine
 # (apps, tests, scripting bindings) inherits the standard rather than relying
 # on the global CMAKE_CXX_STANDARD=23. Belt-and-braces with the global setting.

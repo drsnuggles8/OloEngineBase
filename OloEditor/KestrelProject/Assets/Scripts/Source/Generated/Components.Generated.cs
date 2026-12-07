@@ -6,6 +6,10 @@
 
 namespace Kestrel
 {
+	public partial class KestrelClockComponent : OloEngine.Component
+	{
+	}
+
 	public partial class KestrelLedgerComponent : OloEngine.Component
 	{
 		public ulong PostingCount => InternalCalls.KestrelLedgerComponent_GetPostingCount(Entity.ID);
