@@ -1,0 +1,22 @@
+[
+ {
+  "pr": 1962,
+  "id": 7457208221,
+  "user": {
+   "login": "coderabbitai[bot]"
+  },
+  "created_at": "2026-12-06T12:14:10Z",
+  "updated_at": "2026-12-07T07:29:02Z",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: review paused by coderabbit.ai -->\n\n> [!NOTE]\n> ## Reviews paused\n> \n> It looks like this branch is under active development. To avoid overwhelming you with review comments due to an influx of new commits, CodeRabbit has automatically paused this review. You can configure this behavior by changing the `reviews.auto_review.auto_pause_after_reviewed_commits` setting.\n> \n> - Last reviewed commit: 24e5216be566c6cdb24750b4879c7b37e00e523e\n> - Latest commit, not reviewed: c935420519920836cbdcf2e260a06cfbeabac3ea\n> \n> Use the following commands to manage reviews:\n> - `@coderabbitai resume` to resume automatic reviews.\n> - `@coderabbitai review` to trigger a single review.\n> \n> Use the checkboxes below for quick actions:\n> - [ ] <!-- {\"checkboxId\":\"REDACTED\"} --> Resume reviews\n> - [ ] <!-- {\"checkboxId\":\"REDACTED\"} --> Trigger review\n\n<!-- end of auto-generated comment: review paused by coderabbit.ai -->\n"
+ },
+ {
+  "pr": 1945,
+  "id": 7413979385,
+  "user": {
+   "login": "coderabbitai[bot]"
+  },
+  "created_at": "2026-12-04T14:12:19Z",
+  "updated_at": "2026-12-05T13:21:57Z",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: review paused by coderabbit.ai -->\n\n> [!NOTE]\n> ## Reviews paused\n> \n> It looks like this branch is under active development. To avoid overwhelming you with review comments due to an influx of new commits, CodeRabbit has automatically paused this review. You can configure this behavior by changing the `reviews.auto_review.auto_pause_after_reviewed_commits` setting.\n> \n> - Last reviewed commit: 3364e5f8931e3555917c2a0050b075942c534e85\n> \n> Use the following commands to manage reviews:\n> - `@coderabbitai resume` to resume automatic reviews.\n> - `@coderabbitai review` to trigger a single review.\n> \n> Use the checkboxes below for quick actions:\n> - [ ] <!-- {\"checkboxId\":\"REDACTED\"} --> Resume reviews\n> - [ ] <!-- {\"checkboxId\":\"REDACTED\"} --> Trigger review\n\n<!-- end of auto-generated comment: review paused by coderabbit.ai -->\n"
+ }
+]

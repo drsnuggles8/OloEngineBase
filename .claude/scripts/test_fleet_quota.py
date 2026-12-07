@@ -222,12 +222,12 @@ class QuotaModelTest(unittest.TestCase):
         prs = {"1903": {"checks": fleet.summarize_checks(PR1903["statusCheckRollup"])}}
         plan = ci.slot_plan(prs, states, ci.repo_reset(states), now, model=ci.quota_model(recorded_history(now)))
         lines = ci.coderabbit_lines(plan, now, LOCAL)
-        self.assertEqual(lines[0], "reset at 17:27 (16:27Z): main comment of #1903, edited 2026-11-30T15:53:24Z")
+        self.assertEqual(lines[0], "reset at 17:27:24 (16:27:24Z): main comment of #1903, edited 2026-11-30T15:53:24Z")
         self.assertTrue(lines[1].startswith("model: one review per 56 min after the last one ends, from 4 refusal(s) "
                                             "(#1880 ended 08:24 (07:24Z), #1880's refusal named 09:19 (08:19Z): 55.1;"), lines[1])
         self.assertIn("observed: at most 2 review(s) ending in any rolling 60 min; last reviews "
                       "#1900 14:25 (13:25Z), #1893 15:34 (14:34Z), #1906 16:37 (15:37Z)", lines[1])
-        self.assertEqual(lines[2], "slot #1903: `@coderabbitai review` at ~17:27 (16:27Z)")
+        self.assertEqual(lines[2], "slot #1903: `@coderabbitai review` at 17:27:24 (16:27:24Z)")
         due = ci.coderabbit_due_rows(plan, at("16:28:00"))
         self.assertTrue(due[0].endswith("the next slot is 60 min after the trigger"), due[0])
 

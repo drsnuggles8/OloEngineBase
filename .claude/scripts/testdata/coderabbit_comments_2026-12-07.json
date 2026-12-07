@@ -1,0 +1,22 @@
+[
+ {
+  "pr": 1960,
+  "id": 7455704822,
+  "user": {
+   "login": "coderabbitai[bot]"
+  },
+  "created_at": "2026-12-06T10:14:07Z",
+  "updated_at": "2026-12-07T00:40:12Z",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated comment: summarize by coderabbit.ai -->\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\n\n> [!WARNING]\n> ## Review limit reached\n> \n> You've used all free OSS reviews for now. Wait for the free limit to reset to keep reviewing this public repository.\n> \n> **Next included review available in 59 seconds.**\n> \n> [Check out review usage here](https://app.coderabbit.ai/dashboard/review-capacity?orgId=REDACTED).\n"
+ },
+ {
+  "pr": 1960,
+  "id": 7468150982,
+  "user": {
+   "login": "coderabbitai[bot]"
+  },
+  "created_at": "2026-12-07T00:40:07Z",
+  "updated_at": "2026-12-07T00:40:14Z",
+  "body": "<!-- coderabbit-ai-generated:v1 -->\n\n<!-- This is an auto-generated reply by CodeRabbit -->\n<!-- CodeRabbit review command invocation: v2:255fcd163252100e520585e00bcccacf42e7c271e58cec8d598a1b1b8cdbdcdc -->\n<details>\n<summary>Action not completed</summary>\n<dl>\n<dd>\n<br>\n\nReview rate limited. More included reviews will be available in 59 seconds.\n\n> Note: CodeRabbit is an incremental review system and does not re-review already reviewed commits. This command is applicable only when automatic reviews are paused.\n\n</dd>\n</dl>\n</details>"
+ }
+]
