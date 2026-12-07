@@ -468,8 +468,10 @@ concurrent saves and key rotations before choosing its cap. #1584's no-save host
 probe [38177455638](https://github.com/drsnuggles8/OloEngineBase/actions/runs/38177455638)
 measured **2070 current objects / 2,818,896,940 bytes (2688.31 MiB)**, all resident at
 completion. The previous 2G cap caused LRU eviction before reuse; the older 4.55 GB
-union included obsolete source keys and overstated current needs. Release now uses
-**3200M**, leaving **511.69 MiB (19.03%)** for growth. See the
+union included obsolete source keys and overstated current needs. Release now budgets its
+snapshot at **3200M**, leaving **511.69 MiB (19.03%)** for growth. Since #1971 the hosted run
+compiles at 8G and `scripts/sccache_snapshot_prune.py` cuts the directory back to the entries the
+build used, within that budget, before the save; the store still sees at most 3200M per snapshot. See the
 [matched controls](windows-sccache-warm-reuse.md) for the root-cause evidence.
 
 The live REST storage-limit endpoint confirmed **25 GB**. The cache listing contained

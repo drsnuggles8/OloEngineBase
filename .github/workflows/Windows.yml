@@ -152,7 +152,17 @@ env:
   # #1584 measured 2070 current objects at 2688.31 MiB on 2026-10-11. Reserve
   # 511.69 MiB (19%) for growth; 2G evicted objects before their reuse. Re-measure
   # when this reserve shrinks rather than restoring an undersized snapshot forever.
+  #
+  # 3200M is the SNAPSHOT budget, not the hosted run's cap (#1971). A build that
+  # changes most of the tree writes a whole object set on top of the one it restored;
+  # at 3200M its early misses evicted restored objects before their turn (34 hits for
+  # 104 unchanged objects on master). Hosted runs therefore compile at
+  # OLO_SCCACHE_RUN_CAP and prune the snapshot back to the entries the build used,
+  # within OLO_SCCACHE_SNAPSHOT_BYTES, before saving it. SCCACHE_CACHE_SIZE stays the
+  # self-hosted cap.
   SCCACHE_CACHE_SIZE: "3200M"
+  OLO_SCCACHE_RUN_CAP: "8G"
+  OLO_SCCACHE_SNAPSHOT_BYTES: "3355443200"
   # PREVENTIVE, and copied from asan.yml where the same setting is a bug fix (#1082 --
   # that file's env block carries the full mechanism and the measurement).
   #
@@ -420,7 +430,8 @@ jobs:
     # than the combined action (#1009 -- see the save step for why). The key is
     # unique per run attempt so each save writes a fresh, updated snapshot;
     # restore-keys falls back to the most recent prior one, so each run starts
-    # warm and banks the superset.
+    # warm. What it banks is not the superset: "Prune the compiler cache to this
+    # build's objects" cuts the directory to the entries this build used (#1971).
     #
     # The shared prefix includes the actual compiler/image fingerprint (#1584).
     # A windows-2025 label alone did not pin either. Do not add a broader fallback:
@@ -474,6 +485,17 @@ jobs:
         } else {
           Write-Host 'The restored snapshot carries no object manifest; the health check judges the raw hit rate.'
         }
+
+    # Room for the restored snapshot AND a whole new object set (see OLO_SCCACHE_RUN_CAP
+    # in the env block), and the time before any compile, so the prune before the save
+    # can tell the entries this build used (hit or written, both set the mtime) from the
+    # ones it never asked for.
+    - name: Mark the compiler cache's build start
+      if: runner.environment == 'github-hosted'
+      shell: pwsh
+      run: |
+        "SCCACHE_CACHE_SIZE=$env:OLO_SCCACHE_RUN_CAP" >> $env:GITHUB_ENV
+        python scripts/sccache_snapshot_prune.py mark --output "$env:RUNNER_TEMP/cache-build-start.json"
 
     - name: Snapshot restored cache residency
       if: github.event_name == 'workflow_dispatch' && inputs.cache_probe
@@ -669,6 +691,24 @@ jobs:
     # save requires this step to succeed: a snapshot without a manifest would put
     # every run that restores it back on the raw rate, and skipping the save leaves
     # the previous snapshot, which has one, as the newest.
+    # Keeps the entries this build used and deletes the rest, so the snapshot is this
+    # build's object set within OLO_SCCACHE_SNAPSHOT_BYTES whatever the run cap let the
+    # directory grow to. Over budget it drops the entries used earliest and warns: the
+    # object set outgrew the store arithmetic and needs re-measuring. The server stops
+    # first: its in-memory index would still list the deleted entries, and the KESTREL
+    # build below would read them as errors. That build starts a fresh server, which
+    # indexes the pruned directory.
+    - name: Prune the compiler cache to this build's objects
+      id: prune_snapshot
+      if: always() && steps.build.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request' && !inputs.cache_probe
+      shell: pwsh
+      run: |
+        sccache --stop-server
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        python scripts/sccache_snapshot_prune.py prune --cache "$env:SCCACHE_DIR" `
+          --mark "$env:RUNNER_TEMP/cache-build-start.json" --budget-bytes $env:OLO_SCCACHE_SNAPSHOT_BYTES
+        exit $LASTEXITCODE
+
     - name: Bank the object manifest with the cache
       id: bank_manifest
       if: always() && steps.build.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request' && !inputs.cache_probe
@@ -698,7 +738,7 @@ jobs:
     # behind. The save is kept on workflow_dispatch so a warm/cold A/B can be measured
     # on a branch (that is how the fix for #1073 was verified).
     - name: Save sccache storage
-      if: always() && steps.build.outcome == 'success' && steps.bank_manifest.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request' && !inputs.cache_probe
+      if: always() && steps.build.outcome == 'success' && steps.prune_snapshot.outcome == 'success' && steps.bank_manifest.outcome == 'success' && runner.environment == 'github-hosted' && github.event_name != 'pull_request' && !inputs.cache_probe
       uses: ./.github/actions/save-cache-pruned
       with:
         path: ${{ env.SCCACHE_DIR }}

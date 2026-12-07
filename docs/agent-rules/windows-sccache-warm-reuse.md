@@ -73,8 +73,17 @@ in this snapshot. The native JSON and complete probe are in `windows-cache-healt
 and `windows-cache-probe` artifacts. This is sizing evidence: 58.36% reuse from a
 truncated 2G snapshot is no recovery.
 
-Production uses **3200M (3,355,443,200 bytes)**, reserving **511.69 MiB / 19.03%** above
-the measured current set. Keep measuring as the compiled graph grows. The shared-store
+The saved snapshot's budget is **3200M (3,355,443,200 bytes)**, reserving **511.69 MiB / 19.03%**
+above the measured current set. Keep measuring as the compiled graph grows.
+
+**Run the hosted build at a cap that holds the restored snapshot plus a whole new object set,
+and prune the snapshot to the entries the build used before saving it.** At a run cap equal to
+the snapshot budget, a wide change evicted restored objects before their turn (#1971: 34 hits for
+104 unchanged objects). Hosted runs compile at `OLO_SCCACHE_RUN_CAP` (8G);
+`scripts/sccache_snapshot_prune.py` then keeps the entries hit or written since a mark taken
+before the build (sccache 0.15 sets an entry's mtime on both), within `OLO_SCCACHE_SNAPSHOT_BYTES`,
+and warns when the used set outgrows it
+([why](windows-sccache-warm-reuse-details.md#1971-a-full-cap-evicted-restored-objects-mid-build)). The shared-store
 arithmetic, including overlapping snapshots and dependency rotations, is in
 [actions-cache-budget.md](actions-cache-budget-details.md#2026-10-11-msvc-release-capacity).
 
@@ -122,8 +131,8 @@ command, source and every header in ninja's deps log, by content; a run that can
 saves nothing. The consumer sets it aside
 before sccache starts, records its own after the build, and counts the objects with an
 unchanged hash. A current manifest that covers under 50% of the compiles fails as
-`unavailable`: the manifest step stopped reading the build. Fewer than 100 unchanged objects is
-`inputs-changed`, which passes and names the changed files. Otherwise, sccache's hits are
+`unavailable`: the manifest step stopped reading the build. Fewer than 300 unchanged objects (#1971)
+is `inputs-changed`, which passes and names the changed files. Otherwise, sccache's hits are
 attributed to that count conservatively: any other compile may be a hit, a changed object included.
 At least 50% passes; under 50% even crediting every hit to it fails as `reuse-shortfall`. Between
 the two, it is `inputs-changed` if only changed objects could take the hits, else `unavailable`

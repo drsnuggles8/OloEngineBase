@@ -43,3 +43,33 @@ objects' keys while losing the unchanged ones', which eviction does not produce,
 passes as `inputs-changed` and says reuse could not be measured. When compiles the manifest
 does not predict are what blocks the verdict, the manifest step is incomplete, and the gate
 fails as `unavailable`.
+
+## #1971: a full cap evicted restored objects mid-build
+
+Master run 47794447577 (the merge of #1961, which edited `Threading/Mutex.h`) failed the gate
+with 34 hits for the 104 objects whose inputs were unchanged; PR #1953's run 47774534635 failed
+with 678 for 1447. Both builds compiled. The cache sat at 3,354,850,422 of 3,355,443,200 bytes,
+and its producer had saved at the same cap. A build that changes 2141 of 2245 objects writes
+about a whole object set (~2.9 GB at #1584's 1.3 MiB per object) into a directory already holding
+the restored ~3.2 GB, so LRU eviction ran through the build and removed restored objects before
+the build reached them. The producer itself served only 843 of its 1428 unchanged objects. #1584's
+2G regression had the same mechanism one size smaller.
+
+The cap was doing two jobs: bounding the directory during the build and bounding the snapshot
+the store keeps. They now have separate numbers. The run cap is 8G (the probe dispatches' cap,
+which held a restored snapshot plus a full build). Before the save, the prune deletes every entry
+whose mtime predates a mark written before the build. Checked locally with sccache 0.15.0 and two
+objects: after both entries' mtimes were set to 2020, a hit on one moved its mtime to now and
+left the other at 2020. The snapshot is then the producer's own object set, under the same 3200M
+the store arithmetic already reserves, so the Actions budget does not change.
+
+The gate change is separate. Even with no eviction, a pool of 104 unchanged objects is under 5%
+of the tree, and a `reuse-shortfall` fails the build job, which skips every Windows test shard.
+The minimum pool rose from 100 to 300 (about 13% of the 2245-object tree). PR #1953's 1447-object
+pool stays judged, and its 46.9% stays red: that was the eviction above, which the gate exists to
+report.
+
+The FSR2 `*_permutations.h` headers at the top of the failure's "changed input files" list were
+not the cause. `FidelityFX_SC.exe` orders its deduplicated SPIR-V blobs, and the index table into
+them, by thread completion; `-num-threads=1` writes identical bytes on every generation, and the
+eight passes still run in parallel as separate ninja edges.
