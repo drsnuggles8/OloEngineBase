@@ -280,7 +280,11 @@ namespace Kestrel
             if (clock.Rate.PausedTimeOfDayEntity == 0 || clock.Rate.PausedTimeOfDayEntity == keep)
                 return;
             if (auto previous = scene.TryGetEntityWithUUID(UUID(clock.Rate.PausedTimeOfDayEntity)); previous && previous->HasComponent<TimeOfDayComponent>())
-                previous->GetComponent<TimeOfDayComponent>().m_Paused = false;
+            {
+                auto& sun = previous->GetComponent<TimeOfDayComponent>();
+                sun.m_Paused = false;
+                sun.m_MirrorAzimuth = false;
+            }
             clock.Rate.PausedTimeOfDayEntity = 0;
         }
 
@@ -367,6 +371,10 @@ namespace Kestrel
                 const f64 secondOfDay = std::fmod(static_cast<f64>(date.SecondOfDay) + owedSeconds, static_cast<f64>(kSecondsPerDay));
                 timeOfDay.m_TimeOfDayHours = static_cast<f32>(secondOfDay / 3600.0);
                 timeOfDay.m_DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u));
+                // Slice Valley's weather component identifies a map with east
+                // along +X and north along -Z. The authored yaw aligns north,
+                // and this runtime reflection keeps sunrise on the east side.
+                timeOfDay.m_MirrorAzimuth = Weather::Find(scene) != nullptr;
                 // The engine's own clock would otherwise move the sun on its own.
                 // Remembered, so turning DriveTimeOfDay off hands the sun back.
                 timeOfDay.m_Paused = true;
@@ -732,6 +740,7 @@ namespace Kestrel
         // TimeOfDayComponent, and no simulation system reads either.
         registry.AddSystem(std::string(Clock::kPresentationSystem), &PresentClockSystem)
             .Reads(Clock::kClockChannel)
+            .Reads(Weather::kChannel)
             .Writes(Clock::kPresentationChannel);
 
         registry.AddCommand<SetSimulationSpeedCommand>(std::string(Clock::kSetSpeedCommand), &ValidateSetSpeed, &ApplySetSpeed);

@@ -21,6 +21,7 @@ namespace OloEngine
         f32 LatitudeDegrees = 48.0f;   // [-90,90]
         f32 NorthOffsetDegrees = 0.0f; // rotates the frame about +Y (0 = north along +Z)
         f32 MoonPhase = 0.5f;          // synodic fraction: 0 = new, 0.5 = full, 1 = new
+        bool MirrorAzimuth = false;    // reflect east/west before rotating north
     };
 
     // World-space convention: +Y is up; azimuth is measured from +Z (north)

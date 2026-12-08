@@ -3687,6 +3687,11 @@ namespace OloEngine
         OLO_SERIALIZE(Clamp, Min = 0.25f, Max = 240.0f)
         f32 m_RebakeQuantumGameMinutes = 5.0f;
 
+        // A runtime clock can supply the map's handedness along with its time.
+        // The default keeps existing scenes in their authored frame.
+        OLO_SERIALIZE(Skip)
+        bool m_MirrorAzimuth = false;
+
         // ── Derived per-tick outputs (runtime-only; script-readable) ──
         OLO_SERIALIZE(Skip)
         OLO_PROPERTY()
