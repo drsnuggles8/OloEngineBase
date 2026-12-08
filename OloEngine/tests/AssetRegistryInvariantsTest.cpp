@@ -38,6 +38,7 @@
 #include "TestTempDir.h"
 #include "TestAsyncLoadHooks.h"
 
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -550,6 +551,77 @@ namespace OloEngine::Tests
             ASSERT_FALSE(ec) << ec.message();
             EXPECT_TRUE(manager->ReloadData(handle));
             EXPECT_EQ(manager->GetMetadata(handle).Status, AssetStatus::Loaded) << "a reload that worked kept Failed";
+        }
+    }
+
+    // -------------------------------------------------------------------------
+    // A reload that fails (placeholder) leaves the entry's LastWriteTime behind,
+    // so the file still reads as changed and EnsureCurrent tries again: a file
+    // that becomes loadable without its time moving (it was briefly unreadable)
+    // is picked up instead of staying on the placeholder. Bounded: after
+    // kMaxFailedReloadRetries failures in a row the time is recorded.
+    // -------------------------------------------------------------------------
+    TEST(AssetRegistryInvariants, AFailedReloadIsRetriedABoundedNumberOfTimes)
+    {
+        const std::filesystem::path root = TempDir("reload-retry");
+        std::error_code ec;
+        std::filesystem::create_directories(root / "Assets", ec);
+        ASSERT_FALSE(ec) << ec.message();
+        {
+            std::ofstream project(root / "Test.oloproj");
+            project << "Project:\n"
+                       "  Name: ReloadRetry\n"
+                       "  StartScene: \"\"\n"
+                       "  AssetDirectory: \"Assets\"\n"
+                       "  ScriptModulePath: \"\"\n";
+        }
+        const std::filesystem::path source = std::filesystem::path{ OLO_TEST_EDITOR_ROOT } / "SandboxProject" / "Assets" / "Materials" / "DogGum.oloskin";
+        const std::filesystem::path profile = root / "Assets" / "DogGum.oloskin";
+        std::filesystem::copy_file(source, profile, ec);
+        ASSERT_FALSE(ec) << ec.message();
+
+        ASSERT_TRUE(Project::Load(root / "Test.oloproj"));
+        const ProjectScope projectScope;
+        {
+            auto manager = Ref<EditorAssetManager>::Create();
+            manager->Initialize(/*startFileWatcher=*/false);
+            const AssetHandle handle = manager->ImportAsset(profile);
+            ASSERT_NE(static_cast<u64>(handle), 0u);
+            ASSERT_TRUE(manager->GetAsset(handle));
+            const auto loadedTime = manager->GetMetadata(handle).LastWriteTime;
+
+            // Broken, at a time after the one recorded.
+            std::ofstream(profile, std::ios::trunc) << "not: [a skin profile";
+            const auto brokenTime = loadedTime + std::chrono::seconds(5);
+            std::filesystem::last_write_time(profile, brokenTime, ec);
+            ASSERT_FALSE(ec) << ec.message();
+            EXPECT_TRUE(manager->EnsureCurrent(handle)) << "a failed load falls back to a placeholder";
+            EXPECT_EQ(manager->GetMetadata(handle).Status, AssetStatus::Failed);
+            EXPECT_EQ(manager->GetMetadata(handle).LastWriteTime, loadedTime) << "a failed reload recorded the file's time";
+
+            // Fixed, at the same time: only a retry can see it.
+            std::filesystem::copy_file(source, profile, std::filesystem::copy_options::overwrite_existing, ec);
+            ASSERT_FALSE(ec) << ec.message();
+            std::filesystem::last_write_time(profile, brokenTime, ec);
+            ASSERT_FALSE(ec) << ec.message();
+            ASSERT_EQ(std::filesystem::last_write_time(profile), brokenTime);
+            EXPECT_TRUE(manager->EnsureCurrent(handle));
+            EXPECT_EQ(manager->GetMetadata(handle).Status, AssetStatus::Loaded) << "the retry did not load the fixed file";
+            EXPECT_EQ(manager->GetMetadata(handle).LastWriteTime, brokenTime);
+
+            // Broken for good: retried kMaxFailedReloadRetries (3) times, then the
+            // time is recorded and the watcher stops.
+            std::ofstream(profile, std::ios::trunc) << "not: [a skin profile";
+            const auto brokenAgain = brokenTime + std::chrono::seconds(5);
+            std::filesystem::last_write_time(profile, brokenAgain, ec);
+            ASSERT_FALSE(ec) << ec.message();
+            for (int attempt = 1; attempt < 3; ++attempt)
+            {
+                EXPECT_TRUE(manager->EnsureCurrent(handle));
+                EXPECT_EQ(manager->GetMetadata(handle).LastWriteTime, brokenTime) << "attempt " << attempt << " recorded the time";
+            }
+            EXPECT_TRUE(manager->EnsureCurrent(handle));
+            EXPECT_EQ(manager->GetMetadata(handle).LastWriteTime, brokenAgain) << "the third failure stops the retries";
         }
     }
 

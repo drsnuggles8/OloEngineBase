@@ -2,6 +2,8 @@
 
 #include "OloEngine/Project/GameModule/GameModule.h"
 
+#include "OloEngine/Content/ContentDatabase.h"
+
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Scene/Components.h"
 
@@ -288,8 +290,53 @@ namespace OloEngine
         info->SaveGameExclusionReason = std::move(reason);
     }
 
+    void GameModuleRegistry::SetContentScheme(std::string scheme)
+    {
+        if (scheme.empty())
+        {
+            RecordError("SetContentScheme: the content scheme has no name");
+            return;
+        }
+        if (!m_ContentScheme.empty())
+        {
+            RecordError("SetContentScheme: the content scheme is already '" + m_ContentScheme + "'");
+            return;
+        }
+        m_ContentScheme = std::move(scheme);
+    }
+
+    void GameModuleRegistry::AddContentType(ContentTypeSchema schema)
+    {
+        if (schema.Type.IsEmpty())
+        {
+            RecordError("AddContentType: a content type has no name");
+            return;
+        }
+        for (const ContentTypeSchema& existing : m_ContentTypes)
+        {
+            if (existing.Type == schema.Type)
+            {
+                RecordError("AddContentType: content type '" + schema.Type.ToStdString() + "' is registered twice");
+                return;
+            }
+        }
+        m_ContentTypes.Add(std::move(schema));
+    }
+
     void GameModuleRegistry::FinishRegistration()
     {
+        if (!m_ContentTypes.IsEmpty())
+        {
+            if (m_ContentScheme.empty())
+                RecordError("the module declares content types but no content scheme; call SetContentScheme(\"<game>-content\") in RegisterGameModule");
+            // A schema mistake (a reference to an undeclared type, a default outside
+            // its own range) is code, so it refuses the module at start-up instead
+            // of waiting for the first content load.
+            const auto check = ContentDatabase::Build(m_ContentScheme, GetContentTypes(), {});
+            for (const ContentError& error : check.Errors)
+                RecordError("content schema: " + error.Format());
+        }
+
         for (const GameComponentInfo& info : m_Components)
         {
             if (!info.SerializeSaveGame && info.SaveGameExclusionReason.empty())

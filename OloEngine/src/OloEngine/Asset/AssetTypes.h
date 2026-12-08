@@ -79,13 +79,17 @@ namespace OloEngine
         // two assets, so it is its own asset rather than a section of either —
         // one groom can be bound to several bodies and vice versa.
         GroomBinding = 45,
+        // A file of a game's content definitions (issue #1843): buildings, lift
+        // types and the like, validated and fingerprinted together by
+        // ContentDatabase. See OloEngine/src/OloEngine/Content/ContentDefinitionsAsset.h.
+        ContentDefinitions = 46,
     };
 
-    // If AssetType grows past GroomBinding, bump kMaxKnownValue in
+    // If AssetType grows past ContentDefinitions, bump kMaxKnownValue in
     // OloEngine/tests/AssetExtensionsCoverageTest.cpp or that test will
     // silently skip the new entries.
-    static_assert(std::to_underlying(AssetType::GroomBinding) == 45,
-                  "AssetType::GroomBinding moved; update kMaxKnownValue in "
+    static_assert(std::to_underlying(AssetType::ContentDefinitions) == 46,
+                  "AssetType::ContentDefinitions moved; update kMaxKnownValue in "
                   "AssetExtensionsCoverageTest.cpp to match the new max value.");
 
     enum class AssetFlag : u16
@@ -243,6 +247,8 @@ namespace OloEngine
                     return "Groom";
                 case AssetType::GroomBinding:
                     return "GroomBinding";
+                case AssetType::ContentDefinitions:
+                    return "ContentDefinitions";
             }
             OLO_CORE_ASSERT(false, "Unknown Asset Type");
             return "None";
@@ -348,6 +354,8 @@ namespace OloEngine
                 return AssetType::Groom;
             if (assetType == "GroomBinding")
                 return AssetType::GroomBinding;
+            if (assetType == "ContentDefinitions")
+                return AssetType::ContentDefinitions;
 
             return AssetType::None;
         }

@@ -12,6 +12,8 @@
 olo_add_game_module(Kestrel
     NAMESPACE Kestrel
     SOURCES
+        Kestrel/Content/KestrelContent.cpp
+        Kestrel/Content/KestrelContent.h
         Kestrel/KestrelModule.cpp
         Kestrel/KestrelModule.h
         Kestrel/Ledger/KestrelLedger.cpp
@@ -47,6 +49,7 @@ olo_add_game_module(Kestrel
         Tests/KestrelProbeCommandTest.cpp
         Tests/KestrelProbeScriptTest.cpp
         Tests/KestrelBoundaryTest.cpp
+        Tests/KestrelContentTest.cpp
         Tests/KestrelLedgerTestSupport.h
         Tests/KestrelLedgerRulesTest.cpp
         Tests/KestrelLedgerSeasonTest.cpp

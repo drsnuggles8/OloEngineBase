@@ -9,21 +9,27 @@ namespace Kestrel
         private const float GroundBottom = -100;
         private const float GroundTop = 2000;
         private static readonly Vector3 s_Down = new Vector3(0, -1, 0);
-        private static readonly BuildingDefinition[] s_Buildings =
-        {
-            new BuildingDefinition("Ticket office", new Vector3(10, 5, 8), 450, new Vector4(0.44f, 0.23f, 0.11f, 1)),
-            new BuildingDefinition("Ski school", new Vector3(15, 7, 11), 800, new Vector4(0.17f, 0.38f, 0.60f, 1)),
-            new BuildingDefinition("Restaurant", new Vector3(20, 8, 16), 1600, new Vector4(0.60f, 0.24f, 0.12f, 1)),
-            new BuildingDefinition("Parking", new Vector3(32, 0.55f, 24), 600, new Vector4(0.17f, 0.19f, 0.21f, 1)),
-            new BuildingDefinition("Hut", new Vector3(7, 4, 7), 250, new Vector4(0.35f, 0.26f, 0.15f, 1))
-        };
+        // The control bits after the nine building keys (BuildToolCatalog.ToolKeys).
+        private const int EscapeBit = 1 << 16;
+        private const int UndoBit = 1 << 17;
+        private const int RedoBit = 1 << 18;
+
+        // The buildings, from the content definitions, and the rules that keep what
+        // the build mode charges on the content the fingerprint names. Checked about
+        // once a second so an edited definition reaches the tools as it reaches the
+        // fingerprint, and before every click or redo that pays.
+        private const float ContentCheckSeconds = 1.0f;
+        private readonly BuildToolCatalog m_Catalog = new BuildToolCatalog(
+            () => GameContent.Revision,
+            () => (BuildingCatalog.Load(out string problem), problem));
+        private float m_SinceContentCheck;
+        private string m_LoggedProblem;
 
         private readonly BuildHistory m_History = new BuildHistory();
         private StrategyCamera m_Camera;
         private BuildingSite m_Site;
         private Entity m_Terrain, m_Ghost;
         private UITextComponent m_Status;
-        private int m_Selected = -1;
         private int m_PreviousControls;
         private bool m_LeftWasDown;
         private string m_LastStatus;
@@ -33,7 +39,7 @@ namespace Kestrel
         public long Balance => m_Site?.Balance ?? 0;
 
         /// <summary>True while a building tool is selected: a click places, not selects.</summary>
-        public bool IsToolActive => m_Selected >= 0;
+        public bool IsToolActive => m_Catalog.Selected >= 0;
 
         /// <summary>Changes whenever a building is placed, undone or redone.</summary>
         public long PlacementVersion => m_Site?.Version ?? 0;
@@ -70,12 +76,38 @@ namespace Kestrel
             }, Vector2.Zero, height, 0, 1.0f, 600);
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
             m_Site = new BuildingSite(10000, SampleNormal);
+            m_Catalog.Load(m_History);
+            LogCatalogProblem();
+        }
+
+        // Refused or absent content is an error once per distinct reason, not once a frame.
+        private void LogCatalogProblem()
+        {
+            if (m_Catalog.Problem != null && m_Catalog.Problem != m_LoggedProblem)
+                Debug.LogError($"[Kestrel] The build mode has no buildings to place: {m_Catalog.Problem}");
+            m_LoggedProblem = m_Catalog.Problem;
+        }
+
+        private void RefreshBuildingsIfStale()
+        {
+            if (m_Catalog.RefreshIfStale(m_History))
+                LogCatalogProblem();
+        }
+
+        private void RefreshBuildingsWhenContentChanges(float dt)
+        {
+            m_SinceContentCheck += dt;
+            if (m_SinceContentCheck < ContentCheckSeconds)
+                return;
+            m_SinceContentCheck = 0;
+            RefreshBuildingsIfStale();
         }
 
         private void OnUpdate(float dt)
         {
             ++UpdateCount;
-            ToolActiveBeforeInput = m_Selected >= 0;
+            RefreshBuildingsWhenContentChanges(dt);
+            ToolActiveBeforeInput = m_Catalog.Selected >= 0;
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
             if (viewport.X <= 0 || viewport.Y <= 0)
@@ -92,8 +124,8 @@ namespace Kestrel
             m_LeftWasDown = left;
             UpdateToolAndHistory(overViewport);
 
-            string detail = "1 Ticket office   2 Ski school   3 Restaurant   4 Parking   5 Hut";
-            if (m_Selected >= 0)
+            string detail = m_Catalog.ToolList;
+            if (m_Catalog.Selected >= 0)
                 detail = PreviewAndConfirm(cursor, viewport, overWorld, confirm);
             else
                 HideGhost();
@@ -111,40 +143,43 @@ namespace Kestrel
         private void UpdateToolAndHistory(bool active)
         {
             int controls = 0;
-            for (int i = 0; i < s_Buildings.Length; ++i)
+            for (int i = 0; i < BuildToolCatalog.ToolKeys && i < m_Catalog.Buildings.Length; ++i)
             {
                 if (Input.IsKeyDown((KeyCode)((int)KeyCode.D1 + i)))
                     controls |= 1 << i;
             }
             bool control = Input.IsKeyDown(KeyCode.LeftControl) || Input.IsKeyDown(KeyCode.RightControl);
             if (Input.IsKeyDown(KeyCode.Escape))
-                controls |= 1 << 5;
+                controls |= EscapeBit;
             if (control && Input.IsKeyDown(KeyCode.Z))
-                controls |= 1 << 6;
+                controls |= UndoBit;
             if (control && Input.IsKeyDown(KeyCode.Y))
-                controls |= 1 << 7;
+                controls |= RedoBit;
 
             int pressed = controls & ~m_PreviousControls;
             m_PreviousControls = controls;
             if (!active)
                 return;
 
-            for (int i = 0; i < s_Buildings.Length; ++i)
+            for (int key = 0; key < BuildToolCatalog.ToolKeys; ++key)
             {
-                if ((pressed & (1 << i)) != 0)
-                    m_Selected = i;
+                if ((pressed & (1 << key)) != 0)
+                    m_Catalog.PressKey(key);
             }
-            if ((pressed & (1 << 5)) != 0)
-                m_Selected = -1;
-            if ((pressed & (1 << 6)) != 0)
+            if ((pressed & EscapeBit) != 0)
+                m_Catalog.Cancel();
+            if ((pressed & UndoBit) != 0)
                 m_History.TryUndo();
-            else if ((pressed & (1 << 7)) != 0)
-                m_History.TryRedo();
+            else if ((pressed & RedoBit) != 0)
+            {
+                m_Catalog.TryRedo(m_History);
+                LogCatalogProblem();
+            }
         }
 
         private string PreviewAndConfirm(Vector2 cursor, Vector2 viewport, bool overViewport, bool confirm)
         {
-            BuildingDefinition definition = s_Buildings[m_Selected];
+            BuildingDefinition definition = m_Catalog.SelectedBuilding;
             var uv = new Vector2(cursor.X / viewport.X, 1 - cursor.Y / viewport.Y);
             if (!overViewport || !Camera.RenderedScreenToWorldRay(uv, out Vector3 origin, out Vector3 direction) ||
                 !TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
@@ -153,12 +188,29 @@ namespace Kestrel
                 return $"{definition.Name}   Cost {definition.Cost:N0}   |   Point at terrain";
             }
 
-            var placement = new BuildingPlacement(m_Site, definition, hit.Position, ShowGhost);
-            if (confirm && m_History.TryConfirm(placement))
+            if (confirm)
             {
-                HideGhost();
-                return $"{definition.Name} placed   |   Paid {definition.Cost:N0}";
+                // A click pays, through the catalog: it checks the content first, so
+                // the charge never uses a definition the fingerprint no longer names,
+                // and refused content places nothing (BuildModeChecks drives this path).
+                var placed = m_Catalog.TryPlace(m_History, (building, revision) =>
+                    new BuildingPlacement(m_Site, building, hit.Position, ShowGhost, revision));
+                LogCatalogProblem();
+                if (placed == null)
+                {
+                    HideGhost();
+                    return m_Catalog.ToolList;
+                }
+                if (placed.Value.Placed)
+                {
+                    HideGhost();
+                    BuildingDefinition paid = m_Catalog.SelectedBuilding ?? definition;
+                    return $"{paid.Name} placed   |   Paid {placed.Value.Command.Preview().Cost:N0}";
+                }
+                definition = m_Catalog.SelectedBuilding;
             }
+
+            var placement = new BuildingPlacement(m_Site, definition, hit.Position, ShowGhost, m_Catalog.Revision);
 
             BuildPreview preview = placement.Preview();
             placement.ShowGhost(preview);

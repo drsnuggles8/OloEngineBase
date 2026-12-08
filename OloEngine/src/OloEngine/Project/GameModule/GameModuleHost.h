@@ -15,9 +15,14 @@
 // naming the module). Loading it anyway would read scenes whose game components
 // the binary cannot see, and drop them on the next save.
 
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
+#include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Ref.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
@@ -26,6 +31,22 @@
 namespace OloEngine
 {
     class SystemScheduler;
+
+    // The active module's content definitions as last loaded (issue #1843).
+    struct GameContentState : public RefCounted
+    {
+        // Null when there is no usable content; Reason then says why.
+        Ref<ContentDatabase> Database;
+        // Every problem, when the content was refused; empty otherwise.
+        TArray<ContentError> Errors;
+        // A full sentence when Database is null; empty otherwise.
+        FString Reason;
+        // Definition files read.
+        u32 SourceCount = 0;
+        // Different for every build of the content in this process (refused ones
+        // included), so a reader can tell cheaply that it should read again.
+        u64 Revision = 0;
+    };
 
     class GameModuleHost
     {
@@ -81,6 +102,39 @@ namespace OloEngine
         // `outReason` (when given) says which, as a full sentence.
         [[nodiscard]] static std::optional<GameStateDigest> ComputeActiveStateDigest(const Scene& scene,
                                                                                      std::string* outReason = nullptr);
+
+        // ── Content definitions (issue #1843) ───────────────────────────────
+        // The active module's content: every `.olocontent` asset of the open
+        // project, checked against the module's content types
+        // (GameModuleRegistry::AddContentType). Built on first use, and again
+        // whenever a definition file is added, removed or reloaded or the active
+        // module changes. Never null. Its Database is null when no module is active,
+        // the module declares no content types, or the content was refused; refused
+        // content is logged as errors once per distinct set of files. Game thread:
+        // building it loads assets.
+        [[nodiscard]] static Ref<GameContentState> GetActiveContent();
+
+        // The content GetActiveContent last returned, without checking the files
+        // again: for a caller that reads many fields right after a full read (the
+        // C# GameContent getters). Falls back to GetActiveContent when there is no
+        // state for the active module and asset manager yet.
+        [[nodiscard]] static Ref<GameContentState> GetLastActiveContent();
+
+        // Tests only: runs at two points of a content build, with the content lock
+        // held, so a test can change the files in those windows: BeforeCollect (after
+        // the key that decided to build was taken, before any file is read) and
+        // AfterBuild (before the new key is stored). Pass an empty function to remove it.
+        enum class ContentBuildStage : u8
+        {
+            BeforeCollect,
+            AfterBuild,
+        };
+        static void SetContentBuildHookForTesting(std::function<void(ContentBuildStage)> hook);
+
+        // The fingerprint of the active content, the value a save, trace,
+        // experiment or feedback report records. Empty when GetActiveContent has
+        // no database; `outReason` (when given) then says why, as a full sentence.
+        [[nodiscard]] static std::optional<ContentFingerprint> GetActiveContentFingerprint(std::string* outReason = nullptr);
 
         // The active module's components; empty when none is active.
         [[nodiscard]] static std::span<const GameComponentInfo> GetActiveComponents();

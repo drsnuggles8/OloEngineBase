@@ -70,6 +70,7 @@ add_executable(OloEngine-Tests
 		Core/UUIDTest.cpp
 		# Issue #1841: XXH64 and the canonical hasher a simulation state digest is built on.
 		Core/CanonicalHasherTest.cpp
+		Content/ContentDatabaseTest.cpp
 		# Issue #1635: the one atomic write every serializer goes through.
 		Core/AtomicFileWriteTest.cpp
 		ContainerTest.cpp
@@ -1233,6 +1234,7 @@ add_executable(OloEngine-Tests
 		SaveGame/AnimationClipRequestSaveLoadTest.cpp
 		SaveGame/InstancePlacementSaveLoadTest.cpp
 		Scripting/CrowdManagedBindingTest.cpp
+		Scripting/KestrelBuildModeTest.cpp
 		Scripting/KestrelHudSeamTest.cpp
 		Scripting/ScriptInstanceGcTest.cpp
 		SaveGame/BoneAttachmentSaveLoadTest.cpp

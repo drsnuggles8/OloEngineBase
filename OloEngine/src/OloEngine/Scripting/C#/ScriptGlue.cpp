@@ -4350,6 +4350,202 @@ namespace OloEngine
         return ScriptEngine::CreateString(scene->GetGameState().Commands.GetOutcome(id).Reason.c_str());
     }
 
+    // Content definitions (issue #1843): read-only, project-wide, no scene needed.
+    // Results of the GameContent_* getters, mirrored by GameContent.cs, which turns
+    // each failure into an exception naming the definition and field.
+    enum class GameContentReadResult : i32
+    {
+        Ok = 0,
+        Unavailable = 1,
+        UnknownDefinition = 2,
+        UnknownField = 3,
+        KindMismatch = 4,
+    };
+
+    // The active content's database, or null. The calls that start a read (IDs,
+    // the fingerprint, availability) check the definition files again; the field
+    // getters that follow read that same content without another file check, so a
+    // script reading many fields does not rescan the asset registry for each one.
+    static Ref<ContentDatabase> ActiveContentDatabase()
+    {
+        return GameModuleHost::GetActiveContent()->Database;
+    }
+    static Ref<ContentDatabase> LastContentDatabase()
+    {
+        return GameModuleHost::GetLastActiveContent()->Database;
+    }
+
+    // Finds `field` of definition `id`; `result` says what failed when it returns null.
+    static const ContentValue* FindContentValue(const ContentDatabase* database, MonoString* id, MonoString* field,
+                                                GameContentReadResult& result)
+    {
+        if (!database)
+        {
+            result = GameContentReadResult::Unavailable;
+            return nullptr;
+        }
+        const ContentDefinition* definition = id ? database->Find(Utils::MonoStringToString(id)) : nullptr;
+        if (!definition)
+        {
+            result = GameContentReadResult::UnknownDefinition;
+            return nullptr;
+        }
+        const ContentValue* value = field ? definition->FindValue(Utils::MonoStringToString(field)) : nullptr;
+        result = value ? GameContentReadResult::Ok : GameContentReadResult::UnknownField;
+        return value;
+    }
+
+    static MonoArray* CreateStringArray(std::span<const FString> values)
+    {
+        MonoArray* array = ::mono_array_new(::mono_domain_get(), ::mono_get_string_class(), static_cast<uintptr_t>(values.size()));
+        for (sizet i = 0; i < values.size(); ++i)
+            mono_array_setref(array, static_cast<uintptr_t>(i), ScriptEngine::CreateString(values[i].ToStdString().c_str()));
+        return array;
+    }
+
+    // Null when content is available; otherwise why not, as a full sentence.
+    static MonoString* GameContent_GetUnavailableReason()
+    {
+        const Ref<GameContentState> content = GameModuleHost::GetActiveContent();
+        return content->Database ? nullptr : ScriptEngine::CreateString(content->Reason.ToStdString().c_str());
+    }
+
+    // Changes whenever the content is built again (checks the files); 0 when no
+    // module with content is active.
+    static u64 GameContent_GetRevision()
+    {
+        return GameModuleHost::GetActiveContent()->Revision;
+    }
+
+    // The fingerprint's scheme (null when content is unavailable); the rest by out-parameter.
+    static MonoString* GameContent_GetFingerprint(u64* outValue, u32* outVersion, u32* outDefinitionCount)
+    {
+        *outValue = 0;
+        *outVersion = 0;
+        *outDefinitionCount = 0;
+        const Ref<ContentDatabase> database = ActiveContentDatabase();
+        if (!database)
+            return nullptr;
+        const ContentFingerprint& fingerprint = database->GetFingerprint();
+        *outValue = fingerprint.Value;
+        *outVersion = fingerprint.Version;
+        *outDefinitionCount = fingerprint.DefinitionCount;
+        return ScriptEngine::CreateString(fingerprint.Scheme.ToStdString().c_str());
+    }
+
+    // The IDs of every definition of `type`, ascending; empty when content is unavailable.
+    static MonoArray* GameContent_GetIds(MonoString* type)
+    {
+        TArray<FString> ids;
+        if (const Ref<ContentDatabase> database = ActiveContentDatabase(); database && type)
+        {
+            for (const ContentDefinition* definition : database->GetDefinitions(Utils::MonoStringToString(type)))
+                ids.Add(definition->Id);
+        }
+        return CreateStringArray({ ids.GetData(), static_cast<sizet>(ids.Num()) });
+    }
+
+    static i32 GameContent_GetString(MonoString* id, MonoString* field, MonoString** outValue)
+    {
+        *outValue = nullptr;
+        const Ref<ContentDatabase> database = LastContentDatabase();
+        GameContentReadResult result{};
+        const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
+        if (!value)
+            return static_cast<i32>(result);
+        if (value->Kind != ContentFieldKind::String && value->Kind != ContentFieldKind::Enum && value->Kind != ContentFieldKind::Reference)
+            return static_cast<i32>(GameContentReadResult::KindMismatch);
+        *outValue = ScriptEngine::CreateString(value->Text.ToStdString().c_str());
+        return static_cast<i32>(GameContentReadResult::Ok);
+    }
+
+    static i32 GameContent_GetInteger(MonoString* id, MonoString* field, i64* outValue)
+    {
+        *outValue = 0;
+        const Ref<ContentDatabase> database = LastContentDatabase();
+        GameContentReadResult result{};
+        const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
+        if (!value)
+            return static_cast<i32>(result);
+        if (value->Kind != ContentFieldKind::Integer)
+            return static_cast<i32>(GameContentReadResult::KindMismatch);
+        *outValue = value->Integer;
+        return static_cast<i32>(GameContentReadResult::Ok);
+    }
+
+    static i32 GameContent_GetNumber(MonoString* id, MonoString* field, f64* outValue)
+    {
+        *outValue = 0.0;
+        const Ref<ContentDatabase> database = LastContentDatabase();
+        GameContentReadResult result{};
+        const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
+        if (!value)
+            return static_cast<i32>(result);
+        if (value->Kind != ContentFieldKind::Number)
+            return static_cast<i32>(GameContentReadResult::KindMismatch);
+        *outValue = value->Components[0];
+        return static_cast<i32>(GameContentReadResult::Ok);
+    }
+
+    // `outValue` is 1 for true, 0 for false.
+    static i32 GameContent_GetBool(MonoString* id, MonoString* field, i32* outValue)
+    {
+        *outValue = 0;
+        const Ref<ContentDatabase> database = LastContentDatabase();
+        GameContentReadResult result{};
+        const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
+        if (!value)
+            return static_cast<i32>(result);
+        if (value->Kind != ContentFieldKind::Bool)
+            return static_cast<i32>(GameContentReadResult::KindMismatch);
+        *outValue = value->Bool ? 1 : 0;
+        return static_cast<i32>(GameContentReadResult::Ok);
+    }
+
+    static i32 GameContent_GetVector3(MonoString* id, MonoString* field, glm::vec3* outValue)
+    {
+        *outValue = {};
+        const Ref<ContentDatabase> database = LastContentDatabase();
+        GameContentReadResult result{};
+        const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
+        if (!value)
+            return static_cast<i32>(result);
+        if (value->Kind != ContentFieldKind::Vec3)
+            return static_cast<i32>(GameContentReadResult::KindMismatch);
+        *outValue = glm::vec3(static_cast<f32>(value->Components[0]), static_cast<f32>(value->Components[1]),
+                              static_cast<f32>(value->Components[2]));
+        return static_cast<i32>(GameContentReadResult::Ok);
+    }
+
+    static i32 GameContent_GetVector4(MonoString* id, MonoString* field, glm::vec4* outValue)
+    {
+        *outValue = {};
+        const Ref<ContentDatabase> database = LastContentDatabase();
+        GameContentReadResult result{};
+        const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
+        if (!value)
+            return static_cast<i32>(result);
+        if (value->Kind != ContentFieldKind::Vec4)
+            return static_cast<i32>(GameContentReadResult::KindMismatch);
+        *outValue = glm::vec4(static_cast<f32>(value->Components[0]), static_cast<f32>(value->Components[1]),
+                              static_cast<f32>(value->Components[2]), static_cast<f32>(value->Components[3]));
+        return static_cast<i32>(GameContentReadResult::Ok);
+    }
+
+    static i32 GameContent_GetReferences(MonoString* id, MonoString* field, MonoArray** outValue)
+    {
+        *outValue = nullptr;
+        const Ref<ContentDatabase> database = LastContentDatabase();
+        GameContentReadResult result{};
+        const ContentValue* value = FindContentValue(database.Raw(), id, field, result);
+        if (!value)
+            return static_cast<i32>(result);
+        if (value->Kind != ContentFieldKind::ReferenceList)
+            return static_cast<i32>(GameContentReadResult::KindMismatch);
+        *outValue = CreateStringArray({ value->References.GetData(), static_cast<sizet>(value->References.Num()) });
+        return static_cast<i32>(GameContentReadResult::Ok);
+    }
+
     // Negative results of the GameState_* calls. Mirrored by GameState.cs, which
     // turns each into an exception naming the view and column.
     enum class GameStateReadError : i32
@@ -4961,6 +5157,19 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(GameState_GetVersion);
         OLO_ADD_INTERNAL_CALL(GameState_GetRowCount);
         OLO_ADD_INTERNAL_CALL(GameState_ReadColumn);
+
+        // Content definitions (issue #1843)
+        OLO_ADD_INTERNAL_CALL(GameContent_GetUnavailableReason);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetRevision);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetFingerprint);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetIds);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetString);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetInteger);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetNumber);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetBool);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetVector3);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetVector4);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetReferences);
     }
 
 } // namespace OloEngine

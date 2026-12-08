@@ -4,19 +4,73 @@ using OloEngine;
 
 namespace Kestrel
 {
+    /// <summary>One building the build mode can place: a Building content definition
+    /// (Assets/Content/Buildings.olocontent), read through <see cref="BuildingCatalog"/>.</summary>
     internal sealed class BuildingDefinition
     {
+        /// <summary>The stable content ID, e.g. kestrel.building.hut.</summary>
+        public string Id { get; }
         public string Name { get; }
         public Vector3 Size { get; }
         public long Cost { get; }
         public Vector4 Color { get; }
 
-        public BuildingDefinition(string name, Vector3 size, long cost, Vector4 color)
+        public BuildingDefinition(string id, string name, Vector3 size, long cost, Vector4 color)
         {
+            Id = id;
             Name = name;
             Size = size;
             Cost = cost;
             Color = color;
+        }
+    }
+
+    /// <summary>
+    /// The buildings the build mode offers, read from the game's content definitions
+    /// (issue #1843) instead of C# literals: adding or changing a building is a data
+    /// edit. Ordered by their MenuOrder field (key 1 first), then by ID.
+    /// </summary>
+    internal static class BuildingCatalog
+    {
+        public const string Type = "Building";
+
+        /// <summary>
+        /// The buildings, or none with <paramref name="problem"/> saying why: content
+        /// that was refused or is absent leaves the build mode with nothing to place,
+        /// and says so, rather than falling back to a built-in list.
+        /// </summary>
+        public static BuildingDefinition[] Load(out string problem)
+        {
+            problem = null;
+            // One content read: GetIds checks the definition files once, and the field
+            // getters below read the content it saw. Content refused at that check
+            // (an edit can break a file at any moment) is a problem to report, not an
+            // exception out of the build mode.
+            string[] ids;
+            try
+            {
+                ids = GameContent.GetIds(Type);
+            }
+            catch (InvalidOperationException e)
+            {
+                problem = GameContent.UnavailableReason ?? e.Message;
+                return Array.Empty<BuildingDefinition>();
+            }
+            var ordered = new List<KeyValuePair<long, string>>(ids.Length);
+            foreach (string id in ids)
+                ordered.Add(new KeyValuePair<long, string>(GameContent.GetInteger(id, "MenuOrder"), id));
+            ordered.Sort((a, b) => a.Key != b.Key ? a.Key.CompareTo(b.Key) : string.CompareOrdinal(a.Value, b.Value));
+
+            var buildings = new BuildingDefinition[ordered.Count];
+            for (int i = 0; i < ordered.Count; ++i)
+            {
+                string id = ordered[i].Value;
+                buildings[i] = new BuildingDefinition(id, GameContent.GetString(id, "Name"), GameContent.GetVector3(id, "Size"),
+                                                      GameContent.GetInteger(id, "Cost"), GameContent.GetVector4(id, "Color"));
+            }
+            if (buildings.Length == 0)
+                problem = "the content defines no buildings";
+            return buildings;
         }
     }
 
@@ -68,7 +122,7 @@ namespace Kestrel
         }
     }
 
-    internal sealed class BuildingPlacement : IBuildCommand
+    internal sealed class BuildingPlacement : IBuildCommand, IContentPriced
     {
         private readonly BuildingSite m_Site;
         private readonly BuildingDefinition m_Definition;
@@ -84,9 +138,14 @@ namespace Kestrel
         /// <summary>The placed entity's ID; it stays the same across undo and redo.</summary>
         public ulong EntityId => m_Entity?.ID ?? 0;
 
+        /// <summary>The content revision (GameContent.Revision) the placement was priced under.
+        /// A redo is refused once the content has changed since.</summary>
+        public ulong ContentRevision { get; }
+
         public BuildingPlacement(BuildingSite site, BuildingDefinition definition, Vector3 groundPoint,
-                                 Action<Vector3, Vector3, bool> showGhost)
+                                 Action<Vector3, Vector3, bool> showGhost, ulong contentRevision = 0)
         {
+            ContentRevision = contentRevision;
             m_Site = site;
             m_Definition = definition;
             m_ShowGhost = showGhost;

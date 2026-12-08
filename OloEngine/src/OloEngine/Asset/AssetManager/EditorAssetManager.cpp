@@ -417,6 +417,7 @@ namespace OloEngine
         Ref<Asset> asset;
         bool reloadedInPlace = false; // LoadAssetFromFile sets the status itself; this path does not
         bool failedInPlace = false;
+        bool loadFailed = false; // fell back to the placeholder
         if (type == AssetType::Texture2D && !TextureSerializer::IsCookedSource(path))
         {
             Ref<Asset> existing;
@@ -496,6 +497,7 @@ namespace OloEngine
 
                 // Set status to Failed (we could add a new FailedWithPlaceholder status in the future)
                 SetAssetStatus(assetHandle, AssetStatus::Failed);
+                loadFailed = true;
 
                 OLO_CORE_WARN("Asset reload failed, substituted with placeholder: {} -> {} (Type: {})",
                               path.string(), (u64)assetHandle, AssetUtils::AssetTypeToString(type));
@@ -517,6 +519,14 @@ namespace OloEngine
         // Failed status set for a placeholder and any move made meanwhile.
         // Not saved: the .oar stores neither LastWriteTime nor the load status
         // (#1644), so a reload changes nothing the file holds.
+        //
+        // A reload that failed keeps the old LastWriteTime for a few attempts, so the
+        // file still reads as changed: the polling watcher (the fallback when the
+        // native one cannot start) tries again on its next pass, as does an explicit
+        // EnsureCurrent. The native watcher reloads only on a filesystem event, so
+        // there the retry waits for the file's next change. After
+        // kMaxFailedReloadRetries failures in a row the time is recorded and the
+        // retries stop until the next edit.
         {
             TUniqueLock<FSharedMutex> lock(m_RegistryMutex);
             AssetMetadata current = m_AssetRegistry.GetMetadata(assetHandle);
@@ -524,13 +534,38 @@ namespace OloEngine
             {
                 std::error_code ec;
                 const auto lastWriteTime = std::filesystem::last_write_time(m_ProjectPath / current.FilePath, ec);
-                if (!ec)
+                // LoadAssetFromFile hands back the shared placeholder itself on a failed
+                // load, so the object tells, not only the branch above.
+                const bool reloadFailed = loadFailed || failedInPlace || PlaceholderAssetManager::IsPlaceholderAsset(asset);
+                bool recordTime = true;
+                if (reloadFailed)
                 {
-                    current.LastWriteTime = lastWriteTime;
+                    const u32 attempts = ++m_FailedReloadAttempts[assetHandle];
+                    recordTime = attempts >= kMaxFailedReloadRetries;
+                    if (recordTime)
+                    {
+                        m_FailedReloadAttempts.erase(assetHandle);
+                        OLO_CORE_WARN("Asset {} failed to reload {} times in a row; not retrying until the file changes again",
+                                      current.FilePath.string(), attempts);
+                    }
+                    else
+                    {
+                        OLO_CORE_WARN("Asset {} failed to reload (attempt {} of {}); it still reads as changed, so the polling watcher, "
+                                      "EnsureCurrent or the file's next change event tries again",
+                                      current.FilePath.string(), attempts, kMaxFailedReloadRetries);
+                    }
                 }
                 else
                 {
+                    m_FailedReloadAttempts.erase(assetHandle);
+                }
+                if (ec)
+                {
                     OLO_CORE_WARN("Failed to update LastWriteTime for asset {}: {}", current.FilePath.string(), ec.message());
+                }
+                else if (recordTime)
+                {
+                    current.LastWriteTime = lastWriteTime;
                 }
                 if (failedInPlace)
                 {

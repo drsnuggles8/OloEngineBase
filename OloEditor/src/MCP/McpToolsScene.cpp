@@ -75,6 +75,7 @@ namespace OloEngine::MCP
                                              : nullptr;
                 facts.IsPlaying = host.Context().IsPlaying && host.Context().IsPlaying();
                 facts.ModuleName = std::string(GameModuleHost::GetActiveName());
+                facts.Content = GameModuleHost::GetActiveContentFingerprint(&facts.ContentReason);
                 if (!scene)
                 {
                     facts.Reason = "No scene is loaded.";

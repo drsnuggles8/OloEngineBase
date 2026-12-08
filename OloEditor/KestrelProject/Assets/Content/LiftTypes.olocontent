@@ -1,0 +1,40 @@
+# KESTREL lift type definitions (issue #1843). Schema: LiftType version 1,
+# OloEditor/KestrelProject/docs/validation/content-definitions.md#lifttype.
+#
+# PLACEHOLDER VALUES. No game system reads lift types yet, and every number here
+# is an unselected tunable (OPEN_QUESTIONS.md: prices and technology dates remain
+# tunable). They exist so the schema and the fingerprint run on real data; the
+# lift work replaces them with balanced values.
+Definitions:
+  - Type: LiftType
+    Id: kestrel.lift.rope_tow
+    SchemaVersion: 1
+    Name: Rope tow
+    Kind: Surface
+    CarrierCapacity: 1
+    RopeSpeed: 2.5
+    BaseCost: 2000
+    CostPerMetre: 5
+    RequiresTech: [kestrel.tech.rope_tow]
+
+  - Type: LiftType
+    Id: kestrel.lift.t_bar
+    SchemaVersion: 1
+    Name: T-bar
+    Kind: Surface
+    CarrierCapacity: 2
+    RopeSpeed: 3.0
+    BaseCost: 8000
+    CostPerMetre: 20
+    RequiresTech: [kestrel.tech.t_bar]
+
+  - Type: LiftType
+    Id: kestrel.lift.single_chair
+    SchemaVersion: 1
+    Name: Single chairlift
+    Kind: Aerial
+    CarrierCapacity: 1
+    RopeSpeed: 2.0
+    BaseCost: 20000
+    CostPerMetre: 60
+    RequiresTech: [kestrel.tech.chairlift]

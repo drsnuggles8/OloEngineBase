@@ -487,6 +487,13 @@ namespace OloEngine
         // Asset registry for metadata management
         AssetRegistry m_AssetRegistry;
 
+        // How many reloads of each asset failed in a row since its file last loaded.
+        // After a failed reload ReloadData leaves LastWriteTime behind, so the file
+        // still reads as changed to the polling watcher and to EnsureCurrent, up to
+        // kMaxFailedReloadRetries times. Guarded by m_RegistryMutex.
+        std::unordered_map<AssetHandle, u32> m_FailedReloadAttempts;
+        static constexpr u32 kMaxFailedReloadRetries = 3;
+
         // Set when Initialize rejected the on-disk registry and could not move it aside:
         // SerializeAssetRegistry then refuses to write, so the rejected file is never overwritten.
         std::atomic<bool> m_RegistryWritesBlocked{ false };
