@@ -2,6 +2,8 @@
 #include "OloEngine.h"
 #include "OloEngine/Core/EntryPoint.h"
 
+#include "FixtureMode.h"
+
 #include "OloEngine/Server/ServerConsole.h"
 #include "OloEngine/Server/ServerConfig.h"
 #include "OloEngine/Server/ServerConfigSerializer.h"
@@ -449,7 +451,10 @@ namespace OloEngine
         explicit OloServerApplication(const ApplicationSpecification& spec, const ServerConfig& config)
             : Application(spec)
         {
-            PushLayer(std::make_unique<ServerLayer>(config));
+            if (spec.CommandLineArgs.Contains("--run-fixture"))
+                RunFixtureMode(*this);
+            else
+                PushLayer(std::make_unique<ServerLayer>(config));
         }
 
         ~OloServerApplication() final = default;
@@ -462,7 +467,7 @@ namespace OloEngine
         OLO_REGISTER_LINKED_GAME_MODULE();
 
         // Parse server configuration from command line
-        ServerConfig config = ServerConfigSerializer::ParseCommandLine(args.Count, args.Args);
+        const ServerConfig config = args.Contains("--run-fixture") ? ServerConfig{} : ServerConfigSerializer::ParseCommandLine(args.Count, args.Args);
 
         ApplicationSpecification spec;
         spec.Name = "OloEngine Server";

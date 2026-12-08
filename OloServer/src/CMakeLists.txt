@@ -1,4 +1,5 @@
 add_executable(OloServer
+    FixtureMode.cpp
     OloServerApp.cpp
 )
 

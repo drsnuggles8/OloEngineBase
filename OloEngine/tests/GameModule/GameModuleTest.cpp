@@ -45,12 +45,15 @@
 #include "OloEngine/Scene/SystemScheduler.h"
 
 #include <gtest/gtest.h>
+#include <nlohmann/json.hpp>
 
+#include <array>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <span>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <thread>
 
@@ -60,6 +63,34 @@
 
 namespace OloEngine::Tests
 {
+    TEST(GameFixtureTest, ParsesDecimalSeedBatchesWithoutLosingBits)
+    {
+        const auto seeds = ParseGameFixtureSeeds("0,42,18446744073709551615,42");
+        ASSERT_EQ(seeds.Num(), 4);
+        EXPECT_EQ(seeds[0], 0u);
+        EXPECT_EQ(seeds[1], 42u);
+        EXPECT_EQ(seeds[2], std::numeric_limits<u64>::max());
+        EXPECT_EQ(seeds[3], 42u);
+    }
+
+    TEST(GameFixtureTest, RejectsInvalidSeeds)
+    {
+        for (const auto* invalid : { "", ",1", "1,", "1,,2", "-1", "1.5", "1, 2", "18446744073709551616" })
+            EXPECT_THROW((void)ParseGameFixtureSeeds(invalid), std::invalid_argument) << invalid;
+    }
+
+    TEST(GameFixtureTest, RejectsUnknownSchemaAndDuplicateConfigurationIds)
+    {
+        using Json = nlohmann::json;
+        const auto fixture = Json::parse(R"({"schema_version":1,"id":"test","version":1,"data":{}})");
+        auto config = Json::parse(R"({"schema_version":2,"configurations":[{"id":"a","engine_steps":1,"stress":false,"data":{}}]})");
+        const std::array<u64, 1> seeds{ 42 };
+        EXPECT_THROW((void)RunGameFixtureBatch(fixture, config, seeds), std::invalid_argument);
+        config["schema_version"] = 1u;
+        config["configurations"].push_back(config["configurations"].front());
+        EXPECT_THROW((void)RunGameFixtureBatch(fixture, config, seeds), std::invalid_argument);
+    }
+
     namespace
     {
         namespace fs = std::filesystem;

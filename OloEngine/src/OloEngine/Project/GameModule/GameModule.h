@@ -28,6 +28,7 @@
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Content/ContentSchema.h"
+#include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
 #include "OloEngine/Project/GameModule/GameComponentInfo.h"
@@ -186,6 +187,9 @@ namespace OloEngine
         // changes it. A module without one simply has no digest to show.
         void SetStateDigest(GameStateDigestFn digest);
 
+        // Optional setup, work counters and diagnostics for the headless runner.
+        void SetFixtureHooks(GameFixtureHooks hooks);
+
         // The module's content definition types (issue #1843, ContentSchema.h).
         // The definitions themselves are `.olocontent` files in the project;
         // GameModuleHost::GetActiveContent loads and checks every one of them
@@ -251,6 +255,11 @@ namespace OloEngine
             return m_StateDigest;
         }
 
+        [[nodiscard]] const GameFixtureHooks& GetFixtureHooks() const
+        {
+            return m_FixtureHooks;
+        }
+
         [[nodiscard]] const std::string& GetContentScheme() const
         {
             return m_ContentScheme;
@@ -286,6 +295,7 @@ namespace OloEngine
         std::vector<GameStateViewDecl> m_StateViews;
         std::vector<GameScriptBinding> m_ScriptBindings;
         GameStateDigestFn m_StateDigest;
+        GameFixtureHooks m_FixtureHooks;
         std::vector<std::string> m_Errors;
         std::string m_ContentScheme;
         TArray<ContentTypeSchema> m_ContentTypes;

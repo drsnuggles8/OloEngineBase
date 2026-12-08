@@ -232,6 +232,12 @@ A module declares its gameplay definition types with `registry.SetContentScheme(
 The schemas, the file format, the validator and the fingerprint are in
 [content-definitions.md](content-definitions.md).
 
+### Headless fixtures
+
+A module with a state digest can register fixture setup, work counters and diagnostics via
+`registry.SetFixtureHooks(hooks)`. See [headless-game-fixtures.md](headless-game-fixtures.md)
+for the OloServer command and report schema.
+
 ## Tests
 
 `<Name>-Tests` is built only with the module configured. Run it directly:

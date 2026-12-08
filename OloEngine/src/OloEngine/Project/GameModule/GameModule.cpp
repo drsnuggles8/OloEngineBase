@@ -186,6 +186,21 @@ namespace OloEngine
         m_StateDigest = std::move(digest);
     }
 
+    void GameModuleRegistry::SetFixtureHooks(GameFixtureHooks hooks)
+    {
+        if (!hooks.Prepare || !hooks.ReadWork || !hooks.Inspect)
+        {
+            RecordError("a fixture runner needs prepare, work and inspect functions");
+            return;
+        }
+        if (m_FixtureHooks.Prepare)
+        {
+            RecordError("fixture hooks are registered twice; a module has at most one set");
+            return;
+        }
+        m_FixtureHooks = std::move(hooks);
+    }
+
     void GameModuleRegistry::AddStateView(GameStateViewDecl view)
     {
         if (view.Name.empty())
@@ -325,6 +340,9 @@ namespace OloEngine
 
     void GameModuleRegistry::FinishRegistration()
     {
+        if (m_FixtureHooks.Prepare && !m_StateDigest)
+            RecordError("a module with fixture hooks must register a state digest");
+
         if (!m_ContentTypes.IsEmpty())
         {
             if (m_ContentScheme.empty())
