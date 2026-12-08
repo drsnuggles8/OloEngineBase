@@ -1,0 +1,25 @@
+InputActionContexts:
+  - Context: Game)play
+    Map:
+      Name: Test
+    Actions:
+        - Names:
+  - Context: Gameplay
+    t: Gameplay
+    Map:
+      Na Actions:^ÿÿÿÿ Aczions:
+        - just_a_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^^:^^^^^^^^^^^^:
+  - Context: Gameplay
+    t: G4ameplay
+    Map:
+      Name:s:
+        - êust_a_scalar
+    ÿÿÿ^^^^^^ Names:
+  - Context: Gameplay
+    t: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - êust_a_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^Null 82

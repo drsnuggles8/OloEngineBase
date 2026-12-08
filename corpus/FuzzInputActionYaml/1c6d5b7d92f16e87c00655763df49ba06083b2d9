@@ -1,0 +1,48 @@
+InputActionContexts:
+  - Cneot  Naes:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿ
+      Actions:
+        -        : Tÿÿÿÿÿÿÿÿÿ
+      Act:
+      : Tÿÿÿÿÿÿÿÿÿ
+      Actions:
+        -        : Tÿÿÿÿÿÿÿÿÿ
+      Actions:
+        Con -N ameÿÿÿÿÿÿÿs:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt
+      Actions:
+        -      Name: Tes²²²²²²
+        -      Name: Tes²²²²²÷ Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ
+      Actions:
+        -      Name: Tes²²²¹²²²²²²²²²²²²²²²²²tÿ%ÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes²²²²²²²²²²²²²
+  - Con -N ameÿÿÿÿÿÿÿs:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt
+      Actions:
+        -      Name: Tes²²²²²²
+        -      Name: Tes²²²²²÷ Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ²²²²
+  - Con -N ameÿÿÿÿÿÿÿs:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt
+      Actions:
+        -      Name: Tes²²²²²²
+        -      Name: Tes²²²²²÷ Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ
+      Actions:
+        -      Name: Tes²²²¹²²²²²²²²²²²²²²²²²tÿ%ÿÿÿÿÿÿest
+      Actions:
+        -      Name: Tes²²²²²²²²²²²²²
+  - Con -N ameÿÿÿÿÿÿÿs:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt
+      Actions:
+        -      Name: Tes²²²²²²
+        -      Name: Tes²²²²²÷ NamÿÿÿÿÿÿÿputAct

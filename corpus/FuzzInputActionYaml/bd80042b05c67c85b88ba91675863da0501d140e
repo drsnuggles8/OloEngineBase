@@ -1,0 +1,29 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:ontextc:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿ££££££££££££££££££££££££££££££ÿÿÿÿInputAcuionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scar
+    ÿÿÿ^^Name^^^^^^^^^^^^^^^^^^^^^^^^^  Actions:
+        Contexts:
+  - Context: Gameplay
+    Map:
+      Name: T?st
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿÿInput*ActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^  Ga
+            àÛCode:Null 63

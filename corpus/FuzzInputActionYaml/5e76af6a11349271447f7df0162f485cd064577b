@@ -1,0 +1,219 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+  
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Con   Nam:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Nam  - Context- Name: {nested: thing}
+          Bin       - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bi:
+    ntext: Gameplay
+    Map:
+  
+      Name:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Nam  - Context- Name: {nested: thing}
+          Bind  $ings:
+            - Type: Keyboard
+              Codm:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - T    ap:
+      Nam:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - Type: Keyboard
+              Codm:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name:d  $ings:
+            - Type: Keyboard
+              Codm:
+  - Context: Gameðlay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - T    ap:
+      Nam:
+  - Context: Gameplay
+    Map- Context: Gameðlay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - T    ap:
+      Nam:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - Type: Keyboard
+              Codm:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      :
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - Type: Keyboard
+              Codm:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bi:
+    ntext: Gameplay
+    Map:
+  
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Con   Nam:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Nam  - Context- Name: {nested: thing}
+          Bind  $ings:
+            - Type: Keyboard
+              Codm:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - T    ap:
+      Nam:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+          Bind  $ings:
+            - Type: Keyboard
+              Codm:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: {nested: thing}
+
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+             - eode: 31

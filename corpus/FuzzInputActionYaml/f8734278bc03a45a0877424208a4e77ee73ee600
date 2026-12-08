@@ -1,0 +1,27 @@
+InputActionContexts:
+  - ConteÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿþNameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿxt: aGmeplay
+    Map:
+      Name: Test
+      Names:
+  - Context: Gameplay
+    Mapÿÿ: Gameplay
+    MapÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputactionContContext: Gameplay
+    Map:
+      ions:
+        - Name Name: Test
+      Actions:
+        - Names:
+  - Context: Gameplay
+    Mapÿÿ: Gameplay
+    MapÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿInputActionContext: Gameplay
+    Map:
+      Nam™™™™™™t       - Names:
+  - Context: Gameplay
+    Mapÿÿ: Gameplay
+    MapÿÿÿÿÿÿÿÿÿtContext: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿMap:
+      Name: Te:Null 46

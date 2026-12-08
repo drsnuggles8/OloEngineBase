@@ -1,0 +1,17 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      N1    Name: Te°t
+      Actions:
+        Con - Names:
+  - Context: Gameplay
+    Map:
+      : Test
+      Actions:
+    ÿÿÿÿ    - Names:
+  - Context: Gameplay
+    Map:
+      Nam¥: Test
+      Actions:
+
+         : 65
