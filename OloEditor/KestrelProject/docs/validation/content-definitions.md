@@ -6,7 +6,7 @@ Status: implemented by [#1843](https://github.com/drsnuggles8/OloEngineBase/issu
 
 ## The definition types
 
-Every definition carries `Type`, `Id` and `SchemaVersion`. The field tables describe each type�s current schema. A field marked *presentation* is validated but stays out of the fingerprint.
+Every definition carries `Type`, `Id` and `SchemaVersion`. The field tables describe each type's current schema. A field marked *presentation* is validated but stays out of the fingerprint.
 
 ### Building
 
@@ -48,6 +48,7 @@ IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of
 | `Convention` | enum `European`, `NorthAmerican` | |
 | `Rank` | integer 1–10 | easiest first within the convention |
 | `MaxGradientPercent` | number 0–200 | the steepest sustained gradient the class allows |
+| `MinimumWidthCm` | unsigned 32-bit integer | optional, default 0 selects a caller-supplied threshold. A positive value imposes a minimum for the rating class. |
 | `Color` | vec4, each 0–1 | presentation; optional |
 
 ### TechNode
