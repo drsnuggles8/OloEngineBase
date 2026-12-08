@@ -10,7 +10,7 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | Wheel or Page Up/Down | Zoom between 20 m and the full mountain view |
 | 1–5 | Select ticket office, ski school, restaurant, parking, or hut |
 | Left click / Esc | Confirm the green preview or cancel the active tool |
-| Ctrl+Z / Ctrl+Y | Undo or redo the last placement |
+| Ctrl+Z / Ctrl+Y | Undo the selected building or last placement, or redo the last correction |
 | Space, - / = | Pause or resume, slower or faster ([kestrel-game-ui.md](kestrel-game-ui.md)) |
 | Left click a lift (no tool active) | Open its info panel |
 
@@ -67,7 +67,7 @@ The KESTREL controller queries `Camera.RenderedScreenToWorldRay` against the dis
 camera, including its interpolated pose. It converts the top-left viewport input Y to the ray API's bottom-left
 coordinate. The ray origin follows a rebase between render and click, and the controller accepts
 placement ray hits only from the prototype terrain. The preview rejects
-occupied footprints and slopes over 18°. The engine's async GPU editor picker remains available
+occupied footprints and slopes over 18° across the terrain cells that intersect a footprint. The engine's async GPU editor picker remains available
 for authoring tools.
 
 ## Verify placement and refund

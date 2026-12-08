@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
@@ -19,14 +20,10 @@
 #if OLO_ENABLE_CSHARP_SCRIPTING
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
 #endif
-#include "OloEngine/Terrain/TerrainData.h"
-#include "OloEngine/Terrain/TerrainFrame.h"
 
 #include <algorithm>
 #include <cmath>
-#include <iterator>
 #include <limits>
-#include <span>
 #include <string>
 #include <unordered_set>
 #include <utility>
@@ -79,12 +76,6 @@ namespace Kestrel::Construction
             glm::vec3 Size{ 0.0f };
             Money Cost = 0;
             u64 Foundation = 0;
-        };
-
-        struct Ground
-        {
-            f32 Height;
-            u64 Signature;
         };
 
         Site* FindWritable(Scene& scene)
@@ -174,57 +165,6 @@ namespace Kestrel::Construction
                    std::abs(a.z - b.z) < (aSize.z + bSize.z) * 0.5f;
         }
 
-        Verdict SampleGround(const Scene& scene, u64 parcel, glm::vec2 point, glm::vec3 size, Ground& ground)
-        {
-            const auto entity = scene.TryGetEntityWithUUID(UUID(parcel));
-            if (!entity || !entity->HasComponent<TerrainComponent>())
-                return Verdict::Refuse("The construction parcel has no terrain.");
-            const auto& terrain = entity->GetComponent<TerrainComponent>();
-            const TerrainFrame frame{ scene.ComputeWorldTransform(*entity) };
-            const glm::vec2 extent{ terrain.m_WorldSizeX, terrain.m_WorldSizeZ };
-            if (!Math::IsFinite(frame.Model) || !frame.SupportsVerticalHeight() || !Math::IsFinite(extent) || !std::isfinite(terrain.m_HeightScale) ||
-                extent.x <= 0.0f || extent.y <= 0.0f)
-                return Verdict::Refuse("The construction parcel needs a vertical height field with valid dimensions.");
-
-            TArray<f32> scratch;
-            std::span<const f32> heights;
-            u32 resolution = 0;
-            if (!Scene::CpuTerrainHeights(terrain, scratch, heights, resolution) || resolution < 2 ||
-                heights.size() != static_cast<sizet>(resolution) * resolution)
-                return Verdict::Refuse("The terrain surface is unavailable.");
-            const auto data = terrain.m_TerrainData && terrain.m_TerrainData->GetResolution() == resolution
-                                  ? terrain.m_TerrainData
-                                  : TerrainData::FromCPUHeights(resolution, std::move(scratch));
-            const glm::mat4 inverse = glm::inverse(frame.Model);
-            const glm::mat3 normalMatrix = glm::transpose(glm::mat3(inverse));
-            const glm::vec2 half = glm::vec2(size.x, size.z) * 0.5f;
-            const glm::vec2 low = point - half;
-            const glm::vec2 high = point + half;
-            const glm::vec2 samples[] = { point, low, { low.x, high.y }, { high.x, low.y }, high };
-            constexpr f32 minimumUp = 0.9510565f; // 18 degrees, the slice's footprint limit.
-            CanonicalHasher signature;
-            for (sizet i = 0; i < std::size(samples); ++i)
-            {
-                const glm::vec2 p = samples[i];
-                const glm::vec3 local(inverse * glm::vec4(p.x, 0.0f, p.y, 1.0f));
-                const glm::vec2 uv = glm::vec2(local.x, local.z) / extent;
-                if (!Math::IsFinite(uv) || glm::any(glm::lessThan(uv, glm::vec2(0.0f))) || glm::any(glm::greaterThan(uv, glm::vec2(1.0f))))
-                    return Verdict::Refuse("The footprint leaves the construction parcel.");
-                const f32 terrainY = data->GetHeightAt(uv.x, uv.y) * terrain.m_HeightScale;
-                const f32 height = (frame.Model * glm::vec4(local.x, terrainY, local.z, 1.0f)).y;
-                const glm::vec3 normal = normalMatrix * data->GetNormalAt(uv.x, uv.y, extent.x, extent.y, terrain.m_HeightScale);
-                const f32 up = std::abs(glm::normalize(normal).y);
-                if (!std::isfinite(height) || !std::isfinite(up) || up < minimumUp)
-                    return Verdict::Refuse("The construction footprint is too steep or has invalid ground.");
-                if (i == 0)
-                    ground.Height = height;
-                signature.WriteF32(height);
-                signature.WriteF32(up);
-            }
-            ground.Signature = signature.Finish();
-            return Verdict::Accept();
-        }
-
         Verdict QuoteBuilding(const Scene& scene, const Site& site, u64 id, const SiteUse& uses, glm::vec2 point,
                               const ContentDefinition& definition, Quote& quote)
         {
@@ -237,8 +177,8 @@ namespace Kestrel::Construction
             quote.Definition = definition.Id;
             quote.Cost = definition.GetInteger("Cost").value();
             quote.Size = glm::vec3(definition.GetVec3("Size").value());
-            Ground ground{};
-            if (const auto verdict = SampleGround(scene, site.Parcel, point, quote.Size, ground); !verdict.Accepted)
+            GroundSample ground{};
+            if (const auto verdict = SampleParcel(scene, site, point, quote.Size, ground); !verdict.Accepted)
                 return verdict;
             quote.Center = { point.x, ground.Height + quote.Size.y * 0.5f, point.y };
             quote.Foundation = ground.Signature;
@@ -305,8 +245,8 @@ namespace Kestrel::Construction
         {
             if (const auto verdict = CheckRemoval(scene, site, building); !verdict.Accepted)
                 return verdict;
-            Ground ground{};
-            if (const auto verdict = SampleGround(scene, building.Parcel, { building.Center.x, building.Center.z }, building.Size, ground);
+            GroundSample ground{};
+            if (const auto verdict = SampleParcel(scene, site, { building.Center.x, building.Center.z }, building.Size, ground);
                 !verdict.Accepted || ground.Signature != building.Foundation)
                 return Verdict::Refuse("The terrain under this building has changed since the placement.");
             return Verdict::Accept();
@@ -407,6 +347,24 @@ namespace Kestrel::Construction
             site.Buildings.RemoveAll([](const Building& building)
                                      { return !building.Present; });
             site.Redo.Reset();
+        }
+
+        void RemoveDemolishedBuilding(Site& site, u64 id)
+        {
+            // Recorded dependencies only point to older IDs. Walking in ID order
+            // therefore catches indirect dependents in the same pass.
+            std::unordered_set<u64> removed{ id };
+            for (const Building& building : site.Buildings)
+            {
+                if (!building.Present && (removed.contains(building.Uses.Support) || removed.contains(building.Uses.TerrainSource) ||
+                                          removed.contains(building.Uses.ForestSource)))
+                    removed.insert(building.Id);
+            }
+            site.Undo.RemoveSingle(id);
+            site.Redo.RemoveAll([&](u64 entry)
+                                { return removed.contains(entry); });
+            site.Buildings.RemoveAll([&](const Building& building)
+                                     { return removed.contains(building.Id); });
         }
 
         Verdict ValidatePlacement(const Scene& scene, const PlacementCommand& command, bool modify, Quote& quote,
@@ -570,8 +528,7 @@ namespace Kestrel::Construction
                             !verdict.Accepted)
                             return verdict;
                     }
-                    transaction.Draft.Undo.RemoveSingle(id);
-                    transaction.Draft.Buildings.RemoveAt(static_cast<i32>(&building - transaction.Draft.Buildings.GetData()));
+                    RemoveDemolishedBuilding(transaction.Draft, id);
                     break;
                 default:
                     return Verdict::Refuse("This action is not a construction payment.");

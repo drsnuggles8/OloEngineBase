@@ -63,7 +63,7 @@ namespace Kestrel.UI
 
         /// <summary>The state view the UI reads.</summary>
         public IResortStateView View => m_View;
-        internal ulong SelectedBuildingId => m_SelectedBuilding;
+        internal ulong SelectedBuildingId => m_View?.FindBuilding(m_SelectedBuilding)?.Id ?? 0;
 
         private void OnCreate()
         {

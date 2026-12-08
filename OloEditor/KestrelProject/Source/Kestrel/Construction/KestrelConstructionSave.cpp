@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Math/Math.h"
@@ -69,6 +70,9 @@ namespace Kestrel::Construction
             if (!site.NextId || site.NextAsset < kFirstAsset || !site.TestDurationSeconds ||
                 site.RefundBasisPoints > 10'000 || site.RecoveryBasisPoints > 10'000)
                 return false;
+            if (static_cast<u32>(site.Existing.Num()) > kMaxRecords || static_cast<u32>(site.Buildings.Num()) > kMaxRecords ||
+                static_cast<u32>(site.Undo.Num()) > kMaxRecords || static_cast<u32>(site.Redo.Num()) > kMaxRecords)
+                return false;
 
             u64 lastFootprint = 0;
             for (const ExistingFootprint& obstacle : site.Existing)
@@ -91,7 +95,8 @@ namespace Kestrel::Construction
                 if (building.Id <= last || building.Id >= site.NextId || building.Parcel == 0 || building.Paid < 0 ||
                     !building.Definition.ToView().starts_with("kestrel.building.") || !Math::IsFinite(building.Center) ||
                     !Math::IsFinite(building.Size) || glm::any(glm::lessThanEqual(building.Size, glm::vec3(0.0f))) ||
-                    (building.Closures & ~kClosureMask) || (building.Status == Lifecycle::Green && !building.EverOpened) ||
+                    (building.Closures & ~kClosureMask) || building.Status > Lifecycle::Green ||
+                    (building.Status == Lifecycle::Green && !building.EverOpened) ||
                     (building.Status == Lifecycle::Yellow) != (building.TestReadyAt != 0))
                     return false;
                 last = building.Id;
@@ -126,6 +131,12 @@ namespace Kestrel::Construction
 
     void SerializeSave(FArchive& ar, KestrelConstructionComponent& site)
     {
+        if (ar.IsSaving() && !ValidHistory(site))
+        {
+            OLO_ERROR("[Kestrel.Construction] Invalid construction settings, records or history. Checkpoint capture refused.");
+            ar.SetError();
+            return;
+        }
         u32 version = kSaveVersion;
         ar << version;
         if (ar.IsLoading() && version != kSaveVersion)
@@ -164,6 +175,7 @@ namespace Kestrel::Construction
         if (!site)
             return;
         hasher.WriteU64(site->Parcel);
+        DigestParcel(scene, *site, hasher);
         hasher.WriteU64(site->RightHolder);
         hasher.WriteU32(site->OpeningCapital);
         hasher.WriteU32(site->RefundBasisPoints);

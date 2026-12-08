@@ -33,7 +33,7 @@ namespace Kestrel
                 Revision = revision, Object = replacement, X = hit.X, Z = hit.Z, Definition = building.DefinitionIndex
             });
 
-        public static CommandReceipt Undo() => GameCommands.Submit("Kestrel.UndoConstruction", 0UL);
+        public static CommandReceipt Undo(ulong id) => GameCommands.Submit("Kestrel.UndoConstruction", id);
         public static CommandReceipt Redo() => GameCommands.Submit("Kestrel.RedoConstruction", 0UL);
         public static CommandReceipt Test(ulong id) => GameCommands.Submit("Kestrel.TestConstruction", id);
         public static CommandReceipt Open(ulong id) => GameCommands.Submit("Kestrel.OpenConstruction", id);

@@ -15,6 +15,8 @@ olo_add_game_module(Kestrel
         Kestrel/Construction/KestrelConstruction.cpp
         Kestrel/Construction/KestrelConstruction.h
         Kestrel/Construction/KestrelConstructionComponent.h
+        Kestrel/Construction/KestrelConstructionGround.cpp
+        Kestrel/Construction/KestrelConstructionGround.h
         Kestrel/Construction/KestrelConstructionSave.cpp
         Kestrel/Content/KestrelContent.cpp
         Kestrel/Content/KestrelContent.h

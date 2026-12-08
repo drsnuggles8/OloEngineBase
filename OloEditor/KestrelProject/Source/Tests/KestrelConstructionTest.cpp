@@ -15,6 +15,7 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Terrain/TerrainData.h"
 
 #include <gtest/gtest.h>
 
@@ -214,7 +215,9 @@ namespace Kestrel::Tests
         site.RightHolder = 1;
         auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
         ASSERT_TRUE(terrain);
+        const auto beforeTerrainMove = StateDigest::Compute(*m_Scene);
         terrain->GetComponent<TransformComponent>().Translation.y = 5.0f;
+        EXPECT_NE(StateDigest::Compute(*m_Scene), beforeTerrainMove);
         ExpectRefusal(*m_Scene, C::kUndo, 1, "terrain under this building has changed");
         terrain->GetComponent<TransformComponent>().Translation.y = 0.0f;
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
@@ -242,6 +245,108 @@ namespace Kestrel::Tests
         }
         Apply(*m_Scene, C::kPlace, candidate);
         EXPECT_EQ(Cash(*m_Scene), 9500);
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+    }
+
+    TEST_F(KestrelConstruction, InteriorTerrainCellsAffectValidationRefundsAndTheDigest)
+    {
+        SetupConstructionSite(*m_Scene);
+        auto entity = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(entity);
+        auto& terrain = entity->GetComponent<TerrainComponent>();
+        const auto editInterior = [&](f32 value)
+        {
+            // A one-metre grid. The changed sample is inside the restaurant's
+            // footprint and beyond the original centre and corner stencils.
+            constexpr i32 resolution = 257;
+            TArray<f32> heights;
+            heights.SetNumZeroed(resolution * resolution);
+            heights[32 * resolution + 34] = value;
+            terrain.m_TerrainData = TerrainData::FromCPUHeights(resolution, std::move(heights));
+        };
+        const auto restaurant = Request(30, "kestrel.building.restaurant");
+        editInterior(0.02f);
+        const auto steep = Submit(*m_Scene, C::kPlace, restaurant);
+        EXPECT_FALSE(steep.Accepted);
+        EXPECT_NE(steep.Reason.find("too steep"), std::string::npos) << steep.Reason;
+        EXPECT_EQ(Cash(*m_Scene), 10'000);
+
+        editInterior(0.0f);
+        Apply(*m_Scene, C::kPlace, restaurant);
+        const auto placed = StateDigest::Compute(*m_Scene);
+        editInterior(0.001f);
+        EXPECT_NE(StateDigest::Compute(*m_Scene), placed);
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "terrain under this building has changed");
+        EXPECT_EQ(Cash(*m_Scene), 8400);
+
+        editInterior(0.0f);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), placed);
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_EQ(Cash(*m_Scene), 10'000);
+    }
+
+    TEST_F(KestrelConstruction, ASelectedCorrectionCanPassAnOpenedBuildingInHistory)
+    {
+        SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Request(30));
+        Apply(*m_Scene, C::kPlace, Request(60));
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 2 });
+        AdvanceTo(*m_Scene, 60);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 2 });
+        ExpectRefusal(*m_Scene, C::kUndo, 2, "has opened");
+
+        // Ctrl+Z names the selected building when a placement tool is inactive.
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
+        ASSERT_TRUE(C::QueryAvailability(*m_Scene, 2));
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 2)->EverOpened);
+        EXPECT_EQ(Cash(*m_Scene), 9740);
+    }
+
+    TEST_F(KestrelConstruction, ProceduralParcelCacheTracksTheRecipeInsteadOfTheSceneInstance)
+    {
+        SetupConstructionSite(*m_Scene);
+        auto entity = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(entity);
+        auto& terrain = entity->GetComponent<TerrainComponent>();
+        terrain.m_ProceduralEnabled = true;
+        terrain.m_ProceduralResolution = 32;
+        const auto first = StateDigest::Compute(*m_Scene);
+        terrain.m_ProceduralLacunarity = 1.5f;
+        const auto edited = StateDigest::Compute(*m_Scene);
+        EXPECT_NE(edited, first);
+
+        auto fresh = Scene::Create();
+        fresh->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*fresh, SaveGameSerializer::CaptureSceneState(*m_Scene)));
+        EXPECT_EQ(StateDigest::Compute(*fresh), edited);
+    }
+
+    TEST_F(KestrelConstruction, DemolitionDropsDependentRedoEntriesAndKeepsIndependentOnes)
+    {
+        const auto& site = SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Request(30));
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
+        AdvanceTo(*m_Scene, 60);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        auto dependent = Request(60);
+        dependent.Uses.Support = 1;
+        Apply(*m_Scene, C::kPlace, dependent);
+        dependent = Request(90);
+        dependent.Uses.TerrainSource = 2;
+        Apply(*m_Scene, C::kPlace, dependent);
+        Apply(*m_Scene, C::kPlace, Request(120));
+        for (u64 id : { 4u, 3u, 2u })
+            Apply(*m_Scene, C::kUndo, C::ObjectCommand{ id });
+        ASSERT_EQ(site.Redo.Num(), 3);
+
+        Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ 1 });
+        ASSERT_EQ(site.Redo.Num(), 1);
+        EXPECT_EQ(site.Redo.Last(), 4u);
+        Apply(*m_Scene, C::kRedo, C::ObjectCommand{});
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 4));
+        EXPECT_EQ(site.Buildings.Num(), 1);
+        EXPECT_EQ(Cash(*m_Scene), 9465);
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
@@ -278,7 +383,9 @@ namespace Kestrel::Tests
 
         site.RefundBasisPoints = 10'001;
         ExpectRefusal(*m_Scene, C::kUndo, 1, "outside their supported range");
+        EXPECT_TRUE(SaveGameSerializer::CaptureSceneState(*m_Scene).empty()) << "An invalid rate must fail before staging a checkpoint";
         site.RefundBasisPoints = 0;
+        EXPECT_FALSE(SaveGameSerializer::CaptureSceneState(*m_Scene).empty());
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
         EXPECT_EQ(Cash(*m_Scene), 9750);
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");

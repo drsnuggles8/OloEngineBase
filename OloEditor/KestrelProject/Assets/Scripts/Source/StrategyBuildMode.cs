@@ -168,7 +168,7 @@ namespace Kestrel
 
             int pressed = controls & ~m_PreviousControls;
             m_PreviousControls = controls;
-            if (!active)
+            if (!active || pressed == 0)
                 return;
 
             for (int key = 0; key < BuildToolCatalog.ToolKeys; ++key)
@@ -182,7 +182,7 @@ namespace Kestrel
                 return;
             ulong selected = m_Hud?.SelectedBuildingId ?? 0;
             if ((pressed & UndoBit) != 0)
-                Track(ConstructionCommands.Undo(), "Construction undone");
+                Track(ConstructionCommands.Undo(IsToolActive ? 0 : selected), "Construction undone");
             else if ((pressed & RedoBit) != 0)
                 Track(ConstructionCommands.Redo(), "Construction redone at current price");
             else if ((pressed & TestBit) != 0)

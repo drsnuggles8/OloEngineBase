@@ -6,9 +6,13 @@
 #include "OloEngine/Scene/ComponentReflection.h"
 
 #include <glm/glm.hpp>
+#include <memory>
 
 namespace Kestrel::Construction
 {
+    struct GroundCache;
+    std::shared_ptr<GroundCache> CreateGroundCache();
+
     enum class Lifecycle : u8
     {
         Red,
@@ -111,5 +115,8 @@ namespace Kestrel
         u64 PublishedRevision = ~0ull;
         OLO_SERIALIZE(Skip)
         u64 ProjectedRevision = ~0ull;
+        // Decoded terrain and fingerprints are derived from the parcel source.
+        OLO_SERIALIZE(Skip)
+        std::shared_ptr<Construction::GroundCache> Ground = Construction::CreateGroundCache();
     };
 } // namespace Kestrel
