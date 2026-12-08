@@ -12,6 +12,7 @@ corpus/
   scene_yaml/
   assimp_mesh/
   spirv_cross/
+  geotiff/
 ```
 
 ## Seeding strategy

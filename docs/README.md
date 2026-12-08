@@ -84,6 +84,8 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/strategy-build-tools.md](guides/strategy-build-tools.md) — KESTREL controls and the strategy camera and build command APIs for new tools.
 - [guides/kestrel-game-ui.md](guides/kestrel-game-ui.md) — KESTREL HUD, lift info panel and notification feed: the read-only state seam they read and where the style lives.
 - [guides/procedural-terrain.md](guides/procedural-terrain.md) — procedural terrain generation.
+- [guides/real-terrain-import.md](guides/real-terrain-import.md) — elevation GeoTIFFs (Copernicus GLO-30) into true-scale terrain, and what the GLO-30 licence permits and requires.
+- [guides/geotiff-reader-inventory.md](guides/geotiff-reader-inventory.md) — every value the engine's GeoTIFF reader takes from a file, with its rule and its test.
 - [guides/ui-system.md](guides/ui-system.md) — runtime UI system.
 - [guides/video-playback.md](guides/video-playback.md) — video playback component.
 

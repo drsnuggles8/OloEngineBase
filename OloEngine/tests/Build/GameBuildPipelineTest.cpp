@@ -444,6 +444,128 @@ TEST(GameBuildPipelineTest, LooseRuntimeTexturesPreserveTheirProjectRelativePath
     EXPECT_FALSE(std::filesystem::exists(outputAssets / "Textures/Menu/readme.txt"));
 }
 
+// #1732: a loose texture is staged whether or not a scene references it, so its
+// licence notice must come with it; a folder with a notice and no texture ships
+// nothing.
+TEST(GameBuildPipelineTest, LooseRuntimeTexturesCarryTheirLicenceNotices)
+{
+    const auto projectAssets = OloEngine::Tests::TempDir("notice-assets");
+    const auto outputAssets = OloEngine::Tests::TempDir("notice-output");
+    std::filesystem::create_directories(projectAssets / "Terrain/Unreferenced");
+    std::filesystem::create_directories(projectAssets / "Docs");
+    std::ofstream(projectAssets / "Terrain/Unreferenced/height.png") << "png";
+    std::ofstream(projectAssets / "Terrain/Unreferenced/NOTICE.txt") << "the 6(b) notice";
+    std::ofstream(projectAssets / "Terrain/Unreferenced/License.txt") << "any case is a notice";
+    std::ofstream(projectAssets / "Docs/LICENSE") << "no texture here";
+    // An unrelated dangling link beside the texture is not a notice and must
+    // not fail the staging (where the filesystem lets the test make one).
+    std::error_code linkEc;
+    std::filesystem::create_symlink(projectAssets / "Terrain/Unreferenced/missing.bin",
+                                    projectAssets / "Terrain/Unreferenced/unused.bin", linkEc);
+
+    sizet copiedCount = 0;
+    std::string errorMessage;
+    ASSERT_TRUE(StageLooseRuntimeTextures(projectAssets, outputAssets, copiedCount, errorMessage)) << errorMessage;
+    EXPECT_EQ(copiedCount, 1u);
+    EXPECT_TRUE(std::filesystem::is_regular_file(outputAssets / "Terrain/Unreferenced/NOTICE.txt"));
+    EXPECT_TRUE(std::filesystem::is_regular_file(outputAssets / "Terrain/Unreferenced/License.txt"));
+    EXPECT_FALSE(std::filesystem::exists(outputAssets / "Docs/LICENSE"));
+}
+
+// Two different licence notices staged at one case-insensitive path would ship
+// one and drop the other's terms: the staging fails. Identical notices are one.
+TEST(GameBuildPipelineTest, ConflictingLicenceNoticesFailTheStaging)
+{
+    namespace fs = std::filesystem;
+    const auto run = [](std::string_view tag, std::string_view projectNotice, std::string_view engineNotice,
+                        std::string& errorMessage)
+    {
+        // Fresh directories per run: the second must not find the first's output.
+        const auto project = OloEngine::Tests::TempDir(std::string("notice-project-") + std::string(tag));
+        const auto engine = OloEngine::Tests::TempDir(std::string("notice-engine-") + std::string(tag));
+        const auto output = OloEngine::Tests::TempDir(std::string("notice-out-") + std::string(tag));
+        fs::create_directories(project / "Assets/Scenes");
+        fs::create_directories(project / "Assets/Shared");
+        fs::create_directories(engine / "assets/shared");
+        WritePngSignature(project / "Assets/Shared/a.png");
+        WritePngSignature(engine / "assets/shared/b.png");
+        std::ofstream(project / "Assets/Shared/LICENSE.txt") << projectNotice;
+        std::ofstream(engine / "assets/shared/LICENSE.txt") << engineNotice;
+        const fs::path scene = project / "Assets/Scenes/Two.olo";
+        std::ofstream(scene) << "Scene: Two.olo\n"
+                                "Entities:\n"
+                                "  - Entity: 1\n"
+                                "    MaterialA: Assets/Shared/a.png\n"
+                                "    MaterialB: assets/shared/b.png\n";
+        sizet copiedCount = 0;
+        std::vector<std::string> unresolved;
+        return StageSceneReferencedContent({ scene }, project, "Assets", engine, output, copiedCount, unresolved,
+                                           errorMessage);
+    };
+    std::string errorMessage;
+    EXPECT_FALSE(run("different", "CC-BY 4.0, credit A", "CC-BY 4.0, credit B", errorMessage));
+    EXPECT_NE(errorMessage.find("LICENSE.txt"), std::string::npos) << errorMessage;
+    errorMessage.clear();
+    EXPECT_TRUE(run("same", "the same terms", "the same terms", errorMessage)) << errorMessage;
+}
+
+// Two folders whose content lands at one stored folder (a project model and an
+// engine-root model's material in Assets/Shared): their different notices meet
+// at one stored path in the same pass and fail, whatever the queue's order.
+TEST(GameBuildPipelineTest, ConflictingNoticesFromTwoSourceFoldersFailTheStaging)
+{
+    namespace fs = std::filesystem;
+    const auto project = OloEngine::Tests::TempDir("two-folders-project");
+    const auto engine = OloEngine::Tests::TempDir("two-folders-engine");
+    const auto output = OloEngine::Tests::TempDir("two-folders-out");
+    fs::create_directories(project / "Assets/Scenes");
+    fs::create_directories(project / "Assets/Shared");
+    fs::create_directories(engine / "Assets/Shared");
+    std::ofstream(project / "Assets/Shared/a.obj") << "v 0 0 0\n";
+    std::ofstream(project / "Assets/Shared/LICENSE.txt") << "the project model's terms";
+    std::ofstream(engine / "tree.obj") << "mtllib Assets/Shared/b.mtl\nv 0 0 0\n";
+    std::ofstream(engine / "Assets/Shared/b.mtl") << "newmtl b\n";
+    std::ofstream(engine / "Assets/Shared/LICENSE.txt") << "the engine material's terms";
+    const fs::path scene = project / "Assets/Scenes/Both.olo";
+    std::ofstream(scene) << "Scene: Both.olo\nEntities:\n  - Entity: 1\n    ModelComponent:\n      FilePath: Assets/Shared/a.obj\n"
+                            "  - Entity: 2\n    LooseModel: tree.obj\n";
+    sizet copiedCount = 0;
+    std::vector<std::string> unresolved;
+    std::string errorMessage;
+    EXPECT_FALSE(StageSceneReferencedContent({ scene }, project, "Assets", engine, output, copiedCount, unresolved,
+                                             errorMessage));
+    EXPECT_NE(errorMessage.find("LICENSE.txt"), std::string::npos) << errorMessage;
+}
+
+// The same, across the two staging passes: the loose-texture pass stages a
+// project notice first, then a scene-referenced engine model brings a different
+// one to the same case-insensitive path.
+TEST(GameBuildPipelineTest, ConflictingLicenceNoticesFailAcrossStagingPasses)
+{
+    namespace fs = std::filesystem;
+    const auto project = OloEngine::Tests::TempDir("passes-project");
+    const auto engine = OloEngine::Tests::TempDir("passes-engine");
+    const auto output = OloEngine::Tests::TempDir("passes-out");
+    fs::create_directories(project / "Assets/Scenes");
+    fs::create_directories(project / "Assets/Shared");
+    fs::create_directories(engine / "assets/shared");
+    WritePngSignature(project / "Assets/Shared/unreferenced.png");
+    std::ofstream(project / "Assets/Shared/LICENSE.txt") << "the project's terms";
+    WritePngSignature(engine / "assets/shared/model.png");
+    std::ofstream(engine / "assets/shared/LICENSE.txt") << "the engine content's terms";
+    const fs::path scene = project / "Assets/Scenes/One.olo";
+    std::ofstream(scene) << "Scene: One.olo\nEntities:\n  - Entity: 1\n    Material: assets/shared/model.png\n";
+
+    sizet copiedCount = 0;
+    std::string errorMessage;
+    ASSERT_TRUE(StageLooseRuntimeTextures(project / "Assets", output / "Assets", copiedCount, errorMessage)) << errorMessage;
+    ASSERT_TRUE(fs::is_regular_file(output / "Assets/Shared/LICENSE.txt"));
+    std::vector<std::string> unresolved;
+    EXPECT_FALSE(StageSceneReferencedContent({ scene }, project, "Assets", engine, output, copiedCount, unresolved,
+                                             errorMessage));
+    EXPECT_NE(errorMessage.find("LICENSE.txt"), std::string::npos) << errorMessage;
+}
+
 // Issue #1392: a foliage layer opens its MeshPath from disk, not from the pack,
 // so a packaged game without the .obj (and the .mtl and textures it pulls in)
 // drew every authored plant as a flat card. The staging follows a scene's path
@@ -488,6 +610,9 @@ TEST(GameBuildPipelineTest, SceneReferencedContentStagesEveryFileAScenePathOpens
         << R"("images":[{"uri":"rock_albedo.png"}]})";
     std::ofstream(project / "Assets/Models/Rock/rock data.bin") << "bytes";
     WritePngSignature(project / "Assets/Models/Rock/rock_albedo.png");
+    // Third-party terms beside the data travel with it (#1732); a notice in a
+    // folder nothing references stays home.
+    std::ofstream(project / "Assets/Models/Rock/LICENSE.txt") << "CC-BY 4.0, credit the author";
     // A binary glTF keeps its mesh inside the file but may still name its
     // images outside it: every kit model under Models/KenneyVehicles does.
     fs::create_directories(project / "Assets/Models/Kit/Textures");
@@ -498,6 +623,7 @@ TEST(GameBuildPipelineTest, SceneReferencedContentStagesEveryFileAScenePathOpens
     // read for nothing.
     std::ofstream(project / "Assets/Models/Kit/broken.glb", std::ios::binary) << "glTF";
     std::ofstream(project / "Assets/Models/Unused/unused.obj") << "v 0 0 0\n";
+    std::ofstream(project / "Assets/Models/Unused/NOTICE.txt") << "unused";
     fs::create_directories(project / "Assets/Audio");
     std::ofstream(project / "Assets/Audio/Wind.ogg") << "ogg";
     WritePngSignature(project / "Assets/Skies/Day/right.png");
@@ -562,6 +688,7 @@ TEST(GameBuildPipelineTest, SceneReferencedContentStagesEveryFileAScenePathOpens
         fs::path{ "Assets/Models/Rock/rock.gltf" },
         fs::path{ "Assets/Models/Rock/rock data.bin" },
         fs::path{ "Assets/Models/Rock/rock_albedo.png" },
+        fs::path{ "Assets/Models/Rock/LICENSE.txt" }, // the licence beside a staged model
         fs::path{ "Assets/Models/Kit/ship.glb" },
         fs::path{ "Assets/Models/Kit/Textures/colormap.png" }, // named in the .glb's JSON chunk
         fs::path{ "Assets/Models/Kit/broken.glb" },
@@ -583,6 +710,7 @@ TEST(GameBuildPipelineTest, SceneReferencedContentStagesEveryFileAScenePathOpens
     EXPECT_EQ(copiedCount, staged.size() + 1u);
     EXPECT_TRUE(fs::is_regular_file(output / "Assets/Shared/Tex.png"));
     EXPECT_FALSE(fs::exists(output / "Assets/Models/Unused/unused.obj")) << "an unreferenced model was staged";
+    EXPECT_FALSE(fs::exists(output / "Assets/Models/Unused/NOTICE.txt")) << "a notice with no staged data was staged";
     EXPECT_FALSE(fs::exists(output / "Assets/Scenes")) << "the scenes ship through CopySceneFiles, not here";
 
     // Missing, outside the project, escaping the asset root, and colliding:

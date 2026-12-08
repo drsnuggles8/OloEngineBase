@@ -122,7 +122,15 @@ namespace OloEngine::Tasks
         }
         if (call->Error)
         {
-            std::rethrow_exception(call->Error);
+            // Out of the shared state before rethrowing. The game thread's
+            // queued task holds the other reference to `call` and may drop it
+            // while this caller still reads the exception (e.what() in its
+            // handler); left in `call`, the exception could be freed on the
+            // game thread mid-read. Taken out, its last owners are this
+            // thread's own: it dies here.
+            std::exception_ptr error = std::exchange(call->Error, nullptr);
+            lock.unlock();
+            std::rethrow_exception(std::move(error));
         }
         return std::move(call->Result);
     }

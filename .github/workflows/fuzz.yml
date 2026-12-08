@@ -388,7 +388,8 @@ jobs:
             @{ Name = 'FuzzImageDecoder';     Corpus = 'image_decoder'     },
             @{ Name = 'FuzzSceneYaml';        Corpus = 'scene_yaml'        },
             @{ Name = 'FuzzAssimpMesh';       Corpus = 'assimp_mesh'       },
-            @{ Name = 'FuzzSpirvCross';       Corpus = 'spirv_cross'       }
+            @{ Name = 'FuzzSpirvCross';       Corpus = 'spirv_cross'       },
+            @{ Name = 'FuzzGeoTiff';          Corpus = 'geotiff'           }
           )
           # Don't bail on the first harness failure — run all 8 and report a
           # summary so one broken corpus doesn't hide the state of the others.

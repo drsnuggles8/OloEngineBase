@@ -115,11 +115,16 @@ olo_add_fuzzer(FuzzSpirvCross
     CORPUS corpus/spirv_cross
 )
 
+olo_add_fuzzer(FuzzGeoTiff
+    SOURCES FuzzGeoTiff.cpp
+    CORPUS corpus/geotiff
+)
+
 # Aggregate target that runs every fuzzer smoke for the full CI budget.
 add_custom_target(OloEngine-FuzzSmoke
     DEPENDS FuzzAnimationBinary-smoke FuzzMeshBinary-smoke FuzzInputActionYaml-smoke
             FuzzContentDefinitions-smoke FuzzImageDecoder-smoke FuzzSceneYaml-smoke
-            FuzzAssimpMesh-smoke FuzzSpirvCross-smoke
+            FuzzAssimpMesh-smoke FuzzSpirvCross-smoke FuzzGeoTiff-smoke
 )
 
 # Build-only aggregate — compiles every harness without running them. Handy
@@ -128,5 +133,5 @@ add_custom_target(OloEngine-FuzzSmoke
 add_custom_target(OloEngine-Fuzz
     DEPENDS FuzzAnimationBinary FuzzMeshBinary FuzzInputActionYaml
             FuzzContentDefinitions FuzzImageDecoder FuzzSceneYaml
-            FuzzAssimpMesh FuzzSpirvCross
+            FuzzAssimpMesh FuzzSpirvCross FuzzGeoTiff
 )
