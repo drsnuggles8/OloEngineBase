@@ -50,29 +50,31 @@ namespace Kestrel
 
         // State view: one row.
         inline constexpr std::string_view kView = "Kestrel.Clock";
-        inline constexpr std::string_view kViewNow = "Now";                         // u64 simulated seconds
-        inline constexpr std::string_view kViewYear = "Year";                       // i32
-        inline constexpr std::string_view kViewMonth = "Month";                     // u32 1..12
-        inline constexpr std::string_view kViewDay = "Day";                         // u32 1..31
-        inline constexpr std::string_view kViewDayOfYear = "DayOfYear";             // u32 1..366
-        inline constexpr std::string_view kViewSecondOfDay = "SecondOfDay";         // u32
-        inline constexpr std::string_view kViewSeason = "Season";                   // u32 Season
-        inline constexpr std::string_view kViewPhase = "Phase";                     // u32 OperatingPhase
-        inline constexpr std::string_view kViewSpeed = "Speed";                     // u32 0..5, the player's speed
-        inline constexpr std::string_view kViewAdvancing = "Advancing";             // u32 0/1
-        inline constexpr std::string_view kViewAdvanceSpeed = "AdvanceSpeed";       // u32; 0 = as fast as possible
-        inline constexpr std::string_view kViewAdvanceTarget = "AdvanceTarget";     // u64; max = none
-        inline constexpr std::string_view kViewAdvanceStopMask = "AdvanceStopMask"; // u32
-        inline constexpr std::string_view kViewDefaultStopMask = "DefaultStopMask"; // u32
-        inline constexpr std::string_view kViewStopReason = "StopReason";           // u32 ClockStopReason
-        inline constexpr std::string_view kViewStopClass = "StopClass";             // u32 ClockEventClass
-        inline constexpr std::string_view kViewStopCode = "StopCode";               // u32
-        inline constexpr std::string_view kViewStopAt = "StopAt";                   // u64
-        inline constexpr std::string_view kViewStopDue = "StopDue";                 // u64; the stopping event's due second
-        inline constexpr std::string_view kViewTargetRate = "TargetRate";           // f32; 0 = as fast as possible
-        inline constexpr std::string_view kViewAchievedRate = "AchievedRate";       // f32 simulated s per real s
-        inline constexpr std::string_view kViewSaturated = "Saturated";             // u32 0/1
-        inline constexpr std::string_view kViewTickSeconds = "TickSeconds";         // u32
+        inline constexpr std::string_view kViewNow = "Now";                           // u64 simulated seconds
+        inline constexpr std::string_view kViewYear = "Year";                         // i32
+        inline constexpr std::string_view kViewMonth = "Month";                       // u32 1..12
+        inline constexpr std::string_view kViewDay = "Day";                           // u32 1..31
+        inline constexpr std::string_view kViewDayOfYear = "DayOfYear";               // u32 1..366
+        inline constexpr std::string_view kViewSecondOfDay = "SecondOfDay";           // u32
+        inline constexpr std::string_view kViewSeason = "Season";                     // u32 Season
+        inline constexpr std::string_view kViewPhase = "Phase";                       // u32 OperatingPhase
+        inline constexpr std::string_view kViewSpeed = "Speed";                       // u32 0..5, the player's speed
+        inline constexpr std::string_view kViewLastRunningSpeed = "LastRunningSpeed"; // u32 0..5
+        inline constexpr std::string_view kViewMaxSpeed = "MaxSpeed";                 // u32
+        inline constexpr std::string_view kViewAdvancing = "Advancing";               // u32 0/1
+        inline constexpr std::string_view kViewAdvanceSpeed = "AdvanceSpeed";         // u32; 0 = as fast as possible
+        inline constexpr std::string_view kViewAdvanceTarget = "AdvanceTarget";       // u64; max = none
+        inline constexpr std::string_view kViewAdvanceStopMask = "AdvanceStopMask";   // u32
+        inline constexpr std::string_view kViewDefaultStopMask = "DefaultStopMask";   // u32
+        inline constexpr std::string_view kViewStopReason = "StopReason";             // u32 ClockStopReason
+        inline constexpr std::string_view kViewStopClass = "StopClass";               // u32 ClockEventClass
+        inline constexpr std::string_view kViewStopCode = "StopCode";                 // u32
+        inline constexpr std::string_view kViewStopAt = "StopAt";                     // u64
+        inline constexpr std::string_view kViewStopDue = "StopDue";                   // u64; the stopping event's due second
+        inline constexpr std::string_view kViewTargetRate = "TargetRate";             // f32; 0 = as fast as possible
+        inline constexpr std::string_view kViewAchievedRate = "AchievedRate";         // f32 simulated s per real s
+        inline constexpr std::string_view kViewSaturated = "Saturated";               // u32 0/1
+        inline constexpr std::string_view kViewTickSeconds = "TickSeconds";           // u32
 
         // A save holds at most this many queued events; more is a malformed save.
         inline constexpr u32 kMaxSavedEvents = 1u << 24u;

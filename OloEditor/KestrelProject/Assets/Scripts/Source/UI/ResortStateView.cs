@@ -4,10 +4,7 @@ namespace Kestrel.UI
 {
     // The one seam between the game UI and the simulation (#1753). The UI reads
     // an IResortStateView and sends IResortCommands; it never writes
-    // authoritative state. Today a PlaceholderResort implements both. When the
-    // native module's read-only state views and command interface land (#1731),
-    // one adapter implementing these two interfaces replaces the placeholder and
-    // no presenter or widget code changes.
+    // authoritative state. NativeResort implements both over the module boundary.
 
     /// <summary>Pause plus numbered speed levels. A level changes only how much
     /// simulated time passes per real second, never the outcome (constitution
@@ -68,6 +65,16 @@ namespace Kestrel.UI
             Day = day;
             MinuteOfDay = minuteOfDay;
         }
+
+        // Proleptic Gregorian day number. The native calendar can advance past
+        // year 9999, beyond System.DateTime's range.
+        internal static long DayIndex(int year, int month, int day)
+        {
+            long a = (14 - month) / 12;
+            long y = (long)year + 4800 - a;
+            long m = month + 12 * a - 3;
+            return day + (153 * m + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045;
+        }
     }
 
     public readonly struct WeatherView
@@ -114,7 +121,8 @@ namespace Kestrel.UI
         string Name { get; }
         long BuildCost { get; }
         ResortDate Built { get; }
-        bool Open { get; }
+        bool? Open { get; }
+        (int Opens, int Closes)? OperatingHours { get; }
         /// <summary>World-space centre and size, for picking and the panel's footprint line.</summary>
         OloEngine.Vector3 Center { get; }
         OloEngine.Vector3 Size { get; }
@@ -161,12 +169,14 @@ namespace Kestrel.UI
     public interface IResortStateView
     {
         ResortDate Date { get; }
-        WeatherView Weather { get; }
+        bool ClockAvailable { get; }
+        WeatherView? Weather { get; }
         long Money { get; }
-        int Guests { get; }
+        int? Guests { get; }
         /// <summary>Resort rating on a 0-5 scale.</summary>
-        float Rating { get; }
+        float? Rating { get; }
         SimSpeed Speed { get; }
+        bool Advancing { get; }
         /// <summary>The level the clock last ran at; resuming returns to it, whoever
         /// stopped the clock and however late in a tick the level was set.</summary>
         SimSpeed LastRunningSpeed { get; }
@@ -175,8 +185,10 @@ namespace Kestrel.UI
         /// <summary>Why the clock stopped by itself (a stop condition fired), or
         /// null while it runs or when the player paused it.</summary>
         string StopReason { get; }
+        string SpeedRefusal { get; }
+        /// <summary>Null until a native lift view is available.</summary>
         IReadOnlyList<ILiftView> Lifts { get; }
-        /// <summary>Newest last. The view keeps them; the UI decides which to show.</summary>
+        /// <summary>Newest last, or null until a native notification view is available.</summary>
         IReadOnlyList<ResortNotification> Notifications { get; }
         ILiftView FindLift(int id);
         IReadOnlyList<IBuildingView> Buildings { get; }
