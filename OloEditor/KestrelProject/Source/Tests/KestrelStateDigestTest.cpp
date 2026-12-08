@@ -64,7 +64,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(3);
+            hasher.WriteU32(4);
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -129,6 +129,9 @@ namespace Kestrel::Tests
                 hasher.WriteI32(asset.AcquiredMonth);
                 hasher.WriteI32(asset.DepreciatedThrough);
             }
+            hasher.BeginSection("Kestrel.PisteNetwork");
+            for (int emptyRecordSet = 0; emptyRecordSet < 5; ++emptyRecordSet)
+                hasher.WriteU64(0);
             hasher.BeginSection("Kestrel.Probe");
             hasher.WriteU64(probes.size());
             for (const ProbeRow& row : probes)

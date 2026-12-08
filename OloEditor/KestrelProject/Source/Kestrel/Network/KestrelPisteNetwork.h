@@ -1,0 +1,305 @@
+#pragma once
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
+#include "OloEngine/Core/Base.h"
+
+#include <array>
+#include <functional>
+#include <limits>
+#include <map>
+#include <optional>
+#include <set>
+#include <span>
+#include <string_view>
+
+namespace OloEngine
+{
+    class CanonicalHasher;
+    class ContentDatabase;
+    class FArchive;
+    class GameModuleRegistry;
+    class Scene;
+    class TerrainData;
+} // namespace OloEngine
+
+namespace Kestrel::PisteNetwork
+{
+    using Id = u64;
+    inline constexpr sizet kMaxCorridorSamples = 128;
+    inline constexpr sizet kMaxPisteSegments = 256;
+    inline constexpr sizet kMaxTextBytes = 128;
+
+    // World centimetres, with X/Z on the ground plane. Fixed units keep endpoint
+    // identity and save/digest encoding independent of terrain and compiler.
+    struct Point
+    {
+        i32 X = 0;
+        i32 Z = 0;
+        auto operator==(const Point&) const -> bool = default;
+    };
+
+    struct Sample
+    {
+        Point Position;
+        i32 Height = 0;
+        u32 Width = 0;
+    };
+
+    enum class NodeKind : u8
+    {
+        Junction,
+        LiftStation,
+        Access
+    };
+
+    struct Node
+    {
+        Id Key = 0;
+        Point Position;
+        NodeKind Kind = NodeKind::Junction;
+    };
+
+    struct Link
+    {
+        Id Key = 0;
+        Id From = 0;
+        Id To = 0;
+        u32 TravelSeconds = 0;
+        u32 Capacity = 0;
+    };
+
+    struct CorridorEdit
+    {
+        Link Edge;
+        u32 SampleCount = 0;
+        std::array<Sample, kMaxCorridorSamples> Samples{};
+    };
+
+    struct PisteEdit
+    {
+        Id Key = 0;
+        u32 SegmentCount = 0;
+        std::array<Id, kMaxPisteSegments> Segments{};
+        std::array<char, kMaxTextBytes> Name{};
+        std::array<char, kMaxTextBytes> Assessed{};
+        std::array<char, kMaxTextBytes> Advertised{};
+        std::array<char, kMaxTextBytes> Current{};
+    };
+
+    enum class ElementKind : u8
+    {
+        Node,
+        Segment,
+        Piste
+    };
+
+    struct Removal
+    {
+        Id Key = 0;
+        ElementKind Kind = ElementKind::Node;
+    };
+
+    struct TrafficEdit
+    {
+        Id Segment = 0;
+        u32 Occupancy = 0;
+    };
+
+    inline constexpr std::string_view kEditNode = "Kestrel.PisteNetwork.EditNode";
+    inline constexpr std::string_view kEditCorridor = "Kestrel.PisteNetwork.EditCorridor";
+    inline constexpr std::string_view kEditLift = "Kestrel.PisteNetwork.EditLift";
+    inline constexpr std::string_view kEditPiste = "Kestrel.PisteNetwork.EditPiste";
+    inline constexpr std::string_view kRemove = "Kestrel.PisteNetwork.Remove";
+    inline constexpr std::string_view kSetTraffic = "Kestrel.PisteNetwork.SetTraffic";
+
+    struct Corridor
+    {
+        Link Edge;
+        OloEngine::TArray<Sample> Samples;
+    };
+
+    struct NamedPiste
+    {
+        Id Key = 0;
+        OloEngine::TArray<Id> Segments;
+        OloEngine::FString Name;
+        OloEngine::FString Assessed;
+        OloEngine::FString Advertised;
+        OloEngine::FString Current;
+    };
+
+    enum class SegmentKind : u8
+    {
+        Ski,
+        Lift
+    };
+
+    struct Segment
+    {
+        Id From = 0;
+        Id To = 0;
+        u32 TravelSeconds = 0;
+        u32 Capacity = 0;
+        SegmentKind Kind = SegmentKind::Ski;
+        auto operator==(const Segment&) const -> bool = default;
+    };
+
+    struct Adjacency
+    {
+        std::set<Id> Incoming;
+        std::set<Id> Outgoing;
+        auto operator==(const Adjacency&) const -> bool = default;
+    };
+
+    struct Graph
+    {
+        std::map<Id, Adjacency> Nodes;
+        std::map<Id, Segment> Segments;
+        auto operator==(const Graph&) const -> bool = default;
+    };
+
+    enum class Availability : u8
+    {
+        Open,
+        Closed,
+        TestRun
+    };
+
+    struct OperatingWindow
+    {
+        Availability State = Availability::Open;
+        // An edge may be used if the traversal completes by this instant.
+        u64 OpenThrough = std::numeric_limits<u64>::max();
+    };
+
+    // Game-thread snapshot. The provider returns a consistent answer throughout
+    // a query. Its lifecycle/operational state belongs to the provider.
+    using AvailabilityProvider = std::function<OperatingWindow(ElementKind, Id)>;
+
+    struct RouteRequest
+    {
+        Id From = 0;
+        Id To = 0;
+        u64 Departure = 0;
+        u64 ArriveBy = std::numeric_limits<u64>::max();
+    };
+
+    struct QueryWork
+    {
+        u64 SettledNodes = 0;
+        u64 ExaminedEdges = 0;
+    };
+
+    struct Path
+    {
+        u64 Arrival = 0;
+        OloEngine::TArray<Id> Segments;
+    };
+
+    struct SegmentTotals
+    {
+        u64 Segments = 0;
+        u64 Capacity = 0;
+        u64 Occupancy = 0;
+    };
+
+    enum class GeometryReason : u8
+    {
+        BelowMinimumWidth,
+        AboveMaximumGradient,
+        UnjoinedIntersection,
+        DanglingEnd,
+        MissingRatingRule,
+        InvalidMinimumWidth,
+        InvalidCorridor
+    };
+
+    struct GeometryIssue
+    {
+        GeometryReason Reason;
+        Id Segment = 0;
+        Id Other = 0; // the other segment or the dangling node, where applicable
+        u32 SampleIndex = 0;
+    };
+
+    [[nodiscard]] std::string_view Describe(GeometryReason reason);
+    // Sample an authoritative field in its supplied world rectangle. The caller
+    // chooses profile points and widths at authoring time. No scene LOD lookup.
+    [[nodiscard]] std::optional<i32> SampleHeight(const OloEngine::TerrainData& terrain, Point position,
+                                                  Point origin, Point extent, f32 heightScaleMetres);
+
+    class Network
+    {
+      public:
+        [[nodiscard]] const Graph& GetGraph() const
+        {
+            return m_Graph;
+        }
+        [[nodiscard]] Graph BuildGraph() const;
+        [[nodiscard]] const std::map<Id, Node>& GetNodes() const
+        {
+            return m_Nodes;
+        }
+        [[nodiscard]] const std::map<Id, Corridor>& GetCorridors() const
+        {
+            return m_Corridors;
+        }
+        [[nodiscard]] const std::map<Id, NamedPiste>& GetPistes() const
+        {
+            return m_Pistes;
+        }
+        [[nodiscard]] u32 Occupancy(Id segment) const;
+        [[nodiscard]] SegmentTotals Totals(std::span<const Id> pistes) const;
+
+        [[nodiscard]] std::optional<u64> FindArrival(const RouteRequest& request, const AvailabilityProvider& availability = {},
+                                                     QueryWork* work = nullptr) const;
+        [[nodiscard]] std::optional<Path> FindPath(const RouteRequest& request, const AvailabilityProvider& availability = {},
+                                                   QueryWork* work = nullptr) const;
+        [[nodiscard]] OloEngine::TArray<Id> FindStranded(std::span<const Id> occupied, Id safeNode, u64 now, u64 arriveBy,
+                                                         const AvailabilityProvider& availability = {}) const;
+
+        // Geometry reports guide authoring. Structural edits have their own
+        // validation, so incomplete networks can be built over several commands.
+        [[nodiscard]] OloEngine::TArray<GeometryIssue> ValidatePiste(Id piste, u32 minimumWidthCm,
+                                                                     const OloEngine::ContentDatabase& rules) const;
+        [[nodiscard]] OloEngine::TArray<GeometryIssue> PreviewCorridor(const CorridorEdit& corridor, u32 minimumWidthCm,
+                                                                       std::string_view assessedRule,
+                                                                       const OloEngine::ContentDatabase& rules) const;
+        void Digest(OloEngine::CanonicalHasher& hasher) const;
+
+      private:
+        friend void RegisterNetwork(OloEngine::GameModuleRegistry& registry);
+        void Serialize(OloEngine::FArchive& archive);
+        [[nodiscard]] std::string_view Check(const Node& node) const;
+        [[nodiscard]] std::string_view Check(const CorridorEdit& corridor) const;
+        [[nodiscard]] std::string_view CheckLift(const Link& lift) const;
+        [[nodiscard]] std::string_view Check(const PisteEdit& piste) const;
+        [[nodiscard]] std::string_view Check(const Removal& removal) const;
+        [[nodiscard]] std::string_view Check(const TrafficEdit& traffic) const;
+        [[nodiscard]] std::string_view CheckLink(const Link& link, SegmentKind kind) const;
+        [[nodiscard]] bool UsedByPiste(Id segment) const;
+
+        void Apply(const Node& node);
+        void Apply(const CorridorEdit& corridor);
+        void ApplyLift(const Link& lift);
+        void Apply(const PisteEdit& piste);
+        void Apply(const Removal& removal);
+        void Apply(const TrafficEdit& traffic);
+        void EraseSegment(Id key);
+        void ValidateGeometry(const Corridor& corridor, u32 minimumWidthCm, std::optional<f64> maxGradient,
+                              OloEngine::TArray<GeometryIssue>& issues) const;
+        [[nodiscard]] std::optional<u64> Search(const RouteRequest& request, const AvailabilityProvider& availability,
+                                                std::map<Id, Id>* predecessors, QueryWork* work) const;
+
+        std::map<Id, Node> m_Nodes;
+        std::map<Id, Corridor> m_Corridors;
+        std::map<Id, Link> m_Lifts;
+        std::map<Id, NamedPiste> m_Pistes;
+        std::map<Id, u32> m_Occupancy;
+        Graph m_Graph;
+    };
+
+    [[nodiscard]] const Network* Find(const OloEngine::Scene& scene);
+    void RegisterNetwork(OloEngine::GameModuleRegistry& registry);
+} // namespace Kestrel::PisteNetwork

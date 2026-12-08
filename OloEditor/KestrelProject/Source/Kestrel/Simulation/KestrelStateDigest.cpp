@@ -4,6 +4,7 @@
 
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -27,15 +28,17 @@ namespace Kestrel::StateDigest
     {
         constexpr std::string_view kClockSection = "Kestrel.Clock";
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
+        constexpr std::string_view kPisteNetworkSection = "Kestrel.PisteNetwork";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
 
-        constexpr std::array<std::string_view, 4> kSectionOrder = { kClockSection, kLedgerSection, kProbeSection, kSimulationSection };
+        constexpr std::array<std::string_view, 5> kSectionOrder = { kClockSection, kLedgerSection, kPisteNetworkSection, kProbeSection, kSimulationSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 4> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 5> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
+            { "KestrelPisteNetworkComponent", kPisteNetworkSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
             { "KestrelSimulationComponent", kSimulationSection, {} },
         } };
@@ -211,6 +214,10 @@ namespace Kestrel::StateDigest
         DigestClock(scene, hasher);
         hasher.BeginSection(kLedgerSection);
         DigestLedger(scene, hasher);
+        hasher.BeginSection(kPisteNetworkSection);
+        const PisteNetwork::Network emptyNetwork;
+        const auto* network = PisteNetwork::Find(scene);
+        (network ? *network : emptyNetwork).Digest(hasher);
         hasher.BeginSection(kProbeSection);
         DigestProbes(scene, hasher);
         hasher.BeginSection(kSimulationSection);

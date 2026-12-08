@@ -1,14 +1,14 @@
-# KESTREL piste classification rules (issue #1843). Schema: PisteRule version 1,
+# KESTREL piste classification rules (issue #1843). Schema: PisteRule version 2,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#pisterule.
 #
-# PLACEHOLDER VALUES. No game system reads piste rules yet. The gradients follow
+# PLACEHOLDER VALUES. The piste network uses these gradient limits. They follow
 # the common European guideline (blue up to about 25 %, red up to about 40 %),
 # but difficulty must also weigh geometry, visibility and conditions
 # (gameplay/construction.md), and the exact rules remain open.
 Definitions:
   - Type: PisteRule
     Id: kestrel.piste_rule.eu_blue
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Blue
     Convention: European
     Rank: 1
@@ -17,7 +17,7 @@ Definitions:
 
   - Type: PisteRule
     Id: kestrel.piste_rule.eu_red
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Red
     Convention: European
     Rank: 2
@@ -26,7 +26,7 @@ Definitions:
 
   - Type: PisteRule
     Id: kestrel.piste_rule.eu_black
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Black
     Convention: European
     Rank: 3

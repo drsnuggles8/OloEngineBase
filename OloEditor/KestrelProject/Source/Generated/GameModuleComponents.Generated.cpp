@@ -33,6 +33,7 @@
 // Every module header that defines a component, relative to the module's source
 // root, which the module target has on its include path.
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
+#include "Kestrel/Network/KestrelPisteNetworkComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -56,6 +57,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelLedgerComponent>(Entity, ::Kestrel::KestrelLedgerComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelPisteNetworkComponent>(Entity, ::Kestrel::KestrelPisteNetworkComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelPisteNetworkComponent>(Entity, ::Kestrel::KestrelPisteNetworkComponent&)
     {
     }
     template<>
@@ -172,6 +181,25 @@ namespace OloEngine
             OLO_CORE_ASSERT(entity);
             auto const& comp = entity.GetComponent<::Kestrel::KestrelLedgerComponent>();
             return comp.PostingCount;
+        }
+
+        // ── KestrelPisteNetworkComponent ──
+
+        void SerializeYaml_KestrelPisteNetworkComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelPisteNetworkComponent>())
+                return;
+            out << YAML::Key << "KestrelPisteNetworkComponent";
+            out << YAML::BeginMap; // KestrelPisteNetworkComponent
+            out << YAML::EndMap; // KestrelPisteNetworkComponent
+        }
+
+        void DeserializeYaml_KestrelPisteNetworkComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelPisteNetworkComponent"]; node)
+            {
+                deserializedEntity.AddComponent<::Kestrel::KestrelPisteNetworkComponent>();
+            }
         }
 
         // ── KestrelProbeComponent ──
@@ -552,6 +580,13 @@ namespace OloEngine
                 field.ReadOnly = true;
                 info.Fields.push_back(std::move(field));
             }
+            registry.AddComponent(std::move(info));
+        }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelPisteNetworkComponent>("KestrelPisteNetworkComponent", "Kestrel Piste Network");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelPisteNetworkComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelPisteNetworkComponent;
             registry.AddComponent(std::move(info));
         }
         {
