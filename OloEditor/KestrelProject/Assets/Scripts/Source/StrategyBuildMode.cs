@@ -261,27 +261,11 @@ namespace Kestrel
                 Track(ConstructionCommands.Place(definition, m_Catalog.Revision, hit.Position), $"{definition.Name} placed");
             }
 
-            var footprint = new BuildFootprint(new Vector2(hit.Position.X, hit.Position.Z), new Vector2(definition.Size.X * 0.5f, definition.Size.Z * 0.5f));
-            BuildValidity validityEstimate = footprint.CheckSlope(SampleNormal, 0.9510565f);
-            if (validityEstimate == BuildValidity.Valid)
-            {
-                if (m_Construction.Overlaps(footprint))
-                    validityEstimate = BuildValidity.Occupied;
-                else if (definition.Cost > 0 && definition.Cost > m_Construction.Cash)
-                    validityEstimate = BuildValidity.Unaffordable;
-            }
-            var preview = new BuildPreview(validityEstimate, definition.Cost);
-            var center = new Vector3(hit.Position.X, hit.Position.Y + definition.Size.Y * 0.5f, hit.Position.Z);
-            ShowGhost(center, definition.Size, preview.CanCommit);
-            string validity = preview.Validity switch
-            {
-                BuildValidity.Valid => "Valid",
-                BuildValidity.TooSteep => "Too steep",
-                BuildValidity.Occupied => "Overlaps a building",
-                BuildValidity.Unaffordable => "Insufficient balance",
-                _ => "Footprint leaves terrain"
-            };
-            return $"{definition.Name}   Cost {preview.Cost:N0}   |   {validity}";
+            string refusal = ConstructionCommands.PlacementRefusal(definition, m_Catalog.Revision, hit.Position, out float centerY);
+            if (refusal != null)
+                centerY = hit.Position.Y + definition.Size.Y * 0.5f;
+            ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
+            return $"{definition.Name}   Cost {definition.Cost:N0}   |   {refusal ?? "Valid"}";
         }
 
         private void ShowGhost(Vector3 center, Vector3 buildingSize, bool valid)
@@ -311,12 +295,6 @@ namespace Kestrel
         {
             Entity.Destroy(m_Ghost);
             m_Ghost = null;
-        }
-
-        private Vector3? SampleNormal(Vector2 point)
-        {
-            var origin = new Vector3(point.X, GroundTop, point.Y);
-            return TryTerrainRay(origin, s_Down, GroundTop - GroundBottom, out RaycastHit hit) ? hit.Normal : (Vector3?)null;
         }
 
         private bool TryTerrainRay(Vector3 origin, Vector3 direction, float length, out RaycastHit hit) =>

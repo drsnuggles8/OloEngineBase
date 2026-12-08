@@ -436,7 +436,8 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelConstruction, PrototypeCheckpointKeepsOldStructuresAndStartsNativeConstruction)
     {
-        m_Scene->CreateEntityWithUUID(UUID(C::kStartCamera), "Strategy Camera");
+        auto camera = m_Scene->CreateEntityWithUUID(UUID(C::kStartCamera), "Strategy Camera");
+        camera.AddComponent<CameraComponent>().Primary = true;
         m_Scene->CreateEntityWithUUID(UUID(C::kStartTerrain), "Prototype Massif").AddComponent<TerrainComponent>();
         constexpr u64 priorBuilding = 18501003;
         auto legacy = m_Scene->CreateEntityWithUUID(UUID(priorBuilding), "Hut");

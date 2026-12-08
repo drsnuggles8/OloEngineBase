@@ -206,6 +206,8 @@ From C# (`OloEngine-ScriptCore`): `GameCommands.Submit(name, payload)` and
 `GameState.ReadColumn(view, column, ref buffer)`. The project's assembly wraps them with typed
 helpers; `Kestrel.KestrelProbes` and the `Kestrel.ProbeSelfTest` script are the worked example. A C#
 payload struct mirrors the C++ one field for field; a payload of the wrong size is refused.
+The building preview uses a read-only KESTREL binding to the same validator the placement command
+runs, so the input tool can draw the native quote and explain a refusal before the click.
 
 ### State digest
 

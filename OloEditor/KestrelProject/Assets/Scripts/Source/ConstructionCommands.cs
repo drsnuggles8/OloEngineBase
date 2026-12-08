@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using Kestrel.UI;
@@ -7,6 +8,12 @@ using OloEngine;
 
 namespace Kestrel
 {
+    internal static partial class InternalCalls
+    {
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern string Construction_GetPlacementQuote(ulong revision, uint definition, float x, float z, out float centerY);
+    }
+
     internal static class ConstructionCommands
     {
         [StructLayout(LayoutKind.Sequential)]
@@ -16,6 +23,9 @@ namespace Kestrel
             public float X, Z;
             public uint Definition, Reserved;
         }
+
+        public static string PlacementRefusal(BuildingDefinition building, ulong revision, Vector3 hit, out float centerY) =>
+            InternalCalls.Construction_GetPlacementQuote(revision, building.DefinitionIndex, hit.X, hit.Z, out centerY);
 
         public static CommandReceipt Place(BuildingDefinition building, ulong revision, Vector3 hit, ulong replacement = 0) =>
             GameCommands.Submit(replacement == 0 ? "Kestrel.PlaceBuilding" : "Kestrel.ModifyBuilding", new Placement
@@ -35,16 +45,11 @@ namespace Kestrel
     {
         private const string Buildings = "Kestrel.Buildings";
         private const string History = "Kestrel.ConstructionHistory";
-        private const string Obstacles = "Kestrel.ConstructionObstacles";
         private ulong[] m_Ids, m_Definitions;
         private Vector3[] m_Centers, m_Sizes;
         private long[] m_Paid;
         private uint[] m_Undo, m_Redo;
         private ulong m_HistoryVersion;
-        private Vector3[] m_ObstacleCenters, m_ObstacleSizes;
-        private ulong m_ObstacleVersion;
-        private int m_ObstacleCount;
-        private readonly KestrelLedgerBalances m_Ledger = new KestrelLedgerBalances();
         private readonly Dictionary<ulong, string> m_Names = new Dictionary<ulong, string>();
         private ulong m_ContentRevision;
         private int m_Count;
@@ -53,7 +58,6 @@ namespace Kestrel
         private ulong m_BuildingVersion;
         public uint Undo => m_Undo?[0] ?? 0;
         public uint Redo => m_Redo?[0] ?? 0;
-        public long Cash => m_Ledger.ReadSliceCash();
 
         public void Refresh(BuildToolCatalog catalog)
         {
@@ -77,13 +81,6 @@ namespace Kestrel
                 if (GameState.ReadColumn(History, "Redo", ref m_Redo) == 0)
                     m_Redo = null;
             }
-            ulong obstacles = GameState.GetVersion(Obstacles);
-            if (obstacles != m_ObstacleVersion)
-            {
-                m_ObstacleVersion = obstacles;
-                m_ObstacleCount = Math.Min(GameState.ReadColumn(Obstacles, "Center", ref m_ObstacleCenters),
-                                           GameState.ReadColumn(Obstacles, "Size", ref m_ObstacleSizes));
-            }
             if (m_ContentRevision != catalog.Revision)
             {
                 m_ContentRevision = catalog.Revision;
@@ -100,20 +97,6 @@ namespace Kestrel
                 string name = m_Names.TryGetValue(m_Definitions[i], out string label) ? label : "Building";
                 yield return new BuildingRecord(m_Ids[i], name, m_Paid[i], m_Centers[i], m_Sizes[i]);
             }
-        }
-
-        public bool Overlaps(BuildFootprint footprint) => Overlaps(footprint, m_Centers, m_Sizes, m_Count) ||
-                                                          Overlaps(footprint, m_ObstacleCenters, m_ObstacleSizes, m_ObstacleCount);
-
-        private static bool Overlaps(BuildFootprint footprint, Vector3[] centers, Vector3[] sizes, int count)
-        {
-            for (int i = 0; i < count; ++i)
-            {
-                var other = new BuildFootprint(new Vector2(centers[i].X, centers[i].Z), new Vector2(sizes[i].X * 0.5f, sizes[i].Z * 0.5f));
-                if (footprint.Overlaps(other))
-                    return true;
-            }
-            return false;
         }
 
         internal static ulong DefinitionKey(string id)

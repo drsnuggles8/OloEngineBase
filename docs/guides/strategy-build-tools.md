@@ -16,10 +16,10 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 
 ## Building construction
 
-Select a building tool and click a site to submit `Kestrel.PlaceBuilding`. The preview uses the
-current catalog and the published footprints and cash. The native command checks the current
-price, land rights, terrain, footprint and ledger before committing the building. A command that
-is refused shows its reason on the build status line. The HUD reads cash from the resort ledger.
+Select a building tool and click a site to submit `Kestrel.PlaceBuilding`. The preview reads the
+native placement validator for its pose and refusal reason. The command checks the current price,
+land rights, terrain, footprint and ledger again before committing the building. A refusal shows
+its reason on the build status line. The HUD reads cash from the resort ledger.
 
 Press Esc to leave placement mode and click a building to select it. Ctrl+T starts a paid test
 run, Ctrl+G opens the building after the test duration, and Ctrl+L closes it. A temporary daily,

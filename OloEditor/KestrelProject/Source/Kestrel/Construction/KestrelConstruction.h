@@ -31,7 +31,6 @@ namespace Kestrel::Construction
     inline constexpr std::string_view kDemolish = "Kestrel.DemolishConstruction";
     inline constexpr std::string_view kBuildingsView = "Kestrel.Buildings";
     inline constexpr std::string_view kHistoryView = "Kestrel.ConstructionHistory";
-    inline constexpr std::string_view kObstaclesView = "Kestrel.ConstructionObstacles";
 
     // Definition is the index in GameContent.GetIds("Building") at Revision.
     // The persistent history stores the stable ID and resolves it afresh on redo.

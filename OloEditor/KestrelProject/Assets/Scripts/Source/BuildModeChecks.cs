@@ -76,7 +76,13 @@ namespace Kestrel
         {
             BuildingDefinition hut = BuildingCatalog.Load(out string problem).Single(building => building.Id == "kestrel.building.hut");
             Require(problem == null, problem);
-            CommandReceipt receipt = ConstructionCommands.Place(hut, GameContent.Revision, new Vector3(30, 0, 30));
+            ulong revision = GameContent.Revision;
+            var site = new Vector3(30, 0, 30);
+            Require(ConstructionCommands.PlacementRefusal(hut, revision, site, out float centerY) == null && Math.Abs(centerY - 2) < 0.001f,
+                    "the native preview quotes the valid hut site at its authoritative height");
+            string refusal = ConstructionCommands.PlacementRefusal(hut, revision, new Vector3(-30, 0, -30), out _);
+            Require(refusal != null && refusal.Contains("leaves the construction parcel"), "the native preview refuses a footprint outside the parcel");
+            CommandReceipt receipt = ConstructionCommands.Place(hut, revision, site);
             Require(receipt.Accepted && GameCommands.GetStatus(receipt.Id) == CommandStatus.Queued, receipt.Reason ?? "placement was not queued");
         }
 
@@ -87,7 +93,7 @@ namespace Kestrel
             var view = new ConstructionView();
             view.Refresh(catalog);
             BuildingRecord record = view.Records().Single();
-            Require(record.Name == "Hut" && record.Cost == 250 && view.Cash == 9750 && view.Undo == 1,
+            Require(record.Name == "Hut" && record.Cost == 250 && new KestrelLedgerBalances().ReadSliceCash() == 9750 && view.Undo == 1,
                     "managed building view and HUD cash must reflect the applied ledger transaction");
         }
     }

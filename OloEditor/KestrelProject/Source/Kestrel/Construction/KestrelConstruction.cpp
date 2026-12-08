@@ -16,6 +16,9 @@
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/GameplayChannels.h"
 #include "OloEngine/Scene/Scene.h"
+#if OLO_ENABLE_CSHARP_SCRIPTING
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+#endif
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainFrame.h"
 
@@ -253,11 +256,12 @@ namespace Kestrel::Construction
             return CheckCash(scene, quote.Cost);
         }
 
-        Verdict QuoteRequest(const Scene& scene, const Site& site, const PlacementCommand& command, u64 id, Quote& quote)
+        Verdict QuoteRequest(const Scene& scene, const Site& site, const PlacementCommand& command, u64 id, Quote& quote,
+                             bool refreshContent)
         {
             if (command.Reserved || !std::isfinite(command.X) || !std::isfinite(command.Z))
                 return Verdict::Refuse("The placement coordinates or payload are invalid.");
-            const auto content = GameModuleHost::GetActiveContent();
+            const auto content = refreshContent ? GameModuleHost::GetActiveContent() : GameModuleHost::GetLastActiveContent();
             if (!content->Database)
                 return Verdict::Refuse(content->Reason.ToStdString());
             if (command.Revision != content->Revision)
@@ -405,7 +409,8 @@ namespace Kestrel::Construction
             site.Redo.Reset();
         }
 
-        Verdict ValidatePlacement(const Scene& scene, const PlacementCommand& command, bool modify, Quote& quote)
+        Verdict ValidatePlacement(const Scene& scene, const PlacementCommand& command, bool modify, Quote& quote,
+                                  bool refreshContent = true)
         {
             const Site* site = Find(scene);
             if (const auto verdict = CheckSite(site); !verdict.Accepted)
@@ -414,15 +419,37 @@ namespace Kestrel::Construction
             {
                 if (command.Object || site->NextId == std::numeric_limits<u64>::max())
                     return Verdict::Refuse("The placement does not identify a new building.");
-                return QuoteRequest(scene, *site, command, site->NextId, quote);
+                return QuoteRequest(scene, *site, command, site->NextId, quote, refreshContent);
             }
             const Building* building = FindPresent(*site, command.Object);
             if (!building || !building->EverOpened)
                 return Verdict::Refuse("Paid structural modifications require a building that has opened.");
             if (const auto verdict = CheckRemoval(scene, *site, *building); !verdict.Accepted)
                 return verdict;
-            return QuoteRequest(scene, *site, command, building->Id, quote);
+            return QuoteRequest(scene, *site, command, building->Id, quote, refreshContent);
         }
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+        MonoString* GetPlacementQuote(u64 revision, u32 definition, f32 x, f32 z, f32* centerY)
+        {
+            *centerY = 0.0f;
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            if (!scene)
+                return ScriptEngine::CreateString("There is no active construction scene.");
+            PlacementCommand command;
+            command.Revision = revision;
+            command.Definition = definition;
+            command.X = x;
+            command.Z = z;
+            Quote quote;
+            // Catalog refresh runs in C# on its usual interval. Submit and apply
+            // reread content then check the same native rules as this preview.
+            if (const auto verdict = ValidatePlacement(*scene, command, false, quote, false); !verdict.Accepted)
+                return ScriptEngine::CreateString(verdict.Reason.c_str());
+            *centerY = quote.Center.y;
+            return nullptr;
+        }
+#endif
 
         Verdict Modify(Scene& scene, const PlacementCommand& command)
         {
@@ -721,8 +748,7 @@ namespace Kestrel::Construction
             const auto count = static_cast<u32>(std::ranges::count_if(site->Buildings, &Building::Present));
             auto buildings = views.BeginPublish(kBuildingsView, count);
             auto history = views.BeginPublish(kHistoryView, 1);
-            auto obstacles = views.BeginPublish(kObstaclesView, static_cast<u32>(site->Existing.Num()));
-            if (!buildings.IsValid() || !history.IsValid() || !obstacles.IsValid())
+            if (!buildings.IsValid() || !history.IsValid())
                 return;
             const auto ids = buildings.Column<u64>("Id");
             const auto keys = buildings.Column<u64>("DefinitionKey");
@@ -746,14 +772,6 @@ namespace Kestrel::Construction
             }
             history.Column<u32>("Undo")[0] = static_cast<u32>(site->Undo.Num());
             history.Column<u32>("Redo")[0] = static_cast<u32>(site->Redo.Num());
-            const auto obstaclePositions = obstacles.Column<glm::vec3>("Center");
-            const auto obstacleSizes = obstacles.Column<glm::vec3>("Size");
-            const i32 obstacleCount = site->Existing.Num();
-            for (i32 i = 0; i < obstacleCount; ++i)
-            {
-                obstaclePositions[i] = site->Existing[i].Center;
-                obstacleSizes[i] = site->Existing[i].Size;
-            }
             TracePublish(views, count, *site);
             site->PublishedRevision = site->Revision;
         }
@@ -845,6 +863,8 @@ namespace Kestrel::Construction
 
         registry.AddStateView({ std::string(kBuildingsView), { { "Id", GameViewColumnType::U64 }, { "DefinitionKey", GameViewColumnType::U64 }, { "Center", GameViewColumnType::Vec3 }, { "Size", GameViewColumnType::Vec3 }, { "Paid", GameViewColumnType::I64 }, { "Lifecycle", GameViewColumnType::U32 } } });
         registry.AddStateView({ std::string(kHistoryView), { { "Undo", GameViewColumnType::U32 }, { "Redo", GameViewColumnType::U32 } } });
-        registry.AddStateView({ std::string(kObstaclesView), { { "Center", GameViewColumnType::Vec3 }, { "Size", GameViewColumnType::Vec3 } } });
+#if OLO_ENABLE_CSHARP_SCRIPTING
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetPlacementQuote", reinterpret_cast<const void*>(&GetPlacementQuote));
+#endif
     }
 } // namespace Kestrel::Construction
