@@ -1,0 +1,13 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    Wt:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Layponent:
+      Enable:
+       - Name:

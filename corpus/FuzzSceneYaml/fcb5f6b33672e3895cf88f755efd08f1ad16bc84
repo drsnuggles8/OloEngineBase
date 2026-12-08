@@ -1,0 +1,8 @@
+Scene: MindFuzz
+Version: 2
+Entities:
+  - Entity: 12
+    FoliageComponent:
+     Layers:
+        - Name: !W)nd
+  

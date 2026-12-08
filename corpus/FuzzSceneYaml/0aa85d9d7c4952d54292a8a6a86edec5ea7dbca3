@@ -1,0 +1,9 @@
+Scene: WindFzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Vehicity: 1UICanvasComponent2236
+    GoapAgentComponent:
+      Enabled: true
+      Layonent:
+      EnableRness:

@@ -1,0 +1,11 @@
+Scene: WindF
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          GroundOffset: .&an
+         WindSpeed: .inf
+      ue

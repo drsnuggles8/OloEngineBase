@@ -1,0 +1,9 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 7243
+    MaterialComponent:
+      Enabled   En: trueª
+      Layers:
+      ( nNab: true
+      Lay    po Enable {ing}

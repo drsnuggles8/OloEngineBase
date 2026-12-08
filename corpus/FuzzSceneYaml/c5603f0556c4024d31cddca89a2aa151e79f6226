@@ -1,0 +1,136 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageC‘’pnt:
+      œnabled: true
+  
+  - Entity:ies':
+  - E: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageC‘’pnt:ntéty: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntity:  1235
+    IKTargepomentCoEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ*ÔÔÔÔÔÔntéty: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetCo}ponent:
+      Enabled: true
+    l%ageC‘’pnT:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetCompony:  1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔUIProgressBarComponentÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntity:  1235
+    IKTargepomentCoEntity: 1235
+    IKTargbled: true
+    liageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntity:  1235
+    IKTargepomentCoEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔntéty: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetCo}ponent:
+      Enabled: true
+    l%ageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 0617
+    IKTargetCompony:  1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetCompony:  1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔnent:
+      Enabled: true
+    liageC‘’pnt:
+      œnabled: true
+  
+  - Entity:iomponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Entities:
+  - Entity: 1235
+    Materiamprnend: true
+    liageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntity:  1235
+    IKTargepomentCoEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ*ÔÔÔÔÔÔntéty: 1235
+    IKTargetCompone    IKTargetCo}ponent:
+      Enabled: true
+    l%ageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetCompony:  1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔEnabled: true
+    liageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntity:  1235
+    IKTargepomentCoEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔntéty: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetCo}ponent:
+      Enabled: true
+    l%ageC‘’pnt:
+      œnabled: true
+  
+  - Entity: 0617
+    IKTargetCompony:  1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔnt:
+      œnabled: true
+  
+  - Entity: 1235
+    IKTargetCompony:  1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔgeC am

@@ -1,0 +1,34 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterL a  WindDebugdisc|p:
+      Enabled: true
+    Entities:
+  - Entity: 1234
+    MaterialComponent:
+      E ponent:
+      En  E   y   L a  WindDebugdisc|paE   L a  WindDebugdisc|paemempememponent:
+      Enabled: true
+    En     eLodComponent:
+      EnablCompo1Entities:
+  - Entity: 1235
+    IKTargetCoComponeEntity: 4005
+    GroomLodComponent:
+         Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿTimeOfDayComponentSkeletonComponentÿÿÿÿÿÿÿÿÿÿÿÿties:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ0Lay    t:
+      E     ememponent:
+      : Layent:
+        - Name:

@@ -1,0 +1,25 @@
+Scene: WindFuzz
+Version: 2
+Entities:e: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindSpeed: .inf
+          Wi„„„+f„„„Brs:
+        - Name: Wind
+          WindSpeed: .inf
+          Wi„„„+f„acement: tr
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindSpeed: .inf
+          Wi„„„+f„„„Brs:
+        - Name: Wind
+          WindSpeed: .inf
+          Wi„„„+f„acement: true

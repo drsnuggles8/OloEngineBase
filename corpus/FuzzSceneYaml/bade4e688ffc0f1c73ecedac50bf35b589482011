@@ -1,0 +1,19 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntity: 1235
+    IKTargetComponent:
+      Enabled: true
+    liageCëípnt:
+      únabled: true
+  
+  - Entity: 1235
+    DebrisComponent:  1235
+    IKTargetComponeEntity: 1235
+    IKiTargegeCëípnt:
+      únabled: true
+  
+  - Entity: 1235
+    DebrisComponent:  1235
+    I‘‘‘‘‘‘geC am

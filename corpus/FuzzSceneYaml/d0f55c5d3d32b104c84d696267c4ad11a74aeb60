@@ -1,0 +1,10 @@
+Scene: Wi,ndFuzz
+Version: 2
+Entities:
+  - En           Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+      Layers:
+      nt: tru,
+nne: {ing}

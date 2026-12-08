@@ -1,0 +1,27 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entitÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Naÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: tru~e
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1235
+    MeshCollider3DComponent:
+  - Entity: 1236
+    AbilityComponent:
+      Enablÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Vintities:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    ProgressionComponent

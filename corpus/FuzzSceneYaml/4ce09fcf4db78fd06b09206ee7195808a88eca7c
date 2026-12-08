@@ -1,0 +1,22 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCompon^Entity: 1235
+    UISliderComponent:
+      Enabled: true
+    lShadowFullPixelSizeiageC‘’pnt:
+      œnœnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntity:  1236
+    VideoSurfaceComponent: 1235
+    IKTargetComponent: true
+  
+  - Entity:ies:
+
+      Enabled: true
+    lShadowFullPixelty:ietity: 1235
+    IKTargetComponent:
+      Enabl]d:q true
+    liageC am

@@ -1,0 +1,8 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    Us:
+  - Entity: 1235
+    SpriteRendererComponent: 4005
+    GroomLodComponente:

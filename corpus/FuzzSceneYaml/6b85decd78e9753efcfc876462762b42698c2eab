@@ -1,0 +1,17 @@
+Scene: WindF¬zz
+Version: 2
+ersion: 2
+Entities:ion: 2
+Entities:
+  - Entity: 1236
+ 
+    CrowdAnimationComponent:
+  - Entity: 1236
+ 
+let:
+
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:{ment: true
+nn:{ei ng}

@@ -1,0 +1,34 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity: 1236
+    NavMeshBoundsComponent:
+  - Entity: PrefabComponent1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ©©©©©©©©©©©©©©©©©©©©©©©©©©ÿÿÿÿÿ:
+      Enabled6
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 2472
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿy: 1236
+    TTilemapCompoÿÿÿÿÿ:
+      Enabled: †Šš
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 5686
+    pintities:
+  - Entity: 1236
+    Fes:
+  - Entÿity: 1236
+    TTilemapComponenterr

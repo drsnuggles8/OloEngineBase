@@ -1,0 +1,43 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  -   Layers:
+       ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿss:
+  - Entity: 1236
+    Foliag        Wintities:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿUIButtonComponents:
+  - Entity: 1236
+    FoliageComponentÿÿÿ      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1556
+    Fes:
+  - Entity: 2472
+    TTilemapCom - Entity: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿayers:
+        - Name: Wind
+          Wintities:
+  - Ents:
+  - ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ#ÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 3236
+    ponenÿùÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿntÿÿÿÿÿs:
+  - Entity: 1629
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+  - Entity: 9801
+    Fes:
+  - Entity: 1236
+    Rigidbody3DComponent: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentmponenÿÿÿÿÿÿComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿomponent

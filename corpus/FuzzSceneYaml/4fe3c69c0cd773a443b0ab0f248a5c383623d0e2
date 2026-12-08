@@ -1,0 +1,15 @@
+Scene: WinnulldFuxz
+Version: 2
+Entities:
+  - Entity: 1236
+    Foliag:
+        - Name: Wind
+          Wintities:
+  - Entity: 5712
+    Fes:
+  - Entity: 1370
+    Tities:
+  - Entity: 7445
+    Fes:
+  - Entity: 1236
+    TTilemapCompony: 2rr

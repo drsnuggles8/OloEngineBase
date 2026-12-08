@@ -1,0 +1,10 @@
+Scene: WindFuzzName
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTarityeC‘    IKTargetCoOdComponent:
+      ElComponent02
+    BuoyancyComponent:
+      EšablComponent:
+      Enabled: true
+    liageC am

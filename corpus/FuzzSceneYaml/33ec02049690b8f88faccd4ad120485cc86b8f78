@@ -1,0 +1,25 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EntiRoughnessty: 1236
+    FoliageComponent:
+            Wan   La///////////////////////////////////////////////leComponent:
+    PlayerRigComponent:
+  - Entity››››››››››››››     E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 0027
+    MaterialComponent:
+      E     Lay    WindDebugdonent:
+      Enabled: true
+    Entities:Entity: 0027
+    MaterialComponeDebugdisc|ty: 1235
+    SphereAreaLightComponent:
+      Enabled: true
+      Layÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   œnabled: true
+  
+  - Entity: 1235
+    QuestJournalComponent:  1235
+    IKTargepomentC:
+    :   N-  amty: 6
+    AnimalBudgetCompon+ÿÿÿÿÿÿÿÿÿÿÿispppo   /@ne: {ing}

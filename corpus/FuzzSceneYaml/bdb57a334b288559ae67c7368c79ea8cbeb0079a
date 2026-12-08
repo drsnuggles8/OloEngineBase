@@ -1,0 +1,40 @@
+Scene: WindFuzz
+Version: 2
+Entitieene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+            Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+      LayerÄ:
+        nntit  - Eed: true
+      Lay    Ws:
+  - Entity: 1236
+    FoliageComponent:
+            Wintities:
+  - Entity: 1235
+    TilemapComponent:
+      Enabled: true
+      LayerÄ:
+        nntit  - Entity: 1472
+    FoliageComponent:
+            Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Ebled: true
+      Layers:
+      A nntity: 1236
+    Foies:
+  - Entity: 1236
+    TilemapComponent:
+      Ebled: true
+      Layers:
+      A nntity: 1236
+    FoliageComponent:
+      Enabled: true
+      Lay    WindDy: 0618
+    FoliageCompont: t®ru,
+nne: {ing}

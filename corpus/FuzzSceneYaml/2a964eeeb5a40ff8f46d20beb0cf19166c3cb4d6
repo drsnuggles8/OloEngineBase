@@ -1,0 +1,14 @@
+Scene: 0WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindStiffness+: .nan
+          WindBranhWeight: -1
+          WindLeafWe  - Entity: 123&
+    F0559oliageCompoe: Fuzz
+Verscene:Îõº‘‹–‹žes:
+  -  true

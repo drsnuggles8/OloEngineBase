@@ -1,0 +1,54 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - TilemapComponent     GrolemapCompon  Wintities:
+  - Entity: 5616
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entityÿÿÿÿÿ: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entito: 1236
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabled:ompo)nent:
+          L  - N-r- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- EntEntity: 1236
+    RagdollComponent:
+      Enabled: true
+    Enabled::
+      Enabled: true
+      Layitieed: true
+      Layers:
+   
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:omponent:
+      Eintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+      Enabled::
+      Enabled: true
+      Layers:
+   
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:omponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegCeompoabled: true
+      Lay    WindDebugDisplacement: true
+nne: {ing}

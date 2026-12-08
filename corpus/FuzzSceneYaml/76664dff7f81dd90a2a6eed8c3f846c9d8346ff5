@@ -1,0 +1,14 @@
+Scene: WindFuzz
+Versinzity: 0617
+   Fuzz
+Version: 2
+rsion: 2
+Entities:
+  - Eia1Component:
+      EEntities:
+  - Entity: 5800
+    MaterialComponent:
+      Enabled: true
+      ed: true
+    ReflectionProbeComponent: 
+nne: {ing}

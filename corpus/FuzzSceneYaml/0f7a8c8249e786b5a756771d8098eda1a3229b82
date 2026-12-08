@@ -1,0 +1,6 @@
+Scene: WAninti™z
+Version: 2
+Entities:
+  - Entity: 797
+    NavAgentComponent:
+     true

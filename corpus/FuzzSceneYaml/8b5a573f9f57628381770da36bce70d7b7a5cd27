@@ -1,0 +1,15 @@
+Scene: WindFuz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:        -Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layer        -Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Laye„„bu true

@@ -1,0 +1,47 @@
+Scene: WAninti™›“¹Šzz
+Version: 2
+Enon: 2
+Entities:
+  - Entity: 7794
+    NavAgentComponent:
+   
+  - Entity: 7974
+    DialogueComponent:
+      lyaEabners:
+      Üß- yerstities:
+  - Entity: 7974
+    NavAgentComponent:
+      Enablayers:
+      Üß-òanchWedDebu;Displacemen.isplacty: 7974
+    DialoguÿÿeComponent:
+      lyaEabners: 7974
+    NavAgentComponent:
+     ýEna—lnWintit  `Ena—lnWintities:
+  - Entity: 7974
+    DialogueComponent:
+      lyaEabners:
+      Üß- yerstitie››››››››››››››››ÿÿ Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo›››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››››- Entity: 7974
+    NavAgenttities:
+  - Entity: 7794
+    NavAgentComponent:
+   
+  - Entity: 7974
+    DialogueComponent:
+      lyaEabners:
+      Üß- yerstities:
+  - Entity: 7974
+    NavAgentComponent:
+      Enablayers:
+      Üß-òanchWedDebu;Displacemen.isplacty: 7974
+    DialogueComponent:
+      lyaEabners: 7974
+    NavAgentComponent:
+     ýEna—lnWintit  `Ent:
+      lyaEabners:
+      Üß- yerstities:
+  - Entity: 7974
+    NavAgentComponent:
+      Enabue

@@ -1,0 +1,7 @@
+Scene: Win!dFuz    WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FogaielCompoZneol!iageComponent:
+    - N- E: 1236
+    StreamingVolumeComponent: true

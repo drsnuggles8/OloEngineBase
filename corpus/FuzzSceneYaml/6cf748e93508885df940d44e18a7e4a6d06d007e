@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 2472
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStrength: .nan
+          Thickness: .inf
+      Wi„lacement: true

@@ -1,0 +1,10 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialCobugdiettings: true
+    PrefabComponent:
+      Enabled: true
+    Entitieyers:
+        - : Layers:
+        - Name:

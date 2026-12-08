@@ -1,0 +1,39 @@
+Scene: WindFuzz
+Version: 2
+Entities:Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1В36
+
+  - Entity: 1236
+    GroomCoatComponent:
+      Enabledbled: true
+      L  - N- Entity: 1 12Ж36
+    FoliageComponent:
+      џџџџџџџџџџџџџџџџabled: true
+      Laytity: 1236
+    TerrainComponent:
+      Enabl     L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enablnt:
+      џџџџџџџџџџџџџџџџabled: true
+      Layers:
+             Enabled: true
+      L  - N- Entity: 1917
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr  џџџџџџџџџџџџџџџџџџџџџџџџџџџџџџnt:
+    " Enabled: true
+      Lay  ers:
+ ииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииии  FoliageComponent2
+  иии    EnablugDisplacemenи $     -nt:t: tru treu
+e

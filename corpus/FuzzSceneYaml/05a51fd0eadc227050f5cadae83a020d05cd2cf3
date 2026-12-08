@@ -1,0 +1,37 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - Entity: 1235
+    N4YAML15ParserExc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialComponeialCobugdisc|paemempoennt:
+     
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Entities:
+  - Entity: 1235
+    FluidComponent:
+      E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity   Materint:
+      Enabled: tr;ue
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     E     Lay    Enabled: true
+    Entities:
+  - Entity: 1235
+    FluidComponent:
+      E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity  ent:
+      E    abled: true
+      Layerõÿÿÿs:
+        - : Layers:
+        - Name:

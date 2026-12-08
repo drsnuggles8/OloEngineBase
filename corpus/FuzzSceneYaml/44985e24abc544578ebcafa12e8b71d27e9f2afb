@@ -1,0 +1,13 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - Entity: 1235
+    InventoryComponent:
+      œnabent:
+      œnabled: true
+  
+  - Entity: 1235
+    IKtTargENxntity: 1236
+ 
+    UIToggleComponent:
+      Enabled:N     Layers:m

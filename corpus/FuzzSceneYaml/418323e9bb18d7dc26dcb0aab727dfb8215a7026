@@ -1,0 +1,16 @@
+Scene: zz
+Version: 2
+Entities:
+  - Entity: 1235
+    FoliageCnent:
+     !EnabledLightProbeVolumeComponent:
+    Enabled: tr
+    ntities:
+  - Entity: 1237
+    FoliageComðonent:
+      Enabled: true
+    L  a:
+        nnt)iy: 1236
+    &oli  Layers:
+nt: true
+nne: {ing}

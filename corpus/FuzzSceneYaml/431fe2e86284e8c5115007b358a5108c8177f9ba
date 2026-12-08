@@ -1,0 +1,6 @@
+Scene: WindFz
+Version: 2
+Entities:
+  - Entity: 6
+    TerrainComponent:
+           - NcmScee

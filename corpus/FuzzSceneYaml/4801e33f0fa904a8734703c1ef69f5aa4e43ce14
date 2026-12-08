@@ -1,0 +1,30 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoTerrainComponentliageComponent:
+         236
+    FoliageCompo¼neDnt:
+      E6ntitti    Wantiti,s:
+  - Entity: 1236
+    TimeOfDayComponent:
+      EnabmeComponent:
+            
+      ~      Wannabled: tre
+      L          Wantiti,s:
+  - Entity: 1236
+    TimeOfDayComponent:
+      EnabmeComponent:
+            mponent:
+      Enabmed: true
+      Lantity 123ntitti    Wantiti,s:
+  - Entity: 1236
+    TimeOfDayComponent:
+      EnabmeComponent:
+            
+      ~      Wantiti,s:
+  - Entity: 0617
+    FoliageCompo¼neDnt:
+      Enabled: true
+ty: 1236
+    Fo›››› FoTerrainComponentliageCo

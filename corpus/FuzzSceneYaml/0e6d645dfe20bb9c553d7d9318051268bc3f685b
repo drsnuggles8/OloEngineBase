@@ -1,0 +1,25 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Folia Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingComponentd: true
+      Layers:
+        - Nht: -1
+          WindL////////s:
+        - N    anhW    yerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingComponentd: true
+      Layers:
+        - N    anhWeight: -1
+          WindL///.////s:
+        - N    anhWeight: -1
+          WindL//////////////TransformComponent/////////////////////////////////////////leComponent:
+    GroomFibreComponent:
+  - Entit{: 1236
+   #TilemapComponent:
+    ————————————————ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿersUIToggleComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  Lay   /@ne: {ing}

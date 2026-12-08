@@ -1,0 +1,63 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Layers:
+        - Nablebled: true
+      Layers:emponenies:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      LaymLodComponent:
+      Enabled: true
+      Layers:
+        - Nabled: true
+      ities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabledd: true
+      ities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Layers:
+        - Nabledities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Layers:
+    WindDebuGdisplacememponenies:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      LaymLodComponent:
+      Enabled: true
+      Layers:
+        - Nabled: true
+      ities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Layers:
+        - Nabledities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Layers:
+    WindDebuGdisplacememponenies:
+  - Entiters:
+    WindDebuGdisplacememponent:
+      Enabled: true
+      Layers:me: Wind
+         Wl236
+    FoliLat:
+      Enabled: true
+      Layers:me: Wind
+         Wl236
+    FoliLay    WindDebuGdisplacememponent:
+      Enabled: true
+      Layers:me: Wind
+         Wl236
+    Foliagnre: {ing}
