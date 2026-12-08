@@ -106,9 +106,9 @@ namespace Kestrel
             const bool clockValid = clock && !clock->Rate.ConfigErrorReported && !clock->Rate.Saturated &&
                                     clock->State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)] ==
                                         static_cast<u64>(clock->State.Now >= clock->TickSeconds);
-            invariants["ledger_balanced"] = ledgerIssue.empty() ? Json(nullptr) : Json(ledgerIssue);
-            invariants["clock_delivery"] = clockValid ? Json(nullptr) : Json("clock invalid, saturated or scheduled event count differs");
-            invariants["probe_steps"] = probesValid && probeCount > 0 ? Json(nullptr) : Json("probes are absent, non-finite or missed steps");
+            invariants["ledger_balanced"] = ledgerIssue.empty() ? Json(true) : Json(ledgerIssue);
+            invariants["clock_delivery"] = clockValid ? Json(true) : Json("clock invalid, saturated or scheduled event count differs");
+            invariants["probe_steps"] = probesValid && probeCount > 0 ? Json(true) : Json("probes are absent, non-finite or missed steps");
 
             metrics["probe_count"] = probeCount;
             metrics["probe_updates"] = probeUpdates;

@@ -11,6 +11,7 @@ import xml.etree.ElementTree as ET
 
 FIXTURES = Path(__file__).resolve().parent
 PROJECT = FIXTURES.parent / "Kestrel.oloproj"
+EXPECTED_INVARIANTS = {"clock_delivery", "engine_step_count", "ledger_balanced", "nan_free_digest_state", "probe_steps"}
 
 
 def run(server: Path, config: Path, seeds: str, report: Path) -> dict:
@@ -24,12 +25,21 @@ def run(server: Path, config: Path, seeds: str, report: Path) -> dict:
         env={**os.environ, "OLO_LOG_FILE": str(report.with_suffix(".log"))},
         check=True,
     )
-    return json.loads(report.read_text(encoding="utf-8"))
+    result = json.loads(report.read_text(encoding="utf-8"))
+    require(result["schema_version"] == 2, "unexpected report schema")
+    return result
 
 
 def require(condition: bool, message: str) -> None:
     if not condition:
         raise ValueError(message)
+
+
+def verify_invariants(sample: dict) -> None:
+    results = sample["invariant_results"]
+    require(isinstance(results, dict) and EXPECTED_INVARIANTS <= results.keys(), "expected invariants are missing")
+    require(all(value is True for value in results.values()), "correctness invariant failed or was unevaluated")
+    require(not sample["invariant_violations"], "correctness invariant diagnostics are present")
 
 
 def verify(server: Path, output: Path, gtest_xml: Path) -> None:
@@ -42,7 +52,6 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
     config = FIXTURES / "cp0-batch.json"
     batch = run(server, config, "42,43,42", output / "cp0-batch.json")
     replay = run(server, config, "42", output / "cp0-separate-process.json")
-    require(batch["schema_version"] == 1, "unexpected report schema")
     require(batch["content_fingerprint"], "KESTREL content fingerprint missing")
     require(batch["content_fingerprint"] == replay["content_fingerprint"], "content changed between processes")
 
@@ -52,7 +61,7 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
     require(baseline["config_id"] == "baseline" and slower["config_id"] == "slower-probes",
             "batch did not preserve the requested configurations")
     for sample in [*batch["runs"], *replay["runs"]]:
-        require(not sample["invariant_violations"], "correctness invariant failed")
+        verify_invariants(sample)
         require(sample["work"]["engine_steps"] == sample["work"]["simulation_ticks"] == 120,
                 "expected 120 actual engine and simulation ticks")
         work = sample["work"]
@@ -79,7 +88,9 @@ def ladder(server: Path, output: Path, seed: str) -> None:
         path = output / f"cp0-{rung['id']}-config.json"
         path.write_text(json.dumps({**config, "configurations": [rung]}), encoding="utf-8")
         report = output / f"cp0-{rung['id']}.json"
-        run(server, path, seed, report)
+        result = run(server, path, seed, report)
+        if not rung["stress"]:
+            verify_invariants(result["runs"][0])
         print(report, flush=True)
 
 

@@ -61,8 +61,11 @@ namespace Kestrel::Tests
             EXPECT_EQ(metrics.at("probe_count"), population);
             EXPECT_EQ(metrics.at("probe_updates"), static_cast<u64>(population) * steps);
             EXPECT_EQ(metrics.at("ledger_postings"), 1u);
-            for (const auto& [name, reason] : invariants.items())
-                EXPECT_TRUE(reason.is_null()) << name << ": " << reason;
+            for (const auto* name : { "ledger_balanced", "clock_delivery", "probe_steps" })
+            {
+                ASSERT_TRUE(invariants.contains(name)) << name;
+                EXPECT_EQ(invariants.at(name), Json(true)) << name;
+            }
         }
     } // namespace
 

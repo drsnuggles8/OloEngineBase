@@ -31,7 +31,8 @@ namespace OloEngine
     {
         using Json = nlohmann::json;
         using Clock = std::chrono::steady_clock;
-        constexpr u32 kSchemaVersion = 1;
+        constexpr u32 kInputSchemaVersion = 1;
+        constexpr u32 kReportSchemaVersion = 2;
         constexpr u64 kMaxSteps = 1'000'000;
 
         Json NumberOrNull(auto value)
@@ -153,14 +154,24 @@ namespace OloEngine
             Json invariants = Json::object();
             hooks.Inspect(*scene, metrics, invariants);
             const auto digest = module.GetStateDigest()(*scene);
-            invariants["nan_free_digest_state"] = digest.NaNCount == 0 ? Json(nullptr) : Json("state digest contains NaNs");
+            invariants["nan_free_digest_state"] = digest.NaNCount == 0 ? Json(true) : Json("state digest contains NaNs");
             const u64 actualSteps = scene->GetSimulationTick();
-            invariants["engine_step_count"] = actualSteps == stepCount ? Json(nullptr) : Json("engine step count differs from configuration");
+            invariants["engine_step_count"] = actualSteps == stepCount ? Json(true) : Json("engine step count differs from configuration");
+            const bool stress = config.at("stress").get<bool>();
             Json violations = Json::object();
-            for (const auto& [name, reason] : invariants.items())
+            for (const auto& [name, result] : invariants.items())
             {
-                if (!reason.is_null())
-                    violations[name] = reason;
+                if (result.is_boolean() && result.get<bool>())
+                    continue;
+                if (result.is_string() && !result.get_ref<const std::string&>().empty())
+                    violations[name] = result;
+                else if (result.is_null())
+                {
+                    if (!stress)
+                        violations[name] = "invariant was not evaluated";
+                }
+                else
+                    throw std::runtime_error("invalid report result for fixture invariant " + name);
             }
 
             const auto cpu = cpuStart && cpuEnd && *cpuEnd > *cpuStart ? std::optional(*cpuEnd - *cpuStart) : std::nullopt;
@@ -188,8 +199,8 @@ namespace OloEngine
                 { "config_id", config.at("id") },
                 { "seed", std::to_string(seed) },
                 { "digest", digest.ToString() },
-                { "stress", config.at("stress") },
-                { "invariant_results", config.at("stress").get<bool>() ? Json(nullptr) : invariants },
+                { "stress", stress },
+                { "invariant_results", stress ? Json(nullptr) : invariants },
                 { "invariant_violations", violations },
                 { "work", work },
                 { "performance", performance },
@@ -200,7 +211,7 @@ namespace OloEngine
         void CheckSchema(const Json& document, std::string_view name)
         {
             if (!document.is_object() || !document.contains("schema_version") ||
-                !document.at("schema_version").is_number_unsigned() || document.at("schema_version") != kSchemaVersion)
+                !document.at("schema_version").is_number_unsigned() || document.at("schema_version") != kInputSchemaVersion)
                 throw std::invalid_argument(std::string(name) + " needs schema_version 1");
         }
 
@@ -266,7 +277,7 @@ namespace OloEngine
             throw std::runtime_error("fixture content unavailable: " + contentReason);
         const std::string_view commit = BuildInfo::GetGitHash();
         Json report = {
-            { "schema_version", kSchemaVersion },
+            { "schema_version", kReportSchemaVersion },
             { "module", GameModuleHost::GetActiveName() },
             { "fixture", fixture },
             { "configuration", config },

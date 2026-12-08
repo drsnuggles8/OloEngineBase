@@ -29,8 +29,8 @@ namespace OloEngine
         // Reject unsupported input with std::invalid_argument.
         std::function<void(Scene&, const nlohmann::json& fixture, const nlohmann::json& config, u64 seed)> Prepare;
         std::function<GameFixtureWork(const Scene&)> ReadWork;
-        // Diagnostics after stepping. Each invariant maps its name to null on
-        // success or a diagnostic string on failure.
+        // Diagnostics after stepping. Each invariant maps its name to true on
+        // success, a nonempty diagnostic string on failure, or null when unevaluated.
         std::function<void(const Scene&, nlohmann::json& metrics, nlohmann::json& invariants)> Inspect;
     };
 
