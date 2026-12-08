@@ -836,9 +836,9 @@ namespace OloEngine
         const u32 sizeX = x1 - x0;
         const u32 sizeZ = z1 - z0;
 
-        // Build a contiguous, edge-replicated sample buffer for the snapped rect, exactly
-        // mirroring how CreateTerrainHeightFieldShape fills the padded shape: any sample at
-        // or beyond `resolution` clamps to the last real row/column, so the rect may safely
+        // Build a contiguous sample buffer for the snapped rect, exactly mirroring how
+        // CreateTerrainHeightFieldShape fills the padded shape: a sample at or beyond
+        // `resolution` is the pad, a hole (cNoCollisionValue), so the rect may safely
         // extend into the pad the odd-resolution shape added. x-major within a row.
         std::vector<f32> region(static_cast<sizet>(sizeX) * sizeZ);
         for (u32 z = 0; z < sizeZ; ++z)
@@ -847,6 +847,11 @@ namespace OloEngine
             for (u32 x = 0; x < sizeX; ++x)
             {
                 const u32 srcX = std::min(x0 + x, resolution - 1);
+                if (x0 + x >= resolution || z0 + z >= resolution)
+                {
+                    region[static_cast<sizet>(z) * sizeX + x] = JPH::HeightFieldShapeConstants::cNoCollisionValue;
+                    continue;
+                }
                 const f32 normalized = fullHeights[static_cast<sizet>(srcZ) * resolution + srcX];
                 // Reject a corrupt/NaN field before it reaches SetHeights — the same guard
                 // CreateTerrainHeightFieldShape applies at build (a non-finite sample floored

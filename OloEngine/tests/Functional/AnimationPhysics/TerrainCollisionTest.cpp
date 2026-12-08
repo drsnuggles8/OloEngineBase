@@ -462,6 +462,30 @@ TEST_F(TerrainCollisionProceduralTest, RaycastHitsTerrainSurface)
         << "ray hit the terrain at the wrong height; hit=" << hit.m_Position.y << " surface=" << surfaceY;
 }
 
+// The odd resolution (65) is padded to 66 samples for Jolt. The pad is a hole,
+// not edge-replicated ground: a ray half a cell past the +X or +Z edge misses,
+// while the same ray half a cell inside hits (#1732: a 1025² terrain gained a
+// 9.8 m strip of invisible collision past its far edges).
+TEST_F(TerrainCollisionProceduralTest, NoCollisionPastTheFarEdges)
+{
+    auto* joltScene = GetScene().GetPhysicsScene();
+    ASSERT_NE(joltScene, nullptr);
+    const auto castDown = [&](f32 x, f32 z)
+    {
+        RayCastInfo ray;
+        ray.m_Origin = { x, kProcHeightScale + 50.0f, z };
+        ray.m_Direction = { 0.0f, -1.0f, 0.0f };
+        ray.m_MaxDistance = 100.0f;
+        SceneQueryHit hit;
+        return joltScene->CastRay(ray, hit) && hit.HasHit() && hit.m_HitEntity == m_Terrain.GetUUID();
+    };
+    EXPECT_TRUE(castDown(kProcWorldSize - 0.5f, 10.0f)) << "inside the +X edge";
+    EXPECT_TRUE(castDown(10.0f, kProcWorldSize - 0.5f)) << "inside the +Z edge";
+    EXPECT_FALSE(castDown(kProcWorldSize + 0.5f, 10.0f)) << "past the +X edge";
+    EXPECT_FALSE(castDown(10.0f, kProcWorldSize + 0.5f)) << "past the +Z edge";
+    EXPECT_FALSE(castDown(kProcWorldSize + 0.5f, kProcWorldSize + 0.5f)) << "past the far corner";
+}
+
 TEST_F(TerrainCollisionProceduralTest, DestroyingTerrainEntityRemovesCollision)
 {
     auto* joltScene = GetScene().GetPhysicsScene();

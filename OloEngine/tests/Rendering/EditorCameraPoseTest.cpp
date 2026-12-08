@@ -28,6 +28,7 @@
 #include <glm/gtc/epsilon.hpp>
 
 #include <cmath>
+#include <limits>
 
 namespace OloEngine::Tests
 {
@@ -195,5 +196,64 @@ namespace OloEngine::Tests
         ExpectVec3Near(restored.GetPosition(), savedPosition, "restored eye");
         EXPECT_LT(MaxElementDelta(restored.GetViewMatrix(), source.GetViewMatrix()), kEps)
             << "a restored camera bookmark must reproduce the saved view";
+    }
+    // ── The far plane follows the game camera (#1732) ──
+    // A 10 km terrain vanished past the editor's fixed 1000 m far plane while
+    // the scene's game camera drew it to 50 km.
+
+    TEST(EditorCameraPoseTest, ClipPlanesMatchAFartherGameCameraButNeverShrink)
+    {
+        // KESTREL's strategy camera: 0.5 m to 50 km. The editor takes both
+        // planes, so its depth range is never worse than the game's.
+        const auto kestrel = EditorCamera::ClipPlanesToMatch(0.5f, 50000.0f);
+        EXPECT_FLOAT_EQ(kestrel.Far, 50000.0f);
+        EXPECT_FLOAT_EQ(kestrel.Near, 0.5f);
+        // A game camera that sees no farther than the default leaves both defaults.
+        const auto shortCamera = EditorCamera::ClipPlanesToMatch(1.0f, 300.0f);
+        EXPECT_FLOAT_EQ(shortCamera.Far, EditorCamera::DefaultFarClip);
+        EXPECT_FLOAT_EQ(shortCamera.Near, EditorCamera::DefaultNearClip);
+        // No game camera, or a non-finite one.
+        for (const f32 farClip : { 0.0f, std::numeric_limits<f32>::infinity(), std::numeric_limits<f32>::quiet_NaN() })
+        {
+            const auto planes = EditorCamera::ClipPlanesToMatch(0.5f, farClip);
+            EXPECT_FLOAT_EQ(planes.Far, EditorCamera::DefaultFarClip);
+            EXPECT_FLOAT_EQ(planes.Near, EditorCamera::DefaultNearClip);
+        }
+        // A far game camera with a nearer-than-default (or unusable) near
+        // plane keeps the editor's near plane; an absurd far plane is capped.
+        EXPECT_FLOAT_EQ(EditorCamera::ClipPlanesToMatch(0.01f, 50000.0f).Near, EditorCamera::DefaultNearClip);
+        EXPECT_FLOAT_EQ(EditorCamera::ClipPlanesToMatch(std::numeric_limits<f32>::quiet_NaN(), 50000.0f).Near,
+                        EditorCamera::DefaultNearClip);
+        EXPECT_FLOAT_EQ(EditorCamera::ClipPlanesToMatch(0.5f, 1.0e9f).Far, EditorCamera::MaxFarClip);
+        // A flyover camera's 50 m near plane is adopted only up to 1 m, so
+        // close-up editing keeps working.
+        EXPECT_FLOAT_EQ(EditorCamera::ClipPlanesToMatch(50.0f, 2000.0f).Near, EditorCamera::MaxAdoptedNearClip);
+    }
+
+    TEST(EditorCameraPoseTest, SetClipPlanesRebuildsTheProjection)
+    {
+        EditorCamera camera(30.0f, 16.0f / 9.0f, EditorCamera::DefaultNearClip, EditorCamera::DefaultFarClip);
+        camera.SetViewportSize(1280.0f, 720.0f);
+        // A point 5 km ahead: outside the default frustum, inside a 50 km one.
+        const auto clipDepth = [&camera](f32 distance)
+        {
+            const glm::vec4 clip = camera.GetProjection() * glm::vec4(0.0f, 0.0f, -distance, 1.0f);
+            return clip.z / clip.w;
+        };
+        EXPECT_GT(clipDepth(5000.0f), 1.0f) << "5 km is past a 1000 m far plane";
+        camera.SetClipPlanes(0.5f, 50000.0f);
+        EXPECT_FLOAT_EQ(camera.GetNearClip(), 0.5f);
+        EXPECT_FLOAT_EQ(camera.GetFarClip(), 50000.0f);
+        EXPECT_LT(clipDepth(5000.0f), 1.0f) << "and inside a 50 km one";
+        EXPECT_LT(clipDepth(0.3f), -1.0f) << "0.3 m is now in front of the near plane";
+        // Unusable planes are ignored, both kept.
+        camera.SetClipPlanes(10.0f, 5.0f);
+        camera.SetClipPlanes(0.0f, 100.0f);
+        camera.SetClipPlanes(0.5f, std::numeric_limits<f32>::quiet_NaN());
+        camera.SetClipPlanes(1.0e20f, 2.0e20f);   // 2 * far * near overflows f32
+        camera.SetClipPlanes(0.1f, 2.0e38f);      // 2 * far alone overflows f32
+        camera.SetClipPlanes(1.0e-30f, 2.0e-30f); // 2 * far * near underflows
+        EXPECT_FLOAT_EQ(camera.GetNearClip(), 0.5f);
+        EXPECT_FLOAT_EQ(camera.GetFarClip(), 50000.0f);
     }
 } // namespace OloEngine::Tests

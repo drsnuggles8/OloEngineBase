@@ -1,0 +1,36 @@
+{
+  "Name": "SliceValley",
+  "Source": {
+    "Dataset": "Copernicus DEM GLO-30 Public (COP-DEM_GLO-30-DGED), AWS Open Data cloud-optimised GeoTIFF mirror",
+    "Licence": "Licence for Copernicus DEM instance COP-DEM-GLO-30-F Global 30m Full, Free & Open",
+    "LicenceUrl": "https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf",
+    "Tile": "Copernicus_DSM_COG_10_N47_00_E012_00_DEM",
+    "Columns": 3600,
+    "Rows": 3600,
+    "Url": "https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N47_00_E012_00_DEM/Copernicus_DSM_COG_10_N47_00_E012_00_DEM.tif",
+    "Sha256": "e7bce586555fa9f6c9b4739d62d3979251566d10e53019b64ab0f7a83a4f4180",
+    "ETag": "a96066a28d9f104967f4da4780e8159f",
+    "LastModified": "2022-05-09T14:26:38Z",
+    "HorizontalCrs": "EPSG:4326 (WGS 84), PixelIsPoint, 1 arc-second posts",
+    "VerticalDatum": "EGM2008 geoid, metres"
+  },
+  "Crop": {
+    "File": "SliceValley_GLO30_Crop.tif",
+    "MarginPosts": 4,
+    "Window": { "Row": 2138, "Column": 2205, "Rows": 333, "Columns": 487 }
+  },
+  "Import": {
+    "CentreLatDeg": 47.36,
+    "CentreLonDeg": 12.68,
+    "ExtentEastMetres": 10000.0,
+    "ExtentNorthMetres": 10000.0,
+    "Resolution": 1025,
+    "Filter": "CatmullRom"
+  },
+  "Terrain": {
+    "Heightmap": "SliceValley_Height.png",
+    "BaseElevationMetres": 800.0,
+    "HeightScaleMetres": 1500.0
+  },
+  "AuthoredChanges": []
+}
