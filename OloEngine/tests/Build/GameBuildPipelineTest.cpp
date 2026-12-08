@@ -449,6 +449,11 @@ TEST(GameBuildPipelineTest, LooseRuntimeTexturesCarryTheirLicenceNotices)
     std::ofstream(projectAssets / "Terrain/Unreferenced/NOTICE.txt") << "the 6(b) notice";
     std::ofstream(projectAssets / "Terrain/Unreferenced/License.txt") << "any case is a notice";
     std::ofstream(projectAssets / "Docs/LICENSE") << "no texture here";
+    // An unrelated dangling link beside the texture is not a notice and must
+    // not fail the staging (where the filesystem lets the test make one).
+    std::error_code linkEc;
+    std::filesystem::create_symlink(projectAssets / "Terrain/Unreferenced/missing.bin",
+                                    projectAssets / "Terrain/Unreferenced/unused.bin", linkEc);
 
     sizet copiedCount = 0;
     std::string errorMessage;

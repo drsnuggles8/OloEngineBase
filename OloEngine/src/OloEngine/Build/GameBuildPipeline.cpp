@@ -313,14 +313,18 @@ namespace OloEngine
             std::error_code ec;
             for (std::filesystem::directory_iterator it(folder, ec), end; it != end && !ec; it.increment(ec))
             {
+                // By name first: an unrelated entry (a dangling link beside a
+                // model) is never inspected, so it cannot fail the staging.
+                if (!IsNoticeFile(it->path()))
+                    continue;
                 std::error_code entryEc;
                 const bool regular = it->is_regular_file(entryEc);
                 if (entryEc)
                 {
-                    errorMessage = "Failed to look for licence notices in " + folder.string() + ": " + entryEc.message();
+                    errorMessage = "Failed to read the licence notice " + it->path().string() + ": " + entryEc.message();
                     return false;
                 }
-                if (regular && IsNoticeFile(it->path()))
+                if (regular)
                     out.push_back(it->path().filename());
             }
             if (ec)
@@ -350,18 +354,21 @@ namespace OloEngine
         for (std::filesystem::recursive_directory_iterator it(projectAssetsDir, ec), end;
              it != end && !ec; it.increment(ec))
         {
-            const bool isRegularFile = it->is_regular_file(ec);
-            if (ec)
-            {
-                break;
-            }
-            if (!isRegularFile)
+            // By extension first: an unrelated entry (a dangling link, a
+            // socket) is never inspected, so it cannot fail the build; one
+            // that looks like a texture and cannot be read does.
+            if (!textureExtensions.contains(LowerExtension(it->path())))
             {
                 continue;
             }
-
-            const auto extension = LowerExtension(it->path());
-            if (textureExtensions.contains(extension))
+            std::error_code entryEc;
+            const bool isRegularFile = it->is_regular_file(entryEc);
+            if (entryEc)
+            {
+                errorMessage = "Failed to read loose project texture " + it->path().string() + ": " + entryEc.message();
+                return false;
+            }
+            if (isRegularFile)
             {
                 textures.push_back(it->path());
             }
@@ -831,6 +838,7 @@ namespace OloEngine
         std::unordered_map<std::string, std::filesystem::path> stagedNotices;
         if (!CollectStagedNotices(outputDir, outputDir, stagedNotices, errorMessage))
             return false;
+        std::unordered_map<std::string, std::vector<std::filesystem::path>> noticesBySourceFolder;
         const auto copyOne = [&](const std::filesystem::path& source, const std::filesystem::path& stored,
                                  const std::string& referrer) -> bool
         {
@@ -949,11 +957,20 @@ namespace OloEngine
             if (std::filesystem::is_regular_file(reference.Base / importSettings, ec))
                 enqueueSibling(importSettings);
 
-            // So do the licence notices beside it, in any case (NoticesIn).
-            std::vector<std::filesystem::path> notices;
-            if (!NoticesIn((reference.Base / reference.Stored).parent_path(), notices, errorMessage))
-                return false;
-            for (const auto& notice : notices)
+            // So do the licence notices beside it, in any case (NoticesIn), each
+            // source folder listed once however many of its files are staged;
+            // the names are still staged for every destination so each source
+            // folder's notices reach the collision check.
+            const std::filesystem::path sourceFolder = (reference.Base / reference.Stored).parent_path();
+            auto cached = noticesBySourceFolder.find(sourceFolder.generic_string());
+            if (cached == noticesBySourceFolder.end())
+            {
+                std::vector<std::filesystem::path> found;
+                if (!NoticesIn(sourceFolder, found, errorMessage))
+                    return false;
+                cached = noticesBySourceFolder.emplace(sourceFolder.generic_string(), std::move(found)).first;
+            }
+            for (const auto& notice : cached->second)
             {
                 const std::filesystem::path stored = reference.Stored.parent_path() / notice;
                 // Staged at once, not queued: the queue deduplicates by stored
