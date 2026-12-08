@@ -23,6 +23,15 @@ namespace Kestrel::PisteNetwork
         // The host's 100 MiB component limit includes two u32 identifying hashes.
         constexpr i64 kMaxSaveBytes = 100 * 1024 * 1024 - 2 * sizeof(u32);
 
+        void EnforceSaveLimit(FArchive& ar)
+        {
+            if (!ar.IsError() && ar.Tell() > kMaxSaveBytes)
+            {
+                OLO_ERROR("[Kestrel.PisteNetwork] Network exceeds the host save component size limit.");
+                ar.SetError();
+            }
+        }
+
         template<typename Map, typename Write>
         void WriteRecords(FArchive& ar, const Map& records, Write write)
         {
@@ -35,17 +44,13 @@ namespace Kestrel::PisteNetwork
             }
             auto count = static_cast<u32>(records.size());
             ar << count;
+            EnforceSaveLimit(ar);
             for (const auto& [id, value] : records)
             {
                 if (ar.IsError())
                     return;
                 write(id, value);
-                if (ar.Tell() > kMaxSaveBytes)
-                {
-                    OLO_ERROR("[Kestrel.PisteNetwork] Network exceeds the host save component size limit.");
-                    ar.SetError();
-                    return;
-                }
+                EnforceSaveLimit(ar);
             }
         }
 

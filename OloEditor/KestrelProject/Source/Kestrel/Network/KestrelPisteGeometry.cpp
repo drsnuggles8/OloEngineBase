@@ -62,6 +62,8 @@ namespace Kestrel::PisteNetwork
         {
             if (fraction >= 1.0)
                 return false;
+            if (fraction <= 0.0)
+                return Intersect(from, other);
             Strip trimmed = from;
             if (joinAtStart)
             {
@@ -76,44 +78,80 @@ namespace Kestrel::PisteNetwork
             return Intersect(trimmed, other);
         }
 
-        bool Overlap(const Corridor& a, i32 i, const Corridor& b, i32 j)
+        TArray<f64> SampleDistances(const Corridor& corridor)
         {
-            const auto endpoint = [](const Corridor& corridor, i32 index) -> Id
+            TArray<f64> distances;
+            distances.Reserve(corridor.Samples.Num());
+            distances.Add(0.0);
+            const i32 count = corridor.Samples.Num();
+            for (i32 i = 1; i < count; ++i)
             {
-                if (index == 0)
-                    return corridor.Edge.From;
-                if (index == corridor.Samples.Num() - 1)
-                    return corridor.Edge.To;
-                return 0;
-            };
+                const auto delta = Ground(corridor.Samples[i].Position) - Ground(corridor.Samples[i - 1].Position);
+                distances.Add(distances.Last() + glm::length(delta));
+            }
+            return distances;
+        }
 
+        bool Diverges(glm::dvec2 a, glm::dvec2 b)
+        {
+            const f64 cross = a.x * b.y - a.y * b.x;
+            return std::abs(cross) > 0.5 || glm::dot(a, b) <= 0.0;
+        }
+
+        f64 ApronFraction(const TArray<f64>& distances, i32 interval, bool fromStart, f64 apron)
+        {
+            const f64 start = distances[interval];
+            const f64 end = distances[interval + 1];
+            const f64 beforeInterval = fromStart ? start : distances.Last() - end;
+            return (apron - beforeInterval) / (end - start);
+        }
+
+        bool Overlap(const Corridor& a, i32 i, const TArray<f64>& aDistances,
+                     const Corridor& b, i32 j, const TArray<f64>& bDistances)
+        {
             const auto aStrip = MakeStrip(a.Samples[i], a.Samples[i + 1]);
             const auto bStrip = MakeStrip(b.Samples[j], b.Samples[j + 1]);
+            if (!Intersect(aStrip, bStrip))
+                return false;
 
-            // Local ribbon overlap is expected at a joined endpoint or a
-            // polyline corner. Folding back along the same ray is an overlap,
-            // even when the join is declared.
-            for (const i32 aEnd : { i, i + 1 })
+            // Adjacent intervals of one corridor can meet at a polyline corner.
+            // A fold back along the same ray remains an intersection.
+            if (a.Edge.Key == b.Edge.Key)
             {
-                for (const i32 bEnd : { j, j + 1 })
+                if (i + 1 != j)
+                    return true;
+                const auto join = Ground(a.Samples[j].Position);
+                const auto aRay = Ground(a.Samples[i].Position) - join;
+                const auto bRay = Ground(b.Samples[j + 1].Position) - join;
+                const f64 apron = 2.0 * a.Samples[j].Width;
+                return !Diverges(aRay, bRay) || OverlapsPastJoin(aStrip, bStrip, false, apron / glm::length(aRay)) ||
+                       OverlapsPastJoin(bStrip, aStrip, true, apron / glm::length(bRay));
+            }
+
+            // Distance is measured from the registered node along the whole
+            // profile, so the join rule covers all intervals within the apron.
+            const i32 aLast = a.Samples.Num() - 1;
+            const i32 bLast = b.Samples.Num() - 1;
+            for (const bool aStart : { true, false })
+            {
+                const Id aNode = aStart ? a.Edge.From : a.Edge.To;
+                const i32 aEnd = aStart ? 0 : aLast;
+                const auto aRay = Ground(a.Samples[aStart ? 1 : aLast - 1].Position) - Ground(a.Samples[aEnd].Position);
+                for (const bool bStart : { true, false })
                 {
-                    const Id junction = endpoint(a, aEnd);
-                    const bool consecutive = a.Edge.Key == b.Edge.Key && aEnd == bEnd;
-                    if (!consecutive && (junction == 0 || junction != endpoint(b, bEnd)))
+                    if (aNode != (bStart ? b.Edge.From : b.Edge.To))
                         continue;
-                    const auto aRay = Ground(a.Samples[2 * i + 1 - aEnd].Position) - Ground(a.Samples[aEnd].Position);
-                    const auto bRay = Ground(b.Samples[2 * j + 1 - bEnd].Position) - Ground(b.Samples[bEnd].Position);
-                    const f64 cross = aRay.x * bRay.y - aRay.y * bRay.x;
-                    if (std::abs(cross) > 0.5 || glm::dot(aRay, bRay) <= 0.0)
-                    {
-                        const f64 apron = static_cast<f64>(a.Samples[aEnd].Width) + b.Samples[bEnd].Width;
-                        return OverlapsPastJoin(aStrip, bStrip, aEnd == i, apron / glm::length(aRay)) ||
-                               OverlapsPastJoin(bStrip, aStrip, bEnd == j, apron / glm::length(bRay));
-                    }
+                    const i32 bEnd = bStart ? 0 : bLast;
+                    const auto bRay = Ground(b.Samples[bStart ? 1 : bLast - 1].Position) - Ground(b.Samples[bEnd].Position);
+                    const f64 apron = static_cast<f64>(a.Samples[aEnd].Width) + b.Samples[bEnd].Width;
+                    if (Diverges(aRay, bRay) &&
+                        !OverlapsPastJoin(aStrip, bStrip, aStart, ApronFraction(aDistances, i, aStart, apron)) &&
+                        !OverlapsPastJoin(bStrip, aStrip, bStart, ApronFraction(bDistances, j, bStart, apron)))
+                        return false;
                 }
             }
 
-            return Intersect(aStrip, bStrip);
+            return true;
         }
 
         const ContentDefinition* FindRule(const ContentDatabase& database, std::string_view id)
@@ -172,6 +210,7 @@ namespace Kestrel::PisteNetwork
         const auto& edge = corridor.Edge;
         const auto& samples = corridor.Samples;
         const i32 last = samples.Num() - 1;
+        const auto distances = SampleDistances(corridor);
         for (i32 i = 0; i <= last; ++i)
         {
             if (samples[i].Width < minimumWidthCm)
@@ -185,7 +224,7 @@ namespace Kestrel::PisteNetwork
 
             for (i32 j = i + 1; j < last; ++j)
             {
-                if (Overlap(corridor, i, corridor, j))
+                if (Overlap(corridor, i, distances, corridor, j, distances))
                     issues.Add({ GeometryReason::UnjoinedIntersection, edge.Key, edge.Key, static_cast<u32>(i) });
             }
         }
@@ -195,12 +234,13 @@ namespace Kestrel::PisteNetwork
             if (edge.Key == id)
                 continue;
             const i32 otherLast = other.Samples.Num() - 1;
+            const auto otherDistances = SampleDistances(other);
             bool found = false;
             for (i32 i = 0; i < last && !found; ++i)
             {
                 for (i32 j = 0; j < otherLast; ++j)
                 {
-                    if (Overlap(corridor, i, other, j))
+                    if (Overlap(corridor, i, distances, other, j, otherDistances))
                     {
                         issues.Add({ GeometryReason::UnjoinedIntersection, edge.Key, id, static_cast<u32>(i) });
                         found = true;

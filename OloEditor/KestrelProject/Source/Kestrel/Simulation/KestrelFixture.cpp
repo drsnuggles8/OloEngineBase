@@ -101,6 +101,28 @@ namespace Kestrel
                 ApplyNetworkEdit(scene, kEditLift, Link{ segment++, NodeId(column, kNetworkRows - 1), NodeId(column, 0), 180, 90 });
         }
 
+        bool CheckPath(const PisteNetwork::Network& network, const PisteNetwork::RouteRequest& request,
+                       const PisteNetwork::AvailabilityProvider& availability)
+        {
+            const auto arrival = network.FindArrival(request, availability);
+            const auto path = network.FindPath(request, availability);
+            if (!arrival || !path || path->Arrival != *arrival)
+                return false;
+
+            auto from = request.From;
+            u64 time = request.Departure;
+            const auto& segments = network.GetGraph().Segments;
+            for (const auto id : path->Segments)
+            {
+                const auto segment = segments.find(id);
+                if (segment == segments.end() || segment->second.From != from)
+                    return false;
+                from = segment->second.To;
+                time += segment->second.TravelSeconds;
+            }
+            return from == request.To && time == *arrival;
+        }
+
         void InspectNetwork(const PisteNetwork::Network& network, u64 population, Json& metrics, Json& invariants)
         {
             using Clock = std::chrono::steady_clock;
@@ -164,8 +186,12 @@ namespace Kestrel
                 { "route_edges_examined", routeWork.ExaminedEdges },
                 { "slowest_query_workload", pathSeconds >= routeSeconds ? "path" : "arrival" },
             };
-            const bool valid = arrivals == population && paths == population && arrivalSum == pathSum && traversals > 0 &&
-                               routeWork.SettledNodes == pathWork.SettledNodes && routeWork.ExaminedEdges == pathWork.ExaminedEdges;
+            bool valid = arrivals == population && paths == population && arrivalSum == pathSum &&
+                         routeWork.SettledNodes == pathWork.SettledNodes && routeWork.ExaminedEdges == pathWork.ExaminedEdges;
+            // Keep verification out of the measured passes. A same-node request
+            // has a valid empty path and still agrees with its arrival query.
+            for (u64 guest = 0; guest < population && valid; ++guest)
+                valid = CheckPath(network, request(guest), operatingHours);
             invariants["piste_paths_agree"] = valid ? Json(true) : Json("network routes or paths are missing or disagree");
         }
 

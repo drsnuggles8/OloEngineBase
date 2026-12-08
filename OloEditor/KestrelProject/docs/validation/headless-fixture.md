@@ -62,10 +62,11 @@ $fixtureDir = 'KestrelProject/Fixtures'
 $ladder = Get-Content "OloEditor/$fixtureDir/cp0-piste-network-ladder.json" -Raw | ConvertFrom-Json
 Push-Location OloEditor
 try {
+    New-Item -ItemType Directory -Force ../build-cached -ErrorAction Stop | Out-Null
     foreach ($rung in $ladder.configurations) {
         $config = "../build-cached/$($rung.id)-config.json"
         @{ schema_version = 1; configurations = @($rung) } |
-            ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 $config
+            ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 $config -ErrorAction Stop
         ../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj --run-fixture "$fixtureDir/cp0-piste-network.json" --seeds 42 --config $config --report "../build-cached/$($rung.id)-report.json"
         if ($LASTEXITCODE -ne 0) { throw "Piste fixture process exited $LASTEXITCODE" }
     }
@@ -74,7 +75,7 @@ try {
 }
 ```
 
-The 20k run checks that queries complete and arrival and path results agree.
+The 20k run checks that queries complete, each path follows adjacent segments to its destination, and its travel time matches the arrival query. Verification runs outside the two timed passes.
 The 50k, 100k and 200k runs report achieved rates and the slower query workload
 as stress observations. The module's query measurements in `metrics.piste_network`
 cover the routing work. The runner's general scheduler rate covers the one

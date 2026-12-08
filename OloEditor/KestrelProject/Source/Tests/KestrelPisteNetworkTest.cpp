@@ -121,6 +121,31 @@ namespace Kestrel::Tests
             return std::ranges::any_of(issues, [reason](const auto& issue)
                                        { return issue.Reason == reason && !Describe(reason).empty(); });
         }
+
+        // Counts bytes from a simulated position in the component block, so
+        // the size boundary can be exercised without allocating 100 MiB.
+        class OffsetArchive : public FArchive
+        {
+          public:
+            explicit OffsetArchive(i64 offset)
+                : m_Offset(offset)
+            {
+                SetIsSaving(true);
+            }
+
+            void Serialize(void*, i64 size) override
+            {
+                m_Offset += size;
+            }
+
+            [[nodiscard]] i64 Tell() override
+            {
+                return m_Offset;
+            }
+
+          private:
+            i64 m_Offset;
+        };
     } // namespace
 
     using KestrelPisteNetwork = KestrelSceneTest;
@@ -249,6 +274,36 @@ namespace Kestrel::Tests
         EXPECT_TRUE(HasReason(network.PreviewCorridor(duplicate, 900, kBlack, *rules), GeometryReason::UnjoinedIntersection));
     }
 
+    TEST_F(KestrelPisteNetwork, JoinApronSpansAllIntervalsNearTheRegisteredJunction)
+    {
+        constexpr Point bottom{ 0, 0 };
+        constexpr Point join{ 10000, 0 };
+        constexpr Point top{ 10000, 10000 };
+        Edit(*m_Scene, kEditNode, Node{ 1, bottom, NodeKind::Access });
+        Edit(*m_Scene, kEditNode, Node{ 2, join });
+        Edit(*m_Scene, kEditNode, Node{ 3, top, NodeKind::Access });
+
+        auto first = CorridorBetween({ 10, 1, 2, 10, 10 }, bottom, join);
+        auto second = CorridorBetween({ 11, 2, 3, 10, 10 }, join, top);
+        for (auto* edit : { &first, &second })
+        {
+            edit->Samples[0] = { edit->Samples[0].Position, 0, 1000 };
+            edit->Samples[1] = { edit->Samples[1].Position, 0, 1000 };
+            Edit(*m_Scene, kEditCorridor, *edit);
+        }
+
+        const auto rules = Content::Current();
+        ASSERT_TRUE(rules);
+        const auto* network = Find(*m_Scene);
+        ASSERT_NE(network, nullptr);
+        EXPECT_TRUE(network->PreviewCorridor(first, 1000, kRed, *rules).IsEmpty());
+
+        first.SampleCount = 3;
+        first.Samples[2] = first.Samples[1];
+        first.Samples[1] = { { 9900, 0 }, 0, 1000 };
+        EXPECT_TRUE(network->PreviewCorridor(first, 1000, kRed, *rules).IsEmpty());
+    }
+
     TEST_F(KestrelPisteNetwork, EditsRebuildChangedAdjacencyAndRejectBrokenReferences)
     {
         BranchingResort(*m_Scene);
@@ -354,6 +409,25 @@ namespace Kestrel::Tests
         auto empty = Scene::Create();
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*empty, oldSave));
         EXPECT_EQ(Find(*empty), nullptr);
+    }
+
+    TEST_F(KestrelPisteNetwork, EvenEmptySectionHeadersMustFitTheSaveBlock)
+    {
+        const auto* info = GameModuleHost::FindActiveComponent("KestrelPisteNetworkComponent");
+        ASSERT_NE(info, nullptr);
+        ASSERT_TRUE(info->SerializeSaveGame);
+        constexpr i64 kModulePayloadLimit = 100 * 1024 * 1024 - 2 * sizeof(u32);
+        constexpr i64 kEmptySaveBytes = 6 * sizeof(u32);
+        KestrelPisteNetworkComponent empty;
+
+        OffsetArchive exact(kModulePayloadLimit - kEmptySaveBytes);
+        info->SerializeSaveGame(exact, &empty);
+        EXPECT_FALSE(exact.IsError());
+        EXPECT_EQ(exact.Tell(), kModulePayloadLimit);
+
+        OffsetArchive over(kModulePayloadLimit - kEmptySaveBytes + 1);
+        info->SerializeSaveGame(over, &empty);
+        EXPECT_TRUE(over.IsError());
     }
 
     TEST_F(KestrelPisteNetwork, SceneYamlLeavesTheRuntimeNetworkToSaveGames)
