@@ -238,6 +238,15 @@ namespace Kestrel::Tests
         EXPECT_TRUE(HasReason(intersection, GeometryReason::UnjoinedIntersection));
         EXPECT_TRUE(HasReason(intersection, GeometryReason::DanglingEnd));
         EXPECT_TRUE(HasReason(network.PreviewCorridor(steep, 900, "missing.class", *rules), GeometryReason::MissingRatingRule));
+        EXPECT_TRUE(HasReason(network.PreviewCorridor(steep, 0, kBlack, *rules), GeometryReason::InvalidMinimumWidth));
+        steep.SampleCount = 1;
+        EXPECT_TRUE(HasReason(network.PreviewCorridor(steep, 900, kBlack, *rules), GeometryReason::InvalidCorridor));
+
+        // Adjacent ribbons may overlap at a join. An almost parallel ribbon
+        // inside the black shortcut far beyond the join is a duplicate section.
+        Edit(*m_Scene, kEditNode, Node{ 9, { 200, 29'000 }, NodeKind::Access });
+        const auto duplicate = CorridorBetween({ 21, 2, 9, 15, 15 }, kNodes[1].Position, { 200, 29'000 });
+        EXPECT_TRUE(HasReason(network.PreviewCorridor(duplicate, 900, kBlack, *rules), GeometryReason::UnjoinedIntersection));
     }
 
     TEST_F(KestrelPisteNetwork, EditsRebuildChangedAdjacencyAndRejectBrokenReferences)
@@ -266,6 +275,30 @@ namespace Kestrel::Tests
         EXPECT_EQ(queue.ApplyPending(*m_Scene), 1u);
         EXPECT_EQ(queue.GetOutcome(connect.Id).Status, GameCommandStatus::Refused);
         EXPECT_EQ(network.GetGraph(), network.BuildGraph());
+    }
+
+    TEST_F(KestrelPisteNetwork, EveryAuthoritativeRecordKindChangesTheDigest)
+    {
+        BranchingResort(*m_Scene);
+        auto previous = StateDigest::Compute(*m_Scene);
+        const auto expectChanged = [&]
+        {
+            const auto next = StateDigest::Compute(*m_Scene);
+            EXPECT_NE(previous, next);
+            previous = next;
+        };
+        Edit(*m_Scene, kEditNode, Node{ 6, { 15'000, 30'000 }, NodeKind::Access });
+        expectChanged();
+        auto corridor = CorridorBetween({ 13, 2, 4, 15, 15 });
+        corridor.Samples[1].Width += 1;
+        Edit(*m_Scene, kEditCorridor, corridor);
+        expectChanged();
+        Edit(*m_Scene, kEditLift, Link{ 30, 5, 1, 31, 60 });
+        expectChanged();
+        Edit(*m_Scene, kEditPiste, Piste(2, "Black shortcut", { 10, 13, 14 }, kBlack, kRed, kRed));
+        expectChanged();
+        Edit(*m_Scene, kSetTraffic, TrafficEdit{ 13, 1 });
+        expectChanged();
     }
 
     TEST_F(KestrelPisteNetwork, SaveRestoresNetworkAndContinuesWithTheSameDigest)
