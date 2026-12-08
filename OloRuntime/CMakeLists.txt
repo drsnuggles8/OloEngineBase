@@ -14,6 +14,12 @@ target_link_libraries(OloRuntime
                     OloEngine
 )
 
+if(WIN32 AND OLO_GAME_PROJECT STREQUAL "KestrelProject")
+    target_sources(OloRuntime PRIVATE
+        "${CMAKE_SOURCE_DIR}/OloEditor/KestrelProject/Source/Kestrel/Playtest/PlaytestShell.cpp")
+    target_compile_definitions(OloRuntime PRIVATE OLO_KESTREL_PLAYTEST=1)
+endif()
+
 # FOLDER is assigned at the root CMakeLists.txt to keep app folder grouping in one place.
 
 # In Dist (distribution) builds, hide the console window — players should only

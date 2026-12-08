@@ -17,6 +17,7 @@ scheduling.
 - [Installer decision](#installer-decision)
 - [steamcmd upload automation](#steamcmd-upload-automation)
 - [Doing a real publish](#doing-a-real-publish)
+- [KESTREL playtest candidate](#kestrel-playtest-candidate)
 
 ## Depot layout
 
@@ -258,3 +259,54 @@ acceptance criterion, a human with Steamworks partner access needs to:
 Until a human does that, treat build identity, the depot layout doc and the upload scripts as
 **done and reviewable**, and the actual dry-run execution as the one open item this PR cannot
 close on its own.
+
+## KESTREL playtest candidate
+
+Build a Windows Release editor and runtime with the KESTREL native module and C# enabled.
+Run these commands from the repository root in an x64 Visual Studio developer shell.
+
+```powershell
+cmake --preset dev-cached -DOLO_GAME_PROJECT=KestrelProject -DOLO_WITH_CSHARP=ON -DOLO_WITH_STEAM=OFF
+pwsh -NoProfile -File .claude/skills/run-oloengine/build-lock.ps1 -Command 'cmake --build build-cached --config Release --target OloEditor OloRuntime --parallel 6'
+$candidate = ./scripts/steam/Build-KestrelPlaytest.ps1 -OutputRoot ./build-cached/playtest
+./scripts/steam/Test-KestrelPlaytest.ps1 -PackagePath $candidate -EvidenceDirectory ./build-cached/playtest-clean
+./scripts/steam/Publish-ToSteam.ps1 -BuildPath $candidate -AppId 480 -DepotId 481 `
+    -BetaBranch playtest -OutputDir ./build-cached/playtest-steam-preview -WhatIf
+```
+
+Use a fresh output root for a second cook of the same commit. The builder writes
+`kestrel-<commit>/KESTREL/` using GameBuildPipeline. Keep `package-build.log`
+beside the game folder. The dry run uses placeholder App and Depot IDs.
+
+The manually dispatched `release.yml` workflow cooks the same package and runs
+the clean-profile check in a Windows Server container with the candidate
+and test script mounted. Its evidence artifact contains the manifest, cook log,
+clean launch log, software OpenGL reports and Steam dry-run output. The package
+stays on the runner.
+The clean check mounts the cooked pack, opens the launcher scene, loads the
+shipped C# assembly and asserts exit code 0. On a PC with graphics support, pass
+`-Backend OpenGL` or `-Backend Vulkan` to exercise actual presentation and
+the launcher script and verify the resulting local session report.
+
+Start `KESTREL.exe` from the installed game directory. Choose **New sandbox**
+to open the current KESTREL start scene. Press **F5** in the sandbox to quick-save.
+**Continue** lists the saves the game's existing loader can enumerate from the
+installation's `Saves` folder and
+keeps the launcher open if a restore fails. **Credits** displays the terrain
+notice and disclaimer from `Assets/Credits/Credits.yaml` when supplied.
+The feedback entry depends on #1852.
+
+**Benchmark** runs for about two minutes on the shell scene until #1757 supplies
+the stress scene and camera path. For a scripted run, add `-Benchmark` to
+the graphical check. Follow the [shared GPU timing window](../process/task-loop.md#2c-claim-the-gpu-box-before-you-measure-on-it)
+for measurements on the development machine.
+
+On normal exit, the launcher writes one session report under
+`%LOCALAPPDATA%/KESTREL/PlaytestReports`. A completed benchmark writes its own
+report in the same format. Frame times are wall-clock render-frame intervals.
+The report records the last observed framebuffer resolution and preset, the
+renderer-tracked peak VRAM (an allocation estimate on OpenGL), and
+`peakProcessLifetimeRamBytes`, the maximum RAM working set since process startup.
+The benchmark uses a dedicated VRAM measurement window. Unavailable readings are
+JSON `null`. The content fingerprint and simulation fields use authoritative
+game values as they become available. Reports stay on the PC.

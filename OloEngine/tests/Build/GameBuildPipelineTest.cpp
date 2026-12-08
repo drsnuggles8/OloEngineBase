@@ -390,6 +390,8 @@ TEST(GameBuildPipelineTest, WindowsStagesEveryDynamicLibraryBesideTheRuntime)
     }
     std::ofstream(runtimeDir / "OloRuntime.exe") << "runtime";
     std::ofstream(runtimeDir / "avcodec.lib") << "import library";
+    std::ofstream(runtimeDir / "avcodec-61.dll.LICENSE.txt") << "runtime notice";
+    std::ofstream(runtimeDir / "unshipped.dll.LICENSE.txt") << "unrelated notice";
 
     sizet copiedCount = 0;
     std::string errorMessage;
@@ -404,6 +406,12 @@ TEST(GameBuildPipelineTest, WindowsStagesEveryDynamicLibraryBesideTheRuntime)
     }
     EXPECT_FALSE(std::filesystem::exists(outputDir / "OloRuntime.exe"));
     EXPECT_FALSE(std::filesystem::exists(outputDir / "avcodec.lib"));
+    std::ifstream notice(outputDir / "avcodec-61.dll.LICENSE.txt");
+    ASSERT_TRUE(notice);
+    std::string text;
+    std::getline(notice, text);
+    EXPECT_EQ(text, "runtime notice");
+    EXPECT_FALSE(std::filesystem::exists(outputDir / "unshipped.dll.LICENSE.txt"));
 }
 
 TEST(GameBuildPipelineTest, LooseRuntimeTexturesPreserveTheirProjectRelativePaths)

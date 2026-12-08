@@ -19,3 +19,28 @@ olo_copy_ffmpeg_runtime(OloRuntime)
 olo_copy_steam_runtime(OloRuntime)
 olo_copy_aftermath_runtime(OloRuntime)
 
+if(MSVC)
+    # The package stages runtime-adjacent DLLs. shaderc must follow the actual
+    # import library selected by OloEngine, including the Debug fallback.
+    get_target_property(shaderc_runtime OloEngine OLO_SHADERC_RUNTIME_DLL)
+    add_custom_command(TARGET OloRuntime POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${shaderc_runtime}" "$<TARGET_FILE_DIR:OloRuntime>"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/../Resources/ShaderCompilerNotices.txt"
+            "$<TARGET_FILE_DIR:OloRuntime>/$<PATH:GET_FILENAME,${shaderc_runtime}>.LICENSE.txt"
+        VERBATIM)
+endif()
+
+if(MSVC AND OLO_GAME_PROJECT STREQUAL "KestrelProject")
+    # GameBuildPipeline collects these redistributable DLLs with the other imports.
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
+    include(InstallRequiredSystemLibraries)
+    foreach(runtime_library IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
+        add_custom_command(TARGET OloRuntime POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                "${runtime_library}" "$<TARGET_FILE_DIR:OloRuntime>"
+            VERBATIM)
+    endforeach()
+endif()
+

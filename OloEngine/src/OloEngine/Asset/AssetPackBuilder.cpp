@@ -219,9 +219,9 @@ namespace OloEngine
 
             // Create a temporary EditorAssetManager to handle the assets from the registry
             auto tempAssetManager = Ref<EditorAssetManager>::Create();
-            // Pack builds read a snapshot; watcher callbacks could outlive this
-            // temporary manager after Shutdown(), so do not start a watcher.
-            tempAssetManager->Initialize(false);
+            // Read the saved handles without letting the temporary manager scan or rewrite
+            // the registry that the caller took this snapshot from.
+            tempAssetManager->InitializeReadOnly();
             // ...and released on the game thread, on every way out of this
             // scope. Its assets own GPU resources the game thread created (the
             // loads below run there); destroyed on this worker, they queued their

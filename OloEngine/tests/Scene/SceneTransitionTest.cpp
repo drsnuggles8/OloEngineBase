@@ -278,6 +278,29 @@ TEST_F(SceneTransitionTest, ASceneWithNoPrimaryCameraIsRefused)
     EXPECT_TRUE(static_cast<bool>(accepted)) << accepted.Error.ToView();
 }
 
+TEST_F(SceneTransitionTest, AContinueSaveWithoutAPrimaryCameraIsRefused)
+{
+    const auto scenePath = m_Root / "Scenes" / "Sandbox.olo";
+    WriteSceneFile(scenePath, "AuthoredMarker", /*withCamera=*/true);
+
+    auto savedScene = Scene::Create();
+    savedScene->SetName("Sandbox");
+    (void)savedScene->CreateEntity("RestoredMarker");
+    const auto payload = SaveGameSerializer::CaptureSceneState(*savedScene);
+    ASSERT_FALSE(payload.empty());
+    SaveGameHeader header;
+    header.EntityCount = 1;
+    SaveGameMetadata metadata;
+    metadata.SceneName = "Sandbox";
+    metadata.EntityCount = 1;
+    std::filesystem::create_directories(SaveGameManager::GetSaveDirectory());
+    ASSERT_TRUE(SaveGameFile::Write(SaveGameManager::GetSaveFilePath("no_camera"), header, metadata, {}, payload));
+
+    const auto result = SceneTransition::LoadSceneFile(scenePath, /*requirePrimaryCamera=*/true, "no_camera");
+    EXPECT_FALSE(static_cast<bool>(result));
+    EXPECT_NE(result.Error.ToView().find("primary CameraComponent"), std::string_view::npos);
+}
+
 TEST_F(SceneTransitionTest, AMissingOrMalformedTargetFailsWithoutASceneAndWithAReason)
 {
     // Missing file.

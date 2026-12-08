@@ -630,3 +630,26 @@ handle derived from it needs no second file to load, save, migrate or keep in st
 clone with a warm `cache/` from elsewhere resolves the same handles without one. A re-exported
 model keeps its handles even when the pixels change.
 `AssetRegistryCacheArtefacts.*` in `AssetRegistryInvariantsTest.cpp` pins it.
+
+## Asset cooking reads the saved registry
+
+Use `EditorAssetManager::InitializeReadOnly()` for an asset cooker and its
+temporary pack manager. It reads registered handles and leaves the registry
+path for writes unset. Authoring still imports files and persists changes.
+
+The first #1846 cook assigned a new handle to the shell scene and rewrote the
+tracked `AssetRegistry.oar`. `Initialize(false)` disabled the
+watcher and still performed the authoring rescan and save. The package script
+now checks the registry hash before and after the cook.
+
+## The SDK path can hide a missing runtime DLL
+
+Test a Windows package with a fresh profile and a system-only `PATH`, then
+corroborate the result in an SDK-free Windows environment.
+
+The KESTREL candidate in #1846 exited with `0xc0000135` before the engine logged
+anything. The unpackaged runtime worked because the developer's Vulkan SDK was
+on `PATH`. Its import table named `shaderc_shared.dll`, which was absent beside
+the packaged executable. The runtime target now stages the DLL corresponding
+to the link configuration. GameBuildPipeline collects it and its license
+sidecar with the adjacent runtime DLLs.

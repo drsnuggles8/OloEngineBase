@@ -133,6 +133,19 @@ namespace OloEngine
                 return false;
             }
             ++copiedCount;
+
+            auto notice = srcDll;
+            notice += ".LICENSE.txt";
+            if (std::filesystem::is_regular_file(notice, ec))
+            {
+                std::filesystem::copy_file(notice, outputDir / notice.filename(),
+                                           std::filesystem::copy_options::overwrite_existing, ec);
+                if (ec)
+                {
+                    errorMessage = "Failed to copy runtime notice " + notice.filename().string() + ": " + ec.message();
+                    return false;
+                }
+            }
         }
 
         return true;
@@ -1832,6 +1845,7 @@ namespace OloEngine
         // packaged from, so a bug report can name its exact build. See
         // BuildInfo.h and docs/ops/shipping.md.
         out << YAML::Key << "BuildId" << YAML::Value << BuildInfo::GetBuildId();
+        out << YAML::Key << "Commit" << YAML::Value << BuildInfo::GetGitHash();
         out << YAML::EndMap;
 
         out << YAML::Key << "Assets" << YAML::Value << YAML::BeginMap;
