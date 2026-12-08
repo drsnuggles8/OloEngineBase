@@ -1122,12 +1122,24 @@ jobs:
         & $tests --gtest_output="xml:${{github.workspace}}/test_results/kestrel-tests.xml"
         if ($LASTEXITCODE -ne 0) { throw "Kestrel-Tests failed (exit $LASTEXITCODE)" }
 
+    - name: Verify the KESTREL headless fixture
+      shell: pwsh
+      timeout-minutes: 5
+      run: |
+        python OloEditor/KestrelProject/Fixtures/run_headless.py `
+          --server bin/${{ env.BUILD_TYPE }}/OloServer/OloServer.exe `
+          --output test_results/kestrel-fixture `
+          --verify test_results/kestrel-tests.xml
+        exit $LASTEXITCODE
+
     - name: Upload Kestrel-Tests results
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: kestrel-tests-results
-        path: ${{github.workspace}}/test_results/kestrel-tests.xml
+        path: |
+          test_results/kestrel-tests.xml
+          test_results/kestrel-fixture/*.json
         if-no-files-found: ignore
 
   # ---------------------------------------------------------------------------

@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Verify the shipped fixture against Kestrel-Tests, or measure each ladder rung."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import xml.etree.ElementTree as ET
+
+
+FIXTURES = Path(__file__).resolve().parent
+PROJECT = FIXTURES.parent / "Kestrel.oloproj"
+
+
+def run(server: Path, config: Path, seeds: str, report: Path) -> dict:
+    subprocess.run(
+        [
+            str(server), "--project", str(PROJECT),
+            "--run-fixture", str(FIXTURES / "cp0-probes.json"),
+            "--config", str(config), "--seeds", seeds, "--report", str(report),
+        ],
+        cwd=PROJECT.parent.parent,
+        env={**os.environ, "OLO_LOG_FILE": str(report.with_suffix(".log"))},
+        check=True,
+    )
+    return json.loads(report.read_text(encoding="utf-8"))
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ValueError(message)
+
+
+def verify(server: Path, output: Path, gtest_xml: Path) -> None:
+    prop = ET.parse(gtest_xml).find(
+        ".//testcase[@classname='KestrelFixture'][@name='EditorFixedStepDigest']"
+        "/properties/property[@name='fixture_digest']"
+    )
+    require(prop is not None, "KestrelFixture.EditorFixedStepDigest evidence missing")
+    editor_digest = prop.attrib["value"]
+    config = FIXTURES / "cp0-batch.json"
+    batch = run(server, config, "42,43,42", output / "cp0-batch.json")
+    replay = run(server, config, "42", output / "cp0-separate-process.json")
+    require(batch["schema_version"] == 1, "unexpected report schema")
+    require(batch["content_fingerprint"], "KESTREL content fingerprint missing")
+    require(batch["content_fingerprint"] == replay["content_fingerprint"], "content changed between processes")
+
+    baseline, slower, other, other_slower, repeated, repeated_slower = batch["runs"]
+    require([sample["seed"] for sample in batch["runs"]] == ["42", "42", "43", "43", "42", "42"],
+            "batch did not preserve the requested seeds")
+    require(baseline["config_id"] == "baseline" and slower["config_id"] == "slower-probes",
+            "batch did not preserve the requested configurations")
+    for sample in [*batch["runs"], *replay["runs"]]:
+        require(not sample["invariant_violations"], "correctness invariant failed")
+        require(sample["work"]["engine_steps"] == sample["work"]["simulation_ticks"] == 120,
+                "expected 120 actual engine and simulation ticks")
+        work = sample["work"]
+        require(work["simulated_start_second"] == 0 and
+                work["simulated_end_second"] == work["simulated_seconds"] == 7200 and work["events_delivered"] > 0,
+                "fixture did not advance the clock and deliver events")
+        require(sample["metrics"]["probe_updates"] == 16 * 120 and sample["metrics"]["ledger_postings"] == 1,
+                "probe and ledger work differs from the fixture")
+    for first, again, separate in zip((baseline, slower), (repeated, repeated_slower), replay["runs"], strict=True):
+        require(first["digest"] == again["digest"] == separate["digest"], "same seed and config diverged")
+    require(baseline["digest"] == editor_digest, "server digest differs from the in-process editor step path")
+    for first, second in [(baseline, slower), (other, other_slower)]:
+        require(first["digest"] != second["digest"], "CRN configuration change had no effect")
+        require(first["metrics"]["guest_rng_state"] == second["metrics"]["guest_rng_state"], "CRN shifted the guest stream")
+    require(baseline["digest"] != other["digest"] and
+            baseline["metrics"]["guest_rng_state"] != other["metrics"]["guest_rng_state"], "batch seeds were not independent")
+    print(f"Fixture verification passed. Editor, batch repeat and separate process share {editor_digest}.")
+
+
+def ladder(server: Path, output: Path, seed: str) -> None:
+    config = json.loads((FIXTURES / "cp0-ladder.json").read_text(encoding="utf-8"))
+    for rung in config["configurations"]:
+        # A fresh process makes each resident-set peak attributable to one rung.
+        path = output / f"cp0-{rung['id']}-config.json"
+        path.write_text(json.dumps({**config, "configurations": [rung]}), encoding="utf-8")
+        report = output / f"cp0-{rung['id']}.json"
+        run(server, path, seed, report)
+        print(report, flush=True)
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--server", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--verify", type=Path, metavar="GTEST_XML")
+    mode.add_argument("--ladder", metavar="SEED")
+    args = parser.parse_args()
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=True)
+    if args.verify is not None:
+        verify(args.server.resolve(), output, args.verify)
+    else:
+        ladder(args.server.resolve(), output, args.ladder)
+
+
+if __name__ == "__main__":
+    main()

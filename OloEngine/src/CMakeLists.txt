@@ -669,6 +669,8 @@
 		"OloEngine/Project/GameModule/GameCommands.cpp"
 		"OloEngine/Project/GameModule/GameCommands.h"
 		"OloEngine/Project/GameModule/GameComponentInfo.h"
+		"OloEngine/Project/GameModule/GameFixture.cpp"
+		"OloEngine/Project/GameModule/GameFixture.h"
 		"OloEngine/Project/GameModule/GameModule.cpp"
 		"OloEngine/Project/GameModule/GameModule.h"
 		"OloEngine/Project/GameModule/GameModuleHost.cpp"
