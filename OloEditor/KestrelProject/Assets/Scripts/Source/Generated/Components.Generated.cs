@@ -28,4 +28,8 @@ namespace Kestrel
 	{
 		public ulong WorldSeed => InternalCalls.KestrelSimulationComponent_GetWorldSeed(Entity.ID);
 	}
+
+	public partial class KestrelWeatherComponent : OloEngine.Component
+	{
+	}
 }

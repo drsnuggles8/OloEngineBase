@@ -5,6 +5,7 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -18,6 +19,7 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -149,6 +151,28 @@ namespace Kestrel
             }
         }
 
+        // Consume calendar events inside Advance, including the starting day
+        // and every midnight in a jump. Queued game events have a nonzero sequence.
+        class WeatherListener final : public ClockListener
+        {
+          public:
+            WeatherListener(Scene& scene, const CalendarConfig& config, KestrelWeatherComponent& weather)
+                : m_Scene(scene), m_Config(config), m_Weather(weather)
+            {
+            }
+
+            void OnEvent(ClockState&, const ClockEvent& event) override
+            {
+                if (event.Class == ClockEventClass::Day && event.Sequence == 0)
+                    Weather::OpenDay(m_Scene, m_Weather, m_Config, event.Due);
+            }
+
+          private:
+            Scene& m_Scene;
+            const CalendarConfig& m_Config;
+            KestrelWeatherComponent& m_Weather;
+        };
+
         // Kestrel.Clock: turn this engine step's real time into simulated time.
         void ClockSystem(Scene& scene, Timestep ts)
         {
@@ -173,6 +197,17 @@ namespace Kestrel
             }
             clock.Rate.ConfigErrorReported = false;
 
+            std::optional<WeatherListener> weatherListener;
+            if (auto* weather = Weather::Find(scene))
+            {
+                weatherListener.emplace(scene, config, *weather);
+                // A restored scene can start part-way through a day. Load its
+                // climate for forecasting, retaining the already drawn weather.
+                if (clock.State.StartDelivered)
+                    Weather::OpenDay(scene, *weather, config, clock.State.Now - clock.State.Now % kSecondsPerDay);
+            }
+            ClockListener* listener = weatherListener ? &*weatherListener : nullptr;
+
             KestrelClockPacing& pacing = clock.Pacing;
             const u64 realMicros = RealMicroseconds(ts);
             const u64 tickMicros = static_cast<u64>(config.TickSeconds) * kMicrosPerSecond;
@@ -192,7 +227,7 @@ namespace Kestrel
                     // advance would deliver it before moving.
                     AdvanceRequest drainOnly = request;
                     drainOnly.MaxTicks = 0;
-                    (void)Clock::Advance(clock.State, config, drainOnly);
+                    (void)Clock::Advance(clock.State, config, drainOnly, listener);
                     // Paused is not a rate: the last running window stays published,
                     // and nothing is saturated (nor "keeps up again") while nothing runs.
                     ResetRateWindow(clock.Rate);
@@ -209,7 +244,7 @@ namespace Kestrel
                 request.StopMask = pacing.AdvanceStopMask;
             }
 
-            const AdvanceResult result = Clock::Advance(clock.State, config, request);
+            const AdvanceResult result = Clock::Advance(clock.State, config, request, listener);
             const bool budgetStopped = result.Stop == AdvanceStop::InstantLimit || result.Stop == AdvanceStop::WallBudget;
             if (!asFastAsPossible)
             {
@@ -690,7 +725,9 @@ namespace Kestrel
         // may do. It reads the simulation channel so the simulation entity exists.
         registry.AddSystem(std::string(Clock::kClockSystem), &ClockSystem)
             .Reads(Simulation::kSimulationChannel)
-            .Writes(Clock::kClockChannel);
+            .Writes(Clock::kClockChannel)
+            .Writes(Weather::kChannel)
+            .Writes(Simulation::RngChannel(RngDomain::Weather));
         // Presentation only: it writes the state view and the engine's
         // TimeOfDayComponent, and no simulation system reads either.
         registry.AddSystem(std::string(Clock::kPresentationSystem), &PresentClockSystem)

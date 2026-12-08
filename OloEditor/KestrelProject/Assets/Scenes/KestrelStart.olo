@@ -1,5 +1,6 @@
 Scene: KestrelStart
 Version: 2
+GameModule: Kestrel
 Entities:
   - Entity: 173000000000001
     TagComponent:
@@ -50,6 +51,35 @@ Entities:
       Intensity: 2.1
       CastShadows: true
       MaxShadowDistance: 1800
+    ProceduralSkyComponent:
+      EnableSkybox: true
+      EnableIBL: true
+      CubemapResolution: 128
+    TimeOfDayComponent:
+      LatitudeDegrees: 47.36
+      NorthOffsetDegrees: 180
+      SunIntensityMax: 2.1
+      RebakeQuantumGameMinutes: 30
+    CloudscapeComponent:
+      Enabled: true
+      LayerBottom: 1800
+      LayerTop: 2900
+      AffectIBL: false
+    WeatherStateComponent:
+      Enabled: true
+      TransitionDuration: 0.8
+      # Kilometre-scale sight lines need a thinner veil than the engine presets.
+      PresetOvercast:
+        FogDensity: 0.00015
+        FogMaxOpacity: 0.35
+      PresetRain:
+        FogDensity: 0.00035
+        FogMaxOpacity: 0.55
+      PresetSnow:
+        FogDensity: 0.00040
+        FogMaxOpacity: 0.58
+    KestrelWeatherComponent:
+      LapseRateCPerKilometre: 6.5
   - Entity: 173000000000005
     TagComponent:
       Tag: Build HUD

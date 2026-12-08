@@ -9,6 +9,8 @@
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/CanonicalHasher.h"
@@ -29,15 +31,17 @@ namespace Kestrel::StateDigest
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
+        constexpr std::string_view kWeatherSection = "Kestrel.Weather";
 
-        constexpr std::array<std::string_view, 4> kSectionOrder = { kClockSection, kLedgerSection, kProbeSection, kSimulationSection };
+        constexpr std::array kSectionOrder = { kClockSection, kLedgerSection, kProbeSection, kSimulationSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 4> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 5> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
             { "KestrelSimulationComponent", kSimulationSection, {} },
+            { "KestrelWeatherComponent", kWeatherSection, {} },
         } };
 
         // Kestrel.Clock: the calendar's rules, then the clock's state. The pacing
@@ -199,6 +203,42 @@ namespace Kestrel::StateDigest
                 hasher.WriteU64(rng.Increment);
             }
         }
+
+        void DigestWeather(const Scene& scene, CanonicalHasher& hasher)
+        {
+            const KestrelWeatherComponent* weather = Weather::Find(scene);
+            hasher.WriteU8(weather ? 1 : 0);
+            if (!weather)
+                return;
+            hasher.WriteF32(weather->LapseRateCPerKilometre);
+            hasher.WriteU64(weather->DayStart);
+            hasher.WriteU8(weather->Normals ? 1 : 0);
+            if (weather->Normals)
+            {
+                for (const auto& month : *weather->Normals)
+                {
+                    hasher.WriteF32(month.MeanTemperatureC);
+                    hasher.WriteF32(month.MeanMinimumC);
+                    hasher.WriteF32(month.MeanMaximumC);
+                    hasher.WriteF32(month.PrecipitationMm);
+                    hasher.WriteF32(month.WetDays);
+                    hasher.WriteF32(month.WindMetresPerSecond);
+                    hasher.WriteF32(month.RelativeHumidity);
+                }
+            }
+            if (weather->DayStart == kNoWeatherDay)
+                return;
+            const auto& day = weather->Today;
+            const auto& station = day.Station;
+            hasher.WriteF32(day.TemperatureAnomaly);
+            hasher.WriteU32(day.SpatialSeed);
+            hasher.WriteF32(station.TemperatureC);
+            hasher.WriteF32(station.PrecipitationMm);
+            hasher.WriteF32(station.WindMetresPerSecond);
+            hasher.WriteF32(station.RelativeHumidity);
+            hasher.WriteF32(station.CloudFraction);
+            hasher.WriteU8(station.WindDirection);
+        }
     } // namespace
 
     GameStateDigest Compute(const Scene& scene)
@@ -215,6 +255,8 @@ namespace Kestrel::StateDigest
         DigestProbes(scene, hasher);
         hasher.BeginSection(kSimulationSection);
         DigestSimulation(scene, hasher);
+        hasher.BeginSection(kWeatherSection);
+        DigestWeather(scene, hasher);
 
         GameStateDigest digest;
         digest.Scheme = std::string(kScheme);

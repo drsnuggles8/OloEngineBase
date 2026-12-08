@@ -63,6 +63,14 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 
 **The lift-type, piste-rule and tech-node values are placeholders.** No game system reads them yet, and technology dates and prices remain tunable ([OPEN_QUESTIONS.md](../OPEN_QUESTIONS.md)). They exist so the schemas, references, cycle check and fingerprint run on real data. The work that first reads a type replaces its values with balanced ones.
 
+### ClimateMonth
+
+IDs `kestrel.climate.slice_valley.month_01` to `kestrel.climate.slice_valley.month_12`.
+`Climate.olocontent` holds the seven numeric values per month described in
+[Slice Valley weather](climate-weather.md) and the [engine climate guide](../../../../docs/guides/climate.md).
+The weather system checks that the full year exists and that the temperature bounds and wet-day
+counts agree with each other. A running world retains its first climate snapshot.
+
 ## Changing content
 
 - **Adding or changing a definition is a data edit.** No game or engine code changes, and the next read sees it: the editor hot-reloads the file, and the host rebuilds the content when a definition file is added, removed or reloaded. The one exception is deliberate: changing one of the five original buildings also updates the `kLegacyBuildModeBuildings` fixture above.

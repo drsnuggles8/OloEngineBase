@@ -1,0 +1,125 @@
+# Zell am See station observations © GeoSphere Austria, CC BY 4.0.
+# https://doi.org/10.60669/923n-p390 | https://creativecommons.org/licenses/by/4.0/
+# KESTREL averaged the 1991–2020 observations and converted humidity to fractions.
+# See Climate.NOTICE.txt for source, attribution and calculation.
+Definitions:
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_01
+    SchemaVersion: 1
+    MeanTemperatureC: -3.25
+    MeanMinimumC: -5.90
+    MeanMaximumC: 0.27
+    PrecipitationMm: 67.00
+    WetDays: 12.67
+    WindMetresPerSecond: 1.12
+    RelativeHumidity: 0.8867
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_02
+    SchemaVersion: 1
+    MeanTemperatureC: -1.51
+    MeanMinimumC: -4.97
+    MeanMaximumC: 3.43
+    PrecipitationMm: 52.53
+    WetDays: 12.60
+    WindMetresPerSecond: 1.29
+    RelativeHumidity: 0.8350
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_03
+    SchemaVersion: 1
+    MeanTemperatureC: 3.09
+    MeanMinimumC: -0.98
+    MeanMaximumC: 9.30
+    PrecipitationMm: 75.60
+    WetDays: 15.10
+    WindMetresPerSecond: 1.74
+    RelativeHumidity: 0.7833
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_04
+    SchemaVersion: 1
+    MeanTemperatureC: 7.84
+    MeanMinimumC: 2.97
+    MeanMaximumC: 14.82
+    PrecipitationMm: 70.60
+    WetDays: 13.90
+    WindMetresPerSecond: 2.09
+    RelativeHumidity: 0.7370
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_05
+    SchemaVersion: 1
+    MeanTemperatureC: 12.50
+    MeanMinimumC: 7.43
+    MeanMaximumC: 19.40
+    PrecipitationMm: 114.47
+    WetDays: 17.80
+    WindMetresPerSecond: 2.02
+    RelativeHumidity: 0.7330
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_06
+    SchemaVersion: 1
+    MeanTemperatureC: 15.95
+    MeanMinimumC: 11.07
+    MeanMaximumC: 22.54
+    PrecipitationMm: 149.47
+    WetDays: 19.57
+    WindMetresPerSecond: 1.92
+    RelativeHumidity: 0.7457
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_07
+    SchemaVersion: 1
+    MeanTemperatureC: 17.43
+    MeanMinimumC: 12.68
+    MeanMaximumC: 24.13
+    PrecipitationMm: 157.17
+    WetDays: 19.14
+    WindMetresPerSecond: 1.86
+    RelativeHumidity: 0.7607
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_08
+    SchemaVersion: 1
+    MeanTemperatureC: 17.07
+    MeanMinimumC: 12.57
+    MeanMaximumC: 23.85
+    PrecipitationMm: 159.60
+    WetDays: 17.57
+    WindMetresPerSecond: 1.78
+    RelativeHumidity: 0.7850
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_09
+    SchemaVersion: 1
+    MeanTemperatureC: 12.71
+    MeanMinimumC: 8.83
+    MeanMaximumC: 19.01
+    PrecipitationMm: 109.13
+    WetDays: 14.90
+    WindMetresPerSecond: 1.63
+    RelativeHumidity: 0.8247
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_10
+    SchemaVersion: 1
+    MeanTemperatureC: 8.09
+    MeanMinimumC: 4.68
+    MeanMaximumC: 13.81
+    PrecipitationMm: 88.77
+    WetDays: 13.20
+    WindMetresPerSecond: 1.43
+    RelativeHumidity: 0.8463
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_11
+    SchemaVersion: 1
+    MeanTemperatureC: 2.51
+    MeanMinimumC: 0.03
+    MeanMaximumC: 6.33
+    PrecipitationMm: 69.77
+    WetDays: 13.03
+    WindMetresPerSecond: 1.33
+    RelativeHumidity: 0.8767
+  - Type: ClimateMonth
+    Id: kestrel.climate.slice_valley.month_12
+    SchemaVersion: 1
+    MeanTemperatureC: -1.88
+    MeanMinimumC: -4.09
+    MeanMaximumC: 1.06
+    PrecipitationMm: 67.47
+    WetDays: 13.90
+    WindMetresPerSecond: 1.20
+    RelativeHumidity: 0.8980

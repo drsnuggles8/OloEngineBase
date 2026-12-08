@@ -64,7 +64,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(3);
+            hasher.WriteU32(4);
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -147,6 +147,8 @@ namespace Kestrel::Tests
                 hasher.WriteU64(rng.Domains[i].State);
                 hasher.WriteU64(rng.Domains[i].Increment);
             }
+            hasher.BeginSection("Kestrel.Weather");
+            hasher.WriteU8(0); // these fixtures do not opt into weather
             return hasher.Finish();
         }
 

@@ -39,6 +39,9 @@ olo_add_game_module(Kestrel
         Kestrel/Time/KestrelClockComponent.h
         Kestrel/Time/KestrelClockSystem.cpp
         Kestrel/Time/KestrelClockSystem.h
+        Kestrel/Weather/KestrelWeather.cpp
+        Kestrel/Weather/KestrelWeather.h
+        Kestrel/Weather/KestrelWeatherComponent.h
     TEST_SOURCES
         Tests/KestrelTestMain.cpp
         Tests/KestrelTestSupport.h
@@ -65,4 +68,5 @@ olo_add_game_module(Kestrel
         Tests/KestrelClockTest.cpp
         Tests/KestrelClockSceneTest.cpp
         Tests/KestrelClockCostTest.cpp
+        Tests/KestrelWeatherTest.cpp
 )

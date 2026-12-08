@@ -36,6 +36,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Automated balancing, replay and acceptance](validation/automated-balancing.md)
 - [Deterministic core: random-number domains and the state digest](validation/deterministic-core.md) — technical contract of the native module (#1841).
 - [Content definitions: schemas, IDs and the content fingerprint](validation/content-definitions.md) — technical contract of the native module (#1843).
+- [Slice Valley weather](validation/climate-weather.md) — climate provenance, local queries, forecasts and verification (#1735).
 - [Simulation clock and calendar](validation/simulation-clock.md) — technical contract of the native module (#1842): the tick model, the calendar, speeds, stop conditions and rate reporting.
 - [Steam distribution, feedback and privacy](validation/steam-and-feedback.md)
 - [Integrated checkpoints and roadmap reconciliation](validation/production-checkpoints.md)
