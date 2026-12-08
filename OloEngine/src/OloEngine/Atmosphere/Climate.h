@@ -82,8 +82,8 @@ namespace OloEngine
         // in temperature, humidity and wind is derived from its spatial seed.
         [[nodiscard]] Conditions SampleLocal(const Day& day, glm::vec2 positionMetres, f32 aboveStationMetres, f32 lapseCPerKilometre);
 
-        // Update the director's presentation target for a valid local sample.
-        // The director still owns blending and applies the target on its tick.
-        void SetPresentationTarget(WeatherStateComponent& director, const Conditions& conditions);
+        // Update the director's target for a local sample. Return whether the
+        // target changed. The director still owns blending.
+        bool SetPresentationTarget(WeatherStateComponent& director, const Conditions& conditions);
     } // namespace Climate
 } // namespace OloEngine

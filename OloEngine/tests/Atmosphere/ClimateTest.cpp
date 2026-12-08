@@ -82,7 +82,8 @@ namespace OloEngine
         sample.CloudFraction = 0.87f;
         sample.PrecipitationMm = 10.0f;
         sample.WindMetresPerSecond = 3.0f;
-        Climate::SetPresentationTarget(director, sample);
+        EXPECT_TRUE(Climate::SetPresentationTarget(director, sample));
+        EXPECT_FALSE(Climate::SetPresentationTarget(director, sample));
         EXPECT_EQ(director.m_TargetState, WeatherStateId::Rain);
         EXPECT_EQ(director.m_PresetRain.PrecipitationKind, WeatherPrecipitationType::Sleet);
         EXPECT_FLOAT_EQ(director.m_PresetRain.CloudCoverage, 0.87f);
@@ -96,5 +97,29 @@ namespace OloEngine
         Climate::SetPresentationTarget(director, sample);
         EXPECT_EQ(director.m_TargetState, WeatherStateId::Overcast);
         EXPECT_FALSE(director.m_PresetOvercast.PrecipitationEnabled);
+    }
+
+    TEST(ClimateTest, ConsecutiveRainDaysBlendFromTheCurrentAppearance)
+    {
+        WeatherStateComponent director;
+        director.m_CurrentState = WeatherStateId::Rain;
+        director.m_TargetState = WeatherStateId::Rain;
+        director.m_PrevTargetSeen = WeatherStateId::Rain;
+        director.m_BlendedValid = true;
+        director.m_Blended = director.m_PresetRain;
+        director.m_Blended.CloudCoverage = 0.73f; // actual blend, distinct from the preset
+
+        Climate::Conditions sample;
+        sample.TemperatureC = 5.0f;
+        sample.PrecipitationMm = 10.0f;
+        sample.CloudFraction = 0.95f;
+        EXPECT_TRUE(Climate::SetPresentationTarget(director, sample));
+        EXPECT_EQ(director.m_TargetState, WeatherStateId::Rain);
+        EXPECT_FLOAT_EQ(director.m_TransitionProgress, 0.0f);
+        EXPECT_FLOAT_EQ(director.m_TransitionFrom.CloudCoverage, 0.73f);
+        EXPECT_FLOAT_EQ(director.m_PresetRain.CloudCoverage, 0.95f);
+        director.m_TransitionProgress = 0.5f;
+        EXPECT_FALSE(Climate::SetPresentationTarget(director, sample));
+        EXPECT_FLOAT_EQ(director.m_TransitionProgress, 0.5f);
     }
 } // namespace OloEngine

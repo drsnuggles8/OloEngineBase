@@ -158,11 +158,7 @@ namespace OloEngine
         // new transition FROM the currently-applied blend, so retargeting
         // mid-flight eases from what is on screen instead of popping.
         if (weather.m_TargetState != weather.m_PrevTargetSeen)
-        {
-            weather.m_TransitionFrom = weather.m_Blended;
-            weather.m_TransitionProgress = 0.0f;
-            weather.m_PrevTargetSeen = weather.m_TargetState;
-        }
+            RestartTransition(weather);
 
         if (weather.m_TransitionProgress < 1.0f)
         {
@@ -184,6 +180,15 @@ namespace OloEngine
             weather.m_CurrentState = weather.m_TargetState;
             weather.m_Blended = PresetFor(weather, weather.m_CurrentState);
         }
+    }
+
+    void WeatherSystem::RestartTransition(WeatherStateComponent& weather)
+    {
+        if (!weather.m_BlendedValid)
+            return; // the first tick establishes the director's blend origin
+        weather.m_TransitionFrom = weather.m_Blended;
+        weather.m_TransitionProgress = 0.0f;
+        weather.m_PrevTargetSeen = weather.m_TargetState;
     }
 
     void WeatherSystem::Tick(Scene& scene, Timestep ts)

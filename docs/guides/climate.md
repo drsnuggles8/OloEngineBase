@@ -36,6 +36,8 @@ compass sectors with north along the second coordinate. Rotate the vector if the
 differs. Position queries have no RNG input and do not mutate the sample.
 
 `SetPresentationTarget` maps a local sample to the existing weather director's cloud, wind,
-precipitation and sunlight targets. Show the visual transition with `WeatherSystem`. Integrate
+precipitation and sunlight targets. It retargets the current blend when the preset values change,
+including on consecutive days of the same kind. Repeating an equal target leaves the blend in
+progress. Show the visual transition with `WeatherSystem`. Integrate
 gameplay accumulation from the daily liquid-water amount, calendar and local phase. The visual
 transition's seconds use the engine's frame clock.

@@ -2,6 +2,7 @@
 
 #include "OloEngine/Atmosphere/Climate.h"
 
+#include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Scene/Components.h"
 
 #include <algorithm>
@@ -159,10 +160,12 @@ namespace OloEngine::Climate
         return local;
     }
 
-    void SetPresentationTarget(WeatherStateComponent& director, const Conditions& conditions)
+    bool SetPresentationTarget(WeatherStateComponent& director, const Conditions& conditions)
     {
+        const WeatherStateId previousState = director.m_TargetState;
+        const Precipitation kind = Kind(conditions);
         WeatherPreset* target = nullptr;
-        switch (Kind(conditions))
+        switch (kind)
         {
             case Precipitation::None:
                 director.m_TargetState = conditions.CloudFraction >= 0.5f ? WeatherStateId::Overcast : WeatherStateId::Clear;
@@ -172,16 +175,21 @@ namespace OloEngine::Climate
             case Precipitation::Sleet:
                 director.m_TargetState = WeatherStateId::Rain;
                 target = &director.m_PresetRain;
-                target->PrecipitationKind = Kind(conditions) == Precipitation::Rain ? WeatherPrecipitationType::Rain : WeatherPrecipitationType::Sleet;
                 break;
             case Precipitation::Snow:
                 director.m_TargetState = WeatherStateId::Snow;
                 target = &director.m_PresetSnow;
-                target->PrecipitationKind = WeatherPrecipitationType::Snow;
                 break;
         }
         if (!target)
-            return;
+            return false;
+        const WeatherPreset previousPreset = *target;
+        if (kind == Precipitation::Snow)
+            target->PrecipitationKind = WeatherPrecipitationType::Snow;
+        else if (kind == Precipitation::Sleet)
+            target->PrecipitationKind = WeatherPrecipitationType::Sleet;
+        else if (kind == Precipitation::Rain)
+            target->PrecipitationKind = WeatherPrecipitationType::Rain;
         target->CloudCoverage = conditions.CloudFraction;
         target->CloudWetness = conditions.RelativeHumidity * conditions.CloudFraction;
         target->SunDimming = 0.6f * conditions.CloudFraction;
@@ -192,5 +200,9 @@ namespace OloEngine::Climate
         // are wall time and cannot integrate a simulated day's snow mass.
         target->SnowAccumulationEnabled = false;
         target->SnowAccumulationRate = 0.0f;
+        const bool changed = director.m_TargetState != previousState || *target != previousPreset;
+        if (changed)
+            WeatherSystem::RestartTransition(director);
+        return changed;
     }
 } // namespace OloEngine::Climate
