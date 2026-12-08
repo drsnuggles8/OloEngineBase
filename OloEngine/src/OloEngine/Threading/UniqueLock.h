@@ -27,7 +27,7 @@ namespace OloEngine
             m_Mutex.Lock();
         }
 
-        OLO_FINLINE ~TUniqueLock() OLO_RELEASE()
+        OLO_FINLINE ~TUniqueLock() OLO_RELEASE_CAPABILITY()
         {
             m_Mutex.Unlock();
         }

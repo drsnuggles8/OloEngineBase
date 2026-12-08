@@ -1,6 +1,14 @@
+#if defined(OLO_RELEASE)
+#define OLO_THREAD_SAFETY_PROBE_RELEASE
+#endif
+
 #include "OloEngine/Core/ThreadSafetyAnnotations.h"
 #include "OloEngine/Threading/Mutex.h"
 #include "OloEngine/Threading/UniqueLock.h"
+
+#if defined(OLO_RELEASE) != defined(OLO_THREAD_SAFETY_PROBE_RELEASE)
+#error Thread-safety headers must preserve the build configuration
+#endif
 
 namespace
 {
