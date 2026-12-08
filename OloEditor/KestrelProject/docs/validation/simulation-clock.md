@@ -52,7 +52,8 @@ The rates, the start speed, the tick and the step budgets are developer configur
 - Stop conditions are event classes (`ClockEventBit`): any calendar boundary, `Scheduled` events and `Alert`. An alert is an event a system raises with `Clock::RaiseAlert(state, code)`; its code reaches the report.
 - The default the HUD offers is `kDefaultStopMask`: an alert, the ski season opening, and the ski season closing. It is a tunable (`DefaultStopMask`).
 - While an advance runs, the state view's `AdvanceSpeed` is the speed it runs at; `Speed` stays the player's own, which an advance that ends sets to 0 (paused).
-- The report (`KestrelClockPacing::LastStop`, and the `Kestrel.Clock` state view): `Target`, `Event` (with the event's class, code and due second) or `Cancelled` (the player chose a speed while it ran), and the instant it stopped at.
+- `LastRunningSpeed` tracks the last numbered speed used by ordinary play or an advance. A pause or maximum-rate advance leaves it alone. The HUD uses it to resume, and `MaxSpeed` sets the number of available speed buttons.
+- The report (`KestrelClockPacing::LastStop`, and the `Kestrel.Clock` state view) contains the stop instant and its reason: `Target`, `Event` (with the event's class, code and due second) or `Cancelled` (the player chose a speed while it ran). A new advance or a speed choice outside an advance clears the previous report.
 
 ## Achieved rate and saturation
 
@@ -62,14 +63,14 @@ Each engine step is bounded by `MaxInstantsPerStep` (default 4 096) and `StepBud
 
 ## Presentation
 
-`Kestrel.ClockPresentation` publishes the `Kestrel.Clock` state view (one row: the date, phase, speed, advance, last stop and rates) and, when `DriveTimeOfDay` is set, writes the time of day and day of year into the scene's first enabled `TimeOfDayComponent`, pausing that component's own clock; turning `DriveTimeOfDay` off hands it back. In ordinary playback the sun includes the part of a tick owed but not yet simulated, so it moves smoothly between ticks. [Slice Valley's fast-forward daylight preview](climate-weather.md#gameplay-and-presentation) holds the solar hour while the calendar advances. Nothing the presentation writes is read by the simulation.
+`Kestrel.ClockPresentation` publishes the `Kestrel.Clock` state view (one row with date, phase, speed, advance, last stop and rates) before scripts read it in the same step. If the calendar becomes unusable, it publishes zero rows. When `DriveTimeOfDay` is set, it writes the time of day and day of year into the scene's first enabled `TimeOfDayComponent` and pauses that component's own clock. Turning `DriveTimeOfDay` off hands it back. In ordinary playback the sun includes the part of a tick owed but still waiting to run, so it moves smoothly between ticks. [Slice Valley's fast-forward daylight preview](climate-weather.md#gameplay-and-presentation) holds the solar hour while the calendar advances. Nothing the presentation writes is read by the simulation.
 
 ## Saving and the digest
 
 - **Authoritative state** (`ClockState`): the current second, how far the calendar has been delivered (and whether its first instant has), the deliveries at the current instant, the event queue and its next sequence number, the seconds accrued per phase, and the count of events delivered per class (the operating history). It is saved, restored and covered by the [state digest](deterministic-core.md#the-state-digest) section `Kestrel.Clock`.
 - **Pacing** (`KestrelClockPacing`): the speed, the simulated time owed (real time × the speed's rate, less than one tick), an advance in progress and the last stop. Saved, so a game resumes as it was left, but not digested, because none of it changes what happens at an instant.
 - The rate report is diagnostic: neither saved nor digested.
-- The save block is versioned (version 1). A load refuses an unusable calendar, a current second off its grid, a calendar cursor past the clock, an event queue out of heap order or with a calendar class, and out-of-range pacing, instead of loading wrong state.
+- The save block is version 2 and includes the last numbered running speed. Use the originating build to load a version 1 prototype checkpoint. A load refuses an unusable calendar, a current second off its grid, a calendar cursor past the clock, an event queue out of heap order or with a calendar class, and out-of-range pacing.
 
 ## Not in this contract
 

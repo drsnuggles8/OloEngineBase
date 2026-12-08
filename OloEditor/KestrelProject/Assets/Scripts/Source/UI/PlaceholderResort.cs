@@ -3,11 +3,8 @@ using System.Collections.Generic;
 
 namespace Kestrel.UI
 {
-    // Stand-in for the simulation until #1731's state views and command interface
-    // exist. It owns its state, applies queued commands on its own Advance tick and
-    // exposes everything through IResortStateView. The numbers are placeholders,
-    // not tuning: no value here is a design decision.
-    public sealed class PlaceholderResort : IResortStateView, IResortCommands
+    // HudSeamChecks fixture for the presenters and input controls.
+    internal sealed class PlaceholderResort : IResortStateView, IResortCommands
     {
         private sealed class PlaceholderBuilding : IBuildingView
         {
@@ -16,6 +13,8 @@ namespace Kestrel.UI
             public long BuildCost { get; set; }
             public ResortDate Built { get; set; }
             public bool Open { get; set; }
+            bool? IBuildingView.Open => Open;
+            public (int Opens, int Closes)? OperatingHours => (OpeningMinute, ClosingMinute);
             public OloEngine.Vector3 Center { get; set; }
             public OloEngine.Vector3 Size { get; set; }
             public bool Seen { get; set; }
@@ -87,6 +86,12 @@ namespace Kestrel.UI
         private WeatherKind m_LastWeatherKind = WeatherKind.Snowfall;
         public SimSpeed MaxSpeed => SimSpeed.Speed5;
         public string StopReason { get; private set; }
+        public bool ClockAvailable => true;
+        public bool Advancing => false;
+        public string SpeedRefusal => null;
+        WeatherView? IResortStateView.Weather => Weather;
+        int? IResortStateView.Guests => Guests;
+        float? IResortStateView.Rating => Rating;
         public IReadOnlyList<ILiftView> Lifts => m_LiftViews;
         public IReadOnlyList<ResortNotification> Notifications => m_Notifications;
         /// <summary>How many speed requests the tick has applied; the seam test reads it.</summary>
@@ -103,7 +108,7 @@ namespace Kestrel.UI
             m_Money = money ?? (() => 0);
             m_BuildingSource = buildings;
             m_BuildingVersion = buildingVersion;
-            m_StartDayIndex = DayIndex(1950, 12, 16);
+            m_StartDayIndex = (int)ResortDate.DayIndex(1950, 12, 16);
             m_Minutes = OpeningMinute - 10;
             AddLift(TBarId, "Weisshorn T-bar", LiftKind.TBar, 900, 1150, 310, 1946, 0.62f, 0.55f);
             AddLift(ChairId, "Alp Grüm double chair", LiftKind.Chairlift, 600, 1840, 520, 1950, 0.38f, 0.93f);
@@ -405,16 +410,6 @@ namespace Kestrel.UI
             }
         }
 
-        // Proleptic Gregorian day numbers, so the calendar needs no System.DateTime
-        // (whose range and culture rules the simulation should not depend on).
-        private static int DayIndex(int year, int month, int day)
-        {
-            int a = (14 - month) / 12;
-            int y = year + 4800 - a;
-            int m = month + 12 * a - 3;
-            return day + (153 * m + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045;
-        }
-
         private static void FromDayIndex(int index, out int year, out int month, out int day)
         {
             int a = index + 32044;
@@ -428,7 +423,5 @@ namespace Kestrel.UI
             year = 100 * b + d - 4800 + m / 10;
         }
 
-        /// <summary>Day of week for a date, 0 = Monday.</summary>
-        public static int DayOfWeek(ResortDate date) => (DayIndex(date.Year, date.Month, date.Day) % 7 + 7) % 7;
     }
 }

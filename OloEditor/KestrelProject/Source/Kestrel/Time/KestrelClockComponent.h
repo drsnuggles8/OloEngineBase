@@ -36,6 +36,7 @@ namespace Kestrel
     {
         bool Initialized = false; // StartSpeed has been applied
         u32 Speed = 0;            // 0 = paused, 1..5
+        u32 LastRunningSpeed = 0; // 0 until the clock has used a numbered speed
         // Simulated microseconds owed to the player by real time and not simulated
         // yet: less than one tick, except within one frame.
         u64 OwedMicroseconds = 0;

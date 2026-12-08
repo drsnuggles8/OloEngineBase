@@ -23,7 +23,7 @@ IDs `kestrel.building.*`. File: `Buildings.olocontent`. The build mode (`Strateg
 
 The five buildings are the values the build mode carried as C# literals before #1843, unchanged. Hard-coded copies left are named test fixtures: `kLegacyBuildModeBuildings` in `KestrelContentTest.cpp` (the proof of the move; a deliberate balancing change to one of the five updates it in the same commit) and `PlacedTicketOfficeFixture` in `HudSeamChecks.cs` (a placed building the HUD seam check feeds the panel).
 
-`PlaceholderResort.cs` still carries lift values in C#: two placed lifts and a staff count and daily operating cost per lift kind. It is the HUD's stand-in for simulation state until the lift work replaces it, and no simulation reads it. When a system first needs staffing or operating cost per lift type, they become `LiftType` fields (a schema version bump) and the stand-in reads them.
+The HUD marks lifts unavailable until native lift operation (#1743) supplies their state. The HUD seam fixture carries sample lift values for presenter tests. When a system first needs staffing or operating cost per lift type, they become `LiftType` fields with a schema version bump.
 
 ### LiftType
 
