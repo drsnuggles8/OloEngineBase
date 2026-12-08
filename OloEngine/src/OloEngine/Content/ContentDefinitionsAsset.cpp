@@ -52,7 +52,7 @@ namespace OloEngine
             if (!stream.ReadData(reinterpret_cast<char*>(&size), sizeof(size)) || !stream.IsStreamGood())
                 return false;
             const u64 position = stream.GetStreamPosition();
-            if (position > recordEnd || size > recordEnd - position)
+            if (position > recordEnd || size > recordEnd - position || size > kMaxContentFileBytes)
                 return false;
             out.resize(static_cast<sizet>(size));
             return size == 0 || (stream.ReadData(out.data(), static_cast<sizet>(size)) && stream.IsStreamGood());
@@ -63,7 +63,7 @@ namespace OloEngine
     {
         std::error_code ec;
         const auto size = std::filesystem::file_size(path, ec);
-        if (ec)
+        if (ec || size > kMaxContentFileBytes)
             return std::nullopt;
         std::ifstream file(path, std::ios::binary);
         if (!file.is_open())
@@ -76,7 +76,11 @@ namespace OloEngine
         // through badbit rather than throwing, so the check below sees it.
         char chunk[4096];
         while (file.read(chunk, sizeof(chunk)) || file.gcount() > 0)
+        {
             text.append(chunk, static_cast<sizet>(file.gcount()));
+            if (text.size() > kMaxContentFileBytes)
+                return std::nullopt;
+        }
         if (file.bad())
             return std::nullopt;
         return text;
@@ -126,6 +130,12 @@ namespace OloEngine
         // The reader refuses an empty record (a packed file is never empty), so an
         // empty file fails the pack build here, by name, instead of cooking a record
         // no runtime can load.
+        if (static_cast<u64>(content->GetText().Len()) > kMaxContentFileBytes)
+        {
+            OLO_CORE_ERROR("ContentDefinitionsSerializer::SerializeToAssetPack - '{}' is larger than {} bytes, the most a definition file may be",
+                           content->GetSourcePath().ToView(), kMaxContentFileBytes);
+            return false;
+        }
         if (content->GetText().IsEmpty())
         {
             OLO_CORE_ERROR("ContentDefinitionsSerializer::SerializeToAssetPack - '{}' is empty; a content definition file needs at least "
@@ -196,10 +206,24 @@ namespace OloEngine
         {
             collected.Handles.Add(handle);
             // A loose definition file deleted outside the editor stays registered (the
-            // file watcher ignores removals); its definitions are gone with it.
-            if (IsRemovedLooseContentFile(handle))
+            // file watcher ignores removals); its definitions are gone with it. One
+            // whose path is no longer a readable file refuses the content: the
+            // cached object would serve text the disk no longer has.
+            const LooseContentFileStatus status = GetLooseContentFileStatus(handle);
+            if (status.State == LooseContentFileState::Missing)
             {
                 collected.RemovedFiles.Add(handle);
+                continue;
+            }
+            if (status.State == LooseContentFileState::Unusable)
+            {
+                const AssetMetadata metadata = AssetManager::GetAssetMetadata(handle);
+                ContentError error;
+                error.File = metadata.IsValid() ? DisplayPath(metadata.FilePath) : FString(std::format("<asset {}>", static_cast<u64>(handle)));
+                error.Message = FString(std::format("is registered as a content definition file but is no longer a readable file ({})",
+                                                    status.Reason.ToView()));
+                collected.Errors.Add(std::move(error));
+                collected.UnusableFiles.Add(handle);
                 continue;
             }
             const auto content = AssetManager::GetAsset<ContentDefinitionsAsset>(handle);
@@ -341,19 +365,24 @@ namespace OloEngine
         return collected;
     }
 
-    bool IsRemovedLooseContentFile(AssetHandle handle)
+    LooseContentFileStatus GetLooseContentFileStatus(AssetHandle handle)
     {
-        // Only loose files can be deleted under a running manager; a packed asset
-        // has no file of its own to check.
+        // Only loose files can change under a running manager; a packed asset has no
+        // file of its own to check.
         if (!Project::HasAssetManager() || !Project::GetAssetManager().As<EditorAssetManager>())
-            return false;
+            return {};
         const AssetMetadata metadata = AssetManager::GetAssetMetadata(handle);
         if (!metadata.IsValid())
-            return false;
+            return {};
         std::error_code ec;
-        const bool present = std::filesystem::exists(Project::GetProjectDirectory() / metadata.FilePath, ec);
-        // A status error is not a deletion: the load reports it instead.
-        return !ec && !present;
+        const std::filesystem::file_status status = std::filesystem::status(Project::GetProjectDirectory() / metadata.FilePath, ec);
+        if (status.type() == std::filesystem::file_type::not_found)
+            return { LooseContentFileState::Missing, {} };
+        if (ec)
+            return { LooseContentFileState::Unusable, FString(std::format("its status could not be read: {}", ec.message())) };
+        if (!std::filesystem::is_regular_file(status))
+            return { LooseContentFileState::Unusable, FString("it is not a regular file") };
+        return { LooseContentFileState::File, {} };
     }
 
     void SortSources(TArray<ContentSource>& sources)

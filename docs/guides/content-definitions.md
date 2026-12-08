@@ -75,6 +75,8 @@ Definitions:
 - Files are `.olocontent` anywhere under the project's asset directory. The editor registers and
   hot-reloads them like any asset; the asset pack carries them into a cooked build, verbatim. An
   empty file fails the pack build, naming the file (`Definitions: []` is the smallest valid one).
+- A definition file may be at most 16 MiB (`kMaxContentFileBytes`); a larger one is refused as
+  unreadable, loose or packed, and is never cooked.
 - A process that runs without an asset manager (the headless OloServer, which must not load GPU
   assets such as a scene's textures) reads the same files straight from the asset directory, under
   the same project-relative names, and logs that it does. The text, and so the fingerprint, is the
@@ -99,7 +101,8 @@ EXP-16):
 | traps | `yes`/`no` read as booleans by lax readers; duplicate keys kept silently | duplicate keys kept silently | few |
 
 The traps are closed by the validator, not by the format: scalars are parsed strictly by field kind
-(`Bool` accepts only `true` and `false`, `Integer` only decimal digits, `Number` only finite values),
+(`Bool` accepts only `true` and `false`, `Integer` only decimal digits with an optional leading
+minus, `Number` only finite values),
 and a key written twice in one map is an error.
 
 ## IDs
@@ -116,7 +119,10 @@ and a key written twice in one map is an error.
 
 ## The validator's messages
 
-Every problem is reported, not only the first, sorted by file, line, ID and field, in the form
+Problems are collected across every file and definition, not only the first, sorted by file, line,
+ID and field. Within one definition a check that needs its schema is skipped when the schema is
+unknown: an unknown `Type` is reported, and that definition's `SchemaVersion` and fields are not
+checked until the type is fixed. Each message has the form
 
 ```
 Assets/Content/Buildings.olocontent:14: kestrel.building.hut.Size[1]: is -4, outside the allowed range [0.1, 500]
@@ -182,7 +188,8 @@ The printed form is `<scheme>-v<version>:<16 hex digits>`, the same shape as the
   many fields without rescanning the asset registry for each. Read once, in `OnCreate`, not per frame.
 - **Lua:** not bound. Like the rest of the game-module contract (commands, state views), content is
   read from C#; KESTREL scripts are C# ([native-game-module.md](native-game-module.md)).
-- **Where it is shown:** OloServer's `digest` console command (and its log line after every scene
-  load) and the editor's MCP tool `olo_game_state_digest` print the content fingerprint beside the
-  state digest. The host logs `[GameContent] '<module>': N definitions from M file(s), fingerprint …`
+- **Where it is shown:** OloServer's `digest` console command and the editor's MCP tool
+  `olo_game_state_digest` print the content fingerprint beside the state digest. OloServer also runs
+  `digest` after every scene load, but only when the active module registers a state digest; a
+  module with content types and no state digest shows its fingerprint through the explicit command. The host logs `[GameContent] '<module>': N definitions from M file(s), fingerprint …`
   each time it builds the content.

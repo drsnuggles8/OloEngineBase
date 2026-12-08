@@ -83,8 +83,11 @@ namespace OloEngine
         TArray<ContentSource> Sources;
         TArray<ContentError> Errors;
         // Registered loose definition assets left out because their file was gone
-        // from disk when the collector looked (IsRemovedLooseContentFile).
+        // from disk when the collector looked (GetLooseContentFileStatus: Missing).
         TArray<AssetHandle> RemovedFiles;
+        // Registered loose definition assets whose path was no longer a readable
+        // regular file (Unusable); each is also an error in Errors.
+        TArray<AssetHandle> UnusableFiles;
         // Every definition asset the collector looked at (read, removed or failed):
         // the set the content was built from.
         TArray<AssetHandle> Handles;
@@ -139,13 +142,34 @@ namespace OloEngine
     // Orders sources by path, as both collectors return them.
     void SortSources(TArray<ContentSource>& sources);
 
+    // The largest definition file, loose or packed, in bytes. Definition files are
+    // hand-written text far below it; the bound keeps every accepted text within
+    // what FString holds (a signed 32-bit length), which silently emptied or cut a
+    // longer one. A larger file is refused as unreadable, and is never cooked.
+    inline constexpr u64 kMaxContentFileBytes = 16ull * 1024 * 1024;
+
     // A definition file's whole text, or nothing: it reads to the end and fails on
-    // a short read or a stream error, so a prefix is never taken for the source.
+    // a short read, a stream error or a file over kMaxContentFileBytes, so a prefix
+    // is never taken for the source.
     [[nodiscard]] std::optional<std::string> ReadContentFile(const std::filesystem::path& path);
 
-    // True for a definition asset whose loose file was deleted from disk while it
-    // stays registered (the editor's file watcher ignores removals). Such a file's
-    // definitions are gone: the collector leaves it out and the host's rebuild key
-    // notices. Always false for a packed asset.
-    [[nodiscard]] bool IsRemovedLooseContentFile(AssetHandle handle);
+    // What a registered definition asset's loose file is on disk now. The collector
+    // and the host's rebuild key both use it, so they agree: a missing file's
+    // definitions are gone (left out, the handle stays registered, since the
+    // editor's file watcher ignores removals); a path that is no longer a readable
+    // regular file (a directory now, or a status error) refuses the content by name
+    // instead of serving the cached object.
+    enum class LooseContentFileState : u8
+    {
+        Packed,   // not a loose file (a runtime manager's packed asset)
+        File,     // a regular file
+        Missing,  // deleted from disk
+        Unusable, // a directory or something else, or its status could not be read
+    };
+    struct LooseContentFileStatus
+    {
+        LooseContentFileState State = LooseContentFileState::Packed;
+        FString Reason; // for Unusable
+    };
+    [[nodiscard]] LooseContentFileStatus GetLooseContentFileStatus(AssetHandle handle);
 } // namespace OloEngine

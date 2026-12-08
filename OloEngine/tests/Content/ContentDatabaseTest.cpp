@@ -240,9 +240,13 @@ TEST(ContentDatabaseTest, OmittedOptionalFieldsTakeTheirDefaults)
     ASSERT_TRUE(result.Succeeded()) << FirstError(result);
     const ContentDefinition* lamp = result.Database->Find("testgame.gadget.lamp");
     ASSERT_NE(lamp, nullptr);
-    EXPECT_DOUBLE_EQ(*lamp->GetNumber("Weight"), 1.5);
+    const auto weight = lamp->GetNumber("Weight");
+    ASSERT_TRUE(weight.has_value()) << "the default was not applied";
+    EXPECT_DOUBLE_EQ(*weight, 1.5);
     EXPECT_EQ(lamp->GetBool("Indoor"), false);
-    EXPECT_DOUBLE_EQ(lamp->GetVec4("Color")->w, 1.0);
+    const auto color = lamp->GetVec4("Color");
+    ASSERT_TRUE(color.has_value()) << "the default was not applied";
+    EXPECT_DOUBLE_EQ(color->w, 1.0);
     const ContentDefinition* steam = result.Database->Find("testgame.tech.steam");
     ASSERT_NE(steam, nullptr);
     EXPECT_TRUE(steam->GetReferences("Prerequisites").empty());
@@ -745,6 +749,29 @@ TEST(ContentDefinitionsAssetTest, APackedRecordIsReadOnlyInsideItsOwnBytes)
         info.Type = AssetType::ContentDefinitions;
         EXPECT_FALSE(ContentDefinitionsSerializer().DeserializeFromAssetPack(reader, info));
     }
+
+    // A text one byte over kMaxContentFileBytes is refused, loose and packed: past
+    // what FString holds it was silently emptied or cut.
+    {
+        const std::string oversize(static_cast<sizet>(kMaxContentFileBytes) + 1, '#');
+        const fs::path loose = dir / "Huge.olocontent";
+        {
+            std::ofstream out(loose, std::ios::binary | std::ios::trunc);
+            out.write(oversize.data(), static_cast<std::streamsize>(oversize.size()));
+        }
+        EXPECT_FALSE(ReadContentFile(loose).has_value()) << "a definition file over the size limit was read";
+        const std::string atLimit(static_cast<sizet>(kMaxContentFileBytes), '#');
+        {
+            std::ofstream out(loose, std::ios::binary | std::ios::trunc);
+            out.write(atLimit.data(), static_cast<std::streamsize>(atLimit.size()));
+        }
+        EXPECT_TRUE(ReadContentFile(loose).has_value()) << "a file at the limit is read";
+
+        std::string record;
+        appendString(record, path, path.size());
+        appendString(record, oversize, oversize.size());
+        EXPECT_FALSE(readBack(record, record.size())) << "a packed text over the size limit was read";
+    }
     fs::remove_all(dir, ec);
 }
 
@@ -759,11 +786,11 @@ TEST(ContentDefinitionsAssetTest, CookingRefusesAnEmptyFileAndKeepsEveryPackedRe
     fs::remove_all(root, ec);
     const ProjectStateGuard restoreProject;
 
-    // Builds `dir`'s definition files into `pack`; false when the pack build fails.
-    const auto buildPack = [](const fs::path& dir, const fs::path& pack) -> bool
+    // Builds `dir`'s definition files into `pack`.
+    const auto buildPack = [](const fs::path& dir, const fs::path& pack) -> AssetPackBuilder::BuildResult
     {
         if (!Project::Load(dir / "Test.oloproj"))
-            return false;
+            return { false, "the project did not load" };
         auto editorAssets = Ref<EditorAssetManager>::Create();
         editorAssets->Initialize(/*startFileWatcher=*/false);
         Project::SetAssetManager(editorAssets);
@@ -775,9 +802,10 @@ TEST(ContentDefinitionsAssetTest, CookingRefusesAnEmptyFileAndKeepsEveryPackedRe
         settings.m_CompressAssets = false;
         settings.m_IncludeScriptModule = false;
         std::atomic<f32> progress = 0.0f;
-        const auto built = AssetPackBuilder::BuildFromRegistry(registry, settings, progress);
-        return built.m_Success && built.m_FailedAssetCount == 0;
+        return AssetPackBuilder::BuildFromRegistry(registry, settings, progress);
     };
+    const auto succeeded = [](const AssetPackBuilder::BuildResult& built)
+    { return built.m_Success && built.m_FailedAssetCount == 0; };
 
     // An empty file fails the cook.
     {
@@ -785,8 +813,20 @@ TEST(ContentDefinitionsAssetTest, CookingRefusesAnEmptyFileAndKeepsEveryPackedRe
         fs::create_directories(dir / "Assets", ec);
         ASSERT_FALSE(ec) << ec.message();
         WriteProject(dir, "ContentCookingEmpty");
+        WriteText(dir / "Assets" / "Good.olocontent", "Definitions: []\n");
+        const auto control = buildPack(dir, root / "Control.olopack");
+        EXPECT_TRUE(succeeded(control)) << "control: a `Definitions: []` file cooks: " << control.m_ErrorMessage;
+        Project::Unload();
+
+        // The same project with an empty file beside the good one: the build fails at
+        // the cook of that file (it loaded, so it is not a failed asset), and says so.
         WriteText(dir / "Assets" / "Empty.olocontent", "");
-        EXPECT_FALSE(buildPack(dir, root / "Empty.olopack")) << "an empty definition file was cooked";
+        const auto built = buildPack(dir, root / "Empty.olopack");
+        EXPECT_FALSE(built.m_Success) << "an empty definition file was cooked";
+        EXPECT_EQ(built.m_FailedAssetCount, 0u) << "the empty file failed to load instead of failing the cook";
+        EXPECT_NE(built.m_ErrorMessage.find("Empty.olocontent"), std::string::npos) << built.m_ErrorMessage;
+        EXPECT_EQ(built.m_ErrorMessage.find("Good.olocontent"), std::string::npos) << built.m_ErrorMessage;
+        Project::Unload();
     }
 
     // Two packs that each hold Assets/All.olocontent, with different definitions.
@@ -800,8 +840,8 @@ TEST(ContentDefinitionsAssetTest, CookingRefusesAnEmptyFileAndKeepsEveryPackedRe
     }
     WriteText(first / "Assets" / "All.olocontent", File(kGadgets));
     WriteText(second / "Assets" / "All.olocontent", File(std::string(kTechs) + std::string(kTechNone)));
-    ASSERT_TRUE(buildPack(first, root / "First.olopack"));
-    ASSERT_TRUE(buildPack(second, root / "Second.olopack"));
+    ASSERT_TRUE(succeeded(buildPack(first, root / "First.olopack")));
+    ASSERT_TRUE(succeeded(buildPack(second, root / "Second.olopack")));
 
     auto runtimeAssets = Ref<RuntimeAssetManager>::Create(/*autoLoadDefaultPack=*/false);
     ASSERT_TRUE(runtimeAssets->LoadAssetPack(root / "First.olopack"));
@@ -895,16 +935,26 @@ TEST(GameContentHostTest, TheActiveContentFingerprintFollowsTheProjectsFiles)
         ASSERT_TRUE(afterDelete.has_value()) << reason;
         EXPECT_EQ(afterDelete->Value, second->Value) << "the content is back to the six definitions before the broken file";
 
-        // A reload that fails while the file is there (here: a directory took its
-        // place, so it cannot be read) must not leave the previous, usable content
-        // in service: it refuses, naming the file.
+        // A path that stops being a readable file (here: a directory took its
+        // place) must not leave the previous, usable content in service: it
+        // refuses, naming the file, before any reload is asked for.
         const AssetHandle radio = editorAssets->ImportAsset(dir / "Assets" / "Radio.olocontent");
-        ASSERT_NE(GameModuleHost::GetActiveContent()->Database, nullptr) << "usable content before the failed reload";
+        ASSERT_NE(GameModuleHost::GetActiveContent()->Database, nullptr) << "usable content before the path changed";
         fs::remove(dir / "Assets" / "Radio.olocontent", ec);
         fs::create_directory(dir / "Assets" / "Radio.olocontent", ec);
         ASSERT_FALSE(ec) << ec.message();
-        // The manager answers a failed reload by caching a generic placeholder in
-        // the asset's place; content must read that as a file it cannot load.
+        const Ref<GameContentState> notAFile = GameModuleHost::GetActiveContent();
+        EXPECT_EQ(notAFile->Database, nullptr);
+        EXPECT_NE(notAFile->Reason.ToView().find("Assets/Radio.olocontent"), std::string_view::npos) << notAFile->Reason.ToView();
+        EXPECT_NE(notAFile->Reason.ToView().find("no longer a readable file"), std::string_view::npos) << notAFile->Reason.ToView();
+
+        // A reload that fails while a regular file is there (here: over the size
+        // limit, so the loader refuses it): the manager caches a generic
+        // placeholder in the asset's place, and content must read that as a file it
+        // cannot load.
+        fs::remove(dir / "Assets" / "Radio.olocontent", ec);
+        ASSERT_FALSE(ec) << ec.message();
+        WriteText(dir / "Assets" / "Radio.olocontent", std::string(static_cast<sizet>(kMaxContentFileBytes) + 1, '#'));
         (void)editorAssets->ReloadData(radio);
         const Ref<GameContentState> unloadable = GameModuleHost::GetActiveContent();
         EXPECT_EQ(unloadable->Database, nullptr);
@@ -1128,6 +1178,22 @@ TEST(GameContentHostTest, AFileDeletedDuringABuildIsSeenOnTheNextRead)
         ASSERT_NE(afterRegistration->Database, nullptr) << afterRegistration->Reason.ToView();
         EXPECT_NE(afterRegistration->Database->Find("testgame.tech.phone"), nullptr) << "the asset registered during the build is read on the next read";
         EXPECT_EQ(afterRegistration->Database->GetFingerprint().DefinitionCount, 7u);
+
+        // A loaded definition file replaced by a directory: the content is refused by
+        // name, not served from the cached object; a file again, and it reads.
+        fs::remove(radio, ec);
+        ASSERT_FALSE(ec) << ec.message();
+        fs::create_directory(radio, ec);
+        ASSERT_FALSE(ec) << ec.message();
+        const Ref<GameContentState> replaced = GameModuleHost::GetActiveContent();
+        EXPECT_EQ(replaced->Database, nullptr) << "a definition file that is now a directory was served from the cache";
+        EXPECT_NE(replaced->Reason.ToView().find("Radio.olocontent"), std::string_view::npos) << replaced->Reason.ToView();
+        fs::remove(radio, ec);
+        ASSERT_FALSE(ec) << ec.message();
+        WriteText(radio, radioText);
+        const Ref<GameContentState> fileAgain = GameModuleHost::GetActiveContent();
+        ASSERT_NE(fileAgain->Database, nullptr) << fileAgain->Reason.ToView();
+        EXPECT_EQ(fileAgain->Database->GetFingerprint().DefinitionCount, 7u);
     }
 
     editorAssets.Reset();

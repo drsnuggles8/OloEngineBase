@@ -64,9 +64,10 @@ namespace OloEngine
                 // holds none: a reload, a failed reload (placeholder) and a pack
                 // remount under the same handle each replace it.
                 const Asset* Loaded = nullptr;
-                // False once a loose definition file is deleted from disk while it
-                // stays registered: its definitions are gone.
-                bool OnDisk = true;
+                // What the loose definition file is on disk (LooseContentFileState):
+                // a deletion, or a path that became a directory or unreadable,
+                // changes the key, so the next read rebuilds.
+                u8 FileState = 0;
                 auto operator<=>(const ContentAsset&) const = default;
             };
             struct ContentKey
@@ -363,6 +364,7 @@ namespace OloEngine
         struct BuildObservation
         {
             TArray<AssetHandle> Removed;
+            TArray<AssetHandle> Unusable;
             TArray<AssetHandle> Collected; // every definition asset the collector looked at
             TArray<FString> DirectoryEntries;
         };
@@ -376,6 +378,7 @@ namespace OloEngine
                 fromDirectory ? CollectContentSourcesFromDirectory(Project::GetProjectDirectory(), Project::GetAssetDirectory())
                               : CollectContentSourcesFromAssetManager();
             observed.Removed = collected.RemovedFiles;
+            observed.Unusable = collected.UnusableFiles;
             observed.Collected = collected.Handles;
             if (fromDirectory)
             {
@@ -470,7 +473,8 @@ namespace OloEngine
             {
                 const auto found = loaded.find(handle);
                 const Asset* object = found != loaded.end() ? found->second.Raw() : nullptr;
-                key.Assets.Add({ static_cast<u64>(handle), AssetManager::GetAssetGeneration(handle), object, !IsRemovedLooseContentFile(handle) });
+                key.Assets.Add({ static_cast<u64>(handle), AssetManager::GetAssetGeneration(handle), object,
+                                 static_cast<u8>(GetLooseContentFileStatus(handle).State) });
                 if (object)
                     key.LoadedRefs.Add(WeakRef<Asset>(found->second));
             }
@@ -511,13 +515,21 @@ namespace OloEngine
             // generation no live asset has, so its absence fails the next match too.
             HostState::ContentKey after = currentKey();
             const std::span<const AssetHandle> removed(observed.Removed.GetData(), static_cast<sizet>(observed.Removed.Num()));
+            const std::span<const AssetHandle> unusable(observed.Unusable.GetData(), static_cast<sizet>(observed.Unusable.Num()));
             const std::span<const AssetHandle> collectedHandles(observed.Collected.GetData(), static_cast<sizet>(observed.Collected.Num()));
             TArray<HostState::ContentAsset> stored;
             for (auto asset : std::span(after.Assets.GetData(), static_cast<sizet>(after.Assets.Num())))
             {
                 if (std::ranges::find(collectedHandles, AssetHandle(asset.Handle)) == collectedHandles.end())
                     continue;
-                asset.OnDisk = std::ranges::find(removed, AssetHandle(asset.Handle)) == removed.end();
+                // The state the collector saw, whatever the disk says now: a packed
+                // asset stays Packed, a loose one is Missing, Unusable or File.
+                if (std::ranges::find(removed, AssetHandle(asset.Handle)) != removed.end())
+                    asset.FileState = static_cast<u8>(LooseContentFileState::Missing);
+                else if (std::ranges::find(unusable, AssetHandle(asset.Handle)) != unusable.end())
+                    asset.FileState = static_cast<u8>(LooseContentFileState::Unusable);
+                else if (asset.FileState != static_cast<u8>(LooseContentFileState::Packed))
+                    asset.FileState = static_cast<u8>(LooseContentFileState::File);
                 stored.Add(asset);
             }
             for (const AssetHandle handle : collectedHandles)
@@ -526,7 +538,7 @@ namespace OloEngine
                                                             [handle](const HostState::ContentAsset& asset)
                                                             { return asset.Handle == static_cast<u64>(handle); });
                 if (!stillThere)
-                    stored.Add({ static_cast<u64>(handle), std::numeric_limits<u32>::max(), nullptr, false });
+                    stored.Add({ static_cast<u64>(handle), std::numeric_limits<u32>::max(), nullptr, static_cast<u8>(LooseContentFileState::Missing) });
             }
             std::ranges::sort(std::span(stored.GetData(), static_cast<sizet>(stored.Num())));
             after.Assets = std::move(stored);
