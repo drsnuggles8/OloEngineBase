@@ -11,6 +11,7 @@
 
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Hash.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -146,6 +147,8 @@ namespace Kestrel::Tests
         const GameCommandReceipt receipt = m_Scene->GetGameState().Commands.Submit(*m_Scene, Simulation::kReseedCommand, reseed);
         ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
         EXPECT_EQ(Simulation::Find(*m_Scene)->Rng, before) << "nothing changes before the command point";
+        // The command point is the start of the next step, before the clock moves.
+        const u64 commandSecond = Clock::Now(*m_Scene);
         RunFrames(1);
 
         const KestrelSimulationComponent& after = *Simulation::Find(*m_Scene);
@@ -158,7 +161,7 @@ namespace Kestrel::Tests
                 EXPECT_EQ(after.Rng[domain], before[domain]) << RngDomainName(domain) << " was not named and must not move";
         }
         ASSERT_EQ(after.Lineage.Reseeds.size(), 1u);
-        EXPECT_EQ(after.Lineage.Reseeds[0].SimulationTick, m_Scene->GetSimulationTick());
+        EXPECT_EQ(after.Lineage.Reseeds[0].SimulatedSecond, commandSecond) << "simulated time, not the engine step count";
         EXPECT_EQ(after.Lineage.Reseeds[0].NewSeed, reseed.NewSeed);
         EXPECT_EQ(after.Lineage.Reseeds[0].DomainMask, reseed.DomainMask);
         EXPECT_EQ(after.WorldSeed, KestrelSimulationComponent{}.WorldSeed) << "the world seed is provenance; a reseed does not rewrite it";
@@ -182,7 +185,7 @@ namespace Kestrel::Tests
         const KestrelRngLineage& lineage = Simulation::Find(*m_Scene)->Lineage;
         ASSERT_EQ(lineage.Reseeds.size(), Simulation::kMaxLineageRecords);
         EXPECT_EQ(lineage.DroppedReseeds, 1u);
-        EXPECT_EQ(lineage.Reseeds.front().SimulationTick, 1u) << "the oldest record went";
+        EXPECT_EQ(lineage.Reseeds.front().SimulatedSecond, 1u) << "the oldest record went";
         EXPECT_EQ(lineage.Reseeds.back().NewSeed, 7u);
 
         const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*m_Scene);
@@ -271,11 +274,12 @@ namespace Kestrel::Tests
 
         const std::string_view weather = RngDomainName(RngDomain::Weather);
         const u64 weatherStream = Hash::FNV1a64(weather.data(), weather.size());
-        EXPECT_TRUE(load(writeBlock(1, weatherStream, 3, 0))) << "the well-formed control must load";
-        EXPECT_FALSE(load(writeBlock(2, weatherStream, 3, 0))) << "another block version";
-        EXPECT_FALSE(load(writeBlock(1, 0xDEADBEEFull, 3, 0))) << "a domain this build does not have";
-        EXPECT_FALSE(load(writeBlock(1, weatherStream, 4, 0))) << "an even increment is no PCG32 stream";
-        EXPECT_FALSE(load(writeBlock(1, weatherStream, 3, Simulation::kMaxLineageRecords + 1))) << "an absurd lineage count";
-        EXPECT_FALSE(load(writeBlock(1, weatherStream, 3, 0, /*streamTwice=*/true))) << "one domain listed twice";
+        EXPECT_TRUE(load(writeBlock(2, weatherStream, 3, 0))) << "the well-formed control must load";
+        EXPECT_FALSE(load(writeBlock(1, weatherStream, 3, 0))) << "version 1 recorded engine ticks in the lineage";
+        EXPECT_FALSE(load(writeBlock(3, weatherStream, 3, 0))) << "a later block version";
+        EXPECT_FALSE(load(writeBlock(2, 0xDEADBEEFull, 3, 0))) << "a domain this build does not have";
+        EXPECT_FALSE(load(writeBlock(2, weatherStream, 4, 0))) << "an even increment is no PCG32 stream";
+        EXPECT_FALSE(load(writeBlock(2, weatherStream, 3, Simulation::kMaxLineageRecords + 1))) << "an absurd lineage count";
+        EXPECT_FALSE(load(writeBlock(2, weatherStream, 3, 0, /*streamTwice=*/true))) << "one domain listed twice";
     }
 } // namespace Kestrel::Tests

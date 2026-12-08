@@ -1,7 +1,11 @@
 #include "OloEnginePCH.h"
 #include "OloEngine.h"
+#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Build/GameBuildPipeline.h"
 #include "OloEngine/Core/EntryPoint.h"
 #include "OloEngine/Project/GameModule/GameModuleLink.h"
+#include "OloEngine/Project/ProjectSelection.h"
+#include "OloEngine/Scene/SceneTransition.h"
 
 #include "EditorLayer.h"
 
@@ -10,6 +14,71 @@
 
 namespace OloEngine
 {
+    namespace
+    {
+        void BuildGameFromCommandLine(Application& app, ApplicationCommandLineArgs args,
+                                      std::string_view output)
+        {
+            const auto launch = ParseProjectLaunchArguments(args.Count, args.Args);
+            if (output.empty() || launch.Project.empty() || !launch.MissingValueFor.empty())
+            {
+                app.CloseWithFailure("Usage: OloEditor --build-game=<output directory> --project <file.oloproj> [--scene <asset-relative scene>]");
+                return;
+            }
+
+            const auto selection = ResolveProjectSelection(launch, Application::GetStartupWorkingDirectory());
+            const auto project = Project::Load(selection.Path);
+            if (!project)
+            {
+                app.CloseWithFailure(Project::GetLastLoadError());
+                return;
+            }
+
+            GameBuildSettings settings;
+            settings.GameName = project->GetConfig().Name;
+            if (settings.GameName.empty() || settings.GameName == "." || settings.GameName == ".." ||
+                settings.GameName.find_first_of("\\/:\"<>|?*") != std::string::npos ||
+                settings.GameName.back() == '.' || settings.GameName.back() == ' ')
+            {
+                app.CloseWithFailure("[GameBuild] The project name must be a valid output folder and executable name.");
+                return;
+            }
+            settings.OutputDirectory = std::filesystem::absolute(output);
+            if (std::filesystem::exists(settings.OutputDirectory / settings.GameName))
+            {
+                app.CloseWithFailure("[GameBuild] Choose a fresh output directory for this candidate.");
+                return;
+            }
+            if (!launch.Scene.empty())
+            {
+                const auto assetRoot = Project::GetAssetDirectory();
+                const auto scene = SceneTransition::ResolveScenePath(launch.Scene.generic_string(), assetRoot);
+                const auto relative = scene.lexically_relative(assetRoot);
+                if (relative.empty() || relative.begin()->string() == "..")
+                {
+                    app.CloseWithFailure("[GameBuild] The requested scene must exist under the project asset directory.");
+                    return;
+                }
+                settings.StartScene = relative;
+            }
+
+            auto assets = Ref<EditorAssetManager>::Create();
+            assets->InitializeReadOnly();
+            if (!assets->RegisterProjectCacheArtefacts())
+            {
+                app.CloseWithFailure("[GameBuild] Could not register the project's cached assets. See the log.");
+                return;
+            }
+            Project::SetAssetManager(assets);
+            std::atomic<f32> progress = 0.0f;
+            const auto result = GameBuildPipeline::Build(settings, progress);
+            if (!result.Success)
+                app.CloseWithFailure("[GameBuild] " + result.ErrorMessage);
+            else
+                app.Close();
+        }
+    } // namespace
+
     class OloEngineEditor : public Application
     {
       public:
@@ -51,6 +120,19 @@ namespace OloEngine
         spec.Name = "OloEditor";
         spec.IsEditor = true;
         spec.CommandLineArgs = args;
+
+        constexpr std::string_view buildFlag = "--build-game=";
+        for (int i = 1; i < args.Count; ++i)
+        {
+            const std::string_view argument = args[i];
+            if (argument.starts_with(buildFlag))
+            {
+                // Cooking registered textures uses the live renderer.
+                auto app = std::make_unique<OloEngineEditor>(spec, /*pushEditorLayer=*/false);
+                BuildGameFromCommandLine(*app, args, argument.substr(buildFlag.size()));
+                return app.release();
+            }
+        }
 
         // `--smoke-test`: validate that the binary launches and resolves all its
         // statically-imported runtime DLLs (FFmpeg etc.), then exit cleanly. The

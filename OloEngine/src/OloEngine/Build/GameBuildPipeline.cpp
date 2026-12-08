@@ -15,6 +15,9 @@
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Renderer/BackendSelection.h"
 
+#include <string_view>
+#include <set>
+#include <array>
 #include <algorithm>
 #include <cctype>
 #include <chrono>
@@ -133,6 +136,19 @@ namespace OloEngine
                 return false;
             }
             ++copiedCount;
+
+            auto notice = srcDll;
+            notice += ".LICENSE.txt";
+            if (std::filesystem::is_regular_file(notice, ec))
+            {
+                std::filesystem::copy_file(notice, outputDir / notice.filename(),
+                                           std::filesystem::copy_options::overwrite_existing, ec);
+                if (ec)
+                {
+                    errorMessage = "Failed to copy runtime notice " + notice.filename().string() + ": " + ec.message();
+                    return false;
+                }
+            }
         }
 
         return true;
@@ -184,6 +200,156 @@ namespace OloEngine
         return result;
     }
 
+    namespace
+    {
+        // Licence notices: third-party content (a Copernicus height map, a CC-BY
+        // model) ships under terms that require its notice wherever it is
+        // distributed, so a package that carries the data carries these from its
+        // folder too (#1732).
+        constexpr std::array<std::string_view, 6> kNoticeFileNames{ "NOTICE", "NOTICE.txt", "NOTICE.md",
+                                                                    "LICENSE", "LICENSE.txt", "LICENSE.md" };
+
+        [[nodiscard]] bool SameBytes(const std::filesystem::path& a, const std::filesystem::path& b)
+        {
+            std::error_code ec;
+            if (std::filesystem::file_size(a, ec) != std::filesystem::file_size(b, ec) || ec)
+                return false;
+            // Bounded, and false (different) when either cannot be read: an
+            // unreadable notice is never taken for an identical one.
+            std::ifstream fa(a, std::ios::binary);
+            std::ifstream fb(b, std::ios::binary);
+            if (!fa || !fb)
+                return false;
+            std::array<char, 4096> bufA{};
+            std::array<char, 4096> bufB{};
+            while (fa && fb)
+            {
+                fa.read(bufA.data(), bufA.size());
+                fb.read(bufB.data(), bufB.size());
+                if (fa.gcount() != fb.gcount() ||
+                    !std::equal(bufA.begin(), bufA.begin() + fa.gcount(), bufB.begin(), bufB.begin() + fb.gcount()))
+                    return false;
+            }
+            return fa.eof() && fb.eof() && !fa.bad() && !fb.bad();
+        }
+
+        [[nodiscard]] std::string LowerGeneric(const std::filesystem::path& path)
+        {
+            std::string key = path.generic_string();
+            std::ranges::transform(key, key.begin(), [](unsigned char c)
+                                   { return static_cast<char>(std::tolower(c)); });
+            return key;
+        }
+
+        // The notices already staged under `outputDir`, keyed by their
+        // lower-cased path relative to it: "Assets/x/NOTICE" and
+        // "assets/x/NOTICE" are one file in a Windows package, whichever
+        // staging pass wrote it.
+        [[nodiscard]] bool CollectStagedNotices(const std::filesystem::path& outputDir, const std::filesystem::path& scanDir,
+                                                std::unordered_map<std::string, std::filesystem::path>& out,
+                                                std::string& errorMessage);
+
+        [[nodiscard]] bool IsNoticeFile(const std::filesystem::path& path)
+        {
+            const std::string name = path.filename().string();
+            return std::ranges::any_of(kNoticeFileNames, [&](std::string_view notice)
+                                       { return std::ranges::equal(name, notice, [](char a, char b)
+                                                                   { return std::tolower(static_cast<unsigned char>(a)) ==
+                                                                            std::tolower(static_cast<unsigned char>(b)); }); });
+        }
+        bool CollectStagedNotices(const std::filesystem::path& outputDir, const std::filesystem::path& scanDir,
+                                  std::unordered_map<std::string, std::filesystem::path>& out, std::string& errorMessage)
+        {
+            out.clear();
+            std::error_code ec;
+            const std::filesystem::file_status status = std::filesystem::status(scanDir, ec);
+            if (status.type() == std::filesystem::file_type::not_found)
+                return true;
+            if (ec)
+            {
+                errorMessage = "Failed to inspect " + scanDir.string() + ": " + ec.message();
+                return false;
+            }
+            for (std::filesystem::recursive_directory_iterator it(scanDir, ec), end; it != end && !ec; it.increment(ec))
+            {
+                std::error_code entryEc;
+                if (it->is_regular_file(entryEc) && !entryEc && IsNoticeFile(it->path()))
+                    out.emplace(LowerGeneric(std::filesystem::relative(it->path(), outputDir)), it->path());
+            }
+            if (ec)
+            {
+                errorMessage = "Failed to enumerate the staged notices in " + scanDir.string() + ": " + ec.message();
+                return false;
+            }
+            return true;
+        }
+
+        // Stages one notice at `stored` (relative to `outputDir`) unless an
+        // identical one is already there; a different one is a failure, since
+        // shipping either would drop the other's required terms.
+        [[nodiscard]] bool StageNotice(const std::filesystem::path& source, const std::filesystem::path& outputDir,
+                                       const std::filesystem::path& stored,
+                                       std::unordered_map<std::string, std::filesystem::path>& staged, std::string& errorMessage)
+        {
+            const std::string key = LowerGeneric(stored);
+            if (const auto earlier = staged.find(key); earlier != staged.end())
+            {
+                if (SameBytes(earlier->second, source))
+                    return true;
+                errorMessage = "Two different licence notices would ship as " + stored.generic_string() + " (" +
+                               earlier->second.generic_string() + " and " + source.generic_string() +
+                               "); move one of the contents to its own folder";
+                return false;
+            }
+            std::error_code ec;
+            const auto destination = outputDir / stored;
+            std::filesystem::create_directories(destination.parent_path(), ec);
+            if (!ec)
+                std::filesystem::copy_file(source, destination, std::filesystem::copy_options::overwrite_existing, ec);
+            if (ec)
+            {
+                errorMessage = "Failed to copy the licence notice " + stored.generic_string() + ": " + ec.message();
+                return false;
+            }
+            staged.emplace(key, source);
+            return true;
+        }
+
+        // The notice files in `folder`, matched by IsNoticeFile (any case: a
+        // License.txt is a notice on a case-sensitive filesystem too). A folder
+        // that cannot be listed is an error, so a required notice is never
+        // skipped as "not there".
+        [[nodiscard]] bool NoticesIn(const std::filesystem::path& folder, std::vector<std::filesystem::path>& out,
+                                     std::string& errorMessage)
+        {
+            out.clear();
+            std::error_code ec;
+            for (std::filesystem::directory_iterator it(folder, ec), end; it != end && !ec; it.increment(ec))
+            {
+                // By name first: an unrelated entry (a dangling link beside a
+                // model) is never inspected, so it cannot fail the staging.
+                if (!IsNoticeFile(it->path()))
+                    continue;
+                std::error_code entryEc;
+                const bool regular = it->is_regular_file(entryEc);
+                if (entryEc)
+                {
+                    errorMessage = "Failed to read the licence notice " + it->path().string() + ": " + entryEc.message();
+                    return false;
+                }
+                if (regular)
+                    out.push_back(it->path().filename());
+            }
+            if (ec)
+            {
+                errorMessage = "Failed to look for licence notices in " + folder.string() + ": " + ec.message();
+                return false;
+            }
+            std::ranges::sort(out);
+            return true;
+        }
+    } // namespace
+
     bool StageLooseRuntimeTextures(
         const std::filesystem::path& projectAssetsDir,
         const std::filesystem::path& outputAssetsDir,
@@ -201,18 +367,21 @@ namespace OloEngine
         for (std::filesystem::recursive_directory_iterator it(projectAssetsDir, ec), end;
              it != end && !ec; it.increment(ec))
         {
-            const bool isRegularFile = it->is_regular_file(ec);
-            if (ec)
-            {
-                break;
-            }
-            if (!isRegularFile)
+            // By extension first: an unrelated entry (a dangling link, a
+            // socket) is never inspected, so it cannot fail the build; one
+            // that looks like a texture and cannot be read does.
+            if (!textureExtensions.contains(LowerExtension(it->path())))
             {
                 continue;
             }
-
-            const auto extension = LowerExtension(it->path());
-            if (textureExtensions.contains(extension))
+            std::error_code entryEc;
+            const bool isRegularFile = it->is_regular_file(entryEc);
+            if (entryEc)
+            {
+                errorMessage = "Failed to read loose project texture " + it->path().string() + ": " + entryEc.message();
+                return false;
+            }
+            if (isRegularFile)
             {
                 textures.push_back(it->path());
             }
@@ -224,6 +393,11 @@ namespace OloEngine
         }
 
         std::ranges::sort(textures);
+        std::set<std::filesystem::path> noticeFolders;
+        const std::filesystem::path outputRoot = outputAssetsDir.parent_path();
+        std::unordered_map<std::string, std::filesystem::path> stagedNotices;
+        if (!CollectStagedNotices(outputRoot, outputAssetsDir, stagedNotices, errorMessage))
+            return false;
         for (const auto& texture : textures)
         {
             const auto relative = std::filesystem::relative(texture, projectAssetsDir, ec);
@@ -249,6 +423,23 @@ namespace OloEngine
                 return false;
             }
             ++copiedCount;
+
+            // The texture's licence notices travel with it, as for scene-referenced
+            // content: once per SOURCE folder (an aliased path may land a second
+            // folder's texture in the same destination folder, and its different
+            // notice must still reach StageNotice's conflict check).
+            if (!noticeFolders.insert(texture.parent_path()).second)
+                continue;
+            std::vector<std::filesystem::path> notices;
+            if (!NoticesIn(texture.parent_path(), notices, errorMessage))
+                return false;
+            for (const auto& notice : notices)
+            {
+                if (!StageNotice(texture.parent_path() / notice, outputRoot,
+                                 std::filesystem::relative(destination.parent_path() / notice, outputRoot), stagedNotices,
+                                 errorMessage))
+                    return false;
+            }
         }
 
         return true;
@@ -524,16 +715,6 @@ namespace OloEngine
             return value.find_first_not_of("0123456789+-.eE ") != std::string::npos;
         }
 
-        [[nodiscard]] bool SameBytes(const std::filesystem::path& a, const std::filesystem::path& b)
-        {
-            std::error_code ec;
-            if (std::filesystem::file_size(a, ec) != std::filesystem::file_size(b, ec) || ec)
-                return false;
-            std::ifstream fa(a, std::ios::binary);
-            std::ifstream fb(b, std::ios::binary);
-            return std::equal(std::istreambuf_iterator<char>(fa), std::istreambuf_iterator<char>(),
-                              std::istreambuf_iterator<char>(fb));
-        }
     } // namespace
 
     bool StageSceneReferencedContent(
@@ -667,12 +848,27 @@ namespace OloEngine
         // and "assets/x" are ONE file in a Windows package, so two different
         // files staged there would overwrite each other without a word.
         std::unordered_map<std::string, std::filesystem::path> stagedFrom;
+        std::unordered_map<std::string, std::filesystem::path> stagedNotices;
+        if (!CollectStagedNotices(outputDir, outputDir, stagedNotices, errorMessage))
+            return false;
+        std::unordered_map<std::string, std::vector<std::filesystem::path>> noticesBySourceFolder;
         const auto copyOne = [&](const std::filesystem::path& source, const std::filesystem::path& stored,
                                  const std::string& referrer) -> bool
         {
             std::string key = stored.generic_string();
             std::ranges::transform(key, key.begin(), [](unsigned char c)
                                    { return static_cast<char>(std::tolower(c)); });
+            // A notice goes through the accounting shared with the loose-texture
+            // pass, which may have staged one at the same path already: an
+            // identical one is one file, a different one fails the staging.
+            if (IsNoticeFile(stored))
+            {
+                const bool copied = !stagedNotices.contains(key);
+                if (!StageNotice(source, outputDir, stored, stagedNotices, errorMessage))
+                    return false;
+                copiedCount += copied ? 1u : 0u;
+                return true;
+            }
             if (const auto earlier = stagedFrom.find(key); earlier != stagedFrom.end())
             {
                 if (!SameBytes(earlier->second, source))
@@ -773,6 +969,29 @@ namespace OloEngine
             importSettings += ".oloimport";
             if (std::filesystem::is_regular_file(reference.Base / importSettings, ec))
                 enqueueSibling(importSettings);
+
+            // So do the licence notices beside it, in any case (NoticesIn), each
+            // source folder listed once however many of its files are staged;
+            // the names are still staged for every destination so each source
+            // folder's notices reach the collision check.
+            const std::filesystem::path sourceFolder = (reference.Base / reference.Stored).parent_path();
+            auto cached = noticesBySourceFolder.find(sourceFolder.generic_string());
+            if (cached == noticesBySourceFolder.end())
+            {
+                std::vector<std::filesystem::path> found;
+                if (!NoticesIn(sourceFolder, found, errorMessage))
+                    return false;
+                cached = noticesBySourceFolder.emplace(sourceFolder.generic_string(), std::move(found)).first;
+            }
+            for (const auto& notice : cached->second)
+            {
+                const std::filesystem::path stored = reference.Stored.parent_path() / notice;
+                // Staged at once, not queued: the queue deduplicates by stored
+                // path, which would drop a second folder's different notice
+                // before StageNotice could see the conflict.
+                if (!copyOne(reference.Base / stored, stored.lexically_normal(), referrer))
+                    return false;
+            }
         }
 
         return true;
@@ -1832,6 +2051,7 @@ namespace OloEngine
         // packaged from, so a bug report can name its exact build. See
         // BuildInfo.h and docs/ops/shipping.md.
         out << YAML::Key << "BuildId" << YAML::Value << BuildInfo::GetBuildId();
+        out << YAML::Key << "Commit" << YAML::Value << BuildInfo::GetGitHash();
         out << YAML::EndMap;
 
         out << YAML::Key << "Assets" << YAML::Value << YAML::BeginMap;

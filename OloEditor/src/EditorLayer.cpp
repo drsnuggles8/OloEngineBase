@@ -484,7 +484,7 @@ namespace OloEngine
                                                                   : loadError);
             return;
         }
-        m_EditorCamera = EditorCamera(30.0f, 1.778f, 0.1f, 1000.0f);
+        m_EditorCamera = EditorCamera(30.0f, 1.778f, 0.1f, EditorCamera::DefaultFarClip);
 
         // Reapply preferences loaded by OpenProject() since the camera was just reconstructed
         m_EditorCamera.SetFlySpeed(m_Prefs.CameraFlySpeed);
@@ -2206,6 +2206,14 @@ namespace OloEngine
         {
             Renderer3D::SetSelectionOutlineEntityIDs({});
         }
+
+        // Only while the editor camera draws (Edit, Simulate); Play renders
+        // through the runtime camera.
+        // In Simulate the inspector edits the running copy, so follow that.
+        if (m_SceneState == SceneState::Simulate && m_ActiveScene)
+            FitEditorCameraClipToScene(*m_ActiveScene);
+        else if (m_EditorScene && m_SceneState != SceneState::Play)
+            FitEditorCameraClipToScene(*m_EditorScene);
 
         // Camera updates always run so the editor stays responsive even when
         // scene rendering is throttled.
@@ -5466,6 +5474,32 @@ namespace OloEngine
         m_SaveGamePanel.SetContext(nullptr, nullptr);
     }
 
+    // See as far as the scene's game camera does (#1732): the KESTREL valley
+    // is 10 km across and its strategy camera draws to 50 km. Run every update
+    // rather than once per scene: the launch path rebuilds m_EditorCamera
+    // after OpenProject installs the scene, and editing the primary camera's
+    // planes, adding one or switching which is primary must follow too. The
+    // cost is one walk over the CameraComponent view (camera entities only,
+    // not the scene), outside Play.
+    void EditorLayer::FitEditorCameraClipToScene(const Scene& scene)
+    {
+        f32 gameNearClip = 0.0f;
+        f32 gameFarClip = 0.0f;
+        if (const Entity camera = scene.GetPrimaryCameraEntity(); camera && camera.HasComponent<CameraComponent>())
+        {
+            const SceneCamera& sceneCamera = camera.GetComponent<CameraComponent>().Camera;
+            if (sceneCamera.GetProjectionType() == SceneCamera::ProjectionType::Perspective)
+            {
+                gameNearClip = sceneCamera.GetPerspectiveNearClip();
+                gameFarClip = sceneCamera.GetPerspectiveFarClip();
+            }
+        }
+        const EditorCamera::ClipPlanes target = EditorCamera::ClipPlanesToMatch(gameNearClip, gameFarClip);
+        if (!Math::BitwiseEqual(target.Near, m_EditorCamera.GetNearClip()) ||
+            !Math::BitwiseEqual(target.Far, m_EditorCamera.GetFarClip()))
+            m_EditorCamera.SetClipPlanes(target.Near, target.Far);
+    }
+
     void EditorLayer::SetEditorScene(const Ref<Scene>& scene, bool clearHistory)
     {
         m_SceneInstallPending = true; // a scene-load wait counts this scene's rendered frames (#1591)
@@ -5488,6 +5522,7 @@ namespace OloEngine
 
         m_EditorScene = scene;
         ResetRendererForSceneSwap();
+
         m_SceneHierarchyPanel.SetContext(m_EditorScene);
         m_SceneHierarchyPanel.SetCommandHistory(&m_CommandHistory);
         m_AnimationPanel.SetContext(m_EditorScene);

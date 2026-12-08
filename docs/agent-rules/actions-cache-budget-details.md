@@ -468,14 +468,31 @@ concurrent saves and key rotations before choosing its cap. #1584's no-save host
 probe [38177455638](https://github.com/drsnuggles8/OloEngineBase/actions/runs/38177455638)
 measured **2070 current objects / 2,818,896,940 bytes (2688.31 MiB)**, all resident at
 completion. The previous 2G cap caused LRU eviction before reuse; the older 4.55 GB
-union included obsolete source keys and overstated current needs. Release now uses
-**3200M**, leaving **511.69 MiB (19.03%)** for growth. See the
+union included obsolete source keys and overstated current needs. Release now budgets its
+snapshot at **3200M**, leaving **511.69 MiB (19.03%)** for growth. Since #1971 the hosted run
+compiles at 8G and `scripts/sccache_snapshot_prune.py` cuts the directory back to the entries the
+build used, within a snapshot budget, before the save.
+
+**2026-12-07 (#1971): the object set reached that budget.** Branch dispatch
+[47903514936](https://github.com/drsnuggles8/OloEngineBase/actions/runs/47903514936), the first run
+of the prune, used **2245 entries / 3,355,754,784 bytes (3200.30 MiB)**, 311 KB over 3200M, and
+dropped one entry with a warning. The old cap had shown this as eviction, not as a size. The
+budget is now **3712 MiB (3,892,314,112 bytes)**: the measured set plus the same 511.69 MiB
+reserve. The live store held 16.41 GB on master that day with one Release snapshot at
+3,352,162,448 bytes, so the steady set rises by about 0.54 GB to ~16.95 GB (~16,160 MiB) after
+the next save, under the 20000 MiB ceiling. The overlap scenarios in the table below were taken
+at 3200M; at today's larger other entries the three-snapshot stress case no longer fits under
+25 GB with or without this raise, which is why confirmed-save pruning keeps one Release entry
+per ref. See the
 [matched controls](windows-sccache-warm-reuse.md) for the root-cause evidence.
 
 The live REST storage-limit endpoint confirmed **25 GB**. The cache listing contained
 12 entries / **10,596,655,761 bytes**: the legacy Release snapshot cost **2,146,601,232
 bytes**, and everything else cost **8,450,054,529 bytes**. Budget the new snapshot at
 its full cap, not an assumed archive-compression discount:
+
+As measured on 2026-10-11 at 3200M; superseded by the 2026-12-07 note above, under which the
+three-snapshot rows no longer fit:
 
 | Selected overlap scenario | Conservative bytes | Limit remaining |
 |---|---:|---:|
@@ -497,7 +514,7 @@ snapshots. Confirmed-save pruning and the janitor remain necessary; remeasure pe
 occupancy if producer concurrency or save cadence changes.
 
 Keep the **20000 MiB** working ceiling: it leaves **3841.86 MiB** below 25 GB, exceeding
-the new largest single capped entry (3200 MiB). No quota increase, cache purge or ASan
+the largest single capped entry (3712 MiB since #1971). No quota increase, cache purge or ASan
 cap change is part of this fix. These are dated measurements, not a permanent budget: remeasure
 the complete object set and listing after graph, image or dependency changes. The
 current MSVC cache has no separate preprocessor entries in the native control; if

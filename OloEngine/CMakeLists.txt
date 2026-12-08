@@ -69,6 +69,15 @@ olo_enable_lto(OloEngine)
 olo_enable_pch(OloEngine src/OloEnginePCH.h)
 olo_set_compiler_options(OloEngine)
 
+if(CMAKE_CXX_COMPILER_ID MATCHES "^(Clang|AppleClang)$")
+	foreach(_olo_part IN LISTS OLO_ENGINE_LIBRARY_PARTS)
+		target_compile_options(${_olo_part} PRIVATE -Wthread-safety)
+	endforeach()
+	if(BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		include("${CMAKE_SOURCE_DIR}/cmake/CheckThreadSafety.cmake")
+	endif()
+endif()
+
 # Propagate C++23 as a transitive requirement so anything that links OloEngine
 # (apps, tests, scripting bindings) inherits the standard rather than relying
 # on the global CMAKE_CXX_STANDARD=23. Belt-and-braces with the global setting.
@@ -561,6 +570,7 @@ if(MSVC)
 
 	# Resolve debug/release library paths — CI headless SDK installs may lack debug libs.
 	set(_vk_lib "$ENV{VULKAN_SDK}/Lib")
+	set(_shaderc_dll_suffix "")
 	foreach(_base shaderc_shared spirv-cross-core spirv-cross-glsl)
 		set(_dbg "${_vk_lib}/${_base}d.lib")
 		set(_rel "${_vk_lib}/${_base}.lib")
@@ -583,8 +593,13 @@ if(MSVC)
 			list(APPEND _vk_shader_libs "${_rel}")
 		else()
 			list(APPEND _vk_shader_libs debug "${_dbg}" optimized "${_rel}")
+			if(_base STREQUAL "shaderc_shared")
+				set(_shaderc_dll_suffix "$<$<CONFIG:Debug>:d>")
+			endif()
 		endif()
 	endforeach()
+	set_property(TARGET OloEngine PROPERTY OLO_SHADERC_RUNTIME_DLL
+		"$ENV{VULKAN_SDK}/Bin/shaderc_shared${_shaderc_dll_suffix}.dll")
 
 	# Windows: link from Vulkan SDK + CMake imported targets
 	target_link_libraries(OloEngine

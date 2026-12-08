@@ -352,7 +352,7 @@ target_include_directories(stb_image INTERFACE "${CMAKE_CURRENT_BINARY_DIR}/stb_
 
 CPMAddPackage(NAME imgui
 	GITHUB_REPOSITORY ocornut/imgui
-	GIT_TAG 144727fad6ded3055d388dadc4072c9c25ee1891  # docking @ 2026-06-05
+	GIT_TAG 5635ee045a44345c42ab906d341018a3123568a6  # docking @ 2026-06-05
 	GIT_SHALLOW FALSE
 	DOWNLOAD_ONLY YES)
 if(imgui_ADDED)

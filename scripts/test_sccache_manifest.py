@@ -156,6 +156,39 @@ class PredictedHealthTest(unittest.TestCase):
                 self.assertEqual(result['disposition'], disposition)
 
 
+def recorded_prediction(reusable, changed):
+    """A compare() result with the counts a CI run recorded, for the runs #1971 quotes."""
+    return {'predicted_reusable': reusable, 'predicted_changed': changed, 'unpredictable': 0,
+            'changed_files': 7, 'changed_file_sample': ['oloengine/src/oloengine/threading/mutex.h'],
+            'producer': {}}
+
+
+class RecordedRunsTest(unittest.TestCase):
+    """#1971: the two Windows runs the gate failed, at the counts their artifacts recorded."""
+
+    def test_a_header_nearly_every_object_includes_leaves_too_few_unchanged_objects_to_judge(self):
+        # Master run 47794447577: #1961 edited Threading/Mutex.h, so 2141 of 2245 objects
+        # changed and 104 kept their inputs. 34 hits on 104 objects is too small a pool to
+        # fail a build and skip every Windows test over.
+        result = assess(statistics(hits=34, misses=2211), 'restored', 'success', recorded_prediction(104, 2141))
+        self.assertEqual(result['disposition'], 'inputs-changed')
+        self.assertIn('only 104 objects kept their inputs', result['reason'])
+
+    def test_a_large_unchanged_pool_the_cache_did_not_serve_still_fails(self):
+        # PR #1953 run 47774534635: 1447 objects kept their inputs and at most 678 of the
+        # hits were theirs (46.9%). That is the restored snapshot losing objects it held,
+        # which a 3200M cap did mid-build; the gate exists to say so.
+        result = assess(statistics(hits=678, misses=1572), 'restored', 'success', recorded_prediction(1447, 803))
+        self.assertEqual(result['disposition'], 'reuse-shortfall')
+
+    def test_the_smallest_judged_pool_still_fails_a_shortfall(self):
+        for reusable, disposition in ((299, 'inputs-changed'), (300, 'reuse-shortfall')):
+            with self.subTest(reusable=reusable):
+                result = assess(statistics(hits=0, misses=2245), 'restored', 'success',
+                                recorded_prediction(reusable, 2245 - reusable))
+                self.assertEqual(result['disposition'], disposition)
+
+
 class HealthCliManifestTest(unittest.TestCase):
     def run_cli(self, directory, stats, restored=None, current=None):
         source = directory / 'stats.json'
