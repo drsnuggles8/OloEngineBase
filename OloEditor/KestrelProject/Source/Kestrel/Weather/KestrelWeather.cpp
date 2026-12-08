@@ -85,7 +85,7 @@ namespace Kestrel::Weather
         std::optional<Climate::Forecast> ForecastTomorrow(const KestrelWeatherComponent& weather, const CalendarConfig& config)
         {
             const u64 tomorrow = weather.DayStart + kSecondsPerDay;
-            if (!weather.Normals || tomorrow > Clock::LastInstant(config))
+            if (!weather.Normals || !IsCalendarConfigUsable(config) || tomorrow > Clock::LastInstant(config))
                 return std::nullopt;
             const CalendarDate date = Calendar::DateOf(tomorrow, config);
             auto forecast = Climate::ForecastNextDay((*weather.Normals)[date.Month - 1], Calendar::DaysInMonth(date.Year, date.Month),
@@ -110,11 +110,22 @@ namespace Kestrel::Weather
                 return;
             }
             const auto base = SampleWeather(*weather, { 0.0f, 0.0f }, kValleyFloorMetres);
-            const auto published = views.GetColumn<u64>(kView, kDay);
-            if (published.size() != 1 || published[0] != weather->DayStart)
+            const auto forecast = ForecastTomorrow(*weather, Clock::ConfigOf(*clock));
+            const auto matches = [&views]<typename T>(std::string_view name, T value)
             {
-                // Save restore clears the view store, even on the same day.
-                const auto forecast = ForecastTomorrow(*weather, Clock::ConfigOf(*clock));
+                const auto column = views.GetColumn<T>(kView, name);
+                return column.size() == 1 && Math::BitwiseEqual(column.front(), value);
+            };
+            const bool rowCurrent = matches(kDay, weather->DayStart) &&
+                                    matches(kTemperature, base.TemperatureC) &&
+                                    matches(kHasForecast, forecast ? 1u : 0u) &&
+                                    (!forecast || (matches(kForecastWet, forecast->WetProbability) &&
+                                                   matches(kForecastLow, forecast->LowTemperatureC) &&
+                                                   matches(kForecastHigh, forecast->HighTemperatureC)));
+            if (!rowCurrent)
+            {
+                // Live lapse-rate edits can change the sample and forecast
+                // between midnights. Restore also clears any published row.
                 auto writer = views.BeginPublish(kView, 1);
                 const auto put = [&writer]<typename T>(std::string_view name, T value)
                 {

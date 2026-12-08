@@ -1215,6 +1215,9 @@ namespace OloEngine
         // which clears them.
         scene.m_DialogueVariables = std::move(dialogueVariables);
 
+        if (const auto* module = GameModuleHost::GetActive())
+            module->RestorePresentation(scene);
+
         // Apply deferred ISaveable restores now that entities live in the committed scene
         bool restored = true;
         for (auto& entry : deferredSaveables)

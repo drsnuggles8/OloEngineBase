@@ -253,6 +253,39 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
     }
 
+    TEST_F(KestrelSceneTest, ALapseRateEditUpdatesTodaysWeatherViewAndForecastWithoutRerolling)
+    {
+        SetUpWeather(*m_Scene, 1735);
+        auto* weather = Weather::Find(*m_Scene);
+        ASSERT_NE(weather, nullptr);
+        const auto day = weather->DayStart;
+        const auto rng = Simulation::EffectiveRng(*Simulation::Find(*m_Scene), RngDomain::Weather);
+        auto& views = m_Scene->GetGameState().Views;
+        const u64 version = views.GetVersion(Weather::kView);
+        const auto oldLow = View(*m_Scene, "TomorrowLowTemperatureC");
+        const auto oldHigh = View(*m_Scene, "TomorrowHighTemperatureC");
+        ASSERT_EQ(oldLow.size(), 1u);
+        ASSERT_EQ(oldHigh.size(), 1u);
+        const f32 valleyWarming = (Weather::kStationElevationMetres - Weather::kValleyFloorMetres) * 0.001f *
+                                  weather->LapseRateCPerKilometre;
+        const f32 expectedLow = oldLow[0] - valleyWarming;
+        const f32 expectedHigh = oldHigh[0] - valleyWarming;
+        weather->LapseRateCPerKilometre = 0.0f;
+        RunFrames(1, 0.0f);
+
+        const auto sample = Weather::Sample(*m_Scene, { 0.0f, 0.0f }, Weather::kValleyFloorMetres);
+        ASSERT_TRUE(sample);
+        EXPECT_FLOAT_EQ(View(*m_Scene, "TemperatureC")[0], sample->TemperatureC);
+        EXPECT_FLOAT_EQ(View(*m_Scene, "TomorrowLowTemperatureC")[0], expectedLow);
+        EXPECT_FLOAT_EQ(View(*m_Scene, "TomorrowHighTemperatureC")[0], expectedHigh);
+        EXPECT_EQ(weather->DayStart, day);
+        EXPECT_EQ(Simulation::EffectiveRng(*Simulation::Find(*m_Scene), RngDomain::Weather), rng);
+        EXPECT_GT(views.GetVersion(Weather::kView), version);
+        const u64 updatedVersion = views.GetVersion(Weather::kView);
+        RunFrames(1, 0.0f);
+        EXPECT_EQ(views.GetVersion(Weather::kView), updatedVersion);
+    }
+
     TEST_F(KestrelSceneTest, SliceValleySunUsesTheSameCompassFrameAsLocalWind)
     {
         SetUpWeather(*m_Scene, 1735, true);
@@ -266,6 +299,29 @@ namespace Kestrel::Tests
         Advance(*m_Scene, 15 * 3600);
         TimeOfDaySystem::Apply(*m_Scene);
         EXPECT_LT(sun.m_SunDirection.x, 0.0f);
+    }
+
+    TEST_F(KestrelSceneTest, PausedCheckpointRestoresTheSliceValleySunBeforeAnySimulationStep)
+    {
+        SetUpWeather(*m_Scene, 1735, true);
+        Advance(*m_Scene, 9 * 3600);
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        restored->SetPaused(true);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        TimeOfDaySystem::Apply(*restored);
+
+        const auto world = restored->TryGetEntityWithUUID(OloEngine::UUID(1735));
+        ASSERT_TRUE(world);
+        const auto& sun = world->GetComponent<TimeOfDayComponent>();
+        EXPECT_TRUE(sun.m_MirrorAzimuth);
+        EXPECT_FLOAT_EQ(sun.m_TimeOfDayHours, 9.0f);
+        EXPECT_GT(sun.m_SunDirection.x, 0.0f);
+        EXPECT_EQ(Clock::Now(*restored), 9 * 3600);
+        EXPECT_EQ(StateDigest::Compute(*restored), before);
     }
 
     TEST_F(KestrelSceneTest, FastDaylightPreviewPreservesTheCalendarAndEasesBackToItsActualHour)
@@ -293,9 +349,24 @@ namespace Kestrel::Tests
         ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 1 }).Accepted);
         RunFrames(1, 0.0f);
         EXPECT_FLOAT_EQ(sun.m_TimeOfDayHours, 12.0f);
-        RunFrames(8, 1.0f);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        const auto restoredWorld = restored->TryGetEntityWithUUID(OloEngine::UUID(1735));
+        ASSERT_TRUE(restoredWorld);
+        const auto& restoredSun = restoredWorld->GetComponent<TimeOfDayComponent>();
+        EXPECT_FLOAT_EQ(restoredSun.m_TimeOfDayHours, 12.0f);
+        for (u32 frame = 0; frame < 8; ++frame)
+        {
+            RunFrames(1, 1.0f);
+            restored->OnUpdateRuntime(Timestep{ 1.0f });
+            EXPECT_FLOAT_EQ(restoredSun.m_TimeOfDayHours, sun.m_TimeOfDayHours);
+        }
         EXPECT_EQ(Clock::Now(*m_Scene), 2 * kSecondsPerDay + 480);
         EXPECT_NEAR(sun.m_TimeOfDayHours, 480.0f / 3600.0f, 0.01f);
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
     }
 
     TEST_F(KestrelSceneTest, SaveWithoutAWeatherBlockStillLoadsAndUnknownWeatherVersionIsRefused)
