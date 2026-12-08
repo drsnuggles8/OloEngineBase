@@ -12,6 +12,7 @@
 
 #include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
@@ -108,13 +109,12 @@ namespace Kestrel::Weather
                     (void)views.BeginPublish(kView, 0);
                 return;
             }
-            const auto published = views.GetColumn<u64>(kView, kDay);
-            if (published.size() == 1 && published[0] == weather->DayStart)
-                return; // the save restore clears the view store, even on the same day
-
             const auto base = SampleWeather(*weather, { 0.0f, 0.0f }, kValleyFloorMetres);
-            const auto forecast = ForecastTomorrow(*weather, Clock::ConfigOf(*clock));
+            const auto published = views.GetColumn<u64>(kView, kDay);
+            if (published.size() != 1 || published[0] != weather->DayStart)
             {
+                // Save restore clears the view store, even on the same day.
+                const auto forecast = ForecastTomorrow(*weather, Clock::ConfigOf(*clock));
                 auto writer = views.BeginPublish(kView, 1);
                 const auto put = [&writer]<typename T>(std::string_view name, T value)
                 {
@@ -138,6 +138,8 @@ namespace Kestrel::Weather
                 }
             }
 
+            // A director can be enabled or replaced at any time, independently
+            // of the daily view. Synchronize its target even on the same day.
             auto directors = scene.GetAllEntitiesWith<WeatherStateComponent>();
             for (const auto entity : directors)
             {
@@ -145,15 +147,26 @@ namespace Kestrel::Weather
                 if (!director.m_Enabled)
                     continue;
                 const glm::vec2 wind = WorldWindDirection(base.WindDirection);
-                scene.GetWindSettings().Direction = { wind.x, 0.0f, wind.y };
-                Climate::SetPresentationTarget(director, base);
-                WeatherSystem::ApplyImmediate(scene);
+                const glm::vec3 direction{ wind.x, 0.0f, wind.y };
+                auto& windSettings = scene.GetWindSettings();
+                const bool changed = Climate::SetPresentationTarget(director, base);
+                if (changed || !Math::BitwiseEqual(windSettings.Direction, direction))
+                {
+                    windSettings.Direction = direction;
+                    WeatherSystem::ApplyImmediate(scene);
+                }
                 break;
             }
         }
 
         void SerializeWeather(FArchive& ar, KestrelWeatherComponent& weather)
         {
+            enum class ClimateMarker : u8
+            {
+                Pending = 0,
+                Loaded = 1,
+                Unavailable = 2,
+            };
             constexpr u32 kVersion = 1;
             u32 version = kVersion;
             ar << version;
@@ -165,20 +178,26 @@ namespace Kestrel::Weather
             }
 
             ar << weather.LapseRateCPerKilometre << weather.DayStart;
-            u8 hasNormals = weather.Normals ? 1 : 0;
-            ar << hasNormals;
+            // The original v1 weather blocks used 0/1 for absent/present.
+            // Keep those encodings and use 2 for a failed lookup.
+            const auto marker = weather.Normals ? ClimateMarker::Loaded
+                                                : (weather.TriedClimateLoad ? ClimateMarker::Unavailable : ClimateMarker::Pending);
+            u8 climateMarker = static_cast<u8>(marker);
+            ar << climateMarker;
             if (ar.IsLoading())
             {
-                if (ar.IsError() || hasNormals > 1 || (hasNormals == 0 && weather.DayStart != kNoWeatherDay))
+                const auto loadedMarker = static_cast<ClimateMarker>(climateMarker);
+                if (ar.IsError() || climateMarker > static_cast<u8>(ClimateMarker::Unavailable) ||
+                    (loadedMarker != ClimateMarker::Loaded && weather.DayStart != kNoWeatherDay))
                 {
                     OLO_CORE_ERROR("[Kestrel] The weather save block has an invalid climate marker.");
                     ar.SetError();
                     return;
                 }
                 weather.Normals.reset();
-                if (hasNormals != 0)
+                if (loadedMarker == ClimateMarker::Loaded)
                     weather.Normals.emplace();
-                weather.TriedClimateLoad = hasNormals != 0;
+                weather.TriedClimateLoad = loadedMarker != ClimateMarker::Pending;
             }
             if (weather.Normals)
             {

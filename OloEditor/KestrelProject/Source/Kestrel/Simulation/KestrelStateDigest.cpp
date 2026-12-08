@@ -212,6 +212,7 @@ namespace Kestrel::StateDigest
                 return;
             hasher.WriteF32(weather->LapseRateCPerKilometre);
             hasher.WriteU64(weather->DayStart);
+            hasher.WriteU8(weather->TriedClimateLoad ? 1 : 0);
             hasher.WriteU8(weather->Normals ? 1 : 0);
             if (weather->Normals)
             {

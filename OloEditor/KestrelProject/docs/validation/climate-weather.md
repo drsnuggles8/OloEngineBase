@@ -13,7 +13,8 @@ The dataset is CC BY 4.0. The game uses these modern observations as a climate p
 the 1950 start. See the [attribution and derivation](../../Assets/Content/Climate.NOTICE.txt).
 `Climate.olocontent` uses the same loader in the editor, headless server and asset pack.
 A new world reads the effective twelve rows on first use and retains them for its run and in
-its checkpoints. Start a new world to use edited climate data.
+its checkpoints. It also retains an unavailable first lookup across checkpoint restores.
+Start a new world to use edited climate data.
 
 ## Gameplay and presentation
 
@@ -31,7 +32,9 @@ The forecast uses tomorrow's month and gives an 80% interval for the regional da
 to valley elevation. The interval excludes the local spatial perturbation. Forecasts consume no
 draws and do not reveal the next sample.
 
-The existing clock presents the sun at 47.36° N. The weather view and the scene director are
+The existing clock presents the sun at 47.36° N. During Play it reflects the sun and moon
+azimuth before applying the authored yaw so the sky follows the same east (+X) and north (−Z)
+convention as the valley wind. The weather view and the scene director are
 outputs of the daily sample at the valley reference elevation. The scene's rain and snow presets
 cap fog opacity so the landscape stays readable over kilometre-scale sight lines.
 Snow accumulation and lift wind thresholds are supplied by their own

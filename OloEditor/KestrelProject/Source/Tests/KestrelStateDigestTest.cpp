@@ -18,6 +18,7 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -59,7 +60,8 @@ namespace Kestrel::Tests
         // The definition, written out from the document rather than calling the
         // module: version header, then the sections in name order.
         u64 DigestByDefinition(std::vector<ProbeRow> probes, u64 worldSeed, const KestrelRngDomainSet& rng,
-                               const KestrelClockComponent& clock = {}, const KestrelLedgerComponent& ledger = {})
+                               const KestrelClockComponent& clock = {}, const KestrelLedgerComponent& ledger = {},
+                               const KestrelWeatherComponent* weather = nullptr)
         {
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
@@ -148,7 +150,33 @@ namespace Kestrel::Tests
                 hasher.WriteU64(rng.Domains[i].Increment);
             }
             hasher.BeginSection("Kestrel.Weather");
-            hasher.WriteU8(0); // these fixtures do not opt into weather
+            hasher.WriteU8(weather ? 1 : 0);
+            if (weather)
+            {
+                hasher.WriteF32(weather->LapseRateCPerKilometre);
+                hasher.WriteU64(weather->DayStart);
+                hasher.WriteU8(weather->TriedClimateLoad ? 1 : 0);
+                hasher.WriteU8(weather->Normals.has_value() ? 1 : 0);
+                if (weather->Normals)
+                {
+                    for (const auto& month : *weather->Normals)
+                    {
+                        for (const f32 field : { month.MeanTemperatureC, month.MeanMinimumC, month.MeanMaximumC, month.PrecipitationMm,
+                                                 month.WetDays, month.WindMetresPerSecond, month.RelativeHumidity })
+                            hasher.WriteF32(field);
+                    }
+                }
+                if (weather->DayStart != kNoWeatherDay)
+                {
+                    const auto& station = weather->Today.Station;
+                    hasher.WriteF32(weather->Today.TemperatureAnomaly);
+                    hasher.WriteU32(weather->Today.SpatialSeed);
+                    for (const f32 field : { station.TemperatureC, station.PrecipitationMm, station.WindMetresPerSecond,
+                                             station.RelativeHumidity, station.CloudFraction })
+                        hasher.WriteF32(field);
+                    hasher.WriteU8(station.WindDirection);
+                }
+            }
             return hasher.Finish();
         }
 
@@ -211,6 +239,51 @@ namespace Kestrel::Tests
         ASSERT_TRUE(viaHost.has_value()) << reason;
         EXPECT_EQ(*viaHost, StateDigest::Compute(*m_Scene));
         EXPECT_EQ(viaHost->ToString().rfind(std::format("kestrel-state-v{}:", StateDigest::kVersion), 0), 0u) << viaHost->ToString();
+    }
+
+    TEST_F(KestrelStateDigest, EveryWeatherFieldChangesTheDigestWithoutChangingRng)
+    {
+        Entity entity = m_Scene->CreateEntityWithUUID(OloEngine::UUID(1735), "Weather");
+        auto& weather = entity.AddComponent<KestrelWeatherComponent>();
+        weather.TriedClimateLoad = true;
+        auto& normals = weather.Normals.emplace();
+        normals.fill({ 1.0f, -2.0f, 4.0f, 55.0f, 8.0f, 1.3f, 0.6f });
+        normals.back().MeanTemperatureC = 0.0f;
+        weather.DayStart = kSecondsPerDay;
+        weather.Today.TemperatureAnomaly = -0.5f;
+        weather.Today.SpatialSeed = 78;
+        weather.Today.Station = { 3.0f, 12.0f, 2.0f, 0.9f, 0.7f, 2 };
+
+        const auto defaults = KestrelSimulationComponent{};
+        const auto rng = SeededDomains(defaults.WorldSeed);
+        const auto before = StateDigest::Compute(*m_Scene);
+        EXPECT_EQ(before.Value, DigestByDefinition({}, defaults.WorldSeed, rng, {}, {}, &weather));
+        const auto perturb = [&](auto& field, auto changed)
+        {
+            const auto prior = field;
+            field = changed;
+            EXPECT_NE(StateDigest::Compute(*m_Scene), before);
+            field = prior;
+        };
+        perturb(weather.TriedClimateLoad, false);
+        perturb(weather.LapseRateCPerKilometre, 7.0f);
+        perturb(weather.DayStart, 2 * kSecondsPerDay);
+        perturb(weather.Today.TemperatureAnomaly, 0.5f);
+        perturb(weather.Today.SpatialSeed, 79u);
+        perturb(weather.Today.Station.TemperatureC, 4.0f);
+        perturb(weather.Today.Station.PrecipitationMm, 13.0f);
+        perturb(weather.Today.Station.WindMetresPerSecond, 3.0f);
+        perturb(weather.Today.Station.RelativeHumidity, 0.8f);
+        perturb(weather.Today.Station.CloudFraction, 0.9f);
+        perturb(weather.Today.Station.WindDirection, u8{ 3 });
+        perturb(normals.front().MeanTemperatureC, 2.0f);
+        perturb(normals.front().MeanMinimumC, -3.0f);
+        perturb(normals.front().MeanMaximumC, 5.0f);
+        perturb(normals.front().PrecipitationMm, 56.0f);
+        perturb(normals.front().WetDays, 9.0f);
+        perturb(normals.front().WindMetresPerSecond, 1.4f);
+        perturb(normals.front().RelativeHumidity, 0.65f);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
     }
 
     // The resort ledger (#1844) is authoritative state: its books, monthly totals

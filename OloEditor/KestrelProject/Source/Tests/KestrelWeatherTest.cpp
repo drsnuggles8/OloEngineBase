@@ -14,6 +14,8 @@
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
+#include "OloEngine/Atmosphere/TimeOfDaySystem.h"
+#include "OloEngine/Atmosphere/WeatherSystem.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
@@ -42,7 +44,10 @@ namespace Kestrel::Tests
             world.AddComponent<KestrelSimulationComponent>().WorldSeed = seed;
             world.AddComponent<KestrelWeatherComponent>();
             if (presentation)
+            {
                 world.AddComponent<WeatherStateComponent>().m_TransitionDuration = 0.0f;
+                world.AddComponent<TimeOfDayComponent>().m_NorthOffsetDegrees = 180.0f;
+            }
             auto& clock = Clock::Ensure(scene);
             clock.StartSpeed = 0;
             clock.Pacing.Speed = 0;
@@ -207,6 +212,60 @@ namespace Kestrel::Tests
         Advance(*m_Scene, 180 * kSecondsPerDay);
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
         std::cout << "Restored " << before.ToString() << "; continued " << StateDigest::Compute(*restored).ToString() << '\n';
+    }
+
+    TEST_F(KestrelSceneTest, AFailedClimateLoadStaysUnavailableAcrossAWeatherCheckpoint)
+    {
+        auto entity = m_Scene->CreateEntity("Unavailable climate");
+        entity.AddComponent<KestrelWeatherComponent>().TriedClimateLoad = true;
+        RunFrames(1, 0.0f);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        Advance(*m_Scene, kSecondsPerDay);
+        Advance(*restored, kSecondsPerDay);
+        EXPECT_FALSE(Weather::Sample(*restored, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+    }
+
+    TEST_F(KestrelSceneTest, AReenabledOrReplacedDirectorReceivesTodaysWeatherWithoutRerolling)
+    {
+        SetUpWeather(*m_Scene, 1735, true);
+        auto entity = m_Scene->TryGetEntityWithUUID(OloEngine::UUID(1735));
+        ASSERT_TRUE(entity);
+        auto& director = entity->GetComponent<WeatherStateComponent>();
+        director.m_Enabled = false;
+        Advance(*m_Scene, kSecondsPerDay);
+        const auto weather = Weather::Sample(*m_Scene, { 0.0f, 0.0f }, Weather::kValleyFloorMetres);
+        ASSERT_TRUE(weather);
+        const auto before = StateDigest::Compute(*m_Scene);
+        const u64 viewVersion = m_Scene->GetGameState().Views.GetVersion(Weather::kView);
+
+        director.m_Enabled = true;
+        RunFrames(1, 0.0f);
+        EXPECT_FLOAT_EQ(WeatherSystem::PresetFor(director, director.m_TargetState).CloudCoverage, weather->CloudFraction);
+        entity->RemoveComponent<WeatherStateComponent>();
+        const auto& replacement = entity->AddComponent<WeatherStateComponent>();
+        RunFrames(1, 0.0f);
+        EXPECT_FLOAT_EQ(WeatherSystem::PresetFor(replacement, replacement.m_TargetState).CloudCoverage, weather->CloudFraction);
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetVersion(Weather::kView), viewVersion);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+    }
+
+    TEST_F(KestrelSceneTest, SliceValleySunUsesTheSameCompassFrameAsLocalWind)
+    {
+        SetUpWeather(*m_Scene, 1735, true);
+        Advance(*m_Scene, 9 * 3600);
+        TimeOfDaySystem::Apply(*m_Scene);
+        auto entity = m_Scene->TryGetEntityWithUUID(OloEngine::UUID(1735));
+        ASSERT_TRUE(entity);
+        const auto& sun = entity->GetComponent<TimeOfDayComponent>();
+        EXPECT_GT(sun.m_SunDirection.x, 0.0f);
+        EXPECT_GT(Weather::WorldWindDirection(2).x, 0.0f);
+        Advance(*m_Scene, 15 * 3600);
+        TimeOfDaySystem::Apply(*m_Scene);
+        EXPECT_LT(sun.m_SunDirection.x, 0.0f);
     }
 
     TEST_F(KestrelSceneTest, SaveWithoutAWeatherBlockStillLoadsAndUnknownWeatherVersionIsRefused)
