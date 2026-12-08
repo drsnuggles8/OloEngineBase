@@ -46,6 +46,12 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 | tests | `StateDigest::Compute`, or `GameModuleHost::ComputeActiveStateDigest` |
 | editor | MCP tool `olo_game_state_digest` (the playing copy in Play mode) |
 | OloServer | console command `digest`, and one log line after every scene load |
+| headless fixtures | the `digest` field of each [CP0 batch report](headless-fixture.md) |
+
+The headless runner compares the full scheme, version and value for equal
+fixture, configuration, seed, content fingerprint and completed steps. The
+fixture tests compare same-process repeats, independent server processes,
+the editor-style accumulator and a save-game continuation.
 
 ### Definition, version 3
 
