@@ -365,7 +365,7 @@ namespace OloEngine
         {
             TArray<AssetHandle> Removed;
             TArray<AssetHandle> Unusable;
-            TArray<AssetHandle> Collected; // every definition asset the collector looked at
+            TArray<AssetHandle> Collected;    // every definition asset the collector looked at
             TArray<AssetHandle> ReloadIfFile; // in: assets the last build saw missing or unusable
             TArray<FString> DirectoryEntries;
         };
