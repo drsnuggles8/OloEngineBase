@@ -18,6 +18,7 @@ on:
       - 'OloEngine/src/OloEngine/Serialization/**'
       - 'OloEngine/src/OloEngine/Core/InputAction*'
       - 'OloEngine/src/OloEngine/Content/**'
+      - 'OloEngine/src/OloEngine/Terrain/Import/**'
       - 'OloEngine/src/OloEngine/Animation/**'
       - 'OloEngine/src/OloEngine/Asset/**'
       - 'OloEngine/src/OloEngine/Renderer/MeshSource*'
