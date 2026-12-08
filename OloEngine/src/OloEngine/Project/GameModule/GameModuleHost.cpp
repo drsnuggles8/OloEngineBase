@@ -487,6 +487,25 @@ namespace OloEngine
         HostState::ContentKey before = currentKey();
         if (!state.Content || !state.ContentBuiltFrom.Matches(before))
         {
+            // A loose definition file that is a file again after the last build saw
+            // it missing or unusable is reloaded first: the manager may still hold
+            // the object it loaded before, and nothing else reloads it when the file
+            // watcher saw no change (it ignores removals, or is not running).
+            if (!fromDirectory && state.Content && !state.ContentBuiltFrom.FromDirectory)
+            {
+                for (const HostState::ContentAsset& now : std::span(before.Assets.GetData(), static_cast<sizet>(before.Assets.Num())))
+                {
+                    if (now.FileState != static_cast<u8>(LooseContentFileState::File))
+                        continue;
+                    for (const HostState::ContentAsset& was :
+                         std::span(state.ContentBuiltFrom.Assets.GetData(), static_cast<sizet>(state.ContentBuiltFrom.Assets.Num())))
+                    {
+                        if (was.Handle == now.Handle && (was.FileState == static_cast<u8>(LooseContentFileState::Missing) ||
+                                                         was.FileState == static_cast<u8>(LooseContentFileState::Unusable)))
+                            (void)AssetManager::ReloadData(AssetHandle(now.Handle));
+                    }
+                }
+            }
             if (state.ContentBuildHookForTesting)
                 state.ContentBuildHookForTesting(ContentBuildStage::BeforeCollect);
             BuildObservation observed;

@@ -1188,12 +1188,29 @@ TEST(GameContentHostTest, AFileDeletedDuringABuildIsSeenOnTheNextRead)
         const Ref<GameContentState> replaced = GameModuleHost::GetActiveContent();
         EXPECT_EQ(replaced->Database, nullptr) << "a definition file that is now a directory was served from the cache";
         EXPECT_NE(replaced->Reason.ToView().find("Radio.olocontent"), std::string_view::npos) << replaced->Reason.ToView();
+        // A file again, with other text and no file-watcher reload (the watcher is
+        // off): the content reads the new text, not the object cached before.
         fs::remove(radio, ec);
         ASSERT_FALSE(ec) << ec.message();
-        WriteText(radio, radioText);
+        WriteText(radio, File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1931}\n"));
         const Ref<GameContentState> fileAgain = GameModuleHost::GetActiveContent();
         ASSERT_NE(fileAgain->Database, nullptr) << fileAgain->Reason.ToView();
         EXPECT_EQ(fileAgain->Database->GetFingerprint().DefinitionCount, 7u);
+        EXPECT_EQ(fileAgain->Database->Find("testgame.tech.radio")->GetInteger("Year"), 1931)
+            << "the restored file was served from the object cached before it became a directory";
+
+        // The same after a deletion: deleted (left out), then back with other text.
+        fs::remove(radio, ec);
+        ASSERT_FALSE(ec) << ec.message();
+        const Ref<GameContentState> deleted = GameModuleHost::GetActiveContent();
+        ASSERT_NE(deleted->Database, nullptr) << deleted->Reason.ToView();
+        EXPECT_EQ(deleted->Database->Find("testgame.tech.radio"), nullptr);
+        WriteText(radio, File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1932}\n"));
+        const Ref<GameContentState> back = GameModuleHost::GetActiveContent();
+        ASSERT_NE(back->Database, nullptr) << back->Reason.ToView();
+        ASSERT_NE(back->Database->Find("testgame.tech.radio"), nullptr);
+        EXPECT_EQ(back->Database->Find("testgame.tech.radio")->GetInteger("Year"), 1932)
+            << "the restored file was served from the object cached before it was deleted";
     }
 
     editorAssets.Reset();
