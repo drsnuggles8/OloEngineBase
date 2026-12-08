@@ -1,17 +1,0 @@
-Scene: WinzFd¬z
-Version: 2
-Entities:
-  - Entity: 1236
- 
-    LODGtity: 1236
-    Fiegolaÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
-      Enabled: true
-      LayMaxAltitudeers:
-        - Namty: 37
-    L     - Namty: 36
-    AudioListenerComponent:
-  - Entity: 1236
-    Fponene     - Namty: 72
-    L     - Namty: 36
-    UISliderComponent: true
-nne: {ing}
