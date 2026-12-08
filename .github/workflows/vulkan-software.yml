@@ -133,12 +133,16 @@ env:
   # the version: the download step refuses an archive that does not match.
   MESA_SHA256: 'dcb2719ef346dab5b609fcb193a5f13cfc4b0502e3f4de1ad43d349477402f47'
   # THE COMPILER CACHE IS WINDOWS.YML'S, READ-ONLY (#1705). Same SCCACHE_DIR,
-  # size and idle timeout as that file (its env block has the reasons), because
+  # hosted run cap and idle timeout as that file (its env block has the reasons), because
   # this job restores the entry Windows.yml's `build` job banks on every master
   # push and nightly. This job never saves one: a second ~2.7 GiB lineage would
   # cost the 25 GB store and be warmed only once a day, by the nightly here.
   SCCACHE_DIR: ${{ github.workspace }}/.sccache
-  SCCACHE_CACHE_SIZE: "3200M"
+  # Windows.yml's OLO_SCCACHE_RUN_CAP (#1971): room for its snapshot (budget
+  # OLO_SCCACHE_SNAPSHOT_BYTES there, 3712 MiB) plus a whole new object set. At a
+  # cap under the snapshot, sccache's startup trims restored objects before the
+  # build asks for them; at one equal to it, a wide change evicts them mid-build.
+  SCCACHE_CACHE_SIZE: "8G"
   SCCACHE_IDLE_TIMEOUT: "0"
   # Where Windows.yml caches its FFmpeg install. This job builds with FFmpeg ON
   # for the cache's sake (see Configure CMake), and restores that tree read-only.
