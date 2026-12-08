@@ -13,6 +13,7 @@
 // Json), so the unit test pins the payload without linking McpTools.cpp.
 
 #include "MCP/McpSchemaBuilder.h"
+#include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 
 #include <nlohmann/json.hpp>
@@ -36,6 +37,10 @@ namespace OloEngine::MCP::GameStateDigestTool
         std::optional<GameStateDigest> Digest;
         // Why there is no digest, as a sentence (no scene, no module, no digest).
         std::string Reason;
+        // The fingerprint of the content definitions in use (issue #1843), and why
+        // there is none when it is empty.
+        std::optional<ContentFingerprint> Content;
+        std::string ContentReason;
     };
 
     [[nodiscard]] inline Json OutputSchema()
@@ -52,6 +57,9 @@ namespace OloEngine::MCP::GameStateDigestTool
             .Prop("version", Schema::Int().Min(0).Desc("The digest definition's version; digests of different versions never compare equal (only when available)."))
             .Prop("value", Schema::String().Desc("The 64-bit digest value as 16 lowercase hex digits (only when available)."))
             .Prop("nanCount", Schema::Int().Min(0).Desc("NaNs the authoritative state held, each digested as the canonical NaN; should be 0 (only when available)."))
+            .Prop("contentFingerprint", Schema::String().Desc("The fingerprint of the active module's content definitions as '<scheme>-v<version>:<16 hex digits>', the form OloServer's `digest` command prints (only when content is available)."))
+            .Prop("contentDefinitionCount", Schema::Int().Min(0).Desc("Definitions the content fingerprint covers (only when content is available)."))
+            .Prop("contentReason", Schema::String().Desc("Why there is no content fingerprint: no module, no content types, or refused content (only when it is absent)."))
             .Required({ "hasActiveScene", "isPlaying", "available" });
     }
 
@@ -77,6 +85,15 @@ namespace OloEngine::MCP::GameStateDigestTool
         else
         {
             j["reason"] = facts.Reason;
+        }
+        if (facts.Content)
+        {
+            j["contentFingerprint"] = facts.Content->ToString();
+            j["contentDefinitionCount"] = facts.Content->DefinitionCount;
+        }
+        else
+        {
+            j["contentReason"] = facts.ContentReason;
         }
         return j;
     }

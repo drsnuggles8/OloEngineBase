@@ -46,6 +46,13 @@ To surface a file live without the user pressing F5, call
 - **Hot-reload only assets that are currently loaded** (`IsAssetLoaded`). Otherwise a large new
   file spams partial-content reloads as it streams in. The decision lives in the pure,
   unit-tested `DecideFileWatchAction` (`Asset/AssetFileWatchPolicy.h`).
+- **A failed reload leaves the file reading as changed, three times at most.** `ReloadData` leaves
+  `LastWriteTime` behind after a failure (placeholder), so the polling watcher's "newer than
+  recorded" check fires again on its next pass, and so does an explicit `EnsureCurrent`. A file
+  that was briefly unreadable is then picked up instead of staying on the placeholder. The native
+  watcher (the default when it starts) reloads only on a filesystem event, so there the retry waits
+  for the file's next change; nothing polls it. After the third failure in a row the time is
+  recorded and the retries stop.
 - **"Currently loaded" is decided by whether anything actually *resolved* the handle this
   session, which a renderer setting can gate — so `Reload` can look permanently dead when it is
   merely idle.** `m_LoadedAssets` is populated by `EditorAssetManager::GetAsset`, i.e. by a

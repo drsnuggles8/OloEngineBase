@@ -42,6 +42,12 @@ build-cached\OloEngine\tests\Debug\OloEngine-Tests.exe --gtest_filter=KestrelHud
 It needs `Kestrel-Scripting.dll` built (`OloProjectScripts`) and runs alone in its process, like the other
 managed checks.
 
+The build mode's content rules (`BuildToolCatalog`, #1843) have a check of the same kind,
+`KestrelBuildMode.*` with `OLO_KESTREL_BUILD_MODE=1`. It drives the catalog with a fake content revision and
+a placement that charges a ledger: a click before the next content poll charges the current cost, refused
+content clears the tools, a redo after an undo that follows a cost change or a refusal is refused, and keys
+past nine reach every building.
+
 ## Style and layout
 
 `KestrelStyle` holds every colour; the scene's widgets carry neutral colours and the script applies the

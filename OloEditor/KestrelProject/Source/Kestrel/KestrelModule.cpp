@@ -2,6 +2,7 @@
 
 #include "Kestrel/KestrelModule.h"
 
+#include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -22,6 +23,7 @@ namespace OloEngine
         Kestrel::RegisterSimulation(registry);
         Kestrel::RegisterClock(registry);
         Kestrel::RegisterProbe(registry);
+        Kestrel::Content::RegisterContent(registry);
         Kestrel::Ledger::RegisterLedger(registry);
 
         // The digest of everything above that is authoritative state.

@@ -1,0 +1,274 @@
+// KESTREL's content definitions (issue #1843): the project's real `.olocontent`
+// files against the module's real schemas, the build-mode buildings that used to
+// be C# literals, and the same fingerprint loose, cooked and through the host.
+//
+// OLO_TEST_LAYER: unit
+
+#include "OloEnginePCH.h"
+
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Content/KestrelContent.h"
+
+#include "OloEngine/Asset/AssetManager.h"
+#include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
+#include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
+#include "OloEngine/Asset/AssetPackBuilder.h"
+#include "OloEngine/Asset/AssetRegistry.h"
+#include "OloEngine/Content/ContentDatabase.h"
+#include "OloEngine/Content/ContentDefinitionsAsset.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/Project.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <bit>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        namespace fs = std::filesystem;
+
+        // The five buildings StrategyBuildMode.cs declared as C# literals before
+        // #1843, in its key order: the proof that the move changed nothing a player
+        // sees. Adding a building needs no change here; a deliberate balancing
+        // change to one of these five updates this named fixture in the same commit.
+        struct LegacyBuilding
+        {
+            std::string_view Id;
+            std::string_view Name;
+            std::array<f32, 3> Size;
+            i64 Cost;
+            std::array<f32, 4> Color;
+        };
+        constexpr std::array<LegacyBuilding, 5> kLegacyBuildModeBuildings = { {
+            { "kestrel.building.ticket_office", "Ticket office", { 10, 5, 8 }, 450, { 0.44f, 0.23f, 0.11f, 1 } },
+            { "kestrel.building.ski_school", "Ski school", { 15, 7, 11 }, 800, { 0.17f, 0.38f, 0.60f, 1 } },
+            { "kestrel.building.restaurant", "Restaurant", { 20, 8, 16 }, 1600, { 0.60f, 0.24f, 0.12f, 1 } },
+            { "kestrel.building.parking", "Parking", { 32, 0.55f, 24 }, 600, { 0.17f, 0.19f, 0.21f, 1 } },
+            { "kestrel.building.hut", "Hut", { 7, 4, 7 }, 250, { 0.35f, 0.26f, 0.15f, 1 } },
+        } };
+
+        fs::path ContentDirectory()
+        {
+            return ProjectDirectory() / "Assets" / "Content";
+        }
+
+        // Every definition file of the project, read straight from disk, named as
+        // the asset manager names it (project-relative, forward slashes).
+        std::vector<ContentSource> ProjectSources()
+        {
+            std::vector<ContentSource> sources;
+            for (const auto& entry : fs::recursive_directory_iterator(ProjectDirectory() / "Assets"))
+            {
+                if (!entry.is_regular_file() || entry.path().extension() != ".olocontent")
+                    continue;
+                std::ifstream file(entry.path(), std::ios::binary);
+                std::stringstream text;
+                text << file.rdbuf();
+                sources.push_back({ FString(entry.path().lexically_relative(ProjectDirectory()).generic_string()), FString(text.str()) });
+            }
+            std::ranges::sort(sources, {}, [](const ContentSource& s)
+                              { return s.Path.ToStdString(); });
+            return sources;
+        }
+
+        ContentDatabase::BuildResult BuildWithModuleSchemas(const std::vector<ContentSource>& sources)
+        {
+            const GameModuleRegistry* module = GameModuleHost::GetActive();
+            EXPECT_NE(module, nullptr);
+            if (!module)
+                return {};
+            return ContentDatabase::Build(module->GetContentScheme(), module->GetContentTypes(), sources);
+        }
+
+        std::string Errors(const ContentDatabase::BuildResult& result)
+        {
+            std::string text;
+            for (const ContentError& error : result.Errors)
+                text += error.Format() + "\n";
+            return text;
+        }
+
+        void WriteText(const fs::path& path, std::string_view text)
+        {
+            std::ofstream file(path, std::ios::binary);
+            file << text;
+        }
+    } // namespace
+
+    TEST(KestrelContent, TheModuleDeclaresItsSchemeAndFourTypes)
+    {
+        const GameModuleRegistry* module = GameModuleHost::GetActive();
+        ASSERT_NE(module, nullptr);
+        EXPECT_EQ(module->GetContentScheme(), Content::kScheme);
+        std::vector<std::string> types;
+        for (const ContentTypeSchema& schema : module->GetContentTypes())
+            types.push_back(schema.Type.ToStdString());
+        std::ranges::sort(types);
+        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "LiftType", "PisteRule", "TechNode" }));
+    }
+
+    TEST(KestrelContent, EveryDefinitionTypeLoadsFromTheProjectsFiles)
+    {
+        const std::vector<ContentSource> sources = ProjectSources();
+        ASSERT_FALSE(sources.empty()) << "no .olocontent file under " << ContentDirectory().string();
+        const auto result = BuildWithModuleSchemas(sources);
+        ASSERT_TRUE(result.Succeeded()) << Errors(result);
+
+        for (const std::string_view type : { Content::kBuilding, Content::kLiftType, Content::kPisteRule, Content::kTechNode })
+            EXPECT_FALSE(result.Database->GetDefinitions(type).IsEmpty()) << "no " << type << " definition";
+        // A lift type's dependency resolves to a tech node, across files.
+        const ContentDefinition* chair = result.Database->Find("kestrel.lift.single_chair");
+        ASSERT_NE(chair, nullptr);
+        ASSERT_EQ(chair->GetReferences("RequiresTech").size(), 1u);
+        EXPECT_EQ(result.Database->Find(chair->GetReferences("RequiresTech")[0].ToView())->Type.ToView(), Content::kTechNode);
+    }
+
+    TEST(KestrelContent, TheBuildModeBuildingsKeepTheValuesTheyHadAsCSharpLiterals)
+    {
+        const auto result = BuildWithModuleSchemas(ProjectSources());
+        ASSERT_TRUE(result.Succeeded()) << Errors(result);
+        ASSERT_GE(result.Database->GetDefinitions(Content::kBuilding).Num(), static_cast<i32>(kLegacyBuildModeBuildings.size()));
+
+        for (sizet i = 0; i < kLegacyBuildModeBuildings.size(); ++i)
+        {
+            const LegacyBuilding& legacy = kLegacyBuildModeBuildings[i];
+            SCOPED_TRACE(std::string(legacy.Id));
+            const ContentDefinition* building = result.Database->Find(legacy.Id);
+            ASSERT_NE(building, nullptr);
+            EXPECT_EQ(building->GetString("Name"), legacy.Name);
+            EXPECT_EQ(building->GetInteger("MenuOrder"), static_cast<i64>(i + 1)) << "key " << i + 1 << " selects it, as before";
+            EXPECT_EQ(building->GetInteger("Cost"), legacy.Cost);
+            // The build mode reads them as floats (GameContent narrows doubles), so
+            // the float of the file's value must be the literal's float bit for bit:
+            // compared as bits, not with a tolerance, on purpose.
+            const glm::dvec3 size = *building->GetVec3("Size");
+            const glm::dvec4 color = *building->GetVec4("Color");
+            for (int c = 0; c < 3; ++c)
+                EXPECT_EQ(std::bit_cast<u32>(static_cast<f32>(size[c])), std::bit_cast<u32>(legacy.Size[c])) << "Size[" << c << "]";
+            for (int c = 0; c < 4; ++c)
+                EXPECT_EQ(std::bit_cast<u32>(static_cast<f32>(color[c])), std::bit_cast<u32>(legacy.Color[c])) << "Color[" << c << "]";
+            EXPECT_TRUE(building->GetReferences("RequiresTech").empty()) << "every slice building is available from the start";
+        }
+
+        // The build mode's key order (MenuOrder, then ID): a later building may not
+        // sort ahead of these five, or keys 1 to 5 would select something else.
+        std::vector<std::pair<i64, std::string>> order;
+        for (const ContentDefinition* building : result.Database->GetDefinitions(Content::kBuilding))
+            order.emplace_back(*building->GetInteger("MenuOrder"), building->Id.ToStdString());
+        std::ranges::sort(order);
+        for (sizet i = 0; i < kLegacyBuildModeBuildings.size(); ++i)
+            EXPECT_EQ(order[i].second, kLegacyBuildModeBuildings[i].Id) << "key " << i + 1;
+    }
+
+    // Adding a definition is a data edit: a new file with a new building and the
+    // tech node it needs loads with the module as built, and the fingerprint moves.
+    TEST(KestrelContent, ANewDefinitionNeedsNoCodeChange)
+    {
+        std::vector<ContentSource> sources = ProjectSources();
+        const auto before = BuildWithModuleSchemas(sources);
+        ASSERT_TRUE(before.Succeeded()) << Errors(before);
+
+        sources.push_back({ FString("Assets/Content/Mods/Chapel.olocontent"), FString(R"(Definitions:
+  - Type: TechNode
+    Id: kestrel.tech.alpine_architecture
+    SchemaVersion: 1
+    Name: Alpine architecture
+    Year: 1958
+    ResearchCost: 3000
+  - Type: Building
+    Id: kestrel.building.chapel
+    SchemaVersion: 1
+    Name: Chapel
+    MenuOrder: 6
+    Size: [6, 9, 10]
+    Cost: 900
+    RequiresTech: [kestrel.tech.alpine_architecture]
+)") });
+        const auto after = BuildWithModuleSchemas(sources);
+        ASSERT_TRUE(after.Succeeded()) << Errors(after);
+        EXPECT_NE(after.Database->Find("kestrel.building.chapel"), nullptr);
+        EXPECT_EQ(after.Database->GetDefinitions(Content::kBuilding).Num(), before.Database->GetDefinitions(Content::kBuilding).Num() + 1);
+        EXPECT_NE(after.Database->GetFingerprint().Value, before.Database->GetFingerprint().Value);
+        EXPECT_DOUBLE_EQ(after.Database->Find("kestrel.building.chapel")->GetVec4("Color")->x, 0.5) << "the schema's default colour";
+    }
+
+    // The editor and OloServer read content through the host on the project's
+    // loose files; a packaged OloRuntime reads the same files from the asset pack.
+    // All three must give the fingerprint the files themselves give.
+    TEST(KestrelContent, LooseCookedAndHostGiveTheSameFingerprint)
+    {
+        const auto direct = BuildWithModuleSchemas(ProjectSources());
+        ASSERT_TRUE(direct.Succeeded()) << Errors(direct);
+        const ContentFingerprint expected = direct.Database->GetFingerprint();
+
+        // A copy of the project's content in a project of its own, so the real
+        // project's asset registry is never written.
+        const fs::path dir = FreshTempDir("ContentLooseCooked");
+        fs::create_directories(dir / "Assets");
+        fs::copy(ContentDirectory(), dir / "Assets" / "Content", fs::copy_options::recursive);
+        WriteText(dir / "Kestrel.oloproj", "Project:\n  Name: KESTREL content copy\n  StartScene: \"\"\n  AssetDirectory: Assets\n"
+                                           "  ScriptModulePath: \"\"\n  GameModule: Kestrel\n");
+        // Back to the real project and its asset manager (none) on every exit, an
+        // assertion's included: the tests after this one expect exactly that.
+        struct RestoreProject
+        {
+            Ref<Project> Active = Project::GetActive();
+            Ref<AssetManagerBase> Assets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+            ~RestoreProject()
+            {
+                Project::RestoreActive(Active, Assets);
+            }
+        } restoreProject;
+        ASSERT_TRUE(Project::Load(dir / "Kestrel.oloproj"));
+        ASSERT_NE(GameModuleHost::GetActive(), nullptr) << "the copy names the module, so it stays active";
+
+        auto editorAssets = Ref<EditorAssetManager>::Create();
+        editorAssets->Initialize(/*startFileWatcher=*/false);
+        Project::SetAssetManager(editorAssets);
+        ASSERT_TRUE(editorAssets->SerializeAssetRegistry());
+
+        std::string reason;
+        const auto loose = Content::CurrentFingerprint(&reason);
+        ASSERT_TRUE(loose.has_value()) << reason;
+        EXPECT_EQ(*loose, expected);
+        EXPECT_EQ(loose->ToString().substr(0, 19), "kestrel-content-v1:");
+
+        AssetRegistry registry;
+        for (const AssetHandle handle : AssetManager::GetAllAssetsWithType<ContentDefinitionsAsset>())
+            registry.AddAsset(editorAssets->GetMetadata(handle));
+        AssetPackBuilder::BuildSettings settings;
+        settings.m_OutputPath = dir / "Content.olopack";
+        settings.m_CompressAssets = true;
+        settings.m_IncludeScriptModule = false;
+        std::atomic<f32> progress = 0.0f;
+        const auto built = AssetPackBuilder::BuildFromRegistry(registry, settings, progress);
+        ASSERT_TRUE(built.m_Success) << built.m_ErrorMessage;
+
+        auto runtimeAssets = Ref<RuntimeAssetManager>::Create(/*autoLoadDefaultPack=*/false);
+        ASSERT_TRUE(runtimeAssets->LoadAssetPack(settings.m_OutputPath));
+        Project::SetAssetManager(runtimeAssets);
+        const auto cooked = Content::CurrentFingerprint(&reason);
+        ASSERT_TRUE(cooked.has_value()) << reason;
+        EXPECT_EQ(*cooked, expected);
+        EXPECT_EQ(Content::CurrentIds(Content::kBuilding).Num(), direct.Database->GetDefinitions(Content::kBuilding).Num());
+
+        Project::SetAssetManager(editorAssets);
+        runtimeAssets.Reset();
+        editorAssets.Reset();
+    }
+} // namespace Kestrel::Tests

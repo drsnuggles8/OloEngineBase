@@ -7,6 +7,7 @@ corpus/
   animation_binary/
   mesh_binary/
   input_action_yaml/
+  content_definitions/
   image_decoder/
   scene_yaml/
   assimp_mesh/
