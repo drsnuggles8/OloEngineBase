@@ -773,22 +773,9 @@ namespace Kestrel::Tests
     }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
-    class KestrelHudScript : public KestrelSceneTest
+    class KestrelHudScript : public KestrelScriptTest
     {
       protected:
-        void SetUp() override
-        {
-            ASSERT_TRUE(StartScriptRuntimeOnce());
-            KestrelSceneTest::SetUp();
-        }
-
-        void TearDown() override
-        {
-            if (m_Scene && m_Scene->IsRunning())
-                m_Scene->OnRuntimeStop();
-            KestrelSceneTest::TearDown();
-        }
-
         Entity MakeLabel(std::string_view name)
         {
             Entity label = m_Scene->CreateEntity(std::string(name));
@@ -801,6 +788,13 @@ namespace Kestrel::Tests
             Entity script = m_Scene->CreateEntity(std::string(name));
             script.AddComponent<ScriptComponent>().ClassName = std::string(name);
             return script.GetUUID();
+        }
+
+        Ref<ScriptInstance> StartScript(UUID id)
+        {
+            if (auto entity = m_Scene->TryGetEntityWithUUID(id))
+                ScriptEngine::OnCreateEntity(*entity);
+            return ScriptEngine::GetEntityScriptInstance(id);
         }
     };
 
@@ -821,9 +815,8 @@ namespace Kestrel::Tests
         Entity availability = MakeLabel("Feed Text 0");
         const UUID hudId = AddScript("Kestrel.UI.KestrelHud");
         const UUID probeId = AddScript("Kestrel.UI.NativeHudSeamProbe");
-        m_Scene->OnRuntimeStart();
-        ASSERT_TRUE(ScriptEngine::GetEntityScriptInstance(hudId));
-        Ref<ScriptInstance> probe = ScriptEngine::GetEntityScriptInstance(probeId);
+        ASSERT_TRUE(StartScript(hudId));
+        Ref<ScriptInstance> probe = StartScript(probeId);
         ASSERT_TRUE(probe);
         KestrelClockComponent& clock = Clock::Ensure(*m_Scene);
         clock.StepBudgetMicroseconds = 0;
@@ -870,9 +863,8 @@ namespace Kestrel::Tests
         const UUID statusId = status.GetUUID();
         const UUID hudId = AddScript("Kestrel.UI.KestrelHud");
         const UUID probeId = AddScript("Kestrel.UI.NativeHudSeamProbe");
-        m_Scene->OnRuntimeStart();
-        ASSERT_TRUE(ScriptEngine::GetEntityScriptInstance(hudId));
-        Ref<ScriptInstance> probe = ScriptEngine::GetEntityScriptInstance(probeId);
+        ASSERT_TRUE(StartScript(hudId));
+        Ref<ScriptInstance> probe = StartScript(probeId);
         ASSERT_TRUE(probe);
         Clock::Ensure(*m_Scene).StepBudgetMicroseconds = 0;
         RunFrames(1);
@@ -905,7 +897,10 @@ namespace Kestrel::Tests
         auto restoredIndicators = m_Scene->TryGetEntityWithUUID(indicatorsId);
         auto restoredStatus = m_Scene->TryGetEntityWithUUID(statusId);
         ASSERT_TRUE(restoredIndicators && restoredStatus);
-        probe = ScriptEngine::GetEntityScriptInstance(probeId);
+        // The headless script fixture starts C# directly. The live host
+        // re-creates the same script instances when it restarts the restored scene.
+        ASSERT_TRUE(StartScript(hudId));
+        probe = StartScript(probeId);
         ASSERT_TRUE(probe);
         RunFrames(1);
         EXPECT_EQ(Clock::Now(*m_Scene), savedNow);
