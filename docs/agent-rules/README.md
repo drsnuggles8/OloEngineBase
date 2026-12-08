@@ -247,6 +247,7 @@ Each entry is one sentence stating the rule. The story that taught it is inside 
 - [geometry-lod-measure-the-unreachable-cost.md](geometry-lod-measure-the-unreachable-cost.md): count the invocations paid upstream of a shader-stage cull.
 - [cpu-gpu-surface-parity.md](cpu-gpu-surface-parity.md): the shared thing between a shader and gameplay sampling must be an analytic record, in one agreed space.
 - [skeletal-deformation-shared-output.md](skeletal-deformation-shared-output.md): deform a skinned vertex in one shared include that every pass calls.
+- [skinned-caster-bounds-follow-entity-root-motion.md](skinned-caster-bounds-follow-entity-root-motion.md) explains how entity root motion keeps classic shadow culling bounds near a travelling skinned mesh.
 - [morph-and-lod-in-the-animated-surface.md](morph-and-lod-in-the-animated-surface.md): apply morph deltas to the rest surface before skinning; a morph-only file imports through `AnimatedModel` and its targets are named by index.
 - [per-draw-material-stamp-rides-the-copy.md](per-draw-material-stamp-rides-the-copy.md): a value stamped onto a per-draw `Material` copy must be in the hand-written copy constructor and `operator=`.
 - [persistent-world-space-fields.md](persistent-world-space-fields.md): a multiplicative decay is unrepresentable in a normalized-integer texture below a rate threshold.

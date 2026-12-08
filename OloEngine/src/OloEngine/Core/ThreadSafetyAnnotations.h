@@ -9,7 +9,7 @@
 #define OLO_PT_GUARDED_BY(Lock) __attribute__((pt_guarded_by(Lock)))
 #define OLO_REQUIRES(...) __attribute__((requires_capability(__VA_ARGS__)))
 #define OLO_ACQUIRE(...) __attribute__((acquire_capability(__VA_ARGS__)))
-#define OLO_RELEASE(...) __attribute__((release_capability(__VA_ARGS__)))
+#define OLO_RELEASE_CAPABILITY(...) __attribute__((release_capability(__VA_ARGS__)))
 #define OLO_EXCLUDES(...) __attribute__((locks_excluded(__VA_ARGS__)))
 #define OLO_NO_THREAD_SAFETY_ANALYSIS __attribute__((no_thread_safety_analysis))
 #else
@@ -19,7 +19,7 @@
 #define OLO_PT_GUARDED_BY(Lock)
 #define OLO_REQUIRES(...)
 #define OLO_ACQUIRE(...)
-#define OLO_RELEASE(...)
+#define OLO_RELEASE_CAPABILITY(...)
 #define OLO_EXCLUDES(...)
 #define OLO_NO_THREAD_SAFETY_ANALYSIS
 #endif

@@ -1,6 +1,8 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Animation/AnimationState.h"
 
+#include <algorithm>
+
 namespace OloEngine
 {
     void AnimationState::Evaluate(f32 normalizedTime, const AnimationParameterSet& params,
@@ -8,6 +10,11 @@ namespace OloEngine
                                   std::vector<BoneTransform>& outBoneTransforms) const
     {
         OLO_PROFILE_FUNCTION();
+
+        // The state clock can keep running while a one-shot waits for a
+        // transition. The sampled pose holds at the end of the motion.
+        if (!Looping)
+            normalizedTime = std::clamp(normalizedTime, 0.0f, 1.0f);
 
         switch (Type)
         {
@@ -64,9 +71,8 @@ namespace OloEngine
                 {
                     return {};
                 }
-                // Same time mapping Evaluate uses: normalized * Clip->Duration.
-                // A non-looping state past its end samples past the last key,
-                // which the extractor clamps to zero further motion.
+                // The extractor clamps the interval for a non-looping state,
+                // returning zero root motion once the clip has ended.
                 return Animation::RootMotionUtils::ExtractConfiguredDelta(
                     *Clip, normalizedStart * Clip->Duration, normalizedDelta * Clip->Duration, Looping, ctx);
             }

@@ -5,6 +5,36 @@
 
 namespace OloEngine
 {
+    namespace
+    {
+        f32 PlaybackDuration(const AnimationState& state, const AnimationParameterSet& params, f32 completedDuration)
+        {
+            return completedDuration > 0.0f ? completedDuration : state.GetEffectiveDuration(params);
+        }
+
+        f32 AdvanceStateTime(const AnimationState& state, const AnimationParameterSet& params,
+                             f32 dt, f32& elapsed, f32& completedDuration)
+        {
+            if (state.Looping || state.Type != AnimationState::MotionType::BlendTree)
+                completedDuration = 0.0f;
+            const f32 duration = PlaybackDuration(state, params, completedDuration);
+            elapsed += dt;
+            if (duration > 0.0f && elapsed >= duration)
+            {
+                if (state.Looping)
+                {
+                    while (elapsed >= duration)
+                        elapsed -= duration;
+                }
+                else if (state.Type == AnimationState::MotionType::BlendTree)
+                {
+                    completedDuration = duration;
+                }
+            }
+            return duration;
+        }
+    } // namespace
+
     void AnimationStateMachine::AddState(const AnimationState& state)
     {
         m_States[state.Name] = state;
@@ -52,6 +82,8 @@ namespace OloEngine
         m_TransitionBlendFactor = 0.0f;
         m_TransitionElapsed = 0.0f;
         m_TargetStateTime = 0.0f;
+        m_CurrentCompletedDuration = 0.0f;
+        m_TargetCompletedDuration = 0.0f;
         m_Started = true;
     }
 
@@ -79,23 +111,12 @@ namespace OloEngine
             return;
         }
 
-        f32 currentDuration = currentState->GetEffectiveDuration(params);
-
         // Advance time (Speed is already factored into GetEffectiveDuration).
         // The pre-advance time feeds root-motion extraction below — the wrap
         // subtraction would otherwise silently discard the overshoot the
         // extractor needs to accumulate across the loop boundary (issue #631).
         const f32 currentStartTime = m_CurrentStateTime;
-        m_CurrentStateTime += dt;
-
-        // Handle looping
-        if (currentState->Looping && currentDuration > 0.0f)
-        {
-            while (m_CurrentStateTime >= currentDuration)
-            {
-                m_CurrentStateTime -= currentDuration;
-            }
-        }
+        const f32 currentDuration = AdvanceStateTime(*currentState, params, dt, m_CurrentStateTime, m_CurrentCompletedDuration);
 
         m_LastRootMotion = currentState->ExtractRootMotion(currentStartTime, dt, currentDuration, params, ctx);
 
@@ -107,18 +128,11 @@ namespace OloEngine
                                           : 1.0f;
 
             auto* targetState = GetState(m_TransitionTargetState);
+            f32 targetDuration = 0.0f;
             if (targetState)
             {
                 const f32 targetStartTime = m_TargetStateTime;
-                m_TargetStateTime += dt;
-                f32 targetDuration = targetState->GetEffectiveDuration(params);
-                if (targetState->Looping && targetDuration > 0.0f)
-                {
-                    while (m_TargetStateTime >= targetDuration)
-                    {
-                        m_TargetStateTime -= targetDuration;
-                    }
-                }
+                targetDuration = AdvanceStateTime(*targetState, params, dt, m_TargetStateTime, m_TargetCompletedDuration);
 
                 // Blend the source and target root-motion contributions with the
                 // transition factor — the same factor the pose blend uses below.
@@ -132,18 +146,20 @@ namespace OloEngine
                 // Transition complete
                 m_CurrentState = m_TransitionTargetState;
                 m_CurrentStateTime = m_TargetStateTime;
+                m_CurrentCompletedDuration = m_TargetCompletedDuration;
                 m_InTransition = false;
                 m_TransitionBlendFactor = 0.0f;
                 m_TransitionElapsed = 0.0f;
                 m_TargetStateTime = 0.0f;
+                m_TargetCompletedDuration = 0.0f;
 
                 currentState = GetState(m_CurrentState);
                 if (currentState)
                 {
                     f32 normalizedTime = 0.0f;
-                    if (f32 dur = currentState->GetEffectiveDuration(params); dur > 0.0f)
+                    if (targetDuration > 0.0f)
                     {
-                        normalizedTime = m_CurrentStateTime / dur;
+                        normalizedTime = m_CurrentStateTime / targetDuration;
                     }
                     currentState->Evaluate(normalizedTime, params, boneCount, ctx, outBoneTransforms);
                 }
@@ -175,7 +191,6 @@ namespace OloEngine
 
             if (targetState)
             {
-                f32 targetDuration = targetState->GetEffectiveDuration(params);
                 f32 normalizedTime = 0.0f;
                 if (targetDuration > 0.0f)
                 {
@@ -210,7 +225,7 @@ namespace OloEngine
             return 0.0f;
         }
 
-        if (f32 duration = state->GetEffectiveDuration(m_LastParams); duration > 0.0f)
+        if (const f32 duration = PlaybackDuration(*state, m_LastParams, m_CurrentCompletedDuration); duration > 0.0f)
         {
             return m_CurrentStateTime / duration;
         }
@@ -249,7 +264,7 @@ namespace OloEngine
             return;
         }
 
-        f32 currentDuration = currentState->GetEffectiveDuration(params);
+        const f32 currentDuration = PlaybackDuration(*currentState, params, m_CurrentCompletedDuration);
         f32 normalizedTime = (currentDuration > 0.0f) ? m_CurrentStateTime / currentDuration : 0.0f;
 
         for (auto const& transition : m_Transitions)
@@ -296,6 +311,7 @@ namespace OloEngine
         m_TransitionElapsed = 0.0f;
         m_TransitionBlendFactor = 0.0f;
         m_TargetStateTime = 0.0f;
+        m_TargetCompletedDuration = 0.0f;
 
         // Consume any triggers in the conditions
         for (auto const& condition : transition.Conditions)

@@ -5,6 +5,10 @@ specific mutex instance in the annotation and audit every reader and writer befo
 adding it. The attributes in `Core/ThreadSafetyAnnotations.h` are active in Clang
 and clang-cl and expand to nothing in GCC and MSVC.
 
+Use `OLO_RELEASE_CAPABILITY` for lock release annotations. CMake defines
+`OLO_RELEASE` for the Release configuration, and thread-safety headers must
+preserve that setting.
+
 ## Task dispatch and scheduler
 
 | Mutex | State it protects | Accessing threads | Coverage |

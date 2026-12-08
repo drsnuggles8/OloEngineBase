@@ -1,0 +1,79 @@
+parameters:
+  - {name: Motion, type: Int, default: 0}
+  - {name: Steering, type: Float, default: 0}
+layers:
+  - name: Skier
+    blend_mode: Override
+    weight: 1
+    default_state: Queue
+    states:
+      - {name: Queue, clip: Queue, loop: true}
+      - {name: Chair, clip: Chair, loop: true}
+      - {name: TBar, clip: TBar, loop: true}
+      - name: Snowplough
+        loop: true
+        blend_tree:
+          type: Simple1D
+          parameter: Steering
+          children:
+            - {clip: SnowploughLeft, threshold: -1}
+            - {clip: Snowplough, threshold: 0}
+            - {clip: SnowploughRight, threshold: 1}
+      - name: Parallel
+        loop: true
+        blend_tree:
+          type: Simple1D
+          parameter: Steering
+          children:
+            - {clip: ParallelLeft, threshold: -1}
+            - {clip: Straight, threshold: 0}
+            - {clip: ParallelRight, threshold: 1}
+      - name: Carve
+        loop: true
+        blend_tree:
+          type: Simple1D
+          parameter: Steering
+          children:
+            - {clip: CarveLeft, threshold: -1}
+            - {clip: Straight, threshold: 0}
+            - {clip: CarveRight, threshold: 1}
+      - {name: Fall, clip: Fall, loop: false}
+      - {name: GetUp, clip: GetUp, loop: false}
+      - {name: Walk, clip: Walk, loop: true}
+    transitions:
+      - from: "*"
+        to: Queue
+        blend_duration: 0.32
+        conditions: [{parameter: Motion, op: Equal, int_threshold: 0}]
+      - from: "*"
+        to: Chair
+        blend_duration: 0.45
+        conditions: [{parameter: Motion, op: Equal, int_threshold: 1}]
+      - from: "*"
+        to: TBar
+        blend_duration: 0.40
+        conditions: [{parameter: Motion, op: Equal, int_threshold: 2}]
+      - from: "*"
+        to: Snowplough
+        blend_duration: 0.32
+        conditions: [{parameter: Motion, op: Equal, int_threshold: 3}]
+      - from: "*"
+        to: Parallel
+        blend_duration: 0.32
+        conditions: [{parameter: Motion, op: Equal, int_threshold: 4}]
+      - from: "*"
+        to: Carve
+        blend_duration: 0.32
+        conditions: [{parameter: Motion, op: Equal, int_threshold: 5}]
+      - from: "*"
+        to: Fall
+        blend_duration: 0.15
+        conditions: [{parameter: Motion, op: Equal, int_threshold: 6}]
+      - from: "*"
+        to: GetUp
+        blend_duration: 0.22
+        conditions: [{parameter: Motion, op: Equal, int_threshold: 7}]
+      - from: "*"
+        to: Walk
+        blend_duration: 0.36
+        conditions: [{parameter: Motion, op: Equal, int_threshold: 8}]

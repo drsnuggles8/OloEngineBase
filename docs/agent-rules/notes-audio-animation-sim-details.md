@@ -277,3 +277,16 @@ when it is turned off or destroyed.
 **Any future sleep-based pacing must pair a coarse `sleep(remaining - margin)` with a short busy-spin
 for the final ~1 ms** — the OS sleep alone overshoots. And **guard the spin against a frozen clock**
 (`Time::HasMockTime()`) or deterministic captures and tests hang forever.
+
+## 12. Non-looping graph states hold the final pose
+
+Clamp normalized time in `AnimationState::Evaluate` for non-looping states. A state can outlive
+its clip while waiting for a transition. The graph previously passed the elapsed time through to
+the key sampler, which extrapolates from the last interval. In the KESTREL skier graph, the fall
+ended after 0.9 seconds and the hips kept moving until get-up began. The state machine still uses
+the elapsed time for transitions, and the root-motion extractor already bounds each interval.
+
+A non-looping blend tree keeps the effective duration that completed playback. A longer child
+selected after that point would otherwise move normalized time below one and restart sampling and
+root-motion extraction. The state machine keeps the elapsed clock for exit times and carries the
+completed duration through cross-fade promotion. Current blend weights still select the endpoint.
