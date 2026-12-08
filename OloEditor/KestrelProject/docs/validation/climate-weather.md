@@ -37,6 +37,12 @@ azimuth before applying the authored yaw so the sky follows the same east (+X) a
 convention as the valley wind. The weather view and the scene director are
 outputs of the daily sample at the valley reference elevation. The scene's rain and snow presets
 cap fog opacity so the landscape stays readable over kilometre-scale sight lines.
+At speed 5 and maximum-rate advance, the Slice Valley sun and sky show local noon for the
+current calendar date. Seasonal sun angles still change. The display eases on and off this
+preview at two game hours per real second. The calendar, gameplay weather and clock state view
+continue to use the actual simulated time. The cloud deck occupies world Y 1800–2900 m
+(2600–3700 m above sea level), with its base 356 m above the summit. The 2.5-second weather
+transition keeps openings gradual when the strategy camera zooms into the deck.
 Snow accumulation and lift wind thresholds are supplied by their own
 systems when implemented. The [engine guide](../../../../docs/guides/climate.md) details the model.
 

@@ -67,7 +67,7 @@ Entities:
       AffectIBL: false
     WeatherStateComponent:
       Enabled: true
-      TransitionDuration: 0.8
+      TransitionDuration: 2.5
       # Kilometre-scale sight lines need a thinner veil than the engine presets.
       PresetOvercast:
         FogDensity: 0.00015

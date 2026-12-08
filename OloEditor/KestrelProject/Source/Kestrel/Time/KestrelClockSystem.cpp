@@ -30,6 +30,8 @@ namespace Kestrel
     namespace
     {
         constexpr u64 kMicrosPerSecond = 1'000'000;
+        constexpr f32 kFastPreviewHour = 12.0f;
+        constexpr f32 kSolarHandoffHoursPerSecond = 2.0f;
 
         [[nodiscard]] u64 SaturatingAdd(u64 a, u64 b) noexcept
         {
@@ -286,11 +288,12 @@ namespace Kestrel
                 sun.m_MirrorAzimuth = false;
             }
             clock.Rate.PausedTimeOfDayEntity = 0;
+            clock.Rate.SolarHandoff = false;
         }
 
         // Kestrel.ClockPresentation: publish the clock for the HUD, and drive the sun.
         // Reads the clock; nothing it writes is read back by the simulation.
-        void PresentClockSystem(Scene& scene, Timestep)
+        void PresentClockSystem(Scene& scene, Timestep ts)
         {
             KestrelClockComponent* clock = Clock::Find(scene);
             if (!clock)
@@ -361,20 +364,42 @@ namespace Kestrel
                 return;
             {
                 auto& timeOfDay = Entity{ driven, &scene }.GetComponent<TimeOfDayComponent>();
-                // The time shown includes the part of a tick owed but not yet
-                // simulated, so the sun moves smoothly between ticks at speed 1.
-                // While paused the sun shows the clock's own instant, as the HUD does.
+                // Include the part of a tick still owed so ordinary playback
+                // moves smoothly between clock ticks.
                 const bool running = pacing.Advancing || pacing.Speed > 0;
                 const f64 owedSeconds = running ? static_cast<f64>(std::min<u64>(pacing.OwedMicroseconds, static_cast<u64>(config.TickSeconds) * kMicrosPerSecond)) /
                                                       static_cast<f64>(kMicrosPerSecond)
                                                 : 0.0;
                 const f64 secondOfDay = std::fmod(static_cast<f64>(date.SecondOfDay) + owedSeconds, static_cast<f64>(kSecondsPerDay));
-                timeOfDay.m_TimeOfDayHours = static_cast<f32>(secondOfDay / 3600.0);
+                const bool sliceValley = Weather::Find(scene) != nullptr;
+                const u32 speed = EffectiveSpeed(pacing);
+                const bool daylightPreview = sliceValley && (speed == Clock::kMaxSpeed || (pacing.Advancing && speed == 0));
+                const f32 targetHour = daylightPreview ? kFastPreviewHour : static_cast<f32>(secondOfDay / 3600.0);
+                const f32 shownHour = timeOfDay.m_TimeOfDayHours;
+                const bool continuing = clock->Rate.PausedTimeOfDayEntity == drivenId && std::isfinite(shownHour);
+                const bool ease = continuing && (daylightPreview || clock->Rate.SolarHandoff);
+                clock->Rate.SolarHandoff = daylightPreview;
+                f32 nextHour = targetHour;
+                if (ease)
+                {
+                    // Fast-forward shows daylight through the seasons. When
+                    // entering or leaving that view, follow the shorter arc
+                    // around the clock so one speed change is not a light cut.
+                    const f32 delta = std::remainder(targetHour - shownHour, 24.0f);
+                    const f32 step = kSolarHandoffHoursPerSecond * static_cast<f32>(RealMicroseconds(ts)) /
+                                     static_cast<f32>(kMicrosPerSecond);
+                    if (std::abs(delta) > step)
+                    {
+                        nextHour = std::fmod(shownHour + std::clamp(delta, -step, step) + 24.0f, 24.0f);
+                        clock->Rate.SolarHandoff = true;
+                    }
+                }
+                timeOfDay.m_TimeOfDayHours = nextHour;
                 timeOfDay.m_DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u));
                 // Slice Valley's weather component identifies a map with east
                 // along +X and north along -Z. The authored yaw aligns north,
                 // and this runtime reflection keeps sunrise on the east side.
-                timeOfDay.m_MirrorAzimuth = Weather::Find(scene) != nullptr;
+                timeOfDay.m_MirrorAzimuth = sliceValley;
                 // The engine's own clock would otherwise move the sun on its own.
                 // Remembered, so turning DriveTimeOfDay off hands the sun back.
                 timeOfDay.m_Paused = true;

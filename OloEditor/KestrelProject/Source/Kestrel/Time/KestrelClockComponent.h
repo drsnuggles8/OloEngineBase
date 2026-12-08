@@ -64,6 +64,8 @@ namespace Kestrel
         bool ConfigErrorReported = false;
         // The entity whose TimeOfDayComponent the clock paused to drive it (0: none).
         u64 PausedTimeOfDayEntity = 0;
+        // Presentation only. Ease out of the daylight preview when playback slows.
+        bool SolarHandoff = false;
 
         [[nodiscard]] bool operator==(const KestrelClockRate&) const = default;
     };

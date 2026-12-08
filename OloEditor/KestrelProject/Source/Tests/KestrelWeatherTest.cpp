@@ -268,6 +268,36 @@ namespace Kestrel::Tests
         EXPECT_LT(sun.m_SunDirection.x, 0.0f);
     }
 
+    TEST_F(KestrelSceneTest, FastDaylightPreviewPreservesTheCalendarAndEasesBackToItsActualHour)
+    {
+        SetUpWeather(*m_Scene, 1735, true);
+        auto* clock = Clock::Find(*m_Scene);
+        ASSERT_NE(clock, nullptr);
+        clock->Speed1Rate = 60;
+        clock->Speed5Rate = 21600;
+        auto world = m_Scene->TryGetEntityWithUUID(OloEngine::UUID(1735));
+        ASSERT_TRUE(world);
+        const auto& sun = world->GetComponent<TimeOfDayComponent>();
+
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5 }).Accepted);
+        RunFrames(8, 1.0f);
+        EXPECT_EQ(Clock::Now(*m_Scene), 2 * kSecondsPerDay);
+        ASSERT_NE(Weather::Find(*m_Scene), nullptr);
+        EXPECT_EQ(Weather::Find(*m_Scene)->DayStart, 2 * kSecondsPerDay);
+        EXPECT_EQ(sun.m_DayOfYear, 3);
+        EXPECT_FLOAT_EQ(sun.m_TimeOfDayHours, 12.0f);
+        const auto seconds = m_Scene->GetGameState().Views.GetColumn<u32>(Clock::kView, Clock::kViewSecondOfDay);
+        ASSERT_EQ(seconds.size(), 1u);
+        EXPECT_EQ(seconds[0], 0u);
+
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 1 }).Accepted);
+        RunFrames(1, 0.0f);
+        EXPECT_FLOAT_EQ(sun.m_TimeOfDayHours, 12.0f);
+        RunFrames(8, 1.0f);
+        EXPECT_EQ(Clock::Now(*m_Scene), 2 * kSecondsPerDay + 480);
+        EXPECT_NEAR(sun.m_TimeOfDayHours, 480.0f / 3600.0f, 0.01f);
+    }
+
     TEST_F(KestrelSceneTest, SaveWithoutAWeatherBlockStillLoadsAndUnknownWeatherVersionIsRefused)
     {
         RunFrames(1); // legacy scene and archive without weather
