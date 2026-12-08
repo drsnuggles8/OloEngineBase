@@ -215,6 +215,10 @@ namespace OloEngine::OpenGLBlockContract
                     continue;
                 const std::string_view blockName =
                     CanonicalBlockName(std::string_view(name.data(), static_cast<sizet>(std::max(nameLength, 0))));
+                // Some drivers enumerate unused binding points as anonymous, zero-byte blocks.
+                // Reflected declarations have already been handled above.
+                if (blockName.empty() && size == 0)
+                    continue;
                 AddBlock(record, binding, size, blockName);
                 if (blockName.empty())
                 {
