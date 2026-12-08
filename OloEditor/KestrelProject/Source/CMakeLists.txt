@@ -12,6 +12,10 @@
 olo_add_game_module(Kestrel
     NAMESPACE Kestrel
     SOURCES
+        Kestrel/Construction/KestrelConstruction.cpp
+        Kestrel/Construction/KestrelConstruction.h
+        Kestrel/Construction/KestrelConstructionComponent.h
+        Kestrel/Construction/KestrelConstructionSave.cpp
         Kestrel/Content/KestrelContent.cpp
         Kestrel/Content/KestrelContent.h
         Kestrel/KestrelModule.cpp
@@ -40,6 +44,7 @@ olo_add_game_module(Kestrel
         Kestrel/Time/KestrelClockSystem.cpp
         Kestrel/Time/KestrelClockSystem.h
     TEST_SOURCES
+        Tests/KestrelConstructionTest.cpp
         Tests/KestrelTestMain.cpp
         Tests/KestrelTestSupport.h
         Tests/KestrelModuleRegistrationTest.cpp

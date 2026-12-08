@@ -112,11 +112,8 @@ namespace OloEngine
             GameCommandVerdict verdict = info ? info->Validate(scene, pending.Payload.GetData())
                                               : GameCommandVerdict::Refuse("the game module that accepted it is no longer active");
             if (verdict.Accepted)
-            {
-                info->Apply(scene, pending.Payload.GetData());
-                ++applied;
-            }
-            else
+                verdict = info->Apply(scene, pending.Payload.GetData());
+            if (!verdict.Accepted)
             {
                 if (verdict.Reason.empty())
                     verdict.Reason = "the game module refused it without giving a reason";
@@ -130,6 +127,7 @@ namespace OloEngine
             std::scoped_lock lock(m_Mutex);
             if (verdict.Accepted)
             {
+                ++applied;
                 ++m_AppliedCount;
                 RecordOutcome(pending.Id, GameCommandStatus::Applied, {});
             }

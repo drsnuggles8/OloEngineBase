@@ -6,17 +6,8 @@
 #include <filesystem>
 
 // =============================================================================
-// KestrelBuildModeTest: the KESTREL build mode's content rules (#1843), run in
-// the real Mono runtime against the built Kestrel-Scripting.dll.
-//
-// Kestrel.BuildModeChecks.Run() drives Kestrel.BuildToolCatalog with the content
-// revision and loader replaced and a fake placement that charges a ledger: a
-// click before the next content poll charges the current cost, refused content
-// clears the tools before anything is charged, a redo after an undo that follows
-// a cost change or a refusal is refused while the undo still refunds the
-// original charge, keys past nine reach every building, and the selection follows
-// its building across a reload. Run() throws listing every failed expectation, so
-// a failure here is the managed exception in the log.
+// Kestrel.BuildModeChecks exercises catalog reload and the policy-neutral
+// ScriptCore history API in Mono. Kestrel-Tests exercises the native payments.
 //
 // Mono's root domain has process lifetime, so like the other managed checks this
 // runs only when its environment variable is set, in its own process:
@@ -25,7 +16,7 @@
 
 namespace OloEngine::Tests
 {
-    TEST(KestrelBuildMode, ContentChangesReachEveryChargeAndRedo)
+    TEST(KestrelBuildMode, CatalogReloadAndPolicyNeutralHistory)
     {
 #if OLO_ENABLE_CSHARP_SCRIPTING
         if (!Env::Get("OLO_KESTREL_BUILD_MODE"))

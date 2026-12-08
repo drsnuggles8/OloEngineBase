@@ -193,6 +193,9 @@ error: spawning and removing game entities are module commands too.
   applies the queue in submission order at the start of every simulation step, and once per frame
   while paused; each command is validated again there, and one that no longer holds is refused,
   logged, and its reason kept for `GetOutcome`.
+  A transactional apply can also return a refusal, leaving state unchanged. A void apply reports
+  success. KESTREL construction stages the site and ledger together so either both changes land
+  or the command returns a refusal.
 - A **state view** is a named table the module publishes: a row count and one packed array per column
   ([GameStateViews.h](../../OloEngine/src/OloEngine/Project/GameModule/GameStateViews.h)). A reader
   takes a whole column with one call. KESTREL's slice simulates at least 20 000 skiers, so there is no

@@ -2,6 +2,7 @@
 
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
@@ -26,15 +27,17 @@ namespace Kestrel::StateDigest
     namespace
     {
         constexpr std::string_view kClockSection = "Kestrel.Clock";
+        constexpr std::string_view kConstructionSection = "Kestrel.Construction";
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
 
-        constexpr std::array<std::string_view, 4> kSectionOrder = { kClockSection, kLedgerSection, kProbeSection, kSimulationSection };
+        constexpr std::array<std::string_view, 5> kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kProbeSection, kSimulationSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 4> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 5> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
+            { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
             { "KestrelSimulationComponent", kSimulationSection, {} },
@@ -209,6 +212,8 @@ namespace Kestrel::StateDigest
 
         hasher.BeginSection(kClockSection);
         DigestClock(scene, hasher);
+        hasher.BeginSection(kConstructionSection);
+        Construction::Digest(scene, hasher);
         hasher.BeginSection(kLedgerSection);
         DigestLedger(scene, hasher);
         hasher.BeginSection(kProbeSection);

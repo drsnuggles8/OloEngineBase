@@ -13,6 +13,11 @@ namespace Kestrel
         private const int EscapeBit = 1 << 16;
         private const int UndoBit = 1 << 17;
         private const int RedoBit = 1 << 18;
+        private const int TestBit = 1 << 19;
+        private const int OpenBit = 1 << 20;
+        private const int CloseBit = 1 << 21;
+        private const int ModifyBit = 1 << 22;
+        private const int DemolishBit = 1 << 23;
 
         // The buildings, from the content definitions, and the rules that keep what
         // the build mode charges on the content the fingerprint names. Checked about
@@ -25,9 +30,12 @@ namespace Kestrel
         private float m_SinceContentCheck;
         private string m_LoggedProblem;
 
-        private readonly BuildHistory m_History = new BuildHistory();
+        private readonly ConstructionView m_Construction = new ConstructionView();
+        private ulong m_Pending;
+        private string m_Completion;
+        private string m_CommandMessage;
         private StrategyCamera m_Camera;
-        private BuildingSite m_Site;
+
         private Entity m_Terrain, m_Ghost;
         private UITextComponent m_Status;
         private int m_PreviousControls;
@@ -35,14 +43,11 @@ namespace Kestrel
         private string m_LastStatus;
         private KestrelHud m_Hud;
 
-        /// <summary>The build balance; the HUD shows it as the resort's funds.</summary>
-        public long Balance => m_Site?.Balance ?? 0;
-
         /// <summary>True while a building tool is selected: a click places, not selects.</summary>
         public bool IsToolActive => m_Catalog.Selected >= 0;
 
         /// <summary>Changes whenever a building is placed, undone or redone.</summary>
-        public long PlacementVersion => m_Site?.Version ?? 0;
+        public long PlacementVersion => m_Construction.Version;
 
         /// <summary>Counts this script's ticks, so another script can tell whether
         /// this one has already run in the current tick.</summary>
@@ -52,13 +57,7 @@ namespace Kestrel
         public bool ToolActiveBeforeInput { get; private set; }
 
         /// <summary>The buildings placed so far, as the HUD's state seam reads them.</summary>
-        public IEnumerable<BuildingRecord> PlacedBuildings()
-        {
-            if (m_Site == null)
-                yield break;
-            foreach (BuildingPlacement placement in m_Site.Placements)
-                yield return new BuildingRecord(placement.EntityId, placement.Name, placement.Cost, placement.Center, placement.Size);
-        }
+        public IEnumerable<BuildingRecord> PlacedBuildings() => m_Construction.Records();
 
         private void OnCreate()
         {
@@ -75,8 +74,7 @@ namespace Kestrel
                 GroundTop = GroundTop
             }, Vector2.Zero, height, 0, 1.0f, 600);
             m_Status = FindEntityByName("Build Status")?.GetComponent<UITextComponent>();
-            m_Site = new BuildingSite(10000, SampleNormal);
-            m_Catalog.Load(m_History);
+            m_Catalog.Load();
             LogCatalogProblem();
         }
 
@@ -90,7 +88,7 @@ namespace Kestrel
 
         private void RefreshBuildingsIfStale()
         {
-            if (m_Catalog.RefreshIfStale(m_History))
+            if (m_Catalog.RefreshIfStale())
                 LogCatalogProblem();
         }
 
@@ -106,7 +104,9 @@ namespace Kestrel
         private void OnUpdate(float dt)
         {
             ++UpdateCount;
+            PollCommand();
             RefreshBuildingsWhenContentChanges(dt);
+            m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = m_Catalog.Selected >= 0;
             Vector2 cursor = Input.GetMousePosition();
             Vector2 viewport = Input.GetWindowSize();
@@ -130,7 +130,7 @@ namespace Kestrel
             else
                 HideGhost();
 
-            string status = $"Undo {m_History.UndoCount}   Redo {m_History.RedoCount}\n{detail}";
+            string status = $"Undo {m_Construction.Undo}   Redo {m_Construction.Redo}   {m_CommandMessage}\n{detail}";
             if (m_Status != null && status != m_LastStatus)
             {
                 m_Status.Text = status;
@@ -155,6 +155,16 @@ namespace Kestrel
                 controls |= UndoBit;
             if (control && Input.IsKeyDown(KeyCode.Y))
                 controls |= RedoBit;
+            if (control && Input.IsKeyDown(KeyCode.T))
+                controls |= TestBit;
+            if (control && Input.IsKeyDown(KeyCode.G))
+                controls |= OpenBit;
+            if (control && Input.IsKeyDown(KeyCode.L))
+                controls |= CloseBit;
+            if (control && Input.IsKeyDown(KeyCode.M))
+                controls |= ModifyBit;
+            if (control && Input.IsKeyDown(KeyCode.Delete))
+                controls |= DemolishBit;
 
             int pressed = controls & ~m_PreviousControls;
             m_PreviousControls = controls;
@@ -168,13 +178,64 @@ namespace Kestrel
             }
             if ((pressed & EscapeBit) != 0)
                 m_Catalog.Cancel();
+            if (m_Pending != 0)
+                return;
+            ulong selected = m_Hud?.SelectedBuildingId ?? 0;
             if ((pressed & UndoBit) != 0)
-                m_History.TryUndo();
+                Track(ConstructionCommands.Undo(), "Construction undone");
             else if ((pressed & RedoBit) != 0)
+                Track(ConstructionCommands.Redo(), "Construction redone at current price");
+            else if ((pressed & TestBit) != 0)
+                Track(ConstructionCommands.Test(selected), "Test run started");
+            else if ((pressed & OpenBit) != 0)
+                Track(ConstructionCommands.Open(selected), "Building opened");
+            else if ((pressed & CloseBit) != 0)
+                Track(ConstructionCommands.Close(selected), "Building closed");
+            else if ((pressed & DemolishBit) != 0)
+                Track(ConstructionCommands.Demolish(selected), "Building demolished");
+            else if ((pressed & ModifyBit) != 0)
+                ModifySelected(selected);
+        }
+
+        private void ModifySelected(ulong selected)
+        {
+            RefreshBuildingsIfStale();
+            if (m_Catalog.SelectedBuilding == null || selected == 0)
             {
-                m_Catalog.TryRedo(m_History);
-                LogCatalogProblem();
+                m_CommandMessage = "Select a building and a replacement tool";
+                return;
             }
+            foreach (BuildingRecord record in m_Construction.Records())
+            {
+                if (record.Id != selected)
+                    continue;
+                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, m_Catalog.Revision, record.Center, selected), "Building modified");
+                return;
+            }
+            m_CommandMessage = "Select a building to modify";
+        }
+
+        private void Track(CommandReceipt receipt, string completion)
+        {
+            m_Pending = receipt.Id;
+            m_Completion = completion;
+            m_CommandMessage = receipt.Reason ?? "Construction command queued";
+        }
+
+        private void PollCommand()
+        {
+            if (m_Pending == 0)
+                return;
+            CommandStatus outcome = GameCommands.GetStatus(m_Pending);
+            if (outcome == CommandStatus.Queued)
+                return;
+            m_CommandMessage = outcome switch
+            {
+                CommandStatus.Applied => m_Completion,
+                CommandStatus.Refused => GameCommands.GetRefusalReason(m_Pending),
+                _ => "Construction command outcome is unavailable"
+            };
+            m_Pending = 0;
         }
 
         private string PreviewAndConfirm(Vector2 cursor, Vector2 viewport, bool overViewport, bool confirm)
@@ -188,32 +249,30 @@ namespace Kestrel
                 return $"{definition.Name}   Cost {definition.Cost:N0}   |   Point at terrain";
             }
 
-            if (confirm)
+            if (confirm && m_Pending == 0)
             {
-                // A click pays, through the catalog: it checks the content first, so
-                // the charge never uses a definition the fingerprint no longer names,
-                // and refused content places nothing (BuildModeChecks drives this path).
-                var placed = m_Catalog.TryPlace(m_History, (building, revision) =>
-                    new BuildingPlacement(m_Site, building, hit.Position, ShowGhost, revision));
-                LogCatalogProblem();
-                if (placed == null)
+                RefreshBuildingsIfStale();
+                definition = m_Catalog.SelectedBuilding;
+                if (definition == null)
                 {
                     HideGhost();
                     return m_Catalog.ToolList;
                 }
-                if (placed.Value.Placed)
-                {
-                    HideGhost();
-                    BuildingDefinition paid = m_Catalog.SelectedBuilding ?? definition;
-                    return $"{paid.Name} placed   |   Paid {placed.Value.Command.Preview().Cost:N0}";
-                }
-                definition = m_Catalog.SelectedBuilding;
+                Track(ConstructionCommands.Place(definition, m_Catalog.Revision, hit.Position), $"{definition.Name} placed");
             }
 
-            var placement = new BuildingPlacement(m_Site, definition, hit.Position, ShowGhost, m_Catalog.Revision);
-
-            BuildPreview preview = placement.Preview();
-            placement.ShowGhost(preview);
+            var footprint = new BuildFootprint(new Vector2(hit.Position.X, hit.Position.Z), new Vector2(definition.Size.X * 0.5f, definition.Size.Z * 0.5f));
+            BuildValidity validityEstimate = footprint.CheckSlope(SampleNormal, 0.9510565f);
+            if (validityEstimate == BuildValidity.Valid)
+            {
+                if (m_Construction.Overlaps(footprint))
+                    validityEstimate = BuildValidity.Occupied;
+                else if (definition.Cost > 0 && definition.Cost > m_Construction.Cash)
+                    validityEstimate = BuildValidity.Unaffordable;
+            }
+            var preview = new BuildPreview(validityEstimate, definition.Cost);
+            var center = new Vector3(hit.Position.X, hit.Position.Y + definition.Size.Y * 0.5f, hit.Position.Z);
+            ShowGhost(center, definition.Size, preview.CanCommit);
             string validity = preview.Validity switch
             {
                 BuildValidity.Valid => "Valid",

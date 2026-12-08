@@ -14,30 +14,41 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | Space, - / = | Pause or resume, slower or faster ([kestrel-game-ui.md](kestrel-game-ui.md)) |
 | Left click a lift (no tool active) | Open its info panel |
 
+## Building construction
+
+Select a building tool and click a site to submit `Kestrel.PlaceBuilding`. The preview uses the
+current catalog and the published footprints and cash. The native command checks the current
+price, land rights, terrain, footprint and ledger before committing the building. A command that
+is refused shows its reason on the build status line. The HUD reads cash from the resort ledger.
+
+Press Esc to leave placement mode and click a building to select it. Ctrl+T starts a paid test
+run, Ctrl+G opens the building after the test duration, and Ctrl+L closes it. A temporary daily,
+weather or safety closure is tracked independently. Ctrl+Z can undo a safe placement before the
+first opening. That pays back the configured share of its recorded payment. Test-run expenses
+stay in the ledger. Ctrl+Y quotes the current definition and checks the site again.
+
+After the first opening, select a replacement tool and press Ctrl+M to pay for a replacement at
+the selected building's site. Ctrl+Delete demolishes the selected building, posting a fee and
+any configured recovery. Availability and the first opening survive closures and save/load.
+The lifecycle labels for the full CP1 interface are tracked by #1865.
+
+When continuing a prototype checkpoint created before native construction, the existing boxes
+remain scenery with reserved footprints. Those saves held no record of payments or undo history.
+The new history starts empty, and a checkpoint with no resort book receives the scenario's
+opening contribution.
+
 ## Add a build tool
 
-Use one `BuildHistory` per playing scene and share it between buildings, lifts, and trails. Keep the
-history in the runtime controller so stopping Play clears it. Implement `IBuildCommand` for a fixed
-candidate, with enough data to recreate and revert the edit:
+A tool submits proposals through `GameCommands` and reads state views. The module owns all
+places, removals, history and postings. `BuildFootprint` checks an axis-aligned footprint against
+terrain samples and other footprints. A lift can supply a footprint for each tower, and a trail
+can supply pieces along its route. Grading and clearing are #1855.
 
-- `Preview()` synchronously returns a validity reason and the current price. The tool supplies the
-  pricing policy and queries terrain and occupancy. `BuildFootprint` checks one axis-aligned piece
-  against a normal sampler and another footprint. A lift can supply one piece per tower. A trail
-  can supply pieces along its route and add grading constraints.
-- `ShowGhost(preview)` updates the tool's transient visual using that quote. The tool reuses and
-  clears its own preview entities when the candidate leaves the terrain, is confirmed, or is
-  cancelled.
-- `BuildHistory.TryConfirm(command)` requests a fresh quote and records a step only after
-  `TryCommit(cost)` succeeds. Revalidate the gameplay constraints before mutating anything. If
-  an operation has several failure points, roll back its partial changes before returning false.
-- `TryRevert(cost)` reverses the exact edit and refunds the recorded amount. Redo receives that
-  same amount, even if pricing changes later. A failed undo, redo, or confirm leaves the history
-  in place. Only a successful new confirm clears redo.
-
-KESTREL uses the existing scene spawn queue. `Scene.CreateBuildBox` queues an ordinary tinted
-primitive and returns the reserved entity ID. Wait for the scene tick to drain before reading the
-entity's components. If the command is undone, wait for the destroy to drain before asking redo to
-restore that ID. Keep the original pose, dimensions and ID in the command.
+`IBuildCommand` and `BuildHistory` are available for tools that own a synchronous edit history.
+`TryCommit()` and `TryRevert()` decide the operation and report success. The history requests a
+preview for confirmation and redo and moves a step only when the operation succeeds. KESTREL
+uses its persisted native history. `Scene.CreateBuildBox` is used by C# only to show its transient
+ghost. Native presentation rebuilds the placed meshes from the construction register.
 
 ## Camera and picking
 
@@ -59,17 +70,19 @@ placement ray hits only from the prototype terrain. The preview rejects
 occupied footprints and slopes over 18°. The engine's async GPU editor picker remains available
 for authoring tools.
 
-## Verify the ten-placement replay
+## Verify placement and refund
 
-1. Enter Play and record the initial entity IDs and balance (the HUD's **Funds** indicator,
-   [kestrel-game-ui.md](kestrel-game-ui.md)). With MCP, list the entities using
-   `olo_scene_list_entities`. Read each building's `TransformComponent` with
-   `olo_scene_get_entity`. Exclude the transient entity named `Placement preview`.
-2. Select tools 1 through 5 twice. Confirm each at a separate green preview on flat terrain.
-   Pan or zoom out to find another site when a preview turns red. Record the ten buildings'
-   UUIDs, translations, rotations, and scales. The balance should be 2,600 after spending 7,400.
-3. Cancel the preview and press Ctrl+Z ten times, releasing the keys between steps. The entity IDs
-   should match the initial list and the balance should return to 10,000.
-4. Press Ctrl+Y ten times. Compare the ten UUIDs and all transform values to the placed snapshot.
-   The balance should return to 2,600. Clicking an overlapping site or a steep site should leave
-   the entity list, history counts, and balance unchanged.
+Launch with `OLO_KESTREL_CONSTRUCTION_TRACE=1` to log the published ledger cash, building count
+and history counts alongside the HUD checks.
+
+1. Enter Play and check the HUD funds against Cash in the `Kestrel.LedgerBalances` view for resort
+   1, owner 1. The start scene contributes 10,000 minor units once.
+2. Select the hut and place it on flat ground. Check for one row in `Kestrel.Buildings` and cash
+   of 9,750. Undo with Ctrl+Z and check for zero rows and cash of 10,000. Redo with Ctrl+Y and check
+   for the same building ID and a new ledger payment at the current quote.
+3. Cancel the tool, select the hut and press Ctrl+T. Funds decrease by the test fee. After one
+   simulated minute under the prototype defaults, press Ctrl+G. Ctrl+Z now leaves the building
+   and cash in place and shows the reason for the refusal.
+
+The `KestrelConstruction.*` and `KestrelConstructionScript.*` suites cover the command point,
+accounting, failure stages, save and digest, time modes and managed binding.

@@ -43,6 +43,7 @@ namespace Kestrel.UI
         private IResortStateView m_View;
         private IResortCommands m_Commands;
         private StrategyBuildMode m_BuildMode;
+        private readonly KestrelLedgerBalances m_Ledger = new KestrelLedgerBalances();
         private Entity m_Terrain;
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
         private UITextComponent m_Indicators, m_Clock, m_LiftTitle, m_LiftSubtitle, m_LiftSummary, m_LiftDetailText,
@@ -62,11 +63,12 @@ namespace Kestrel.UI
 
         /// <summary>The state view the UI reads.</summary>
         public IResortStateView View => m_View;
+        internal ulong SelectedBuildingId => m_SelectedBuilding;
 
         private void OnCreate()
         {
             m_Terrain = FindEntityByName("Prototype Massif");
-            m_Resort = new NativeResort(() => m_BuildMode?.Balance ?? 0,
+            m_Resort = new NativeResort(m_Ledger.ReadSliceCash,
                                         () => m_BuildMode?.PlacementVersion ?? 0,
                                         () => m_BuildMode?.PlacedBuildings() ?? Array.Empty<BuildingRecord>());
             m_View = m_Resort;
