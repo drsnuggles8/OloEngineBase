@@ -175,6 +175,98 @@ class CodeRabbitTest(unittest.TestCase):
         hours = [{**c[0], "body": c[0]["body"].replace("soon.", "in 1 hour and 5 minutes.")}]
         self.assertEqual(ci.coderabbit_state(hours)["reset"], "2026-11-30T09:15:00+00:00")
 
+    def test_every_cooldown_unit_counts_from_the_edit(self):
+        """#1968: "59 seconds" read as an unknown reset and scheduled no slot. Seconds, minutes, hours
+        and their joined forms each add to the edit time."""
+        edited = "2026-12-07T00:40:12Z"
+        for text, reset in [("Next included review available in 59 seconds.", "2026-12-07T00:41:11+00:00"),
+                            ("Next included review available in 1 second.", "2026-12-07T00:40:13+00:00"),
+                            ("**Next included review available in 1 minute.**", "2026-12-07T00:41:12+00:00"),
+                            ("Next included review available in 38 minutes.", "2026-12-07T01:18:12+00:00"),
+                            ("Next included review available in 1 hour.", "2026-12-07T01:40:12+00:00"),
+                            ("Next included review available in 1 hour and 5 minutes.", "2026-12-07T01:45:12+00:00"),
+                            ("Next included review available in 2 minutes and 30 seconds.", "2026-12-07T00:42:42+00:00"),
+                            ("Next included review available in 1 hour, 2 minutes and 3 seconds.", "2026-12-07T01:42:15+00:00")]:
+            with self.subTest(text=text):
+                c = [{"user": {"login": "coderabbitai[bot]"}, "created_at": "2026-12-06T10:14:07Z", "updated_at": edited,
+                      "body": f"<!-- auto-generated comment: summarize by coderabbit.ai -->\nReview limit reached\n{text}"}]
+                self.assertEqual(ci.coderabbit_state(c), {"state": "limited", "reset": reset, "updated_at": edited})
+
+    def test_a_missing_or_wordless_cooldown_stays_unknown(self):
+        for text in ("Next included review available soon.", "Next included review available in a while.",
+                     "Next included review available in 5 secondsish.", "Review limit reached."):
+            with self.subTest(text=text):
+                self.assertIsNone(ci.reset_delta(text))
+
+    def test_1960s_seconds_refusal_schedules_its_slot(self):
+        """The recorded #1960 main comment (edited 00:40:12Z, "59 seconds") and its reply: the repository
+        reset is 00:41:11Z and `fleet.py coderabbit` gives the PR a slot there, not "reset time UNKNOWN"."""
+        recorded = json.loads((DATA / "coderabbit_comments_2026-12-07.json").read_text(encoding="utf-8"))
+        self.assertEqual(ci.coderabbit_state(recorded[1:])["state"], "none", "the reply names a time but is never read")
+        state = ci.coderabbit_state(recorded)
+        self.assertEqual(state, {"state": "limited", "reset": "2026-12-07T00:41:11+00:00", "updated_at": "2026-12-07T00:40:12Z"})
+        self.assertEqual(ci.repo_reset({"1960": state})["reset"], "2026-12-07T00:41:11+00:00")
+        now = datetime(2026, 12, 7, 0, 40, 30, tzinfo=UTC)
+        plan = fleet.coderabbit_report({"prs": {"1960": {"checks": self.checks(), "coderabbit": state}}}, now)
+        self.assertEqual(([(s["pr"], s["at"]) for s in plan["slots"]], plan["unknown"]),
+                         ([("1960", "2026-12-07T00:41:11+00:00")], []))
+        self.assertEqual(plan["lines"][0], "reset at 00:41:11 (00:41:11Z): main comment of #1960, edited 2026-12-07T00:40:12Z")
+        self.assertTrue(fleet.coderabbit_report({"prs": {"1960": {"checks": self.checks(), "coderabbit": state}}},
+                                                datetime(2026, 12, 7, 0, 41, 30, tzinfo=UTC))["rows"][0]
+                        .startswith("coderabbit-due #1960"))
+
+    PAUSED = json.loads((DATA / "coderabbit_comments_paused_2026-12.json").read_text(encoding="utf-8"))
+
+    def test_a_paused_review_behind_the_head_gets_a_slot(self):
+        """#1962 at 07:29:02Z: auto-review paused with "Latest commit, not reviewed". It read as
+        `reviewed`, so fleet.py gave it no slot and the orchestrator found it by hand. It now waits for
+        a trigger like a limited PR, names no reset, and does not decide the repository's reset."""
+        behind = [c for c in self.PAUSED if c["pr"] == 1962]
+        state = ci.coderabbit_state(behind)
+        self.assertEqual((state["state"], state["unreviewed"], state["reset"]),
+                         ("paused", "c935420519920836cbdcf2e260a06cfbeabac3ea", None))
+        self.assertIsNone(ci.repo_reset({"1962": state}))
+        now = datetime(2026, 12, 7, 10, 30, tzinfo=UTC)
+        plan = fleet.coderabbit_report({"prs": {"1962": {"checks": self.checks(), "coderabbit": state}}}, now)
+        self.assertEqual(([(s["pr"], s["at"]) for s in plan["slots"]], plan["unknown"]), ([("1962", now.isoformat())], []))
+        self.assertTrue(plan["rows"][0].startswith("coderabbit-due #1962"), plan["rows"])
+
+    def test_a_paused_review_caught_up_is_reviewed(self):
+        """#1945 at 13:21:57Z: the paused block stays after a review, with only "Last reviewed commit":
+        no slot, or every tick would trigger it again."""
+        state = ci.coderabbit_state([c for c in self.PAUSED if c["pr"] == 1945])
+        self.assertEqual(state["state"], "reviewed")
+        plan = fleet.coderabbit_report({"prs": {"1945": {"checks": self.checks(), "coderabbit": state}}},
+                                       datetime(2026, 12, 5, 14, 0, tzinfo=UTC))
+        self.assertEqual((plan["slots"], plan["rows"]), ([], []))
+
+    def test_a_triggered_paused_pr_waits_through_mid_review_edits_and_returns_after_the_gap(self):
+        """A paused main comment is edited while its review runs, still naming the commit as not
+        reviewed: that edit is no answer, so no second trigger. Still paused a full post gap after the
+        trigger, the trigger got no review (refused in a reply only) and the PR is ready again."""
+        state = {**ci.coderabbit_state([c for c in self.PAUSED if c["pr"] == 1962]), "updated_at": "2026-12-07T11:00:30Z"}
+        prs = {"1962": {"checks": self.checks()}}
+        posts = {"1962": "2026-12-07T11:00:00+00:00"}
+        mid = ci.slot_plan(prs, {"1962": state}, None, datetime(2026, 12, 7, 11, 5, tzinfo=UTC), posts)
+        self.assertEqual((mid["awaiting"], mid["slots"]), (["1962"], []), "an edit during the review is not its answer")
+        after = ci.slot_plan(prs, {"1962": state}, None, datetime(2026, 12, 7, 12, 1, tzinfo=UTC), posts)
+        self.assertEqual((after["awaiting"], [s["pr"] for s in after["slots"]]), ([], ["1962"]))
+        limited = {"state": "limited", "reset": "2026-12-07T12:00:00+00:00", "updated_at": "2026-12-07T11:00:30Z"}
+        refused = ci.slot_plan(prs, {"1962": limited}, ci.repo_reset({"1962": limited}), datetime(2026, 12, 7, 11, 5, tzinfo=UTC), posts)
+        self.assertEqual(refused["awaiting"], [], "a limited edit after the trigger is its refusal: the answer")
+
+    def test_only_the_paused_block_says_a_commit_is_owed(self):
+        caught_up = [c for c in self.PAUSED if c["pr"] == 1945][0]
+        quoted = {**caught_up, "body": caught_up["body"] + "\nWalkthrough quoting: Latest commit, not reviewed: abcdef1234567\n"}
+        self.assertEqual(ci.coderabbit_state([quoted])["state"], "reviewed")
+
+    def test_paused_prs_are_not_called_limited(self):
+        state = ci.coderabbit_state([c for c in self.PAUSED if c["pr"] == 1962])
+        plan = ci.slot_plan({"1962": {"checks": self.checks(failed=["build"])}}, {"1962": state}, None,
+                            datetime(2026, 12, 7, 10, 30, tzinfo=UTC))
+        self.assertIn("limited or paused, its head will change first: #1962 (failed: build)",
+                      ci.coderabbit_lines(plan, datetime(2026, 12, 7, 10, 30, tzinfo=UTC), UTC))
+
     def checks(self, **kw):
         return {"success": ["a"], "pending": [], "failed": [], "other": [], **kw}
 
@@ -198,7 +290,7 @@ class CodeRabbitTest(unittest.TestCase):
         due = ci.coderabbit_due_rows(plan, datetime(2026, 11, 30, 9, 50, tzinfo=UTC))
         self.assertTrue(due[0].startswith("coderabbit-due #11"), "one trigger per tick, the earliest slot")
         lines = ci.coderabbit_lines(plan, datetime(2026, 11, 30, 8, 50, tzinfo=UTC), LOCAL)
-        self.assertEqual(lines[0], "reset at 10:00 (09:00Z): main comment of #13, edited 2026-11-30T08:40:00Z",
+        self.assertEqual(lines[0], "reset at 10:00:00 (09:00:00Z): main comment of #13, edited 2026-11-30T08:40:00Z",
                          "a tie: the highest PR; local time and Z")
 
     def test_repo_reset_takes_the_newest_edit(self):

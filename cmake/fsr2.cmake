@@ -159,6 +159,23 @@ set(OLO_FSR2_SC_PERMUTATION_ARGS
 	"-DFFX_FSR2_OPTION_INVERTED_DEPTH={0,1}"
 	"-DFFX_FSR2_OPTION_APPLY_SHARPENING={0,1}")
 
+# NOT FROM UPSTREAM, so a pin bump that re-copies the lists above keeps it
+# (#1971). On its default thread pool FidelityFX_SC lists the deduplicated
+# blobs, and indexes them, in the order its threads finish, so every
+# generation of the same shaders writes a different *_permutations.h with the
+# same blobs and the same key->blob mapping. That recompiled
+# ffx_fsr2_shaders_gl.cpp on every CI run and put these headers at the top of
+# the compiler-cache gate's "changed input files" list. One thread writes the
+# same bytes every time. Under Ninja (CI's sccache, dev-cached's ccache) or any
+# tree with a compiler launcher, since a cache reads these headers there; under
+# Ninja the eight passes also run as parallel edges (on CI all eight finished
+# within ~70 s of the first). A plain Visual Studio tree cannot cache, so it
+# keeps upstream's thread pool and generates faster.
+set(OLO_FSR2_SC_DETERMINISM_ARGS "")
+if(CMAKE_GENERATOR MATCHES "Ninja" OR CMAKE_CXX_COMPILER_LAUNCHER)
+	set(OLO_FSR2_SC_DETERMINISM_ARGS -num-threads=1)
+endif()
+
 set(OLO_FSR2_PASSES
 	ffx_fsr2_tcr_autogen_pass
 	ffx_fsr2_autogen_reactive_pass
@@ -203,7 +220,7 @@ foreach(_pass IN LISTS OLO_FSR2_PASSES)
 	add_custom_command(
 		OUTPUT "${_header}"
 		COMMAND "${OLO_FSR2_SC}"
-			${OLO_FSR2_SC_BASE_ARGS} ${OLO_FSR2_SC_GL_ARGS}
+			${OLO_FSR2_SC_BASE_ARGS} ${OLO_FSR2_SC_DETERMINISM_ARGS} ${OLO_FSR2_SC_GL_ARGS}
 			${OLO_FSR2_SC_PERMUTATION_ARGS} ${_half_arg}
 			"-name=${_pass}"
 			"-I${OLO_FSR2_API_DIR}/gl/shaders"
