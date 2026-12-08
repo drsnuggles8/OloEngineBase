@@ -258,7 +258,7 @@ namespace Kestrel::Tests
     // All three must give the fingerprint the files themselves give.
     TEST(KestrelContent, LooseCookedAndHostGiveTheSameFingerprint)
     {
-        // A non-European rating in the copied project's content exercises the
+        // A content-defined convention in the copied project's content exercises the
         // live consumer through both asset paths, without adding shipped values.
         constexpr std::string_view diamondId = "kestrel.piste_rule.fixture_diamond";
         const std::string diamond = R"(Definitions:
@@ -266,7 +266,7 @@ namespace Kestrel::Tests
     Id: kestrel.piste_rule.fixture_diamond
     SchemaVersion: 2
     Name: Fixture diamond
-    Convention: NorthAmerican
+    Convention: FixtureRegionalDiamonds
     Rank: 1
     MaxGradientPercent: 70
     MinimumWidthCm: 450

@@ -45,7 +45,7 @@ IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of
 | field | kind | rule |
 |---|---|---|
 | `Name` | string | presentation |
-| `Convention` | enum `European`, `NorthAmerican` | |
+| `Convention` | case-sensitive identifier string | names the regional convention. All three of a piste's rules must share the same nonempty identifier. |
 | `Rank` | integer 1–10 | easiest first within the convention |
 | `MaxGradientPercent` | number 0–200 | the steepest sustained gradient the class allows |
 | `MinimumWidthCm` | unsigned 32-bit integer | optional, default 0 selects a caller-supplied threshold. A positive value imposes a minimum for the rating class. |

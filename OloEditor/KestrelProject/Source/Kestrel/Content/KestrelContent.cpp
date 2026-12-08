@@ -63,8 +63,9 @@ namespace Kestrel::Content
             schema.Version = 2;
             schema.IdPrefix = "kestrel.piste_rule.";
             schema.Fields.Add(F::String("Name").Presentation());
-            // Which regional rating convention the class belongs to.
-            schema.Fields.Add(F::Enum("Convention", { "European", "NorthAmerican" }));
+            // Regional grouping is a content identifier so adding a
+            // convention does not require changing the module.
+            schema.Fields.Add(F::String("Convention"));
             // Easiest first within its convention.
             schema.Fields.Add(F::Integer("Rank").Range(i64{ 1 }, i64{ 10 }));
             // The steepest sustained gradient, in percent, a piste may have and

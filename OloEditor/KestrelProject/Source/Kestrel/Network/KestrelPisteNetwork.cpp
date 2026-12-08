@@ -42,7 +42,7 @@ namespace Kestrel::PisteNetwork
                 if (!definition || std::string_view(definition->Type) != Content::kPisteRule)
                     return false;
                 const auto ratingConvention = definition->GetString("Convention");
-                if (!ratingConvention || (convention && convention != ratingConvention))
+                if (!ratingConvention || ratingConvention->empty() || (convention && convention != ratingConvention))
                     return false;
                 convention = ratingConvention;
             }
