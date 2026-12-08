@@ -19,6 +19,7 @@
 
 #include <filesystem>
 #include <optional>
+#include <span>
 #include <string>
 
 namespace OloEngine
@@ -92,7 +93,13 @@ namespace OloEngine
         // the set the content was built from.
         TArray<AssetHandle> Handles;
     };
-    [[nodiscard]] CollectedContentSources CollectContentSourcesFromAssetManager();
+    // `reloadIfFile`: loose definition assets an earlier build saw missing or
+    // unusable. When the collector finds one of them a regular file again it
+    // reloads it before reading, so the object the manager cached before the file
+    // went away is never read in its place. The decision is the collector's own
+    // observation, taken when it reads, so a file that returns at any moment
+    // before then is reloaded.
+    [[nodiscard]] CollectedContentSources CollectContentSourcesFromAssetManager(std::span<const AssetHandle> reloadIfFile = {});
 
     // One definition file found under the asset directory.
     struct ContentDirectoryFile

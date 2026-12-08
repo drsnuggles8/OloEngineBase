@@ -187,7 +187,7 @@ namespace OloEngine
         return content;
     }
 
-    CollectedContentSources CollectContentSourcesFromAssetManager()
+    CollectedContentSources CollectContentSourcesFromAssetManager(std::span<const AssetHandle> reloadIfFile)
     {
         OLO_PROFILE_FUNCTION();
         CollectedContentSources collected;
@@ -226,6 +226,8 @@ namespace OloEngine
                 collected.UnusableFiles.Add(handle);
                 continue;
             }
+            if (status.State == LooseContentFileState::File && std::ranges::find(reloadIfFile, handle) != reloadIfFile.end())
+                (void)AssetManager::ReloadData(handle);
             const auto content = AssetManager::GetAsset<ContentDefinitionsAsset>(handle);
             if (!content)
             {

@@ -366,6 +366,7 @@ namespace OloEngine
             TArray<AssetHandle> Removed;
             TArray<AssetHandle> Unusable;
             TArray<AssetHandle> Collected; // every definition asset the collector looked at
+            TArray<AssetHandle> ReloadIfFile; // in: assets the last build saw missing or unusable
             TArray<FString> DirectoryEntries;
         };
 
@@ -376,7 +377,8 @@ namespace OloEngine
             state->Revision = ++s_Revision;
             CollectedContentSources collected =
                 fromDirectory ? CollectContentSourcesFromDirectory(Project::GetProjectDirectory(), Project::GetAssetDirectory())
-                              : CollectContentSourcesFromAssetManager();
+                              : CollectContentSourcesFromAssetManager(
+                                    std::span<const AssetHandle>(observed.ReloadIfFile.GetData(), static_cast<sizet>(observed.ReloadIfFile.Num())));
             observed.Removed = collected.RemovedFiles;
             observed.Unusable = collected.UnusableFiles;
             observed.Collected = collected.Handles;
@@ -487,28 +489,24 @@ namespace OloEngine
         HostState::ContentKey before = currentKey();
         if (!state.Content || !state.ContentBuiltFrom.Matches(before))
         {
-            // A loose definition file that is a file again after the last build saw
-            // it missing or unusable is reloaded first: the manager may still hold
-            // the object it loaded before, and nothing else reloads it when the file
-            // watcher saw no change (it ignores removals, or is not running).
+            // The loose definition files the last build saw missing or unusable: the
+            // collector reloads any of them it finds a file again, because the
+            // manager may still hold the object loaded before, and nothing else
+            // reloads it when the file watcher saw no change (it ignores removals,
+            // or is not running).
+            BuildObservation observed;
             if (!fromDirectory && state.Content && !state.ContentBuiltFrom.FromDirectory)
             {
-                for (const HostState::ContentAsset& now : std::span(before.Assets.GetData(), static_cast<sizet>(before.Assets.Num())))
+                for (const HostState::ContentAsset& was :
+                     std::span(state.ContentBuiltFrom.Assets.GetData(), static_cast<sizet>(state.ContentBuiltFrom.Assets.Num())))
                 {
-                    if (now.FileState != static_cast<u8>(LooseContentFileState::File))
-                        continue;
-                    for (const HostState::ContentAsset& was :
-                         std::span(state.ContentBuiltFrom.Assets.GetData(), static_cast<sizet>(state.ContentBuiltFrom.Assets.Num())))
-                    {
-                        if (was.Handle == now.Handle && (was.FileState == static_cast<u8>(LooseContentFileState::Missing) ||
-                                                         was.FileState == static_cast<u8>(LooseContentFileState::Unusable)))
-                            (void)AssetManager::ReloadData(AssetHandle(now.Handle));
-                    }
+                    if (was.FileState == static_cast<u8>(LooseContentFileState::Missing) ||
+                        was.FileState == static_cast<u8>(LooseContentFileState::Unusable))
+                        observed.ReloadIfFile.Add(AssetHandle(was.Handle));
                 }
             }
             if (state.ContentBuildHookForTesting)
                 state.ContentBuildHookForTesting(ContentBuildStage::BeforeCollect);
-            BuildObservation observed;
             state.Content = BuildContent(*active, fromDirectory, observed);
             if (state.ContentBuildHookForTesting)
                 state.ContentBuildHookForTesting(ContentBuildStage::AfterBuild);

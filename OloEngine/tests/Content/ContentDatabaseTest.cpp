@@ -1211,6 +1211,26 @@ TEST(GameContentHostTest, AFileDeletedDuringABuildIsSeenOnTheNextRead)
         ASSERT_NE(back->Database->Find("testgame.tech.radio"), nullptr);
         EXPECT_EQ(back->Database->Find("testgame.tech.radio")->GetInteger("Year"), 1932)
             << "the restored file was served from the object cached before it was deleted";
+
+        // The race: Radio is deleted, another file's change starts a rebuild, and
+        // Radio comes back with other text after the host sampled its key but
+        // before the collector reads. The collector's own observation decides the
+        // reload, so the build reads the new text.
+        fs::remove(radio, ec);
+        ASSERT_FALSE(ec) << ec.message();
+        ASSERT_EQ(GameModuleHost::GetActiveContent()->Database->Find("testgame.tech.radio"), nullptr);
+        WriteText(dir / "Assets" / "All.olocontent", Edited("Cost: 450", "Cost: 451")[0].Text.ToView());
+        (void)editorAssets->ReloadData(editorAssets->ImportAsset(dir / "Assets" / "All.olocontent"));
+        GameModuleHost::SetContentBuildHookForTesting([&](Stage stage)
+                                                      {
+                                                          if (stage == Stage::BeforeCollect)
+                                                              WriteText(radio, File("\n  - {Type: Tech, Id: testgame.tech.radio, SchemaVersion: 1, Year: 1933}\n")); });
+        const Ref<GameContentState> racedBack = GameModuleHost::GetActiveContent();
+        GameModuleHost::SetContentBuildHookForTesting({});
+        ASSERT_NE(racedBack->Database, nullptr) << racedBack->Reason.ToView();
+        ASSERT_NE(racedBack->Database->Find("testgame.tech.radio"), nullptr) << "the collector saw Radio back";
+        EXPECT_EQ(racedBack->Database->Find("testgame.tech.radio")->GetInteger("Year"), 1933)
+            << "a file that came back between the key and the collector was read from the object cached before";
     }
 
     editorAssets.Reset();
