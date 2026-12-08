@@ -495,6 +495,24 @@ namespace Kestrel::Tests
         EXPECT_EQ(Clock::Find(*scene)->State, continued) << "the restored game reaches the same state";
     }
 
+    TEST_F(KestrelClockScene, AnOlderClockSaveIsRejected)
+    {
+        Ref<Scene> scene = NewScene();
+        const GameComponentInfo* info = GameModuleHost::FindActiveComponent("KestrelClockComponent");
+        ASSERT_NE(info, nullptr);
+        std::vector<u8> bytes;
+        FMemoryWriter writer(bytes);
+        info->SerializeSaveGame(writer, Clock::Find(*scene));
+        ASSERT_FALSE(writer.IsError());
+        ASSERT_GT(bytes.size(), sizeof(u32));
+        const u32 version = 1;
+        std::memcpy(bytes.data(), &version, sizeof(version));
+        FMemoryReader reader(bytes);
+        KestrelClockComponent restored;
+        info->SerializeSaveGame(reader, &restored);
+        EXPECT_TRUE(reader.IsError());
+    }
+
     // A save the build cannot simulate from is refused, not loaded wrong.
     TEST_F(KestrelClockScene, ASaveTheBuildCannotSimulateFromIsRefused)
     {
@@ -526,6 +544,8 @@ namespace Kestrel::Tests
                 { c.State.CalendarCursor = 120; });
         refused("a speed above 5", [](KestrelClockComponent& c)
                 { c.Pacing.Speed = 6; });
+        refused("a last running speed above 5", [](KestrelClockComponent& c)
+                { c.Pacing.LastRunningSpeed = 6; });
         refused("a clock that ran without delivering its first instant", [](KestrelClockComponent& c)
                 {
                     c.State.Now = 600;
@@ -540,7 +560,7 @@ namespace Kestrel::Tests
 
         // A truncated block that claims a million queued events is refused before
         // anything is allocated for them. The event count sits just before the
-        // pacing (62 bytes) in the block layout of KestrelClockSystem.cpp.
+        // pacing in the block layout of KestrelClockSystem.cpp.
         {
             const GameComponentInfo* info = GameModuleHost::FindActiveComponent("KestrelClockComponent");
             ASSERT_NE(info, nullptr);
@@ -549,7 +569,7 @@ namespace Kestrel::Tests
             std::vector<u8> bytes;
             FMemoryWriter writer(bytes);
             info->SerializeSaveGame(writer, &source);
-            constexpr sizet kPacingBytes = 1 + 4 + 8 + 1 + 4 + 8 + 4 + 1 + 1 + 2 + 4 + 8 + 8 + 8;
+            constexpr sizet kPacingBytes = 1 + 4 + 8 + 1 + 4 + 8 + 4 + 1 + 1 + 2 + 4 + 8 + 8 + 8 + 4;
             ASSERT_GT(bytes.size(), kPacingBytes + 4);
             const sizet countAt = bytes.size() - kPacingBytes - 4;
             u32 count = 0;
@@ -751,4 +771,151 @@ namespace Kestrel::Tests
         EXPECT_TRUE(clock.Rate.ConfigErrorReported);
         EXPECT_EQ(log.Count("The simulation clock is stopped: its calendar is not usable"), 1u) << "said once, not every step";
     }
+
+#if OLO_ENABLE_CSHARP_SCRIPTING
+    class KestrelHudScript : public KestrelSceneTest
+    {
+      protected:
+        void SetUp() override
+        {
+            ASSERT_TRUE(StartScriptRuntimeOnce());
+            KestrelSceneTest::SetUp();
+        }
+
+        void TearDown() override
+        {
+            if (m_Scene && m_Scene->IsRunning())
+                m_Scene->OnRuntimeStop();
+            KestrelSceneTest::TearDown();
+        }
+
+        Entity MakeLabel(std::string_view name)
+        {
+            Entity label = m_Scene->CreateEntity(std::string(name));
+            label.AddComponent<UITextComponent>();
+            return label;
+        }
+
+        UUID AddScript(std::string_view name)
+        {
+            Entity script = m_Scene->CreateEntity(std::string(name));
+            script.AddComponent<ScriptComponent>().ClassName = std::string(name);
+            return script.GetUUID();
+        }
+    };
+
+    TEST_F(KestrelHudScript, PresenterAndControlFixture)
+    {
+        ScriptClass checks("Kestrel.UI", "HudSeamChecks");
+        MonoMethod* run = checks.GetMethod("Run", 0);
+        ASSERT_NE(run, nullptr);
+        bool threw = false;
+        (void)checks.InvokeMethod(nullptr, run, nullptr, &threw);
+        EXPECT_FALSE(threw) << "HudSeamChecks.Run logs the failed expectations";
+    }
+
+    TEST_F(KestrelHudScript, DisplaysPublishedClockAndUnavailableFieldsAndSubmitsSpeedCommands)
+    {
+        Entity indicators = MakeLabel("HUD Indicators");
+        Entity status = MakeLabel("HUD Clock");
+        Entity availability = MakeLabel("Feed Text 0");
+        const UUID hudId = AddScript("Kestrel.UI.KestrelHud");
+        const UUID probeId = AddScript("Kestrel.UI.NativeHudSeamProbe");
+        m_Scene->OnRuntimeStart();
+        ASSERT_TRUE(ScriptEngine::GetEntityScriptInstance(hudId));
+        Ref<ScriptInstance> probe = ScriptEngine::GetEntityScriptInstance(probeId);
+        ASSERT_TRUE(probe);
+        KestrelClockComponent& clock = Clock::Ensure(*m_Scene);
+        clock.StepBudgetMicroseconds = 0;
+        Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
+        RunFrames(1);
+        EXPECT_EQ(indicators.GetComponent<UITextComponent>().m_Text,
+                  "Sun 1 Jan 1950  00:00   |   Weather unavailable   |   Funds 0   |   Guests unavailable   |   Rating unavailable");
+        EXPECT_EQ(availability.GetComponent<UITextComponent>().m_Text, "Lifts unavailable   |   Notifications unavailable");
+        EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Paused");
+        EXPECT_EQ(probe->GetFieldValue<i32>("MaxSpeed"), 5);
+        RunFrames(1);
+        EXPECT_TRUE(probe->GetFieldValue<bool>("StableRevision")) << "an identical publish does not change the UI revision";
+
+        probe->SetFieldValue<i32>("Request", 4);
+        RunFrames(1);
+        EXPECT_EQ(clock.Pacing.Speed, 0u);
+        EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 1u);
+        RunFrames(1);
+        EXPECT_EQ(clock.Pacing.Speed, 4u);
+        EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Speed 4");
+
+        probe->SetFieldValue<bool>("SendToHud", true);
+        probe->SetFieldValue<i32>("Request", 6);
+        RunFrames(2);
+        EXPECT_TRUE(probe->GetFieldValue<bool>("Refused"));
+        EXPECT_TRUE(availability.GetComponent<UITextComponent>().m_Text.starts_with("Speed refused: the speed is 0"));
+        EXPECT_EQ(clock.Pacing.Speed, 4u);
+
+        // Range validation for this command is state-independent. Feed the
+        // outcome path a deferred refusal over a real queued receipt.
+        probe->SetFieldValue<bool>("SendToHud", false);
+        probe->SetFieldValue<i32>("Request", 4);
+        RunFrames(1);
+        probe->SetFieldValue<bool>("SimulateLateRefusal", true);
+        RunFrames(1);
+        EXPECT_TRUE(probe->GetFieldValue<bool>("LateRefused"));
+    }
+
+    TEST_F(KestrelHudScript, ShowsTargetAndEventStopsOnTheExactTickAcrossSpeedsAndAfterLoad)
+    {
+        Entity indicators = MakeLabel("HUD Indicators");
+        Entity status = MakeLabel("HUD Clock");
+        const UUID indicatorsId = indicators.GetUUID();
+        const UUID statusId = status.GetUUID();
+        const UUID hudId = AddScript("Kestrel.UI.KestrelHud");
+        const UUID probeId = AddScript("Kestrel.UI.NativeHudSeamProbe");
+        m_Scene->OnRuntimeStart();
+        ASSERT_TRUE(ScriptEngine::GetEntityScriptInstance(hudId));
+        Ref<ScriptInstance> probe = ScriptEngine::GetEntityScriptInstance(probeId);
+        ASSERT_TRUE(probe);
+        Clock::Ensure(*m_Scene).StepBudgetMicroseconds = 0;
+        RunFrames(1);
+        constexpr u64 kMinute = 60;
+        for (u32 speed = 0; speed <= Clock::kMaxSpeed; ++speed)
+        {
+            SCOPED_TRACE(speed);
+            KestrelClockComponent& clock = *Clock::Find(*m_Scene);
+            const u64 target = clock.State.Now + kMinute;
+            AdvanceTo(*m_Scene, target, speed, k60Hz);
+            EXPECT_EQ(clock.State.Now, target);
+            EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Stopped: target reached");
+            const u64 due = target + kMinute;
+            (void)Clock::Schedule(clock.State, due, ClockEventClass::Alert, 17);
+            AdvanceTo(*m_Scene, 0, speed, k60Hz, ClockEventBit(ClockEventClass::Alert));
+            EXPECT_EQ(clock.State.Now, due);
+            EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Stopped: resort alert");
+            if (speed != 0)
+                EXPECT_EQ(probe->GetFieldValue<i32>("LastRunningSpeed"), static_cast<i32>(speed));
+        }
+
+        const auto savedIndicators = indicators.GetComponent<UITextComponent>().m_Text;
+        const u64 savedNow = Clock::Now(*m_Scene);
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        AdvanceTo(*m_Scene, savedNow + 3600, 2, k60Hz);
+        EXPECT_NE(indicators.GetComponent<UITextComponent>().m_Text, savedIndicators);
+        probe.Reset();
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
+        auto restoredIndicators = m_Scene->TryGetEntityWithUUID(indicatorsId);
+        auto restoredStatus = m_Scene->TryGetEntityWithUUID(statusId);
+        ASSERT_TRUE(restoredIndicators && restoredStatus);
+        probe = ScriptEngine::GetEntityScriptInstance(probeId);
+        ASSERT_TRUE(probe);
+        RunFrames(1);
+        EXPECT_EQ(Clock::Now(*m_Scene), savedNow);
+        EXPECT_EQ(restoredIndicators->GetComponent<UITextComponent>().m_Text, savedIndicators);
+        EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Stopped: resort alert");
+        EXPECT_EQ(probe->GetFieldValue<i32>("LastRunningSpeed"), 5);
+        probe->SetFieldValue<bool>("Resume", true);
+        RunFrames(2);
+        EXPECT_EQ(Clock::Find(*m_Scene)->Pacing.Speed, 5u);
+        EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Speed 5");
+    }
+#endif
 } // namespace Kestrel::Tests

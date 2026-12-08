@@ -1,9 +1,56 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using OloEngine;
 
 namespace Kestrel.UI
 {
+    // Managed driver for the native module's KestrelHudScript tests.
+    public sealed class NativeHudSeamProbe : Entity
+    {
+        public int Request = -1;
+        public int LastRunningSpeed;
+        public int MaxSpeed;
+        public bool Refused;
+        public bool LateRefused;
+        public bool StableRevision;
+        public bool Resume;
+        public bool SimulateLateRefusal;
+        public bool SendToHud;
+        private NativeResort m_Resort;
+
+        private void OnCreate()
+        {
+            m_Resort = new NativeResort(() => 12345, () => 0, () => Array.Empty<BuildingRecord>(),
+                status: id => SimulateLateRefusal ? CommandStatus.Refused : GameCommands.GetStatus(id),
+                refusalReason: id => SimulateLateRefusal ? "speed became unavailable" : GameCommands.GetRefusalReason(id));
+        }
+
+        private void OnUpdate(float dt)
+        {
+            long before = m_Resort.Revision;
+            m_Resort.Refresh();
+            StableRevision = before == m_Resort.Revision;
+            LastRunningSpeed = (int)m_Resort.LastRunningSpeed;
+            MaxSpeed = (int)m_Resort.MaxSpeed;
+            if (Request >= 0)
+            {
+                m_Resort.RequestSpeed((SimSpeed)Request);
+                if (SendToHud && FindEntityByName("Kestrel.UI.KestrelHud")?.As<KestrelHud>()?.View is IResortCommands hudCommands)
+                    hudCommands.RequestSpeed((SimSpeed)Request);
+                Request = -1;
+            }
+            if (Resume)
+            {
+                SpeedControl.TogglePause(m_Resort, m_Resort);
+                Resume = false;
+            }
+            string refusal = HudFormat.SpeedRefusal(m_Resort);
+            Refused = refusal?.Contains("the speed is 0") == true;
+            LateRefused = refusal == "Speed refused: speed became unavailable";
+        }
+    }
+
     // The seam test's managed half (#1753). OloEngine-Tests'
     // KestrelHudSeam.PlaceholderValuesReachTheHudAndSpeedGoesOutAsACommand loads
     // Kestrel-Scripting.dll into the real Mono runtime and calls Run(); any broken
@@ -294,6 +341,8 @@ namespace Kestrel.UI
             ExpectEqual("Rating 5.0 / 5", HudFormat.Rating(float.PositiveInfinity), "rating clamps");
             ExpectEqual("Rating 0.0 / 5", HudFormat.Rating(-3), "rating clamps low");
             ExpectEqual("Guests 1,000,000", HudFormat.Guests(1000000), "a million guests");
+            ExpectEqual("Sat 1 Jan 10000  00:00", HudFormat.Date(new ResortDate(10000, 1, 1, 0)),
+                        "the native clock can advance beyond System.DateTime's range");
         }
     }
 }

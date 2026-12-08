@@ -8,11 +8,10 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | --- | --- | --- |
 | HUD bar, top left | Date and time, weather, funds, guests, rating | Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
 | Speed controls, top right | Pause and speed levels 1–5, the active one underlined; the clock state in words and the key hint below them, on the same panel (`Speed 2`, `Paused`, `Stopped: <reason>`) | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
-| Notification feed, under the speed controls | Up to four notifications, newest first: a glyph badge (`!` problem, `?` warning, `i` info) and text naming the cause | Click a row, or press **N** for the newest one, to open the lift it is about and dismiss it |
-| Info panel, left | A lift: name, type, status badge and cause, riders, queue; **Show details** adds condition, revenue, cost, staff and geometry. A placed building: open or closed, hours, built date, build cost; details add its footprint | Click a lift or a placed building with no build tool selected; a click on bare ground or **x** or Esc closes it |
+| Status feed, under the speed controls | Speed command refusals with their reason, and availability of lifts and notifications | Status rows are informational |
+| Info panel, left | A placed building's name, built date and cost, with **Show details** for its footprint. Its operations and hours are unavailable while build mode only supplies placements | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
 
-Runs and guests get the same panel once they exist as simulation entities; today there are no runs or
-guests to click.
+Lifts, runs and guests will get the same panel as their simulation entities become available.
 
 Status is never told by colour alone: every badge has a glyph and a text label, and the active speed is
 underlined and named.
@@ -22,21 +21,27 @@ underlined and named.
 The UI reads one interface and sends one: `IResortStateView` (date, weather, money, guests, rating, speed,
 stop reason, lifts, notifications) and `IResortCommands` (`RequestSpeed`). Nothing in the UI writes
 simulation state; a speed button queues a request that the simulation applies on its own tick.
-`PlaceholderResort` implements both until the native module's read-only state views and command interface
-exist (#1731): replacing it is one adapter class, and no presenter or widget code changes.
+`NativeResort` is the adapter in `KestrelStart`. The native clock publishes before the HUD script
+in the same simulation step, including the step that restores or stops the clock. The adapter reuses
+column buffers and advances its revision when the visible state changes.
 
-The placeholder is not tuning. It runs a calendar from 16 December 1950, two lifts, a guest curve, and a
-scripted breakdown of the Weisshorn T-bar at 09:40 on the first day. The breakdown is a stop condition: the
-clock stops at that instant at every speed and the HUD reads `Stopped: The Weisshorn T-bar has broken
-down`. The funds figure is the build mode's balance.
+| Field | Source |
+| --- | --- |
+| Date and time | `Kestrel.Clock` columns `Year`, `Month`, `Day`, `SecondOfDay` |
+| Speed and resume | `Kestrel.Clock` columns `Speed`, `Advancing`, `AdvanceSpeed`, `LastRunningSpeed`, `MaxSpeed`. Pause, resume and numbered buttons submit `Kestrel.SetSimulationSpeed`. The HUD surfaces refusals from both submission and the queued outcome. |
+| Stop reason | `Kestrel.Clock` columns `StopReason` and `StopClass`, for a target stop or the class of event that interrupted the advance |
+| Funds and placed buildings | `StrategyBuildMode` reads `BuildingSite`, the balance construction actually spends. #1850 switches construction spending and the HUD to `Kestrel.LedgerBalances` together. |
+| Weather, guests, rating | Unavailable until the climate (#1735), guest simulation (#1745) and reputation (#1860) supply the respective data |
+| Lifts, notifications | Unavailable until native lift operation (#1743) and lift disruption alerts (#1864) supply the data |
 
-`HudFormat` formats everything a player reads, `NotificationFeed` picks the visible rows and `SpeedControl`
-turns a key or a click into a command. They make no engine calls, so `KestrelHudSeam.*` drives them in the
-real Mono runtime:
+`HudFormat` formats the displayed strings and `SpeedControl` converts input to commands. The
+native-module tests run the HUD against the real clock and Mono. The separate `KestrelHudSeam.*`
+suite exercises the presenters and controls using a fixture.
 
 ```powershell
 $env:OLO_KESTREL_HUD_SEAM = 1
 build-cached\OloEngine\tests\Debug\OloEngine-Tests.exe --gtest_filter=KestrelHudSeam.*
+build-cached\GameModule\KestrelProject\Release\Kestrel-Tests.exe --gtest_filter=KestrelHudScript.*
 ```
 
 It needs `Kestrel-Scripting.dll` built (`OloProjectScripts`) and runs alone in its process, like the other

@@ -262,6 +262,7 @@ namespace Kestrel
                 // A stopped clock drives nothing: the sun goes back to the engine
                 // rather than hanging at the last driven time. ClockSystem said why.
                 ReleasePausedSun(scene, *clock, 0);
+                (void)scene.GetGameState().Views.BeginPublish(Clock::kView, 0);
                 return;
             }
             const CalendarDate date = Calendar::DateOf(clock->State.Now, config);
@@ -282,6 +283,8 @@ namespace Kestrel
             put(Clock::kViewSeason, static_cast<u32>(Calendar::SeasonOf(date.Month)));
             put(Clock::kViewPhase, static_cast<u32>(Calendar::PhaseAt(clock->State.Now, config)));
             put(Clock::kViewSpeed, pacing.Speed);
+            put(Clock::kViewLastRunningSpeed, pacing.LastRunningSpeed);
+            put(Clock::kViewMaxSpeed, Clock::kMaxSpeed);
             put(Clock::kViewAdvancing, pacing.Advancing ? 1u : 0u);
             put(Clock::kViewAdvanceSpeed, pacing.AdvanceSpeed);
             put(Clock::kViewAdvanceTarget, pacing.AdvanceTarget);
@@ -351,7 +354,11 @@ namespace Kestrel
             KestrelClockComponent& clock = Clock::Ensure(scene);
             if (clock.Pacing.Advancing)
                 FinishAdvance(clock, ClockStopReason::Cancelled, nullptr);
+            else
+                clock.Pacing.LastStop = {};
             clock.Pacing.Speed = command.Speed;
+            if (command.Speed != 0)
+                clock.Pacing.LastRunningSpeed = command.Speed;
             ResetRateWindow(clock.Rate);
         }
 
@@ -393,6 +400,8 @@ namespace Kestrel
             pacing.AdvanceTarget = command.Target != 0 ? command.Target : AdvanceRequest::kUnlimited;
             pacing.AdvanceStopMask = command.StopMask;
             pacing.AdvanceSpeed = command.Speed;
+            if (command.Speed != 0)
+                pacing.LastRunningSpeed = command.Speed;
             pacing.LastStop = {};
             ResetRateWindow(clock.Rate);
         }
@@ -416,7 +425,8 @@ namespace Kestrel
         //     stop: u8 Reason, u8 EventClass, u16 Reserved, u32 Code, u64 At,
         //     EventDue, EventSequence.
         // The rate window is diagnostic and not saved.
-        constexpr u32 kSaveGameVersion = 1;
+        // Version 2 appends the last numbered running speed.
+        constexpr u32 kSaveGameVersion = 2;
 
         void SerializeBool(FArchive& ar, bool& value)
         {
@@ -509,6 +519,7 @@ namespace Kestrel
             u8 stopClass = static_cast<u8>(pacing.LastStop.EventClass);
             ar << reason << stopClass << pacing.LastStop.Reserved << pacing.LastStop.Code << pacing.LastStop.At << pacing.LastStop.EventDue
                << pacing.LastStop.EventSequence;
+            ar << pacing.LastRunningSpeed;
             if (!ar.IsLoading() || ar.IsError())
                 return;
 
@@ -579,7 +590,8 @@ namespace Kestrel
                 (void)Malformed(ar, "it holds an advance with neither a target nor a stop condition, which would never stop");
                 return;
             }
-            if (pacing.Speed > Clock::kMaxSpeed || pacing.AdvanceSpeed > Clock::kMaxSpeed || (pacing.AdvanceStopMask & ~kAllClockEventsMask) != 0 ||
+            if (pacing.Speed > Clock::kMaxSpeed || pacing.LastRunningSpeed > Clock::kMaxSpeed ||
+                pacing.AdvanceSpeed > Clock::kMaxSpeed || (pacing.AdvanceStopMask & ~kAllClockEventsMask) != 0 ||
                 reason > static_cast<u8>(ClockStopReason::Cancelled) || stopClass > static_cast<u8>(ClockEventClass::Count))
             {
                 (void)Malformed(ar, "its speed, advance or last stop is out of range");
@@ -627,6 +639,7 @@ namespace Kestrel
             {
                 clock->Pacing.Initialized = true;
                 clock->Pacing.Speed = std::min(clock->StartSpeed, kMaxSpeed);
+                clock->Pacing.LastRunningSpeed = clock->Pacing.Speed;
             }
             return *clock;
         }
@@ -694,6 +707,7 @@ namespace Kestrel
         // Presentation only: it writes the state view and the engine's
         // TimeOfDayComponent, and no simulation system reads either.
         registry.AddSystem(std::string(Clock::kPresentationSystem), &PresentClockSystem)
+            .Before("Scripts") // The managed HUD reads the clock published for this tick.
             .Reads(Clock::kClockChannel)
             .Writes(Clock::kPresentationChannel);
 
@@ -711,6 +725,8 @@ namespace Kestrel
                                     { std::string(Clock::kViewSeason), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewPhase), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewSpeed), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewLastRunningSpeed), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewMaxSpeed), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewAdvancing), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewAdvanceSpeed), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewAdvanceTarget), GameViewColumnType::U64 },

@@ -61,7 +61,10 @@ namespace Kestrel.UI
 
         public static string Date(ResortDate date)
         {
-            string weekday = s_Weekdays[PlaceholderResort.DayOfWeek(date)];
+            if (date.Year == 0)
+                return "Date unavailable";
+            int weekdayIndex = (int)(ResortDate.DayIndex(date.Year, date.Month, date.Day) % 7 + 7) % 7;
+            string weekday = s_Weekdays[weekdayIndex];
             string month = date.Month >= 1 && date.Month <= 12 ? s_Months[date.Month - 1] : "?";
             return $"{weekday} {date.Day} {month} {date.Year}  {Time(date)}";
         }
@@ -93,15 +96,15 @@ namespace Kestrel.UI
         {
             var parts = new List<string>(5);
             if ((shown & HudIndicators.Date) != 0)
-                parts.Add(Date(view.Date));
+                parts.Add(view.ClockAvailable ? Date(view.Date) : "Date unavailable");
             if ((shown & HudIndicators.Weather) != 0)
-                parts.Add(Weather(view.Weather));
+                parts.Add(view.Weather is WeatherView weather ? Weather(weather) : "Weather unavailable");
             if ((shown & HudIndicators.Money) != 0)
                 parts.Add(Money(view.Money));
             if ((shown & HudIndicators.Guests) != 0)
-                parts.Add(Guests(view.Guests));
+                parts.Add(view.Guests is int guests ? Guests(guests) : "Guests unavailable");
             if ((shown & HudIndicators.Rating) != 0)
-                parts.Add(Rating(view.Rating));
+                parts.Add(view.Rating is float rating ? Rating(rating) : "Rating unavailable");
             return string.Join("   |   ", parts);
         }
 
@@ -111,9 +114,25 @@ namespace Kestrel.UI
         /// told by the button highlight alone.</summary>
         public static string ClockState(IResortStateView view)
         {
+            if (!view.ClockAvailable)
+                return "Clock unavailable";
+            if (view.Advancing)
+                return view.Speed == SimSpeed.Paused ? "Advancing at maximum rate" : $"Advancing at speed {(int)view.Speed}";
             if (view.Speed != SimSpeed.Paused)
                 return $"Speed {(int)view.Speed}";
             return string.IsNullOrEmpty(view.StopReason) ? "Paused" : $"Stopped: {view.StopReason}";
+        }
+
+        public static string SpeedRefusal(IResortStateView view) =>
+            string.IsNullOrEmpty(view.SpeedRefusal) ? null : $"Speed refused: {view.SpeedRefusal}";
+
+        public static string ServiceAvailability(IResortStateView view)
+        {
+            if (view.Lifts == null && view.Notifications == null)
+                return "Lifts unavailable   |   Notifications unavailable";
+            if (view.Lifts == null)
+                return "Lifts unavailable";
+            return view.Notifications == null ? "Notifications unavailable" : null;
         }
 
         public static StatusBadge LiftBadge(LiftStatus status) => status switch
@@ -199,10 +218,17 @@ namespace Kestrel.UI
 
         public static InfoPanelContent ForBuilding(IBuildingView building)
         {
-            var badge = building.Open ? new StatusBadge(">", "Open", BadgeTone.Good) : new StatusBadge("-", "Closed", BadgeTone.Neutral);
-            string hours = $"{HudFormat.Time(new ResortDate(0, 1, 1, PlaceholderResort.OpeningMinute))}-" +
-                           $"{HudFormat.Time(new ResortDate(0, 1, 1, PlaceholderResort.ClosingMinute))}";
-            string summary = $"{badge.Label}, hours {hours}\nBuilt {HudFormat.Date(building.Built)}\nBuild cost {HudFormat.Number(building.BuildCost)}";
+            var badge = building.Open switch
+            {
+                true => new StatusBadge(">", "Open", BadgeTone.Good),
+                false => new StatusBadge("-", "Closed", BadgeTone.Neutral),
+                null => new StatusBadge("?", "Status unavailable", BadgeTone.Neutral)
+            };
+            string hours = building.OperatingHours is { } operatingHours
+                ? $"hours {HudFormat.Time(new ResortDate(0, 1, 1, operatingHours.Opens))}-{HudFormat.Time(new ResortDate(0, 1, 1, operatingHours.Closes))}"
+                : "hours unavailable";
+            string built = building.Built.Year == 0 ? "Build date unavailable" : $"Built {HudFormat.Date(building.Built)}";
+            string summary = $"{badge.Label}, {hours}\n{built}\nBuild cost {HudFormat.Number(building.BuildCost)}";
             string detail = $"Footprint {HudFormat.Number((long)Math.Round(building.Size.X))} x {HudFormat.Number((long)Math.Round(building.Size.Z))} m, " +
                             $"height {HudFormat.Number((long)Math.Round(building.Size.Y))} m";
             return new InfoPanelContent(building.Name, "Building", badge, summary, detail);
@@ -258,7 +284,9 @@ namespace Kestrel.UI
         /// knows, even when a level was set and a stop condition fired in one tick).</summary>
         public static void TogglePause(IResortStateView view, IResortCommands commands)
         {
-            if (view.Speed == SimSpeed.Paused)
+            if (!view.ClockAvailable)
+                return;
+            if (view.Speed == SimSpeed.Paused && !view.Advancing)
                 commands.RequestSpeed(view.LastRunningSpeed == SimSpeed.Paused ? SimSpeed.Speed1 : view.LastRunningSpeed);
             else
                 commands.RequestSpeed(SimSpeed.Paused);
@@ -269,7 +297,7 @@ namespace Kestrel.UI
         /// can clear a stop reason by accident.</summary>
         public static void Step(IResortStateView view, IResortCommands commands, int delta)
         {
-            if (view.Speed == SimSpeed.Paused)
+            if (!view.ClockAvailable || view.Speed == SimSpeed.Paused)
                 return;
             int current = (int)view.Speed;
             int next = Math.Max(1, Math.Min((int)view.MaxSpeed, current + delta));

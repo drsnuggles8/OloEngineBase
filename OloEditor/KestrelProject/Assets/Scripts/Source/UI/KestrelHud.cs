@@ -27,18 +27,9 @@ namespace Kestrel.UI
         private const float DetailLineHeight = 12.4f;
         private const float ClickSlopPixels = 5;
         private static readonly Vector2 s_Reference = new Vector2(1280, 720);
-        private static readonly Vector3 s_Down = new Vector3(0, -1, 0);
-
-        private sealed class LiftGeometry
-        {
-            public int LiftId;
-            public readonly List<Vector3> Centers = new List<Vector3>();
-            public readonly List<Vector3> Sizes = new List<Vector3>();
-        }
 
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
         private readonly NotificationFeed m_Feed = new NotificationFeed(FeedRows);
-        private readonly List<LiftGeometry> m_LiftGeometry = new List<LiftGeometry>();
         private readonly Dictionary<ulong, string> m_LastText = new Dictionary<ulong, string>();
         private readonly ButtonClick[] m_SpeedClicks = new ButtonClick[SpeedButtons];
         private readonly Entity[] m_SpeedButtons = new Entity[SpeedButtons];
@@ -48,7 +39,7 @@ namespace Kestrel.UI
         private readonly UITextComponent[] m_FeedGlyph = new UITextComponent[FeedRows];
         private readonly UIPanelComponent[] m_FeedBadge = new UIPanelComponent[FeedRows];
 
-        private PlaceholderResort m_Resort;
+        private NativeResort m_Resort;
         private IResortStateView m_View;
         private IResortCommands m_Commands;
         private StrategyBuildMode m_BuildMode;
@@ -67,16 +58,17 @@ namespace Kestrel.UI
         private bool m_LeftWasDown;
         private Vector2 m_PressPosition;
         private bool m_PressStartedOverWorld;
+        private int m_ShownFeedRows;
 
-        /// <summary>The state view the UI reads; the placeholder until #1731 lands.</summary>
+        /// <summary>The state view the UI reads.</summary>
         public IResortStateView View => m_View;
 
         private void OnCreate()
         {
             m_Terrain = FindEntityByName("Prototype Massif");
-            m_Resort = new PlaceholderResort(() => m_BuildMode?.Balance ?? 0,
-                                             () => m_BuildMode?.PlacedBuildings() ?? Array.Empty<BuildingRecord>(),
-                                             () => m_BuildMode?.PlacementVersion ?? 0);
+            m_Resort = new NativeResort(() => m_BuildMode?.Balance ?? 0,
+                                        () => m_BuildMode?.PlacementVersion ?? 0,
+                                        () => m_BuildMode?.PlacedBuildings() ?? Array.Empty<BuildingRecord>());
             m_View = m_Resort;
             m_Commands = m_Resort;
 
@@ -115,7 +107,6 @@ namespace Kestrel.UI
             m_LiftDetails = new ButtonClick(FindEntityByName("Lift Details Button"));
 
             ApplyStyle();
-            SpawnPlaceholderLifts();
             m_Visibility.SetShown(m_LiftPanel, false);
         }
 
@@ -128,10 +119,10 @@ namespace Kestrel.UI
             Vector2 viewport = Input.GetWindowSize();
 
             ++m_UpdateCount;
+            m_Resort.Refresh();
             HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
             HandlePanelInput();
-            m_Resort.Advance(dt);
 
             // Rebuild the strings only when the view or the UI's own state changed:
             // formatting every tick allocated a dozen strings per tick for nothing.
@@ -155,7 +146,7 @@ namespace Kestrel.UI
             if (m_LiftPanel != null && m_Visibility.IsShown(m_LiftPanel) &&
                 CanvasRect.Contains(m_LiftPanel, cursor, viewport, s_Reference))
                 return true;
-            return m_Feed.Visible.Count > 0 &&
+            return m_ShownFeedRows > 0 &&
                    CanvasRect.Contains(m_FeedRoot, cursor, viewport, s_Reference) &&
                    IsOverVisibleFeedRow(cursor, viewport);
         }
@@ -165,12 +156,14 @@ namespace Kestrel.UI
             // The feed's rect spans all rows; only rows with a notification are there.
             float scale = CanvasRect.Scale(viewport, s_Reference);
             var feedRect = m_FeedRoot.GetComponent<UIRectTransformComponent>();
-            float rowsBottom = feedRect.AnchoredPosition.Y + m_Feed.Visible.Count * 34.0f;
+            float rowsBottom = feedRect.AnchoredPosition.Y + m_ShownFeedRows * 34.0f;
             return cursor.Y / scale < rowsBottom;
         }
 
         private void HandleSpeedInput()
         {
+            if (!m_View.ClockAvailable)
+                return;
             // "Just pressed" is relative to this script's previous tick, so a tap
             // that starts and ends between two simulation steps still counts once.
             if (Input.IsKeyJustPressed(KeyCode.Space))
@@ -250,7 +243,7 @@ namespace Kestrel.UI
             m_SelectedBuilding = buildingId;
         }
 
-        // The nearest lift or building under the cursor, in front of the terrain.
+        // The nearest placed building under the cursor, in front of the terrain.
         // A click on empty ground clears the selection.
         private void Pick(Vector2 cursor, Vector2 viewport)
         {
@@ -260,31 +253,17 @@ namespace Kestrel.UI
             float terrainDistance = Physics.Raycast(origin, direction, 40000, out RaycastHit hit) && hit.EntityID == m_Terrain?.ID
                 ? hit.Distance
                 : float.MaxValue;
-            int bestLift = -1;
             ulong bestBuilding = 0;
             float bestDistance = terrainDistance;
-            foreach (LiftGeometry lift in m_LiftGeometry)
-            {
-                for (int i = 0; i < lift.Centers.Count; ++i)
-                {
-                    if (RayBox(origin, direction, lift.Centers[i], lift.Sizes[i], out float distance) && distance < bestDistance)
-                    {
-                        bestDistance = distance;
-                        bestLift = lift.LiftId;
-                        bestBuilding = 0;
-                    }
-                }
-            }
             foreach (IBuildingView building in m_View.Buildings)
             {
                 if (RayBox(origin, direction, building.Center, building.Size, out float distance) && distance < bestDistance)
                 {
                     bestDistance = distance;
                     bestBuilding = building.Id;
-                    bestLift = -1;
                 }
             }
-            Select(bestLift, bestBuilding);
+            Select(-1, bestBuilding);
         }
 
         private static bool RayBox(Vector3 origin, Vector3 direction, Vector3 center, Vector3 size, out float distance)
@@ -332,8 +311,10 @@ namespace Kestrel.UI
 
             int maxSpeed = (int)m_View.MaxSpeed;
             for (int i = 0; i < SpeedButtons; ++i)
-                m_Visibility.SetShown(m_SpeedButtons[i], i <= maxSpeed);
-            var marker = m_SpeedMarker?.GetComponent<UIRectTransformComponent>();
+                m_Visibility.SetShown(m_SpeedButtons[i], m_View.ClockAvailable && i <= maxSpeed);
+            bool showMarker = m_View.ClockAvailable && (!m_View.Advancing || m_View.Speed != SimSpeed.Paused);
+            m_Visibility.SetShown(m_SpeedMarker, showMarker);
+            var marker = showMarker ? m_SpeedMarker?.GetComponent<UIRectTransformComponent>() : null;
             if (marker != null)
             {
                 float x = 6 + (int)m_View.Speed * 38 + 4;
@@ -347,16 +328,24 @@ namespace Kestrel.UI
 
         private void PresentFeed()
         {
-            m_Feed.Update(m_View.Notifications);
+            m_Feed.Update(m_View.Notifications ?? Array.Empty<ResortNotification>());
+            string refusal = HudFormat.SpeedRefusal(m_View);
+            string availability = HudFormat.ServiceAvailability(m_View);
+            m_ShownFeedRows = Math.Min(FeedRows, m_Feed.Visible.Count + (refusal == null ? 0 : 1) + (availability == null ? 0 : 1));
             for (int i = 0; i < FeedRows; ++i)
             {
-                bool has = i < m_Feed.Visible.Count;
-                m_Visibility.SetShown(m_FeedRows[i], has);
-                if (!has)
+                m_Visibility.SetShown(m_FeedRows[i], i < m_ShownFeedRows);
+                if (i >= m_ShownFeedRows)
                     continue;
-                ResortNotification notification = m_Feed.Visible[i];
-                StatusBadge badge = HudFormat.NotificationBadge(notification.Kind);
-                SetText(m_FeedText[i], HudFormat.NotificationLine(notification));
+                bool isNotification = i < m_Feed.Visible.Count;
+                var button = m_FeedRows[i]?.GetComponent<UIButtonComponent>();
+                if (button != null)
+                    button.Interactable = isNotification;
+                ResortNotification notification = isNotification ? m_Feed.Visible[i] : null;
+                bool isRefusal = !isNotification && refusal != null && i == m_Feed.Visible.Count;
+                StatusBadge badge = isNotification ? HudFormat.NotificationBadge(notification.Kind)
+                    : isRefusal ? HudFormat.NotificationBadge(NotificationKind.Warning) : HudFormat.NotificationBadge(NotificationKind.Info);
+                SetText(m_FeedText[i], isNotification ? HudFormat.NotificationLine(notification) : isRefusal ? refusal : availability);
                 SetText(m_FeedGlyph[i], badge.Glyph);
                 KestrelStyle.Panel(m_FeedBadge[i], KestrelStyle.Tone(badge.Tone));
             }
@@ -419,39 +408,6 @@ namespace Kestrel.UI
             KestrelStyle.Button(FindEntityByName("Lift Close")?.GetComponent<UIButtonComponent>());
             KestrelStyle.Button(FindEntityByName("Lift Details Button")?.GetComponent<UIButtonComponent>());
             KestrelStyle.Label(Text("Lift Close Label"));
-        }
-
-        private void SpawnPlaceholderLifts()
-        {
-            // Placeholder geometry so there is a lift to click until real lifts exist:
-            // a valley station, pylons and a mountain station per lift, on the terrain.
-            SpawnLift(PlaceholderResort.TBarId, new Vector2(-150, 120), new Vector2(-40, -150), new Vector3(9, 5, 7), 6);
-            SpawnLift(PlaceholderResort.ChairId, new Vector2(90, 150), new Vector2(230, -170), new Vector3(12, 7, 9), 7);
-        }
-
-        private void SpawnLift(int liftId, Vector2 valley, Vector2 summit, Vector3 stationSize, int pylons)
-        {
-            var geometry = new LiftGeometry { LiftId = liftId };
-            var stationColor = new Vector4(0.42f, 0.28f, 0.17f, 1);
-            var pylonColor = new Vector4(0.35f, 0.37f, 0.4f, 1);
-            AddBox(geometry, "Lift station", valley, stationSize, stationColor);
-            for (int i = 1; i <= pylons; ++i)
-            {
-                float t = i / (float)(pylons + 1);
-                var at = new Vector2(valley.X + (summit.X - valley.X) * t, valley.Y + (summit.Y - valley.Y) * t);
-                AddBox(geometry, "Lift pylon", at, new Vector3(1.2f, 11, 1.2f), pylonColor);
-            }
-            AddBox(geometry, "Lift station", summit, stationSize * 0.8f, stationColor);
-            m_LiftGeometry.Add(geometry);
-        }
-
-        private void AddBox(LiftGeometry geometry, string name, Vector2 xz, Vector3 size, Vector4 color)
-        {
-            float ground = Physics.Raycast(new Vector3(xz.X, 2000, xz.Y), s_Down, 2100, out RaycastHit hit) ? hit.Position.Y : 350;
-            var center = new Vector3(xz.X, ground + size.Y * 0.5f - 0.5f, xz.Y);
-            Scene.CreateBuildBox(name, center, size, color, runtimeOwned: true);
-            geometry.Centers.Add(center);
-            geometry.Sizes.Add(size);
         }
 
         private UITextComponent Text(string name) => FindEntityByName(name)?.GetComponent<UITextComponent>();
