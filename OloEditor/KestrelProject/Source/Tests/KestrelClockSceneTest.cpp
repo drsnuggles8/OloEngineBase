@@ -859,6 +859,9 @@ namespace Kestrel::Tests
     {
         Entity indicators = MakeLabel("HUD Indicators");
         Entity status = MakeLabel("HUD Clock");
+        Entity marker = m_Scene->CreateEntity("Speed Marker");
+        auto& markerRect = marker.AddComponent<UIRectTransformComponent>();
+        markerRect.m_AnchoredPosition.x = 48.0f;
         const UUID indicatorsId = indicators.GetUUID();
         const UUID statusId = status.GetUUID();
         const UUID hudId = AddScript("Kestrel.UI.KestrelHud");
@@ -869,6 +872,19 @@ namespace Kestrel::Tests
         Clock::Ensure(*m_Scene).StepBudgetMicroseconds = 0;
         RunFrames(1);
         constexpr u64 kMinute = 60;
+        {
+            KestrelClockComponent& clock = *Clock::Find(*m_Scene);
+            clock.ElementaryTicks = true;
+            const u32 budget = clock.MaxInstantsPerStep;
+            clock.MaxInstantsPerStep = 1;
+            Submit(*m_Scene, Clock::kAdvanceToCommand, AdvanceToCommand{ clock.State.Now + 3 * kMinute, 0, 0 });
+            RunFrames(1);
+            EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Advancing at maximum rate");
+            EXPECT_GT(markerRect.m_AnchoredPosition.x, 1000.0f) << "maximum-rate advance does not underline Pause";
+            clock.ElementaryTicks = false;
+            clock.MaxInstantsPerStep = budget;
+            ASSERT_TRUE(RunUntilStopped(*m_Scene, k60Hz));
+        }
         for (u32 speed = 0; speed <= Clock::kMaxSpeed; ++speed)
         {
             SCOPED_TRACE(speed);
