@@ -39,13 +39,11 @@ namespace OloEngine
         registry.SetWorldStart([](Scene& scene)
                                {
                                    Kestrel::Construction::StartWorld(scene);
-                                   Kestrel::GeoReference::PinAuthoredOrigin(scene);
-                               });
+                                   Kestrel::GeoReference::PinAuthoredOrigin(scene); });
         registry.SetWorldRebase([](Scene& scene, const glm::vec3& shift)
                                 {
                                     Kestrel::Construction::RebaseWorld(scene, shift);
-                                    Kestrel::Weather::RefreshCloudDeck(scene);
-                                });
+                                    Kestrel::Weather::RefreshCloudDeck(scene); });
 
         // The digest of everything above that is authoritative state.
         Kestrel::StateDigest::RegisterStateDigest(registry);
