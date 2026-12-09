@@ -868,6 +868,7 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelHudScript, DisplaysPublishedClockAndUnavailableFieldsAndSubmitsSpeedCommands)
     {
+        m_Scene->CreateEntity("Strategy Camera").AddComponent<CameraComponent>();
         Entity indicators = MakeLabel("HUD Indicators");
         Entity status = MakeLabel("HUD Clock");
         Entity availability = MakeLabel("Feed Text 0");

@@ -697,10 +697,8 @@ namespace OloEngine
 
     MonoObject* ScriptEngine::GetManagedInstance(UUID uuid)
     {
-        if (!s_Data)
-            return nullptr;
-        OLO_CORE_ASSERT(s_Data->EntityInstances.contains(uuid));
-        return s_Data->EntityInstances.at(uuid)->GetManagedObject();
+        const auto instance = GetEntityScriptInstance(uuid);
+        return instance ? instance->GetManagedObject() : nullptr;
     }
 
     MonoString* ScriptEngine::CreateString(const char* string)
