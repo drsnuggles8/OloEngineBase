@@ -229,12 +229,14 @@ namespace Kestrel::Tests
     {
         SetupConstructionSite(*m_Scene);
         Apply(*m_Scene, C::kPlace, Request());
+        auto& clock = *Clock::Find(*m_Scene);
+        const u64 lastBoundaryInJanuary = 30 * kSecondsPerDay + Clock::ConfigOf(clock).LiftsCloseSecond;
+        AdvanceTo(*m_Scene, lastBoundaryInJanuary, 0);
+        ASSERT_EQ(clock.State.CalendarCursor, lastBoundaryInJanuary);
         const auto queued = Submit(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
         ASSERT_TRUE(queued.Accepted);
 
-        auto& clock = *Clock::Find(*m_Scene);
         clock.State.Now = 31 * kSecondsPerDay;
-        clock.State.CalendarCursor = 30 * kSecondsPerDay;
         const auto refused = Submit(*m_Scene, C::kPlace, Request(60));
         EXPECT_FALSE(refused.Accepted);
         EXPECT_NE(refused.Reason.find("closes the previous month"), std::string::npos) << refused.Reason;
