@@ -75,13 +75,21 @@ namespace Kestrel.UI
             WeatherKind.Cloudy => "Cloudy",
             WeatherKind.Snowfall => "Snowfall",
             WeatherKind.Fog => "Fog",
+            WeatherKind.Rain => "Rain",
+            WeatherKind.Sleet => "Sleet",
             _ => "Storm"
         };
 
         public static string Weather(WeatherView weather)
         {
             int degrees = (int)Math.Round(weather.TemperatureC);
-            return $"{WeatherName(weather.Kind)} {degrees.ToString(s_Culture)} °C, snow {weather.SnowDepthCm.ToString(s_Culture)} cm";
+            string current = $"{WeatherName(weather.Kind)} {degrees.ToString(s_Culture)} °C";
+            if (weather.HasSnowDepth)
+                current += $", snow {weather.SnowDepthCm.ToString(s_Culture)} cm";
+            if (weather.Forecast is WeatherForecast tomorrow)
+                current += $", tomorrow {tomorrow.WetProbability.ToString("P0", s_Culture)} wet, " +
+                    $"{tomorrow.LowTemperatureC.ToString("0", s_Culture)} to {tomorrow.HighTemperatureC.ToString("0", s_Culture)} °C";
+            return current;
         }
 
         public static string Money(long money) => $"Funds {KestrelMoney.FormatMoney(money)}";

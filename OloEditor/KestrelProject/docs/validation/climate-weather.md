@@ -68,6 +68,8 @@ solar estimate from the ephemeris, and the precipitation window stored at midnig
 bins conserve daily water and average to the daily temperature. The public state view reports
 the fixed valley reference at 836 m, with a wet probability and an approximate central 80%
 interval for tomorrow's regional daily mean. Hourly queries and forecasts consume no draws.
+The existing HUD weather indicator reads the valley conditions and tomorrow's forecast. It
+only shows a snow depth when one is available from the active resort view.
 
 The Play camera selects precipitation at the terrain under its center ray. The camera can show
 rain at the valley and snow at the summit on the same simulated day. The local precipitation
