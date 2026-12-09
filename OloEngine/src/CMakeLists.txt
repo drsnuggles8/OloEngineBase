@@ -1468,6 +1468,8 @@
 		"OloEngine/Particle/ParticlePresets.cpp"
 
 		"OloEngine/Atmosphere/Ephemeris.h"
+		"OloEngine/Atmosphere/Climate.h"
+		"OloEngine/Atmosphere/Climate.cpp"
 		"OloEngine/Atmosphere/Ephemeris.cpp"
 		"OloEngine/Atmosphere/TimeOfDaySystem.h"
 		"OloEngine/Atmosphere/TimeOfDaySystem.cpp"

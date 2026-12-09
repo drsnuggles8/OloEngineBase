@@ -94,6 +94,7 @@ namespace OloEngine
             inputs.LatitudeDegrees = tod.m_LatitudeDegrees;
             inputs.NorthOffsetDegrees = tod.m_NorthOffsetDegrees;
             inputs.MoonPhase = tod.m_MoonPhase;
+            inputs.MirrorAzimuth = tod.m_MirrorAzimuth;
             const SunMoonState state = Ephemeris::ComputeSunMoon(inputs);
 
             // Derived script-readable outputs.

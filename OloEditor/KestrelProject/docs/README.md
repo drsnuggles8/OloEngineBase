@@ -38,6 +38,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Deterministic core: random-number domains and the state digest](validation/deterministic-core.md) — technical contract of the native module (#1841).
 - [CP0 headless fixture and population ladder](validation/headless-fixture.md) — run the same simulation core in repeated and paired seed batches and record its synthetic scale (#1848).
 - [Content definitions: schemas, IDs and the content fingerprint](validation/content-definitions.md) — technical contract of the native module (#1843).
+- [Slice Valley weather](validation/climate-weather.md) — climate provenance, local queries, forecasts and verification (#1735).
 - [Simulation clock and calendar](validation/simulation-clock.md) — technical contract of the native module (#1842): the tick model, the calendar, speeds, stop conditions and rate reporting.
 - [Steam distribution, feedback and privacy](validation/steam-and-feedback.md)
 - [Integrated checkpoints and roadmap reconciliation](validation/production-checkpoints.md)

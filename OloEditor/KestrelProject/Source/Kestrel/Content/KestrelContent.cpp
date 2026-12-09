@@ -89,6 +89,22 @@ namespace Kestrel::Content
             schema.Fields.Add(F::ReferenceList("Prerequisites", kTechNode).Acyclic().Optional(ContentValue::MakeReferenceList()));
             return schema;
         }
+
+        ContentTypeSchema ClimateMonth()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kClimateMonth);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.climate.";
+            schema.Fields.Add(F::Number("MeanTemperatureC").Range(-100.0, 70.0));
+            schema.Fields.Add(F::Number("MeanMinimumC").Range(-100.0, 70.0));
+            schema.Fields.Add(F::Number("MeanMaximumC").Range(-100.0, 70.0));
+            schema.Fields.Add(F::Number("PrecipitationMm").Range(0.0, 10000.0));
+            schema.Fields.Add(F::Number("WetDays").Range(0.0, 31.0));
+            schema.Fields.Add(F::Number("WindMetresPerSecond").Range(0.0, 100.0));
+            schema.Fields.Add(F::Number("RelativeHumidity").Range(0.0, 1.0));
+            return schema;
+        }
     } // namespace
 
     TArray<ContentTypeSchema> MakeSchemas()
@@ -98,6 +114,7 @@ namespace Kestrel::Content
         schemas.Add(LiftType());
         schemas.Add(PisteRule());
         schemas.Add(TechNode());
+        schemas.Add(ClimateMonth());
         return schemas;
     }
 

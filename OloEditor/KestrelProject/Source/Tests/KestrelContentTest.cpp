@@ -10,14 +10,15 @@
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
-#include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
 #include "OloEngine/Asset/AssetPackBuilder.h"
 #include "OloEngine/Asset/AssetRegistry.h"
 #include "OloEngine/Content/ContentDatabase.h"
-#include "OloEngine/Content/ContentDefinitionsAsset.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
@@ -167,7 +168,7 @@ namespace Kestrel::Tests
 
     } // namespace
 
-    TEST(KestrelContent, TheModuleDeclaresItsSchemeAndFourTypes)
+    TEST(KestrelContent, TheModuleDeclaresItsSchemeAndTypes)
     {
         const GameModuleRegistry* module = GameModuleHost::GetActive();
         ASSERT_NE(module, nullptr);
@@ -176,7 +177,7 @@ namespace Kestrel::Tests
         for (const ContentTypeSchema& schema : module->GetContentTypes())
             types.push_back(schema.Type.ToStdString());
         std::ranges::sort(types);
-        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "LiftType", "PisteRule", "TechNode" }));
+        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "ClimateMonth", "LiftType", "PisteRule", "TechNode" }));
     }
 
     TEST(KestrelContent, EveryDefinitionTypeLoadsFromTheProjectsFiles)
@@ -186,7 +187,7 @@ namespace Kestrel::Tests
         const auto result = BuildWithModuleSchemas(sources);
         ASSERT_TRUE(result.Succeeded()) << Errors(result);
 
-        for (const std::string_view type : { Content::kBuilding, Content::kLiftType, Content::kPisteRule, Content::kTechNode })
+        for (const std::string_view type : { Content::kBuilding, Content::kClimateMonth, Content::kLiftType, Content::kPisteRule, Content::kTechNode })
             EXPECT_FALSE(result.Database->GetDefinitions(type).IsEmpty()) << "no " << type << " definition";
         // A lift type's dependency resolves to a tech node, across files.
         const ContentDefinition* chair = result.Database->Find("kestrel.lift.single_chair");
@@ -320,10 +321,33 @@ namespace Kestrel::Tests
         EXPECT_EQ(*loose, expected);
         EXPECT_EQ(loose->ToString().substr(0, 19), "kestrel-content-v1:");
         ExerciseNetworkRating(diamondId);
+        const auto startWeather = []
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            scene->CreateEntityWithUUID(OloEngine::UUID(1735), "Climate").AddComponent<KestrelWeatherComponent>();
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            return scene;
+        };
+        const auto looseWorld = startWeather();
+        ASSERT_TRUE(Weather::Sample(*looseWorld, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));
 
+        // Start from the published cook registry and add only the definition
+        // this fixture created. The loose scan must not hide missing shipped
+        // registry rows.
+        const auto diamondHandle = editorAssets->GetAssetHandleFromFilePath("Assets/Content/FixtureDiamond.olocontent");
+        ASSERT_NE(static_cast<u64>(diamondHandle), 0u);
+        AssetRegistry authoredRegistry;
+        ASSERT_TRUE(authoredRegistry.Deserialize(ProjectDirectory() / "AssetRegistry.oar"));
+        ASSERT_TRUE(authoredRegistry.AddAsset(editorAssets->GetMetadata(diamondHandle)));
+        ASSERT_TRUE(authoredRegistry.Serialize(dir / "AssetRegistry.oar"));
+
+        auto cookAssets = Ref<EditorAssetManager>::Create();
+        cookAssets->InitializeReadOnly();
+        Project::SetAssetManager(cookAssets);
         AssetRegistry registry;
-        for (const AssetHandle handle : AssetManager::GetAllAssetsWithType<ContentDefinitionsAsset>())
-            registry.AddAsset(editorAssets->GetMetadata(handle));
+        for (const AssetHandle handle : authoredRegistry.GetAssetHandlesOfType(AssetType::ContentDefinitions))
+            ASSERT_TRUE(registry.AddAsset(authoredRegistry.GetMetadata(handle)));
         AssetPackBuilder::BuildSettings settings;
         settings.m_OutputPath = dir / "Content.olopack";
         settings.m_CompressAssets = true;
@@ -340,6 +364,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(*cooked, expected);
         EXPECT_EQ(Content::CurrentIds(Content::kBuilding).Num(), extended.Database->GetDefinitions(Content::kBuilding).Num());
         ExerciseNetworkRating(diamondId);
+        const auto cookedWorld = startWeather();
+        ASSERT_TRUE(Weather::Sample(*cookedWorld, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));
+        EXPECT_EQ(StateDigest::Compute(*cookedWorld), StateDigest::Compute(*looseWorld));
 
         Project::SetAssetManager(editorAssets);
         runtimeAssets.Reset();

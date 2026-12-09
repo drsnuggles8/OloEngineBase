@@ -39,7 +39,7 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 
 ## The state digest
 
-`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value, printed as `kestrel-state-v5:<16 hex digits>`. It is the same value everywhere it is shown:
+`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value, printed as `kestrel-state-v6:<16 hex digits>`. It is the same value everywhere it is shown:
 
 | where | how |
 |---|---|
@@ -53,17 +53,18 @@ fixture, configuration, seed, content fingerprint and completed steps. The
 fixture tests compare same-process repeats, independent server processes,
 the editor-style accumulator and a save-game continuation.
 
-### Definition, version 5
+### Definition, version 6
 
 The digest is XXH64 (seed 0) over this sequence of writes, made with the engine's `CanonicalHasher`:
 
-1. Header: the string `kestrel-state`, then `u32` version `5`.
+1. Header: the string `kestrel-state`, then `u32` version `6`.
 2. Section `Kestrel.Clock` ([simulation-clock.md](simulation-clock.md)): the calendar's rules (`i32` StartYear, then `u32` StartMonth, StartDay, TickSeconds, SkiSeasonOpenMonth, SkiSeasonOpenDay, SkiSeasonCloseMonth, SkiSeasonCloseDay, LiftsOpenMinute, LiftsCloseMinute), then the clock's state: `u64` Now, CalendarCursor, `u8` StartDelivered, `u64` DeliveredAtNow, NextSequence, the accrued LiftsOpen, Night and OffSeason seconds, `u32` event-class count and a `u64` delivered count per class, then `u64` queued-event count and every queued event in (Due, Sequence) order as `u64` Due, Sequence, Payload, `u32` Kind, `u8` Class. The pacing (speed, simulated time owed, an advance in progress, the last stop) and the rate report are not included. A scene without the clock is digested as the default clock, which its first step creates.
 3. Section `Kestrel.Construction` (#1850). Writes a site presence flag, then the parcel ID, terrain presence, parcel transform and dimensions, heightfield presence and canonical height samples fingerprint, then the rights holder, opening capital, refund and recovery basis points, test duration, test and demolition costs, and the next building and asset IDs. Writes a counted list of inherited prototype footprints in entity-ID order, including each entity ID, center and size. Writes the building count and each record in ascending building-ID order. A record includes its building and asset IDs, stable definition ID, center, size, paid cost, land and rights reservation, terrain signature, dependency and effect sources, test deadline, closure flags, lifecycle, ever-opened flag and presence. Undo and redo follow as two counted lists in stack order. Published views and the derived building meshes are excluded.
 4. Section `Kestrel.Ledger` (the resort ledger, #1844, [ledger.md](../gameplay/ledger.md)): `u32` account count; `u64` book count, then for every book in key order `u64` Resort, `u64` Owner, `u64` posting count and every account's `i64` balance in chart order; `u64` month-record count, then for every record in book-then-month order `u64` Resort, `u64` Owner, `i32` month index, `u64` posting count, every account's `i64` debits, then every account's `i64` credits; `u64` fixed-asset count, then for every asset in book-then-id order `u64` Resort, `u64` Owner, `u64` asset id, `i64` cost, `i64` accumulated depreciation, `u8` method, `u16` useful life, `u16` residual and `u16` annual rate in basis points, `i32` acquisition month, `i32` last month charged. A scene without a ledger is digested as an empty one. The view publisher's bookkeeping (revision counters and publish serial) is not included.
 5. Section `Kestrel.PisteNetwork` ([piste network model](../gameplay/piste-network.md)): five record sets (nodes, corridors, lifts, named pistes, nonzero occupancy), each beginning with a `u64` count and sorted by ID. Nodes encode `u64` ID, `i32` X and Z, then `u8` kind and the `u64` construction binding (zero when unbound). A corridor or lift starts with its `u64` ID, source and destination, then `u32` travel seconds and capacity and its `u64` construction binding. A corridor then writes a `u64` sample count and each sample's `i32` X, Z and height and `u32` width. A named piste writes its `u64` ID and segment count, then the `u64` segment IDs in route order and strings for name, assessed, advertised and current rating. Each occupancy record writes its `u64` segment ID and `u32` count. No network hashes as five empty sets. The adjacency index is derived. Availability belongs to the provider.
 6. Section `Kestrel.Probe`: `u64` probe count, then for every `KestrelProbeComponent` in ascending entity-id order: `u64` entity id, `f32` Rate, `f32` Accumulated, `u32` Ticks.
 7. Section `Kestrel.Simulation`: `u64` WorldSeed, `u32` domain count, then for every domain in table order: its name as a string, `u64` State, `u64` Increment. A scene without the component is digested as the default component, because its first step creates exactly that. The reseed lineage is not included.
+8. Section `Kestrel.Weather` ([climate-weather.md](climate-weather.md)): `u8` presence (0/1). When present, `f32` lapse rate in °C/km, `u64` DayStart (all bits set until the first draw), `u8` climate-load attempted and `u8` climate snapshot presence. For each of its twelve months, when present, the seven `f32` values are the mean, mean minimum and mean maximum temperature, precipitation, wet days, wind speed and relative humidity. Once a day exists, `f32` temperature anomaly, `u32` spatial seed, `f32` station temperature, precipitation, wind speed, relative humidity and cloud fraction, and `u8` wind direction. The clock's midnight callback draws from the Weather domain. Project content also fingerprints the source table.
 
 Sections are digested in name order. The encoding rules are the `CanonicalHasher`'s:
 

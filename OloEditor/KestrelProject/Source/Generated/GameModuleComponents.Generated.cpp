@@ -38,6 +38,7 @@
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 namespace OloEngine
 {
@@ -90,6 +91,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelSimulationComponent>(Entity, ::Kestrel::KestrelSimulationComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelWeatherComponent>(Entity, ::Kestrel::KestrelWeatherComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelWeatherComponent>(Entity, ::Kestrel::KestrelWeatherComponent&)
     {
     }
 
@@ -334,6 +343,29 @@ namespace OloEngine
             OLO_CORE_ASSERT(entity);
             auto const& comp = entity.GetComponent<::Kestrel::KestrelSimulationComponent>();
             return comp.WorldSeed;
+        }
+
+        // ── KestrelWeatherComponent ──
+
+        void SerializeYaml_KestrelWeatherComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelWeatherComponent>())
+                return;
+            out << YAML::Key << "KestrelWeatherComponent";
+            out << YAML::BeginMap; // KestrelWeatherComponent
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelWeatherComponent>();
+            out << YAML::Key << "LapseRateCPerKilometre" << YAML::Value << comp.LapseRateCPerKilometre;
+            out << YAML::EndMap; // KestrelWeatherComponent
+        }
+
+        void DeserializeYaml_KestrelWeatherComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelWeatherComponent"]; node)
+            {
+                auto& comp = deserializedEntity.AddComponent<::Kestrel::KestrelWeatherComponent>();
+                if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["LapseRateCPerKilometre"], v))
+                    comp.LapseRateCPerKilometre = std::clamp(v, static_cast<f32>(0.0f), static_cast<f32>(15.0f));
+            }
         }
     } // namespace
 
@@ -763,6 +795,26 @@ namespace OloEngine
                 field.Access = [](void* component) -> void*
                 { return &static_cast<::Kestrel::KestrelSimulationComponent*>(component)->WorldSeed; };
                 field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            registry.AddComponent(std::move(info));
+        }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelWeatherComponent>("KestrelWeatherComponent", "Kestrel Weather");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelWeatherComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelWeatherComponent;
+            {
+                GameFieldInfo field;
+                field.Name = "LapseRateCPerKilometre";
+                field.Type = GameFieldType::Float;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelWeatherComponent*>(component)->LapseRateCPerKilometre; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(0.0f);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(15.0f);
                 info.Fields.push_back(std::move(field));
             }
             registry.AddComponent(std::move(info));

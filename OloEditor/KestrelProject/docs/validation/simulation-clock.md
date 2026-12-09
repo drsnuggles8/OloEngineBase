@@ -63,7 +63,7 @@ Each engine step is bounded by `MaxInstantsPerStep` (default 4 096) and `StepBud
 
 ## Presentation
 
-`Kestrel.ClockPresentation` publishes the `Kestrel.Clock` state view (one row with date, phase, speed, advance, last stop and rates) before scripts read it in the same step. If the calendar becomes unusable, it publishes zero rows. When `DriveTimeOfDay` is set, it writes the time of day and day of year into the scene's first enabled `TimeOfDayComponent` and pauses that component's own clock. Turning `DriveTimeOfDay` off hands it back. The time shown includes the part of a tick owed but still waiting to run, so the sun moves smoothly between ticks. Nothing the presentation writes is read by the simulation.
+`Kestrel.ClockPresentation` publishes the `Kestrel.Clock` state view (one row with date, phase, speed, advance, last stop and rates) before scripts read it in the same step. If the calendar becomes unusable, it publishes zero rows. When `DriveTimeOfDay` is set, it writes the time of day and day of year into the scene's first enabled `TimeOfDayComponent` and pauses that component's own clock. Turning `DriveTimeOfDay` off hands it back. In ordinary playback the sun includes the part of a tick owed but still waiting to run, so it moves smoothly between ticks. [Slice Valley's fast-forward daylight preview](climate-weather.md#gameplay-and-presentation) holds the solar hour while the calendar advances. Nothing the presentation writes is read by the simulation.
 
 ## Saving and the digest
 
