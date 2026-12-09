@@ -82,6 +82,11 @@ namespace Kestrel
 
     // ── ClockListener defaults: no per-tick work, no handlers ───────────────
 
+    bool ClockListener::TryCloseMonth(u64)
+    {
+        return true;
+    }
+
     u64 ClockListener::NextElementaryTick(const ClockState&, u64) const
     {
         return Clock::kNever;
@@ -117,6 +122,8 @@ namespace Kestrel
                 return "Scheduled";
             case ClockEventClass::Alert:
                 return "Alert";
+            case ClockEventClass::MonthEnd:
+                return "MonthEnd";
             case ClockEventClass::Count:
                 break;
         }
@@ -137,6 +144,8 @@ namespace Kestrel
                 return "InstantLimit";
             case AdvanceStop::WallBudget:
                 return "WallBudget";
+            case AdvanceStop::MonthCloseFailed:
+                return "MonthCloseFailed";
         }
         return "?";
     }
@@ -196,7 +205,7 @@ namespace Kestrel
             u32 classes = ClockEventBit(ClockEventClass::Day);
             if (next.Day == 1)
             {
-                classes |= ClockEventBit(ClockEventClass::Month);
+                classes |= ClockEventBit(ClockEventClass::MonthEnd) | ClockEventBit(ClockEventClass::Month);
                 if (next.Month % 3 == 0)
                     classes |= ClockEventBit(ClockEventClass::Season);
                 if (next.Month == 1)
@@ -209,6 +218,17 @@ namespace Kestrel
             if (wasSeason && !isSeason)
                 classes |= ClockEventBit(ClockEventClass::SkiSeasonClose);
             return { midnight, classes };
+        }
+
+        u64 PendingMonthEnd(const ClockState& state, const CalendarConfig& config) noexcept
+        {
+            if (!state.StartDelivered || state.CalendarCursor / kSecondsPerDay >= state.Now / kSecondsPerDay ||
+                !IsCalendarConfigUsable(config))
+                return kNever;
+            const Boundary pending = NextCalendarBoundary(state.CalendarCursor, config);
+            return pending.Time <= state.Now && (pending.Classes & ClockEventBit(ClockEventClass::MonthEnd)) != 0
+                       ? pending.Time
+                       : kNever;
         }
 
         u64 LastInstant(const CalendarConfig& config) noexcept
@@ -250,13 +270,20 @@ namespace Kestrel
 
                 void DeliverBoundary(const Boundary& boundary)
                 {
-                    for (sizet c = 0; c < kClockEventClassCount; ++c)
+                    // Finish the old month before any opening event. Event IDs
+                    // stay stable for authored masks and the script view.
+                    constexpr std::array order{
+                        ClockEventClass::MonthEnd, ClockEventClass::Year, ClockEventClass::Season, ClockEventClass::Month,
+                        ClockEventClass::Day, ClockEventClass::SkiSeasonClose, ClockEventClass::SkiSeasonOpen,
+                        ClockEventClass::LiftsOpen, ClockEventClass::LiftsClose
+                    };
+                    for (const ClockEventClass eventClass : order)
                     {
-                        if ((boundary.Classes & (1u << c)) == 0)
+                        if ((boundary.Classes & ClockEventBit(eventClass)) == 0)
                             continue;
                         ClockEvent event;
                         event.Due = boundary.Time;
-                        event.Class = static_cast<ClockEventClass>(c);
+                        event.Class = eventClass;
                         Deliver(event);
                     }
                 }
@@ -299,6 +326,12 @@ namespace Kestrel
                         if (calendarDue && (!queued || NextBoundary.Time <= queued->Due))
                         {
                             const Boundary boundary = NextBoundary;
+                            if (Listener && (boundary.Classes & ClockEventBit(ClockEventClass::MonthEnd)) != 0 &&
+                                !Listener->TryCloseMonth(boundary.Time))
+                            {
+                                Result.Stop = AdvanceStop::MonthCloseFailed;
+                                return;
+                            }
                             State.CalendarCursor = boundary.Time;
                             NextBoundary = NextCalendarBoundary(boundary.Time, Config);
                             DeliverBoundary(boundary);
@@ -333,6 +366,8 @@ namespace Kestrel
 
             for (;;)
             {
+                if (run.Result.Stop == AdvanceStop::MonthCloseFailed)
+                    break;
                 if (run.StopRequested)
                 {
                     run.Result.Stop = AdvanceStop::Event;

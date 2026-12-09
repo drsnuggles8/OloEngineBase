@@ -19,6 +19,12 @@ namespace Kestrel::Ledger
     // integer, so a posting's lines sum to exactly zero and a season of postings
     // reconciles to the unit on every platform: no float ever holds money.
     using Money = i64;
+    inline constexpr Money kMinorUnitsPerWhole = 100;
+
+    [[nodiscard]] constexpr Money ToMinorUnits(u32 whole) noexcept
+    {
+        return static_cast<Money>(whole) * kMinorUnitsPerWhole;
+    }
 
     // ── The chart of accounts ───────────────────────────────────────────────────
     //
@@ -238,7 +244,7 @@ namespace Kestrel::Ledger
     // How one fixed asset is depreciated: data the caller passes with the capex
     // (the building definition's, once the construction lifecycle, #1850, adds
     // these fields to KESTREL's Building content type), not a rule the ledger
-    // decides. Every month after the month of acquisition is charged, up to
+    // decides. Each month from the asset's first charge is charged, up to
     // UsefulLifeMonths; the last month writes the asset down to its residual value
     // exactly, so the total charged never drifts from cost minus residual.
     struct DepreciationPolicy
@@ -261,7 +267,16 @@ namespace Kestrel::Ledger
     {
         // Twenty years straight line, nothing left at the end.
         inline constexpr DepreciationPolicy kDefaultDepreciation{ DepreciationMethod::StraightLine, 0, 240, 0, 0 };
+        inline constexpr u32 kFinancialYearStartMonth = 5;
     } // namespace Tunables
+
+    enum class AssetService : u8
+    {
+        InService,
+        AwaitingOpening,
+    };
+
+    inline constexpr i32 kNoMonth = -1;
 
     // ── Results ─────────────────────────────────────────────────────────────────
 
@@ -280,6 +295,8 @@ namespace Kestrel::Ledger
         ExceedsOutstanding, // RepayLoan for more principal than is outstanding
         Overflow,           // a balance or a period total would leave the range of Money
         Unbalanced,         // internal: a posting whose lines do not sum to zero
+        ClosedMonth,
+        AssetInService,
     };
 
     [[nodiscard]] constexpr std::string_view Describe(PostingError error)
@@ -310,6 +327,10 @@ namespace Kestrel::Ledger
                 return "the posting would overflow a balance";
             case PostingError::Unbalanced:
                 return "the posting's debits and credits do not balance";
+            case PostingError::ClosedMonth:
+                return "the ledger month is closed";
+            case PostingError::AssetInService:
+                return "the fixed asset has already been placed into service";
         }
         return "unknown posting error";
     }
@@ -331,6 +352,8 @@ namespace Kestrel::Ledger
         BookKey Key;
         u64 PostingCount = 0;
         std::array<Money, kAccountCount> Balances{};
+        i32 ClosedThrough = kNoMonth; // inclusive month index
+        u32 Reserved = 0;
     };
 
     // One book's activity in one month: the debits and the credits each account
@@ -355,8 +378,10 @@ namespace Kestrel::Ledger
         Money Cost = 0;
         Money Accumulated = 0; // depreciation charged so far
         DepreciationPolicy Policy;
-        i32 AcquiredMonth = 0;      // month index of the capex
-        i32 DepreciatedThrough = 0; // last month index charged (AcquiredMonth until the first charge)
+        i32 AcquiredMonth = 0;
+        i32 FirstDepreciationMonth = kNoMonth;
+        i32 DepreciatedThrough = kNoMonth;
+        u32 Reserved = 0;
     };
 
     // No padding anywhere: a record's bytes are its value, so whole-state

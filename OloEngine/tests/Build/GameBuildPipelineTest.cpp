@@ -433,7 +433,7 @@ TEST(GameBuildPipelineTest, LooseRuntimeTexturesPreserveTheirProjectRelativePath
 
     sizet copiedCount = 0;
     std::string errorMessage;
-    ASSERT_TRUE(StageLooseRuntimeTextures(projectAssets, outputAssets, copiedCount, errorMessage))
+    ASSERT_TRUE(StageProjectRuntimeAssets(projectAssets, outputAssets, copiedCount, errorMessage))
         << errorMessage;
 
     EXPECT_EQ(copiedCount, expectedPaths.size());
@@ -465,11 +465,33 @@ TEST(GameBuildPipelineTest, LooseRuntimeTexturesCarryTheirLicenceNotices)
 
     sizet copiedCount = 0;
     std::string errorMessage;
-    ASSERT_TRUE(StageLooseRuntimeTextures(projectAssets, outputAssets, copiedCount, errorMessage)) << errorMessage;
+    ASSERT_TRUE(StageProjectRuntimeAssets(projectAssets, outputAssets, copiedCount, errorMessage)) << errorMessage;
     EXPECT_EQ(copiedCount, 1u);
     EXPECT_TRUE(std::filesystem::is_regular_file(outputAssets / "Terrain/Unreferenced/NOTICE.txt"));
     EXPECT_TRUE(std::filesystem::is_regular_file(outputAssets / "Terrain/Unreferenced/License.txt"));
     EXPECT_FALSE(std::filesystem::exists(outputAssets / "Docs/LICENSE"));
+}
+
+TEST(GameBuildPipelineTest, CookedContentDoesNotHideAnAliasedTexturesNoticeConflict)
+{
+    namespace fs = std::filesystem;
+    const auto assets = OloEngine::Tests::TempDir("cooked-and-aliased-assets");
+    const auto output = OloEngine::Tests::TempDir("cooked-and-aliased-package") / "Assets";
+    fs::create_directories(assets / "A");
+    fs::create_directories(assets / "B");
+    std::ofstream(assets / "A/a.olocontent") << "Definitions: []\n";
+    std::ofstream(assets / "A/NOTICE.txt") << "terms for A's files";
+    std::ofstream(assets / "B/NOTICE.txt") << "different terms for B's files";
+    WritePngSignature(assets / "B/z.png");
+    std::error_code symlinkError;
+    fs::create_symlink(assets / "B/z.png", assets / "A/z.png", symlinkError);
+    if (symlinkError)
+        GTEST_SKIP() << "this filesystem cannot create the texture symlink: " << symlinkError.message();
+
+    sizet copiedCount = 0;
+    std::string error;
+    EXPECT_FALSE(StageProjectRuntimeAssets(assets, output, copiedCount, error));
+    EXPECT_NE(error.find("Assets/B/NOTICE.txt"), std::string::npos) << error;
 }
 
 // Two different licence notices staged at one case-insensitive path would ship
@@ -558,7 +580,7 @@ TEST(GameBuildPipelineTest, ConflictingLicenceNoticesFailAcrossStagingPasses)
 
     sizet copiedCount = 0;
     std::string errorMessage;
-    ASSERT_TRUE(StageLooseRuntimeTextures(project / "Assets", output / "Assets", copiedCount, errorMessage)) << errorMessage;
+    ASSERT_TRUE(StageProjectRuntimeAssets(project / "Assets", output / "Assets", copiedCount, errorMessage)) << errorMessage;
     ASSERT_TRUE(fs::is_regular_file(output / "Assets/Shared/LICENSE.txt"));
     std::vector<std::string> unresolved;
     EXPECT_FALSE(StageSceneReferencedContent({ scene }, project, "Assets", engine, output, copiedCount, unresolved,

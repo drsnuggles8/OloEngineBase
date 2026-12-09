@@ -192,8 +192,8 @@ namespace Kestrel::Tests
         EXPECT_EQ(months.front(), 1u) << "the window starts 24 months before the latest";
         EXPECT_EQ(years.back(), 1969);
         EXPECT_EQ(months.back(), 12u);
-        EXPECT_EQ(m_Scene->GetGameState().Views.GetRowCount(kYearsView), 2u * 20u * 16u + 2u)
-            << "the years view keeps every year: 20 years of 16 accounts per book, and each book's opening capital";
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetRowCount(kYearsView), 2u * 21u * 16u + 2u)
+            << "twenty calendar years touch 21 May–April years, plus each book's opening capital account";
 
         ASSERT_TRUE(Posted(RecordRevenue(ledger, books[0], { 1969, 12 }, RevenueCategory::OtherRevenue, 1)));
         const auto start = Clock::now();

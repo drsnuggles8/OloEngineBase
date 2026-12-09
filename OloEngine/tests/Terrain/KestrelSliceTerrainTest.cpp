@@ -621,6 +621,46 @@ namespace OloEngine::Tests
         EXPECT_NE(text.str().find(kLiabilityDisclaimer), std::string::npos) << notice.generic_string();
     }
 
+    TEST(KestrelSliceTerrain, EveryCreditedDataNoticeShipsWithThePackage)
+    {
+        const auto project = ProjectDir();
+        const auto package = TempDir("kestrel-credit-notices");
+        sizet copied = 0;
+        std::string error;
+        ASSERT_TRUE(StageProjectRuntimeAssets(project / "Assets", package / "Assets", copied, error)) << error;
+
+        std::vector<fs::path> scenes;
+        for (const auto& entry : fs::recursive_directory_iterator(project / "Assets" / "Scenes"))
+        {
+            if (entry.is_regular_file() && entry.path().extension() == ".olo")
+                scenes.push_back(entry.path());
+        }
+        ASSERT_FALSE(scenes.empty());
+        std::vector<std::string> unresolved;
+        ASSERT_TRUE(StageSceneReferencedContent(scenes, project, "Assets", fs::path{ OLO_TEST_EDITOR_ROOT },
+                                                package, copied, unresolved, error))
+            << error;
+
+        const YAML::Node credits = YAML::LoadFile((package / "Assets" / "Credits" / "Credits.yaml").string());
+        sizet verified = 0;
+        for (const auto& entry : credits["Attributions"])
+        {
+            if (!entry["Data"])
+                continue;
+            const auto relative = fs::path(entry["Data"].as<std::string>());
+            SCOPED_TRACE(relative.generic_string());
+            std::ifstream original(project / relative, std::ios::binary);
+            std::ifstream staged(package / relative, std::ios::binary);
+            ASSERT_TRUE(original);
+            ASSERT_TRUE(staged);
+            const std::string contents{ std::istreambuf_iterator<char>(original), {} };
+            EXPECT_FALSE(contents.empty());
+            EXPECT_EQ((std::string{ std::istreambuf_iterator<char>(staged), {} }), contents);
+            ++verified;
+        }
+        EXPECT_GT(verified, 0u);
+    }
+
     TEST(KestrelSliceTerrain, CreditsCarryTheLicenceNoticeVerbatim)
     {
         const YAML::Node credits = YAML::LoadFile((ProjectDir() / "Assets" / "Credits" / "Credits.yaml").string());

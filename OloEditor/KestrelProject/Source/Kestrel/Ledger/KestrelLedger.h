@@ -32,6 +32,11 @@ namespace OloEngine
     class Scene;
 } // namespace OloEngine
 
+namespace Kestrel::Clock
+{
+    struct SceneListener;
+}
+
 namespace Kestrel::Ledger
 {
     // ── Names ───────────────────────────────────────────────────────────────────
@@ -41,6 +46,7 @@ namespace Kestrel::Ledger
     // command posts), and the published views.
     inline constexpr std::string_view kStateChannel = "Kestrel.LedgerState";
     inline constexpr std::string_view kViewChannel = "Kestrel.LedgerView";
+    [[nodiscard]] Clock::SceneListener ClockListener();
 
     // One row per book and account, books by key, accounts in chart order.
     inline constexpr std::string_view kBalancesView = "Kestrel.LedgerBalances";
@@ -86,6 +92,10 @@ namespace Kestrel::Ledger
     // posted as the owner's contribution: Dr Cash, Cr OwnerCapital.
     [[nodiscard]] PostingError OpenBook(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, Money openingCapital);
 
+    // Configure the calendar month that starts each financial year before any
+    // book is opened. The year is labelled by the calendar year in which it starts.
+    [[nodiscard]] bool SetFinancialYearStartMonth(KestrelLedgerComponent& ledger, u32 startMonth);
+
     // The owner puts more money in. Dr Cash, Cr OwnerCapital.
     [[nodiscard]] PostingError ContributeCapital(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, Money amount);
 
@@ -111,9 +121,18 @@ namespace Kestrel::Ledger
     // Cr Cash, and the asset joins the book's register with its depreciation
     // policy; depreciation later moves its cost into expense month by month.
     [[nodiscard]] PostingError Capitalize(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, u64 assetId, Money cost,
-                                          DepreciationPolicy policy = Tunables::kDefaultDepreciation);
+                                          DepreciationPolicy policy = Tunables::kDefaultDepreciation,
+                                          AssetService service = AssetService::InService);
 
-    // Takes an asset out of the register: sold, refunded or demolished, for
+    // An asset awaiting its first opening begins monthly depreciation in the
+    // opening month. A later reopening leaves its original schedule in place.
+    [[nodiscard]] PostingError PlaceInService(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, u64 assetId);
+
+    // Reverses the capex of an asset that has never been in service. A full
+    // refund affects only Cash and FixedAssets. Any retained amount is a loss.
+    [[nodiscard]] PostingError ReverseCapitalization(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, u64 assetId, Money refund);
+
+    // Takes an asset out of the register: sold or demolished, for
     // `proceeds` (zero for a demolition). Dr Cash (the proceeds), Dr
     // AccumulatedDepreciation (what was charged), Cr FixedAssets (the cost), and
     // the difference between proceeds and book value to GainOnDisposal or
@@ -131,6 +150,10 @@ namespace Kestrel::Ledger
     // for a month already charged posts nothing, so the calendar may call it at
     // every month end and an advance over several months catches up exactly.
     [[nodiscard]] PostingError DepreciateThrough(KestrelLedgerComponent& ledger, LedgerMonth through);
+
+    // Charges depreciation and closes every current book through this month,
+    // inclusively. Both steps succeed together. Closed months refuse postings.
+    [[nodiscard]] PostingError CloseThrough(KestrelLedgerComponent& ledger, LedgerMonth through);
 
     // ── Queries ─────────────────────────────────────────────────────────────────
 

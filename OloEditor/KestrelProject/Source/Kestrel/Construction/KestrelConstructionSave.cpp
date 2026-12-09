@@ -16,7 +16,7 @@ namespace Kestrel::Construction
 
     namespace
     {
-        constexpr u32 kSaveVersion = 1;
+        constexpr u32 kSaveVersion = 2;
         constexpr u32 kMaxRecords = 1u << 20;
         // Fixed-width fields, plus the minimum FString length prefix.
         constexpr u32 kMinBuildingBytes = 2 * 8 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 8 + 4 + 3;

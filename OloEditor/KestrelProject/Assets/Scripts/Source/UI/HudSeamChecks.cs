@@ -21,7 +21,7 @@ namespace Kestrel.UI
 
         private void OnCreate()
         {
-            m_Resort = new NativeResort(() => 12345, () => 0, () => Array.Empty<BuildingRecord>(),
+            m_Resort = new NativeResort(() => 1_234_500, () => 0, () => Array.Empty<BuildingRecord>(),
                 status: id => SimulateLateRefusal ? CommandStatus.Refused : GameCommands.GetStatus(id),
                 refusalReason: id => SimulateLateRefusal ? "speed became unavailable" : GameCommands.GetRefusalReason(id));
         }
@@ -99,7 +99,7 @@ namespace Kestrel.UI
 
         private static void PlaceholderValuesReachTheDisplayedText()
         {
-            IResortStateView view = new PlaceholderResort(() => 12345);
+            IResortStateView view = new PlaceholderResort(() => 1_234_500);
             string all = HudFormat.Indicators(view, HudIndicators.All);
             Expect(all.StartsWith("Sat 16 Dec 1950  08:20"), $"date leads the HUD line: '{all}'");
             Expect(all.Contains("Funds 12,345"), $"money comes from the view's money source: '{all}'");
@@ -283,7 +283,7 @@ namespace Kestrel.UI
         // definition. The build mode's real buildings are content data
         // (Assets/Content/Buildings.olocontent, #1843).
         private static BuildingRecord PlacedTicketOfficeFixture() =>
-            new BuildingRecord(42, "Ticket office", 450, new OloEngine.Vector3(1, 2, 3), new OloEngine.Vector3(10, 5, 8));
+            new BuildingRecord(42, "Ticket office", 45_000, new OloEngine.Vector3(1, 2, 3), new OloEngine.Vector3(10, 5, 8));
 
         private static void BuildingsMirrorTheBuildToolsAndFillThePanel()
         {
@@ -336,8 +336,8 @@ namespace Kestrel.UI
 
         private static void ExtremeValuesStillFormat()
         {
-            ExpectEqual("Funds 9,223,372,036,854,775,807", HudFormat.Money(long.MaxValue), "largest balance");
-            ExpectEqual("Funds -1,500", HudFormat.Money(-1500), "debt keeps its sign");
+            ExpectEqual("Funds 92,233,720,368,547,758", HudFormat.Money(long.MaxValue), "largest balance");
+            ExpectEqual("Funds -1,500", HudFormat.Money(-150_000), "debt keeps its sign");
             ExpectEqual("Rating 5.0 / 5", HudFormat.Rating(float.PositiveInfinity), "rating clamps");
             ExpectEqual("Rating 0.0 / 5", HudFormat.Rating(-3), "rating clamps low");
             ExpectEqual("Guests 1,000,000", HudFormat.Guests(1000000), "a million guests");

@@ -47,6 +47,10 @@ build-cached\GameModule\KestrelProject\Release\Kestrel-Tests.exe --gtest_filter=
 It needs `Kestrel-Scripting.dll` built (`OloProjectScripts`) and runs alone in its process, like the other
 managed checks.
 
+`KestrelMoney.FormatMoney` formats ledger hundredths as whole currency units for funds and prices.
+For example, the ledger balance 975,000 displays as `Funds 9,750`. The build tool and building
+information panel use the same formatter.
+
 `KestrelBuildMode.*` with `OLO_KESTREL_BUILD_MODE=1` covers catalog reload, key selection and the
 engine's build-history interface. `KestrelConstructionScript.*` submits an actual placement
 through Mono and compares the published building and cash with the native result.

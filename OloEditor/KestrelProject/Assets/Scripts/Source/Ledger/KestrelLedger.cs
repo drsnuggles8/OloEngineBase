@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using OloEngine;
 
 namespace Kestrel
@@ -35,6 +36,13 @@ namespace Kestrel
         Depreciation,
         LossOnDisposal,
         Count,
+    }
+
+    public static class KestrelMoney
+    {
+        /// <summary>Formats ledger hundredths as whole currency units for player-facing labels.</summary>
+        public static string FormatMoney(long minorUnits) =>
+            Math.Round(minorUnits / 100m, MidpointRounding.AwayFromZero).ToString("N0", CultureInfo.InvariantCulture);
     }
 
     /// <summary>The names of the ledger's state views and their columns.</summary>

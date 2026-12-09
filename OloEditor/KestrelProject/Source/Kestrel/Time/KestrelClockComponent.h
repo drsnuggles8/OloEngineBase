@@ -14,6 +14,7 @@ namespace Kestrel
         Target,    // it reached its target instant
         Event,     // an event of a class in its stop mask was delivered
         Cancelled, // the player chose a speed while it ran
+        MonthCloseFailed,
     };
 
     struct ClockStopReport
@@ -127,7 +128,7 @@ namespace Kestrel
         OLO_SERIALIZE(Clamp, Min = 0, Max = 1000000)
         u32 StepBudgetMicroseconds = 8000;
         // The stop conditions the HUD offers for an advance (ClockEventBit mask).
-        OLO_SERIALIZE(Clamp, Min = 0, Max = 1023)
+        OLO_SERIALIZE(Clamp, Min = 0, Max = 2047)
         u32 DefaultStopMask = kDefaultStopMask;
         // Visit every tick instead of jumping to the next event: the step-by-step
         // reference, for tests and diagnosis.

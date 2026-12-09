@@ -255,6 +255,27 @@ TEST(ContentDatabaseTest, OmittedOptionalFieldsTakeTheirDefaults)
 
 // ── The validator: one test per kind of mistake, each naming file and field ─
 
+TEST(ContentDatabaseTest, ScaledIntegersValidateInFileUnitsAndStoreDefaultsInEffectiveUnits)
+{
+    auto schemas = TestSchemas();
+    schemas[0].Fields.Add(ContentFieldSchema::Integer("Fee").Range(i64{ -10 }, i64{ 10 }).ScaleIntegerBy(100).Optional(ContentValue::MakeInteger(-3)));
+    const auto implicit = ContentDatabase::Build(kScheme, schemas, OneFile());
+    ASSERT_TRUE(implicit.Succeeded()) << FirstError(implicit);
+    const auto* lamp = implicit.Database->Find("testgame.gadget.lamp");
+    ASSERT_NE(lamp, nullptr);
+    EXPECT_EQ(lamp->GetInteger("Fee"), -300);
+
+    const auto explicitDefault = ContentDatabase::Build(kScheme, schemas, Edited("Cost: 450", "Cost: 450\n    Fee: -3"));
+    ASSERT_TRUE(explicitDefault.Succeeded()) << FirstError(explicitDefault);
+    EXPECT_EQ(explicitDefault.Database->GetFingerprint(), implicit.Database->GetFingerprint());
+    EXPECT_FALSE(ContentDatabase::Build(kScheme, schemas, Edited("Cost: 450", "Cost: 450\n    Fee: 11")).Succeeded());
+
+    schemas[0].Fields.Add(ContentFieldSchema::Integer("Unbounded").ScaleIntegerBy(100));
+    const auto invalid = ContentDatabase::Build(kScheme, schemas, OneFile());
+    EXPECT_FALSE(invalid.Succeeded());
+    EXPECT_NE(FirstError(invalid).find("bounds that fit after scaling"), std::string::npos);
+}
+
 TEST(ContentDatabaseTest, AValueOutsideItsRangeNamesTheFileAndField)
 {
     ExpectOneError(Edited("Cost: 450", "Cost: -5"), "Content/All.olocontent", "testgame.gadget.lamp", "Cost", "outside the allowed range");

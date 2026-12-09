@@ -10,11 +10,13 @@
 
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -29,6 +31,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -228,6 +232,60 @@ namespace Kestrel::Tests
     } // namespace
 
     using KestrelClockScene = KestrelSceneTest;
+
+    TEST_F(KestrelClockScene, CompositeUsesTheEarliestTickAndDispatchesInRegistryOrder)
+    {
+        const CalendarConfig config;
+        const std::array registry{
+            Clock::SceneListener{
+                .Name = "First",
+                .Writes = {},
+                .RngDomains = {},
+                .NextTick = [](const Scene&, const CalendarConfig&, const ClockState&, u64 from) -> u64
+                { return from <= 120 ? 120 : Clock::kNever; },
+                .Tick = [](Scene&, const CalendarConfig&, ClockState& state, u64, u32)
+                { state.NextSequence = state.NextSequence * 10 + 1; },
+            },
+            Clock::SceneListener{
+                .Name = "Second",
+                .Writes = {},
+                .RngDomains = {},
+                .NextTick = [](const Scene&, const CalendarConfig&, const ClockState&, u64 from) -> u64
+                { return from <= 60 ? 60 : (from <= 120 ? 120 : Clock::kNever); },
+                .Tick = [](Scene&, const CalendarConfig&, ClockState& state, u64, u32)
+                { state.NextSequence = state.NextSequence * 10 + 2; },
+            },
+        };
+        Clock::SceneListeners listeners(*m_Scene, config, registry);
+        ClockState state;
+        EXPECT_EQ(listeners.NextElementaryTick(state, 0), 60u);
+        EXPECT_EQ(listeners.NextElementaryTick(state, 120), 120u);
+        EXPECT_EQ(listeners.NextElementaryTick(state, 180), Clock::kNever);
+
+        const auto result = Clock::Advance(state, config, AdvanceRequest{ .Target = 180 }, &listeners);
+        EXPECT_EQ(result.ElementaryRuns, 2u);
+        EXPECT_EQ(state.NextSequence, 1212u) << "Second at 60, then First and Second at 120";
+    }
+
+    TEST_F(KestrelClockScene, TheProductionListenerRegistryDeclaresItsOrderAndSchedulerChannels)
+    {
+        const auto listeners = Clock::ListenerRegistry();
+        ASSERT_EQ(listeners.size(), 2u);
+        EXPECT_EQ(listeners[0].Name, "Ledger");
+        EXPECT_TRUE(listeners[0].RngDomains.empty());
+        EXPECT_NE(listeners[0].CloseMonth, nullptr);
+        EXPECT_EQ(listeners[1].Name, "Weather");
+        EXPECT_EQ(listeners[1].CloseMonth, nullptr);
+        ASSERT_EQ(listeners[1].RngDomains.size(), 1u);
+        EXPECT_EQ(listeners[1].RngDomains.front(), RngDomain::Weather);
+
+        const auto systems = GameModuleHost::GetActive()->GetSystems();
+        const auto clock = std::ranges::find(systems, Clock::kClockSystem, &GameSystemInfo::Name);
+        ASSERT_NE(clock, systems.end());
+        EXPECT_EQ(clock->Writes, (std::vector<std::string>{
+                                     std::string(Clock::kClockChannel), std::string(Ledger::kStateChannel),
+                                     std::string(Weather::kChannel), Simulation::RngChannel(RngDomain::Weather) }));
+    }
 
     TEST_F(KestrelClockScene, TheFirstStepGivesTheWorldItsClockAtTheStartDateAndStartSpeed)
     {
@@ -505,7 +563,7 @@ namespace Kestrel::Tests
         info->SerializeSaveGame(writer, Clock::Find(*scene));
         ASSERT_FALSE(writer.IsError());
         ASSERT_GT(bytes.size(), sizeof(u32));
-        const u32 version = 1;
+        const u32 version = 2;
         std::memcpy(bytes.data(), &version, sizeof(version));
         FMemoryReader reader(bytes);
         KestrelClockComponent restored;
