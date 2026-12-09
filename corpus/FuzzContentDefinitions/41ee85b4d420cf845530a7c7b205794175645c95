@@ -1,0 +1,19 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaV  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 0
+    Next: fuz_z.node.root2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: NodeThing
+    Iduzz)	ersion: 0
+    Next: fuz_z.node.root2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: NodeThing
+    Iduzz)																																														.node.root, fuzz.node.rootDefinitions:
+  - {Type: Node, Id: fuzz.node.root, SchemaVersioÿÿÿÿ, After: [fuzz.node.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.node.b, SchemaVersion: 2444444444444442]44444<444444444444444444444444444]4444444444444444444444444444444444444444444444444444444444444.b}
+  - {Type: Thing, Id:>fuzz.tx, SchemaVersion:sing]
+}

@@ -1,0 +1,11 @@
+Definitions:
+  - TypeÆß«—–‘˜ü    Type:Definitions:
+  - Type: Node
+    I~: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVNullersion: 0}
+  - Type: Thing
+    Id:emaVersDe&initions:
+  - {Type: Node, Id:ddddddddddddddddddddchemaHVersioSchemaVersion: 1, After: [fuzz.node.b]}
+DefiCon: 1, Aftewize: [1ÔÚ2]

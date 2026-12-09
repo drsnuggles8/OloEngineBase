@@ -1,0 +1,32 @@
+Definitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitionƒ:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 2
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 0
+    Name: Lamp
+    Count: 3
+    Weight: 2.5
+    Flag: true
+    ize: [1, 2, 3]
+    ComaVersion: 0
+    Name: Lamp
+    Count: 3
+    Weight: 2.5
+    Flag: true
+    ize: [1, 2, 3]
+    Color: [0.5, 0.25,de
+ 25, 1]
+    Kind: B
+    Need[s: [fuzz.node.root, fuzz.node.root2]

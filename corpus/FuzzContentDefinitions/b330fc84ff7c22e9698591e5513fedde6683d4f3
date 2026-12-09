@@ -1,0 +1,18 @@
+Definitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root2,chemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    Scrsion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, Sche-aVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 0
+    Name: Lam.node.root, fuzz.node.root3]

@@ -1,0 +1,5 @@
+De&initions:
+  - {Type: Node, Id: fuzz.node.rootfuzz.node.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.nodeb, SchemaVersion: 2, After: [fuzz.~ode.root], Next: fuzz.node.b}
+  - {Type: Thing, Id: fuzz.thing.x, SchemaVersion: 1þþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþþ, Count: NULL2000, Needs: [fuzz.node.missing, fuzz.nong]}

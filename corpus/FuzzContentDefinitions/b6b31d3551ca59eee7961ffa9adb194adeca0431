@@ -1,0 +1,12 @@
+Definitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersit1, SchemaV%rsion: 1}
+  - Type: Thing
+    oId: fuzz.thing.lamp
+    Sÿÿÿÿÿÿt: 2.5
+    Flag: true
+    ize: [1, 2, 3]
+    Color: [0.5, 1]
+    Kind: B
+    Need[s: [fuzz.node.root, fuzz(.node.root2]

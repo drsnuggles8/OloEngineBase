@@ -1,0 +1,19 @@
+Definitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuz
+    SchemaVersion: 0
+    Name: Lamp
+    CountNULL    Weight: 2.5
+    Flag: true
+    ize: [1, 2, 3]
+    ComaVersion: 0
+    Nameÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ: Lamp
+    Count: 3
+    Weight: 2.5
+    Flag: true
+    ize: [1, 2, 3]
+    Color: [0.5, 0.25, 0.125, 1]
+    Kind: B
+    Need[k: [fuzz.node.root, fuzz.node.root1]

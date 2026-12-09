@@ -1,0 +1,17 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root2
+  - {Type: Node,ode, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersionmaVersion: 1
+    Next: fuzz.node.root2
+  - {Type: Node,ode, Id: fuzz.0node.root2, SchemaVersion: 1}
+  - TyDefinitions:
+  - {Type: Node, Id: fuzz.node.root, Sÿÿÿÿ, After: [fuzz.node.b]}
+Definitions:
+  - {Type:chemaVersioÿÿÿÿ, After: Yinitions:
+  - {Type: 00, Needs: [fuzz.node.mit4ssing, fuzz.node.missing]}]
+

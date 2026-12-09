@@ -1,0 +1,4 @@
+Deosin: 1, AfTer: [fuzz.'node.b]}
+Definitions:
+  - {Type: Nodå, Id: fuzz.node.b, SchÙemaVersion: 2, After: [fuzz.n%ode.root], NullNext: fuzz.node.b}
+  - {Type: Thing, fuzz.thing.x,Needs: [fuzz.node.missing, fu, fuzz.nmissing]}

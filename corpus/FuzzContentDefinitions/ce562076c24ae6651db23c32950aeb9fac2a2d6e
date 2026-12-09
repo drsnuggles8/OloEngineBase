@@ -1,0 +1,4 @@
+Definitions:
+  - {Type: Node, Id: fuzz.node.root, SchemaVersion: 0, After: [fuzz.node.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.node.b, SchemaVersion: 0, Aftr: [fung, fuzz.node.missing]}

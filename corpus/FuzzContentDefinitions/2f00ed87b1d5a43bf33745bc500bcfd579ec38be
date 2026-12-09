@@ -1,0 +1,14 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.th.ginlamp
+    SchemaVersDe&initions:
+  - {Type:/Node, Id: fuzz.node.root, SchemaHVersioSc`emaVersion: 1, After: [fuzz.node.b]}
+Defi fuion: 1
+    Name: Lamp
+    Coеееее.missine, fuzz.node., fuzz.nodNULLemissi.rootn3]g]}
+

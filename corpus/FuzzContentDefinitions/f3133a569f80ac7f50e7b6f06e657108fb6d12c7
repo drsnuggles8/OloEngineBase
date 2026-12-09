@@ -1,0 +1,43 @@
+Definitions:
+  - Type:chemaVersion: 2
+    Name: Lamp
+    Counz: 3
+    Weight≈chemaVersion: 1
+    Next: fu{z.node.rodt2-
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    Sch    Id: fuzoz.nde.root
+    SchemaVeÑsion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 0
+    NaDefinitions:
+  - Type: Node
+    Id: fz.node.root2
+  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Count: 3
+    Wei≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈ot2, SchemaVersion: 1}
+  - Type: Thi0.125, 1]
+    Kind: B
+    Need[s: [fuzz.node.root, fuzz.node.root1]

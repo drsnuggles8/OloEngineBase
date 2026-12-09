@@ -1,0 +1,49 @@
+Definitions:
+  - Type: Node
+    Id: vuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root1
+  - {Type: Node, Id: fuzz.nColorootÎ, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 0
+    Name: Lamp
+    Count: 3
+    WeightÅchemaVers  Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    Sch    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thi.nw.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Type: Thing
+    Id: fuzz.thinw.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.rootËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËË
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp________________________________________________________________________________________
+    SchemaemaVersion: 1
+    Next: fuzz.node.rodu{z.node.rodt2-
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Idn: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp___________________________________________________________________ fuzz.node.root1]

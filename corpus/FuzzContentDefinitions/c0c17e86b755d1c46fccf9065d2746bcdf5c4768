@@ -1,0 +1,5 @@
+Definitions:
+  - Type: Thing
+    Type: Thing
+    Id: Not.Valid
+    Schemize: [1, 2]

@@ -1,0 +1,39 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Nš‡t: fuzz.node.root2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 2
+    Name: Lamp
+    Count: 3
+    WeightÅchemaVer'ion: 1
+    Next: fu{z.node.rodt2-
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Sche/finitions:
+  - Type: Node
+    e.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.ro‘Ž
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thinrue
+    ize: [1, 2, 3]
+    ComaVersion: 0    Name: Lamp
+    Count: 3
+    WeiÏht: 2.5
+    Flag: true
+    inode.root, fuzz.node.root1]

@@ -1,0 +1,10 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root2, SchemaVerçñêë≈ﬂŒ}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVe Weaght: 2.5
+    Flag: true
+    Size: [, /1, 3]
+    Color: [0.5, NULL, 0.120, 1]
+    Needs: [foight: ot2]

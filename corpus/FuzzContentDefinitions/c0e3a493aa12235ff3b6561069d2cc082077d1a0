@@ -1,0 +1,4 @@
+Def: fuAfter: [fuzz.node.b]}
+Definitions:
+  - {Typ, Id: fuzz.thing444444444444}
+  - {Type: Thing, ½d:>fuzzId:>fuzz.tx, SchemaVersion: 2, Count: 2000, Needs: [fuzz.node.missing,!fuze.missing]}

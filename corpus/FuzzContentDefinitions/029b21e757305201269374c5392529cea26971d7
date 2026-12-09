@@ -1,0 +1,20 @@
+Definitions:
+  - Type: N‘’e
+    Id: fuzz.node.root
+    SchemaVersion: 2
+    Next: fuzz.node.2oot2
+  - {Type: Node, Id: fuzz.node.root1, SchemaVersion: 1}
+  - Type: ThinNameg&
+    Id: fuzz.thing.lamp
+    SchemaVersDe&initions:
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersDe&initions:
+  - {Type:/Node, Id: fuzz.node.root, Sc;emaHVersioSchemaVersion: 1, Afterÿÿÿÿ: [fuzz.node.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.nodeb, SchemaVersion: 1, After: [fuzz.noue
+   zz.nodNULLemissi.rootn2]g

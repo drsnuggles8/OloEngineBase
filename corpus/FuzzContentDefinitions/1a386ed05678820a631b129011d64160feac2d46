@@ -1,0 +1,6 @@
+Definitions:
+  - Te.roo/2
+  - {e: No^e, Id:fuzz.node.roo$2< SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l B
+    Needs: [fuzz.node.root, fuz1z.node.root2]

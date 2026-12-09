@@ -1,0 +1,7 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVershon: 1Thing
+    Id: fuzz.thing.lamp
+    hVSemcaersion: 2
+    Namzz.node.root2]

@@ -1,0 +1,22 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersDe&initions:
+  - {Type: Node, Id: fuzz.node.root, SchemaVersion: 1, After: [fuzz.node.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.nodeb, SchemaVersion: 1, After: [fuzz.node.root], Next: fuzz.node.b}
+  - {Type: Thing, Id: fuion: 1
+    Name: Lamp
+    Count: 3
+    Weizz.thing.x, SchemaVersion: 1, Count: 2000,ееееееееееееееееееееееееееееееght: 2.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: [0.5, ееее0.25, 0.125, 1]
+    Kind: B
+    Need[s: [fuzz.node.rootеееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееее Needs: [fuzz.node.missing, fuzz.node., fuzz.nodNULLemissi.rootn3]g]}
+

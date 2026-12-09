@@ -1,0 +1,6 @@
+Definitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaV Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.noda.root2, SchemaVersion: 1}
+  - Type: Th fuzz.th fuzz.node.root2]

@@ -1,0 +1,73 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root1
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion:sion: 1
+    Next: fu{z.node.rodt2-
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    Sch    Id: fuzoz.nde.root
+    SchemaVeÑsion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: Definitio1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 0
+    NaDefinitions:
+  - Type: Node
+    Id: fz.node.root2
+  - {Type: Node, Id: fuzz1.44.b}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: Null, Needs: Node, Id: fuzz.node.root, SchemaVersion: 1, After::"fuzz.tx, SchemaV/ersion: 1,F Count: 2000, Needs: Nod44444444444.b}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: , After::"fuzz.tx, SchemaVersionsion: 1, After::"fu}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count:+ Null, N Id: fuzå—ëêde.root, SchemaVersion: 1, After::"fuzz.tx, SchemaVersion: 1,F Count: 2000, Needs: Nod44444444444.b}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersing, Id:"fuzz.tx, SchemaVersion: 1,F Count: , After::"fuzz.tx, SchemaVersionsion: 1, After::"fu}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: Null, N Id: fãÖs,ëêde.root, SchemaVersion: 1, After::on: z.node.root, SchemaVersion: 1, After::"fuzz.tx, SchemaV/ersion: 1,F Count: 2000, Needs: Nod44444444444.b}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: , After::"fuzz.tx, SchemaVersionsion: 1, After::"fu}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: Null, N Id: fãÖs,ëêde.root, SchemaVersion: 1, After::"fuzz.tx, SchemaVersion: 1,F Count: 2000, Needs: Nod88888888888.b}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: 2000, Ne444444444444444444444444.b}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: 2000, Needs: Node, Id: fuzz.nodetoS,. rochemaVersion: 1, After::"fuzz.tx, SchemaVersionsix, SchemaVersion: 0,F Count: 2000, Needs: Node, Id: fuzz.nodetoS,. rochemaVersion: 1, After::"fuzz.tx, SchemaVersionsion: 1, After::"fuzz.tx, SchemaVersion: 1,F CooÜÜÜÜÜÜÜÜÜde44Ã 44444444444444444444444444444444444444444444444444444444444444unt: :::::::::::::::::::::::::::::::::::::::::::::::::::x, SchemaVersionsix, SchemaVersion: 0,F Count: 2000, Needs: Node, Id: fuzz.nodetoS,. rochemaVersion: 2, After::"fuzz.tx, SchemaVer:::::::::::::::::::::::::::444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444444.b}
+  - {Type Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: Null, Needs: Node, Id: fuzz.node.root, SchemaVersion: 1, After::"fuzz.tx, SchemaV/ersion: 1,F Count: 2000, Needs: Nod44444444444.b}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVersion: 1,F Count: , After::"fuzz.tx, SchemaVersionsion: 1, After::"fu}
+  - {Type: Thing, Id:"fuzz.tx, SchemaVernode.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Count:ns:
+  - {Type: Node,e:de, I, Schede, Id: fuzz.node.root, SchemaVersion: -,:After: [fuzz.node.b]}
+Definitions:
+  - {Typ~: Nod 1, 3
+    Weight: 2.5
+    Flag: true
+    ize: [1, 2, 3]
+    ComaVersion: 0    Name: Lamp
+    Count: 3
+    Weight: 2.5
+    Flag: true
+    ize: [0, 2, 3]
+    Color: [0.25, 0.25z., 0.125, 1]
+    Kind: B
+  ≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈F Count: 20≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈≈ot2, SchemaVersion: 1}
+  - Type: Thi0.125, 1]
+    Kind: B
+    Need[s: [fuzz.node.root, fuzz.node.root00,1]
+ Needs:Couin

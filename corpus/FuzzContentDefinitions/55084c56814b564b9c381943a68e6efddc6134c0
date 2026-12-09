@@ -1,0 +1,21 @@
+Definitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVinitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Siersion: 1
+    Name: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Sizz.node.root2]

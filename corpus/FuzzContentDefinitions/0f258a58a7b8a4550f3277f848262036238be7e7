@@ -1,0 +1,14 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.oode.root
+    SchemaVersion: 1
+    Next: fuzz.node.root2
+  - {Type: Node,ode, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 1
+    Namenitions:
+  - Type: Node
+    Id: fuzz.node.root
+    Schem}
+  - Tyoot4]

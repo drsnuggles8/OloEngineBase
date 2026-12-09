@@ -1,0 +1,4 @@
+De&initions:
+  - {Type: Node, Id: fu
+Definitions:
+  - {Type: Node, Id: fuzz.nodeb, SchemaVersion: 11, After: [fuzz.~omissing]}

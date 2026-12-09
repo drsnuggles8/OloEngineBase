@@ -1,0 +1,15 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    maVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 3
+    Weight: 2.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: [0.5, 0.25,0.1 25, 1]
+    Kind: B
+    Needs: [fuzz.node.root, fuzz.node.root2]

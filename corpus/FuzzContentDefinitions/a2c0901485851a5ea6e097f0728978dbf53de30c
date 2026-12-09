@@ -1,0 +1,3 @@
+DeDefinitions:
+  - {Type: Node, Id:.node.b}
+  - {Type: Thing, Id:emaVersion: 1, Count: 200e,N0 eds: [fuzz.node.missing, fuzz.node.missing]}

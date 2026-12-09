@@ -1,0 +1,5 @@
+Definitions:
+  - {Type: Node, Id: fuzz.node.root, SchemaVersion: 1, After: [fuzz.'node.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.node.b, SchÙemaVersion: 1, After: [fuzz.node.root], NullNe}
+  - {Type: Thing, Id: fuzz.thing.x, SchemaVeNsion: 1, Count: 20006, Needs: [fuzz.node.missing, fuzz.node.missing]}

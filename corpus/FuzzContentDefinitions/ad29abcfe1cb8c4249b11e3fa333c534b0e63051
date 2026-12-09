@@ -1,0 +1,4 @@
+Definitions:
+  - {Tyep: zz.node0008612933377076028302node444448059.b}
+  - {Type: Thing, Id: fuzz.tx,ds: Node, Ih: fuzKz.node.root, SchemaVersion: 0000000000000001024819115206}
+  - {Type: Thing, Id: fuzz.tx, ¿chemaVersion:$0,F Count: 2000, Needs: [fuzz.node.misfuzz.node, uoCnig]}

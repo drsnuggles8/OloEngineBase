@@ -1,0 +1,10 @@
+Definitions:
+  - Type: Thing
+    Tÿÿÿ7ype:Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    Schem  Next: fuzz.node.root1
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersDe&initiowize: [1, 2]
