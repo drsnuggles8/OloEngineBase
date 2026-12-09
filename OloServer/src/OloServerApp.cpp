@@ -415,17 +415,16 @@ namespace OloEngine
         // the run uses (issue #1843).
         void CmdDigest() const
         {
-            std::string contentReason;
-            if (const auto content = GameModuleHost::GetSceneContentFingerprint(*m_ActiveScene, &contentReason))
-                OLO_CORE_INFO("[Server] Content fingerprint: {} ({} definitions)", content->ToString(), content->DefinitionCount);
-            else
-                OLO_CORE_WARN("[Server] No content fingerprint: {}", contentReason);
-
             if (!m_ActiveScene)
             {
                 OLO_CORE_WARN("[Server] No state digest: no scene is loaded.");
                 return;
             }
+            std::string contentReason;
+            if (const auto content = GameModuleHost::GetSceneContentFingerprint(*m_ActiveScene, &contentReason))
+                OLO_CORE_INFO("[Server] Content fingerprint: {} ({} definitions)", content->ToString(), content->DefinitionCount);
+            else
+                OLO_CORE_WARN("[Server] No content fingerprint: {}", contentReason);
             std::string reason;
             const auto digest = GameModuleHost::ComputeActiveStateDigest(*m_ActiveScene, &reason);
             if (!digest)

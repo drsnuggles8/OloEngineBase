@@ -39,17 +39,6 @@ namespace Kestrel
     {
         constexpr auto kBenchmarkDuration = std::chrono::minutes(2);
 
-        template<typename Host>
-        std::string ReadContentFingerprint()
-        {
-            if constexpr (requires { Host::GetActiveContentFingerprint(); })
-            {
-                if (const auto fingerprint = Host::GetActiveContentFingerprint())
-                    return fingerprint->ToString();
-            }
-            return {};
-        }
-
         std::string ReadGLString(GLenum token)
         {
             if (const auto* value = glGetString(token))
@@ -72,8 +61,6 @@ namespace Kestrel
     {
         m_BuildId = std::move(buildId);
         m_Commit = std::move(commit);
-        m_Fingerprint = ReadContentFingerprint<GameModuleHost>();
-        OLO_CORE_INFO("[Playtest] Content fingerprint: {}", m_Fingerprint.empty() ? "unavailable" : m_Fingerprint);
         m_Preset = QualityPresetToString(Project::GetActive()->GetConfig().QualityTiering.Preset);
         if (Renderer::GetAPI() == RendererAPI::API::OpenGL)
         {
@@ -121,8 +108,14 @@ namespace Kestrel
         m_Start = Clock::now();
     }
 
-    void PlaytestShell::OnFrame([[maybe_unused]] const Scene& scene)
+    void PlaytestShell::OnFrame(const Scene& scene)
     {
+        if (auto content = GameModuleHost::GetSceneContent(scene); content != m_SceneContent)
+        {
+            m_Fingerprint = content && content->Database ? content->Database->GetFingerprint().ToString() : std::string{};
+            m_SceneContent = std::move(content);
+            OLO_CORE_INFO("[Playtest] Content fingerprint: {}", m_Fingerprint.empty() ? "unavailable" : m_Fingerprint);
+        }
         const auto now = Clock::now();
         const auto& window = Application::Get().GetWindow();
         m_Width = window.GetFramebufferWidth();
