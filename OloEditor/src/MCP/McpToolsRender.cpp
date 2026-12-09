@@ -2240,6 +2240,7 @@ namespace OloEngine::MCP
             inputs.LatitudeDegrees = tod.m_LatitudeDegrees;
             inputs.NorthOffsetDegrees = tod.m_NorthOffsetDegrees;
             inputs.MoonPhase = tod.m_MoonPhase;
+            inputs.MirrorAzimuth = tod.m_MirrorAzimuth;
             const SunMoonState state = Ephemeris::ComputeSunMoon(inputs);
 
             Json j;
@@ -2390,10 +2391,11 @@ namespace OloEngine::MCP
                     return Json{ { "__error", kNoTimeOfDayComponent } };
 
                 // The solver works in the ephemeris frame (north = +Z at zero
-                // offset); the requested azimuth is world-space, so undo the
-                // component's authored north-offset yaw before solving.
+                // offset). Undo the world-space yaw and optional reflection
+                // before solving for the requested azimuth.
+                const f32 localYaw = static_cast<f32>(yaw) - tod->m_NorthOffsetDegrees;
                 const RenderOverrides::SunAngleSolve solve = RenderOverrides::SolveTimeForSunAngle(
-                    static_cast<f32>(pitch), static_cast<f32>(yaw) - tod->m_NorthOffsetDegrees,
+                    static_cast<f32>(pitch), tod->m_MirrorAzimuth ? -localYaw : localYaw,
                     tod->m_DayOfYear, tod->m_LatitudeDegrees);
                 tod->m_TimeOfDayHours = solve.Hours;
 

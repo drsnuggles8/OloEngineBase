@@ -1,6 +1,6 @@
 #pragma once
 
-// KESTREL's content definitions (issue #1843): the schemas of its four
+// KESTREL's content definitions (issue #1843): the schemas of its
 // definition types and the one place the game reads its content from.
 //
 // The definitions are data, `.olocontent` files under Assets/Content/; the engine
@@ -33,8 +33,9 @@ namespace Kestrel::Content
     inline constexpr std::string_view kLiftType = "LiftType";
     inline constexpr std::string_view kPisteRule = "PisteRule";
     inline constexpr std::string_view kTechNode = "TechNode";
+    inline constexpr std::string_view kClimateMonth = "ClimateMonth";
 
-    // KESTREL's four schemas, in no particular order (the database sorts them).
+    // KESTREL's schemas, in no particular order (the database sorts them).
     [[nodiscard]] OloEngine::TArray<OloEngine::ContentTypeSchema> MakeSchemas();
 
     // Declares the scheme and the schemas to the engine.

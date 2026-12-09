@@ -10,6 +10,7 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Project/GameModule/GameModule.h"
 
@@ -29,6 +30,7 @@ namespace OloEngine
         Kestrel::Construction::RegisterOpeningCapital(registry);
         Kestrel::Ledger::RegisterLedger(registry);
         Kestrel::Construction::Register(registry);
+        Kestrel::Weather::Register(registry);
 
         // The digest of everything above that is authoritative state.
         Kestrel::StateDigest::RegisterStateDigest(registry);

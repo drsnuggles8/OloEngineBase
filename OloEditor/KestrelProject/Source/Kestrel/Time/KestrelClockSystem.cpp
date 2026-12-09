@@ -5,8 +5,10 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Core/Log.h"
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
@@ -18,6 +20,7 @@
 #include <cmath>
 #include <format>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -28,6 +31,8 @@ namespace Kestrel
     namespace
     {
         constexpr u64 kMicrosPerSecond = 1'000'000;
+        constexpr f32 kFastPreviewHour = 12.0f;
+        constexpr f32 kSolarHandoffHoursPerSecond = 2.0f;
 
         [[nodiscard]] u64 SaturatingAdd(u64 a, u64 b) noexcept
         {
@@ -149,6 +154,28 @@ namespace Kestrel
             }
         }
 
+        // Consume calendar events inside Advance, including the starting day
+        // and every midnight in a jump. Queued game events have a nonzero sequence.
+        class WeatherListener final : public ClockListener
+        {
+          public:
+            WeatherListener(Scene& scene, const CalendarConfig& config, KestrelWeatherComponent& weather)
+                : m_Scene(scene), m_Config(config), m_Weather(weather)
+            {
+            }
+
+            void OnEvent(ClockState&, const ClockEvent& event) override
+            {
+                if (event.Class == ClockEventClass::Day && event.Sequence == 0)
+                    Weather::OpenDay(m_Scene, m_Weather, m_Config, event.Due);
+            }
+
+          private:
+            Scene& m_Scene;
+            const CalendarConfig& m_Config;
+            KestrelWeatherComponent& m_Weather;
+        };
+
         // Kestrel.Clock: turn this engine step's real time into simulated time.
         void ClockSystem(Scene& scene, Timestep ts)
         {
@@ -173,6 +200,17 @@ namespace Kestrel
             }
             clock.Rate.ConfigErrorReported = false;
 
+            std::optional<WeatherListener> weatherListener;
+            if (auto* weather = Weather::Find(scene))
+            {
+                weatherListener.emplace(scene, config, *weather);
+                // A restored scene can start part-way through a day. Load its
+                // climate for forecasting, retaining the already drawn weather.
+                if (clock.State.StartDelivered)
+                    Weather::OpenDay(scene, *weather, config, clock.State.Now - clock.State.Now % kSecondsPerDay);
+            }
+            ClockListener* listener = weatherListener ? &*weatherListener : nullptr;
+
             KestrelClockPacing& pacing = clock.Pacing;
             const u64 realMicros = RealMicroseconds(ts);
             const u64 tickMicros = static_cast<u64>(config.TickSeconds) * kMicrosPerSecond;
@@ -192,7 +230,7 @@ namespace Kestrel
                     // advance would deliver it before moving.
                     AdvanceRequest drainOnly = request;
                     drainOnly.MaxTicks = 0;
-                    (void)Clock::Advance(clock.State, config, drainOnly);
+                    (void)Clock::Advance(clock.State, config, drainOnly, listener);
                     // Paused is not a rate: the last running window stays published,
                     // and nothing is saturated (nor "keeps up again") while nothing runs.
                     ResetRateWindow(clock.Rate);
@@ -209,7 +247,7 @@ namespace Kestrel
                 request.StopMask = pacing.AdvanceStopMask;
             }
 
-            const AdvanceResult result = Clock::Advance(clock.State, config, request);
+            const AdvanceResult result = Clock::Advance(clock.State, config, request, listener);
             const bool budgetStopped = result.Stop == AdvanceStop::InstantLimit || result.Stop == AdvanceStop::WallBudget;
             if (!asFastAsPossible)
             {
@@ -245,13 +283,66 @@ namespace Kestrel
             if (clock.Rate.PausedTimeOfDayEntity == 0 || clock.Rate.PausedTimeOfDayEntity == keep)
                 return;
             if (auto previous = scene.TryGetEntityWithUUID(UUID(clock.Rate.PausedTimeOfDayEntity)); previous && previous->HasComponent<TimeOfDayComponent>())
-                previous->GetComponent<TimeOfDayComponent>().m_Paused = false;
+            {
+                auto& sun = previous->GetComponent<TimeOfDayComponent>();
+                sun.m_Paused = false;
+                sun.m_MirrorAzimuth = false;
+            }
             clock.Rate.PausedTimeOfDayEntity = 0;
+            clock.Rate.SolarHandoff = false;
+        }
+
+        Entity FindDrivenSun(Scene& scene)
+        {
+            // Match the engine's first enabled sun in single-component view order.
+            auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
+            for (const auto entity : view)
+            {
+                if (view.get<TimeOfDayComponent>(entity).m_Enabled)
+                    return { entity, &scene };
+            }
+            return {};
+        }
+
+        f32 CalendarSolarHour(const CalendarConfig& config, const CalendarDate& date, const KestrelClockPacing& pacing)
+        {
+            // Include the part of a tick still owed so ordinary playback moves
+            // smoothly between clock ticks.
+            const bool running = pacing.Advancing || pacing.Speed > 0;
+            const u64 tickMicros = static_cast<u64>(config.TickSeconds) * kMicrosPerSecond;
+            const f64 owedSeconds = running ? static_cast<f64>(std::min(pacing.OwedMicroseconds, tickMicros)) /
+                                                  static_cast<f64>(kMicrosPerSecond)
+                                            : 0.0;
+            const f64 secondOfDay = std::fmod(static_cast<f64>(date.SecondOfDay) + owedSeconds, static_cast<f64>(kSecondsPerDay));
+            return static_cast<f32>(secondOfDay / 3600.0);
+        }
+
+        void RestoreClockPresentation(Scene& scene)
+        {
+            auto* clock = Clock::Find(scene);
+            if (!clock || !clock->DriveTimeOfDay || !Weather::Find(scene))
+                return;
+            const CalendarConfig config = Clock::ConfigOf(*clock);
+            if (!IsCalendarConfigUsable(config) || clock->State.Now % config.TickSeconds != 0)
+                return;
+            if (Entity sun = FindDrivenSun(scene); sun)
+            {
+                auto& timeOfDay = sun.GetComponent<TimeOfDayComponent>();
+                // Keep the checkpoint's visible hour, including a daylight
+                // handoff, and restore the map frame before the first render.
+                timeOfDay.m_MirrorAzimuth = true;
+                if (timeOfDay.m_Paused)
+                {
+                    clock->Rate.PausedTimeOfDayEntity = static_cast<u64>(sun.GetComponent<IDComponent>().ID);
+                    const CalendarDate date = Calendar::DateOf(clock->State.Now, config);
+                    clock->Rate.SolarHandoff = !Math::BitwiseEqual(timeOfDay.m_TimeOfDayHours, CalendarSolarHour(config, date, clock->Pacing));
+                }
+            }
         }
 
         // Kestrel.ClockPresentation: publish the clock for the HUD, and drive the sun.
         // Reads the clock; nothing it writes is read back by the simulation.
-        void PresentClockSystem(Scene& scene, Timestep)
+        void PresentClockSystem(Scene& scene, Timestep ts)
         {
             KestrelClockComponent* clock = Clock::Find(scene);
             if (!clock)
@@ -300,41 +391,44 @@ namespace Kestrel
             put(Clock::kViewSaturated, clock->Rate.Saturated ? 1u : 0u);
             put(Clock::kViewTickSeconds, config.TickSeconds);
 
-            // The sun the clock drives: the first enabled TimeOfDayComponent in the
-            // engine's own (single-component) view order, as its sun lookup takes
-            // it; none when the drive is off.
-            entt::entity driven = entt::null;
-            u64 drivenId = 0;
-            if (clock->DriveTimeOfDay)
-            {
-                auto timeOfDayView = scene.GetAllEntitiesWith<TimeOfDayComponent>();
-                for (const auto entity : timeOfDayView)
-                {
-                    if (timeOfDayView.get<TimeOfDayComponent>(entity).m_Enabled)
-                    {
-                        driven = entity;
-                        drivenId = static_cast<u64>(Entity{ entity, &scene }.GetComponent<IDComponent>().ID);
-                        break;
-                    }
-                }
-            }
+            Entity driven = clock->DriveTimeOfDay ? FindDrivenSun(scene) : Entity{};
+            const u64 drivenId = driven ? static_cast<u64>(driven.GetComponent<IDComponent>().ID) : 0;
             // A sun the clock paused and no longer drives (the drive turned off, or
             // another sun now comes first) goes back to the engine's own clock.
             ReleasePausedSun(scene, *clock, drivenId);
-            if (driven == entt::null)
+            if (!driven)
                 return;
             {
-                auto& timeOfDay = Entity{ driven, &scene }.GetComponent<TimeOfDayComponent>();
-                // The time shown includes the part of a tick owed but not yet
-                // simulated, so the sun moves smoothly between ticks at speed 1.
-                // While paused the sun shows the clock's own instant, as the HUD does.
-                const bool running = pacing.Advancing || pacing.Speed > 0;
-                const f64 owedSeconds = running ? static_cast<f64>(std::min<u64>(pacing.OwedMicroseconds, static_cast<u64>(config.TickSeconds) * kMicrosPerSecond)) /
-                                                      static_cast<f64>(kMicrosPerSecond)
-                                                : 0.0;
-                const f64 secondOfDay = std::fmod(static_cast<f64>(date.SecondOfDay) + owedSeconds, static_cast<f64>(kSecondsPerDay));
-                timeOfDay.m_TimeOfDayHours = static_cast<f32>(secondOfDay / 3600.0);
+                auto& timeOfDay = driven.GetComponent<TimeOfDayComponent>();
+                const bool sliceValley = Weather::Find(scene) != nullptr;
+                const u32 speed = EffectiveSpeed(pacing);
+                const bool daylightPreview = sliceValley && (speed == Clock::kMaxSpeed || (pacing.Advancing && speed == 0));
+                const f32 targetHour = daylightPreview ? kFastPreviewHour : CalendarSolarHour(config, date, pacing);
+                const f32 shownHour = timeOfDay.m_TimeOfDayHours;
+                const bool continuing = clock->Rate.PausedTimeOfDayEntity == drivenId && std::isfinite(shownHour);
+                const bool ease = continuing && (daylightPreview || clock->Rate.SolarHandoff);
+                clock->Rate.SolarHandoff = daylightPreview;
+                f32 nextHour = targetHour;
+                if (ease)
+                {
+                    // Fast-forward shows daylight through the seasons. When
+                    // entering or leaving that view, follow the shorter arc
+                    // around the clock so one speed change is not a light cut.
+                    const f32 delta = std::remainder(targetHour - shownHour, 24.0f);
+                    const f32 step = kSolarHandoffHoursPerSecond * static_cast<f32>(RealMicroseconds(ts)) /
+                                     static_cast<f32>(kMicrosPerSecond);
+                    if (std::abs(delta) > step)
+                    {
+                        nextHour = std::fmod(shownHour + std::clamp(delta, -step, step) + 24.0f, 24.0f);
+                        clock->Rate.SolarHandoff = true;
+                    }
+                }
+                timeOfDay.m_TimeOfDayHours = nextHour;
                 timeOfDay.m_DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u));
+                // Slice Valley's weather component identifies a map with east
+                // along +X and north along -Z. The authored yaw aligns north,
+                // and this runtime reflection keeps sunrise on the east side.
+                timeOfDay.m_MirrorAzimuth = sliceValley;
                 // The engine's own clock would otherwise move the sun on its own.
                 // Remembered, so turning DriveTimeOfDay off hands the sun back.
                 timeOfDay.m_Paused = true;
@@ -698,17 +792,21 @@ namespace Kestrel
     void RegisterClock(GameModuleRegistry& registry)
     {
         registry.SetSaveGameSerializer<KestrelClockComponent>(&SerializeClockSaveGame);
+        registry.SetRestorePresentation(&RestoreClockPresentation);
 
         // Game thread, unmarked: Ensure may add a component, which no parallel system
         // may do. It reads the simulation channel so the simulation entity exists.
         registry.AddSystem(std::string(Clock::kClockSystem), &ClockSystem)
             .Reads(Simulation::kSimulationChannel)
-            .Writes(Clock::kClockChannel);
+            .Writes(Clock::kClockChannel)
+            .Writes(Weather::kChannel)
+            .Writes(Simulation::RngChannel(RngDomain::Weather));
         // Presentation only: it writes the state view and the engine's
         // TimeOfDayComponent, and no simulation system reads either.
         registry.AddSystem(std::string(Clock::kPresentationSystem), &PresentClockSystem)
             .Before("Scripts") // The managed HUD reads the clock published for this tick.
             .Reads(Clock::kClockChannel)
+            .Reads(Weather::kChannel)
             .Writes(Clock::kPresentationChannel);
 
         registry.AddCommand<SetSimulationSpeedCommand>(std::string(Clock::kSetSpeedCommand), &ValidateSetSpeed, &ApplySetSpeed);

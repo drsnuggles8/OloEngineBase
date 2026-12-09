@@ -165,6 +165,28 @@ namespace OloEngine::Tests
 
     // ---------- Moon ----------
 
+    TEST(EphemerisMath, ReflectedMapFrameKeepsEastPositiveWithNorthAlongNegativeZ)
+    {
+        EphemerisInputs in = MidLatitudeNoon();
+        in.TimeOfDayHours = 9.0f;
+        const SunMoonState engineFrame = Ephemeris::ComputeSunMoon(in);
+        in.NorthOffsetDegrees = 180.0f;
+        in.MirrorAzimuth = true;
+        const SunMoonState mapFrame = Ephemeris::ComputeSunMoon(in);
+        EXPECT_GT(mapFrame.SunDirection.x, 0.0f);
+        EXPECT_NEAR(mapFrame.SunDirection.x, engineFrame.SunDirection.x, 1.0e-5f);
+        EXPECT_NEAR(mapFrame.SunDirection.y, engineFrame.SunDirection.y, 1.0e-5f);
+        EXPECT_NEAR(mapFrame.SunDirection.z, -engineFrame.SunDirection.z, 1.0e-5f);
+        EXPECT_NEAR(mapFrame.MoonDirection.x, engineFrame.MoonDirection.x, 1.0e-5f);
+        EXPECT_NEAR(mapFrame.MoonDirection.y, engineFrame.MoonDirection.y, 1.0e-5f);
+        EXPECT_NEAR(mapFrame.MoonDirection.z, -engineFrame.MoonDirection.z, 1.0e-5f);
+
+        in.TimeOfDayHours = 12.0f;
+        EXPECT_GT(Ephemeris::ComputeSunMoon(in).SunDirection.z, 0.0f);
+        in.TimeOfDayHours = 15.0f;
+        EXPECT_LT(Ephemeris::ComputeSunMoon(in).SunDirection.x, 0.0f);
+    }
+
     TEST(EphemerisMath, FullMoonOpposesTheSun)
     {
         EphemerisInputs in = MidLatitudeNoon();

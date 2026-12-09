@@ -436,6 +436,7 @@ add_executable(OloEngine-Tests
 		Rendering/ProceduralSkyMathTest.cpp
 		Rendering/StarNestSkyMathTest.cpp
 		Atmosphere/EphemerisMathTest.cpp
+		Atmosphere/ClimateTest.cpp
 		Atmosphere/WeatherBlendTest.cpp
 		Atmosphere/CloudDensityMathTest.cpp
 		Atmosphere/AtmosphereSkyMathTest.cpp

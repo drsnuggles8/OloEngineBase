@@ -34,6 +34,11 @@ namespace OloEngine
         // (editor preview after an inspector edit, play-start coherence).
         static void ApplyImmediate(Scene& scene);
 
+        // Retarget an in-flight or settled director, including when a caller
+        // edits the values of the same named target. Keep the current blend
+        // as the origin so it stays continuous.
+        static void RestartTransition(WeatherStateComponent& component);
+
         // ── Pure helpers (unit-tested by WeatherBlendTest.cpp) ──
 
         // Smoothstep ease used for every transition parameter.

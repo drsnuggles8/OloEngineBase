@@ -10201,6 +10201,7 @@ namespace OloEngine
                     ephemerisIn.LatitudeDegrees = timeOfDay->m_LatitudeDegrees;
                     ephemerisIn.NorthOffsetDegrees = timeOfDay->m_NorthOffsetDegrees;
                     ephemerisIn.MoonPhase = timeOfDay->m_MoonPhase;
+                    ephemerisIn.MirrorAzimuth = timeOfDay->m_MirrorAzimuth;
                     const SunMoonState quantized = Ephemeris::ComputeSunMoon(ephemerisIn);
 
                     AtmosphereSkyParameters ap;

@@ -80,6 +80,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/unified-image-layouts-validation.md](guides/unified-image-layouts-validation.md) — validating Vulkan unified image layouts (#1181) against both the clean baseline and the runtime-disabled policy before attributing a change to them.
 - [guides/player-camera-rigs.md](guides/player-camera-rigs.md) — reusable player + camera rigs (first-person / third-person follow spring arm).
 - [guides/content-definitions.md](guides/content-definitions.md) — a game's gameplay definitions as `.olocontent` data: schemas, stable IDs, the validator's messages and the content fingerprint (#1843).
+- [guides/climate.md](guides/climate.md) — daily weather from monthly station normals, local queries and presentation targets.
 - [guides/native-game-module.md](guides/native-game-module.md) — what goes in a project's native game module versus `OloEngine/`, building with `OLO_GAME_PROJECT`, and the component, system, command and state-view interfaces a module registers (#1731).
 - [guides/headless-game-fixtures.md](guides/headless-game-fixtures.md) — run versioned native game fixtures in OloServer and read the batch report (#1848).
 - [guides/strategy-build-tools.md](guides/strategy-build-tools.md) — KESTREL controls and the strategy camera and build command APIs for new tools.

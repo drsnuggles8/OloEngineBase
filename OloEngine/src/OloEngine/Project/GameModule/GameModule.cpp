@@ -186,6 +186,22 @@ namespace OloEngine
         m_StateDigest = std::move(digest);
     }
 
+    void GameModuleRegistry::SetRestorePresentation(GameRestorePresentationFn restore)
+    {
+        if (!restore || m_RestorePresentation)
+        {
+            RecordError("a module must register a valid checkpoint presentation callback at most once");
+            return;
+        }
+        m_RestorePresentation = restore;
+    }
+
+    void GameModuleRegistry::RestorePresentation(Scene& scene) const
+    {
+        if (m_RestorePresentation)
+            m_RestorePresentation(scene);
+    }
+
     void GameModuleRegistry::SetFixtureHooks(GameFixtureHooks hooks)
     {
         if (!hooks.Prepare || !hooks.ReadWork || !hooks.Inspect)

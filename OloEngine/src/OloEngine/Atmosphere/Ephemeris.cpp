@@ -106,6 +106,7 @@ namespace OloEngine
         // Exact poles make azimuth degenerate; nudge inside.
         latitudeDeg = std::clamp(latitudeDeg, -89.9f, 89.9f);
         const f32 northOffset = (std::isfinite(inputs.NorthOffsetDegrees) ? inputs.NorthOffsetDegrees : 0.0f) * kDegToRad;
+        const f32 azimuthSign = inputs.MirrorAzimuth ? -1.0f : 1.0f;
         f32 phase = std::isfinite(inputs.MoonPhase) ? inputs.MoonPhase : 0.5f;
         phase = phase - std::floor(phase); // wrap to [0,1)
 
@@ -119,7 +120,7 @@ namespace OloEngine
         const glm::vec2 sunEA = ElevationAzimuth(sunDecl, latitude, sunHourAngle);
         state.SunElevationRadians = sunEA.x;
         state.SunAzimuthRadians = sunEA.y;
-        state.SunDirection = DirectionFromElevationAzimuth(sunEA.x, sunEA.y, northOffset);
+        state.SunDirection = DirectionFromElevationAzimuth(sunEA.x, azimuthSign * sunEA.y, northOffset);
 
         // ── Moon (approximation) ──
         // Hour angle lags the sun by the synodic phase (full moon = opposite:
@@ -132,7 +133,7 @@ namespace OloEngine
         const glm::vec2 moonEA = ElevationAzimuth(moonDecl, latitude, moonHourAngle);
         state.MoonElevationRadians = moonEA.x;
         state.MoonAzimuthRadians = moonEA.y;
-        state.MoonDirection = DirectionFromElevationAzimuth(moonEA.x, moonEA.y, northOffset);
+        state.MoonDirection = DirectionFromElevationAzimuth(moonEA.x, azimuthSign * moonEA.y, northOffset);
 
         // Illuminated fraction of the disk: 0 at new, 1 at full.
         state.MoonIlluminatedFraction = 0.5f * (1.0f - std::cos(kTwoPi * phase));
