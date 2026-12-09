@@ -44,7 +44,7 @@ namespace Kestrel::Tests
         constexpr u64 kSiteId = 18501002;
         constexpr Ledger::LedgerMonth kFirstMonth{ 1950, 1 };
 
-        KestrelConstructionComponent& SetupConstructionSite(Scene& scene)
+        KestrelConstructionComponent& CreateConstructionSite(Scene& scene)
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
             terrain.AddComponent<TerrainComponent>();
@@ -58,6 +58,12 @@ namespace Kestrel::Tests
             clock.State.Now = 0;
             clock.DriveTimeOfDay = false;
             clock.StepBudgetMicroseconds = 0;
+            return site;
+        }
+
+        KestrelConstructionComponent& SetupConstructionSite(Scene& scene)
+        {
+            auto& site = CreateConstructionSite(scene);
             scene.OnUpdateRuntime(Timestep{ 0.0f });
             return site;
         }
@@ -124,6 +130,33 @@ namespace Kestrel::Tests
     } // namespace
 
     using KestrelConstruction = KestrelSceneTest;
+
+    TEST_F(KestrelConstruction, OpeningCapitalPrecedesTheFirstMonthEndRegardlessOfFrameSize)
+    {
+        std::string reference;
+        for (const int steps : { 1, 2 })
+        {
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            CreateConstructionSite(*scene);
+            auto& clock = *Clock::Find(*scene);
+            clock.StartDay = 31;
+            clock.Pacing.Speed = 5;
+            for (int step = 0; step < steps; ++step)
+                scene->OnUpdateRuntime(Timestep{ 360.0f / static_cast<f32>(steps) });
+
+            ASSERT_EQ(Clock::Now(*scene), kSecondsPerDay);
+            const auto* ledger = Ledger::Find(*scene);
+            ASSERT_NE(ledger, nullptr);
+            EXPECT_EQ(Ledger::FindBook(*ledger, C::kBook)->ClosedThrough, kFirstMonth.ToIndex());
+            EXPECT_EQ(Ledger::MonthSummary(*ledger, C::kBook, kFirstMonth).OwnerContributions, 1'000'000);
+            EXPECT_EQ(Ledger::MonthSummary(*ledger, C::kBook, { 1950, 2 }).PostingCount, 0u);
+            const auto digest = StateDigest::Compute(*scene).ToString();
+            if (steps == 1)
+                reference = digest;
+            EXPECT_EQ(digest, reference);
+        }
+    }
 
     TEST_F(KestrelConstruction, LifecycleAndClosuresKeepFirstOpeningAndTestExpense)
     {
