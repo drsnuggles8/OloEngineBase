@@ -401,7 +401,7 @@ namespace Kestrel::Tests
 
         auto playing = Scene::Create();
         playing->SetRenderingEnabled(false);
-        playing->CreateEntityWithUUID(UUID(1735), "Climate").AddComponent<KestrelWeatherComponent>();
+        playing->CreateEntityWithUUID(OloEngine::UUID(1735), "Climate").AddComponent<KestrelWeatherComponent>();
         playing->OnRuntimeStart();
         const auto pinned = GameModuleHost::GetSceneContentFingerprint(*playing);
         ASSERT_TRUE(pinned);
@@ -436,7 +436,7 @@ namespace Kestrel::Tests
 
         auto next = Scene::Create();
         next->SetRenderingEnabled(false);
-        next->CreateEntityWithUUID(UUID(1735), "Climate").AddComponent<KestrelWeatherComponent>();
+        next->CreateEntityWithUUID(OloEngine::UUID(1735), "Climate").AddComponent<KestrelWeatherComponent>();
         next->OnUpdateRuntime(Timestep{ 0.0f });
         EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*next), reloaded);
         const auto nextDigest = StateDigest::Compute(*next);
