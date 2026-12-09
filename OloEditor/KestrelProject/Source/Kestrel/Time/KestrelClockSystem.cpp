@@ -303,6 +303,20 @@ namespace Kestrel
             sun.m_MirrorAzimuth = reference.MirrorAzimuth;
         }
 
+        // After a scene file loads (Edit and Play): m_MirrorAzimuth is not
+        // serialized, so without this an Edit-mode sun scrubbed to 09:00 sits on
+        // the opposite east/west side from Play. Only the sun the clock drives,
+        // and only when the scene has a geo-reference; other scenes keep the
+        // engine default.
+        void LoadClockPresentation(Scene& scene)
+        {
+            const auto* geo = GeoReference::FindReference(scene);
+            if (!geo)
+                return;
+            if (Entity sun = FindDrivenSun(scene); sun)
+                SetSolarFrame(sun.GetComponent<TimeOfDayComponent>(), *geo);
+        }
+
         void RestoreClockPresentation(Scene& scene)
         {
             Weather::RestorePresentation(scene);
@@ -840,6 +854,7 @@ namespace Kestrel
     {
         registry.SetSaveGameSerializer<KestrelClockComponent>(&SerializeClockSaveGame);
         registry.SetRestorePresentation(&RestoreClockPresentation);
+        registry.SetLoadPresentation(&LoadClockPresentation);
 
         // Game thread, unmarked: Ensure may add a component, which no parallel system
         // may do. It reads the simulation channel so the simulation entity exists.

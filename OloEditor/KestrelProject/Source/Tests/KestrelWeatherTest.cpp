@@ -31,8 +31,10 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <iostream>
+#include <iterator>
 #include <string_view>
 #include <vector>
 
@@ -672,11 +674,35 @@ namespace Kestrel::Tests
 
         const auto* info = GameModuleHost::FindActiveComponent("KestrelWeatherComponent");
         ASSERT_NE(info, nullptr);
+        // Start from a complete, valid block and change only its version word, so
+        // the refusal can only come from the version check, never from truncation.
+        auto withWeather = Scene::Create();
+        withWeather->SetRenderingEnabled(false);
+        SetUpWeather(*withWeather, 1735);
+        auto* source = Weather::Find(*withWeather);
+        ASSERT_NE(source, nullptr);
+        std::vector<u8> valid;
+        {
+            FMemoryWriter writer(valid);
+            info->SerializeSaveGame(writer, source);
+            ASSERT_FALSE(writer.IsError());
+        }
+        ASSERT_GT(valid.size(), sizeof(u32));
+        {
+            FMemoryReader reader(valid);
+            KestrelWeatherComponent loaded;
+            info->SerializeSaveGame(reader, &loaded);
+            EXPECT_FALSE(reader.IsError());
+            EXPECT_EQ(loaded.DayStart, source->DayStart);
+        }
+        u32 writtenVersion = 0;
+        std::memcpy(&writtenVersion, valid.data(), sizeof(writtenVersion));
+        ASSERT_EQ(writtenVersion, 2u) << "the block must start with its version word";
         for (u32 wrongVersion : { 1u, 3u })
         {
-            std::vector<u8> bytes;
-            FMemoryWriter writer(bytes);
-            writer << wrongVersion;
+            SCOPED_TRACE(wrongVersion);
+            auto bytes = valid;
+            std::memcpy(bytes.data(), &wrongVersion, sizeof(wrongVersion));
             FMemoryReader reader(bytes);
             KestrelWeatherComponent weather;
             info->SerializeSaveGame(reader, &weather);
@@ -698,5 +724,37 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(Weather::Find(*loaded)->CloudTopAltitudeMetres, 3700.0f);
         loaded->OnUpdateRuntime(Timestep{ 0.0f });
         EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
+    }
+
+    TEST_F(KestrelSceneTest, LoadedSceneTakesTheGeoReferenceSolarFrameBeforeAnyUpdate)
+    {
+        // m_MirrorAzimuth is not serialized. Edit mode never runs the clock, so
+        // the load itself must apply the map frame or the Edit sun is mirrored.
+        SetUpWeather(*m_Scene, 1735, true);
+        const auto yaml = SceneSerializer(m_Scene).SerializeToYAML();
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(loaded).DeserializeFromYAML(yaml));
+        const auto* geo = GeoReference::FindReference(*loaded);
+        ASSERT_NE(geo, nullptr);
+        ASSERT_TRUE(geo->MirrorAzimuth);
+        auto view = loaded->GetAllEntitiesWith<TimeOfDayComponent>();
+        ASSERT_EQ(std::ranges::distance(view.begin(), view.end()), 1);
+        const auto& sun = view.get<TimeOfDayComponent>(*view.begin());
+        EXPECT_TRUE(sun.m_MirrorAzimuth);
+        EXPECT_FLOAT_EQ(sun.m_LatitudeDegrees, geo->LatitudeDegrees);
+        EXPECT_FLOAT_EQ(sun.m_NorthOffsetDegrees, geo->NorthOffsetDegrees);
+
+        // A scene without a geo-reference keeps the engine default.
+        auto plain = Scene::Create();
+        plain->SetRenderingEnabled(false);
+        plain->CreateEntity("Sun").AddComponent<TimeOfDayComponent>();
+        const auto plainYaml = SceneSerializer(plain).SerializeToYAML();
+        auto plainLoaded = Scene::Create();
+        plainLoaded->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(plainLoaded).DeserializeFromYAML(plainYaml));
+        auto plainView = plainLoaded->GetAllEntitiesWith<TimeOfDayComponent>();
+        ASSERT_NE(plainView.begin(), plainView.end());
+        EXPECT_FALSE(plainView.get<TimeOfDayComponent>(*plainView.begin()).m_MirrorAzimuth);
     }
 } // namespace Kestrel::Tests
