@@ -89,6 +89,9 @@ namespace OloEngine
         // plain int literals are ambiguous between the two Range overloads.
         i64 IntegerMin = std::numeric_limits<i64>::min();
         i64 IntegerMax = std::numeric_limits<i64>::max();
+        // Integer fields can store a finer unit than the file uses. Bounds
+        // and defaults are authored in file units.
+        i64 IntegerScale = 1;
         f64 NumberMin = std::numeric_limits<f64>::lowest();
         f64 NumberMax = std::numeric_limits<f64>::max();
 
@@ -121,6 +124,7 @@ namespace OloEngine
         ContentFieldSchema&& Range(i64 min, i64 max) &&;
         ContentFieldSchema& Range(f64 min, f64 max) &;
         ContentFieldSchema&& Range(f64 min, f64 max) &&;
+        ContentFieldSchema&& ScaleIntegerBy(i64 multiplier) &&;
         ContentFieldSchema& Optional(ContentValue defaultValue) &;
         ContentFieldSchema&& Optional(ContentValue defaultValue) &&;
         ContentFieldSchema& Acyclic() &;
@@ -139,6 +143,7 @@ namespace OloEngine
             TIsTriviallyRelocatable_V<decltype(ContentFieldSchema::Default)> &&
             TIsTriviallyRelocatable_V<decltype(ContentFieldSchema::IntegerMin)> &&
             TIsTriviallyRelocatable_V<decltype(ContentFieldSchema::IntegerMax)> &&
+            TIsTriviallyRelocatable_V<decltype(ContentFieldSchema::IntegerScale)> &&
             TIsTriviallyRelocatable_V<decltype(ContentFieldSchema::NumberMin)> &&
             TIsTriviallyRelocatable_V<decltype(ContentFieldSchema::NumberMax)> &&
             TIsTriviallyRelocatable_V<decltype(ContentFieldSchema::EnumValues)> &&

@@ -96,7 +96,7 @@ namespace Kestrel
     {
         u64 Parcel = 0; // Terrain entity of the parcel.
         u64 RightHolder = 1;
-        u32 OpeningCapital = 0;
+        u32 OpeningCapital = 0; // Whole currency units, like TestCost and DemolitionCost.
         u32 RefundBasisPoints = 10'000;
         u32 RecoveryBasisPoints = 0;
         u32 TestDurationSeconds = 60;

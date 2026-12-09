@@ -61,6 +61,8 @@ namespace Kestrel
         {
             std::string Notice;
             std::string Disclaimer;
+            std::string SourceUrl;
+            std::string LicenceUrl;
         };
 
         [[nodiscard]] bool WriteReport(std::string_view mode, std::span<f32> samples, f64 seconds) const;

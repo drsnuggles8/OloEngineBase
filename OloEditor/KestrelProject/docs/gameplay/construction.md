@@ -8,6 +8,11 @@ The player creates functional infrastructure directly on the mountain. Free-form
 
 The operating lifecycle is red (closed), yellow (test run), green (open). Construction may be corrected before first opening only where the underlying transaction is safe. Opening is the irreversible operational refund boundary; later closure or retesting never restores the original refund. Keep structural modification and demolition separate from preview editing. Handle terrain, rights, reservations and dependent objects transactionally even before opening. No ordinary passenger revenue during testing. The experimental developer-default refund for an eligible pre-opening correction is 100 % ([AUD-22](#aud-22)). Lift lines may cross when a conservative clearance check passes ([AUD-23](#aud-23)).
 
+First opening starts depreciation. Pre-opening undo reverses capital expenditure in the current
+month and leaves test expenses posted. Paid replacement and demolition recover the same configurable
+share of original cost. A replacement has a new asset and begins depreciating when it opens.
+See the [resort ledger](ledger.md#rules).
+
 Blueprints describe designs, not paid assets or reservations. Revalidate all dependencies and prices against the destination at placement. Do not implement persistent project-management commitments as an accepted requirement.
 
 ## Decision records

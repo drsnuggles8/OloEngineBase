@@ -205,8 +205,13 @@ namespace Kestrel::Tests
         // A lift type's dependency resolves to a tech node, across files.
         const ContentDefinition* chair = result.Database->Find("kestrel.lift.single_chair");
         ASSERT_NE(chair, nullptr);
+        EXPECT_EQ(chair->GetInteger("BaseCost"), 2'000'000);
+        EXPECT_EQ(chair->GetInteger("CostPerMetre"), 6'000);
         ASSERT_EQ(chair->GetReferences("RequiresTech").size(), 1u);
         EXPECT_EQ(result.Database->Find(chair->GetReferences("RequiresTech")[0].ToView())->Type.ToView(), Content::kTechNode);
+        const ContentDefinition* tBarTech = result.Database->Find("kestrel.tech.t_bar");
+        ASSERT_NE(tBarTech, nullptr);
+        EXPECT_EQ(tBarTech->GetInteger("ResearchCost"), 500'000);
     }
 
     TEST(KestrelContent, TheBuildModeBuildingsKeepTheValuesTheyHadAsCSharpLiterals)
@@ -223,7 +228,7 @@ namespace Kestrel::Tests
             ASSERT_NE(building, nullptr);
             EXPECT_EQ(building->GetString("Name"), legacy.Name);
             EXPECT_EQ(building->GetInteger("MenuOrder"), static_cast<i64>(i + 1)) << "key " << i + 1 << " selects it, as before";
-            EXPECT_EQ(building->GetInteger("Cost"), legacy.Cost);
+            EXPECT_EQ(building->GetInteger("Cost"), legacy.Cost * 100);
             // The build mode reads them as floats (GameContent narrows doubles), so
             // the float of the file's value must be the literal's float bit for bit:
             // compared as bits, not with a tolerance, on purpose.
@@ -257,13 +262,13 @@ namespace Kestrel::Tests
         sources.push_back({ FString("Assets/Content/Mods/Chapel.olocontent"), FString(R"(Definitions:
   - Type: TechNode
     Id: kestrel.tech.alpine_architecture
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Alpine architecture
     Year: 1958
     ResearchCost: 3000
   - Type: Building
     Id: kestrel.building.chapel
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Chapel
     MenuOrder: 6
     Size: [6, 9, 10]
@@ -376,6 +381,9 @@ namespace Kestrel::Tests
             ASSERT_NE(cookedDefinition, nullptr);
             EXPECT_EQ(cookedDefinition->Id, definition.Id);
         }
+        const auto* ticketOffice = cookedDatabase->Find("kestrel.building.ticket_office");
+        ASSERT_NE(ticketOffice, nullptr);
+        EXPECT_EQ(ticketOffice->GetInteger("Cost"), 45'000);
         ExerciseNetworkRating(diamondId);
         const auto cookedWorld = startWeather();
         ASSERT_TRUE(Weather::Sample(*cookedWorld, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));

@@ -216,7 +216,7 @@ namespace Kestrel::Tests
                             result.FirstBroken = std::format("after posting {} in {}-{}: {}", i, month.Year, month.Month, broken);
                     }
                 }
-                if (const PostingError error = DepreciateThrough(ledger, month); error != PostingError::None && result.FirstBroken.empty())
+                if (const PostingError error = CloseThrough(ledger, month); error != PostingError::None && result.FirstBroken.empty())
                     result.FirstBroken = std::format("month-end depreciation refused: {}", Describe(error));
             }
             return result;
@@ -273,7 +273,7 @@ namespace Kestrel::Tests
             EXPECT_EQ(total.NetCashFlow, sheet.Cash);
             EXPECT_EQ(total.NetProfit, sheet.RetainedEarnings);
             EXPECT_EQ(total.PostingCount, book->PostingCount);
-            EXPECT_EQ(YearSummary(ledger, shadow.Key, 1951).NetProfit + YearSummary(ledger, shadow.Key, 1952).NetProfit,
+            EXPECT_EQ(YearSummary(ledger, shadow.Key, 1951).NetProfit,
                       sheet.RetainedEarnings);
         }
     }

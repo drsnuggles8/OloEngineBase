@@ -91,9 +91,10 @@ namespace Kestrel
                     throw std::runtime_error("Attributions must be a nonempty sequence");
                 for (const auto& entry : credits)
                 {
-                    Credit credit{ entry["Notice"].as<std::string>(), entry["Disclaimer"].as<std::string>() };
-                    if (credit.Notice.empty() || credit.Disclaimer.empty())
-                        throw std::runtime_error("A credit requires both Notice and Disclaimer");
+                    Credit credit{ entry["Notice"].as<std::string>(), entry["Disclaimer"].as<std::string>(""),
+                                   entry["SourceUrl"].as<std::string>(""), entry["LicenceUrl"].as<std::string>("") };
+                    if (credit.Notice.empty())
+                        throw std::runtime_error("A credit requires a Notice");
                     m_Credits.push_back(std::move(credit));
                 }
                 OLO_CORE_INFO("[Playtest] Loaded {} credit entries", m_Credits.size());
@@ -260,7 +261,12 @@ namespace Kestrel
                 for (const auto& credit : m_Credits)
                 {
                     ImGui::TextWrapped("%s", credit.Notice.c_str());
-                    ImGui::TextWrapped("%s", credit.Disclaimer.c_str());
+                    if (!credit.Disclaimer.empty())
+                        ImGui::TextWrapped("%s", credit.Disclaimer.c_str());
+                    if (!credit.SourceUrl.empty())
+                        ImGui::TextWrapped("Source: %s", credit.SourceUrl.c_str());
+                    if (!credit.LicenceUrl.empty())
+                        ImGui::TextWrapped("Licence: %s", credit.LicenceUrl.c_str());
                     ImGui::Separator();
                 }
             }

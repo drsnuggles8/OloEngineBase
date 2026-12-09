@@ -68,15 +68,16 @@ namespace OloEngine
         const std::filesystem::path& destination);
 
     /**
-     * @brief Stage project textures needed by legacy path-based scene components.
+     * @brief Stage path-based textures and notices for project content definitions.
      *
      * Runtime scene deserialization still resolves UIImage/Sprite texture paths
      * through Texture2D::Create, so those files must remain available beside the
      * asset pack until scene serialization stores pack handles instead. The
      * licence notices in each copied texture's folder (`NOTICE`, `LICENSE`, and
-     * their .txt / .md forms) are copied with it.
+     * their .txt / .md forms) are copied with it. Folders with cooked .olocontent
+     * files also ship their notices beside the asset pack.
      */
-    bool StageLooseRuntimeTextures(
+    bool StageProjectRuntimeAssets(
         const std::filesystem::path& projectAssetsDir,
         const std::filesystem::path& outputAssetsDir,
         sizet& copiedCount,

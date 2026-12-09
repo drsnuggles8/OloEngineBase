@@ -20,6 +20,7 @@
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Serialization/Archive.h"
 
+#include <array>
 #include <cmath>
 #include <format>
 #include <limits>
@@ -311,6 +312,30 @@ namespace Kestrel::Weather
     {
         const auto compass = Climate::WindDirection(direction);
         return { compass.x, -compass.y }; // Slice Valley's +X is east and -Z is north.
+    }
+
+    Clock::SceneListener ClockListener()
+    {
+        static constexpr std::array writes{ kChannel };
+        static constexpr std::array domains{ RngDomain::Weather };
+        return {
+            .Name = "Weather",
+            .Writes = writes,
+            .RngDomains = domains,
+            .Prepare = [](Scene& scene, const CalendarConfig& config, const ClockState& state)
+            {
+                // Restore the last delivered day. The clock may be paused at
+                // a month boundary whose incoming day is still pending.
+                if (auto* weather = Find(scene); weather && state.StartDelivered)
+                    OpenDay(scene, *weather, config, state.CalendarCursor - state.CalendarCursor % kSecondsPerDay); },
+            .Event = [](Scene& scene, const CalendarConfig& config, ClockState&, const ClockEvent& event)
+            {
+                if (event.Class == ClockEventClass::Day && event.Sequence == 0)
+                {
+                    if (auto* weather = Find(scene))
+                        OpenDay(scene, *weather, config, event.Due);
+                } },
+        };
     }
 
     void Register(GameModuleRegistry& registry)

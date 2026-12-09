@@ -51,6 +51,7 @@ namespace Kestrel
         LiftsClose,     // the operating day ends and the night starts
         Scheduled,      // a game event a system queued for a future instant
         Alert,          // something the player should look at; Kind is the alert code
+        MonthEnd,       // first midnight of the incoming month, before its opening events
         Count
     };
     inline constexpr sizet kClockEventClassCount = static_cast<sizet>(ClockEventClass::Count);
@@ -61,7 +62,7 @@ namespace Kestrel
         return 1u << static_cast<u32>(eventClass);
     }
     inline constexpr u32 kAllClockEventsMask = (1u << kClockEventClassCount) - 1u;
-    inline constexpr u32 kCalendarEventsMask = ClockEventBit(ClockEventClass::Scheduled) - 1u;
+    inline constexpr u32 kCalendarEventsMask = kAllClockEventsMask & ~(ClockEventBit(ClockEventClass::Scheduled) | ClockEventBit(ClockEventClass::Alert));
 
     // The stop conditions an advance-to-target is offered with by default: an
     // alert, and the ski season opening or closing. A tunable (T-04, EXP-01).
@@ -157,6 +158,10 @@ namespace Kestrel
       public:
         virtual ~ClockListener() = default;
 
+        // The ledger closes the outgoing month before the incoming boundary
+        // is delivered. A refusal leaves that boundary pending for a retry.
+        [[nodiscard]] virtual bool TryCloseMonth(u64 boundaryTime);
+
         // The first instant at or after `from` (on the tick grid) whose tick needs
         // per-tick work; kNever when no tick from `from` on does. Advance jumps over
         // every tick before it.
@@ -177,11 +182,12 @@ namespace Kestrel
 
     enum class AdvanceStop : u8
     {
-        TicksSpent,   // advanced as many ticks as asked
-        Target,       // reached the target instant
-        Event,        // an event of a class in the stop mask was delivered
-        InstantLimit, // processed MaxInstants instants: saturated
-        WallBudget,   // used its wall-clock budget: saturated
+        TicksSpent,       // advanced as many ticks as asked
+        Target,           // reached the target instant
+        Event,            // an event of a class in the stop mask was delivered
+        InstantLimit,     // processed MaxInstants instants: saturated
+        WallBudget,       // used its wall-clock budget: saturated
+        MonthCloseFailed, // retry the same calendar boundary before advancing again
     };
     [[nodiscard]] const char* AdvanceStopName(AdvanceStop stop) noexcept;
 
@@ -236,14 +242,16 @@ namespace Kestrel
         // advancing, otherwise at the start of the next Advance.
         u64 RaiseAlert(ClockState& state, u32 code, u64 payload = 0);
 
-        // The next calendar boundary strictly after `after`, and the classes that fall
-        // on it (in delivery order: the bits' order).
+        // The next calendar boundary strictly after `after`, with a membership
+        // mask of its events. MonthEnd is delivered first, ahead of opening events.
         struct Boundary
         {
             u64 Time = kNever;
             u32 Classes = 0;
         };
         [[nodiscard]] Boundary NextCalendarBoundary(u64 after, const CalendarConfig& config) noexcept;
+        // A month boundary the clock has reached but not delivered.
+        [[nodiscard]] u64 PendingMonthEnd(const ClockState& state, const CalendarConfig& config) noexcept;
         // The latest instant on the grid the clock may reach: a day short of the end
         // of u64, so no step from it can wrap. Advance stops there; a save beyond it
         // is refused.

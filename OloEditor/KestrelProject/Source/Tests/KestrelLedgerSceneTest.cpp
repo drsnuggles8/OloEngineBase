@@ -11,6 +11,11 @@
 
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -86,7 +91,11 @@ namespace Kestrel::Tests
     // must give back exactly the books that were captured.
     TEST_F(KestrelLedgerScene, SaveGameRoundTripRestoresTheBooksExactly)
     {
-        FillLedger(Ensure(*m_Scene));
+        auto& ledger = Ensure(*m_Scene);
+        ASSERT_FALSE(SetFinancialYearStartMonth(ledger, 13));
+        ASSERT_TRUE(SetFinancialYearStartMonth(ledger, 1));
+        FillLedger(ledger);
+        ASSERT_TRUE(Posted(CloseThrough(ledger, kDec1950)));
         const KestrelLedgerComponent saved = *Find(*m_Scene);
         ASSERT_EQ(CheckInvariants(saved), "");
 
@@ -104,14 +113,86 @@ namespace Kestrel::Tests
         const KestrelLedgerComponent* restored = Find(*m_Scene);
         ASSERT_NE(restored, nullptr);
         EXPECT_TRUE(SameBooks(*restored, saved)) << "the restored books differ from the saved ones";
+        EXPECT_EQ(YearSummary(*restored, kValley, 1951).Revenue, 90'000);
         EXPECT_EQ(CheckInvariants(*restored), "");
         ASSERT_NE(FindAsset(*restored, kValley, 1), nullptr);
         EXPECT_EQ(FindAsset(*restored, kValley, 1)->Accumulated, 10'000);
 
         // The restored ledger keeps working: depreciation resumes where it stopped.
         KestrelLedgerComponent& resumed = *Find(*m_Scene);
+        EXPECT_EQ(RecordRevenue(resumed, kValley, kDec1950, RevenueCategory::PassSales, 1), PostingError::ClosedMonth);
         ASSERT_TRUE(Posted(DepreciateThrough(resumed, { 1951, 2 })));
         EXPECT_EQ(FindAsset(resumed, kValley, 1)->Accumulated, 20'000);
+    }
+
+    TEST_F(KestrelLedgerScene, AFailedMonthClosePausesAndRetriesThatBoundaryAfterRestore)
+    {
+        constexpr LedgerMonth november{ 1949, 11 };
+        constexpr LedgerMonth december{ 1949, 12 };
+        constexpr LedgerMonth january{ 1950, 1 };
+        constexpr u64 february = 31 * kSecondsPerDay;
+        constexpr Money largeCost = 5'000'000'000'000'000'000;
+        constexpr DepreciationPolicy oneMonth{ DepreciationMethod::StraightLine, 0, 1, 0, 0 };
+
+        auto& ledger = Ensure(*m_Scene);
+        ASSERT_TRUE(Posted(OpenBook(ledger, kValley, november, 1'000'000)));
+        ASSERT_TRUE(Posted(Capitalize(ledger, kValley, november, 1, largeCost, oneMonth)));
+        ASSERT_TRUE(Posted(RetireAsset(ledger, kValley, december, 1, 0)));
+        ASSERT_TRUE(Posted(ContributeCapital(ledger, kValley, december, largeCost)));
+        const auto repaired = ledger;
+        ASSERT_TRUE(Posted(Capitalize(ledger, kValley, december, 2, largeCost, oneMonth)));
+        const auto before = ledger;
+        auto& clock = Kestrel::Clock::Ensure(*m_Scene);
+        m_Scene->CreateEntity("Weather").AddComponent<KestrelWeatherComponent>();
+        clock.DriveTimeOfDay = false;
+        clock.StepBudgetMicroseconds = 0;
+        ASSERT_NE(Kestrel::Clock::Schedule(clock.State, february, ClockEventClass::Scheduled, 1), 0u);
+
+        const AdvanceToCommand command{ february + kSecondsPerDay, 0, 0 };
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Kestrel::Clock::kAdvanceToCommand, command).Accepted);
+        RunFrames(1, 0.0f);
+        EXPECT_EQ(clock.State.Now, february);
+        EXPECT_LT(clock.State.CalendarCursor, february);
+        EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::MonthCloseFailed);
+        EXPECT_FALSE(clock.Pacing.Advancing);
+        EXPECT_EQ(clock.Pacing.Speed, 0u);
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::MonthEnd)], 0u);
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)], 0u);
+        EXPECT_TRUE(SameBooks(ledger, before));
+        ASSERT_NE(Weather::Find(*m_Scene), nullptr);
+        EXPECT_EQ(Weather::Find(*m_Scene)->DayStart, february - kSecondsPerDay);
+        const auto* simulation = Simulation::Find(*m_Scene);
+        ASSERT_NE(simulation, nullptr);
+        const auto weatherRng = Simulation::EffectiveRng(*simulation, RngDomain::Weather);
+        const auto shownMonth = m_Scene->GetGameState().Views.GetColumn<u32>(Kestrel::Clock::kView, Kestrel::Clock::kViewMonth);
+        ASSERT_EQ(shownMonth.size(), 1u);
+        EXPECT_EQ(shownMonth.front(), january.Month);
+
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        auto resumed = Scene::Create();
+        resumed->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*resumed, save));
+        auto* resumedClock = Kestrel::Clock::Find(*resumed);
+        ASSERT_NE(resumedClock, nullptr);
+        ASSERT_TRUE(resumed->GetGameState().Commands.Submit(*resumed, Kestrel::Clock::kSetSpeedCommand, SetSimulationSpeedCommand{}).Accepted);
+        resumed->OnUpdateRuntime(Timestep{ 1.0f });
+        EXPECT_EQ(resumedClock->Pacing.LastStop.Reason, ClockStopReason::MonthCloseFailed);
+        EXPECT_EQ(resumedClock->State.Now, february);
+        ASSERT_NE(Weather::Find(*resumed), nullptr);
+        EXPECT_EQ(Weather::Find(*resumed)->DayStart, february - kSecondsPerDay);
+        ASSERT_NE(Simulation::Find(*resumed), nullptr);
+        EXPECT_EQ(Simulation::EffectiveRng(*Simulation::Find(*resumed), RngDomain::Weather), weatherRng);
+
+        *Find(*resumed) = repaired;
+        ASSERT_TRUE(resumed->GetGameState().Commands.Submit(*resumed, Kestrel::Clock::kAdvanceToCommand, command).Accepted);
+        resumed->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(resumedClock->State.Now, command.Target);
+        EXPECT_EQ(resumedClock->State.Delivered[static_cast<sizet>(ClockEventClass::MonthEnd)], 1u);
+        EXPECT_EQ(resumedClock->State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)], 1u);
+        EXPECT_EQ(Weather::Find(*resumed)->DayStart, command.Target);
+        EXPECT_EQ(FindBook(*Find(*resumed), kValley)->ClosedThrough, january.ToIndex());
+        EXPECT_EQ(CheckInvariants(*Find(*resumed)), "");
     }
 
     // An undepreciated asset whose policy also names a useful life saves and loads.
@@ -178,10 +259,18 @@ namespace Kestrel::Tests
         }
 
         // The months count follows the header (version, account count, posting
-        // count), the book count and the books.
-        constexpr sizet kBookBytes = 2 * 8 + 8 + kAccountCount * 8;
-        const sizet monthsCountAt = 4 + 4 + 8 + 4 + static_cast<sizet>(ledger.Books.Num()) * kBookBytes;
+        // count, fiscal start month), the book count and the books.
+        constexpr sizet kBookBytes = 2 * 8 + 8 + 4 + kAccountCount * 8;
+        const sizet monthsCountAt = 4 + 4 + 8 + 4 + 4 + static_cast<sizet>(ledger.Books.Num()) * kBookBytes;
         ASSERT_LT(monthsCountAt + sizeof(u32), bytes.size());
+        const u32 previousVersion = 1;
+        auto oldVersion = bytes;
+        std::memcpy(oldVersion.data(), &previousVersion, sizeof(previousVersion));
+        FMemoryReader oldReader(oldVersion);
+        KestrelLedgerComponent incompatible;
+        info->SerializeSaveGame(oldReader, &incompatible);
+        EXPECT_TRUE(oldReader.IsError()) << "the version before fiscal years and closed months is refused";
+
         u32 savedMonths = 0;
         std::memcpy(&savedMonths, bytes.data() + monthsCountAt, sizeof(u32));
         ASSERT_EQ(savedMonths, static_cast<u32>(ledger.Months.Num())) << "the offset no longer points at the months count";
@@ -286,20 +375,20 @@ namespace Kestrel::Tests
         for (sizet a = 0; a < kAccountCount; ++a)
             EXPECT_EQ(valleyFromMonths[a], valley.Balances[a]) << kAccounts[a].Name;
 
-        // Years: the same activity summed per year. December 1950's opening and
-        // January 1951's trade are in different years.
+        // Years: December 1950's opening and January 1951's trade share the
+        // financial year that starts in May 1950.
         const auto yearYear = views.GetColumn<i32>(kYearsView, kColumnYear);
         const auto yearResort = views.GetColumn<u64>(kYearsView, kColumnResort);
         const auto yearAccount = views.GetColumn<u32>(kYearsView, kColumnAccount);
         const auto yearCredits = views.GetColumn<i64>(kYearsView, kColumnCredits);
         ASSERT_FALSE(yearCredits.empty());
-        const PeriodSummary valley1951 = YearSummary(ledger, kValley, 1951);
+        const PeriodSummary valley1950 = YearSummary(ledger, kValley, 1950);
         bool sawPassSales = false;
         for (sizet row = 0; row < yearCredits.size(); ++row)
         {
-            if (yearResort[row] == kValley.Resort && yearYear[row] == 1951 && yearAccount[row] == static_cast<u32>(Account::PassSales))
+            if (yearResort[row] == kValley.Resort && yearYear[row] == 1950 && yearAccount[row] == static_cast<u32>(Account::PassSales))
             {
-                EXPECT_EQ(yearCredits[row], valley1951.Credits[static_cast<sizet>(Account::PassSales)]);
+                EXPECT_EQ(yearCredits[row], valley1950.Credits[static_cast<sizet>(Account::PassSales)]);
                 sawPassSales = true;
             }
         }

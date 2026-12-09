@@ -50,6 +50,9 @@ Field kinds: `String`, `Integer` (i64), `Number` (finite double), `Bool`, `Vec3`
   checked.
 - `.Optional(default)`: the field may be left out and then takes the default. Without it the field
   is required.
+- `.ScaleIntegerBy(multiplier)` converts an integer field from file units to effective units at
+  database build. The multiplier must be positive and the scaled range must fit in `i64`.
+  Bounds and defaults use file units. Readers and fingerprints use the scaled values.
 - `.Acyclic()`: the references form a dependency graph that must have no cycle.
 - `.Presentation()`: loaded and validated, but left out of the fingerprint (a display name, a
   colour). Renaming a label then does not make two results incomparable.

@@ -1,8 +1,8 @@
 # KESTREL credits data. The credits screen reads this file; until that screen exists
 # (#1846 playtest shell, #1759 packaged main menu) it is the record of what the screen must show.
 #
-# Attributions are licence obligations, not courtesy: each Notice and Disclaimer is quoted from
-# the licence named beside it and must be shown word for word. KestrelSliceTerrainTest pins the
+# Attributions are licence obligations. Required Notice and Disclaimer text must be shown word
+# for word. KestrelSliceTerrainTest pins the
 # GLO-30 entry against the licence text.
 Attributions:
   - Subject: Terrain elevation (the vertical-slice valley)
@@ -13,7 +13,7 @@ Attributions:
     Data: Assets/Terrain/SliceValley/NOTICE.txt
   - Subject: Monthly climate inputs (Zell am See station)
     Notice: "Zell am See station observations © GeoSphere Austria, CC BY 4.0. KESTREL averaged the 1991–2020 monthly data and converted relative humidity to a fraction."
-    Disclaimer: "Source: https://doi.org/10.60669/923n-p390. Licence: https://creativecommons.org/licenses/by/4.0/."
+    SourceUrl: "https://doi.org/10.60669/923n-p390"
     Licence: "Creative Commons Attribution 4.0 International"
     LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
-    Data: Assets/Content/Climate.NOTICE.txt
+    Data: Assets/Content/NOTICE.txt

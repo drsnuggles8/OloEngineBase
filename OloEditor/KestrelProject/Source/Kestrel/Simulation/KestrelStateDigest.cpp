@@ -54,10 +54,11 @@ namespace Kestrel::StateDigest
             "Buildings:u32[Id:u64,Asset:u64,Definition:string,Center:f32[3],Size:f32[3],Paid:i64,"
             "Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
             "TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
-            "Kestrel.Ledger:AccountCount:u32,Books:u64[Resort:u64,Owner:u64,PostingCount:u64,Balances:i64[AccountCount]],"
+            "Kestrel.Ledger:AccountCount:u32,FinancialYearStartMonth:u32,"
+            "Books:u64[Resort:u64,Owner:u64,PostingCount:u64,ClosedThrough:i32,Balances:i64[AccountCount]],"
             "Months:u64[Resort:u64,Owner:u64,MonthIndex:i32,PostingCount:u64,Debits:i64[AccountCount],Credits:i64[AccountCount]],"
             "Assets:u64[Resort:u64,Owner:u64,AssetId:u64,Cost:i64,Accumulated:i64,Method:u8,"
-            "UsefulLifeMonths:u16,ResidualBasisPoints:u16,AnnualRateBasisPoints:u16,AcquiredMonth:i32,DepreciatedThrough:i32];"
+            "UsefulLifeMonths:u16,ResidualBasisPoints:u16,AnnualRateBasisPoints:u16,AcquiredMonth:i32,FirstDepreciationMonth:i32,DepreciatedThrough:i32];"
             "Kestrel.PisteNetwork:Nodes:u64[Id:u64,X:i32,Z:i32,Kind:u8,ConstructionObject:u64],"
             "Corridors:u64[Link,Samples:u64[X:i32,Z:i32,Height:i32,Width:u32]],Lifts:u64[Link],"
             "Pistes:u64[Id:u64,Segments:u64[u64],Name:string,Assessed:string,Advertised:string,Current:string],"
@@ -150,12 +151,14 @@ namespace Kestrel::StateDigest
             const KestrelLedgerComponent& ledger = found ? *found : empty;
 
             hasher.WriteU32(static_cast<u32>(Ledger::kAccountCount));
+            hasher.WriteU32(ledger.FinancialYearStartMonth);
             hasher.WriteU64(static_cast<u64>(ledger.Books.Num()));
             for (const Ledger::BookRecord& book : ledger.Books)
             {
                 hasher.WriteU64(book.Key.Resort);
                 hasher.WriteU64(book.Key.Owner);
                 hasher.WriteU64(book.PostingCount);
+                hasher.WriteI32(book.ClosedThrough);
                 for (const Ledger::Money balance : book.Balances)
                     hasher.WriteI64(balance);
             }
@@ -184,6 +187,7 @@ namespace Kestrel::StateDigest
                 hasher.WriteU16(asset.Policy.ResidualBasisPoints);
                 hasher.WriteU16(asset.Policy.AnnualRateBasisPoints);
                 hasher.WriteI32(asset.AcquiredMonth);
+                hasher.WriteI32(asset.FirstDepreciationMonth);
                 hasher.WriteI32(asset.DepreciatedThrough);
             }
         }

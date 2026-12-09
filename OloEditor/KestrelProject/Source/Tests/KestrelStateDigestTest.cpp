@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(7);
+            hasher.WriteU32(8);
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -97,12 +97,14 @@ namespace Kestrel::Tests
             hasher.WriteBool(false); // The reference scenes have no construction site.
             hasher.BeginSection("Kestrel.Ledger");
             hasher.WriteU32(static_cast<u32>(Ledger::kAccountCount));
+            hasher.WriteU32(ledger.FinancialYearStartMonth);
             hasher.WriteU64(static_cast<u64>(ledger.Books.Num()));
             for (const Ledger::BookRecord& book : ledger.Books)
             {
                 hasher.WriteU64(book.Key.Resort);
                 hasher.WriteU64(book.Key.Owner);
                 hasher.WriteU64(book.PostingCount);
+                hasher.WriteI32(book.ClosedThrough);
                 for (const Ledger::Money balance : book.Balances)
                     hasher.WriteI64(balance);
             }
@@ -131,6 +133,7 @@ namespace Kestrel::Tests
                 hasher.WriteU16(asset.Policy.ResidualBasisPoints);
                 hasher.WriteU16(asset.Policy.AnnualRateBasisPoints);
                 hasher.WriteI32(asset.AcquiredMonth);
+                hasher.WriteI32(asset.FirstDepreciationMonth);
                 hasher.WriteI32(asset.DepreciatedThrough);
             }
             hasher.BeginSection("Kestrel.PisteNetwork");
@@ -234,7 +237,8 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v7@c0ff561761dffbc1:376a2c3a18ccb044");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v8@8996aca20b1ab693:e3f81a8137c77dee");
+        RecordProperty("canonical_digest", golden.ToString());
     }
 
     // The same digest through the engine's seam the editor (MCP

@@ -89,14 +89,20 @@ namespace Kestrel
         {
             BuildingDefinition[] definitions = BuildingCatalog.Load(out string problem);
             Require(problem == null, problem);
+            BuildingDefinition office = definitions.Single(building => building.Id == "kestrel.building.ticket_office");
+            Require(office.Cost == 45_000 && KestrelMoney.FormatMoney(office.Cost) == "450", "the authored ticket office price is displayed in whole units");
             ulong revision = GameContent.Revision;
             var catalog = new BuildToolCatalog(() => revision, () => (definitions, null));
             catalog.Load();
             var view = new ConstructionView();
             view.Refresh(catalog);
             BuildingRecord record = view.Records().Single();
-            Require(record.Name == "Hut" && record.Cost == 250 && new KestrelLedgerBalances().ReadSliceCash() == 9750 && view.Undo == 1,
+            var balances = new KestrelLedgerBalances();
+            var resort = new NativeResort(balances.ReadSliceCash, () => 1, view.Records);
+            resort.Refresh();
+            Require(record.Name == "Hut" && record.Cost == 25_000 && balances.ReadSliceCash() == 975_000 && view.Undo == 1,
                     "managed building view and HUD cash must reflect the applied ledger transaction");
+            Require(HudFormat.Indicators(resort, HudIndicators.Money) == "Funds 9,750", "HUD funds agree with the ledger cash column");
             definitions = Array.Empty<BuildingDefinition>();
             ++revision;
             Require(catalog.RefreshIfStale(), "catalog must refresh after removing a definition");

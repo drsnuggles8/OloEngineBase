@@ -275,7 +275,7 @@ namespace Kestrel.UI
                 Popularity = popularity,
                 Condition = condition,
                 Staff = kind == LiftKind.TBar ? 3 : 5,
-                OperatingCostPerDay = kind == LiftKind.TBar ? 180 : 340,
+                OperatingCostPerDay = kind == LiftKind.TBar ? 18_000 : 34_000,
                 Status = LiftStatus.Closed
             };
             m_Lifts.Add(lift);

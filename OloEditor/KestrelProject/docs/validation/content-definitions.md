@@ -8,6 +8,10 @@ Status: implemented by [#1843](https://github.com/drsnuggles8/OloEngineBase/issu
 
 Every definition carries `Type`, `Id` and `SchemaVersion`. The field tables describe each type's current schema. A field marked *presentation* is validated but stays out of the fingerprint.
 
+Prices are authored as whole currency units. Building, lift-type and tech-node schemas scale
+them by 100 when the database is built. Code, C# and the content fingerprint use the resulting
+integer hundredths from either loose or cooked files.
+
 ### Building
 
 IDs `kestrel.building.*`. `Buildings.olocontent` defines the tools' names, sizes and prices. The build tool sorts by `MenuOrder` and then ID. Pressing a tool key again moves nine buildings down the list. The managed catalog refreshes on content revision, and the native placement checks the revision of the submitted quote. History stores the stable ID and the amount that was paid. Redo resolves the current definition by its stable ID and revalidates the site and price. Undo bases the ledger reversal on the paid amount. The `KestrelBuildMode.*` suite checks catalog selection in Mono, and `KestrelConstruction.*` checks the native command and price behavior.
@@ -17,7 +21,7 @@ IDs `kestrel.building.*`. `Buildings.olocontent` defines the tools' names, sizes
 | `Name` | string | presentation; the build-mode label |
 | `MenuOrder` | integer 1–99 | key order, lowest first, ties by ID; gameplay, since it decides which key (and how many presses) reaches each building |
 | `Size` | vec3, each 0.1–500 | width, height, depth in metres: the footprint and height placement checks |
-| `Cost` | integer ≥ 0 | price charged on placement |
+| `Cost` | integer ≥ 0 | whole currency units charged on placement |
 | `Color` | vec4, each 0–1 | presentation; optional, default grey `[0.5, 0.5, 0.5, 1]` |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; no game system reads it yet |
 
@@ -35,7 +39,7 @@ IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`.
 | `Kind` | enum `Surface`, `Aerial` | |
 | `CarrierCapacity` | integer 1–200 | passengers per tow bar, chair or cabin |
 | `RopeSpeed` | number 0.1–15 | metres per second |
-| `BaseCost`, `CostPerMetre` | integer ≥ 0 | construction price |
+| `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none |
 
 ### PisteRule
@@ -59,7 +63,7 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 |---|---|---|
 | `Name` | string | presentation |
 | `Year` | integer 1900–2100 | first year it can be researched |
-| `ResearchCost` | integer ≥ 0 | |
+| `ResearchCost` | integer ≥ 0 | whole currency units |
 | `Prerequisites` | list of `TechNode` IDs | optional; must not form a cycle |
 
 **The lift-type, piste-rule and tech-node values are placeholders.** The [piste network](../gameplay/piste-network.md#geometry-ratings-and-saves) reads rating IDs and gradient limits. Gradient limits, technology dates and prices remain tunable ([OPEN_QUESTIONS.md](../OPEN_QUESTIONS.md)).

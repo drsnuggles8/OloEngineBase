@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Ledger/KestrelLedgerTypes.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 
@@ -18,11 +19,16 @@ namespace Kestrel::Content
         // below where i64 arithmetic on sums could overflow.
         constexpr i64 kMaxPrice = 1'000'000'000'000;
 
+        ContentFieldSchema Price(std::string_view name)
+        {
+            return F::Integer(name).Range(i64{ 0 }, kMaxPrice).ScaleIntegerBy(Ledger::kMinorUnitsPerWhole);
+        }
+
         ContentTypeSchema Building()
         {
             ContentTypeSchema schema;
             schema.Type = FString(kBuilding);
-            schema.Version = 1;
+            schema.Version = 2;
             schema.IdPrefix = "kestrel.building.";
             schema.Fields.Add(F::String("Name").Presentation());
             // The build-mode tool order (key 1 is the lowest). Gameplay, not
@@ -32,7 +38,7 @@ namespace Kestrel::Content
             // Width (x), height (y), depth (z) in metres: the footprint and height
             // the placement checks use.
             schema.Fields.Add(F::Vec3("Size").Range(0.1, 500.0));
-            schema.Fields.Add(F::Integer("Cost").Range(i64{ 0 }, kMaxPrice));
+            schema.Fields.Add(Price("Cost"));
             schema.Fields.Add(F::Vec4("Color").Range(0.0, 1.0).Presentation().Optional(ContentValue::MakeVec4(0.5, 0.5, 0.5, 1.0)));
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
             return schema;
@@ -42,7 +48,7 @@ namespace Kestrel::Content
         {
             ContentTypeSchema schema;
             schema.Type = FString(kLiftType);
-            schema.Version = 1;
+            schema.Version = 2;
             schema.IdPrefix = "kestrel.lift.";
             schema.Fields.Add(F::String("Name").Presentation());
             schema.Fields.Add(F::Enum("Kind", { "Surface", "Aerial" }));
@@ -50,8 +56,8 @@ namespace Kestrel::Content
             schema.Fields.Add(F::Integer("CarrierCapacity").Range(i64{ 1 }, i64{ 200 }));
             // Rope speed in metres per second.
             schema.Fields.Add(F::Number("RopeSpeed").Range(0.1, 15.0));
-            schema.Fields.Add(F::Integer("BaseCost").Range(i64{ 0 }, kMaxPrice));
-            schema.Fields.Add(F::Integer("CostPerMetre").Range(i64{ 0 }, kMaxPrice));
+            schema.Fields.Add(Price("BaseCost"));
+            schema.Fields.Add(Price("CostPerMetre"));
             schema.Fields.Add(F::ReferenceList("RequiresTech", kTechNode).Optional(ContentValue::MakeReferenceList()));
             return schema;
         }
@@ -80,12 +86,12 @@ namespace Kestrel::Content
         {
             ContentTypeSchema schema;
             schema.Type = FString(kTechNode);
-            schema.Version = 1;
+            schema.Version = 2;
             schema.IdPrefix = "kestrel.tech.";
             schema.Fields.Add(F::String("Name").Presentation());
             // The first year the node can be researched.
             schema.Fields.Add(F::Integer("Year").Range(i64{ 1900 }, i64{ 2100 }));
-            schema.Fields.Add(F::Integer("ResearchCost").Range(i64{ 0 }, kMaxPrice));
+            schema.Fields.Add(Price("ResearchCost"));
             schema.Fields.Add(F::ReferenceList("Prerequisites", kTechNode).Acyclic().Optional(ContentValue::MakeReferenceList()));
             return schema;
         }

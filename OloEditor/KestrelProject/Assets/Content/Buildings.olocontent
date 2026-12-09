@@ -1,11 +1,11 @@
-# KESTREL building definitions (issue #1843). Schema: Building version 1,
+# KESTREL building definitions (issue #1843). Schema: Building version 2,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#building. The build mode lists them by
 # MenuOrder on keys 1 to 9. The five values below are the ones the build mode
 # carried as C# literals before #1843, unchanged.
 Definitions:
   - Type: Building
     Id: kestrel.building.ticket_office
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Ticket office
     MenuOrder: 1
     Size: [10, 5, 8]
@@ -14,7 +14,7 @@ Definitions:
 
   - Type: Building
     Id: kestrel.building.ski_school
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Ski school
     MenuOrder: 2
     Size: [15, 7, 11]
@@ -23,7 +23,7 @@ Definitions:
 
   - Type: Building
     Id: kestrel.building.restaurant
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Restaurant
     MenuOrder: 3
     Size: [20, 8, 16]
@@ -32,7 +32,7 @@ Definitions:
 
   - Type: Building
     Id: kestrel.building.parking
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Parking
     MenuOrder: 4
     Size: [32, 0.55, 24]
@@ -41,7 +41,7 @@ Definitions:
 
   - Type: Building
     Id: kestrel.building.hut
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Hut
     MenuOrder: 5
     Size: [7, 4, 7]
