@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Simulation/KestrelFixture.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -30,6 +31,7 @@ namespace OloEngine
         Kestrel::Construction::RegisterOpeningCapital(registry);
         Kestrel::Ledger::RegisterLedger(registry);
         Kestrel::Construction::Register(registry);
+        Kestrel::PisteNetwork::RegisterNetwork(registry);
         Kestrel::Weather::Register(registry);
 
         // The digest of everything above that is authoritative state.

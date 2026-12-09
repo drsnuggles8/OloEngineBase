@@ -3,6 +3,7 @@
 #include "Kestrel/Simulation/KestrelFixture.h"
 
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -10,11 +11,13 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
@@ -38,9 +41,165 @@ namespace Kestrel
             return value.get<u32>();
         }
 
+        constexpr u32 kNetworkColumns = 24;
+        constexpr u32 kNetworkRows = 16;
+        constexpr u32 kNetworkNodes = kNetworkColumns * kNetworkRows;
+
+        PisteNetwork::Id NodeId(u32 column, u32 row)
+        {
+            return 1 + row * kNetworkColumns + column;
+        }
+
+        PisteNetwork::Point Position(u32 column, u32 row)
+        {
+            return { static_cast<i32>(column * 10'000), static_cast<i32>(row * 10'000) };
+        }
+
+        template<typename T>
+        void ApplyNetworkEdit(Scene& scene, std::string_view command, const T& edit)
+        {
+            auto& queue = scene.GetGameState().Commands;
+            const auto receipt = queue.Submit(scene, command, edit);
+            if (!receipt.Accepted)
+                throw std::runtime_error(receipt.Reason);
+            queue.ApplyPending(scene);
+            if (const auto outcome = queue.GetOutcome(receipt.Id); outcome.Status != GameCommandStatus::Applied)
+                throw std::runtime_error(outcome.Reason);
+        }
+
+        void PrepareNetwork(Scene& scene)
+        {
+            using namespace PisteNetwork;
+            for (u32 row = 0; row < kNetworkRows; ++row)
+            {
+                const auto kind = row == 0 || row == kNetworkRows - 1 ? NodeKind::LiftStation : NodeKind::Junction;
+                for (u32 column = 0; column < kNetworkColumns; ++column)
+                    ApplyNetworkEdit(scene, kEditNode, Node{ NodeId(column, row), Position(column, row), kind });
+            }
+
+            Id segment = 1;
+            for (u32 row = 0; row + 1 < kNetworkRows; ++row)
+            {
+                for (u32 column = 0; column < kNetworkColumns; ++column)
+                {
+                    const u32 neighbour = row % 2 == 0 ? column + 1 : (column > 0 ? column - 1 : kNetworkColumns);
+                    for (const u32 next : { column, neighbour })
+                    {
+                        if (next >= kNetworkColumns)
+                            continue;
+                        CorridorEdit corridor;
+                        corridor.Edge = { segment++, NodeId(column, row), NodeId(next, row + 1), next == column ? 12u : 18u, 32 };
+                        corridor.SampleCount = 2;
+                        corridor.Samples[0] = { Position(column, row), static_cast<i32>((kNetworkRows - row) * 2'000), 2'000 };
+                        corridor.Samples[1] = { Position(next, row + 1), corridor.Samples[0].Height - 2'000, 1'600 };
+                        ApplyNetworkEdit(scene, kEditCorridor, corridor);
+                    }
+                }
+            }
+
+            for (u32 column = 0; column < kNetworkColumns; ++column)
+                ApplyNetworkEdit(scene, kEditLift, Link{ segment++, NodeId(column, kNetworkRows - 1), NodeId(column, 0), 180, 90 });
+        }
+
+        bool CheckPath(const PisteNetwork::Network& network, const PisteNetwork::RouteRequest& request,
+                       const PisteNetwork::AvailabilityProvider& availability)
+        {
+            const auto arrival = network.FindArrival(request, availability);
+            const auto path = network.FindPath(request, availability);
+            if (!arrival || !path || path->Arrival != *arrival)
+                return false;
+
+            auto from = request.From;
+            u64 time = request.Departure;
+            const auto& segments = network.GetGraph().Segments;
+            for (const auto id : path->Segments)
+            {
+                const auto segment = segments.find(id);
+                if (segment == segments.end() || segment->second.From != from)
+                    return false;
+                from = segment->second.To;
+                time += segment->second.TravelSeconds;
+            }
+            return from == request.To && time == *arrival;
+        }
+
+        void InspectNetwork(const Scene& scene, const PisteNetwork::Network& network, u64 population, Json& metrics, Json& invariants)
+        {
+            using Clock = std::chrono::steady_clock;
+            const auto request = [](u64 guest) -> PisteNetwork::RouteRequest
+            {
+                // All pairs have a path. Vary start, destination and trip
+                // length while issuing the same requests in both workloads.
+                const u64 from = 1 + (guest * 71) % kNetworkNodes;
+                const u64 to = 1 + (guest * 139 + guest / kNetworkNodes) % kNetworkNodes;
+                return { from, to, 0 };
+            };
+            const PisteNetwork::AvailabilityProvider operatingHours = [](PisteNetwork::ElementKind kind, PisteNetwork::Id id)
+            {
+                using namespace PisteNetwork;
+                if (kind == ElementKind::Segment && id == 2)
+                    return OperatingWindow{ Availability::Closed };
+                return OperatingWindow{ Availability::Open, 28'800 };
+            };
+            const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, network, operatingHours);
+            PisteNetwork::QueryWork routeWork;
+            const auto routeStart = Clock::now();
+            u64 arrivals = 0;
+            u64 arrivalSum = 0;
+            for (u64 guest = 0; guest < population; ++guest)
+            {
+                if (const auto arrival = network.FindArrival(request(guest), availability, &routeWork))
+                {
+                    ++arrivals;
+                    arrivalSum += *arrival;
+                }
+            }
+            const auto routeEnd = Clock::now();
+            PisteNetwork::QueryWork pathWork;
+            u64 paths = 0;
+            u64 pathSum = 0;
+            u64 traversals = 0;
+            for (u64 guest = 0; guest < population; ++guest)
+            {
+                if (const auto path = network.FindPath(request(guest), availability, &pathWork))
+                {
+                    ++paths;
+                    pathSum += path->Arrival;
+                    traversals += static_cast<u64>(path->Segments.Num());
+                }
+            }
+            const auto pathEnd = Clock::now();
+            const auto routeSeconds = std::chrono::duration<f64>(routeEnd - routeStart).count();
+            const auto pathSeconds = std::chrono::duration<f64>(pathEnd - routeEnd).count();
+            const auto& graph = network.GetGraph();
+            metrics["piste_network"] = {
+                { "nodes", graph.Nodes.size() },
+                { "ski_segments", network.GetCorridors().size() },
+                { "lifts", graph.Segments.size() - network.GetCorridors().size() },
+                { "route_queries", arrivals },
+                { "path_queries", paths },
+                { "route_queries_per_second", routeSeconds > 0 ? static_cast<f64>(arrivals) / routeSeconds : 0.0 },
+                { "path_queries_per_second", pathSeconds > 0 ? static_cast<f64>(paths) / pathSeconds : 0.0 },
+                { "route_seconds", routeSeconds },
+                { "path_seconds", pathSeconds },
+                { "path_segments_returned", traversals },
+                { "route_nodes_settled", routeWork.SettledNodes },
+                { "route_edges_examined", routeWork.ExaminedEdges },
+                { "slowest_query_workload", pathSeconds >= routeSeconds ? "path" : "arrival" },
+            };
+            bool valid = arrivals == population && paths == population && arrivalSum == pathSum &&
+                         routeWork.SettledNodes == pathWork.SettledNodes && routeWork.ExaminedEdges == pathWork.ExaminedEdges;
+            // Keep verification out of the measured passes. A same-node request
+            // has a valid empty path and still agrees with its arrival query.
+            for (u64 guest = 0; guest < population && valid; ++guest)
+                valid = CheckPath(network, request(guest), availability);
+            invariants["piste_paths_agree"] = valid ? Json(true) : Json("network routes or paths are missing or disagree");
+        }
+
         void Prepare(Scene& scene, const Json& fixture, const Json& config, u64 seed)
         {
-            if (fixture.at("id") != "kestrel.cp0.probes" || fixture.at("version") != 1)
+            const bool network = fixture.at("id") == "kestrel.cp0.piste-network";
+            if ((!network && fixture.at("id") != "kestrel.cp0.probes") || fixture.at("version") != 1)
                 throw std::invalid_argument("unsupported KESTREL fixture id or version");
             const auto& data = fixture.at("data");
             if (data.size() != 2 || config.size() != 2)
@@ -62,6 +221,9 @@ namespace Kestrel
             if (const auto posting = Ledger::OpenBook(ledger, kBook, { clock.StartYear, clock.StartMonth }, openingCapital);
                 posting != Ledger::PostingError::None)
                 throw std::runtime_error(std::string(Ledger::Describe(posting)));
+
+            if (network)
+                PrepareNetwork(scene);
 
             (void)Simulation::Ensure(scene);
             auto& guests = Simulation::Rng(scene, RngDomain::Guests);
@@ -109,6 +271,9 @@ namespace Kestrel
             invariants["ledger_balanced"] = ledgerIssue.empty() ? Json(true) : Json(ledgerIssue);
             invariants["clock_delivery"] = clockValid ? Json(true) : Json("clock invalid, saturated or scheduled event count differs");
             invariants["probe_steps"] = probesValid && probeCount > 0 ? Json(true) : Json("probes are absent, non-finite or missed steps");
+
+            if (const auto* network = PisteNetwork::Find(scene))
+                InspectNetwork(scene, *network, probeCount, metrics, invariants);
 
             metrics["probe_count"] = probeCount;
             metrics["probe_updates"] = probeUpdates;

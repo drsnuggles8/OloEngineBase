@@ -6,6 +6,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
@@ -183,6 +184,70 @@ namespace Kestrel::Tests
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
         ExpectRefusal(*m_Scene, C::kDemolish, 1, "unavailable");
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+    }
+
+    TEST_F(KestrelConstruction, NetworkSnapshotTracksBoundConstructionAndOperatingWindows)
+    {
+        using namespace PisteNetwork;
+        SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Request());
+
+        constexpr u64 object = 1;
+        Apply(*m_Scene, kEditNode, Node{ 1, { 0, 0 }, NodeKind::LiftStation });
+        Apply(*m_Scene, kEditNode, Node{ 2, { 0, 1000 }, NodeKind::LiftStation, object });
+        Apply(*m_Scene, kEditNode, Node{ 3, { 0, 2000 }, NodeKind::LiftStation, 42 });
+        Apply(*m_Scene, kEditLift, Link{ 10, 1, 2, 30, 20, object });
+
+        const auto* network = PisteNetwork::Find(*m_Scene);
+        ASSERT_NE(network, nullptr);
+        const RouteRequest request{ 1, 2, 60 };
+        const AvailabilityProvider operations = [](ElementKind kind, Id id)
+        {
+            return kind == ElementKind::Segment && id == 10 ? OperatingWindow{ Availability::Open, 90 } : OperatingWindow{};
+        };
+        auto snapshot = MakeAvailabilitySnapshot(*m_Scene, *network, operations);
+        EXPECT_EQ(snapshot(ElementKind::Node, 1).State, Availability::Open);
+        EXPECT_EQ(snapshot(ElementKind::Node, 2).State, Availability::Closed);
+        EXPECT_EQ(snapshot(ElementKind::Node, 3).State, Availability::Closed);
+        EXPECT_FALSE(network->FindArrival(request, snapshot));
+
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ object });
+        snapshot = MakeAvailabilitySnapshot(*m_Scene, *network, operations);
+        EXPECT_EQ(snapshot(ElementKind::Segment, 10).State, Availability::TestRun);
+        EXPECT_FALSE(network->FindPath(request, snapshot));
+
+        AdvanceTo(*m_Scene, 60);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ object });
+        const auto open = MakeAvailabilitySnapshot(*m_Scene, *network, operations);
+        ASSERT_EQ(network->FindArrival(request, open), 90u);
+        EXPECT_FALSE(network->FindArrival(request)) << "bound elements require an availability snapshot";
+        EXPECT_EQ(network->FindStranded(std::array<Id, 1>{ 1 }, 2, 60, 90).Num(), 1);
+        EXPECT_EQ(network->FindArrival(request, MakeAvailabilitySnapshot(*m_Scene, *network)), 90u);
+        EXPECT_FALSE(network->FindArrival({ 1, 2, 61 }, open));
+
+        const auto savedDigest = StateDigest::Compute(*m_Scene);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        const auto* restoredNetwork = PisteNetwork::Find(*restored);
+        ASSERT_NE(restoredNetwork, nullptr);
+        EXPECT_EQ(restoredNetwork->GetNodes().at(2).ConstructionObject, object);
+        EXPECT_EQ(restoredNetwork->GetGraph().Segments.at(10).ConstructionObject, object);
+        EXPECT_EQ(restoredNetwork->FindArrival(request, MakeAvailabilitySnapshot(*restored, *restoredNetwork, operations)), 90u);
+        EXPECT_EQ(StateDigest::Compute(*restored), savedDigest);
+
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ object, C::Daily });
+        EXPECT_FALSE(network->FindArrival(request, MakeAvailabilitySnapshot(*m_Scene, *network, operations)));
+        EXPECT_EQ(network->FindArrival(request, open), 90u) << "an existing snapshot keeps its original windows";
+        Apply(*m_Scene, C::kSetClosures, C::ClosuresCommand{ object, 0 });
+        const AvailabilityProvider closedByOperations = [](ElementKind kind, Id id)
+        {
+            return kind == ElementKind::Segment && id == 10 ? OperatingWindow{ Availability::Closed } : OperatingWindow{};
+        };
+        EXPECT_FALSE(network->FindArrival(request, MakeAvailabilitySnapshot(*m_Scene, *network, closedByOperations)));
+        Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ object });
+        EXPECT_FALSE(network->FindArrival(request, MakeAvailabilitySnapshot(*m_Scene, *network)));
     }
 
     TEST_F(KestrelConstruction, PlacementSamplesTheWholeFootprintInTheParcelsFrame)

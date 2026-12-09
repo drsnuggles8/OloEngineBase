@@ -6,7 +6,7 @@ Status: implemented by [#1843](https://github.com/drsnuggles8/OloEngineBase/issu
 
 ## The definition types
 
-Every definition carries `Type`, `Id` and `SchemaVersion`. The fields below are those of version 1 of each type. A field marked *presentation* is validated but stays out of the fingerprint.
+Every definition carries `Type`, `Id` and `SchemaVersion`. The field tables describe each type's current schema. A field marked *presentation* is validated but stays out of the fingerprint.
 
 ### Building
 
@@ -40,14 +40,15 @@ IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`.
 
 ### PisteRule
 
-IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of one regional rating convention.
+IDs `kestrel.piste_rule.*`. File: `PisteRules.olocontent`. A difficulty class of one regional rating convention. Schema version 2.
 
 | field | kind | rule |
 |---|---|---|
 | `Name` | string | presentation |
-| `Convention` | enum `European`, `NorthAmerican` | |
+| `Convention` | case-sensitive identifier string | names the regional convention. All three of a piste's rules must share the same nonempty identifier. |
 | `Rank` | integer 1–10 | easiest first within the convention |
 | `MaxGradientPercent` | number 0–200 | the steepest sustained gradient the class allows |
+| `MinimumWidthCm` | unsigned 32-bit integer | optional, default 0 selects a caller-supplied threshold. A positive value imposes a minimum for the rating class. |
 | `Color` | vec4, each 0–1 | presentation; optional |
 
 ### TechNode
@@ -61,7 +62,7 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 | `ResearchCost` | integer ≥ 0 | |
 | `Prerequisites` | list of `TechNode` IDs | optional; must not form a cycle |
 
-**The lift-type, piste-rule and tech-node values are placeholders.** No game system reads them yet, and technology dates and prices remain tunable ([OPEN_QUESTIONS.md](../OPEN_QUESTIONS.md)). They exist so the schemas, references, cycle check and fingerprint run on real data. The work that first reads a type replaces its values with balanced ones.
+**The lift-type, piste-rule and tech-node values are placeholders.** The [piste network](../gameplay/piste-network.md#geometry-ratings-and-saves) reads rating IDs and gradient limits. Gradient limits, technology dates and prices remain tunable ([OPEN_QUESTIONS.md](../OPEN_QUESTIONS.md)).
 
 ### ClimateMonth
 

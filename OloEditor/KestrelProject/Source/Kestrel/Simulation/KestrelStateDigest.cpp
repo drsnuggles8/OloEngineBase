@@ -5,6 +5,7 @@
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -31,17 +32,19 @@ namespace Kestrel::StateDigest
         constexpr std::string_view kClockSection = "Kestrel.Clock";
         constexpr std::string_view kConstructionSection = "Kestrel.Construction";
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
+        constexpr std::string_view kPisteNetworkSection = "Kestrel.PisteNetwork";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
         constexpr std::string_view kWeatherSection = "Kestrel.Weather";
 
-        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kProbeSection, kSimulationSection, kWeatherSection };
+        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kPisteNetworkSection, kProbeSection, kSimulationSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 6> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 7> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
+            { "KestrelPisteNetworkComponent", kPisteNetworkSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
             { "KestrelSimulationComponent", kSimulationSection, {} },
             { "KestrelWeatherComponent", kWeatherSection, {} },
@@ -257,6 +260,10 @@ namespace Kestrel::StateDigest
         Construction::Digest(scene, hasher);
         hasher.BeginSection(kLedgerSection);
         DigestLedger(scene, hasher);
+        hasher.BeginSection(kPisteNetworkSection);
+        const PisteNetwork::Network emptyNetwork;
+        const auto* network = PisteNetwork::Find(scene);
+        (network ? *network : emptyNetwork).Digest(hasher);
         hasher.BeginSection(kProbeSection);
         DigestProbes(scene, hasher);
         hasher.BeginSection(kSimulationSection);

@@ -9,6 +9,7 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
@@ -19,7 +20,9 @@
 #include "OloEngine/Asset/AssetRegistry.h"
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 
 #include <gtest/gtest.h>
 
@@ -109,6 +112,60 @@ namespace Kestrel::Tests
             std::ofstream file(path, std::ios::binary);
             file << text;
         }
+        void ExerciseNetworkRating(std::string_view diamondId)
+        {
+            using namespace PisteNetwork;
+            auto scene = Scene::Create();
+            auto& commands = scene->GetGameState().Commands;
+            const auto submit = [&](std::string_view command, const auto& edit)
+            {
+                const auto receipt = commands.Submit(*scene, command, edit);
+                EXPECT_TRUE(receipt.Accepted) << receipt.Reason;
+                EXPECT_EQ(commands.ApplyPending(*scene), 1u);
+            };
+            submit(kEditNode, Node{ 1, { 0, 0 }, NodeKind::Access });
+            submit(kEditNode, Node{ 2, { 1000, 0 }, NodeKind::Access });
+            CorridorEdit corridor;
+            corridor.Edge = { 1, 1, 2, 20, 10 };
+            corridor.SampleCount = 2;
+            corridor.Samples[0] = { { 0, 0 }, 650, 400 };
+            corridor.Samples[1] = { { 1000, 0 }, 0, 400 };
+            submit(kEditCorridor, corridor);
+            PisteEdit piste;
+            piste.Key = 1;
+            piste.SegmentCount = 1;
+            piste.Segments[0] = 1;
+            piste.Name[0] = 'D';
+            std::ranges::copy(diamondId, piste.Assessed.begin());
+            piste.Advertised = piste.Assessed;
+            piste.Current = piste.Assessed;
+            submit(kEditPiste, piste);
+            const auto database = Content::Current();
+            ASSERT_TRUE(database);
+            const auto* network = Find(*scene);
+            ASSERT_NE(network, nullptr);
+            const auto width = network->ValidatePiste(1, 0, *database);
+            ASSERT_EQ(width.Num(), 2);
+            EXPECT_EQ(width[0].Reason, GeometryReason::BelowMinimumWidth);
+            EXPECT_EQ(width[1].Reason, GeometryReason::BelowMinimumWidth);
+            corridor.Samples[0].Width = corridor.Samples[1].Width = 500;
+            submit(kEditCorridor, corridor);
+            EXPECT_TRUE(network->ValidatePiste(1, 0, *database).IsEmpty());
+
+            const auto save = SaveGameSerializer::CaptureSceneState(*scene);
+            auto restored = Scene::Create();
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+            const auto* restoredNetwork = Find(*restored);
+            ASSERT_NE(restoredNetwork, nullptr);
+            const auto& restoredPiste = restoredNetwork->GetPistes().at(1);
+            EXPECT_EQ(std::string_view(restoredPiste.Assessed), diamondId);
+            EXPECT_EQ(std::string_view(restoredPiste.Advertised), diamondId);
+            EXPECT_EQ(std::string_view(restoredPiste.Current), diamondId);
+            piste.Current.fill(0);
+            std::ranges::copy(std::string_view("kestrel.piste_rule.eu_blue"), piste.Current.begin());
+            EXPECT_FALSE(commands.Submit(*scene, kEditPiste, piste).Accepted);
+        }
+
     } // namespace
 
     TEST(KestrelContent, TheModuleDeclaresItsSchemeAndTypes)
@@ -213,15 +270,30 @@ namespace Kestrel::Tests
     // All three must give the fingerprint the files themselves give.
     TEST(KestrelContent, LooseCookedAndHostGiveTheSameFingerprint)
     {
-        const auto direct = BuildWithModuleSchemas(ProjectSources());
-        ASSERT_TRUE(direct.Succeeded()) << Errors(direct);
-        const ContentFingerprint expected = direct.Database->GetFingerprint();
+        // A content-defined convention in the copied project's content exercises the
+        // live consumer through both asset paths, without adding shipped values.
+        std::string diamondId = "kestrel.piste_rule.fixture_diamond";
+        diamondId.append(128 - diamondId.size(), 'x');
+        const std::string diamond = "Definitions:\n  - Type: PisteRule\n    Id: " + diamondId + R"(
+    SchemaVersion: 2
+    Name: Fixture diamond
+    Convention: FixtureRegionalDiamonds
+    Rank: 1
+    MaxGradientPercent: 70
+    MinimumWidthCm: 450
+)";
+        auto sources = ProjectSources();
+        sources.push_back({ FString("FixtureDiamond.olocontent"), FString(diamond) });
+        const auto extended = BuildWithModuleSchemas(sources);
+        ASSERT_TRUE(extended.Succeeded()) << Errors(extended);
+        const auto expected = extended.Database->GetFingerprint();
 
         // A copy of the project's content in a project of its own, so the real
         // project's asset registry is never written.
         const fs::path dir = FreshTempDir("ContentLooseCooked");
         fs::create_directories(dir / "Assets");
         fs::copy(ContentDirectory(), dir / "Assets" / "Content", fs::copy_options::recursive);
+        WriteText(dir / "Assets" / "Content" / "FixtureDiamond.olocontent", diamond);
         WriteText(dir / "Kestrel.oloproj", "Project:\n  Name: KESTREL content copy\n  StartScene: \"\"\n  AssetDirectory: Assets\n"
                                            "  ScriptModulePath: \"\"\n  GameModule: Kestrel\n");
         // Back to the real project and its asset manager (none) on every exit, an
@@ -248,6 +320,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(loose.has_value()) << reason;
         EXPECT_EQ(*loose, expected);
         EXPECT_EQ(loose->ToString().substr(0, 19), "kestrel-content-v1:");
+        ExerciseNetworkRating(diamondId);
         const auto startWeather = []
         {
             auto scene = Scene::Create();
@@ -259,15 +332,19 @@ namespace Kestrel::Tests
         const auto looseWorld = startWeather();
         ASSERT_TRUE(Weather::Sample(*looseWorld, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));
 
-        // The command-line cook loads the committed registry in read-only
-        // mode. A loose editor scan can find an unregistered file, so use the
-        // published registry to select exactly what a fresh checkout can cook.
-        fs::copy_file(ProjectDirectory() / "AssetRegistry.oar", dir / "AssetRegistry.oar", fs::copy_options::overwrite_existing);
+        // Start from the published cook registry and add only the definition
+        // this fixture created. The loose scan must not hide missing shipped
+        // registry rows.
+        const auto diamondHandle = editorAssets->GetAssetHandleFromFilePath("Assets/Content/FixtureDiamond.olocontent");
+        ASSERT_NE(static_cast<u64>(diamondHandle), 0u);
+        AssetRegistry authoredRegistry;
+        ASSERT_TRUE(authoredRegistry.Deserialize(ProjectDirectory() / "AssetRegistry.oar"));
+        ASSERT_TRUE(authoredRegistry.AddAsset(editorAssets->GetMetadata(diamondHandle)));
+        ASSERT_TRUE(authoredRegistry.Serialize(dir / "AssetRegistry.oar"));
+
         auto cookAssets = Ref<EditorAssetManager>::Create();
         cookAssets->InitializeReadOnly();
         Project::SetAssetManager(cookAssets);
-        AssetRegistry authoredRegistry;
-        ASSERT_TRUE(authoredRegistry.Deserialize(dir / "AssetRegistry.oar"));
         AssetRegistry registry;
         for (const AssetHandle handle : authoredRegistry.GetAssetHandlesOfType(AssetType::ContentDefinitions))
             ASSERT_TRUE(registry.AddAsset(authoredRegistry.GetMetadata(handle)));
@@ -285,7 +362,8 @@ namespace Kestrel::Tests
         const auto cooked = Content::CurrentFingerprint(&reason);
         ASSERT_TRUE(cooked.has_value()) << reason;
         EXPECT_EQ(*cooked, expected);
-        EXPECT_EQ(Content::CurrentIds(Content::kBuilding).Num(), direct.Database->GetDefinitions(Content::kBuilding).Num());
+        EXPECT_EQ(Content::CurrentIds(Content::kBuilding).Num(), extended.Database->GetDefinitions(Content::kBuilding).Num());
+        ExerciseNetworkRating(diamondId);
         const auto cookedWorld = startWeather();
         ASSERT_TRUE(Weather::Sample(*cookedWorld, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));
         EXPECT_EQ(StateDigest::Compute(*cookedWorld), StateDigest::Compute(*looseWorld));

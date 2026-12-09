@@ -4,6 +4,8 @@
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 
+#include <limits>
+
 namespace Kestrel::Content
 {
     using namespace OloEngine;
@@ -58,16 +60,18 @@ namespace Kestrel::Content
         {
             ContentTypeSchema schema;
             schema.Type = FString(kPisteRule);
-            schema.Version = 1;
+            schema.Version = 2;
             schema.IdPrefix = "kestrel.piste_rule.";
             schema.Fields.Add(F::String("Name").Presentation());
-            // Which regional rating convention the class belongs to.
-            schema.Fields.Add(F::Enum("Convention", { "European", "NorthAmerican" }));
+            // Regional grouping is a content identifier so adding a
+            // convention does not require changing the module.
+            schema.Fields.Add(F::String("Convention"));
             // Easiest first within its convention.
             schema.Fields.Add(F::Integer("Rank").Range(i64{ 1 }, i64{ 10 }));
             // The steepest sustained gradient, in percent, a piste may have and
             // still be assessed at this class.
             schema.Fields.Add(F::Number("MaxGradientPercent").Range(0.0, 200.0));
+            schema.Fields.Add(F::Integer("MinimumWidthCm").Range(i64{ 0 }, i64{ std::numeric_limits<u32>::max() }).Optional(ContentValue::MakeInteger(0)));
             schema.Fields.Add(F::Vec4("Color").Range(0.0, 1.0).Presentation().Optional(ContentValue::MakeVec4(0.5, 0.5, 0.5, 1.0)));
             return schema;
         }

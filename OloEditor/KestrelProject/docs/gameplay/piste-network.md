@@ -1,0 +1,46 @@
+# Piste network model
+
+KESTREL's native module owns the network used by the trail and lift tools, guest navigation and operational closures. The CP0 model implements the three representations in [AUD-04](guests-and-networks.md#aud-04). The CP1 lab will exercise construction and lift operation together.
+
+## Authoring and identity
+
+| Representation | ID and data |
+|---|---|
+| Physical corridor | A corridor between two consecutive junctions or stations is a sampled centreline. Each sample has world X/Z, height and full width in centimetres. The strip interpolates width between samples. |
+| Directed graph | A corridor contributes one ski segment with the same ID. Lift station nodes can be connected by directed lift segments. Nodes and segments have separate ID namespaces. Lifts and corridors share the segment namespace. |
+| Named piste | A separate ID and display name, an ordered, contiguous sequence of ski segment IDs, and three rating IDs for assessed, advertised and current difficulty. Several pistes can refer to the same segment. |
+
+Assign IDs in the authoring or construction owner and keep them stable across edits and saves. Zero is reserved. The graph uses explicit joins: split a corridor at a branch or merge and give the matching ends the same node ID. Crossing two corridors at the same coordinates does not create a connection.
+
+Capacity and occupancy are stored once per segment. The totals for a selection of named pistes count the union of their segments. A lift that carries guests in both directions registers one directed link per direction with distinct IDs. Both ends must have been registered as lift stations. Access nodes and lift stations may terminate a corridor without a dangling-end warning.
+
+## Commands and queries
+
+Read the scene's network through `Kestrel::PisteNetwork::Find`. The result is a game-thread read view. Submit edits through the scene's native game command queue. The declarations and payloads are in `Source/Kestrel/Network/KestrelPisteNetwork.h`.
+
+| Registered command | Purpose |
+|---|---|
+| `Kestrel.PisteNetwork.EditNode` | Register or change a junction, lift station or access node. Disconnect its edges before moving it or changing its kind. |
+| `Kestrel.PisteNetwork.EditCorridor` | Add or replace one sampled corridor. The first and last samples must match its nodes. |
+| `Kestrel.PisteNetwork.EditLift` | Add or replace a directed connection between two registered stations. |
+| `Kestrel.PisteNetwork.EditPiste` | Add or replace a named piste, including its ratings. |
+| `Kestrel.PisteNetwork.Remove` | Remove a named piste, an unused segment or a disconnected node. |
+| `Kestrel.PisteNetwork.SetTraffic` | Record occupancy on a segment. A capacity edit or removal must preserve occupants. |
+
+Register nodes before submitting commands that depend on them, and process those registrations at a command point first. A segment edit updates the changed edge and its old and new endpoints' adjacency. Other edges retain their IDs and adjacency. A piste or traffic edit leaves the topology intact. The queue checks dependencies again at application time. A construction transaction can use the same commands and outcomes in dependency order. Native trail tool payloads allow up to 128 samples per corridor, 256 segments per named piste 127 bytes per display name and 128 bytes per rating ID. Sample a longer corridor as multiple joined segments. The save block supports up to 1,048,576 records per kind within the engine component size limit. Neither format sets a population cap.
+
+`AvailabilityProvider` supplies the operational snapshot for a segment or node. Return `Open`, `Closed`, or `TestRun` and an inclusive last operating second. Ordinary navigation uses open segments and open endpoints throughout each traversal. A safe node must also still be open. Without a provider, only unbound elements are open. Synthetic or pre-operation callers can use unbound elements. Operations supply closures at the physical-segment level so a shared segment has one availability answer. Use one snapshot for the duration of a query. To include construction, set a node or link's `ConstructionObject` to its construction record ID and build a `MakeAvailabilitySnapshot` from the scene. Bindings are explicit because node, segment and construction IDs use separate namespaces. A red, missing or demolished object closes its bound elements. Yellow marks a test run. Green accepts ordinary guests unless its construction closure flags or the operation window close it. Omitting the binding leaves the element under operational control. Rebuild the snapshot when the graph, construction lifecycle or operating windows change and reuse it across queries. The network saves the binding. Construction owns and saves its lifecycle.
+
+`FindArrival` answers the earliest arrival on the directed graph and `FindPath` also returns its ordered segment IDs. Travel costs are positive simulated seconds supplied by the authoring or operations model. Equal-cost choices are deterministic. For last-lift checks give the safe destination and return deadline to `FindPath`, or call `FindStranded` with occupied nodes to share a reverse latest-departure search across the area. A node with no ordinary return route by the deadline is reported stranded. Patrol, warnings, fees and guest skill policy belong to their consuming systems.
+
+## Geometry, ratings and saves
+
+Use `SampleHeight` with an authoritative CPU `TerrainData` field, its world-space rectangle and its height scale to record samples at edit time. Surface geometry and route queries need no camera, stream tile or render LOD. Re-evaluate the profile by command after a terrain edit.
+
+`PreviewCorridor` checks a proposed corridor against the graph. `ValidatePiste` checks the existing segments against the named piste's assessed rule and the larger of the content and supplied width thresholds. Results identify a reason, segment, sample and, where applicable, the other segment or disconnected node. The checks cover width at each sample, absolute gradient between consecutive samples, ribbon overlaps outside the join apron (the sum of the two widths at the join), and directed dangling junctions. The caller chooses dense enough samples to capture terrain changes. Validation reports support construction preview policies.
+
+Rating IDs resolve through the loaded [PisteRule content](../validation/content-definitions.md#pisterule). All three ratings use the same convention identifier. Content can add regional conventions. The shipped European placeholder maxima are blue 25%, red 40% and black 100%. The rules can carry `MinimumWidthCm`. The shipped rules omit it, so their default of zero delegates the threshold to the caller. Previewing requires a positive effective width. Width and gradient remain EXP-05 tunables. Advertised rating, baseline assessment and current conditions can change through piste edits. The eventual visibility and snow/weather assessment policies supply their ratings independently.
+
+The module registers a save-game block (version 2) and the [piste network digest section](../validation/deterministic-core.md#the-state-digest). Saves store node, corridor, lift, piste and occupancy records. A successful load rebuilds adjacency, and a save with no network block has no network. Scene YAML can carry an empty component marker. The authoritative network is in the save-game.
+
+For correctness and scale fixtures, see the [headless fixture guide](../validation/headless-fixture.md#piste-network-workload).

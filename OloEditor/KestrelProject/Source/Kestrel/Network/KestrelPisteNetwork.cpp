@@ -1,0 +1,345 @@
+#include "OloEnginePCH.h"
+
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+
+#include "Kestrel/Content/KestrelContent.h"
+#include "Kestrel/Network/KestrelPisteNetworkComponent.h"
+
+#include "OloEngine/Project/GameModule/GameModule.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+
+#include <algorithm>
+#include <functional>
+#include <string>
+#include <utility>
+
+namespace Kestrel::PisteNetwork
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        void AddLink(Graph& graph, const Link& link, SegmentKind kind)
+        {
+            graph.Segments.insert_or_assign(link.Key, Segment{ link.From, link.To, link.TravelSeconds, link.Capacity, kind, link.ConstructionObject });
+            graph.Nodes.at(link.From).Outgoing.insert(link.Key);
+            graph.Nodes.at(link.To).Incoming.insert(link.Key);
+        }
+
+        template<sizet N>
+        std::string_view ReadText(const std::array<char, N>& text)
+        {
+            const auto stop = std::ranges::find(text, '\0');
+            return stop == text.end() ? std::string_view{} : std::string_view(text.data(), static_cast<sizet>(stop - text.begin()));
+        }
+
+        bool ValidRatings(const PisteEdit& piste, const ContentDatabase& database)
+        {
+            std::optional<std::string_view> convention;
+            for (const auto* field : { &piste.Assessed, &piste.Advertised, &piste.Current })
+            {
+                const auto* definition = database.Find(ReadText(*field));
+                if (!definition || std::string_view(definition->Type) != Content::kPisteRule)
+                    return false;
+                const auto ratingConvention = definition->GetString("Convention");
+                if (!ratingConvention || ratingConvention->empty() || (convention && convention != ratingConvention))
+                    return false;
+                convention = ratingConvention;
+            }
+            return true;
+        }
+
+        template<typename Component, typename SceneType>
+        Component* FindComponent(SceneType& scene)
+        {
+            Component* found = nullptr;
+            Id foundId = 0;
+            auto view = scene.template GetAllEntitiesWith<IDComponent, KestrelPisteNetworkComponent>();
+            for (const auto entity : view)
+            {
+                const auto key = static_cast<Id>(view.template get<IDComponent>(entity).ID);
+                if (!found || key < foundId)
+                {
+                    found = &view.template get<KestrelPisteNetworkComponent>(entity);
+                    foundId = key;
+                }
+            }
+            return found;
+        }
+
+        KestrelPisteNetworkComponent& Ensure(Scene& scene)
+        {
+            if (auto* found = FindComponent<KestrelPisteNetworkComponent>(scene))
+                return *found;
+            return scene.CreateEntity("Piste Network").AddComponent<KestrelPisteNetworkComponent>();
+        }
+    } // namespace
+
+    const Network* Find(const Scene& scene)
+    {
+        const auto* component = FindComponent<const KestrelPisteNetworkComponent>(scene);
+        return component ? &component->State : nullptr;
+    }
+
+    Graph Network::BuildGraph() const
+    {
+        Graph result;
+        for (const auto& [id, node] : m_Nodes)
+            result.Nodes.try_emplace(id);
+        for (const auto& [id, corridor] : m_Corridors)
+            AddLink(result, corridor.Edge, SegmentKind::Ski);
+        for (const auto& [id, lift] : m_Lifts)
+            AddLink(result, lift, SegmentKind::Lift);
+        return result;
+    }
+
+    u32 Network::Occupancy(Id segment) const
+    {
+        const auto row = m_Occupancy.find(segment);
+        return row == m_Occupancy.end() ? 0 : row->second;
+    }
+
+    SegmentTotals Network::Totals(std::span<const Id> pistes) const
+    {
+        SegmentTotals totals;
+        std::set<Id> counted;
+        for (const Id id : pistes)
+        {
+            const auto piste = m_Pistes.find(id);
+            if (piste == m_Pistes.end())
+                continue;
+            for (const Id segment : piste->second.Segments)
+            {
+                if (counted.insert(segment).second)
+                {
+                    ++totals.Segments;
+                    totals.Capacity += m_Graph.Segments.at(segment).Capacity;
+                    totals.Occupancy += Occupancy(segment);
+                }
+            }
+        }
+        return totals;
+    }
+
+    bool Network::UsedByPiste(Id segment) const
+    {
+        return std::ranges::any_of(m_Pistes, [segment](const auto& row)
+                                   { return row.second.Segments.Contains(segment); });
+    }
+
+    std::string_view Network::Check(const Node& node) const
+    {
+        if (node.Key == 0 || node.Kind > NodeKind::Access)
+            return "A junction, lift station or access node needs a nonzero ID.";
+        if (const auto current = m_Nodes.find(node.Key); current != m_Nodes.end() &&
+                                                         (current->second.Position != node.Position || current->second.Kind != node.Kind))
+        {
+            const auto& adjacency = m_Graph.Nodes.at(node.Key);
+            if (!adjacency.Incoming.empty() || !adjacency.Outgoing.empty())
+                return "Disconnect this node's segments before moving it or changing its kind.";
+        }
+        return {};
+    }
+
+    std::string_view Network::CheckLink(const Link& link, SegmentKind kind) const
+    {
+        if (link.Key == 0 || link.From == link.To || link.TravelSeconds == 0 || link.Capacity == 0)
+            return "A segment needs a nonzero ID, travel time and capacity and two different endpoints.";
+        if (!m_Nodes.contains(link.From) || !m_Nodes.contains(link.To))
+            return "Register both ends of a segment before connecting them.";
+        if (link.Capacity < Occupancy(link.Key))
+            return "The segment's new capacity is below its current occupancy.";
+        if (const auto current = m_Graph.Segments.find(link.Key); current != m_Graph.Segments.end())
+        {
+            const auto& edge = current->second;
+            if (edge.Kind != kind)
+                return "The segment ID already belongs to a different kind of segment.";
+            if ((edge.From != link.From || edge.To != link.To) && (Occupancy(link.Key) > 0 || UsedByPiste(link.Key)))
+                return "Clear the segment's traffic and named piste references before changing its endpoints.";
+        }
+        return {};
+    }
+
+    std::string_view Network::Check(const CorridorEdit& corridor) const
+    {
+        if (const auto reason = CheckLink(corridor.Edge, SegmentKind::Ski); !reason.empty())
+            return reason;
+        if (corridor.SampleCount < 2 || corridor.SampleCount > corridor.Samples.size())
+            return "A corridor needs at least two samples within the edit's sample limit.";
+        const std::span samples(corridor.Samples.data(), corridor.SampleCount);
+        if (samples.front().Position != m_Nodes.at(corridor.Edge.From).Position ||
+            samples.back().Position != m_Nodes.at(corridor.Edge.To).Position)
+            return "The first and last corridor samples must meet the registered nodes.";
+        const sizet count = samples.size();
+        for (sizet index = 0; index < count; ++index)
+        {
+            if (samples[index].Width == 0 || (index > 0 && samples[index].Position == samples[index - 1].Position))
+                return "Corridor samples need positive widths and distinct consecutive positions.";
+        }
+        return {};
+    }
+
+    std::string_view Network::CheckLift(const Link& lift) const
+    {
+        if (const auto reason = CheckLink(lift, SegmentKind::Lift); !reason.empty())
+            return reason;
+        if (m_Nodes.at(lift.From).Kind != NodeKind::LiftStation || m_Nodes.at(lift.To).Kind != NodeKind::LiftStation)
+            return "A lift must connect two registered lift stations.";
+        return {};
+    }
+
+    std::string_view Network::Check(const PisteEdit& piste) const
+    {
+        if (piste.Key == 0 || ReadText(piste.Name).empty() || ReadText(piste.Assessed).empty() ||
+            ReadText(piste.Advertised).empty() || ReadText(piste.Current).empty() ||
+            piste.SegmentCount == 0 || piste.SegmentCount > piste.Segments.size())
+            return "A named piste needs an ID, a name, three rating IDs and at least one corridor segment.";
+        std::set<Id> seen;
+        Id previousEnd = 0;
+        for (const Id id : std::span(piste.Segments.data(), piste.SegmentCount))
+        {
+            const auto corridor = m_Corridors.find(id);
+            if (corridor == m_Corridors.end() || !seen.insert(id).second)
+                return "A named piste must list existing ski segments without repeating a segment.";
+            if (previousEnd != 0 && previousEnd != corridor->second.Edge.From)
+                return "The named piste's segments must join in ski direction.";
+            previousEnd = corridor->second.Edge.To;
+        }
+        return {};
+    }
+
+    std::string_view Network::Check(const Removal& removal) const
+    {
+        switch (removal.Kind)
+        {
+            case ElementKind::Node:
+                if (const auto it = m_Graph.Nodes.find(removal.Key); it != m_Graph.Nodes.end())
+                    return it->second.Incoming.empty() && it->second.Outgoing.empty()
+                               ? ""
+                               : "Disconnect this node's segments before removing it.";
+                break;
+            case ElementKind::Segment:
+                if (m_Graph.Segments.contains(removal.Key))
+                    return Occupancy(removal.Key) == 0 && !UsedByPiste(removal.Key)
+                               ? ""
+                               : "Clear the segment's traffic and named piste references before removing it.";
+                break;
+            case ElementKind::Piste:
+                if (m_Pistes.contains(removal.Key))
+                    return {};
+                break;
+        }
+        return "There is no network element of that kind with that ID.";
+    }
+
+    std::string_view Network::Check(const TrafficEdit& traffic) const
+    {
+        const auto segment = m_Graph.Segments.find(traffic.Segment);
+        if (segment == m_Graph.Segments.end() || traffic.Occupancy > segment->second.Capacity)
+            return "Traffic must fit the capacity of an existing segment.";
+        return {};
+    }
+
+    void Network::Apply(const Node& node)
+    {
+        m_Nodes.insert_or_assign(node.Key, node);
+        m_Graph.Nodes.try_emplace(node.Key);
+    }
+
+    void Network::Apply(const CorridorEdit& corridor)
+    {
+        EraseSegment(corridor.Edge.Key);
+        Corridor& stored = m_Corridors[corridor.Edge.Key];
+        stored.Edge = corridor.Edge;
+        stored.Samples = TArray<Sample>(corridor.Samples.data(), static_cast<i32>(corridor.SampleCount));
+        AddLink(m_Graph, corridor.Edge, SegmentKind::Ski);
+    }
+
+    void Network::ApplyLift(const Link& lift)
+    {
+        EraseSegment(lift.Key);
+        m_Lifts.insert_or_assign(lift.Key, lift);
+        AddLink(m_Graph, lift, SegmentKind::Lift);
+    }
+
+    void Network::Apply(const PisteEdit& piste)
+    {
+        NamedPiste& stored = m_Pistes[piste.Key];
+        stored.Key = piste.Key;
+        stored.Segments = TArray<Id>(piste.Segments.data(), static_cast<i32>(piste.SegmentCount));
+        stored.Name = FString(ReadText(piste.Name));
+        stored.Assessed = FString(ReadText(piste.Assessed));
+        stored.Advertised = FString(ReadText(piste.Advertised));
+        stored.Current = FString(ReadText(piste.Current));
+    }
+
+    void Network::Apply(const Removal& removal)
+    {
+        switch (removal.Kind)
+        {
+            case ElementKind::Node:
+                m_Nodes.erase(removal.Key);
+                m_Graph.Nodes.erase(removal.Key);
+                break;
+            case ElementKind::Segment:
+                EraseSegment(removal.Key);
+                m_Corridors.erase(removal.Key);
+                m_Lifts.erase(removal.Key);
+                break;
+            case ElementKind::Piste:
+                m_Pistes.erase(removal.Key);
+                break;
+        }
+    }
+
+    void Network::Apply(const TrafficEdit& traffic)
+    {
+        if (traffic.Occupancy == 0)
+            m_Occupancy.erase(traffic.Segment);
+        else
+            m_Occupancy.insert_or_assign(traffic.Segment, traffic.Occupancy);
+    }
+
+    void Network::EraseSegment(Id key)
+    {
+        if (const auto current = m_Graph.Segments.find(key); current != m_Graph.Segments.end())
+        {
+            m_Graph.Nodes.at(current->second.From).Outgoing.erase(key);
+            m_Graph.Nodes.at(current->second.To).Incoming.erase(key);
+            m_Graph.Segments.erase(current);
+        }
+    }
+
+    void RegisterNetwork(GameModuleRegistry& registry)
+    {
+        registry.SetSaveGameSerializer<KestrelPisteNetworkComponent>([](FArchive& archive, KestrelPisteNetworkComponent& network)
+                                                                     { network.State.Serialize(archive); });
+        auto add = [&registry]<typename T>(std::string_view name, auto check, auto apply)
+        {
+            registry.AddCommand<T>(std::string(name), [check](const Scene& scene, const T& edit)
+                                   {
+                                       const auto* existing = Find(scene);
+                                       const Network empty;
+                                       const auto reason = std::invoke(check, existing ? *existing : empty, edit);
+                                       return reason.empty() ? GameCommandVerdict::Accept() : GameCommandVerdict::Refuse(std::string(reason)); }, [apply](Scene& scene, const T& edit)
+                                   { std::invoke(apply, Ensure(scene).State, edit); });
+        };
+        auto check = [](const Network& network, const auto& edit)
+        { return network.Check(edit); };
+        auto apply = [](Network& network, const auto& edit)
+        { network.Apply(edit); };
+        add.operator()<Node>(kEditNode, check, apply);
+        add.operator()<CorridorEdit>(kEditCorridor, check, apply);
+        add.operator()<Link>(kEditLift, &Network::CheckLift, &Network::ApplyLift);
+        add.operator()<Removal>(kRemove, check, apply);
+        add.operator()<TrafficEdit>(kSetTraffic, check, apply);
+        add.operator()<PisteEdit>(kEditPiste, [](const Network& network, const PisteEdit& edit) -> std::string_view
+                                  {
+                                     if (const auto reason = network.Check(edit); !reason.empty())
+                                         return reason;
+                                     const auto content = Content::Current();
+                                     return content && ValidRatings(edit, *content)
+                                                ? "" : "Select three loaded piste rating IDs from the same regional convention."; }, apply);
+    }
+} // namespace Kestrel::PisteNetwork

@@ -40,3 +40,43 @@ In CI, the 1k rung also runs inside `Kestrel-Tests`. The verification driver
 compares the server's baseline digest with the editor-style fixed-step test, then
 compares repeated seeds within a batch and across separate server processes.
 The fixture and the KESTREL descriptor are loose development inputs.
+
+## Piste network workload
+
+The [piste fixture](../../Fixtures/cp0-piste-network.json) adds 384 nodes, 705
+directed ski segments and 24 lifts through the ordinary network edit commands.
+The [piste ladder](../../Fixtures/cp0-piste-network-ladder.json) issues one
+arrival query and one path query per synthetic guest. Both passes use the same
+deterministic start and destination pairs against the same module availability snapshot,
+including one closed segment. The report records query throughput, search nodes
+settled and edges examined, path segments returned, and peak resident process
+memory including the probe population. This is a network workload. The
+probes represent request counts and memory pressure, and CP1 adds the
+live guest and closing-policy integration.
+
+Run one configuration per OloServer process for isolated peak memory. From the
+repository root in PowerShell, with a Release build and an idle machine:
+
+```powershell
+$fixtureDir = 'KestrelProject/Fixtures'
+$ladder = Get-Content "OloEditor/$fixtureDir/cp0-piste-network-ladder.json" -Raw | ConvertFrom-Json
+Push-Location OloEditor
+try {
+    New-Item -ItemType Directory -Force ../build-cached -ErrorAction Stop | Out-Null
+    foreach ($rung in $ladder.configurations) {
+        $config = "../build-cached/$($rung.id)-config.json"
+        @{ schema_version = 1; configurations = @($rung) } |
+            ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 $config -ErrorAction Stop
+        ../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj --run-fixture "$fixtureDir/cp0-piste-network.json" --seeds 42 --config $config --report "../build-cached/$($rung.id)-report.json"
+        if ($LASTEXITCODE -ne 0) { throw "Piste fixture process exited $LASTEXITCODE" }
+    }
+} finally {
+    Pop-Location
+}
+```
+
+The 20k run checks that queries complete, each path follows adjacent segments to its destination, and its travel time matches the arrival query. Verification runs outside the two timed passes.
+The 50k, 100k and 200k runs report achieved rates and the slower query workload
+as stress observations. The module's query measurements in `metrics.piste_network`
+cover the routing work. The runner's general scheduler rate covers the one
+fixture step.

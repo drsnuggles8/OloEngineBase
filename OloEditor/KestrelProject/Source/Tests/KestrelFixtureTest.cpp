@@ -80,6 +80,48 @@ namespace Kestrel::Tests
         RecordProperty("fixture_digest", StateDigest::Compute(*scene).ToString());
     }
 
+    TEST(KestrelFixture, PisteNetworkFixtureRunsBothQueryWorkloads)
+    {
+        const auto batch = LoadDocument("cp0-piste-network-ladder.json");
+        auto configuration = batch.at("configurations").at(0);
+        configuration["data"]["population"] = 16u;
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        const auto& hooks = GameModuleHost::GetActive()->GetFixtureHooks();
+        hooks.Prepare(*scene, LoadDocument("cp0-piste-network.json"), configuration.at("data"), kSeed);
+        RunEditorSteps(*scene, 1);
+        Json metrics = Json::object();
+        Json invariants = Json::object();
+        hooks.Inspect(*scene, metrics, invariants);
+        EXPECT_EQ(invariants.at("piste_paths_agree"), true);
+        const auto& network = metrics.at("piste_network");
+        EXPECT_EQ(network.at("nodes"), 384u);
+        EXPECT_EQ(network.at("ski_segments"), 705u);
+        EXPECT_EQ(network.at("lifts"), 24u);
+        EXPECT_EQ(network.at("route_queries"), 16u);
+        EXPECT_EQ(network.at("path_queries"), 16u);
+    }
+
+    TEST(KestrelFixture, PisteNetworkAcceptsASingleZeroLengthRequest)
+    {
+        const auto batch = LoadDocument("cp0-piste-network-ladder.json");
+        auto configuration = batch.at("configurations").at(0);
+        configuration["data"]["population"] = 1u;
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        const auto& hooks = GameModuleHost::GetActive()->GetFixtureHooks();
+        hooks.Prepare(*scene, LoadDocument("cp0-piste-network.json"), configuration.at("data"), kSeed);
+        RunEditorSteps(*scene, 1);
+        Json metrics = Json::object();
+        Json invariants = Json::object();
+        hooks.Inspect(*scene, metrics, invariants);
+        EXPECT_EQ(invariants.at("piste_paths_agree"), true);
+        const auto& network = metrics.at("piste_network");
+        EXPECT_EQ(network.at("route_queries"), 1u);
+        EXPECT_EQ(network.at("path_queries"), 1u);
+        EXPECT_EQ(network.at("path_segments_returned"), 0u);
+    }
+
     TEST(KestrelFixture, SaveAndResumeMatchesUninterruptedDigest)
     {
         const auto batch = LoadDocument("cp0-batch.json");

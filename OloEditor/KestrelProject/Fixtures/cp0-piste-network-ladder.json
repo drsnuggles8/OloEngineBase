@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "configurations": [
+    { "id": "piste-20000", "engine_steps": 1, "stress": false, "data": { "population": 20000, "probe_rate_percent": 100 } },
+    { "id": "piste-50000", "engine_steps": 1, "stress": true, "data": { "population": 50000, "probe_rate_percent": 100 } },
+    { "id": "piste-100000", "engine_steps": 1, "stress": true, "data": { "population": 100000, "probe_rate_percent": 100 } },
+    { "id": "piste-200000", "engine_steps": 1, "stress": true, "data": { "population": 200000, "probe_rate_percent": 100 } }
+  ]
+}
