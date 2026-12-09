@@ -15,6 +15,7 @@
 #include <fstream>
 #include <cstddef>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -119,6 +120,20 @@ namespace Kestrel::Tests
         ASSERT_NE(largeSite, nullptr);
         ASSERT_EQ(largeSite->Buildings.Num(), 1) << "the terrain and site IDs must remain available at this probe count";
         EXPECT_TRUE(largeSite->Buildings[0].Present);
+
+        auto refusedScene = Prepare(configuration);
+        const auto* refusedSite = Construction::Find(*refusedScene);
+        ASSERT_NE(refusedSite, nullptr);
+        auto terrain = refusedScene->TryGetEntityWithUUID(OloEngine::UUID(refusedSite->Parcel));
+        ASSERT_TRUE(terrain);
+        terrain->GetComponent<TransformComponent>().Translation.x += 1.0f;
+        RunEditorSteps(*refusedScene, 1);
+        Json metrics = Json::object();
+        Json invariants = Json::object();
+        GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*refusedScene, metrics, invariants);
+        EXPECT_EQ(metrics.at("placed_buildings"), 0);
+        ASSERT_TRUE(invariants.at("placement_applied").is_string());
+        EXPECT_FALSE(invariants.at("placement_applied").get_ref<const std::string&>().empty());
     }
 
     TEST(KestrelFixture, PisteNetworkFixtureRunsBothQueryWorkloads)

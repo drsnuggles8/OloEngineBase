@@ -308,7 +308,8 @@ namespace Kestrel
 
             if (const auto* site = Construction::Find(scene))
             {
-                invariants["placement_applied"] = site->Buildings.Num() == 1 && site->Buildings[0].Present;
+                const bool applied = site->Buildings.Num() == 1 && site->Buildings[0].Present;
+                invariants["placement_applied"] = applied ? Json(true) : Json("recorded placement did not apply to a present building");
                 metrics["placed_buildings"] = site->Buildings.Num();
             }
 
