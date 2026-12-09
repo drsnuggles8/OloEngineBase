@@ -88,13 +88,23 @@ namespace Kestrel
 
         public static void CheckHut()
         {
-            var catalog = new BuildToolCatalog(() => GameContent.Revision, () => (BuildingCatalog.Load(out string problem), problem));
+            BuildingDefinition[] definitions = BuildingCatalog.Load(out string problem);
+            Require(problem == null, problem);
+            ulong revision = GameContent.Revision;
+            var catalog = new BuildToolCatalog(() => revision, () => (definitions, null));
             catalog.Load();
             var view = new ConstructionView();
             view.Refresh(catalog);
             BuildingRecord record = view.Records().Single();
             Require(record.Name == "Hut" && record.Cost == 250 && new KestrelLedgerBalances().ReadSliceCash() == 9750 && view.Undo == 1,
                     "managed building view and HUD cash must reflect the applied ledger transaction");
+            definitions = Array.Empty<BuildingDefinition>();
+            ++revision;
+            Require(catalog.RefreshIfStale(), "catalog must refresh after removing a definition");
+            view.Refresh(catalog);
+            BuildingRecord renamed = view.Records().Single();
+            Require(renamed.Id == record.Id && renamed.Name == "Building" && renamed.Cost == record.Cost,
+                    "the same built object uses the fallback label when its definition is removed");
         }
     }
 }

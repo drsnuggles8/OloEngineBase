@@ -84,6 +84,7 @@ namespace Kestrel
             if (m_ContentRevision != catalog.Revision)
             {
                 m_ContentRevision = catalog.Revision;
+                m_Names.Clear();
                 foreach (BuildingDefinition building in catalog.Buildings)
                     m_Names[DefinitionKey(building.Id)] = building.Name;
                 ++Version;

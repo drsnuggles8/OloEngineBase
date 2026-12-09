@@ -15,14 +15,20 @@
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Terrain/TerrainData.h"
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <utility>
+#include <vector>
 
 namespace Kestrel::Tests
 {
@@ -322,6 +328,59 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*fresh), edited);
     }
 
+    TEST_F(KestrelConstruction, HeadlessParcelCacheDetectsSameSizeSameTimestampReplacement)
+    {
+        SetupConstructionSite(*m_Scene);
+        auto entity = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(entity);
+        auto& terrain = entity->GetComponent<TerrainComponent>();
+        const auto path = FreshTempDir("HeadlessParcelCache") / "height.pgm";
+        const auto writeHeightmap = [&](u8 peak)
+        {
+            std::ofstream file(path, std::ios::binary);
+            const std::array<u8, 4> samples{ 0, 0, 0, peak };
+            file << "P5\n2 2\n255\n";
+            file.write(reinterpret_cast<const char*>(samples.data()), static_cast<std::streamsize>(samples.size()));
+        };
+        writeHeightmap(0);
+        terrain.m_HeightmapPath = path.string();
+        const auto timestamp = std::filesystem::last_write_time(path);
+        const auto size = std::filesystem::file_size(path);
+        const auto original = StateDigest::Compute(*m_Scene);
+
+        writeHeightmap(128);
+        std::filesystem::last_write_time(path, timestamp);
+        ASSERT_EQ(std::filesystem::file_size(path), size);
+        ASSERT_EQ(std::filesystem::last_write_time(path), timestamp);
+        EXPECT_NE(StateDigest::Compute(*m_Scene), original);
+    }
+
+    TEST_F(KestrelConstruction, UnavailableGpuReadbackRefusesQuoteAndRefundUntilFreshHeights)
+    {
+        SetupConstructionSite(*m_Scene);
+        auto entity = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(entity);
+        auto& terrain = entity->GetComponent<TerrainComponent>();
+        const auto flat = []
+        {
+            TArray<f32> heights;
+            heights.SetNumZeroed(4);
+            return TerrainData::FromCPUHeights(2, std::move(heights));
+        };
+        terrain.m_TerrainData = flat();
+        Apply(*m_Scene, C::kPlace, Request(30));
+        terrain.m_TerrainData->MarkGPUModified();
+        const auto quote = Submit(*m_Scene, C::kPlace, Request(60));
+        EXPECT_FALSE(quote.Accepted);
+        EXPECT_NE(quote.Reason.find("terrain surface is unavailable"), std::string::npos) << quote.Reason;
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "terrain surface is unavailable");
+        EXPECT_EQ(Cash(*m_Scene), 9750);
+
+        terrain.m_TerrainData = flat();
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_EQ(Cash(*m_Scene), 10'000);
+    }
+
     TEST_F(KestrelConstruction, DemolitionDropsDependentRedoEntriesAndKeepsIndependentOnes)
     {
         const auto& site = SetupConstructionSite(*m_Scene);
@@ -456,7 +515,15 @@ namespace Kestrel::Tests
         Apply(*m_Scene, C::kPlace, original);
         EXPECT_EQ(Cash(*m_Scene), 9749);
         price(1500);
-        EXPECT_FALSE(Submit(*m_Scene, C::kPlace, original).Accepted);
+        auto stale = original;
+        stale.X = 60.0f;
+        const auto refusal = Submit(*m_Scene, C::kPlace, stale);
+        EXPECT_FALSE(refusal.Accepted);
+        EXPECT_NE(refusal.Reason.find("Building definitions changed"), std::string::npos) << refusal.Reason;
+        const auto current = Request(60);
+        const auto* validator = GameModuleHost::GetActive()->FindCommand(C::kPlace);
+        ASSERT_NE(validator, nullptr);
+        EXPECT_TRUE(validator->Validate(*m_Scene, &current).Accepted);
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
         EXPECT_EQ(Cash(*m_Scene), 9874) << "the half-rate refund rounds down from the paid price";
         ExpectRefusal(*m_Scene, C::kUndo, 1, "no matching");
@@ -512,6 +579,46 @@ namespace Kestrel::Tests
         }
         EXPECT_NE(StateDigest::Compute(*restored), before);
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+    }
+
+    TEST_F(KestrelConstruction, CheckpointRejectsARedoStackThatCannotReplayItsDependencies)
+    {
+        auto& site = SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Request(30));
+        auto dependent = Request(60);
+        dependent.Uses.Support = 1;
+        Apply(*m_Scene, C::kPlace, dependent);
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 2 });
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        ASSERT_EQ(site.Redo.Num(), 2);
+        const auto valid = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(valid.empty());
+
+        const auto* info = GameModuleHost::FindActiveComponent("KestrelConstructionComponent");
+        ASSERT_NE(info, nullptr);
+        std::vector<u8> block;
+        FMemoryWriter writer(block);
+        writer.ArIsSaveGame = true;
+        info->SerializeSaveGame(writer, &site);
+        ASSERT_FALSE(writer.IsError());
+        ASSERT_GE(block.size(), 2 * sizeof(u64));
+        // The two redo IDs are the last fields of this block. Swap them in the
+        // saved bytes to exercise validation independently of capture.
+        const auto top = block.end() - static_cast<std::ptrdiff_t>(sizeof(u64));
+        std::swap_ranges(top - static_cast<std::ptrdiff_t>(sizeof(u64)), top, top);
+        KestrelConstructionComponent malformed;
+        FMemoryReader reader(block);
+        reader.ArIsSaveGame = true;
+        info->SerializeSaveGame(reader, &malformed);
+        EXPECT_TRUE(reader.IsError());
+
+        std::swap(site.Redo[0], site.Redo[1]);
+        EXPECT_TRUE(SaveGameSerializer::CaptureSceneState(*m_Scene).empty());
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, valid));
+        Apply(*m_Scene, C::kRedo, C::ObjectCommand{});
+        Apply(*m_Scene, C::kRedo, C::ObjectCommand{});
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1));
+        EXPECT_TRUE(C::QueryAvailability(*m_Scene, 2));
     }
 
     TEST_F(KestrelConstruction, AuthoredSiteSeedsTheSameBookFromYamlAndCookedScene)

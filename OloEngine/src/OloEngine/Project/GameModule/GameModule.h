@@ -167,7 +167,7 @@ namespace OloEngine
             { return fn(scene, *static_cast<const T*>(payload)); };
             info.Apply = [fn = std::forward<ApplyFn>(apply)](Scene& scene, const void* payload)
             {
-                if constexpr (std::is_void_v<std::invoke_result_t<ApplyFn, Scene&, const T&>>)
+                if constexpr (std::is_void_v<decltype(fn(scene, *static_cast<const T*>(payload)))>)
                 {
                     fn(scene, *static_cast<const T*>(payload));
                     return GameCommandVerdict::Accept();

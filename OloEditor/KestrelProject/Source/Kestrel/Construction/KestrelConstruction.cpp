@@ -176,6 +176,8 @@ namespace Kestrel::Construction
                 return Verdict::Refuse("The technology required for this building is unavailable.");
             quote.Definition = definition.Id;
             quote.Cost = definition.GetInteger("Cost").value();
+            if (const auto verdict = CheckCash(scene, quote.Cost); !verdict.Accepted)
+                return verdict;
             quote.Size = glm::vec3(definition.GetVec3("Size").value());
             GroundSample ground{};
             if (const auto verdict = SampleParcel(scene, site, point, quote.Size, ground); !verdict.Accepted)
@@ -193,7 +195,7 @@ namespace Kestrel::Construction
                     Overlaps(quote.Center, quote.Size, building.Center, building.Size))
                     return Verdict::Refuse("The footprint overlaps an existing building.");
             }
-            return CheckCash(scene, quote.Cost);
+            return Verdict::Accept();
         }
 
         Verdict QuoteRequest(const Scene& scene, const Site& site, const PlacementCommand& command, u64 id, Quote& quote,
@@ -247,7 +249,9 @@ namespace Kestrel::Construction
                 return verdict;
             GroundSample ground{};
             if (const auto verdict = SampleParcel(scene, site, { building.Center.x, building.Center.z }, building.Size, ground);
-                !verdict.Accepted || ground.Signature != building.Foundation)
+                !verdict.Accepted)
+                return verdict;
+            if (ground.Signature != building.Foundation)
                 return Verdict::Refuse("The terrain under this building has changed since the placement.");
             return Verdict::Accept();
         }

@@ -18,7 +18,8 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 
 Select a building tool and click a site to submit `Kestrel.PlaceBuilding`. The preview reads the
 native placement validator for its pose and refusal reason. The command checks the current price,
-land rights, terrain, footprint and ledger again before committing the building. A refusal shows
+land rights, terrain, footprint and ledger again before committing the building. When both funds
+and terrain would prevent a placement, the quote reports insufficient funds first. A refusal shows
 its reason on the build status line. The HUD reads cash from the resort ledger.
 
 Press Esc to leave placement mode and click a building to select it. Ctrl+T starts a paid test

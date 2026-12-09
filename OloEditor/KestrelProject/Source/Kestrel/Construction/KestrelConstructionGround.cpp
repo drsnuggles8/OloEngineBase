@@ -4,6 +4,7 @@
 
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Core/Hash.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Project/ContentPath.h"
 #include "OloEngine/Scene/Entity.h"
@@ -14,7 +15,7 @@
 
 #include <array>
 #include <cmath>
-#include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <optional>
 #include <span>
@@ -23,6 +24,30 @@
 namespace Kestrel::Construction
 {
     using namespace OloEngine;
+
+    namespace
+    {
+        struct FootprintKey
+        {
+            glm::mat4 Model;
+            glm::vec2 Point;
+            glm::vec2 Size;
+            glm::vec3 TerrainDimensions;
+
+            bool Matches(const FootprintKey& other) const
+            {
+                return Math::BitwiseEqual(Model, other.Model) && Math::BitwiseEqual(Point, other.Point) &&
+                       Math::BitwiseEqual(Size, other.Size) && Math::BitwiseEqual(TerrainDimensions, other.TerrainDimensions);
+            }
+        };
+
+        struct CachedSample
+        {
+            FootprintKey Key;
+            GroundSample Result;
+            GameCommandVerdict Verdict;
+        };
+    } // namespace
 
     // Scene copies may share the cache. Every lookup keys it on the current
     // source, and the mutex protects replacement and lazy fingerprinting.
@@ -33,6 +58,7 @@ namespace Kestrel::Construction
         u64 Revision = 0;
         bool FromRender = false;
         std::optional<u64> Fingerprint;
+        std::optional<CachedSample> LastSample;
     };
 
     std::shared_ptr<GroundCache> CreateGroundCache()
@@ -51,16 +77,23 @@ namespace Kestrel::Construction
             if (!terrain.m_HeightmapPath.empty())
             {
                 const auto path = ResolveContentPath(terrain.m_HeightmapPath);
-                std::error_code error;
-                const auto bytes = std::filesystem::file_size(path, error);
-                if (error)
+                std::ifstream input(path, std::ios::binary);
+                if (!input)
                     return std::nullopt;
-                const auto modified = std::filesystem::last_write_time(path, error);
-                if (error)
+                // This path is for CPU-only parcels. Hash the encoded file to
+                // catch replacements while skipping redundant image decoding.
+                Hash::XXH64Stream contents;
+                std::array<char, 64 * 1024> block;
+                while (input)
+                {
+                    input.read(block.data(), static_cast<std::streamsize>(block.size()));
+                    if (const auto count = input.gcount(); count > 0)
+                        contents.Update(block.data(), static_cast<sizet>(count));
+                }
+                if (!input.eof() || input.bad())
                     return std::nullopt;
                 key.WriteString(path.generic_string());
-                key.WriteU64(bytes);
-                key.WriteI64(modified.time_since_epoch().count());
+                key.WriteU64(contents.Digest());
                 return key.Finish();
             }
             key.WriteBool(terrain.m_ProceduralEnabled);
@@ -88,15 +121,17 @@ namespace Kestrel::Construction
             {
                 if (!cache.FromRender || cache.Data.Raw() != render.Raw() || cache.Revision != render->GetHeightRevision())
                 {
-                    const auto& data = std::as_const(*render);
                     // Read back pending height edits before recording the revision.
-                    (void)data.GetHeightData();
+                    render->SyncFromGPU();
+                    if (!render->HasCurrentCPUHeights())
+                        return nullptr;
                     cache.Data = render;
                     cache.Revision = render->GetHeightRevision();
                     cache.FromRender = true;
                     cache.Fingerprint.reset();
+                    cache.LastSample.reset();
                 }
-                return cache.Data.Raw();
+                return render->HasCurrentCPUHeights() ? cache.Data.Raw() : nullptr;
             }
             const auto key = CpuSourceKey(terrain);
             if (!key)
@@ -110,10 +145,14 @@ namespace Kestrel::Construction
             if (!Scene::CpuTerrainHeights(terrain, scratch, heights, resolution) || resolution < 2 ||
                 heights.size() != static_cast<sizet>(resolution) * resolution)
                 return nullptr;
+            // A file replacement during decoding invalidates this lookup.
+            if (!terrain.m_HeightmapPath.empty() && CpuSourceKey(terrain) != key)
+                return nullptr;
             cache.Data = TerrainData::FromCPUHeights(resolution, std::move(scratch));
             cache.Revision = *key;
             cache.FromRender = false;
             cache.Fingerprint.reset();
+            cache.LastSample.reset();
             return cache.Data.Raw();
         }
 
@@ -265,7 +304,16 @@ namespace Kestrel::Construction
         const TerrainData* data = GetHeightfield(terrain, *site.Ground);
         if (!data || static_cast<sizet>(data->GetHeightData().Num()) != static_cast<sizet>(data->GetResolution()) * data->GetResolution())
             return Verdict::Refuse("The terrain surface is unavailable.");
-        return CheckCells(*data, frame, terrain, point, size, result);
+        const FootprintKey key{ frame.Model, point, { size.x, size.z }, { terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale } };
+        auto& cached = site.Ground->LastSample;
+        if (!cached || !cached->Key.Matches(key))
+        {
+            GroundSample sample;
+            auto verdict = CheckCells(*data, frame, terrain, point, size, sample);
+            cached = CachedSample{ key, sample, std::move(verdict) };
+        }
+        result = cached->Result;
+        return cached->Verdict;
     }
 
     void DigestParcel(const Scene& scene, const KestrelConstructionComponent& site, CanonicalHasher& hasher)

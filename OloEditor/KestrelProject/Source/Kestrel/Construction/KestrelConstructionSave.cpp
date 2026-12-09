@@ -89,6 +89,12 @@ namespace Kestrel::Construction
                 return false;
             std::unordered_set<u64> active;
             std::unordered_set<u64> assets;
+            const auto sourcesAvailable = [&](const SiteUse& uses)
+            {
+                const auto exists = [&](u64 id)
+                { return id == 0 || active.contains(id); };
+                return exists(uses.Support) && exists(uses.TerrainSource) && exists(uses.ForestSource);
+            };
             u64 last = 0;
             for (const Building& building : site.Buildings)
             {
@@ -106,10 +112,7 @@ namespace Kestrel::Construction
                     return false;
                 if (building.Present)
                 {
-                    const auto exists = [&](u64 id)
-                    { return id == 0 || active.contains(id); };
-                    if (!exists(building.Uses.Support) || !exists(building.Uses.TerrainSource) || !exists(building.Uses.ForestSource) ||
-                        undo.erase(building.Id) != 1 || (building.Paid > 0) != (building.Asset != 0))
+                    if (!sourcesAvailable(building.Uses) || undo.erase(building.Id) != 1 || (building.Paid > 0) != (building.Asset != 0))
                         return false;
                     if (building.Asset && (building.Asset < kFirstAsset || building.Asset >= site.NextAsset || !assets.insert(building.Asset).second))
                         return false;
@@ -118,7 +121,21 @@ namespace Kestrel::Construction
                 else if (redo.erase(building.Id) != 1 || building.Asset || building.EverOpened || building.Closures || building.Status != Lifecycle::Red)
                     return false;
             }
-            return undo.empty() && redo.empty();
+            if (!undo.empty() || !redo.empty())
+                return false;
+
+            // Redo pops from the end. Each step must have its sources in the
+            // live world or among the steps that would replay before it.
+            for (auto step = site.Redo.rbegin(); step != site.Redo.rend(); ++step)
+            {
+                const auto building = std::lower_bound(site.Buildings.begin(), site.Buildings.end(), *step,
+                                                       [](const Building& row, u64 id)
+                                                       { return row.Id < id; });
+                if (building == site.Buildings.end() || building->Id != *step || !sourcesAvailable(building->Uses))
+                    return false;
+                active.insert(*step);
+            }
+            return true;
         }
 
         void DigestVector(CanonicalHasher& hasher, glm::vec3 v)

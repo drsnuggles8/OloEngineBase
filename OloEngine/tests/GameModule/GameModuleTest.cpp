@@ -63,6 +63,33 @@
 
 namespace OloEngine::Tests
 {
+    TEST(GameModuleCommandTest, UsesTheStoredApplyCallbacksLvalueOverload)
+    {
+        struct Apply
+        {
+            u32& Calls;
+            void operator()(Scene&, const u64&) const&
+            {
+                ++Calls;
+            }
+            GameCommandVerdict operator()(Scene&, const u64&) &&
+            {
+                return GameCommandVerdict::Refuse("wrong overload");
+            }
+        };
+
+        u32 calls = 0;
+        GameModuleRegistry module("TestGame");
+        module.AddCommand<u64>("TestGame.Apply", [](const Scene&, const u64&)
+                               { return GameCommandVerdict::Accept(); }, Apply{ calls });
+        const auto* command = module.FindCommand("TestGame.Apply");
+        ASSERT_NE(command, nullptr);
+        auto scene = Scene::Create();
+        constexpr u64 payload = 0;
+        EXPECT_TRUE(command->Apply(*scene, &payload).Accepted);
+        EXPECT_EQ(calls, 1u);
+    }
+
     TEST(GameFixtureTest, ParsesDecimalSeedBatchesWithoutLosingBits)
     {
         const auto seeds = ParseGameFixtureSeeds("0,42,18446744073709551615,42");
