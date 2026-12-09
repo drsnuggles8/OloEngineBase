@@ -110,6 +110,15 @@ namespace Kestrel::Tests
         EXPECT_EQ(site->Buildings[0].Paid, command.QuotedCost);
         RecordProperty("placement_payload", payload.dump());
         RecordProperty("placement_digest", StateDigest::Compute(*scene).ToString());
+
+        auto largeConfiguration = configuration;
+        largeConfiguration["data"]["population"] = 9'003u;
+        auto largeScene = Prepare(largeConfiguration);
+        RunEditorSteps(*largeScene, 1);
+        const auto* largeSite = Construction::Find(*largeScene);
+        ASSERT_NE(largeSite, nullptr);
+        ASSERT_EQ(largeSite->Buildings.Num(), 1) << "the terrain and site IDs must remain available at this probe count";
+        EXPECT_TRUE(largeSite->Buildings[0].Present);
     }
 
     TEST(KestrelFixture, PisteNetworkFixtureRunsBothQueryWorkloads)

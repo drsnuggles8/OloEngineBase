@@ -35,6 +35,8 @@ namespace Kestrel
     {
         using Json = nlohmann::json;
         constexpr u64 kProbeIdBase = 18'480'000;
+        constexpr u64 kPlacementTerrainId = kProbeIdBase - 2;
+        constexpr u64 kPlacementSiteId = kProbeIdBase - 1;
         constexpr Ledger::BookKey kBook{ 1, 1 };
 
         u32 ReadUnsigned(const Json& values, const char* key, u32 minimum, u32 maximum)
@@ -212,10 +214,9 @@ namespace Kestrel
                     throw std::invalid_argument("placement_payload contains a value outside the byte range");
                 payload[index] = static_cast<std::byte>(byte.get<u8>());
             }
-            constexpr u64 terrainId = 18'489'001;
-            scene.CreateEntityWithUUID(UUID(terrainId), "Fixture terrain").AddComponent<TerrainComponent>();
-            auto& site = scene.CreateEntityWithUUID(UUID(18'489'002), "Fixture site").AddComponent<KestrelConstructionComponent>();
-            site.Parcel = terrainId;
+            scene.CreateEntityWithUUID(UUID(kPlacementTerrainId), "Fixture terrain").AddComponent<TerrainComponent>();
+            auto& site = scene.CreateEntityWithUUID(UUID(kPlacementSiteId), "Fixture site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kPlacementTerrainId;
             Construction::InitializeParcel(scene, site);
             const auto receipt = scene.GetGameState().Commands.SubmitBytes(scene, Construction::kPlace, payload);
             if (!receipt.Accepted)
