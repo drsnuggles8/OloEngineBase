@@ -153,8 +153,8 @@ namespace OloEngine
         // prefix them with the module name ("Kestrel.Probe").
         SystemBuilder AddSystem(std::string name, SystemScheduler::ExecFn exec);
 
-        // `validate` reads state and returns a verdict; `apply` changes it. See
-        // GameCommands.h for when each runs.
+        // `validate` reads state and returns a verdict. `apply` changes it and
+        // may return a refusal if it leaves state unchanged. A void apply always succeeds.
         template<typename T, typename ValidateFn, typename ApplyFn>
         void AddCommand(std::string name, ValidateFn&& validate, ApplyFn&& apply)
         {
@@ -166,7 +166,15 @@ namespace OloEngine
             info.Validate = [fn = std::forward<ValidateFn>(validate)](const Scene& scene, const void* payload)
             { return fn(scene, *static_cast<const T*>(payload)); };
             info.Apply = [fn = std::forward<ApplyFn>(apply)](Scene& scene, const void* payload)
-            { fn(scene, *static_cast<const T*>(payload)); };
+            {
+                if constexpr (std::is_void_v<decltype(fn(scene, *static_cast<const T*>(payload)))>)
+                {
+                    fn(scene, *static_cast<const T*>(payload));
+                    return GameCommandVerdict::Accept();
+                }
+                else
+                    return fn(scene, *static_cast<const T*>(payload));
+            };
             AddCommandInfo(std::move(info));
         }
 

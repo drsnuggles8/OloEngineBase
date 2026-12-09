@@ -5,6 +5,7 @@
 
 #include "OloEngine/Terrain/Foliage/FoliageLayer.h"
 #include "OloEngine/Terrain/Editor/TerrainBrush.h"
+#include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainGenerator.h"
 #include "OloEngine/Terrain/TerrainLayer.h"
 #include "OloEngine/Terrain/TerrainTile.h"
@@ -41,6 +42,21 @@
 // =============================================================================
 
 using namespace OloEngine;
+
+TEST(TerrainDataTest, UnavailableGpuReadbackLeavesCpuHeightsUntrusted)
+{
+    TArray<f32> flat;
+    flat.Init(0.0f, 4);
+    auto terrain = TerrainData::FromCPUHeights(2, std::move(flat));
+    ASSERT_TRUE(terrain->HasCurrentCPUHeights());
+    // This CPU-only terrain has no GPU texture to read back.
+    terrain->MarkGPUModified();
+    terrain->SyncFromGPU();
+    EXPECT_FALSE(terrain->IsCPUMirrorStale());
+    EXPECT_FALSE(terrain->HasCurrentCPUHeights());
+    terrain->SyncFromGPU();
+    EXPECT_FALSE(terrain->HasCurrentCPUHeights());
+}
 
 TEST(TerrainBrushFootprint, ReflectedTerrainPicksItsUndersideAndNeverRefinesBehindTheRay)
 {

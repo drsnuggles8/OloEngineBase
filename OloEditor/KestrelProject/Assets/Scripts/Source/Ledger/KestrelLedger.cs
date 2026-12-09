@@ -61,6 +61,13 @@ namespace Kestrel
         public int Count { get; private set; }
         public ulong Version { get; private set; }
 
+        internal long ReadSliceCash()
+        {
+            if (GameState.GetVersion(KestrelLedgerViews.Balances) != Version)
+                Refresh();
+            return Balance(1, 1, LedgerAccount.Cash) ?? 0;
+        }
+
         public void Refresh()
         {
             Version = GameState.GetVersion(KestrelLedgerViews.Balances);

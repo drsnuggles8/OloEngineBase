@@ -41,6 +41,13 @@ Entities:
       HeightScale: 1500
       CollisionEnabled: true
       TessellationEnabled: false
+  - Entity: 185000000000001
+    TagComponent:
+      Tag: Construction Site
+    KestrelConstructionComponent:
+      Parcel: 173000000000003
+      RightHolder: 1
+      OpeningCapital: 10000
   - Entity: 173000000000004
     TagComponent:
       Tag: Sun
@@ -99,7 +106,7 @@ Entities:
       SizeDelta: [1100, 54]
       Pivot: [0, 1]
     UITextComponent:
-      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\n1-5 select   ·   Click place   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo"
+      Text: "WASD / edge pan   ·   Middle drag pan   ·   Right drag orbit   ·   Wheel zoom\n1-5 select   ·   Click place   ·   Esc cancel   ·   Ctrl+Z undo   ·   Ctrl+Y redo\nSelected building   ·   Ctrl+T test   ·   Ctrl+G open   ·   Ctrl+L close   ·   Ctrl+M replace   ·   Ctrl+Delete demolish"
       FontSize: 17
       Color: [1, 1, 1, 1]
       Alignment: 6
