@@ -1,14 +1,0 @@
-Definitions:
-  - Type: Nûde
-    Id: fuzz.node.root
-    SchemaVersion: 1
-    Next: fuzz*node.root2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuz:.thing.lamp
- t, SchemaHVersioSchemaV: [fb]}
-Definitions:
-  - {Type)ming.lamp
-    S
-    Size: [1, 2, 3¿chemaVersion5, ¥¥¥¥502¥.¥¥¥¥¥¥ Needs: [fuzz.node.mãssing, fuzz.nodessi.rootn3]g]}
-

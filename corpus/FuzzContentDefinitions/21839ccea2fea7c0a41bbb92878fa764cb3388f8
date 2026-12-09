@@ -1,85 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.root
-    SchemaVersion: 1
-    Next: fuzz.node.root2
-  - {Type: No^e, 1Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVersion: 1
-    Name: Lamp
-    Count: 3
-    Weight: 2.5
-    Flag: true
-    SiVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVerstions:
-  - Type: Node
-    Id: fuzoz.nde.root
-    SchemaVersion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root3, SchemeVarsion: 1}
-  - Type: Thing
-    Version: 1}
-  - Type: Thing
-    Id: fuzz.thing.l!amp
-    SchemaVinitions:
-  - Te.roo/2
-  - {Type: No^e, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.l!amp
-    SchemaVersion: 1
-    Name: Lamp
-    Count: 3
-    Weight: 3.5
-    Flag: true
-    Siersiount: 3
-    WeightеchemaVersion: 1
-    Next: fu{z.node.rodt2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fqzoz.nde.root
-    SchemaVersion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
-  - Type: Thing
-    finitions:
-  - Type: Node
-    Id: fz.node.root2
-  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
-  - Type: Thing
-    Iduzme: Lamp
-    Count: 3
-    Weight: 2.5
-    Flag: true
-    ize: [1, 2, 3]
-    ComaVersion: 0    Name: Lamp
-    Count: 1
-    Weight: 2.5
-    Flag: true
-    ize: [1, 2, 3]
-    Color: [0.5, 0.25z., 0.125, 1]
-    Kind: B
-  еееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееot2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVersion: 2
-    Name: 0.125, 1]
-    Kind: B
-    Nht: 2.5
-    Flag: true
-    ize: [1, 2, 3]
-    ComaVersion: 0    Name: Lamp
-    Count: 3
-    Weight: 2.5
-    Flag: true
-    ize: [1, 2, 3]
-    Color: [0.5, 0.25z., 0.125, 1]
-    Kind: B
-  еееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееееot2,ion: 1
-    Name: Lamp
- zNULLde.root2]

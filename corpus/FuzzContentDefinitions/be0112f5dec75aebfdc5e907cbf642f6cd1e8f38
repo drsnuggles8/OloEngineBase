@@ -1,17 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.root
-    SchemaVersion: 0
-    Next: fuzz.node.root2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVersDe&initions:
-  - {Type:/Node, Id> fuzz.node.rootemaVersion: 1, After: [fuzz.node.b]}
-Definitions:
-  - {Type: Node, Id: fuzz.nodeb, SchemaVersion: 1, After: [fuzz.node.root], Next: fuzz.node.b}
-  - Count: 2000,ееееееееееееееееееееееееееееееght: 2.5
-    Flag: true
-    Size: [1, 2, 3]
-    oCor:l [0.5, ееее0.25, 0.125,tn3]g]}
-

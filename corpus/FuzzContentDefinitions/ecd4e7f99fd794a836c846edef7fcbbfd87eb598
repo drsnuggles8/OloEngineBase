@@ -1,5 +1,0 @@
-Definitions:
-  - {Type: Node, Id: fuzz.node.root, ScheNextrsion: 0, After: [fuzz.node.b]}
-Definitions:
-  - {Type: Node, Id: fuzz.node.b, SchDôñê444444444<444444444444444444444444.b}
-  - {Type: Tx,DSchemaVersion: 1, Coueeds: [fuzz.nod.micsing]}

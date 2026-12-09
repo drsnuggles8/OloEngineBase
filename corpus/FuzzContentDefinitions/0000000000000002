@@ -1,8 +1,0 @@
-Definitions:
-  - Type: Thing
-    Type: Thing
-    Id: Not.Valid
-    SchemaVersion: 2
-    Weight: .nan
-    Flag: yes
-    Size: [1, 2]
