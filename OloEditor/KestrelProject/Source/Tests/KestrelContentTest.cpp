@@ -192,8 +192,13 @@ namespace Kestrel::Tests
         // A lift type's dependency resolves to a tech node, across files.
         const ContentDefinition* chair = result.Database->Find("kestrel.lift.single_chair");
         ASSERT_NE(chair, nullptr);
+        EXPECT_EQ(chair->GetInteger("BaseCost"), 2'000'000);
+        EXPECT_EQ(chair->GetInteger("CostPerMetre"), 6'000);
         ASSERT_EQ(chair->GetReferences("RequiresTech").size(), 1u);
         EXPECT_EQ(result.Database->Find(chair->GetReferences("RequiresTech")[0].ToView())->Type.ToView(), Content::kTechNode);
+        const ContentDefinition* tBarTech = result.Database->Find("kestrel.tech.t_bar");
+        ASSERT_NE(tBarTech, nullptr);
+        EXPECT_EQ(tBarTech->GetInteger("ResearchCost"), 500'000);
     }
 
     TEST(KestrelContent, TheBuildModeBuildingsKeepTheValuesTheyHadAsCSharpLiterals)
@@ -363,6 +368,11 @@ namespace Kestrel::Tests
         ASSERT_TRUE(cooked.has_value()) << reason;
         EXPECT_EQ(*cooked, expected);
         EXPECT_EQ(Content::CurrentIds(Content::kBuilding).Num(), extended.Database->GetDefinitions(Content::kBuilding).Num());
+        const auto cookedDatabase = Content::Current(&reason);
+        ASSERT_TRUE(cookedDatabase) << reason;
+        const auto* ticketOffice = cookedDatabase->Find("kestrel.building.ticket_office");
+        ASSERT_NE(ticketOffice, nullptr);
+        EXPECT_EQ(ticketOffice->GetInteger("Cost"), 45'000);
         ExerciseNetworkRating(diamondId);
         const auto cookedWorld = startWeather();
         ASSERT_TRUE(Weather::Sample(*cookedWorld, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));
