@@ -1823,6 +1823,7 @@ namespace OloEngine
         // Edges latched while nothing ran scripts (edit mode) belong to no tick.
         EndScriptInputTick();
         m_IsRunning = true;
+        PinGameContent();
         OLO_PROFILE_SECTION_LEAVE(m_SessionProfileSection);
         m_SessionProfileSection = OLO_PROFILE_SECTION_ENTER(EProfileSection::Session, "Play %s", m_Name.ToStdString().c_str());
 
@@ -2334,6 +2335,8 @@ namespace OloEngine
         {
             m_UINavigation->Clear();
         }
+        if (m_GameState)
+            m_GameState->Content.Reset();
 
         // (The ephemeral MCP sun-direction override clear that used to live
         // here was retired by issue #633 — the MCP time-of-day tools now write
@@ -4168,6 +4171,9 @@ namespace OloEngine
 
     void Scene::OnUpdateRuntime(Timestep const ts)
     {
+        // A headless harness can step a scene without starting the app lifecycle.
+        if (!m_IsRunning)
+            PinGameContent();
         PerformanceProfiler* perfProfiler = nullptr;
         if (auto* app = Application::TryGet())
         {
@@ -4958,6 +4964,14 @@ namespace OloEngine
         if (!m_GameState)
             m_GameState = CreateScope<GameSceneState>();
         return *m_GameState;
+    }
+
+    void Scene::PinGameContent()
+    {
+        if (m_GameState && m_GameState->Content)
+            return;
+        if (const auto* module = GameModuleHost::GetActive(); module && !module->GetContentTypes().empty())
+            GetGameState().Content = GameModuleHost::GetActiveContent();
     }
 
     void Scene::ApplyGameCommands()

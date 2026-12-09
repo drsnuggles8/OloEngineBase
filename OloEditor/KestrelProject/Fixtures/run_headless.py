@@ -26,7 +26,7 @@ def run(server: Path, config: Path, seeds: str, report: Path) -> dict:
         check=True,
     )
     result = json.loads(report.read_text(encoding="utf-8"))
-    require(result["schema_version"] == 2, "unexpected report schema")
+    require(result["schema_version"] == 3, "unexpected report schema")
     return result
 
 
@@ -52,15 +52,14 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
     config = FIXTURES / "cp0-batch.json"
     batch = run(server, config, "42,43,42", output / "cp0-batch.json")
     replay = run(server, config, "42", output / "cp0-separate-process.json")
-    require(batch["content_fingerprint"], "KESTREL content fingerprint missing")
-    require(batch["content_fingerprint"] == replay["content_fingerprint"], "content changed between processes")
-
     baseline, slower, other, other_slower, repeated, repeated_slower = batch["runs"]
     require([sample["seed"] for sample in batch["runs"]] == ["42", "42", "43", "43", "42", "42"],
             "batch did not preserve the requested seeds")
     require(baseline["config_id"] == "baseline" and slower["config_id"] == "slower-probes",
             "batch did not preserve the requested configurations")
     for sample in [*batch["runs"], *replay["runs"]]:
+        require(sample["content_fingerprint"] and sample["content_fingerprint"] == baseline["content_fingerprint"],
+                "sample content fingerprint missing or different")
         verify_invariants(sample)
         require(sample["work"]["engine_steps"] == sample["work"]["simulation_ticks"] == 120,
                 "expected 120 actual engine and simulation ticks")

@@ -6,15 +6,13 @@ namespace OloEngine
 	/// Read-only access to the active game module's content definitions (issue #1843):
 	/// the validated, fingerprinted data the project's <c>.olocontent</c> files declare.
 	/// Every definition has a stable ID (<c>kestrel.building.hut</c>) and typed fields.
-	/// Content is project-wide, so no scene needs to be running.
+	/// A playing scene reads the definitions pinned at world start or checkpoint load.
 	///
 	/// A getter throws when content is unavailable (refused or absent; <see cref="UnavailableReason"/>
 	/// says why), when the ID or field does not exist, or when the field is another kind.
 	///
-	/// <see cref="GetIds"/>, <see cref="UnavailableReason"/> and <see cref="Fingerprint"/> check the
-	/// definition files again and see an edit at once; the field getters read the content those
-	/// calls last saw, so start a read with one of them. Read definitions once (in OnCreate) rather
-	/// than every frame.
+	/// Outside a scene, <see cref="GetIds"/>, <see cref="UnavailableReason"/> and <see cref="Fingerprint"/>
+	/// refresh the project definitions. The field getters then read that snapshot.
 	/// </summary>
 	public static class GameContent
 	{
@@ -29,9 +27,8 @@ namespace OloEngine
 		public static string UnavailableReason => InternalCalls.GameContent_GetUnavailableReason();
 
 		/// <summary>
-		/// Changes whenever the content is built again after a definition file was added, removed or
-		/// edited (refused content included). Checks the files, so poll it at most about once a second
-		/// and read again when it changes.
+		/// Process-local cache key for the current snapshot, including refused snapshots.
+		/// Outside a scene it refreshes project content, so poll it at most about once a second.
 		/// </summary>
 		public static ulong Revision => InternalCalls.GameContent_GetRevision();
 

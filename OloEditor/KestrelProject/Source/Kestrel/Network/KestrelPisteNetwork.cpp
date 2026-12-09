@@ -334,12 +334,16 @@ namespace Kestrel::PisteNetwork
         add.operator()<Link>(kEditLift, &Network::CheckLift, &Network::ApplyLift);
         add.operator()<Removal>(kRemove, check, apply);
         add.operator()<TrafficEdit>(kSetTraffic, check, apply);
-        add.operator()<PisteEdit>(kEditPiste, [](const Network& network, const PisteEdit& edit) -> std::string_view
-                                  {
-                                     if (const auto reason = network.Check(edit); !reason.empty())
-                                         return reason;
-                                     const auto content = Content::Current();
-                                     return content && ValidRatings(edit, *content)
-                                                ? "" : "Select three loaded piste rating IDs from the same regional convention."; }, apply);
+        registry.AddCommand<PisteEdit>(std::string(kEditPiste), [](const Scene& scene, const PisteEdit& edit)
+                                       {
+                                           const auto* existing = Find(scene);
+                                           const Network empty;
+                                           if (const auto reason = (existing ? *existing : empty).Check(edit); !reason.empty())
+                                               return GameCommandVerdict::Refuse(std::string(reason));
+                                           const auto content = Content::ForScene(scene);
+                                           return content && ValidRatings(edit, *content)
+                                                      ? GameCommandVerdict::Accept()
+                                                      : GameCommandVerdict::Refuse("Select three loaded piste rating IDs from the same regional convention."); }, [](Scene& scene, const PisteEdit& edit)
+                                       { Ensure(scene).State.Apply(edit); });
     }
 } // namespace Kestrel::PisteNetwork

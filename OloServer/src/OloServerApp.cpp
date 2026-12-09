@@ -416,7 +416,7 @@ namespace OloEngine
         void CmdDigest() const
         {
             std::string contentReason;
-            if (const auto content = GameModuleHost::GetActiveContentFingerprint(&contentReason))
+            if (const auto content = GameModuleHost::GetSceneContentFingerprint(*m_ActiveScene, &contentReason))
                 OLO_CORE_INFO("[Server] Content fingerprint: {} ({} definitions)", content->ToString(), content->DefinitionCount);
             else
                 OLO_CORE_WARN("[Server] No content fingerprint: {}", contentReason);

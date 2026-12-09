@@ -230,7 +230,7 @@ namespace Kestrel::Tests
     TEST_F(KestrelPisteNetwork, ProfileValidationExplainsWidthGradeIntersectionsAndDanglingEnds)
     {
         ASSERT_NO_FATAL_FAILURE(BranchingResort(*m_Scene));
-        const auto rules = Content::Current();
+        const auto rules = Content::ForScene(*m_Scene);
         ASSERT_TRUE(rules);
         const auto& network = *Find(*m_Scene);
         EXPECT_TRUE(network.ValidatePiste(2, 1000, *rules).IsEmpty());
@@ -294,7 +294,7 @@ namespace Kestrel::Tests
             ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditCorridor, *edit));
         }
 
-        const auto rules = Content::Current();
+        const auto rules = Content::ForScene(*m_Scene);
         ASSERT_TRUE(rules);
         const auto* network = Find(*m_Scene);
         ASSERT_NE(network, nullptr);
@@ -320,7 +320,7 @@ namespace Kestrel::Tests
         bend.Samples[2] = { end, 0, 1000 };
         ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditCorridor, bend));
 
-        const auto rules = Content::Current();
+        const auto rules = Content::ForScene(*m_Scene);
         ASSERT_TRUE(rules);
         const auto& network = *Find(*m_Scene);
         EXPECT_TRUE(network.PreviewCorridor(bend, 1000, kRed, *rules).IsEmpty());

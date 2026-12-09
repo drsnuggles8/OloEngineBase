@@ -32,7 +32,7 @@ namespace OloEngine
         using Json = nlohmann::json;
         using Clock = std::chrono::steady_clock;
         constexpr u32 kInputSchemaVersion = 1;
-        constexpr u32 kReportSchemaVersion = 2;
+        constexpr u32 kReportSchemaVersion = 3;
         constexpr u64 kMaxSteps = 1'000'000;
 
         Json NumberOrNull(auto value)
@@ -132,6 +132,11 @@ namespace OloEngine
             const auto& hooks = module.GetFixtureHooks();
             auto scene = Scene::Create();
             scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
+            std::string contentReason;
+            const auto content = GameModuleHost::GetSceneContentFingerprint(*scene, &contentReason);
+            if (!content && !module.GetContentTypes().empty())
+                throw std::runtime_error("fixture content unavailable: " + contentReason);
             hooks.Prepare(*scene, fixture, config.at("data"), seed);
             const FixtureRuntime runtime(*scene);
 
@@ -199,6 +204,7 @@ namespace OloEngine
                 { "config_id", config.at("id") },
                 { "seed", std::to_string(seed) },
                 { "digest", digest.ToString() },
+                { "content_fingerprint", content ? Json(content->ToString()) : Json(nullptr) },
                 { "stress", stress },
                 { "invariant_results", stress ? Json(nullptr) : invariants },
                 { "invariant_violations", violations },
@@ -271,10 +277,6 @@ namespace OloEngine
         if (!app || !app->IsHeadless())
             throw std::runtime_error("fixture batches require a headless application");
 
-        std::string contentReason;
-        const auto content = GameModuleHost::GetActiveContentFingerprint(&contentReason);
-        if (!content && !module->GetContentTypes().empty())
-            throw std::runtime_error("fixture content unavailable: " + contentReason);
         const std::string_view commit = BuildInfo::GetGitHash();
         Json report = {
             { "schema_version", kReportSchemaVersion },
@@ -283,7 +285,6 @@ namespace OloEngine
             { "configuration", config },
             { "build", { { "id", BuildInfo::GetBuildId() }, { "commit", commit == "unknown" ? Json(nullptr) : Json(commit) } } },
             { "hardware", Hardware() },
-            { "content_fingerprint", content ? Json(content->ToString()) : Json(nullptr) },
             { "fixed_step_seconds", app->GetFixedTimeStep() },
             { "runs", Json::array() }
         };

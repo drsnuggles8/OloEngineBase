@@ -71,9 +71,11 @@ namespace Kestrel::Tests
         }
     } // namespace
 
-    TEST(KestrelClimateNormals, ThirtySeededYearsMatchAllTwelveMonthlyNormals)
+    using KestrelClimateNormals = KestrelSceneTest;
+
+    TEST_F(KestrelClimateNormals, ThirtySeededYearsMatchAllTwelveMonthlyNormals)
     {
-        const auto content = Content::Current();
+        const auto content = Content::ForScene(*m_Scene);
         ASSERT_TRUE(content);
         const auto normals = Weather::ReadSliceNormals(*content);
         ASSERT_TRUE(normals);

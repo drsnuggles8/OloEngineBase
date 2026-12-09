@@ -228,7 +228,10 @@ reference values). Which state is covered, in which order, is the game's definit
 
 A module declares its gameplay definition types with `registry.SetContentScheme("<game>-content")` and
 `registry.AddContentType(schema)`; the definitions themselves are `.olocontent` data files in the project.
-`GameModuleHost::GetActiveContent()` loads and checks them, and C# reads them through `GameContent`.
+`GameModuleHost::GetActiveContent()` loads and checks the definitions for the project. Each world
+pins that snapshot at runtime start. Module systems use `GameModuleHost::GetSceneContent(scene)`
+and C# reads its scene's pin through `GameContent`. Checkpoints carry the pin's fingerprint and
+require matching project content before replacing the world.
 The schemas, the file format, the validator and the fingerprint are in
 [content-definitions.md](content-definitions.md).
 

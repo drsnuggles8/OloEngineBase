@@ -171,21 +171,22 @@ What follows from it:
 diffing two contents that fingerprint differently. A change to this definition bumps
 `kContentFingerprintVersion` and the pinned value in `ContentDatabaseTest`.
 
-The printed form is `<scheme>-v<version>:<16 hex digits>`, the same shape as the state digest:
+The printed form is `<scheme>-v<version>:<16 hex digits>`:
 `kestrel-content-v1:3f0c…`.
 
 ## Reading content
 
-- **C++:** `GameModuleHost::GetActiveContent()` (game thread; it may load assets) returns the state
-  with its `Database`, or the errors and the reason. `GetActiveContentFingerprint()` is the value a
-  save, trace, experiment or feedback report records.
-- **C#:** `GameContent.Revision` changes whenever the content is built again (poll it about once a
-  second to notice an edit), `GameContent.GetIds("Building")`, `GameContent.GetString(id, "Name")`, `GetInteger`,
-  `GetNumber`, `GetBool`, `GetVector3`, `GetVector4`, `GetReferences`, and `GameContent.Fingerprint`.
-  A getter throws when content is unavailable (`GameContent.UnavailableReason`), the ID or field does
-  not exist, or the field is another kind. `GetIds`, `UnavailableReason` and `Fingerprint` check the
-  definition files again; the field getters read the content those calls last saw, so a script reads
-  many fields without rescanning the asset registry for each. Read once, in `OnCreate`, not per frame.
+- **C++:** `GameModuleHost::GetActiveContent()` refreshes the project snapshot on the game thread.
+  Runtime code uses `GetSceneContent(scene)` and `GetSceneContentFingerprint(scene)` to read the
+  snapshot acquired at world start or checkpoint load. These calls perform no file I/O.
+- A command can carry `ContentRef::FromId(id)` and resolve it with `ContentDatabase::Find(ref)`.
+  The database refuses distinct IDs with the same 64-bit FNV-1a hash. IDs and handles agree across
+  asset layouts, builds and processes. Commands that quote a price can validate that price at submit
+  and apply.
+- **C#:** `GameContent` reads the playing scene's snapshot. `GetIds`, `GetReference`, the typed
+  getters and `Fingerprint` expose the definitions. `Revision` is a process-local catalog cache key.
+  A getter throws when content is unavailable (`UnavailableReason`), an ID or field is absent, or
+  the field has another kind. Outside a scene the catalog can refresh the project snapshot.
 - **Lua:** not bound. Like the rest of the game-module contract (commands, state views), content is
   read from C#; KESTREL scripts are C# ([native-game-module.md](native-game-module.md)).
 - **Where it is shown:** OloServer's `digest` console command and the editor's MCP tool

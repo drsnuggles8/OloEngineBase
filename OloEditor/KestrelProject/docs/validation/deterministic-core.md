@@ -53,6 +53,11 @@ fixture, configuration, seed, content fingerprint and completed steps. The
 fixture tests compare same-process repeats, independent server processes,
 the editor-style accumulator and a save-game continuation.
 
+A world pins one content snapshot at startup and when it restores a checkpoint
+(owner decision D-1, #1982). Hot reload updates the definitions available to the
+next world. A checkpoint requires a matching content fingerprint before replacing
+the running state.
+
 ### Definition, version 6
 
 The digest is XXH64 (seed 0) over this sequence of writes, made with the engine's `CanonicalHasher`:

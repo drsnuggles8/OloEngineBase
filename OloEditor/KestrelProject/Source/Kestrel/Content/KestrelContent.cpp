@@ -125,30 +125,15 @@ namespace Kestrel::Content
             registry.AddContentType(std::move(schema));
     }
 
-    Ref<ContentDatabase> Current(std::string* outReason)
+    Ref<ContentDatabase> ForScene(const Scene& scene, std::string* outReason)
     {
-        const Ref<GameContentState> content = GameModuleHost::GetActiveContent();
-        if (!content->Database && outReason)
-            *outReason = content->Reason.ToStdString();
-        return content->Database;
-    }
-
-    std::optional<ContentFingerprint> CurrentFingerprint(std::string* outReason)
-    {
-        return GameModuleHost::GetActiveContentFingerprint(outReason);
-    }
-
-    TArray<FString> CurrentIds(std::string_view type)
-    {
-        TArray<FString> ids;
-        const Ref<ContentDatabase> database = Current();
-        if (!database)
-            return ids;
-        for (const ContentDefinition& definition : database->GetAllDefinitions())
+        const auto content = GameModuleHost::GetSceneContent(scene);
+        if (content && content->Database)
         {
-            if (type.empty() || definition.Type.ToView() == type)
-                ids.Add(definition.Id);
+            return content->Database;
         }
-        return ids;
+        if (outReason)
+            *outReason = content ? content->Reason.ToStdString() : "This world has no pinned game content.";
+        return nullptr;
     }
 } // namespace Kestrel::Content

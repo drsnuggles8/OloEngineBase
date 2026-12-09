@@ -1650,9 +1650,13 @@ namespace OloEngine
 
         // What this scene holds for the native game module (issue #1731): the
         // queue of submitted commands and the store of published read-only state
-        // views. Created on first use; a Play copy starts with a fresh one, and a
-        // restored save-game drops it with the rest of the replaced world.
+        // views and the pinned content. A Play copy starts with a fresh state.
         [[nodiscard]] GameSceneState& GetGameState();
+        [[nodiscard]] const GameSceneState* FindGameState() const
+        {
+            return m_GameState.get();
+        }
+        void PinGameContent();
 
         // The game module's command point: applies every queued command, in
         // submission order, on the calling (game) thread. Runs at the start of

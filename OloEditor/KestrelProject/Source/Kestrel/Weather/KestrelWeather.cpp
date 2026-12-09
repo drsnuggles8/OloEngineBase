@@ -63,12 +63,12 @@ namespace Kestrel::Weather
             return found;
         }
 
-        bool LoadClimate(KestrelWeatherComponent& weather)
+        bool LoadClimate(const Scene& scene, KestrelWeatherComponent& weather)
         {
             if (!weather.TriedClimateLoad)
             {
                 std::string reason;
-                if (const auto database = Content::Current(&reason))
+                if (const auto database = Content::ForScene(scene, &reason))
                     weather.Normals = ReadSliceNormals(*database);
                 if (!weather.Normals)
                     OLO_CORE_ERROR("[Kestrel] Slice Valley weather needs twelve valid monthly normals. {}", reason);
@@ -290,7 +290,7 @@ namespace Kestrel::Weather
 
     void OpenDay(Scene& scene, KestrelWeatherComponent& weather, const CalendarConfig& config, u64 dayStart)
     {
-        if (!LoadClimate(weather) || weather.DayStart == dayStart)
+        if (!LoadClimate(scene, weather) || weather.DayStart == dayStart)
             return;
         const CalendarDate date = Calendar::DateOf(dayStart, config);
         KestrelRng& rng = Simulation::Rng(scene, RngDomain::Weather);

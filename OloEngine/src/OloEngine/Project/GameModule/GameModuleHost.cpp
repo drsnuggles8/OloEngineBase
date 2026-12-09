@@ -2,6 +2,8 @@
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+
 #include "OloEngine/Asset/AssetExtensions.h"
 #include "OloEngine/Asset/AssetManager.h"
 #include "OloEngine/Content/ContentDefinitionsAsset.h"
@@ -357,41 +359,11 @@ namespace OloEngine
             return hasher.Finish();
         }
 
-        // What a build read, for the rebuild key. `outRemoved`: the loose definition
-        // assets the collector left out because their file was gone when it looked.
-        // `outDirectoryEntries`: from disk, every file it read (path and byte hash)
-        // or could not read, in the form the directory key records.
-        struct BuildObservation
-        {
-            TArray<AssetHandle> Removed;
-            TArray<AssetHandle> Unusable;
-            TArray<AssetHandle> Collected;    // every definition asset the collector looked at
-            TArray<AssetHandle> ReloadIfFile; // in: assets the last build saw missing or unusable
-            TArray<FString> DirectoryEntries;
-        };
-
-        Ref<GameContentState> BuildContent(const GameModuleRegistry& module, bool fromDirectory, BuildObservation& observed)
+        Ref<GameContentState> BuildContent(const GameModuleRegistry& module, CollectedContentSources& collected)
         {
             static std::atomic<u64> s_Revision{ 0 };
             auto state = Ref<GameContentState>::Create();
             state->Revision = ++s_Revision;
-            CollectedContentSources collected =
-                fromDirectory ? CollectContentSourcesFromDirectory(Project::GetProjectDirectory(), Project::GetAssetDirectory())
-                              : CollectContentSourcesFromAssetManager(
-                                    std::span<const AssetHandle>(observed.ReloadIfFile.GetData(), static_cast<sizet>(observed.ReloadIfFile.Num())));
-            observed.Removed = collected.RemovedFiles;
-            observed.Unusable = collected.UnusableFiles;
-            observed.Collected = collected.Handles;
-            if (fromDirectory)
-            {
-                for (const ContentSource& source : collected.Sources)
-                    observed.DirectoryEntries.Add(DirectoryEntry(source.Path.ToView(), source.Text.ToView()));
-                for (const ContentError& error : collected.Errors)
-                    observed.DirectoryEntries.Add(UnreadableDirectoryEntry(error.File.ToView()));
-            }
-            if (fromDirectory)
-                OLO_CORE_INFO("[GameContent] no asset manager is running: reading definition files from '{}'",
-                              Project::GetAssetDirectory().generic_string());
             state->SourceCount = static_cast<u32>(collected.Sources.Num());
 
             // A file that could not be loaded refuses the content on its own: building
@@ -432,34 +404,40 @@ namespace OloEngine
         if (!Project::GetActive())
             return Unavailable("No project is open, so there are no content definition files to read.");
 
-        // With an asset manager the definitions are its assets (loose or packed);
-        // without one, the headless server's case, they are the project's files.
-        const bool fromDirectory = !Project::HasAssetManager();
-        const auto currentKey = [active, fromDirectory]
+        HostState& state = State();
+        std::scoped_lock lock(state.ContentMutex);
+        if (!Project::HasAssetManager())
+        {
+            // Use one read for both the cache key and the database. A file edited
+            // after it was read is picked up by the next world.
+            if (state.ContentBuildHookForTesting)
+                state.ContentBuildHookForTesting(ContentBuildStage::BeforeCollect);
+            auto collected = CollectContentSourcesFromDirectory(Project::GetProjectDirectory(), Project::GetAssetDirectory());
+            TArray<FString> entries;
+            for (const ContentSource& source : collected.Sources)
+                entries.Add(DirectoryEntry(source.Path.ToView(), source.Text.ToView()));
+            for (const ContentError& error : collected.Errors)
+                entries.Add(UnreadableDirectoryEntry(error.File.ToView()));
+            HostState::ContentKey key;
+            key.ModuleInstance = active->GetInstanceId();
+            key.FromDirectory = true;
+            key.DirectoryDigest = DigestDirectoryEntries(entries);
+            if (!state.Content || !state.ContentBuiltFrom.Matches(key))
+            {
+                OLO_CORE_INFO("[GameContent] no asset manager is running: reading definition files from '{}'",
+                              Project::GetAssetDirectory().generic_string());
+                state.Content = BuildContent(*active, collected);
+                if (state.ContentBuildHookForTesting)
+                    state.ContentBuildHookForTesting(ContentBuildStage::AfterBuild);
+                state.ContentBuiltFrom = std::move(key);
+            }
+            return state.Content;
+        }
+
+        const auto currentKey = [active]
         {
             HostState::ContentKey key;
             key.ModuleInstance = active->GetInstanceId();
-            key.FromDirectory = fromDirectory;
-            if (fromDirectory)
-            {
-                // The files the directory reader would read (the same listing, so a
-                // link to a file already listed counts once), by their bytes, not
-                // their size and time: a same-length edit that keeps its time is
-                // still a change, and a file that could not be read (a status error,
-                // a lock) is read again once it can be, because its readable text then
-                // hashes differently from "unreadable".
-                const ContentDirectoryListing listing = ListContentDirectory(Project::GetProjectDirectory(), Project::GetAssetDirectory());
-                TArray<FString> files;
-                for (const ContentDirectoryFile& file : listing.Files)
-                {
-                    const auto text = file.StatusError.IsEmpty() ? ReadContentFile(std::filesystem::path(file.FullPath.ToStdString())) : std::nullopt;
-                    files.Add(text ? DirectoryEntry(file.Name.ToView(), *text) : UnreadableDirectoryEntry(file.Name.ToView()));
-                }
-                if (!listing.ListError.IsEmpty())
-                    files.Add(UnreadableDirectoryEntry(Project::GetAssetDirectory().generic_string()));
-                key.DirectoryDigest = DigestDirectoryEntries(files);
-                return key;
-            }
 
             const Ref<AssetManagerBase> manager = Project::GetAssetManager();
             key.Manager = WeakRef<AssetManagerBase>(manager);
@@ -484,9 +462,7 @@ namespace OloEngine
             return key;
         };
 
-        HostState& state = State();
-        std::scoped_lock lock(state.ContentMutex);
-        HostState::ContentKey before = currentKey();
+        const HostState::ContentKey before = currentKey();
         if (!state.Content || !state.ContentBuiltFrom.Matches(before))
         {
             // The loose definition files the last build saw missing or unusable: the
@@ -494,32 +470,23 @@ namespace OloEngine
             // manager may still hold the object loaded before, and nothing else
             // reloads it when the file watcher saw no change (it ignores removals,
             // or is not running).
-            BuildObservation observed;
-            if (!fromDirectory && state.Content && !state.ContentBuiltFrom.FromDirectory)
+            TArray<AssetHandle> reloadIfFile;
+            if (state.Content && !state.ContentBuiltFrom.FromDirectory)
             {
                 for (const HostState::ContentAsset& was :
                      std::span(state.ContentBuiltFrom.Assets.GetData(), static_cast<sizet>(state.ContentBuiltFrom.Assets.Num())))
                 {
                     if (was.FileState == static_cast<u8>(LooseContentFileState::Missing) ||
                         was.FileState == static_cast<u8>(LooseContentFileState::Unusable))
-                        observed.ReloadIfFile.Add(AssetHandle(was.Handle));
+                        reloadIfFile.Add(AssetHandle(was.Handle));
                 }
             }
             if (state.ContentBuildHookForTesting)
                 state.ContentBuildHookForTesting(ContentBuildStage::BeforeCollect);
-            state.Content = BuildContent(*active, fromDirectory, observed);
+            auto collected = CollectContentSourcesFromAssetManager({ reloadIfFile.GetData(), static_cast<sizet>(reloadIfFile.Num()) });
+            state.Content = BuildContent(*active, collected);
             if (state.ContentBuildHookForTesting)
                 state.ContentBuildHookForTesting(ContentBuildStage::AfterBuild);
-            // From disk, the stored key is computed from the files the build READ
-            // (their bytes, or that they were unreadable), not from the disk before
-            // or after it: a file edited, deleted or restored while the build ran
-            // then fails the next match and is read again.
-            if (fromDirectory)
-            {
-                before.DirectoryDigest = DigestDirectoryEntries(observed.DirectoryEntries);
-                state.ContentBuiltFrom = std::move(before);
-                return state.Content;
-            }
             // Through the asset manager the build loads every definition asset, so
             // the loaded objects are taken after it, or a key with nothing loaded
             // would never match again. Presence on disk is what the collector saw,
@@ -531,9 +498,9 @@ namespace OloEngine
             // sees it and rebuilds; one unregistered meanwhile stays in it with a
             // generation no live asset has, so its absence fails the next match too.
             HostState::ContentKey after = currentKey();
-            const std::span<const AssetHandle> removed(observed.Removed.GetData(), static_cast<sizet>(observed.Removed.Num()));
-            const std::span<const AssetHandle> unusable(observed.Unusable.GetData(), static_cast<sizet>(observed.Unusable.Num()));
-            const std::span<const AssetHandle> collectedHandles(observed.Collected.GetData(), static_cast<sizet>(observed.Collected.Num()));
+            const std::span<const AssetHandle> removed(collected.RemovedFiles.GetData(), static_cast<sizet>(collected.RemovedFiles.Num()));
+            const std::span<const AssetHandle> unusable(collected.UnusableFiles.GetData(), static_cast<sizet>(collected.UnusableFiles.Num()));
+            const std::span<const AssetHandle> collectedHandles(collected.Handles.GetData(), static_cast<sizet>(collected.Handles.Num()));
             TArray<HostState::ContentAsset> stored;
             for (auto asset : std::span(after.Assets.GetData(), static_cast<sizet>(after.Assets.Num())))
             {
@@ -598,6 +565,22 @@ namespace OloEngine
             return std::nullopt;
         }
         return content->Database->GetFingerprint();
+    }
+
+    Ref<GameContentState> GameModuleHost::GetSceneContent(const Scene& scene)
+    {
+        const auto* state = scene.FindGameState();
+        return state ? state->Content : nullptr;
+    }
+
+    std::optional<ContentFingerprint> GameModuleHost::GetSceneContentFingerprint(const Scene& scene, std::string* outReason)
+    {
+        const auto content = GetSceneContent(scene);
+        if (content && content->Database)
+            return content->Database->GetFingerprint();
+        if (outReason)
+            *outReason = content ? content->Reason.ToStdString() : "This world has no pinned game content.";
+        return std::nullopt;
     }
 
     std::span<const GameComponentInfo> GameModuleHost::GetActiveComponents()

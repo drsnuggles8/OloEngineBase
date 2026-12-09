@@ -32,14 +32,15 @@ It advances by one application fixed timestep per call to `Scene::OnUpdateRuntim
 which shares the gameplay scheduler with the editor and runtime fixed-timestep path.
 `ReadWork` exposes cumulative counters, and `Inspect` reports final metrics and invariants.
 
-## Report schema 2
+## Report schema 3
 
 | Field | Meaning |
 |---|---|
 | `schema_version`, `module`, `fixture`, `configuration` | Report version, active module and exact input documents |
-| `build`, `hardware`, `content_fingerprint` | Binary build ID and commit, host OS, logical processors and physical memory, and the module's content fingerprint |
+| `build`, `hardware` | Binary build ID and commit, host OS, logical processors and physical memory |
 | `fixed_step_seconds` | Engine timestep used in all samples |
 | `runs[].config_id`, `seed`, `digest` | Sample identity. Seed is a decimal string to preserve all 64 bits. Compare digests including their scheme and version. |
+| `runs[].content_fingerprint` | The content pinned for this sample, or null for a module without content |
 | `runs[].work` | Actual engine steps, start and end of the simulated interval, elapsed simulated seconds, simulation ticks, and delivered events |
 | `runs[].invariant_results`, `invariant_violations` | A condition maps to `true` when it passes, a nonempty diagnostic string when it fails, or null when it was unevaluated. A correctness run with a failed or unevaluated condition records a diagnostic and exits with failure. Stress samples leave `invariant_results` null and report observed violations in `invariant_violations`. |
 | `runs[].performance` | Wall time and process CPU time across the stepping loop only, corresponding rates, peak process resident bytes through the sample, and the slowest instrumented scheduler system by inclusive wall time |

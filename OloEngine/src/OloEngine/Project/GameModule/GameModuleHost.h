@@ -120,10 +120,8 @@ namespace OloEngine
         // state for the active module and asset manager yet.
         [[nodiscard]] static Ref<GameContentState> GetLastActiveContent();
 
-        // Tests only: runs at two points of a content build, with the content lock
-        // held, so a test can change the files in those windows: BeforeCollect (after
-        // the key that decided to build was taken, before any file is read) and
-        // AfterBuild (before the new key is stored). Pass an empty function to remove it.
+        // Tests only, with the content lock held. BeforeCollect runs before reading
+        // the source files. AfterBuild runs before the key for those sources is stored.
         enum class ContentBuildStage : u8
         {
             BeforeCollect,
@@ -135,6 +133,11 @@ namespace OloEngine
         // experiment or feedback report records. Empty when GetActiveContent has
         // no database; `outReason` (when given) then says why, as a full sentence.
         [[nodiscard]] static std::optional<ContentFingerprint> GetActiveContentFingerprint(std::string* outReason = nullptr);
+
+        // The world's start/load snapshot. Reads neither the asset manager nor disk.
+        [[nodiscard]] static Ref<GameContentState> GetSceneContent(const Scene& scene);
+        [[nodiscard]] static std::optional<ContentFingerprint> GetSceneContentFingerprint(const Scene& scene,
+                                                                                          std::string* outReason = nullptr);
 
         // The active module's components; empty when none is active.
         [[nodiscard]] static std::span<const GameComponentInfo> GetActiveComponents();
