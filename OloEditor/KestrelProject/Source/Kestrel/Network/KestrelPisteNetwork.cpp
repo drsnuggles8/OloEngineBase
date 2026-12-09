@@ -27,7 +27,8 @@ namespace Kestrel::PisteNetwork
             graph.Nodes.at(link.To).Incoming.insert(link.Key);
         }
 
-        std::string_view ReadText(const std::array<char, kMaxTextBytes>& text)
+        template<sizet N>
+        std::string_view ReadText(const std::array<char, N>& text)
         {
             const auto stop = std::ranges::find(text, '\0');
             return stop == text.end() ? std::string_view{} : std::string_view(text.data(), static_cast<sizet>(stop - text.begin()));

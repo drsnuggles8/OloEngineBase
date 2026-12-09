@@ -306,6 +306,45 @@ namespace Kestrel::Tests
         EXPECT_TRUE(network->PreviewCorridor(first, 1000, kRed, *rules).IsEmpty());
     }
 
+    TEST_F(KestrelPisteNetwork, ResamplingABendPreservesTheApronAndWidthOverlap)
+    {
+        constexpr Point start{ 0, 0 };
+        constexpr Point end{ 10000, 10000 };
+        Edit(*m_Scene, kEditNode, Node{ 1, start, NodeKind::Access });
+        Edit(*m_Scene, kEditNode, Node{ 2, end, NodeKind::Access });
+
+        auto bend = CorridorBetween({ 10, 1, 2, 20, 10 }, start, end);
+        bend.SampleCount = 3;
+        bend.Samples[0] = { start, 0, 1000 };
+        bend.Samples[1] = { { 10000, 0 }, 0, 1000 };
+        bend.Samples[2] = { end, 0, 1000 };
+        Edit(*m_Scene, kEditCorridor, bend);
+
+        const auto rules = Content::Current();
+        ASSERT_TRUE(rules);
+        const auto& network = *Find(*m_Scene);
+        EXPECT_TRUE(network.PreviewCorridor(bend, 1000, kRed, *rules).IsEmpty());
+
+        bend.SampleCount = 4;
+        bend.Samples[3] = bend.Samples[2];
+        bend.Samples[2] = bend.Samples[1];
+        bend.Samples[1] = { { 9900, 0 }, 0, 1000 };
+        EXPECT_TRUE(network.PreviewCorridor(bend, 1000, kRed, *rules).IsEmpty());
+
+        bend.Samples[1] = { { 10000, 0 }, 0, 1000 };
+        bend.Samples[2] = { { 9500, 0 }, 0, 1000 };
+        EXPECT_TRUE(HasReason(network.PreviewCorridor(bend, 1000, kRed, *rules), GeometryReason::UnjoinedIntersection));
+
+        constexpr Point parallelStart{ 1000, -900 };
+        constexpr Point parallelEnd{ 9000, -900 };
+        Edit(*m_Scene, kEditNode, Node{ 3, parallelStart, NodeKind::Access });
+        Edit(*m_Scene, kEditNode, Node{ 4, parallelEnd, NodeKind::Access });
+        auto parallel = CorridorBetween({ 11, 3, 4, 20, 10 }, parallelStart, parallelEnd);
+        parallel.Samples[0] = { parallelStart, 0, 1000 };
+        parallel.Samples[1] = { parallelEnd, 0, 1000 };
+        EXPECT_TRUE(HasReason(network.PreviewCorridor(parallel, 1000, kRed, *rules), GeometryReason::UnjoinedIntersection));
+    }
+
     TEST_F(KestrelPisteNetwork, EditsRebuildChangedAdjacencyAndRejectBrokenReferences)
     {
         BranchingResort(*m_Scene);

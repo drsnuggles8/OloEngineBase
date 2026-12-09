@@ -21,6 +21,7 @@
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 
 #include <gtest/gtest.h>
 
@@ -149,6 +150,16 @@ namespace Kestrel::Tests
             corridor.Samples[0].Width = corridor.Samples[1].Width = 500;
             submit(kEditCorridor, corridor);
             EXPECT_TRUE(network->ValidatePiste(1, 0, *database).IsEmpty());
+
+            const auto save = SaveGameSerializer::CaptureSceneState(*scene);
+            auto restored = Scene::Create();
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+            const auto* restoredNetwork = Find(*restored);
+            ASSERT_NE(restoredNetwork, nullptr);
+            const auto& restoredPiste = restoredNetwork->GetPistes().at(1);
+            EXPECT_EQ(std::string_view(restoredPiste.Assessed), diamondId);
+            EXPECT_EQ(std::string_view(restoredPiste.Advertised), diamondId);
+            EXPECT_EQ(std::string_view(restoredPiste.Current), diamondId);
             piste.Current.fill(0);
             std::ranges::copy(std::string_view("kestrel.piste_rule.eu_blue"), piste.Current.begin());
             EXPECT_FALSE(commands.Submit(*scene, kEditPiste, piste).Accepted);
@@ -260,10 +271,9 @@ namespace Kestrel::Tests
     {
         // A content-defined convention in the copied project's content exercises the
         // live consumer through both asset paths, without adding shipped values.
-        constexpr std::string_view diamondId = "kestrel.piste_rule.fixture_diamond";
-        const std::string diamond = R"(Definitions:
-  - Type: PisteRule
-    Id: kestrel.piste_rule.fixture_diamond
+        std::string diamondId = "kestrel.piste_rule.fixture_diamond";
+        diamondId.append(128 - diamondId.size(), 'x');
+        const std::string diamond = "Definitions:\n  - Type: PisteRule\n    Id: " + diamondId + R"(
     SchemaVersion: 2
     Name: Fixture diamond
     Convention: FixtureRegionalDiamonds

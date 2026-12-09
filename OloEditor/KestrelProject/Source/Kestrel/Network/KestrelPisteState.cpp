@@ -103,7 +103,8 @@ namespace Kestrel::PisteNetwork
                 ar << sample.Position.X << sample.Position.Z << sample.Height << sample.Width;
         }
 
-        void ArchiveText(FArchive& ar, std::array<char, kMaxTextBytes>& text)
+        template<sizet N>
+        void ArchiveText(FArchive& ar, std::array<char, N>& text)
         {
             if (ar.IsError())
                 return;

@@ -28,7 +28,8 @@ namespace Kestrel::PisteNetwork
     using Id = u64;
     inline constexpr sizet kMaxCorridorSamples = 128;
     inline constexpr sizet kMaxPisteSegments = 256;
-    inline constexpr sizet kMaxTextBytes = 128;
+    inline constexpr sizet kPisteNameStorage = 128;
+    inline constexpr sizet kRatingIdStorage = 129; // Content IDs allow 128 bytes plus the terminator.
 
     // World centimetres, with X/Z on the ground plane. Fixed units keep endpoint
     // identity and save/digest encoding independent of terrain and compiler.
@@ -84,10 +85,10 @@ namespace Kestrel::PisteNetwork
         Id Key = 0;
         u32 SegmentCount = 0;
         std::array<Id, kMaxPisteSegments> Segments{};
-        std::array<char, kMaxTextBytes> Name{};
-        std::array<char, kMaxTextBytes> Assessed{};
-        std::array<char, kMaxTextBytes> Advertised{};
-        std::array<char, kMaxTextBytes> Current{};
+        std::array<char, kPisteNameStorage> Name{};
+        std::array<char, kRatingIdStorage> Assessed{};
+        std::array<char, kRatingIdStorage> Advertised{};
+        std::array<char, kRatingIdStorage> Current{};
     };
 
     enum class ElementKind : u8
