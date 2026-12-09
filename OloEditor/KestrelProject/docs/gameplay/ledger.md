@@ -20,6 +20,9 @@ accounts ([E-14](economy.md#e-14)) are not built; nothing in the key or the post
 Money is an `i64` count of hundredths of the one game currency. No float ever holds money, so a season of
 postings reconciles to the unit on every platform. Inflation ([E-13](economy.md#e-13)) is not modelled; amounts
 are nominal, and a later inflation model only changes what callers post.
+Content prices and authored site amounts (`OpeningCapital`, `TestCost`, `DemolitionCost`) are in whole
+currency units. The content database scales prices by 100 and scene systems scale site amounts at
+the ledger boundary. Ledger reports and state views carry hundredths.
 
 ## Accounts
 

@@ -468,7 +468,7 @@ namespace Kestrel::Construction
                         return Verdict::Refuse("Close the building before starting another test run.");
                     if (Clock::Now(scene) > std::numeric_limits<u64>::max() - site->TestDurationSeconds)
                         return Verdict::Refuse("The test would extend beyond the simulation calendar.");
-                    return CheckCash(scene, site->TestCost);
+                    return CheckCash(scene, Ledger::ToMinorUnits(site->TestCost));
                 case Action::Open:
                     if (building->Status != Lifecycle::Yellow || Clock::Now(scene) < building->TestReadyAt)
                         return Verdict::Refuse("Complete the test run before opening this building.");
@@ -480,7 +480,7 @@ namespace Kestrel::Construction
                         return Verdict::Refuse("Use construction undo before first opening.");
                     if (const auto verdict = CheckRemoval(scene, *site, *building); !verdict.Accepted)
                         return verdict;
-                    return CheckCash(scene, site->DemolitionCost);
+                    return CheckCash(scene, Ledger::ToMinorUnits(site->DemolitionCost));
                 case Action::Redo:
                     break;
             }
@@ -515,7 +515,7 @@ namespace Kestrel::Construction
                     if (site.TestCost > 0)
                     {
                         if (const auto verdict = Posted(Ledger::RecordExpense(transaction.LedgerDraft, kBook, month, Ledger::ExpenseCategory::OtherExpense,
-                                                                              site.TestCost));
+                                                                              Ledger::ToMinorUnits(site.TestCost)));
                             !verdict.Accepted)
                             return verdict;
                     }
@@ -528,7 +528,7 @@ namespace Kestrel::Construction
                     if (site.DemolitionCost > 0)
                     {
                         if (const auto verdict = Posted(Ledger::RecordExpense(transaction.LedgerDraft, kBook, month, Ledger::ExpenseCategory::OtherExpense,
-                                                                              site.DemolitionCost));
+                                                                              Ledger::ToMinorUnits(site.DemolitionCost)));
                             !verdict.Accepted)
                             return verdict;
                     }
@@ -612,7 +612,7 @@ namespace Kestrel::Construction
             if (site && site->Parcel && !Book(scene))
             {
                 auto& ledger = Ledger::Ensure(scene);
-                if (auto error = Ledger::OpenBook(ledger, kBook, Month(scene), site->OpeningCapital); error != Ledger::PostingError::None)
+                if (auto error = Ledger::OpenBook(ledger, kBook, Month(scene), Ledger::ToMinorUnits(site->OpeningCapital)); error != Ledger::PostingError::None)
                     OLO_CORE_ERROR("[Kestrel] Could not seed construction capital: {}", Ledger::Describe(error));
             }
         }

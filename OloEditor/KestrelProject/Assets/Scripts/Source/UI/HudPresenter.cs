@@ -84,7 +84,7 @@ namespace Kestrel.UI
             return $"{WeatherName(weather.Kind)} {degrees.ToString(s_Culture)} °C, snow {weather.SnowDepthCm.ToString(s_Culture)} cm";
         }
 
-        public static string Money(long money) => $"Funds {Number(money)}";
+        public static string Money(long money) => $"Funds {KestrelMoney.FormatMoney(money)}";
 
         public static string Guests(int guests) => $"Guests {Number(guests)}";
 
@@ -179,7 +179,7 @@ namespace Kestrel.UI
             int condition = (int)Math.Round(Math.Max(0, Math.Min(1, lift.Condition)) * 100);
             return $"Condition {condition.ToString(s_Culture)} %\n" +
                    $"Revenue today {Number(lift.RevenueToday)}\n" +
-                   $"Operating cost {Number(lift.OperatingCostPerDay)} per day\n" +
+                   $"Operating cost {KestrelMoney.FormatMoney(lift.OperatingCostPerDay)} per day\n" +
                    $"Staff {Number(lift.Staff)}\n" +
                    $"Length {Number(lift.LengthM)} m, vertical {Number(lift.VerticalM)} m";
         }
@@ -228,7 +228,7 @@ namespace Kestrel.UI
                 ? $"hours {HudFormat.Time(new ResortDate(0, 1, 1, operatingHours.Opens))}-{HudFormat.Time(new ResortDate(0, 1, 1, operatingHours.Closes))}"
                 : "hours unavailable";
             string built = building.Built.Year == 0 ? "Build date unavailable" : $"Built {HudFormat.Date(building.Built)}";
-            string summary = $"{badge.Label}, {hours}\n{built}\nBuild cost {HudFormat.Number(building.BuildCost)}";
+            string summary = $"{badge.Label}, {hours}\n{built}\nBuild cost {KestrelMoney.FormatMoney(building.BuildCost)}";
             string detail = $"Footprint {HudFormat.Number((long)Math.Round(building.Size.X))} x {HudFormat.Number((long)Math.Round(building.Size.Z))} m, " +
                             $"height {HudFormat.Number((long)Math.Round(building.Size.Y))} m";
             return new InfoPanelContent(building.Name, "Building", badge, summary, detail);

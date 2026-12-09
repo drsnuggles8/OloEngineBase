@@ -77,9 +77,10 @@ Launch with `OLO_KESTREL_CONSTRUCTION_TRACE=1` to log the published ledger cash,
 and history counts alongside the HUD checks.
 
 1. Enter Play and check the HUD funds against Cash in the `Kestrel.LedgerBalances` view for resort
-   1, owner 1. The start scene contributes 10,000 minor units once.
+   1, owner 1. The start scene contributes 10,000 whole units (1,000,000 ledger hundredths) once.
 2. Select the hut and place it on flat ground. Check for one row in `Kestrel.Buildings` and cash
-   of 9,750. Undo with Ctrl+Z and check for zero rows and cash of 10,000. Redo with Ctrl+Y and check
+   of 975,000, shown as 9,750 in the HUD. Undo with Ctrl+Z and check for zero rows and HUD funds of
+   10,000. Redo with Ctrl+Y and check
    for the same building ID and a new ledger payment at the current quote.
 3. Cancel the tool, select the hut and press Ctrl+T. Funds decrease by the test fee. After one
    simulated minute under the prototype defaults, press Ctrl+G. Ctrl+Z now leaves the building

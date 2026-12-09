@@ -1,4 +1,4 @@
-# KESTREL lift type definitions (issue #1843). Schema: LiftType version 1,
+# KESTREL lift type definitions (issue #1843). Schema: LiftType version 2,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#lifttype.
 #
 # PLACEHOLDER VALUES. No game system reads lift types yet, and every number here
@@ -8,7 +8,7 @@
 Definitions:
   - Type: LiftType
     Id: kestrel.lift.rope_tow
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Rope tow
     Kind: Surface
     CarrierCapacity: 1
@@ -19,7 +19,7 @@ Definitions:
 
   - Type: LiftType
     Id: kestrel.lift.t_bar
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: T-bar
     Kind: Surface
     CarrierCapacity: 2
@@ -30,7 +30,7 @@ Definitions:
 
   - Type: LiftType
     Id: kestrel.lift.single_chair
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Single chairlift
     Kind: Aerial
     CarrierCapacity: 1

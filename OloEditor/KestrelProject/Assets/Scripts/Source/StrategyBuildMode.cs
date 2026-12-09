@@ -246,7 +246,7 @@ namespace Kestrel
                 !TryTerrainRay(origin, direction, 40000, out RaycastHit hit))
             {
                 HideGhost();
-                return $"{definition.Name}   Cost {definition.Cost:N0}   |   Point at terrain";
+                return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   Point at terrain";
             }
 
             if (confirm && m_Pending == 0)
@@ -265,7 +265,7 @@ namespace Kestrel
             if (refusal != null)
                 centerY = hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
-            return $"{definition.Name}   Cost {definition.Cost:N0}   |   {refusal ?? "Valid"}";
+            return $"{definition.Name}   Cost {KestrelMoney.FormatMoney(definition.Cost)}   |   {refusal ?? "Valid"}";
         }
 
         private void ShowGhost(Vector3 center, Vector3 buildingSize, bool valid)

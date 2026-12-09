@@ -1,4 +1,4 @@
-# KESTREL tech nodes (issue #1843). Schema: TechNode version 1,
+# KESTREL tech nodes (issue #1843). Schema: TechNode version 2,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#technode.
 #
 # PLACEHOLDER VALUES. No research system exists yet; technology dates and costs
@@ -7,14 +7,14 @@
 Definitions:
   - Type: TechNode
     Id: kestrel.tech.rope_tow
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Rope tows
     Year: 1950
     ResearchCost: 0
 
   - Type: TechNode
     Id: kestrel.tech.t_bar
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: T-bar lifts
     Year: 1950
     ResearchCost: 5000
@@ -22,7 +22,7 @@ Definitions:
 
   - Type: TechNode
     Id: kestrel.tech.chairlift
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Chairlifts
     Year: 1955
     ResearchCost: 15000

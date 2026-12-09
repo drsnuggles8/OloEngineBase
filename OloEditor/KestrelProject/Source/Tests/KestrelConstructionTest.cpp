@@ -126,23 +126,23 @@ namespace Kestrel::Tests
     TEST_F(KestrelConstruction, LifecycleAndClosuresKeepFirstOpeningAndTestExpense)
     {
         auto& site = SetupConstructionSite(*m_Scene);
-        ASSERT_EQ(Cash(*m_Scene), 10'000);
+        ASSERT_EQ(Cash(*m_Scene), 1'000'000);
         Apply(*m_Scene, C::kPlace, Request());
         ASSERT_TRUE(C::QueryAvailability(*m_Scene, 1));
         EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
-        EXPECT_EQ(Cash(*m_Scene), 9750);
+        EXPECT_EQ(Cash(*m_Scene), 975'000);
         Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9740);
+        EXPECT_EQ(Cash(*m_Scene), 974'000);
         const auto test = C::QueryAvailability(*m_Scene, 1);
         ASSERT_TRUE(test);
         EXPECT_EQ(test->Status, C::Lifecycle::Yellow);
         EXPECT_FALSE(test->AcceptsOrdinaryGuests());
         EXPECT_FALSE(test->AllowsPassengerRevenue());
-        EXPECT_EQ(Ledger::MonthSummary(*Ledger::Find(*m_Scene), C::kBook, kFirstMonth).OperatingExpenses, 10);
+        EXPECT_EQ(Ledger::MonthSummary(*Ledger::Find(*m_Scene), C::kBook, kFirstMonth).OperatingExpenses, 1'000);
         ExpectRefusal(*m_Scene, C::kOpen, 1, "Complete the test run");
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9990) << "test expense stays posted after a full construction refund";
+        EXPECT_EQ(Cash(*m_Scene), 999'000) << "test expense stays posted after a full construction refund";
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
         Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
         Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
@@ -172,7 +172,9 @@ namespace Kestrel::Tests
         ASSERT_TRUE(terrain);
         terrain->GetComponent<TransformComponent>().Translation.y = 5.0f;
         Apply(*m_Scene, C::kModify, replacement);
-        EXPECT_EQ(Cash(*m_Scene), 9270);
+        EXPECT_EQ(Cash(*m_Scene), 927'000);
+        EXPECT_EQ(site.Buildings[0].Paid, 45'000);
+        EXPECT_EQ(Ledger::Balance(*Ledger::FindBook(*Ledger::Find(*m_Scene), C::kBook), Ledger::Account::FixedAssets), 45'000);
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
         EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
         EXPECT_NE(site.Buildings[0].Asset, oldAsset);
@@ -180,7 +182,7 @@ namespace Kestrel::Tests
         site.RecoveryBasisPoints = 5000;
         terrain->GetComponent<TransformComponent>().Translation.y = 8.0f;
         Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9470) << "225 recovery and a 25 demolition expense";
+        EXPECT_EQ(Cash(*m_Scene), 947'000) << "225 recovery and a 25 demolition expense";
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
         ExpectRefusal(*m_Scene, C::kDemolish, 1, "unavailable");
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
@@ -292,7 +294,7 @@ namespace Kestrel::Tests
         ExpectRefusal(*m_Scene, C::kUndo, 1, "terrain under this building has changed");
         terrain->GetComponent<TransformComponent>().Translation.y = 0.0f;
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 10'000);
+        EXPECT_EQ(Cash(*m_Scene), 1'000'000);
     }
 
     TEST_F(KestrelConstruction, EveryPlacementStageCanFailWithoutPublishingChanges)
@@ -312,10 +314,10 @@ namespace Kestrel::Tests
             EXPECT_NE(verdict.Reason.find("Injected"), std::string::npos) << verdict.Reason;
             EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
             EXPECT_EQ(Ledger::Find(*m_Scene)->PostingCount, postings);
-            EXPECT_EQ(Cash(*m_Scene), 9750);
+            EXPECT_EQ(Cash(*m_Scene), 975'000);
         }
         Apply(*m_Scene, C::kPlace, candidate);
-        EXPECT_EQ(Cash(*m_Scene), 9500);
+        EXPECT_EQ(Cash(*m_Scene), 950'000);
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
@@ -340,7 +342,7 @@ namespace Kestrel::Tests
         const auto steep = Submit(*m_Scene, C::kPlace, restaurant);
         EXPECT_FALSE(steep.Accepted);
         EXPECT_NE(steep.Reason.find("too steep"), std::string::npos) << steep.Reason;
-        EXPECT_EQ(Cash(*m_Scene), 10'000);
+        EXPECT_EQ(Cash(*m_Scene), 1'000'000);
 
         editInterior(0.0f);
         Apply(*m_Scene, C::kPlace, restaurant);
@@ -348,12 +350,12 @@ namespace Kestrel::Tests
         editInterior(0.001f);
         EXPECT_NE(StateDigest::Compute(*m_Scene), placed);
         ExpectRefusal(*m_Scene, C::kUndo, 1, "terrain under this building has changed");
-        EXPECT_EQ(Cash(*m_Scene), 8400);
+        EXPECT_EQ(Cash(*m_Scene), 840'000);
 
         editInterior(0.0f);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), placed);
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 10'000);
+        EXPECT_EQ(Cash(*m_Scene), 1'000'000);
     }
 
     TEST_F(KestrelConstruction, ASelectedCorrectionCanPassAnOpenedBuildingInHistory)
@@ -371,7 +373,7 @@ namespace Kestrel::Tests
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
         ASSERT_TRUE(C::QueryAvailability(*m_Scene, 2));
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 2)->EverOpened);
-        EXPECT_EQ(Cash(*m_Scene), 9740);
+        EXPECT_EQ(Cash(*m_Scene), 974'000);
     }
 
     TEST_F(KestrelConstruction, ProceduralParcelCacheTracksTheRecipeInsteadOfTheSceneInstance)
@@ -439,11 +441,11 @@ namespace Kestrel::Tests
         EXPECT_FALSE(quote.Accepted);
         EXPECT_NE(quote.Reason.find("terrain surface is unavailable"), std::string::npos) << quote.Reason;
         ExpectRefusal(*m_Scene, C::kUndo, 1, "terrain surface is unavailable");
-        EXPECT_EQ(Cash(*m_Scene), 9750);
+        EXPECT_EQ(Cash(*m_Scene), 975'000);
 
         terrain.m_TerrainData = flat();
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 10'000);
+        EXPECT_EQ(Cash(*m_Scene), 1'000'000);
     }
 
     TEST_F(KestrelConstruction, DemolitionDropsDependentRedoEntriesAndKeepsIndependentOnes)
@@ -470,7 +472,7 @@ namespace Kestrel::Tests
         Apply(*m_Scene, C::kRedo, C::ObjectCommand{});
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 4));
         EXPECT_EQ(site.Buildings.Num(), 1);
-        EXPECT_EQ(Cash(*m_Scene), 9465);
+        EXPECT_EQ(Cash(*m_Scene), 946'500);
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
@@ -487,7 +489,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(outcome.Status, GameCommandStatus::Refused);
         EXPECT_FALSE(outcome.Reason.empty());
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
-        EXPECT_EQ(Cash(*m_Scene), 9999);
+        EXPECT_EQ(Cash(*m_Scene), 999'999);
     }
 
     TEST_F(KestrelConstruction, AQueuedPlacementIsRevalidatedAndRefundRatesAreBounded)
@@ -503,7 +505,7 @@ namespace Kestrel::Tests
         const auto blocked = queue.GetOutcome(second.Id);
         EXPECT_EQ(blocked.Status, GameCommandStatus::Refused);
         EXPECT_NE(blocked.Reason.find("overlaps"), std::string::npos) << blocked.Reason;
-        EXPECT_EQ(Cash(*m_Scene), 9750);
+        EXPECT_EQ(Cash(*m_Scene), 975'000);
 
         site.RefundBasisPoints = 10'001;
         ExpectRefusal(*m_Scene, C::kUndo, 1, "outside their supported range");
@@ -511,7 +513,7 @@ namespace Kestrel::Tests
         site.RefundBasisPoints = 0;
         EXPECT_FALSE(SaveGameSerializer::CaptureSceneState(*m_Scene).empty());
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9750);
+        EXPECT_EQ(Cash(*m_Scene), 975'000);
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
@@ -545,7 +547,7 @@ namespace Kestrel::Tests
 
         constexpr Ledger::LedgerMonth february{ 1950, 2 };
         constexpr auto moneyMax = std::numeric_limits<Ledger::Money>::max();
-        ASSERT_EQ(Ledger::RecordExpense(ledger, C::kBook, february, Ledger::ExpenseCategory::OtherExpense, moneyMax - site.TestCost),
+        ASSERT_EQ(Ledger::RecordExpense(ledger, C::kBook, february, Ledger::ExpenseCategory::OtherExpense, moneyMax - Ledger::ToMinorUnits(site.TestCost)),
                   Ledger::PostingError::None);
         ASSERT_EQ(Ledger::DrawLoan(ledger, C::kBook, february, moneyMax - 1000), Ledger::PostingError::None);
         requireRollback(C::kDemolish, C::ObjectCommand{ 1 }, Ledger::PostingError::Overflow);
@@ -569,7 +571,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(Project::Load(temp / "Kestrel.oloproj"));
         const auto price = [&](i64 amount)
         {
-            std::ofstream(temp / "Assets" / "Hut.olocontent") << "Definitions:\n  - Type: Building\n    Id: kestrel.building.hut\n    SchemaVersion: 1\n"
+            std::ofstream(temp / "Assets" / "Hut.olocontent") << "Definitions:\n  - Type: Building\n    Id: kestrel.building.hut\n    SchemaVersion: 2\n"
                                                                  "    Name: Hut\n    MenuOrder: 1\n    Size: [7, 4, 7]\n    Cost: "
                                                               << amount << '\n';
         };
@@ -578,7 +580,7 @@ namespace Kestrel::Tests
         price(251);
         const auto original = Request();
         Apply(*m_Scene, C::kPlace, original);
-        EXPECT_EQ(Cash(*m_Scene), 9749);
+        EXPECT_EQ(Cash(*m_Scene), 974'900);
         price(1500);
         auto stale = original;
         stale.X = 60.0f;
@@ -590,22 +592,22 @@ namespace Kestrel::Tests
         ASSERT_NE(validator, nullptr);
         EXPECT_TRUE(validator->Validate(*m_Scene, &current).Accepted);
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9874) << "the half-rate refund rounds down from the paid price";
+        EXPECT_EQ(Cash(*m_Scene), 987'450) << "the half-rate refund keeps the fractional whole unit";
         ExpectRefusal(*m_Scene, C::kUndo, 1, "no matching");
         site.RightHolder = 2;
         ExpectRefusal(*m_Scene, C::kRedo, 1, "no construction rights");
         EXPECT_EQ(site.Redo.Num(), 1);
         site.RightHolder = 1;
         Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(site.Buildings[0].Paid, 1500);
-        EXPECT_EQ(Cash(*m_Scene), 8374);
+        EXPECT_EQ(site.Buildings[0].Paid, 150'000);
+        EXPECT_EQ(Cash(*m_Scene), 837'450);
         price(9);
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9124);
+        EXPECT_EQ(Cash(*m_Scene), 912'450);
         Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9115);
+        EXPECT_EQ(Cash(*m_Scene), 911'550);
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9119);
+        EXPECT_EQ(Cash(*m_Scene), 912'000);
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
@@ -707,7 +709,7 @@ namespace Kestrel::Tests
             scene->OnUpdateRuntime(Timestep{ 0.0f });
             Apply(*scene, C::kPlace, Request());
             Apply(*scene, C::kUndo, C::ObjectCommand{ 1 });
-            EXPECT_EQ(Cash(*scene), 9875);
+            EXPECT_EQ(Cash(*scene), 987'500);
             EXPECT_EQ(Ledger::Find(*scene)->PostingCount, 3u);
         }
         EXPECT_EQ(StateDigest::Compute(*yaml), StateDigest::Compute(*cooked));
@@ -736,13 +738,13 @@ namespace Kestrel::Tests
         ASSERT_EQ(site->Existing.Num(), 1);
         EXPECT_EQ(site->Existing[0].EntityId, priorBuilding);
         EXPECT_TRUE(restored->TryGetEntityWithUUID(UUID(priorBuilding)));
-        EXPECT_EQ(Cash(*restored), 10'000);
+        EXPECT_EQ(Cash(*restored), 1'000'000);
         ExpectRefusal(*restored, C::kUndo, priorBuilding, "no matching");
         const auto overlap = Submit(*restored, C::kPlace, Request());
         EXPECT_FALSE(overlap.Accepted);
         EXPECT_NE(overlap.Reason.find("existing structure"), std::string::npos) << overlap.Reason;
         Apply(*restored, C::kPlace, Request(60));
-        EXPECT_EQ(Cash(*restored), 9750);
+        EXPECT_EQ(Cash(*restored), 975'000);
 
         const auto migratedSave = SaveGameSerializer::CaptureSceneState(*restored);
         const auto migratedDigest = StateDigest::Compute(*restored);
@@ -800,10 +802,10 @@ namespace Kestrel::Tests
         run("SubmitHut");
         EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), 1u);
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
-        EXPECT_EQ(Cash(*m_Scene), 10'000);
+        EXPECT_EQ(Cash(*m_Scene), 1'000'000);
         RunFrames(1, 0.0f);
         ASSERT_TRUE(C::QueryAvailability(*m_Scene, 1));
-        EXPECT_EQ(Cash(*m_Scene), 9750);
+        EXPECT_EQ(Cash(*m_Scene), 975'000);
         run("CheckHut");
     }
 #endif

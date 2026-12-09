@@ -19,6 +19,12 @@ namespace Kestrel::Ledger
     // integer, so a posting's lines sum to exactly zero and a season of postings
     // reconciles to the unit on every platform: no float ever holds money.
     using Money = i64;
+    inline constexpr Money kMinorUnitsPerWhole = 100;
+
+    [[nodiscard]] constexpr Money ToMinorUnits(u32 whole) noexcept
+    {
+        return static_cast<Money>(whole) * kMinorUnitsPerWhole;
+    }
 
     // ── The chart of accounts ───────────────────────────────────────────────────
     //

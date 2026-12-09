@@ -210,7 +210,7 @@ namespace Kestrel::Tests
             ASSERT_NE(building, nullptr);
             EXPECT_EQ(building->GetString("Name"), legacy.Name);
             EXPECT_EQ(building->GetInteger("MenuOrder"), static_cast<i64>(i + 1)) << "key " << i + 1 << " selects it, as before";
-            EXPECT_EQ(building->GetInteger("Cost"), legacy.Cost);
+            EXPECT_EQ(building->GetInteger("Cost"), legacy.Cost * 100);
             // The build mode reads them as floats (GameContent narrows doubles), so
             // the float of the file's value must be the literal's float bit for bit:
             // compared as bits, not with a tolerance, on purpose.
@@ -244,13 +244,13 @@ namespace Kestrel::Tests
         sources.push_back({ FString("Assets/Content/Mods/Chapel.olocontent"), FString(R"(Definitions:
   - Type: TechNode
     Id: kestrel.tech.alpine_architecture
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Alpine architecture
     Year: 1958
     ResearchCost: 3000
   - Type: Building
     Id: kestrel.building.chapel
-    SchemaVersion: 1
+    SchemaVersion: 2
     Name: Chapel
     MenuOrder: 6
     Size: [6, 9, 10]
