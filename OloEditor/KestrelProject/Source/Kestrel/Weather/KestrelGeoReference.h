@@ -11,7 +11,7 @@ namespace OloEngine
 {
     class GameModuleRegistry;
     class Scene;
-}
+} // namespace OloEngine
 
 namespace Kestrel::GeoReference
 {
@@ -27,5 +27,6 @@ namespace Kestrel::GeoReference
     };
 
     [[nodiscard]] std::optional<Frame> Find(const OloEngine::Scene& scene);
+    [[nodiscard]] const KestrelGeoReferenceComponent* FindReference(const OloEngine::Scene& scene);
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::GeoReference

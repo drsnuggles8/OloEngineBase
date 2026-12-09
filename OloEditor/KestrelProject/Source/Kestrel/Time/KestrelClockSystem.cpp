@@ -296,16 +296,16 @@ namespace Kestrel
             return static_cast<f32>(secondOfDay / 3600.0);
         }
 
-        void SetSolarFrame(TimeOfDayComponent& sun, const GeoReference::Frame& geo)
+        void SetSolarFrame(TimeOfDayComponent& sun, const KestrelGeoReferenceComponent& reference)
         {
-            sun.m_LatitudeDegrees = geo.Reference.LatitudeDegrees;
-            sun.m_NorthOffsetDegrees = geo.Reference.NorthOffsetDegrees;
-            sun.m_MirrorAzimuth = geo.Reference.MirrorAzimuth;
+            sun.m_LatitudeDegrees = reference.LatitudeDegrees;
+            sun.m_NorthOffsetDegrees = reference.NorthOffsetDegrees;
+            sun.m_MirrorAzimuth = reference.MirrorAzimuth;
         }
 
         void RestoreClockPresentation(Scene& scene)
         {
-            Weather::RestoreCloudDeck(scene);
+            Weather::RestorePresentation(scene);
             auto* clock = Clock::Find(scene);
             if (!clock || !clock->DriveTimeOfDay)
                 return;
@@ -317,7 +317,7 @@ namespace Kestrel
                 auto& timeOfDay = sun.GetComponent<TimeOfDayComponent>();
                 // Keep the checkpoint's visible hour, including a daylight
                 // handoff, and restore the map frame before the first render.
-                if (const auto geo = GeoReference::Find(scene))
+                if (const auto* geo = GeoReference::FindReference(scene))
                     SetSolarFrame(timeOfDay, *geo);
                 if (timeOfDay.m_Paused)
                 {
@@ -390,7 +390,7 @@ namespace Kestrel
                 return;
             {
                 auto& timeOfDay = driven.GetComponent<TimeOfDayComponent>();
-                const auto geo = GeoReference::Find(scene);
+                const auto* geo = GeoReference::FindReference(scene);
                 const u32 speed = EffectiveSpeed(pacing);
                 const bool daylightPreview = geo && (speed == Clock::kMaxSpeed || (pacing.Advancing && speed == 0));
                 const f32 targetHour = daylightPreview ? kFastPreviewHour : CalendarSolarHour(config, date, pacing);

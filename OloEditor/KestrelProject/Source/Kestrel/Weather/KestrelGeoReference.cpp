@@ -22,6 +22,24 @@ namespace Kestrel::GeoReference
                    std::abs(reference.BaseElevationMetres) <= 12000.0f &&
                    std::abs(reference.NorthOffsetDegrees) <= 180.0f;
         }
+
+        auto FindEntity(const Scene& scene)
+        {
+            auto view = scene.GetAllEntitiesWith<IDComponent, KestrelGeoReferenceComponent>();
+            entt::entity terrain = entt::null;
+            u64 lowest = 0;
+            for (const auto entity : view)
+            {
+                const auto id = static_cast<u64>(view.get<IDComponent>(entity).ID);
+                if (terrain == entt::null || id < lowest)
+                {
+                    terrain = entity;
+                    lowest = id;
+                }
+            }
+            const auto* reference = terrain != entt::null ? &view.get<KestrelGeoReferenceComponent>(terrain) : nullptr;
+            return std::pair{ terrain, reference && IsValid(*reference) ? reference : nullptr };
+        }
     } // namespace
 
     f32 Frame::WorldYToAltitude(f32 worldY) const
@@ -44,25 +62,18 @@ namespace Kestrel::GeoReference
 
     std::optional<Frame> Find(const Scene& scene)
     {
-        auto view = scene.GetAllEntitiesWith<IDComponent, KestrelGeoReferenceComponent>();
-        entt::entity terrain = entt::null;
-        u64 lowest = 0;
-        for (const auto entity : view)
-        {
-            const auto id = static_cast<u64>(view.get<IDComponent>(entity).ID);
-            if (terrain == entt::null || id < lowest)
-            {
-                terrain = entity;
-                lowest = id;
-            }
-        }
-        if (terrain == entt::null)
+        const auto [terrain, reference] = FindEntity(scene);
+        if (!reference)
             return std::nullopt;
-        const auto& reference = view.get<KestrelGeoReferenceComponent>(terrain);
         const f32 worldY = scene.ComputeWorldTransform(terrain)[3].y;
-        if (!IsValid(reference) || !std::isfinite(worldY))
+        if (!std::isfinite(worldY))
             return std::nullopt;
-        return Frame{ reference, terrain, worldY };
+        return Frame{ *reference, terrain, worldY };
+    }
+
+    const KestrelGeoReferenceComponent* FindReference(const Scene& scene)
+    {
+        return FindEntity(scene).second;
     }
 
     void Register(GameModuleRegistry& registry)
@@ -72,7 +83,6 @@ namespace Kestrel::GeoReference
                                                                          archive << reference.LatitudeDegrees << reference.LongitudeDegrees
                                                                                  << reference.BaseElevationMetres << reference.NorthOffsetDegrees << reference.MirrorAzimuth;
                                                                          if (archive.IsLoading() && !IsValid(reference))
-                                                                             archive.SetError();
-                                                                     });
+                                                                             archive.SetError(); });
     }
 } // namespace Kestrel::GeoReference

@@ -137,9 +137,17 @@ namespace Kestrel::Weather
             const Entity camera = scene.GetPrimaryCameraEntity();
             if (!camera)
                 return valley;
-            const glm::vec4 position = scene.ComputeWorldTransform(camera)[3];
-            const auto terrain = SampleMicroclimate(*weather.Microclimate, { position.x, position.z });
-            return terrain ? SampleWeather(weather, geo, { position.x, terrain->GroundWorldY, position.z }) : valley;
+            const glm::mat4 pose = scene.ComputeWorldTransform(camera);
+            const auto hit = ViewGround(*weather.Microclimate, glm::vec3(pose[3]), -glm::vec3(pose[2]));
+            if (!hit)
+                return valley;
+            const auto local = SampleWeather(weather, geo, *hit);
+            // Keep the regional lighting and wind fixed. Quantize visual
+            // precipitation so small camera movements leave its blend alone.
+            Climate::Conditions display = valley;
+            display.TemperatureC = local.TemperatureC;
+            display.PrecipitationMm = local.PrecipitationMm > 0.0f ? std::max(0.5f, 0.5f * std::round(2.0f * local.PrecipitationMm)) : 0.0f;
+            return display;
         }
 
         void PresentWeather(Scene& scene, Timestep)
@@ -210,12 +218,13 @@ namespace Kestrel::Weather
                     continue;
                 const glm::vec3 direction{ worldWind.x, 0.0f, worldWind.y };
                 auto& windSettings = scene.GetWindSettings();
+                director.m_DriveWorldWind = false;
+                windSettings.Enabled = base.WindMetresPerSecond > 1.0e-2f;
+                windSettings.Speed = base.WindMetresPerSecond;
+                windSettings.Direction = direction;
                 const bool changed = Climate::SetPresentationTarget(director, PresentationSample(scene, *weather, *geo, base));
-                if (changed || !Math::BitwiseEqual(windSettings.Direction, direction))
-                {
-                    windSettings.Direction = direction;
+                if (changed)
                     WeatherSystem::ApplyImmediate(scene);
-                }
                 break;
             }
         }
@@ -406,10 +415,9 @@ namespace Kestrel::Weather
                                solar, LocalTerrain(*weather, worldPosition), wind);
     }
 
-    void RestoreCloudDeck(Scene& scene)
+    void RestorePresentation(Scene& scene)
     {
-        if (const auto geo = GeoReference::Find(scene))
-            ApplyCloudDeck(scene, *geo);
+        PresentWeather(scene, Timestep{ 0.0f });
     }
 
     Clock::SceneListener ClockListener()
@@ -442,6 +450,7 @@ namespace Kestrel::Weather
         registry.AddSystem("Kestrel.WeatherPresentation", &PresentWeather)
             .Reads(kChannel)
             .Reads(Clock::kClockChannel)
+            .Reads(GameplayChannel::kLocalTransforms)
             .Writes(GameplayChannel::kWeather)
             .Writes("Kestrel.WeatherPresentation");
         registry.AddStateView({ std::string(kView),

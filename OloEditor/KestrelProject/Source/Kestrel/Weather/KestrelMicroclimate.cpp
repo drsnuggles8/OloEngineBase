@@ -125,6 +125,9 @@ namespace Kestrel::Weather
         const glm::vec2 aspectZ = offset({ 0.0f, kAspectRadiusMetres });
         const glm::vec2 reliefX = offset({ kReliefRadiusMetres, 0.0f });
         const glm::vec2 reliefZ = offset({ 0.0f, kReliefRadiusMetres });
+        if (!Math::IsFinite(grid->ToU) || !Math::IsFinite(grid->ToV) ||
+            !Math::IsFinite(aspectX) || !Math::IsFinite(aspectZ) || !Math::IsFinite(reliefX) || !Math::IsFinite(reliefZ))
+            return {};
         for (u32 z = 0; z <= kSteps; ++z)
         {
             for (u32 x = 0; x <= kSteps; ++x)
@@ -136,7 +139,7 @@ namespace Kestrel::Weather
                 slope /= 2.0f * kAspectRadiusMetres;
                 slope /= std::max(1.0f, glm::length(slope));
                 const f32 surrounding = 0.25f * (sampleHeight(uv + reliefX) + sampleHeight(uv - reliefX) +
-                                                sampleHeight(uv + reliefZ) + sampleHeight(uv - reliefZ));
+                                                 sampleHeight(uv + reliefZ) + sampleHeight(uv - reliefZ));
                 const f32 relief = (surrounding - height) / 160.0f;
                 auto& cell = grid->Samples[z * MicroclimateGrid::kPosts + x];
                 cell = { { slope, std::clamp(relief, 0.0f, 1.0f), std::clamp(-relief, 0.0f, 1.0f) }, height };
@@ -163,6 +166,42 @@ namespace Kestrel::Weather
         const auto south = Interpolate(grid.Samples[index + MicroclimateGrid::kPosts],
                                        grid.Samples[index + MicroclimateGrid::kPosts + 1], fraction.x);
         return Interpolate(north, south, fraction.y);
+    }
+
+    std::optional<glm::vec3> ViewGround(const MicroclimateGrid& grid, glm::vec3 eye, glm::vec3 forward)
+    {
+        if (!Math::IsFinite(eye) || !Math::IsFinite(forward) || forward.y >= -0.001f)
+            return std::nullopt;
+        // A center ray over the coarse grid is enough for the presentation
+        // sample. Bisect the first interval that crosses the surface.
+        constexpr f32 stepMetres = 160.0f;
+        constexpr f32 maxMetres = 30'000.0f;
+        const auto aboveGround = [&](f32 distance)
+        {
+            const glm::vec3 position = eye + forward * distance;
+            const auto terrain = SampleMicroclimate(grid, { position.x, position.z });
+            return !terrain || position.y > terrain->GroundWorldY;
+        };
+        for (f32 distance = 0.0f; distance <= maxMetres; distance += stepMetres)
+        {
+            if (aboveGround(distance))
+                continue;
+            f32 low = std::max(0.0f, distance - stepMetres);
+            f32 high = distance;
+            for (u32 iteration = 0; iteration < 8; ++iteration)
+            {
+                const f32 mid = (low + high) * 0.5f;
+                if (aboveGround(mid))
+                    low = mid;
+                else
+                    high = mid;
+            }
+            const glm::vec3 hit = eye + forward * high;
+            const auto terrain = SampleMicroclimate(grid, { hit.x, hit.z });
+            if (terrain)
+                return glm::vec3{ hit.x, terrain->GroundWorldY, hit.z };
+        }
+        return std::nullopt;
     }
 
     u64 MicroclimateFingerprint(const MicroclimateGrid& grid)
