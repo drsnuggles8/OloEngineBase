@@ -42,20 +42,7 @@ namespace Kestrel::Content
     // Declares the scheme and the schemas to the engine.
     void RegisterContent(OloEngine::GameModuleRegistry& registry);
 
-    // ── What saves (#1755), traces (#1849), experiments (#1848) and feedback
-    //    reports (#1852) record ────────────────────────────────────────────
-    // Each records the fingerprint, and may record the IDs of the definitions a
-    // result depended on. Game thread: the first read after a definition file
-    // changed loads it.
-
-    // The content the game runs on; null when it was refused or is absent
-    // (`outReason`, when given, then says why as a full sentence).
-    [[nodiscard]] OloEngine::Ref<OloEngine::ContentDatabase> Current(std::string* outReason = nullptr);
-
-    // The fingerprint of Current(): "kestrel-content-v1:<16 hex digits>" in print.
-    [[nodiscard]] std::optional<OloEngine::ContentFingerprint> CurrentFingerprint(std::string* outReason = nullptr);
-
-    // Every definition ID of `type` (every type when empty), ascending. Empty when
-    // there is no content.
-    [[nodiscard]] OloEngine::TArray<OloEngine::FString> CurrentIds(std::string_view type = {});
+    // The world's pinned content. On refusal or absence, outReason describes why.
+    [[nodiscard]] OloEngine::Ref<OloEngine::ContentDatabase> ForScene(const OloEngine::Scene& scene,
+                                                                      std::string* outReason = nullptr);
 } // namespace Kestrel::Content

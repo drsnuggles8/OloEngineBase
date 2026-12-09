@@ -39,7 +39,12 @@ See the [engine runner guide](../../../../docs/guides/headless-game-fixtures.md)
 In CI, the 1k rung also runs inside `Kestrel-Tests`. The verification driver
 compares the server's baseline digest with the editor-style fixed-step test, then
 compares repeated seeds within a batch and across separate server processes.
-The fixture and the KESTREL descriptor are loose development inputs.
+Each sample records the fingerprint of its pinned content. The fixture and the
+KESTREL descriptor are loose development inputs.
+
+The verification driver also reads the placement command bytes recorded by
+`KestrelFixture.EditorRecordsPlacementBytesForOloServer`, submits them in a separate
+OloServer process, and requires one placed building and the same final digest.
 
 ## Slice Valley weather
 

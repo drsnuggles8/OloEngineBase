@@ -1012,9 +1012,8 @@ namespace OloEngine
         // The absolute (authored) world coordinate that currently maps to the
         // rebased-space origin (0,0,0). Starts at (0,0,0) and accumulates -shift
         // on every RebaseOrigin, so `absolute = rebased + GetWorldOrigin()`.
-        // Runtime-only: reset to (0,0,0) at OnRuntimeStart, never serialized or
-        // carried through Scene::Copy (a fresh Play session always starts at the
-        // authored coordinates).
+        // A fresh scene starts in authored coordinates. A checkpoint preserves
+        // the origin along with the rebased transforms it carries.
         [[nodiscard]] const glm::vec3& GetWorldOrigin() const
         {
             return m_WorldOrigin;
@@ -1265,8 +1264,14 @@ namespace OloEngine
         // decode (logged). The physics height field and
         // the navmesh bake both read it, so a bake before the first rendered
         // frame (runtime start, a server) still finds the ground (#1559).
+        enum class TerrainHeightSource : u8
+        {
+            PreferBuilt,
+            Authored,
+        };
         [[nodiscard]] static bool CpuTerrainHeights(const TerrainComponent& terrain, TArray<f32>& scratch,
-                                                    std::span<const f32>& outHeights, u32& outResolution);
+                                                    std::span<const f32>& outHeights, u32& outResolution,
+                                                    TerrainHeightSource source = TerrainHeightSource::PreferBuilt);
 
         // Carry `child` on `parent` (issue #1559) -- on one of the parent's
         // skeleton bones when `boneName` is not empty -- at the given LOCAL pose,
@@ -1650,9 +1655,13 @@ namespace OloEngine
 
         // What this scene holds for the native game module (issue #1731): the
         // queue of submitted commands and the store of published read-only state
-        // views. Created on first use; a Play copy starts with a fresh one, and a
-        // restored save-game drops it with the rest of the replaced world.
+        // views and the pinned content. A Play copy starts with a fresh state.
         [[nodiscard]] GameSceneState& GetGameState();
+        [[nodiscard]] const GameSceneState* FindGameState() const
+        {
+            return m_GameState.get();
+        }
+        void PinGameContent();
 
         // The game module's command point: applies every queued command, in
         // submission order, on the calling (game) thread. Runs at the start of

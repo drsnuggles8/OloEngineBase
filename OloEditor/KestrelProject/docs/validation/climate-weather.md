@@ -58,7 +58,8 @@ as the sustained wind.
 Temperature, wind and precipitation use the two altitude anchors. A static 65 × 65 grid samples
 the CPU heightfield on first use and supplies aspect, cold pooling and ridge exposure. Aspect
 uses a 120 m radius. The cold-pool and ridge index compare terrain elevations 450 m away, with
-160 m of relief saturating the adjustment. The world keeps its normals and baked grid in its
+160 m of relief saturating the adjustment. The grid uses authored absolute coordinates, so a
+floating-origin shift preserves local conditions at the same place. The world keeps its normals and baked grid in its
 weather save block, together with the day, seasonal anomalies and wind. The digest includes the
 map frame, climate inputs, grid fingerprint and midnight state. Starting a new world reloads
 the inputs and bakes the current terrain.

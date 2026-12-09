@@ -560,6 +560,8 @@ namespace OloEngine
         // first frame runs, which GetMcpEditorLiveness reports as "not stalled"
         // rather than inventing a stall during startup.
         std::chrono::steady_clock::time_point m_LastFrameTick{};
+        std::chrono::steady_clock::time_point m_NextPlayContentCheck{};
+        bool m_PlayContentOutdated = false;
         // Frame at which the viewport framebuffer was last resized. Freshly
         // resized render-graph framebuffers render black for a couple of
         // frames, so captures must not trust the first frames after a resize.

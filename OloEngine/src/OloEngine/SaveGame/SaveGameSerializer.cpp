@@ -61,6 +61,7 @@ namespace OloEngine
     // it cannot restore from an engine type it does not know: the first fails the
     // load, the second is skipped for forward compatibility.
     static constexpr u32 kGameModuleBlockHash = 0x474D4F44; // "GMOD"
+    static constexpr u32 kGameContentMarker = 0x47434F4E;   // "GCON"
 
 // Save: serialize a component with typeHash + dataSize for skip-ability
 #define SAVE_COMPONENT(ComponentType, entity, writer)                       \
@@ -451,6 +452,24 @@ namespace OloEngine
         FMemoryWriter writer(buffer);
         writer.ArIsSaveGame = true;
 
+        // Snapshot the world's pin. The project may already offer newer content.
+        if (const auto* module = GameModuleHost::GetActive(); module && !module->GetContentTypes().empty())
+        {
+            scene.PinGameContent();
+            const auto content = GameModuleHost::GetSceneContentFingerprint(scene);
+            if (!content)
+            {
+                OLO_CORE_ERROR("[SaveGameSerializer] Cannot save a world whose required game content is unavailable.");
+                return {};
+            }
+            u32 marker = kGameContentMarker;
+            writer << marker;
+            WriteSettingsBlock(writer, [&content](FArchive& ar)
+                               {
+                                   FString fingerprint(content->ToString());
+                                   ar << fingerprint; });
+        }
+
         // --- Scene settings ---
         u32 settingsMarker = 0x53455453; // "SETS"
         writer << settingsMarker;
@@ -475,6 +494,8 @@ namespace OloEngine
                            { SerializeStreamingSettings(ar, scene.m_StreamingSettings); });
         WriteSettingsBlock(writer, [&scene](FArchive& ar)
                            { SerializeDialogueVariables(ar, scene.m_DialogueVariables); });
+        WriteSettingsBlock(writer, [&scene](FArchive& ar)
+                           { ar << scene.m_WorldOrigin; });
         if (writer.IsError())
         {
             // A settings block refused to write. Stop before the entity pass and
@@ -984,9 +1005,30 @@ namespace OloEngine
         FMemoryReader reader(data);
         reader.ArIsSaveGame = true;
 
-        // --- Parse settings into local temporaries ---
         u32 settingsMarker = 0;
         reader << settingsMarker;
+        Ref<GameContentState> restoredContent;
+        if (const auto* module = GameModuleHost::GetActive(); module && !module->GetContentTypes().empty())
+        {
+            FString savedFingerprint;
+            if (settingsMarker != kGameContentMarker ||
+                !ReadSettingsBlock(reader, "GameContent", [&savedFingerprint](FArchive& ar)
+                                   { ar << savedFingerprint; }))
+            {
+                OLO_CORE_ERROR("[SaveGameSerializer] This checkpoint has no valid game content fingerprint. Re-save with this build.");
+                return false;
+            }
+            restoredContent = GameModuleHost::GetActiveContent();
+            if (!restoredContent->Database || savedFingerprint.ToView() != restoredContent->Database->GetFingerprint().ToString())
+            {
+                OLO_CORE_ERROR("[SaveGameSerializer] Checkpoint content {} is unavailable in this project. Restore matching definitions to continue.",
+                               savedFingerprint.ToView());
+                return false;
+            }
+            reader << settingsMarker;
+        }
+
+        // --- Parse settings into local temporaries ---
         if (settingsMarker != 0x53455453)
         {
             OLO_CORE_ERROR("[SaveGameSerializer] Invalid settings marker");
@@ -1009,6 +1051,7 @@ namespace OloEngine
         PrecipitationSettings precipitation = scene.m_PrecipitationSettings;
         StreamingSettings streaming = scene.m_StreamingSettings;
         DialogueVariables dialogueVariables;
+        glm::vec3 worldOrigin(0.0f);
 
         const bool settingsRead =
             ReadSettingsBlock(reader, "PostProcess", [&](FArchive& ar)
@@ -1030,7 +1073,12 @@ namespace OloEngine
             ReadSettingsBlock(reader, "Streaming", [&](FArchive& ar)
                               { SerializeStreamingSettings(ar, streaming); }) &&
             ReadSettingsBlock(reader, "DialogueVariables", [&](FArchive& ar)
-                              { SerializeDialogueVariables(ar, dialogueVariables); });
+                              { SerializeDialogueVariables(ar, dialogueVariables); }) &&
+            ReadSettingsBlock(reader, "WorldOrigin", [&](FArchive& ar)
+                              {
+                                  ar << worldOrigin;
+                                  if (!std::isfinite(worldOrigin.x) || !std::isfinite(worldOrigin.y) || !std::isfinite(worldOrigin.z))
+                                      ar.SetError(); });
         if (!settingsRead)
         {
             OLO_CORE_ERROR("[SaveGameSerializer] Failed to parse scene settings, scene is unchanged");
@@ -1193,6 +1241,7 @@ namespace OloEngine
         }
         std::swap(scene.m_Registry, staging->m_Registry);
         std::swap(scene.m_EntityMap, staging->m_EntityMap);
+        scene.m_WorldOrigin = worldOrigin;
 
         // The native game module's per-scene state belongs to the world just
         // replaced (issue #1731): a command queued against it must not be applied
@@ -1204,6 +1253,8 @@ namespace OloEngine
             scene.m_GameState->Commands.DiscardForReplacedWorld();
             scene.m_GameState->Views.Clear();
         }
+        if (restoredContent || scene.m_GameState)
+            scene.GetGameState().Content = std::move(restoredContent);
 
         // World matrices are derived and do not travel in the checkpoint.
         // Publish the restored hierarchy before restore callbacks or the next

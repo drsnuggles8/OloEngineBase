@@ -3,6 +3,7 @@
 #include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Ledger/KestrelLedgerTypes.h"
 
+#include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
 
 #include <optional>
@@ -32,17 +33,17 @@ namespace Kestrel::Construction
     inline constexpr std::string_view kBuildingsView = "Kestrel.Buildings";
     inline constexpr std::string_view kHistoryView = "Kestrel.ConstructionHistory";
 
-    // Definition is the index in GameContent.GetIds("Building") at Revision.
-    // The persistent history stores the stable ID and resolves it afresh on redo.
+    // X and Z are authored absolute coordinates. The quoted price is checked
+    // against the definition named by the stable handle.
+    // Persistent history stores the stable ID and resolves it afresh on redo.
     struct PlacementCommand
     {
-        u64 Revision = 0;
+        OloEngine::ContentRef Definition;
         u64 Object = 0; // Zero on placement, target ID on structural modification.
         SiteUse Uses;
         f32 X = 0.0f;
         f32 Z = 0.0f;
-        u32 Definition = 0;
-        u32 Reserved = 0;
+        Ledger::Money QuotedCost = 0;
     };
     static_assert(sizeof(PlacementCommand) == 56);
 

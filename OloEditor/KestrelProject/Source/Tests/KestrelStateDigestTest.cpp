@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(8);
+            hasher.WriteU32(9);
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -253,7 +253,11 @@ namespace Kestrel::Tests
         (void)Clock::Schedule(clock.State, 90'000'000, ClockEventClass::Scheduled, 7, 99);
         (void)Clock::Schedule(clock.State, 4'000'000, ClockEventClass::Alert, 3);
         (void)Clock::Schedule(clock.State, 4'000'000, ClockEventClass::Scheduled, 1);
-        EXPECT_EQ(StateDigest::Compute(*m_Scene).Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
+        const GameStateDigest golden = StateDigest::Compute(*m_Scene);
+        EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
+        // The same version, schema and digest must pass in the Windows and Linux test jobs.
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v8@8996aca20b1ab693:e3f81a8137c77dee");
+        RecordProperty("canonical_digest", golden.ToString());
     }
 
     // The same digest through the engine's seam the editor (MCP
@@ -265,7 +269,7 @@ namespace Kestrel::Tests
         const auto viaHost = GameModuleHost::ComputeActiveStateDigest(*m_Scene, &reason);
         ASSERT_TRUE(viaHost.has_value()) << reason;
         EXPECT_EQ(*viaHost, StateDigest::Compute(*m_Scene));
-        EXPECT_EQ(viaHost->ToString().rfind(std::format("kestrel-state-v{}:", StateDigest::kVersion), 0), 0u) << viaHost->ToString();
+        EXPECT_EQ(viaHost->ToString().rfind(std::format("kestrel-state-v{}@", StateDigest::kVersion), 0), 0u) << viaHost->ToString();
     }
 
     TEST_F(KestrelStateDigest, EveryWeatherFieldChangesTheDigestWithoutChangingRng)

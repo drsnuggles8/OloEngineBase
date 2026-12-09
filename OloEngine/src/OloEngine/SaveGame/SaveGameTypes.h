@@ -73,7 +73,8 @@ namespace OloEngine
     // 53: inline placements preserve their authored tint, picking ID and custom value.
     // 54: material and tile-material records omit the closure selector.
     // 55: SubmeshComponent removed (#1933).
-    static constexpr u32 kSaveGameFormatVersion = 55;
+    // 56: save the world origin and the pinned module content fingerprint (#1982, #1984).
+    static constexpr u32 kSaveGameFormatVersion = 56;
     static constexpr u32 kSaveGameHeaderSize = 128;
 
     // Compression flags (stored in Header.Flags)

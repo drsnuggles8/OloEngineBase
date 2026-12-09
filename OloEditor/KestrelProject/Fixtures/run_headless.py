@@ -26,7 +26,7 @@ def run(server: Path, config: Path, seeds: str, report: Path) -> dict:
         check=True,
     )
     result = json.loads(report.read_text(encoding="utf-8"))
-    require(result["schema_version"] == 2, "unexpected report schema")
+    require(result["schema_version"] == 3, "unexpected report schema")
     return result
 
 
@@ -43,7 +43,8 @@ def verify_invariants(sample: dict) -> None:
 
 
 def verify(server: Path, output: Path, gtest_xml: Path) -> None:
-    prop = ET.parse(gtest_xml).find(
+    tests = ET.parse(gtest_xml)
+    prop = tests.find(
         ".//testcase[@classname='KestrelFixture'][@name='EditorFixedStepDigest']"
         "/properties/property[@name='fixture_digest']"
     )
@@ -52,15 +53,14 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
     config = FIXTURES / "cp0-batch.json"
     batch = run(server, config, "42,43,42", output / "cp0-batch.json")
     replay = run(server, config, "42", output / "cp0-separate-process.json")
-    require(batch["content_fingerprint"], "KESTREL content fingerprint missing")
-    require(batch["content_fingerprint"] == replay["content_fingerprint"], "content changed between processes")
-
     baseline, slower, other, other_slower, repeated, repeated_slower = batch["runs"]
     require([sample["seed"] for sample in batch["runs"]] == ["42", "42", "43", "43", "42", "42"],
             "batch did not preserve the requested seeds")
     require(baseline["config_id"] == "baseline" and slower["config_id"] == "slower-probes",
             "batch did not preserve the requested configurations")
     for sample in [*batch["runs"], *replay["runs"]]:
+        require(sample["content_fingerprint"] and sample["content_fingerprint"] == baseline["content_fingerprint"],
+                "sample content fingerprint missing or different")
         verify_invariants(sample)
         require(sample["work"]["engine_steps"] == sample["work"]["simulation_ticks"] == 120,
                 "expected 120 actual engine and simulation ticks")
@@ -79,6 +79,22 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
     require(baseline["digest"] != other["digest"] and
             baseline["metrics"]["guest_rng_state"] != other["metrics"]["guest_rng_state"], "batch seeds were not independent")
     print(f"Fixture verification passed. Editor, batch repeat and separate process share {editor_digest}.")
+
+    placement = tests.find(".//testcase[@classname='KestrelFixture'][@name='EditorRecordsPlacementBytesForOloServer']/properties")
+    require(placement is not None, "editor placement command recording missing")
+    properties = {prop.attrib["name"]: prop.attrib["value"] for prop in placement.findall("property")}
+    placement_config = json.loads(config.read_text(encoding="utf-8"))
+    placement_config["configurations"] = placement_config["configurations"][:1]
+    placement_config["configurations"][0]["data"]["placement_payload"] = json.loads(properties["placement_payload"])
+    path = output / "cp0-placement-config.json"
+    path.write_text(json.dumps(placement_config), encoding="utf-8")
+    (applied,) = run(server, path, "42", output / "cp0-placement-replay.json")["runs"]
+    verify_invariants(applied)
+    require(applied["invariant_results"]["placement_applied"] is True and applied["metrics"]["placed_buildings"] == 1,
+            "OloServer did not apply the recorded placement")
+    require(applied["content_fingerprint"] == baseline["content_fingerprint"], "placement replay used different content")
+    require(applied["digest"] == properties["placement_digest"], "OloServer placement replay diverged from the recording")
+    print(f"OloServer applied the recorded placement and reached {applied['digest']}.")
 
 
 def ladder(server: Path, output: Path, seed: str) -> None:

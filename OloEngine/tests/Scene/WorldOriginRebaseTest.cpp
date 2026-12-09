@@ -27,6 +27,7 @@
 
 #include <gtest/gtest.h>
 
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Components.h"
@@ -93,6 +94,24 @@ TEST(WorldOriginRebaseTest, RootTranslationShiftsAndOffsetAccumulates)
     EXPECT_NEAR(back.x, abs.x, 1e-3f);
     EXPECT_NEAR(back.y, abs.y, 1e-3f);
     EXPECT_NEAR(back.z, abs.z, 1e-3f);
+}
+
+TEST(WorldOriginRebaseTest, CheckpointKeepsTheAbsolutePositionOfRebasedRoots)
+{
+    auto scene = Scene::Create();
+    const glm::vec3 authored{ 5000.0f, 10.0f, -3000.0f };
+    Entity entity = scene->CreateEntity("Checkpoint root");
+    const auto id = entity.GetUUID();
+    entity.GetComponent<TransformComponent>().Translation = authored;
+    scene->RebaseOrigin({ -4096.0f, 128.0f, 2048.0f });
+    const auto checkpoint = SaveGameSerializer::CaptureSceneState(*scene);
+    ASSERT_FALSE(checkpoint.empty());
+
+    auto loaded = Scene::Create();
+    ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*loaded, checkpoint));
+    const Entity restored = loaded->GetEntityByUUID(id);
+    ExpectVec3Near(loaded->GetWorldOrigin(), scene->GetWorldOrigin());
+    ExpectVec3Near(loaded->RebasedToAbsolute(WorldTranslation(*loaded, restored)), authored);
 }
 
 TEST(WorldOriginRebaseTest, ChildWorldMovesButLocalUnchanged)

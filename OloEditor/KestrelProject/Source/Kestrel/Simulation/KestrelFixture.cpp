@@ -2,6 +2,8 @@
 
 #include "Kestrel/Simulation/KestrelFixture.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
@@ -22,6 +24,8 @@
 
 #include <chrono>
 #include <cmath>
+#include <array>
+#include <cstddef>
 #include <numeric>
 #include <stdexcept>
 #include <string>
@@ -34,6 +38,8 @@ namespace Kestrel
     {
         using Json = nlohmann::json;
         constexpr u64 kProbeIdBase = 18'480'000;
+        constexpr u64 kPlacementTerrainId = kProbeIdBase - 2;
+        constexpr u64 kPlacementSiteId = kProbeIdBase - 1;
         constexpr Ledger::BookKey kBook{ 1, 1 };
         constexpr char kWeatherFixture[] = "kestrel.cp0.weather";
 
@@ -200,6 +206,27 @@ namespace Kestrel
             invariants["piste_paths_agree"] = valid ? Json(true) : Json("network routes or paths are missing or disagree");
         }
 
+        void PreparePlacement(Scene& scene, const Json& encoded)
+        {
+            std::array<std::byte, sizeof(Construction::PlacementCommand)> payload{};
+            if (!encoded.is_array() || encoded.size() != payload.size())
+                throw std::invalid_argument("placement_payload must contain the placement command's bytes");
+            for (sizet index = 0; index < payload.size(); ++index)
+            {
+                const auto& byte = encoded[index];
+                if (!byte.is_number_unsigned() || byte.get<u64>() > 255)
+                    throw std::invalid_argument("placement_payload contains a value outside the byte range");
+                payload[index] = static_cast<std::byte>(byte.get<u8>());
+            }
+            scene.CreateEntityWithUUID(UUID(kPlacementTerrainId), "Fixture terrain").AddComponent<TerrainComponent>();
+            auto& site = scene.CreateEntityWithUUID(UUID(kPlacementSiteId), "Fixture site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kPlacementTerrainId;
+            Construction::InitializeParcel(scene, site);
+            const auto receipt = scene.GetGameState().Commands.SubmitBytes(scene, Construction::kPlace, payload);
+            if (!receipt.Accepted)
+                throw std::runtime_error("recorded placement refused: " + receipt.Reason);
+        }
+
         void Prepare(Scene& scene, const Json& fixture, const Json& config, u64 seed)
         {
             const bool network = fixture.at("id") == "kestrel.cp0.piste-network";
@@ -207,7 +234,9 @@ namespace Kestrel
             if ((!network && !weather && fixture.at("id") != "kestrel.cp0.probes") || fixture.at("version") != 1)
                 throw std::invalid_argument("unsupported KESTREL fixture id or version");
             const auto& data = fixture.at("data");
-            if (data.size() != 2 || config.size() != 2)
+            const auto placement = config.find("placement_payload");
+            const bool replayPlacement = !network && placement != config.end();
+            if (data.size() != 2 || config.size() != (replayPlacement ? 3u : 2u))
                 throw std::invalid_argument("unexpected fields in the KESTREL fixture or configuration");
             const u32 openingCapital = ReadUnsigned(data, "opening_capital_minor", 1, 1'000'000'000);
             const u32 clockRate = ReadUnsigned(data, "clock_rate", 60, 3'600);
@@ -237,6 +266,8 @@ namespace Kestrel
 
             if (network)
                 PrepareNetwork(scene);
+            if (replayPlacement)
+                PreparePlacement(scene, *placement);
 
             (void)Simulation::Ensure(scene);
             auto& guests = Simulation::Rng(scene, RngDomain::Guests);
@@ -332,6 +363,13 @@ namespace Kestrel
 
             if (const auto* network = PisteNetwork::Find(scene))
                 InspectNetwork(scene, *network, probeCount, metrics, invariants);
+
+            if (const auto* site = Construction::Find(scene))
+            {
+                const bool applied = site->Buildings.Num() == 1 && site->Buildings[0].Present;
+                invariants["placement_applied"] = applied ? Json(true) : Json("recorded placement did not apply to a present building");
+                metrics["placed_buildings"] = site->Buildings.Num();
+            }
 
             metrics["probe_count"] = probeCount;
             metrics["probe_updates"] = probeUpdates;

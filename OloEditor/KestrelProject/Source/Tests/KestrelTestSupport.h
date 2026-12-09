@@ -47,6 +47,7 @@ namespace Kestrel::Tests
             m_Scene = OloEngine::Scene::Create();
             // No GL context in this process: keep OnUpdateRuntime out of the renderer.
             m_Scene->SetRenderingEnabled(false);
+            m_Scene->PinGameContent();
             OloEngine::Renderer3D::ResetFrameCamera();
             OloEngine::Renderer3D::ResetSceneState();
             // Process-static state a scene load resets (Scene.cpp); without it one

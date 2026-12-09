@@ -1,4 +1,6 @@
 #include "OloEnginePCH.h"
+
+#include "OloEngine/Terrain/TerrainHeightSampling.h"
 #include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Particle/SimplexNoise.h"
@@ -188,36 +190,7 @@ namespace OloEngine
     f32 TerrainData::SampleHeight(const TArray<f32>& heights, u32 resolution,
                                   f32 normalizedX, f32 normalizedZ)
     {
-        return SampleHeight(std::span{ heights.GetData(), static_cast<sizet>(heights.Num()) }, resolution, normalizedX, normalizedZ);
-    }
-
-    f32 TerrainData::SampleHeight(std::span<const f32> heights, u32 resolution,
-                                  f32 normalizedX, f32 normalizedZ)
-    {
-        if (resolution == 0 || heights.size() != static_cast<sizet>(resolution) * resolution)
-        {
-            return 0.0f;
-        }
-
-        f32 fx = std::clamp(normalizedX, 0.0f, 1.0f) * static_cast<f32>(resolution - 1);
-        f32 fz = std::clamp(normalizedZ, 0.0f, 1.0f) * static_cast<f32>(resolution - 1);
-
-        u32 x0 = static_cast<u32>(fx);
-        u32 z0 = static_cast<u32>(fz);
-        u32 x1 = std::min(x0 + 1, resolution - 1);
-        u32 z1 = std::min(z0 + 1, resolution - 1);
-
-        f32 fracX = fx - static_cast<f32>(x0);
-        f32 fracZ = fz - static_cast<f32>(z0);
-
-        f32 h00 = heights[static_cast<sizet>(z0) * resolution + x0];
-        f32 h10 = heights[static_cast<sizet>(z0) * resolution + x1];
-        f32 h01 = heights[static_cast<sizet>(z1) * resolution + x0];
-        f32 h11 = heights[static_cast<sizet>(z1) * resolution + x1];
-
-        f32 h0 = h00 + fracX * (h10 - h00);
-        f32 h1 = h01 + fracX * (h11 - h01);
-        return h0 + fracZ * (h1 - h0);
+        return SampleTerrainHeight({ heights.GetData(), static_cast<sizet>(heights.Num()) }, resolution, normalizedX, normalizedZ);
     }
 
     glm::vec3 TerrainData::SampleNormal(const TArray<f32>& heights, u32 resolution,

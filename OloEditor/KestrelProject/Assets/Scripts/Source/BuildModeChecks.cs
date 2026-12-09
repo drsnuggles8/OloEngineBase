@@ -76,13 +76,12 @@ namespace Kestrel
         {
             BuildingDefinition hut = BuildingCatalog.Load(out string problem).Single(building => building.Id == "kestrel.building.hut");
             Require(problem == null, problem);
-            ulong revision = GameContent.Revision;
             var site = new Vector3(30, 0, 30);
-            Require(ConstructionCommands.PlacementRefusal(hut, revision, site, out float centerY) == null && Math.Abs(centerY - 2) < 0.001f,
+            Require(ConstructionCommands.PlacementRefusal(hut, site, out float centerY) == null && Math.Abs(centerY - 2) < 0.001f,
                     "the native preview quotes the valid hut site at its authoritative height");
-            string refusal = ConstructionCommands.PlacementRefusal(hut, revision, new Vector3(-30, 0, -30), out _);
+            string refusal = ConstructionCommands.PlacementRefusal(hut, new Vector3(-30, 0, -30), out _);
             Require(refusal != null && refusal.Contains("leaves the construction parcel"), "the native preview refuses a footprint outside the parcel");
-            CommandReceipt receipt = ConstructionCommands.Place(hut, revision, site);
+            CommandReceipt receipt = ConstructionCommands.Place(hut, site);
             Require(receipt.Accepted && GameCommands.GetStatus(receipt.Id) == CommandStatus.Queued, receipt.Reason ?? "placement was not queued");
         }
 

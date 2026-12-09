@@ -6,6 +6,7 @@
 // an empty queue and no published views, like every other piece of runtime state.
 
 #include "OloEngine/Project/GameModule/GameCommands.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameStateViews.h"
 
 namespace OloEngine
@@ -14,5 +15,7 @@ namespace OloEngine
     {
         GameCommandQueue Commands;
         GameStateViewStore Views;
+        // Holds the exact database (or refusal) the world started with.
+        Ref<GameContentState> Content;
     };
 } // namespace OloEngine

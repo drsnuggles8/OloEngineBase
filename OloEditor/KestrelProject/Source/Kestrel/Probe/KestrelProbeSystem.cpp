@@ -102,14 +102,21 @@ namespace Kestrel
         // every float is checked: a save is a file from outside the process.
         void SerializeProbeSaveGame(FArchive& ar, KestrelProbeComponent& probe)
         {
-            ar << probe.Rate << probe.Accumulated << probe.Ticks;
-            if (ar.IsLoading())
+            constexpr u32 kSaveVersion = 1;
+            u32 version = kSaveVersion;
+            ar << version;
+            if (version != kSaveVersion || ar.IsError())
             {
-                if (!std::isfinite(probe.Rate))
-                    probe.Rate = KestrelProbeComponent{}.Rate;
-                probe.Rate = std::clamp(probe.Rate, Probe::kMinRate, Probe::kMaxRate);
-                if (!std::isfinite(probe.Accumulated))
-                    probe.Accumulated = 0.0f;
+                OLO_CORE_ERROR("[Kestrel.Probe] Unsupported save format {} (expected {}).", version, kSaveVersion);
+                ar.SetError();
+                return;
+            }
+            ar << probe.Rate << probe.Accumulated << probe.Ticks;
+            if (!std::isfinite(probe.Rate) || probe.Rate < Probe::kMinRate || probe.Rate > Probe::kMaxRate ||
+                !std::isfinite(probe.Accumulated))
+            {
+                OLO_CORE_ERROR("[Kestrel.Probe] The save block has an invalid rate or accumulated value.");
+                ar.SetError();
             }
         }
     } // namespace

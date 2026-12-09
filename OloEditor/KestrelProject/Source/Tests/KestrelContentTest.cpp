@@ -21,6 +21,7 @@
 #include "OloEngine/Asset/AssetRegistry.h"
 #include "OloEngine/Build/GameBuildPipeline.h"
 #include "OloEngine/Content/ContentDatabase.h"
+#include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
@@ -114,10 +115,22 @@ namespace Kestrel::Tests
             std::ofstream file(path, std::ios::binary);
             file << text;
         }
+
+        struct RestoreProject
+        {
+            Ref<Project> Active = Project::GetActive();
+            Ref<AssetManagerBase> Assets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
+            ~RestoreProject()
+            {
+                Project::RestoreActive(Active, Assets);
+            }
+        };
+
         void ExerciseNetworkRating(std::string_view diamondId)
         {
             using namespace PisteNetwork;
             auto scene = Scene::Create();
+            scene->PinGameContent();
             auto& commands = scene->GetGameState().Commands;
             const auto submit = [&](std::string_view command, const auto& edit)
             {
@@ -142,7 +155,7 @@ namespace Kestrel::Tests
             piste.Advertised = piste.Assessed;
             piste.Current = piste.Assessed;
             submit(kEditPiste, piste);
-            const auto database = Content::Current();
+            const auto database = GameModuleHost::GetActiveContent()->Database;
             ASSERT_TRUE(database);
             const auto* network = Find(*scene);
             ASSERT_NE(network, nullptr);
@@ -305,15 +318,7 @@ namespace Kestrel::Tests
                                            "  ScriptModulePath: \"\"\n  GameModule: Kestrel\n");
         // Back to the real project and its asset manager (none) on every exit, an
         // assertion's included: the tests after this one expect exactly that.
-        struct RestoreProject
-        {
-            Ref<Project> Active = Project::GetActive();
-            Ref<AssetManagerBase> Assets = Project::HasAssetManager() ? Project::GetAssetManager() : nullptr;
-            ~RestoreProject()
-            {
-                Project::RestoreActive(Active, Assets);
-            }
-        } restoreProject;
+        const RestoreProject restoreProject;
         ASSERT_TRUE(Project::Load(dir / "Kestrel.oloproj"));
         ASSERT_NE(GameModuleHost::GetActive(), nullptr) << "the copy names the module, so it stays active";
 
@@ -323,7 +328,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(editorAssets->SerializeAssetRegistry());
 
         std::string reason;
-        const auto loose = Content::CurrentFingerprint(&reason);
+        const auto loose = GameModuleHost::GetActiveContentFingerprint(&reason);
         ASSERT_TRUE(loose.has_value()) << reason;
         EXPECT_EQ(*loose, expected);
         EXPECT_EQ(loose->ToString().substr(0, 19), "kestrel-content-v1:");
@@ -368,12 +373,18 @@ namespace Kestrel::Tests
         auto runtimeAssets = Ref<RuntimeAssetManager>::Create(/*autoLoadDefaultPack=*/false);
         ASSERT_TRUE(runtimeAssets->LoadAssetPack(settings.m_OutputPath));
         Project::SetAssetManager(runtimeAssets);
-        const auto cooked = Content::CurrentFingerprint(&reason);
+        const auto cooked = GameModuleHost::GetActiveContentFingerprint(&reason);
         ASSERT_TRUE(cooked.has_value()) << reason;
         EXPECT_EQ(*cooked, expected);
-        EXPECT_EQ(Content::CurrentIds(Content::kBuilding).Num(), extended.Database->GetDefinitions(Content::kBuilding).Num());
-        const auto cookedDatabase = Content::Current(&reason);
-        ASSERT_TRUE(cookedDatabase) << reason;
+        const auto cookedDatabase = GameModuleHost::GetLastActiveContent()->Database;
+        ASSERT_TRUE(cookedDatabase);
+        EXPECT_EQ(cookedDatabase->GetDefinitions(Content::kBuilding).Num(), extended.Database->GetDefinitions(Content::kBuilding).Num());
+        for (const auto& definition : extended.Database->GetAllDefinitions())
+        {
+            const auto* cookedDefinition = cookedDatabase->Find(ContentRef::FromId(definition.Id.ToView()));
+            ASSERT_NE(cookedDefinition, nullptr);
+            EXPECT_EQ(cookedDefinition->Id, definition.Id);
+        }
         const auto* ticketOffice = cookedDatabase->Find("kestrel.building.ticket_office");
         ASSERT_NE(ticketOffice, nullptr);
         EXPECT_EQ(ticketOffice->GetInteger("Cost"), 45'000);
@@ -397,5 +408,67 @@ namespace Kestrel::Tests
         Project::SetAssetManager(editorAssets);
         runtimeAssets.Reset();
         editorAssets.Reset();
+    }
+
+    TEST(KestrelContent, ReloadAffectsNewWorldsAndRefusesMismatchedCheckpoints)
+    {
+        const fs::path dir = FreshTempDir("ContentWorldPin");
+        fs::create_directories(dir / "Assets");
+        fs::copy(ContentDirectory(), dir / "Assets" / "Content", fs::copy_options::recursive);
+        WriteText(dir / "Kestrel.oloproj", "Project:\n  Name: KESTREL content pin\n  StartScene: \"\"\n  AssetDirectory: Assets\n"
+                                           "  ScriptModulePath: \"\"\n  GameModule: Kestrel\n");
+        const RestoreProject restoreProject;
+        ASSERT_TRUE(Project::Load(dir / "Kestrel.oloproj"));
+        auto assets = Ref<EditorAssetManager>::Create();
+        assets->Initialize(/*startFileWatcher=*/false);
+        Project::SetAssetManager(assets);
+
+        auto playing = Scene::Create();
+        playing->SetRenderingEnabled(false);
+        playing->CreateEntityWithUUID(OloEngine::UUID(1735), "Climate").AddComponent<KestrelWeatherComponent>();
+        // The test process drives runtime steps directly without the editor's
+        // application or script bootstrap. Pin at the same world boundary.
+        playing->PinGameContent();
+        const auto pinned = GameModuleHost::GetSceneContentFingerprint(*playing);
+        ASSERT_TRUE(pinned);
+        // Take the checkpoint before weather first resolves its normals. A lazy
+        // read of project content would let the edit below change this world.
+        const auto checkpoint = SaveGameSerializer::CaptureSceneState(*playing);
+        ASSERT_FALSE(checkpoint.empty());
+        auto control = Scene::Create();
+        control->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*control, checkpoint));
+        EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*control), pinned);
+        control->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto expected = StateDigest::Compute(*control);
+
+        const auto climatePath = dir / "Assets" / "Content" / "Climate.olocontent";
+        std::string climate = FileSystem::ReadFileText(climatePath);
+        constexpr std::string_view original = "MeanTemperatureC: -3.25";
+        const auto at = climate.find(original);
+        ASSERT_NE(at, std::string::npos);
+        climate.replace(at, original.size(), "MeanTemperatureC: -3.00");
+        WriteText(climatePath, climate);
+        const auto handle = assets->GetAssetHandleFromFilePath("Assets/Content/Climate.olocontent");
+        ASSERT_NE(static_cast<u64>(handle), 0u);
+        (void)assets->ReloadData(handle);
+
+        const auto reloaded = GameModuleHost::GetActiveContentFingerprint();
+        ASSERT_TRUE(reloaded);
+        EXPECT_NE(reloaded, pinned);
+        playing->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(StateDigest::Compute(*playing), expected);
+        EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*playing), pinned);
+
+        auto next = Scene::Create();
+        next->SetRenderingEnabled(false);
+        next->CreateEntityWithUUID(OloEngine::UUID(1735), "Climate").AddComponent<KestrelWeatherComponent>();
+        next->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*next), reloaded);
+        const auto nextDigest = StateDigest::Compute(*next);
+        EXPECT_NE(nextDigest, expected);
+        EXPECT_FALSE(SaveGameSerializer::RestoreSceneState(*next, checkpoint));
+        EXPECT_EQ(StateDigest::Compute(*next), nextDigest);
+        EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*next), reloaded);
     }
 } // namespace Kestrel::Tests

@@ -21,6 +21,7 @@
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Content/ContentSchema.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Hash.h"
 #include "OloEngine/Core/Ref.h"
 
 #include <glm/glm.hpp>
@@ -34,6 +35,19 @@
 namespace OloEngine
 {
     inline constexpr u32 kContentFingerprintVersion = 1;
+
+    // Stable command handle. A database refuses distinct IDs with the same hash.
+    struct ContentRef
+    {
+        u64 Value = 0;
+
+        [[nodiscard]] static constexpr ContentRef FromId(std::string_view id) noexcept
+        {
+            return { Hash::FNV1a64(id) };
+        }
+
+        [[nodiscard]] bool operator==(const ContentRef&) const = default;
+    };
 
     // One definition file's text. Path is what messages call it (project-relative
     // for an asset); it never reaches the fingerprint.
@@ -152,6 +166,7 @@ namespace OloEngine
 
         // nullptr when no definition has that ID.
         [[nodiscard]] const ContentDefinition* Find(std::string_view id) const;
+        [[nodiscard]] const ContentDefinition* Find(ContentRef ref) const;
 
         // Every definition of `type`, by ID ascending (byte order); empty for an
         // unknown type.
@@ -184,6 +199,7 @@ namespace OloEngine
         TArray<ContentTypeSchema> m_Schemas;     // by type name
         TArray<ContentDefinition> m_Definitions; // by ID
         std::unordered_map<std::string, i32> m_IndexById;
+        std::unordered_map<u64, i32> m_IndexByRef;
         ContentFingerprint m_Fingerprint;
     };
 } // namespace OloEngine

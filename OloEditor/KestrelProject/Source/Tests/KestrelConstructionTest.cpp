@@ -78,12 +78,11 @@ namespace Kestrel::Tests
             EXPECT_TRUE(content->Database) << content->Reason.ToStdString();
             if (content->Database)
             {
-                command.Revision = content->Revision;
-                const auto definitions = content->Database->GetDefinitions(Content::kBuilding);
-                const auto it = std::ranges::find_if(definitions, [id](const auto* definition)
-                                                     { return definition->Id.ToView() == id; });
-                EXPECT_NE(it, definitions.end()) << id;
-                command.Definition = static_cast<u32>(it - definitions.begin());
+                command.Definition = ContentRef::FromId(id);
+                const auto* definition = content->Database->Find(command.Definition);
+                EXPECT_NE(definition, nullptr) << id;
+                if (definition)
+                    command.QuotedCost = definition->GetInteger("Cost").value();
             }
             return command;
         }
@@ -131,6 +130,21 @@ namespace Kestrel::Tests
     } // namespace
 
     using KestrelConstruction = KestrelSceneTest;
+
+    TEST_F(KestrelConstruction, AStalePriceRefusesTheStableDefinition)
+    {
+        SetupConstructionSite(*m_Scene);
+        auto command = Request();
+        ++command.QuotedCost;
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto stale = Submit(*m_Scene, C::kPlace, command);
+        EXPECT_FALSE(stale.Accepted);
+        EXPECT_NE(stale.Reason.find("price changed"), std::string::npos) << stale.Reason;
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+
+        --command.QuotedCost;
+        Apply(*m_Scene, C::kPlace, command);
+    }
 
     TEST_F(KestrelConstruction, OpeningCapitalPrecedesTheFirstMonthEndRegardlessOfFrameSize)
     {
@@ -207,7 +221,6 @@ namespace Kestrel::Tests
         const u64 oldAsset = site.Buildings[0].Asset;
         auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
         ASSERT_TRUE(terrain);
-        terrain->GetComponent<TransformComponent>().Translation.y = 5.0f;
         Apply(*m_Scene, C::kModify, replacement);
         EXPECT_EQ(Cash(*m_Scene), 939'500) << "replacement recovers half the original 25,000";
         EXPECT_EQ(site.Buildings[0].Paid, 45'000);
@@ -349,13 +362,14 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelConstruction, PlacementSamplesTheWholeFootprintInTheParcelsFrame)
     {
-        auto& site = SetupConstructionSite(*m_Scene);
+        auto& site = CreateConstructionSite(*m_Scene);
         auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
         ASSERT_TRUE(terrain);
         auto& transform = terrain->GetComponent<TransformComponent>();
         transform.Translation = { 128.0f, 5.0f, 0.0f };
         transform.SetRotationEuler({ 0.0f, glm::radians(-90.0f), 0.0f });
         transform.Scale = { 2.0f, 1.0f, 0.5f };
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
         const auto outside = Submit(*m_Scene, C::kPlace, Request(127.0f));
         EXPECT_FALSE(outside.Accepted);
         EXPECT_NE(outside.Reason.find("leaves the construction parcel"), std::string::npos) << outside.Reason;
@@ -385,8 +399,8 @@ namespace Kestrel::Tests
         ASSERT_TRUE(terrain);
         const auto beforeTerrainMove = StateDigest::Compute(*m_Scene);
         terrain->GetComponent<TransformComponent>().Translation.y = 5.0f;
-        EXPECT_NE(StateDigest::Compute(*m_Scene), beforeTerrainMove);
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "terrain under this building has changed");
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), beforeTerrainMove);
+        ExpectRefusal(*m_Scene, C::kUndo, 1, "differs from the terrain pinned");
         terrain->GetComponent<TransformComponent>().Translation.y = 0.0f;
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
         EXPECT_EQ(Cash(*m_Scene), 1'000'000);
@@ -416,41 +430,40 @@ namespace Kestrel::Tests
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
-    TEST_F(KestrelConstruction, InteriorTerrainCellsAffectValidationRefundsAndTheDigest)
+    TEST_F(KestrelConstruction, AuthoredInteriorTerrainCellsAffectPlacementValidation)
     {
-        SetupConstructionSite(*m_Scene);
+        CreateConstructionSite(*m_Scene);
         auto entity = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
         ASSERT_TRUE(entity);
         auto& terrain = entity->GetComponent<TerrainComponent>();
-        const auto editInterior = [&](f32 value)
+        const auto path = FreshTempDir("AuthoredInteriorTerrain") / "height.pgm";
+        // A one-metre grid. The changed sample is inside the restaurant's
+        // footprint and beyond the original centre and corner stencils.
+        constexpr i32 resolution = 257;
+        std::vector<char> heights(resolution * resolution, 0);
+        heights[32 * resolution + 34] = 50;
         {
-            // A one-metre grid. The changed sample is inside the restaurant's
-            // footprint and beyond the original centre and corner stencils.
-            constexpr i32 resolution = 257;
-            TArray<f32> heights;
-            heights.SetNumZeroed(resolution * resolution);
-            heights[32 * resolution + 34] = value;
-            terrain.m_TerrainData = TerrainData::FromCPUHeights(resolution, std::move(heights));
-        };
+            std::ofstream file(path, std::ios::binary);
+            file << "P5\n257 257\n255\n";
+            file.write(heights.data(), static_cast<std::streamsize>(heights.size()));
+        }
+        terrain.m_HeightmapPath = path.string();
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
         const auto restaurant = Request(30, "kestrel.building.restaurant");
-        editInterior(0.02f);
         const auto steep = Submit(*m_Scene, C::kPlace, restaurant);
         EXPECT_FALSE(steep.Accepted);
         EXPECT_NE(steep.Reason.find("too steep"), std::string::npos) << steep.Reason;
         EXPECT_EQ(Cash(*m_Scene), 1'000'000);
 
-        editInterior(0.0f);
-        Apply(*m_Scene, C::kPlace, restaurant);
-        const auto placed = StateDigest::Compute(*m_Scene);
-        editInterior(0.001f);
-        EXPECT_NE(StateDigest::Compute(*m_Scene), placed);
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "terrain under this building has changed");
-        EXPECT_EQ(Cash(*m_Scene), 840'000);
-
-        editInterior(0.0f);
-        EXPECT_EQ(StateDigest::Compute(*m_Scene), placed);
-        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 1'000'000);
+        terrain.m_HeightmapPath.clear();
+        const auto changed = Submit(*m_Scene, C::kPlace, restaurant);
+        EXPECT_FALSE(changed.Accepted);
+        EXPECT_NE(changed.Reason.find("differs from the terrain pinned"), std::string::npos) << changed.Reason;
+        auto flat = Scene::Create();
+        flat->SetRenderingEnabled(false);
+        SetupConstructionSite(*flat);
+        Apply(*flat, C::kPlace, restaurant);
+        EXPECT_EQ(Cash(*flat), 840'000);
     }
 
     TEST_F(KestrelConstruction, ASelectedCorrectionCanPassAnOpenedBuildingInHistory)
@@ -471,28 +484,114 @@ namespace Kestrel::Tests
         EXPECT_EQ(Cash(*m_Scene), 974'000);
     }
 
-    TEST_F(KestrelConstruction, ProceduralParcelCacheTracksTheRecipeInsteadOfTheSceneInstance)
+    TEST_F(KestrelConstruction, CheckpointKeepsThePinnedTerrainAfterAnAuthoredRecipeChange)
     {
-        SetupConstructionSite(*m_Scene);
+        auto& site = CreateConstructionSite(*m_Scene);
         auto entity = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
         ASSERT_TRUE(entity);
         auto& terrain = entity->GetComponent<TerrainComponent>();
         terrain.m_ProceduralEnabled = true;
         terrain.m_ProceduralResolution = 32;
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_TRUE(site.TerrainFingerprint);
         const auto first = StateDigest::Compute(*m_Scene);
         terrain.m_ProceduralLacunarity = 1.5f;
-        const auto edited = StateDigest::Compute(*m_Scene);
-        EXPECT_NE(edited, first);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), first);
 
         auto fresh = Scene::Create();
         fresh->SetRenderingEnabled(false);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*fresh, SaveGameSerializer::CaptureSceneState(*m_Scene)));
-        EXPECT_EQ(StateDigest::Compute(*fresh), edited);
+        ASSERT_NE(C::Find(*fresh), nullptr);
+        EXPECT_EQ(C::Find(*fresh)->TerrainFingerprint, site.TerrainFingerprint);
+        EXPECT_EQ(StateDigest::Compute(*fresh), first);
+        const auto refusal = Submit(*fresh, C::kPlace, Request());
+        EXPECT_FALSE(refusal.Accepted);
+        EXPECT_NE(refusal.Reason.find("differs from the terrain pinned"), std::string::npos) << refusal.Reason;
+    }
+
+    TEST_F(KestrelConstruction, CheckpointsBeforeAndAfterStartPreserveRotatedTerrainPlacement)
+    {
+        auto& site = CreateConstructionSite(*m_Scene);
+        auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(terrain);
+        terrain->GetComponent<TransformComponent>().SetRotation(glm::quat(glm::vec3{ 0.0f, 0.03f, 0.0f }));
+
+        const auto beforeStart = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto early = Scene::Create();
+        early->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*early, beforeStart));
+        ASSERT_NE(C::Find(*early), nullptr);
+        EXPECT_FALSE(C::Find(*early)->GroundInitialized);
+        early->OnUpdateRuntime(Timestep{ 0.0f });
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_TRUE(site.TerrainFingerprint);
+        EXPECT_EQ(C::Find(*early)->TerrainFingerprint, site.TerrainFingerprint);
+
+        const auto afterStart = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto late = Scene::Create();
+        late->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*late, afterStart));
+        for (auto scene : { early, late, m_Scene })
+            Apply(*scene, C::kPlace, Request());
+        EXPECT_EQ(StateDigest::Compute(*early), StateDigest::Compute(*m_Scene));
+        EXPECT_EQ(StateDigest::Compute(*late), StateDigest::Compute(*m_Scene));
+    }
+
+    TEST_F(KestrelConstruction, AuthoredTerrainWithNonPortableShapingRequiresABake)
+    {
+        auto& site = CreateConstructionSite(*m_Scene);
+        auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(terrain);
+        auto& source = terrain->GetComponent<TerrainComponent>();
+        source.m_ProceduralEnabled = true;
+        source.m_HeightShaping.HeightExponent = 1.5f;
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_FALSE(site.TerrainFingerprint);
+        const auto refusal = Submit(*m_Scene, C::kPlace, Request());
+        EXPECT_FALSE(refusal.Accepted);
+        EXPECT_NE(refusal.Reason.find("Bake the procedural construction terrain"), std::string::npos) << refusal.Reason;
+    }
+
+    TEST_F(KestrelConstruction, CameraOriginRebaseKeepsTerrainAndRecordedCoordinates)
+    {
+        CreateConstructionSite(*m_Scene);
+        auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(terrain);
+        terrain->GetComponent<TransformComponent>().Translation = { 0.1f, 0.2f, 0.3f };
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto checkpoint = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto control = Scene::Create();
+        control->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*control, checkpoint));
+
+        const glm::vec3 shift{ -4096.0f, 256.0f, 2048.0f };
+        m_Scene->RebaseOrigin(shift);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+        auto rebased = Scene::Create();
+        rebased->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*rebased, SaveGameSerializer::CaptureSceneState(*m_Scene)));
+        EXPECT_FLOAT_EQ(rebased->GetWorldOrigin().x, -shift.x);
+        EXPECT_EQ(StateDigest::Compute(*rebased), before);
+
+        const auto command = Request();
+        for (auto scene : { control, m_Scene, rebased })
+            Apply(*scene, C::kPlace, command);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*control));
+        EXPECT_EQ(StateDigest::Compute(*rebased), StateDigest::Compute(*control));
+
+        m_Scene->RebaseOrigin(-shift);
+        rebased->RebaseOrigin(-shift);
+        const auto second = Request(60.0f);
+        for (auto scene : { control, m_Scene, rebased })
+            Apply(*scene, C::kPlace, second);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*control));
+        EXPECT_EQ(StateDigest::Compute(*rebased), StateDigest::Compute(*control));
     }
 
     TEST_F(KestrelConstruction, HeadlessParcelCacheDetectsSameSizeSameTimestampReplacement)
     {
-        SetupConstructionSite(*m_Scene);
+        CreateConstructionSite(*m_Scene);
         auto entity = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
         ASSERT_TRUE(entity);
         auto& terrain = entity->GetComponent<TerrainComponent>();
@@ -506,6 +605,7 @@ namespace Kestrel::Tests
         };
         writeHeightmap(0);
         terrain.m_HeightmapPath = path.string();
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
         const auto timestamp = std::filesystem::last_write_time(path);
         const auto size = std::filesystem::file_size(path);
         const auto original = StateDigest::Compute(*m_Scene);
@@ -514,31 +614,28 @@ namespace Kestrel::Tests
         std::filesystem::last_write_time(path, timestamp);
         ASSERT_EQ(std::filesystem::file_size(path), size);
         ASSERT_EQ(std::filesystem::last_write_time(path), timestamp);
-        EXPECT_NE(StateDigest::Compute(*m_Scene), original);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), original);
+        const auto refusal = Submit(*m_Scene, C::kPlace, Request());
+        EXPECT_FALSE(refusal.Accepted);
+        EXPECT_NE(refusal.Reason.find("differs from the terrain pinned"), std::string::npos) << refusal.Reason;
     }
 
-    TEST_F(KestrelConstruction, UnavailableGpuReadbackRefusesQuoteAndRefundUntilFreshHeights)
+    TEST_F(KestrelConstruction, GpuDirtyTerrainDoesNotAffectTheDigestOrQuoting)
     {
         SetupConstructionSite(*m_Scene);
         auto entity = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
         ASSERT_TRUE(entity);
         auto& terrain = entity->GetComponent<TerrainComponent>();
-        const auto flat = []
-        {
-            TArray<f32> heights;
-            heights.SetNumZeroed(4);
-            return TerrainData::FromCPUHeights(2, std::move(heights));
-        };
-        terrain.m_TerrainData = flat();
         Apply(*m_Scene, C::kPlace, Request(30));
+        const auto placed = StateDigest::Compute(*m_Scene);
+        TArray<f32> heights;
+        heights.Init(1.0f, 4);
+        terrain.m_TerrainData = TerrainData::FromCPUHeights(2, std::move(heights));
         terrain.m_TerrainData->MarkGPUModified();
-        const auto quote = Submit(*m_Scene, C::kPlace, Request(60));
-        EXPECT_FALSE(quote.Accepted);
-        EXPECT_NE(quote.Reason.find("terrain surface is unavailable"), std::string::npos) << quote.Reason;
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "terrain surface is unavailable");
-        EXPECT_EQ(Cash(*m_Scene), 975'000);
-
-        terrain.m_TerrainData = flat();
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), placed);
+        Apply(*m_Scene, C::kPlace, Request(60));
+        EXPECT_FALSE(terrain.m_TerrainData->HasCurrentCPUHeights());
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 2 });
         Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
         EXPECT_EQ(Cash(*m_Scene), 1'000'000);
     }
@@ -648,7 +745,7 @@ namespace Kestrel::Tests
         requireRollback(C::kDemolish, C::ObjectCommand{ 1 }, Ledger::PostingError::Overflow);
     }
 
-    TEST_F(KestrelConstruction, RefundUsesActualPaymentAndRedoUsesLivePricesAndRights)
+    TEST_F(KestrelConstruction, RefundUsesActualPaymentAndRedoUsesPinnedPricesAndRights)
     {
         const auto temp = FreshTempDir("ConstructionPrices");
         std::filesystem::create_directories(temp / "Assets");
@@ -670,40 +767,42 @@ namespace Kestrel::Tests
                                                                  "    Name: Hut\n    MenuOrder: 1\n    Size: [7, 4, 7]\n    Cost: "
                                                               << amount << '\n';
         };
-        auto& site = SetupConstructionSite(*m_Scene);
-        site.RefundBasisPoints = 5000;
         price(251);
+        auto playing = Scene::Create();
+        playing->SetRenderingEnabled(false);
+        auto& site = SetupConstructionSite(*playing);
+        site.RefundBasisPoints = 5000;
         const auto original = Request();
-        Apply(*m_Scene, C::kPlace, original);
-        EXPECT_EQ(Cash(*m_Scene), 974'900);
+        ASSERT_NO_FATAL_FAILURE(Apply(*playing, C::kPlace, original));
+        EXPECT_EQ(Cash(*playing), 974'900);
+
         price(1500);
         auto stale = original;
         stale.X = 60.0f;
-        const auto refusal = Submit(*m_Scene, C::kPlace, stale);
-        EXPECT_FALSE(refusal.Accepted);
-        EXPECT_NE(refusal.Reason.find("Building definitions changed"), std::string::npos) << refusal.Reason;
-        const auto current = Request(60);
         const auto* validator = GameModuleHost::GetActive()->FindCommand(C::kPlace);
         ASSERT_NE(validator, nullptr);
-        EXPECT_TRUE(validator->Validate(*m_Scene, &current).Accepted);
-        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 987'450) << "the half-rate refund keeps the fractional whole unit";
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "no matching");
+        EXPECT_TRUE(validator->Validate(*playing, &stale).Accepted);
+        auto newWorld = Scene::Create();
+        newWorld->SetRenderingEnabled(false);
+        SetupConstructionSite(*newWorld);
+        const auto refusal = Submit(*newWorld, C::kPlace, stale);
+        EXPECT_FALSE(refusal.Accepted);
+        EXPECT_NE(refusal.Reason.find("price changed"), std::string::npos) << refusal.Reason;
+        ASSERT_NO_FATAL_FAILURE(Apply(*newWorld, C::kPlace, Request(60.0f)));
+        EXPECT_EQ(Cash(*newWorld), 850'000);
+
+        Apply(*playing, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_EQ(Cash(*playing), 987'450) << "the half-rate refund keeps the fractional whole unit";
+        ExpectRefusal(*playing, C::kUndo, 1, "no matching");
         site.RightHolder = 2;
-        ExpectRefusal(*m_Scene, C::kRedo, 1, "no construction rights");
+        ExpectRefusal(*playing, C::kRedo, 1, "no construction rights");
         EXPECT_EQ(site.Redo.Num(), 1);
         site.RightHolder = 1;
-        Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(site.Buildings[0].Paid, 150'000);
-        EXPECT_EQ(Cash(*m_Scene), 837'450);
-        price(9);
-        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 912'450);
-        Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 911'550);
-        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 912'000);
-        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+        ASSERT_NO_FATAL_FAILURE(Apply(*playing, C::kRedo, C::ObjectCommand{ 1 }));
+        ASSERT_EQ(site.Buildings.Num(), 1);
+        EXPECT_EQ(site.Buildings[0].Paid, 25'100);
+        EXPECT_EQ(Cash(*playing), 962'350);
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*playing)), "");
     }
 
     TEST_F(KestrelConstruction, SaveRestoresOpenTestAndRedoStateAndContinuesWithTheSameDigest)

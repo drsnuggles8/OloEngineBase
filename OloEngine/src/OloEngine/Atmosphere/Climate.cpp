@@ -40,6 +40,7 @@ namespace OloEngine::Climate
             const f32 base = std::min(normals.WetDays / static_cast<f32>(daysInMonth), 1.0f);
             if (!previous || !sameMonth || base <= 0.0f || base >= 1.0f)
                 return base;
+            // Persisting or redrawing the wet state preserves its monthly frequency.
             const f32 wasWet = previous->PrecipitationMm > 0.0f ? 1.0f : 0.0f;
             return Mix(base, wasWet, kWetMemory);
         }

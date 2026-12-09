@@ -67,12 +67,12 @@ namespace Kestrel::Weather
             return found;
         }
 
-        bool LoadClimate(Scene& scene, KestrelWeatherComponent& weather)
+        bool LoadClimate(const Scene& scene, KestrelWeatherComponent& weather)
         {
             if (!weather.TriedClimateLoad)
             {
                 std::string reason;
-                if (const auto database = Content::Current(&reason))
+                if (const auto database = Content::ForScene(scene, &reason))
                     weather.Normals = ReadSliceNormals(*database);
                 if (!weather.Normals)
                     OLO_CORE_ERROR("[Kestrel] Slice Valley weather needs two stations with twelve valid monthly normals each. {}", reason);
@@ -86,20 +86,21 @@ namespace Kestrel::Weather
             return weather.Normals.has_value();
         }
 
-        Climate::Microclimate LocalTerrain(const KestrelWeatherComponent& weather, glm::vec3 worldPosition)
+        Climate::Microclimate LocalTerrain(const Scene& scene, const KestrelWeatherComponent& weather, glm::vec3 worldPosition)
         {
             if (weather.Microclimate)
             {
-                if (const auto terrain = SampleMicroclimate(*weather.Microclimate, { worldPosition.x, worldPosition.z }))
+                const glm::vec3 absolute = scene.RebasedToAbsolute(worldPosition);
+                if (const auto terrain = SampleMicroclimate(*weather.Microclimate, { absolute.x, absolute.z }))
                     return terrain->Local;
             }
             return {};
         }
 
-        Climate::Conditions SampleWeather(const KestrelWeatherComponent& weather, const GeoReference::Frame& geo, glm::vec3 worldPosition)
+        Climate::Conditions SampleWeather(const Scene& scene, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo, glm::vec3 worldPosition)
         {
             const auto wind = geo.CompassToWorld(Climate::WindDirection(weather.Today.Station.WindDirection));
-            return Climate::SampleLocal(weather.Today, *weather.Normals, geo.WorldYToAltitude(worldPosition.y), LocalTerrain(weather, worldPosition), wind);
+            return Climate::SampleLocal(weather.Today, *weather.Normals, geo.WorldYToAltitude(worldPosition.y), LocalTerrain(scene, weather, worldPosition), wind);
         }
 
         bool StartsClimateYear(const CalendarDate& date)
@@ -138,10 +139,10 @@ namespace Kestrel::Weather
             if (!camera)
                 return valley;
             const glm::mat4 pose = scene.ComputeWorldTransform(camera);
-            const auto hit = ViewGround(*weather.Microclimate, glm::vec3(pose[3]), -glm::vec3(pose[2]));
+            const auto hit = ViewGround(*weather.Microclimate, scene.RebasedToAbsolute(glm::vec3(pose[3])), -glm::vec3(pose[2]));
             if (!hit)
                 return valley;
-            const auto local = SampleWeather(weather, geo, *hit);
+            const auto local = SampleWeather(scene, weather, geo, scene.AbsoluteToRebased(*hit));
             // Keep the regional lighting and wind fixed. Quantize visual
             // precipitation so small camera movements leave its blend alone.
             Climate::Conditions display = valley;
@@ -174,7 +175,9 @@ namespace Kestrel::Weather
                     WeatherSystem::ApplyImmediate(scene);
                 return;
             }
-            const auto base = SampleWeather(*weather, *geo, { 0.0f, geo->AltitudeToWorldY(kValleyFloorMetres), 0.0f });
+            glm::vec3 valleyPosition = scene.AbsoluteToRebased(glm::vec3(0.0f));
+            valleyPosition.y = geo->AltitudeToWorldY(kValleyFloorMetres);
+            const auto base = SampleWeather(scene, *weather, *geo, valleyPosition);
             const glm::vec2 worldWind = geo->CompassToWorld(Climate::WindDirection(base.WindDirection));
             const auto forecast = ForecastTomorrow(*weather, Clock::ConfigOf(*clock));
             const auto matches = [&views]<typename T>(std::string_view name, T value)
@@ -413,7 +416,7 @@ namespace Kestrel::Weather
         const auto* weather = Find(scene);
         const auto geo = GeoReference::Find(scene);
         if (weather && geo && weather->Normals && weather->DayStart != kNoWeatherDay && Math::IsFinite(worldPosition))
-            return SampleWeather(*weather, *geo, worldPosition);
+            return SampleWeather(scene, *weather, *geo, worldPosition);
         return std::nullopt;
     }
 
@@ -434,7 +437,7 @@ namespace Kestrel::Weather
         };
         const auto wind = geo->CompassToWorld(Climate::WindDirection(weather->Today.Station.WindDirection));
         return Climate::AtHour(weather->Today, hour, *weather->Normals, date.Month - 1, geo->WorldYToAltitude(worldPosition.y),
-                               solar, LocalTerrain(*weather, worldPosition), wind);
+                               solar, LocalTerrain(scene, *weather, worldPosition), wind);
     }
 
     void RestorePresentation(Scene& scene)

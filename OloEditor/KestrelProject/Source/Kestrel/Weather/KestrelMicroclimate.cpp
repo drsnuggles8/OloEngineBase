@@ -8,8 +8,8 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Serialization/Archive.h"
-#include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainFrame.h"
+#include "OloEngine/Terrain/TerrainHeightSampling.h"
 
 namespace Kestrel::Weather
 {
@@ -45,7 +45,7 @@ namespace Kestrel::Weather
                 hash.WriteF32(sample.Local.Downslope.y);
                 hash.WriteF32(sample.Local.ColdPool);
                 hash.WriteF32(sample.Local.RidgeExposure);
-                hash.WriteF32(sample.GroundWorldY);
+                hash.WriteF32(sample.GroundAbsoluteY);
             }
             return hash.Finish();
         }
@@ -58,7 +58,7 @@ namespace Kestrel::Weather
                     a.Local.ColdPool + (b.Local.ColdPool - a.Local.ColdPool) * t,
                     a.Local.RidgeExposure + (b.Local.RidgeExposure - a.Local.RidgeExposure) * t,
                 },
-                a.GroundWorldY + (b.GroundWorldY - a.GroundWorldY) * t,
+                a.GroundAbsoluteY + (b.GroundAbsoluteY - a.GroundAbsoluteY) * t,
             };
         }
 
@@ -68,7 +68,7 @@ namespace Kestrel::Weather
             return Math::IsFinite(local.Downslope) && glm::dot(local.Downslope, local.Downslope) <= 1.001f &&
                    local.ColdPool >= 0.0f && local.ColdPool <= 1.0f &&
                    local.RidgeExposure >= 0.0f && local.RidgeExposure <= 1.0f &&
-                   std::isfinite(sample.GroundWorldY);
+                   std::isfinite(sample.GroundAbsoluteY);
         }
 
         void SerializeGrid(FArchive& archive, MicroclimateGrid& grid)
@@ -77,7 +77,7 @@ namespace Kestrel::Weather
             for (auto& sample : grid.Samples)
             {
                 auto& local = sample.Local;
-                archive << local.Downslope.x << local.Downslope.y << local.ColdPool << local.RidgeExposure << sample.GroundWorldY;
+                archive << local.Downslope.x << local.Downslope.y << local.ColdPool << local.RidgeExposure << sample.GroundAbsoluteY;
                 if (archive.IsLoading() && (archive.IsError() || !IsValid(sample)))
                 {
                     archive.SetError();
@@ -109,13 +109,14 @@ namespace Kestrel::Weather
             return {};
 
         auto grid = std::make_shared<MicroclimateGrid>();
-        grid->Origin = { frame.Model[3].x, frame.Model[3].z };
+        const auto absoluteOrigin = scene.RebasedToAbsolute(glm::vec3(frame.Model[3]));
+        grid->Origin = { absoluteOrigin.x, absoluteOrigin.z };
         grid->ToU = glm::vec2{ inverse[0].x, inverse[2].x } / terrain.m_WorldSizeX;
         grid->ToV = glm::vec2{ inverse[0].z, inverse[2].z } / terrain.m_WorldSizeZ;
         const auto sampleHeight = [&](glm::vec2 uv)
         {
-            const f32 h = TerrainData::SampleHeight(heights, resolution, uv.x, uv.y);
-            return geo.BaseWorldY + frame.Model[1].y * terrain.m_HeightScale * h;
+            const f32 h = SampleTerrainHeight(heights, resolution, uv.x, uv.y);
+            return absoluteOrigin.y + frame.Model[1].y * terrain.m_HeightScale * h;
         };
         const auto offset = [&](glm::vec2 inWorld)
         {
@@ -151,9 +152,9 @@ namespace Kestrel::Weather
         return grid;
     }
 
-    std::optional<TerrainClimate> SampleMicroclimate(const MicroclimateGrid& grid, glm::vec2 worldXZ)
+    std::optional<TerrainClimate> SampleMicroclimate(const MicroclimateGrid& grid, glm::vec2 absoluteXZ)
     {
-        const glm::vec2 position = worldXZ - grid.Origin;
+        const glm::vec2 position = absoluteXZ - grid.Origin;
         const glm::vec2 uv{ glm::dot(position, grid.ToU), glm::dot(position, grid.ToV) };
         if (!Math::IsFinite(uv) || glm::any(glm::lessThan(uv, glm::vec2(0.0f))) || glm::any(glm::greaterThan(uv, glm::vec2(1.0f))))
             return std::nullopt;
@@ -168,9 +169,9 @@ namespace Kestrel::Weather
         return Interpolate(north, south, fraction.y);
     }
 
-    std::optional<glm::vec3> ViewGround(const MicroclimateGrid& grid, glm::vec3 eye, glm::vec3 forward)
+    std::optional<glm::vec3> ViewGround(const MicroclimateGrid& grid, glm::vec3 absoluteEye, glm::vec3 forward)
     {
-        if (!Math::IsFinite(eye) || !Math::IsFinite(forward) || forward.y >= -0.001f)
+        if (!Math::IsFinite(absoluteEye) || !Math::IsFinite(forward) || forward.y >= -0.001f)
             return std::nullopt;
         // A center ray over the coarse grid is enough for the presentation
         // sample. Bisect the first interval that crosses the surface.
@@ -178,9 +179,9 @@ namespace Kestrel::Weather
         constexpr f32 maxMetres = 30'000.0f;
         const auto aboveGround = [&](f32 distance)
         {
-            const glm::vec3 position = eye + forward * distance;
+            const glm::vec3 position = absoluteEye + forward * distance;
             const auto terrain = SampleMicroclimate(grid, { position.x, position.z });
-            return !terrain || position.y > terrain->GroundWorldY;
+            return !terrain || position.y > terrain->GroundAbsoluteY;
         };
         for (f32 distance = 0.0f; distance <= maxMetres; distance += stepMetres)
         {
@@ -196,10 +197,10 @@ namespace Kestrel::Weather
                 else
                     high = mid;
             }
-            const glm::vec3 hit = eye + forward * high;
+            const glm::vec3 hit = absoluteEye + forward * high;
             const auto terrain = SampleMicroclimate(grid, { hit.x, hit.z });
             if (terrain)
-                return glm::vec3{ hit.x, terrain->GroundWorldY, hit.z };
+                return glm::vec3{ hit.x, terrain->GroundAbsoluteY, hit.z };
         }
         return std::nullopt;
     }

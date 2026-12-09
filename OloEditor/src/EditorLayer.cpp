@@ -7,6 +7,7 @@
 #include "Automation/AutomationSceneDocument.h"
 #include "Panels/AssetPackBuilderPanel.h"
 #include "Panels/GameModuleInspector.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "Panels/BuildGamePanel.h"
 #include "MCP/McpScriptTools.h"
 #include "MCP/McpInputInject.h"
@@ -3405,6 +3406,26 @@ namespace OloEngine
 
         ImGui::PopStyleVar(2);
         ImGui::PopStyleColor(3);
+
+        if (m_SceneState == SceneState::Play && m_ActiveScene)
+        {
+            const auto now = std::chrono::steady_clock::now();
+            if (now >= m_NextPlayContentCheck)
+            {
+                const auto pinned = GameModuleHost::GetSceneContent(*m_ActiveScene);
+                m_PlayContentOutdated = pinned && pinned.Raw() != GameModuleHost::GetActiveContent().Raw();
+                m_NextPlayContentCheck = now + std::chrono::seconds(1);
+            }
+            if (m_PlayContentOutdated)
+            {
+                constexpr const char* message = "Content changed. Restart Play to load the new definitions.";
+                const ImVec2 size = ImGui::CalcTextSize(message);
+                const ImVec2 textPos{ bgMin.x + (toolbarWidth - size.x) * 0.5f, bgMax.y + padding };
+                drawList->AddRectFilled({ textPos.x - padding, textPos.y - 3.0f },
+                                        { textPos.x + size.x + padding, textPos.y + size.y + 3.0f }, IM_COL32(30, 30, 30, 220), 4.0f);
+                drawList->AddText(textPos, IM_COL32(255, 215, 120, 255), message);
+            }
+        }
     }
 
     void EditorLayer::UI_ChildPanels()
@@ -5264,6 +5285,8 @@ namespace OloEngine
         }
 
         m_SceneState = SceneState::Play;
+        m_NextPlayContentCheck = {};
+        m_PlayContentOutdated = false;
         // Before anything runtime writes the renderer (a WeatherSystem drives
         // fog, wind and precipitation, a Play-mode scene switch publishes its
         // own scene's settings): Stop restores the edit session's (#1563).

@@ -76,9 +76,11 @@ namespace Kestrel::Tests
         }
     } // namespace
 
-    TEST(KestrelClimateNormals, StationTemperaturePrecipitationAndSnowVariabilityMatchObservations)
+    using KestrelClimateNormals = KestrelSceneTest;
+
+    TEST_F(KestrelClimateNormals, StationTemperaturePrecipitationAndSnowVariabilityMatchObservations)
     {
-        const auto content = Content::Current();
+        const auto content = Content::ForScene(*m_Scene);
         ASSERT_TRUE(content);
         const auto normals = Weather::ReadSliceNormals(*content);
         ASSERT_TRUE(normals);
@@ -253,6 +255,19 @@ namespace Kestrel::Tests
         EXPECT_NEAR(inversionRate, 0.37, 0.08);
     }
 
+    TEST_F(KestrelSceneTest, SeededWeatherMatchesThePortableGoldenDigest)
+    {
+        SetUpWeather(*m_Scene, 0xC0FFEEull);
+        constexpr u64 target = 2 * kSecondsPerDay;
+        ASSERT_NO_FATAL_FAILURE(Advance(*m_Scene, target));
+        const auto* weather = Weather::Find(*m_Scene);
+        ASSERT_NE(weather, nullptr);
+        ASSERT_EQ(weather->DayStart, target);
+        const auto digest = StateDigest::Compute(*m_Scene).ToString();
+        EXPECT_EQ(digest, "kestrel-state-v8@8996aca20b1ab693:13604d6bc8033b2f");
+        RecordProperty("weather_digest", digest);
+    }
+
     TEST_F(KestrelSceneTest, WeatherReplaysEveryDayAtBothSpeedsAndDuringAdvance)
     {
         SetUpWeather(*m_Scene, 1735);
@@ -295,7 +310,6 @@ namespace Kestrel::Tests
         SetUpWeather(*yearJump, 1735);
         Advance(*yearJump, 365 * kSecondsPerDay);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*yearJump));
-        EXPECT_EQ(StateDigest::Compute(*yearJump).ToString(), "kestrel-state-v8:db10797a3d6b871e");
         const auto floor = Weather::Sample(*m_Scene, { 0.0f, 36.0f, 0.0f });
         const auto summit = Weather::Sample(*m_Scene, { 0.0f, 1444.0f, 0.0f });
         ASSERT_TRUE(floor && summit);
@@ -437,7 +451,7 @@ namespace Kestrel::Tests
         EXPECT_FALSE(Weather::SampleMicroclimate(*weather.Microclimate, { -1.0f, 0.0f }));
         const auto focus = Weather::ViewGround(*weather.Microclimate, { 900.0f, 900.0f, 900.0f }, { 0.0f, -1.0f, 0.0f });
         ASSERT_TRUE(focus);
-        EXPECT_FLOAT_EQ(focus->y, pool->GroundWorldY);
+        EXPECT_FLOAT_EQ(focus->y, pool->GroundAbsoluteY);
         weather.Today.Station = { 5.0f, 12.0f, 1.0f, 0.8f, 0.8f, 0, 3.0f };
         weather.Today.Summit = { -20.0f, 12.0f, 8.0f, 0.8f, 0.8f, 0, 16.0f };
         auto camera = m_Scene->CreateEntity("Weather camera");
@@ -456,6 +470,16 @@ namespace Kestrel::Tests
         RunFrames(2, 0.0f);
         EXPECT_EQ(director.m_TargetState, WeatherStateId::Snow);
         EXPECT_FLOAT_EQ(m_Scene->GetWindSettings().Speed, worldWind);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), beforeCameraMove);
+        const glm::vec3 authoredPosition{ 900.0f, 50.0f, 900.0f };
+        const auto beforeRebase = Weather::Sample(*m_Scene, authoredPosition);
+        ASSERT_TRUE(beforeRebase);
+        m_Scene->RebaseOrigin({ -1000.0f, -100.0f, 1000.0f });
+        const auto afterRebase = Weather::Sample(*m_Scene, m_Scene->AbsoluteToRebased(authoredPosition));
+        ASSERT_TRUE(afterRebase);
+        EXPECT_FLOAT_EQ(afterRebase->TemperatureC, beforeRebase->TemperatureC);
+        EXPECT_FLOAT_EQ(afterRebase->WindMetresPerSecond, beforeRebase->WindMetresPerSecond);
+        EXPECT_FLOAT_EQ(afterRebase->PrecipitationMm, beforeRebase->PrecipitationMm);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), beforeCameraMove);
         const auto grid = Weather::MicroclimateFingerprint(*weather.Microclimate);
         surface.m_TerrainData.Reset();

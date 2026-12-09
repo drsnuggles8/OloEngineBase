@@ -35,7 +35,10 @@
 #include "OloEngine/Project/GameModule/GameStateViews.h"
 #include "OloEngine/Scene/SystemScheduler.h"
 
+#include <glm/glm.hpp>
+
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -85,17 +88,21 @@ namespace OloEngine
         // NaNs the state held (each digested as the canonical NaN). Authoritative
         // state should hold none; a non-zero count is worth a look.
         u64 NaNCount = 0;
+        // Fingerprint of the module's digest schema, when it publishes one.
+        std::optional<u64> SchemaFingerprint = std::nullopt;
 
-        // "<Scheme>-v<Version>:<16 hex digits>", the form logs and tools print.
+        // "<Scheme>-v<Version>[@<schema hex>]:<value hex>".
         [[nodiscard]] std::string ToString() const;
 
         [[nodiscard]] bool operator==(const GameStateDigest& other) const
         {
-            return Scheme == other.Scheme && Version == other.Version && Value == other.Value;
+            return Scheme == other.Scheme && Version == other.Version && SchemaFingerprint == other.SchemaFingerprint && Value == other.Value;
         }
     };
 
     using GameStateDigestFn = std::function<GameStateDigest(const Scene&)>;
+    using GameWorldStartFn = void (*)(Scene&);
+    using GameWorldRebaseFn = void (*)(Scene&, const glm::vec3&);
     using GameRestorePresentationFn = void (*)(Scene&);
 
     class GameModuleRegistry
@@ -187,6 +194,16 @@ namespace OloEngine
         // The module's state digest. At most one; it reads the scene and never
         // changes it. A module without one simply has no digest to show.
         void SetStateDigest(GameStateDigestFn digest);
+
+        // Initialize authoritative inputs after the scene has been loaded and its
+        // transforms propagated, before runtime script callbacks.
+        void SetWorldStart(GameWorldStartFn start);
+        void StartWorld(Scene& scene) const;
+
+        // A rebase changes the representation of live positions. A module can
+        // update its expected rebased inputs without changing authoritative state.
+        void SetWorldRebase(GameWorldRebaseFn rebase);
+        void RebaseWorld(Scene& scene, const glm::vec3& shift) const;
 
         // Rebuild derived presentation after a checkpoint commits, before
         // script callbacks and rendering. Must not step the simulation.
@@ -301,6 +318,8 @@ namespace OloEngine
         std::vector<GameStateViewDecl> m_StateViews;
         std::vector<GameScriptBinding> m_ScriptBindings;
         GameStateDigestFn m_StateDigest;
+        GameWorldStartFn m_WorldStart = nullptr;
+        GameWorldRebaseFn m_WorldRebase = nullptr;
         GameRestorePresentationFn m_RestorePresentation = nullptr;
         GameFixtureHooks m_FixtureHooks;
         std::vector<std::string> m_Errors;

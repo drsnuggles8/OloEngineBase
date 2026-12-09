@@ -1,13 +1,13 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
-#include "Kestrel/Construction/KestrelConstructionGround.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Serialization/ArchiveExtensions.h"
 
 #include <algorithm>
+#include <optional>
 #include <unordered_set>
 
 namespace Kestrel::Construction
@@ -164,6 +164,17 @@ namespace Kestrel::Construction
         }
         ar << site.Parcel << site.RightHolder << site.OpeningCapital << site.RefundBasisPoints << site.RecoveryBasisPoints;
         ar << site.TestDurationSeconds << site.TestCost << site.DemolitionCost << site.NextId << site.NextAsset;
+        bool hasTerrain = site.TerrainFingerprint.has_value();
+        u64 terrain = site.TerrainFingerprint.value_or(0);
+        ar << site.GroundInitialized << hasTerrain;
+        if (hasTerrain)
+            ar << terrain << site.TerrainRoot.Authored << site.TerrainRoot.Rebased;
+        if (ar.IsLoading())
+        {
+            if (hasTerrain && (!site.GroundInitialized || !Math::IsFinite(site.TerrainRoot.Authored) || !Math::IsFinite(site.TerrainRoot.Rebased)))
+                ar.SetError();
+            site.TerrainFingerprint = hasTerrain ? std::optional(terrain) : std::nullopt;
+        }
         SerializeRows(ar, site.Existing, 8 + 6 * 4, [&](ExistingFootprint& obstacle)
                       { ar << obstacle.EntityId << obstacle.Center << obstacle.Size; });
         SerializeRows(ar, site.Buildings, kMinBuildingBytes, [&](Building& building)
@@ -192,7 +203,10 @@ namespace Kestrel::Construction
         if (!site)
             return;
         hasher.WriteU64(site->Parcel);
-        DigestParcel(scene, *site, hasher);
+        hasher.WriteBool(site->GroundInitialized);
+        hasher.WriteBool(site->TerrainFingerprint.has_value());
+        if (site->TerrainFingerprint)
+            hasher.WriteU64(*site->TerrainFingerprint);
         hasher.WriteU64(site->RightHolder);
         hasher.WriteU32(site->OpeningCapital);
         hasher.WriteU32(site->RefundBasisPoints);

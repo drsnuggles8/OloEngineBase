@@ -8,7 +8,6 @@
 #include <glm/glm.hpp>
 #include <string>
 #include <optional>
-#include <span>
 #include "OloEngine/Containers/Array.h"
 
 namespace OloEngine
@@ -72,8 +71,6 @@ namespace OloEngine
         // implementation of the sampling convention and the slope metric that
         // TerrainGenerator::GenerateSplatmap classifies layers by.
         [[nodiscard]] static f32 SampleHeight(const TArray<f32>& heights, u32 resolution,
-                                              f32 normalizedX, f32 normalizedZ);
-        [[nodiscard]] static f32 SampleHeight(std::span<const f32> heights, u32 resolution,
                                               f32 normalizedX, f32 normalizedZ);
         [[nodiscard]] static glm::vec3 SampleNormal(const TArray<f32>& heights, u32 resolution,
                                                     f32 normalizedX, f32 normalizedZ, f32 worldSizeX,
