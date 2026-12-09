@@ -21,13 +21,13 @@
 #include "OloEngine/Asset/AssetRegistry.h"
 #include "OloEngine/Build/GameBuildPipeline.h"
 #include "OloEngine/Content/ContentDatabase.h"
-#include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 
 #include <gtest/gtest.h>
+#include <yaml-cpp/yaml.h>
 
 #include <algorithm>
 #include <array>
@@ -443,12 +443,19 @@ namespace Kestrel::Tests
         const auto expected = StateDigest::Compute(*control);
 
         const auto climatePath = dir / "Assets" / "Content" / "Climate.olocontent";
-        std::string climate = FileSystem::ReadFileText(climatePath);
-        constexpr std::string_view original = "MeanTemperatureC: -3.25";
-        const auto at = climate.find(original);
-        ASSERT_NE(at, std::string::npos);
-        climate.replace(at, original.size(), "MeanTemperatureC: -3.00");
-        WriteText(climatePath, climate);
+        const auto climate = YAML::LoadFile(climatePath.string());
+        bool changed = false;
+        for (auto definition : climate["Definitions"])
+        {
+            if (definition["Id"].as<std::string>() != "kestrel.climate.slice_valley.month_01")
+                continue;
+            auto temperature = definition["MeanTemperatureC"];
+            temperature = temperature.as<f64>() + 0.25;
+            changed = true;
+            break;
+        }
+        ASSERT_TRUE(changed);
+        WriteText(climatePath, YAML::Dump(climate));
         const auto handle = assets->GetAssetHandleFromFilePath("Assets/Content/Climate.olocontent");
         ASSERT_NE(static_cast<u64>(handle), 0u);
         (void)assets->ReloadData(handle);
