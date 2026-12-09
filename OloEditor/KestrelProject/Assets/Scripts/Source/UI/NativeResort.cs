@@ -56,7 +56,6 @@ namespace Kestrel.UI
         private readonly Dictionary<ulong, PlacedBuilding> m_KnownBuildings = new Dictionary<ulong, PlacedBuilding>();
         private readonly List<IBuildingView> m_Buildings = new List<IBuildingView>();
         private ulong m_ViewVersion;
-        private ulong m_WeatherVersion;
         private long m_LastPlacementVersion;
         private int[] m_SignedColumn = new int[1];
         private uint[] m_UnsignedColumn = new uint[1];
@@ -208,14 +207,16 @@ namespace Kestrel.UI
 
         private void RefreshWeather()
         {
-            ulong version = GameState.GetVersion(WeatherStateView);
-            if (version == m_WeatherVersion)
+            // A checkpoint restarts the view's version. Compare the single row
+            // itself so an in-place restore also updates a paused HUD.
+            WeatherView? current = GameState.GetVersion(WeatherStateView) != 0 ? ReadWeather() : null;
+            if (Weather?.Kind == current?.Kind && Weather?.TemperatureC == current?.TemperatureC &&
+                Weather?.Forecast?.WetProbability == current?.Forecast?.WetProbability &&
+                Weather?.Forecast?.LowTemperatureC == current?.Forecast?.LowTemperatureC &&
+                Weather?.Forecast?.HighTemperatureC == current?.Forecast?.HighTemperatureC)
                 return;
-            m_WeatherVersion = version;
-            bool hadWeather = Weather.HasValue;
-            Weather = ReadWeather();
-            if (hadWeather || Weather.HasValue)
-                ++Revision;
+            Weather = current;
+            ++Revision;
         }
 
         private WeatherView? ReadWeather()

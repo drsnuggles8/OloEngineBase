@@ -933,9 +933,29 @@ namespace Kestrel::Tests
         EXPECT_NE(text.find("% wet"), std::string::npos);
         EXPECT_EQ(text.find(" cm"), std::string::npos);
 
-        weather.RemoveComponent<KestrelWeatherComponent>();
+        const auto initialText = text;
+        const auto indicatorsId = indicators.GetUUID();
+        const auto weatherId = weather.GetUUID();
+        auto& snapshot = weather.GetComponent<KestrelWeatherComponent>();
+        snapshot.Today.Station.TemperatureC += 20.0f;
+        snapshot.Today.SeasonalTemperatureAnomaly = snapshot.Today.SeasonalTemperatureAnomaly > 0.0f ? -1.0f : 1.0f;
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        const u64 version = m_Scene->GetGameState().Views.GetVersion(Weather::kView);
+        ASSERT_EQ(version, 1u);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetVersion(Weather::kView), version);
+        RunFrames(1);
+        const auto restoredIndicators = m_Scene->TryGetEntityWithUUID(indicatorsId);
+        ASSERT_TRUE(restoredIndicators);
+        const auto& restoredText = restoredIndicators->GetComponent<UITextComponent>().m_Text;
+        EXPECT_NE(restoredText, initialText);
+        EXPECT_NE(restoredText.find("tomorrow "), std::string::npos);
+
+        auto restoredWeather = m_Scene->TryGetEntityWithUUID(weatherId);
+        ASSERT_TRUE(restoredWeather);
+        restoredWeather->RemoveComponent<KestrelWeatherComponent>();
         RunFrames(2);
-        EXPECT_NE(indicators.GetComponent<UITextComponent>().m_Text.find("Weather unavailable"), std::string::npos);
+        EXPECT_NE(restoredText.find("Weather unavailable"), std::string::npos);
     }
 
     TEST_F(KestrelHudScript, ShowsTargetAndEventStopsOnTheExactTickAcrossSpeedsAndAfterLoad)
