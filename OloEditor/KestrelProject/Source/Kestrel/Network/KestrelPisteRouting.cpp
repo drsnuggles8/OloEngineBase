@@ -9,6 +9,7 @@
 #include <limits>
 #include <map>
 #include <span>
+#include <unordered_map>
 #include <queue>
 #include <utility>
 #include <vector>
@@ -44,9 +45,14 @@ namespace Kestrel::PisteNetwork
     AvailabilityProvider MakeAvailabilitySnapshot(const OloEngine::Scene& scene, const Network& network,
                                                   const AvailabilityProvider& operations)
     {
+        // The snapshot is queried repeatedly by ID and never iterated by
+        // routing. Authored records and deterministic traversal keep their
+        // own ordering.
+        using Windows = std::unordered_map<Id, OperatingWindow>;
         std::map<u64, Availability> lifecycle;
-        std::map<std::pair<ElementKind, Id>, OperatingWindow> windows;
-        const auto capture = [&](ElementKind kind, Id id, u64 constructionObject)
+        Windows nodeWindows;
+        Windows segmentWindows;
+        const auto capture = [&](Windows& windows, ElementKind kind, Id id, u64 constructionObject)
         {
             if (!operations && constructionObject == 0)
                 return;
@@ -68,16 +74,19 @@ namespace Kestrel::PisteNetwork
                     window.State = it->second;
             }
             if (window.State != Availability::Open || window.OpenThrough != std::numeric_limits<u64>::max())
-                windows.emplace(std::pair{ kind, id }, window);
+                windows.emplace(id, window);
         };
         for (const auto& [id, node] : network.GetNodes())
-            capture(ElementKind::Node, id, node.ConstructionObject);
+            capture(nodeWindows, ElementKind::Node, id, node.ConstructionObject);
         for (const auto& [id, segment] : network.GetGraph().Segments)
-            capture(ElementKind::Segment, id, segment.ConstructionObject);
+            capture(segmentWindows, ElementKind::Segment, id, segment.ConstructionObject);
 
-        return [windows = std::move(windows)](ElementKind kind, Id id)
+        return [nodes = std::move(nodeWindows), segments = std::move(segmentWindows)](ElementKind kind, Id id)
         {
-            const auto it = windows.find({ kind, id });
+            if (kind != ElementKind::Node && kind != ElementKind::Segment)
+                return OperatingWindow{};
+            const auto& windows = kind == ElementKind::Node ? nodes : segments;
+            const auto it = windows.find(id);
             return it == windows.end() ? OperatingWindow{} : it->second;
         };
     }
