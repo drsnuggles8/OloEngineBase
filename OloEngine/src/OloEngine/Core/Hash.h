@@ -8,7 +8,7 @@ namespace OloEngine
 {
     //==============================================================================
     /// Hash utility class for compile-time and runtime string hashing
-    /// Currently implements FNV-1a (32-bit compile-time, 64-bit runtime), CRC32 and
+    /// Currently implements FNV-1a (32-bit and 64-bit), CRC32 and
     /// XXH64 (runtime, bulk data)
     ///
     /// TODO(olbu): Future Hash Algorithm Options (as additional methods, not replacements):
@@ -27,11 +27,6 @@ namespace OloEngine
     ///   - Google's high-performance hash functions
     ///   - Optimized for x86-64 architectures
     ///   - Excellent for bulk data processing
-    ///
-    /// FNV-1a 64-bit:
-    ///   - Extended version of current FNV for better collision resistance
-    ///   - Same simplicity, larger hash space
-    ///   - constexpr u64 GenerateFNVHash64(std::string_view str)
     ///
     /// Blake2/Blake3:
     ///   - Cryptographically secure but extremely fast
@@ -81,6 +76,17 @@ namespace OloEngine
         /// result as `seed` to keep hashing across multiple buffers.
         static constexpr u64 FNV1a64OffsetBasis = 14695981039346656037ull;
         static constexpr u64 FNV1a64Prime = 1099511628211ull;
+
+        static constexpr u64 FNV1a64(std::string_view text) noexcept
+        {
+            u64 hash = FNV1a64OffsetBasis;
+            for (const unsigned char byte : text)
+            {
+                hash ^= byte;
+                hash *= FNV1a64Prime;
+            }
+            return hash;
+        }
 
         static u64 FNV1a64(const void* data, sizet size, u64 seed = FNV1a64OffsetBasis) noexcept
         {

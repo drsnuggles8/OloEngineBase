@@ -36,6 +36,7 @@
 #include "OloEngine/Scene/SystemScheduler.h"
 
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -85,13 +86,15 @@ namespace OloEngine
         // NaNs the state held (each digested as the canonical NaN). Authoritative
         // state should hold none; a non-zero count is worth a look.
         u64 NaNCount = 0;
+        // Fingerprint of the module's digest schema, when it publishes one.
+        std::optional<u64> SchemaFingerprint = std::nullopt;
 
-        // "<Scheme>-v<Version>:<16 hex digits>", the form logs and tools print.
+        // "<Scheme>-v<Version>[@<schema hex>]:<value hex>".
         [[nodiscard]] std::string ToString() const;
 
         [[nodiscard]] bool operator==(const GameStateDigest& other) const
         {
-            return Scheme == other.Scheme && Version == other.Version && Value == other.Value;
+            return Scheme == other.Scheme && Version == other.Version && SchemaFingerprint == other.SchemaFingerprint && Value == other.Value;
         }
     };
 

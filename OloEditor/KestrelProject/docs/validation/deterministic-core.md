@@ -39,7 +39,7 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 
 ## The state digest
 
-`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value, printed as `kestrel-state-v6:<16 hex digits>`. It is the same value everywhere it is shown:
+`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value. Its printed form is `kestrel-state-v6@<schema fingerprint>:<value>`, with both hashes in 16 hex digits. It is the same value everywhere it is shown:
 
 | where | how |
 |---|---|
@@ -74,11 +74,11 @@ Sections are digested in name order. The encoding rules are the `CanonicalHasher
 
 **What is not in the digest:** camera transforms, renderer settings and post-process settings, the engine's simulation tick and fixed-step clock, the KESTREL clock's pacing, pending commands (inputs, recorded by #1849), published state views (derived from covered state), and the reseed lineage.
 
-**Every module component is either covered by a section or excluded with a reason** (`GetComponentCoverage()`), and `KestrelStateDigestTest` fails for a component that is neither. A change to what is covered, its order or its encoding bumps the version, and this section changes with it.
+**Every module component is either covered by a section or excluded with a reason** (`GetComponentCoverage()`), and `KestrelStateDigestTest` fails for a component that is neither. When coverage, ordering or encoding changes, take the next free version on the target branch, update the section/field/type descriptor in `KestrelStateDigest.cpp` and this definition, then regenerate the pinned result in `TheDigestIsTheWrittenDefinitionOfTheState`. After a parallel digest change lands, take a fresh version and regenerate the golden value for the combined schema. The descriptor's constexpr FNV-1a hash distinguishes competing schemas even if their version numbers coincide.
 
 ### Comparison semantics
 
-**Two digests are equal when the build, the configuration and the content fingerprint are the same and the simulated state is the same.** Configuration includes the fixed simulation step (`Application::GetFixedTimeStep`). Content fingerprints arrive with #1843. Nothing is promised across builds, versions or platforms: a different compiler may round a float expression differently, and the digest will rightly see it. Digests of different schemes or versions never compare equal.
+**Matching simulation state produces the same digest on Windows and Linux x64** for the same simulation revision, configuration and content fingerprint (owner decision D-2, #1985). Configuration includes the fixed simulation step (`Application::GetFixedTimeStep`). Both CI jobs check the same golden value. Authoritative floating-point paths use explicit formulas with contraction disabled. Digest equality includes the scheme, version, schema fingerprint and value.
 
 **Camera, render settings, frame rate, time speed and editor-versus-headless execution never change the digest.** `KestrelDigestInvarianceTest` simulates one world to tick 240 under two cameras, two presentation settings and four frame pacings (sixteen runs, one digest). It also runs the editor's Play copy against the server's scene-file load. A negative control changes the fixed step and must differ. `KestrelClockScene.EverySpeedAndFrameRateGivesTheSameStateForTheSameCommands` plays the same commands at the same simulated instants at every speed, at three frame rates and with pauses, and compares the full state and the digest. The one exception is the module's self-test component, `KestrelProbeComponent` (#1731): it counts engine steps by design, not simulated time, so a scene holding probes (such as `ModuleProbe.olo`) reaches one simulated instant with different probe state at different speeds. It is a plumbing check, not gameplay; gameplay state advances in simulated time through the [clock](simulation-clock.md).
 

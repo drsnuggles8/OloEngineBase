@@ -11,6 +11,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Scene/SystemScheduler.h"
 #include "OloEngine/Serialization/Archive.h"
 
 #include <array>
@@ -269,6 +270,10 @@ namespace Kestrel
 
         KestrelRng& Rng(Scene& scene, RngDomain domain)
         {
+#if defined(OLO_DEBUG)
+            const std::string channel = RngChannel(domain);
+            OLO_CORE_ASSERT(SystemScheduler::CurrentSystemMayWrite(channel), "The current system did not declare a write to {}", channel);
+#endif
             return Ensure(scene).Rng[domain];
         }
 

@@ -168,6 +168,8 @@ namespace OloEngine
 
     std::string GameStateDigest::ToString() const
     {
+        if (SchemaFingerprint)
+            return std::format("{}-v{}@{:016x}:{:016x}", Scheme, Version, *SchemaFingerprint, Value);
         return std::format("{}-v{}:{:016x}", Scheme, Version, Value);
     }
 
