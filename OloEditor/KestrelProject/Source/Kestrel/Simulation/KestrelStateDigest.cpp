@@ -68,7 +68,7 @@ namespace Kestrel::StateDigest
             "Kestrel.Probe:Probes:u64[EntityId:u64,Rate:f32,Accumulated:f32,Ticks:u32];"
             "Kestrel.Simulation:WorldSeed:u64,Domains:u32[Name:string,State:u64,Increment:u64];"
             "Kestrel.Weather:HasGeoReference:u8,LatitudeDegrees:f32,LongitudeDegrees:f32,BaseElevationMetres:f32,"
-            "NorthOffsetDegrees:f32,MirrorAzimuth:u8,BaseAbsoluteY:f32,Present:u8,DayStart:u64,TriedClimateLoad:u8,"
+            "NorthOffsetDegrees:f32,MirrorAzimuth:u8,HasAuthoredOrigin:u8,AuthoredOrigin:f32[3],Present:u8,DayStart:u64,TriedClimateLoad:u8,"
             "HasMicroclimate:u8,MicroclimateFingerprint:u64,HasNormals:u8,"
             "Stations[AltitudeMetres:f32,GustFactor:f32,DryWind:u8[8],WetWind:u8[8],"
             "Months[MeanTemperatureC:f32,MeanMinimumC:f32,MeanMaximumC:f32,PrecipitationMm:f32,WetDays:f32,"
@@ -268,7 +268,13 @@ namespace Kestrel::StateDigest
                 hasher.WriteF32(geo->Reference.BaseElevationMetres);
                 hasher.WriteF32(geo->Reference.NorthOffsetDegrees);
                 hasher.WriteU8(geo->Reference.MirrorAzimuth ? 1 : 0);
-                hasher.WriteF32(geo->BaseWorldY + scene.GetWorldOrigin().y);
+                hasher.WriteU8(geo->Reference.AuthoredOrigin ? 1 : 0);
+                if (geo->Reference.AuthoredOrigin)
+                {
+                    hasher.WriteF32(geo->AbsoluteOrigin.x);
+                    hasher.WriteF32(geo->AbsoluteOrigin.y);
+                    hasher.WriteF32(geo->AbsoluteOrigin.z);
+                }
             }
             const KestrelWeatherComponent* weather = Weather::Find(scene);
             hasher.WriteU8(weather ? 1 : 0);

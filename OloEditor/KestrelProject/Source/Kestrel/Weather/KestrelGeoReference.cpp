@@ -2,6 +2,7 @@
 
 #include "Kestrel/Weather/KestrelGeoReference.h"
 
+#include "OloEngine/Math/Math.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Serialization/Archive.h"
@@ -52,6 +53,11 @@ namespace Kestrel::GeoReference
         return BaseWorldY + (altitudeMetres - Reference.BaseElevationMetres);
     }
 
+    f32 Frame::AbsoluteYToAltitude(f32 absoluteY) const
+    {
+        return Reference.BaseElevationMetres + (absoluteY - AbsoluteOrigin.y);
+    }
+
     glm::vec2 Frame::CompassToWorld(glm::vec2 eastNorth) const
     {
         const f32 yaw = glm::radians(Reference.NorthOffsetDegrees);
@@ -65,15 +71,26 @@ namespace Kestrel::GeoReference
         const auto [terrain, reference] = FindEntity(scene);
         if (!reference)
             return std::nullopt;
-        const f32 worldY = scene.ComputeWorldTransform(terrain)[3].y;
-        if (!std::isfinite(worldY))
+        const auto world = glm::vec3(scene.ComputeWorldTransform(terrain)[3]);
+        const auto absolute = reference->AuthoredOrigin.value_or(scene.RebasedToAbsolute(world));
+        if (!Math::IsFinite(world) || !Math::IsFinite(absolute))
             return std::nullopt;
-        return Frame{ *reference, terrain, worldY };
+        return Frame{ *reference, terrain, world.y, absolute };
     }
 
     const KestrelGeoReferenceComponent* FindReference(const Scene& scene)
     {
         return FindEntity(scene).second;
+    }
+
+    void PinAuthoredOrigin(Scene& scene)
+    {
+        const auto [entity, reference] = FindEntity(scene);
+        if (!reference || reference->AuthoredOrigin)
+            return;
+        const glm::vec3 absolute = scene.RebasedToAbsolute(glm::vec3(scene.ComputeWorldTransform(entity)[3]));
+        if (Math::IsFinite(absolute))
+            scene.GetAllEntitiesWith<KestrelGeoReferenceComponent>().get<KestrelGeoReferenceComponent>(entity).AuthoredOrigin = absolute;
     }
 
     void Register(GameModuleRegistry& registry)
@@ -82,6 +99,17 @@ namespace Kestrel::GeoReference
                                                                      {
                                                                          archive << reference.LatitudeDegrees << reference.LongitudeDegrees
                                                                                  << reference.BaseElevationMetres << reference.NorthOffsetDegrees << reference.MirrorAzimuth;
+                                                                         bool hasOrigin = reference.AuthoredOrigin.has_value();
+                                                                         archive << hasOrigin;
+                                                                         if (archive.IsLoading())
+                                                                             reference.AuthoredOrigin = hasOrigin ? std::optional(glm::vec3(0.0f)) : std::nullopt;
+                                                                         if (reference.AuthoredOrigin)
+                                                                         {
+                                                                             auto& origin = *reference.AuthoredOrigin;
+                                                                             archive << origin.x << origin.y << origin.z;
+                                                                             if (archive.IsLoading() && !Math::IsFinite(origin))
+                                                                                 archive.SetError();
+                                                                         }
                                                                          if (archive.IsLoading() && !IsValid(reference))
                                                                              archive.SetError(); });
     }

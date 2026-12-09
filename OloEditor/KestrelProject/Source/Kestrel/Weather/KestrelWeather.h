@@ -43,6 +43,7 @@ namespace Kestrel
         [[nodiscard]] std::optional<OloEngine::Climate::Conditions> Sample(const OloEngine::Scene& scene, glm::vec3 worldPosition);
         [[nodiscard]] std::optional<OloEngine::Climate::Hour> AtHour(const OloEngine::Scene& scene, glm::vec3 worldPosition, u32 hour);
         void RestorePresentation(OloEngine::Scene& scene);
+        void RefreshCloudDeck(OloEngine::Scene& scene);
         void Register(OloEngine::GameModuleRegistry& registry);
     } // namespace Weather
 } // namespace Kestrel

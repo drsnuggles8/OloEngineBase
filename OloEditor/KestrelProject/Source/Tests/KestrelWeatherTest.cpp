@@ -23,6 +23,7 @@
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Serialization/Archive.h"
+#include "OloEngine/Terrain/Import/ElevationImport.h"
 #include "OloEngine/Terrain/TerrainData.h"
 
 #include <gtest/gtest.h>
@@ -434,12 +435,20 @@ namespace Kestrel::Tests
     {
         auto terrain = m_Scene->CreateEntityWithUUID(UUID(100), "Heightfield");
         terrain.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = 800.0f;
+        terrain.GetComponent<TransformComponent>().Translation.y = 0.1f;
         auto& surface = terrain.AddComponent<TerrainComponent>();
         surface.m_WorldSizeX = 1800.0f;
         surface.m_WorldSizeZ = 1800.0f;
         surface.m_HeightScale = 400.0f;
         TArray<f32> heights = { 0.6f, 0.9f, 0.6f, 0.9f, 0.1f, 0.9f, 0.6f, 0.9f, 0.6f };
-        surface.m_TerrainData = TerrainData::FromCPUHeights(3, std::move(heights));
+        const auto path = FreshTempDir("WeatherAuthoredMicroclimate") / "bowl.png";
+        FString error;
+        ASSERT_TRUE(WriteHeightmapPng16(path, 3, heights, error)) << error.ToView();
+        surface.m_HeightmapPath = path.generic_string();
+        // The editor can already hold a different live field. The model
+        // must always bake the authored source visible to the server.
+        TArray<f32> liveHeights = { 0.0f, 0.0f, 0.0f, 0.0f };
+        surface.m_TerrainData = TerrainData::FromCPUHeights(2, std::move(liveHeights));
         SetUpWeather(*m_Scene, 45, true);
         auto& weather = *Weather::Find(*m_Scene);
         ASSERT_TRUE(weather.Microclimate);
@@ -474,12 +483,15 @@ namespace Kestrel::Tests
         const glm::vec3 authoredPosition{ 900.0f, 50.0f, 900.0f };
         const auto beforeRebase = Weather::Sample(*m_Scene, authoredPosition);
         ASSERT_TRUE(beforeRebase);
-        m_Scene->RebaseOrigin({ -1000.0f, -100.0f, 1000.0f });
+        const auto& clouds = directorEntity->GetComponent<CloudscapeComponent>();
+        const f32 previousCloudBase = clouds.m_LayerBottom;
+        m_Scene->RebaseOrigin({ -1000.0f, -10000.0f, 1000.0f });
+        EXPECT_NEAR(clouds.m_LayerBottom, previousCloudBase - 10000.0f, 0.001f);
         const auto afterRebase = Weather::Sample(*m_Scene, m_Scene->AbsoluteToRebased(authoredPosition));
         ASSERT_TRUE(afterRebase);
-        EXPECT_FLOAT_EQ(afterRebase->TemperatureC, beforeRebase->TemperatureC);
-        EXPECT_FLOAT_EQ(afterRebase->WindMetresPerSecond, beforeRebase->WindMetresPerSecond);
-        EXPECT_FLOAT_EQ(afterRebase->PrecipitationMm, beforeRebase->PrecipitationMm);
+        EXPECT_NEAR(afterRebase->TemperatureC, beforeRebase->TemperatureC, 0.001f);
+        EXPECT_NEAR(afterRebase->WindMetresPerSecond, beforeRebase->WindMetresPerSecond, 0.001f);
+        EXPECT_NEAR(afterRebase->PrecipitationMm, beforeRebase->PrecipitationMm, 0.001f);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), beforeCameraMove);
         const auto grid = Weather::MicroclimateFingerprint(*weather.Microclimate);
         surface.m_TerrainData.Reset();

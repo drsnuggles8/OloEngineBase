@@ -105,11 +105,12 @@ namespace Kestrel::Weather
         TArray<f32> scratch;
         std::span<const f32> heights;
         u32 resolution = 0;
-        if (!Scene::CpuTerrainHeights(terrain, scratch, heights, resolution) || resolution < 2)
+        if (!geo.Reference.AuthoredOrigin ||
+            !Scene::CpuTerrainHeights(terrain, scratch, heights, resolution, Scene::TerrainHeightSource::Authored) || resolution < 2)
             return {};
 
         auto grid = std::make_shared<MicroclimateGrid>();
-        const auto absoluteOrigin = scene.RebasedToAbsolute(glm::vec3(frame.Model[3]));
+        const auto& absoluteOrigin = geo.AbsoluteOrigin;
         grid->Origin = { absoluteOrigin.x, absoluteOrigin.z };
         grid->ToU = glm::vec2{ inverse[0].x, inverse[2].x } / terrain.m_WorldSizeX;
         grid->ToV = glm::vec2{ inverse[0].z, inverse[2].z } / terrain.m_WorldSizeZ;

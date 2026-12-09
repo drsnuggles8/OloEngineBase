@@ -3,6 +3,9 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Scene/ComponentReflection.h"
 
+#include <glm/vec3.hpp>
+#include <optional>
+
 namespace Kestrel
 {
     // The terrain's local origin is at BaseElevationMetres. The import tool
@@ -20,5 +23,8 @@ namespace Kestrel
         OLO_SERIALIZE(Clamp, Min = -180.0f, Max = 180.0f)
         f32 NorthOffsetDegrees = 0.0f;
         bool MirrorAzimuth = false;
+
+        OLO_SERIALIZE(Skip)
+        std::optional<glm::vec3> AuthoredOrigin;
     };
 } // namespace Kestrel
