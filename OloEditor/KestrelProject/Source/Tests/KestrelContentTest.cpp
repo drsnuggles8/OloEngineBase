@@ -13,6 +13,7 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
+#include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
 
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
@@ -177,7 +178,7 @@ namespace Kestrel::Tests
         for (const ContentTypeSchema& schema : module->GetContentTypes())
             types.push_back(schema.Type.ToStdString());
         std::ranges::sort(types);
-        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "ClimateMonth", "LiftType", "PisteRule", "TechNode" }));
+        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "ClimateMonth", "ClimateStation", "LiftType", "PisteRule", "TechNode" }));
     }
 
     TEST(KestrelContent, EveryDefinitionTypeLoadsFromTheProjectsFiles)
@@ -187,7 +188,7 @@ namespace Kestrel::Tests
         const auto result = BuildWithModuleSchemas(sources);
         ASSERT_TRUE(result.Succeeded()) << Errors(result);
 
-        for (const std::string_view type : { Content::kBuilding, Content::kClimateMonth, Content::kLiftType, Content::kPisteRule, Content::kTechNode })
+        for (const std::string_view type : { Content::kBuilding, Content::kClimateMonth, Content::kClimateStation, Content::kLiftType, Content::kPisteRule, Content::kTechNode })
             EXPECT_FALSE(result.Database->GetDefinitions(type).IsEmpty()) << "no " << type << " definition";
         // A lift type's dependency resolves to a tech node, across files.
         const ContentDefinition* chair = result.Database->Find("kestrel.lift.single_chair");
@@ -325,12 +326,14 @@ namespace Kestrel::Tests
         {
             auto scene = Scene::Create();
             scene->SetRenderingEnabled(false);
-            scene->CreateEntityWithUUID(OloEngine::UUID(1735), "Climate").AddComponent<KestrelWeatherComponent>();
+            auto entity = scene->CreateEntityWithUUID(OloEngine::UUID(1735), "Climate");
+            entity.AddComponent<KestrelWeatherComponent>();
+            entity.AddComponent<KestrelGeoReferenceComponent>();
             scene->OnUpdateRuntime(Timestep{ 0.0f });
             return scene;
         };
         const auto looseWorld = startWeather();
-        ASSERT_TRUE(Weather::Sample(*looseWorld, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));
+        ASSERT_TRUE(Weather::Sample(*looseWorld, { 0.0f, 0.0f, 0.0f }));
 
         // Start from the published cook registry and add only the definition
         // this fixture created. The loose scan must not hide missing shipped
@@ -365,7 +368,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(Content::CurrentIds(Content::kBuilding).Num(), extended.Database->GetDefinitions(Content::kBuilding).Num());
         ExerciseNetworkRating(diamondId);
         const auto cookedWorld = startWeather();
-        ASSERT_TRUE(Weather::Sample(*cookedWorld, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));
+        ASSERT_TRUE(Weather::Sample(*cookedWorld, { 0.0f, 0.0f, 0.0f }));
         EXPECT_EQ(StateDigest::Compute(*cookedWorld), StateDigest::Compute(*looseWorld));
 
         Project::SetAssetManager(editorAssets);

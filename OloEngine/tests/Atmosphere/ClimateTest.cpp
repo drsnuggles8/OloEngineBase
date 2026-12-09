@@ -14,8 +14,18 @@ namespace OloEngine
 {
     namespace
     {
-        constexpr Climate::MonthNormals kNormals{ 0.0f, -5.0f, 5.0f, 60.0f, 10.0f, 2.0f, 0.8f };
-        constexpr Climate::DailyRolls kRolls{ 0.5f, 0.1f, 0.5f, 0.5f, 0.6f, 0.5f, 123 };
+        constexpr Climate::MonthNormals kNormals{ 0.0f, -5.0f, 5.0f, 60.0f, 10.0f, 2.0f, 0.8f, 4.0f, 2.0f };
+        constexpr Climate::DailyRolls kRolls{ 0.5f, 0.1f, 0.5f, 0.5f, 0.6f, 0.5f, 0.5f, 0.5f, 0.5f, 0.5f, 0.99f };
+
+        Climate::RegionalNormals TwoStations()
+        {
+            Climate::RegionalNormals normals;
+            normals.Valley = { 800.0f, 4.0f, {} };
+            normals.Summit = { 2000.0f, 2.5f, {} };
+            normals.Valley.Months.fill(kNormals);
+            normals.Summit.Months.fill({ -6.0f, -10.0f, -2.0f, 100.0f, 10.0f, 4.0f, 0.8f, 4.0f, 2.0f, 0.5f });
+            return normals;
+        }
     } // namespace
 
     TEST(ClimateTest, ValidatesTheMonthlyInputsTogether)
@@ -36,41 +46,74 @@ namespace OloEngine
 
     TEST(ClimateTest, ForecastUsesPersistenceAndHasTemperatureUncertainty)
     {
-        const auto day = Climate::GenerateDay(kNormals, 30, nullptr, false, kRolls);
+        const auto normals = TwoStations();
+        const auto day = Climate::GenerateDay(normals, 0, 30, nullptr, false, true, kRolls);
         ASSERT_GT(day.Station.PrecipitationMm, 0.0f);
-        const auto carry = Climate::ForecastNextDay(kNormals, 30, day, true);
+        const auto carry = Climate::ForecastNextDay(normals, 0, 30, day, true, false, 800.0f);
         EXPECT_FLOAT_EQ(carry.WetProbability, 0.5f);
         EXPECT_FLOAT_EQ(carry.LowTemperatureC, -3.2f);
         EXPECT_FLOAT_EQ(carry.HighTemperatureC, 3.2f);
-        const auto nextMonth = Climate::ForecastNextDay(kNormals, 30, day, false);
+        const auto nextMonth = Climate::ForecastNextDay(normals, 0, 30, day, false, true, 800.0f);
         EXPECT_FLOAT_EQ(nextMonth.WetProbability, 1.0f / 3.0f);
     }
 
-    TEST(ClimateTest, LocalFieldsAreContinuousAndCoolingChangesPrecipitationKind)
+    TEST(ClimateTest, TwoStationGradientsAllowLocalWindAndColdPools)
     {
-        const auto day = Climate::GenerateDay(kNormals, 30, nullptr, false, kRolls);
-        const auto left = Climate::SampleLocal(day, { 999.0f, -250.0f }, 0.0f, 6.5f);
-        const auto right = Climate::SampleLocal(day, { 1001.0f, -250.0f }, 0.0f, 6.5f);
-        const auto distant = Climate::SampleLocal(day, { 3000.0f, 3000.0f }, 0.0f, 6.5f);
-        EXPECT_NEAR(left.TemperatureC, right.TemperatureC, 0.001f);
-        EXPECT_NEAR(left.RelativeHumidity, right.RelativeHumidity, 0.001f);
-        EXPECT_NEAR(left.WindMetresPerSecond, right.WindMetresPerSecond, 0.001f);
-        EXPECT_GT(std::abs(left.TemperatureC - distant.TemperatureC), 0.01f);
-        EXPECT_GT(std::abs(left.RelativeHumidity - distant.RelativeHumidity), 0.001f);
-        EXPECT_GT(std::abs(left.WindMetresPerSecond - distant.WindMetresPerSecond), 0.01f);
-        const auto summit = Climate::SampleLocal(day, { 999.0f, -250.0f }, 1400.0f, 6.5f);
-        EXPECT_NEAR(left.TemperatureC - summit.TemperatureC, 9.1f, 0.001f);
+        const auto normals = TwoStations();
+        const auto day = Climate::GenerateDay(normals, 0, 30, nullptr, false, true, kRolls);
+        const auto valley = Climate::SampleLocal(day, normals, 800.0f);
+        const auto middle = Climate::SampleLocal(day, normals, 1400.0f);
+        const auto summit = Climate::SampleLocal(day, normals, 2000.0f);
+        EXPECT_FLOAT_EQ(valley.TemperatureC, 0.0f);
+        EXPECT_FLOAT_EQ(middle.TemperatureC, -3.0f);
+        EXPECT_FLOAT_EQ(summit.TemperatureC, -6.0f);
+        EXPECT_FLOAT_EQ(middle.PrecipitationMm, (valley.PrecipitationMm + summit.PrecipitationMm) * 0.5f);
+        EXPECT_GT(summit.WindMetresPerSecond, valley.WindMetresPerSecond);
         EXPECT_EQ(Climate::Kind(summit), Climate::Precipitation::Snow);
+        const auto local = Climate::SampleLocal(day, normals, 1400.0f, { {}, 1.0f, 1.0f });
+        EXPECT_LT(local.TemperatureC, middle.TemperatureC);
+        EXPECT_GT(local.WindMetresPerSecond, middle.WindMetresPerSecond);
+        EXPECT_GT(local.GustMetresPerSecond, local.WindMetresPerSecond);
     }
 
-    TEST(ClimateTest, WindHasCalmDaysAndInfrequentStrongDays)
+    TEST(ClimateTest, HourlyQueriesPreserveDailyMassAndMeanAcrossMidnight)
     {
-        const auto calm = Climate::GenerateDay(kNormals, 30, nullptr, false, kRolls);
-        auto strongRolls = kRolls;
-        strongRolls.Wind = 0.99f;
-        const auto windy = Climate::GenerateDay(kNormals, 30, nullptr, false, strongRolls);
-        EXPECT_LT(calm.Station.WindMetresPerSecond, kNormals.WindMetresPerSecond);
-        EXPECT_GT(windy.Station.WindMetresPerSecond, 5.0f * kNormals.WindMetresPerSecond);
+        const auto normals = TwoStations();
+        const auto day = Climate::GenerateDay(normals, 0, 30, nullptr, false, true, kRolls);
+        const auto daily = Climate::SampleLocal(day, normals, 800.0f);
+        EXPECT_LT(Climate::AtHour(day, 6, normals, 0, 800.0f, {}).Weather.TemperatureC, daily.TemperatureC);
+        EXPECT_GT(Climate::AtHour(day, 15, normals, 0, 800.0f, {}).Weather.TemperatureC, daily.TemperatureC);
+        EXPECT_FLOAT_EQ(Climate::AtHour(day, 0, normals, 0, 800.0f, {}).SolarRadiationFraction, 0.0f);
+        EXPECT_GT(Climate::AtHour(day, 12, normals, 0, 800.0f, {}).SolarRadiationFraction, 0.0f);
+        EXPECT_GT(Climate::AtHour(day, 23, normals, 0, 800.0f, {}).Weather.PrecipitationMm, 0.0f);
+        EXPECT_GT(Climate::AtHour(day, 0, normals, 0, 800.0f, {}).Weather.PrecipitationMm, 0.0f);
+        f64 temperature = 0.0;
+        f64 water = 0.0;
+        for (u32 hour = 0; hour < 24; ++hour)
+        {
+            const auto result = Climate::AtHour(day, hour, normals, 0, 800.0f, {});
+            temperature += result.Weather.TemperatureC;
+            water += result.Weather.PrecipitationMm;
+        }
+        EXPECT_NEAR(temperature / 24.0, daily.TemperatureC, 1e-6);
+        EXPECT_NEAR(water, daily.PrecipitationMm, 1e-6);
+    }
+
+    TEST(ClimateTest, WindPersistsAndWetFrontsSelectADifferentWindRose)
+    {
+        const auto normals = TwoStations();
+        auto rolls = kRolls;
+        rolls.Direction = 0.30f;
+        const auto wet = Climate::GenerateDay(normals, 0, 30, nullptr, false, true, rolls);
+        rolls.Wet = 0.99f;
+        const auto dry = Climate::GenerateDay(normals, 0, 30, nullptr, false, true, rolls);
+        EXPECT_NE(wet.Station.WindDirection, dry.Station.WindDirection);
+        rolls.Wet = 0.0f;
+        rolls.Direction = 0.5f;
+        rolls.Wind = 0.99f;
+        const auto windy = Climate::GenerateDay(normals, 0, 30, &wet, true, false, rolls);
+        EXPECT_EQ(windy.Station.WindDirection, wet.Station.WindDirection);
+        EXPECT_GT(windy.Station.WindMetresPerSecond, 2.0f * kNormals.WindMetresPerSecond);
         EXPECT_TRUE(Climate::IsValid(windy));
     }
 

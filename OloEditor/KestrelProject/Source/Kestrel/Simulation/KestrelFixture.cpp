@@ -10,6 +10,9 @@
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Entity.h"
@@ -32,6 +35,7 @@ namespace Kestrel
         using Json = nlohmann::json;
         constexpr u64 kProbeIdBase = 18'480'000;
         constexpr Ledger::BookKey kBook{ 1, 1 };
+        constexpr char kWeatherFixture[] = "kestrel.cp0.weather";
 
         u32 ReadUnsigned(const Json& values, const char* key, u32 minimum, u32 maximum)
         {
@@ -199,7 +203,8 @@ namespace Kestrel
         void Prepare(Scene& scene, const Json& fixture, const Json& config, u64 seed)
         {
             const bool network = fixture.at("id") == "kestrel.cp0.piste-network";
-            if ((!network && fixture.at("id") != "kestrel.cp0.probes") || fixture.at("version") != 1)
+            const bool weather = fixture.at("id") == kWeatherFixture;
+            if ((!network && !weather && fixture.at("id") != "kestrel.cp0.probes") || fixture.at("version") != 1)
                 throw std::invalid_argument("unsupported KESTREL fixture id or version");
             const auto& data = fixture.at("data");
             if (data.size() != 2 || config.size() != 2)
@@ -212,7 +217,15 @@ namespace Kestrel
             Entity world = scene.CreateEntityWithUUID(UUID(Simulation::kSimulationEntityId), "Fixture World");
             world.AddComponent<KestrelSimulationComponent>().WorldSeed = seed;
             auto& clock = world.AddComponent<KestrelClockComponent>();
-            clock.Speed1Rate = clockRate;
+            clock.Speed1Rate = weather ? 60 * kSecondsPerDay : clockRate;
+            if (weather)
+            {
+                // A flat reference fixture isolates the regional fit. The
+                // authored heightfield has its own integration coverage.
+                world.AddComponent<KestrelGeoReferenceComponent>();
+                world.AddComponent<KestrelWeatherComponent>();
+                clock.StartMonth = Weather::kClimateYearStartMonth;
+            }
             clock.StepBudgetMicroseconds = 0; // the deterministic instant limit still applies
             clock.DriveTimeOfDay = false;
             Clock::Schedule(clock.State, clock.TickSeconds, ClockEventClass::Scheduled, 1);
@@ -247,11 +260,56 @@ namespace Kestrel
             return {};
         }
 
+        void Observe(const Scene& scene, const Json& fixture, Json& metrics)
+        {
+            if (fixture.at("id") != kWeatherFixture)
+                return;
+            const auto* weather = Weather::Find(scene);
+            const auto* clock = Clock::Find(scene);
+            if (!weather || !clock || weather->DayStart == kNoWeatherDay)
+                return;
+            const auto date = Calendar::DateOf(weather->DayStart, Clock::ConfigOf(*clock));
+            if (date.Month >= 5 && date.Month <= 9)
+                return;
+            auto& winter = metrics["weather"];
+            if (winter.is_null())
+                winter = { { "last_day", kNoWeatherDay }, { "days", 0 }, { "valley_temperature_sum_c", 0.0 }, { "summit_temperature_sum_c", 0.0 }, { "valley_snowfall_mm_swe", 0.0 }, { "summit_snowfall_mm_swe", 0.0 } };
+            if (winter.at("last_day") == weather->DayStart)
+                return;
+            const auto valley = Weather::Sample(scene, { 0.0f, Weather::kValleyFloorMetres, 0.0f });
+            const auto summit = Weather::Sample(scene, { 0.0f, 2244.0f, 0.0f });
+            if (!valley || !summit)
+                return;
+            winter["last_day"] = weather->DayStart;
+            winter["days"] = winter.at("days").get<u32>() + 1;
+            winter["valley_temperature_sum_c"] = winter.at("valley_temperature_sum_c").get<f64>() + valley->TemperatureC;
+            winter["summit_temperature_sum_c"] = winter.at("summit_temperature_sum_c").get<f64>() + summit->TemperatureC;
+            if (Climate::Kind(*valley) == Climate::Precipitation::Snow)
+                winter["valley_snowfall_mm_swe"] = winter.at("valley_snowfall_mm_swe").get<f64>() + valley->PrecipitationMm;
+            if (Climate::Kind(*summit) == Climate::Precipitation::Snow)
+                winter["summit_snowfall_mm_swe"] = winter.at("summit_snowfall_mm_swe").get<f64>() + summit->PrecipitationMm;
+        }
+
         void Inspect(const Scene& scene, Json& metrics, Json& invariants)
         {
             const auto* clock = Clock::Find(scene);
             const auto* ledger = Ledger::Find(scene);
             const auto* simulation = Simulation::Find(scene);
+            if (Weather::Find(scene))
+            {
+                const bool present = metrics.contains("weather");
+                const u32 days = present ? metrics.at("weather").at("days").get<u32>() : 0;
+                invariants["complete_weather_season"] = days == 212 ? Json(true) : Json("expected all 212 dates from October 1950 to April 1951");
+                if (days > 0)
+                {
+                    auto& winter = metrics.at("weather");
+                    winter["valley_temperature_mean_c"] = winter.at("valley_temperature_sum_c").get<f64>() / days;
+                    winter["summit_temperature_mean_c"] = winter.at("summit_temperature_sum_c").get<f64>() / days;
+                    winter.erase("last_day");
+                    winter.erase("valley_temperature_sum_c");
+                    winter.erase("summit_temperature_sum_c");
+                }
+            }
 
             u64 probeCount = 0;
             u64 probeUpdates = 0;
@@ -284,6 +342,6 @@ namespace Kestrel
 
     void RegisterFixture(GameModuleRegistry& registry)
     {
-        registry.SetFixtureHooks({ &Prepare, &ReadWork, &Inspect });
+        registry.SetFixtureHooks({ &Prepare, &ReadWork, &Inspect, &Observe });
     }
 } // namespace Kestrel

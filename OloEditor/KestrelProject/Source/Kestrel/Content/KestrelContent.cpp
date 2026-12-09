@@ -94,7 +94,7 @@ namespace Kestrel::Content
         {
             ContentTypeSchema schema;
             schema.Type = FString(kClimateMonth);
-            schema.Version = 1;
+            schema.Version = 2;
             schema.IdPrefix = "kestrel.climate.";
             schema.Fields.Add(F::Number("MeanTemperatureC").Range(-100.0, 70.0));
             schema.Fields.Add(F::Number("MeanMinimumC").Range(-100.0, 70.0));
@@ -103,6 +103,22 @@ namespace Kestrel::Content
             schema.Fields.Add(F::Number("WetDays").Range(0.0, 31.0));
             schema.Fields.Add(F::Number("WindMetresPerSecond").Range(0.0, 100.0));
             schema.Fields.Add(F::Number("RelativeHumidity").Range(0.0, 1.0));
+            schema.Fields.Add(F::Number("DailyTemperatureAmplitudeC").Range(0.0, 60.0));
+            schema.Fields.Add(F::Number("SeasonalTemperatureAmplitudeC").Range(0.0, 30.0));
+            schema.Fields.Add(F::Number("SharedTemperatureWeight").Range(0.0, 1.0));
+            schema.Fields.Add(F::Number("WetTemperatureContrastC").Range(-20.0, 20.0));
+            schema.Fields.Add(F::Number("AmountTemperatureContrastC").Range(-20.0, 20.0));
+            return schema;
+        }
+
+        ContentTypeSchema ClimateStation()
+        {
+            ContentTypeSchema schema;
+            schema.Type = FString(kClimateStation);
+            schema.Version = 1;
+            schema.IdPrefix = "kestrel.climate.";
+            schema.Fields.Add(F::Number("AltitudeMetres").Range(-12000.0, 12000.0));
+            schema.Fields.Add(F::Number("GustFactor").Range(1.0, 10.0));
             return schema;
         }
     } // namespace
@@ -115,6 +131,7 @@ namespace Kestrel::Content
         schemas.Add(PisteRule());
         schemas.Add(TechNode());
         schemas.Add(ClimateMonth());
+        schemas.Add(ClimateStation());
         return schemas;
     }
 

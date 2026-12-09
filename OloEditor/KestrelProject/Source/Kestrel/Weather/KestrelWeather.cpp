@@ -8,6 +8,8 @@
 #include "Kestrel/Time/KestrelClock.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Atmosphere/WeatherSystem.h"
@@ -37,6 +39,7 @@ namespace Kestrel::Weather
         constexpr std::string_view kPrecipitation = "PrecipitationMm";
         constexpr std::string_view kHumidity = "RelativeHumidity";
         constexpr std::string_view kWind = "WindMetresPerSecond";
+        constexpr std::string_view kGust = "GustMetresPerSecond";
         constexpr std::string_view kWindDirection = "WindDirection";
         constexpr std::string_view kCloud = "CloudFraction";
         constexpr std::string_view kHasForecast = "HasForecast";
@@ -63,7 +66,7 @@ namespace Kestrel::Weather
             return found;
         }
 
-        bool LoadClimate(KestrelWeatherComponent& weather)
+        bool LoadClimate(Scene& scene, KestrelWeatherComponent& weather)
         {
             if (!weather.TriedClimateLoad)
             {
@@ -71,15 +74,36 @@ namespace Kestrel::Weather
                 if (const auto database = Content::Current(&reason))
                     weather.Normals = ReadSliceNormals(*database);
                 if (!weather.Normals)
-                    OLO_CORE_ERROR("[Kestrel] Slice Valley weather needs twelve valid monthly normals. {}", reason);
+                    OLO_CORE_ERROR("[Kestrel] Slice Valley weather needs two stations with twelve valid monthly normals each. {}", reason);
+                if (weather.Normals)
+                {
+                    if (const auto geo = GeoReference::Find(scene))
+                        weather.Microclimate = BakeMicroclimate(scene, *geo);
+                }
                 weather.TriedClimateLoad = true;
             }
             return weather.Normals.has_value();
         }
 
-        Climate::Conditions SampleWeather(const KestrelWeatherComponent& weather, glm::vec2 worldXZ, f32 elevationMetres)
+        Climate::Microclimate LocalTerrain(const KestrelWeatherComponent& weather, glm::vec3 worldPosition)
         {
-            return Climate::SampleLocal(weather.Today, worldXZ, elevationMetres - kStationElevationMetres, weather.LapseRateCPerKilometre);
+            if (weather.Microclimate)
+            {
+                if (const auto terrain = SampleMicroclimate(*weather.Microclimate, { worldPosition.x, worldPosition.z }))
+                    return terrain->Local;
+            }
+            return {};
+        }
+
+        Climate::Conditions SampleWeather(const KestrelWeatherComponent& weather, const GeoReference::Frame& geo, glm::vec3 worldPosition)
+        {
+            const auto wind = geo.CompassToWorld(Climate::WindDirection(weather.Today.Station.WindDirection));
+            return Climate::SampleLocal(weather.Today, *weather.Normals, geo.WorldYToAltitude(worldPosition.y), LocalTerrain(weather, worldPosition), wind);
+        }
+
+        bool StartsClimateYear(const CalendarDate& date)
+        {
+            return date.Day == 1 && date.Month == kClimateYearStartMonth;
         }
 
         std::optional<Climate::Forecast> ForecastTomorrow(const KestrelWeatherComponent& weather, const CalendarConfig& config)
@@ -87,15 +111,34 @@ namespace Kestrel::Weather
             const u64 tomorrow = weather.DayStart + kSecondsPerDay;
             if (!weather.Normals || !IsCalendarConfigUsable(config) || tomorrow > Clock::LastInstant(config))
                 return std::nullopt;
-            const CalendarDate date = Calendar::DateOf(tomorrow, config);
-            auto forecast = Climate::ForecastNextDay((*weather.Normals)[date.Month - 1], Calendar::DaysInMonth(date.Year, date.Month),
-                                                     weather.Today, date.Day != 1);
-            // Report at the valley floor. Tomorrow's local anomaly has zero
-            // expected value and is not included in the station interval.
-            const f32 elevation = kValleyFloorMetres - kStationElevationMetres;
-            forecast.LowTemperatureC = Climate::TemperatureAtElevation(forecast.LowTemperatureC, elevation, weather.LapseRateCPerKilometre);
-            forecast.HighTemperatureC = Climate::TemperatureAtElevation(forecast.HighTemperatureC, elevation, weather.LapseRateCPerKilometre);
-            return forecast;
+            const auto date = Calendar::DateOf(tomorrow, config);
+            return Climate::ForecastNextDay(*weather.Normals, date.Month - 1, Calendar::DaysInMonth(date.Year, date.Month),
+                                            weather.Today, date.Day != 1, StartsClimateYear(date), kValleyFloorMetres);
+        }
+
+        void ApplyCloudDeck(Scene& scene, const GeoReference::Frame& geo)
+        {
+            auto clouds = scene.GetAllEntitiesWith<CloudscapeComponent, KestrelWeatherComponent>();
+            for (const auto entity : clouds)
+            {
+                auto& cloud = clouds.get<CloudscapeComponent>(entity);
+                const auto& authored = clouds.get<KestrelWeatherComponent>(entity);
+                cloud.m_LayerBottom = geo.AltitudeToWorldY(authored.CloudBaseAltitudeMetres);
+                cloud.m_LayerTop = geo.AltitudeToWorldY(std::max(authored.CloudTopAltitudeMetres, authored.CloudBaseAltitudeMetres + 1.0f));
+            }
+        }
+
+        Climate::Conditions PresentationSample(Scene& scene, const KestrelWeatherComponent& weather, const GeoReference::Frame& geo,
+                                               const Climate::Conditions& valley)
+        {
+            if (!weather.Microclimate)
+                return valley;
+            const Entity camera = scene.GetPrimaryCameraEntity();
+            if (!camera)
+                return valley;
+            const glm::vec4 position = scene.ComputeWorldTransform(camera)[3];
+            const auto terrain = SampleMicroclimate(*weather.Microclimate, { position.x, position.z });
+            return terrain ? SampleWeather(weather, geo, { position.x, terrain->GroundWorldY, position.z }) : valley;
         }
 
         void PresentWeather(Scene& scene, Timestep)
@@ -103,13 +146,17 @@ namespace Kestrel::Weather
             auto& views = scene.GetGameState().Views;
             const KestrelWeatherComponent* weather = Find(scene);
             const KestrelClockComponent* clock = Clock::Find(scene);
-            if (!weather || !clock || weather->DayStart == kNoWeatherDay)
+            const auto geo = GeoReference::Find(scene);
+            if (geo)
+                ApplyCloudDeck(scene, *geo);
+            if (!weather || !clock || !geo || !weather->Normals || weather->DayStart == kNoWeatherDay)
             {
                 if (views.GetRowCount(kView) != 0)
                     (void)views.BeginPublish(kView, 0);
                 return;
             }
-            const auto base = SampleWeather(*weather, { 0.0f, 0.0f }, kValleyFloorMetres);
+            const auto base = SampleWeather(*weather, *geo, { 0.0f, geo->AltitudeToWorldY(kValleyFloorMetres), 0.0f });
+            const glm::vec2 worldWind = geo->CompassToWorld(Climate::WindDirection(base.WindDirection));
             const auto forecast = ForecastTomorrow(*weather, Clock::ConfigOf(*clock));
             const auto matches = [&views]<typename T>(std::string_view name, T value)
             {
@@ -118,14 +165,16 @@ namespace Kestrel::Weather
             };
             const bool rowCurrent = matches(kDay, weather->DayStart) &&
                                     matches(kTemperature, base.TemperatureC) &&
+                                    matches(kPrecipitation, base.PrecipitationMm) &&
+                                    matches(kHumidity, base.RelativeHumidity) &&
+                                    matches(kWind, base.WindMetresPerSecond) && matches(kGust, base.GustMetresPerSecond) &&
+                                    matches(kCloud, base.CloudFraction) && matches(kWindDirection, worldWind) &&
                                     matches(kHasForecast, forecast ? 1u : 0u) &&
                                     (!forecast || (matches(kForecastWet, forecast->WetProbability) &&
                                                    matches(kForecastLow, forecast->LowTemperatureC) &&
                                                    matches(kForecastHigh, forecast->HighTemperatureC)));
             if (!rowCurrent)
             {
-                // Live lapse-rate edits can change the sample and forecast
-                // between midnights. Restore also clears any published row.
                 auto writer = views.BeginPublish(kView, 1);
                 const auto put = [&writer]<typename T>(std::string_view name, T value)
                 {
@@ -138,7 +187,8 @@ namespace Kestrel::Weather
                 put(kPrecipitation, base.PrecipitationMm);
                 put(kHumidity, base.RelativeHumidity);
                 put(kWind, base.WindMetresPerSecond);
-                put(kWindDirection, WorldWindDirection(base.WindDirection));
+                put(kGust, base.GustMetresPerSecond);
+                put(kWindDirection, worldWind);
                 put(kCloud, base.CloudFraction);
                 put(kHasForecast, forecast ? 1u : 0u);
                 if (forecast)
@@ -157,10 +207,9 @@ namespace Kestrel::Weather
                 auto& director = directors.get<WeatherStateComponent>(entity);
                 if (!director.m_Enabled)
                     continue;
-                const glm::vec2 wind = WorldWindDirection(base.WindDirection);
-                const glm::vec3 direction{ wind.x, 0.0f, wind.y };
+                const glm::vec3 direction{ worldWind.x, 0.0f, worldWind.y };
                 auto& windSettings = scene.GetWindSettings();
-                const bool changed = Climate::SetPresentationTarget(director, base);
+                const bool changed = Climate::SetPresentationTarget(director, PresentationSample(scene, *weather, *geo, base));
                 if (changed || !Math::BitwiseEqual(windSettings.Direction, direction))
                 {
                     windSettings.Direction = direction;
@@ -178,7 +227,7 @@ namespace Kestrel::Weather
                 Loaded = 1,
                 Unavailable = 2,
             };
-            constexpr u32 kVersion = 1;
+            constexpr u32 kVersion = 2;
             u32 version = kVersion;
             ar << version;
             if (ar.IsLoading() && version != kVersion)
@@ -188,9 +237,7 @@ namespace Kestrel::Weather
                 return;
             }
 
-            ar << weather.LapseRateCPerKilometre << weather.DayStart;
-            // The original v1 weather blocks used 0/1 for absent/present.
-            // Keep those encodings and use 2 for a failed lookup.
+            ar << weather.CloudBaseAltitudeMetres << weather.CloudTopAltitudeMetres << weather.DayStart;
             const auto marker = weather.Normals ? ClimateMarker::Loaded
                                                 : (weather.TriedClimateLoad ? ClimateMarker::Unavailable : ClimateMarker::Pending);
             u8 climateMarker = static_cast<u8>(marker);
@@ -212,70 +259,99 @@ namespace Kestrel::Weather
             }
             if (weather.Normals)
             {
-                for (u32 month = 1; month <= 12; ++month)
+                for (auto* station : { &weather.Normals->Valley, &weather.Normals->Summit })
                 {
-                    auto& row = (*weather.Normals)[month - 1];
-                    ar << row.MeanTemperatureC << row.MeanMinimumC << row.MeanMaximumC << row.PrecipitationMm
-                       << row.WetDays << row.WindMetresPerSecond << row.RelativeHumidity;
-                    if (ar.IsLoading() && !Climate::AreValid(row, Calendar::DaysInMonth(2000, month)))
+                    ar << station->AltitudeMetres << station->GustFactor;
+                    for (auto& row : station->Months)
                     {
-                        OLO_CORE_ERROR("[Kestrel] The weather save block has invalid normals for month {}.", month);
-                        ar.SetError();
-                        return;
+                        ar << row.MeanTemperatureC << row.MeanMinimumC << row.MeanMaximumC << row.PrecipitationMm
+                           << row.WetDays << row.WindMetresPerSecond << row.RelativeHumidity << row.DailyTemperatureAmplitudeC
+                           << row.SeasonalTemperatureAmplitudeC << row.SharedTemperatureWeight << row.WetTemperatureContrastC
+                           << row.AmountTemperatureContrastC;
                     }
                 }
+                if (ar.IsLoading() && !Climate::AreValid(*weather.Normals))
+                {
+                    OLO_CORE_ERROR("[Kestrel] The weather save block has invalid station normals.");
+                    ar.SetError();
+                    return;
+                }
             }
+            SerializeMicroclimate(ar, weather.Microclimate);
             if (weather.DayStart != kNoWeatherDay)
             {
                 auto& day = weather.Today;
-                auto& station = day.Station;
-                ar << day.TemperatureAnomaly << day.SpatialSeed << station.TemperatureC << station.PrecipitationMm
-                   << station.WindMetresPerSecond << station.RelativeHumidity << station.CloudFraction << station.WindDirection;
-            }
-
-            if (ar.IsLoading())
-            {
-                if (!std::isfinite(weather.LapseRateCPerKilometre) || weather.LapseRateCPerKilometre < 0.0f ||
-                    weather.LapseRateCPerKilometre > 15.0f ||
-                    (weather.DayStart != kNoWeatherDay &&
-                     (weather.DayStart % kSecondsPerDay != 0 || weather.DayStart > Clock::LastInstant({ 1, 1, 1 }) ||
-                      !Climate::IsValid(weather.Today))))
+                ar << day.TemperatureAnomaly << day.SummitTemperatureAnomaly << day.SeasonalTemperatureAnomaly
+                   << day.SeasonalPrecipitationAnomaly << day.PrecipitationStartHour << day.PrecipitationHours;
+                for (auto* conditions : { &day.Station, &day.Summit })
                 {
-                    OLO_CORE_ERROR("[Kestrel] The weather save block contains invalid weather data.");
-                    ar.SetError();
+                    ar << conditions->TemperatureC << conditions->PrecipitationMm << conditions->WindMetresPerSecond
+                       << conditions->RelativeHumidity << conditions->CloudFraction << conditions->WindDirection << conditions->GustMetresPerSecond;
                 }
             }
+
+            if (ar.IsLoading() &&
+                (!std::isfinite(weather.CloudBaseAltitudeMetres) || !std::isfinite(weather.CloudTopAltitudeMetres) ||
+                 (weather.Microclimate && !weather.Normals) ||
+                 (weather.DayStart != kNoWeatherDay &&
+                  (weather.DayStart % kSecondsPerDay != 0 || weather.DayStart > Clock::LastInstant({ 1, 1, 1 }) ||
+                   !Climate::IsValid(weather.Today)))))
+            {
+                OLO_CORE_ERROR("[Kestrel] The weather save block contains invalid weather data.");
+                ar.SetError();
+            }
+        }
+
+        f32 Number(const ContentDefinition& def, std::string_view field)
+        {
+            return static_cast<f32>(def.GetNumber(field).value_or(std::numeric_limits<f64>::quiet_NaN()));
+        }
+
+        bool ReadStation(const ContentDatabase& database, std::string_view id, Climate::StationNormals& station)
+        {
+            const ContentDefinition* definition = database.Find(id);
+            if (!definition || definition->Type.ToView() != Content::kClimateStation)
+                return false;
+            station.AltitudeMetres = Number(*definition, "AltitudeMetres");
+            station.GustFactor = Number(*definition, "GustFactor");
+            for (u32 month = 1; month <= 12; ++month)
+            {
+                const ContentDefinition* row = database.Find(std::format("{}.month_{:02}", id, month));
+                if (!row || row->Type.ToView() != Content::kClimateMonth)
+                    return false;
+                station.Months[month - 1] = {
+                    Number(*row, "MeanTemperatureC"),
+                    Number(*row, "MeanMinimumC"),
+                    Number(*row, "MeanMaximumC"),
+                    Number(*row, "PrecipitationMm"),
+                    Number(*row, "WetDays"),
+                    Number(*row, "WindMetresPerSecond"),
+                    Number(*row, "RelativeHumidity"),
+                    Number(*row, "DailyTemperatureAmplitudeC"),
+                    Number(*row, "SeasonalTemperatureAmplitudeC"),
+                    Number(*row, "SharedTemperatureWeight"),
+                    Number(*row, "WetTemperatureContrastC"),
+                    Number(*row, "AmountTemperatureContrastC"),
+                };
+            }
+            return true;
         }
     } // namespace
 
-    std::optional<Climate::Normals> ReadSliceNormals(const ContentDatabase& database)
+    std::optional<Climate::RegionalNormals> ReadSliceNormals(const ContentDatabase& database)
     {
-        Climate::Normals normals;
-        const auto read = [](const ContentDefinition& def, std::string_view field)
-        {
-            return static_cast<f32>(def.GetNumber(field).value_or(std::numeric_limits<f64>::quiet_NaN()));
-        };
-        for (u32 month = 1; month <= 12; ++month)
-        {
-            const ContentDefinition* def = database.Find(std::format("kestrel.climate.slice_valley.month_{:02}", month));
-            if (!def || def->Type.ToView() != Content::kClimateMonth)
-                return std::nullopt;
-            const Climate::MonthNormals row{
-                read(*def, "MeanTemperatureC"), read(*def, "MeanMinimumC"), read(*def, "MeanMaximumC"),
-                read(*def, "PrecipitationMm"), read(*def, "WetDays"), read(*def, "WindMetresPerSecond"),
-                read(*def, "RelativeHumidity")
-            };
-            if (!Climate::AreValid(row, Calendar::DaysInMonth(2000, month)))
-                return std::nullopt;
-            normals[month - 1] = row;
-        }
+        Climate::RegionalNormals normals;
+        if (!ReadStation(database, "kestrel.climate.slice_valley", normals.Valley) ||
+            !ReadStation(database, "kestrel.climate.slice_summit", normals.Summit) || !Climate::AreValid(normals))
+            return std::nullopt;
         return normals;
     }
 
     Climate::DailyRolls DrawDay(KestrelRng& rng)
     {
         return { rng.UniformFloat01(), rng.UniformFloat01(), rng.UniformFloat01(), rng.UniformFloat01(),
-                 rng.UniformFloat01(), rng.UniformFloat01(), rng.NextU32() };
+                 rng.UniformFloat01(), rng.UniformFloat01(), rng.UniformFloat01(), rng.UniformFloat01(),
+                 rng.UniformFloat01(), rng.UniformFloat01(), rng.UniformFloat01() };
     }
 
     KestrelWeatherComponent* Find(Scene& scene)
@@ -290,27 +366,49 @@ namespace Kestrel::Weather
 
     void OpenDay(Scene& scene, KestrelWeatherComponent& weather, const CalendarConfig& config, u64 dayStart)
     {
-        if (!LoadClimate(weather) || weather.DayStart == dayStart)
+        if (weather.DayStart == dayStart || !LoadClimate(scene, weather))
             return;
         const CalendarDate date = Calendar::DateOf(dayStart, config);
         KestrelRng& rng = Simulation::Rng(scene, RngDomain::Weather);
         const Climate::Day* previous = weather.DayStart == kNoWeatherDay ? nullptr : &weather.Today;
-        weather.Today = Climate::GenerateDay((*weather.Normals)[date.Month - 1], Calendar::DaysInMonth(date.Year, date.Month),
-                                             previous, date.Day != 1, DrawDay(rng));
+        weather.Today = Climate::GenerateDay(*weather.Normals, date.Month - 1, Calendar::DaysInMonth(date.Year, date.Month),
+                                             previous, date.Day != 1, StartsClimateYear(date), DrawDay(rng));
         weather.DayStart = dayStart;
     }
 
-    std::optional<Climate::Conditions> Sample(const Scene& scene, glm::vec2 worldXZ, f32 elevationMetres)
+    std::optional<Climate::Conditions> Sample(const Scene& scene, glm::vec3 worldPosition)
     {
-        if (const auto* weather = Find(scene); weather && weather->DayStart != kNoWeatherDay && std::isfinite(elevationMetres))
-            return SampleWeather(*weather, worldXZ, elevationMetres);
+        const auto* weather = Find(scene);
+        const auto geo = GeoReference::Find(scene);
+        if (weather && geo && weather->Normals && weather->DayStart != kNoWeatherDay && Math::IsFinite(worldPosition))
+            return SampleWeather(*weather, *geo, worldPosition);
         return std::nullopt;
     }
 
-    glm::vec2 WorldWindDirection(u8 direction)
+    std::optional<Climate::Hour> AtHour(const Scene& scene, glm::vec3 worldPosition, u32 hour)
     {
-        const auto compass = Climate::WindDirection(direction);
-        return { compass.x, -compass.y }; // Slice Valley's +X is east and -Z is north.
+        const auto* weather = Find(scene);
+        const auto geo = GeoReference::Find(scene);
+        const auto* clock = Clock::Find(scene);
+        if (!weather || !geo || !clock || !weather->Normals || weather->DayStart == kNoWeatherDay ||
+            hour >= 24 || !Math::IsFinite(worldPosition))
+            return std::nullopt;
+        const auto date = Calendar::DateOf(weather->DayStart, Clock::ConfigOf(*clock));
+        const EphemerisInputs solar{
+            .DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u)),
+            .LatitudeDegrees = geo->Reference.LatitudeDegrees,
+            .NorthOffsetDegrees = geo->Reference.NorthOffsetDegrees,
+            .MirrorAzimuth = geo->Reference.MirrorAzimuth,
+        };
+        const auto wind = geo->CompassToWorld(Climate::WindDirection(weather->Today.Station.WindDirection));
+        return Climate::AtHour(weather->Today, hour, *weather->Normals, date.Month - 1, geo->WorldYToAltitude(worldPosition.y),
+                               solar, LocalTerrain(*weather, worldPosition), wind);
+    }
+
+    void RestoreCloudDeck(Scene& scene)
+    {
+        if (const auto geo = GeoReference::Find(scene))
+            ApplyCloudDeck(scene, *geo);
     }
 
     void Register(GameModuleRegistry& registry)
@@ -329,6 +427,7 @@ namespace Kestrel::Weather
                                     { std::string(kPrecipitation), GameViewColumnType::F32 },
                                     { std::string(kHumidity), GameViewColumnType::F32 },
                                     { std::string(kWind), GameViewColumnType::F32 },
+                                    { std::string(kGust), GameViewColumnType::F32 },
                                     { std::string(kWindDirection), GameViewColumnType::Vec2 },
                                     { std::string(kCloud), GameViewColumnType::F32 },
                                     { std::string(kHasForecast), GameViewColumnType::U32 },

@@ -81,6 +81,8 @@ namespace OloEngine::Tests
             ElevationImportSettings Import;
             f32 BaseMetres = 0.0f;
             f32 HeightScaleMetres = 0.0f;
+            f32 NorthOffsetDegrees = 0.0f;
+            bool MirrorAzimuth = false;
             fs::path Crop;
             u32 MarginPosts = 0;
             u32 TileColumns = 0; // the source tile's grid, as the recipe records it
@@ -99,6 +101,8 @@ namespace OloEngine::Tests
             const auto& imp = j.at("Import");
             r.Import.CentreLatDeg = imp.at("CentreLatDeg").get<f64>();
             r.Import.CentreLonDeg = imp.at("CentreLonDeg").get<f64>();
+            r.NorthOffsetDegrees = imp.at("NorthOffsetDegrees").get<f32>();
+            r.MirrorAzimuth = imp.at("MirrorAzimuth").get<bool>();
             r.Import.ExtentEastMetres = imp.at("ExtentEastMetres").get<f64>();
             r.Import.ExtentNorthMetres = imp.at("ExtentNorthMetres").get<f64>();
             r.Import.Resolution = imp.at("Resolution").get<u32>();
@@ -505,6 +509,13 @@ namespace OloEngine::Tests
         EXPECT_NEAR(terrain["WorldSizeZ"].as<f64>(0.0), r.Import.ExtentNorthMetres, 1.0e-3);
         EXPECT_NEAR(terrain["HeightScale"].as<f32>(0.0f), r.HeightScaleMetres, 1.0e-3f);
         EXPECT_TRUE(terrain["CollisionEnabled"].as<bool>(true));
+        const YAML::Node geo = entity["KestrelGeoReferenceComponent"];
+        ASSERT_TRUE(geo.IsMap());
+        EXPECT_DOUBLE_EQ(geo["LatitudeDegrees"].as<f64>(), r.Import.CentreLatDeg);
+        EXPECT_DOUBLE_EQ(geo["LongitudeDegrees"].as<f64>(), r.Import.CentreLonDeg);
+        EXPECT_FLOAT_EQ(geo["BaseElevationMetres"].as<f32>(), r.BaseMetres);
+        EXPECT_FLOAT_EQ(geo["NorthOffsetDegrees"].as<f32>(), r.NorthOffsetDegrees);
+        EXPECT_EQ(geo["MirrorAzimuth"].as<bool>(), r.MirrorAzimuth);
 
         // Centred on the origin with world Y = 0 at the recipe's base
         // elevation, so a sample's elevation is Y + BaseElevationMetres.

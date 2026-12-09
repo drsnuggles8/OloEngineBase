@@ -22,6 +22,8 @@
   "Import": {
     "CentreLatDeg": 47.36,
     "CentreLonDeg": 12.68,
+    "NorthOffsetDegrees": 180.0,
+    "MirrorAzimuth": true,
     "ExtentEastMetres": 10000.0,
     "ExtentNorthMetres": 10000.0,
     "Resolution": 1025,

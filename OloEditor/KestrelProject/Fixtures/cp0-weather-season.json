@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "configurations": [
+    {
+      "id": "slice-weather-1950-1951",
+      "engine_steps": 365,
+      "stress": false,
+      "data": {
+        "population": 1,
+        "probe_rate_percent": 0
+      }
+    }
+  ]
+}

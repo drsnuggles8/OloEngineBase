@@ -14,6 +14,10 @@ namespace Kestrel
 	{
 	}
 
+	public partial class KestrelGeoReferenceComponent : OloEngine.Component
+	{
+	}
+
 	public partial class KestrelLedgerComponent : OloEngine.Component
 	{
 		public ulong PostingCount => InternalCalls.KestrelLedgerComponent_GetPostingCount(Entity.ID);

@@ -188,8 +188,13 @@ namespace OloEngine
     f32 TerrainData::SampleHeight(const TArray<f32>& heights, u32 resolution,
                                   f32 normalizedX, f32 normalizedZ)
     {
-        if (heights.IsEmpty() || resolution == 0 ||
-            heights.Num() != static_cast<sizet>(resolution) * resolution)
+        return SampleHeight(std::span{ heights.GetData(), static_cast<sizet>(heights.Num()) }, resolution, normalizedX, normalizedZ);
+    }
+
+    f32 TerrainData::SampleHeight(std::span<const f32> heights, u32 resolution,
+                                  f32 normalizedX, f32 normalizedZ)
+    {
+        if (resolution == 0 || heights.size() != static_cast<sizet>(resolution) * resolution)
         {
             return 0.0f;
         }

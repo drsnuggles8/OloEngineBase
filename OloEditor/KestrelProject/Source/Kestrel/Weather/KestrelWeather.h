@@ -2,6 +2,8 @@
 
 #include "OloEngine/Atmosphere/Climate.h"
 
+#include <glm/vec3.hpp>
+
 #include <optional>
 #include <string_view>
 
@@ -22,11 +24,10 @@ namespace Kestrel
     {
         inline constexpr std::string_view kChannel = "Kestrel.Weather";
         inline constexpr std::string_view kView = "Kestrel.Weather";
-        inline constexpr f32 kStationElevationMetres = 766.0f;
         inline constexpr f32 kValleyFloorMetres = 836.0f;
-        inline constexpr f32 kWorldOriginElevationMetres = 800.0f;
+        inline constexpr u32 kClimateYearStartMonth = 5;
 
-        [[nodiscard]] std::optional<OloEngine::Climate::Normals> ReadSliceNormals(const OloEngine::ContentDatabase& database);
+        [[nodiscard]] std::optional<OloEngine::Climate::RegionalNormals> ReadSliceNormals(const OloEngine::ContentDatabase& database);
         [[nodiscard]] OloEngine::Climate::DailyRolls DrawDay(KestrelRng& rng);
         [[nodiscard]] KestrelWeatherComponent* Find(OloEngine::Scene& scene);
         [[nodiscard]] const KestrelWeatherComponent* Find(const OloEngine::Scene& scene);
@@ -34,10 +35,9 @@ namespace Kestrel
         // Only the clock listener calls this, for an actual calendar midnight.
         void OpenDay(OloEngine::Scene& scene, KestrelWeatherComponent& weather, const CalendarConfig& config, u64 dayStart);
 
-        // Gameplay reads use world X / Z in metres and altitude above sea level.
-        // For Slice Valley world Y add kWorldOriginElevationMetres.
-        [[nodiscard]] std::optional<OloEngine::Climate::Conditions> Sample(const OloEngine::Scene& scene, glm::vec2 worldXZ, f32 elevationMetres);
-        [[nodiscard]] glm::vec2 WorldWindDirection(u8 direction);
+        [[nodiscard]] std::optional<OloEngine::Climate::Conditions> Sample(const OloEngine::Scene& scene, glm::vec3 worldPosition);
+        [[nodiscard]] std::optional<OloEngine::Climate::Hour> AtHour(const OloEngine::Scene& scene, glm::vec3 worldPosition, u32 hour);
+        void RestoreCloudDeck(OloEngine::Scene& scene);
         void Register(OloEngine::GameModuleRegistry& registry);
     } // namespace Weather
 } // namespace Kestrel

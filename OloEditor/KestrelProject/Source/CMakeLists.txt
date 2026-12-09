@@ -53,6 +53,11 @@ olo_add_game_module(Kestrel
         Kestrel/Time/KestrelClockComponent.h
         Kestrel/Time/KestrelClockSystem.cpp
         Kestrel/Time/KestrelClockSystem.h
+        Kestrel/Weather/KestrelGeoReference.cpp
+        Kestrel/Weather/KestrelGeoReference.h
+        Kestrel/Weather/KestrelGeoReferenceComponent.h
+        Kestrel/Weather/KestrelMicroclimate.cpp
+        Kestrel/Weather/KestrelMicroclimate.h
         Kestrel/Weather/KestrelWeather.cpp
         Kestrel/Weather/KestrelWeather.h
         Kestrel/Weather/KestrelWeatherComponent.h

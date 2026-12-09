@@ -38,6 +38,7 @@
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 namespace OloEngine
@@ -59,6 +60,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelConstructionComponent>(Entity, ::Kestrel::KestrelConstructionComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelGeoReferenceComponent>(Entity, ::Kestrel::KestrelGeoReferenceComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelGeoReferenceComponent>(Entity, ::Kestrel::KestrelGeoReferenceComponent&)
     {
     }
     template<>
@@ -203,6 +212,40 @@ namespace OloEngine
                 comp.TestDurationSeconds = node["TestDurationSeconds"].as<u32>(comp.TestDurationSeconds);
                 comp.TestCost = node["TestCost"].as<u32>(comp.TestCost);
                 comp.DemolitionCost = node["DemolitionCost"].as<u32>(comp.DemolitionCost);
+            }
+        }
+
+        // ── KestrelGeoReferenceComponent ──
+
+        void SerializeYaml_KestrelGeoReferenceComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelGeoReferenceComponent>())
+                return;
+            out << YAML::Key << "KestrelGeoReferenceComponent";
+            out << YAML::BeginMap; // KestrelGeoReferenceComponent
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelGeoReferenceComponent>();
+            out << YAML::Key << "LatitudeDegrees" << YAML::Value << comp.LatitudeDegrees;
+            out << YAML::Key << "LongitudeDegrees" << YAML::Value << comp.LongitudeDegrees;
+            out << YAML::Key << "BaseElevationMetres" << YAML::Value << comp.BaseElevationMetres;
+            out << YAML::Key << "NorthOffsetDegrees" << YAML::Value << comp.NorthOffsetDegrees;
+            out << YAML::Key << "MirrorAzimuth" << YAML::Value << comp.MirrorAzimuth;
+            out << YAML::EndMap; // KestrelGeoReferenceComponent
+        }
+
+        void DeserializeYaml_KestrelGeoReferenceComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelGeoReferenceComponent"]; node)
+            {
+                auto& comp = deserializedEntity.AddComponent<::Kestrel::KestrelGeoReferenceComponent>();
+                if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["LatitudeDegrees"], v))
+                    comp.LatitudeDegrees = std::clamp(v, static_cast<f32>(-90.0f), static_cast<f32>(90.0f));
+                if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["LongitudeDegrees"], v))
+                    comp.LongitudeDegrees = std::clamp(v, static_cast<f32>(-180.0f), static_cast<f32>(180.0f));
+                if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["BaseElevationMetres"], v))
+                    comp.BaseElevationMetres = std::clamp(v, static_cast<f32>(-12000.0f), static_cast<f32>(12000.0f));
+                if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["NorthOffsetDegrees"], v))
+                    comp.NorthOffsetDegrees = std::clamp(v, static_cast<f32>(-180.0f), static_cast<f32>(180.0f));
+                comp.MirrorAzimuth = node["MirrorAzimuth"].as<bool>(comp.MirrorAzimuth);
             }
         }
 
@@ -354,7 +397,8 @@ namespace OloEngine
             out << YAML::Key << "KestrelWeatherComponent";
             out << YAML::BeginMap; // KestrelWeatherComponent
             auto const& comp = entity.GetComponent<::Kestrel::KestrelWeatherComponent>();
-            out << YAML::Key << "LapseRateCPerKilometre" << YAML::Value << comp.LapseRateCPerKilometre;
+            out << YAML::Key << "CloudBaseAltitudeMetres" << YAML::Value << comp.CloudBaseAltitudeMetres;
+            out << YAML::Key << "CloudTopAltitudeMetres" << YAML::Value << comp.CloudTopAltitudeMetres;
             out << YAML::EndMap; // KestrelWeatherComponent
         }
 
@@ -363,8 +407,10 @@ namespace OloEngine
             if (auto node = entity["KestrelWeatherComponent"]; node)
             {
                 auto& comp = deserializedEntity.AddComponent<::Kestrel::KestrelWeatherComponent>();
-                if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["LapseRateCPerKilometre"], v))
-                    comp.LapseRateCPerKilometre = std::clamp(v, static_cast<f32>(0.0f), static_cast<f32>(15.0f));
+                if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["CloudBaseAltitudeMetres"], v))
+                    comp.CloudBaseAltitudeMetres = std::clamp(v, static_cast<f32>(-12000.0f), static_cast<f32>(12000.0f));
+                if (f32 v; ::OloEngine::YAMLUtils::TryReadFiniteF32(node["CloudTopAltitudeMetres"], v))
+                    comp.CloudTopAltitudeMetres = std::clamp(v, static_cast<f32>(-12000.0f), static_cast<f32>(12000.0f));
             }
         }
     } // namespace
@@ -723,6 +769,74 @@ namespace OloEngine
             registry.AddComponent(std::move(info));
         }
         {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelGeoReferenceComponent>("KestrelGeoReferenceComponent", "Kestrel Geo Reference");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelGeoReferenceComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelGeoReferenceComponent;
+            {
+                GameFieldInfo field;
+                field.Name = "LatitudeDegrees";
+                field.Type = GameFieldType::Float;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelGeoReferenceComponent*>(component)->LatitudeDegrees; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(-90.0f);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(90.0f);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "LongitudeDegrees";
+                field.Type = GameFieldType::Float;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelGeoReferenceComponent*>(component)->LongitudeDegrees; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(-180.0f);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(180.0f);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "BaseElevationMetres";
+                field.Type = GameFieldType::Float;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelGeoReferenceComponent*>(component)->BaseElevationMetres; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(-12000.0f);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(12000.0f);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "NorthOffsetDegrees";
+                field.Type = GameFieldType::Float;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelGeoReferenceComponent*>(component)->NorthOffsetDegrees; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(-180.0f);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(180.0f);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "MirrorAzimuth";
+                field.Type = GameFieldType::Bool;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelGeoReferenceComponent*>(component)->MirrorAzimuth; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            registry.AddComponent(std::move(info));
+        }
+        {
             GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelLedgerComponent>("KestrelLedgerComponent", "Kestrel Ledger");
             info.ManagedNamespace = "Kestrel";
             info.SerializeYaml = &SerializeYaml_KestrelLedgerComponent;
@@ -806,15 +920,28 @@ namespace OloEngine
             info.DeserializeYaml = &DeserializeYaml_KestrelWeatherComponent;
             {
                 GameFieldInfo field;
-                field.Name = "LapseRateCPerKilometre";
+                field.Name = "CloudBaseAltitudeMetres";
                 field.Type = GameFieldType::Float;
                 field.Access = [](void* component) -> void*
-                { return &static_cast<::Kestrel::KestrelWeatherComponent*>(component)->LapseRateCPerKilometre; };
+                { return &static_cast<::Kestrel::KestrelWeatherComponent*>(component)->CloudBaseAltitudeMetres; };
                 field.ReadOnly = false;
                 field.HasMin = true;
-                field.Min = static_cast<f64>(0.0f);
+                field.Min = static_cast<f64>(-12000.0f);
                 field.HasMax = true;
-                field.Max = static_cast<f64>(15.0f);
+                field.Max = static_cast<f64>(12000.0f);
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "CloudTopAltitudeMetres";
+                field.Type = GameFieldType::Float;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelWeatherComponent*>(component)->CloudTopAltitudeMetres; };
+                field.ReadOnly = false;
+                field.HasMin = true;
+                field.Min = static_cast<f64>(-12000.0f);
+                field.HasMax = true;
+                field.Max = static_cast<f64>(12000.0f);
                 info.Fields.push_back(std::move(field));
             }
             registry.AddComponent(std::move(info));

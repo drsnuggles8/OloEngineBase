@@ -20,6 +20,14 @@ elevation's place in the world (KESTREL puts Y = 0 at the base). See
 [procedural-terrain.md](procedural-terrain.md#terrain-from-files) for the rest of a file-built
 terrain.
 
+For Slice Valley, `tools/kestrel-terrain/build_terrain.py` also writes the terrain entity's
+`KestrelGeoReferenceComponent` from the recipe. A scene loads the same fields from loose YAML
+or a cooked scene. Latitude, longitude and the compass frame come from the import settings.
+`WorldYToAltitude` adds the recipe's base elevation to the height above the terrain entity's
+origin, and `AltitudeToWorldY` reverses the conversion. The clock uses that compass for the
+sun and moon. Weather samples take world positions and convert cloud-deck altitudes with the
+same reference.
+
 **Projection.** Each terrain node is a point on the local tangent plane touching the WGS 84
 ellipsoid at the box centre, east along +X and north along -Z (row 0 of the height map is the
 northern edge). The point is mapped back to latitude / longitude exactly (plane to ECEF to

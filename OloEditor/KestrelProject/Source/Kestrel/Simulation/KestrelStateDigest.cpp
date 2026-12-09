@@ -12,6 +12,8 @@
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Containers/Array.h"
@@ -40,9 +42,10 @@ namespace Kestrel::StateDigest
         constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kPisteNetworkSection, kProbeSection, kSimulationSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 7> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 8> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
+            { "KestrelGeoReferenceComponent", kWeatherSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelPisteNetworkComponent", kPisteNetworkSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
@@ -212,39 +215,69 @@ namespace Kestrel::StateDigest
 
         void DigestWeather(const Scene& scene, CanonicalHasher& hasher)
         {
+            const auto geo = GeoReference::Find(scene);
+            hasher.WriteU8(geo ? 1 : 0);
+            if (geo)
+            {
+                hasher.WriteF32(geo->Reference.LatitudeDegrees);
+                hasher.WriteF32(geo->Reference.LongitudeDegrees);
+                hasher.WriteF32(geo->Reference.BaseElevationMetres);
+                hasher.WriteF32(geo->Reference.NorthOffsetDegrees);
+                hasher.WriteU8(geo->Reference.MirrorAzimuth ? 1 : 0);
+                hasher.WriteF32(geo->BaseWorldY);
+            }
             const KestrelWeatherComponent* weather = Weather::Find(scene);
             hasher.WriteU8(weather ? 1 : 0);
             if (!weather)
                 return;
-            hasher.WriteF32(weather->LapseRateCPerKilometre);
             hasher.WriteU64(weather->DayStart);
             hasher.WriteU8(weather->TriedClimateLoad ? 1 : 0);
+            hasher.WriteU8(weather->Microclimate ? 1 : 0);
+            if (weather->Microclimate)
+                hasher.WriteU64(Weather::MicroclimateFingerprint(*weather->Microclimate));
             hasher.WriteU8(weather->Normals ? 1 : 0);
             if (weather->Normals)
             {
-                for (const auto& month : *weather->Normals)
+                for (const auto* station : { &weather->Normals->Valley, &weather->Normals->Summit })
                 {
-                    hasher.WriteF32(month.MeanTemperatureC);
-                    hasher.WriteF32(month.MeanMinimumC);
-                    hasher.WriteF32(month.MeanMaximumC);
-                    hasher.WriteF32(month.PrecipitationMm);
-                    hasher.WriteF32(month.WetDays);
-                    hasher.WriteF32(month.WindMetresPerSecond);
-                    hasher.WriteF32(month.RelativeHumidity);
+                    hasher.WriteF32(station->AltitudeMetres);
+                    hasher.WriteF32(station->GustFactor);
+                    for (const auto& month : station->Months)
+                    {
+                        hasher.WriteF32(month.MeanTemperatureC);
+                        hasher.WriteF32(month.MeanMinimumC);
+                        hasher.WriteF32(month.MeanMaximumC);
+                        hasher.WriteF32(month.PrecipitationMm);
+                        hasher.WriteF32(month.WetDays);
+                        hasher.WriteF32(month.WindMetresPerSecond);
+                        hasher.WriteF32(month.RelativeHumidity);
+                        hasher.WriteF32(month.DailyTemperatureAmplitudeC);
+                        hasher.WriteF32(month.SeasonalTemperatureAmplitudeC);
+                        hasher.WriteF32(month.SharedTemperatureWeight);
+                        hasher.WriteF32(month.WetTemperatureContrastC);
+                        hasher.WriteF32(month.AmountTemperatureContrastC);
+                    }
                 }
             }
             if (weather->DayStart == kNoWeatherDay)
                 return;
             const auto& day = weather->Today;
-            const auto& station = day.Station;
             hasher.WriteF32(day.TemperatureAnomaly);
-            hasher.WriteU32(day.SpatialSeed);
-            hasher.WriteF32(station.TemperatureC);
-            hasher.WriteF32(station.PrecipitationMm);
-            hasher.WriteF32(station.WindMetresPerSecond);
-            hasher.WriteF32(station.RelativeHumidity);
-            hasher.WriteF32(station.CloudFraction);
-            hasher.WriteU8(station.WindDirection);
+            hasher.WriteF32(day.SummitTemperatureAnomaly);
+            hasher.WriteF32(day.SeasonalTemperatureAnomaly);
+            hasher.WriteF32(day.SeasonalPrecipitationAnomaly);
+            hasher.WriteU8(day.PrecipitationStartHour);
+            hasher.WriteU8(day.PrecipitationHours);
+            for (const auto* station : { &day.Station, &day.Summit })
+            {
+                hasher.WriteF32(station->TemperatureC);
+                hasher.WriteF32(station->PrecipitationMm);
+                hasher.WriteF32(station->WindMetresPerSecond);
+                hasher.WriteF32(station->RelativeHumidity);
+                hasher.WriteF32(station->CloudFraction);
+                hasher.WriteU8(station->WindDirection);
+                hasher.WriteF32(station->GustMetresPerSecond);
+            }
         }
     } // namespace
 
