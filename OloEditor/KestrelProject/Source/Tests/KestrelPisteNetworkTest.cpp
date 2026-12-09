@@ -50,12 +50,12 @@ namespace Kestrel::Tests
             auto& queue = scene.GetGameState().Commands;
             const auto receipt = queue.Submit(scene, command, payload);
             ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
-            EXPECT_EQ(queue.ApplyPending(scene), 1u);
+            ASSERT_EQ(queue.ApplyPending(scene), 1u);
             const auto outcome = queue.GetOutcome(receipt.Id);
-            EXPECT_EQ(outcome.Status, GameCommandStatus::Applied) << outcome.Reason;
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << outcome.Reason;
             const auto* network = Find(scene);
             ASSERT_NE(network, nullptr);
-            EXPECT_EQ(network->GetGraph(), network->BuildGraph());
+            ASSERT_EQ(network->GetGraph(), network->BuildGraph());
         }
 
         CorridorEdit CorridorBetween(Link link, Point from, Point to)
@@ -103,12 +103,12 @@ namespace Kestrel::Tests
                 std::ranges::reverse(links);
             }
             for (const Node& node : nodes)
-                Edit(scene, kEditNode, node);
+                ASSERT_NO_FATAL_FAILURE(Edit(scene, kEditNode, node));
             for (const Link& link : links)
-                Edit(scene, kEditCorridor, CorridorBetween(link));
-            Edit(scene, kEditLift, Link{ 30, 5, 1, 30, 60 });
-            Edit(scene, kEditPiste, Piste(1, "Red traverse", { 10, 11, 12, 14 }, kRed, kRed, kRed));
-            Edit(scene, kEditPiste, Piste(2, "Black shortcut", { 10, 13, 14 }, kBlack, kRed, kBlack));
+                ASSERT_NO_FATAL_FAILURE(Edit(scene, kEditCorridor, CorridorBetween(link)));
+            ASSERT_NO_FATAL_FAILURE(Edit(scene, kEditLift, Link{ 30, 5, 1, 30, 60 }));
+            ASSERT_NO_FATAL_FAILURE(Edit(scene, kEditPiste, Piste(1, "Red traverse", { 10, 11, 12, 14 }, kRed, kRed, kRed)));
+            ASSERT_NO_FATAL_FAILURE(Edit(scene, kEditPiste, Piste(2, "Black shortcut", { 10, 13, 14 }, kBlack, kRed, kBlack)));
         }
 
         std::vector<Id> Segments(const Path& path)
@@ -152,9 +152,9 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelPisteNetwork, NamedPistesShareCapacityAndTrafficButKeepIndependentRatings)
     {
-        BranchingResort(*m_Scene);
-        Edit(*m_Scene, kSetTraffic, TrafficEdit{ 10, 8 });
-        Edit(*m_Scene, kSetTraffic, TrafficEdit{ 13, 2 });
+        ASSERT_NO_FATAL_FAILURE(BranchingResort(*m_Scene));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kSetTraffic, TrafficEdit{ 10, 8 }));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kSetTraffic, TrafficEdit{ 13, 2 }));
         const auto& network = *Find(*m_Scene);
         ASSERT_EQ(network.GetPistes().size(), 2u);
         const auto& shortcut = network.GetPistes().at(2);
@@ -177,7 +177,7 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelPisteNetwork, AvailabilityAndClosingTimesGateForwardAndReturnQueries)
     {
-        BranchingResort(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(BranchingResort(*m_Scene));
         const auto& network = *Find(*m_Scene);
         auto shortcut = Availability::Closed;
         auto station = Availability::Open;
@@ -229,7 +229,7 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelPisteNetwork, ProfileValidationExplainsWidthGradeIntersectionsAndDanglingEnds)
     {
-        BranchingResort(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(BranchingResort(*m_Scene));
         const auto rules = Content::Current();
         ASSERT_TRUE(rules);
         const auto& network = *Find(*m_Scene);
@@ -258,8 +258,8 @@ namespace Kestrel::Tests
         EXPECT_TRUE(HasReason(red, GeometryReason::AboveMaximumGradient));
         EXPECT_FALSE(HasReason(network.PreviewCorridor(steep, 900, kBlack, *rules), GeometryReason::AboveMaximumGradient));
 
-        Edit(*m_Scene, kEditNode, Node{ 7, { -6000, 22'000 } });
-        Edit(*m_Scene, kEditNode, Node{ 8, { 6000, 22'000 } });
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 7, { -6000, 22'000 } }));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 8, { 6000, 22'000 } }));
         const auto crossing = CorridorBetween({ 20, 7, 8, 15, 12 }, { -6000, 22'000 }, { 6000, 22'000 });
         const auto intersection = network.PreviewCorridor(crossing, 900, kBlue, *rules);
         EXPECT_TRUE(HasReason(intersection, GeometryReason::UnjoinedIntersection));
@@ -271,7 +271,7 @@ namespace Kestrel::Tests
 
         // Adjacent ribbons may overlap at a join. An almost parallel ribbon
         // inside the black shortcut far beyond the join is a duplicate section.
-        Edit(*m_Scene, kEditNode, Node{ 9, { 200, 29'000 }, NodeKind::Access });
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 9, { 200, 29'000 }, NodeKind::Access }));
         const auto duplicate = CorridorBetween({ 21, 2, 9, 15, 15 }, kNodes[1].Position, { 200, 29'000 });
         EXPECT_TRUE(HasReason(network.PreviewCorridor(duplicate, 900, kBlack, *rules), GeometryReason::UnjoinedIntersection));
     }
@@ -281,9 +281,9 @@ namespace Kestrel::Tests
         constexpr Point bottom{ 0, 0 };
         constexpr Point join{ 10000, 0 };
         constexpr Point top{ 10000, 10000 };
-        Edit(*m_Scene, kEditNode, Node{ 1, bottom, NodeKind::Access });
-        Edit(*m_Scene, kEditNode, Node{ 2, join });
-        Edit(*m_Scene, kEditNode, Node{ 3, top, NodeKind::Access });
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 1, bottom, NodeKind::Access }));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 2, join }));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 3, top, NodeKind::Access }));
 
         auto first = CorridorBetween({ 10, 1, 2, 10, 10 }, bottom, join);
         auto second = CorridorBetween({ 11, 2, 3, 10, 10 }, join, top);
@@ -291,7 +291,7 @@ namespace Kestrel::Tests
         {
             edit->Samples[0] = { edit->Samples[0].Position, 0, 1000 };
             edit->Samples[1] = { edit->Samples[1].Position, 0, 1000 };
-            Edit(*m_Scene, kEditCorridor, *edit);
+            ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditCorridor, *edit));
         }
 
         const auto rules = Content::Current();
@@ -310,15 +310,15 @@ namespace Kestrel::Tests
     {
         constexpr Point start{ 0, 0 };
         constexpr Point end{ 10000, 10000 };
-        Edit(*m_Scene, kEditNode, Node{ 1, start, NodeKind::Access });
-        Edit(*m_Scene, kEditNode, Node{ 2, end, NodeKind::Access });
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 1, start, NodeKind::Access }));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 2, end, NodeKind::Access }));
 
         auto bend = CorridorBetween({ 10, 1, 2, 20, 10 }, start, end);
         bend.SampleCount = 3;
         bend.Samples[0] = { start, 0, 1000 };
         bend.Samples[1] = { { 10000, 0 }, 0, 1000 };
         bend.Samples[2] = { end, 0, 1000 };
-        Edit(*m_Scene, kEditCorridor, bend);
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditCorridor, bend));
 
         const auto rules = Content::Current();
         ASSERT_TRUE(rules);
@@ -337,8 +337,8 @@ namespace Kestrel::Tests
 
         constexpr Point parallelStart{ 1000, -900 };
         constexpr Point parallelEnd{ 9000, -900 };
-        Edit(*m_Scene, kEditNode, Node{ 3, parallelStart, NodeKind::Access });
-        Edit(*m_Scene, kEditNode, Node{ 4, parallelEnd, NodeKind::Access });
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 3, parallelStart, NodeKind::Access }));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 4, parallelEnd, NodeKind::Access }));
         auto parallel = CorridorBetween({ 11, 3, 4, 20, 10 }, parallelStart, parallelEnd);
         parallel.Samples[0] = { parallelStart, 0, 1000 };
         parallel.Samples[1] = { parallelEnd, 0, 1000 };
@@ -347,7 +347,7 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelPisteNetwork, EditsRebuildChangedAdjacencyAndRejectBrokenReferences)
     {
-        BranchingResort(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(BranchingResort(*m_Scene));
         const auto& network = *Find(*m_Scene);
         auto& queue = m_Scene->GetGameState().Commands;
         EXPECT_FALSE(queue.Submit(*m_Scene, kRemove, Removal{ 13, ElementKind::Segment }).Accepted);
@@ -355,11 +355,11 @@ namespace Kestrel::Tests
         EXPECT_FALSE(queue.Submit(*m_Scene, kEditPiste, Piste(3, "Wrong direction", { 14, 13 }, kRed, kRed, kRed)).Accepted);
         EXPECT_FALSE(queue.Submit(*m_Scene, kEditPiste, Piste(3, "Unknown grade", { 10 }, kRed, "missing", kRed)).Accepted);
 
-        Edit(*m_Scene, kRemove, Removal{ 2, ElementKind::Piste });
-        Edit(*m_Scene, kEditCorridor, CorridorBetween({ 13, 2, 6, 9, 15 }));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kRemove, Removal{ 2, ElementKind::Piste }));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditCorridor, CorridorBetween({ 13, 2, 6, 9, 15 })));
         EXPECT_EQ(network.FindArrival({ 1, 6, 0 }), 19u);
         EXPECT_EQ(network.FindArrival({ 1, 5, 0 }), 60u);
-        Edit(*m_Scene, kRemove, Removal{ 13, ElementKind::Segment });
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kRemove, Removal{ 13, ElementKind::Segment }));
         EXPECT_FALSE(network.FindArrival({ 1, 6, 0 }));
 
         // Both pass submit against the same snapshot. The second must be
@@ -375,7 +375,7 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelPisteNetwork, EveryAuthoritativeRecordKindChangesTheDigest)
     {
-        BranchingResort(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(BranchingResort(*m_Scene));
         auto previous = StateDigest::Compute(*m_Scene);
         const auto expectChanged = [&]
         {
@@ -383,25 +383,25 @@ namespace Kestrel::Tests
             EXPECT_NE(previous, next);
             previous = next;
         };
-        Edit(*m_Scene, kEditNode, Node{ 6, { 15'000, 30'000 }, NodeKind::Access });
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 6, { 15'000, 30'000 }, NodeKind::Access }));
         expectChanged();
         auto corridor = CorridorBetween({ 13, 2, 4, 15, 15 });
         corridor.Samples[1].Width += 1;
-        Edit(*m_Scene, kEditCorridor, corridor);
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditCorridor, corridor));
         expectChanged();
-        Edit(*m_Scene, kEditLift, Link{ 30, 5, 1, 31, 60 });
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditLift, Link{ 30, 5, 1, 31, 60 }));
         expectChanged();
-        Edit(*m_Scene, kEditPiste, Piste(2, "Black shortcut", { 10, 13, 14 }, kBlack, kRed, kRed));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditPiste, Piste(2, "Black shortcut", { 10, 13, 14 }, kBlack, kRed, kRed)));
         expectChanged();
-        Edit(*m_Scene, kSetTraffic, TrafficEdit{ 13, 1 });
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kSetTraffic, TrafficEdit{ 13, 1 }));
         expectChanged();
     }
 
     TEST_F(KestrelPisteNetwork, SaveRestoresNetworkAndContinuesWithTheSameDigest)
     {
-        BranchingResort(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(BranchingResort(*m_Scene));
         const auto initial = StateDigest::Compute(*m_Scene);
-        Edit(*m_Scene, kSetTraffic, TrafficEdit{ 10, 8 });
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kSetTraffic, TrafficEdit{ 10, 8 }));
         const auto before = StateDigest::Compute(*m_Scene);
         EXPECT_NE(initial, before);
         const auto bytes = SaveGameSerializer::CaptureSceneState(*m_Scene);
@@ -416,7 +416,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(network->FindArrival({ 1, 5, 0 }), 35u);
         EXPECT_EQ(StateDigest::Compute(*resumed), before);
         for (Scene* scene : { m_Scene.Raw(), resumed.Raw() })
-            Edit(*scene, kEditCorridor, CorridorBetween({ 13, 2, 4, 16, 15 }));
+            ASSERT_NO_FATAL_FAILURE(Edit(*scene, kEditCorridor, CorridorBetween({ 13, 2, 4, 16, 15 })));
         EXPECT_EQ(StateDigest::Compute(*resumed), StateDigest::Compute(*m_Scene));
 
         const auto* registered = GameModuleHost::FindActiveComponent("KestrelPisteNetworkComponent");
@@ -428,13 +428,20 @@ namespace Kestrel::Tests
         registered->SerializeSaveGame(writer, &copy);
         ASSERT_FALSE(writer.IsError());
         ASSERT_GT(block.size(), 1u);
-        const Graph graph = copy.State.GetGraph();
+        auto differentScene = Scene::Create();
+        ASSERT_NO_FATAL_FAILURE(BranchingResort(*differentScene));
+        ASSERT_NO_FATAL_FAILURE(Edit(*differentScene, kSetTraffic, TrafficEdit{ 10, 3 }));
+        const auto& originalDestination = *Find(*differentScene);
+        ASSERT_NE(originalDestination.GetGraph(), copy.State.GetGraph());
+        ASSERT_NE(originalDestination.Occupancy(10), copy.State.Occupancy(10));
         const auto reject = [&](const std::vector<u8>& malformed)
         {
+            KestrelPisteNetworkComponent destination{ originalDestination };
             FMemoryReader reader(malformed);
-            registered->SerializeSaveGame(reader, &copy);
+            registered->SerializeSaveGame(reader, &destination);
             EXPECT_TRUE(reader.IsError());
-            EXPECT_EQ(copy.State.GetGraph(), graph);
+            EXPECT_EQ(destination.State.GetGraph(), originalDestination.GetGraph());
+            EXPECT_EQ(destination.State.Occupancy(10), originalDestination.Occupancy(10));
         };
         auto malformed = block;
         malformed.pop_back();
@@ -473,7 +480,7 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelPisteNetwork, SceneYamlLeavesTheRuntimeNetworkToSaveGames)
     {
-        BranchingResort(*m_Scene);
+        ASSERT_NO_FATAL_FAILURE(BranchingResort(*m_Scene));
         const auto yaml = SceneSerializer(m_Scene).SerializeToYAML();
         auto authored = Scene::Create();
         ASSERT_TRUE(SceneSerializer(authored).DeserializeFromYAML(yaml));
@@ -488,8 +495,6 @@ namespace Kestrel::Tests
     {
         auto distant = Scene::Create();
         distant->SetRenderingEnabled(false);
-        BranchingResort(*m_Scene);
-        BranchingResort(*distant, true);
         Entity camera = distant->CreateEntity("Distant camera");
         camera.GetComponent<TransformComponent>().Translation = { 20000.f, 20000.f, 20000.f };
         camera.AddComponent<CameraComponent>().Primary = true;
@@ -497,10 +502,13 @@ namespace Kestrel::Tests
         EXPECT_FALSE(terrain.m_TerrainData);
 
         auto& resident = m_Scene->CreateEntity("CPU-resident terrain").AddComponent<TerrainComponent>();
-        resident.m_TerrainData = TerrainData::FromCPUHeights(2, { 0.f, 0.f, 0.f, 0.f });
+        resident.m_TerrainData = TerrainData::FromCPUHeights(2, { .75f, .75f, .75f, .75f });
+        resident.m_HeightScale = 40.f;
         resident.m_StreamingEnabled = false;
         ASSERT_TRUE(resident.m_TerrainData);
-        EXPECT_TRUE(SampleTerrainGroundHeight(*m_Scene, 0.f, 0.f).has_value());
+        const auto ground = SampleTerrainGroundHeight(*m_Scene, 0.f, 0.f);
+        ASSERT_TRUE(ground);
+        EXPECT_FLOAT_EQ(*ground, 30.f);
         EXPECT_FALSE(SampleTerrainGroundHeight(*distant, 0.f, 0.f).has_value());
 
         auto& first = Clock::Ensure(*m_Scene);
@@ -516,20 +524,44 @@ namespace Kestrel::Tests
         EXPECT_EQ(first.Pacing.Speed, 1u);
         EXPECT_EQ(second.Pacing.Speed, 5u);
 
+        ASSERT_NO_FATAL_FAILURE(BranchingResort(*m_Scene));
+        ASSERT_NO_FATAL_FAILURE(BranchingResort(*distant, true));
+        const auto& nearNetwork = *Find(*m_Scene);
+        const auto& farNetwork = *Find(*distant);
+        const auto& nearCorridors = nearNetwork.GetCorridors();
+        const auto& farCorridors = farNetwork.GetCorridors();
+        ASSERT_EQ(nearCorridors.size(), farCorridors.size());
+        EXPECT_EQ(nearCorridors.at(10).Samples[0].Height, 1000) << "the edit preserves its authored 10 m sample";
+        for (const auto& [id, corridor] : nearCorridors)
+        {
+            const auto other = farCorridors.find(id);
+            ASSERT_NE(other, farCorridors.end());
+            const i32 count = corridor.Samples.Num();
+            ASSERT_EQ(other->second.Samples.Num(), count);
+            for (i32 i = 0; i < count; ++i)
+            {
+                const Sample& a = corridor.Samples[i];
+                const Sample& b = other->second.Samples[i];
+                EXPECT_EQ(a.Position, b.Position);
+                EXPECT_EQ(a.Height, b.Height);
+                EXPECT_EQ(a.Width, b.Width);
+            }
+        }
+
         constexpr u64 target = 360;
         const auto advance = [&](Scene& scene, u32 speed)
         {
             const auto receipt = scene.GetGameState().Commands.Submit(scene, Clock::kAdvanceToCommand, AdvanceToCommand{ target, 0, speed });
-            EXPECT_TRUE(receipt.Accepted) << receipt.Reason;
+            ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
             for (int frame = 0; frame < 1000 && Clock::Find(scene)->State.Now < target; ++frame)
                 scene.OnUpdateRuntime(Timestep{ kStep });
-            EXPECT_EQ(Clock::Find(scene)->State.Now, target);
+            ASSERT_EQ(Clock::Find(scene)->State.Now, target);
         };
-        advance(*m_Scene, 1);
-        advance(*distant, 5);
+        ASSERT_NO_FATAL_FAILURE(advance(*m_Scene, 1));
+        ASSERT_NO_FATAL_FAILURE(advance(*distant, 5));
         EXPECT_GT(m_Scene->GetSimulationTick(), distant->GetSimulationTick());
-        const auto nearPath = Find(*m_Scene)->FindPath({ 1, 5, first.State.Now });
-        const auto farPath = Find(*distant)->FindPath({ 1, 5, second.State.Now });
+        const auto nearPath = nearNetwork.FindPath({ 1, 5, first.State.Now });
+        const auto farPath = farNetwork.FindPath({ 1, 5, second.State.Now });
         ASSERT_TRUE(nearPath);
         ASSERT_TRUE(farPath);
         EXPECT_EQ(nearPath->Arrival, farPath->Arrival);
