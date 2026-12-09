@@ -10,7 +10,7 @@ save block is version 1. Scene YAML authors the lapse rate and starts with no da
 
 The source is GeoSphere Austria's Zell am See combined station series (station 113, 1991–2020).
 The dataset is CC BY 4.0. The game uses these modern observations as a climate proxy for
-the 1950 start. See the [attribution and derivation](../../Assets/Content/Climate.NOTICE.txt).
+the 1950 start. See the [attribution and derivation](../../Assets/Content/NOTICE.txt).
 `Climate.olocontent` uses the same loader in the editor, headless server and asset pack.
 A new world reads the effective twelve rows on first use and retains them for its run and in
 its checkpoints. It also retains an unavailable first lookup across checkpoint restores.

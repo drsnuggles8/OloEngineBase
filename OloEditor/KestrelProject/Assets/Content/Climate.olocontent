@@ -1,7 +1,7 @@
 # Zell am See station observations © GeoSphere Austria, CC BY 4.0.
 # https://doi.org/10.60669/923n-p390 | https://creativecommons.org/licenses/by/4.0/
 # KESTREL averaged the 1991–2020 observations and converted humidity to fractions.
-# See Climate.NOTICE.txt for source, attribution and calculation.
+# See NOTICE.txt for source, attribution and calculation.
 Definitions:
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_01

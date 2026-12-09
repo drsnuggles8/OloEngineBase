@@ -433,7 +433,7 @@ TEST(GameBuildPipelineTest, LooseRuntimeTexturesPreserveTheirProjectRelativePath
 
     sizet copiedCount = 0;
     std::string errorMessage;
-    ASSERT_TRUE(StageLooseRuntimeTextures(projectAssets, outputAssets, copiedCount, errorMessage))
+    ASSERT_TRUE(StageProjectRuntimeAssets(projectAssets, outputAssets, copiedCount, errorMessage))
         << errorMessage;
 
     EXPECT_EQ(copiedCount, expectedPaths.size());
@@ -465,7 +465,7 @@ TEST(GameBuildPipelineTest, LooseRuntimeTexturesCarryTheirLicenceNotices)
 
     sizet copiedCount = 0;
     std::string errorMessage;
-    ASSERT_TRUE(StageLooseRuntimeTextures(projectAssets, outputAssets, copiedCount, errorMessage)) << errorMessage;
+    ASSERT_TRUE(StageProjectRuntimeAssets(projectAssets, outputAssets, copiedCount, errorMessage)) << errorMessage;
     EXPECT_EQ(copiedCount, 1u);
     EXPECT_TRUE(std::filesystem::is_regular_file(outputAssets / "Terrain/Unreferenced/NOTICE.txt"));
     EXPECT_TRUE(std::filesystem::is_regular_file(outputAssets / "Terrain/Unreferenced/License.txt"));
@@ -558,7 +558,7 @@ TEST(GameBuildPipelineTest, ConflictingLicenceNoticesFailAcrossStagingPasses)
 
     sizet copiedCount = 0;
     std::string errorMessage;
-    ASSERT_TRUE(StageLooseRuntimeTextures(project / "Assets", output / "Assets", copiedCount, errorMessage)) << errorMessage;
+    ASSERT_TRUE(StageProjectRuntimeAssets(project / "Assets", output / "Assets", copiedCount, errorMessage)) << errorMessage;
     ASSERT_TRUE(fs::is_regular_file(output / "Assets/Shared/LICENSE.txt"));
     std::vector<std::string> unresolved;
     EXPECT_FALSE(StageSceneReferencedContent({ scene }, project, "Assets", engine, output, copiedCount, unresolved,

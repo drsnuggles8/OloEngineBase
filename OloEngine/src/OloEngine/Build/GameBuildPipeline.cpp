@@ -350,7 +350,7 @@ namespace OloEngine
         }
     } // namespace
 
-    bool StageLooseRuntimeTextures(
+    bool StageProjectRuntimeAssets(
         const std::filesystem::path& projectAssetsDir,
         const std::filesystem::path& outputAssetsDir,
         sizet& copiedCount,
@@ -362,15 +362,21 @@ namespace OloEngine
             ".png", ".jpg", ".jpeg", ".tga", ".bmp"
         };
 
+        struct SourceAsset
+        {
+            std::filesystem::path Path;
+            bool IsLooseTexture;
+        };
         std::error_code ec;
-        std::vector<std::filesystem::path> textures;
+        std::vector<SourceAsset> assets;
         for (std::filesystem::recursive_directory_iterator it(projectAssetsDir, ec), end;
              it != end && !ec; it.increment(ec))
         {
-            // By extension first: an unrelated entry (a dangling link, a
-            // socket) is never inspected, so it cannot fail the build; one
-            // that looks like a texture and cannot be read does.
-            if (!textureExtensions.contains(LowerExtension(it->path())))
+            // Inspect matching assets only. Content definitions are already
+            // cooked into the pack; just their notices need a loose copy.
+            const std::string extension = LowerExtension(it->path());
+            const bool looseTexture = textureExtensions.contains(extension);
+            if (!looseTexture && extension != ".olocontent")
             {
                 continue;
             }
@@ -378,64 +384,67 @@ namespace OloEngine
             const bool isRegularFile = it->is_regular_file(entryEc);
             if (entryEc)
             {
-                errorMessage = "Failed to read loose project texture " + it->path().string() + ": " + entryEc.message();
+                errorMessage = "Failed to read project asset " + it->path().string() + ": " + entryEc.message();
                 return false;
             }
             if (isRegularFile)
             {
-                textures.push_back(it->path());
+                assets.push_back({ it->path(), looseTexture });
             }
         }
         if (ec)
         {
-            errorMessage = "Failed to enumerate loose project textures in " + projectAssetsDir.string() + ": " + ec.message();
+            errorMessage = "Failed to enumerate project assets in " + projectAssetsDir.string() + ": " + ec.message();
             return false;
         }
 
-        std::ranges::sort(textures);
+        std::ranges::sort(assets, {}, &SourceAsset::Path);
         std::set<std::filesystem::path> noticeFolders;
         const std::filesystem::path outputRoot = outputAssetsDir.parent_path();
         std::unordered_map<std::string, std::filesystem::path> stagedNotices;
         if (!CollectStagedNotices(outputRoot, outputAssetsDir, stagedNotices, errorMessage))
             return false;
-        for (const auto& texture : textures)
+        for (const auto& [source, looseTexture] : assets)
         {
-            const auto relative = std::filesystem::relative(texture, projectAssetsDir, ec);
+            const auto relative = std::filesystem::relative(source, projectAssetsDir, ec);
             if (ec || relative.empty() || relative.generic_string().starts_with(".."))
             {
-                errorMessage = "Failed to make project texture path relative: " + texture.string();
+                errorMessage = "Failed to make project asset path relative: " + source.string();
                 return false;
             }
 
             const auto destination = outputAssetsDir / relative;
-            std::filesystem::create_directories(destination.parent_path(), ec);
-            if (ec)
+            if (looseTexture)
             {
-                errorMessage = "Failed to create runtime texture directory: " + ec.message();
-                return false;
+                std::filesystem::create_directories(destination.parent_path(), ec);
+                if (ec)
+                {
+                    errorMessage = "Failed to create runtime texture directory: " + ec.message();
+                    return false;
+                }
+
+                std::filesystem::copy_file(source, destination,
+                                           std::filesystem::copy_options::overwrite_existing, ec);
+                if (ec)
+                {
+                    errorMessage = "Failed to copy loose runtime texture " + relative.generic_string() + ": " + ec.message();
+                    return false;
+                }
+                ++copiedCount;
             }
 
-            std::filesystem::copy_file(texture, destination,
-                                       std::filesystem::copy_options::overwrite_existing, ec);
-            if (ec)
-            {
-                errorMessage = "Failed to copy loose runtime texture " + relative.generic_string() + ": " + ec.message();
-                return false;
-            }
-            ++copiedCount;
-
-            // The texture's licence notices travel with it, as for scene-referenced
+            // The asset's licence notices travel with it, as for scene-referenced
             // content: once per SOURCE folder (an aliased path may land a second
-            // folder's texture in the same destination folder, and its different
+            // folder's asset in the same destination folder, and its different
             // notice must still reach StageNotice's conflict check).
-            if (!noticeFolders.insert(texture.parent_path()).second)
+            if (!noticeFolders.insert(source.parent_path()).second)
                 continue;
             std::vector<std::filesystem::path> notices;
-            if (!NoticesIn(texture.parent_path(), notices, errorMessage))
+            if (!NoticesIn(source.parent_path(), notices, errorMessage))
                 return false;
             for (const auto& notice : notices)
             {
-                if (!StageNotice(texture.parent_path() / notice, outputRoot,
+                if (!StageNotice(source.parent_path() / notice, outputRoot,
                                  std::filesystem::relative(destination.parent_path() / notice, outputRoot), stagedNotices,
                                  errorMessage))
                     return false;
@@ -1919,7 +1928,7 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
 
         sizet copiedTextureCount = 0;
-        if (!StageLooseRuntimeTextures(Project::GetAssetDirectory(), outputDir / "Assets",
+        if (!StageProjectRuntimeAssets(Project::GetAssetDirectory(), outputDir / "Assets",
                                        copiedTextureCount, errorMessage))
         {
             return false;
