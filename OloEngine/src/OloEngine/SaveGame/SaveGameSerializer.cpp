@@ -494,6 +494,8 @@ namespace OloEngine
                            { SerializeStreamingSettings(ar, scene.m_StreamingSettings); });
         WriteSettingsBlock(writer, [&scene](FArchive& ar)
                            { SerializeDialogueVariables(ar, scene.m_DialogueVariables); });
+        WriteSettingsBlock(writer, [&scene](FArchive& ar)
+                           { ar << scene.m_WorldOrigin; });
         if (writer.IsError())
         {
             // A settings block refused to write. Stop before the entity pass and
@@ -1049,6 +1051,7 @@ namespace OloEngine
         PrecipitationSettings precipitation = scene.m_PrecipitationSettings;
         StreamingSettings streaming = scene.m_StreamingSettings;
         DialogueVariables dialogueVariables;
+        glm::vec3 worldOrigin(0.0f);
 
         const bool settingsRead =
             ReadSettingsBlock(reader, "PostProcess", [&](FArchive& ar)
@@ -1070,7 +1073,12 @@ namespace OloEngine
             ReadSettingsBlock(reader, "Streaming", [&](FArchive& ar)
                               { SerializeStreamingSettings(ar, streaming); }) &&
             ReadSettingsBlock(reader, "DialogueVariables", [&](FArchive& ar)
-                              { SerializeDialogueVariables(ar, dialogueVariables); });
+                              { SerializeDialogueVariables(ar, dialogueVariables); }) &&
+            ReadSettingsBlock(reader, "WorldOrigin", [&](FArchive& ar)
+                              {
+                                  ar << worldOrigin;
+                                  if (!std::isfinite(worldOrigin.x) || !std::isfinite(worldOrigin.y) || !std::isfinite(worldOrigin.z))
+                                      ar.SetError(); });
         if (!settingsRead)
         {
             OLO_CORE_ERROR("[SaveGameSerializer] Failed to parse scene settings, scene is unchanged");
@@ -1182,6 +1190,7 @@ namespace OloEngine
         scene.m_SkinDiffusionSettings = std::move(skinDiffusion);
         scene.m_PrecipitationSettings = std::move(precipitation);
         scene.m_StreamingSettings = std::move(streaming);
+        scene.m_WorldOrigin = worldOrigin;
 
         // Destroy all existing entities in the real scene (children before parents)
         {

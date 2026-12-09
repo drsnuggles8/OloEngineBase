@@ -1926,9 +1926,6 @@ namespace OloEngine
         m_PendingReload = false;
         m_PendingSceneLoad.Reset();
         m_PendingSceneLoadSaveSlot.Reset();
-        // Floating-origin (issue #429): every play-through starts at the authored
-        // coordinates, so the rebased origin coincides with absolute origin.
-        m_WorldOrigin = glm::vec3(0.0f);
         // Discard interpolation snapshots so the first rendered frame of a fresh
         // run draws the exact tick-0 pose (no blend from a stale prior run).
         m_InterpPrev.clear();
