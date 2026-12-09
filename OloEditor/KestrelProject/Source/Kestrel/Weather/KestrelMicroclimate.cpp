@@ -62,6 +62,35 @@ namespace Kestrel::Weather
             };
         }
 
+        glm::vec2 ProjectXZ(const MicroclimateGrid& grid, glm::vec2 offsetXZ)
+        {
+            return { glm::dot(offsetXZ, grid.ToU), glm::dot(offsetXZ, grid.ToV) };
+        }
+
+        TerrainClimate SampleGrid(const MicroclimateGrid& grid, glm::vec2 uv)
+        {
+            const glm::vec2 point = uv * static_cast<f32>(kSteps);
+            const auto x = std::min(static_cast<u32>(point.x), kSteps - 1);
+            const auto z = std::min(static_cast<u32>(point.y), kSteps - 1);
+            const auto index = z * MicroclimateGrid::kPosts + x;
+            const glm::vec2 fraction = point - glm::vec2{ static_cast<f32>(x), static_cast<f32>(z) };
+            const auto north = Interpolate(grid.Samples[index], grid.Samples[index + 1], fraction.x);
+            const auto south = Interpolate(grid.Samples[index + MicroclimateGrid::kPosts],
+                                           grid.Samples[index + MicroclimateGrid::kPosts + 1], fraction.x);
+            return Interpolate(north, south, fraction.y);
+        }
+
+        bool ClipGridAxis(f32 origin, f32 direction, f32& enter, f32& leave)
+        {
+            if (std::abs(direction) <= 1.0e-12f)
+                return origin >= 0.0f && origin <= 1.0f;
+            const f32 atZero = -origin / direction;
+            const f32 atOne = (1.0f - origin) / direction;
+            enter = std::max(enter, std::min(atZero, atOne));
+            leave = std::min(leave, std::max(atZero, atOne));
+            return enter <= leave;
+        }
+
         bool IsValid(const TerrainClimate& sample)
         {
             const auto& local = sample.Local;
@@ -116,17 +145,15 @@ namespace Kestrel::Weather
         grid->ToV = glm::vec2{ inverse[0].z, inverse[2].z } / terrain.m_WorldSizeZ;
         const auto sampleHeight = [&](glm::vec2 uv)
         {
+            uv = glm::clamp(uv, glm::vec2(0.0f), glm::vec2(1.0f));
             const f32 h = SampleTerrainHeight(heights, resolution, uv.x, uv.y);
-            return absoluteOrigin.y + frame.Model[1].y * terrain.m_HeightScale * h;
+            return absoluteOrigin.y + frame.Model[0].y * (uv.x * terrain.m_WorldSizeX) +
+                   frame.Model[1].y * (terrain.m_HeightScale * h) + frame.Model[2].y * (uv.y * terrain.m_WorldSizeZ);
         };
-        const auto offset = [&](glm::vec2 inWorld)
-        {
-            return glm::vec2{ glm::dot(inWorld, grid->ToU), glm::dot(inWorld, grid->ToV) };
-        };
-        const glm::vec2 aspectX = offset({ kAspectRadiusMetres, 0.0f });
-        const glm::vec2 aspectZ = offset({ 0.0f, kAspectRadiusMetres });
-        const glm::vec2 reliefX = offset({ kReliefRadiusMetres, 0.0f });
-        const glm::vec2 reliefZ = offset({ 0.0f, kReliefRadiusMetres });
+        const glm::vec2 aspectX = ProjectXZ(*grid, { kAspectRadiusMetres, 0.0f });
+        const glm::vec2 aspectZ = ProjectXZ(*grid, { 0.0f, kAspectRadiusMetres });
+        const glm::vec2 reliefX = ProjectXZ(*grid, { kReliefRadiusMetres, 0.0f });
+        const glm::vec2 reliefZ = ProjectXZ(*grid, { 0.0f, kReliefRadiusMetres });
         if (!Math::IsFinite(grid->ToU) || !Math::IsFinite(grid->ToV) ||
             !Math::IsFinite(aspectX) || !Math::IsFinite(aspectZ) || !Math::IsFinite(reliefX) || !Math::IsFinite(reliefZ))
             return {};
@@ -155,19 +182,10 @@ namespace Kestrel::Weather
 
     std::optional<TerrainClimate> SampleMicroclimate(const MicroclimateGrid& grid, glm::vec2 absoluteXZ)
     {
-        const glm::vec2 position = absoluteXZ - grid.Origin;
-        const glm::vec2 uv{ glm::dot(position, grid.ToU), glm::dot(position, grid.ToV) };
+        const glm::vec2 uv = ProjectXZ(grid, absoluteXZ - grid.Origin);
         if (!Math::IsFinite(uv) || glm::any(glm::lessThan(uv, glm::vec2(0.0f))) || glm::any(glm::greaterThan(uv, glm::vec2(1.0f))))
             return std::nullopt;
-        const glm::vec2 point = uv * static_cast<f32>(kSteps);
-        const auto x = std::min(static_cast<u32>(point.x), kSteps - 1);
-        const auto z = std::min(static_cast<u32>(point.y), kSteps - 1);
-        const auto index = z * MicroclimateGrid::kPosts + x;
-        const glm::vec2 fraction = point - glm::vec2{ static_cast<f32>(x), static_cast<f32>(z) };
-        const auto north = Interpolate(grid.Samples[index], grid.Samples[index + 1], fraction.x);
-        const auto south = Interpolate(grid.Samples[index + MicroclimateGrid::kPosts],
-                                       grid.Samples[index + MicroclimateGrid::kPosts + 1], fraction.x);
-        return Interpolate(north, south, fraction.y);
+        return SampleGrid(grid, uv);
     }
 
     std::optional<glm::vec3> ViewGround(const MicroclimateGrid& grid, glm::vec3 absoluteEye, glm::vec3 forward)
@@ -178,32 +196,41 @@ namespace Kestrel::Weather
         // sample. Bisect the first interval that crosses the surface.
         constexpr f32 stepMetres = 160.0f;
         constexpr f32 maxMetres = 30'000.0f;
+        const glm::vec2 uvOrigin = ProjectXZ(grid, glm::vec2{ absoluteEye.x, absoluteEye.z } - grid.Origin);
+        const glm::vec2 uvDirection = ProjectXZ(grid, { forward.x, forward.z });
+        f32 enter = 0.0f;
+        f32 leave = maxMetres;
+        if (!Math::IsFinite(uvOrigin) || !Math::IsFinite(uvDirection) ||
+            !ClipGridAxis(uvOrigin.x, uvDirection.x, enter, leave) || !ClipGridAxis(uvOrigin.y, uvDirection.y, enter, leave))
+            return std::nullopt;
+        const auto groundAt = [&](f32 distance)
+        {
+            const glm::vec2 uv = glm::clamp(uvOrigin + uvDirection * distance, glm::vec2(0.0f), glm::vec2(1.0f));
+            return SampleGrid(grid, uv).GroundAbsoluteY;
+        };
         const auto aboveGround = [&](f32 distance)
         {
-            const glm::vec3 position = absoluteEye + forward * distance;
-            const auto terrain = SampleMicroclimate(grid, { position.x, position.z });
-            return !terrain || position.y > terrain->GroundAbsoluteY;
+            return absoluteEye.y + forward.y * distance > groundAt(distance);
         };
-        for (f32 distance = 0.0f; distance <= maxMetres; distance += stepMetres)
+        f32 low = enter;
+        f32 high = enter;
+        while (aboveGround(high))
         {
-            if (aboveGround(distance))
-                continue;
-            f32 low = std::max(0.0f, distance - stepMetres);
-            f32 high = distance;
-            for (u32 iteration = 0; iteration < 8; ++iteration)
-            {
-                const f32 mid = (low + high) * 0.5f;
-                if (aboveGround(mid))
-                    low = mid;
-                else
-                    high = mid;
-            }
-            const glm::vec3 hit = absoluteEye + forward * high;
-            const auto terrain = SampleMicroclimate(grid, { hit.x, hit.z });
-            if (terrain)
-                return glm::vec3{ hit.x, terrain->GroundAbsoluteY, hit.z };
+            if (high >= leave)
+                return std::nullopt;
+            low = high;
+            high = std::min(high + stepMetres, leave);
         }
-        return std::nullopt;
+        for (u32 iteration = 0; iteration < 8; ++iteration)
+        {
+            const f32 mid = (low + high) * 0.5f;
+            if (aboveGround(mid))
+                low = mid;
+            else
+                high = mid;
+        }
+        const glm::vec3 hit = absoluteEye + forward * high;
+        return glm::vec3{ hit.x, groundAt(high), hit.z };
     }
 
     u64 MicroclimateFingerprint(const MicroclimateGrid& grid)

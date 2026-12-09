@@ -6,7 +6,8 @@ Weather samples use a world position. The solar ephemeris and wind share east al
 north along −Z. The cloud deck is authored at 2600–3700 m above sea level. The import tool
 writes the prior scene preview's latitude, north angle and world-space cloud heights for Edit
 and Simulate. Play and save restoration apply the compass reflection and convert the authored
-altitudes with the world geo-reference.
+altitudes with the world geo-reference. Both preview and Play enforce the renderer's 100 m
+minimum cloud thickness.
 
 ## Sources and calibration
 

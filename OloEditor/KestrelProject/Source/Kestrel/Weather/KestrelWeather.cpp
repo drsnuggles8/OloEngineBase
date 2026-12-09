@@ -128,7 +128,8 @@ namespace Kestrel::Weather
                 auto& cloud = clouds.get<CloudscapeComponent>(entity);
                 const auto& authored = clouds.get<KestrelWeatherComponent>(entity);
                 cloud.m_LayerBottom = geo.AltitudeToWorldY(authored.CloudBaseAltitudeMetres);
-                cloud.m_LayerTop = geo.AltitudeToWorldY(std::max(authored.CloudTopAltitudeMetres, authored.CloudBaseAltitudeMetres + 1.0f));
+                cloud.m_LayerTop = geo.AltitudeToWorldY(
+                    std::max(authored.CloudTopAltitudeMetres, authored.CloudBaseAltitudeMetres + kMinimumCloudLayerThicknessMetres));
             }
         }
 
@@ -153,6 +154,13 @@ namespace Kestrel::Weather
             display.TemperatureC = local.TemperatureC;
             display.PrecipitationMm = local.PrecipitationMm > 0.0f ? std::max(0.5f, 0.5f * std::round(2.0f * local.PrecipitationMm)) : 0.0f;
             return display;
+        }
+
+        const WeatherPreset& RegionalWindPreset(const WeatherStateComponent& director, const Climate::Conditions& base)
+        {
+            if (base.PrecipitationMm <= 0.0f)
+                return base.CloudFraction >= 0.5f ? director.m_PresetOvercast : director.m_PresetClear;
+            return Climate::Kind(base) == Climate::Precipitation::Snow ? director.m_PresetSnow : director.m_PresetRain;
         }
 
         void PresentWeather(Scene& scene, Timestep)
@@ -238,6 +246,9 @@ namespace Kestrel::Weather
                 windSettings.Enabled = base.WindMetresPerSecond > 1.0e-2f;
                 windSettings.Speed = base.WindMetresPerSecond;
                 windSettings.Direction = direction;
+                const auto& regionalPreset = RegionalWindPreset(director, base);
+                windSettings.GustStrength = std::clamp(regionalPreset.WindGustStrength, 0.0f, 1.0f);
+                windSettings.TurbulenceIntensity = std::max(regionalPreset.WindTurbulence, 0.0f);
                 const bool changed = Climate::SetPresentationTarget(director, PresentationSample(scene, *weather, *geo, base));
                 if (changed)
                     WeatherSystem::ApplyImmediate(scene);
@@ -447,6 +458,7 @@ namespace Kestrel::Weather
     void RestorePresentation(Scene& scene)
     {
         PresentWeather(scene, Timestep{ 0.0f });
+        WeatherSystem::ApplyImmediate(scene);
     }
 
     void RefreshCloudDeck(Scene& scene)

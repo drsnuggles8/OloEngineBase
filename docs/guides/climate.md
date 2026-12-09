@@ -38,7 +38,7 @@ incident solar radiation, which the cloud fraction attenuates. The hourly API us
 day and draws no random numbers. `Kind` classifies wet samples as snow at or below −1 °C,
 sleet above −1 °C and below 2 °C, and rain at or above 2 °C.
 
-`ForecastNextDay` takes the next calendar month's normals and the current sample. It returns
+`ForecastNextDay` takes the normals and month length for tomorrow's date and the current sample. It returns
 a wet-day probability and an approximate central 80% interval for the regional daily mean.
 It evaluates the previous day and calendar inputs without drawing or storing tomorrow's weather.
 

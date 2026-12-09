@@ -474,11 +474,17 @@ namespace Kestrel::Tests
         const auto& director = directorEntity->GetComponent<WeatherStateComponent>();
         EXPECT_EQ(director.m_TargetState, WeatherStateId::Rain);
         const f32 worldWind = m_Scene->GetWindSettings().Speed;
+        const f32 worldGust = m_Scene->GetWindSettings().GustStrength;
+        const f32 worldTurbulence = m_Scene->GetWindSettings().TurbulenceIntensity;
+        EXPECT_FLOAT_EQ(worldGust, director.m_PresetRain.WindGustStrength);
+        EXPECT_FLOAT_EQ(worldTurbulence, director.m_PresetRain.WindTurbulence);
         const auto beforeCameraMove = StateDigest::Compute(*m_Scene);
         transform.Translation = { 900.0f, 900.0f, 1.0f };
         RunFrames(2, 0.0f);
         EXPECT_EQ(director.m_TargetState, WeatherStateId::Snow);
         EXPECT_FLOAT_EQ(m_Scene->GetWindSettings().Speed, worldWind);
+        EXPECT_FLOAT_EQ(m_Scene->GetWindSettings().GustStrength, worldGust);
+        EXPECT_FLOAT_EQ(m_Scene->GetWindSettings().TurbulenceIntensity, worldTurbulence);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), beforeCameraMove);
         const glm::vec3 authoredPosition{ 900.0f, 50.0f, 900.0f };
         const auto beforeRebase = Weather::Sample(*m_Scene, authoredPosition);
@@ -506,6 +512,49 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
     }
 
+    TEST_F(KestrelSceneTest, ViewGroundFindsTheHitBeforeTheGridExit)
+    {
+        auto entity = m_Scene->CreateEntity("Flat terrain");
+        entity.AddComponent<KestrelGeoReferenceComponent>();
+        auto& terrain = entity.AddComponent<TerrainComponent>();
+        terrain.m_WorldSizeX = 1000.0f;
+        terrain.m_WorldSizeZ = 1000.0f;
+        GeoReference::PinAuthoredOrigin(*m_Scene);
+        const auto geo = GeoReference::Find(*m_Scene);
+        ASSERT_TRUE(geo);
+        const auto grid = Weather::BakeMicroclimate(*m_Scene, *geo);
+        ASSERT_TRUE(grid);
+        const auto hit = Weather::ViewGround(*grid, { 500.0f, 54.0f, 80.0f }, { 0.0f, -0.6f, -0.8f });
+        ASSERT_TRUE(hit);
+        EXPECT_FLOAT_EQ(hit->y, 0.0f);
+        EXPECT_NEAR(hit->z, 8.0f, 0.4f);
+    }
+
+    TEST_F(KestrelSceneTest, MicroclimateGroundIncludesTheHorizontalAxesOfAParentedTerrain)
+    {
+        auto parent = m_Scene->CreateEntity("Scaled parent");
+        auto& parentTransform = parent.GetComponent<TransformComponent>();
+        parentTransform.SetRotationEuler({ 0.0f, 0.0f, glm::radians(45.0f) });
+        parentTransform.Scale = { 2.0f, 1.0f, 1.0f };
+        auto entity = m_Scene->CreateEntity("Sheared terrain");
+        entity.SetParent(parent);
+        entity.GetComponent<TransformComponent>().SetRotationEuler({ 0.0f, 0.0f, -std::atan(0.5f) });
+        entity.AddComponent<KestrelGeoReferenceComponent>();
+        auto& terrain = entity.AddComponent<TerrainComponent>();
+        terrain.m_WorldSizeX = 1000.0f;
+        terrain.m_WorldSizeZ = 1000.0f;
+        GeoReference::PinAuthoredOrigin(*m_Scene);
+        const auto geo = GeoReference::Find(*m_Scene);
+        ASSERT_TRUE(geo);
+        const auto grid = Weather::BakeMicroclimate(*m_Scene, *geo);
+        ASSERT_TRUE(grid);
+        const glm::vec4 expected = m_Scene->ComputeWorldTransform(entity) * glm::vec4(500.0f, 0.0f, 500.0f, 1.0f);
+        const auto sample = Weather::SampleMicroclimate(*grid, { expected.x, expected.z });
+        ASSERT_TRUE(sample);
+        EXPECT_GT(expected.y, 100.0f);
+        EXPECT_NEAR(sample->GroundAbsoluteY, expected.y, 0.001f);
+    }
+
     TEST_F(KestrelSceneTest, SliceValleySunUsesTheSameCompassFrameAsLocalWind)
     {
         SetUpWeather(*m_Scene, 1735, true);
@@ -529,6 +578,9 @@ namespace Kestrel::Tests
         RunFrames(1, 0.0f);
         EXPECT_FLOAT_EQ(cloud.m_LayerBottom, 1700.0f);
         EXPECT_FLOAT_EQ(cloud.m_LayerTop, 2800.0f);
+        entity->GetComponent<KestrelWeatherComponent>().CloudTopAltitudeMetres = 2650.0f;
+        RunFrames(1, 0.0f);
+        EXPECT_FLOAT_EQ(cloud.m_LayerTop - cloud.m_LayerBottom, kMinimumCloudLayerThicknessMetres);
         Advance(*m_Scene, 15 * 3600);
         TimeOfDaySystem::Apply(*m_Scene);
         EXPECT_LT(sun.m_SunDirection.x, 0.0f);
@@ -544,7 +596,10 @@ namespace Kestrel::Tests
         auto restored = Scene::Create();
         restored->SetRenderingEnabled(false);
         restored->SetPaused(true);
+        const f32 savedWind = m_Scene->GetWindSettings().Speed;
+        Renderer3D::GetWindSettings().Speed = -1.0f;
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_FLOAT_EQ(Renderer3D::GetWindSettings().Speed, savedWind);
         TimeOfDaySystem::Apply(*restored);
 
         const auto world = restored->TryGetEntityWithUUID(OloEngine::UUID(1735));

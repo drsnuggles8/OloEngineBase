@@ -141,9 +141,12 @@ def sync_geo_reference(recipe: dict, check: bool) -> None:
         "LatitudeDegrees": values["LatitudeDegrees"],
         "NorthOffsetDegrees": values["NorthOffsetDegrees"],
     })
+    cloud_base = numeric_field(weather.group(), "CloudBaseAltitudeMetres")
+    # Match the cloudscape renderer's kMinimumCloudLayerThicknessMetres.
+    cloud_top = max(numeric_field(weather.group(), "CloudTopAltitudeMetres"), cloud_base + 100.0)
     updated = sync_fields(updated, "CloudscapeComponent", {
-        "LayerBottom": numeric_field(weather.group(), "CloudBaseAltitudeMetres") - values["BaseElevationMetres"],
-        "LayerTop": numeric_field(weather.group(), "CloudTopAltitudeMetres") - values["BaseElevationMetres"],
+        "LayerBottom": cloud_base - values["BaseElevationMetres"],
+        "LayerTop": cloud_top - values["BaseElevationMetres"],
     })
     if existing != updated:
         if check:
