@@ -399,7 +399,7 @@ namespace OloEngine
         }
 
         std::ranges::sort(assets, {}, &SourceAsset::Path);
-        std::set<std::filesystem::path> noticeFolders;
+        std::set<std::pair<std::filesystem::path, std::filesystem::path>> noticeFolders;
         const std::filesystem::path outputRoot = outputAssetsDir.parent_path();
         std::unordered_map<std::string, std::filesystem::path> stagedNotices;
         if (!CollectStagedNotices(outputRoot, outputAssetsDir, stagedNotices, errorMessage))
@@ -433,11 +433,9 @@ namespace OloEngine
                 ++copiedCount;
             }
 
-            // The asset's licence notices travel with it, as for scene-referenced
-            // content: once per SOURCE folder (an aliased path may land a second
-            // folder's asset in the same destination folder, and its different
-            // notice must still reach StageNotice's conflict check).
-            if (!noticeFolders.insert(source.parent_path()).second)
+            // An aliased asset can land in a different folder from another
+            // asset beside it. Both placements need their own notice check.
+            if (!noticeFolders.emplace(source.parent_path(), destination.parent_path()).second)
                 continue;
             std::vector<std::filesystem::path> notices;
             if (!NoticesIn(source.parent_path(), notices, errorMessage))

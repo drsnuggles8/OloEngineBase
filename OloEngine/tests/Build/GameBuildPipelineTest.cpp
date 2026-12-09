@@ -472,6 +472,28 @@ TEST(GameBuildPipelineTest, LooseRuntimeTexturesCarryTheirLicenceNotices)
     EXPECT_FALSE(std::filesystem::exists(outputAssets / "Docs/LICENSE"));
 }
 
+TEST(GameBuildPipelineTest, CookedContentDoesNotHideAnAliasedTexturesNoticeConflict)
+{
+    namespace fs = std::filesystem;
+    const auto assets = OloEngine::Tests::TempDir("cooked-and-aliased-assets");
+    const auto output = OloEngine::Tests::TempDir("cooked-and-aliased-package") / "Assets";
+    fs::create_directories(assets / "A");
+    fs::create_directories(assets / "B");
+    std::ofstream(assets / "A/a.olocontent") << "Definitions: []\n";
+    std::ofstream(assets / "A/NOTICE.txt") << "terms for A's files";
+    std::ofstream(assets / "B/NOTICE.txt") << "different terms for B's files";
+    WritePngSignature(assets / "B/z.png");
+    std::error_code symlinkError;
+    fs::create_symlink(assets / "B/z.png", assets / "A/z.png", symlinkError);
+    if (symlinkError)
+        GTEST_SKIP() << "this filesystem cannot create the texture symlink: " << symlinkError.message();
+
+    sizet copiedCount = 0;
+    std::string error;
+    EXPECT_FALSE(StageProjectRuntimeAssets(assets, output, copiedCount, error));
+    EXPECT_NE(error.find("Assets/B/NOTICE.txt"), std::string::npos) << error;
+}
+
 // Two different licence notices staged at one case-insensitive path would ship
 // one and drop the other's terms: the staging fails. Identical notices are one.
 TEST(GameBuildPipelineTest, ConflictingLicenceNoticesFailTheStaging)
