@@ -27,6 +27,15 @@ namespace OloEngine::Climate
             return low + (high - low) * weight;
         }
 
+        // Exact at both ends for a weight clamped to [0, 1]: weight 1 returns
+        // `high` even when `low` is far larger, where Mix's subtraction would
+        // round a small summit amount away. Only for clamped weights; Mix keeps
+        // the unclamped temperature extrapolation.
+        f32 MixClampedEndpoints(f32 low, f32 high, f32 weight)
+        {
+            return low * (1.0f - weight) + high * weight;
+        }
+
         f32 AltitudeWeight(const RegionalNormals& normals, f32 altitudeMetres)
         {
             // Permit bounded temperature extrapolation around the two stations.
@@ -259,7 +268,7 @@ namespace OloEngine::Climate
         const f32 exposure = 1.0f + 0.45f * terrain.RidgeExposure + 0.20f * windward;
         return {
             Mix(low.TemperatureC, high.TemperatureC, altitudeWeight) - 2.0f * terrain.ColdPool * (1.0f - cloud),
-            std::max(0.0f, Mix(low.PrecipitationMm, high.PrecipitationMm, weight)),
+            std::max(0.0f, MixClampedEndpoints(low.PrecipitationMm, high.PrecipitationMm, weight)),
             Mix(low.WindMetresPerSecond, high.WindMetresPerSecond, weight) * exposure,
             Mix(low.RelativeHumidity, high.RelativeHumidity, weight),
             cloud,
