@@ -40,7 +40,7 @@ lower. It proxies snowfall water equivalent. Fresh snow depth has narrower cover
 different units. Compare relative seasonal spread without assuming a snow density. The model
 uses the historical baseline for the 1950 start and generates its own storms and seasons.
 
-## Simulation and presentation
+## Gameplay and presentation
 
 At each simulated midnight, the clock listener supplies eleven draws from `Kestrel.Weather`.
 The starting day and each May 1 set the temperature and precipitation anomalies for the climate
