@@ -117,6 +117,8 @@ namespace Kestrel
                 return "Scheduled";
             case ClockEventClass::Alert:
                 return "Alert";
+            case ClockEventClass::MonthEnd:
+                return "MonthEnd";
             case ClockEventClass::Count:
                 break;
         }
@@ -196,7 +198,7 @@ namespace Kestrel
             u32 classes = ClockEventBit(ClockEventClass::Day);
             if (next.Day == 1)
             {
-                classes |= ClockEventBit(ClockEventClass::Month);
+                classes |= ClockEventBit(ClockEventClass::MonthEnd) | ClockEventBit(ClockEventClass::Month);
                 if (next.Month % 3 == 0)
                     classes |= ClockEventBit(ClockEventClass::Season);
                 if (next.Month == 1)
@@ -250,13 +252,20 @@ namespace Kestrel
 
                 void DeliverBoundary(const Boundary& boundary)
                 {
-                    for (sizet c = 0; c < kClockEventClassCount; ++c)
+                    // Finish the old month before any opening event. Event IDs
+                    // stay stable for authored masks and the script view.
+                    constexpr std::array order{
+                        ClockEventClass::MonthEnd, ClockEventClass::Year, ClockEventClass::Season, ClockEventClass::Month,
+                        ClockEventClass::Day, ClockEventClass::SkiSeasonClose, ClockEventClass::SkiSeasonOpen,
+                        ClockEventClass::LiftsOpen, ClockEventClass::LiftsClose
+                    };
+                    for (const ClockEventClass eventClass : order)
                     {
-                        if ((boundary.Classes & (1u << c)) == 0)
+                        if ((boundary.Classes & ClockEventBit(eventClass)) == 0)
                             continue;
                         ClockEvent event;
                         event.Due = boundary.Time;
-                        event.Class = static_cast<ClockEventClass>(c);
+                        event.Class = eventClass;
                         Deliver(event);
                     }
                 }

@@ -29,6 +29,7 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <format>
@@ -228,6 +229,40 @@ namespace Kestrel::Tests
     } // namespace
 
     using KestrelClockScene = KestrelSceneTest;
+
+    TEST_F(KestrelClockScene, CompositeUsesTheEarliestTickAndDispatchesInRegistryOrder)
+    {
+        const CalendarConfig config;
+        const std::array registry{
+            Clock::SceneListener{
+                .Name = "First",
+                .Writes = {},
+                .RngDomains = {},
+                .NextTick = [](const Scene&, const CalendarConfig&, const ClockState&, u64 from) -> u64
+                { return from <= 120 ? 120 : Clock::kNever; },
+                .Tick = [](Scene&, const CalendarConfig&, ClockState& state, u64, u32)
+                { state.NextSequence = state.NextSequence * 10 + 1; },
+            },
+            Clock::SceneListener{
+                .Name = "Second",
+                .Writes = {},
+                .RngDomains = {},
+                .NextTick = [](const Scene&, const CalendarConfig&, const ClockState&, u64 from) -> u64
+                { return from <= 60 ? 60 : (from <= 120 ? 120 : Clock::kNever); },
+                .Tick = [](Scene&, const CalendarConfig&, ClockState& state, u64, u32)
+                { state.NextSequence = state.NextSequence * 10 + 2; },
+            },
+        };
+        Clock::SceneListeners listeners(*m_Scene, config, registry);
+        ClockState state;
+        EXPECT_EQ(listeners.NextElementaryTick(state, 0), 60u);
+        EXPECT_EQ(listeners.NextElementaryTick(state, 120), 120u);
+        EXPECT_EQ(listeners.NextElementaryTick(state, 180), Clock::kNever);
+
+        const auto result = Clock::Advance(state, config, AdvanceRequest{ .Target = 180 }, &listeners);
+        EXPECT_EQ(result.ElementaryRuns, 2u);
+        EXPECT_EQ(state.NextSequence, 1212u) << "Second at 60, then First and Second at 120";
+    }
 
     TEST_F(KestrelClockScene, TheFirstStepGivesTheWorldItsClockAtTheStartDateAndStartSpeed)
     {

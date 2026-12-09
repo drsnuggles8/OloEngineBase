@@ -217,6 +217,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(accrued.LiftsOpen, 121u * 8u * 3600u);
         EXPECT_EQ(accrued.OffSeason, (365u - 121u) * kSecondsPerDay);
         EXPECT_EQ(reference.State.Delivered[static_cast<sizet>(ClockEventClass::Day)], 366u) << "the start day and 365 midnights";
+        EXPECT_EQ(reference.State.Delivered[static_cast<sizet>(ClockEventClass::MonthEnd)], 12u) << "no closing event at world start";
         EXPECT_EQ(reference.State.Delivered[static_cast<sizet>(ClockEventClass::SkiSeasonOpen)], 2u) << "the world starts in season, and it opens again on December 15";
         EXPECT_EQ(reference.State.Delivered[static_cast<sizet>(ClockEventClass::LiftsClose)], 121u) << "every night";
     }
@@ -329,7 +330,7 @@ namespace Kestrel::Tests
             for (const auto& [at, eventClass, kind, due] : stopping.Game.Log)
                 if (at == stopping.State.Now && due == at && (eventClass != static_cast<u8>(ClockEventClass::Scheduled) || kind == 11))
                     atMidnight.push_back(eventClass);
-            const std::vector<u8> expected = { static_cast<u8>(ClockEventClass::Month), static_cast<u8>(ClockEventClass::Day),
+            const std::vector<u8> expected = { static_cast<u8>(ClockEventClass::MonthEnd), static_cast<u8>(ClockEventClass::Month), static_cast<u8>(ClockEventClass::Day),
                                                static_cast<u8>(ClockEventClass::Scheduled) };
             EXPECT_EQ(atMidnight, expected);
         }

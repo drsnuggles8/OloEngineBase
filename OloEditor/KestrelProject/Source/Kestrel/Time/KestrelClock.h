@@ -51,6 +51,7 @@ namespace Kestrel
         LiftsClose,     // the operating day ends and the night starts
         Scheduled,      // a game event a system queued for a future instant
         Alert,          // something the player should look at; Kind is the alert code
+        MonthEnd,       // first midnight of the incoming month, before its opening events
         Count
     };
     inline constexpr sizet kClockEventClassCount = static_cast<sizet>(ClockEventClass::Count);
@@ -61,7 +62,7 @@ namespace Kestrel
         return 1u << static_cast<u32>(eventClass);
     }
     inline constexpr u32 kAllClockEventsMask = (1u << kClockEventClassCount) - 1u;
-    inline constexpr u32 kCalendarEventsMask = ClockEventBit(ClockEventClass::Scheduled) - 1u;
+    inline constexpr u32 kCalendarEventsMask = kAllClockEventsMask & ~(ClockEventBit(ClockEventClass::Scheduled) | ClockEventBit(ClockEventClass::Alert));
 
     // The stop conditions an advance-to-target is offered with by default: an
     // alert, and the ski season opening or closing. A tunable (T-04, EXP-01).

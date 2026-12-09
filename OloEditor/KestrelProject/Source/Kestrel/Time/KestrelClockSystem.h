@@ -21,6 +21,7 @@
 
 #include "OloEngine/Core/Base.h"
 
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -33,9 +34,40 @@ namespace OloEngine
 namespace Kestrel
 {
     struct KestrelClockComponent;
+    enum class RngDomain : u8;
 
     namespace Clock
     {
+        struct SceneListener
+        {
+            std::string_view Name;
+            std::span<const std::string_view> Writes;
+            std::span<const RngDomain> RngDomains;
+            void (*Prepare)(OloEngine::Scene&, const CalendarConfig&, const ClockState&) = nullptr;
+            u64 (*NextTick)(const OloEngine::Scene&, const CalendarConfig&, const ClockState&, u64 from) = nullptr;
+            void (*Tick)(OloEngine::Scene&, const CalendarConfig&, ClockState&, u64 start, u32 seconds) = nullptr;
+            void (*Event)(OloEngine::Scene&, const CalendarConfig&, ClockState&, const ClockEvent&) = nullptr;
+        };
+
+        // The declared order is the order in which listeners observe a tick or
+        // event. The same registry supplies the scheduler's write channels.
+        [[nodiscard]] std::span<const SceneListener> ListenerRegistry();
+
+        class SceneListeners final : public ClockListener
+        {
+          public:
+            SceneListeners(OloEngine::Scene& scene, const CalendarConfig& config, std::span<const SceneListener> listeners);
+            void Prepare(const ClockState& state) const;
+            [[nodiscard]] u64 NextElementaryTick(const ClockState& state, u64 from) const override;
+            void OnTick(ClockState& state, u64 tickStart, u32 tickSeconds) override;
+            void OnEvent(ClockState& state, const ClockEvent& event) override;
+
+          private:
+            OloEngine::Scene& m_Scene;
+            const CalendarConfig& m_Config;
+            std::span<const SceneListener> m_Listeners;
+        };
+
         // Scheduler systems and channels.
         inline constexpr std::string_view kClockSystem = "Kestrel.Clock";
         inline constexpr std::string_view kClockChannel = "Kestrel.Clock";

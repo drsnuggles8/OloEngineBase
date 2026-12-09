@@ -213,6 +213,7 @@ namespace Kestrel.UI
             7 => "lifts closed",
             8 => "scheduled event",
             9 => "resort alert",
+            10 => "month closed",
             _ => "clock event"
         };
 

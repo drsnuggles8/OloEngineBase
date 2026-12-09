@@ -17,10 +17,10 @@
 #include "OloEngine/Serialization/Archive.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <format>
 #include <limits>
-#include <optional>
 #include <string>
 #include <vector>
 
@@ -154,28 +154,6 @@ namespace Kestrel
             }
         }
 
-        // Consume calendar events inside Advance, including the starting day
-        // and every midnight in a jump. Queued game events have a nonzero sequence.
-        class WeatherListener final : public ClockListener
-        {
-          public:
-            WeatherListener(Scene& scene, const CalendarConfig& config, KestrelWeatherComponent& weather)
-                : m_Scene(scene), m_Config(config), m_Weather(weather)
-            {
-            }
-
-            void OnEvent(ClockState&, const ClockEvent& event) override
-            {
-                if (event.Class == ClockEventClass::Day && event.Sequence == 0)
-                    Weather::OpenDay(m_Scene, m_Weather, m_Config, event.Due);
-            }
-
-          private:
-            Scene& m_Scene;
-            const CalendarConfig& m_Config;
-            KestrelWeatherComponent& m_Weather;
-        };
-
         // Kestrel.Clock: turn this engine step's real time into simulated time.
         void ClockSystem(Scene& scene, Timestep ts)
         {
@@ -200,16 +178,8 @@ namespace Kestrel
             }
             clock.Rate.ConfigErrorReported = false;
 
-            std::optional<WeatherListener> weatherListener;
-            if (auto* weather = Weather::Find(scene))
-            {
-                weatherListener.emplace(scene, config, *weather);
-                // A restored scene can start part-way through a day. Load its
-                // climate for forecasting, retaining the already drawn weather.
-                if (clock.State.StartDelivered)
-                    Weather::OpenDay(scene, *weather, config, clock.State.Now - clock.State.Now % kSecondsPerDay);
-            }
-            ClockListener* listener = weatherListener ? &*weatherListener : nullptr;
+            Clock::SceneListeners listeners(scene, config, Clock::ListenerRegistry());
+            listeners.Prepare(clock.State);
 
             KestrelClockPacing& pacing = clock.Pacing;
             const u64 realMicros = RealMicroseconds(ts);
@@ -230,7 +200,7 @@ namespace Kestrel
                     // advance would deliver it before moving.
                     AdvanceRequest drainOnly = request;
                     drainOnly.MaxTicks = 0;
-                    (void)Clock::Advance(clock.State, config, drainOnly, listener);
+                    (void)Clock::Advance(clock.State, config, drainOnly, &listeners);
                     // Paused is not a rate: the last running window stays published,
                     // and nothing is saturated (nor "keeps up again") while nothing runs.
                     ResetRateWindow(clock.Rate);
@@ -247,7 +217,7 @@ namespace Kestrel
                 request.StopMask = pacing.AdvanceStopMask;
             }
 
-            const AdvanceResult result = Clock::Advance(clock.State, config, request, listener);
+            const AdvanceResult result = Clock::Advance(clock.State, config, request, &listeners);
             const bool budgetStopped = result.Stop == AdvanceStop::InstantLimit || result.Stop == AdvanceStop::WallBudget;
             if (!asFastAsPossible)
             {
@@ -520,7 +490,7 @@ namespace Kestrel
         //     EventDue, EventSequence.
         // The rate window is diagnostic and not saved.
         // Version 2 appends the last numbered running speed.
-        constexpr u32 kSaveGameVersion = 2;
+        constexpr u32 kSaveGameVersion = 3;
 
         void SerializeBool(FArchive& ar, bool& value)
         {
@@ -697,6 +667,55 @@ namespace Kestrel
 
     namespace Clock
     {
+        std::span<const SceneListener> ListenerRegistry()
+        {
+            static const std::array listeners{ Weather::ClockListener() };
+            return listeners;
+        }
+
+        SceneListeners::SceneListeners(Scene& scene, const CalendarConfig& config, std::span<const SceneListener> listeners)
+            : m_Scene(scene), m_Config(config), m_Listeners(listeners)
+        {
+        }
+
+        void SceneListeners::Prepare(const ClockState& state) const
+        {
+            for (const SceneListener& listener : m_Listeners)
+            {
+                if (listener.Prepare)
+                    listener.Prepare(m_Scene, m_Config, state);
+            }
+        }
+
+        u64 SceneListeners::NextElementaryTick(const ClockState& state, u64 from) const
+        {
+            u64 next = kNever;
+            for (const SceneListener& listener : m_Listeners)
+            {
+                if (listener.NextTick)
+                    next = std::min(next, listener.NextTick(m_Scene, m_Config, state, from));
+            }
+            return next;
+        }
+
+        void SceneListeners::OnTick(ClockState& state, u64 start, u32 seconds)
+        {
+            for (const SceneListener& listener : m_Listeners)
+            {
+                if (listener.NextTick && listener.Tick && listener.NextTick(m_Scene, m_Config, state, start) <= start)
+                    listener.Tick(m_Scene, m_Config, state, start, seconds);
+            }
+        }
+
+        void SceneListeners::OnEvent(ClockState& state, const ClockEvent& event)
+        {
+            for (const SceneListener& listener : m_Listeners)
+            {
+                if (listener.Event)
+                    listener.Event(m_Scene, m_Config, state, event);
+            }
+        }
+
         KestrelClockComponent* Find(Scene& scene)
         {
             return FindIn<Scene, KestrelClockComponent>(scene);
@@ -796,11 +815,17 @@ namespace Kestrel
 
         // Game thread, unmarked: Ensure may add a component, which no parallel system
         // may do. It reads the simulation channel so the simulation entity exists.
-        registry.AddSystem(std::string(Clock::kClockSystem), &ClockSystem)
+        auto clockSystem = registry.AddSystem(std::string(Clock::kClockSystem), &ClockSystem);
+        clockSystem
             .Reads(Simulation::kSimulationChannel)
-            .Writes(Clock::kClockChannel)
-            .Writes(Weather::kChannel)
-            .Writes(Simulation::RngChannel(RngDomain::Weather));
+            .Writes(Clock::kClockChannel);
+        for (const Clock::SceneListener& listener : Clock::ListenerRegistry())
+        {
+            for (const std::string_view channel : listener.Writes)
+                clockSystem.Writes(channel);
+            for (const RngDomain domain : listener.RngDomains)
+                clockSystem.Writes(Simulation::RngChannel(domain));
+        }
         // Presentation only: it writes the state view and the engine's
         // TimeOfDayComponent, and no simulation system reads either.
         registry.AddSystem(std::string(Clock::kPresentationSystem), &PresentClockSystem)
