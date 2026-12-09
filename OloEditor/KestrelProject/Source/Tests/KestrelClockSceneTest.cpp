@@ -281,8 +281,8 @@ namespace Kestrel::Tests
         const auto clock = std::ranges::find(systems, Clock::kClockSystem, &GameSystemInfo::Name);
         ASSERT_NE(clock, systems.end());
         EXPECT_EQ(clock->Writes, (std::vector<std::string>{
-            std::string(Clock::kClockChannel), std::string(Ledger::kStateChannel),
-            std::string(Weather::kChannel), Simulation::RngChannel(RngDomain::Weather) }));
+                                     std::string(Clock::kClockChannel), std::string(Ledger::kStateChannel),
+                                     std::string(Weather::kChannel), Simulation::RngChannel(RngDomain::Weather) }));
     }
 
     TEST_F(KestrelClockScene, TheFirstStepGivesTheWorldItsClockAtTheStartDateAndStartSpeed)
