@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import re
 import subprocess
@@ -109,16 +110,40 @@ def sync_geo_reference(recipe: dict, check: bool) -> None:
     def component_pattern(name):
         return re.compile(rf"^    {name}:\n(?:^      [^\n]*\n)+", re.MULTILINE)
 
+    def parsed(raw):
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return raw.strip()
+
+    def same_value(current, wanted):
+        # Compare values, not text: the editor writes `180` where json.dumps writes `180.0`.
+        if isinstance(current, bool) or isinstance(wanted, bool):
+            return current is wanted
+        if isinstance(current, (int, float)) and isinstance(wanted, (int, float)):
+            return math.isclose(current, wanted, rel_tol=1e-6, abs_tol=1e-6)
+        return current == wanted
+
     def sync_fields(scene, component, fields):
+        """Set `fields` in the component block in place. Lines whose value already matches are
+        kept byte for byte and in their original order, so an ordinary editor save (which writes
+        the fields in serializer order) is not a difference; missing fields are appended."""
         pattern = component_pattern(component)
 
         def update(match):
-            lines = match.group().splitlines(keepends=True)
-            keys = {f"      {key}" for key in fields}
-            other_fields = [line for line in lines if line.partition(":")[0] not in keys]
-            return "".join(other_fields) + "".join(
-                f"      {key}: {json.dumps(value)}\n" for key, value in fields.items()
-            )
+            remaining = dict(fields)
+            out = []
+            for line in match.group().splitlines(keepends=True):
+                key, _, raw = line.partition(":")
+                top_level = line.startswith("      ") and not line.startswith("       ")
+                name = key.strip()
+                if top_level and name in remaining:
+                    wanted = remaining.pop(name)
+                    if not same_value(parsed(raw), wanted):
+                        line = f"      {name}: {json.dumps(wanted)}\n"
+                out.append(line)
+            out.extend(f"      {name}: {json.dumps(value)}\n" for name, value in remaining.items())
+            return "".join(out)
 
         updated, count = pattern.subn(update, scene)
         if count != 1:
