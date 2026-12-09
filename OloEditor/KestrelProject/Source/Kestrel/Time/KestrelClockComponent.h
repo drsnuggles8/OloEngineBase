@@ -14,6 +14,7 @@ namespace Kestrel
         Target,    // it reached its target instant
         Event,     // an event of a class in its stop mask was delivered
         Cancelled, // the player chose a speed while it ran
+        MonthCloseFailed,
     };
 
     struct ClockStopReport

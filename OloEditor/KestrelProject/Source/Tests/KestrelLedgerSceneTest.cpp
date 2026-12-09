@@ -11,6 +11,8 @@
 
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -118,6 +120,61 @@ namespace Kestrel::Tests
         EXPECT_EQ(RecordRevenue(resumed, kValley, kDec1950, RevenueCategory::PassSales, 1), PostingError::ClosedMonth);
         ASSERT_TRUE(Posted(DepreciateThrough(resumed, { 1951, 2 })));
         EXPECT_EQ(FindAsset(resumed, kValley, 1)->Accumulated, 20'000);
+    }
+
+    TEST_F(KestrelLedgerScene, AFailedMonthClosePausesAndRetriesThatBoundaryAfterRestore)
+    {
+        constexpr LedgerMonth november{ 1949, 11 };
+        constexpr LedgerMonth december{ 1949, 12 };
+        constexpr LedgerMonth january{ 1950, 1 };
+        constexpr u64 february = 31 * kSecondsPerDay;
+        constexpr Money largeCost = 5'000'000'000'000'000'000;
+        constexpr DepreciationPolicy oneMonth{ DepreciationMethod::StraightLine, 0, 1, 0, 0 };
+
+        auto& ledger = Ensure(*m_Scene);
+        ASSERT_TRUE(Posted(OpenBook(ledger, kValley, november, 1'000'000)));
+        ASSERT_TRUE(Posted(Capitalize(ledger, kValley, november, 1, largeCost, oneMonth)));
+        ASSERT_TRUE(Posted(RetireAsset(ledger, kValley, december, 1, 0)));
+        ASSERT_TRUE(Posted(ContributeCapital(ledger, kValley, december, largeCost)));
+        const auto repaired = ledger;
+        ASSERT_TRUE(Posted(Capitalize(ledger, kValley, december, 2, largeCost, oneMonth)));
+        const auto before = ledger;
+        auto& clock = Kestrel::Clock::Ensure(*m_Scene);
+        clock.DriveTimeOfDay = false;
+        clock.StepBudgetMicroseconds = 0;
+        ASSERT_NE(Kestrel::Clock::Schedule(clock.State, february, ClockEventClass::Scheduled, 1), 0u);
+
+        const AdvanceToCommand command{ february + kSecondsPerDay, 0, 0 };
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Kestrel::Clock::kAdvanceToCommand, command).Accepted);
+        RunFrames(1, 0.0f);
+        EXPECT_EQ(clock.State.Now, february);
+        EXPECT_LT(clock.State.CalendarCursor, february);
+        EXPECT_EQ(clock.Pacing.LastStop.Reason, ClockStopReason::MonthCloseFailed);
+        EXPECT_FALSE(clock.Pacing.Advancing);
+        EXPECT_EQ(clock.Pacing.Speed, 0u);
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::MonthEnd)], 0u);
+        EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)], 0u);
+        EXPECT_TRUE(SameBooks(ledger, before));
+
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        const auto resumed = Scene::Create();
+        resumed->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*resumed, save));
+        auto* resumedClock = Kestrel::Clock::Find(*resumed);
+        ASSERT_NE(resumedClock, nullptr);
+        resumed->OnUpdateRuntime(Timestep{ 1.0f });
+        EXPECT_EQ(resumedClock->Pacing.LastStop.Reason, ClockStopReason::MonthCloseFailed);
+        EXPECT_EQ(resumedClock->State.Now, february);
+
+        *Find(*resumed) = repaired;
+        ASSERT_TRUE(resumed->GetGameState().Commands.Submit(*resumed, Kestrel::Clock::kAdvanceToCommand, command).Accepted);
+        resumed->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(resumedClock->State.Now, command.Target);
+        EXPECT_EQ(resumedClock->State.Delivered[static_cast<sizet>(ClockEventClass::MonthEnd)], 1u);
+        EXPECT_EQ(resumedClock->State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)], 1u);
+        EXPECT_EQ(FindBook(*Find(*resumed), kValley)->ClosedThrough, january.ToIndex());
+        EXPECT_EQ(CheckInvariants(*Find(*resumed)), "");
     }
 
     // An undepreciated asset whose policy also names a useful life saves and loads.

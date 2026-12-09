@@ -43,6 +43,8 @@ namespace Kestrel
             std::string_view Name;
             std::span<const std::string_view> Writes;
             std::span<const RngDomain> RngDomains;
+            // The ledger's atomic month close gates delivery of the boundary.
+            bool (*CloseMonth)(OloEngine::Scene&, const CalendarConfig&, u64 boundaryTime) = nullptr;
             void (*Prepare)(OloEngine::Scene&, const CalendarConfig&, const ClockState&) = nullptr;
             u64 (*NextTick)(const OloEngine::Scene&, const CalendarConfig&, const ClockState&, u64 from) = nullptr;
             void (*Tick)(OloEngine::Scene&, const CalendarConfig&, ClockState&, u64 start, u32 seconds) = nullptr;
@@ -58,6 +60,7 @@ namespace Kestrel
           public:
             SceneListeners(OloEngine::Scene& scene, const CalendarConfig& config, std::span<const SceneListener> listeners);
             void Prepare(const ClockState& state) const;
+            [[nodiscard]] bool TryCloseMonth(u64 boundaryTime) override;
             [[nodiscard]] u64 NextElementaryTick(const ClockState& state, u64 from) const override;
             void OnTick(ClockState& state, u64 tickStart, u32 tickSeconds) override;
             void OnEvent(ClockState& state, const ClockEvent& event) override;

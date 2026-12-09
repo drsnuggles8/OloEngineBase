@@ -1306,20 +1306,22 @@ namespace Kestrel::Ledger
             .Name = "Ledger",
             .Writes = writes,
             .RngDomains = {},
-            .Event = [](Scene& scene, const CalendarConfig& config, ClockState&, const ClockEvent& event)
+            .CloseMonth = [](Scene& scene, const CalendarConfig& config, u64 boundaryTime)
             {
-                if (event.Class != ClockEventClass::MonthEnd)
-                    return;
                 auto* ledger = Find(scene);
                 if (!ledger)
-                    return;
-                const CalendarDate previous = Calendar::DateOf(event.Due - 1, config);
+                    return true;
+                const CalendarDate previous = Calendar::DateOf(boundaryTime - 1, config);
                 const LedgerMonth month{ previous.Year, previous.Month };
                 if (month.IsValid())
                 {
                     if (const PostingError error = CloseThrough(*ledger, month); error != PostingError::None)
+                    {
                         OLO_ERROR("[Kestrel.Ledger] Could not close {:04}-{:02}: {}.", month.Year, month.Month, Describe(error));
+                        return false;
+                    }
                 }
+                return true;
             },
         };
     }

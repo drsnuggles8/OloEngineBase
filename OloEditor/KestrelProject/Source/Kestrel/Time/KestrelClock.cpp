@@ -82,6 +82,11 @@ namespace Kestrel
 
     // ── ClockListener defaults: no per-tick work, no handlers ───────────────
 
+    bool ClockListener::TryCloseMonth(u64)
+    {
+        return true;
+    }
+
     u64 ClockListener::NextElementaryTick(const ClockState&, u64) const
     {
         return Clock::kNever;
@@ -139,6 +144,8 @@ namespace Kestrel
                 return "InstantLimit";
             case AdvanceStop::WallBudget:
                 return "WallBudget";
+            case AdvanceStop::MonthCloseFailed:
+                return "MonthCloseFailed";
         }
         return "?";
     }
@@ -308,6 +315,12 @@ namespace Kestrel
                         if (calendarDue && (!queued || NextBoundary.Time <= queued->Due))
                         {
                             const Boundary boundary = NextBoundary;
+                            if (Listener && (boundary.Classes & ClockEventBit(ClockEventClass::MonthEnd)) != 0 &&
+                                !Listener->TryCloseMonth(boundary.Time))
+                            {
+                                Result.Stop = AdvanceStop::MonthCloseFailed;
+                                return;
+                            }
                             State.CalendarCursor = boundary.Time;
                             NextBoundary = NextCalendarBoundary(boundary.Time, Config);
                             DeliverBoundary(boundary);
@@ -342,6 +355,8 @@ namespace Kestrel
 
             for (;;)
             {
+                if (run.Result.Stop == AdvanceStop::MonthCloseFailed)
+                    break;
                 if (run.StopRequested)
                 {
                     run.Result.Stop = AdvanceStop::Event;

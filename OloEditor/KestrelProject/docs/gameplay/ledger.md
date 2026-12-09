@@ -104,9 +104,9 @@ month after acquisition. The final month writes the asset down to its residual v
 The ledger's resolution is the month (`LedgerMonth { Year, Month }`). The calendar (#1842) says which
 month it is; the ledger never reads a clock, uses no randomness and no floats, so it is the same at every
 time speed, frame rate and camera ([G-17](guests-and-networks.md#g-17)).
-At `MonthEnd`, `CloseThrough` posts scheduled depreciation and advances each book's inclusive
-closed-through month together. A posting dated in or before that month is refused. Closing again
-is harmless and closing across several months is equivalent to closing them one at a time.
+Before delivering `MonthEnd`, `CloseThrough` posts scheduled depreciation and advances each book's
+inclusive closed-through month together. A posting dated in or before that month is refused.
+If depreciation fails, the clock pauses at the pending boundary and retries it on resume.
 
 ## Aggregates
 

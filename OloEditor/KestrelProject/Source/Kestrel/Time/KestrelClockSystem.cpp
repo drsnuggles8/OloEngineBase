@@ -201,7 +201,12 @@ namespace Kestrel
                     // advance would deliver it before moving.
                     AdvanceRequest drainOnly = request;
                     drainOnly.MaxTicks = 0;
-                    (void)Clock::Advance(clock.State, config, drainOnly, &listeners);
+                    if (pacing.LastStop.Reason != ClockStopReason::MonthCloseFailed)
+                    {
+                        if (const auto drained = Clock::Advance(clock.State, config, drainOnly, &listeners);
+                            drained.Stop == AdvanceStop::MonthCloseFailed)
+                            FinishAdvance(clock, ClockStopReason::MonthCloseFailed, nullptr);
+                    }
                     // Paused is not a rate: the last running window stays published,
                     // and nothing is saturated (nor "keeps up again") while nothing runs.
                     ResetRateWindow(clock.Rate);
@@ -230,6 +235,12 @@ namespace Kestrel
             }
             const u64 simulated = SaturatingMul(result.Ticks, config.TickSeconds);
 
+            if (result.Stop == AdvanceStop::MonthCloseFailed)
+            {
+                RecordRate(clock, realMicros, simulated, false, rate, /*closeNow=*/true);
+                FinishAdvance(clock, ClockStopReason::MonthCloseFailed, nullptr);
+                return;
+            }
             if (result.Stop == AdvanceStop::Target || result.Stop == AdvanceStop::Event)
             {
                 const bool byEvent = result.Stop == AdvanceStop::Event;
@@ -491,7 +502,7 @@ namespace Kestrel
         //     EventDue, EventSequence.
         // The rate window is diagnostic and not saved.
         // Version 2 appends the last numbered running speed.
-        // Version 3 adds the MonthEnd delivery counter.
+        // Version 3 adds the MonthEnd delivery counter and month-close failure stop reason.
         constexpr u32 kSaveGameVersion = 3;
 
         void SerializeBool(FArchive& ar, bool& value)
@@ -658,7 +669,7 @@ namespace Kestrel
             }
             if (pacing.Speed > Clock::kMaxSpeed || pacing.LastRunningSpeed > Clock::kMaxSpeed ||
                 pacing.AdvanceSpeed > Clock::kMaxSpeed || (pacing.AdvanceStopMask & ~kAllClockEventsMask) != 0 ||
-                reason > static_cast<u8>(ClockStopReason::Cancelled) || stopClass > static_cast<u8>(ClockEventClass::Count))
+                reason > static_cast<u8>(ClockStopReason::MonthCloseFailed) || stopClass > static_cast<u8>(ClockEventClass::Count))
             {
                 (void)Malformed(ar, "its speed, advance or last stop is out of range");
                 return;
@@ -687,6 +698,15 @@ namespace Kestrel
                 if (listener.Prepare)
                     listener.Prepare(m_Scene, m_Config, state);
             }
+        }
+
+        bool SceneListeners::TryCloseMonth(u64 boundaryTime)
+        {
+            // Closing the ledger is the single transaction that gates the
+            // boundary. Other listeners observe the successful MonthEnd event.
+            const auto closer = std::ranges::find_if(m_Listeners, [](const SceneListener& listener)
+                                                     { return listener.CloseMonth != nullptr; });
+            return closer == m_Listeners.end() || closer->CloseMonth(m_Scene, m_Config, boundaryTime);
         }
 
         u64 SceneListeners::NextElementaryTick(const ClockState& state, u64 from) const

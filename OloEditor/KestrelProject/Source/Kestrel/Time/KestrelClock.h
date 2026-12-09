@@ -158,6 +158,10 @@ namespace Kestrel
       public:
         virtual ~ClockListener() = default;
 
+        // The ledger closes the outgoing month before the incoming boundary
+        // is delivered. A refusal leaves that boundary pending for a retry.
+        [[nodiscard]] virtual bool TryCloseMonth(u64 boundaryTime);
+
         // The first instant at or after `from` (on the tick grid) whose tick needs
         // per-tick work; kNever when no tick from `from` on does. Advance jumps over
         // every tick before it.
@@ -178,11 +182,12 @@ namespace Kestrel
 
     enum class AdvanceStop : u8
     {
-        TicksSpent,   // advanced as many ticks as asked
-        Target,       // reached the target instant
-        Event,        // an event of a class in the stop mask was delivered
-        InstantLimit, // processed MaxInstants instants: saturated
-        WallBudget,   // used its wall-clock budget: saturated
+        TicksSpent,       // advanced as many ticks as asked
+        Target,           // reached the target instant
+        Event,            // an event of a class in the stop mask was delivered
+        InstantLimit,     // processed MaxInstants instants: saturated
+        WallBudget,       // used its wall-clock budget: saturated
+        MonthCloseFailed, // retry the same calendar boundary before advancing again
     };
     [[nodiscard]] const char* AdvanceStopName(AdvanceStop stop) noexcept;
 

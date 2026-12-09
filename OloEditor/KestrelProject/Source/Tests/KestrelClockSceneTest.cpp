@@ -273,7 +273,9 @@ namespace Kestrel::Tests
         ASSERT_EQ(listeners.size(), 2u);
         EXPECT_EQ(listeners[0].Name, "Ledger");
         EXPECT_TRUE(listeners[0].RngDomains.empty());
+        EXPECT_NE(listeners[0].CloseMonth, nullptr);
         EXPECT_EQ(listeners[1].Name, "Weather");
+        EXPECT_EQ(listeners[1].CloseMonth, nullptr);
         ASSERT_EQ(listeners[1].RngDomains.size(), 1u);
         EXPECT_EQ(listeners[1].RngDomains.front(), RngDomain::Weather);
 

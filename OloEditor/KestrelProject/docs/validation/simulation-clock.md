@@ -20,6 +20,10 @@ in registry order and uses the earliest next elementary tick among its listeners
 queues for the current instant (an alert) is delivered when the tick ends. Gameplay state advances
 in simulated time. The clock jumps over every tick no listener needs.
 
+The ledger closes the outgoing month before the boundary's events are delivered. If posting
+depreciation fails, the clock pauses at the boundary with the events still pending. After the
+ledger problem is repaired, resuming time retries that boundary.
+
 ## The calendar
 
 One continuous proleptic Gregorian calendar, from the start date onward, with no player-selectable compression (T-10, AUD-02).
