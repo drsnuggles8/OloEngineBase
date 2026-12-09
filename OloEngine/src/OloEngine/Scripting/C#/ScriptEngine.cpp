@@ -697,7 +697,7 @@ namespace OloEngine
 
     MonoObject* ScriptEngine::GetManagedInstance(UUID uuid)
     {
-        const auto instance = GetEntityScriptInstance(uuid);
+        auto instance = GetEntityScriptInstance(uuid);
         return instance ? instance->GetManagedObject() : nullptr;
     }
 
