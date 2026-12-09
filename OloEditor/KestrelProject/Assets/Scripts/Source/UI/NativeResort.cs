@@ -73,7 +73,6 @@ namespace Kestrel.UI
         public ResortDate Date { get; private set; }
         public bool ClockAvailable { get; private set; }
         public WeatherView? Weather => null; // #1735
-        // #1850 switches the HUD and construction spending to the ledger together.
         public long Money { get; private set; }
         public int? Guests => null; // #1745
         public float? Rating => null; // #1860

@@ -22,7 +22,7 @@ namespace Kestrel::PisteNetwork
     {
         void AddLink(Graph& graph, const Link& link, SegmentKind kind)
         {
-            graph.Segments.insert_or_assign(link.Key, Segment{ link.From, link.To, link.TravelSeconds, link.Capacity, kind });
+            graph.Segments.insert_or_assign(link.Key, Segment{ link.From, link.To, link.TravelSeconds, link.Capacity, kind, link.ConstructionObject });
             graph.Nodes.at(link.From).Outgoing.insert(link.Key);
             graph.Nodes.at(link.To).Incoming.insert(link.Key);
         }

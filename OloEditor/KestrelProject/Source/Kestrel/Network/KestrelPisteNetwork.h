@@ -58,6 +58,8 @@ namespace Kestrel::PisteNetwork
         Id Key = 0;
         Point Position;
         NodeKind Kind = NodeKind::Junction;
+        // Zero leaves availability to the operational provider.
+        u64 ConstructionObject = 0;
     };
 
     struct Link
@@ -67,6 +69,7 @@ namespace Kestrel::PisteNetwork
         Id To = 0;
         u32 TravelSeconds = 0;
         u32 Capacity = 0;
+        u64 ConstructionObject = 0;
     };
 
     struct CorridorEdit
@@ -142,6 +145,7 @@ namespace Kestrel::PisteNetwork
         u32 TravelSeconds = 0;
         u32 Capacity = 0;
         SegmentKind Kind = SegmentKind::Ski;
+        u64 ConstructionObject = 0;
         auto operator==(const Segment&) const -> bool = default;
     };
 
@@ -301,5 +305,11 @@ namespace Kestrel::PisteNetwork
     };
 
     [[nodiscard]] const Network* Find(const OloEngine::Scene& scene);
+
+    // Combine persistent construction bindings and an optional operational
+    // snapshot. Reuse the result across queries until the network, lifecycle,
+    // or operational snapshot changes. The result owns its captured windows.
+    [[nodiscard]] AvailabilityProvider MakeAvailabilitySnapshot(const OloEngine::Scene& scene, const Network& network,
+                                                                const AvailabilityProvider& operations = {});
     void RegisterNetwork(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::PisteNetwork

@@ -47,7 +47,7 @@ The [piste fixture](../../Fixtures/cp0-piste-network.json) adds 384 nodes, 705
 directed ski segments and 24 lifts through the ordinary network edit commands.
 The [piste ladder](../../Fixtures/cp0-piste-network-ladder.json) issues one
 arrival query and one path query per synthetic guest. Both passes use the same
-deterministic start and destination pairs against the same operating snapshot,
+deterministic start and destination pairs against the same module availability snapshot,
 including one closed segment. The report records query throughput, search nodes
 settled and edges examined, path segments returned, and peak resident process
 memory including the probe population. This is a network workload. The

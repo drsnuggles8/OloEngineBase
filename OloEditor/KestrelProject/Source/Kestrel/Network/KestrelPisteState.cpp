@@ -18,7 +18,7 @@ namespace Kestrel::PisteNetwork
 
     namespace
     {
-        constexpr u32 kSaveVersion = 1;
+        constexpr u32 kSaveVersion = 2;
         constexpr u32 kMaxRecords = 1u << 20;
         // The host's 100 MiB component limit includes two u32 identifying hashes.
         constexpr i64 kMaxSaveBytes = 100 * 1024 * 1024 - 2 * sizeof(u32);
@@ -82,12 +82,12 @@ namespace Kestrel::PisteNetwork
 
         void ArchiveNode(FArchive& ar, Node& node)
         {
-            ar << node.Key << node.Position.X << node.Position.Z << node.Kind;
+            ar << node.Key << node.Position.X << node.Position.Z << node.Kind << node.ConstructionObject;
         }
 
         void ArchiveLink(FArchive& ar, Link& link)
         {
-            ar << link.Key << link.From << link.To << link.TravelSeconds << link.Capacity;
+            ar << link.Key << link.From << link.To << link.TravelSeconds << link.Capacity << link.ConstructionObject;
         }
 
         void ArchiveCorridor(FArchive& ar, CorridorEdit& edit)
@@ -143,6 +143,7 @@ namespace Kestrel::PisteNetwork
             hash.WriteU64(link.To);
             hash.WriteU32(link.TravelSeconds);
             hash.WriteU32(link.Capacity);
+            hash.WriteU64(link.ConstructionObject);
         }
     } // namespace
 
@@ -194,7 +195,7 @@ namespace Kestrel::PisteNetwork
         }
 
         Network loaded;
-        ReadRecords(ar, 17, [&]
+        ReadRecords(ar, 25, [&]
                     {
                         Node record;
                         ArchiveNode(ar, record);
@@ -202,7 +203,7 @@ namespace Kestrel::PisteNetwork
                             return false;
                         loaded.Apply(record);
                         return true; });
-        ReadRecords(ar, 36, [&]
+        ReadRecords(ar, 44, [&]
                     {
                         CorridorEdit record;
                         ArchiveCorridor(ar, record);
@@ -210,7 +211,7 @@ namespace Kestrel::PisteNetwork
                             return false;
                         loaded.Apply(record);
                         return true; });
-        ReadRecords(ar, 32, [&]
+        ReadRecords(ar, 40, [&]
                     {
                         Link record;
                         ArchiveLink(ar, record);
@@ -253,6 +254,7 @@ namespace Kestrel::PisteNetwork
             hash.WriteI32(node.Position.X);
             hash.WriteI32(node.Position.Z);
             hash.WriteU8(static_cast<u8>(node.Kind));
+            hash.WriteU64(node.ConstructionObject);
         }
 
         hash.WriteU64(m_Corridors.size());

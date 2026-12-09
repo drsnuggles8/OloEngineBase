@@ -123,7 +123,7 @@ namespace Kestrel
             return from == request.To && time == *arrival;
         }
 
-        void InspectNetwork(const PisteNetwork::Network& network, u64 population, Json& metrics, Json& invariants)
+        void InspectNetwork(const Scene& scene, const PisteNetwork::Network& network, u64 population, Json& metrics, Json& invariants)
         {
             using Clock = std::chrono::steady_clock;
             const auto request = [](u64 guest) -> PisteNetwork::RouteRequest
@@ -141,13 +141,14 @@ namespace Kestrel
                     return OperatingWindow{ Availability::Closed };
                 return OperatingWindow{ Availability::Open, 28'800 };
             };
+            const auto availability = PisteNetwork::MakeAvailabilitySnapshot(scene, network, operatingHours);
             PisteNetwork::QueryWork routeWork;
             const auto routeStart = Clock::now();
             u64 arrivals = 0;
             u64 arrivalSum = 0;
             for (u64 guest = 0; guest < population; ++guest)
             {
-                if (const auto arrival = network.FindArrival(request(guest), operatingHours, &routeWork))
+                if (const auto arrival = network.FindArrival(request(guest), availability, &routeWork))
                 {
                     ++arrivals;
                     arrivalSum += *arrival;
@@ -160,7 +161,7 @@ namespace Kestrel
             u64 traversals = 0;
             for (u64 guest = 0; guest < population; ++guest)
             {
-                if (const auto path = network.FindPath(request(guest), operatingHours, &pathWork))
+                if (const auto path = network.FindPath(request(guest), availability, &pathWork))
                 {
                     ++paths;
                     pathSum += path->Arrival;
@@ -191,7 +192,7 @@ namespace Kestrel
             // Keep verification out of the measured passes. A same-node request
             // has a valid empty path and still agrees with its arrival query.
             for (u64 guest = 0; guest < population && valid; ++guest)
-                valid = CheckPath(network, request(guest), operatingHours);
+                valid = CheckPath(network, request(guest), availability);
             invariants["piste_paths_agree"] = valid ? Json(true) : Json("network routes or paths are missing or disagree");
         }
 
@@ -272,7 +273,7 @@ namespace Kestrel
             invariants["probe_steps"] = probesValid && probeCount > 0 ? Json(true) : Json("probes are absent, non-finite or missed steps");
 
             if (const auto* network = PisteNetwork::Find(scene))
-                InspectNetwork(*network, probeCount, metrics, invariants);
+                InspectNetwork(scene, *network, probeCount, metrics, invariants);
 
             metrics["probe_count"] = probeCount;
             metrics["probe_updates"] = probeUpdates;

@@ -158,6 +158,11 @@ namespace OloEngine
         {
             return m_CPUMirrorStale;
         }
+        // Check after SyncFromGPU when a caller requires authoritative heights.
+        [[nodiscard]] bool HasCurrentCPUHeights() const
+        {
+            return !m_CPUMirrorStale && !m_CPUMirrorUnavailable;
+        }
         [[nodiscard]] Ref<Texture2D> GetGPUHeightmap() const
         {
             return m_GPUHeightmap;
@@ -196,6 +201,7 @@ namespace OloEngine
         mutable glm::vec2 m_CachedHeightRange{ 0.0f };
         mutable u64 m_CachedHeightRevision = ~u64{ 0 };
         mutable bool m_CPUMirrorStale = false;
+        mutable bool m_CPUMirrorUnavailable = false;
         mutable bool m_HeightBoundsValid = true;
         Ref<Texture2D> m_GPUHeightmap; // R32F GPU texture — authoritative while authoring
     };

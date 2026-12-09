@@ -36,20 +36,18 @@ namespace OloEngine
         /// in the tool so it can reuse the ghost and clear it on cancel.</summary>
         void ShowGhost(BuildPreview preview);
 
-        /// <summary>Apply the edit at the quoted cost. Redo receives the original successful quote.</summary>
-        bool TryCommit(long cost);
+        /// <summary>Apply the edit under the tool's rules. Called for both confirmation and redo.</summary>
+        bool TryCommit();
 
-        /// <summary>Revert the edit and refund the original quote.</summary>
-        bool TryRevert(long cost);
+        /// <summary>Revert the edit if the tool's rules allow it.</summary>
+        bool TryRevert();
     }
 
     /// <summary>Own one history per playing scene. Previewing or cancelling leaves history untouched.</summary>
     public sealed class BuildHistory
     {
-        private readonly Stack<(IBuildCommand Command, long Cost)> m_Undo =
-            new Stack<(IBuildCommand, long)>();
-        private readonly Stack<(IBuildCommand Command, long Cost)> m_Redo =
-            new Stack<(IBuildCommand, long)>();
+        private readonly Stack<IBuildCommand> m_Undo = new Stack<IBuildCommand>();
+        private readonly Stack<IBuildCommand> m_Redo = new Stack<IBuildCommand>();
 
         public int UndoCount => m_Undo.Count;
         public int RedoCount => m_Redo.Count;
@@ -58,11 +56,10 @@ namespace OloEngine
         {
             if (command == null)
                 throw new ArgumentNullException(nameof(command));
-            BuildPreview quote = command.Preview();
-            if (!quote.CanCommit || !command.TryCommit(quote.Cost))
+            if (!command.Preview().CanCommit || !command.TryCommit())
                 return false;
 
-            m_Undo.Push((command, quote.Cost));
+            m_Undo.Push(command);
             m_Redo.Clear();
             return true;
         }
@@ -72,7 +69,7 @@ namespace OloEngine
             if (m_Undo.Count == 0)
                 return false;
             var edit = m_Undo.Peek();
-            if (!edit.Command.TryRevert(edit.Cost))
+            if (!edit.TryRevert())
                 return false;
             m_Redo.Push(m_Undo.Pop());
             return true;
@@ -80,33 +77,24 @@ namespace OloEngine
 
         public bool TryRedo() => TryRedo(null);
 
-        /// <summary>
-        /// Redo the latest undone edit if <paramref name="stillApplies"/> accepts its command. A
-        /// command it refuses (quoted under rules that have since changed) is not replayed, and the
-        /// whole redo stack is dropped, since later steps were built on top of it.
-        /// </summary>
+        /// <summary>Redo the latest edit. A caller that invalidates a step also discards its redo branch.</summary>
         public bool TryRedo(Func<IBuildCommand, bool> stillApplies)
         {
             if (m_Redo.Count == 0)
                 return false;
             var edit = m_Redo.Peek();
-            if (stillApplies != null && !stillApplies(edit.Command))
+            if (stillApplies != null && !stillApplies(edit))
             {
                 m_Redo.Clear();
                 return false;
             }
-            if (!edit.Command.TryCommit(edit.Cost))
+            if (!edit.Preview().CanCommit || !edit.TryCommit())
                 return false;
             m_Undo.Push(m_Redo.Pop());
             return true;
         }
 
-        /// <summary>
-        /// Drop every redo step. Call it when the rules the steps were quoted under have changed
-        /// (the game's content definitions were edited or refused): a redo replays its original
-        /// quote and would apply an edit the current rules price differently or forbid. Undo steps
-        /// stay, so an undo still refunds what was charged.
-        /// </summary>
+        /// <summary>Drop every redo step when the caller invalidates that branch of history.</summary>
         public void ClearRedo() => m_Redo.Clear();
     }
 

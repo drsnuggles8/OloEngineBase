@@ -64,7 +64,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(4);
+            hasher.WriteU32(5);
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -91,6 +91,8 @@ namespace Kestrel::Tests
                 hasher.WriteU32(event.Kind);
                 hasher.WriteU8(static_cast<u8>(event.Class));
             }
+            hasher.BeginSection("Kestrel.Construction");
+            hasher.WriteBool(false); // The reference scenes have no construction site.
             hasher.BeginSection("Kestrel.Ledger");
             hasher.WriteU32(static_cast<u32>(Ledger::kAccountCount));
             hasher.WriteU64(static_cast<u64>(ledger.Books.Num()));

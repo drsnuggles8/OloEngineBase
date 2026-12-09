@@ -238,7 +238,7 @@ namespace Kestrel::Tests
 
         // A CPU-only height field with a steep central stripe. The profile uses
         // sampled elevations at the actual authored widths and positions.
-        const auto terrain = TerrainData::FromCPUHeights(3, { 1.f, 1.f, 1.f, .75f, .75f, .75f, 0.f, 0.f, 0.f });
+        auto terrain = TerrainData::FromCPUHeights(3, { 1.f, 1.f, 1.f, .75f, .75f, .75f, 0.f, 0.f, 0.f });
         ASSERT_TRUE(terrain);
         auto steep = CorridorBetween({ 13, 2, 4, 15, 15 });
         steep.SampleCount = 3;
@@ -251,6 +251,8 @@ namespace Kestrel::Tests
             sample.Height = *height;
         }
         EXPECT_FALSE(SampleHeight(*terrain, { 0, 0 }, { -10'000, 10'000 }, { 20'000, 20'000 }, 100.f));
+        terrain->MarkGPUModified();
+        EXPECT_FALSE(SampleHeight(*terrain, { 0, 20'000 }, { -10'000, 10'000 }, { 20'000, 20'000 }, 100.f));
         const auto red = network.PreviewCorridor(steep, 1000, kRed, *rules);
         EXPECT_TRUE(HasReason(red, GeometryReason::BelowMinimumWidth));
         EXPECT_TRUE(HasReason(red, GeometryReason::AboveMaximumGradient));

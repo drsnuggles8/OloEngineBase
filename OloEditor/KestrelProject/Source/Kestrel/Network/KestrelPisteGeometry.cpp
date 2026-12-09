@@ -199,7 +199,7 @@ namespace Kestrel::PisteNetwork
         const auto x = static_cast<f32>(relative.x / extent.X);
         const auto z = static_cast<f32>(relative.y / extent.Z);
         const f64 cm = std::round(static_cast<f64>(terrain.GetHeightAt(x, z)) * heightScaleMetres * 100.0);
-        if (!std::isfinite(cm) || cm < std::numeric_limits<i32>::min() || cm > std::numeric_limits<i32>::max())
+        if (!terrain.HasCurrentCPUHeights() || !std::isfinite(cm) || cm < std::numeric_limits<i32>::min() || cm > std::numeric_limits<i32>::max())
             return std::nullopt;
         return static_cast<i32>(cm);
     }

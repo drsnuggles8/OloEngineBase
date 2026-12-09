@@ -2,6 +2,7 @@
 
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
@@ -27,16 +28,18 @@ namespace Kestrel::StateDigest
     namespace
     {
         constexpr std::string_view kClockSection = "Kestrel.Clock";
+        constexpr std::string_view kConstructionSection = "Kestrel.Construction";
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
         constexpr std::string_view kPisteNetworkSection = "Kestrel.PisteNetwork";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
 
-        constexpr std::array<std::string_view, 5> kSectionOrder = { kClockSection, kLedgerSection, kPisteNetworkSection, kProbeSection, kSimulationSection };
+        constexpr std::array<std::string_view, 6> kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kPisteNetworkSection, kProbeSection, kSimulationSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 5> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 6> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
+            { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelPisteNetworkComponent", kPisteNetworkSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
@@ -212,6 +215,8 @@ namespace Kestrel::StateDigest
 
         hasher.BeginSection(kClockSection);
         DigestClock(scene, hasher);
+        hasher.BeginSection(kConstructionSection);
+        Construction::Digest(scene, hasher);
         hasher.BeginSection(kLedgerSection);
         DigestLedger(scene, hasher);
         hasher.BeginSection(kPisteNetworkSection);

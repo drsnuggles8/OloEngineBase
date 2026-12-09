@@ -2,8 +2,11 @@
 
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
+
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <map>
 #include <span>
 #include <queue>
@@ -19,8 +22,16 @@ namespace Kestrel::PisteNetwork
             return provider ? provider(kind, id) : OperatingWindow{};
         }
 
-        std::optional<u64> Through(const AvailabilityProvider& provider, Id edge, const Segment& segment, u64 deadline)
+        std::optional<u64> Through(const AvailabilityProvider& provider, const std::map<Id, Node>& nodes,
+                                   Id edge, const Segment& segment, u64 deadline)
         {
+            if (!provider)
+            {
+                const bool requiresSnapshot = segment.ConstructionObject != 0 ||
+                                              nodes.at(segment.From).ConstructionObject != 0 ||
+                                              nodes.at(segment.To).ConstructionObject != 0;
+                return requiresSnapshot ? std::nullopt : std::optional{ deadline };
+            }
             const auto link = ReadWindow(provider, ElementKind::Segment, edge);
             const auto from = ReadWindow(provider, ElementKind::Node, segment.From);
             const auto to = ReadWindow(provider, ElementKind::Node, segment.To);
@@ -30,10 +41,53 @@ namespace Kestrel::PisteNetwork
         }
     } // namespace
 
+    AvailabilityProvider MakeAvailabilitySnapshot(const OloEngine::Scene& scene, const Network& network,
+                                                  const AvailabilityProvider& operations)
+    {
+        std::map<u64, Availability> lifecycle;
+        std::map<std::pair<ElementKind, Id>, OperatingWindow> windows;
+        const auto capture = [&](ElementKind kind, Id id, u64 constructionObject)
+        {
+            if (!operations && constructionObject == 0)
+                return;
+            auto window = ReadWindow(operations, kind, id);
+            if (constructionObject != 0 && window.State != Availability::Closed)
+            {
+                auto [it, inserted] = lifecycle.try_emplace(constructionObject, Availability::Closed);
+                if (inserted)
+                {
+                    if (const auto status = Construction::QueryAvailability(scene, constructionObject))
+                    {
+                        if (status->AcceptsOrdinaryGuests())
+                            it->second = Availability::Open;
+                        else if (status->Status == Construction::Lifecycle::Yellow && status->Closures == 0)
+                            it->second = Availability::TestRun;
+                    }
+                }
+                if (it->second != Availability::Open)
+                    window.State = it->second;
+            }
+            if (window.State != Availability::Open || window.OpenThrough != std::numeric_limits<u64>::max())
+                windows.emplace(std::pair{ kind, id }, window);
+        };
+        for (const auto& [id, node] : network.GetNodes())
+            capture(ElementKind::Node, id, node.ConstructionObject);
+        for (const auto& [id, segment] : network.GetGraph().Segments)
+            capture(ElementKind::Segment, id, segment.ConstructionObject);
+
+        return [windows = std::move(windows)](ElementKind kind, Id id)
+        {
+            const auto it = windows.find({ kind, id });
+            return it == windows.end() ? OperatingWindow{} : it->second;
+        };
+    }
+
     std::optional<u64> Network::Search(const RouteRequest& request, const AvailabilityProvider& availability,
                                        std::map<Id, Id>* predecessors, QueryWork* work) const
     {
-        if (request.Departure > request.ArriveBy || !m_Graph.Nodes.contains(request.From) || !m_Graph.Nodes.contains(request.To))
+        const auto origin = m_Nodes.find(request.From);
+        if (request.Departure > request.ArriveBy || origin == m_Nodes.end() || !m_Graph.Nodes.contains(request.To) ||
+            (!availability && origin->second.ConstructionObject != 0))
             return std::nullopt;
         const auto start = ReadWindow(availability, ElementKind::Node, request.From);
         if (start.State != Availability::Open || start.OpenThrough < request.Departure)
@@ -60,7 +114,7 @@ namespace Kestrel::PisteNetwork
                 if (work)
                     ++work->ExaminedEdges;
                 const auto& segment = m_Graph.Segments.at(id);
-                const auto deadline = Through(availability, id, segment, request.ArriveBy);
+                const auto deadline = Through(availability, m_Nodes, id, segment, request.ArriveBy);
                 if (!deadline || arrival > *deadline || segment.TravelSeconds > *deadline - arrival)
                     continue;
                 const u64 next = arrival + segment.TravelSeconds;
@@ -104,7 +158,7 @@ namespace Kestrel::PisteNetwork
         using Candidate = std::pair<u64, Id>;
         std::priority_queue<Candidate> pending;
         std::map<Id, u64> latest;
-        if (m_Graph.Nodes.contains(safeNode))
+        if (const auto node = m_Nodes.find(safeNode); node != m_Nodes.end() && (availability || node->second.ConstructionObject == 0))
         {
             const auto safe = ReadWindow(availability, ElementKind::Node, safeNode);
             const u64 lastSafeArrival = std::min(arriveBy, safe.OpenThrough);
@@ -126,7 +180,7 @@ namespace Kestrel::PisteNetwork
             for (const Id id : m_Graph.Nodes.at(node).Incoming)
             {
                 const auto& segment = m_Graph.Segments.at(id);
-                const auto deadline = Through(availability, id, segment, departure);
+                const auto deadline = Through(availability, m_Nodes, id, segment, departure);
                 if (!deadline || *deadline < now || segment.TravelSeconds > *deadline - now)
                     continue;
                 const u64 previous = *deadline - segment.TravelSeconds;
