@@ -204,6 +204,22 @@ namespace OloEngine
             m_WorldStart(scene);
     }
 
+    void GameModuleRegistry::SetWorldRebase(GameWorldRebaseFn rebase)
+    {
+        if (!rebase || m_WorldRebase)
+        {
+            RecordError("a module must register a valid world rebase callback at most once");
+            return;
+        }
+        m_WorldRebase = rebase;
+    }
+
+    void GameModuleRegistry::RebaseWorld(Scene& scene, const glm::vec3& shift) const
+    {
+        if (m_WorldRebase)
+            m_WorldRebase(scene, shift);
+    }
+
     void GameModuleRegistry::SetRestorePresentation(GameRestorePresentationFn restore)
     {
         if (!restore || m_RestorePresentation)

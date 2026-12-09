@@ -82,7 +82,8 @@ Construction fingerprints the authored CPU height samples and parcel mapping at 
 and refuses when its identity differs from the pin. The digest reads the stored value directly.
 The mapping uses serialized Euler angles so a checkpoint restores the same authored transform.
 Construction commands and building positions use authored absolute coordinates. The checkpoint
-keeps the engine's floating origin so loading preserves that mapping.
+keeps the engine's floating origin and the parcel root's authored and expected rebased positions.
+Camera shifts update the expected live position, preserving the original sub-metre precision.
 Bake procedural parcels that use island falloff, a height exponent or hydraulic erosion to a
 heightmap before construction. Those terrain-generation options use standard-library math whose
 sample bits can differ across platforms. Placement preview refreshes its CPU source at most four

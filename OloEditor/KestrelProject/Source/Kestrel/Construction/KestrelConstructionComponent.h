@@ -14,6 +14,12 @@ namespace Kestrel::Construction
     struct GroundCache;
     std::shared_ptr<GroundCache> CreateGroundCache();
 
+    struct ParcelRootPosition
+    {
+        glm::vec3 Authored{ 0.0f };
+        glm::vec3 Rebased{ 0.0f };
+    };
+
     enum class Lifecycle : u8
     {
         Red,
@@ -122,6 +128,10 @@ namespace Kestrel
         bool GroundInitialized = false;
         OLO_SERIALIZE(Skip)
         std::optional<u64> TerrainFingerprint;
+        // Rebasing f32 transforms can lose some authored precision. Keep the
+        // exact source and its expected live representation across shifts.
+        OLO_SERIALIZE(Skip)
+        Construction::ParcelRootPosition TerrainRoot;
         OLO_SERIALIZE(Skip)
         std::shared_ptr<Construction::GroundCache> Ground = Construction::CreateGroundCache();
     };

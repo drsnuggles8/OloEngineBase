@@ -210,7 +210,8 @@ namespace Kestrel::Construction
             }
         }
 
-        std::optional<TerrainFrame> AuthoredFrame(const Scene& scene, Entity entity)
+        std::optional<TerrainFrame> AuthoredFrame(const Scene& scene, Entity entity, const KestrelConstructionComponent& site,
+                                                  ParcelRootPosition* rootAtStart = nullptr)
         {
             TerrainFrame frame;
             // The authored Euler vector survives YAML and checkpoint loads. An
@@ -234,7 +235,16 @@ namespace Kestrel::Construction
                                          static_cast<f32>(sx * cy * cz - cx * sy * sz),
                                          static_cast<f32>(cx * sy * cz + sx * cy * sz),
                                          static_cast<f32>(cx * cy * sz - sx * sy * cz));
-                const glm::vec3 translation = parent ? transform.Translation : scene.RebasedToAbsolute(transform.Translation);
+                glm::vec3 translation = transform.Translation;
+                if (!parent)
+                {
+                    // Track the same f32 shifts as the renderer. When the live
+                    // translation matches, use the original authored precision.
+                    const bool unchanged = site.TerrainFingerprint && Math::BitwiseEqual(translation, site.TerrainRoot.Rebased);
+                    translation = unchanged ? site.TerrainRoot.Authored : scene.RebasedToAbsolute(translation);
+                    if (rootAtStart)
+                        *rootAtStart = { translation, transform.Translation };
+                }
                 const auto local = glm::translate(glm::mat4(1.0f), translation) * glm::mat4_cast(rotation);
                 frame.Model = glm::scale(local, transform.Scale) * frame.Model;
                 entity = parent;
@@ -384,7 +394,7 @@ namespace Kestrel::Construction
         if (!entity)
             return Verdict::Refuse("The construction parcel has no terrain.");
         const auto& terrain = entity->GetComponent<TerrainComponent>();
-        const auto frame = AuthoredFrame(scene, *entity);
+        const auto frame = AuthoredFrame(scene, *entity, site);
         if (!frame || !ValidMapping(*frame, terrain))
             return Verdict::Refuse("The construction parcel needs a vertical height field with valid dimensions.");
         if (NeedsBakedTerrain(terrain))
@@ -415,7 +425,7 @@ namespace Kestrel::Construction
         if (!entity)
             return;
         const auto& terrain = entity->GetComponent<TerrainComponent>();
-        const auto frame = AuthoredFrame(scene, *entity);
+        const auto frame = AuthoredFrame(scene, *entity, site, &site.TerrainRoot);
         std::scoped_lock lock(site.Ground->Mutex);
         if (frame && ValidMapping(*frame, terrain) && !NeedsBakedTerrain(terrain) && ReadHeightfield(terrain, *site.Ground))
             site.TerrainFingerprint = TerrainFingerprint(*frame, terrain, *site.Ground);

@@ -168,10 +168,10 @@ namespace Kestrel::Construction
         u64 terrain = site.TerrainFingerprint.value_or(0);
         ar << site.GroundInitialized << hasTerrain;
         if (hasTerrain)
-            ar << terrain;
+            ar << terrain << site.TerrainRoot.Authored << site.TerrainRoot.Rebased;
         if (ar.IsLoading())
         {
-            if (hasTerrain && !site.GroundInitialized)
+            if (hasTerrain && (!site.GroundInitialized || !Math::IsFinite(site.TerrainRoot.Authored) || !Math::IsFinite(site.TerrainRoot.Rebased)))
                 ar.SetError();
             site.TerrainFingerprint = hasTerrain ? std::optional(terrain) : std::nullopt;
         }

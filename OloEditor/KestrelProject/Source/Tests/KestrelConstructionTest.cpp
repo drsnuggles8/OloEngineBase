@@ -463,7 +463,11 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelConstruction, CameraOriginRebaseKeepsTerrainAndRecordedCoordinates)
     {
-        SetupConstructionSite(*m_Scene);
+        CreateConstructionSite(*m_Scene);
+        auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(terrain);
+        terrain->GetComponent<TransformComponent>().Translation = { 0.1f, 0.2f, 0.3f };
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
         const auto before = StateDigest::Compute(*m_Scene);
         const auto checkpoint = SaveGameSerializer::CaptureSceneState(*m_Scene);
         auto control = Scene::Create();
@@ -482,6 +486,14 @@ namespace Kestrel::Tests
         const auto command = Request();
         for (auto scene : { control, m_Scene, rebased })
             Apply(*scene, C::kPlace, command);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*control));
+        EXPECT_EQ(StateDigest::Compute(*rebased), StateDigest::Compute(*control));
+
+        m_Scene->RebaseOrigin(-shift);
+        rebased->RebaseOrigin(-shift);
+        const auto second = Request(60.0f);
+        for (auto scene : { control, m_Scene, rebased })
+            Apply(*scene, C::kPlace, second);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*control));
         EXPECT_EQ(StateDigest::Compute(*rebased), StateDigest::Compute(*control));
     }

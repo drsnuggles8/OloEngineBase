@@ -1190,7 +1190,6 @@ namespace OloEngine
         scene.m_SkinDiffusionSettings = std::move(skinDiffusion);
         scene.m_PrecipitationSettings = std::move(precipitation);
         scene.m_StreamingSettings = std::move(streaming);
-        scene.m_WorldOrigin = worldOrigin;
 
         // Destroy all existing entities in the real scene (children before parents)
         {
@@ -1242,6 +1241,7 @@ namespace OloEngine
         }
         std::swap(scene.m_Registry, staging->m_Registry);
         std::swap(scene.m_EntityMap, staging->m_EntityMap);
+        scene.m_WorldOrigin = worldOrigin;
 
         // The native game module's per-scene state belongs to the world just
         // replaced (issue #1731): a command queued against it must not be applied

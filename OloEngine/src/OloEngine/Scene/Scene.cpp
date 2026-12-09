@@ -4679,6 +4679,8 @@ namespace OloEngine
         //    invariant: stored coords gained `shift`, so the origin's absolute
         //    coordinate drops by `shift`.
         m_WorldOrigin -= shift;
+        if (const auto* module = GameModuleHost::GetActive())
+            module->RebaseWorld(*this, shift);
 
         OLO_CORE_TRACE("Scene: rebased origin by ({0}, {1}, {2}); world origin now ({3}, {4}, {5})",
                        shift.x, shift.y, shift.z, m_WorldOrigin.x, m_WorldOrigin.y, m_WorldOrigin.z);

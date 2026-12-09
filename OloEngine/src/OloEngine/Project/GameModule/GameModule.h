@@ -35,6 +35,8 @@
 #include "OloEngine/Project/GameModule/GameStateViews.h"
 #include "OloEngine/Scene/SystemScheduler.h"
 
+#include <glm/glm.hpp>
+
 #include <functional>
 #include <optional>
 #include <span>
@@ -100,6 +102,7 @@ namespace OloEngine
 
     using GameStateDigestFn = std::function<GameStateDigest(const Scene&)>;
     using GameWorldStartFn = void (*)(Scene&);
+    using GameWorldRebaseFn = void (*)(Scene&, const glm::vec3&);
     using GameRestorePresentationFn = void (*)(Scene&);
 
     class GameModuleRegistry
@@ -196,6 +199,11 @@ namespace OloEngine
         // transforms propagated, before runtime script callbacks.
         void SetWorldStart(GameWorldStartFn start);
         void StartWorld(Scene& scene) const;
+
+        // A rebase changes the representation of live positions. A module can
+        // update its expected rebased inputs without changing authoritative state.
+        void SetWorldRebase(GameWorldRebaseFn rebase);
+        void RebaseWorld(Scene& scene, const glm::vec3& shift) const;
 
         // Rebuild derived presentation after a checkpoint commits, before
         // script callbacks and rendering. Must not step the simulation.
@@ -311,6 +319,7 @@ namespace OloEngine
         std::vector<GameScriptBinding> m_ScriptBindings;
         GameStateDigestFn m_StateDigest;
         GameWorldStartFn m_WorldStart = nullptr;
+        GameWorldRebaseFn m_WorldRebase = nullptr;
         GameRestorePresentationFn m_RestorePresentation = nullptr;
         GameFixtureHooks m_FixtureHooks;
         std::vector<std::string> m_Errors;
