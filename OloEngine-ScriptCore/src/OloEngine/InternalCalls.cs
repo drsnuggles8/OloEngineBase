@@ -873,6 +873,8 @@ namespace OloEngine
 		internal static extern string GameContent_GetFingerprint(out ulong value, out uint version, out uint definitionCount);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern string[] GameContent_GetIds(string type);
+		[MethodImpl(MethodImplOptions.InternalCall)]
+		internal static extern ulong GameContent_GetReference(string id);
 		// Each getter returns a GameContent result code (0 = ok).
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern int GameContent_GetString(string id, string field, out string value);

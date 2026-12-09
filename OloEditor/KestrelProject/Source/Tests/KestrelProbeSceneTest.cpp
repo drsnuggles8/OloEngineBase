@@ -15,10 +15,12 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Prefab.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Serialization/Archive.h"
 
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <limits>
 #include <string>
 
 namespace Kestrel::Tests
@@ -214,5 +216,27 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(after.Rate, saved.Rate);
         EXPECT_FLOAT_EQ(after.Accumulated, saved.Accumulated);
         EXPECT_EQ(after.Ticks, saved.Ticks);
+    }
+
+    TEST_F(KestrelProbeScene, ProbeSaveBlockRejectsWrongVersionAndInvalidValues)
+    {
+        const auto* info = GameModuleHost::FindActiveComponent("KestrelProbeComponent");
+        ASSERT_NE(info, nullptr);
+        const auto refuses = [info](u32 version, f32 rate, f32 accumulated)
+        {
+            std::vector<u8> bytes;
+            FMemoryWriter writer(bytes);
+            u32 ticks = 1;
+            writer << version << rate << accumulated << ticks;
+            FMemoryReader reader(bytes);
+            reader.ArIsSaveGame = true;
+            KestrelProbeComponent loaded;
+            info->SerializeSaveGame(reader, &loaded);
+            return reader.IsError();
+        };
+        EXPECT_TRUE(refuses(0, 1.0f, 0.0f));
+        EXPECT_TRUE(refuses(1, -1.0f, 0.0f));
+        EXPECT_TRUE(refuses(1, 1.0f, std::numeric_limits<f32>::quiet_NaN()));
+        EXPECT_FALSE(refuses(1, 1.0f, 0.0f));
     }
 } // namespace Kestrel::Tests

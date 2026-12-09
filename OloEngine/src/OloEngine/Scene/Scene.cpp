@@ -1823,6 +1823,7 @@ namespace OloEngine
         // Edges latched while nothing ran scripts (edit mode) belong to no tick.
         EndScriptInputTick();
         m_IsRunning = true;
+        PinGameContent();
         OLO_PROFILE_SECTION_LEAVE(m_SessionProfileSection);
         m_SessionProfileSection = OLO_PROFILE_SECTION_ENTER(EProfileSection::Session, "Play %s", m_Name.ToStdString().c_str());
 
@@ -1925,9 +1926,6 @@ namespace OloEngine
         m_PendingReload = false;
         m_PendingSceneLoad.Reset();
         m_PendingSceneLoadSaveSlot.Reset();
-        // Floating-origin (issue #429): every play-through starts at the authored
-        // coordinates, so the rebased origin coincides with absolute origin.
-        m_WorldOrigin = glm::vec3(0.0f);
         // Discard interpolation snapshots so the first rendered frame of a fresh
         // run draws the exact tick-0 pose (no blend from a stale prior run).
         m_InterpPrev.clear();
@@ -1978,6 +1976,8 @@ namespace OloEngine
         // Gameplay scripts can read a child's world position from OnCreate
         // and from their first tick, before the scheduled propagation pass.
         PropagateWorldTransforms();
+        if (const auto* module = GameModuleHost::GetActive())
+            module->StartWorld(*this);
 
         // In headless mode, disable rendering
         if (HostIsHeadless())
@@ -2334,6 +2334,8 @@ namespace OloEngine
         {
             m_UINavigation->Clear();
         }
+        if (m_GameState)
+            m_GameState->Content.Reset();
 
         // (The ephemeral MCP sun-direction override clear that used to live
         // here was retired by issue #633 — the MCP time-of-day tools now write
@@ -2976,7 +2978,7 @@ namespace OloEngine
     }
 
     bool Scene::CpuTerrainHeights(const TerrainComponent& terrain, TArray<f32>& scratch, std::span<const f32>& outHeights,
-                                  u32& outResolution)
+                                  u32& outResolution, TerrainHeightSource source)
     {
         outHeights = {};
         outResolution = 0;
@@ -2984,7 +2986,7 @@ namespace OloEngine
         {
             return false;
         }
-        if (terrain.m_TerrainData && terrain.m_TerrainData->GetResolution() > 0)
+        if (source == TerrainHeightSource::PreferBuilt && terrain.m_TerrainData && terrain.m_TerrainData->GetResolution() > 0)
         {
             outResolution = terrain.m_TerrainData->GetResolution();
             const auto& heights = terrain.m_TerrainData->GetHeightData();
@@ -4168,6 +4170,9 @@ namespace OloEngine
 
     void Scene::OnUpdateRuntime(Timestep const ts)
     {
+        // A headless harness can step a scene without starting the app lifecycle.
+        if (!m_IsRunning)
+            PinGameContent();
         PerformanceProfiler* perfProfiler = nullptr;
         if (auto* app = Application::TryGet())
         {
@@ -4236,6 +4241,9 @@ namespace OloEngine
 
     void Scene::OnUpdateRuntimeFixed(Timestep const frameTs, f32 const fixedDt)
     {
+        if (!m_IsRunning)
+            PinGameContent();
+
         PerformanceProfiler* perfProfiler = nullptr;
         if (auto* app = Application::TryGet())
         {
@@ -4671,6 +4679,8 @@ namespace OloEngine
         //    invariant: stored coords gained `shift`, so the origin's absolute
         //    coordinate drops by `shift`.
         m_WorldOrigin -= shift;
+        if (const auto* module = GameModuleHost::GetActive())
+            module->RebaseWorld(*this, shift);
 
         OLO_CORE_TRACE("Scene: rebased origin by ({0}, {1}, {2}); world origin now ({3}, {4}, {5})",
                        shift.x, shift.y, shift.z, m_WorldOrigin.x, m_WorldOrigin.y, m_WorldOrigin.z);
@@ -4958,6 +4968,14 @@ namespace OloEngine
         if (!m_GameState)
             m_GameState = CreateScope<GameSceneState>();
         return *m_GameState;
+    }
+
+    void Scene::PinGameContent()
+    {
+        if (m_GameState && m_GameState->Content)
+            return;
+        if (const auto* module = GameModuleHost::GetActive(); module && !module->GetContentTypes().empty())
+            GetGameState().Content = GameModuleHost::GetActiveContent();
     }
 
     void Scene::ApplyGameCommands()

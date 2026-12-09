@@ -168,6 +168,8 @@ namespace OloEngine
 
     std::string GameStateDigest::ToString() const
     {
+        if (SchemaFingerprint)
+            return std::format("{}-v{}@{:016x}:{:016x}", Scheme, Version, *SchemaFingerprint, Value);
         return std::format("{}-v{}:{:016x}", Scheme, Version, Value);
     }
 
@@ -184,6 +186,38 @@ namespace OloEngine
             return;
         }
         m_StateDigest = std::move(digest);
+    }
+
+    void GameModuleRegistry::SetWorldStart(GameWorldStartFn start)
+    {
+        if (!start || m_WorldStart)
+        {
+            RecordError("a module must register a valid world start callback at most once");
+            return;
+        }
+        m_WorldStart = start;
+    }
+
+    void GameModuleRegistry::StartWorld(Scene& scene) const
+    {
+        if (m_WorldStart)
+            m_WorldStart(scene);
+    }
+
+    void GameModuleRegistry::SetWorldRebase(GameWorldRebaseFn rebase)
+    {
+        if (!rebase || m_WorldRebase)
+        {
+            RecordError("a module must register a valid world rebase callback at most once");
+            return;
+        }
+        m_WorldRebase = rebase;
+    }
+
+    void GameModuleRegistry::RebaseWorld(Scene& scene, const glm::vec3& shift) const
+    {
+        if (m_WorldRebase)
+            m_WorldRebase(scene, shift);
     }
 
     void GameModuleRegistry::SetRestorePresentation(GameRestorePresentationFn restore)

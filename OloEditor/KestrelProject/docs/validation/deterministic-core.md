@@ -39,7 +39,7 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 
 ## The state digest
 
-`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value, printed as `kestrel-state-v7:<16 hex digits>`. It is the same value everywhere it is shown:
+`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value. Its printed form is `kestrel-state-v8@<schema fingerprint>:<value>`, with both hashes in 16 hex digits. It is the same value everywhere it is shown:
 
 | where | how |
 |---|---|
@@ -48,18 +48,23 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 | OloServer | console command `digest`, and one log line after every scene load |
 | headless fixtures | the `digest` field of each [CP0 batch report](headless-fixture.md) |
 
-The headless runner compares the full scheme, version and value for equal
+The headless runner compares the scheme, version, schema fingerprint and value for equal
 fixture, configuration, seed, content fingerprint and completed steps. The
 fixture tests compare same-process repeats, independent server processes,
 the editor-style accumulator and a save-game continuation.
 
-### Definition, version 7
+A world pins one content snapshot at startup and when it restores a checkpoint
+(owner decision D-1, #1982). Hot reload updates the definitions available to the
+next world. A checkpoint requires a matching content fingerprint before replacing
+the running state.
+
+### Definition, version 8
 
 The digest is XXH64 (seed 0) over this sequence of writes, made with the engine's `CanonicalHasher`:
 
-1. Header: the string `kestrel-state`, then `u32` version `7`.
+1. Header: the string `kestrel-state`, then `u32` version `8`.
 2. Section `Kestrel.Clock` ([simulation-clock.md](simulation-clock.md)): the calendar's rules (`i32` StartYear, then `u32` StartMonth, StartDay, TickSeconds, SkiSeasonOpenMonth, SkiSeasonOpenDay, SkiSeasonCloseMonth, SkiSeasonCloseDay, LiftsOpenMinute, LiftsCloseMinute), then the clock's state: `u64` Now, CalendarCursor, `u8` StartDelivered, `u64` DeliveredAtNow, NextSequence, the accrued LiftsOpen, Night and OffSeason seconds, `u32` event-class count and a `u64` delivered count per class, then `u64` queued-event count and every queued event in (Due, Sequence) order as `u64` Due, Sequence, Payload, `u32` Kind, `u8` Class. The pacing (speed, simulated time owed, an advance in progress, the last stop) and the rate report are not included. A scene without the clock is digested as the default clock, which its first step creates.
-3. Section `Kestrel.Construction` (#1850). Writes a site presence flag, then the parcel ID, terrain presence, parcel transform and dimensions, heightfield presence and canonical height samples fingerprint, then the rights holder, opening capital, refund and recovery basis points, test duration, test and demolition costs, and the next building and asset IDs. Writes a counted list of inherited prototype footprints in entity-ID order, including each entity ID, center and size. Writes the building count and each record in ascending building-ID order. A record includes its building and asset IDs, stable definition ID, center, size, paid cost, land and rights reservation, terrain signature, dependency and effect sources, test deadline, closure flags, lifecycle, ever-opened flag and presence. Undo and redo follow as two counted lists in stack order. Published views and the derived building meshes are excluded.
+3. Section `Kestrel.Construction` (#1850). Writes a site presence flag, then the parcel ID, whether its terrain was initialized, the presence flag and `u64` value for the pinned terrain fingerprint, then the rights holder, opening capital, refund and recovery basis points, test duration, test and demolition costs, and the next building and asset IDs. Writes a counted list of inherited prototype footprints in entity-ID order, including each entity ID, center and size. Writes the building count and each record in ascending building-ID order. A record includes its building and asset IDs, stable definition ID, center, size, paid cost, land and rights reservation, terrain signature, dependency and effect sources, test deadline, closure flags, lifecycle, ever-opened flag and presence. Undo and redo follow as two counted lists in stack order. Published views and the derived building meshes are excluded.
 4. Section `Kestrel.Ledger` (the resort ledger, #1844, [ledger.md](../gameplay/ledger.md)): `u32` account count; `u32` financial-year start month; `u64` book count, then for every book in key order `u64` Resort, `u64` Owner, `u64` posting count, `i32` closed-through month and every account's `i64` balance in chart order; `u64` month-record count, then for every record in book-then-month order `u64` Resort, `u64` Owner, `i32` month index, `u64` posting count, every account's `i64` debits, then every account's `i64` credits; `u64` fixed-asset count, then for every asset in book-then-id order `u64` Resort, `u64` Owner, `u64` asset id, `i64` cost, `i64` accumulated depreciation, `u8` method, `u16` useful life, `u16` residual and `u16` annual rate in basis points, `i32` acquisition month, `i32` first depreciation month, `i32` depreciation cursor. A scene without a ledger is digested as an empty one. The view publisher's bookkeeping (revision counters and publish serial) is not included.
 5. Section `Kestrel.PisteNetwork` ([piste network model](../gameplay/piste-network.md)): five record sets (nodes, corridors, lifts, named pistes, nonzero occupancy), each beginning with a `u64` count and sorted by ID. Nodes encode `u64` ID, `i32` X and Z, then `u8` kind and the `u64` construction binding (zero when unbound). A corridor or lift starts with its `u64` ID, source and destination, then `u32` travel seconds and capacity and its `u64` construction binding. A corridor then writes a `u64` sample count and each sample's `i32` X, Z and height and `u32` width. A named piste writes its `u64` ID and segment count, then the `u64` segment IDs in route order and strings for name, assessed, advertised and current rating. Each occupancy record writes its `u64` segment ID and `u32` count. No network hashes as five empty sets. The adjacency index is derived. Availability belongs to the provider.
 6. Section `Kestrel.Probe`: `u64` probe count, then for every `KestrelProbeComponent` in ascending entity-id order: `u64` entity id, `f32` Rate, `f32` Accumulated, `u32` Ticks.
@@ -72,13 +77,25 @@ Sections are digested in name order. The encoding rules are the `CanonicalHasher
 - a string or section name is written as a `u64` byte count followed by its bytes, and each section starts with a marker byte;
 - **floats are canonicalised**: `-0` is written as `+0`, and every NaN as the one quiet NaN (`0x7FC00000` for `f32`). Values that compare equal therefore hash equal, and a NaN's payload bits, which differ between compilers and instruction sets, never reach the hash. Authoritative state should hold no NaN, so the digest counts them: `nanCount` in the MCP result, and a warning from OloServer.
 
+Construction fingerprints the authored CPU height samples and parcel mapping at world start
+(owner decision D-3, #1984). Checkpoints restore that fingerprint. Placement samples the CPU field
+and refuses when its identity differs from the pin. The digest reads the stored value directly.
+The mapping uses serialized Euler angles so a checkpoint restores the same authored transform.
+Construction commands and building positions use authored absolute coordinates. The checkpoint
+keeps the engine's floating origin and the parcel root's authored and expected rebased positions.
+Camera shifts update the expected live position, preserving the original sub-metre precision.
+Bake procedural parcels that use island falloff, a height exponent or hydraulic erosion to a
+heightmap before construction. Those terrain-generation options use standard-library math whose
+sample bits can differ across platforms. Placement preview refreshes its CPU source at most four
+times per second. Submit and apply each verify the current source bytes.
+
 **What is not in the digest:** camera transforms, renderer settings and post-process settings, the engine's simulation tick and fixed-step clock, the KESTREL clock's pacing, pending commands (inputs, recorded by #1849), published state views (derived from covered state), and the reseed lineage.
 
-**Every module component is either covered by a section or excluded with a reason** (`GetComponentCoverage()`), and `KestrelStateDigestTest` fails for a component that is neither. A change to what is covered, its order or its encoding bumps the version, and this section changes with it.
+**Every module component is either covered by a section or excluded with a reason** (`GetComponentCoverage()`), and `KestrelStateDigestTest` fails for a component that is neither. When coverage, ordering or encoding changes, take the next free version on the target branch, update the section/field/type descriptor in `KestrelStateDigest.cpp` and this definition, then regenerate the pinned result in `TheDigestIsTheWrittenDefinitionOfTheState`. After a parallel digest change lands, take a fresh version and regenerate the golden value for the combined schema. The descriptor's constexpr FNV-1a hash distinguishes competing schemas even if their version numbers coincide.
 
 ### Comparison semantics
 
-**Two digests are equal when the build, the configuration and the content fingerprint are the same and the simulated state is the same.** Configuration includes the fixed simulation step (`Application::GetFixedTimeStep`). Content fingerprints arrive with #1843. Nothing is promised across builds, versions or platforms: a different compiler may round a float expression differently, and the digest will rightly see it. Digests of different schemes or versions never compare equal.
+**Matching simulation state produces the same digest on Windows and Linux x64** for the same simulation revision, configuration and content fingerprint (owner decision D-2, #1985). Configuration includes the fixed simulation step (`Application::GetFixedTimeStep`). Both CI jobs check the same fixture golden and a second golden after seeded weather advances to January 3. Authoritative floating-point paths use explicit formulas with contraction disabled. Digest equality includes the scheme, version, schema fingerprint and value.
 
 **Camera, render settings, frame rate, time speed and editor-versus-headless execution never change the digest.** `KestrelDigestInvarianceTest` simulates one world to tick 240 under two cameras, two presentation settings and four frame pacings (sixteen runs, one digest). It also runs the editor's Play copy against the server's scene-file load. A negative control changes the fixed step and must differ. `KestrelClockScene.EverySpeedAndFrameRateGivesTheSameStateForTheSameCommands` plays the same commands at the same simulated instants at every speed, at three frame rates and with pauses, and compares the full state and the digest. The one exception is the module's self-test component, `KestrelProbeComponent` (#1731): it counts engine steps by design, not simulated time, so a scene holding probes (such as `ModuleProbe.olo`) reaches one simulated instant with different probe state at different speeds. It is a plumbing check, not gameplay; gameplay state advances in simulated time through the [clock](simulation-clock.md).
 

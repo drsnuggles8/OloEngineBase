@@ -16,6 +16,7 @@
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Core/CanonicalHasher.h"
+#include "OloEngine/Core/Hash.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Scene.h"
 
@@ -36,6 +37,38 @@ namespace Kestrel::StateDigest
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
         constexpr std::string_view kWeatherSection = "Kestrel.Weather";
+
+        // Field names, order and canonical widths. Arrays name their count and
+        // item encoding. Change this descriptor alongside the corresponding writes.
+        constexpr u64 kSchemaFingerprint = Hash::FNV1a64(
+            "Scheme:string,Version:u32;"
+            "Kestrel.Clock:StartYear:i32,StartMonth:u32,StartDay:u32,TickSeconds:u32,"
+            "SkiSeasonOpenMonth:u32,SkiSeasonOpenDay:u32,SkiSeasonCloseMonth:u32,SkiSeasonCloseDay:u32,"
+            "LiftsOpenMinute:u32,LiftsCloseMinute:u32,Now:u64,CalendarCursor:u64,StartDelivered:u8,"
+            "DeliveredAtNow:u64,NextSequence:u64,LiftsOpen:u64,Night:u64,OffSeason:u64,"
+            "Delivered:u32[u64],Queue:u64[Due:u64,Sequence:u64,Payload:u64,Kind:u32,Class:u8];"
+            "Kestrel.Construction:Present:bool,Parcel:u64,GroundInitialized:bool,TerrainPresent:bool,TerrainFingerprint:u64,"
+            "RightHolder:u64,OpeningCapital:u32,RefundBasisPoints:u32,RecoveryBasisPoints:u32,"
+            "TestDurationSeconds:u32,TestCost:u32,DemolitionCost:u32,NextId:u64,NextAsset:u64,"
+            "Existing:u32[EntityId:u64,Center:f32[3],Size:f32[3]],"
+            "Buildings:u32[Id:u64,Asset:u64,Definition:string,Center:f32[3],Size:f32[3],Paid:i64,"
+            "Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
+            "TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
+            "Kestrel.Ledger:AccountCount:u32,FinancialYearStartMonth:u32,"
+            "Books:u64[Resort:u64,Owner:u64,PostingCount:u64,ClosedThrough:i32,Balances:i64[AccountCount]],"
+            "Months:u64[Resort:u64,Owner:u64,MonthIndex:i32,PostingCount:u64,Debits:i64[AccountCount],Credits:i64[AccountCount]],"
+            "Assets:u64[Resort:u64,Owner:u64,AssetId:u64,Cost:i64,Accumulated:i64,Method:u8,"
+            "UsefulLifeMonths:u16,ResidualBasisPoints:u16,AnnualRateBasisPoints:u16,AcquiredMonth:i32,FirstDepreciationMonth:i32,DepreciatedThrough:i32];"
+            "Kestrel.PisteNetwork:Nodes:u64[Id:u64,X:i32,Z:i32,Kind:u8,ConstructionObject:u64],"
+            "Corridors:u64[Link,Samples:u64[X:i32,Z:i32,Height:i32,Width:u32]],Lifts:u64[Link],"
+            "Pistes:u64[Id:u64,Segments:u64[u64],Name:string,Assessed:string,Advertised:string,Current:string],"
+            "Occupancy:u64[Id:u64,Count:u32],Link=[Id:u64,From:u64,To:u64,TravelSeconds:u32,Capacity:u32,ConstructionObject:u64];"
+            "Kestrel.Probe:Probes:u64[EntityId:u64,Rate:f32,Accumulated:f32,Ticks:u32];"
+            "Kestrel.Simulation:WorldSeed:u64,Domains:u32[Name:string,State:u64,Increment:u64];"
+            "Kestrel.Weather:Present:u8,LapseRateCPerKilometre:f32,DayStart:u64,TriedClimateLoad:u8,HasNormals:u8,"
+            "Normals:[MeanTemperatureC:f32,MeanMinimumC:f32,MeanMaximumC:f32,PrecipitationMm:f32,WetDays:f32,"
+            "WindMetresPerSecond:f32,RelativeHumidity:f32][12],TemperatureAnomaly:f32,SpatialSeed:u32,"
+            "TemperatureC:f32,PrecipitationMm:f32,WindMetresPerSecond:f32,RelativeHumidity:f32,CloudFraction:f32,WindDirection:u8;");
 
         constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kPisteNetworkSection, kProbeSection, kSimulationSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
@@ -279,6 +312,7 @@ namespace Kestrel::StateDigest
         digest.Version = kVersion;
         digest.Value = hasher.Finish();
         digest.NaNCount = hasher.GetNaNCount();
+        digest.SchemaFingerprint = kSchemaFingerprint;
         return digest;
     }
 

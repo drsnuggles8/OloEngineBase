@@ -74,26 +74,26 @@ IDs `kestrel.climate.slice_valley.month_01` to `kestrel.climate.slice_valley.mon
 `Climate.olocontent` holds the seven numeric values per month described in
 [Slice Valley weather](climate-weather.md) and the [engine climate guide](../../../../docs/guides/climate.md).
 The weather system checks that the full year exists and that the temperature bounds and wet-day
-counts agree with each other. A running world retains its first climate snapshot.
+counts agree with each other. Weather reads its normals from the world's pinned definitions.
 
 ## Changing content
 
-- **Adding or changing a definition is a data edit.** No game or engine code changes, and the next read sees it: the editor hot-reloads the file, and the host rebuilds the content when a definition file is added, removed or reloaded. The one exception is deliberate: changing one of the five original buildings also updates the `kLegacyBuildModeBuildings` fixture above.
+- **Adding or changing a definition is a data edit.** The editor reloads the project definitions. The next world pins the new definitions, and the running world keeps its original snapshot. Changing one of the five original buildings also updates `kLegacyBuildModeBuildings`.
 - **Adding, removing or renaming a field, or changing what a field means, is a schema change** in `KestrelContent.cpp`. It bumps that type's `Version`, and every file of the type moves to the new version in the same change: there are no migrations yet (EXP-16).
 - **An ID is never reused for something else.** Retire a definition by deleting it; a later one gets a new ID.
 - **Refused content stops the game's use of all content**, with every error in the log (`[GameContent]`), each naming the file, line, definition and field. The build mode then offers no buildings and says why in its status line.
 
 ## What records the fingerprint
 
-`Kestrel::Content::CurrentFingerprint()` (`KestrelContent.h`) returns the fingerprint of the content the game runs on; `Kestrel::Content::CurrentIds()` lists the IDs. Their printed form is `kestrel-content-v1:<16 hex digits>`.
+`GameModuleHost::GetSceneContentFingerprint(scene)` identifies the world's pinned definitions as `kestrel-content-v1:<16 hex digits>`. Gameplay reads the database through `Kestrel::Content::ForScene(scene)`. Placement commands carry a stable `ContentRef` and the quoted price. The C# catalog uses the process-local revision as a cache key.
 
 | consumer | records | issue |
 |---|---|---|
-| save-games | the fingerprint, so a load can say the content changed | [#1755](https://github.com/drsnuggles8/OloEngineBase/issues/1755) |
+| save-games | the pinned fingerprint in the checkpoint, checked before replacing a world | [#1982](https://github.com/drsnuggles8/OloEngineBase/issues/1982) |
 | simulation traces | the fingerprint, and the IDs a traced decision used | [#1849](https://github.com/drsnuggles8/OloEngineBase/issues/1849) |
 | experiments | the fingerprint of every run, so results of different content are never pooled | [#1848](https://github.com/drsnuggles8/OloEngineBase/issues/1848) |
 | feedback reports | the fingerprint the player ran | [#1852](https://github.com/drsnuggles8/OloEngineBase/issues/1852) |
 
-Each of those issues does its own recording; this contract only provides the values. The editor (MCP `olo_game_state_digest`) and OloServer (console `digest`, and the log after each scene load) print the content fingerprint beside the [state digest](deterministic-core.md#the-state-digest), so a headless run and an editor session can be checked to run the same content.
+Fixture reports include the pinned fingerprint for each sample. The editor's `olo_game_state_digest` tool and OloServer's `digest` command print it beside the [state digest](deterministic-core.md#the-state-digest).
 
 The fingerprint covers gameplay values only: renaming a building or recolouring it leaves it unchanged. What it hashes, exactly, is the engine's [fingerprint definition](../../../../docs/guides/content-definitions.md#the-fingerprint).

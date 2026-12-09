@@ -4,6 +4,7 @@
 
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameFile.h"
@@ -12,6 +13,9 @@
 #include <nlohmann/json.hpp>
 
 #include <fstream>
+#include <cstddef>
+#include <span>
+#include <string>
 #include <vector>
 
 namespace Kestrel::Tests
@@ -34,6 +38,7 @@ namespace Kestrel::Tests
         {
             auto scene = Scene::Create();
             scene->SetRenderingEnabled(false);
+            scene->PinGameContent();
             GameModuleHost::GetActive()->GetFixtureHooks().Prepare(*scene, LoadDocument("cp0-probes.json"), configuration.at("data"), kSeed);
             return scene;
         }
@@ -78,6 +83,57 @@ namespace Kestrel::Tests
         RunEditorSteps(*scene, steps);
         CheckWork(*scene, 16, steps);
         RecordProperty("fixture_digest", StateDigest::Compute(*scene).ToString());
+    }
+
+    TEST(KestrelFixture, EditorRecordsPlacementBytesForOloServer)
+    {
+        auto configuration = LoadDocument("cp0-batch.json").at("configurations").at(0);
+        Construction::PlacementCommand command;
+        command.Definition = ContentRef::FromId("kestrel.building.hut");
+        const auto content = GameModuleHost::GetActiveContent();
+        ASSERT_TRUE(content && content->Database);
+        const auto* definition = content->Database->Find(command.Definition);
+        ASSERT_NE(definition, nullptr);
+        command.QuotedCost = definition->GetInteger("Cost").value();
+        command.X = 30.0f;
+        command.Z = 30.0f;
+        Json payload = Json::array();
+        for (const std::byte byte : std::as_bytes(std::span(&command, 1)))
+            payload.push_back(std::to_integer<u8>(byte));
+        configuration["data"]["placement_payload"] = payload;
+
+        auto scene = Prepare(configuration);
+        RunEditorSteps(*scene, configuration.at("engine_steps").get<u32>());
+        const auto* site = Construction::Find(*scene);
+        ASSERT_NE(site, nullptr);
+        ASSERT_EQ(site->Buildings.Num(), 1);
+        EXPECT_EQ(site->Buildings[0].Definition.ToView(), "kestrel.building.hut");
+        EXPECT_EQ(site->Buildings[0].Paid, command.QuotedCost);
+        RecordProperty("placement_payload", payload.dump());
+        RecordProperty("placement_digest", StateDigest::Compute(*scene).ToString());
+
+        auto largeConfiguration = configuration;
+        largeConfiguration["data"]["population"] = 9'003u;
+        auto largeScene = Prepare(largeConfiguration);
+        RunEditorSteps(*largeScene, 1);
+        const auto* largeSite = Construction::Find(*largeScene);
+        ASSERT_NE(largeSite, nullptr);
+        ASSERT_EQ(largeSite->Buildings.Num(), 1) << "the terrain and site IDs must remain available at this probe count";
+        EXPECT_TRUE(largeSite->Buildings[0].Present);
+
+        auto refusedScene = Prepare(configuration);
+        const auto* refusedSite = Construction::Find(*refusedScene);
+        ASSERT_NE(refusedSite, nullptr);
+        auto terrain = refusedScene->TryGetEntityWithUUID(OloEngine::UUID(refusedSite->Parcel));
+        ASSERT_TRUE(terrain);
+        terrain->GetComponent<TransformComponent>().Translation.x += 1.0f;
+        RunEditorSteps(*refusedScene, 1);
+        Json metrics = Json::object();
+        Json invariants = Json::object();
+        GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*refusedScene, metrics, invariants);
+        EXPECT_EQ(metrics.at("placed_buildings"), 0);
+        ASSERT_TRUE(invariants.at("placement_applied").is_string());
+        EXPECT_FALSE(invariants.at("placement_applied").get_ref<const std::string&>().empty());
     }
 
     TEST(KestrelFixture, PisteNetworkFixtureRunsBothQueryWorkloads)

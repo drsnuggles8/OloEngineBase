@@ -28,7 +28,7 @@ namespace OloEngine::Climate
             // A mixture of persisting and re-drawing the wet/dry state has
             // exactly the input marginal probability within this month.
             const f32 wasWet = previous->Station.PrecipitationMm > 0.0f ? 1.0f : 0.0f;
-            return std::lerp(base, wasWet, kWetMemory);
+            return (1.0f - kWetMemory) * base + kWetMemory * wasWet;
         }
 
         f32 TemperatureSpread(const MonthNormals& normals)
@@ -61,8 +61,9 @@ namespace OloEngine::Climate
             };
             const f32 a = smooth(position.x - static_cast<f32>(x));
             const f32 b = smooth(position.y - static_cast<f32>(z));
-            return std::lerp(std::lerp(GridValue(seed, x, z), GridValue(seed, x + 1, z), a),
-                             std::lerp(GridValue(seed, x, z + 1), GridValue(seed, x + 1, z + 1), a), b);
+            const f32 nearRow = (1.0f - a) * GridValue(seed, x, z) + a * GridValue(seed, x + 1, z);
+            const f32 farRow = (1.0f - a) * GridValue(seed, x, z + 1) + a * GridValue(seed, x + 1, z + 1);
+            return (1.0f - b) * nearRow + b * farRow;
         }
     } // namespace
 

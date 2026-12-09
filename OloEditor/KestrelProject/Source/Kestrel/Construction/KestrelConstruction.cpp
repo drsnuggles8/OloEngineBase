@@ -72,6 +72,7 @@ namespace Kestrel::Construction
 
         struct Quote
         {
+            TerrainRead Read = TerrainRead::VerifySource;
             FString Definition;
             glm::vec3 Center{ 0.0f };
             glm::vec3 Size{ 0.0f };
@@ -187,7 +188,7 @@ namespace Kestrel::Construction
                 return verdict;
             quote.Size = glm::vec3(definition.GetVec3("Size").value());
             GroundSample ground{};
-            if (const auto verdict = SampleParcel(scene, site, point, quote.Size, ground); !verdict.Accepted)
+            if (const auto verdict = SampleParcel(scene, site, point, quote.Size, ground, quote.Read); !verdict.Accepted)
                 return verdict;
             quote.Center = { point.x, ground.Height + quote.Size.y * 0.5f, point.y };
             quote.Foundation = ground.Signature;
@@ -205,28 +206,29 @@ namespace Kestrel::Construction
             return Verdict::Accept();
         }
 
-        Verdict QuoteRequest(const Scene& scene, const Site& site, const PlacementCommand& command, u64 id, Quote& quote,
-                             bool refreshContent)
+        Verdict QuoteRequest(const Scene& scene, const Site& site, const PlacementCommand& command, u64 id, Quote& quote)
         {
-            if (command.Reserved || !std::isfinite(command.X) || !std::isfinite(command.Z))
+            if (!std::isfinite(command.X) || !std::isfinite(command.Z))
                 return Verdict::Refuse("The placement coordinates or payload are invalid.");
-            const auto content = refreshContent ? GameModuleHost::GetActiveContent() : GameModuleHost::GetLastActiveContent();
-            if (!content->Database)
-                return Verdict::Refuse(content->Reason.ToStdString());
-            if (command.Revision != content->Revision)
-                return Verdict::Refuse("Building definitions changed. Refresh the quote and try again.");
-            const auto definitions = content->Database->GetDefinitions(Content::kBuilding);
-            if (command.Definition >= static_cast<u32>(definitions.Num()))
+            std::string reason;
+            const auto content = Content::ForScene(scene, &reason);
+            if (!content)
+                return Verdict::Refuse(std::move(reason));
+            const auto* definition = content->Find(command.Definition);
+            if (!definition || definition->Type.ToView() != Content::kBuilding)
                 return Verdict::Refuse("This building definition is unavailable.");
-            return QuoteBuilding(scene, site, id, command.Uses, { command.X, command.Z }, *definitions[command.Definition], quote);
+            if (definition->GetInteger("Cost").value() != command.QuotedCost)
+                return Verdict::Refuse("The building price changed. Refresh the quote and try again.");
+            return QuoteBuilding(scene, site, id, command.Uses, { command.X, command.Z }, *definition, quote);
         }
 
         Verdict QuoteRedo(const Scene& scene, const Site& site, const Building& building, Quote& quote)
         {
-            const auto content = GameModuleHost::GetActiveContent();
-            if (!content->Database)
-                return Verdict::Refuse(content->Reason.ToStdString());
-            const auto* definition = content->Database->Find(building.Definition.ToView());
+            std::string reason;
+            const auto content = Content::ForScene(scene, &reason);
+            if (!content)
+                return Verdict::Refuse(std::move(reason));
+            const auto* definition = content->Find(building.Definition.ToView());
             if (!definition || definition->Type.ToView() != Content::kBuilding)
                 return Verdict::Refuse("The saved building definition is no longer available.");
             return QuoteBuilding(scene, site, building.Id, building.Uses, { building.Center.x, building.Center.z }, *definition, quote);
@@ -379,8 +381,7 @@ namespace Kestrel::Construction
                                      { return removed.contains(building.Id); });
         }
 
-        Verdict ValidatePlacement(const Scene& scene, const PlacementCommand& command, bool modify, Quote& quote,
-                                  bool refreshContent = true)
+        Verdict ValidatePlacement(const Scene& scene, const PlacementCommand& command, bool modify, Quote& quote)
         {
             const Site* site = Find(scene);
             if (const auto verdict = CheckSite(site); !verdict.Accepted)
@@ -391,32 +392,37 @@ namespace Kestrel::Construction
             {
                 if (command.Object || site->NextId == std::numeric_limits<u64>::max())
                     return Verdict::Refuse("The placement does not identify a new building.");
-                return QuoteRequest(scene, *site, command, site->NextId, quote, refreshContent);
+                return QuoteRequest(scene, *site, command, site->NextId, quote);
             }
             const Building* building = FindPresent(*site, command.Object);
             if (!building || !building->EverOpened)
                 return Verdict::Refuse("Paid structural modifications require a building that has opened.");
             if (const auto verdict = CheckRemoval(scene, *site, *building); !verdict.Accepted)
                 return verdict;
-            return QuoteRequest(scene, *site, command, building->Id, quote, refreshContent);
+            return QuoteRequest(scene, *site, command, building->Id, quote);
         }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
-        MonoString* GetPlacementQuote(u64 revision, u32 definition, f32 x, f32 z, f32* centerY)
+        void GetWorldOrigin(glm::vec3* origin)
+        {
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            *origin = scene ? scene->GetWorldOrigin() : glm::vec3(0.0f);
+        }
+
+        MonoString* GetPlacementQuote(u64 definition, i64 quotedCost, f32 x, f32 z, f32* centerY)
         {
             *centerY = 0.0f;
             const Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene)
                 return ScriptEngine::CreateString("There is no active construction scene.");
             PlacementCommand command;
-            command.Revision = revision;
-            command.Definition = definition;
+            command.Definition = ContentRef{ definition };
+            command.QuotedCost = quotedCost;
             command.X = x;
             command.Z = z;
             Quote quote;
-            // Catalog refresh runs in C# on its usual interval. Submit and apply
-            // reread content then check the same native rules as this preview.
-            if (const auto verdict = ValidatePlacement(*scene, command, false, quote, false); !verdict.Accepted)
+            quote.Read = TerrainRead::Preview;
+            if (const auto verdict = ValidatePlacement(*scene, command, false, quote); !verdict.Accepted)
                 return ScriptEngine::CreateString(verdict.Reason.c_str());
             *centerY = quote.Center.y;
             return nullptr;
@@ -619,18 +625,26 @@ namespace Kestrel::Construction
                 const glm::mat4 world = scene.ComputeWorldTransform(entity);
                 const glm::vec3 size = glm::abs(glm::vec3(world[0])) + glm::abs(glm::vec3(world[1])) + glm::abs(glm::vec3(world[2]));
                 if (Math::IsFinite(world) && Math::IsFinite(size) && glm::all(glm::greaterThan(size, glm::vec3(0.0f))))
-                    site.Existing.Add(ExistingFootprint{ meshes.get<IDComponent>(entity).ID, glm::vec3(world[3]), size });
+                    site.Existing.Add(ExistingFootprint{ meshes.get<IDComponent>(entity).ID, scene.RebasedToAbsolute(glm::vec3(world[3])), size });
             }
             std::ranges::sort(site.Existing, {}, &ExistingFootprint::EntityId);
             OLO_INFO("[Kestrel.Construction] Restored the prototype construction site with {} existing footprints.", site.Existing.Num());
             return &site;
         }
 
-        void Setup(Scene& scene, Timestep)
+        Site* PrepareSite(Scene& scene)
         {
-            const Site* site = Find(scene);
+            Site* site = FindWritable(scene);
             if (!site)
                 site = RestorePrototypeSite(scene);
+            if (site && !site->GroundInitialized)
+                InitializeParcel(scene, *site);
+            return site;
+        }
+
+        void Setup(Scene& scene, Timestep)
+        {
+            const Site* site = PrepareSite(scene);
             if (site && site->Parcel && !Book(scene))
             {
                 auto& ledger = Ledger::Ensure(scene);
@@ -656,7 +670,7 @@ namespace Kestrel::Construction
                 const auto& transform = visuals.get<TransformComponent>(handle);
                 const Building* building = FindPresent(site, visual.Id);
                 if (!building || building->Asset != visual.Asset || building->Definition != visual.Definition ||
-                    !Math::BitwiseEqual(building->Center, transform.Translation) || !Math::BitwiseEqual(building->Size, transform.Scale))
+                    !Math::BitwiseEqual(scene.AbsoluteToRebased(building->Center), transform.Translation) || !Math::BitwiseEqual(building->Size, transform.Scale))
                     obsolete.Add(Entity(handle, &scene));
                 else
                     projected.insert(visual.Id);
@@ -664,12 +678,12 @@ namespace Kestrel::Construction
             for (Entity entity : obsolete)
                 scene.DestroyEntity(entity);
 
-            const auto content = GameModuleHost::GetLastActiveContent();
+            const auto content = Content::ForScene(scene);
             for (const Building& building : site.Buildings)
             {
                 if (!building.Present || projected.contains(building.Id))
                     continue;
-                const auto* definition = content->Database ? content->Database->Find(building.Definition.ToView()) : nullptr;
+                const auto* definition = content ? content->Find(building.Definition.ToView()) : nullptr;
                 const auto name = definition ? definition->GetString("Name").value_or("Building") : "Building";
                 constexpr glm::dvec4 neutral{ 0.5, 0.5, 0.5, 1.0 };
                 const auto color = definition ? definition->GetVec4("Color").value_or(neutral) : neutral;
@@ -677,7 +691,7 @@ namespace Kestrel::Construction
                 scene.MarkRuntimeOwned(entity);
                 entity.AddComponent<BuildingVisual>(building.Id, building.Asset, building.Definition);
                 auto& transform = entity.GetComponent<TransformComponent>();
-                transform.Translation = building.Center;
+                transform.Translation = scene.AbsoluteToRebased(building.Center);
                 transform.Scale = building.Size;
                 const auto cube = MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube);
                 entity.AddComponent<MeshComponent>(cube->GetMeshSource()).m_Primitive = MeshPrimitive::Cube;
@@ -746,7 +760,7 @@ namespace Kestrel::Construction
                     continue;
                 const auto key = building.Definition.ToView();
                 ids[row] = building.Id;
-                keys[row] = Hash::FNV1a64(key.data(), key.size());
+                keys[row] = ContentRef::FromId(key).Value;
                 center[row] = building.Center;
                 size[row] = building.Size;
                 paid[row] = building.Paid;
@@ -815,6 +829,12 @@ namespace Kestrel::Construction
 
     void RegisterOpeningCapital(GameModuleRegistry& registry)
     {
+        registry.SetWorldStart([](Scene& scene)
+                               { PrepareSite(scene); });
+        registry.SetWorldRebase([](Scene& scene, const glm::vec3& shift)
+                                {
+                                    if (auto* site = FindWritable(scene); site && site->TerrainFingerprint)
+                                        site->TerrainRoot.Rebased += shift; });
         registry.AddSystem("Kestrel.ConstructionSetup", &Setup)
             .Reads(Clock::kClockChannel)
             .Writes(kStateChannel)
@@ -848,6 +868,7 @@ namespace Kestrel::Construction
         registry.AddStateView({ std::string(kHistoryView), { { "Undo", GameViewColumnType::U32 }, { "Redo", GameViewColumnType::U32 } } });
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetPlacementQuote", reinterpret_cast<const void*>(&GetPlacementQuote));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetWorldOrigin", reinterpret_cast<const void*>(&GetWorldOrigin));
 #endif
     }
 } // namespace Kestrel::Construction

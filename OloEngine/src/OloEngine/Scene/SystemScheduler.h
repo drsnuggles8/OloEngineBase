@@ -135,6 +135,11 @@ namespace OloEngine
         // rethrown on the calling thread after the join.
         void Execute(Scene& scene, Timestep ts);
 
+#if defined(OLO_DEBUG)
+        // Outside a scheduler callback, setup and commands may access the state directly.
+        [[nodiscard]] static bool CurrentSystemMayWrite(std::string_view resource);
+#endif
+
         // Process-global kill-switch for the parallel path (default: enabled,
         // unless the environment sets OLO_GAMEPLAY_SCHEDULER_SEQUENTIAL=1).
         // Sequential mode is the debugging/bisection lever: same systems, same
@@ -219,6 +224,10 @@ namespace OloEngine
             bool Parallel = false;
         };
         friend struct TIsTriviallyRelocatable<SystemNode>;
+
+#if defined(OLO_DEBUG)
+        static thread_local const SystemNode* t_CurrentSystem;
+#endif
 
         // Topologically sort m_Systems into m_Order (indices) + m_OrderedNames,
         // persisting the derived adjacency for DependsOn / the executor.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Containers/Array.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameManager.h"
 
 #include <chrono>
@@ -68,6 +69,7 @@ namespace Kestrel
 
         std::string m_BuildId;
         std::string m_Commit;
+        OloEngine::Ref<OloEngine::GameContentState> m_SceneContent;
         std::string m_Fingerprint;
         std::string m_GPU;
         std::string m_Driver;

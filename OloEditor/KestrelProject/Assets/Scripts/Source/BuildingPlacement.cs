@@ -13,15 +13,15 @@ namespace Kestrel
         public string Name { get; }
         public Vector3 Size { get; }
         public long Cost { get; }
-        public uint DefinitionIndex { get; }
+        public ulong Reference { get; }
 
-        public BuildingDefinition(string id, string name, Vector3 size, long cost, uint definitionIndex)
+        public BuildingDefinition(string id, string name, Vector3 size, long cost, ulong reference)
         {
             Id = id;
             Name = name;
             Size = size;
             Cost = cost;
-            DefinitionIndex = definitionIndex;
+            Reference = reference;
         }
     }
 
@@ -56,9 +56,9 @@ namespace Kestrel
                 problem = GameContent.UnavailableReason ?? e.Message;
                 return Array.Empty<BuildingDefinition>();
             }
-            var ordered = new List<(long Order, string Id, uint Index)>(ids.Length);
-            for (uint index = 0; index < ids.Length; ++index)
-                ordered.Add((GameContent.GetInteger(ids[index], "MenuOrder"), ids[index], index));
+            var ordered = new List<(long Order, string Id)>(ids.Length);
+            foreach (string id in ids)
+                ordered.Add((GameContent.GetInteger(id, "MenuOrder"), id));
             ordered.Sort((a, b) => a.Order != b.Order ? a.Order.CompareTo(b.Order) : string.CompareOrdinal(a.Id, b.Id));
 
             var buildings = new BuildingDefinition[ordered.Count];
@@ -66,7 +66,7 @@ namespace Kestrel
             {
                 string id = ordered[i].Id;
                 buildings[i] = new BuildingDefinition(id, GameContent.GetString(id, "Name"), GameContent.GetVector3(id, "Size"),
-                                                      GameContent.GetInteger(id, "Cost"), ordered[i].Index);
+                                                      GameContent.GetInteger(id, "Cost"), GameContent.GetReference(id));
             }
             if (buildings.Length == 0)
                 problem = "the content defines no buildings";

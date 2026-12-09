@@ -6,6 +6,7 @@
 #include "OloEngine/Core/PerformanceProfiler.h"
 #include "OloEngine/Core/Timer.h"
 #include "OloEngine/Task/Task.h"
+#include "OloEngine/Templates/UnrealTemplate.h"
 
 #include <algorithm>
 #include <atomic>
@@ -38,6 +39,15 @@ namespace OloEngine
 
         std::atomic<bool> s_ParallelExecutionEnabled{ ParallelEnabledDefault() };
     } // namespace
+
+#if defined(OLO_DEBUG)
+    thread_local const SystemScheduler::SystemNode* SystemScheduler::t_CurrentSystem = nullptr;
+
+    bool SystemScheduler::CurrentSystemMayWrite(std::string_view resource)
+    {
+        return !t_CurrentSystem || Contains(t_CurrentSystem->Writes, resource);
+    }
+#endif
 
     void SystemScheduler::SetParallelExecutionEnabled(bool enabled)
     {
@@ -125,6 +135,9 @@ namespace OloEngine
         // the other scopes in Distribution.
         const auto run = [](SystemNode& node, Scene& target, Timestep step)
         {
+#if defined(OLO_DEBUG)
+            const TGuardValue<const SystemNode*> current(t_CurrentSystem, &node);
+#endif
 #if defined(OLO_DEBUG) || defined(OLO_RELEASE)
             if (PerformanceProfiler* profiler = GetGlobalPerformanceProfiler())
             {

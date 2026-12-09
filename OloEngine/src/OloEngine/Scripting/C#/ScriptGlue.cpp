@@ -4366,13 +4366,11 @@ namespace OloEngine
     // the fingerprint, availability) check the definition files again; the field
     // getters that follow read that same content without another file check, so a
     // script reading many fields does not rescan the asset registry for each one.
-    static Ref<ContentDatabase> ActiveContentDatabase()
+    static Ref<GameContentState> ScriptContent(bool refresh = true)
     {
-        return GameModuleHost::GetActiveContent()->Database;
-    }
-    static Ref<ContentDatabase> LastContentDatabase()
-    {
-        return GameModuleHost::GetLastActiveContent()->Database;
+        if (const Scene* scene = ScriptEngine::GetSceneContext())
+            return GameModuleHost::GetSceneContent(*scene);
+        return refresh ? GameModuleHost::GetActiveContent() : GameModuleHost::GetLastActiveContent();
     }
 
     // Finds `field` of definition `id`; `result` says what failed when it returns null.
@@ -4406,7 +4404,9 @@ namespace OloEngine
     // Null when content is available; otherwise why not, as a full sentence.
     static MonoString* GameContent_GetUnavailableReason()
     {
-        const Ref<GameContentState> content = GameModuleHost::GetActiveContent();
+        const auto content = ScriptContent();
+        if (!content)
+            return ScriptEngine::CreateString("This world has no pinned game content.");
         return content->Database ? nullptr : ScriptEngine::CreateString(content->Reason.ToStdString().c_str());
     }
 
@@ -4414,7 +4414,8 @@ namespace OloEngine
     // module with content is active.
     static u64 GameContent_GetRevision()
     {
-        return GameModuleHost::GetActiveContent()->Revision;
+        const auto content = ScriptContent();
+        return content ? content->Revision : 0;
     }
 
     // The fingerprint's scheme (null when content is unavailable); the rest by out-parameter.
@@ -4423,10 +4424,10 @@ namespace OloEngine
         *outValue = 0;
         *outVersion = 0;
         *outDefinitionCount = 0;
-        const Ref<ContentDatabase> database = ActiveContentDatabase();
-        if (!database)
+        const auto content = ScriptContent();
+        if (!content || !content->Database)
             return nullptr;
-        const ContentFingerprint& fingerprint = database->GetFingerprint();
+        const ContentFingerprint& fingerprint = content->Database->GetFingerprint();
         *outValue = fingerprint.Value;
         *outVersion = fingerprint.Version;
         *outDefinitionCount = fingerprint.DefinitionCount;
@@ -4437,12 +4438,23 @@ namespace OloEngine
     static MonoArray* GameContent_GetIds(MonoString* type)
     {
         TArray<FString> ids;
-        if (const Ref<ContentDatabase> database = ActiveContentDatabase(); database && type)
+        if (const auto content = ScriptContent(); content && content->Database && type)
         {
-            for (const ContentDefinition* definition : database->GetDefinitions(Utils::MonoStringToString(type)))
+            for (const ContentDefinition* definition : content->Database->GetDefinitions(Utils::MonoStringToString(type)))
                 ids.Add(definition->Id);
         }
         return CreateStringArray({ ids.GetData(), static_cast<sizet>(ids.Num()) });
+    }
+
+    static u64 GameContent_GetReference(MonoString* id)
+    {
+        return id ? ContentRef::FromId(Utils::MonoStringToString(id)).Value : 0;
+    }
+
+    static Ref<ContentDatabase> LastContentDatabase()
+    {
+        const auto content = ScriptContent(false);
+        return content ? content->Database : nullptr;
     }
 
     static i32 GameContent_GetString(MonoString* id, MonoString* field, MonoString** outValue)
@@ -5163,6 +5175,7 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(GameContent_GetRevision);
         OLO_ADD_INTERNAL_CALL(GameContent_GetFingerprint);
         OLO_ADD_INTERNAL_CALL(GameContent_GetIds);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetReference);
         OLO_ADD_INTERNAL_CALL(GameContent_GetString);
         OLO_ADD_INTERNAL_CALL(GameContent_GetInteger);
         OLO_ADD_INTERNAL_CALL(GameContent_GetNumber);

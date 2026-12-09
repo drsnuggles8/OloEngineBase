@@ -71,9 +71,11 @@ namespace Kestrel::Tests
         }
     } // namespace
 
-    TEST(KestrelClimateNormals, ThirtySeededYearsMatchAllTwelveMonthlyNormals)
+    using KestrelClimateNormals = KestrelSceneTest;
+
+    TEST_F(KestrelClimateNormals, ThirtySeededYearsMatchAllTwelveMonthlyNormals)
     {
-        const auto content = Content::Current();
+        const auto content = Content::ForScene(*m_Scene);
         ASSERT_TRUE(content);
         const auto normals = Weather::ReadSliceNormals(*content);
         ASSERT_TRUE(normals);
@@ -123,6 +125,19 @@ namespace Kestrel::Tests
         }
         std::cout << std::format("Generated {} days at {:.3f} us/day (RNG, model and totals).\n", generatedDays,
                                  std::chrono::duration<f64, std::micro>(elapsed).count() / generatedDays);
+    }
+
+    TEST_F(KestrelSceneTest, SeededWeatherMatchesThePortableGoldenDigest)
+    {
+        SetUpWeather(*m_Scene, 0xC0FFEEull);
+        constexpr u64 target = 2 * kSecondsPerDay;
+        ASSERT_NO_FATAL_FAILURE(Advance(*m_Scene, target));
+        const auto* weather = Weather::Find(*m_Scene);
+        ASSERT_NE(weather, nullptr);
+        ASSERT_EQ(weather->DayStart, target);
+        const auto digest = StateDigest::Compute(*m_Scene).ToString();
+        EXPECT_EQ(digest, "kestrel-state-v8@8996aca20b1ab693:13604d6bc8033b2f");
+        RecordProperty("weather_digest", digest);
     }
 
     TEST_F(KestrelSceneTest, WeatherReplaysEveryDayAtBothSpeedsAndDuringAdvance)
