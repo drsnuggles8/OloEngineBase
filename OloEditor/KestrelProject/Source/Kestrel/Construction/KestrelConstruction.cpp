@@ -58,6 +58,7 @@ namespace Kestrel::Construction
         using Money = Ledger::Money;
         constexpr u32 kFullRate = 10'000;
         constexpr std::string_view kStateChannel = "Kestrel.ConstructionState";
+        constexpr std::string_view kMonthClosePending = "Construction is paused until the ledger closes the previous month.";
 
         enum class Action
         {
@@ -103,6 +104,12 @@ namespace Kestrel::Construction
             const auto* clock = Clock::Find(scene);
             const CalendarDate date = Calendar::DateOf(clock ? clock->State.Now : 0, clock ? Clock::ConfigOf(*clock) : CalendarConfig{});
             return { date.Year, date.Month };
+        }
+
+        bool MonthClosePending(const Scene& scene)
+        {
+            const auto* clock = Clock::Find(scene);
+            return clock && Clock::PendingMonthEnd(clock->State, Clock::ConfigOf(*clock)) != Clock::kNever;
         }
 
         const Ledger::BookRecord* Book(const Scene& scene)
@@ -378,6 +385,8 @@ namespace Kestrel::Construction
             const Site* site = Find(scene);
             if (const auto verdict = CheckSite(site); !verdict.Accepted)
                 return verdict;
+            if (MonthClosePending(scene))
+                return Verdict::Refuse(std::string(kMonthClosePending));
             if (!modify)
             {
                 if (command.Object || site->NextId == std::numeric_limits<u64>::max())
@@ -447,6 +456,8 @@ namespace Kestrel::Construction
             const Site* site = Find(scene);
             if (const auto verdict = CheckSite(site); !verdict.Accepted)
                 return verdict;
+            if (action != Action::Close && MonthClosePending(scene))
+                return Verdict::Refuse(std::string(kMonthClosePending));
             const u64 id = ActionTarget(*site, action, command.Id);
             if (action == Action::Redo)
             {

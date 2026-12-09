@@ -338,7 +338,9 @@ namespace Kestrel
                 (void)scene.GetGameState().Views.BeginPublish(Clock::kView, 0);
                 return;
             }
-            const CalendarDate date = Calendar::DateOf(clock->State.Now, config);
+            const u64 monthEnd = Clock::PendingMonthEnd(clock->State, config);
+            const u64 presentedInstant = monthEnd == Clock::kNever ? clock->State.Now : monthEnd - config.TickSeconds;
+            const CalendarDate date = Calendar::DateOf(presentedInstant, config);
             const KestrelClockPacing& pacing = clock->Pacing;
 
             auto writer = scene.GetGameState().Views.BeginPublish(Clock::kView, 1);
@@ -354,7 +356,7 @@ namespace Kestrel
             put(Clock::kViewDayOfYear, date.DayOfYear);
             put(Clock::kViewSecondOfDay, date.SecondOfDay);
             put(Clock::kViewSeason, static_cast<u32>(Calendar::SeasonOf(date.Month)));
-            put(Clock::kViewPhase, static_cast<u32>(Calendar::PhaseAt(clock->State.Now, config)));
+            put(Clock::kViewPhase, static_cast<u32>(Calendar::PhaseAt(presentedInstant, config)));
             put(Clock::kViewSpeed, pacing.Speed);
             put(Clock::kViewLastRunningSpeed, pacing.LastRunningSpeed);
             put(Clock::kViewMaxSpeed, Clock::kMaxSpeed);
@@ -430,7 +432,7 @@ namespace Kestrel
             KestrelClockComponent& clock = Clock::Ensure(scene);
             if (clock.Pacing.Advancing)
                 FinishAdvance(clock, ClockStopReason::Cancelled, nullptr);
-            else
+            else if (command.Speed != 0 || clock.Pacing.LastStop.Reason != ClockStopReason::MonthCloseFailed)
                 clock.Pacing.LastStop = {};
             clock.Pacing.Speed = command.Speed;
             if (command.Speed != 0)

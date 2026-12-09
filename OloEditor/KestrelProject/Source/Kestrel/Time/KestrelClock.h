@@ -250,6 +250,8 @@ namespace Kestrel
             u32 Classes = 0;
         };
         [[nodiscard]] Boundary NextCalendarBoundary(u64 after, const CalendarConfig& config) noexcept;
+        // A month boundary the clock has reached but not delivered.
+        [[nodiscard]] u64 PendingMonthEnd(const ClockState& state, const CalendarConfig& config) noexcept;
         // The latest instant on the grid the clock may reach: a day short of the end
         // of u64, so no step from it can wrap. Advance stops there; a save beyond it
         // is refused.

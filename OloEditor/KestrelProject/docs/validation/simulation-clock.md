@@ -21,8 +21,9 @@ queues for the current instant (an alert) is delivered when the tick ends. Gamep
 in simulated time. The clock jumps over every tick no listener needs.
 
 The ledger closes the outgoing month before the boundary's events are delivered. If posting
-depreciation fails, the clock pauses at the boundary with the events still pending. After the
-ledger problem is repaired, resuming time retries that boundary.
+depreciation fails, the clock pauses at the boundary with the events still pending. Presentation
+keeps the previous date and weather, and construction payments wait for the ledger. Resuming time
+retries the pending boundary. A persistent failure leaves the simulation paused.
 
 ## The calendar
 

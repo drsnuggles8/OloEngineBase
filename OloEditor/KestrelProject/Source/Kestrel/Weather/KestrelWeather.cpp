@@ -324,10 +324,10 @@ namespace Kestrel::Weather
             .RngDomains = domains,
             .Prepare = [](Scene& scene, const CalendarConfig& config, const ClockState& state)
             {
-                // A restored scene may start part-way through the day. Load its
-                // climate for forecasting and retain the saved weather roll.
+                // Restore the last delivered day. The clock may be paused at
+                // a month boundary whose incoming day is still pending.
                 if (auto* weather = Find(scene); weather && state.StartDelivered)
-                    OpenDay(scene, *weather, config, state.Now - state.Now % kSecondsPerDay); },
+                    OpenDay(scene, *weather, config, state.CalendarCursor - state.CalendarCursor % kSecondsPerDay); },
             .Event = [](Scene& scene, const CalendarConfig& config, ClockState&, const ClockEvent& event)
             {
                 if (event.Class == ClockEventClass::Day && event.Sequence == 0)

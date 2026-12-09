@@ -220,6 +220,17 @@ namespace Kestrel
             return { midnight, classes };
         }
 
+        u64 PendingMonthEnd(const ClockState& state, const CalendarConfig& config) noexcept
+        {
+            if (!state.StartDelivered || state.CalendarCursor / kSecondsPerDay >= state.Now / kSecondsPerDay ||
+                !IsCalendarConfigUsable(config))
+                return kNever;
+            const Boundary pending = NextCalendarBoundary(state.CalendarCursor, config);
+            return pending.Time <= state.Now && (pending.Classes & ClockEventBit(ClockEventClass::MonthEnd)) != 0
+                       ? pending.Time
+                       : kNever;
+        }
+
         u64 LastInstant(const CalendarConfig& config) noexcept
         {
             const u64 last = kNever - kSecondsPerDay;

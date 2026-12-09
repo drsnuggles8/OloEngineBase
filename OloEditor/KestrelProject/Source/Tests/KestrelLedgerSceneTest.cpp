@@ -11,8 +11,11 @@
 
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -140,6 +143,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(Posted(Capitalize(ledger, kValley, december, 2, largeCost, oneMonth)));
         const auto before = ledger;
         auto& clock = Kestrel::Clock::Ensure(*m_Scene);
+        m_Scene->CreateEntity("Weather").AddComponent<KestrelWeatherComponent>();
         clock.DriveTimeOfDay = false;
         clock.StepBudgetMicroseconds = 0;
         ASSERT_NE(Kestrel::Clock::Schedule(clock.State, february, ClockEventClass::Scheduled, 1), 0u);
@@ -155,17 +159,30 @@ namespace Kestrel::Tests
         EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::MonthEnd)], 0u);
         EXPECT_EQ(clock.State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)], 0u);
         EXPECT_TRUE(SameBooks(ledger, before));
+        ASSERT_NE(Weather::Find(*m_Scene), nullptr);
+        EXPECT_EQ(Weather::Find(*m_Scene)->DayStart, february - kSecondsPerDay);
+        const auto* simulation = Simulation::Find(*m_Scene);
+        ASSERT_NE(simulation, nullptr);
+        const auto weatherRng = Simulation::EffectiveRng(*simulation, RngDomain::Weather);
+        const auto shownMonth = m_Scene->GetGameState().Views.GetColumn<u32>(Kestrel::Clock::kView, Kestrel::Clock::kViewMonth);
+        ASSERT_EQ(shownMonth.size(), 1u);
+        EXPECT_EQ(shownMonth.front(), january.Month);
 
         const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
         ASSERT_FALSE(save.empty());
-        const auto resumed = Scene::Create();
+        auto resumed = Scene::Create();
         resumed->SetRenderingEnabled(false);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*resumed, save));
         auto* resumedClock = Kestrel::Clock::Find(*resumed);
         ASSERT_NE(resumedClock, nullptr);
+        ASSERT_TRUE(resumed->GetGameState().Commands.Submit(*resumed, Kestrel::Clock::kSetSpeedCommand, SetSimulationSpeedCommand{}).Accepted);
         resumed->OnUpdateRuntime(Timestep{ 1.0f });
         EXPECT_EQ(resumedClock->Pacing.LastStop.Reason, ClockStopReason::MonthCloseFailed);
         EXPECT_EQ(resumedClock->State.Now, february);
+        ASSERT_NE(Weather::Find(*resumed), nullptr);
+        EXPECT_EQ(Weather::Find(*resumed)->DayStart, february - kSecondsPerDay);
+        ASSERT_NE(Simulation::Find(*resumed), nullptr);
+        EXPECT_EQ(Simulation::EffectiveRng(*Simulation::Find(*resumed), RngDomain::Weather), weatherRng);
 
         *Find(*resumed) = repaired;
         ASSERT_TRUE(resumed->GetGameState().Commands.Submit(*resumed, Kestrel::Clock::kAdvanceToCommand, command).Accepted);
@@ -173,6 +190,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(resumedClock->State.Now, command.Target);
         EXPECT_EQ(resumedClock->State.Delivered[static_cast<sizet>(ClockEventClass::MonthEnd)], 1u);
         EXPECT_EQ(resumedClock->State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)], 1u);
+        EXPECT_EQ(Weather::Find(*resumed)->DayStart, command.Target);
         EXPECT_EQ(FindBook(*Find(*resumed), kValley)->ClosedThrough, january.ToIndex());
         EXPECT_EQ(CheckInvariants(*Find(*resumed)), "");
     }

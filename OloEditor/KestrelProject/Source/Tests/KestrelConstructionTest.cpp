@@ -225,6 +225,32 @@ namespace Kestrel::Tests
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
     }
 
+    TEST_F(KestrelConstruction, AQueuedConstructionPaymentWaitsForTheOutgoingMonthToClose)
+    {
+        SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Request());
+        const auto queued = Submit(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        ASSERT_TRUE(queued.Accepted);
+
+        auto& clock = *Clock::Find(*m_Scene);
+        clock.State.Now = 31 * kSecondsPerDay;
+        clock.State.CalendarCursor = 30 * kSecondsPerDay;
+        const auto refused = Submit(*m_Scene, C::kPlace, Request(60));
+        EXPECT_FALSE(refused.Accepted);
+        EXPECT_NE(refused.Reason.find("closes the previous month"), std::string::npos) << refused.Reason;
+        RunFrames(1, 0.0f);
+
+        const auto outcome = m_Scene->GetGameState().Commands.GetOutcome(queued.Id);
+        EXPECT_EQ(outcome.Status, GameCommandStatus::Refused);
+        EXPECT_NE(outcome.Reason.find("closes the previous month"), std::string::npos) << outcome.Reason;
+        EXPECT_EQ(Cash(*m_Scene), 975'000);
+        ASSERT_NE(Ledger::Find(*m_Scene), nullptr);
+        EXPECT_EQ(Ledger::FindBook(*Ledger::Find(*m_Scene), C::kBook)->ClosedThrough, kFirstMonth.ToIndex());
+
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_EQ(Cash(*m_Scene), 1'000'000);
+    }
+
     TEST_F(KestrelConstruction, UndoOfAnUnopenedBuildingReversesOnlyTheOriginalCapexAcrossClosedMonths)
     {
         SetupConstructionSite(*m_Scene);
