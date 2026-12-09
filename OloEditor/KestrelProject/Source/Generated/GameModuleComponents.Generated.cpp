@@ -32,6 +32,7 @@
 
 // Every module header that defines a component, relative to the module's source
 // root, which the module target has on its include path.
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
@@ -49,6 +50,14 @@ namespace OloEngine
     }
     template<>
     void Scene::OnComponentRemoved<::Kestrel::KestrelClockComponent>(Entity, ::Kestrel::KestrelClockComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentAdded<::Kestrel::KestrelConstructionComponent>(Entity, ::Kestrel::KestrelConstructionComponent&)
+    {
+    }
+    template<>
+    void Scene::OnComponentRemoved<::Kestrel::KestrelConstructionComponent>(Entity, ::Kestrel::KestrelConstructionComponent&)
     {
     }
     template<>
@@ -149,6 +158,42 @@ namespace OloEngine
                 comp.DefaultStopMask = std::clamp(node["DefaultStopMask"].as<u32>(comp.DefaultStopMask), static_cast<u32>(0), static_cast<u32>(1023));
                 comp.ElementaryTicks = node["ElementaryTicks"].as<bool>(comp.ElementaryTicks);
                 comp.DriveTimeOfDay = node["DriveTimeOfDay"].as<bool>(comp.DriveTimeOfDay);
+            }
+        }
+
+        // ── KestrelConstructionComponent ──
+
+        void SerializeYaml_KestrelConstructionComponent(YAML::Emitter& out, Entity entity)
+        {
+            if (!entity.HasComponent<::Kestrel::KestrelConstructionComponent>())
+                return;
+            out << YAML::Key << "KestrelConstructionComponent";
+            out << YAML::BeginMap; // KestrelConstructionComponent
+            auto const& comp = entity.GetComponent<::Kestrel::KestrelConstructionComponent>();
+            out << YAML::Key << "Parcel" << YAML::Value << comp.Parcel;
+            out << YAML::Key << "RightHolder" << YAML::Value << comp.RightHolder;
+            out << YAML::Key << "OpeningCapital" << YAML::Value << comp.OpeningCapital;
+            out << YAML::Key << "RefundBasisPoints" << YAML::Value << comp.RefundBasisPoints;
+            out << YAML::Key << "RecoveryBasisPoints" << YAML::Value << comp.RecoveryBasisPoints;
+            out << YAML::Key << "TestDurationSeconds" << YAML::Value << comp.TestDurationSeconds;
+            out << YAML::Key << "TestCost" << YAML::Value << comp.TestCost;
+            out << YAML::Key << "DemolitionCost" << YAML::Value << comp.DemolitionCost;
+            out << YAML::EndMap; // KestrelConstructionComponent
+        }
+
+        void DeserializeYaml_KestrelConstructionComponent(const YAML::Node& entity, Entity& deserializedEntity)
+        {
+            if (auto node = entity["KestrelConstructionComponent"]; node)
+            {
+                auto& comp = deserializedEntity.AddComponent<::Kestrel::KestrelConstructionComponent>();
+                comp.Parcel = node["Parcel"].as<u64>(comp.Parcel);
+                comp.RightHolder = node["RightHolder"].as<u64>(comp.RightHolder);
+                comp.OpeningCapital = node["OpeningCapital"].as<u32>(comp.OpeningCapital);
+                comp.RefundBasisPoints = node["RefundBasisPoints"].as<u32>(comp.RefundBasisPoints);
+                comp.RecoveryBasisPoints = node["RecoveryBasisPoints"].as<u32>(comp.RecoveryBasisPoints);
+                comp.TestDurationSeconds = node["TestDurationSeconds"].as<u32>(comp.TestDurationSeconds);
+                comp.TestCost = node["TestCost"].as<u32>(comp.TestCost);
+                comp.DemolitionCost = node["DemolitionCost"].as<u32>(comp.DemolitionCost);
             }
         }
 
@@ -565,6 +610,85 @@ namespace OloEngine
                 field.Type = GameFieldType::Bool;
                 field.Access = [](void* component) -> void*
                 { return &static_cast<::Kestrel::KestrelClockComponent*>(component)->DriveTimeOfDay; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            registry.AddComponent(std::move(info));
+        }
+        {
+            GameComponentInfo info = MakeGameComponentInfo<::Kestrel::KestrelConstructionComponent>("KestrelConstructionComponent", "Kestrel Construction");
+            info.ManagedNamespace = "Kestrel";
+            info.SerializeYaml = &SerializeYaml_KestrelConstructionComponent;
+            info.DeserializeYaml = &DeserializeYaml_KestrelConstructionComponent;
+            {
+                GameFieldInfo field;
+                field.Name = "Parcel";
+                field.Type = GameFieldType::U64;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelConstructionComponent*>(component)->Parcel; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "RightHolder";
+                field.Type = GameFieldType::U64;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelConstructionComponent*>(component)->RightHolder; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "OpeningCapital";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelConstructionComponent*>(component)->OpeningCapital; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "RefundBasisPoints";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelConstructionComponent*>(component)->RefundBasisPoints; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "RecoveryBasisPoints";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelConstructionComponent*>(component)->RecoveryBasisPoints; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "TestDurationSeconds";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelConstructionComponent*>(component)->TestDurationSeconds; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "TestCost";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelConstructionComponent*>(component)->TestCost; };
+                field.ReadOnly = false;
+                info.Fields.push_back(std::move(field));
+            }
+            {
+                GameFieldInfo field;
+                field.Name = "DemolitionCost";
+                field.Type = GameFieldType::UInt;
+                field.Access = [](void* component) -> void*
+                { return &static_cast<::Kestrel::KestrelConstructionComponent*>(component)->DemolitionCost; };
                 field.ReadOnly = false;
                 info.Fields.push_back(std::move(field));
             }

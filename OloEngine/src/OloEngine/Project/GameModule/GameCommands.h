@@ -67,7 +67,8 @@ namespace OloEngine
         u32 PayloadSize = 0;
         // Reads state, never writes it.
         std::function<GameCommandVerdict(const Scene& scene, const void* payload)> Validate;
-        std::function<void(Scene& scene, const void* payload)> Apply;
+        // A transactional apply can still refuse, for example if a ledger posting fails.
+        std::function<GameCommandVerdict(Scene& scene, const void* payload)> Apply;
     };
 
     enum class GameCommandStatus : u8

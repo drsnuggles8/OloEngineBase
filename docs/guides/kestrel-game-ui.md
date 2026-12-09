@@ -30,7 +30,7 @@ column buffers and advances its revision when the visible state changes.
 | Date and time | `Kestrel.Clock` columns `Year`, `Month`, `Day`, `SecondOfDay` |
 | Speed and resume | `Kestrel.Clock` columns `Speed`, `Advancing`, `AdvanceSpeed`, `LastRunningSpeed`, `MaxSpeed`. Pause, resume and numbered buttons submit `Kestrel.SetSimulationSpeed`. The HUD surfaces refusals from both submission and the queued outcome. |
 | Stop reason | `Kestrel.Clock` columns `StopReason` and `StopClass`, for a target stop or the class of event that interrupted the advance |
-| Funds and placed buildings | `StrategyBuildMode` reads `BuildingSite`, the balance construction actually spends. #1850 switches construction spending and the HUD to `Kestrel.LedgerBalances` together. |
+| Funds and placed buildings | Funds read Cash for resort 1, owner 1 from `Kestrel.LedgerBalances`. Placed buildings read the native `Kestrel.Buildings` view. |
 | Weather, guests, rating | Unavailable until the climate (#1735), guest simulation (#1745) and reputation (#1860) supply the respective data |
 | Lifts, notifications | Unavailable until native lift operation (#1743) and lift disruption alerts (#1864) supply the data |
 
@@ -47,11 +47,9 @@ build-cached\GameModule\KestrelProject\Release\Kestrel-Tests.exe --gtest_filter=
 It needs `Kestrel-Scripting.dll` built (`OloProjectScripts`) and runs alone in its process, like the other
 managed checks.
 
-The build mode's content rules (`BuildToolCatalog`, #1843) have a check of the same kind,
-`KestrelBuildMode.*` with `OLO_KESTREL_BUILD_MODE=1`. It drives the catalog with a fake content revision and
-a placement that charges a ledger: a click before the next content poll charges the current cost, refused
-content clears the tools, a redo after an undo that follows a cost change or a refusal is refused, and keys
-past nine reach every building.
+`KestrelBuildMode.*` with `OLO_KESTREL_BUILD_MODE=1` covers catalog reload, key selection and the
+engine's build-history interface. `KestrelConstructionScript.*` submits an actual placement
+through Mono and compares the published building and cash with the native result.
 
 ## Style and layout
 
