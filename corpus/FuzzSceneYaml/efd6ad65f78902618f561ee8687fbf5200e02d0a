@@ -1,0 +1,88 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      E.nabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindStifTerrainComponentfness: .nan
+          WindBranhWeight: -1
+          WiindStiffness: .nan
+          WindBranhWeight: -1
+          WimdLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßed: .inf
+          WindStiffness: .nan
+          WindBranhWeWindLeafWeighßßßßßßßßßßßßßßt: 1
+          Wiight1236: -1
+          WindCtiffness: .nan
+          WindBranhWeight: -1ÚÚÚÚÚÚÚÚÚÚÚÚÚ¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶¶ÚÚÚÚÚÚÚ
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßß          WindDebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WiWindStiffness: .nan
+          WindBranhWeight1236: -1
+          WindCtiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßt: 2
+          TransmissionAmbient:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBrani     WindLeafWeighßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßed: .inf
+          WindStiffness: .nan
+          WindBranhWeight1236: -1
+    ?     WindCtiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 1
+          WindDebugDi     WindLeafWeighßßßßßßndLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßßßßßßßßßßßßßßßßß          WindDebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBra         WindDebugDi     WindLeafWeighßßßßßßßßßßß          WindDebugDisplacies:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBranhWeight: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WiWindStiffness: .nan
+          WindBranhWeight1236: -1
+          WindCtiffness: .nan
+          WindBranhWeight: -1
+          WindLeafWeight: 2
+          WindDebugDi     WindLeafWeighßßßßßßßßßßßßßßt: 2
+          TransmissionAmbient:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - N         WindBrani     WindLeafWeighßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßßed: .inf
+          WindStiffness: .nan
+          WindBranhWeight1236Scene: WindFuzz
+Version: 2
+Entities:
+  - EntiRoughnessty: 1236
+    FoliageComponent:
+            ////////////leCkmponent:
+    PlayerRigComponent:
+  - Entity›››››››››››››››››››››››liageComponliageCoent:
+  - Entity: 2472
+    TilemapComponent:
+     : -1
+    ?     WindCti E  

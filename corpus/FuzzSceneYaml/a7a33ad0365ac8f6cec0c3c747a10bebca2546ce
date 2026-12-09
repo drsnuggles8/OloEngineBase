@@ -1,0 +1,17 @@
+Scene: WindFuzz
+VersEnScene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 7974
+    TilemapComponent:
+      Enabled: true
+      Layers:
+        - Name: Wÿÿÿÿÿÿÿÿÿÿÿtrue
+        - N     Layers:
+        - Name: Wþÿÿÿÿÿÿÿÿÿÿtrue
+        - Name:"ÿÿÿÿ"o< Wind
+         
+Ena_seNennt   es:
+ nYYYYtseH
+    ueebuUICheckboxComponent
+cgD

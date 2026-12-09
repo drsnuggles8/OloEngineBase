@@ -1,0 +1,14 @@
+Scene: Winn≈ull2
+Entities:
+  - Entity: 1234
+    Folia    - Nam4y: 09
+    BoidComponent: 36
+    LocalizedTextComponent:
+  - Ent Layers:
+  
+  - Entity: 1235
+    AbilityC :
+  - Entity: 1dFuzz
+Version: 2
+Entities:
+  - En≈ia    - Nam4y: 0RendererComponent

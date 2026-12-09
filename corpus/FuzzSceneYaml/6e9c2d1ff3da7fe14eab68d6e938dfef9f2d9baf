@@ -1,0 +1,14 @@
+Scene: WindFuzz
+Vers]on: 2
+
+Version: 2
+Entities:
+  - Entity: 1235
+  - Entity: 1235
+    FoliageComponent:
+      ed: true
+      Layers:
+        - Name:
+               DiW nyers:
+        - Name:
+               DiW nde: {ing}

@@ -1,0 +1,18 @@
+Scene: WindF¬zz
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+   
+      Enbled: true
+      La/¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥ayerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      M  Ragdoity: 1236
+    LuaScriptComponent:
+      Enabled: true
+      Lay>><>>>>>>>>>ent: true
+nne: {ing}

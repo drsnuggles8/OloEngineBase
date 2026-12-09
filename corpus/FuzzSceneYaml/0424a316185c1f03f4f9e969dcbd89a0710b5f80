@@ -1,0 +1,82 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - E: 1235
+    Fo››››››››5555555555›››››››dis&c|paememponent:
+      EnÄbled: true
+    Eÿÿÿÿÿÿÿÿÿÿ nt:
+      EnÄbled: true
+    Eÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     emem   E     ememponent:
+      Enabled: BoaWComponenttrue
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponTransmissionS  Wintities:
+  - Entity: 1236
+    FogVolumeComponented: BoatComponenttrue
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponTransmissionS  Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+      EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB mponent:
+      E     ememponent:
+      Enabled: true
+    Entitie›››àtities:
+  - Entity: 1236
+    FogVoAlumeComponent:
+      EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB mponent:
+      E     ememponent:
+      En En  E   y   L a  WindDebugdis&c|paememponent:
+      EnÄbled: true
+    Eÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     emem   E     ememponent:
+      Enabled: BoatComponenttrue
+    Entitids:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponTransmissionS  Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+      EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB mponent:
+      EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB mponent:
+      E     ememponent:
+      Enabled: true
+    Entitie››››tities:
+  - Entity: 2472
+    FogVolumeComponent:
+      EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB mponent:
+      E     ememponentLay    t:
+      E     emem   E     ememponent:
+      Enabled: BoaWComponenttrue
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponTransmissionS  Wintities:
+  - Entity: 1236
+    FogVolumeComponented: BoatComponenttrue
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponTransmissionS  Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+      EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB B mponent:
+      E     ememponent:
+      En En  E   y   L a     EnÄbled: true
+    Eÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     emem   E     ememponent:
+      Enabled: BoatComponenttrue
+    Entities:
+  - Entity: 2+70
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponTransmissionS  Wintities:
+  - Entity: 1236
+    FogVolumeComponent:
+      EnabledÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿB mponent:
+      E     ememponent:
+      Enabled: true
+    Entities:
+  - EntitLay   /@ne: {ing}

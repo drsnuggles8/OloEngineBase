@@ -1,0 +1,60 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainerComponentMaterL a  WindDebugdisc|paememponent:
+      EnaBled: true
+    E   L a  WindDebugdis     En  E     E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+ 
+      Enabled: true
+    E   L a  WindDebugdisc|paemempememponent:
+      Enabled: true
+    En     eLodComponent:
+      EnablCompo0Entities:
+  - Entity: 1235
+    CrowdAnimationComponent: 4005
+    GroomLodComponent:
+      EnablCompo1Entities:
+  - Enti Entity: 1235
+    IKTargetComponeEntityeC‘    IKTargetComponeEntity: 4005
+    GroomLodComponent:
+      mponeEntityeC‘    IKTargetComponeEntel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:
+        ¸    Wantiti,s:
+  - Entity: 1236
+    CinematicComponent:
+      Enabled: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     nullities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+      ÙßÒß±ƒaemempememponent:
+      Enabled: true
+    Entÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››ty: 1235
+    IKTargetComponeEntityeC‘    IKTargetComponeEntity: 4005
+    GroomLodComponent:
+      mponeEntityeC‘    IKTargetComponeEntel: true
+    FluidComponentt:
+      Enabled: true
+      Layers:
+        - Na|paemempememponent:
+      Enabled: true
+    Entÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay ‡‡ÿÿÿô‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡  n    E     emempone*nt:
+      : Layent:
+        - Name:

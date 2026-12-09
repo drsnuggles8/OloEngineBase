@@ -1,0 +1,22 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MÿÿÿÿÿaterialComprntne:
+      E   y   L a  WindDebugd|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 0617
+    MaterialCont:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E nent:
+      Enabled: true
+    E     Lay    WindDebugdisc|paememponent:
+      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    PlayerRespawnComponent:
+      E       E     ememponent:
+      : Layent:
+        - Name:

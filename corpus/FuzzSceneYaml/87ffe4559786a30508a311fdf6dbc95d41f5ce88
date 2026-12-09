@@ -1,0 +1,29 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    eoliageCÿÿÿÿomponent:
+            Wintities:
+  - Entity: 1236
+    TilemapCompo]ent:
+      Enabl     Wintities:
+  - Entity: 1236
+    QComponent:
+      Enabnntit  - Entity: 1236
+    Fo           Wintities:
+  - Entity: 1235
+    TilemapComponent:
+      E    Lay    WindDy: 0oou2472
+
+  - Entity: 1236
+    TerrainComponent:
+       - N- Entity: 1236
+
+  - Entity: 1236
+    GroomColliderComponent:
+      EN- Entity: 1235
+
+  - Entity: 1236
+    GroomColliderComponent:
+    2  Enableement: tru,
+nne: {ing}

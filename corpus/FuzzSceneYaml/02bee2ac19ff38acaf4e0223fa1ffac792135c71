@@ -1,0 +1,11 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - Entity: 1235
+    N4YAML15Pÿÿÿd: true
+    Entities:
+  - Entity: 1235
+    DecalComponent:
+      EUIGridLayoutCompÿÿÿÿÿÿÿÿ  L a  WindDebugdisc|paem1235
+    MaterialComponent:
+      MaterialKind:

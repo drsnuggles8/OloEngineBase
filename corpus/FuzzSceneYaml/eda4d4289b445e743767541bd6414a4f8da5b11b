@@ -1,0 +1,80 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprntne:
+      E  ponent:
+      Enabled:WindDebugdisc|panabled: true
+    Entÿÿÿÿÿÿÿÿ - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      WindDÿÿÿÿÿÿÿÿÿÿÿÿ5
+    PlayerRespawnComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E  åßÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - Name:dDebugdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E  åßÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     memponent:
+      Enabled: true
+    FluidCompone  ememponent:
+      Enabled: true
+    FluidComponentEntity: 1235
+    PlayerRespawnComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  Win    WindDëbugdisc|paememponent:
+      /En  E   y   L a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    Playe*rRigComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     LerRespawnComponentGdisc|paememponent:
+    àáEnablont:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿ Lay    Win  EnaBled: true
+    E   Lt:
+      E     ememponent:
+      Enabled: true
+    FluidComponentEntity: 1235
+    PlayerRespawnComponent:
+      Emponent:
+      Enabled: true
+    FluidComponentEntity: 0617
+    PlayerRespawnComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   La  Win    WindDëbugdisc|paememponent:
+      En  E   y   L a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    Playe*rRigComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     LerRespawnComponentgdisc|paememponent:
+    àáEnabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCont:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿ Lay    Win  EnaBled: true
+    E   Lt:
+      E     ememponent:
+      Enabled: true
+    FluidComponentEntity: 1235
+    PlayerRespawnComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCompotities:
+  - Entity: 1235
+    MaterialComponent:
+      E  åßÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - Name:

@@ -1,0 +1,16 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprntne:
+      E   y   L a  WindDebugdisc|pat:
+      E     Lay  paememponeênt:
+      E     Lay    NULLWindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ y   L a  WindDdbugdisc|paem|paememponent|paememponent:
+      En  E   y   L a  WindDebugdisc|panabled: true
+    Entÿÿÿÿÿÿÿÿ - Entity: 1235
+    MaterialComponent:      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      WindDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ y   L a  WindDdbugdisc|paememponent:
+      Enabled: true
+    Ent Layent:
+        - Name:

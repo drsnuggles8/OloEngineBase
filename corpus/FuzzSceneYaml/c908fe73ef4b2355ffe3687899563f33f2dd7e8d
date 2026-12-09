@@ -1,0 +1,30 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCompon8Entity: 1235
+    IKTargetComponent:
+       - Entity: 1235
+    gaIeTrKtCompon8Entity: 1235
+    IKTargetComponent:
+      Enabl5
+    IKTarget: true
+    liageled: true
+  
+  - Entity: 1235
+    IKTargetCompone=Entity: 1235
+    IKTargetCompons:
+  - Entity: 1235
+    IKTargetCompon8Entity: 1235
+    IKTargetComponent:
+       - Entity: 1234
+    gaIeTrKtCompon8Entity: 1235
+    IKTargetComponent:
+      Enabl5
+    IKTarget: true
+    liageled: true
+  
+  - Entity: 1235
+    IKTargetCompone=Entity: 1235
+    IKTargetCo     EnablComponent:
+  

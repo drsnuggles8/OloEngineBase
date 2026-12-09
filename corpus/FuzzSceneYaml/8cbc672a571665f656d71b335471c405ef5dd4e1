@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCompnt:
+      únabled: true
+  
+  - Entity: 1235
+    DebrisComponent:  1235
+    IKTargetComponeEntity: 1235
+    IKiTargetComp‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘‘N4YAML9ExceptionEeC am

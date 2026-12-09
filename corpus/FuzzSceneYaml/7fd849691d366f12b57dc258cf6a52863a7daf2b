@@ -1,0 +1,6 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Enti Fo:
+  - Entity: 2472
+    VideoOverlayComponent

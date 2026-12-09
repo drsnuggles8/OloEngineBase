@@ -1,0 +1,23 @@
+Scene: WinFÿzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MateralComprnent:
+      E   y   L a  WindDebugdisc|pat:PrefabComponenty    WindDebugdisc|paememponenntity: 1235
+    MaterialComprne    Lay    WindDebugdisc|paememponenntity: 2470
+    MaterialComprnent:
+     :
+      E     Lay    WindDÿÿÿÿÿÿÿÿÿ     Enabled: true
+      Layers:
+        n    Enabdel: true
+    ClothComponent:
+  - Entity: 1236
+    Fo››››››™›››››››››››ty: 1236
+    TilemapComponent:
+    BoatComponent: 1236
+    LuaScriptComponent:
+      Enay onent:
+      E   - Ene ÿy ÿaLÿ    t:
+      E     emem      Layers:
+        - : Layent:
+        - Name:

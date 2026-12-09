@@ -1,0 +1,60 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterL a  WindDebugdisc|paememponent:
+      EnaBled: true
+    E   L a  WindDebugdis     En  E     E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+ 
+      Enabled: true
+    E   L a  WindDebugdisc|paemempememponent:
+      Enabled: true
+    En     eLodComponent:
+      EnablCompo1Enti››››››››››››››››››nt:
+            Wantiti,s:
+  - Entity: 1236
+    CinematicComponent:
+      Enabled: true
+    : 1236
+    FoliE;abledageComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Na|paemempememponent:
+      Enabled: true6
+    CinematicComponent:
+      Enabled: true
+    : 1236
+    FoliE;abledageComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Na|paemempememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCompo‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡ÿÿÿô‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡  n    E     ememponšent:
+      : Layent:
+        - Name:

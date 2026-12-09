@@ -1,0 +1,29 @@
+Scene: Win@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@nulldFuzz
+Version: 2
+Entities:
+  - Entity: 1897
+    ntitUIRectTransformComponenty: 1<236
+    TilemapComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled:
+      Layers:
+        -       - Nies:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    MorphTargetComponent:
+      Enabled: true
+      Layeró:
+        nntity: 0618
+    FoliageCo Nies:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    MorphTargetComponent:
+      Enabled: true
+      Layeró:
+        nntity: 0618
+    FoliageComüüüüüüüÿÿÿÿÿÿÿÿnt:
+      Enabled: true
+      Laÿÿÿÿÿÿÿÿes:
+  - Entity: 1236
+    MorphTargetComponent

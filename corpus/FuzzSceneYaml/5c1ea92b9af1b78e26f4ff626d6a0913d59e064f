@@ -1,0 +1,8 @@
+Scene: WindFuzzFame
+Version: 2
+on: 2
+Entities:
+  - Entity: 1235
+    IKTatity: 4005
+    UIButtonComponent:
+      En#  eC am

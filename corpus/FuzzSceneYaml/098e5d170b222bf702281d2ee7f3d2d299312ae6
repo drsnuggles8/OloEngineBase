@@ -1,0 +1,29 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponent:
+      Enabled: true
+      LayersLayers:
+        - Name: Wi Wind
+        - Wintities:
+  - Entity: 1235
+    Foliaities:
+  - Entity: 1235
+    FoliageC‘’ponent:
+
+    es:ú  - Entity: 1236
+    MaterialOverridesComponent:
+      Enabls:
+  - Entity: 1236
+    FoliageComponent:
+      EnablgeC‘’ponent:
+
+    es:ú  - Entity: 1236
+    Materiomponent:
+      Enabls:
+  - Entity: 1236
+    FoliageComponent:
+      EnabledRRRRRRRRRRRRRScene: W)ndFuzz
+Version: 2
+Ey

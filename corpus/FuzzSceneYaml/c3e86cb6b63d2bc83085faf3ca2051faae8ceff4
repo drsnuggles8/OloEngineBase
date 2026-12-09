@@ -1,0 +1,74 @@
+Scene: WindF¬zz
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:ÝtrWue{  - Entyty: 1236
+ 
+    LODGroupComponent:
+      Enabled:36
+    AudioListenerComponent:
+  - Entity: 1236
+    Fponene  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿent:
+     
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Namty: 72
+    L     - Namty: 36
+    AudioListenerComponent:
+  - Entity: 1236
+    Fpone  - Namty: 73
+    InstancedMeshComponent:
+     
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Namty: 72
+    L     - Namty: 36
+    AudioListenerComponent:
+  - Entity: 1236
+    Fpone.e  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      EnMaxScalerue
+    ¯ Layers:
+        - Namty: 36
+    
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Namty: 72
+    L     - Namty: 36
+    AudioListenerComponent:
+  - Entity: 1236
+    Fpone.e  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+    ¯ Layers:
+        - Namty: 36
+    L     - Namty: 36
+    Lo{{{{FoliageComponenôÿÿÿÿ™ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ¿ÿÿÿÿÿÿÿ:
+     
+    L     - Namty: 57
+    InstancedMeshComponent:
+     
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Namty: 72
+    L     - Namty: 36
+    AudioListenerComponent:
+  - Entity: 1236
+    Fponene  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Namty: 72
+    L     - Namty: 36
+    AudioListenerComponent:
+  - Entity: 1236
+    Fponene  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+    ¯aL yers:
+        - Namty: 36
+    L     - Namty: Ú6
+    Lo{{{{{{{{acement: true
+nne: {ing}

@@ -1,0 +1,17 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: trÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿue
+      Layers:
+        - Name:: Wind
+          WindStrength: .na
+          TilingScale: Wind
+          WindStrength: .nan
+          BaseColor: .ÿinf
+          WindStiffss: .nan
+          WindBranchWe11111111111 ÿÿÿÿÿÿÿÿ      WindStif   Layers:
+        - Name: Wind
+          WindStrengdBrfness: .nan
+    ÿ"ÿÿÿÿ"o<     : {ing}

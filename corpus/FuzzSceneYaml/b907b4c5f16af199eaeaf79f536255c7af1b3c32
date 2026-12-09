@@ -1,0 +1,18 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoTerrainComponentliageComponent:
+     nt:
+            Wantiti,s:
+  - Entity: 1236
+    CinematicComponent:
+      Enabled: true
+      Layers:
+        nntity:Wantiti,s:
+  - Entity: 3325
+    CinematicComponent:
+      Enabled: tr/e
+      Layers:
+        nntity: 1236
+    FoliageC››››››
