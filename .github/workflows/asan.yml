@@ -2562,8 +2562,8 @@ jobs:
     - name: Reconfigure with the KESTREL game module
       run: cmake -S . -B build -DOLO_GAME_PROJECT=KestrelProject
 
-    - name: Build Kestrel-Tests
-      run: cmake --build build --target Kestrel-Tests --parallel 2
+    - name: Build Kestrel-Tests and OloServer
+      run: cmake --build build --target Kestrel-Tests OloServer --parallel 2
 
     - name: Run Kestrel-Tests under UBSan
       working-directory: ${{github.workspace}}/OloEditor
@@ -2573,6 +2573,26 @@ jobs:
         set -euo pipefail
         ../build/GameModule/KestrelProject/Kestrel-Tests \
           --gtest_output="xml:${GITHUB_WORKSPACE}/test_results/kestrel-tests-ubsan.xml"
+
+    - name: Verify the KESTREL headless fixture under UBSan
+      timeout-minutes: 5
+      env:
+        UBSAN_OPTIONS: external_symbolizer_path=${{ steps.linux.outputs.symbolizer }}:halt_on_error=1:print_stacktrace=1:symbolize=1
+      run: |
+        python3 OloEditor/KestrelProject/Fixtures/run_headless.py \
+          --server bin/Debug/OloServer/OloServer \
+          --output test_results/kestrel-fixture \
+          --verify test_results/kestrel-tests-ubsan.xml
+
+    - name: Upload KESTREL UBSan results
+      if: always()
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: kestrel-tests-ubsan-results
+        path: |
+          test_results/kestrel-tests-ubsan.xml
+          test_results/kestrel-fixture/*.json
+        if-no-files-found: ignore
 
   tsan-linux:
     name: TSan (Linux/Clang)

@@ -2,7 +2,7 @@
 
 Status: implemented by [#1843](https://github.com/drsnuggles8/OloEngineBase/issues/1843) in the native game module (`OloEditor/KestrelProject/Source/Kestrel/Content/`) on the engine's generic loader ([content-definitions.md](../../../../docs/guides/content-definitions.md)). This is a technical contract, not a design decision. The content format, packaging, semantic fingerprint and migration questions of EXP-16 in [OPEN_QUESTIONS.md](../OPEN_QUESTIONS.md) stay open: YAML here is a recorded evaluation for the slice, not the modding format.
 
-**KESTREL's gameplay definitions are `.olocontent` files under `Assets/Content/`, each with a stable ID and a schema version, and the game exposes one fingerprint of the content it runs on, plus the definitions' IDs, for saves, traces, experiments and feedback reports to record.** Each of those records it in its own issue (#1755, #1849, #1848, #1852); none does yet.
+**KESTREL's gameplay definitions are `.olocontent` files under `Assets/Content/`, each with a stable ID and a schema version, and the game exposes one fingerprint of the content it runs on, plus the definitions' IDs, for saves, traces, experiments and feedback reports to record.** The [headless runner](headless-fixture.md) records it for experiments (#1848).
 
 ## The definition types
 

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "configurations": [
+    { "id": "16", "engine_steps": 1200, "stress": false, "data": { "population": 16, "probe_rate_percent": 100 } },
+    { "id": "1000", "engine_steps": 120, "stress": false, "data": { "population": 1000, "probe_rate_percent": 100 } },
+    { "id": "5000", "engine_steps": 120, "stress": false, "data": { "population": 5000, "probe_rate_percent": 100 } },
+    { "id": "10000", "engine_steps": 120, "stress": false, "data": { "population": 10000, "probe_rate_percent": 100 } },
+    { "id": "20000", "engine_steps": 120, "stress": false, "data": { "population": 20000, "probe_rate_percent": 100 } },
+    { "id": "50000", "engine_steps": 120, "stress": true, "data": { "population": 50000, "probe_rate_percent": 100 } },
+    { "id": "100000", "engine_steps": 120, "stress": true, "data": { "population": 100000, "probe_rate_percent": 100 } },
+    { "id": "200000", "engine_steps": 120, "stress": true, "data": { "population": 200000, "probe_rate_percent": 100 } }
+  ]
+}
