@@ -83,7 +83,7 @@ namespace OloEngine
                 // freed object's address can be reused, its WeakRef never revives.
                 TArray<WeakRef<Asset>> LoadedRefs;
                 // Without one (the headless server): the project directory and every
-                // definition file's path, size and modification time, hashed.
+                // definition file's path and bytes, hashed.
                 bool FromDirectory = false;
                 u64 DirectoryDigest = 0;
 

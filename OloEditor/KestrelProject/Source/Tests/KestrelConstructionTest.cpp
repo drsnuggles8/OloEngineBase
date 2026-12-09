@@ -654,7 +654,7 @@ namespace Kestrel::Tests
         requireRollback(C::kDemolish, C::ObjectCommand{ 1 }, Ledger::PostingError::Overflow);
     }
 
-    TEST_F(KestrelConstruction, RefundUsesActualPaymentAndRedoUsesLivePricesAndRights)
+    TEST_F(KestrelConstruction, RefundUsesActualPaymentAndRedoUsesPinnedPricesAndRights)
     {
         const auto temp = FreshTempDir("ConstructionPrices");
         std::filesystem::create_directories(temp / "Assets");
@@ -676,40 +676,42 @@ namespace Kestrel::Tests
                                                                  "    Name: Hut\n    MenuOrder: 1\n    Size: [7, 4, 7]\n    Cost: "
                                                               << amount << '\n';
         };
-        auto& site = SetupConstructionSite(*m_Scene);
-        site.RefundBasisPoints = 5000;
         price(251);
+        auto playing = Scene::Create();
+        playing->SetRenderingEnabled(false);
+        auto& site = SetupConstructionSite(*playing);
+        site.RefundBasisPoints = 5000;
         const auto original = Request();
-        Apply(*m_Scene, C::kPlace, original);
-        EXPECT_EQ(Cash(*m_Scene), 9749);
+        ASSERT_NO_FATAL_FAILURE(Apply(*playing, C::kPlace, original));
+        EXPECT_EQ(Cash(*playing), 9749);
+
         price(1500);
         auto stale = original;
         stale.X = 60.0f;
-        const auto refusal = Submit(*m_Scene, C::kPlace, stale);
-        EXPECT_FALSE(refusal.Accepted);
-        EXPECT_NE(refusal.Reason.find("Building definitions changed"), std::string::npos) << refusal.Reason;
-        const auto current = Request(60);
         const auto* validator = GameModuleHost::GetActive()->FindCommand(C::kPlace);
         ASSERT_NE(validator, nullptr);
-        EXPECT_TRUE(validator->Validate(*m_Scene, &current).Accepted);
-        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9874) << "the half-rate refund rounds down from the paid price";
-        ExpectRefusal(*m_Scene, C::kUndo, 1, "no matching");
+        EXPECT_TRUE(validator->Validate(*playing, &stale).Accepted);
+        auto newWorld = Scene::Create();
+        newWorld->SetRenderingEnabled(false);
+        SetupConstructionSite(*newWorld);
+        const auto refusal = Submit(*newWorld, C::kPlace, stale);
+        EXPECT_FALSE(refusal.Accepted);
+        EXPECT_NE(refusal.Reason.find("price changed"), std::string::npos) << refusal.Reason;
+        ASSERT_NO_FATAL_FAILURE(Apply(*newWorld, C::kPlace, Request(60.0f)));
+        EXPECT_EQ(Cash(*newWorld), 8500);
+
+        Apply(*playing, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_EQ(Cash(*playing), 9874) << "the half-rate refund rounds down from the paid price";
+        ExpectRefusal(*playing, C::kUndo, 1, "no matching");
         site.RightHolder = 2;
-        ExpectRefusal(*m_Scene, C::kRedo, 1, "no construction rights");
+        ExpectRefusal(*playing, C::kRedo, 1, "no construction rights");
         EXPECT_EQ(site.Redo.Num(), 1);
         site.RightHolder = 1;
-        Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(site.Buildings[0].Paid, 1500);
-        EXPECT_EQ(Cash(*m_Scene), 8374);
-        price(9);
-        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9124);
-        Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9115);
-        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 9119);
-        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+        ASSERT_NO_FATAL_FAILURE(Apply(*playing, C::kRedo, C::ObjectCommand{ 1 }));
+        ASSERT_EQ(site.Buildings.Num(), 1);
+        EXPECT_EQ(site.Buildings[0].Paid, 251);
+        EXPECT_EQ(Cash(*playing), 9623);
+        EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*playing)), "");
     }
 
     TEST_F(KestrelConstruction, SaveRestoresOpenTestAndRedoStateAndContinuesWithTheSameDigest)

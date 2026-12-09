@@ -89,6 +89,8 @@ namespace Kestrel::Tests
 
         void BranchingResort(Scene& scene, bool reverseInsertion = false)
         {
+            // These fixtures submit commands before the first runtime step.
+            scene.PinGameContent();
             auto nodes = kNodes;
             std::array links{
                 Link{ 10, 1, 2, 10, 40 },

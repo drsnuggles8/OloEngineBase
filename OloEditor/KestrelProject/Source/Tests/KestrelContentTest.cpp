@@ -402,7 +402,9 @@ namespace Kestrel::Tests
         auto playing = Scene::Create();
         playing->SetRenderingEnabled(false);
         playing->CreateEntityWithUUID(OloEngine::UUID(1735), "Climate").AddComponent<KestrelWeatherComponent>();
-        playing->OnRuntimeStart();
+        // The test process drives runtime steps directly without the editor's
+        // application or script bootstrap. Pin at the same world boundary.
+        playing->PinGameContent();
         const auto pinned = GameModuleHost::GetSceneContentFingerprint(*playing);
         ASSERT_TRUE(pinned);
         // Take the checkpoint before weather first resolves its normals. A lazy
@@ -444,6 +446,5 @@ namespace Kestrel::Tests
         EXPECT_FALSE(SaveGameSerializer::RestoreSceneState(*next, checkpoint));
         EXPECT_EQ(StateDigest::Compute(*next), nextDigest);
         EXPECT_EQ(GameModuleHost::GetSceneContentFingerprint(*next), reloaded);
-        playing->OnRuntimeStop();
     }
 } // namespace Kestrel::Tests
