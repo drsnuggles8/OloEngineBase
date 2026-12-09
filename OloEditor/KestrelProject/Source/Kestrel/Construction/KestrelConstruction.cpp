@@ -602,11 +602,19 @@ namespace Kestrel::Construction
             return &site;
         }
 
-        void Setup(Scene& scene, Timestep)
+        Site* PrepareSite(Scene& scene)
         {
-            const Site* site = Find(scene);
+            Site* site = FindWritable(scene);
             if (!site)
                 site = RestorePrototypeSite(scene);
+            if (site && !site->GroundInitialized)
+                InitializeParcel(scene, *site);
+            return site;
+        }
+
+        void Setup(Scene& scene, Timestep)
+        {
+            const Site* site = PrepareSite(scene);
             if (site && site->Parcel && !Book(scene))
             {
                 auto& ledger = Ledger::Ensure(scene);
@@ -791,6 +799,8 @@ namespace Kestrel::Construction
 
     void RegisterOpeningCapital(GameModuleRegistry& registry)
     {
+        registry.SetWorldStart([](Scene& scene)
+                               { PrepareSite(scene); });
         registry.AddSystem("Kestrel.ConstructionSetup", &Setup)
             .Reads(Clock::kClockChannel)
             .Writes(kStateChannel)

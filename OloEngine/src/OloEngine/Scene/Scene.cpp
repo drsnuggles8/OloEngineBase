@@ -1979,6 +1979,8 @@ namespace OloEngine
         // Gameplay scripts can read a child's world position from OnCreate
         // and from their first tick, before the scheduled propagation pass.
         PropagateWorldTransforms();
+        if (const auto* module = GameModuleHost::GetActive())
+            module->StartWorld(*this);
 
         // In headless mode, disable rendering
         if (HostIsHeadless())
@@ -2979,7 +2981,7 @@ namespace OloEngine
     }
 
     bool Scene::CpuTerrainHeights(const TerrainComponent& terrain, TArray<f32>& scratch, std::span<const f32>& outHeights,
-                                  u32& outResolution)
+                                  u32& outResolution, TerrainHeightSource source)
     {
         outHeights = {};
         outResolution = 0;
@@ -2987,7 +2989,7 @@ namespace OloEngine
         {
             return false;
         }
-        if (terrain.m_TerrainData && terrain.m_TerrainData->GetResolution() > 0)
+        if (source == TerrainHeightSource::PreferBuilt && terrain.m_TerrainData && terrain.m_TerrainData->GetResolution() > 0)
         {
             outResolution = terrain.m_TerrainData->GetResolution();
             const auto& heights = terrain.m_TerrainData->GetHeightData();
@@ -4242,6 +4244,9 @@ namespace OloEngine
 
     void Scene::OnUpdateRuntimeFixed(Timestep const frameTs, f32 const fixedDt)
     {
+        if (!m_IsRunning)
+            PinGameContent();
+
         PerformanceProfiler* perfProfiler = nullptr;
         if (auto* app = Application::TryGet())
         {

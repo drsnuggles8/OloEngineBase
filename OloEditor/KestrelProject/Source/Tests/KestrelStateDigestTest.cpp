@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(6);
+            hasher.WriteU32(7);
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -234,7 +234,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v6@ba777b8f2506985e:d5797e9bfb46deeb");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v7@c91a9ae7db6c8340:376a2c3a18ccb044");
     }
 
     // The same digest through the engine's seam the editor (MCP

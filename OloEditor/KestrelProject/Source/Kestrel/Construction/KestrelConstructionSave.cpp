@@ -1,13 +1,13 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
-#include "Kestrel/Construction/KestrelConstructionGround.h"
 
 #include "OloEngine/Core/CanonicalHasher.h"
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Serialization/ArchiveExtensions.h"
 
 #include <algorithm>
+#include <optional>
 #include <unordered_set>
 
 namespace Kestrel::Construction
@@ -16,7 +16,7 @@ namespace Kestrel::Construction
 
     namespace
     {
-        constexpr u32 kSaveVersion = 1;
+        constexpr u32 kSaveVersion = 2;
         constexpr u32 kMaxRecords = 1u << 20;
         // Fixed-width fields, plus the minimum FString length prefix.
         constexpr u32 kMinBuildingBytes = 2 * 8 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 8 + 4 + 3;
@@ -164,6 +164,16 @@ namespace Kestrel::Construction
         }
         ar << site.Parcel << site.RightHolder << site.OpeningCapital << site.RefundBasisPoints << site.RecoveryBasisPoints;
         ar << site.TestDurationSeconds << site.TestCost << site.DemolitionCost << site.NextId << site.NextAsset;
+        bool hasTerrain = site.TerrainFingerprint.has_value();
+        u64 terrain = site.TerrainFingerprint.value_or(0);
+        ar << hasTerrain;
+        if (hasTerrain)
+            ar << terrain;
+        if (ar.IsLoading())
+        {
+            site.GroundInitialized = true;
+            site.TerrainFingerprint = hasTerrain ? std::optional(terrain) : std::nullopt;
+        }
         SerializeRows(ar, site.Existing, 8 + 6 * 4, [&](ExistingFootprint& obstacle)
                       { ar << obstacle.EntityId << obstacle.Center << obstacle.Size; });
         SerializeRows(ar, site.Buildings, kMinBuildingBytes, [&](Building& building)
@@ -192,7 +202,9 @@ namespace Kestrel::Construction
         if (!site)
             return;
         hasher.WriteU64(site->Parcel);
-        DigestParcel(scene, *site, hasher);
+        hasher.WriteBool(site->TerrainFingerprint.has_value());
+        if (site->TerrainFingerprint)
+            hasher.WriteU64(*site->TerrainFingerprint);
         hasher.WriteU64(site->RightHolder);
         hasher.WriteU32(site->OpeningCapital);
         hasher.WriteU32(site->RefundBasisPoints);

@@ -232,6 +232,10 @@ A module declares its gameplay definition types with `registry.SetContentScheme(
 pins that snapshot at runtime start. Module systems use `GameModuleHost::GetSceneContent(scene)`
 and C# reads its scene's pin through `GameContent`. Checkpoints carry the pin's fingerprint and
 require matching project content before replacing the world.
+
+A module can register a `SetWorldStart` callback to initialize authoritative inputs from the
+loaded scene before script startup. Terrain consumers that require authored heights can pass
+`Scene::TerrainHeightSource::Authored` to `Scene::CpuTerrainHeights`.
 The schemas, the file format, the validator and the fingerprint are in
 [content-definitions.md](content-definitions.md).
 

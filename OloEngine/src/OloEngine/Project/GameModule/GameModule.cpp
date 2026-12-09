@@ -188,6 +188,22 @@ namespace OloEngine
         m_StateDigest = std::move(digest);
     }
 
+    void GameModuleRegistry::SetWorldStart(GameWorldStartFn start)
+    {
+        if (!start || m_WorldStart)
+        {
+            RecordError("a module must register a valid world start callback at most once");
+            return;
+        }
+        m_WorldStart = start;
+    }
+
+    void GameModuleRegistry::StartWorld(Scene& scene) const
+    {
+        if (m_WorldStart)
+            m_WorldStart(scene);
+    }
+
     void GameModuleRegistry::SetRestorePresentation(GameRestorePresentationFn restore)
     {
         if (!restore || m_RestorePresentation)

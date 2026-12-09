@@ -11,14 +11,18 @@
 
 #include "KestrelTestSupport.h"
 
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 
 #include "OloEngine/Asset/AssetSerializer.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
+#include "OloEngine/Terrain/TerrainData.h"
 
 #include <gtest/gtest.h>
 
@@ -172,16 +176,15 @@ namespace Kestrel::Tests
     // server LOADS the scene file. Both enter simulation with the same state and
     // must reach the same digest.
     //
-    // Scene::OnRuntimeStart is not called: it needs Application::Get(), which
-    // this process has none of. It cannot change module state either way. The
-    // module has no start hook, and a command a script submits from OnCreate is
-    // queued and applied only at the first step's command point. The live check
-    // compares the real binaries (the server digests after OnRuntimeStart, the
-    // editor in edit mode).
     TEST_F(KestrelDigestInvariance, TheEditorPlayCopyAndTheServerSceneLoadReachTheSameDigest)
     {
         BuildWorld(*m_Scene);
         AddCamera(*m_Scene, kCameras[0]);
+        const UUID parcelId(18410200);
+        m_Scene->CreateEntityWithUUID(parcelId, "Terrain").AddComponent<TerrainComponent>();
+        auto& site = m_Scene->CreateEntityWithUUID(UUID(18410201), "Site").AddComponent<KestrelConstructionComponent>();
+        site.Parcel = parcelId;
+        site.OpeningCapital = 10'000;
         const std::string authored = StateDigest::Compute(*m_Scene).ToString();
 
         Ref<Scene> editorPlay = Scene::Copy(m_Scene);
@@ -193,8 +196,44 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*editorPlay).ToString(), authored) << "entering Play changes no simulated state";
         EXPECT_EQ(StateDigest::Compute(*serverLoad).ToString(), authored) << "the scene file holds the whole starting state";
 
+        auto& rendererTerrain = editorPlay->GetEntityByUUID(parcelId).GetComponent<TerrainComponent>();
+        TArray<f32> heights;
+        heights.Init(1.0f, 4);
+        rendererTerrain.m_TerrainData = TerrainData::FromCPUHeights(2, std::move(heights));
+        rendererTerrain.m_TerrainData->MarkGPUModified();
+        editorPlay->OnUpdateRuntime(Timestep{ kFixedStep });
+        serverLoad->OnUpdateRuntime(Timestep{ kFixedStep });
+        ASSERT_TRUE(Construction::Find(*serverLoad)->TerrainFingerprint);
+        EXPECT_EQ(Construction::Find(*editorPlay)->TerrainFingerprint, Construction::Find(*serverLoad)->TerrainFingerprint);
+        EXPECT_EQ(StateDigest::Compute(*editorPlay), StateDigest::Compute(*serverLoad));
+
+        Construction::PlacementCommand command;
+        command.Definition = ContentRef::FromId("kestrel.building.hut");
+        const auto database = Content::ForScene(*serverLoad);
+        ASSERT_TRUE(database);
+        const auto* definition = database->Find(command.Definition);
+        ASSERT_NE(definition, nullptr);
+        command.QuotedCost = definition->GetInteger("Cost").value();
+        command.X = -30.0f;
+        command.Z = 30.0f;
+        const auto outside = [&command](Scene& scene)
+        { return scene.GetGameState().Commands.Submit(scene, Construction::kPlace, command); };
+        const auto editorRefusal = outside(*editorPlay);
+        const auto serverRefusal = outside(*serverLoad);
+        EXPECT_FALSE(editorRefusal.Accepted);
+        EXPECT_FALSE(serverRefusal.Accepted);
+        EXPECT_EQ(editorRefusal.Reason, serverRefusal.Reason);
+        command.X = 30.0f;
+        const auto editorReceipt = outside(*editorPlay);
+        const auto serverReceipt = outside(*serverLoad);
+        ASSERT_TRUE(editorReceipt.Accepted) << editorReceipt.Reason;
+        ASSERT_TRUE(serverReceipt.Accepted) << serverReceipt.Reason;
+
         SimulateTo(*editorPlay, kPacings[2], kFixedStep, kTargetTick); // the editor at a 144 Hz display
         SimulateTo(*serverLoad, kPacings[1], kFixedStep, kTargetTick); // the server at its tick rate
+        EXPECT_EQ(editorPlay->GetGameState().Commands.GetOutcome(editorReceipt.Id).Status, GameCommandStatus::Applied);
+        EXPECT_EQ(serverLoad->GetGameState().Commands.GetOutcome(serverReceipt.Id).Status, GameCommandStatus::Applied);
+        EXPECT_FALSE(rendererTerrain.m_TerrainData->HasCurrentCPUHeights());
         EXPECT_EQ(StateDigest::Compute(*editorPlay).ToString(), StateDigest::Compute(*serverLoad).ToString());
     }
 

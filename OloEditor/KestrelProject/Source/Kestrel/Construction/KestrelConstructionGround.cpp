@@ -9,9 +9,8 @@
 #include "OloEngine/Project/ContentPath.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Scene.h"
-#include "OloEngine/Terrain/TerrainData.h"
 #include "OloEngine/Terrain/TerrainFrame.h"
-#include "OloEngine/Terrain/TerrainGenerator.h"
+#include "OloEngine/Terrain/TerrainHeightSampling.h"
 
 #include <array>
 #include <cmath>
@@ -49,15 +48,15 @@ namespace Kestrel::Construction
         };
     } // namespace
 
-    // Scene copies may share the cache. Every lookup keys it on the current
-    // source, and the mutex protects replacement and lazy fingerprinting.
+    // Scene copies may share these decoded inputs. The pinned fingerprint belongs
+    // to the world, and the cache follows the current authored terrain source.
     struct GroundCache
     {
         std::mutex Mutex;
-        Ref<TerrainData> Data;
-        u64 Revision = 0;
-        bool FromRender = false;
-        std::optional<u64> Fingerprint;
+        TArray<f32> Heights;
+        u64 SourceKey = 0;
+        u64 HeightFingerprint = 0;
+        u32 Resolution = 0;
         std::optional<CachedSample> LastSample;
     };
 
@@ -113,47 +112,39 @@ namespace Kestrel::Construction
             return key.Finish();
         }
 
-        const TerrainData* GetHeightfield(const TerrainComponent& terrain, GroundCache& cache)
+        bool ReadHeightfield(const TerrainComponent& terrain, GroundCache& cache)
         {
             if (terrain.m_StreamingEnabled)
-                return nullptr;
-            if (const auto& render = terrain.m_TerrainData; render && render->GetResolution() >= 2)
-            {
-                if (!cache.FromRender || cache.Data.Raw() != render.Raw() || cache.Revision != render->GetHeightRevision())
-                {
-                    // Read back pending height edits before recording the revision.
-                    render->SyncFromGPU();
-                    if (!render->HasCurrentCPUHeights())
-                        return nullptr;
-                    cache.Data = render;
-                    cache.Revision = render->GetHeightRevision();
-                    cache.FromRender = true;
-                    cache.Fingerprint.reset();
-                    cache.LastSample.reset();
-                }
-                return render->HasCurrentCPUHeights() ? cache.Data.Raw() : nullptr;
-            }
+                return false;
             const auto key = CpuSourceKey(terrain);
             if (!key)
-                return nullptr;
-            if (!cache.FromRender && cache.Data && cache.Revision == *key)
-                return cache.Data.Raw();
+                return false;
+            if (cache.Resolution && cache.SourceKey == *key)
+                return true;
 
             TArray<f32> scratch;
             std::span<const f32> heights;
             u32 resolution = 0;
-            if (!Scene::CpuTerrainHeights(terrain, scratch, heights, resolution) || resolution < 2 ||
+            if (!Scene::CpuTerrainHeights(terrain, scratch, heights, resolution, Scene::TerrainHeightSource::Authored) || resolution < 2 ||
                 heights.size() != static_cast<sizet>(resolution) * resolution)
-                return nullptr;
+                return false;
             // A file replacement during decoding invalidates this lookup.
             if (!terrain.m_HeightmapPath.empty() && CpuSourceKey(terrain) != key)
-                return nullptr;
-            cache.Data = TerrainData::FromCPUHeights(resolution, std::move(scratch));
-            cache.Revision = *key;
-            cache.FromRender = false;
-            cache.Fingerprint.reset();
+                return false;
+            CanonicalHasher hash;
+            hash.WriteU32(resolution);
+            for (const f32 height : heights)
+            {
+                if (!std::isfinite(height))
+                    return false;
+                hash.WriteF32(height);
+            }
+            cache.Heights = std::move(scratch);
+            cache.SourceKey = *key;
+            cache.HeightFingerprint = hash.Finish();
+            cache.Resolution = resolution;
             cache.LastSample.reset();
-            return cache.Data.Raw();
+            return true;
         }
 
         std::optional<Entity> FindTerrain(const Scene& scene, const KestrelConstructionComponent& site)
@@ -175,17 +166,22 @@ namespace Kestrel::Construction
             hash.WriteF32(terrain.m_HeightScale);
         }
 
-        u64 HashHeightfield(const TerrainData& data, GroundCache& cache)
+        bool ValidMapping(const TerrainFrame& frame, const TerrainComponent& terrain)
         {
-            if (!cache.Fingerprint)
-            {
-                CanonicalHasher hash;
-                hash.WriteU32(data.GetResolution());
-                for (f32 height : data.GetHeightData())
-                    hash.WriteF32(height);
-                cache.Fingerprint = hash.Finish();
-            }
-            return *cache.Fingerprint;
+            const glm::dvec3 up(frame.Model[1]);
+            constexpr f64 tolerance = 1.0e-6;
+            return Math::IsFinite(frame.Model) && std::abs(up.y) > 0.0 &&
+                   up.x * up.x + up.z * up.z <= tolerance * tolerance * up.y * up.y &&
+                   std::isfinite(terrain.m_WorldSizeX) && std::isfinite(terrain.m_WorldSizeZ) &&
+                   std::isfinite(terrain.m_HeightScale) && terrain.m_WorldSizeX > 0.0f && terrain.m_WorldSizeZ > 0.0f;
+        }
+
+        u64 TerrainFingerprint(const TerrainFrame& frame, const TerrainComponent& terrain, const GroundCache& cache)
+        {
+            CanonicalHasher hash;
+            HashMapping(hash, frame, terrain);
+            hash.WriteU64(cache.HeightFingerprint);
+            return hash.Finish();
         }
     } // namespace
 
@@ -207,16 +203,17 @@ namespace Kestrel::Construction
             {
                 for (f32 dz : slopesZ)
                 {
-                    const glm::vec3 normal = normalMatrix * glm::vec3(-dx, 1.0f, -dz);
-                    const f32 up = std::abs(glm::normalize(normal).y);
-                    if (!std::isfinite(up) || up < kMinimumUp)
+                    const glm::dvec3 normal(normalMatrix * glm::vec3(-dx, 1.0f, -dz));
+                    const f64 squaredLength = glm::dot(normal, normal);
+                    if (!std::isfinite(squaredLength) || squaredLength <= 0.0 ||
+                        normal.y * normal.y < static_cast<f64>(kMinimumUp) * kMinimumUp * squaredLength)
                         return false;
                 }
             }
             return true;
         }
 
-        Verdict CheckCells(const TerrainData& data, const TerrainFrame& frame, const TerrainComponent& terrain,
+        Verdict CheckCells(const GroundCache& data, const TerrainFrame& frame, const TerrainComponent& terrain,
                            glm::vec2 point, glm::vec3 size, GroundSample& result)
         {
             const glm::mat4 inverse = glm::inverse(frame.Model);
@@ -241,7 +238,7 @@ namespace Kestrel::Construction
                 highUv = glm::max(highUv, uv);
             }
 
-            const u32 resolution = data.GetResolution();
+            const u32 resolution = data.Resolution;
             const auto lastCell = glm::ivec2(resolution - 2);
             const auto cellsAcross = static_cast<f32>(resolution - 1);
             const auto first = glm::clamp(glm::ivec2(glm::floor(lowUv * cellsAcross)), glm::ivec2(0), lastCell);
@@ -253,7 +250,7 @@ namespace Kestrel::Construction
             const glm::vec2 cellLow = glm::min(glm::vec2(0.0f), stepX) + glm::min(glm::vec2(0.0f), stepZ);
             const glm::vec2 cellHigh = glm::max(glm::vec2(0.0f), stepX) + glm::max(glm::vec2(0.0f), stepZ);
             const glm::vec2 gradientScale = terrain.m_HeightScale / pitch;
-            const auto& heights = data.GetHeightData();
+            const auto& heights = data.Heights;
             CanonicalHasher signature;
             HashMapping(signature, frame, terrain);
             signature.WriteU32(resolution);
@@ -279,7 +276,9 @@ namespace Kestrel::Construction
             }
 
             const glm::vec4 local = inverse * glm::vec4(point.x, 0.0f, point.y, 1.0f);
-            const f32 terrainY = data.GetHeightAt(local.x / extent.x, local.z / extent.y) * terrain.m_HeightScale;
+            const f32 terrainY = SampleTerrainHeight({ heights.GetData(), static_cast<sizet>(heights.Num()) }, resolution,
+                                                     local.x / extent.x, local.z / extent.y) *
+                                 terrain.m_HeightScale;
             result.Height = (frame.Model * glm::vec4(local.x, terrainY, local.z, 1.0f)).y;
             result.Signature = signature.Finish();
             if (!std::isfinite(result.Height))
@@ -296,38 +295,37 @@ namespace Kestrel::Construction
             return Verdict::Refuse("The construction parcel has no terrain.");
         const auto& terrain = entity->GetComponent<TerrainComponent>();
         const TerrainFrame frame{ scene.ComputeWorldTransform(*entity) };
-        if (!Math::IsFinite(frame.Model) || !frame.SupportsVerticalHeight() || !std::isfinite(terrain.m_WorldSizeX) ||
-            !std::isfinite(terrain.m_WorldSizeZ) || !std::isfinite(terrain.m_HeightScale) || terrain.m_WorldSizeX <= 0.0f || terrain.m_WorldSizeZ <= 0.0f)
+        if (!ValidMapping(frame, terrain))
             return Verdict::Refuse("The construction parcel needs a vertical height field with valid dimensions.");
 
-        std::scoped_lock lock(site.Ground->Mutex);
-        const TerrainData* data = GetHeightfield(terrain, *site.Ground);
-        if (!data || static_cast<sizet>(data->GetHeightData().Num()) != static_cast<sizet>(data->GetResolution()) * data->GetResolution())
+        auto& ground = *site.Ground;
+        std::scoped_lock lock(ground.Mutex);
+        if (!ReadHeightfield(terrain, ground))
             return Verdict::Refuse("The terrain surface is unavailable.");
+        if (!site.TerrainFingerprint || *site.TerrainFingerprint != TerrainFingerprint(frame, terrain, ground))
+            return Verdict::Refuse("The construction terrain differs from the terrain pinned when this world started.");
         const FootprintKey key{ frame.Model, point, { size.x, size.z }, { terrain.m_WorldSizeX, terrain.m_WorldSizeZ, terrain.m_HeightScale } };
-        auto& cached = site.Ground->LastSample;
+        auto& cached = ground.LastSample;
         if (!cached || !cached->Key.Matches(key))
         {
             GroundSample sample;
-            auto verdict = CheckCells(*data, frame, terrain, point, size, sample);
+            auto verdict = CheckCells(ground, frame, terrain, point, size, sample);
             cached = CachedSample{ key, sample, std::move(verdict) };
         }
         result = cached->Result;
         return cached->Verdict;
     }
 
-    void DigestParcel(const Scene& scene, const KestrelConstructionComponent& site, CanonicalHasher& hasher)
+    void InitializeParcel(const Scene& scene, KestrelConstructionComponent& site)
     {
+        site.GroundInitialized = true;
         const auto entity = FindTerrain(scene, site);
-        hasher.WriteBool(entity.has_value());
         if (!entity)
             return;
         const auto& terrain = entity->GetComponent<TerrainComponent>();
-        HashMapping(hasher, TerrainFrame{ scene.ComputeWorldTransform(*entity) }, terrain);
+        const TerrainFrame frame{ scene.ComputeWorldTransform(*entity) };
         std::scoped_lock lock(site.Ground->Mutex);
-        const TerrainData* data = GetHeightfield(terrain, *site.Ground);
-        hasher.WriteBool(data != nullptr);
-        if (data)
-            hasher.WriteU64(HashHeightfield(*data, *site.Ground));
+        if (ValidMapping(frame, terrain) && ReadHeightfield(terrain, *site.Ground))
+            site.TerrainFingerprint = TerrainFingerprint(frame, terrain, *site.Ground);
     }
 } // namespace Kestrel::Construction

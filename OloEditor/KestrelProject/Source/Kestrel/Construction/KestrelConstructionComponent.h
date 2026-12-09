@@ -7,6 +7,7 @@
 
 #include <glm/glm.hpp>
 #include <memory>
+#include <optional>
 
 namespace Kestrel::Construction
 {
@@ -115,7 +116,12 @@ namespace Kestrel
         u64 PublishedRevision = ~0ull;
         OLO_SERIALIZE(Skip)
         u64 ProjectedRevision = ~0ull;
-        // Decoded terrain and fingerprints are derived from the parcel source.
+        // The authorized terrain identity survives checkpoints. The decoded
+        // heightfield cache comes from the current authored terrain source.
+        OLO_SERIALIZE(Skip)
+        bool GroundInitialized = false;
+        OLO_SERIALIZE(Skip)
+        std::optional<u64> TerrainFingerprint;
         OLO_SERIALIZE(Skip)
         std::shared_ptr<Construction::GroundCache> Ground = Construction::CreateGroundCache();
     };

@@ -1265,8 +1265,14 @@ namespace OloEngine
         // decode (logged). The physics height field and
         // the navmesh bake both read it, so a bake before the first rendered
         // frame (runtime start, a server) still finds the ground (#1559).
+        enum class TerrainHeightSource : u8
+        {
+            PreferBuilt,
+            Authored,
+        };
         [[nodiscard]] static bool CpuTerrainHeights(const TerrainComponent& terrain, TArray<f32>& scratch,
-                                                    std::span<const f32>& outHeights, u32& outResolution);
+                                                    std::span<const f32>& outHeights, u32& outResolution,
+                                                    TerrainHeightSource source = TerrainHeightSource::PreferBuilt);
 
         // Carry `child` on `parent` (issue #1559) -- on one of the parent's
         // skeleton bones when `boneName` is not empty -- at the given LOCAL pose,

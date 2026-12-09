@@ -99,6 +99,7 @@ namespace OloEngine
     };
 
     using GameStateDigestFn = std::function<GameStateDigest(const Scene&)>;
+    using GameWorldStartFn = void (*)(Scene&);
     using GameRestorePresentationFn = void (*)(Scene&);
 
     class GameModuleRegistry
@@ -190,6 +191,11 @@ namespace OloEngine
         // The module's state digest. At most one; it reads the scene and never
         // changes it. A module without one simply has no digest to show.
         void SetStateDigest(GameStateDigestFn digest);
+
+        // Initialize authoritative inputs after the scene has been loaded and its
+        // transforms propagated, before runtime script callbacks.
+        void SetWorldStart(GameWorldStartFn start);
+        void StartWorld(Scene& scene) const;
 
         // Rebuild derived presentation after a checkpoint commits, before
         // script callbacks and rendering. Must not step the simulation.
@@ -304,6 +310,7 @@ namespace OloEngine
         std::vector<GameStateViewDecl> m_StateViews;
         std::vector<GameScriptBinding> m_ScriptBindings;
         GameStateDigestFn m_StateDigest;
+        GameWorldStartFn m_WorldStart = nullptr;
         GameRestorePresentationFn m_RestorePresentation = nullptr;
         GameFixtureHooks m_FixtureHooks;
         std::vector<std::string> m_Errors;

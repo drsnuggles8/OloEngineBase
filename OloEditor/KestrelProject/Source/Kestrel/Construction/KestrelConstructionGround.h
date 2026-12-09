@@ -4,11 +4,6 @@
 
 #include <glm/glm.hpp>
 
-namespace OloEngine
-{
-    class CanonicalHasher;
-}
-
 namespace Kestrel
 {
     struct KestrelConstructionComponent;
@@ -24,5 +19,5 @@ namespace Kestrel::Construction
 
     [[nodiscard]] OloEngine::GameCommandVerdict SampleParcel(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
                                                              glm::vec2 point, glm::vec3 size, GroundSample& result);
-    void DigestParcel(const OloEngine::Scene& scene, const KestrelConstructionComponent& site, OloEngine::CanonicalHasher& hasher);
+    void InitializeParcel(const OloEngine::Scene& scene, KestrelConstructionComponent& site);
 } // namespace Kestrel::Construction
