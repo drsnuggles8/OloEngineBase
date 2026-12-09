@@ -17,11 +17,12 @@ month, including leap days, and use zero-based month indices.
 | Shared summit temperature weight | Fraction of the summit anomaly supplied by the common front |
 
 `GenerateDay` consumes a packet of eleven uniforms on [0, 1) supplied at midnight. The two
-regional temperature streams retain 70% of yesterday's anomaly. A third temperature term and a
+regional temperature streams retain 56% of yesterday's anomaly. A third temperature term and a
 precipitation multiplier persist for the climate year. Within a calendar month, each station
 persists its wet or dry state with 25% probability and otherwise draws from the monthly wet-day
 frequency. Both stations compare the same roll. Amount and wind multipliers are skewed toward
-lower values with expectation one. The wind sector tends to persist and uses different wind
+lower values. Calibrated cold and warm scales adjust how much water falls in each phase.
+The wind sector tends to persist and uses different wind
 roses for wet and dry fronts. The gust estimate is at least the mean wind.
 
 `SampleLocal` interpolates station conditions by altitude. Temperature extrapolates up to half

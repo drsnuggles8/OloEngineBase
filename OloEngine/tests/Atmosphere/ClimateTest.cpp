@@ -24,6 +24,8 @@ namespace OloEngine
             normals.Summit = { 2000.0f, 2.5f, {} };
             normals.Valley.Months.fill(kNormals);
             normals.Summit.Months.fill({ -6.0f, -10.0f, -2.0f, 100.0f, 10.0f, 4.0f, 0.8f, 4.0f, 2.0f, 0.5f });
+            normals.Summit.DryWind = { 2, 3, 19, 39, 43, 51, 69, 100 };
+            normals.Summit.WetWind = { 2, 3, 9, 18, 19, 24, 46, 100 };
             return normals;
         }
     } // namespace

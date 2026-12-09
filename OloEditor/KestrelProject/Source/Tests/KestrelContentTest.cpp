@@ -19,6 +19,7 @@
 #include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
 #include "OloEngine/Asset/AssetPackBuilder.h"
 #include "OloEngine/Asset/AssetRegistry.h"
+#include "OloEngine/Build/GameBuildPipeline.h"
 #include "OloEngine/Content/ContentDatabase.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -380,6 +381,18 @@ namespace Kestrel::Tests
         const auto cookedWorld = startWeather();
         ASSERT_TRUE(Weather::Sample(*cookedWorld, { 0.0f, 0.0f, 0.0f }));
         EXPECT_EQ(StateDigest::Compute(*cookedWorld), StateDigest::Compute(*looseWorld));
+
+        const auto stagedAssets = dir / "Package" / "Assets";
+        sizet copiedCount = 0;
+        std::string stagingError;
+        ASSERT_TRUE(StageProjectRuntimeAssets(dir / "Assets", stagedAssets, copiedCount, stagingError)) << stagingError;
+        std::ifstream notice(stagedAssets / "Content" / "NOTICE.txt");
+        ASSERT_TRUE(notice.good());
+        std::ostringstream text;
+        text << notice.rdbuf();
+        EXPECT_NE(text.str().find("https://doi.org/10.60669/923n-p390"), std::string::npos);
+        EXPECT_NE(text.str().find("https://doi.org/10.60669/gs6w-jd70"), std::string::npos);
+        EXPECT_NE(text.str().find("https://creativecommons.org/licenses/by/4.0/"), std::string::npos);
 
         Project::SetAssetManager(editorAssets);
         runtimeAssets.Reset();

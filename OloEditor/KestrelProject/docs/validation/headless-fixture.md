@@ -41,6 +41,23 @@ compares the server's baseline digest with the editor-style fixed-step test, the
 compares repeated seeds within a batch and across separate server processes.
 The fixture and the KESTREL descriptor are loose development inputs.
 
+## Slice Valley weather
+
+The weather fixture runs a climate year in the normal headless scene. Each seed records
+temperature and cold-day snowfall water equivalent at the valley and summit altitudes from
+October through April. Run the 30-seed batch from `OloEditor/`.
+
+```powershell
+$seeds = (1735..1764) -join ','
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
+  --run-fixture KestrelProject/Fixtures/cp0-weather.json --seeds $seeds `
+  --config KestrelProject/Fixtures/cp0-weather-season.json --report ../build-cached/cp0-weather-30.json
+```
+
+The fixture isolates the regional fit on a flat reference frame. The weather tests exercise
+terrain microclimate separately. See the [weather validation guide](climate-weather.md) for
+the observation periods and snowfall units.
+
 ## Piste network workload
 
 The [piste fixture](../../Fixtures/cp0-piste-network.json) adds 384 nodes, 705

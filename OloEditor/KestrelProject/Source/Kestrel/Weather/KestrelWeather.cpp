@@ -272,12 +272,17 @@ namespace Kestrel::Weather
                 for (auto* station : { &weather.Normals->Valley, &weather.Normals->Summit })
                 {
                     ar << station->AltitudeMetres << station->GustFactor;
+                    for (auto* rose : { &station->DryWind, &station->WetWind })
+                    {
+                        for (auto& cutoff : *rose)
+                            ar << cutoff;
+                    }
                     for (auto& row : station->Months)
                     {
                         ar << row.MeanTemperatureC << row.MeanMinimumC << row.MeanMaximumC << row.PrecipitationMm
                            << row.WetDays << row.WindMetresPerSecond << row.RelativeHumidity << row.DailyTemperatureAmplitudeC
                            << row.SeasonalTemperatureAmplitudeC << row.SharedTemperatureWeight << row.WetTemperatureContrastC
-                           << row.AmountTemperatureContrastC;
+                           << row.AmountTemperatureContrastC << row.ColdPrecipitationScale << row.WarmPrecipitationScale;
                     }
                 }
                 if (ar.IsLoading() && !Climate::AreValid(*weather.Normals))
@@ -324,6 +329,11 @@ namespace Kestrel::Weather
                 return false;
             station.AltitudeMetres = Number(*definition, "AltitudeMetres");
             station.GustFactor = Number(*definition, "GustFactor");
+            for (u32 sector = 0; sector < station.DryWind.size(); ++sector)
+            {
+                station.DryWind[sector] = static_cast<u8>(definition->GetInteger(std::format("DryWind{}", sector)).value_or(0));
+                station.WetWind[sector] = static_cast<u8>(definition->GetInteger(std::format("WetWind{}", sector)).value_or(0));
+            }
             for (u32 month = 1; month <= 12; ++month)
             {
                 const ContentDefinition* row = database.Find(std::format("{}.month_{:02}", id, month));
@@ -342,6 +352,8 @@ namespace Kestrel::Weather
                     Number(*row, "SharedTemperatureWeight"),
                     Number(*row, "WetTemperatureContrastC"),
                     Number(*row, "AmountTemperatureContrastC"),
+                    Number(*row, "ColdPrecipitationScale"),
+                    Number(*row, "WarmPrecipitationScale"),
                 };
             }
             return true;

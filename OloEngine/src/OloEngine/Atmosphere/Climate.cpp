@@ -14,7 +14,8 @@ namespace OloEngine::Climate
     {
         constexpr f32 kWetMemory = 0.25f;
         constexpr f32 kSeasonalPrecipitationAmplitude = 0.48f;
-        constexpr f32 kMaxTemperatureAnomaly = 3.334f;
+        constexpr f32 kMaxTemperatureAnomaly = 1.0f / (1.0f - kTemperatureMemory) + 0.001f;
+        constexpr f32 kSnowTemperatureC = -1.0f;
 
         bool InRange(f32 value, f32 low, f32 high)
         {
@@ -53,20 +54,17 @@ namespace OloEngine::Climate
             return std::sqrt(1.0f - summit.SharedTemperatureWeight * summit.SharedTemperatureWeight);
         }
 
-        u8 RollDirection(f32 roll, const Day* previous, bool wet)
+        u8 RollDirection(const StationNormals& station, f32 roll, const Day* previous, bool wet)
         {
             const bool wasWet = previous && previous->Summit.PrecipitationMm > 0.0f;
             const f32 persist = previous ? (wasWet == wet ? 0.65f : 0.25f) : 0.0f;
             if (roll < persist)
                 return previous->Station.WindDirection;
 
-            // Schmittenhöhe afternoon wind roses, rounded to integer percent.
             // A station reports where wind comes from. The engine needs travel.
-            constexpr std::array dryCdf{ 2, 4, 20, 40, 44, 52, 70, 100 };
-            constexpr std::array wetCdf{ 2, 3, 10, 18, 20, 24, 46, 100 };
-            const auto& cdf = wet ? wetCdf : dryCdf;
+            const auto& cdf = wet ? station.WetWind : station.DryWind;
             const f32 percentile = (roll - persist) / (1.0f - persist) * 100.0f;
-            const auto sector = std::ranges::upper_bound(cdf, percentile, {}, [](int cutoff)
+            const auto sector = std::ranges::upper_bound(cdf, percentile, {}, [](u8 cutoff)
                                                          { return static_cast<f32>(cutoff); }) -
                                 cdf.begin();
             return static_cast<u8>((sector + 4) % 8);
@@ -84,9 +82,10 @@ namespace OloEngine::Climate
             {
                 conditions.TemperatureC += normals.AmountTemperatureContrastC * (rolls.Amount - 0.5f);
                 const f32 wetDays = std::min(normals.WetDays, static_cast<f32>(daysInMonth));
+                const f32 phaseScale = conditions.TemperatureC <= kSnowTemperatureC ? normals.ColdPrecipitationScale : normals.WarmPrecipitationScale;
                 conditions.PrecipitationMm = (normals.PrecipitationMm / wetDays) *
                                              (0.25f + 2.25f * rolls.Amount * rolls.Amount) *
-                                             (1.0f + kSeasonalPrecipitationAmplitude * day.SeasonalPrecipitationAnomaly);
+                                             (1.0f + kSeasonalPrecipitationAmplitude * day.SeasonalPrecipitationAnomaly) * phaseScale;
             }
             // E[0.35 + 1.95 U^2] = 1. Both stations share the front's wind.
             conditions.WindMetresPerSecond = normals.WindMetresPerSecond * (0.35f + 1.95f * rolls.Wind * rolls.Wind);
@@ -110,7 +109,7 @@ namespace OloEngine::Climate
         bool AreValid(const Conditions& conditions)
         {
             return InRange(conditions.TemperatureC, -470.0f, 440.0f) &&
-                   InRange(conditions.PrecipitationMm, 0.0f, 37'000'004.0f) &&
+                   InRange(conditions.PrecipitationMm, 0.0f, 148'000'016.0f) &&
                    InRange(conditions.RelativeHumidity, 0.0f, 1.0f) &&
                    InRange(conditions.CloudFraction, 0.0f, 1.0f) &&
                    InRange(conditions.WindMetresPerSecond, 0.0f, 231.0f) &&
@@ -134,7 +133,8 @@ namespace OloEngine::Climate
                InRange(normals.SeasonalTemperatureAmplitudeC, 0.0f, 30.0f) &&
                InRange(normals.SharedTemperatureWeight, 0.0f, 1.0f) &&
                InRange(normals.WetTemperatureContrastC, -20.0f, 20.0f) &&
-               InRange(normals.AmountTemperatureContrastC, -20.0f, 20.0f);
+               InRange(normals.AmountTemperatureContrastC, -20.0f, 20.0f) &&
+               InRange(normals.ColdPrecipitationScale, 0.01f, 4.0f) && InRange(normals.WarmPrecipitationScale, 0.01f, 4.0f);
     }
 
     bool AreValid(const RegionalNormals& normals)
@@ -145,7 +145,9 @@ namespace OloEngine::Climate
             return false;
         for (const auto* station : { &normals.Valley, &normals.Summit })
         {
-            if (!InRange(station->GustFactor, 1.0f, 10.0f))
+            if (!InRange(station->GustFactor, 1.0f, 10.0f) ||
+                !std::ranges::is_sorted(station->DryWind) || station->DryWind.back() != 100 ||
+                !std::ranges::is_sorted(station->WetWind) || station->WetWind.back() != 100)
                 return false;
             for (u32 month = 0; month < monthLengths.size(); ++month)
             {
@@ -173,7 +175,7 @@ namespace OloEngine::Climate
         const f32 summitAnomaly = summit.SharedTemperatureWeight * day.TemperatureAnomaly + IndependentWeight(summit) * day.SummitTemperatureAnomaly;
         day.Station = GenerateStation(normals.Valley, month, daysInMonth, day.TemperatureAnomaly, day, valleyWet, rolls);
         day.Summit = GenerateStation(normals.Summit, month, daysInMonth, summitAnomaly, day, summitWet, rolls);
-        day.Station.WindDirection = day.Summit.WindDirection = RollDirection(rolls.Direction, previous, summitWet);
+        day.Station.WindDirection = day.Summit.WindDirection = RollDirection(normals.Summit, rolls.Direction, previous, summitWet);
         return day;
     }
 
@@ -222,7 +224,7 @@ namespace OloEngine::Climate
     {
         if (conditions.PrecipitationMm <= 0.0f)
             return Precipitation::None;
-        if (conditions.TemperatureC <= -1.0f)
+        if (conditions.TemperatureC <= kSnowTemperatureC)
             return Precipitation::Snow;
         return conditions.TemperatureC < 2.0f ? Precipitation::Sleet : Precipitation::Rain;
     }

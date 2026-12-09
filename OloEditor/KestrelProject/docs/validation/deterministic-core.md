@@ -39,7 +39,7 @@ The world's `KestrelSimulationComponent` holds `WorldSeed` (authored in the scen
 
 ## The state digest
 
-`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value, printed as `kestrel-state-v7:<16 hex digits>`. It is the same value everywhere it is shown:
+`Kestrel::StateDigest::Compute(scene)` returns one 64-bit value, printed as `kestrel-state-v8:<16 hex digits>`. It is the same value everywhere it is shown:
 
 | where | how |
 |---|---|
@@ -53,7 +53,7 @@ fixture, configuration, seed, content fingerprint and completed steps. The
 fixture tests compare same-process repeats, independent server processes,
 the editor-style accumulator and a save-game continuation.
 
-### Definition, version 7
+### Definition, version 8
 
 The digest is XXH64 (seed 0) over this sequence of writes, made with the engine's `CanonicalHasher`:
 
@@ -64,7 +64,7 @@ The digest is XXH64 (seed 0) over this sequence of writes, made with the engine'
 5. Section `Kestrel.PisteNetwork` ([piste network model](../gameplay/piste-network.md)): five record sets (nodes, corridors, lifts, named pistes, nonzero occupancy), each beginning with a `u64` count and sorted by ID. Nodes encode `u64` ID, `i32` X and Z, then `u8` kind and the `u64` construction binding (zero when unbound). A corridor or lift starts with its `u64` ID, source and destination, then `u32` travel seconds and capacity and its `u64` construction binding. A corridor then writes a `u64` sample count and each sample's `i32` X, Z and height and `u32` width. A named piste writes its `u64` ID and segment count, then the `u64` segment IDs in route order and strings for name, assessed, advertised and current rating. Each occupancy record writes its `u64` segment ID and `u32` count. No network hashes as five empty sets. The adjacency index is derived. Availability belongs to the provider.
 6. Section `Kestrel.Probe`: `u64` probe count, then for every `KestrelProbeComponent` in ascending entity-id order: `u64` entity id, `f32` Rate, `f32` Accumulated, `u32` Ticks.
 7. Section `Kestrel.Simulation`: `u64` WorldSeed, `u32` domain count, then for every domain in table order: its name as a string, `u64` State, `u64` Increment. A scene without the component is digested as the default component, because its first step creates exactly that. The reseed lineage is not included.
-8. Section `Kestrel.Weather` ([climate-weather.md](climate-weather.md)): `u8` presence (0/1). When present, `f32` lapse rate in °C/km, `u64` DayStart (all bits set until the first draw), `u8` climate-load attempted and `u8` climate snapshot presence. For each of its twelve months, when present, the seven `f32` values are the mean, mean minimum and mean maximum temperature, precipitation, wet days, wind speed and relative humidity. Once a day exists, `f32` temperature anomaly, `u32` spatial seed, `f32` station temperature, precipitation, wind speed, relative humidity and cloud fraction, and `u8` wind direction. The clock's midnight callback draws from the Weather domain. Project content also fingerprints the source table.
+8. Section `Kestrel.Weather` ([climate-weather.md](climate-weather.md)). The geo-reference presence is a `u8`. When present, write latitude, longitude, base altitude and north angle as `f32`, azimuth reflection as `u8` and the terrain's world Y origin as `f32`. Then write the weather presence byte. If present, write `u64` DayStart, the climate lookup and baked-grid presence bytes, the grid's `u64` fingerprint when present and the normals presence byte. Write each station in valley then summit order, with altitude and gust factor as `f32`, dry and wet wind-rose bytes in compass order, and each month's `f32` values in scene content schema order. For an open day, write both daily and both seasonal anomalies as `f32`, precipitation start and duration as `u8`, then both stations in the same order. Each station writes temperature, precipitation, wind, humidity and cloud fraction as `f32`, wind direction as `u8` and gust as `f32`. The Weather stream state is in the simulation section.
 
 Sections are digested in name order. The encoding rules are the `CanonicalHasher`'s:
 

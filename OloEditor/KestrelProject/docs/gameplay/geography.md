@@ -10,6 +10,10 @@ Use data provenance and authored adjustments transparently. Do not present synth
 
 Synthetic mountains may stand in for prototypes and labs if player-facing maps look and feel like real mountains; real terrain enters gameplay as soon as it is available ([AUD-28](#aud-28)).
 
+Slice Valley imports the geographic origin, compass and altitude datum with its terrain. The
+shared frame drives world-position weather samples, lighting and cloud heights. The
+[terrain import guide](../../../../docs/guides/real-terrain-import.md) documents the projection.
+
 ## Decision records
 
 <a id="w-01"></a>

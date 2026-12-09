@@ -118,6 +118,8 @@ namespace Kestrel::Tests
             std::array<f64, 12> MonthlySd;
             f64 SnowMean;
             f64 SnowSd;
+            f64 FreshSnowMean;
+            f64 FreshSnowSd;
         };
         // tools/kestrel-climate/build_normals.py prints the observed references
         // to climate-observations.json. Snow is measured cold-day water, mm.
@@ -125,13 +127,21 @@ namespace Kestrel::Tests
             Observations{ { 5.021, 4.535, 4.066, 3.621, 3.497, 3.683, 3.333, 3.082, 3.041, 3.452, 3.948, 4.466 },
                           { 2.305, 2.635, 1.965, 1.671, 1.398, 1.150, 1.177, 1.007, 1.301, 1.462, 1.380, 1.894 },
                           99.1,
-                          54.5 },
+                          54.5,
+                          195.6,
+                          77.8 },
             Observations{ { 5.217, 5.093, 4.945, 4.543, 4.285, 4.324, 4.111, 4.030, 4.479, 5.068, 5.302, 5.257 },
                           { 2.646, 2.855, 2.395, 1.919, 1.781, 1.296, 1.170, 1.220, 1.845, 2.336, 1.879, 2.147 },
                           544.5,
-                          181.4 },
+                          181.4,
+                          727.3,
+                          215.5 },
         };
         std::array<StationResults, 2> results{};
+        constexpr std::array elevations{ 836.0f, 1500.0f, 2244.0f };
+        std::array<Moments, elevations.size()> gradientTemperature{};
+        std::array<Moments, elevations.size()> gradientWater{};
+        std::array<Moments, elevations.size()> gradientWind{};
         u32 inversions = 0;
         u32 coreWinterDays = 0;
         constexpr u32 seasons = 360;
@@ -156,6 +166,16 @@ namespace Kestrel::Tests
                     {
                         ++coreWinterDays;
                         inversions += previous.Summit.TemperatureC > previous.Station.TemperatureC ? 1 : 0;
+                    }
+                    if (month == 0)
+                    {
+                        for (u32 location = 0; location < elevations.size(); ++location)
+                        {
+                            const auto sample = Climate::SampleLocal(previous, *normals, elevations[location]);
+                            gradientTemperature[location].Add(sample.TemperatureC);
+                            gradientWater[location].Add(sample.PrecipitationMm);
+                            gradientWind[location].Add(sample.WindMetresPerSecond);
+                        }
                     }
                     for (u32 station = 0; station < results.size(); ++station)
                     {
@@ -202,13 +222,34 @@ namespace Kestrel::Tests
                 EXPECT_NEAR(precipitation, normal.PrecipitationMm, normal.PrecipitationMm * 0.12);
                 EXPECT_NEAR(wind, normal.WindMetresPerSecond, normal.WindMetresPerSecond * 0.05);
             }
-            std::cout << std::format("October–April snowfall mm SWE, mean {:.1f}/{:.1f}, SD {:.1f}/{:.1f}\n",
+            std::cout << std::format("Octoberâ€“April snowfall mm SWE, mean {:.1f}/{:.1f}, SD {:.1f}/{:.1f}\n",
                                      result.WinterSnow.Mean(), reference.SnowMean, result.WinterSnow.Sd(), reference.SnowSd);
             EXPECT_NEAR(result.WinterSnow.Mean(), reference.SnowMean, reference.SnowMean * 0.30);
             EXPECT_NEAR(result.WinterSnow.Sd(), reference.SnowSd, reference.SnowSd * 0.30);
+            const f64 modelCv = result.WinterSnow.Sd() / result.WinterSnow.Mean();
+            const f64 observedDepthCv = reference.FreshSnowSd / reference.FreshSnowMean;
+            std::cout << std::format("Relative seasonal spread (CV), modeled water {:.2f}, observed fresh snow depth {:.2f}\n", modelCv, observedDepthCv);
+            EXPECT_NEAR(modelCv, observedDepthCv, 0.20);
+        }
+        std::cout << "January gradient, model / station interpolation: C, mm/month, m/s\n";
+        const auto& low = normals->Valley.Months.front();
+        const auto& high = normals->Summit.Months.front();
+        for (u32 location = 0; location < elevations.size(); ++location)
+        {
+            const f64 weight = (elevations[location] - normals->Valley.AltitudeMetres) /
+                               (normals->Summit.AltitudeMetres - normals->Valley.AltitudeMetres);
+            const f64 temperature = std::lerp(low.MeanTemperatureC, high.MeanTemperatureC, weight);
+            const f64 rain = std::lerp(low.PrecipitationMm, high.PrecipitationMm, std::min(weight, 1.0));
+            const f64 wind = std::lerp(low.WindMetresPerSecond, high.WindMetresPerSecond, std::min(weight, 1.0));
+            std::cout << std::format("{:.0f} m: {:.2f}/{:.2f} C  {:.2f}/{:.2f} mm  {:.2f}/{:.2f} m/s\n",
+                                     elevations[location], gradientTemperature[location].Mean(), temperature,
+                                     31.0 * gradientWater[location].Mean(), rain, gradientWind[location].Mean(), wind);
+            EXPECT_NEAR(gradientTemperature[location].Mean(), temperature, 0.5);
+            EXPECT_NEAR(31.0 * gradientWater[location].Mean(), rain, rain * 0.12);
+            EXPECT_NEAR(gradientWind[location].Mean(), wind, wind * 0.05);
         }
         const f64 inversionRate = static_cast<f64>(inversions) / coreWinterDays;
-        std::cout << std::format("December–February daily inversions {:.1f}% (observed about 37%)\n", 100.0 * inversionRate);
+        std::cout << std::format("Decemberâ€“February daily inversions {:.1f}% (observed about 37%)\n", 100.0 * inversionRate);
         EXPECT_NEAR(inversionRate, 0.37, 0.08);
     }
 
@@ -254,6 +295,7 @@ namespace Kestrel::Tests
         SetUpWeather(*yearJump, 1735);
         Advance(*yearJump, 365 * kSecondsPerDay);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*yearJump));
+        EXPECT_EQ(StateDigest::Compute(*yearJump).ToString(), "kestrel-state-v8:db10797a3d6b871e");
         const auto floor = Weather::Sample(*m_Scene, { 0.0f, 36.0f, 0.0f });
         const auto summit = Weather::Sample(*m_Scene, { 0.0f, 1444.0f, 0.0f });
         ASSERT_TRUE(floor && summit);
@@ -436,6 +478,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(geo);
         EXPECT_GT(sun.m_SunDirection.x, 0.0f);
         EXPECT_GT(geo->CompassToWorld(Climate::WindDirection(2)).x, 0.0f);
+        EXPECT_LT(geo->CompassToWorld(Climate::WindDirection(0)).y, 0.0f);
         EXPECT_FLOAT_EQ(sun.m_LatitudeDegrees, 47.36f);
         EXPECT_FLOAT_EQ(geo->WorldYToAltitude(36.0f), 836.0f);
         EXPECT_FLOAT_EQ(geo->AltitudeToWorldY(2244.0f), 1444.0f);
@@ -534,14 +577,16 @@ namespace Kestrel::Tests
 
         const auto* info = GameModuleHost::FindActiveComponent("KestrelWeatherComponent");
         ASSERT_NE(info, nullptr);
-        std::vector<u8> bytes;
-        FMemoryWriter writer(bytes);
-        u32 unknownVersion = 99;
-        writer << unknownVersion;
-        FMemoryReader reader(bytes);
-        KestrelWeatherComponent weather;
-        info->SerializeSaveGame(reader, &weather);
-        EXPECT_TRUE(reader.IsError());
+        for (u32 wrongVersion : { 1u, 3u })
+        {
+            std::vector<u8> bytes;
+            FMemoryWriter writer(bytes);
+            writer << wrongVersion;
+            FMemoryReader reader(bytes);
+            KestrelWeatherComponent weather;
+            info->SerializeSaveGame(reader, &weather);
+            EXPECT_TRUE(reader.IsError());
+        }
     }
 
     TEST_F(KestrelSceneTest, SceneYamlAuthorsCloudAltitudeAndStartsWithFreshWeather)

@@ -26,14 +26,19 @@ namespace OloEngine
             f32 SharedTemperatureWeight = 1.0f;
             f32 WetTemperatureContrastC = 0.0f;
             f32 AmountTemperatureContrastC = 0.0f;
+            f32 ColdPrecipitationScale = 1.0f;
+            f32 WarmPrecipitationScale = 1.0f;
         };
         using Normals = std::array<MonthNormals, 12>;
+        using WindRose = std::array<u8, 8>; // cumulative percent, in source compass sectors
 
         struct StationNormals
         {
             f32 AltitudeMetres = 0.0f;
             f32 GustFactor = 1.0f;
             Normals Months;
+            WindRose DryWind{ 13, 25, 38, 50, 63, 75, 88, 100 };
+            WindRose WetWind{ 13, 25, 38, 50, 63, 75, 88, 100 };
         };
 
         struct RegionalNormals
@@ -109,7 +114,7 @@ namespace OloEngine
             f32 SolarRadiationFraction = 0.0f; // relative to clear overhead sun
         };
 
-        inline constexpr f32 kTemperatureMemory = 0.70f;
+        inline constexpr f32 kTemperatureMemory = 0.56f;
 
         [[nodiscard]] bool AreValid(const MonthNormals& normals, u32 maxDaysInMonth);
         [[nodiscard]] bool AreValid(const RegionalNormals& normals);

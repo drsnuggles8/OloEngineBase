@@ -5,6 +5,7 @@
 
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 
+#include <format>
 #include <limits>
 
 namespace Kestrel::Content
@@ -114,6 +115,8 @@ namespace Kestrel::Content
             schema.Fields.Add(F::Number("SharedTemperatureWeight").Range(0.0, 1.0));
             schema.Fields.Add(F::Number("WetTemperatureContrastC").Range(-20.0, 20.0));
             schema.Fields.Add(F::Number("AmountTemperatureContrastC").Range(-20.0, 20.0));
+            schema.Fields.Add(F::Number("ColdPrecipitationScale").Range(0.01, 4.0));
+            schema.Fields.Add(F::Number("WarmPrecipitationScale").Range(0.01, 4.0));
             return schema;
         }
 
@@ -125,6 +128,11 @@ namespace Kestrel::Content
             schema.IdPrefix = "kestrel.climate.";
             schema.Fields.Add(F::Number("AltitudeMetres").Range(-12000.0, 12000.0));
             schema.Fields.Add(F::Number("GustFactor").Range(1.0, 10.0));
+            for (u32 sector = 0; sector < 8; ++sector)
+            {
+                schema.Fields.Add(F::Integer(std::format("DryWind{}", sector)).Range(i64{ 0 }, i64{ 100 }));
+                schema.Fields.Add(F::Integer(std::format("WetWind{}", sector)).Range(i64{ 0 }, i64{ 100 }));
+            }
             return schema;
         }
     } // namespace

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproduce the Slice Valley 1961–1990 climate content from GeoSphere Austria.
+"""Reproduce the Slice Valley 1961â€“1990 climate content from GeoSphere Austria.
 
 The source is CC BY 4.0. See the content NOTICE.txt for attribution and limits.
 Raw responses and calibration diagnostics stay in the git-ignored build tree.
@@ -9,9 +9,11 @@ import argparse
 import calendar
 from collections import defaultdict
 from datetime import date
+from itertools import accumulate
 import json
 import math
 from pathlib import Path
+import random
 import statistics
 import urllib.parse
 import urllib.request
@@ -33,7 +35,7 @@ DAILY_FIELDS = (
     "tl_mittel", "tlmin", "tlmax", "rr", "shneu_manu", "vv_mittel", "ffx", "dd32_ii",
     "tl_mittel_flag", "rr_flag", "shneu_manu_flag", "vv_mittel_flag", "ffx_flag",
 )
-TEMPERATURE_MEMORY = 0.70
+TEMPERATURE_MEMORY = 0.56
 
 
 def read_series(cache, name, interval, station, fields, start, end):
@@ -85,7 +87,7 @@ def monthly_values(months, daily, month):
     wet_mean = statistics.mean(temperature for temperature, _ in wet)
     weighted_mean = sum(temperature * rain for temperature, rain in wet) / sum(rain for _, rain in wet)
     values["WetTemperatureContrastC"] = wet_mean - statistics.mean(dry)
-    # E[(0.25 + 2.25*U²)(U - 0.5)] = 0.1875 for the model's amount multiplier.
+    # E[(0.25 + 2.25*UÂ²)(U - 0.5)] = 0.1875 for the model's amount multiplier.
     values["AmountTemperatureContrastC"] = (weighted_mean - wet_mean) / 0.1875
 
     daily_t = [row["tl_mittel"] for d, row in daily.items() if d.month == month and row["tl_mittel"] is not None]
@@ -110,10 +112,55 @@ def monthly_values(months, daily, month):
         "daily_sd": round(daily_sd, 3), "monthly_sd": round(monthly_sd, 3),
         "modern_minus_baseline_c": round(modern_mean - values["MeanTemperatureC"], 3),
         "monthly_coverage": coverage,
+        "cold_precipitation_fraction": sum(rain for temperature, rain in wet if temperature <= -1) / sum(rain for _, rain in wet),
     }
 
 
-def winter_snow(daily):
+def fit_precipitation_phase(monthly, report):
+    """Match the observed share of water falling on days at or below -1 °C."""
+    rng = random.Random(1992)
+    total = [0.0] * 12
+    cold = [0.0] * 12
+    for year in range(1961, 2321):
+        memory = independent = 0.0
+        seasonal = rng.uniform(-1, 1)
+        for offset in range(12):
+            month = (offset + 4) % 12
+            row = monthly[month]
+            days = calendar.monthrange(year + (month < 4), month + 1)[1]
+            wet_chance = min(1.0, row["WetDays"] / days)
+            weight = row["SharedTemperatureWeight"]
+            remainder = math.sqrt(1 - weight * weight)
+            wet = False
+            for day in range(days):
+                memory = TEMPERATURE_MEMORY * memory + rng.uniform(-1, 1)
+                independent = TEMPERATURE_MEMORY * independent + rng.uniform(-1, 1)
+                probability = wet_chance if day == 0 else wet_chance * 0.75 + wet * 0.25
+                wet = rng.random() < probability
+                amount_roll = rng.random()
+                if not wet:
+                    continue
+                temperature = (row["MeanTemperatureC"]
+                               + row["DailyTemperatureAmplitudeC"] * (weight * memory + remainder * independent)
+                               + row["SeasonalTemperatureAmplitudeC"] * seasonal
+                               + row["WetTemperatureContrastC"] * (1 - wet_chance)
+                               + row["AmountTemperatureContrastC"] * (amount_roll - 0.5))
+                amount = 0.25 + 2.25 * amount_roll * amount_roll
+                total[month] += amount
+                if temperature <= -1:
+                    cold[month] += amount
+    for month, row in enumerate(monthly):
+        simulated = cold[month] / total[month]
+        measured = report[month]["cold_precipitation_fraction"]
+        row["ColdPrecipitationScale"] = 1.0
+        row["WarmPrecipitationScale"] = 1.0
+        # A rare or absent phase has too few observations for a stable ratio.
+        if 0.03 < simulated < 0.97 and 0.03 < measured < 0.97:
+            row["ColdPrecipitationScale"] = measured / simulated
+            row["WarmPrecipitationScale"] = (1 - measured) / (1 - simulated)
+
+
+def winter_snow(daily, first_year, last_year):
     winters = defaultdict(list)
     for day, row in daily.items():
         if day.month >= 10 or day.month <= 4:
@@ -121,7 +168,7 @@ def winter_snow(daily):
     snow_water = []
     fresh_depth = []
     for year, rows in winters.items():
-        if not 1962 <= year <= 1990:
+        if not first_year < year <= last_year:
             continue
         valid = [row for row in rows if row["tl_mittel"] is not None and row["rr"] is not None]
         if len(valid) >= 200:
@@ -134,6 +181,16 @@ def winter_snow(daily):
         return {"winters": len(samples), "mean": statistics.mean(samples), "sd": statistics.stdev(samples)}
 
     return {"cold_precipitation_mm": summary(snow_water), "fresh_snow_cm": summary(fresh_depth)}
+
+
+def wind_rose(daily, wet):
+    sectors = [0] * 8
+    for row in daily.values():
+        direction, rain = row["dd32_ii"], row["rr"]
+        if direction and rain is not None and (rain > 0) == wet:
+            sectors[((int(direction) + 2) // 4) % 8] += 1
+    total = sum(sectors)
+    return [round(100 * count / total) for count in accumulate(sectors)]
 
 
 def main():
@@ -168,7 +225,11 @@ def main():
             "  - Type: ClimateStation", f"    Id: {prefix}", "    SchemaVersion: 1",
             f"    AltitudeMetres: {altitude:.1f}", f"    GustFactor: {gust_factor:.4f}",
         ]
+        for label, wet in (("Dry", False), ("Wet", True)):
+            lines.extend(f"    {label}Wind{sector}: {percent}"
+                         for sector, percent in enumerate(wind_rose(daily[station], wet)))
         monthly_report = []
+        monthly = []
         for month in range(1, 13):
             values, diagnostic = monthly_values(rows, daily[station], month)
             if station == 85:
@@ -179,10 +240,21 @@ def main():
                 diagnostic["inversion_frequency"] = sum(high > low for high, low in paired_t) / len(paired_t)
             else:
                 values["SharedTemperatureWeight"] = 1.0
+            monthly.append(values)
+            monthly_report.append(diagnostic)
+        fit_precipitation_phase(monthly, monthly_report)
+        for month, values in enumerate(monthly, start=1):
             lines += ["  - Type: ClimateMonth", f"    Id: {prefix}.month_{month:02}", "    SchemaVersion: 2"]
             lines.extend(f"    {label}: {value:.4f}" for label, value in values.items())
-            monthly_report.append(diagnostic)
-        report[name] = {"months": monthly_report, "gust_days": len(paired_wind), **winter_snow(daily[station])}
+        modern = dict(pair for start in (1991, 2001, 2011)
+                      for pair in read_series(args.cache, f"day-{station}-{start}", "1d", station,
+                                              DAILY_FIELDS, start, start + 9))
+        report[name] = {
+            "months": monthly_report,
+            "gust_days": len(paired_wind),
+            **winter_snow(daily[station], 1961, 1990),
+            "modern": winter_snow(modern, 1991, 2020),
+        }
 
     generated = "\n".join(lines) + "\n"
     if args.check:

@@ -245,6 +245,11 @@ namespace Kestrel::StateDigest
                 {
                     hasher.WriteF32(station->AltitudeMetres);
                     hasher.WriteF32(station->GustFactor);
+                    for (const auto* rose : { &station->DryWind, &station->WetWind })
+                    {
+                        for (const u8 cutoff : *rose)
+                            hasher.WriteU8(cutoff);
+                    }
                     for (const auto& month : station->Months)
                     {
                         hasher.WriteF32(month.MeanTemperatureC);
@@ -259,6 +264,8 @@ namespace Kestrel::StateDigest
                         hasher.WriteF32(month.SharedTemperatureWeight);
                         hasher.WriteF32(month.WetTemperatureContrastC);
                         hasher.WriteF32(month.AmountTemperatureContrastC);
+                        hasher.WriteF32(month.ColdPrecipitationScale);
+                        hasher.WriteF32(month.WarmPrecipitationScale);
                     }
                 }
             }

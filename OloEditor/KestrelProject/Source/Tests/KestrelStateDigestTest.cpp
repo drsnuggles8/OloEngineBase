@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(7);
+            hasher.WriteU32(8);
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -172,12 +172,17 @@ namespace Kestrel::Tests
                     {
                         hasher.WriteF32(station->AltitudeMetres);
                         hasher.WriteF32(station->GustFactor);
+                        for (const auto* rose : { &station->DryWind, &station->WetWind })
+                        {
+                            for (const u8 cutoff : *rose)
+                                hasher.WriteU8(cutoff);
+                        }
                         for (const auto& month : station->Months)
                         {
                             for (const f32 field : { month.MeanTemperatureC, month.MeanMinimumC, month.MeanMaximumC, month.PrecipitationMm,
                                                      month.WetDays, month.WindMetresPerSecond, month.RelativeHumidity, month.DailyTemperatureAmplitudeC,
                                                      month.SeasonalTemperatureAmplitudeC, month.SharedTemperatureWeight, month.WetTemperatureContrastC,
-                                                     month.AmountTemperatureContrastC })
+                                                     month.AmountTemperatureContrastC, month.ColdPrecipitationScale, month.WarmPrecipitationScale })
                                 hasher.WriteF32(field);
                         }
                     }
@@ -306,6 +311,7 @@ namespace Kestrel::Tests
         perturb(weather.Today.Summit.TemperatureC, 4.0f);
         perturb(region.Valley.AltitudeMetres, 900.0f);
         perturb(region.Summit.GustFactor, 2.0f);
+        perturb(region.Summit.WetWind.front(), u8{ 4 });
         perturb(normals.front().MeanTemperatureC, 2.0f);
         perturb(normals.front().MeanMinimumC, -3.0f);
         perturb(normals.front().MeanMaximumC, 5.0f);
@@ -318,6 +324,8 @@ namespace Kestrel::Tests
         perturb(normals.front().SharedTemperatureWeight, 0.65f);
         perturb(normals.front().WetTemperatureContrastC, 1.2f);
         perturb(normals.front().AmountTemperatureContrastC, 1.2f);
+        perturb(normals.front().ColdPrecipitationScale, 1.2f);
+        perturb(normals.front().WarmPrecipitationScale, 1.2f);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
     }
 

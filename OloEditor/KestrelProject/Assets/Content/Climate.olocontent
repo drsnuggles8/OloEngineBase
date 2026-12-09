@@ -7,6 +7,22 @@ Definitions:
     SchemaVersion: 1
     AltitudeMetres: 766.0
     GustFactor: 4.1160
+    DryWind0: 28
+    DryWind1: 55
+    DryWind2: 63
+    DryWind3: 78
+    DryWind4: 89
+    DryWind5: 95
+    DryWind6: 97
+    DryWind7: 100
+    WetWind0: 36
+    WetWind1: 56
+    WetWind2: 61
+    WetWind3: 73
+    WetWind4: 81
+    WetWind5: 86
+    WetWind6: 90
+    WetWind7: 100
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_01
     SchemaVersion: 2
@@ -19,9 +35,11 @@ Definitions:
     RelativeHumidity: 0.8838
     WetTemperatureContrastC: 2.3956
     AmountTemperatureContrastC: 7.8590
-    DailyTemperatureAmplitudeC: 5.5014
-    SeasonalTemperatureAmplitudeC: 2.3705
+    DailyTemperatureAmplitudeC: 6.1703
+    SeasonalTemperatureAmplitudeC: 3.0817
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 0.8783
+    WarmPrecipitationScale: 1.1594
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_02
     SchemaVersion: 2
@@ -34,9 +52,11 @@ Definitions:
     RelativeHumidity: 0.8393
     WetTemperatureContrastC: 2.0526
     AmountTemperatureContrastC: 4.4475
-    DailyTemperatureAmplitudeC: 4.7473
-    SeasonalTemperatureAmplitudeC: 3.5382
+    DailyTemperatureAmplitudeC: 5.3059
+    SeasonalTemperatureAmplitudeC: 3.9617
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 0.7919
+    WarmPrecipitationScale: 1.1989
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_03
     SchemaVersion: 2
@@ -49,9 +69,11 @@ Definitions:
     RelativeHumidity: 0.7793
     WetTemperatureContrastC: 0.0041
     AmountTemperatureContrastC: -0.0936
-    DailyTemperatureAmplitudeC: 4.8237
-    SeasonalTemperatureAmplitudeC: 1.9953
+    DailyTemperatureAmplitudeC: 5.4101
+    SeasonalTemperatureAmplitudeC: 2.6386
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 0.5336
+    WarmPrecipitationScale: 1.1827
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_04
     SchemaVersion: 2
@@ -64,9 +86,11 @@ Definitions:
     RelativeHumidity: 0.7262
     WetTemperatureContrastC: -2.0236
     AmountTemperatureContrastC: 0.7605
-    DailyTemperatureAmplitudeC: 4.1522
-    SeasonalTemperatureAmplitudeC: 1.5501
+    DailyTemperatureAmplitudeC: 4.6519
+    SeasonalTemperatureAmplitudeC: 2.1635
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 1.0000
+    WarmPrecipitationScale: 1.0000
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_05
     SchemaVersion: 2
@@ -79,9 +103,11 @@ Definitions:
     RelativeHumidity: 0.7141
     WetTemperatureContrastC: -1.9166
     AmountTemperatureContrastC: 0.2242
-    DailyTemperatureAmplitudeC: 4.1557
-    SeasonalTemperatureAmplitudeC: 0.2716
+    DailyTemperatureAmplitudeC: 4.6610
+    SeasonalTemperatureAmplitudeC: 1.5121
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 1.0000
+    WarmPrecipitationScale: 1.0000
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_06
     SchemaVersion: 2
@@ -94,9 +120,11 @@ Definitions:
     RelativeHumidity: 0.7359
     WetTemperatureContrastC: -2.0350
     AmountTemperatureContrastC: 1.3377
-    DailyTemperatureAmplitudeC: 4.3733
+    DailyTemperatureAmplitudeC: 5.0735
     SeasonalTemperatureAmplitudeC: 0.0000
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 1.0000
+    WarmPrecipitationScale: 1.0000
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_07
     SchemaVersion: 2
@@ -109,9 +137,11 @@ Definitions:
     RelativeHumidity: 0.7476
     WetTemperatureContrastC: -1.6220
     AmountTemperatureContrastC: 1.2955
-    DailyTemperatureAmplitudeC: 3.9888
-    SeasonalTemperatureAmplitudeC: 0.0000
+    DailyTemperatureAmplitudeC: 4.5716
+    SeasonalTemperatureAmplitudeC: 0.8656
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 1.0000
+    WarmPrecipitationScale: 1.0000
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_08
     SchemaVersion: 2
@@ -124,9 +154,11 @@ Definitions:
     RelativeHumidity: 0.7693
     WetTemperatureContrastC: -1.2566
     AmountTemperatureContrastC: -0.0569
-    DailyTemperatureAmplitudeC: 3.7343
-    SeasonalTemperatureAmplitudeC: 0.0000
+    DailyTemperatureAmplitudeC: 4.3309
+    SeasonalTemperatureAmplitudeC: 0.1315
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 1.0000
+    WarmPrecipitationScale: 1.0000
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_09
     SchemaVersion: 2
@@ -139,9 +171,11 @@ Definitions:
     RelativeHumidity: 0.7927
     WetTemperatureContrastC: -1.2133
     AmountTemperatureContrastC: 0.7904
-    DailyTemperatureAmplitudeC: 3.6433
-    SeasonalTemperatureAmplitudeC: 0.7407
+    DailyTemperatureAmplitudeC: 4.0818
+    SeasonalTemperatureAmplitudeC: 1.5174
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 1.0000
+    WarmPrecipitationScale: 1.0000
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_10
     SchemaVersion: 2
@@ -154,9 +188,11 @@ Definitions:
     RelativeHumidity: 0.8147
     WetTemperatureContrastC: -1.1875
     AmountTemperatureContrastC: -2.7257
-    DailyTemperatureAmplitudeC: 4.1299
-    SeasonalTemperatureAmplitudeC: 0.8791
+    DailyTemperatureAmplitudeC: 4.6320
+    SeasonalTemperatureAmplitudeC: 1.7198
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 1.0000
+    WarmPrecipitationScale: 1.0000
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_11
     SchemaVersion: 2
@@ -169,9 +205,11 @@ Definitions:
     RelativeHumidity: 0.8530
     WetTemperatureContrastC: 0.3266
     AmountTemperatureContrastC: 0.9348
-    DailyTemperatureAmplitudeC: 4.8749
-    SeasonalTemperatureAmplitudeC: 0.0000
+    DailyTemperatureAmplitudeC: 5.6212
+    SeasonalTemperatureAmplitudeC: 0.7511
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 0.5280
+    WarmPrecipitationScale: 1.1422
   - Type: ClimateMonth
     Id: kestrel.climate.slice_valley.month_12
     SchemaVersion: 2
@@ -184,14 +222,32 @@ Definitions:
     RelativeHumidity: 0.8947
     WetTemperatureContrastC: 2.3192
     AmountTemperatureContrastC: 7.1923
-    DailyTemperatureAmplitudeC: 4.9514
-    SeasonalTemperatureAmplitudeC: 1.5395
+    DailyTemperatureAmplitudeC: 5.5534
+    SeasonalTemperatureAmplitudeC: 2.3476
     SharedTemperatureWeight: 1.0000
+    ColdPrecipitationScale: 0.7873
+    WarmPrecipitationScale: 1.1875
   - Type: ClimateStation
     Id: kestrel.climate.slice_summit
     SchemaVersion: 1
     AltitudeMetres: 1964.0
     GustFactor: 2.6319
+    DryWind0: 2
+    DryWind1: 3
+    DryWind2: 19
+    DryWind3: 39
+    DryWind4: 43
+    DryWind5: 51
+    DryWind6: 69
+    DryWind7: 100
+    WetWind0: 2
+    WetWind1: 3
+    WetWind2: 9
+    WetWind3: 18
+    WetWind4: 19
+    WetWind5: 24
+    WetWind6: 46
+    WetWind7: 100
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_01
     SchemaVersion: 2
@@ -204,9 +260,11 @@ Definitions:
     RelativeHumidity: 0.6903
     WetTemperatureContrastC: -2.1205
     AmountTemperatureContrastC: 2.4515
-    DailyTemperatureAmplitudeC: 5.9007
-    SeasonalTemperatureAmplitudeC: 3.0712
+    DailyTemperatureAmplitudeC: 6.6181
+    SeasonalTemperatureAmplitudeC: 3.7273
     SharedTemperatureWeight: 0.4421
+    ColdPrecipitationScale: 1.0998
+    WarmPrecipitationScale: 0.4533
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_02
     SchemaVersion: 2
@@ -219,9 +277,11 @@ Definitions:
     RelativeHumidity: 0.7293
     WetTemperatureContrastC: -1.8710
     AmountTemperatureContrastC: 1.2361
-    DailyTemperatureAmplitudeC: 5.6274
-    SeasonalTemperatureAmplitudeC: 3.5997
+    DailyTemperatureAmplitudeC: 6.2895
+    SeasonalTemperatureAmplitudeC: 4.1737
     SharedTemperatureWeight: 0.5094
+    ColdPrecipitationScale: 1.0812
+    WarmPrecipitationScale: 0.5453
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_03
     SchemaVersion: 2
@@ -234,9 +294,11 @@ Definitions:
     RelativeHumidity: 0.7421
     WetTemperatureContrastC: -2.4447
     AmountTemperatureContrastC: -0.0498
-    DailyTemperatureAmplitudeC: 5.6368
-    SeasonalTemperatureAmplitudeC: 2.5653
+    DailyTemperatureAmplitudeC: 6.3222
+    SeasonalTemperatureAmplitudeC: 3.2637
     SharedTemperatureWeight: 0.7483
+    ColdPrecipitationScale: 1.0572
+    WarmPrecipitationScale: 0.7622
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_04
     SchemaVersion: 2
@@ -249,9 +311,11 @@ Definitions:
     RelativeHumidity: 0.7639
     WetTemperatureContrastC: -3.2093
     AmountTemperatureContrastC: -2.3081
-    DailyTemperatureAmplitudeC: 5.1408
-    SeasonalTemperatureAmplitudeC: 1.3071
+    DailyTemperatureAmplitudeC: 5.7595
+    SeasonalTemperatureAmplitudeC: 2.2804
     SharedTemperatureWeight: 0.9206
+    ColdPrecipitationScale: 0.9717
+    WarmPrecipitationScale: 1.0583
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_05
     SchemaVersion: 2
@@ -264,9 +328,11 @@ Definitions:
     RelativeHumidity: 0.7582
     WetTemperatureContrastC: -2.4028
     AmountTemperatureContrastC: -1.9620
-    DailyTemperatureAmplitudeC: 5.0082
-    SeasonalTemperatureAmplitudeC: 1.0374
+    DailyTemperatureAmplitudeC: 5.6171
+    SeasonalTemperatureAmplitudeC: 2.0711
     SharedTemperatureWeight: 0.9395
+    ColdPrecipitationScale: 0.9110
+    WarmPrecipitationScale: 1.0280
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_06
     SchemaVersion: 2
@@ -279,9 +345,11 @@ Definitions:
     RelativeHumidity: 0.7900
     WetTemperatureContrastC: -2.5112
     AmountTemperatureContrastC: 0.5918
-    DailyTemperatureAmplitudeC: 5.1320
+    DailyTemperatureAmplitudeC: 5.9538
     SeasonalTemperatureAmplitudeC: 0.0000
     SharedTemperatureWeight: 0.9494
+    ColdPrecipitationScale: 1.0058
+    WarmPrecipitationScale: 0.9997
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_07
     SchemaVersion: 2
@@ -294,9 +362,11 @@ Definitions:
     RelativeHumidity: 0.7839
     WetTemperatureContrastC: -2.0933
     AmountTemperatureContrastC: -0.3517
-    DailyTemperatureAmplitudeC: 4.9268
+    DailyTemperatureAmplitudeC: 5.7157
     SeasonalTemperatureAmplitudeC: 0.0000
     SharedTemperatureWeight: 0.9475
+    ColdPrecipitationScale: 1.0000
+    WarmPrecipitationScale: 1.0000
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_08
     SchemaVersion: 2
@@ -309,9 +379,11 @@ Definitions:
     RelativeHumidity: 0.7764
     WetTemperatureContrastC: -2.2346
     AmountTemperatureContrastC: 1.4924
-    DailyTemperatureAmplitudeC: 4.7766
+    DailyTemperatureAmplitudeC: 5.5415
     SeasonalTemperatureAmplitudeC: 0.0000
     SharedTemperatureWeight: 0.9225
+    ColdPrecipitationScale: 1.0000
+    WarmPrecipitationScale: 1.0000
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_09
     SchemaVersion: 2
@@ -324,9 +396,11 @@ Definitions:
     RelativeHumidity: 0.7582
     WetTemperatureContrastC: -2.5846
     AmountTemperatureContrastC: 0.6687
-    DailyTemperatureAmplitudeC: 5.2782
-    SeasonalTemperatureAmplitudeC: 0.7489
+    DailyTemperatureAmplitudeC: 5.9134
+    SeasonalTemperatureAmplitudeC: 2.0595
     SharedTemperatureWeight: 0.8587
+    ColdPrecipitationScale: 0.9236
+    WarmPrecipitationScale: 1.0043
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_10
     SchemaVersion: 2
@@ -339,9 +413,11 @@ Definitions:
     RelativeHumidity: 0.6621
     WetTemperatureContrastC: -4.0919
     AmountTemperatureContrastC: -3.0531
-    DailyTemperatureAmplitudeC: 5.5047
-    SeasonalTemperatureAmplitudeC: 2.4211
+    DailyTemperatureAmplitudeC: 6.1740
+    SeasonalTemperatureAmplitudeC: 3.1215
     SharedTemperatureWeight: 0.6949
+    ColdPrecipitationScale: 0.8938
+    WarmPrecipitationScale: 1.0581
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_11
     SchemaVersion: 2
@@ -354,9 +430,11 @@ Definitions:
     RelativeHumidity: 0.6952
     WetTemperatureContrastC: -3.2857
     AmountTemperatureContrastC: -1.2168
-    DailyTemperatureAmplitudeC: 6.2387
-    SeasonalTemperatureAmplitudeC: 0.0000
+    DailyTemperatureAmplitudeC: 7.1505
+    SeasonalTemperatureAmplitudeC: 1.3515
     SharedTemperatureWeight: 0.6032
+    ColdPrecipitationScale: 0.9667
+    WarmPrecipitationScale: 1.0740
   - Type: ClimateMonth
     Id: kestrel.climate.slice_summit.month_12
     SchemaVersion: 2
@@ -369,6 +447,8 @@ Definitions:
     RelativeHumidity: 0.6790
     WetTemperatureContrastC: -2.0813
     AmountTemperatureContrastC: 1.4567
-    DailyTemperatureAmplitudeC: 6.3498
-    SeasonalTemperatureAmplitudeC: 0.6933
+    DailyTemperatureAmplitudeC: 7.1218
+    SeasonalTemperatureAmplitudeC: 2.3762
     SharedTemperatureWeight: 0.4188
+    ColdPrecipitationScale: 1.0142
+    WarmPrecipitationScale: 0.9473
