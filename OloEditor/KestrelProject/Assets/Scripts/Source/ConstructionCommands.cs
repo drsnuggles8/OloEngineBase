@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
-using System.Text;
 using Kestrel.UI;
 using OloEngine;
 
@@ -11,7 +10,7 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Construction_GetPlacementQuote(ulong revision, uint definition, float x, float z, out float centerY);
+        internal static extern string Construction_GetPlacementQuote(ulong definition, long quotedCost, float x, float z, out float centerY);
     }
 
     internal static class ConstructionCommands
@@ -19,18 +18,18 @@ namespace Kestrel
         [StructLayout(LayoutKind.Sequential)]
         internal struct Placement
         {
-            public ulong Revision, Object, Support, TerrainSource, ForestSource;
+            public ulong Definition, Object, Support, TerrainSource, ForestSource;
             public float X, Z;
-            public uint Definition, Reserved;
+            public long QuotedCost;
         }
 
-        public static string PlacementRefusal(BuildingDefinition building, ulong revision, Vector3 hit, out float centerY) =>
-            InternalCalls.Construction_GetPlacementQuote(revision, building.DefinitionIndex, hit.X, hit.Z, out centerY);
+        public static string PlacementRefusal(BuildingDefinition building, Vector3 hit, out float centerY) =>
+            InternalCalls.Construction_GetPlacementQuote(building.Reference, building.Cost, hit.X, hit.Z, out centerY);
 
-        public static CommandReceipt Place(BuildingDefinition building, ulong revision, Vector3 hit, ulong replacement = 0) =>
+        public static CommandReceipt Place(BuildingDefinition building, Vector3 hit, ulong replacement = 0) =>
             GameCommands.Submit(replacement == 0 ? "Kestrel.PlaceBuilding" : "Kestrel.ModifyBuilding", new Placement
             {
-                Revision = revision, Object = replacement, X = hit.X, Z = hit.Z, Definition = building.DefinitionIndex
+                Definition = building.Reference, Object = replacement, X = hit.X, Z = hit.Z, QuotedCost = building.Cost
             });
 
         public static CommandReceipt Undo(ulong id) => GameCommands.Submit("Kestrel.UndoConstruction", id);
@@ -86,7 +85,7 @@ namespace Kestrel
                 m_ContentRevision = catalog.Revision;
                 m_Names.Clear();
                 foreach (BuildingDefinition building in catalog.Buildings)
-                    m_Names[DefinitionKey(building.Id)] = building.Name;
+                    m_Names[building.Reference] = building.Name;
                 ++Version;
             }
         }
@@ -100,12 +99,5 @@ namespace Kestrel
             }
         }
 
-        internal static ulong DefinitionKey(string id)
-        {
-            ulong hash = 14695981039346656037UL;
-            foreach (byte value in Encoding.UTF8.GetBytes(id))
-                hash = unchecked((hash ^ value) * 1099511628211UL);
-            return hash;
-        }
     }
 }

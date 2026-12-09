@@ -201,17 +201,17 @@ namespace Kestrel::Construction
         Verdict QuoteRequest(const Scene& scene, const Site& site, const PlacementCommand& command, u64 id, Quote& quote,
                              bool refreshContent)
         {
-            if (command.Reserved || !std::isfinite(command.X) || !std::isfinite(command.Z))
+            if (!std::isfinite(command.X) || !std::isfinite(command.Z))
                 return Verdict::Refuse("The placement coordinates or payload are invalid.");
             const auto content = refreshContent ? GameModuleHost::GetActiveContent() : GameModuleHost::GetLastActiveContent();
             if (!content->Database)
                 return Verdict::Refuse(content->Reason.ToStdString());
-            if (command.Revision != content->Revision)
-                return Verdict::Refuse("Building definitions changed. Refresh the quote and try again.");
-            const auto definitions = content->Database->GetDefinitions(Content::kBuilding);
-            if (command.Definition >= static_cast<u32>(definitions.Num()))
+            const auto* definition = content->Database->Find(command.Definition);
+            if (!definition || definition->Type.ToView() != Content::kBuilding)
                 return Verdict::Refuse("This building definition is unavailable.");
-            return QuoteBuilding(scene, site, id, command.Uses, { command.X, command.Z }, *definitions[command.Definition], quote);
+            if (definition->GetInteger("Cost").value() != command.QuotedCost)
+                return Verdict::Refuse("The building price changed. Refresh the quote and try again.");
+            return QuoteBuilding(scene, site, id, command.Uses, { command.X, command.Z }, *definition, quote);
         }
 
         Verdict QuoteRedo(const Scene& scene, const Site& site, const Building& building, Quote& quote)
@@ -392,15 +392,15 @@ namespace Kestrel::Construction
         }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
-        MonoString* GetPlacementQuote(u64 revision, u32 definition, f32 x, f32 z, f32* centerY)
+        MonoString* GetPlacementQuote(u64 definition, i64 quotedCost, f32 x, f32 z, f32* centerY)
         {
             *centerY = 0.0f;
             const Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene)
                 return ScriptEngine::CreateString("There is no active construction scene.");
             PlacementCommand command;
-            command.Revision = revision;
-            command.Definition = definition;
+            command.Definition = ContentRef{ definition };
+            command.QuotedCost = quotedCost;
             command.X = x;
             command.Z = z;
             Quote quote;
@@ -724,7 +724,7 @@ namespace Kestrel::Construction
                     continue;
                 const auto key = building.Definition.ToView();
                 ids[row] = building.Id;
-                keys[row] = Hash::FNV1a64(key.data(), key.size());
+                keys[row] = ContentRef::FromId(key).Value;
                 center[row] = building.Center;
                 size[row] = building.Size;
                 paid[row] = building.Paid;

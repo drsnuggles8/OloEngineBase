@@ -922,6 +922,22 @@ namespace OloEngine
                     Error(again.Definition.SourcePath.ToView(), again.Line, again.Definition.Id.ToView(), kContentIdKey,
                           std::format("is already defined at {}:{}; IDs are unique across all content", first.Definition.SourcePath.ToView(), first.Line));
             }
+            auto& refs = Database->m_IndexByRef;
+            refs.reserve(Definitions.Num());
+            for (i32 i = 0; i < Definitions.Num(); ++i)
+            {
+                const Parsed& parsed = Definitions[i];
+                const auto id = parsed.Definition.Id.ToView();
+                const auto [it, inserted] = refs.emplace(ContentRef::FromId(id).Value, i);
+                if (!inserted)
+                {
+                    const Parsed& first = Definitions[it->second];
+                    if (first.Definition.Id != parsed.Definition.Id)
+                        Error(parsed.Definition.SourcePath.ToView(), parsed.Line, id, kContentIdKey,
+                              std::format("has the same ContentRef as '{}' at {}:{}", first.Definition.Id.ToView(),
+                                          first.Definition.SourcePath.ToView(), first.Line));
+                }
+            }
         }
 
         [[nodiscard]] i32 FindParsed(std::string_view id) const
@@ -1237,6 +1253,12 @@ namespace OloEngine
     {
         const auto it = m_IndexById.find(std::string(id));
         return it != m_IndexById.end() ? &m_Definitions[it->second] : nullptr;
+    }
+
+    const ContentDefinition* ContentDatabase::Find(ContentRef ref) const
+    {
+        const auto it = m_IndexByRef.find(ref.Value);
+        return it != m_IndexByRef.end() ? &m_Definitions[it->second] : nullptr;
     }
 
     TArray<const ContentDefinition*> ContentDatabase::GetDefinitions(std::string_view type) const

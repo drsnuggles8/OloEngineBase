@@ -4445,6 +4445,11 @@ namespace OloEngine
         return CreateStringArray({ ids.GetData(), static_cast<sizet>(ids.Num()) });
     }
 
+    static u64 GameContent_GetReference(MonoString* id)
+    {
+        return id ? ContentRef::FromId(Utils::MonoStringToString(id)).Value : 0;
+    }
+
     static i32 GameContent_GetString(MonoString* id, MonoString* field, MonoString** outValue)
     {
         *outValue = nullptr;
@@ -5163,6 +5168,7 @@ namespace OloEngine
         OLO_ADD_INTERNAL_CALL(GameContent_GetRevision);
         OLO_ADD_INTERNAL_CALL(GameContent_GetFingerprint);
         OLO_ADD_INTERNAL_CALL(GameContent_GetIds);
+        OLO_ADD_INTERNAL_CALL(GameContent_GetReference);
         OLO_ADD_INTERNAL_CALL(GameContent_GetString);
         OLO_ADD_INTERNAL_CALL(GameContent_GetInteger);
         OLO_ADD_INTERNAL_CALL(GameContent_GetNumber);

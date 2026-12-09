@@ -213,6 +213,9 @@ TEST(ContentDatabaseTest, LoadsEveryTypeWithStableIdsIndependentOfTheFileName)
 
     const ContentDefinition* lamp = db.Find("testgame.gadget.lamp");
     ASSERT_NE(lamp, nullptr);
+    constexpr auto lampRef = ContentRef::FromId("testgame.gadget.lamp");
+    EXPECT_EQ(db.Find(lampRef), lamp);
+    EXPECT_EQ(db.Find(ContentRef::FromId("testgame.gadget.missing")), nullptr);
     EXPECT_EQ(lamp->Type.ToView(), "Gadget");
     EXPECT_EQ(lamp->SchemaVersion, 2u);
     EXPECT_EQ(lamp->SourcePath.ToView(), "Some/Arbitrary/Name.olocontent");
@@ -230,7 +233,8 @@ TEST(ContentDatabaseTest, LoadsEveryTypeWithStableIdsIndependentOfTheFileName)
     // The same definitions under another file name are the same definitions.
     const auto renamed = Build({ Source("Elsewhere.olocontent", text) });
     ASSERT_TRUE(renamed.Succeeded());
-    EXPECT_NE(renamed.Database->Find("testgame.gadget.lamp"), nullptr);
+    ASSERT_NE(renamed.Database->Find(lampRef), nullptr);
+    EXPECT_EQ(renamed.Database->Find(lampRef)->Id, lamp->Id);
     EXPECT_EQ(renamed.Database->GetFingerprint(), db.GetFingerprint());
 }
 

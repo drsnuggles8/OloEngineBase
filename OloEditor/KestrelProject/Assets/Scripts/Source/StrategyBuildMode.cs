@@ -209,7 +209,7 @@ namespace Kestrel
             {
                 if (record.Id != selected)
                     continue;
-                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, m_Catalog.Revision, record.Center, selected), "Building modified");
+                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, selected), "Building modified");
                 return;
             }
             m_CommandMessage = "Select a building to modify";
@@ -258,10 +258,10 @@ namespace Kestrel
                     HideGhost();
                     return m_Catalog.ToolList;
                 }
-                Track(ConstructionCommands.Place(definition, m_Catalog.Revision, hit.Position), $"{definition.Name} placed");
+                Track(ConstructionCommands.Place(definition, hit.Position), $"{definition.Name} placed");
             }
 
-            string refusal = ConstructionCommands.PlacementRefusal(definition, m_Catalog.Revision, hit.Position, out float centerY);
+            string refusal = ConstructionCommands.PlacementRefusal(definition, hit.Position, out float centerY);
             if (refusal != null)
                 centerY = hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);

@@ -62,6 +62,9 @@ namespace OloEngine
 			return InternalCalls.GameContent_GetIds(type);
 		}
 
+		/// <summary>Derives a stable command handle from a definition ID.</summary>
+		public static ulong GetReference(string id) => InternalCalls.GameContent_GetReference(Arg(id, nameof(id)));
+
 		/// <summary>A String, Enum or Reference field.</summary>
 		public static string GetString(string id, string field)
 		{

@@ -69,12 +69,11 @@ namespace Kestrel::Tests
             EXPECT_TRUE(content->Database) << content->Reason.ToStdString();
             if (content->Database)
             {
-                command.Revision = content->Revision;
-                const auto definitions = content->Database->GetDefinitions(Content::kBuilding);
-                const auto it = std::ranges::find_if(definitions, [id](const auto* definition)
-                                                     { return definition->Id.ToView() == id; });
-                EXPECT_NE(it, definitions.end()) << id;
-                command.Definition = static_cast<u32>(it - definitions.begin());
+                command.Definition = ContentRef::FromId(id);
+                const auto* definition = content->Database->Find(command.Definition);
+                EXPECT_NE(definition, nullptr) << id;
+                if (definition)
+                    command.QuotedCost = definition->GetInteger("Cost").value();
             }
             return command;
         }
@@ -122,6 +121,21 @@ namespace Kestrel::Tests
     } // namespace
 
     using KestrelConstruction = KestrelSceneTest;
+
+    TEST_F(KestrelConstruction, AStalePriceRefusesTheStableDefinition)
+    {
+        SetupConstructionSite(*m_Scene);
+        auto command = Request();
+        ++command.QuotedCost;
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto stale = Submit(*m_Scene, C::kPlace, command);
+        EXPECT_FALSE(stale.Accepted);
+        EXPECT_NE(stale.Reason.find("price changed"), std::string::npos) << stale.Reason;
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+
+        --command.QuotedCost;
+        Apply(*m_Scene, C::kPlace, command);
+    }
 
     TEST_F(KestrelConstruction, LifecycleAndClosuresKeepFirstOpeningAndTestExpense)
     {
