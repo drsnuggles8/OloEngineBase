@@ -26,10 +26,11 @@ namespace OloEngine
         RegisterGeneratedGameComponents(registry);
 
         Kestrel::RegisterSimulation(registry);
+        // Seed the opening book while the clock is still at the start instant.
+        Kestrel::Construction::RegisterOpeningCapital(registry);
         Kestrel::RegisterClock(registry);
         Kestrel::RegisterProbe(registry);
         Kestrel::Content::RegisterContent(registry);
-        Kestrel::Construction::RegisterOpeningCapital(registry);
         Kestrel::Ledger::RegisterLedger(registry);
         Kestrel::Construction::Register(registry);
         Kestrel::PisteNetwork::RegisterNetwork(registry);

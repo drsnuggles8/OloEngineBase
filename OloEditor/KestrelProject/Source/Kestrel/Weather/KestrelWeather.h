@@ -19,6 +19,10 @@ namespace Kestrel
     struct CalendarConfig;
     struct KestrelRng;
     struct KestrelWeatherComponent;
+    namespace Clock
+    {
+        struct SceneListener;
+    }
 
     namespace Weather
     {
@@ -32,8 +36,9 @@ namespace Kestrel
         [[nodiscard]] KestrelWeatherComponent* Find(OloEngine::Scene& scene);
         [[nodiscard]] const KestrelWeatherComponent* Find(const OloEngine::Scene& scene);
 
-        // Only the clock listener calls this, for an actual calendar midnight.
+        // Consume or restore the weather for this calendar day.
         void OpenDay(OloEngine::Scene& scene, KestrelWeatherComponent& weather, const CalendarConfig& config, u64 dayStart);
+        [[nodiscard]] Clock::SceneListener ClockListener();
 
         [[nodiscard]] std::optional<OloEngine::Climate::Conditions> Sample(const OloEngine::Scene& scene, glm::vec3 worldPosition);
         [[nodiscard]] std::optional<OloEngine::Climate::Hour> AtHour(const OloEngine::Scene& scene, glm::vec3 worldPosition, u32 hour);

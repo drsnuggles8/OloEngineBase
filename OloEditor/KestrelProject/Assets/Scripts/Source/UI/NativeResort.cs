@@ -16,7 +16,8 @@ namespace Kestrel.UI
             None,
             Target,
             Event,
-            Cancelled
+            Cancelled,
+            MonthCloseFailed
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -189,6 +190,7 @@ namespace Kestrel.UI
             {
                 ClockStopKind.Target => "target reached",
                 ClockStopKind.Event => EventReason(stopClass),
+                ClockStopKind.MonthCloseFailed => "month close failed",
                 _ => null
             };
             ++Revision;
@@ -213,6 +215,7 @@ namespace Kestrel.UI
             7 => "lifts closed",
             8 => "scheduled event",
             9 => "resort alert",
+            10 => "month end",
             _ => "clock event"
         };
 

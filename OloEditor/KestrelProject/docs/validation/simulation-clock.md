@@ -10,11 +10,20 @@ Status: implemented by [#1842](https://github.com/drsnuggles8/OloEngineBase/issu
 - **One engine step of the `Kestrel.Clock` system** turns the step's engine time into simulated time (the fixed step in the editor, the runtime and the headless server, `Scene::OnUpdateRuntimeFixed`; the timestep the caller passes when it drives `Scene::OnUpdateRuntime` itself, as the tests do): those seconds times the speed's rate are owed; whole ticks of what is owed are advanced. The engine supplies the step and nothing else (T-11). The fractional tick still owed is kept for the next step and for presentation.
 - **Moving from one instant to the next** accrues the time spent in each operating phase exactly, runs per-tick work for the ticks that need it, then delivers every event that came due. An event is delivered at the first instant at or after its due second.
 - **The world's first instant is delivered too**: the boundaries that fall on second 0 (`Day`, and `Month`, `Season`, `Year` and `SkiSeasonOpen` when the start date begins them), so a world that starts inside the ski season opens it.
-- **Delivery order is canonical**: by due second; at one due second the calendar's events first, in class order (`Year`, `Season`, `Month`, `Day`, `SkiSeasonClose`, `SkiSeasonOpen`, `LiftsOpen`, `LiftsClose`), then queued events by sequence number. A handler may queue more events, including for the current instant. A handler that keeps doing so is a bug: past 4 194 304 deliveries at one instant (counted in the state, however many calls land on it) the clock logs it once and the rest wait for the next instant.
+- **Delivery order is canonical**: by due second; at one due second the calendar's events first (`MonthEnd`, `Year`, `Season`, `Month`, `Day`, `SkiSeasonClose`, `SkiSeasonOpen`, `LiftsOpen`, `LiftsClose`), then queued events by sequence number. `MonthEnd` closes the outgoing month at the first midnight of the incoming month. It never fires at second zero. A handler may queue more events, including for the current instant. A handler that keeps doing so is a bug: past 4 194 304 deliveries at one instant (counted in the state, however many calls land on it) the clock logs it once and the rest wait for the next instant.
 - **How far one call advances never changes the outcome.** The state at instant T is a function of the start state and of what was done at the instants before T. A speed, a frame's length, a pause or a saturated budget changes only how many instants one call covers.
 - **Event-driven advance.** When no per-tick work is due, the clock jumps straight to the next instant where something happens (a calendar boundary, a queued event, the target). `ElementaryTicks` forces the step-by-step reference instead; tests prove the two agree at matched instants.
 
-A later simulation system joins through `ClockListener` (`KestrelClock.h`): `NextElementaryTick` names the next tick it needs per-tick work for (skier movement during lift hours, for example), `OnTick` does that work, and `OnEvent` handles delivered events. An event `OnTick` queues for the current instant (an alert) is delivered when the tick ends: the tick's work spans the whole tick. Gameplay state advances here, in simulated time; a system on the engine's step instead (the #1731 probe) is not speed-invariant. The clock jumps over every tick no listener needs, so nights and the off-season cost only their events.
+A simulation system joins through `Clock::ListenerRegistry` (`KestrelClockSystem.h`). Each named
+listener declares its scheduler writes and RNG domains. The composite dispatches events and due ticks
+in registry order and uses the earliest next elementary tick among its listeners. The ledger consumes `MonthEnd` before weather consumes `Day`. A system needing per-tick work declares `NextTick` and `Tick`. An event the tick
+queues for the current instant (an alert) is delivered when the tick ends. Gameplay state advances
+in simulated time. The clock jumps over every tick no listener needs.
+
+The ledger closes the outgoing month before the boundary's events are delivered. If posting
+depreciation fails, the clock pauses at the boundary with the events still pending. Presentation
+keeps the previous date and weather, and construction payments wait for the ledger. Resuming time
+retries the pending boundary. A persistent failure leaves the simulation paused.
 
 ## The calendar
 
@@ -27,7 +36,7 @@ One continuous proleptic Gregorian calendar, from the start date onward, with no
 | ski season | December 15 to April 15 | first day of the season, and first day after it; may wrap the new year |
 | operating day | 08:30 to 16:30 | lifts open and close on every ski-season day |
 
-Every simulated second is in exactly one **operating phase**: `LiftsOpen` (ski season, within the operating day), `Night` (ski season, outside it) or `OffSeason`. The **season** is meteorological for the Northern hemisphere (winter = December to February). The calendar's boundaries are delivered as events of the classes above, so a system that books something monthly (the ledger, #1844) handles `Month` events, and one that grooms at night handles `LiftsClose`.
+Every simulated second is in exactly one **operating phase**: `LiftsOpen` (ski season, within the operating day), `Night` (ski season, outside it) or `OffSeason`. The **season** is meteorological for the Northern hemisphere (winter = December to February). Opening monthly work uses `Month`, the ledger charges depreciation and closes the outgoing month on `MonthEnd`, and a system that grooms at night handles `LiftsClose`.
 
 The calendar fields are rules: they are in the state digest and in every save. An unusable calendar (a date that does not exist, a tick that does not divide a day, lifts that open at midnight) stops the clock with one error in the log rather than running on a guess. So does a tick changed during play that leaves the current second off the new grid.
 

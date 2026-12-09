@@ -33,7 +33,8 @@ namespace Kestrel::Tests
             }
             return true;
         };
-        return a.PostingCount == b.PostingCount && sameArray(a.Books, b.Books) && sameArray(a.Months, b.Months) &&
+        return a.PostingCount == b.PostingCount && a.FinancialYearStartMonth == b.FinancialYearStartMonth &&
+               sameArray(a.Books, b.Books) && sameArray(a.Months, b.Months) &&
                sameArray(a.Assets, b.Assets);
     }
 } // namespace Kestrel::Tests

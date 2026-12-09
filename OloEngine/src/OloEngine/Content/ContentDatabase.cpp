@@ -209,6 +209,12 @@ namespace OloEngine
     {
         return std::move(Range(min, max));
     }
+
+    ContentFieldSchema&& ContentFieldSchema::ScaleIntegerBy(i64 multiplier) &&
+    {
+        IntegerScale = multiplier;
+        return std::move(*this);
+    }
     ContentFieldSchema& ContentFieldSchema::Optional(ContentValue defaultValue) &
     {
         Required = false;
@@ -611,6 +617,11 @@ namespace OloEngine
                                             std::bit_cast<u64>(field.NumberMax) != std::bit_cast<u64>(std::numeric_limits<f64>::max());
                 if (hasIntegerRange && field.Kind != ContentFieldKind::Integer)
                     Error(kSchemaFile, 0, {}, {}, std::format("{}: an integer range on a {} field is never checked; use Range(f64, f64)", where, ContentFieldKindName(field.Kind)));
+                if (field.IntegerScale != 1 &&
+                    (field.Kind != ContentFieldKind::Integer || field.IntegerScale <= 0 ||
+                     field.IntegerMin < std::numeric_limits<i64>::min() / field.IntegerScale ||
+                     field.IntegerMax > std::numeric_limits<i64>::max() / field.IntegerScale))
+                    Error(kSchemaFile, 0, {}, {}, std::format("{}: integer scale requires an integer field, a positive multiplier and bounds that fit after scaling", where));
                 if (hasNumberRange && !numeric)
                     Error(kSchemaFile, 0, {}, {}, std::format("{}: a number range on a {} field is never checked{}", where, ContentFieldKindName(field.Kind), field.Kind == ContentFieldKind::Integer ? "; use Range(i64, i64)" : ""));
                 if (field.Kind == ContentFieldKind::Enum && field.EnumValues.IsEmpty())
@@ -1047,7 +1058,13 @@ namespace OloEngine
             db.m_Definitions.Reserve(Definitions.Num());
             for (Parsed& parsed : Definitions)
             {
-                parsed.Definition.Schema = &db.m_Schemas[parsed.SchemaIndex];
+                const ContentTypeSchema& schema = db.m_Schemas[parsed.SchemaIndex];
+                parsed.Definition.Schema = &schema;
+                for (i32 i = 0, fieldCount = schema.Fields.Num(); i < fieldCount; ++i)
+                {
+                    if (const i64 scale = schema.Fields[i].IntegerScale; scale != 1)
+                        parsed.Definition.Values[i].Integer *= scale;
+                }
                 db.m_IndexById.emplace(parsed.Definition.Id.ToStdString(), db.m_Definitions.Num());
                 db.m_Definitions.Add(std::move(parsed.Definition));
             }

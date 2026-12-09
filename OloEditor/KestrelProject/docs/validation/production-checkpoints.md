@@ -28,7 +28,7 @@ For each checkpoint define an executable play loop, technical evidence, human te
 
 The building path exercises placement, pre-opening correction, current-price redo, a paid test run and first opening. Verify that temporary closures preserve first opening and that later structural changes post as a paid replacement or demolition. `KestrelConstruction.*` covers the ledger, dependency and site refusals, injected failures, save restoration and speed equivalence. `KestrelConstructionScript.*` checks that the C# submission waits for the command point and that the building and cash views reflect the transaction.
 
-The prototype uses the experimental 100% developer refund, a 60-second simulated test, a test expense of 10 minor units, a demolition fee of 25 and zero recovery. These scenario defaults are inputs to [EXP-03](../OPEN_QUESTIONS.md). The CP1 owner-local playtest asks whether building, testing and opening are clear, and whether first opening feels like a commitment. The CP1 network and lifecycle presentation remain #1845 and #1865 work.
+The prototype uses the experimental 100% developer refund, a 60-second simulated test, a test expense of 10 whole currency units, a demolition fee of 25 whole units and zero recovery. These scenario defaults are inputs to [EXP-03](../OPEN_QUESTIONS.md). The CP1 owner-local playtest asks whether building, testing and opening are clear, and whether first opening feels like a commitment. The CP1 network and lifecycle presentation remain #1845 and #1865 work.
 
 ## Related design decisions
 
