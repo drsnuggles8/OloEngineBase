@@ -188,6 +188,14 @@ namespace Kestrel::Tests
         constexpr sizet kBookBytes = 2 * 8 + 8 + 4 + kAccountCount * 8;
         const sizet monthsCountAt = 4 + 4 + 8 + 4 + 4 + static_cast<sizet>(ledger.Books.Num()) * kBookBytes;
         ASSERT_LT(monthsCountAt + sizeof(u32), bytes.size());
+        const u32 previousVersion = 1;
+        auto oldVersion = bytes;
+        std::memcpy(oldVersion.data(), &previousVersion, sizeof(previousVersion));
+        FMemoryReader oldReader(oldVersion);
+        KestrelLedgerComponent incompatible;
+        info->SerializeSaveGame(oldReader, &incompatible);
+        EXPECT_TRUE(oldReader.IsError()) << "the version before fiscal years and closed months is refused";
+
         u32 savedMonths = 0;
         std::memcpy(&savedMonths, bytes.data() + monthsCountAt, sizeof(u32));
         ASSERT_EQ(savedMonths, static_cast<u32>(ledger.Months.Num())) << "the offset no longer points at the months count";

@@ -237,8 +237,8 @@ namespace Kestrel
         // advancing, otherwise at the start of the next Advance.
         u64 RaiseAlert(ClockState& state, u32 code, u64 payload = 0);
 
-        // The next calendar boundary strictly after `after`, and the classes that fall
-        // on it (in delivery order: the bits' order).
+        // The next calendar boundary strictly after `after`, with a membership
+        // mask of its events. MonthEnd is delivered first, ahead of opening events.
         struct Boundary
         {
             u64 Time = kNever;

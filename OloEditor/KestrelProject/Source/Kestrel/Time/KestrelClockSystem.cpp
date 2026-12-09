@@ -491,6 +491,7 @@ namespace Kestrel
         //     EventDue, EventSequence.
         // The rate window is diagnostic and not saved.
         // Version 2 appends the last numbered running speed.
+        // Version 3 adds the MonthEnd delivery counter.
         constexpr u32 kSaveGameVersion = 3;
 
         void SerializeBool(FArchive& ar, bool& value)

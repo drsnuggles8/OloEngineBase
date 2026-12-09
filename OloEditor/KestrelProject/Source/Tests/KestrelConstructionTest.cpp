@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -735,6 +736,15 @@ namespace Kestrel::Tests
         info->SerializeSaveGame(writer, &site);
         ASSERT_FALSE(writer.IsError());
         ASSERT_GE(block.size(), 2 * sizeof(u64));
+        const u32 previousVersion = 1;
+        auto oldVersion = block;
+        std::memcpy(oldVersion.data(), &previousVersion, sizeof(previousVersion));
+        FMemoryReader oldReader(oldVersion);
+        oldReader.ArIsSaveGame = true;
+        KestrelConstructionComponent incompatible;
+        info->SerializeSaveGame(oldReader, &incompatible);
+        EXPECT_TRUE(oldReader.IsError()) << "the version before whole-unit construction pricing is refused";
+
         // The two redo IDs are the last fields of this block. Swap them in the
         // saved bytes to exercise validation independently of capture.
         const auto top = block.end() - static_cast<std::ptrdiff_t>(sizeof(u64));
