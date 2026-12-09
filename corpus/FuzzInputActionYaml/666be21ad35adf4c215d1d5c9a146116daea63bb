@@ -1,0 +1,40 @@
+InputActionContexts:
+  - Conÿÿÿÿÿÿÿÿÿÿÿ:
+      Nameÿÿÿÿÿ   - Names:
+  - Camtst_utõõõõõõõõõõõõõõõõ:
+      : Test!
+      AcßÒæNames:
+  - Context: Gameplay
+    Map:
+      : n   Map:
+      Nameiob: Test
+      Actions:
+      àßÒæNames:
+  - Context: Gameplay
+    Map:
+      : Test!
+      Actionÿÿÿÿÿÿ:
+       Nameioe: Test
+      Actions:
+      àßÒæNames:
+  - Context: Gameplay
+    Map:
+      : Test!
+      Actions:Name: Test
+      Actions:
+       ame: Test
+      : Test!
+      A!ctionsÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+       Nameioe: Test
+      Actions:
+      àßÒæNames:
+  - Context: Gameplay
+    Map:
+      : Test!
+      Actions:Name: Test
+      Actions:
+        - Name Nÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Na/meÿÿÿÿÿÿ  Actions:
+
+       $    àÛCode: 68
+io       !àÛCode: 32

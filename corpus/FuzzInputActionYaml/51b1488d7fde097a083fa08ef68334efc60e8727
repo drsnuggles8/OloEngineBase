@@ -1,0 +1,8 @@
+InputActionContexts:
+  - CnContexts:
+  - Context: !Game:
+  - Context: !Gameplay
+   
+  - Context: !Gameilaytions:
+  - Context: !Gameplay
+    M&   

@@ -1,0 +1,8 @@
+InputActionContexts:
+  - Context: Gameplay
+  - Context: Test
+  - ext: Gameplay
+  - Context: Test
+  - Context: Gamey
+  - Context: Tevt
+   
