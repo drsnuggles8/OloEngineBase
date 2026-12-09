@@ -97,12 +97,14 @@ namespace Kestrel::Tests
             hasher.WriteBool(false); // The reference scenes have no construction site.
             hasher.BeginSection("Kestrel.Ledger");
             hasher.WriteU32(static_cast<u32>(Ledger::kAccountCount));
+            hasher.WriteU32(ledger.FinancialYearStartMonth);
             hasher.WriteU64(static_cast<u64>(ledger.Books.Num()));
             for (const Ledger::BookRecord& book : ledger.Books)
             {
                 hasher.WriteU64(book.Key.Resort);
                 hasher.WriteU64(book.Key.Owner);
                 hasher.WriteU64(book.PostingCount);
+                hasher.WriteI32(book.ClosedThrough);
                 for (const Ledger::Money balance : book.Balances)
                     hasher.WriteI64(balance);
             }
@@ -131,6 +133,7 @@ namespace Kestrel::Tests
                 hasher.WriteU16(asset.Policy.ResidualBasisPoints);
                 hasher.WriteU16(asset.Policy.AnnualRateBasisPoints);
                 hasher.WriteI32(asset.AcquiredMonth);
+                hasher.WriteI32(asset.FirstDepreciationMonth);
                 hasher.WriteI32(asset.DepreciatedThrough);
             }
             hasher.BeginSection("Kestrel.PisteNetwork");

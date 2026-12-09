@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -11,6 +12,7 @@
 #include "OloEngine/Serialization/Archive.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <format>
 #include <limits>
@@ -30,6 +32,12 @@ namespace Kestrel::Ledger
         constexpr Money kMoneyMax = std::numeric_limits<Money>::max();
         constexpr Money kMoneyMin = std::numeric_limits<Money>::min();
         constexpr i32 kLastMonthIndex = LedgerMonth{ LedgerMonth::kMaxYear, 12 }.ToIndex();
+
+        [[nodiscard]] i32 FinancialYearOf(i32 monthIndex, u32 startMonth)
+        {
+            const LedgerMonth month = LedgerMonth::FromIndex(monthIndex);
+            return month.Year - (month.Month < startMonth ? 1 : 0);
+        }
 
         // The ledger keeps every amount in [-kMoneyMax, kMoneyMax]: symmetric, so a
         // balance can always be negated into its natural sign. kMoneyMin itself is
@@ -141,6 +149,9 @@ namespace Kestrel::Ledger
             const i32 bookIndex = FindBookIndex(ledger, key);
             if (bookIndex < 0)
                 return PostingError::UnknownBook;
+            BookRecord& book = ledger.Books[bookIndex];
+            if (monthIndex <= book.ClosedThrough)
+                return PostingError::ClosedMonth;
 
             Money sum = 0;
             for (const Line& line : lines)
@@ -151,7 +162,6 @@ namespace Kestrel::Ledger
             if (sum != 0)
                 return PostingError::Unbalanced;
 
-            BookRecord& book = ledger.Books[bookIndex];
             const auto [monthAt, monthExists] = LocateMonth(ledger, key, monthIndex);
 
             std::array<Money, kAccountCount> balances = book.Balances;
@@ -280,9 +290,9 @@ namespace Kestrel::Ledger
         // DepreciateThrough's loop and its snapshot decision both use it.
         [[nodiscard]] i32 LastChargeableMonth(const FixedAssetRecord& asset, i32 last)
         {
-            if (asset.Policy.Method == DepreciationMethod::None)
+            if (asset.FirstDepreciationMonth == kNoMonth || asset.Policy.Method == DepreciationMethod::None)
                 return asset.DepreciatedThrough;
-            return std::min(last, asset.AcquiredMonth + static_cast<i32>(asset.Policy.UsefulLifeMonths));
+            return std::min(last, asset.FirstDepreciationMonth + static_cast<i32>(asset.Policy.UsefulLifeMonths) - 1);
         }
 
         // Charges one asset for every month after its cursor up to `last`, each
@@ -293,10 +303,12 @@ namespace Kestrel::Ledger
             // PostLines changes books and months, never the register, so this
             // reference stays valid across the postings.
             FixedAssetRecord& asset = ledger.Assets[assetIndex];
+            if (asset.FirstDepreciationMonth == kNoMonth)
+                return PostingError::None;
             const i32 stop = LastChargeableMonth(asset, last);
             for (i32 m = asset.DepreciatedThrough + 1; m <= stop; ++m)
             {
-                const Money charge = MonthlyCharge(asset, m - asset.AcquiredMonth);
+                const Money charge = MonthlyCharge(asset, m - asset.FirstDepreciationMonth + 1);
                 if (charge > 0)
                 {
                     const std::array<Line, 2> lines{ { { Account::Depreciation, charge }, { Account::AccumulatedDepreciation, -charge } } };
@@ -323,11 +335,11 @@ namespace Kestrel::Ledger
         {
             // An undepreciated asset's schedule is empty, however many months its
             // cursor covers: no replay, so a load does not loop over them.
-            if (asset.Policy.Method == DepreciationMethod::None)
+            if (asset.FirstDepreciationMonth == kNoMonth || asset.Policy.Method == DepreciationMethod::None)
                 return 0;
             FixedAssetRecord replay = asset;
             replay.Accumulated = 0;
-            const i32 months = LastChargeableMonth(asset, asset.DepreciatedThrough) - asset.AcquiredMonth;
+            const i32 months = LastChargeableMonth(asset, asset.DepreciatedThrough) - asset.FirstDepreciationMonth + 1;
             for (i32 k = 1; k <= months; ++k)
                 replay.Accumulated += MonthlyCharge(replay, k);
             return replay.Accumulated;
@@ -442,7 +454,7 @@ namespace Kestrel::Ledger
                 {
                     if (month.Debits[a] == 0 && month.Credits[a] == 0)
                         continue;
-                    const i32 year = LedgerMonth::FromIndex(month.MonthIndex).Year;
+                    const i32 year = FinancialYearOf(month.MonthIndex, ledger->FinancialYearStartMonth);
                     if (YearRow* existing = FindYearRow(s_YearRows, month.Key, year, static_cast<Account>(a)))
                     {
                         existing->Debits = SaturatingAdd(existing->Debits, month.Debits[a], existing->Clamped);
@@ -573,15 +585,15 @@ namespace Kestrel::Ledger
         // Bumped by any change to what is written below, its order or the chart of
         // accounts. An older save is refused, not migrated: there are no saves in
         // the wild to keep (no external users yet).
-        constexpr u32 kSaveFormatVersion = 1;
+        constexpr u32 kSaveFormatVersion = 2;
         // Far above any real ledger. A count is also checked against the bytes left
         // in the save before anything is allocated (SerializeRecords).
         constexpr u32 kMaxSavedRecords = 1u << 22;
 
         // The bytes each record takes in a save, as written below.
-        constexpr u64 kSavedBookBytes = 2 * 8 + 8 + kAccountCount * 8;
+        constexpr u64 kSavedBookBytes = 2 * 8 + 8 + 4 + kAccountCount * 8;
         constexpr u64 kSavedMonthBytes = 2 * 8 + 4 + 8 + 2 * kAccountCount * 8;
-        constexpr u64 kSavedAssetBytes = 2 * 8 + 8 + 8 + 8 + 1 + 2 + 2 + 2 + 4 + 4;
+        constexpr u64 kSavedAssetBytes = 2 * 8 + 8 + 8 + 8 + 1 + 2 + 2 + 2 + 4 + 4 + 4;
 
         void SerializeKey(FArchive& ar, BookKey& key)
         {
@@ -648,11 +660,11 @@ namespace Kestrel::Ledger
                 return;
             }
 
-            ar << ledger.PostingCount;
+            ar << ledger.PostingCount << ledger.FinancialYearStartMonth;
             SerializeRecords(ar, ledger.Books, "book", kSavedBookBytes, [&ar](BookRecord& book)
                              {
                                  SerializeKey(ar, book.Key);
-                                 ar << book.PostingCount;
+                                 ar << book.PostingCount << book.ClosedThrough;
                                  SerializeAmounts(ar, book.Balances); });
             SerializeRecords(ar, ledger.Months, "month", kSavedMonthBytes, [&ar](MonthRecord& month)
                              {
@@ -666,7 +678,7 @@ namespace Kestrel::Ledger
                                  auto method = static_cast<u8>(asset.Policy.Method);
                                  ar << asset.AssetId << asset.Cost << asset.Accumulated << method << asset.Policy.UsefulLifeMonths
                                     << asset.Policy.ResidualBasisPoints << asset.Policy.AnnualRateBasisPoints << asset.AcquiredMonth
-                                    << asset.DepreciatedThrough;
+                                    << asset.FirstDepreciationMonth << asset.DepreciatedThrough;
                                  asset.Policy.Method = static_cast<DepreciationMethod>(method); });
 
             if (!ar.IsLoading())
@@ -749,6 +761,15 @@ namespace Kestrel::Ledger
         return PostPair(ledger, book, month, Account::Cash, Account::OwnerCapital, openingCapital);
     }
 
+    bool SetFinancialYearStartMonth(KestrelLedgerComponent& ledger, u32 startMonth)
+    {
+        if (startMonth < 1 || startMonth > 12 || !ledger.Books.IsEmpty())
+            return false;
+        ledger.FinancialYearStartMonth = startMonth;
+        ++ledger.Revision;
+        return true;
+    }
+
     PostingError ContributeCapital(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, Money amount)
     {
         return PostPair(ledger, book, month, Account::Cash, Account::OwnerCapital, amount);
@@ -793,7 +814,7 @@ namespace Kestrel::Ledger
     }
 
     PostingError Capitalize(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, u64 assetId, Money cost,
-                            DepreciationPolicy policy)
+                            DepreciationPolicy policy, AssetService service)
     {
         if (!month.IsValid())
             return PostingError::InvalidMonth;
@@ -816,8 +837,64 @@ namespace Kestrel::Ledger
         asset.Cost = cost;
         asset.Policy = policy;
         asset.AcquiredMonth = month.ToIndex();
-        asset.DepreciatedThrough = asset.AcquiredMonth;
+        if (service == AssetService::InService)
+        {
+            asset.FirstDepreciationMonth = asset.AcquiredMonth + 1;
+            asset.DepreciatedThrough = asset.AcquiredMonth;
+        }
         ledger.Assets.Insert(asset, assetAt);
+        return PostingError::None;
+    }
+
+    PostingError PlaceInService(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, u64 assetId)
+    {
+        if (!month.IsValid())
+            return PostingError::InvalidMonth;
+        const BookRecord* record = FindBook(ledger, book);
+        if (!record)
+            return PostingError::UnknownBook;
+        const i32 openedIn = month.ToIndex();
+        if (openedIn <= record->ClosedThrough)
+            return PostingError::ClosedMonth;
+        const auto [assetAt, assetExists] = LocateAsset(ledger, book, assetId);
+        if (!assetExists)
+            return PostingError::UnknownAsset;
+        FixedAssetRecord& asset = ledger.Assets[assetAt];
+        if (openedIn < asset.AcquiredMonth)
+            return PostingError::InvalidMonth;
+        if (asset.FirstDepreciationMonth == kNoMonth)
+        {
+            asset.FirstDepreciationMonth = openedIn;
+            asset.DepreciatedThrough = openedIn - 1;
+            ++ledger.Revision;
+        }
+        return PostingError::None;
+    }
+
+    PostingError ReverseCapitalization(KestrelLedgerComponent& ledger, BookKey book, LedgerMonth month, u64 assetId, Money refund)
+    {
+        if (!month.IsValid())
+            return PostingError::InvalidMonth;
+        if (!FindBook(ledger, book))
+            return PostingError::UnknownBook;
+        const auto [assetAt, assetExists] = LocateAsset(ledger, book, assetId);
+        if (!assetExists)
+            return PostingError::UnknownAsset;
+        const FixedAssetRecord& asset = ledger.Assets[assetAt];
+        if (asset.FirstDepreciationMonth != kNoMonth)
+            return PostingError::AssetInService;
+        if (refund < 0 || refund > asset.Cost)
+            return PostingError::InvalidAmount;
+        if (month.ToIndex() < asset.AcquiredMonth)
+            return PostingError::InvalidMonth;
+        const std::array<Line, 3> lines{ {
+            { Account::FixedAssets, -asset.Cost },
+            { Account::Cash, refund },
+            { Account::LossOnDisposal, asset.Cost - refund },
+        } };
+        if (const PostingError error = PostLines(ledger, book, month.ToIndex(), lines); error != PostingError::None)
+            return error;
+        ledger.Assets.RemoveAt(assetAt, 1, EAllowShrinking::No);
         return PostingError::None;
     }
 
@@ -827,13 +904,16 @@ namespace Kestrel::Ledger
             return PostingError::InvalidMonth;
         if (proceeds < 0)
             return PostingError::InvalidAmount;
-        if (FindBookIndex(ledger, book) < 0)
+        const BookRecord* record = FindBook(ledger, book);
+        if (!record)
             return PostingError::UnknownBook;
+        const i32 retiredIn = month.ToIndex();
+        if (retiredIn <= record->ClosedThrough)
+            return PostingError::ClosedMonth;
         const auto [assetAt, assetExists] = LocateAsset(ledger, book, assetId);
         if (!assetExists)
             return PostingError::UnknownAsset;
 
-        const i32 retiredIn = month.ToIndex();
         {
             const FixedAssetRecord& asset = ledger.Assets[assetAt];
             // Not before its own purchase, and not before a month that may
@@ -913,6 +993,22 @@ namespace Kestrel::Ledger
                 OLO_CORE_ASSERT(before.has_value(), "a charge was attempted without the ledger's snapshot");
                 ledger = std::move(*before);
                 return error;
+            }
+        }
+        return PostingError::None;
+    }
+
+    PostingError CloseThrough(KestrelLedgerComponent& ledger, LedgerMonth through)
+    {
+        if (const PostingError error = DepreciateThrough(ledger, through); error != PostingError::None)
+            return error;
+        const i32 last = through.ToIndex();
+        for (BookRecord& book : ledger.Books)
+        {
+            if (book.ClosedThrough < last)
+            {
+                book.ClosedThrough = last;
+                ++ledger.Revision;
             }
         }
         return PostingError::None;
@@ -1028,12 +1124,13 @@ namespace Kestrel::Ledger
     PeriodSummary YearSummary(const KestrelLedgerComponent& ledger, BookKey book, i32 year)
     {
         PeriodSummary summary;
-        if (!LedgerMonth{ year, 1 }.IsValid())
+        const u32 start = ledger.FinancialYearStartMonth;
+        if (year < LedgerMonth::kMinYear - (start > 1 ? 1 : 0) || year > LedgerMonth::kMaxYear)
             return summary;
-        for (i32 at = LocateMonth(ledger, book, LedgerMonth{ year, 1 }.ToIndex()).first; at < ledger.Months.Num(); ++at)
+        for (i32 at = LocateMonth(ledger, book, LedgerMonth{ year, start }.ToIndex()).first; at < ledger.Months.Num(); ++at)
         {
             const MonthRecord& month = ledger.Months[at];
-            if (month.Key != book || month.MonthIndex > LedgerMonth{ year, 12 }.ToIndex())
+            if (month.Key != book || FinancialYearOf(month.MonthIndex, start) != year)
                 break;
             AddMonth(summary, month);
         }
@@ -1043,6 +1140,8 @@ namespace Kestrel::Ledger
 
     std::string CheckInvariants(const KestrelLedgerComponent& ledger)
     {
+        if (ledger.FinancialYearStartMonth < 1 || ledger.FinancialYearStartMonth > 12)
+            return "the financial year start month is outside 1–12";
         // Sorted and unique.
         for (i32 i = 1; i < ledger.Books.Num(); ++i)
         {
@@ -1095,6 +1194,8 @@ namespace Kestrel::Ledger
         {
             totalPostings += book.PostingCount;
             const std::string where = std::format("book (resort {}, owner {})", book.Key.Resort, book.Key.Owner);
+            if (book.ClosedThrough < kNoMonth || book.ClosedThrough > kLastMonthIndex)
+                return where + ": its closed-through month is invalid";
 
             // Every amount in the ledger's symmetric range, so Balance() can negate it.
             for (sizet a = 0; a < kAccountCount; ++a)
@@ -1154,9 +1255,13 @@ namespace Kestrel::Ledger
                 if (asset.Cost <= 0 || asset.Accumulated < 0 || asset.Accumulated > asset.Cost - ResidualValue(asset))
                     return std::format("{}: asset {} has cost {} and accumulated depreciation {}", where, asset.AssetId, asset.Cost,
                                        asset.Accumulated);
-                if (asset.DepreciatedThrough < asset.AcquiredMonth || asset.DepreciatedThrough > kLastMonthIndex ||
-                    !LedgerMonth::FromIndex(asset.AcquiredMonth).IsValid() ||
-                    asset.AcquiredMonth < 0)
+                if (asset.AcquiredMonth < 0 || asset.AcquiredMonth > kLastMonthIndex)
+                    return std::format("{}: asset {} has an invalid acquisition month", where, asset.AssetId);
+                const bool awaitingOpening = asset.FirstDepreciationMonth == kNoMonth;
+                if (awaitingOpening ? asset.DepreciatedThrough != kNoMonth
+                                    : asset.FirstDepreciationMonth < asset.AcquiredMonth || asset.FirstDepreciationMonth > kLastMonthIndex + 1 ||
+                                          asset.DepreciatedThrough < std::max(asset.FirstDepreciationMonth - 1, book.ClosedThrough) ||
+                                          asset.DepreciatedThrough > kLastMonthIndex)
                     return std::format("{}: asset {} has inconsistent months", where, asset.AssetId);
                 // Depreciation is charged by the asset's schedule and nothing else, so
                 // what it holds is exactly what the schedule charged through its
@@ -1193,6 +1298,31 @@ namespace Kestrel::Ledger
     }
 
     // ── Registration ────────────────────────────────────────────────────────────
+
+    Clock::SceneListener ClockListener()
+    {
+        static constexpr std::array writes{ kStateChannel };
+        return {
+            .Name = "Ledger",
+            .Writes = writes,
+            .RngDomains = {},
+            .Event = [](Scene& scene, const CalendarConfig& config, ClockState&, const ClockEvent& event)
+            {
+                if (event.Class != ClockEventClass::MonthEnd)
+                    return;
+                auto* ledger = Find(scene);
+                if (!ledger)
+                    return;
+                const CalendarDate previous = Calendar::DateOf(event.Due - 1, config);
+                const LedgerMonth month{ previous.Year, previous.Month };
+                if (month.IsValid())
+                {
+                    if (const PostingError error = CloseThrough(*ledger, month); error != PostingError::None)
+                        OLO_ERROR("[Kestrel.Ledger] Could not close {:04}-{:02}: {}.", month.Year, month.Month, Describe(error));
+                }
+            },
+        };
+    }
 
     void RegisterLedger(GameModuleRegistry& registry)
     {

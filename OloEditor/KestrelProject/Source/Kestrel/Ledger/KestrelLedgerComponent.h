@@ -32,6 +32,9 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Ledger::FixedAssetRecord> Assets;
 
+        OLO_SERIALIZE(Skip)
+        u32 FinancialYearStartMonth = Ledger::Tunables::kFinancialYearStartMonth;
+
         // Postings accepted so far, across every book. Shown in the inspector so
         // Play is observable.
         OLO_PROPERTY()

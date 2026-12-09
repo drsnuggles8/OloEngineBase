@@ -164,7 +164,7 @@ namespace OloEngine
                 comp.StartSpeed = std::clamp(node["StartSpeed"].as<u32>(comp.StartSpeed), static_cast<u32>(0), static_cast<u32>(5));
                 comp.MaxInstantsPerStep = std::clamp(node["MaxInstantsPerStep"].as<u32>(comp.MaxInstantsPerStep), static_cast<u32>(1), static_cast<u32>(1000000));
                 comp.StepBudgetMicroseconds = std::clamp(node["StepBudgetMicroseconds"].as<u32>(comp.StepBudgetMicroseconds), static_cast<u32>(0), static_cast<u32>(1000000));
-                comp.DefaultStopMask = std::clamp(node["DefaultStopMask"].as<u32>(comp.DefaultStopMask), static_cast<u32>(0), static_cast<u32>(1023));
+                comp.DefaultStopMask = std::clamp(node["DefaultStopMask"].as<u32>(comp.DefaultStopMask), static_cast<u32>(0), static_cast<u32>(2047));
                 comp.ElementaryTicks = node["ElementaryTicks"].as<bool>(comp.ElementaryTicks);
                 comp.DriveTimeOfDay = node["DriveTimeOfDay"].as<bool>(comp.DriveTimeOfDay);
             }
@@ -620,7 +620,7 @@ namespace OloEngine
                 field.HasMin = true;
                 field.Min = static_cast<f64>(0);
                 field.HasMax = true;
-                field.Max = static_cast<f64>(1023);
+                field.Max = static_cast<f64>(2047);
                 info.Fields.push_back(std::move(field));
             }
             {

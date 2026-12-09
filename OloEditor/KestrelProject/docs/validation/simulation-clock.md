@@ -16,8 +16,7 @@ Status: implemented by [#1842](https://github.com/drsnuggles8/OloEngineBase/issu
 
 A simulation system joins through `Clock::ListenerRegistry` (`KestrelClockSystem.h`). Each named
 listener declares its scheduler writes and RNG domains. The composite dispatches events and due ticks
-in registry order and uses the earliest next elementary tick among its listeners. Weather consumes
-`Day` events. A system needing per-tick work declares `NextTick` and `Tick`. An event the tick
+in registry order and uses the earliest next elementary tick among its listeners. The ledger consumes `MonthEnd` before weather consumes `Day`. A system needing per-tick work declares `NextTick` and `Tick`. An event the tick
 queues for the current instant (an alert) is delivered when the tick ends. Gameplay state advances
 in simulated time. The clock jumps over every tick no listener needs.
 
@@ -32,7 +31,7 @@ One continuous proleptic Gregorian calendar, from the start date onward, with no
 | ski season | December 15 to April 15 | first day of the season, and first day after it; may wrap the new year |
 | operating day | 08:30 to 16:30 | lifts open and close on every ski-season day |
 
-Every simulated second is in exactly one **operating phase**: `LiftsOpen` (ski season, within the operating day), `Night` (ski season, outside it) or `OffSeason`. The **season** is meteorological for the Northern hemisphere (winter = December to February). Opening monthly work uses `Month`, closing work uses `MonthEnd`, and a system that grooms at night handles `LiftsClose`.
+Every simulated second is in exactly one **operating phase**: `LiftsOpen` (ski season, within the operating day), `Night` (ski season, outside it) or `OffSeason`. The **season** is meteorological for the Northern hemisphere (winter = December to February). Opening monthly work uses `Month`, the ledger charges depreciation and closes the outgoing month on `MonthEnd`, and a system that grooms at night handles `LiftsClose`.
 
 The calendar fields are rules: they are in the state digest and in every save. An unusable calendar (a date that does not exist, a tick that does not divide a day, lifts that open at midnight) stops the clock with one error in the log rather than running on a guess. So does a tick changed during play that leaves the current second off the new grid.
 

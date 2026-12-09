@@ -419,9 +419,47 @@ namespace Kestrel::Tests
         ASSERT_TRUE(Posted(Capitalize(m_Ledger, kBook, kFeb1951, 3, kHalf, oneMonth)));
         const KestrelLedgerComponent before = m_Ledger;
 
-        EXPECT_EQ(DepreciateThrough(m_Ledger, { 1951, 3 }), PostingError::Overflow);
+        EXPECT_EQ(CloseThrough(m_Ledger, { 1951, 3 }), PostingError::Overflow);
         EXPECT_TRUE(SameBooks(m_Ledger, before)) << "asset 2's March charge must be undone with the refused run";
         EXPECT_EQ(FindAsset(m_Ledger, kBook, 2)->DepreciatedThrough, before.Assets[0].DepreciatedThrough);
+        ExpectConsistent();
+    }
+
+    TEST_F(KestrelLedgerRules, ClosedMonthsRefusePostingsAndOpeningWhileTheNextMonthStaysWritable)
+    {
+        ASSERT_TRUE(Posted(Capitalize(m_Ledger, kBook, kJan1951, 1, 12'000, Tunables::kDefaultDepreciation, AssetService::AwaitingOpening)));
+        ASSERT_TRUE(Posted(CloseThrough(m_Ledger, kJan1951)));
+        const auto closed = m_Ledger;
+        EXPECT_EQ(RecordRevenue(m_Ledger, kBook, kJan1951, RevenueCategory::PassSales, 1), PostingError::ClosedMonth);
+        EXPECT_EQ(Capitalize(m_Ledger, kBook, kJan1951, 2, 1), PostingError::ClosedMonth);
+        EXPECT_EQ(RetireAsset(m_Ledger, kBook, kJan1951, 1, 0), PostingError::ClosedMonth);
+        EXPECT_EQ(ReverseCapitalization(m_Ledger, kBook, kJan1951, 1, 12'000), PostingError::ClosedMonth);
+        EXPECT_EQ(PlaceInService(m_Ledger, kBook, kJan1951, 1), PostingError::ClosedMonth);
+        EXPECT_TRUE(Posted(CloseThrough(m_Ledger, kJan1951)));
+        EXPECT_TRUE(SameBooks(m_Ledger, closed));
+
+        EXPECT_TRUE(Posted(PlaceInService(m_Ledger, kBook, kFeb1951, 1)));
+        EXPECT_EQ(ReverseCapitalization(m_Ledger, kBook, kFeb1951, 1, 12'000), PostingError::AssetInService);
+        EXPECT_TRUE(Posted(CloseThrough(m_Ledger, kFeb1951)));
+        EXPECT_EQ(MonthSummary(m_Ledger, kBook, kJan1951).Depreciation, 0);
+        EXPECT_EQ(MonthSummary(m_Ledger, kBook, kFeb1951).Depreciation, 50);
+        EXPECT_EQ(Book().ClosedThrough, kFeb1951.ToIndex());
+        ExpectConsistent();
+    }
+
+    TEST_F(KestrelLedgerRules, AFinancialYearStartsInMayAndKeepsTheSkiSeasonTogether)
+    {
+        constexpr LedgerMonth december{ 1950, 12 };
+        constexpr LedgerMonth april{ 1951, 4 };
+        constexpr LedgerMonth may{ 1951, 5 };
+        ASSERT_TRUE(Posted(RecordRevenue(m_Ledger, kBook, december, RevenueCategory::PassSales, 100)));
+        ASSERT_TRUE(Posted(RecordRevenue(m_Ledger, kBook, kJan1951, RevenueCategory::PassSales, 200)));
+        ASSERT_TRUE(Posted(RecordRevenue(m_Ledger, kBook, april, RevenueCategory::PassSales, 300)));
+        ASSERT_TRUE(Posted(RecordRevenue(m_Ledger, kBook, may, RevenueCategory::PassSales, 400)));
+        EXPECT_EQ(YearSummary(m_Ledger, kBook, 1950).Revenue, 600);
+        EXPECT_EQ(YearSummary(m_Ledger, kBook, 1951).Revenue, 400);
+        EXPECT_EQ(MonthSummary(m_Ledger, kBook, april).Revenue, 300);
+        EXPECT_FALSE(SetFinancialYearStartMonth(m_Ledger, 1));
         ExpectConsistent();
     }
 
@@ -441,12 +479,12 @@ namespace Kestrel::Tests
 
         // Two months whose revenue each fills the range cannot be summed into one
         // year exactly: the year summary clamps and says so; each month does not.
-        EXPECT_FALSE(YearSummary(m_Ledger, kBook, 1951).Saturated);
+        EXPECT_FALSE(YearSummary(m_Ledger, kBook, 1950).Saturated);
         ASSERT_TRUE(Posted(RecordRevenue(m_Ledger, kBook, kFeb1951, RevenueCategory::PassSales, kMax)));
         ASSERT_TRUE(Posted(RecordExpense(m_Ledger, kBook, kFeb1951, ExpenseCategory::Energy, kMax)));
         ASSERT_TRUE(Posted(RecordRevenue(m_Ledger, kBook, { 1951, 3 }, RevenueCategory::Lodging, kMax)));
         EXPECT_FALSE(MonthSummary(m_Ledger, kBook, { 1951, 3 }).Saturated);
-        const PeriodSummary year = YearSummary(m_Ledger, kBook, 1951);
+        const PeriodSummary year = YearSummary(m_Ledger, kBook, 1950);
         EXPECT_TRUE(year.Saturated) << "two revenues of the full range cannot add up exactly";
         EXPECT_EQ(year.Revenue, kMax);
     }
@@ -494,7 +532,7 @@ namespace Kestrel::Tests
         EXPECT_EQ(feb.LoanRepaid, 50'000);
         EXPECT_EQ(feb.NetCashFlow, 250'000 - 120'000 - 2'000 - 50'000) << "profit 125 000, cash 78 000: depreciation and principal";
 
-        const PeriodSummary year = YearSummary(m_Ledger, kBook, 1951);
+        const PeriodSummary year = YearSummary(m_Ledger, kBook, 1950);
         EXPECT_EQ(year.PostingCount, 12u);
         EXPECT_EQ(year.Revenue, 600'000);
         EXPECT_EQ(year.OperatingExpenses, 270'000);

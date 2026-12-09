@@ -10,6 +10,8 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 #include "OloEngine/Asset/AssetSerializer.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
@@ -167,25 +169,56 @@ namespace Kestrel::Tests
 
         auto replacement = Request(30, "kestrel.building.ticket_office");
         replacement.Object = 1;
+        site.RecoveryBasisPoints = 5000;
         const u64 oldAsset = site.Buildings[0].Asset;
         auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
         ASSERT_TRUE(terrain);
         terrain->GetComponent<TransformComponent>().Translation.y = 5.0f;
         Apply(*m_Scene, C::kModify, replacement);
-        EXPECT_EQ(Cash(*m_Scene), 927'000);
+        EXPECT_EQ(Cash(*m_Scene), 939'500) << "replacement recovers half the original 25,000";
         EXPECT_EQ(site.Buildings[0].Paid, 45'000);
         EXPECT_EQ(Ledger::Balance(*Ledger::FindBook(*Ledger::Find(*m_Scene), C::kBook), Ledger::Account::FixedAssets), 45'000);
         EXPECT_TRUE(C::QueryAvailability(*m_Scene, 1)->EverOpened);
         EXPECT_EQ(C::QueryAvailability(*m_Scene, 1)->Status, C::Lifecycle::Red);
         EXPECT_NE(site.Buildings[0].Asset, oldAsset);
         EXPECT_EQ(Ledger::FindAsset(*Ledger::Find(*m_Scene), C::kBook, oldAsset), nullptr);
-        site.RecoveryBasisPoints = 5000;
+        EXPECT_EQ(Ledger::FindAsset(*Ledger::Find(*m_Scene), C::kBook, site.Buildings[0].Asset)->FirstDepreciationMonth, Ledger::kNoMonth);
         terrain->GetComponent<TransformComponent>().Translation.y = 8.0f;
         Apply(*m_Scene, C::kDemolish, C::ObjectCommand{ 1 });
-        EXPECT_EQ(Cash(*m_Scene), 947'000) << "225 recovery and a 25 demolition expense";
+        EXPECT_EQ(Cash(*m_Scene), 959'500) << "22,500 recovery and a 2,500 demolition expense";
         EXPECT_FALSE(C::QueryAvailability(*m_Scene, 1));
         ExpectRefusal(*m_Scene, C::kDemolish, 1, "unavailable");
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
+    }
+
+    TEST_F(KestrelConstruction, UndoOfAnUnopenedBuildingReversesOnlyTheOriginalCapexAcrossClosedMonths)
+    {
+        SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Request());
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
+        const auto january = Ledger::MonthSummary(*Ledger::Find(*m_Scene), C::kBook, kFirstMonth);
+        constexpr Ledger::LedgerMonth february{ 1950, 2 };
+        constexpr Ledger::LedgerMonth march{ 1950, 3 };
+        AdvanceTo(*m_Scene, 59 * kSecondsPerDay, 0);
+        auto& ledger = *Ledger::Find(*m_Scene);
+        ASSERT_EQ(Ledger::FindBook(ledger, C::kBook)->ClosedThrough, february.ToIndex());
+        EXPECT_EQ(Ledger::MonthSummary(ledger, C::kBook, february).PostingCount, 0u);
+
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_EQ(Cash(*m_Scene), 999'000) << "the paid test expense remains";
+        const auto closedJanuary = Ledger::MonthSummary(ledger, C::kBook, kFirstMonth);
+        EXPECT_EQ(closedJanuary.Debits, january.Debits);
+        EXPECT_EQ(closedJanuary.Credits, january.Credits);
+        const auto reversal = Ledger::MonthSummary(ledger, C::kBook, march);
+        EXPECT_EQ(reversal.PostingCount, 1u);
+        EXPECT_EQ(reversal.Debits[static_cast<sizet>(Ledger::Account::Cash)], 25'000);
+        EXPECT_EQ(reversal.Credits[static_cast<sizet>(Ledger::Account::FixedAssets)], 25'000);
+        EXPECT_EQ(reversal.Depreciation, 0);
+        EXPECT_EQ(reversal.OtherIncome, 0);
+        EXPECT_EQ(reversal.LossOnDisposal, 0);
+        EXPECT_EQ(reversal.NetProfit, 0);
+        EXPECT_TRUE(ledger.Assets.IsEmpty());
+        EXPECT_EQ(Ledger::CheckInvariants(ledger), "");
     }
 
     TEST_F(KestrelConstruction, NetworkSnapshotTracksBoundConstructionAndOperatingWindows)
@@ -782,6 +815,70 @@ namespace Kestrel::Tests
             EXPECT_EQ(digest, reference) << "Mode " << speed;
         }
         std::cout << "[KestrelConstruction] Three pacing modes at second 60: " << reference << '\n';
+    }
+
+    TEST_F(KestrelConstruction, AYearOfMonthClosesAndWeatherMatchesAtEverySpeedAndAfterRestore)
+    {
+        constexpr u64 day = kSecondsPerDay;
+        constexpr u64 year = 365 * day;
+        m_Scene->CreateEntityWithUUID(UUID(kSiteId + 1), "Weather").AddComponent<KestrelWeatherComponent>();
+        SetupConstructionSite(*m_Scene);
+        Apply(*m_Scene, C::kPlace, Request());
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
+        AdvanceTo(*m_Scene, 59 * day, 0); // First opening is in March.
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        const auto start = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(start.empty());
+
+        const auto paced = [](Scene& scene, u64 target, u32 speed)
+        {
+            Apply(scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ speed, 0 });
+            const auto* clock = Clock::Find(scene);
+            ASSERT_NE(clock, nullptr);
+            const auto secondsPerFrame = static_cast<f32>(day / Clock::RateOf(*clock, speed));
+            const u64 frames = (target - Clock::Now(scene)) / day;
+            for (u64 frame = 0; frame < frames; ++frame)
+                scene.OnUpdateRuntime(Timestep{ secondsPerFrame });
+            ASSERT_EQ(Clock::Now(scene), target);
+        };
+        std::string reference;
+        for (const u32 speed : { 0u, 1u, 2u, 3u, 4u, 5u })
+        {
+            SCOPED_TRACE(speed);
+            auto scene = Scene::Create();
+            scene->SetRenderingEnabled(false);
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*scene, start));
+            if (speed == 0)
+                AdvanceTo(*scene, year, 0);
+            else
+                paced(*scene, year, speed);
+
+            const auto* ledger = Ledger::Find(*scene);
+            ASSERT_NE(ledger, nullptr);
+            EXPECT_EQ(Ledger::FindBook(*ledger, C::kBook)->ClosedThrough, (Ledger::LedgerMonth{ 1950, 12 }.ToIndex()));
+            for (u32 month = 1; month <= 12; ++month)
+                EXPECT_EQ(Ledger::MonthSummary(*ledger, C::kBook, { 1950, month }).PostingCount, month == 1 || month >= 3 ? (month == 1 ? 3u : 1u) : 0u);
+            EXPECT_EQ(Ledger::YearSummary(*ledger, C::kBook, 1949).Depreciation, 208);
+            EXPECT_EQ(Ledger::YearSummary(*ledger, C::kBook, 1950).Depreciation, 833);
+            EXPECT_EQ(Cash(*scene), 974'000);
+            ASSERT_NE(Weather::Find(*scene), nullptr);
+            EXPECT_EQ(Weather::Find(*scene)->DayStart, year);
+            const std::string digest = StateDigest::Compute(*scene).ToString();
+            if (speed == 0)
+                reference = digest;
+            EXPECT_EQ(digest, reference);
+        }
+
+        paced(*m_Scene, 120 * day, 5); // Save with April closed and the new fiscal year open.
+        const auto checkpoint = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(checkpoint.empty());
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, checkpoint));
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+        paced(*restored, year, 5);
+        EXPECT_EQ(StateDigest::Compute(*restored).ToString(), reference);
+        std::cout << "[KestrelConstruction] Twelve month closes at all five speeds, AdvanceTo and save/resume: " << reference << '\n';
     }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING

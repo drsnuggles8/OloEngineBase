@@ -65,17 +65,19 @@ month, and `RetireAsset` first charges the asset's uncharged months.
 | `RepayLoan` | Loans | Cash | **none**: principal is not expense | out |
 | `PayInterest` | Interest | Cash | expense | out |
 | `Capitalize(assetId, cost, policy)` | FixedAssets | Cash | **none**: capex is not an operating cost | out |
+| `ReverseCapitalization(assetId, refund)` | Cash (refund), LossOnDisposal (any unrecovered cost) | FixedAssets | none at a full refund | in |
 | `DepreciateThrough(month)` | Depreciation | AccumulatedDepreciation | expense | none |
 | `RetireAsset(assetId, proceeds)` | Cash (proceeds), AccumulatedDepreciation | FixedAssets (cost) | gain or loss on the difference | in |
 
 - `RepayLoan` is refused for more principal than is outstanding.
 - `Capitalize` puts the asset in the book's fixed-asset register; an asset id already held is refused.
-- `RetireAsset` serves a sale, a demolition (proceeds 0) and #1850's pre-opening refund (proceeds = the
-  refund). It removes the asset from the register, so a second retirement is refused and a refund is
-  never credited twice. It first charges the asset's months up to and including the retirement month that are
-  not charged yet, each in its own month, so the retirement month carries its charge and how profit splits between
-  months does not depend on whether the month end ran first. It is refused before the purchase month and before a month
-  that may already carry a charge (months of an undepreciated asset, or past its useful life, do not count).
+- `ReverseCapitalization` reverses pre-opening capex in the current month. The full refund exactly
+  reverses the cash and fixed-asset lines. Test expenses remain posted. A partial refund records the
+  actual unrecovered cost as a loss. The asset leaves the register, so the refund cannot be repeated.
+- `RetireAsset` serves sales, paid replacements and demolitions. Replacement and demolition use
+  the same recovery rate. Retirement charges any remaining depreciation through the open retirement
+  month and records proceeds against the carrying value. Removing the asset prevents duplicate
+  retirement. The rule refuses retirement before acquisition, before an existing charge, or in a closed month.
 - Revenue and expense categories are separate enums, so interest, depreciation and disposals can only be
   posted by their own rules.
 
@@ -91,21 +93,28 @@ choose it per asset class:
 - `StraightLine`: cost minus residual spread evenly over `UsefulLifeMonths`; rounding is spread too.
 - `DecliningBalance`: `AnnualRateBasisPoints / 12` of the remaining book value each month.
 
-Every month after the month of purchase is charged, up to the useful life, and the last month writes the
-asset down to its residual value exactly. `DepreciateThrough` charges each uncharged month into that month,
-so calling it at every month end and calling it once after a multi-month advance (#1842) leave identical
-books. **Default tunable:** `Tunables::kDefaultDepreciation`, 240 months straight line, no residual.
+A building waiting for its first opening has no depreciation schedule. The first green opening starts
+its schedule in that calendar month. Retests and reopenings retain that start. A replacement has its
+own schedule and starts it when the replacement opens. Assets capitalized in service charge from the
+month after acquisition. The final month writes the asset down to its residual value exactly.
+`Tunables::kDefaultDepreciation` uses 240 months of straight-line depreciation with no residual.
 
 ## Time
 
 The ledger's resolution is the month (`LedgerMonth { Year, Month }`). The calendar (#1842) says which
 month it is; the ledger never reads a clock, uses no randomness and no floats, so it is the same at every
 time speed, frame rate and camera ([G-17](guests-and-networks.md#g-17)).
+At `MonthEnd`, `CloseThrough` posts scheduled depreciation and advances each book's inclusive
+closed-through month together. A posting dated in or before that month is refused. Closing again
+is harmless and closing across several months is equivalent to closing them one at a time.
 
 ## Aggregates
 
-`MonthSummary(book, month)` and `YearSummary(book, year)` return a `PeriodSummary`: per-account debits and
-credits, and the figures a finance screen needs to tell profit from cash.
+`MonthSummary(book, month)` and `YearSummary(book, year)` return per-account debits, credits and
+the figures a finance screen needs to tell profit from cash. Months follow the calendar. Financial
+years run from May through April by default and are labelled by their starting year. The financial
+year starting in May 1950 includes January 1951. `SetFinancialYearStartMonth` configures the start
+before the first book opens ([EXP-07](../OPEN_QUESTIONS.md)).
 
 | Figure | Meaning |
 |---|---|
@@ -123,7 +132,7 @@ C# and UI read three state views, published when the books change, plus a fourth
 |---|---|---|
 | `Kestrel.LedgerBalances` | book and account | `ResortId`, `OwnerId`, `Account`, `Balance` (natural sign) |
 | `Kestrel.LedgerMonths` | book, month and account with activity, in the 24 calendar months ending with the book's latest month with a posting | `ResortId`, `OwnerId`, `Year`, `Month`, `Account`, `Debits`, `Credits` |
-| `Kestrel.LedgerYears` | book, year and account with activity | `ResortId`, `OwnerId`, `Year`, `Account`, `Debits`, `Credits`, `Clamped` (1 when a total reached the end of the `i64` range) |
+| `Kestrel.LedgerYears` | book, financial year and account with activity | `ResortId`, `OwnerId`, `Year`, `Account`, `Debits`, `Credits`, `Clamped` (1 when a total reached the end of the `i64` range) |
 | `Kestrel.LedgerPublish` | publish (one row) | `Serial`: unique to each complete publish of the three views above; empty while they are not one consistent publish |
 
 `Account` is the `Ledger::Account` enum value; money columns are `i64`. Older months stay in the books and
@@ -133,7 +142,7 @@ Summaries and balance sheets that reach the end of the `i64` range clamp there a
 ## State and saves
 
 The ledger is the `KestrelLedgerComponent` on one entity per scene (`Ledger::Ensure` creates it). It holds
-each book's balances, each book's monthly totals and the fixed-asset register; individual postings are not
+each book's balances, monthly totals and closed-through month, the fiscal start month and the fixed-asset register; individual postings are not
 kept. It is saved by save-games through the module's save-game serializer and carried into Play. A save
 whose books break any invariant (unbalanced, monthly totals that disagree with balances, a register that
 disagrees with `FixedAssets`) is refused with the whole load. The state digest (#1841) covers it as the

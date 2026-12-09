@@ -303,7 +303,8 @@ namespace Kestrel::Construction
             if (transaction.Draft.NextAsset == std::numeric_limits<u64>::max())
                 return Verdict::Refuse("The construction asset ID space is exhausted.");
             building.Asset = transaction.Draft.NextAsset++;
-            return Posted(Ledger::Capitalize(transaction.LedgerDraft, kBook, month, building.Asset, quote.Cost));
+            return Posted(Ledger::Capitalize(transaction.LedgerDraft, kBook, month, building.Asset, quote.Cost,
+                                             Ledger::Tunables::kDefaultDepreciation, Ledger::AssetService::AwaitingOpening));
         }
 
         Verdict Retire(Transaction& transaction, const Building& building, Ledger::LedgerMonth month, u32 rate)
@@ -421,7 +422,7 @@ namespace Kestrel::Construction
             Transaction transaction(*FindWritable(scene), *Ledger::Find(scene));
             Building& building = *FindBuilding(transaction.Draft, command.Object);
             const auto month = Month(scene);
-            if (const auto verdict = Retire(transaction, building, month, 0); !verdict.Accepted)
+            if (const auto verdict = Retire(transaction, building, month, transaction.Draft.RecoveryBasisPoints); !verdict.Accepted)
                 return verdict;
             if (const auto verdict = DraftPlacement(transaction, building, quote, command.Uses, month, FailureAt::None); !verdict.Accepted)
                 return verdict;
@@ -472,7 +473,7 @@ namespace Kestrel::Construction
                 case Action::Open:
                     if (building->Status != Lifecycle::Yellow || Clock::Now(scene) < building->TestReadyAt)
                         return Verdict::Refuse("Complete the test run before opening this building.");
-                    return Verdict::Accept();
+                    return CheckAsset(scene, *building);
                 case Action::Close:
                     return Verdict::Accept();
                 case Action::Demolish:
@@ -495,8 +496,13 @@ namespace Kestrel::Construction
             switch (action)
             {
                 case Action::Undo:
-                    if (const auto verdict = Retire(transaction, building, month, site.RefundBasisPoints); !verdict.Accepted)
-                        return verdict;
+                    if (building.Asset)
+                    {
+                        const auto verdict = Posted(Ledger::ReverseCapitalization(transaction.LedgerDraft, kBook, month, building.Asset,
+                                                                                  Share(building.Paid, site.RefundBasisPoints)));
+                        if (!verdict.Accepted)
+                            return verdict;
+                    }
                     building.Present = false;
                     building.Asset = 0;
                     building.Status = Lifecycle::Red;
@@ -551,6 +557,11 @@ namespace Kestrel::Construction
             if (action != Action::Open && action != Action::Close)
                 return ApplyFinancialAction(scene, site, id, action, quote);
             Building& building = *FindBuilding(site, id);
+            if (action == Action::Open && building.Asset)
+            {
+                if (const auto verdict = Posted(Ledger::PlaceInService(*Ledger::Find(scene), kBook, Month(scene), building.Asset)); !verdict.Accepted)
+                    return verdict;
+            }
             building.Status = action == Action::Open ? Lifecycle::Green : Lifecycle::Red;
             building.EverOpened |= action == Action::Open;
             building.TestReadyAt = 0;

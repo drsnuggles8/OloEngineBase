@@ -2,6 +2,7 @@
 
 #include "Kestrel/Time/KestrelClockSystem.h"
 
+#include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -669,7 +670,7 @@ namespace Kestrel
     {
         std::span<const SceneListener> ListenerRegistry()
         {
-            static const std::array listeners{ Weather::ClockListener() };
+            static const std::array listeners{ Ledger::ClockListener(), Weather::ClockListener() };
             return listeners;
         }
 

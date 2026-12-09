@@ -86,7 +86,11 @@ namespace Kestrel::Tests
     // must give back exactly the books that were captured.
     TEST_F(KestrelLedgerScene, SaveGameRoundTripRestoresTheBooksExactly)
     {
-        FillLedger(Ensure(*m_Scene));
+        auto& ledger = Ensure(*m_Scene);
+        ASSERT_FALSE(SetFinancialYearStartMonth(ledger, 13));
+        ASSERT_TRUE(SetFinancialYearStartMonth(ledger, 1));
+        FillLedger(ledger);
+        ASSERT_TRUE(Posted(CloseThrough(ledger, kDec1950)));
         const KestrelLedgerComponent saved = *Find(*m_Scene);
         ASSERT_EQ(CheckInvariants(saved), "");
 
@@ -104,12 +108,14 @@ namespace Kestrel::Tests
         const KestrelLedgerComponent* restored = Find(*m_Scene);
         ASSERT_NE(restored, nullptr);
         EXPECT_TRUE(SameBooks(*restored, saved)) << "the restored books differ from the saved ones";
+        EXPECT_EQ(YearSummary(*restored, kValley, 1951).Revenue, 90'000);
         EXPECT_EQ(CheckInvariants(*restored), "");
         ASSERT_NE(FindAsset(*restored, kValley, 1), nullptr);
         EXPECT_EQ(FindAsset(*restored, kValley, 1)->Accumulated, 10'000);
 
         // The restored ledger keeps working: depreciation resumes where it stopped.
         KestrelLedgerComponent& resumed = *Find(*m_Scene);
+        EXPECT_EQ(RecordRevenue(resumed, kValley, kDec1950, RevenueCategory::PassSales, 1), PostingError::ClosedMonth);
         ASSERT_TRUE(Posted(DepreciateThrough(resumed, { 1951, 2 })));
         EXPECT_EQ(FindAsset(resumed, kValley, 1)->Accumulated, 20'000);
     }
@@ -178,9 +184,9 @@ namespace Kestrel::Tests
         }
 
         // The months count follows the header (version, account count, posting
-        // count), the book count and the books.
-        constexpr sizet kBookBytes = 2 * 8 + 8 + kAccountCount * 8;
-        const sizet monthsCountAt = 4 + 4 + 8 + 4 + static_cast<sizet>(ledger.Books.Num()) * kBookBytes;
+        // count, fiscal start month), the book count and the books.
+        constexpr sizet kBookBytes = 2 * 8 + 8 + 4 + kAccountCount * 8;
+        const sizet monthsCountAt = 4 + 4 + 8 + 4 + 4 + static_cast<sizet>(ledger.Books.Num()) * kBookBytes;
         ASSERT_LT(monthsCountAt + sizeof(u32), bytes.size());
         u32 savedMonths = 0;
         std::memcpy(&savedMonths, bytes.data() + monthsCountAt, sizeof(u32));
@@ -286,20 +292,20 @@ namespace Kestrel::Tests
         for (sizet a = 0; a < kAccountCount; ++a)
             EXPECT_EQ(valleyFromMonths[a], valley.Balances[a]) << kAccounts[a].Name;
 
-        // Years: the same activity summed per year. December 1950's opening and
-        // January 1951's trade are in different years.
+        // Years: December 1950's opening and January 1951's trade share the
+        // financial year that starts in May 1950.
         const auto yearYear = views.GetColumn<i32>(kYearsView, kColumnYear);
         const auto yearResort = views.GetColumn<u64>(kYearsView, kColumnResort);
         const auto yearAccount = views.GetColumn<u32>(kYearsView, kColumnAccount);
         const auto yearCredits = views.GetColumn<i64>(kYearsView, kColumnCredits);
         ASSERT_FALSE(yearCredits.empty());
-        const PeriodSummary valley1951 = YearSummary(ledger, kValley, 1951);
+        const PeriodSummary valley1950 = YearSummary(ledger, kValley, 1950);
         bool sawPassSales = false;
         for (sizet row = 0; row < yearCredits.size(); ++row)
         {
-            if (yearResort[row] == kValley.Resort && yearYear[row] == 1951 && yearAccount[row] == static_cast<u32>(Account::PassSales))
+            if (yearResort[row] == kValley.Resort && yearYear[row] == 1950 && yearAccount[row] == static_cast<u32>(Account::PassSales))
             {
-                EXPECT_EQ(yearCredits[row], valley1951.Credits[static_cast<sizet>(Account::PassSales)]);
+                EXPECT_EQ(yearCredits[row], valley1950.Credits[static_cast<sizet>(Account::PassSales)]);
                 sawPassSales = true;
             }
         }
