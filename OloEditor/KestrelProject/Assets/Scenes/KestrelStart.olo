@@ -71,9 +71,13 @@ Entities:
     TimeOfDayComponent:
       SunIntensityMax: 2.1
       RebakeQuantumGameMinutes: 30
+      LatitudeDegrees: 47.36
+      NorthOffsetDegrees: 180.0
     CloudscapeComponent:
       Enabled: true
       AffectIBL: false
+      LayerBottom: 1800.0
+      LayerTop: 2900.0
     WeatherStateComponent:
       Enabled: true
       TransitionDuration: 2.5

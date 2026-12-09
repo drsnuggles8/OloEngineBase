@@ -95,6 +95,8 @@ def require_own_build(tests_exe: Path) -> None:
 
 def sync_geo_reference(recipe: dict, check: bool) -> None:
     settings = recipe["Import"]
+    if settings["NorthOffsetDegrees"] != 180.0 or settings["MirrorAzimuth"] is not True:
+        raise SystemExit("The elevation importer projects east along +X and north along -Z")
     values = {
         "LatitudeDegrees": settings["CentreLatDeg"],
         "LongitudeDegrees": settings["CentreLonDeg"],
@@ -102,14 +104,47 @@ def sync_geo_reference(recipe: dict, check: bool) -> None:
         "NorthOffsetDegrees": settings["NorthOffsetDegrees"],
         "MirrorAzimuth": settings["MirrorAzimuth"],
     }
-    block = "    KestrelGeoReferenceComponent:\n" + "".join(
-        f"      {key}: {json.dumps(value)}\n" for key, value in values.items()
-    )
     existing = START_SCENE.read_text(encoding="utf-8")
-    updated, count = re.subn(r"^    KestrelGeoReferenceComponent:\n(?:^      [^\n]*\n)+",
-                             lambda _: block, existing, flags=re.MULTILINE)
-    if count != 1:
-        raise SystemExit(f"{START_SCENE}: expected one terrain geo-reference block")
+
+    def component_pattern(name):
+        return re.compile(rf"^    {name}:\n(?:^      [^\n]*\n)+", re.MULTILINE)
+
+    def sync_fields(scene, component, fields):
+        pattern = component_pattern(component)
+
+        def update(match):
+            lines = match.group().splitlines(keepends=True)
+            keys = {f"      {key}" for key in fields}
+            other_fields = [line for line in lines if line.partition(":")[0] not in keys]
+            return "".join(other_fields) + "".join(
+                f"      {key}: {json.dumps(value)}\n" for key, value in fields.items()
+            )
+
+        updated, count = pattern.subn(update, scene)
+        if count != 1:
+            raise SystemExit(f"{START_SCENE}: expected one {component} block")
+        return updated
+
+    def numeric_field(text, name):
+        match = re.search(rf"^      {name}:\s*([^\n]+)$", text, re.MULTILINE)
+        if not match:
+            raise SystemExit(f"{START_SCENE}: missing {name}")
+        return float(match.group(1))
+
+    weather = component_pattern("KestrelWeatherComponent").search(existing)
+    if not weather:
+        raise SystemExit(f"{START_SCENE}: missing weather authoring")
+    # This recipe's unrotated terrain is authored with world Y=0 at the base.
+    # Bake derived defaults for Edit and Simulate, where the game clock is idle.
+    updated = sync_fields(existing, "KestrelGeoReferenceComponent", values)
+    updated = sync_fields(updated, "TimeOfDayComponent", {
+        "LatitudeDegrees": values["LatitudeDegrees"],
+        "NorthOffsetDegrees": values["NorthOffsetDegrees"],
+    })
+    updated = sync_fields(updated, "CloudscapeComponent", {
+        "LayerBottom": numeric_field(weather.group(), "CloudBaseAltitudeMetres") - values["BaseElevationMetres"],
+        "LayerTop": numeric_field(weather.group(), "CloudTopAltitudeMetres") - values["BaseElevationMetres"],
+    })
     if existing != updated:
         if check:
             raise SystemExit(f"{START_SCENE}: geo-reference differs from the terrain recipe")
