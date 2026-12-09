@@ -4,8 +4,9 @@ The terrain entity's geo-reference comes from the Slice Valley import recipe. It
 latitude, longitude, the local compass and the altitude of the terrain entity's origin.
 Weather samples use a world position. The solar ephemeris and wind share east along +X and
 north along −Z. The cloud deck is authored at 2600–3700 m above sea level. The import tool
-writes equivalent scene preview values for Edit and Simulate. Play and save restoration
-convert the authored altitudes with the world geo-reference.
+writes the prior scene preview's latitude, north angle and world-space cloud heights for Edit
+and Simulate. Play and save restoration apply the compass reflection and convert the authored
+altitudes with the world geo-reference.
 
 ## Sources and calibration
 
@@ -69,8 +70,9 @@ the fixed valley reference at 836 m, with a wet probability and an approximate c
 interval for tomorrow's regional daily mean. Hourly queries and forecasts consume no draws.
 
 The Play camera selects precipitation at the terrain under its center ray. The camera can show
-rain at the valley and snow at the summit on the same simulated day. The regional wind provided
-to physics, lighting inputs and the valley forecast stay fixed when the camera moves. Snowpack
+rain at the valley and snow at the summit on the same simulated day. The local precipitation
+preset also changes cloud and fog appearance. Solar time, the geographic frame, the regional
+wind provided to physics and the valley forecast stay fixed while orbiting on that day. Snowpack
 (#1737) and lift wind holds (#1864) use the new weather inputs in their own systems. Fast-forward
 lighting retains the current clock behavior until #1993.
 

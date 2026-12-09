@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproduce the Slice Valley 1961â€“1990 climate content from GeoSphere Austria.
+"""Reproduce the Slice Valley 1961-1990 climate content from GeoSphere Austria.
 
 The source is CC BY 4.0. See the content NOTICE.txt for attribution and limits.
 Raw responses and calibration diagnostics stay in the git-ignored build tree.
@@ -87,7 +87,7 @@ def monthly_values(months, daily, month):
     wet_mean = statistics.mean(temperature for temperature, _ in wet)
     weighted_mean = sum(temperature * rain for temperature, rain in wet) / sum(rain for _, rain in wet)
     values["WetTemperatureContrastC"] = wet_mean - statistics.mean(dry)
-    # E[(0.25 + 2.25*UÂ²)(U - 0.5)] = 0.1875 for the model's amount multiplier.
+    # E[(0.25 + 2.25*U^2)(U - 0.5)] = 0.1875 for the model's amount multiplier.
     values["AmountTemperatureContrastC"] = (weighted_mean - wet_mean) / 0.1875
 
     daily_t = [row["tl_mittel"] for d, row in daily.items() if d.month == month and row["tl_mittel"] is not None]

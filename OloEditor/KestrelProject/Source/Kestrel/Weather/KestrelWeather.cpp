@@ -162,6 +162,16 @@ namespace Kestrel::Weather
             {
                 if (views.GetRowCount(kView) != 0)
                     (void)views.BeginPublish(kView, 0);
+                bool releasedWind = false;
+                auto directors = scene.GetAllEntitiesWith<WeatherStateComponent>();
+                for (const auto entity : directors)
+                {
+                    auto& director = directors.get<WeatherStateComponent>(entity);
+                    releasedWind = releasedWind || (!director.m_DriveWorldWind && director.m_Enabled);
+                    director.m_DriveWorldWind = true;
+                }
+                if (releasedWind)
+                    WeatherSystem::ApplyImmediate(scene);
                 return;
             }
             const auto base = SampleWeather(*weather, *geo, { 0.0f, geo->AltitudeToWorldY(kValleyFloorMetres), 0.0f });

@@ -222,7 +222,7 @@ namespace Kestrel::Tests
                 EXPECT_NEAR(precipitation, normal.PrecipitationMm, normal.PrecipitationMm * 0.12);
                 EXPECT_NEAR(wind, normal.WindMetresPerSecond, normal.WindMetresPerSecond * 0.05);
             }
-            std::cout << std::format("Octoberâ€“April snowfall mm SWE, mean {:.1f}/{:.1f}, SD {:.1f}/{:.1f}\n",
+            std::cout << std::format("October-April snowfall mm SWE, mean {:.1f}/{:.1f}, SD {:.1f}/{:.1f}\n",
                                      result.WinterSnow.Mean(), reference.SnowMean, result.WinterSnow.Sd(), reference.SnowSd);
             EXPECT_NEAR(result.WinterSnow.Mean(), reference.SnowMean, reference.SnowMean * 0.30);
             EXPECT_NEAR(result.WinterSnow.Sd(), reference.SnowSd, reference.SnowSd * 0.30);
@@ -249,7 +249,7 @@ namespace Kestrel::Tests
             EXPECT_NEAR(gradientWind[location].Mean(), wind, wind * 0.05);
         }
         const f64 inversionRate = static_cast<f64>(inversions) / coreWinterDays;
-        std::cout << std::format("Decemberâ€“February daily inversions {:.1f}% (observed about 37%)\n", 100.0 * inversionRate);
+        std::cout << std::format("December-February daily inversions {:.1f}% (observed about 37%)\n", 100.0 * inversionRate);
         EXPECT_NEAR(inversionRate, 0.37, 0.08);
     }
 
@@ -384,6 +384,10 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(WeatherSystem::PresetFor(replacement, replacement.m_TargetState).CloudCoverage, weather->CloudFraction);
         EXPECT_EQ(m_Scene->GetGameState().Views.GetVersion(Weather::kView), viewVersion);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+
+        entity->RemoveComponent<KestrelWeatherComponent>();
+        RunFrames(1, 0.0f);
+        EXPECT_TRUE(replacement.m_DriveWorldWind);
     }
 
     TEST_F(KestrelSceneTest, HourlyWorldQueriesPreserveWeatherAndRng)
