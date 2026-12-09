@@ -57,6 +57,18 @@ namespace OloEngine
         EXPECT_FLOAT_EQ(nextMonth.WetProbability, 1.0f / 3.0f);
     }
 
+    TEST(ClimateTest, ForecastIncludesWetTemperatureUncertaintyWhenTheFrontIsOtherwiseFixed)
+    {
+        auto normals = TwoStations();
+        auto& month = normals.Valley.Months.front();
+        month.DailyTemperatureAmplitudeC = 0.0f;
+        month.SeasonalTemperatureAmplitudeC = 0.0f;
+        month.WetTemperatureContrastC = 3.0f;
+        const auto day = Climate::GenerateDay(normals, 0, 30, nullptr, false, true, kRolls);
+        const auto forecast = Climate::ForecastNextDay(normals, 0, 30, day, true, false, 800.0f);
+        EXPECT_GT(forecast.HighTemperatureC - forecast.LowTemperatureC, 3.0f);
+    }
+
     TEST(ClimateTest, TwoStationGradientsAllowLocalWindAndColdPools)
     {
         const auto normals = TwoStations();

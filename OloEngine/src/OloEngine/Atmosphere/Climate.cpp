@@ -194,8 +194,24 @@ namespace OloEngine::Climate
                                summit.WetTemperatureContrastC * (highWet - WetProbability(summit, daysInMonth, nullptr, false)), weight) +
                            (newSeason ? 0.0f : seasonal * previous.SeasonalTemperatureAnomaly);
         const f32 width = ForecastWidth(common, independent);
-        // Season-open uncertainty is a third independent innovation.
-        const f32 halfWidth = newSeason ? std::hypot(width, 0.8f * seasonal) : width;
+        // Both stations compare the same wet roll and share the amount roll.
+        // Account for their covariance when combining those two sources of
+        // temperature uncertainty with the regional innovation interval.
+        const f32 bothWet = std::min(lowWet, highWet);
+        const f32 lowContrast = (1.0f - weight) * valley.WetTemperatureContrastC;
+        const f32 highContrast = weight * summit.WetTemperatureContrastC;
+        const f32 wetVariance = lowContrast * lowContrast * lowWet * (1.0f - lowWet) +
+                                highContrast * highContrast * highWet * (1.0f - highWet) +
+                                2.0f * lowContrast * highContrast * (bothWet - lowWet * highWet);
+        const f32 lowAmount = (1.0f - weight) * valley.AmountTemperatureContrastC;
+        const f32 highAmount = weight * summit.AmountTemperatureContrastC;
+        const f32 amountVariance = (lowAmount * lowAmount * lowWet + highAmount * highAmount * highWet +
+                                    2.0f * lowAmount * highAmount * bothWet) /
+                                   12.0f;
+        const f32 seasonWidth = newSeason ? 0.8f * seasonal : 0.0f;
+        constexpr f32 central80GaussianQuantileSquared = 1.64237f;
+        const f32 halfWidth = std::sqrt(width * width + seasonWidth * seasonWidth +
+                                        central80GaussianQuantileSquared * std::max(0.0f, wetVariance + amountVariance));
         // Both stations compare the same roll. Any positive interpolation
         // weight between endpoints gives precipitation if either endpoint does.
         const f32 wet = weight <= 0.0f ? lowWet : (weight >= 1.0f ? highWet : std::max(lowWet, highWet));
