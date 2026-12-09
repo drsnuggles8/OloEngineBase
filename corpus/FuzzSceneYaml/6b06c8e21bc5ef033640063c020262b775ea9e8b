@@ -1,9 +1,0 @@
-Scene: Wi8dFuzz
-Version: 2
-Entities:
-  - Entity: 1236
-    VehicleComponent:
-    1ity: 1236
-    TilemapComponent:
-      Enabled: true
-      LayAer}

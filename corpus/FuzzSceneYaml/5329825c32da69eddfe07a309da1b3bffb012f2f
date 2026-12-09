@@ -1,7 +1,0 @@
-Scene: Winuzz
-Version: 2
-Entities:
-  - Entity: 1236
-    UIImageComponent:
-      EenndDistance: true
-nne: {ing}
