@@ -47,7 +47,7 @@ namespace Kestrel::StateDigest
             "LiftsOpenMinute:u32,LiftsCloseMinute:u32,Now:u64,CalendarCursor:u64,StartDelivered:u8,"
             "DeliveredAtNow:u64,NextSequence:u64,LiftsOpen:u64,Night:u64,OffSeason:u64,"
             "Delivered:u32[u64],Queue:u64[Due:u64,Sequence:u64,Payload:u64,Kind:u32,Class:u8];"
-            "Kestrel.Construction:Present:bool,Parcel:u64,TerrainPresent:bool,TerrainFingerprint:u64,"
+            "Kestrel.Construction:Present:bool,Parcel:u64,GroundInitialized:bool,TerrainPresent:bool,TerrainFingerprint:u64,"
             "RightHolder:u64,OpeningCapital:u32,RefundBasisPoints:u32,RecoveryBasisPoints:u32,"
             "TestDurationSeconds:u32,TestCost:u32,DemolitionCost:u32,NextId:u64,NextAsset:u64,"
             "Existing:u32[EntityId:u64,Center:f32[3],Size:f32[3]],"

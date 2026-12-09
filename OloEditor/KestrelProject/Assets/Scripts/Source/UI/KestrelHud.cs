@@ -257,9 +257,10 @@ namespace Kestrel.UI
                 : float.MaxValue;
             ulong bestBuilding = 0;
             float bestDistance = terrainDistance;
+            Vector3 absoluteOrigin = origin + ConstructionCommands.WorldOrigin;
             foreach (IBuildingView building in m_View.Buildings)
             {
-                if (RayBox(origin, direction, building.Center, building.Size, out float distance) && distance < bestDistance)
+                if (RayBox(absoluteOrigin, direction, building.Center, building.Size, out float distance) && distance < bestDistance)
                 {
                     bestDistance = distance;
                     bestBuilding = building.Id;

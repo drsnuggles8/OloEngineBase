@@ -418,6 +418,74 @@ namespace Kestrel::Tests
         EXPECT_NE(refusal.Reason.find("differs from the terrain pinned"), std::string::npos) << refusal.Reason;
     }
 
+    TEST_F(KestrelConstruction, CheckpointsBeforeAndAfterStartPreserveRotatedTerrainPlacement)
+    {
+        auto& site = CreateConstructionSite(*m_Scene);
+        auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(terrain);
+        terrain->GetComponent<TransformComponent>().SetRotation(glm::quat(glm::vec3{ 0.0f, 0.03f, 0.0f }));
+
+        const auto beforeStart = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto early = Scene::Create();
+        early->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*early, beforeStart));
+        ASSERT_NE(C::Find(*early), nullptr);
+        EXPECT_FALSE(C::Find(*early)->GroundInitialized);
+        early->OnUpdateRuntime(Timestep{ 0.0f });
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_TRUE(site.TerrainFingerprint);
+        EXPECT_EQ(C::Find(*early)->TerrainFingerprint, site.TerrainFingerprint);
+
+        const auto afterStart = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto late = Scene::Create();
+        late->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*late, afterStart));
+        for (auto scene : { early, late, m_Scene })
+            Apply(*scene, C::kPlace, Request());
+        EXPECT_EQ(StateDigest::Compute(*early), StateDigest::Compute(*m_Scene));
+        EXPECT_EQ(StateDigest::Compute(*late), StateDigest::Compute(*m_Scene));
+    }
+
+    TEST_F(KestrelConstruction, AuthoredTerrainWithNonPortableShapingRequiresABake)
+    {
+        auto& site = CreateConstructionSite(*m_Scene);
+        auto terrain = m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        ASSERT_TRUE(terrain);
+        auto& source = terrain->GetComponent<TerrainComponent>();
+        source.m_ProceduralEnabled = true;
+        source.m_HeightShaping.HeightExponent = 1.5f;
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_FALSE(site.TerrainFingerprint);
+        const auto refusal = Submit(*m_Scene, C::kPlace, Request());
+        EXPECT_FALSE(refusal.Accepted);
+        EXPECT_NE(refusal.Reason.find("Bake the procedural construction terrain"), std::string::npos) << refusal.Reason;
+    }
+
+    TEST_F(KestrelConstruction, CameraOriginRebaseKeepsTerrainAndRecordedCoordinates)
+    {
+        SetupConstructionSite(*m_Scene);
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto checkpoint = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto control = Scene::Create();
+        control->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*control, checkpoint));
+
+        const glm::vec3 shift{ -4096.0f, 256.0f, 2048.0f };
+        m_Scene->RebaseOrigin(shift);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+        auto rebased = Scene::Create();
+        rebased->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*rebased, SaveGameSerializer::CaptureSceneState(*m_Scene)));
+        EXPECT_FLOAT_EQ(rebased->GetWorldOrigin().x, -shift.x);
+        EXPECT_EQ(StateDigest::Compute(*rebased), before);
+
+        const auto command = Request();
+        for (auto scene : { control, m_Scene, rebased })
+            Apply(*scene, C::kPlace, command);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*control));
+        EXPECT_EQ(StateDigest::Compute(*rebased), StateDigest::Compute(*control));
+    }
+
     TEST_F(KestrelConstruction, HeadlessParcelCacheDetectsSameSizeSameTimestampReplacement)
     {
         CreateConstructionSite(*m_Scene);

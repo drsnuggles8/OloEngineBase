@@ -11,10 +11,21 @@ namespace Kestrel
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern string Construction_GetPlacementQuote(ulong definition, long quotedCost, float x, float z, out float centerY);
+        [MethodImpl(MethodImplOptions.InternalCall)]
+        internal static extern void Construction_GetWorldOrigin(out Vector3 origin);
     }
 
     internal static class ConstructionCommands
     {
+        public static Vector3 WorldOrigin
+        {
+            get
+            {
+                InternalCalls.Construction_GetWorldOrigin(out Vector3 origin);
+                return origin;
+            }
+        }
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct Placement
         {

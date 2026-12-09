@@ -33,7 +33,8 @@ namespace Kestrel::Construction
     inline constexpr std::string_view kBuildingsView = "Kestrel.Buildings";
     inline constexpr std::string_view kHistoryView = "Kestrel.ConstructionHistory";
 
-    // The quoted price is checked against the definition named by the stable handle.
+    // X and Z are authored absolute coordinates. The quoted price is checked
+    // against the definition named by the stable handle.
     // Persistent history stores the stable ID and resolves it afresh on redo.
     struct PlacementCommand
     {

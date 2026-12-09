@@ -71,6 +71,7 @@ namespace Kestrel::Construction
 
         struct Quote
         {
+            TerrainRead Read = TerrainRead::VerifySource;
             FString Definition;
             glm::vec3 Center{ 0.0f };
             glm::vec3 Size{ 0.0f };
@@ -180,7 +181,7 @@ namespace Kestrel::Construction
                 return verdict;
             quote.Size = glm::vec3(definition.GetVec3("Size").value());
             GroundSample ground{};
-            if (const auto verdict = SampleParcel(scene, site, point, quote.Size, ground); !verdict.Accepted)
+            if (const auto verdict = SampleParcel(scene, site, point, quote.Size, ground, quote.Read); !verdict.Accepted)
                 return verdict;
             quote.Center = { point.x, ground.Height + quote.Size.y * 0.5f, point.y };
             quote.Foundation = ground.Signature;
@@ -392,6 +393,12 @@ namespace Kestrel::Construction
         }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
+        void GetWorldOrigin(glm::vec3* origin)
+        {
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            *origin = scene ? scene->GetWorldOrigin() : glm::vec3(0.0f);
+        }
+
         MonoString* GetPlacementQuote(u64 definition, i64 quotedCost, f32 x, f32 z, f32* centerY)
         {
             *centerY = 0.0f;
@@ -404,6 +411,7 @@ namespace Kestrel::Construction
             command.X = x;
             command.Z = z;
             Quote quote;
+            quote.Read = TerrainRead::Preview;
             if (const auto verdict = ValidatePlacement(*scene, command, false, quote); !verdict.Accepted)
                 return ScriptEngine::CreateString(verdict.Reason.c_str());
             *centerY = quote.Center.y;
@@ -595,7 +603,7 @@ namespace Kestrel::Construction
                 const glm::mat4 world = scene.ComputeWorldTransform(entity);
                 const glm::vec3 size = glm::abs(glm::vec3(world[0])) + glm::abs(glm::vec3(world[1])) + glm::abs(glm::vec3(world[2]));
                 if (Math::IsFinite(world) && Math::IsFinite(size) && glm::all(glm::greaterThan(size, glm::vec3(0.0f))))
-                    site.Existing.Add(ExistingFootprint{ meshes.get<IDComponent>(entity).ID, glm::vec3(world[3]), size });
+                    site.Existing.Add(ExistingFootprint{ meshes.get<IDComponent>(entity).ID, scene.RebasedToAbsolute(glm::vec3(world[3])), size });
             }
             std::ranges::sort(site.Existing, {}, &ExistingFootprint::EntityId);
             OLO_INFO("[Kestrel.Construction] Restored the prototype construction site with {} existing footprints.", site.Existing.Num());
@@ -640,7 +648,7 @@ namespace Kestrel::Construction
                 const auto& transform = visuals.get<TransformComponent>(handle);
                 const Building* building = FindPresent(site, visual.Id);
                 if (!building || building->Asset != visual.Asset || building->Definition != visual.Definition ||
-                    !Math::BitwiseEqual(building->Center, transform.Translation) || !Math::BitwiseEqual(building->Size, transform.Scale))
+                    !Math::BitwiseEqual(scene.AbsoluteToRebased(building->Center), transform.Translation) || !Math::BitwiseEqual(building->Size, transform.Scale))
                     obsolete.Add(Entity(handle, &scene));
                 else
                     projected.insert(visual.Id);
@@ -661,7 +669,7 @@ namespace Kestrel::Construction
                 scene.MarkRuntimeOwned(entity);
                 entity.AddComponent<BuildingVisual>(building.Id, building.Asset, building.Definition);
                 auto& transform = entity.GetComponent<TransformComponent>();
-                transform.Translation = building.Center;
+                transform.Translation = scene.AbsoluteToRebased(building.Center);
                 transform.Scale = building.Size;
                 const auto cube = MeshPrimitives::CreateSharedDefault(MeshPrimitives::SharedDefault::Cube);
                 entity.AddComponent<MeshComponent>(cube->GetMeshSource()).m_Primitive = MeshPrimitive::Cube;
@@ -834,6 +842,7 @@ namespace Kestrel::Construction
         registry.AddStateView({ std::string(kHistoryView), { { "Undo", GameViewColumnType::U32 }, { "Redo", GameViewColumnType::U32 } } });
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetPlacementQuote", reinterpret_cast<const void*>(&GetPlacementQuote));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetWorldOrigin", reinterpret_cast<const void*>(&GetWorldOrigin));
 #endif
     }
 } // namespace Kestrel::Construction

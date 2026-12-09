@@ -166,12 +166,13 @@ namespace Kestrel::Construction
         ar << site.TestDurationSeconds << site.TestCost << site.DemolitionCost << site.NextId << site.NextAsset;
         bool hasTerrain = site.TerrainFingerprint.has_value();
         u64 terrain = site.TerrainFingerprint.value_or(0);
-        ar << hasTerrain;
+        ar << site.GroundInitialized << hasTerrain;
         if (hasTerrain)
             ar << terrain;
         if (ar.IsLoading())
         {
-            site.GroundInitialized = true;
+            if (hasTerrain && !site.GroundInitialized)
+                ar.SetError();
             site.TerrainFingerprint = hasTerrain ? std::optional(terrain) : std::nullopt;
         }
         SerializeRows(ar, site.Existing, 8 + 6 * 4, [&](ExistingFootprint& obstacle)
@@ -202,6 +203,7 @@ namespace Kestrel::Construction
         if (!site)
             return;
         hasher.WriteU64(site->Parcel);
+        hasher.WriteBool(site->GroundInitialized);
         hasher.WriteBool(site->TerrainFingerprint.has_value());
         if (site->TerrainFingerprint)
             hasher.WriteU64(*site->TerrainFingerprint);

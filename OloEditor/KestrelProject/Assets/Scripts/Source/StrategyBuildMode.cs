@@ -249,6 +249,8 @@ namespace Kestrel
                 return $"{definition.Name}   Cost {definition.Cost:N0}   |   Point at terrain";
             }
 
+            Vector3 worldOrigin = ConstructionCommands.WorldOrigin;
+            Vector3 absoluteHit = hit.Position + worldOrigin;
             if (confirm && m_Pending == 0)
             {
                 RefreshBuildingsIfStale();
@@ -258,12 +260,11 @@ namespace Kestrel
                     HideGhost();
                     return m_Catalog.ToolList;
                 }
-                Track(ConstructionCommands.Place(definition, hit.Position), $"{definition.Name} placed");
+                Track(ConstructionCommands.Place(definition, absoluteHit), $"{definition.Name} placed");
             }
 
-            string refusal = ConstructionCommands.PlacementRefusal(definition, hit.Position, out float centerY);
-            if (refusal != null)
-                centerY = hit.Position.Y + definition.Size.Y * 0.5f;
+            string refusal = ConstructionCommands.PlacementRefusal(definition, absoluteHit, out float centerY);
+            centerY = refusal == null ? centerY - worldOrigin.Y : hit.Position.Y + definition.Size.Y * 0.5f;
             ShowGhost(new Vector3(hit.Position.X, centerY, hit.Position.Z), definition.Size, refusal == null);
             return $"{definition.Name}   Cost {definition.Cost:N0}   |   {refusal ?? "Valid"}";
         }
