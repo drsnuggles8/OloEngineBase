@@ -77,9 +77,10 @@ only shows a snow depth when one is available from the active resort view.
 The Play camera selects precipitation at the terrain under its center ray. The camera can show
 rain at the valley and snow at the summit on the same simulated day. The local precipitation
 preset also changes cloud and fog appearance. Solar time, the geographic frame, the regional
-wind provided to physics and the valley forecast stay fixed while orbiting on that day. Snowpack
-(#1737) and lift wind holds (#1864) use the new weather inputs in their own systems. Fast-forward
-lighting retains the current clock behavior until #1993.
+wind provided to physics and the valley forecast stay fixed while orbiting on that day. This change
+delivers the weather inputs only: snowpack (#1737) and lift wind holds (#1864) are follow-up work
+that will consume them, and neither is part of this validation. Fast-forward lighting retains the
+current clock behavior until #1993.
 
 ## Verification
 
@@ -92,6 +93,8 @@ compares modeled and observed fresh-snow relative spread within 0.20.
 
 The weather scene tests cover speed and advance invariance, save/load, the map frame and a
 pinned terrain sample. `ClimateTest` verifies the hourly mass balance and forecast behavior.
-The [CP0 weather fixture](../../Fixtures/cp0-weather.json) records per-season snowfall and
-average temperature for valley and summit from the headless scene. The runtime package carries
+The [CP0 weather fixture](../../Fixtures/cp0-weather.json) holds the fixture inputs only. The
+per-season snowfall and average temperature for valley and summit come from the generated report
+`cp0-weather-30.json`, written by the 30-seed batch in
+[Slice Valley weather](headless-fixture.md#slice-valley-weather). The runtime package carries
 the [content notice](../../Assets/Content/NOTICE.txt) alongside its assets.

@@ -14,7 +14,7 @@ month, including leap days, and use zero-based month indices.
 | Wind and gust factor | Mean wind in m/s and mean gust divided by mean wind |
 | Relative humidity | Fraction from 0 to 1 |
 | Temperature amplitudes | °C of daily innovation, seasonal offset and wet-day and amount contrasts |
-| Shared summit temperature weight | Fraction of the summit anomaly supplied by the common front |
+| Shared summit temperature weight | Coefficient `w` from 0 to 1, not a blend fraction: the summit anomaly is `w` × the common anomaly + `sqrt(1 - w²)` × its independent anomaly, so the two coefficients do not sum to one (`w = 0.6` gives 0.6 and 0.8) |
 
 `GenerateDay` consumes a packet of eleven uniforms on [0, 1) supplied at midnight. The two
 regional temperature streams retain 56% of yesterday's anomaly. A third temperature term and a
