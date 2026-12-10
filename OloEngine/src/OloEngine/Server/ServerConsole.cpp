@@ -207,6 +207,39 @@ namespace OloEngine
         m_InputQueue.push(line);
     }
 
+    std::vector<std::string> ServerConsole::TokenizeCommandLine(std::string_view line)
+    {
+        // Whitespace separates arguments; a double-quoted run is one argument with
+        // its spaces kept and its quotes dropped ("C:/Trace Output/run.json").
+        std::vector<std::string> tokens;
+        std::string current;
+        bool quoted = false;
+        bool inToken = false;
+        for (const char c : line)
+        {
+            if (c == '"')
+            {
+                quoted = !quoted;
+                inToken = true;
+            }
+            else if (!quoted && std::isspace(static_cast<unsigned char>(c)))
+            {
+                if (inToken)
+                    tokens.push_back(std::move(current));
+                current.clear();
+                inToken = false;
+            }
+            else
+            {
+                current += c;
+                inToken = true;
+            }
+        }
+        if (inToken)
+            tokens.push_back(std::move(current));
+        return tokens;
+    }
+
     void ServerConsole::ExecuteCommand(const std::string& line)
     {
         OLO_PROFILE_FUNCTION();
@@ -217,21 +250,16 @@ namespace OloEngine
             m_MessageSendCallback(line);
         }
 
-        std::istringstream iss(line);
-        std::string command;
-        iss >> command;
+        std::vector<std::string> args = TokenizeCommandLine(line);
+        if (args.empty())
+            return;
+        std::string command = std::move(args.front());
+        args.erase(args.begin());
 
         // Lowercase the command for case-insensitive matching (cast to unsigned char to avoid UB)
         std::ranges::transform(command, command.begin(),
                                [](char c)
                                { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-
-        std::vector<std::string> args;
-        std::string arg;
-        while (iss >> arg)
-        {
-            args.push_back(std::move(arg));
-        }
 
         auto it = m_Commands.find(command);
         if (it != m_Commands.end())

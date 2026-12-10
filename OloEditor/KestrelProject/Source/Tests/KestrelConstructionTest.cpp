@@ -53,6 +53,9 @@ namespace Kestrel::Tests
             auto& site = scene.CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
             site.Parcel = kTerrainId;
             site.OpeningCapital = 10'000;
+            // The authored site, then the world's start: NewWorld opens the book
+            // with the site's capital, as the editor's Play and a new game do.
+            scene.PrepareNewGameWorld({});
             auto& clock = Clock::Ensure(scene);
             clock.Pacing.Speed = 0;
             clock.Speed1Rate = 60;
@@ -988,6 +991,9 @@ namespace Kestrel::Tests
         {
             scene->SetRenderingEnabled(false);
             EXPECT_EQ(StateDigest::Compute(*scene), initial);
+            // The world starts as Play and a new game start it: NewWorld opens the
+            // book with the authored site's capital.
+            scene->PrepareNewGameWorld({});
             scene->OnUpdateRuntime(Timestep{ 0.0f });
             Apply(*scene, C::kPlace, Request());
             Apply(*scene, C::kUndo, C::ObjectCommand{ 1 });
@@ -995,45 +1001,6 @@ namespace Kestrel::Tests
             EXPECT_EQ(Ledger::Find(*scene)->PostingCount, 3u);
         }
         EXPECT_EQ(StateDigest::Compute(*yaml), StateDigest::Compute(*cooked));
-    }
-
-    TEST_F(KestrelConstruction, PrototypeCheckpointKeepsOldStructuresAndStartsNativeConstruction)
-    {
-        auto camera = m_Scene->CreateEntityWithUUID(UUID(C::kStartCamera), "Strategy Camera");
-        camera.AddComponent<CameraComponent>().Primary = true;
-        m_Scene->CreateEntityWithUUID(UUID(C::kStartTerrain), "Prototype Massif").AddComponent<TerrainComponent>();
-        constexpr u64 priorBuilding = 18501003;
-        auto legacy = m_Scene->CreateEntityWithUUID(UUID(priorBuilding), "Hut");
-        auto& transform = legacy.GetComponent<TransformComponent>();
-        transform.Translation = { 30.0f, 2.0f, 30.0f };
-        transform.Scale = { 7.0f, 4.0f, 7.0f };
-        legacy.AddComponent<MeshComponent>().m_Primitive = MeshPrimitive::Cube;
-
-        const auto oldSave = SaveGameSerializer::CaptureSceneState(*m_Scene);
-        auto restored = Scene::Create();
-        restored->SetRenderingEnabled(false);
-        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, oldSave));
-        ASSERT_EQ(C::Find(*restored), nullptr);
-        restored->OnUpdateRuntime(Timestep{ 0.0f });
-        const auto* site = C::Find(*restored);
-        ASSERT_NE(site, nullptr);
-        ASSERT_EQ(site->Existing.Num(), 1);
-        EXPECT_EQ(site->Existing[0].EntityId, priorBuilding);
-        EXPECT_TRUE(restored->TryGetEntityWithUUID(UUID(priorBuilding)));
-        EXPECT_EQ(Cash(*restored), 1'000'000);
-        ExpectRefusal(*restored, C::kUndo, priorBuilding, "no matching");
-        const auto overlap = Submit(*restored, C::kPlace, Request());
-        EXPECT_FALSE(overlap.Accepted);
-        EXPECT_NE(overlap.Reason.find("existing structure"), std::string::npos) << overlap.Reason;
-        Apply(*restored, C::kPlace, Request(60));
-        EXPECT_EQ(Cash(*restored), 975'000);
-
-        const auto migratedSave = SaveGameSerializer::CaptureSceneState(*restored);
-        const auto migratedDigest = StateDigest::Compute(*restored);
-        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, migratedSave));
-        restored->OnUpdateRuntime(Timestep{ 0.0f });
-        EXPECT_EQ(StateDigest::Compute(*restored), migratedDigest);
-        EXPECT_EQ(Ledger::Find(*restored)->PostingCount, 2u);
     }
 
     TEST_F(KestrelConstruction, SpeedOneFiveAndAdvanceToAgreeAtTheSameSimulatedInstant)

@@ -1,0 +1,6 @@
+{
+  "schema_version": 2,
+  "configurations": [
+    { "id": "start", "engine_steps": 120, "stress": false, "data": {} }
+  ]
+}

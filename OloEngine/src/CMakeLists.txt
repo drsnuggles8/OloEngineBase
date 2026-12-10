@@ -680,6 +680,9 @@
 		"OloEngine/Project/GameModule/GameSceneState.h"
 		"OloEngine/Project/GameModule/GameStateViews.cpp"
 		"OloEngine/Project/GameModule/GameStateViews.h"
+		"OloEngine/Project/GameModule/GameTrace.cpp"
+		"OloEngine/Project/GameModule/GameTrace.h"
+		"OloEngine/Project/GameModule/GameWorld.h"
 		
 		"OloEngine/Renderer/BoundingVolume.h"
 		"OloEngine/Renderer/BoundingVolumeHierarchy.cpp"

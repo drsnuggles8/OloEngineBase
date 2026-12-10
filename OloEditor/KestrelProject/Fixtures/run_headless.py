@@ -14,20 +14,55 @@ PROJECT = FIXTURES.parent / "Kestrel.oloproj"
 EXPECTED_INVARIANTS = {"clock_delivery", "engine_step_count", "ledger_balanced", "nan_free_digest_state", "probe_steps"}
 
 
-def run(server: Path, config: Path, seeds: str, report: Path) -> dict:
+def run(server: Path, config: Path, seeds: str, report: Path, fixture: Path = FIXTURES / "cp0-probes.json",
+        record_traces: bool = False) -> dict:
     subprocess.run(
         [
             str(server), "--project", str(PROJECT),
-            "--run-fixture", str(FIXTURES / "cp0-probes.json"),
+            "--run-fixture", str(fixture),
             "--config", str(config), "--seeds", seeds, "--report", str(report),
+            *(["--record-traces"] if record_traces else []),
         ],
         cwd=PROJECT.parent.parent,
         env={**os.environ, "OLO_LOG_FILE": str(report.with_suffix(".log"))},
         check=True,
     )
     result = json.loads(report.read_text(encoding="utf-8"))
-    require(result["schema_version"] == 3, "unexpected report schema")
+    require(result["schema_version"] == 4, "unexpected report schema")
     return result
+
+
+def replay_trace(server: Path, trace: Path, report: Path, expected_checkpoints: int) -> dict:
+    """Replays a command trace (#1849) in its own OloServer process; every checkpoint must match."""
+    completed = subprocess.run(
+        [str(server), "--project", str(PROJECT), "--replay-trace", str(trace), "--report", str(report)],
+        cwd=PROJECT.parent.parent,
+        env={**os.environ, "OLO_LOG_FILE": str(report.with_suffix(".log"))},
+        check=False,
+    )
+    result = json.loads(report.read_text(encoding="utf-8"))
+    require(completed.returncode == 0 and result["matched"] is True,
+            f"OloServer's replay of {trace.name} diverged: {json.dumps(result['mismatch'])}")
+    require(result["checkpoints_compared"] == result["checkpoints_total"] == expected_checkpoints,
+            f"OloServer compared {result['checkpoints_compared']} of {expected_checkpoints} checkpoints of {trace.name}")
+    require(result["same_build"] is True and result["same_content"] is True,
+            f"{trace.name} was recorded by another build or with other content")
+    return result
+
+
+def fixture_with_commands(output: Path, name: str, command: str, payload: str) -> Path:
+    """The probe fixture with one command at simulated second 0 (fixture schema 2)."""
+    fixture = json.loads((FIXTURES / "cp0-probes.json").read_text(encoding="utf-8"))
+    fixture["commands"] = [{"instant": 0, "command": command, "payload": payload}]
+    path = output / name
+    path.write_text(json.dumps(fixture), encoding="utf-8")
+    return path
+
+
+def test_properties(tests: ET.ElementTree, suite: str, name: str) -> dict:
+    found = tests.find(f".//testcase[@classname='{suite}'][@name='{name}']/properties")
+    require(found is not None, f"{suite}.{name} evidence missing")
+    return {prop.attrib["name"]: prop.attrib["value"] for prop in found.findall("property")}
 
 
 def require(condition: bool, message: str) -> None:
@@ -80,31 +115,33 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
             baseline["metrics"]["guest_rng_state"] != other["metrics"]["guest_rng_state"], "batch seeds were not independent")
     print(f"Fixture verification passed. Editor, batch repeat and separate process share {editor_digest}.")
 
-    placement = tests.find(".//testcase[@classname='KestrelFixture'][@name='EditorRecordsPlacementBytesForOloServer']/properties")
-    require(placement is not None, "editor placement command recording missing")
-    properties = {prop.attrib["name"]: prop.attrib["value"] for prop in placement.findall("property")}
+    # The editor's placement and advance bytes, as fixture commands at simulated second 0.
+    properties = test_properties(tests, "KestrelFixture", "EditorRecordsPlacementBytesForOloServer")
+    placement_fixture = fixture_with_commands(output, "cp0-placement-fixture.json", properties["placement_command"],
+                                              properties["placement_payload"])
     placement_config = json.loads(config.read_text(encoding="utf-8"))
     placement_config["configurations"] = placement_config["configurations"][:1]
-    placement_config["configurations"][0]["data"]["placement_payload"] = json.loads(properties["placement_payload"])
+    placement_config["configurations"][0]["data"]["construction_site"] = True
     path = output / "cp0-placement-config.json"
     path.write_text(json.dumps(placement_config), encoding="utf-8")
-    (applied,) = run(server, path, "42", output / "cp0-placement-replay.json")["runs"]
+    (applied,) = run(server, path, "42", output / "cp0-placement-replay.json", placement_fixture)["runs"]
     verify_invariants(applied)
     require(applied["invariant_results"]["placement_applied"] is True and applied["metrics"]["placed_buildings"] == 1,
             "OloServer did not apply the recorded placement")
+    require(applied["invariant_results"]["fixture_commands"] is True and applied["commands"]["applied"] == 1,
+            "OloServer did not apply the fixture's command")
     require(applied["content_fingerprint"] == baseline["content_fingerprint"], "placement replay used different content")
     require(applied["digest"] == properties["placement_digest"], "OloServer placement replay diverged from the recording")
     print(f"OloServer applied the recorded placement and reached {applied['digest']}.")
 
-    advance = tests.find(".//testcase[@classname='KestrelFixture'][@name='EditorRecordsAdvanceBytesForOloServer']/properties")
-    require(advance is not None, "editor advance command recording missing")
-    recorded = {prop.attrib["name"]: prop.attrib["value"] for prop in advance.findall("property")}
+    recorded = test_properties(tests, "KestrelFixture", "EditorRecordsAdvanceBytesForOloServer")
+    advance_fixture = fixture_with_commands(output, "cp0-advance-fixture.json", recorded["advance_command"],
+                                            recorded["advance_payload"])
     advance_config = json.loads(config.read_text(encoding="utf-8"))
     advance_config["configurations"] = advance_config["configurations"][:1]
-    advance_config["configurations"][0]["data"]["advance_payload"] = json.loads(recorded["advance_payload"])
     path = output / "cp0-advance-config.json"
     path.write_text(json.dumps(advance_config), encoding="utf-8")
-    (advanced,) = run(server, path, "42", output / "cp0-advance-replay.json")["runs"]
+    (advanced,) = run(server, path, "42", output / "cp0-advance-replay.json", advance_fixture)["runs"]
     verify_invariants(advanced)
     require(advanced["invariant_results"]["advance_stopped"] is True, "OloServer's replayed advance did not stop")
     require(advanced["content_fingerprint"] == baseline["content_fingerprint"], "advance replay used different content")
@@ -113,6 +150,48 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
             str(advanced["metrics"]["advance_stop_class"]) == recorded["advance_stop_class"],
             "OloServer's advance stopped on a different instant or cause than the HUD's")
     print(f"OloServer stopped the HUD's advance at simulated second {recorded['advance_stop_at']}, as the HUD did.")
+
+    # More fixture commands at one instant than the queue's 1024-outcome history:
+    # the runner keeps every verdict itself.
+    many = json.loads((FIXTURES / "cp0-probes.json").read_text(encoding="utf-8"))
+    many["commands"] = [{"instant": 0, "command": "Kestrel.SetSimulationSpeed", "payload": "0100000000000000"}] * 1100
+    many_fixture = output / "cp0-many-commands-fixture.json"
+    many_fixture.write_text(json.dumps(many), encoding="utf-8")
+    many_config = json.loads(config.read_text(encoding="utf-8"))
+    many_config["configurations"] = many_config["configurations"][:1]
+    path = output / "cp0-many-commands-config.json"
+    path.write_text(json.dumps(many_config), encoding="utf-8")
+    (crowded,) = run(server, path, "42", output / "cp0-many-commands.json", many_fixture)["runs"]
+    require(crowded["commands"] == {"listed": 1100, "injected": 1100, "applied": 1100, "refused": 0},
+            f"OloServer lost fixture command verdicts past the outcome history: {crowded['commands']}")
+    require(crowded["invariant_results"]["fixture_commands"] is True, "fixture_commands failed for 1100 commands")
+    print("OloServer applied 1100 fixture commands at one instant and counted every verdict.")
+
+    # Command traces (#1849): the editor-path recordings (uneven frames, the 8000 us
+    # step budget), one from a fixture and one from a save-game, replayed headlessly.
+    replays = test_properties(tests, "KestrelReplay", "ReplayReachesEveryRecordedCheckpoint")
+    saves = test_properties(tests, "KestrelReplay", "ATraceStartingFromASaveGameReplays")
+    for name, blob, checkpoints in [
+        ("editor-fixture", replays["replay_trace"], int(replays["replay_checkpoints"])),
+        ("editor-save", saves["replay_trace_save"], int(saves["replay_checkpoints_save"])),
+    ]:
+        trace = output / f"cp0-{name}.olotrace.json"
+        trace.write_text(blob, encoding="utf-8")
+        result = replay_trace(server, trace, output / f"cp0-{name}-replay.json", checkpoints)
+        print(f"OloServer replayed the {name} trace: {result['checkpoints_compared']} checkpoints matched.")
+
+    # A trace OloServer records itself, replayed by a second process.
+    recording = run(server, config, "42", output / "cp0-recorded.json", record_traces=True)
+    trace = output / "cp0-server.olotrace.json"
+    trace.write_text(json.dumps(recording["runs"][0]["trace"]), encoding="utf-8")
+    require(recording["runs"][0]["digest"] == baseline["digest"], "recording a trace changed the run")
+    replay_trace(server, trace, output / "cp0-server-replay.json", len(recording["runs"][0]["trace"]["checkpoints"]))
+    print("A second OloServer process replayed the server's own trace to the same digests.")
+
+    # One world-setup path: the start scene, named by a fixture, runs headlessly.
+    (start,) = run(server, FIXTURES / "cp0-start-batch.json", "42", output / "cp0-start.json", FIXTURES / "cp0-start.json")["runs"]
+    require(not start["invariant_violations"], f"start-scene fixture invariants failed: {start['invariant_violations']}")
+    print(f"OloServer ran the start scene through NewWorld to {start['digest']}.")
 
 
 def ladder(server: Path, output: Path, seed: str) -> None:

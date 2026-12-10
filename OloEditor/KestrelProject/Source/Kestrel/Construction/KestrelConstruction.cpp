@@ -192,11 +192,6 @@ namespace Kestrel::Construction
                 return verdict;
             quote.Center = { point.x, ground.Height + quote.Size.y * 0.5f, point.y };
             quote.Foundation = ground.Signature;
-            for (const ExistingFootprint& obstacle : site.Existing)
-            {
-                if (Overlaps(quote.Center, quote.Size, obstacle.Center, obstacle.Size))
-                    return Verdict::Refuse("The footprint overlaps an existing structure from this checkpoint.");
-            }
             for (const Building& building : site.Buildings)
             {
                 if (building.Present && building.Id != id && building.Parcel == site.Parcel &&
@@ -609,36 +604,12 @@ namespace Kestrel::Construction
             }
         }
 
-        Site* RestorePrototypeSite(Scene& scene)
-        {
-            // The old slice's managed balance and history were transient. Its
-            // saved cube meshes remain part of the site but carry no refund right.
-            const auto parcel = scene.TryGetEntityWithUUID(UUID(kStartTerrain));
-            if (!parcel || !parcel->HasComponent<TerrainComponent>() || !scene.TryGetEntityWithUUID(UUID(kStartCamera)))
-                return nullptr;
-            auto& site = scene.CreateEntity("Construction Site").AddComponent<Site>();
-            site.Parcel = kStartTerrain;
-            site.OpeningCapital = 10'000;
-            const auto meshes = scene.GetAllEntitiesWith<IDComponent, MeshComponent, TransformComponent>();
-            for (const auto entity : meshes)
-            {
-                if (meshes.get<MeshComponent>(entity).m_Primitive != MeshPrimitive::Cube)
-                    continue;
-                const glm::mat4 world = scene.ComputeWorldTransform(entity);
-                const glm::vec3 size = glm::abs(glm::vec3(world[0])) + glm::abs(glm::vec3(world[1])) + glm::abs(glm::vec3(world[2]));
-                if (Math::IsFinite(world) && Math::IsFinite(size) && glm::all(glm::greaterThan(size, glm::vec3(0.0f))))
-                    site.Existing.Add(ExistingFootprint{ meshes.get<IDComponent>(entity).ID, scene.RebasedToAbsolute(glm::vec3(world[3])), size });
-            }
-            std::ranges::sort(site.Existing, {}, &ExistingFootprint::EntityId);
-            OLO_INFO("[Kestrel.Construction] Restored the prototype construction site with {} existing footprints.", site.Existing.Num());
-            return &site;
-        }
-
+        // The authored site's ground, read once its terrain is in the scene. The
+        // site itself is authored (the start scene holds it); nothing here creates
+        // one.
         Site* PrepareSite(Scene& scene)
         {
             Site* site = FindWritable(scene);
-            if (!site)
-                site = RestorePrototypeSite(scene);
             if (site && !site->GroundInitialized)
                 InitializeParcel(scene, *site);
             return site;
@@ -646,13 +617,7 @@ namespace Kestrel::Construction
 
         void Setup(Scene& scene, Timestep)
         {
-            const Site* site = PrepareSite(scene);
-            if (site && site->Parcel && !Book(scene))
-            {
-                auto& ledger = Ledger::Ensure(scene);
-                if (auto error = Ledger::OpenBook(ledger, kBook, Month(scene), Ledger::ToMinorUnits(site->OpeningCapital)); error != Ledger::PostingError::None)
-                    OLO_CORE_ERROR("[Kestrel] Could not seed construction capital: {}", Ledger::Describe(error));
-            }
+            (void)PrepareSite(scene);
         }
 
         void SyncVisuals(Scene& scene, const Site& site)
@@ -848,7 +813,7 @@ namespace Kestrel::Construction
             site->TerrainRoot.Rebased += shift;
     }
 
-    void RegisterOpeningCapital(GameModuleRegistry& registry)
+    void RegisterSiteSetup(GameModuleRegistry& registry)
     {
         registry.AddSystem("Kestrel.ConstructionSetup", &Setup)
             .Reads(Clock::kClockChannel)

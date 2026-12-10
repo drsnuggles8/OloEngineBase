@@ -1,0 +1,669 @@
+#include "OloEnginePCH.h"
+
+// OLO_TEST_LAYER: Functional
+//
+// Command traces and deterministic replay (issue #1849), and the FOUNDATION
+// INVARIANCE SUITE.
+//
+// One recorded trace is replayed under every way of running a world that must not
+// change it (constitution principle 5, G-17, D-4): every speed, the wall-clock step
+// budget, a moving camera, the rendering presets, and the editor's fixed-step path
+// against the headless one. Each variant must reach the recorded digest at every
+// checkpoint. run_headless.py replays the same trace in a separate OloServer
+// process, which is the interactive-versus-headless check across processes.
+//
+// HOW A LATER SYSTEM JOINS THE SUITE: add a row to kScenarios below whose recorder
+// drives the new system through its commands (see RecordFoundationTrace). Every
+// variant then runs against it. A system that runs only on authored scene content
+// names that scene in its fixture (fixture "scene", schema 2).
+
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Probe/KestrelProbeComponent.h"
+#include "Kestrel/Probe/KestrelProbeSystem.h"
+#include "Kestrel/Simulation/KestrelRngDomains.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
+#include "Kestrel/Simulation/KestrelSimulationComponent.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelCalendar.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+
+#include "OloEngine/Project/GameModule/GameFixture.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Project/GameModule/GameTrace.h"
+#include "OloEngine/Renderer/QualityTiering.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/SceneSerializer.h"
+
+#include <nlohmann/json.hpp>
+
+#include <cstddef>
+#include <fstream>
+#include <map>
+#include <optional>
+#include <span>
+#include <string>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+
+    namespace
+    {
+        using Json = nlohmann::json;
+        constexpr u64 kSeed = 42;
+        constexpr f32 kFixedStep = 1.0f / 60.0f;
+        constexpr u64 kProbe0 = 18'480'000;
+        // An hour between checkpoints: the foundation trace spans most of a day.
+        constexpr u64 kHourCheckpoints = 3600;
+
+        Json LoadDocument(const char* name)
+        {
+            std::ifstream input(ProjectDirectory() / "Fixtures" / name);
+            return Json::parse(input);
+        }
+
+        Json FoundationFixture()
+        {
+            return LoadDocument("cp0-probes.json");
+        }
+
+        Json FoundationConfiguration()
+        {
+            auto configuration = LoadDocument("cp0-batch.json").at("configurations").at(0);
+            configuration["data"]["construction_site"] = true;
+            return configuration;
+        }
+
+        template<typename T>
+        std::vector<std::byte> Bytes(const T& payload)
+        {
+            const auto bytes = std::as_bytes(std::span(&payload, 1));
+            return { bytes.begin(), bytes.end() };
+        }
+
+        template<typename T>
+        GameCommandReceipt Submit(Scene& scene, std::string_view name, const T& payload)
+        {
+            auto receipt = scene.GetGameState().Commands.Submit(scene, name, payload);
+            EXPECT_TRUE(receipt.Accepted) << name << ": " << receipt.Reason;
+            return receipt;
+        }
+
+        Construction::PlacementCommand Hut(f32 x, f32 z)
+        {
+            Construction::PlacementCommand command;
+            command.Definition = ContentRef::FromId("kestrel.building.hut");
+            const auto content = GameModuleHost::GetActiveContent();
+            const auto* definition = content && content->Database ? content->Database->Find(command.Definition) : nullptr;
+            command.QuotedCost = definition ? definition->GetInteger("Cost").value() : 0;
+            command.X = x;
+            command.Z = z;
+            return command;
+        }
+
+        // The editor's frame loop: uneven frames into the fixed-step accumulator.
+        void EditorFrame(Scene& scene, u32 frame)
+        {
+            static constexpr f32 kJitter[] = { 0.5f, 1.0f, 1.5f, 0.7f, 1.3f };
+            scene.OnUpdateRuntimeFixed(Timestep{ kFixedStep * kJitter[frame % std::size(kJitter)] }, kFixedStep);
+        }
+
+        // The foundation scenario: a placement, probe rates, a reseed, the player's
+        // speeds and pause, an engine pause with a command in it, an advance as fast
+        // as possible, and a command refused at its command point. Recorded the way
+        // the editor plays: uneven frames, the 8000 us step budget.
+        GameTrace RecordFoundationTrace(bool initialFromSave)
+        {
+            const auto fixture = FoundationFixture();
+            const auto configuration = FoundationConfiguration();
+            auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+            scene->OnRuntimeStart();
+            Clock::Find(*scene)->StepBudgetMicroseconds = 8000;
+
+            GameTraceRecorder::Options options;
+            options.CheckpointInterval = kHourCheckpoints;
+            if (!initialFromSave)
+                options.Initial = GameFixtureTraceInitial(fixture, configuration, kSeed);
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            EXPECT_TRUE(recorder) << error;
+            if (!recorder)
+                return {};
+
+            u32 frame = 0;
+            auto frames = [&](u32 count)
+            {
+                for (u32 i = 0; i < count; ++i)
+                    EditorFrame(*scene, frame++);
+            };
+            // Two huts on one spot in one batch: the second is refused when applied.
+            Submit(*scene, Construction::kPlace, Hut(30.0f, 30.0f));
+            Submit(*scene, Construction::kPlace, Hut(30.0f, 30.0f));
+            frames(30);
+            Submit(*scene, Probe::kSetRateCommand, SetProbeRateCommand{ kProbe0, 7.5f, 0 });
+            frames(30);
+            Submit(*scene, Simulation::kReseedCommand,
+                   ReseedFutureUncertaintyCommand{ 99, RngDomainBit(RngDomain::Weather) | RngDomainBit(RngDomain::Guests), 0 });
+            frames(20);
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
+            frames(10);
+            Submit(*scene, Probe::kSetRateCommand, SetProbeRateCommand{ kProbe0 + 1, 2.25f, 0 });
+            frames(5);
+            scene->SetPaused(true);
+            Submit(*scene, Probe::kSetRateCommand, SetProbeRateCommand{ kProbe0 + 2, 3.0f, 0 });
+            frames(3);
+            scene->SetPaused(false);
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
+            frames(20);
+            const u64 now = Clock::Now(*scene);
+            Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ now + 6 * 3600, 0, 0 });
+            for (u32 i = 0; i < 5000 && (i < 2 || Clock::Find(*scene)->Pacing.Advancing); ++i)
+                frames(1);
+            Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 1, 0 });
+            frames(30);
+
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+
+        const GameTrace& FoundationTrace()
+        {
+            static const GameTrace s_Trace = RecordFoundationTrace(false);
+            return s_Trace;
+        }
+
+        GameReplayReport Replay(const GameTrace& trace, const GameReplayOptions& options = {}, void (*prepare)(Scene&) = nullptr)
+        {
+            std::string error;
+            auto scene = CreateGameTraceScene(trace, &error);
+            EXPECT_TRUE(scene) << error;
+            if (!scene)
+                return {};
+            if (prepare)
+                prepare(*scene);
+            auto report = ReplayGameTrace(*scene, trace, options);
+            scene->OnRuntimeStop();
+            return report;
+        }
+
+        std::string Describe(const GameReplayReport& report)
+        {
+            return GameReplayReportToJson(report).dump(2);
+        }
+    } // namespace
+
+    TEST(KestrelReplay, TheFoundationTraceHoldsWhatCannotBeRegenerated)
+    {
+        const auto& trace = FoundationTrace();
+        ASSERT_FALSE(trace.Commands.empty());
+        EXPECT_EQ(trace.Module, "Kestrel");
+        EXPECT_FALSE(trace.BuildId.empty());
+        EXPECT_FALSE(trace.ContentFingerprint.empty());
+        EXPECT_EQ(trace.Initial.at("kind"), "fixture");
+        EXPECT_EQ(trace.Seeds.at("world_seed"), std::to_string(kSeed));
+        EXPECT_TRUE(trace.Seeds.at("domains").contains(std::string(RngDomainName(RngDomain::Weather))));
+        EXPECT_EQ(trace.Pacing.at("step_budget_microseconds"), 8000);
+        EXPECT_TRUE(trace.ExternalInputs.empty());
+
+        // Commands, not internal events: exactly what was submitted, in order, at
+        // simulated instants that never decrease, including the refused hut.
+        ASSERT_EQ(trace.Commands.size(), 10u);
+        EXPECT_EQ(trace.Commands[0].Name, Construction::kPlace);
+        EXPECT_TRUE(trace.Commands[0].Applied);
+        EXPECT_FALSE(trace.Commands[1].Applied);
+        EXPECT_FALSE(trace.Commands[1].Reason.empty());
+        EXPECT_EQ(trace.Commands[0].Point, trace.Commands[1].Point);
+        bool pausedPoint = false;
+        for (sizet i = 1; i < trace.Commands.size(); ++i)
+        {
+            EXPECT_GE(trace.Commands[i].Instant, trace.Commands[i - 1].Instant);
+            pausedPoint = pausedPoint || !trace.Commands[i].Stepped;
+        }
+        EXPECT_TRUE(pausedPoint) << "the engine pause's command point is recorded as one no step followed";
+
+        // Checkpoints by simulated instant: the start, every hour reached, the end.
+        ASSERT_GE(trace.Checkpoints.size(), 6u);
+        EXPECT_EQ(trace.Checkpoints.front().Instant, 0u);
+        EXPECT_EQ(trace.Checkpoints.front().AfterSequence, 0u);
+        EXPECT_EQ(trace.Checkpoints.back().AfterSequence, trace.Commands.size());
+        EXPECT_FALSE(trace.Checkpoints.back().Parts.empty());
+    }
+
+    TEST(KestrelReplay, ATraceRoundTripsThroughItsFileAndText)
+    {
+        const auto& trace = FoundationTrace();
+        const auto path = FreshTempDir("KestrelReplay.RoundTrip") / "foundation.olotrace.json";
+        std::string error;
+        ASSERT_TRUE(SaveGameTrace(path, trace, &error)) << error;
+        const auto loaded = LoadGameTrace(path, &error);
+        ASSERT_TRUE(loaded) << error;
+        EXPECT_EQ(GameTraceToJson(*loaded), GameTraceToJson(trace));
+        const auto fromBlob = GameTraceFromBlob(GameTraceToBlob(trace), &error);
+        ASSERT_TRUE(fromBlob) << error;
+        EXPECT_EQ(GameTraceToJson(*fromBlob), GameTraceToJson(trace));
+        EXPECT_EQ(Replay(*loaded).CheckpointsCompared, trace.Checkpoints.size());
+    }
+
+    TEST(KestrelReplay, ReplayReachesEveryRecordedCheckpoint)
+    {
+        const auto& trace = FoundationTrace();
+        const auto report = Replay(trace);
+        ASSERT_TRUE(report.Matched) << Describe(report);
+        EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
+        EXPECT_EQ(report.CommandsInjected, trace.Commands.size());
+        EXPECT_TRUE(report.SameBuild);
+        EXPECT_TRUE(report.SameContent);
+        // The trace as OloServer reads it (run_headless.py replays it there).
+        RecordProperty("replay_trace", GameTraceToBlob(trace));
+        RecordProperty("replay_checkpoints", std::to_string(trace.Checkpoints.size()));
+    }
+
+    // A trace that starts from a loaded save-game: what the editor's and the
+    // server's `trace start` record mid-play.
+    TEST(KestrelReplay, ATraceStartingFromASaveGameReplays)
+    {
+        const auto trace = RecordFoundationTrace(true);
+        ASSERT_EQ(trace.Initial.at("kind"), "save");
+        const auto report = Replay(trace);
+        ASSERT_TRUE(report.Matched) << Describe(report);
+        EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
+        RecordProperty("replay_trace_save", GameTraceToBlob(trace));
+        RecordProperty("replay_checkpoints_save", std::to_string(trace.Checkpoints.size()));
+    }
+
+    // The negative control: a divergence injected before one checkpoint is
+    // reported at that checkpoint, naming the RNG domain and the section.
+    TEST(KestrelReplay, AnInjectedDivergenceNamesTheCheckpointAndTheRngDomain)
+    {
+        const auto& trace = FoundationTrace();
+        ASSERT_GE(trace.Checkpoints.size(), 4u);
+        const u64 at = trace.Checkpoints[2].Instant;
+        GameReplayOptions options;
+        options.BeforeCheckpoint = [at](Scene& scene, const GameTraceCheckpoint& checkpoint)
+        {
+            if (checkpoint.Instant == at)
+                (void)Simulation::Rng(scene, RngDomain::Lifts).NextU32();
+        };
+        const auto report = Replay(trace, options);
+        ASSERT_FALSE(report.Matched);
+        ASSERT_TRUE(report.Mismatch);
+        EXPECT_EQ(report.Mismatch->Kind, "digest");
+        ASSERT_TRUE(report.Mismatch->Checkpoint);
+        EXPECT_EQ(*report.Mismatch->Checkpoint, 2u);
+        EXPECT_EQ(report.Mismatch->Instant, at);
+        const std::vector<std::string> expected{ "Kestrel.Simulation", "rng:" + std::string(RngDomainName(RngDomain::Lifts)) };
+        EXPECT_EQ(report.Mismatch->DifferingParts, expected) << Describe(report);
+        EXPECT_NE(report.Mismatch->Message.find(std::string(RngDomainName(RngDomain::Lifts))), std::string::npos);
+
+        // A subsystem without a random stream is named by its section.
+        options.BeforeCheckpoint = [at](Scene& scene, const GameTraceCheckpoint& checkpoint)
+        {
+            if (checkpoint.Instant == at)
+                scene.GetEntityByUUID(UUID(kProbe0)).GetComponent<KestrelProbeComponent>().Accumulated += 1.0f;
+        };
+        const auto probe = Replay(trace, options);
+        ASSERT_TRUE(probe.Mismatch);
+        EXPECT_EQ(probe.Mismatch->DifferingParts, std::vector<std::string>{ "Kestrel.Probe" }) << Describe(probe);
+    }
+
+    TEST(KestrelReplay, ACommandThatGetsAnotherVerdictIsTheDivergence)
+    {
+        auto trace = FoundationTrace();
+        // The probe rate command, now outside the rate's range: refused at submit.
+        auto& command = trace.Commands[2];
+        ASSERT_EQ(command.Name, Probe::kSetRateCommand);
+        const SetProbeRateCommand invalid{ kProbe0, 5000.0f, 0 };
+        const auto bytes = std::as_bytes(std::span(&invalid, 1));
+        for (sizet i = 0; i < bytes.size(); ++i)
+            command.Payload[static_cast<i32>(i)] = std::to_integer<u8>(bytes[i]);
+        const auto report = Replay(trace);
+        ASSERT_TRUE(report.Mismatch);
+        EXPECT_EQ(report.Mismatch->Kind, "command_verdict");
+        EXPECT_EQ(report.Mismatch->CommandSequence, std::optional<u64>(3));
+    }
+
+    TEST(KestrelReplay, AnotherBuildReplaysAsBestEffortAndSaysSo)
+    {
+        auto trace = FoundationTrace();
+        trace.BuildId = "0.0.0+0000000000";
+        const auto report = Replay(trace);
+        EXPECT_TRUE(report.Matched) << Describe(report);
+        EXPECT_FALSE(report.SameBuild);
+        EXPECT_NE(GameReplayReportToJson(report).at("equality").get<std::string>().find("best effort"), std::string::npos);
+
+        auto document = GameTraceToJson(FoundationTrace());
+        document["format_version"] = GameTrace::kFormatVersion + 1;
+        std::string error;
+        EXPECT_FALSE(GameTraceFromBlob(document.dump(), &error));
+        EXPECT_NE(error.find("format_version"), std::string::npos) << error;
+    }
+
+    TEST(KestrelReplay, AReplayRefusesARecordedSceneAndASpeedTheClockDoesNotHave)
+    {
+        const auto& trace = FoundationTrace();
+        std::string error;
+        auto scene = CreateGameTraceScene(trace, &error);
+        ASSERT_TRUE(scene) << error;
+        // Level 0 is a pause, and 6 is past the top speed: neither can replay.
+        for (const u32 level : { 0u, Clock::kMaxSpeed + 1 })
+        {
+            GameReplayOptions options;
+            options.Pace = GameReplayPace::Level;
+            options.Level = level;
+            const auto report = ReplayGameTrace(*scene, trace, options);
+            ASSERT_TRUE(report.Mismatch);
+            EXPECT_EQ(report.Mismatch->Kind, "unsupported") << level;
+            EXPECT_EQ(report.EngineSteps, 0u);
+        }
+        // A recorder on the scene would lose the commands the replay injects.
+        const auto recorder = GameTraceRecorder::Start(*scene, {}, &error);
+        ASSERT_TRUE(recorder) << error;
+        const auto report = ReplayGameTrace(*scene, trace);
+        ASSERT_TRUE(report.Mismatch);
+        EXPECT_EQ(report.Mismatch->Kind, "unsupported");
+        EXPECT_NE(report.Mismatch->Message.find("recorded"), std::string::npos) << report.Mismatch->Message;
+        scene->OnRuntimeStop();
+    }
+
+    // A world that stops has ended: the next runtime start is a new world, and a
+    // recorder of the old one stops watching.
+    TEST(KestrelWorld, AStoppedRuntimeStartsANewWorldAndDropsItsRecorder)
+    {
+        auto scene = PrepareGameFixtureScene(FoundationFixture(), FoundationConfiguration(), kSeed);
+        scene->OnRuntimeStart();
+        std::string error;
+        ASSERT_TRUE(GameTraceRecorder::Start(*scene, {}, &error)) << error;
+        ASSERT_TRUE(scene->FindGameState()->WorldPrepared);
+        scene->OnRuntimeStop();
+        EXPECT_FALSE(scene->FindGameState()->WorldPrepared);
+        EXPECT_FALSE(GameTraceRecorder::Find(*scene));
+        EXPECT_FALSE(scene->FindGameState()->AfterStep);
+        EXPECT_FALSE(scene->FindGameState()->Commands.HasObserver());
+        scene->OnRuntimeStart();
+        EXPECT_TRUE(scene->FindGameState()->WorldPrepared);
+        scene->OnRuntimeStop();
+    }
+
+    namespace
+    {
+        // Records a fresh weather world from before its first instant: its start
+        // events are delivered by a zero-length step at second 0, and the weather's
+        // first day draws from the Weather stream then. A reseed applied before or
+        // after them must replay on the same side (issue #1849, review of #2005).
+        enum class Reseed
+        {
+            None,
+            BeforeStartEvents,
+            AfterStartEvents
+        };
+
+        GameTrace RecordTheFirstInstant(Reseed reseed)
+        {
+            const auto fixture = LoadDocument("cp0-weather.json");
+            const Json configuration = { { "id", "first-instant" }, { "engine_steps", 1 }, { "stress", false }, { "data", { { "population", 1u }, { "probe_rate_percent", 100u } } } };
+            auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+            scene->OnRuntimeStart();
+            GameTraceRecorder::Options options;
+            options.Initial = GameFixtureTraceInitial(fixture, configuration, kSeed);
+            options.CheckpointInterval = kSecondsPerDay;
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            EXPECT_TRUE(recorder) << error;
+            if (!recorder)
+                return {};
+            const ReseedFutureUncertaintyCommand command{ 77, RngDomainBit(RngDomain::Weather), 0 };
+            if (reseed == Reseed::BeforeStartEvents)
+                Submit(*scene, Simulation::kReseedCommand, command);
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(Clock::Now(*scene), 0u) << "a zero-length step delivers the start events without moving time";
+            if (reseed == Reseed::AfterStartEvents)
+            {
+                Submit(*scene, Simulation::kReseedCommand, command);
+                scene->OnUpdateRuntime(Timestep{ 0.0f });
+            }
+            for (u32 i = 0; i < 5; ++i)
+                scene->OnUpdateRuntime(Timestep{ kFixedStep });
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+    } // namespace
+
+    // Checkpoints and commands at one simulated second keep their order around the
+    // world's start events: the phase within the instant tells them apart.
+    TEST(KestrelReplay, TheFirstInstantKeepsCommandsAndCheckpointsOnTheirSideOfTheStartEvents)
+    {
+        for (const auto reseed : { Reseed::None, Reseed::BeforeStartEvents, Reseed::AfterStartEvents })
+        {
+            SCOPED_TRACE(static_cast<int>(reseed));
+            const auto trace = RecordTheFirstInstant(reseed);
+            ASSERT_GE(trace.Checkpoints.size(), 2u);
+            EXPECT_EQ(trace.Checkpoints[0].Phase, 0u);
+            EXPECT_EQ(trace.Checkpoints.back().Phase, 1u);
+            if (reseed != Reseed::None)
+            {
+                ASSERT_EQ(trace.Commands.size(), 1u);
+                EXPECT_EQ(trace.Commands[0].Instant, 0u);
+                EXPECT_EQ(trace.Commands[0].Phase, reseed == Reseed::BeforeStartEvents ? 0u : 1u);
+            }
+            const auto report = Replay(trace);
+            EXPECT_TRUE(report.Matched) << Describe(report);
+            EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
+        }
+    }
+
+    // A fixture that names a scene replays the scene as it was recorded, not the
+    // file as it is today.
+    TEST(KestrelReplay, AFixtureTraceCarriesTheSceneItWasRecordedFrom)
+    {
+        const auto fixture = LoadDocument("cp0-start.json");
+        const auto configuration = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
+        auto initial = GameFixtureTraceInitial(fixture, configuration, kSeed);
+        ASSERT_TRUE(initial.contains("scene_yaml"));
+        auto& yaml = initial.at("scene_yaml").get_ref<std::string&>();
+        const auto tag = yaml.find("Prototype Massif");
+        ASSERT_NE(tag, std::string::npos);
+        yaml.replace(tag, std::string_view("Prototype Massif").size(), "Recorded Massif");
+
+        GameTrace trace;
+        trace.Module = "Kestrel";
+        trace.Initial = initial;
+        std::string error;
+        auto scene = CreateGameTraceScene(trace, &error);
+        ASSERT_TRUE(scene) << error;
+        const auto terrain = scene->TryGetEntityWithUUID(UUID(173'000'000'000'003ull));
+        ASSERT_TRUE(terrain);
+        EXPECT_EQ(terrain->GetComponent<TagComponent>().Tag, "Recorded Massif");
+        scene->OnRuntimeStop();
+    }
+
+    TEST(KestrelReplay, ARecorderRefusesAnInitialStateItsTraceCouldNotReplay)
+    {
+        auto scene = PrepareGameFixtureScene(FoundationFixture(), FoundationConfiguration(), kSeed);
+        scene->OnRuntimeStart();
+        GameTraceRecorder::Options options;
+        options.Initial = { { "kind", "fixture" } };
+        std::string error;
+        EXPECT_FALSE(GameTraceRecorder::Start(*scene, options, &error));
+        EXPECT_NE(error.find("fixture"), std::string::npos) << error;
+        EXPECT_FALSE(GameTraceRecorder::Find(*scene));
+        scene->OnRuntimeStop();
+    }
+
+    // ── The foundation invariance suite ─────────────────────────────────────
+
+    namespace
+    {
+        struct InvarianceScenario
+        {
+            const char* Name;
+            const GameTrace& (*Trace)();
+        };
+
+        // Later systems add themselves here (see the file comment).
+        const InvarianceScenario kScenarios[] = {
+            { "Foundation", &FoundationTrace },
+        };
+
+        struct InvarianceVariant
+        {
+            const char* Name;
+            GameReplayPace Pace = GameReplayPace::AsFastAsPossible;
+            u32 Level = 0;
+            std::optional<u32> StepBudgetMicroseconds;
+            bool MovingCamera = false;
+            std::optional<QualityPreset> Preset;
+            bool EditorSteps = false;
+        };
+
+        // Every speed (1 to Clock::kMaxSpeed), every way of pacing that must not matter.
+        const InvarianceVariant kVariants[] = {
+            { "Headless" },
+            { "Speed1", GameReplayPace::Level, 1 },
+            { "Speed2", GameReplayPace::Level, 2 },
+            { "Speed3", GameReplayPace::Level, 3 },
+            { "Speed4", GameReplayPace::Level, 4 },
+            { "SpeedMax", GameReplayPace::Level, Clock::kMaxSpeed },
+            { "RecordedPacing", GameReplayPace::Own },
+            { "Budget0", GameReplayPace::AsFastAsPossible, 0, 0u },
+            { "Budget1us", GameReplayPace::AsFastAsPossible, 0, 1u },
+            { "Budget8000us", GameReplayPace::AsFastAsPossible, 0, 8000u },
+            { "MovingCamera", GameReplayPace::AsFastAsPossible, 0, std::nullopt, true },
+            { "PresetLow", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, QualityPreset::Low },
+            { "PresetUltra", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, QualityPreset::Ultra },
+            { "EditorFixedStep", GameReplayPace::AsFastAsPossible, 0, std::nullopt, false, std::nullopt, true },
+        };
+
+        // The renderer's tier knobs, put back after a preset variant.
+        struct ScopedPreset
+        {
+            RendererSettings Renderer = Renderer3D::GetRendererSettings();
+            PostProcessSettings PostProcess = Renderer3D::GetPostProcessSettings();
+            ~ScopedPreset()
+            {
+                Renderer3D::GetRendererSettings() = Renderer;
+                Renderer3D::GetPostProcessSettings() = PostProcess;
+            }
+        };
+    } // namespace
+
+    class KestrelInvariance : public ::testing::TestWithParam<std::tuple<sizet, sizet>>
+    {
+    };
+
+    TEST_P(KestrelInvariance, OneTraceReachesTheSameDigestAtEveryCheckpoint)
+    {
+        const auto& scenario = kScenarios[std::get<0>(GetParam())];
+        const auto& variant = kVariants[std::get<1>(GetParam())];
+        const GameTrace& trace = scenario.Trace();
+        ASSERT_FALSE(trace.Checkpoints.empty());
+
+        std::optional<ScopedPreset> preset;
+        if (variant.Preset)
+        {
+            preset.emplace();
+            const auto tier = GetPresetSettings(*variant.Preset);
+            ApplyTieringToRendererSettings(tier, Renderer3D::GetRendererSettings());
+            CopyTierPPFields(tier, Renderer3D::GetPostProcessSettings());
+        }
+
+        std::string error;
+        auto scene = CreateGameTraceScene(trace, &error);
+        ASSERT_TRUE(scene) << error;
+        if (variant.StepBudgetMicroseconds)
+            Clock::Find(*scene)->StepBudgetMicroseconds = *variant.StepBudgetMicroseconds;
+        if (variant.Preset)
+        {
+            const auto tier = GetPresetSettings(*variant.Preset);
+            CopyTierPPFields(tier, scene->GetPostProcessSettings());
+        }
+
+        GameReplayOptions options;
+        options.Pace = variant.Pace;
+        options.Level = variant.Level;
+        u32 frame = 0;
+        if (variant.EditorSteps)
+        {
+            // Two half frames make one fixed step.
+            options.Step = [&frame](Scene& stepped)
+            {
+                stepped.OnUpdateRuntimeFixed(Timestep{ kFixedStep * 0.5f }, kFixedStep);
+                stepped.OnUpdateRuntimeFixed(Timestep{ kFixedStep * 0.5f }, kFixedStep);
+                ++frame;
+            };
+        }
+        if (variant.MovingCamera)
+        {
+            Entity camera = scene->CreateEntity("Invariance Camera");
+            camera.AddComponent<CameraComponent>().Primary = true;
+            options.BeforeStep = [camera, &frame](Scene&) mutable
+            {
+                auto& transform = camera.GetComponent<TransformComponent>();
+                transform.Translation = { static_cast<f32>(frame % 97) * 40.0f, 200.0f + static_cast<f32>(frame % 13) * 25.0f, -500.0f };
+                transform.SetRotationEuler({ -0.4f, static_cast<f32>(frame % 31) * 0.2f, 0.0f });
+                camera.GetComponent<CameraComponent>().Primary = (frame / 50) % 2 == 0;
+                ++frame;
+            };
+        }
+
+        const auto report = ReplayGameTrace(*scene, trace, options);
+        scene->OnRuntimeStop();
+        ASSERT_TRUE(report.Matched) << scenario.Name << " / " << variant.Name << ":\n"
+                                    << Describe(report);
+        EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
+        RecordProperty("checkpoints", std::to_string(report.CheckpointsCompared));
+        RecordProperty("engine_steps", std::to_string(report.EngineSteps));
+    }
+
+    INSTANTIATE_TEST_SUITE_P(Foundation, KestrelInvariance,
+                             ::testing::Combine(::testing::Range<sizet>(0, std::size(kScenarios)), ::testing::Range<sizet>(0, std::size(kVariants))),
+                             [](const ::testing::TestParamInfo<std::tuple<sizet, sizet>>& info)
+                             { return std::string(kScenarios[std::get<0>(info.param)].Name) + "_" + kVariants[std::get<1>(info.param)].Name; });
+
+    // ── One world-setup path ────────────────────────────────────────────────
+
+    // The editor's Play and a new game open the start scene and start its
+    // runtime; a fixture names the same scene. Both build the starting state
+    // through NewWorld, so the worlds are the same, and stay the same.
+    TEST(KestrelWorld, TheStartSceneAndAFixtureNamingItBuildTheSameWorld)
+    {
+        auto played = Scene::Create();
+        ASSERT_TRUE(SceneSerializer(played).Deserialize(ProjectDirectory() / "Assets" / "Scenes" / "KestrelStart.olo"));
+        played->SetRenderingEnabled(false);
+        played->PinGameContent();
+        played->OnRuntimeStart();
+
+        const auto fixture = LoadDocument("cp0-start.json");
+        const auto configuration = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
+        auto prepared = PrepareGameFixtureScene(fixture, configuration, KestrelSimulationComponent{}.WorldSeed);
+        prepared->OnRuntimeStart();
+
+        // The starting state NewWorld built: the world entity's fixed id holds
+        // the clock and the ledger, the authored site holds its capital.
+        for (Scene* scene : { played.Raw(), prepared.Raw() })
+        {
+            const auto world = Simulation::WorldEntity(*scene);
+            EXPECT_EQ(static_cast<u64>(world.GetUUID()), Simulation::kSimulationEntityId);
+            EXPECT_TRUE(world.HasComponent<KestrelClockComponent>());
+            EXPECT_NE(Construction::Find(*scene), nullptr);
+        }
+        EXPECT_EQ(StateDigest::Compute(*played), StateDigest::Compute(*prepared));
+        for (u32 i = 0; i < 120; ++i)
+        {
+            played->OnUpdateRuntime(Timestep{ kFixedStep });
+            prepared->OnUpdateRuntime(Timestep{ kFixedStep });
+        }
+        EXPECT_GT(Clock::Now(*played), 0u);
+        EXPECT_EQ(StateDigest::Compute(*played), StateDigest::Compute(*prepared));
+        played->OnRuntimeStop();
+        prepared->OnRuntimeStop();
+    }
+} // namespace Kestrel::Tests

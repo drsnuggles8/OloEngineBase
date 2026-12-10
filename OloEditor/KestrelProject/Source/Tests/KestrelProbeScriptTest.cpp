@@ -42,6 +42,7 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelProbeScript, ACSharpCommandIsValidatedAppliedAndReadBackThroughTheView)
     {
+        UseOneTickPerStep(*m_Scene);
         Entity probe = m_Scene->CreateEntity("Probe");
         probe.AddComponent<KestrelProbeComponent>().Rate = 2.0f;
         probe.AddComponent<ScriptComponent>().ClassName = "Kestrel.ProbeSelfTest";
@@ -74,7 +75,7 @@ namespace Kestrel::Tests
         EXPECT_TRUE(script->GetFieldValue<bool>("SeenSelf"));
         EXPECT_FLOAT_EQ(script->GetFieldValue<f32>("SeenRate"), 5.0f);
         EXPECT_EQ(script->GetFieldValue<i32>("SeenTicks"), 1) << "the script reads the view published by the previous step";
-        EXPECT_NEAR(script->GetFieldValue<f32>("SeenAccumulated"), 5.0f * kStep, 1.0e-5f);
+        EXPECT_FLOAT_EQ(script->GetFieldValue<f32>("SeenAccumulated"), 5.0f * 60.0f) << "one 60-second tick at the new rate";
     }
 #else
     TEST(KestrelProbeScript, ACSharpCommandIsValidatedAppliedAndReadBackThroughTheView)

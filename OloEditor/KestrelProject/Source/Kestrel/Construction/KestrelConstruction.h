@@ -19,8 +19,6 @@ namespace OloEngine
 namespace Kestrel::Construction
 {
     inline constexpr Ledger::BookKey kBook{ 1, 1 };
-    inline constexpr u64 kStartCamera = 173'000'000'000'001;
-    inline constexpr u64 kStartTerrain = 173'000'000'000'003;
     inline constexpr std::string_view kPlace = "Kestrel.PlaceBuilding";
     inline constexpr std::string_view kUndo = "Kestrel.UndoConstruction";
     inline constexpr std::string_view kRedo = "Kestrel.RedoConstruction";
@@ -81,7 +79,7 @@ namespace Kestrel::Construction
     [[nodiscard]] const KestrelConstructionComponent* Find(const OloEngine::Scene& scene);
     [[nodiscard]] std::optional<Availability> QueryAvailability(const OloEngine::Scene& scene, u64 id);
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
-    void RegisterOpeningCapital(OloEngine::GameModuleRegistry& registry);
+    void RegisterSiteSetup(OloEngine::GameModuleRegistry& registry);
     void StartWorld(OloEngine::Scene& scene);
     void RebaseWorld(OloEngine::Scene& scene, const glm::vec3& shift);
     void Register(OloEngine::GameModuleRegistry& registry);

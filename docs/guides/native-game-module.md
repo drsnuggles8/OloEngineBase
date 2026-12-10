@@ -158,8 +158,12 @@ Not wired, on purpose or not yet:
 ### Systems
 
 ```cpp
-registry.AddSystem("Kestrel.Probe", &SimulateProbes).Writes(Probe::kStateChannel);
+registry.AddSystem("Kestrel.Probe", &SimulateProbes).Reads(Clock::kClockChannel).Writes(Probe::kStateChannel);
 ```
+
+A system that changes authoritative state reads simulated time from the module's clock, never the
+step's `Timestep`: the state at a simulated instant must not depend on how many engine steps reached
+it (D-4), which the foundation invariance suite checks ([command-traces.md](command-traces.md)).
 
 Module systems join the gameplay schedule after the engine's and run once per simulation step, only
 while a project that names the module is open. They are checked against the engine's schedule when the
@@ -196,6 +200,12 @@ error: spawning and removing game entities are module commands too.
   A transactional apply can also return a refusal, leaving state unchanged. A void apply reports
   success. KESTREL construction stages the site and ledger together so either both changes land
   or the command returns a refusal.
+  `GetOutcome` answers `Queued` for every command still waiting, however many there are; the
+  bounded history (`kOutcomeHistory`, 1024) holds finished outcomes only.
+  `SetObserver` hooks the command point: the observer sees each finished command with its id,
+  payload, verdict, command point and whether a step followed it. The trace recorder is built on it
+  ([command-traces.md](command-traces.md)). Besides C#, a command can be submitted from OloServer's
+  console (`submit <name> <payload hex>`) and from MCP (`olo_game_submit_command`).
 - A **state view** is a named table the module publishes: a row count and one packed array per column
   ([GameStateViews.h](../../OloEngine/src/OloEngine/Project/GameModule/GameStateViews.h)). A reader
   takes a whole column with one call. KESTREL's slice simulates at least 20 000 skiers, so there is no
@@ -240,6 +250,25 @@ loaded scene before script startup. Terrain consumers that require authored heig
 `Scene::TerrainHeightSource::Authored` to `Scene::CpuTerrainHeights`.
 The schemas, the file format, the validator and the fingerprint are in
 [content-definitions.md](content-definitions.md).
+
+### New world
+
+A module builds its starting state in one place: `registry.SetNewWorld(fn)`, where
+`fn(Scene&, const GameNewWorldParams&)` reads the authored scene and the parameters (a seed, and
+module-defined data) and creates what the scene does not author
+([GameWorld.h](../../OloEngine/src/OloEngine/Project/GameModule/GameWorld.h)). Hosts call it through
+`Scene::PrepareNewGameWorld`, once per scene: `Scene::OnRuntimeStart` calls it with no parameters
+(the editor's Play, a new game in `OloRuntime` or `OloServer`), and the fixture runner calls it first
+with the sample's seed and the fixture's `data`. So a fixture and a new game begin the same way, and
+a fixture's `Prepare` adds only its own content. Create the entities it adds on fixed ids, so two
+runs of one scene hold the same world. KESTREL's is
+[KestrelWorld.h](../../OloEditor/KestrelProject/Source/Kestrel/Simulation/KestrelWorld.h).
+
+### Command traces and replay
+
+`registry.SetReplayHooks(hooks)` lets the engine record and replay the module's command traces:
+its simulated instant, a drive that caps and paces its clock, and descriptions of its pacing,
+seeds and digest parts. See [command-traces.md](command-traces.md).
 
 ### Headless fixtures
 

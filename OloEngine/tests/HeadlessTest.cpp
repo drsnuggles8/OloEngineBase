@@ -312,3 +312,14 @@ TEST(HeadlessMode, TickRateFromServerConfig)
 // writes to a logger and returns void). When the class grows public
 // queries (current measured Hz, latest budget breach), pin those.
 // See docs/testing.md section 4.5 (lifecycle smoke).
+
+// A console argument with spaces (a trace path) is one argument when quoted.
+TEST(ServerConsoleTokenize, AQuotedRunIsOneArgumentAndPlainWordsSplitOnSpaces)
+{
+    using OloEngine::ServerConsole;
+    EXPECT_EQ(ServerConsole::TokenizeCommandLine(R"(trace save "C:/Trace Output/run.json")"),
+              (std::vector<std::string>{ "trace", "save", "C:/Trace Output/run.json" }));
+    EXPECT_EQ(ServerConsole::TokenizeCommandLine("  submit   Kestrel.AdvanceTo  0011 "), (std::vector<std::string>{ "submit", "Kestrel.AdvanceTo", "0011" }));
+    EXPECT_EQ(ServerConsole::TokenizeCommandLine(R"(say "")"), (std::vector<std::string>{ "say", "" }));
+    EXPECT_TRUE(ServerConsole::TokenizeCommandLine("   ").empty());
+}

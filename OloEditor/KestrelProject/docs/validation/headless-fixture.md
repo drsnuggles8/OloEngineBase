@@ -43,16 +43,40 @@ Each sample records the fingerprint of its pinned content. The fixture and the
 KESTREL descriptor are loose development inputs.
 
 The verification driver also reads the placement command bytes recorded by
-`KestrelFixture.EditorRecordsPlacementBytesForOloServer`, submits them in a separate
-OloServer process, and requires one placed building and the same final digest.
+`KestrelFixture.EditorRecordsPlacementBytesForOloServer` and runs them as a fixture command
+(fixture schema 2, `commands`) at simulated second 0, with the configuration's
+`construction_site` set, in a separate OloServer process. It requires one placed building
+and the same final digest.
 
 It then replays the HUD's advance (#1995, D-14). `KestrelFixture.EditorRecordsAdvanceBytesForOloServer`
 records the `Kestrel.AdvanceTo` bytes the HUD sends for "In a week" with only "Lifts close" ticked,
 and checks that the fixture's step path stops at 16:30 on the first day at speeds 0, 1 and 5. The
-driver passes them as `advance_payload`, and requires OloServer's report to stop on the same
-simulated second with the same event class (`advance_stop_at`, `advance_stop_class`,
+driver runs them as a fixture command at simulated second 0, and requires OloServer's report to stop
+on the same simulated second with the same event class (`advance_stop_at`, `advance_stop_class`,
 `advance_stopped`). `KestrelHudScript.TheAdvanceDialogStopsWhereTheHeadlessClockStopsAtEverySpeed`
 proves the HUD sends exactly those bytes and stops there with and without the HUD at speeds 0 to 5.
+
+## Command traces
+
+The driver replays three command traces (#1849, [command-traces.md](../../../../docs/guides/command-traces.md))
+with `OloServer --replay-trace`, each in its own process, and requires every checkpoint to match:
+
+- the foundation trace `KestrelReplay.ReplayReachesEveryRecordedCheckpoint` records the editor's way
+  (uneven frames, the 8000 µs step budget, the player's speeds and pause, an engine pause, an
+  advance, a reseed, a placement and a refused command), from the probe fixture;
+- the same scenario recorded from a save-game (`KestrelReplay.ATraceStartingFromASaveGameReplays`),
+  as the editor's and the console's `trace start` record it mid-play;
+- a trace OloServer records itself with `--record-traces`.
+
+The first two are the interactive-versus-headless cells of the
+[foundation invariance suite](deterministic-core.md#command-traces-and-the-foundation-invariance-suite).
+
+## The start scene
+
+The [start fixture](../../Fixtures/cp0-start.json) names `Scenes/KestrelStart.olo` and adds nothing:
+NewWorld builds its starting state, as it does for the editor's Play and a new game.
+`KestrelWorld.TheStartSceneAndAFixtureNamingItBuildTheSameWorld` proves the two paths give the same
+digest at the start and after 120 steps, and the driver runs the fixture in OloServer.
 
 ## Slice Valley weather
 
@@ -99,7 +123,7 @@ try {
     New-Item -ItemType Directory -Force ../build-cached -ErrorAction Stop | Out-Null
     foreach ($rung in $ladder.configurations) {
         $config = "../build-cached/$($rung.id)-config.json"
-        @{ schema_version = 1; configurations = @($rung) } |
+        @{ schema_version = 2; configurations = @($rung) } |
             ConvertTo-Json -Depth 6 | Set-Content -Encoding utf8 $config -ErrorAction Stop
         ../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj --run-fixture "$fixtureDir/cp0-piste-network.json" --seeds 42 --config $config --report "../build-cached/$($rung.id)-report.json"
         if ($LASTEXITCODE -ne 0) { throw "Piste fixture process exited $LASTEXITCODE" }

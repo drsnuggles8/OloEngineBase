@@ -43,13 +43,6 @@ namespace Kestrel::Construction
         u64 ForestSource = 0;
     };
 
-    struct ExistingFootprint
-    {
-        u64 EntityId;
-        glm::vec3 Center;
-        glm::vec3 Size;
-    };
-
     struct Building
     {
         u64 Id = 0;
@@ -106,9 +99,6 @@ namespace Kestrel
         u32 TestCost = 10;
         u32 DemolitionCost = 25;
 
-        // An older checkpoint's visible boxes came without paid amounts or history.
-        OLO_SERIALIZE(Skip)
-        OloEngine::TArray<Construction::ExistingFootprint> Existing;
         OLO_SERIALIZE(Skip)
         OloEngine::TArray<Construction::Building> Buildings;
         OLO_SERIALIZE(Skip)

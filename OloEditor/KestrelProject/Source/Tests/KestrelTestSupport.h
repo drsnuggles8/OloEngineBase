@@ -5,6 +5,8 @@
 // KESTREL's code is tested; OloEngine-Tests never links the module.
 
 #include "Kestrel/Time/KestrelClock.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
@@ -45,6 +47,14 @@ namespace Kestrel::Tests
     inline constexpr u64 kHudAdvanceTarget = 7 * 86'400 + (8 * 60 + 30) * 60;
     inline constexpr u32 kHudAdvanceStopMask = ClockEventBit(ClockEventClass::LiftsClose);
     inline constexpr u64 kHudAdvanceStop = (16 * 60 + 30) * 60;
+
+    // One clock tick (60 simulated seconds) per engine step of 1/60 s: speed 1 runs
+    // at 3 600 simulated seconds per real second. For tests that count what a step
+    // does to state that follows simulated time, such as the probe (D-4).
+    inline void UseOneTickPerStep(OloEngine::Scene& scene)
+    {
+        Clock::Ensure(scene).Speed1Rate = 3600;
+    }
 
     // A headless scene driven by the real Scene::OnUpdateRuntime, with the KESTREL
     // project open (KestrelTestMain opens it once for the process), so the module

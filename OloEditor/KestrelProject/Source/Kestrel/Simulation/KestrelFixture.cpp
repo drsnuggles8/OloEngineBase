@@ -42,6 +42,7 @@ namespace Kestrel
         constexpr u64 kPlacementSiteId = kProbeIdBase - 1;
         constexpr Ledger::BookKey kBook{ 1, 1 };
         constexpr char kWeatherFixture[] = "kestrel.cp0.weather";
+        constexpr char kStartFixture[] = "kestrel.cp0.start";
 
         u32 ReadUnsigned(const Json& values, const char* key, u32 minimum, u32 maximum)
         {
@@ -206,90 +207,71 @@ namespace Kestrel
             invariants["piste_paths_agree"] = valid ? Json(true) : Json("network routes or paths are missing or disagree");
         }
 
-        template<sizet Size>
-        std::array<std::byte, Size> DecodePayload(const Json& encoded, const char* name)
+        // A flat parcel and its site on fixed ids, for a fixture whose commands
+        // build (configuration "construction_site": true). The opening book is
+        // NewWorld's.
+        void PrepareConstructionSite(Scene& scene)
         {
-            std::array<std::byte, Size> payload{};
-            if (!encoded.is_array() || encoded.size() != payload.size())
-                throw std::invalid_argument(std::string(name) + " must contain the command's bytes");
-            for (sizet index = 0; index < payload.size(); ++index)
-            {
-                const auto& byte = encoded[index];
-                if (!byte.is_number_unsigned() || byte.get<u64>() > 255)
-                    throw std::invalid_argument(std::string(name) + " contains a value outside the byte range");
-                payload[index] = static_cast<std::byte>(byte.get<u8>());
-            }
-            return payload;
-        }
-
-        // An advance the HUD recorded (#1995): OloServer runs the same command bytes.
-        void PrepareAdvance(Scene& scene, const Json& encoded)
-        {
-            const auto payload = DecodePayload<sizeof(AdvanceToCommand)>(encoded, "advance_payload");
-            const auto receipt = scene.GetGameState().Commands.SubmitBytes(scene, Clock::kAdvanceToCommand, payload);
-            if (!receipt.Accepted)
-                throw std::runtime_error("recorded advance refused: " + receipt.Reason);
-        }
-
-        void PreparePlacement(Scene& scene, const Json& encoded)
-        {
-            const auto payload = DecodePayload<sizeof(Construction::PlacementCommand)>(encoded, "placement_payload");
             scene.CreateEntityWithUUID(UUID(kPlacementTerrainId), "Fixture terrain").AddComponent<TerrainComponent>();
             auto& site = scene.CreateEntityWithUUID(UUID(kPlacementSiteId), "Fixture site").AddComponent<KestrelConstructionComponent>();
             site.Parcel = kPlacementTerrainId;
             Construction::InitializeParcel(scene, site);
-            const auto receipt = scene.GetGameState().Commands.SubmitBytes(scene, Construction::kPlace, payload);
-            if (!receipt.Accepted)
-                throw std::runtime_error("recorded placement refused: " + receipt.Reason);
         }
 
-        void Prepare(Scene& scene, const Json& fixture, const Json& config, u64 seed)
+        // The start scene as the editor and a new game open it: the fixture names
+        // the scene, and NewWorld (which already ran) is the whole preparation.
+        void PrepareStart(const Json& fixture, const Json& config)
         {
-            const bool network = fixture.at("id") == "kestrel.cp0.piste-network";
-            const bool weather = fixture.at("id") == kWeatherFixture;
-            if ((!network && !weather && fixture.at("id") != "kestrel.cp0.probes") || fixture.at("version") != 1)
+            if (fixture.at("version") != 1 || !fixture.contains("scene") || !fixture.at("data").empty() || !config.empty())
+                throw std::invalid_argument("the KESTREL start fixture names a scene and has empty data and configuration data");
+        }
+
+        void Prepare(Scene& scene, const Json& fixture, const Json& config, u64)
+        {
+            const auto& id = fixture.at("id");
+            if (id == kStartFixture)
+                return PrepareStart(fixture, config);
+            const bool network = id == "kestrel.cp0.piste-network";
+            const bool weather = id == kWeatherFixture;
+            const u64 version = weather ? 2 : 1;
+            if ((!network && !weather && id != "kestrel.cp0.probes") || fixture.at("version") != version)
                 throw std::invalid_argument("unsupported KESTREL fixture id or version");
             const auto& data = fixture.at("data");
-            const auto placement = config.find("placement_payload");
-            const bool replayPlacement = !network && placement != config.end();
-            const auto advance = config.find("advance_payload");
-            const bool replayAdvance = !network && advance != config.end();
-            if (data.size() != 2 || config.size() != 2u + (replayPlacement ? 1u : 0u) + (replayAdvance ? 1u : 0u))
+            const bool site = !network && config.contains("construction_site");
+            if (site && !config.at("construction_site").is_boolean())
+                throw std::invalid_argument("construction_site is true or false");
+            const bool withSite = site && config.at("construction_site").get<bool>();
+            if (data.size() != (weather ? 3u : 2u) || config.size() != 2u + (site ? 1u : 0u))
                 throw std::invalid_argument("unexpected fields in the KESTREL fixture or configuration");
-            const u32 openingCapital = ReadUnsigned(data, "opening_capital_minor", 1, 1'000'000'000);
-            const u32 clockRate = ReadUnsigned(data, "clock_rate", 60, 3'600);
+            // NewWorld read these; they are checked here so a fixture states them.
+            (void)ReadUnsigned(data, "opening_capital_minor", 1, 1'000'000'000);
+            (void)ReadUnsigned(data, "clock_rate", 60, 3'600);
+            if (weather && ReadUnsigned(data, "clock_start_month", 1, 12) != Weather::kClimateYearStartMonth)
+                throw std::invalid_argument("the weather fixture starts its clock in the climate year's first month");
             const u32 population = ReadUnsigned(config, "population", 1, 200'000);
             const auto rateScale = static_cast<f32>(ReadUnsigned(config, "probe_rate_percent", 0, 1000)) / 100.0f;
 
-            Entity world = scene.CreateEntityWithUUID(UUID(Simulation::kSimulationEntityId), "Fixture World");
-            world.AddComponent<KestrelSimulationComponent>().WorldSeed = seed;
-            auto& clock = world.AddComponent<KestrelClockComponent>();
-            clock.Speed1Rate = weather ? 60 * kSecondsPerDay : clockRate;
+            Entity world = Simulation::WorldEntity(scene);
+            auto* clock = Clock::Find(scene);
+            if (!clock || !Ledger::Find(scene) || !Ledger::FindBook(*Ledger::Find(scene), kBook))
+                throw std::runtime_error("NewWorld did not prepare the fixture's clock and opening book");
             if (weather)
             {
                 // A flat reference fixture isolates the regional fit. The
                 // authored heightfield has its own integration coverage.
                 world.AddComponent<KestrelGeoReferenceComponent>();
                 world.AddComponent<KestrelWeatherComponent>();
-                clock.StartMonth = Weather::kClimateYearStartMonth;
+                clock->Speed1Rate = 60 * kSecondsPerDay;
             }
-            clock.StepBudgetMicroseconds = 0; // the deterministic instant limit still applies
-            clock.DriveTimeOfDay = false;
-            Clock::Schedule(clock.State, clock.TickSeconds, ClockEventClass::Scheduled, 1);
-
-            auto& ledger = world.AddComponent<KestrelLedgerComponent>();
-            if (const auto posting = Ledger::OpenBook(ledger, kBook, { clock.StartYear, clock.StartMonth }, openingCapital);
-                posting != Ledger::PostingError::None)
-                throw std::runtime_error(std::string(Ledger::Describe(posting)));
+            clock->StepBudgetMicroseconds = 0; // the deterministic instant limit still applies
+            clock->DriveTimeOfDay = false;
+            Clock::Schedule(clock->State, clock->TickSeconds, ClockEventClass::Scheduled, 1);
 
             if (network)
                 PrepareNetwork(scene);
-            if (replayPlacement)
-                PreparePlacement(scene, *placement);
-            if (replayAdvance)
-                PrepareAdvance(scene, *advance);
+            if (withSite)
+                PrepareConstructionSite(scene);
 
-            (void)Simulation::Ensure(scene);
             auto& guests = Simulation::Rng(scene, RngDomain::Guests);
             for (u32 i = 0; i < population; ++i)
             {
@@ -341,12 +323,14 @@ namespace Kestrel
                 winter["summit_snowfall_mm_swe"] = winter.at("summit_snowfall_mm_swe").get<f64>() + summit->PrecipitationMm;
         }
 
-        void Inspect(const Scene& scene, Json& metrics, Json& invariants)
+        void Inspect(const Scene& scene, const Json& fixture, const Json& config, Json& metrics, Json& invariants)
         {
+            const bool weatherFixture = fixture.at("id") == kWeatherFixture;
+            const bool siteFixture = config.contains("construction_site") && config.at("construction_site") == true;
             const auto* clock = Clock::Find(scene);
             const auto* ledger = Ledger::Find(scene);
             const auto* simulation = Simulation::Find(scene);
-            if (Weather::Find(scene))
+            if (weatherFixture && Weather::Find(scene))
             {
                 const bool present = metrics.contains("weather");
                 const u32 days = present ? metrics.at("weather").at("days").get<u32>() : 0;
@@ -371,20 +355,24 @@ namespace Kestrel
                 const auto& probe = probes.get<KestrelProbeComponent>(entity);
                 ++probeCount;
                 probeUpdates += probe.Ticks;
-                probesValid = probesValid && probe.Ticks == scene.GetSimulationTick() && std::isfinite(probe.Accumulated);
+                // Every probe is as old as the world: one tick of its clock per tick.
+                probesValid = probesValid && clock && probe.Ticks == clock->State.Now / clock->TickSeconds && std::isfinite(probe.Accumulated);
             }
             const auto ledgerIssue = ledger ? Ledger::CheckInvariants(*ledger) : "fixture ledger missing";
+            // The probe fixtures queue one Scheduled event, due after the first tick.
+            const bool scheduled = clock && clock->State.NextSequence > 1;
             const bool clockValid = clock && !clock->Rate.ConfigErrorReported && !clock->Rate.Saturated &&
-                                    clock->State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)] ==
-                                        static_cast<u64>(clock->State.Now >= clock->TickSeconds);
+                                    (!scheduled || clock->State.Delivered[static_cast<sizet>(ClockEventClass::Scheduled)] ==
+                                                       static_cast<u64>(clock->State.Now >= clock->TickSeconds));
             invariants["ledger_balanced"] = ledgerIssue.empty() ? Json(true) : Json(ledgerIssue);
             invariants["clock_delivery"] = clockValid ? Json(true) : Json("clock invalid, saturated or scheduled event count differs");
-            invariants["probe_steps"] = probesValid && probeCount > 0 ? Json(true) : Json("probes are absent, non-finite or missed steps");
+            if (fixture.at("id") != kStartFixture)
+                invariants["probe_steps"] = probesValid && probeCount > 0 ? Json(true) : Json("probes are absent, non-finite or missed clock ticks");
 
             if (const auto* network = PisteNetwork::Find(scene))
                 InspectNetwork(scene, *network, probeCount, metrics, invariants);
 
-            if (const auto* site = Construction::Find(scene))
+            if (const auto* site = Construction::Find(scene); site && siteFixture)
             {
                 const bool applied = site->Buildings.Num() == 1 && site->Buildings[0].Present;
                 invariants["placement_applied"] = applied ? Json(true) : Json("recorded placement did not apply to a present building");

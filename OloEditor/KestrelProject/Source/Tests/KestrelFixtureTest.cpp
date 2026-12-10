@@ -8,7 +8,10 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Project/GameModule/GameTrace.h"
 #include "OloEngine/SaveGame/SaveGameFile.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 
@@ -36,13 +39,21 @@ namespace Kestrel::Tests
             return Json::parse(input);
         }
 
+        // The runner's own preparation: NewWorld, then the fixture's Prepare.
         Ref<Scene> Prepare(const Json& configuration)
         {
-            auto scene = Scene::Create();
-            scene->SetRenderingEnabled(false);
-            scene->PinGameContent();
-            GameModuleHost::GetActive()->GetFixtureHooks().Prepare(*scene, LoadDocument("cp0-probes.json"), configuration.at("data"), kSeed);
-            return scene;
+            return PrepareGameFixtureScene(LoadDocument("cp0-probes.json"), configuration, kSeed);
+        }
+
+        // What the runner does for a fixture command at instant 0: submit it
+        // before the first step, whose command point applies it.
+        template<typename T>
+        std::string SubmitAtStart(Scene& scene, std::string_view name, const T& command)
+        {
+            const auto bytes = std::as_bytes(std::span(&command, 1));
+            const auto receipt = scene.GetGameState().Commands.SubmitBytes(scene, name, bytes);
+            EXPECT_TRUE(receipt.Accepted) << receipt.Reason;
+            return EncodeGameCommandPayloadHex(bytes);
         }
 
         // Feed the editor's fixed-timestep accumulator two half frames per
@@ -64,7 +75,7 @@ namespace Kestrel::Tests
             EXPECT_GE(*work.EventsDelivered, 1u);
             Json metrics = Json::object();
             Json invariants = Json::object();
-            hooks.Inspect(scene, metrics, invariants);
+            hooks.Inspect(scene, LoadDocument("cp0-probes.json"), Json::object(), metrics, invariants);
             EXPECT_EQ(metrics.at("probe_count"), population);
             EXPECT_EQ(metrics.at("probe_updates"), static_cast<u64>(population) * steps);
             EXPECT_EQ(metrics.at("ledger_postings"), 1u);
@@ -99,24 +110,24 @@ namespace Kestrel::Tests
         command.QuotedCost = definition->GetInteger("Cost").value();
         command.X = 30.0f;
         command.Z = 30.0f;
-        Json payload = Json::array();
-        for (const std::byte byte : std::as_bytes(std::span(&command, 1)))
-            payload.push_back(std::to_integer<u8>(byte));
-        configuration["data"]["placement_payload"] = payload;
+        configuration["data"]["construction_site"] = true;
 
         auto scene = Prepare(configuration);
+        const std::string payload = SubmitAtStart(*scene, Construction::kPlace, command);
         RunEditorSteps(*scene, configuration.at("engine_steps").get<u32>());
         const auto* site = Construction::Find(*scene);
         ASSERT_NE(site, nullptr);
         ASSERT_EQ(site->Buildings.Num(), 1);
         EXPECT_EQ(site->Buildings[0].Definition.ToView(), "kestrel.building.hut");
         EXPECT_EQ(site->Buildings[0].Paid, command.QuotedCost);
-        RecordProperty("placement_payload", payload.dump());
+        RecordProperty("placement_command", std::string(Construction::kPlace));
+        RecordProperty("placement_payload", payload);
         RecordProperty("placement_digest", StateDigest::Compute(*scene).ToString());
 
         auto largeConfiguration = configuration;
         largeConfiguration["data"]["population"] = 9'003u;
         auto largeScene = Prepare(largeConfiguration);
+        (void)SubmitAtStart(*largeScene, Construction::kPlace, command);
         RunEditorSteps(*largeScene, 1);
         const auto* largeSite = Construction::Find(*largeScene);
         ASSERT_NE(largeSite, nullptr);
@@ -129,10 +140,11 @@ namespace Kestrel::Tests
         auto terrain = refusedScene->TryGetEntityWithUUID(OloEngine::UUID(refusedSite->Parcel));
         ASSERT_TRUE(terrain);
         terrain->GetComponent<TransformComponent>().Translation.x += 1.0f;
+        (void)refusedScene->GetGameState().Commands.SubmitBytes(*refusedScene, Construction::kPlace, std::as_bytes(std::span(&command, 1)));
         RunEditorSteps(*refusedScene, 1);
         Json metrics = Json::object();
         Json invariants = Json::object();
-        GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*refusedScene, metrics, invariants);
+        GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*refusedScene, LoadDocument("cp0-probes.json"), configuration.at("data"), metrics, invariants);
         EXPECT_EQ(metrics.at("placed_buildings"), 0);
         ASSERT_TRUE(invariants.at("placement_applied").is_string());
         EXPECT_FALSE(invariants.at("placement_applied").get_ref<const std::string&>().empty());
@@ -144,17 +156,14 @@ namespace Kestrel::Tests
     // replays the as-fast-as-possible bytes in a separate OloServer process.
     TEST(KestrelFixture, EditorRecordsAdvanceBytesForOloServer)
     {
-        Json recorded;
+        std::string recorded;
         for (const u32 speed : { 0u, 1u, 5u })
         {
             SCOPED_TRACE(speed);
             auto configuration = LoadDocument("cp0-batch.json").at("configurations").at(0);
             const AdvanceToCommand command{ kHudAdvanceTarget, kHudAdvanceStopMask, speed };
-            Json payload = Json::array();
-            for (const std::byte byte : std::as_bytes(std::span(&command, 1)))
-                payload.push_back(std::to_integer<u8>(byte));
-            configuration["data"]["advance_payload"] = payload;
             auto scene = Prepare(configuration);
+            const std::string payload = SubmitAtStart(*scene, Clock::kAdvanceToCommand, command);
             // As many steps as OloServer runs, or until a slower advance stops.
             const u32 serverSteps = configuration.at("engine_steps").get<u32>();
             ASSERT_GE(serverSteps, 1u);
@@ -166,7 +175,7 @@ namespace Kestrel::Tests
             } while ((++steps < serverSteps || Clock::Find(*scene)->Pacing.Advancing) && steps < 2'000);
             Json metrics = Json::object();
             Json invariants = Json::object();
-            GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*scene, metrics, invariants);
+            GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*scene, LoadDocument("cp0-probes.json"), configuration.at("data"), metrics, invariants);
             ASSERT_EQ(invariants.at("advance_stopped"), Json(true));
             EXPECT_EQ(metrics.at("advance_stop_at"), kHudAdvanceStop);
             EXPECT_EQ(metrics.at("advance_stop_reason"), static_cast<u32>(ClockStopReason::Event));
@@ -179,7 +188,8 @@ namespace Kestrel::Tests
                 RecordProperty("advance_digest", StateDigest::Compute(*scene).ToString());
             }
         }
-        RecordProperty("advance_payload", recorded.dump());
+        RecordProperty("advance_command", std::string(Clock::kAdvanceToCommand));
+        RecordProperty("advance_payload", recorded);
         RecordProperty("advance_stop_at", std::to_string(kHudAdvanceStop));
         RecordProperty("advance_stop_class", std::to_string(static_cast<u32>(ClockEventClass::LiftsClose)));
     }
@@ -189,14 +199,12 @@ namespace Kestrel::Tests
         const auto batch = LoadDocument("cp0-piste-network-ladder.json");
         auto configuration = batch.at("configurations").at(0);
         configuration["data"]["population"] = 16u;
-        auto scene = Scene::Create();
-        scene->SetRenderingEnabled(false);
+        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-piste-network.json"), configuration, kSeed);
         const auto& hooks = GameModuleHost::GetActive()->GetFixtureHooks();
-        hooks.Prepare(*scene, LoadDocument("cp0-piste-network.json"), configuration.at("data"), kSeed);
         RunEditorSteps(*scene, 1);
         Json metrics = Json::object();
         Json invariants = Json::object();
-        hooks.Inspect(*scene, metrics, invariants);
+        hooks.Inspect(*scene, LoadDocument("cp0-piste-network.json"), configuration.at("data"), metrics, invariants);
         EXPECT_EQ(invariants.at("piste_paths_agree"), true);
         const auto& network = metrics.at("piste_network");
         EXPECT_EQ(network.at("nodes"), 384u);
@@ -211,14 +219,12 @@ namespace Kestrel::Tests
         const auto batch = LoadDocument("cp0-piste-network-ladder.json");
         auto configuration = batch.at("configurations").at(0);
         configuration["data"]["population"] = 1u;
-        auto scene = Scene::Create();
-        scene->SetRenderingEnabled(false);
+        auto scene = PrepareGameFixtureScene(LoadDocument("cp0-piste-network.json"), configuration, kSeed);
         const auto& hooks = GameModuleHost::GetActive()->GetFixtureHooks();
-        hooks.Prepare(*scene, LoadDocument("cp0-piste-network.json"), configuration.at("data"), kSeed);
         RunEditorSteps(*scene, 1);
         Json metrics = Json::object();
         Json invariants = Json::object();
-        hooks.Inspect(*scene, metrics, invariants);
+        hooks.Inspect(*scene, LoadDocument("cp0-piste-network.json"), configuration.at("data"), metrics, invariants);
         EXPECT_EQ(invariants.at("piste_paths_agree"), true);
         const auto& network = metrics.at("piste_network");
         EXPECT_EQ(network.at("route_queries"), 1u);

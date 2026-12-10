@@ -91,6 +91,7 @@ namespace OloEngine
     class UINavigation;
     class SystemScheduler;
     struct GameSceneState;
+    struct GameNewWorldParams;
     struct FlockingWorkspace;
     struct StructuralGraph;
 
@@ -1663,11 +1664,18 @@ namespace OloEngine
         }
         void PinGameContent();
 
+        // Builds the active module's starting state for a new world, once per
+        // scene (GameModuleRegistry::NewWorld, issue #1849). OnRuntimeStart calls
+        // it with no parameters; a host that needs a seed or data (the fixture
+        // runner, a trace replay) calls it first, and the later call does nothing.
+        void PrepareNewGameWorld(const GameNewWorldParams& params);
+
         // The game module's command point: applies every queued command, in
         // submission order, on the calling (game) thread. Runs at the start of
-        // each simulation step and once per paused frame; public so a host that
-        // drives the scene by hand can add one. See GameCommands.h.
-        void ApplyGameCommands();
+        // each simulation step and once per paused frame (`stepped` false: no
+        // system runs after it); public so a host that drives the scene by hand
+        // can add one. See GameCommands.h.
+        void ApplyGameCommands(bool stepped = true);
 
       private:
       private:

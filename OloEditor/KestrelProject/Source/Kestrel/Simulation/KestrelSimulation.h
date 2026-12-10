@@ -25,6 +25,7 @@
 #include "Kestrel/Simulation/KestrelRngDomains.h"
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Core/UUID.h"
 
 #include <string>
@@ -78,6 +79,12 @@ namespace Kestrel
         // scene has none, and seeding its domains when they are not yet seeded.
         // Changes the registry: game thread, outside any parallel system.
         KestrelSimulationComponent& Ensure(OloEngine::Scene& scene);
+
+        // The entity that holds the world's singletons: the simulated simulation
+        // component's entity (Ensure first), which is kSimulationEntityId unless the
+        // scene authors another. The clock, the ledger and the piste network live
+        // on it, so every run of the same scene gives them the same fixed id.
+        [[nodiscard]] OloEngine::Entity WorldEntity(OloEngine::Scene& scene);
 
         // The generator of `domain`, for a system to draw from (Ensure first).
         [[nodiscard]] KestrelRng& Rng(OloEngine::Scene& scene, RngDomain domain);

@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Ledger/KestrelLedger.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Core/Log.h"
@@ -732,8 +733,8 @@ namespace Kestrel::Ledger
     {
         if (KestrelLedgerComponent* existing = Find(scene))
             return *existing;
-        Entity entity = scene.CreateEntity("Resort Ledger");
-        return entity.AddComponent<KestrelLedgerComponent>();
+        // On the world entity: a fixed id, the same in every run of the scene.
+        return Simulation::WorldEntity(scene).AddComponent<KestrelLedgerComponent>();
     }
 
     // ── Rules ───────────────────────────────────────────────────────────────────

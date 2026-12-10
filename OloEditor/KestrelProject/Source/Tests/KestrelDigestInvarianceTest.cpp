@@ -196,6 +196,12 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*editorPlay).ToString(), authored) << "entering Play changes no simulated state";
         EXPECT_EQ(StateDigest::Compute(*serverLoad).ToString(), authored) << "the scene file holds the whole starting state";
 
+        // Both then start a new world the one way there is (NewWorld, as
+        // Scene::OnRuntimeStart does): the opening book from the site's capital.
+        editorPlay->PrepareNewGameWorld({});
+        serverLoad->PrepareNewGameWorld({});
+        EXPECT_EQ(StateDigest::Compute(*editorPlay).ToString(), StateDigest::Compute(*serverLoad).ToString());
+
         auto& rendererTerrain = editorPlay->GetEntityByUUID(parcelId).GetComponent<TerrainComponent>();
         TArray<f32> heights;
         heights.Init(1.0f, 4);
@@ -263,16 +269,20 @@ namespace Kestrel::Tests
 
     // Negative control: the fixed step IS configuration (Application's fixed
     // timestep), and comparison semantics only promise equality for the same
-    // configuration. A different step must give a different state at the same
-    // tick, or the tests above would pass on a digest that sees nothing.
+    // configuration. After the same number of engine steps, a longer step has
+    // reached a later simulated instant, so the state must differ, or the tests
+    // above would pass on a digest that sees nothing. (State follows simulated
+    // time only, D-4: the step changes it through the instant it reaches.)
     TEST_F(KestrelDigestInvariance, AnotherFixedStepIsAnotherConfigurationAndDiffers)
     {
+        constexpr u64 kSteps = 300; // 300 s at 60 Hz and 360 s at 50 Hz, on the 60 s tick grid
         Ref<Scene> at60 = NewHeadlessScene();
         BuildWorld(*at60);
-        SimulateTo(*at60, kPacings[1], kFixedStep, kTargetTick);
+        SimulateTo(*at60, kPacings[1], kFixedStep, kSteps);
         Ref<Scene> at50 = NewHeadlessScene();
         BuildWorld(*at50);
-        SimulateTo(*at50, kPacings[1], 1.0f / 50.0f, kTargetTick);
+        SimulateTo(*at50, kPacings[1], 1.0f / 50.0f, kSteps);
+        ASSERT_NE(Clock::Now(*at60), Clock::Now(*at50));
         EXPECT_NE(StateDigest::Compute(*at60), StateDigest::Compute(*at50));
     }
 } // namespace Kestrel::Tests

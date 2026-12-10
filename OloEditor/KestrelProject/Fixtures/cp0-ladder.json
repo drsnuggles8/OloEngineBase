@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "configurations": [
     { "id": "16", "engine_steps": 1200, "stress": false, "data": { "population": 16, "probe_rate_percent": 100 } },
     { "id": "1000", "engine_steps": 120, "stress": false, "data": { "population": 1000, "probe_rate_percent": 100 } },
