@@ -102,9 +102,9 @@ namespace Kestrel
         Clock::time_point m_LastFrame{};
         Clock::time_point m_BenchmarkStart{};
         u32 m_Width = 0;
+        u32 m_CreditsFrames = 0;
         u32 m_Height = 0;
         bool m_ShowCredits = false;
-        bool m_CreditsLogged = false;
         bool m_ShowSaves = false;
         bool m_LoadError = false;
         BenchmarkResult m_BenchmarkResult = BenchmarkResult::Pending;

@@ -43,7 +43,7 @@ if ($SoftwareOpenGLDirectory) {
 
 foreach ($file in @(
     'KESTREL.exe', 'game.manifest', 'Assets/AssetPack.olopack',
-    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo',
+    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Assets/Credits/Credits.yaml',
     'Resources/Scripts/OloEngine-ScriptCore.dll', 'Resources/Scripts/Kestrel-Scripting.dll',
     'mono/lib/mono/4.5/mscorlib.dll', 'msvcp140.dll', 'vcruntime140.dll',
     'shaderc_shared.dll', 'shaderc_shared.dll.LICENSE.txt'
@@ -147,9 +147,10 @@ if ($Backend -ne 'Headless') {
     $fingerprint = $content.Groups['fp'].Value
     if (-not $Benchmark) {
         $creditsFile = Join-Path $isolated 'Assets/Credits/Credits.yaml'
-        $entries = [regex]::Matches((Get-Content -LiteralPath $creditsFile -Raw), '(?m)^  - Subject:').Count
-        if ($entries -lt 1 -or -not $logText.Contains("[Playtest] Credits page shows $entries entries")) {
-            throw "The Credits page did not show the $entries packaged credit entries."
+        # Every entry needs a Notice, the key the launcher requires.
+        $entries = [regex]::Matches((Get-Content -LiteralPath $creditsFile -Raw), '(?m)^\s*(?:-\s+)?Notice:').Count
+        if ($entries -lt 1 -or -not $logText.Contains("[Playtest] Credits page shows $entries entries, all visible")) {
+            throw "The Credits page did not show all $entries packaged credit entries without scrolling."
         }
     }
     if (-not $logText.Contains("[Playtest] Content fingerprint: $fingerprint")) {

@@ -229,9 +229,11 @@ namespace Kestrel
     {
         const auto* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Always, { 0.5f, 0.5f });
-        // The Credits page is taller, so every licence notice fits a 1080p window without scrolling.
-        const f32 height = m_ShowCredits ? 940.0f : 490.0f;
-        ImGui::SetNextWindowSize({ std::min(620.0f, viewport->WorkSize.x), std::min(height, viewport->WorkSize.y) });
+        // The Credits page is wider and uses the window's height, so every licence notice
+        // fits the default 1280x720 window without scrolling.
+        const f32 width = m_ShowCredits ? 860.0f : 620.0f;
+        const f32 height = m_ShowCredits ? viewport->WorkSize.y * 0.94f : 490.0f;
+        ImGui::SetNextWindowSize({ std::min(width, viewport->WorkSize.x), std::min(height, viewport->WorkSize.y) });
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 24.0f, 20.0f });
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 10.0f, 10.0f });
         ImGui::PushStyleColor(ImGuiCol_WindowBg, { 0.06f, 0.09f, 0.13f, 1.0f });
@@ -261,8 +263,6 @@ namespace Kestrel
                     m_ShowCredits = false;
                 if (m_Credits.empty())
                     ImGui::TextWrapped("The credits could not be read. See OloEngine.log for details.");
-                if (!std::exchange(m_CreditsLogged, true))
-                    OLO_CORE_INFO("[Playtest] Credits page shows {} entries", m_Credits.size());
                 for (const auto& credit : m_Credits)
                 {
                     ImGui::TextWrapped("%s", credit.Notice.c_str());
@@ -274,6 +274,10 @@ namespace Kestrel
                         ImGui::TextWrapped("Licence: %s", credit.LicenceUrl.c_str());
                     ImGui::Separator();
                 }
+                // The scroll range comes from the previous frame's layout, so report on the second frame.
+                if (++m_CreditsFrames == 2)
+                    OLO_CORE_INFO("[Playtest] Credits page shows {} entries, {}", m_Credits.size(),
+                                  ImGui::GetScrollMaxY() > 0.5f ? "scrolling" : "all visible");
             }
             else if (m_ShowSaves)
             {

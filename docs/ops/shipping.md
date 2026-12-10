@@ -282,15 +282,16 @@ beside the game folder. The dry run uses placeholder App and Depot IDs.
 
 The manually dispatched `release.yml` workflow cooks the same package and runs
 the clean-profile check in a Windows Server container with the candidate
-and test script mounted. Its evidence artifact contains the manifest, cook log,
-clean launch log, software OpenGL reports and Steam dry-run output. The package
+and test script mounted, then runs the software OpenGL launcher and credits check
+and the benchmark. Its evidence artifact contains the manifest, cook log,
+clean launch log, software OpenGL logs and reports and Steam dry-run output. The package
 stays on the runner.
 The clean check mounts the cooked pack, opens the launcher scene, loads the
 shipped C# assembly and asserts exit code 0. On a PC with graphics support, pass
 `-Backend OpenGL` or `-Backend Vulkan` to exercise actual presentation and
 the launcher script and verify the resulting local session report. That run starts
 the launcher on its Credits page (`--playtest-credits`) and requires it to show every
-entry of the packaged `Credits.yaml`, and requires the same content fingerprint in the
+entry of the packaged `Credits.yaml` without scrolling, and requires the same content fingerprint in the
 log, the launcher and the report. Headless verification opens no world, so it loads no
 content and checks no fingerprint.
 

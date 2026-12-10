@@ -114,6 +114,11 @@ jobs:
           # Only the candidate and the check are mounted. The checkout and SDKs stay on the host.
           docker run --rm --isolation process --mount "type=bind,source=$env:OLO_KESTREL_PACKAGE,target=C:\candidate,readonly" --mount "type=bind,source=$evidence,target=C:\evidence" mcr.microsoft.com/windows/server:ltsc2025 powershell.exe -NoProfile -ExecutionPolicy RemoteSigned -File C:\evidence\Test-KestrelPlaytest.ps1 -PackagePath C:\candidate -EvidenceDirectory C:\evidence\clean
           if ($LASTEXITCODE -ne 0) { throw 'The clean Windows install check failed.' }
+      - name: Verify the launcher, credits and session report with software OpenGL
+        shell: pwsh
+        run: |
+          $evidence = Join-Path $env:RUNNER_TEMP 'kestrel-evidence'
+          ./scripts/steam/Test-KestrelPlaytest.ps1 -PackagePath $env:OLO_KESTREL_PACKAGE -EvidenceDirectory "$evidence/smoke" -Backend OpenGL -SoftwareOpenGLDirectory "$env:RUNNER_TEMP/mesa3d/x64"
       - name: Verify graphical launch and benchmark report with software OpenGL
         shell: pwsh
         run: |
@@ -128,6 +133,8 @@ jobs:
             ${{ runner.temp }}/kestrel-evidence/game.manifest
             ${{ runner.temp }}/kestrel-evidence/steam-dry-run.log
             ${{ runner.temp }}/kestrel-evidence/clean/launch.log
+            ${{ runner.temp }}/kestrel-evidence/smoke/launch.log
+            ${{ runner.temp }}/kestrel-evidence/smoke/session.json
             ${{ runner.temp }}/kestrel-evidence/benchmark/launch.log
             ${{ runner.temp }}/kestrel-evidence/benchmark/session.json
             ${{ runner.temp }}/kestrel-evidence/benchmark/benchmark.json

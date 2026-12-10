@@ -1,5 +1,6 @@
-# KESTREL credits data. The credits screen reads this file; until that screen exists
-# (#1846 playtest shell, #1759 packaged main menu) it is the record of what the screen must show.
+# KESTREL credits data. The playtest launcher's Credits page (#1846) shows every entry; the
+# packaged main menu (#1759) will too. A candidate without this file, or with an entry that has
+# no Notice, is refused by scripts/steam/Build-KestrelPlaytest.ps1 and Test-KestrelPlaytest.ps1.
 #
 # Attributions are licence obligations. Required Notice and Disclaimer text must be shown word
 # for word. KestrelSliceTerrainTest pins the
