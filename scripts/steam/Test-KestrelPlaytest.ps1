@@ -131,10 +131,19 @@ foreach ($expected in @(
         throw "Missing launch assertion: $expected"
     }
 }
+# The world's content fingerprint must reach the log, the launcher and the report (#1846).
+$content = [regex]::Match($logText, "\[GameContent\] 'Kestrel': \d+ definitions from \d+ file\(s\), fingerprint (?<fp>[^\s]+)")
+if (-not $content.Success) {
+    throw 'The packaged runtime did not log the KESTREL content fingerprint.'
+}
+$fingerprint = $content.Groups['fp'].Value
 
 if ($Backend -ne 'Headless') {
     if (-not $logText.Contains('KESTREL startup script ran.')) {
         throw 'The launcher did not execute its packaged C# script.'
+    }
+    if (-not $logText.Contains("[Playtest] Content fingerprint: $fingerprint")) {
+        throw "The launcher did not show the content fingerprint $fingerprint."
     }
     $reports = Join-Path $profile 'Local/KESTREL/PlaytestReports'
     $modes = @('session')
@@ -153,7 +162,8 @@ if ($Backend -ne 'Headless') {
             throw "Unexpected fields in the $mode report."
         }
         if ($report.schemaVersion -ne 1 -or $report.mode -ne $mode -or $report.buildId -ne $buildId -or
-            $report.commit -ne $commit -or $report.backend -ne $Backend -or $report.frameCount -lt 1 -or
+            $report.commit -ne $commit -or $report.contentFingerprint -cne $fingerprint -or
+            $report.backend -ne $Backend -or $report.frameCount -lt 1 -or
             $report.resolution.width -lt 1 -or $report.resolution.height -lt 1 -or
             $report.frameTimeMs.p50 -le 0 -or $report.frameTimeMs.p95 -lt $report.frameTimeMs.p50 -or
             $report.frameTimeMs.p99 -lt $report.frameTimeMs.p95 -or
@@ -167,4 +177,4 @@ if ($Backend -ne 'Headless') {
     }
 }
 
-Write-Host "Verified KESTREL $buildId ($commit), $Backend, exit 0. Evidence in $evidence."
+Write-Host "Verified KESTREL $buildId ($commit), content $fingerprint, $Backend, exit 0. Evidence in $evidence."
