@@ -196,8 +196,12 @@ namespace Kestrel
                     "a changed run network rebuilds and redraws the overlay");
             source.Refusal = "The construction parcel has no terrain.";
             control.Set(MapOverlay.Slope);
-            Require(control.Active == MapOverlay.None && control.Problem == source.Refusal && display.Shown == 0,
-                    "an overlay the module cannot build says why and leaves none showing");
+            Require(control.Active == MapOverlay.None && control.Problem == source.Refusal && display.Shown == 0 &&
+                        control.Description.Legend.Length == 0,
+                    "an overlay the module cannot build says why, lists no classes and leaves none showing");
+            control.Toggle(MapOverlay.Slope);
+            Require(control.Problem == null && control.Requested == MapOverlay.None && source.Fields == fields + 2,
+                    "pressing the button again dismisses the reason instead of retrying");
         }
 
         // Geometry only: economy is the module's refusal reason, never a fit.

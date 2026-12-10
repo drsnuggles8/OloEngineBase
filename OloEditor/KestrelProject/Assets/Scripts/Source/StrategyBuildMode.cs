@@ -64,7 +64,11 @@ namespace Kestrel
         public bool SelectBuilding(string definitionId)
         {
             RefreshBuildingsIfStale();
-            return m_Catalog.Select(definitionId);
+            if (!m_Catalog.Select(definitionId))
+                return false;
+            // A hint about choosing a tool no longer applies once one is chosen.
+            m_Hint = null;
+            return true;
         }
 
         /// <summary>Counts this script's ticks, so another script can tell whether

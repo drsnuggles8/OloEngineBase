@@ -227,11 +227,16 @@ namespace Kestrel.UI
         /// <summary>Counts every change of what the legend shows.</summary>
         public int Version { get; private set; }
 
-        /// <summary>Show <paramref name="overlay"/>, or hide it if it is the one showing.</summary>
-        public void Toggle(MapOverlay overlay) => Set(Active == overlay ? MapOverlay.None : overlay);
+        /// <summary>The overlay last asked for, shown or not.</summary>
+        public MapOverlay Requested { get; private set; } = MapOverlay.None;
+
+        /// <summary>Show <paramref name="overlay"/>, or hide it if it is the one asked for: pressing
+        /// the button again also dismisses the reason it could not be shown.</summary>
+        public void Toggle(MapOverlay overlay) => Set(Requested == overlay ? MapOverlay.None : overlay);
 
         public void Set(MapOverlay overlay)
         {
+            Requested = overlay;
             Problem = null;
             OverlayDescription description = overlay == MapOverlay.None ? new OverlayDescription()
                                                                          : OverlayDescription.Parse(m_Source.Describe(overlay));
@@ -259,6 +264,8 @@ namespace Kestrel.UI
                     m_Display.Hide(m_Terrain);
                 m_Terrain = 0;
                 overlay = MapOverlay.None;
+                // No legend rows for an overlay that is not on screen; the reason is enough.
+                description = new OverlayDescription();
             }
             Active = overlay;
             Description = description;

@@ -418,6 +418,14 @@ namespace Kestrel::Construction
         return cached->Verdict;
     }
 
+    u64 ReadHeightFingerprint(const KestrelConstructionComponent& site)
+    {
+        if (!site.Ground)
+            return 0;
+        std::scoped_lock lock(site.Ground->Mutex);
+        return site.Ground->Resolution ? site.Ground->HeightFingerprint : 0;
+    }
+
     bool ReadParcelGradients(const Scene& scene, const KestrelConstructionComponent& site, TArray<f32>& percent, u32& cells,
                              std::string& reason)
     {

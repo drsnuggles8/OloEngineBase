@@ -55,6 +55,7 @@ namespace Kestrel.UI
         // What the open menu was last built from; it is rebuilt only when one of these changes.
         private (BuildMenuTab Tab, ulong Catalog, int Selected, int Offered, long? Money, long Built, ulong Lifts, ulong Availability, string Message) m_PresentedMenu;
         private bool m_MenuPresented;
+        private bool m_LookedUp;
 
         /// <summary>The rows the open tab shows, for checks and tools.</summary>
         public IReadOnlyList<BuildMenuRow> Rows => m_Shown;
@@ -107,8 +108,13 @@ namespace Kestrel.UI
 
         private void OnUpdate(float dt)
         {
-            if (m_BuildMode == null)
+            // Looked up once, on the first update, when every scene entity exists: a
+            // scene without one must not pay a name search every frame.
+            if (!m_LookedUp)
+            {
+                m_LookedUp = true;
                 m_BuildMode = FindEntityByName("Strategy Camera")?.As<StrategyBuildMode>();
+            }
             m_Resort.Refresh();
 
             if (m_BuildClick.Poll())
@@ -156,7 +162,7 @@ namespace Kestrel.UI
         {
             return CanvasRect.Contains(this, cursor, viewport, s_Reference) ||
                    (m_MenuOpen && CanvasRect.Contains(m_Menu, cursor, viewport, s_Reference)) ||
-                   (m_Overlays.Active != MapOverlay.None && CanvasRect.Contains(m_Legend, cursor, viewport, s_Reference));
+                   (IsLegendShown && CanvasRect.Contains(m_Legend, cursor, viewport, s_Reference));
         }
 
         /// <summary>Open or close the build menu (the Build button).</summary>
@@ -243,9 +249,12 @@ namespace Kestrel.UI
             SetText(m_MenuFooter, more + (m_BuildMode?.LastCommandMessage ?? ""));
         }
 
+        // The legend shows the active overlay, or why the one asked for cannot show.
+        private bool IsLegendShown => m_Overlays.Active != MapOverlay.None || m_Overlays.Problem != null;
+
         private void PresentLegend()
         {
-            bool shown = m_Overlays.Active != MapOverlay.None || m_Overlays.Problem != null;
+            bool shown = IsLegendShown;
             m_Visibility.SetShown(m_Legend, shown);
             if (!shown)
                 return;

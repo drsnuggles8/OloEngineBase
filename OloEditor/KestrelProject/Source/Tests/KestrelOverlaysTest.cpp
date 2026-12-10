@@ -178,6 +178,26 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before) << "describing and building an overlay changed authoritative state";
     }
 
+    // Runs are stored in absolute centimetres; a floating-origin rebase moves the
+    // terrain's transform, not the runs, so the corridors must stay on the same cells.
+    TEST_F(KestrelOverlays, RunCorridorsStayOnTheTerrainAfterAnOriginRebase)
+    {
+        ASSERT_NO_FATAL_FAILURE(BuildRuns());
+        TerrainOverlayField before;
+        u64 terrain = 0;
+        std::string reason;
+        ASSERT_TRUE(Overlays::BuildField(*m_Scene, Overlays::Kind::RunDifficulty, before, terrain, reason)) << reason;
+        m_Scene->RebaseOrigin(glm::vec3(100.0f, 0.0f, -60.0f));
+        ASSERT_GT(glm::length(m_Scene->GetWorldOrigin()), 1.0f) << "the rebase must move the origin for this test to mean anything";
+        TerrainOverlayField after;
+        ASSERT_TRUE(Overlays::BuildField(*m_Scene, Overlays::Kind::RunDifficulty, after, terrain, reason)) << reason;
+        ASSERT_EQ(after.Classes.Num(), before.Classes.Num());
+        i32 moved = 0;
+        for (i32 i = 0; i < before.Classes.Num(); ++i)
+            moved += before.Classes[i] != after.Classes[i] ? 1 : 0;
+        EXPECT_EQ(moved, 0) << "the corridors moved with the origin";
+    }
+
     TEST_F(KestrelOverlays, RunDifficultyFollowsTheNetworkAndSlopeDoesNot)
     {
         const u64 runs = Overlays::Revision(*m_Scene, Overlays::Kind::RunDifficulty);

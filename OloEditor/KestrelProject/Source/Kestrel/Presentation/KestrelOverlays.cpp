@@ -46,10 +46,31 @@ namespace Kestrel::Overlays
         // Issues listed per run in the notes; the rest are counted.
         constexpr i32 kIssuesPerRun = 3;
 
-        // The grade patterns, by rank order. The status classes below take the
-        // remaining patterns, so a run's state never depends on colour alone.
+        // The grade patterns, by rank order. On the run overlay the status classes below
+        // take the remaining patterns, so a run's state never depends on colour alone.
+        // The slope overlay has no status classes and also uses those (all but its
+        // "steeper than any grade" dots). More grades than patterns share one, and the
+        // notes say which.
         constexpr std::array kGradePatterns{ TerrainOverlayPattern::Solid, TerrainOverlayPattern::Diagonal,
                                              TerrainOverlayPattern::AntiDiagonal, TerrainOverlayPattern::Vertical };
+        constexpr std::array kSlopePatterns{ TerrainOverlayPattern::Solid,        TerrainOverlayPattern::Diagonal,
+                                             TerrainOverlayPattern::AntiDiagonal, TerrainOverlayPattern::Vertical,
+                                             TerrainOverlayPattern::Horizontal,   TerrainOverlayPattern::CrossHatch };
+
+        // A note naming the classes that share a pattern, or nothing when none do.
+        void NoteSharedPatterns(const TerrainOverlayLegend& legend, TArray<FString>& notes)
+        {
+            for (i32 i = 0; i < legend.Classes.Num(); ++i)
+            {
+                for (i32 j = i + 1; j < legend.Classes.Num(); ++j)
+                {
+                    if (legend.Classes[i].Pattern == legend.Classes[j].Pattern)
+                        notes.Add(FString(std::format("\"{}\" and \"{}\" share the {} pattern: tell them apart by colour or label.",
+                                                      std::string_view(legend.Classes[i].Label), std::string_view(legend.Classes[j].Label),
+                                                      DescribePattern(legend.Classes[i].Pattern))));
+                }
+            }
+        }
         constexpr auto kInvalidPattern = TerrainOverlayPattern::Dots;
         constexpr auto kEasierPattern = TerrainOverlayPattern::CrossHatch;
         constexpr auto kHarderPattern = TerrainOverlayPattern::Horizontal;
@@ -286,10 +307,12 @@ namespace Kestrel::Overlays
                              { return a.State < b.State; });
 
             const glm::vec2 cellsPerMetre = glm::vec2(static_cast<f32>(kRunFieldCells)) / parcel.Extent;
+            // Samples are absolute world centimetres; the terrain's transform is in the
+            // scene's rebased frame, so move each sample into it first.
             const auto toCell = [&](const PisteNetwork::Sample& sample)
             {
-                const glm::vec4 world(static_cast<f32>(sample.Position.X) * 0.01f, 0.0f, static_cast<f32>(sample.Position.Z) * 0.01f, 1.0f);
-                const glm::vec4 local = parcel.WorldToLocal * world;
+                const glm::vec3 absolute(static_cast<f32>(sample.Position.X) * 0.01f, 0.0f, static_cast<f32>(sample.Position.Z) * 0.01f);
+                const glm::vec4 local = parcel.WorldToLocal * glm::vec4(scene.AbsoluteToRebased(absolute), 1.0f);
                 return glm::vec2(local.x, local.z) * cellsPerMetre;
             };
             const f32 cellsPerWidthCm = 0.005f * std::min(cellsPerMetre.x, cellsPerMetre.y); // half width, metres to cells
@@ -367,14 +390,15 @@ namespace Kestrel::Overlays
                     continue;
                 last = bound;
                 out.Legend.Classes.Add({ FString(std::format("Up to {}: {} grade", Percent(grade.MaxGradient), grade.Name)), grade.Color,
-                                         kGradePatterns[band % kGradePatterns.size()] });
+                                         kSlopePatterns[band % kSlopePatterns.size()] });
                 ++band;
             }
             out.Legend.Classes.Add({ FString(std::format("Over {}: steeper than any grade", Percent(last))), glm::vec3(0.55f, 0.1f, 0.75f),
                                      kInvalidPattern });
             out.Notes.Add(FString(std::format("Buildings need ground of {:g} degrees ({:.0f} %) or less.", Construction::kMaximumBuildableSlopeDegrees,
                                               100.0 * std::tan(Construction::kMaximumBuildableSlopeDegrees * 3.14159265358979 / 180.0))));
-            out.Notes.Add("Gradients come from the construction terrain, cell by cell.");
+            out.Notes.Add("Gradients come from the construction terrain's height field, interpolated between its samples.");
+            NoteSharedPatterns(out.Legend, out.Notes);
             return true;
         }
 
@@ -406,6 +430,7 @@ namespace Kestrel::Overlays
                 out.Notes.Add("No runs yet: a run shows here with its advertised and assessed grade.");
             if (widthUnchecked)
                 out.Notes.Add("Width not checked: the piste rules set no minimum width yet.");
+            NoteSharedPatterns(out.Legend, out.Notes);
         }
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
@@ -513,7 +538,11 @@ namespace Kestrel::Overlays
         if (const auto content = Content::ForScene(scene))
             hash.WriteU64(content->GetFingerprint().Value);
         if (const auto* site = Construction::Find(scene))
+        {
             hash.WriteU64(site->TerrainFingerprint.value_or(0));
+            // The height field the slope is read from, as placement last read it.
+            hash.WriteU64(Construction::ReadHeightFingerprint(*site));
+        }
         if (kind == Kind::RunDifficulty)
         {
             if (const auto* network = PisteNetwork::Find(scene))
