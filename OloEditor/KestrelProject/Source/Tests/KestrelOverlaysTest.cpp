@@ -153,7 +153,11 @@ namespace Kestrel::Tests
         EXPECT_TRUE(AnyNoteContains(description, "Gentle: advertised Blue, assessed Blue", "As advertised"));
         EXPECT_TRUE(AnyNoteContains(description, "Mislabelled: advertised Blue, assessed Red", "Advertised easier"));
         EXPECT_TRUE(AnyNoteContains(description, "Too steep: advertised Red, assessed Red", "Invalid"));
-        EXPECT_TRUE(AnyNoteContains(description, "Too steep", Describe(GeometryReason::AboveMaximumGradient)));
+        std::string_view gradient = Describe(GeometryReason::AboveMaximumGradient);
+        if (gradient.ends_with('.'))
+            gradient.remove_suffix(1);
+        EXPECT_TRUE(AnyNoteContains(description, "Too steep", gradient));
+        EXPECT_FALSE(AnyNoteContains(description, ". (segment")) << "a reason ends once, before its segment and sample";
         EXPECT_TRUE(AnyNoteContains(description, "Width not checked")) << "the rules carry no minimum width: said once, not per run";
         EXPECT_FALSE(AnyNoteContains(description, "Gentle", "Invalid"));
 
@@ -206,12 +210,19 @@ namespace Kestrel::Tests
         TArray<f32> gradients;
         u32 cells = 0;
         ASSERT_TRUE(Construction::ReadParcelGradients(*m_Scene, *Construction::Find(*m_Scene), gradients, cells, reason)) << reason;
-        ASSERT_EQ(field.Width, cells);
+        if (field.Width != cells)
+        {
+            // A coarse field is banded after a bilinear resample to the overlay's resolution.
+            ASSERT_GT(field.Width, cells);
+            gradients = ResampleScalarField({ gradients.GetData(), static_cast<sizet>(gradients.Num()) }, cells, cells, field.Width, field.Height);
+        }
         ASSERT_EQ(field.Classes.Num(), gradients.Num());
         for (i32 i = 0; i < gradients.Num(); ++i)
         {
             const f32 g = gradients[i];
-            const u8 expected = g <= 25.0f ? 0 : g <= 40.0f ? 1 : g <= 100.0f ? 2 : 3;
+            const u8 expected = g <= 25.0f ? 0 : g <= 40.0f ? 1
+                                             : g <= 100.0f  ? 2
+                                                            : 3;
             ASSERT_EQ(field.Classes[i], expected) << "cell " << i << " at " << g << " %";
         }
     }

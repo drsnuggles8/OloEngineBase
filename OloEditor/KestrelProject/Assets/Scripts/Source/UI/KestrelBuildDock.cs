@@ -18,6 +18,8 @@ namespace Kestrel.UI
     {
         private const int MenuRows = 6;
         private const int LegendRows = 7;
+        // Characters per line of the legend's notes: the text widget does not wrap.
+        private const int NoteColumns = 68;
         private static readonly Vector2 s_Reference = new Vector2(1280, 720);
 
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
@@ -50,6 +52,9 @@ namespace Kestrel.UI
         private bool m_MenuOpen;
         private BuildMenuRow[] m_Shown = Array.Empty<BuildMenuRow>();
         private int m_PresentedLegend = -1;
+        // What the open menu was last built from; it is rebuilt only when one of these changes.
+        private (BuildMenuTab Tab, ulong Catalog, int Selected, int Offered, long? Money, long Built, ulong Lifts, ulong Availability, string Message) m_PresentedMenu;
+        private bool m_MenuPresented;
 
         /// <summary>The rows the open tab shows, for checks and tools.</summary>
         public IReadOnlyList<BuildMenuRow> Rows => m_Shown;
@@ -126,7 +131,18 @@ namespace Kestrel.UI
 
             PresentDock();
             if (m_MenuOpen)
-                PresentMenu();
+            {
+                BuildToolCatalog catalog = m_BuildMode?.Catalog;
+                var state = (m_Tab, catalog?.Revision ?? 0, catalog?.Selected ?? -1, catalog?.Buildings.Length ?? 0, m_Resort.Money,
+                             m_BuildMode?.Construction.Version ?? 0, GameContent.Revision, m_BuildMode?.Availability.Revision ?? 0,
+                             m_BuildMode?.LastCommandMessage);
+                if (!m_MenuPresented || !state.Equals(m_PresentedMenu))
+                {
+                    m_PresentedMenu = state;
+                    m_MenuPresented = true;
+                    PresentMenu();
+                }
+            }
             if (m_Overlays.Version != m_PresentedLegend)
             {
                 m_PresentedLegend = m_Overlays.Version;
@@ -147,6 +163,7 @@ namespace Kestrel.UI
         public void SetMenuOpen(bool open)
         {
             m_MenuOpen = open;
+            m_MenuPresented = false;
             m_Visibility.SetShown(m_Menu, open);
         }
 
@@ -251,7 +268,10 @@ namespace Kestrel.UI
             if (description.Legend.Length > LegendRows)
                 notes.Add($"{description.Legend.Length - LegendRows} more classes not shown");
             notes.AddRange(description.Notes);
-            SetText(m_LegendNotes, string.Join("\n", notes));
+            var lines = new List<string>();
+            foreach (string note in notes)
+                lines.AddRange(OverlayDescription.Wrap(note, NoteColumns));
+            SetText(m_LegendNotes, string.Join("\n", lines));
         }
 
         private void ApplyStyle()

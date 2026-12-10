@@ -9,9 +9,10 @@ namespace Kestrel
     internal static partial class InternalCalls
     {
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Overlay_Show(uint overlay);
+        internal static extern string Overlay_GetDescription(uint overlay);
+        // Null when built, the reason otherwise.
         [MethodImpl(MethodImplOptions.InternalCall)]
-        internal static extern string Overlay_Describe(uint overlay);
+        internal static extern string Overlay_GetField(uint overlay, out byte[] classes, out uint width, out uint height, out ulong terrain);
         [MethodImpl(MethodImplOptions.InternalCall)]
         internal static extern ulong Overlay_GetRevision(uint overlay);
     }
@@ -32,12 +33,15 @@ namespace Kestrel.UI
     /// The pattern and label carry the meaning; the colour backs them up (U-21).</summary>
     public readonly struct OverlayLegendEntry
     {
+        public readonly TerrainOverlayPattern Kind;
+        /// <summary>The pattern in words, for the legend.</summary>
         public readonly string Pattern;
         public readonly Vector4 Color;
         public readonly string Label;
 
-        public OverlayLegendEntry(string pattern, Vector4 color, string label)
+        public OverlayLegendEntry(TerrainOverlayPattern kind, string pattern, Vector4 color, string label)
         {
+            Kind = kind;
             Pattern = pattern;
             Color = color;
             Label = label;
@@ -64,8 +68,8 @@ namespace Kestrel.UI
         public OverlayLegendEntry[] Legend { get; private set; } = Array.Empty<OverlayLegendEntry>();
         public string[] Notes { get; private set; } = Array.Empty<string>();
 
-        /// <summary>Parse the module's text: the title, one "pattern\tr g b\tlabel" line per
-        /// class, a "--" line, then the notes. Malformed legend lines are kept as notes so
+        /// <summary>Parse the module's text: the title, one "pattern index\tpattern\tr g b\tlabel"
+        /// line per class, a "--" line, then the notes. Malformed legend lines are kept as notes so
         /// nothing the module said is dropped.</summary>
         public static OverlayDescription Parse(string text)
         {
@@ -92,9 +96,11 @@ namespace Kestrel.UI
                     continue;
                 }
                 string[] parts = line.Split('\t');
-                string[] rgb = parts.Length == 3 ? parts[1].Split(' ') : Array.Empty<string>();
-                if (rgb.Length == 3 && TryParse(rgb[0], out float r) && TryParse(rgb[1], out float g) && TryParse(rgb[2], out float b))
-                    legend.Add(new OverlayLegendEntry(parts[0], new Vector4(r, g, b, 1), parts[2]));
+                string[] rgb = parts.Length == 4 ? parts[2].Split(' ') : Array.Empty<string>();
+                if (rgb.Length == 3 && byte.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out byte kind) &&
+                    Enum.IsDefined(typeof(TerrainOverlayPattern), kind) &&
+                    TryParse(rgb[0], out float r) && TryParse(rgb[1], out float g) && TryParse(rgb[2], out float b))
+                    legend.Add(new OverlayLegendEntry((TerrainOverlayPattern)kind, parts[1], new Vector4(r, g, b, 1), parts[3]));
                 else if (line.Length > 0)
                     notes.Add(line);
             }
@@ -103,31 +109,113 @@ namespace Kestrel.UI
             return description;
         }
 
+        /// <summary>Break <paramref name="text"/> into lines of at most <paramref name="columns"/>
+        /// characters at spaces, for a text widget that does not wrap. A word longer than a
+        /// line is split.</summary>
+        public static List<string> Wrap(string text, int columns)
+        {
+            var lines = new List<string>();
+            if (columns <= 0 || string.IsNullOrEmpty(text))
+            {
+                lines.Add(text ?? "");
+                return lines;
+            }
+            var line = new System.Text.StringBuilder();
+            foreach (string word in text.Split(' '))
+            {
+                string rest = word;
+                while (rest.Length > columns)
+                {
+                    if (line.Length > 0)
+                    {
+                        lines.Add(line.ToString());
+                        line.Clear();
+                    }
+                    lines.Add(rest.Substring(0, columns));
+                    rest = rest.Substring(columns);
+                }
+                if (line.Length > 0 && line.Length + 1 + rest.Length > columns)
+                {
+                    lines.Add(line.ToString());
+                    line.Clear();
+                }
+                if (line.Length > 0)
+                    line.Append(' ');
+                line.Append(rest);
+            }
+            if (line.Length > 0)
+                lines.Add(line.ToString());
+            return lines;
+        }
+
         private static bool TryParse(string value, out float result) =>
             float.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out result) && !float.IsNaN(result) && !float.IsInfinity(result);
     }
 
+    /// <summary>What an overlay shows, from the game's authoritative state.</summary>
+    public interface IMapOverlaySource
+    {
+        /// <summary>The module's description text (see <see cref="OverlayDescription.Parse"/>).</summary>
+        string Describe(MapOverlay overlay);
+
+        /// <summary>The class field over the terrain entity it covers; null, or why it cannot be built.</summary>
+        string GetField(MapOverlay overlay, out byte[] classes, out int width, out int height, out ulong terrain);
+
+        ulong Revision(MapOverlay overlay);
+    }
+
+    /// <summary>Where an overlay is drawn: the engine's terrain data overlay.</summary>
+    public interface IMapOverlayDisplay
+    {
+        /// <summary>Null when shown, or why not.</summary>
+        string Show(ulong terrain, byte[] classes, int width, int height, TerrainOverlayClass[] legend);
+
+        void Hide(ulong terrain);
+    }
+
+    internal sealed class NativeOverlaySource : IMapOverlaySource
+    {
+        public string Describe(MapOverlay overlay) => InternalCalls.Overlay_GetDescription((uint)overlay);
+
+        public string GetField(MapOverlay overlay, out byte[] classes, out int width, out int height, out ulong terrain)
+        {
+            string reason = InternalCalls.Overlay_GetField((uint)overlay, out classes, out uint w, out uint h, out terrain);
+            width = (int)w;
+            height = (int)h;
+            return reason;
+        }
+
+        public ulong Revision(MapOverlay overlay) => InternalCalls.Overlay_GetRevision((uint)overlay);
+    }
+
+    internal sealed class EngineOverlayDisplay : IMapOverlayDisplay
+    {
+        public string Show(ulong terrain, byte[] classes, int width, int height, TerrainOverlayClass[] legend) =>
+            TerrainOverlay.Show(terrain, classes, width, height, legend);
+
+        public void Hide(ulong terrain) => TerrainOverlay.Hide(terrain);
+    }
+
     /// <summary>The overlay on screen. The module computes each overlay from authoritative
-    /// state; this only chooses which one shows and asks again when its revision changes.</summary>
+    /// state; this only chooses which one shows, hands it to the engine to draw, and asks again
+    /// when its revision changes.</summary>
     public sealed class MapOverlayControl
     {
         private const float RevisionCheckSeconds = 1.0f;
-        private readonly Func<MapOverlay, string> m_Show;
-        private readonly Func<MapOverlay, string> m_Describe;
-        private readonly Func<MapOverlay, ulong> m_Revision;
+        private readonly IMapOverlaySource m_Source;
+        private readonly IMapOverlayDisplay m_Display;
         private ulong m_ShownRevision;
+        private ulong m_Terrain;
         private float m_SinceCheck;
 
-        public MapOverlayControl() : this(o => InternalCalls.Overlay_Show((uint)o), o => InternalCalls.Overlay_Describe((uint)o),
-                                          o => InternalCalls.Overlay_GetRevision((uint)o))
+        public MapOverlayControl() : this(new NativeOverlaySource(), new EngineOverlayDisplay())
         {
         }
 
-        public MapOverlayControl(Func<MapOverlay, string> show, Func<MapOverlay, string> describe, Func<MapOverlay, ulong> revision)
+        public MapOverlayControl(IMapOverlaySource source, IMapOverlayDisplay display)
         {
-            m_Show = show ?? throw new ArgumentNullException(nameof(show));
-            m_Describe = describe ?? throw new ArgumentNullException(nameof(describe));
-            m_Revision = revision ?? throw new ArgumentNullException(nameof(revision));
+            m_Source = source ?? throw new ArgumentNullException(nameof(source));
+            m_Display = display ?? throw new ArgumentNullException(nameof(display));
         }
 
         public MapOverlay Active { get; private set; } = MapOverlay.None;
@@ -144,11 +232,39 @@ namespace Kestrel.UI
 
         public void Set(MapOverlay overlay)
         {
-            Problem = m_Show(overlay);
-            Active = Problem == null ? overlay : MapOverlay.None;
-            if (Problem != null)
-                m_Show(MapOverlay.None);
-            Refresh();
+            Problem = null;
+            OverlayDescription description = overlay == MapOverlay.None ? new OverlayDescription()
+                                                                         : OverlayDescription.Parse(m_Source.Describe(overlay));
+            if (overlay != MapOverlay.None)
+            {
+                Problem = m_Source.GetField(overlay, out byte[] classes, out int width, out int height, out ulong terrain);
+                if (Problem == null)
+                {
+                    var legend = new TerrainOverlayClass[description.Legend.Length];
+                    for (int i = 0; i < legend.Length; ++i)
+                    {
+                        OverlayLegendEntry entry = description.Legend[i];
+                        legend[i] = new TerrainOverlayClass(new Vector3(entry.Color.X, entry.Color.Y, entry.Color.Z), entry.Kind);
+                    }
+                    if (m_Terrain != 0 && m_Terrain != terrain)
+                        m_Display.Hide(m_Terrain);
+                    Problem = m_Display.Show(terrain, classes, width, height, legend);
+                    if (Problem == null)
+                        m_Terrain = terrain;
+                }
+            }
+            if (overlay == MapOverlay.None || Problem != null)
+            {
+                if (m_Terrain != 0)
+                    m_Display.Hide(m_Terrain);
+                m_Terrain = 0;
+                overlay = MapOverlay.None;
+            }
+            Active = overlay;
+            Description = description;
+            m_SinceCheck = 0;
+            m_ShownRevision = Active == MapOverlay.None ? 0 : m_Source.Revision(Active);
+            ++Version;
         }
 
         /// <summary>Call each frame: about once a second, redraw the overlay if what it shows changed.</summary>
@@ -160,16 +276,8 @@ namespace Kestrel.UI
             if (m_SinceCheck < RevisionCheckSeconds)
                 return;
             m_SinceCheck = 0;
-            if (m_Revision(Active) != m_ShownRevision)
+            if (m_Source.Revision(Active) != m_ShownRevision)
                 Set(Active);
-        }
-
-        private void Refresh()
-        {
-            m_SinceCheck = 0;
-            m_ShownRevision = Active == MapOverlay.None ? 0 : m_Revision(Active);
-            Description = OverlayDescription.Parse(Active == MapOverlay.None ? null : m_Describe(Active));
-            ++Version;
         }
     }
 }

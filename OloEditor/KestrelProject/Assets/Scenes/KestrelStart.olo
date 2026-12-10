@@ -2805,7 +2805,7 @@ Entities:
       AnchorMin: [1, 1]
       AnchorMax: [1, 1]
       AnchoredPosition: [-12, -12]
-      SizeDelta: [420, 300]
+      SizeDelta: [420, 380]
       Pivot: [1, 1]
     UIPanelComponent:
       BackgroundColor: [0.045, 0.06, 0.075, 0.78]
@@ -3277,7 +3277,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [10, 192]
-      SizeDelta: [400, 100]
+      SizeDelta: [400, 180]
       Pivot: [0, 0]
     UITextComponent:
       Text: ""

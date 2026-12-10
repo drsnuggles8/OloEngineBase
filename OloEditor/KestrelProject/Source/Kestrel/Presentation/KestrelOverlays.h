@@ -16,9 +16,10 @@ namespace OloEngine
 namespace Kestrel::Overlays
 {
     // The map overlays KESTREL draws with the engine's terrain data-overlay layer
-    // (#1754). Presentation only (G-17): they read authoritative state and change
-    // none, are never saved, and showing one is not a game command. Values match
-    // Kestrel.UI.MapOverlay in C#.
+    // (#1754). Presentation only (G-17): the module builds each one from
+    // authoritative state through read-only getters, and C# hands it to the
+    // engine's TerrainOverlay to draw. Nothing here changes state, and showing one
+    // is not a game command. Values match Kestrel.UI.MapOverlay in C#.
     enum class Kind : u32
     {
         None = 0,
@@ -49,10 +50,6 @@ namespace Kestrel::Overlays
     // Changes whenever what `kind` shows may have changed: the piste network or
     // the content for run difficulty, the content for slope.
     [[nodiscard]] u64 Revision(const OloEngine::Scene& scene, Kind kind);
-
-    // Show `kind` on the parcel's terrain (None hides it). Needs a renderer.
-    // False, with `reason`, when it cannot.
-    [[nodiscard]] bool Show(OloEngine::Scene& scene, Kind kind, std::string& reason);
 
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::Overlays

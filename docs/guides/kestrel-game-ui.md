@@ -46,8 +46,10 @@ state ([terrain-data-overlay.md](terrain-data-overlay.md)):
 | **Runs** | Each named run's corridors, in its assessed grade's class when it is as advertised. Otherwise in `Invalid`, `Advertised easier than it is` or `Advertised harder than it is`. A problem paints over a shared segment | One note per run: `Panorama: advertised Blue, assessed Red. Advertised easier than it is: guests expect an easier run.` An invalid run names each reason from the network's validation, with segment and sample. The rules carry no minimum width yet (EXP-05), so a note says the width is not checked |
 
 The run overlay redraws itself about once a second when the network or the content changes. The
-module's calls are `Overlay_Show`, `Overlay_Describe` and `Overlay_GetRevision`
-(`Source/Kestrel/Presentation/KestrelOverlays.cpp`).
+module only reads: `Overlay_GetDescription`, `Overlay_GetField` and `Overlay_GetRevision`
+(`Source/Kestrel/Presentation/KestrelOverlays.cpp`) return the legend, the class field and its terrain,
+and a revision. `MapOverlayControl` hands the field to the engine's `TerrainOverlay.Show`, which draws
+it. Every module script binding stays a getter (`KestrelBoundary.EveryScriptBindingTheModuleRegistersIsAGetter`).
 
 ## The state seam
 

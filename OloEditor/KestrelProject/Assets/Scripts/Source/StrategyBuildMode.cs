@@ -31,6 +31,7 @@ namespace Kestrel
             () => (BuildingCatalog.Load(out string problem), problem),
             s_Availability);
         private float m_SinceContentCheck;
+        private ulong m_AvailabilityRevision;
         private string m_LoggedProblem;
 
         private readonly ConstructionView m_Construction = new ConstructionView();
@@ -108,6 +109,13 @@ namespace Kestrel
 
         private void RefreshBuildingsWhenContentChanges(float dt)
         {
+            // An unlock reaches the tools and the menu on the next frame: the
+            // availability's revision is one cheap read.
+            if (s_Availability.Revision != m_AvailabilityRevision)
+            {
+                m_AvailabilityRevision = s_Availability.Revision;
+                RefreshBuildingsIfStale();
+            }
             m_SinceContentCheck += dt;
             if (m_SinceContentCheck < ContentCheckSeconds)
                 return;

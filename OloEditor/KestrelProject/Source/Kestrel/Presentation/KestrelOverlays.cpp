@@ -17,11 +17,15 @@
 
 #if OLO_ENABLE_CSHARP_SCRIPTING
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
+
+#include <mono/metadata/appdomain.h>
+#include <mono/metadata/object.h>
 #endif
 
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <string>
 #include <string_view>
@@ -35,7 +39,8 @@ namespace Kestrel::Overlays
         // Run-difficulty fields are painted at this many cells across the parcel:
         // about 10 m per cell on the slice's 10 km terrain, two or more across a run.
         constexpr u32 kRunFieldCells = 1024;
-        constexpr u32 kBakeResolution = 2048;
+        // A coarser height field's gradients are resampled to this many cells across.
+        constexpr u32 kSlopeFieldCells = 1024;
         // Issues listed per run in the notes; the rest are counted.
         constexpr i32 kIssuesPerRun = 3;
 
@@ -72,7 +77,12 @@ namespace Kestrel::Overlays
                 grades.Add(grade);
             }
             std::sort(grades.begin(), grades.end(), [](const Grade& a, const Grade& b)
-                      { return a.Rank != b.Rank ? a.Rank < b.Rank : (a.MaxGradient != b.MaxGradient ? a.MaxGradient < b.MaxGradient : a.Id < b.Id); });
+                      {
+                          if (a.Rank != b.Rank)
+                              return a.Rank < b.Rank;
+                          if (a.MaxGradient < b.MaxGradient || b.MaxGradient < a.MaxGradient)
+                              return a.MaxGradient < b.MaxGradient;
+                          return a.Id < b.Id; });
             return grades;
         }
 
@@ -195,7 +205,10 @@ namespace Kestrel::Overlays
                     for (i32 i = 0; i < std::min(run.Issues.Num(), kIssuesPerRun); ++i)
                     {
                         const auto& issue = run.Issues[i];
-                        line += std::format(" {} (segment {}, sample {}).", PisteNetwork::Describe(issue.Reason), issue.Segment, issue.SampleIndex);
+                        std::string_view reason = PisteNetwork::Describe(issue.Reason);
+                        if (reason.ends_with('.'))
+                            reason.remove_suffix(1);
+                        line += std::format(" {} (segment {}, sample {}).", reason, issue.Segment, issue.SampleIndex);
                     }
                     if (run.Issues.Num() > kIssuesPerRun)
                         line += std::format(" And {} more.", run.Issues.Num() - kIssuesPerRun);
@@ -255,14 +268,20 @@ namespace Kestrel::Overlays
             const TArray<Grade> grades = Grades(*content);
             const RunClasses status = StatusClasses(grades);
             // Paint the least severe first, so a problem on a shared segment shows.
-            TArray<std::pair<u8, const PisteNetwork::NamedPiste*>> runs;
+            struct Painted
+            {
+                RunState State;
+                u8 Class;
+                const PisteNetwork::NamedPiste* Piste;
+            };
+            TArray<Painted> runs;
             for (const auto& [key, piste] : network->GetPistes())
             {
                 const RunAssessment run = Assess(*network, piste, grades, *content);
-                runs.Add({ static_cast<u8>(run.State), &piste });
+                runs.Add({ run.State, ClassOf(run, status), &piste });
             }
-            std::stable_sort(runs.begin(), runs.end(), [](const auto& a, const auto& b)
-                             { return a.first < b.first; });
+            std::stable_sort(runs.begin(), runs.end(), [](const Painted& a, const Painted& b)
+                             { return a.State < b.State; });
 
             const glm::vec2 cellsPerMetre = glm::vec2(static_cast<f32>(kRunFieldCells)) / parcel.Extent;
             const auto toCell = [&](const PisteNetwork::Sample& sample)
@@ -272,9 +291,10 @@ namespace Kestrel::Overlays
                 return glm::vec2(local.x, local.z) * cellsPerMetre;
             };
             const f32 cellsPerWidthCm = 0.005f * std::min(cellsPerMetre.x, cellsPerMetre.y); // half width, metres to cells
-            for (const auto& [state, piste] : runs)
+            for (const Painted& run : runs)
             {
-                const u8 classIndex = ClassOf(Assess(*network, *piste, grades, *content), status);
+                const u8 classIndex = run.Class;
+                const PisteNetwork::NamedPiste* piste = run.Piste;
                 for (const PisteNetwork::Id segment : piste->Segments)
                 {
                     const auto corridor = network->GetCorridors().find(segment);
@@ -313,7 +333,16 @@ namespace Kestrel::Overlays
                 if (bound > 0.0f && (bounds.IsEmpty() || bound > bounds.Last()))
                     bounds.Add(bound);
             }
-            field = ClassifyScalarField(cells, cells, { gradients.GetData(), static_cast<sizet>(gradients.Num()) },
+            // A coarse height field (the slice's 30 m DEM) banded cell by cell draws its
+            // boundaries as 30 m stairs. Resampled first, they follow the gradient.
+            u32 side = cells;
+            if (cells < kSlopeFieldCells)
+            {
+                gradients = ResampleScalarField({ gradients.GetData(), static_cast<sizet>(gradients.Num()) }, cells, cells, kSlopeFieldCells,
+                                                kSlopeFieldCells);
+                side = kSlopeFieldCells;
+            }
+            field = ClassifyScalarField(side, side, { gradients.GetData(), static_cast<sizet>(gradients.Num()) },
                                         { bounds.GetData(), static_cast<sizet>(bounds.Num()) });
             if (!field.IsValid())
             {
@@ -377,13 +406,6 @@ namespace Kestrel::Overlays
                 out.Notes.Add("Width not checked: the piste rules set no minimum width yet.");
         }
 
-        TerrainOverlayBakeSettings BakeSettings()
-        {
-            TerrainOverlayBakeSettings settings;
-            settings.Resolution = kBakeResolution;
-            return settings;
-        }
-
 #if OLO_ENABLE_CSHARP_SCRIPTING
         MonoString* ToMono(std::string_view text)
         {
@@ -395,20 +417,9 @@ namespace Kestrel::Overlays
             return kind < static_cast<u32>(Kind::Count);
         }
 
-        MonoString* ScriptShow(u32 kind)
-        {
-            Scene* scene = ScriptEngine::GetSceneContext();
-            if (!scene)
-                return ToMono("There is no active scene.");
-            if (!ValidKind(kind))
-                return ToMono("Unknown overlay.");
-            std::string reason;
-            return Show(*scene, static_cast<Kind>(kind), reason) ? nullptr : ToMono(reason);
-        }
-
-        // One line per legend class: "<pattern>\t<r> <g> <b>\t<label>", then a line
-        // "--", then the notes. The title is the first line.
-        MonoString* ScriptDescribe(u32 kind)
+        // One line per legend class: "<pattern index>\t<pattern name>\t<r> <g> <b>\t<label>",
+        // then a line "--", then the notes. The title is the first line.
+        MonoString* ScriptGetDescription(u32 kind)
         {
             const Scene* scene = ScriptEngine::GetSceneContext();
             if (!scene || !ValidKind(kind) || static_cast<Kind>(kind) == Kind::None)
@@ -419,12 +430,37 @@ namespace Kestrel::Overlays
                 return ToMono("Unavailable\n--\n" + reason);
             std::string text = std::string(std::string_view(description.Legend.Title)) + '\n';
             for (const auto& entry : description.Legend.Classes)
-                text += std::format("{}\t{:.3f} {:.3f} {:.3f}\t{}\n", DescribePattern(entry.Pattern), entry.Color.r, entry.Color.g, entry.Color.b,
-                                    std::string_view(entry.Label));
+                text += std::format("{}\t{}\t{:.3f} {:.3f} {:.3f}\t{}\n", static_cast<u32>(entry.Pattern), DescribePattern(entry.Pattern), entry.Color.r,
+                                    entry.Color.g, entry.Color.b, std::string_view(entry.Label));
             text += "--";
             for (const auto& note : description.Notes)
                 text += '\n' + std::string(std::string_view(note));
             return ToMono(text);
+        }
+
+        // The field `kind` shows, its size and the terrain entity it covers; null when
+        // built, the reason otherwise. The engine's TerrainOverlay draws it (C#).
+        MonoString* ScriptGetField(u32 kind, MonoArray** classes, u32* width, u32* height, u64* terrain)
+        {
+            *classes = nullptr;
+            *width = 0;
+            *height = 0;
+            *terrain = 0;
+            const Scene* scene = ScriptEngine::GetSceneContext();
+            if (!scene)
+                return ToMono("There is no active scene.");
+            if (!ValidKind(kind) || static_cast<Kind>(kind) == Kind::None)
+                return ToMono("Unknown overlay.");
+            TerrainOverlayField field;
+            std::string reason;
+            if (!BuildField(*scene, static_cast<Kind>(kind), field, *terrain, reason))
+                return ToMono(reason);
+            MonoArray* array = ::mono_array_new(::mono_domain_get(), ::mono_get_byte_class(), static_cast<uintptr_t>(field.Classes.Num()));
+            std::memcpy(::mono_array_addr_with_size(array, 1, 0), field.Classes.GetData(), static_cast<sizet>(field.Classes.Num()));
+            *classes = array;
+            *width = field.Width;
+            *height = field.Height;
+            return nullptr;
         }
 
         u64 ScriptRevision(u32 kind)
@@ -484,39 +520,11 @@ namespace Kestrel::Overlays
         return hash.Finish();
     }
 
-    bool Show(Scene& scene, Kind kind, std::string& reason)
-    {
-        if (kind == Kind::None)
-        {
-            for (const auto entity : scene.GetAllEntitiesWith<TerrainComponent>())
-                HideTerrainOverlay(scene, Entity{ entity, &scene });
-            return true;
-        }
-        Description description;
-        TerrainOverlayField field;
-        u64 terrainId = 0;
-        if (!Describe(scene, kind, description, reason) || !BuildField(scene, kind, field, terrainId, reason))
-            return false;
-        const auto terrain = scene.TryGetEntityWithUUID(UUID(terrainId));
-        if (!terrain)
-        {
-            reason = "The parcel terrain is gone.";
-            return false;
-        }
-        const TerrainOverlayImage image = BakeTerrainOverlay(field, description.Legend, BakeSettings());
-        if (!ShowTerrainOverlay(scene, *terrain, image))
-        {
-            reason = "The overlay could not be drawn (see the log).";
-            return false;
-        }
-        return true;
-    }
-
     void Register([[maybe_unused]] GameModuleRegistry& registry)
     {
 #if OLO_ENABLE_CSHARP_SCRIPTING
-        registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_Show", reinterpret_cast<const void*>(&ScriptShow));
-        registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_Describe", reinterpret_cast<const void*>(&ScriptDescribe));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_GetDescription", reinterpret_cast<const void*>(&ScriptGetDescription));
+        registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_GetField", reinterpret_cast<const void*>(&ScriptGetField));
         registry.AddScriptBinding("Kestrel.InternalCalls::Overlay_GetRevision", reinterpret_cast<const void*>(&ScriptRevision));
 #endif
     }

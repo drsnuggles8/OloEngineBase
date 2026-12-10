@@ -115,39 +115,89 @@ namespace Kestrel
                     "lifts are listed with their price and say why they cannot be chosen yet; a locked one is hidden");
         }
 
-        // Overlays are presentation: the control only asks the module to draw and describe one.
+        private sealed class FakeOverlaySource : IMapOverlaySource
+        {
+            public ulong Rev = 5;
+            public string Refusal;
+            public int Fields;
+
+            public string Describe(MapOverlay overlay) => overlay == MapOverlay.Slope
+                ? "Slope\n0\tsolid\t0 0 1\tUp to 25 %: Blue grade\n4\tdots\t0.5 0.1 0.7\tOver 100 %: steeper than any grade\n--"
+                : "Run difficulty\n--";
+
+            public string GetField(MapOverlay overlay, out byte[] classes, out int width, out int height, out ulong terrain)
+            {
+                ++Fields;
+                classes = Refusal == null ? new byte[] { 0, 1, 1, TerrainOverlay.NoData } : null;
+                width = height = Refusal == null ? 2 : 0;
+                terrain = Refusal == null ? 77UL : 0;
+                return Refusal;
+            }
+
+            public ulong Revision(MapOverlay overlay) => Rev;
+        }
+
+        private sealed class FakeOverlayDisplay : IMapOverlayDisplay
+        {
+            public ulong Shown;
+            public TerrainOverlayClass[] Legend;
+            public byte[] Classes;
+
+            public string Show(ulong terrain, byte[] classes, int width, int height, TerrainOverlayClass[] legend)
+            {
+                Shown = terrain;
+                Classes = classes;
+                Legend = legend;
+                return null;
+            }
+
+            public void Hide(ulong terrain)
+            {
+                if (terrain == Shown)
+                    Shown = 0;
+            }
+        }
+
+        // Overlays are presentation: the module only describes and builds one (read-only getters),
+        // and the engine's TerrainOverlay draws it.
         private static void CheckOverlayControl()
         {
             OverlayDescription parsed = OverlayDescription.Parse(
-                "Run difficulty\nsolid\t0.100 0.350 0.850\tBlue: as advertised\ndots\t1 0.15 0.55\tInvalid: see the run's reasons\n--\n" +
+                "Run difficulty\n0\tsolid\t0.100 0.350 0.850\tBlue: as advertised\n4\tdots\t1 0.15 0.55\tInvalid: see the run's reasons\n--\n" +
                 "Panorama: advertised Blue, assessed Red. Advertised easier than it is: guests expect an easier run.\nWidth not checked");
             Require(parsed.Title == "Run difficulty" && parsed.Legend.Length == 2 && parsed.Legend[1].Pattern == "dots" &&
-                    parsed.Legend[1].Glyph == "::" && Math.Abs(parsed.Legend[0].Color.Z - 0.85f) < 1e-4f && parsed.Notes.Length == 2 &&
+                    parsed.Legend[1].Kind == TerrainOverlayPattern.Dots && parsed.Legend[1].Glyph == "::" &&
+                    Math.Abs(parsed.Legend[0].Color.Z - 0.85f) < 1e-4f && parsed.Notes.Length == 2 &&
                     parsed.Notes[0].StartsWith("Panorama: advertised Blue, assessed Red"),
                     "the legend keeps pattern, colour and label; the notes keep each run's reasons");
 
-            MapOverlay drawn = MapOverlay.None;
-            ulong revision = 5;
-            string refusal = null;
-            var control = new MapOverlayControl(o => { if (refusal == null || o == MapOverlay.None) drawn = o; return o == MapOverlay.None ? null : refusal; },
-                                                o => o == MapOverlay.Slope ? "Slope\nsolid\t0 0 1\tUp to 25 %: Blue grade\n--" : "Run difficulty\n--",
-                                                o => revision);
+            var wrapped = OverlayDescription.Wrap("Couloir: advertised Red, assessed Red. Invalid: the gradient is too steep", 24);
+            Require(wrapped.TrueForAll(l => l.Length <= 24) && string.Join(" ", wrapped) ==
+                        "Couloir: advertised Red, assessed Red. Invalid: the gradient is too steep",
+                    "legend notes wrap at spaces without losing a word");
+
+            var source = new FakeOverlaySource();
+            var display = new FakeOverlayDisplay();
+            var control = new MapOverlayControl(source, display);
             control.Toggle(MapOverlay.Slope);
-            Require(drawn == MapOverlay.Slope && control.Active == MapOverlay.Slope && control.Description.Title == "Slope",
-                    "the Slope button shows the slope overlay and its legend");
+            Require(control.Active == MapOverlay.Slope && display.Shown == 77 && control.Description.Title == "Slope" &&
+                    display.Legend.Length == 2 && display.Legend[1].Pattern == TerrainOverlayPattern.Dots && display.Classes.Length == 4,
+                    "the Slope button draws the module's field with the legend's colours and patterns on its terrain");
             control.Toggle(MapOverlay.Slope);
-            Require(drawn == MapOverlay.None && control.Active == MapOverlay.None, "pressing it again hides it");
+            Require(display.Shown == 0 && control.Active == MapOverlay.None, "pressing it again hides it");
             control.Set(MapOverlay.RunDifficulty);
-            int version = control.Version;
+            int version = control.Version, fields = source.Fields;
             control.Update(0.5f);
-            Require(control.Version == version, "no redraw while nothing changed");
-            ++revision;
             control.Update(0.6f);
-            Require(control.Version == version + 1 && control.Active == MapOverlay.RunDifficulty, "a changed run network redraws the overlay");
-            refusal = "The construction parcel has no terrain.";
+            Require(control.Version == version && source.Fields == fields, "no rebuild while nothing changed");
+            ++source.Rev;
+            control.Update(1.1f);
+            Require(control.Version == version + 1 && source.Fields == fields + 1 && control.Active == MapOverlay.RunDifficulty,
+                    "a changed run network rebuilds and redraws the overlay");
+            source.Refusal = "The construction parcel has no terrain.";
             control.Set(MapOverlay.Slope);
-            Require(control.Active == MapOverlay.None && control.Problem == refusal && drawn == MapOverlay.None,
-                    "an overlay the module cannot draw says why and leaves none showing");
+            Require(control.Active == MapOverlay.None && control.Problem == source.Refusal && display.Shown == 0,
+                    "an overlay the module cannot build says why and leaves none showing");
         }
 
         // Geometry only: economy is the module's refusal reason, never a fit.
