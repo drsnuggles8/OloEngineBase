@@ -79,6 +79,12 @@ incoming scene and leave the outgoing scene running, just like a deserialize fai
 save slot is stored beside the scene request and cleared with it so it cannot leak into a
 later ordinary transition.
 
+**Any restore into a running scene stops the runtime first and starts it again after**
+(`Scene::StopRuntimeForCheckpoint`): the editor's Quick Load during Play, a script's load from
+`OnUpdate`, and a startup script's load alike. Before #1989 only the startup path did, and an
+in-Play Quick Load left every script entity without an instance (`Could not find ScriptInstance`
+every frame, a frozen HUD).
+
 Lua and C# can also call `SaveGame.Load(slot)` synchronously from `OnCreate`.
 The call validates the checkpoint, stops the runtime while its original registry is
 still available, installs the checkpoint, and starts the restored scripts before

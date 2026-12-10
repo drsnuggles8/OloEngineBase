@@ -352,18 +352,8 @@ TEST_F(SaveGameIntegrationTest, StartupAutoplaysNewActorsAndResumesOnlyTheSavedP
     saved.StartRuntimePlayback(actorID);
     EXPECT_TRUE(saved.m_IsPlaying);
     EXPECT_FLOAT_EQ(saved.m_CurrentTime, 0.0f);
-
-    // Loading during ordinary play preserves the checkpoint immediately.
-    // A subsequent fresh start on that scene must still autoplay.
-    m_Scene->SetRunning(true);
-    ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, checkpoint));
-    m_Scene->SetRunning(false);
-    auto& inGame = m_Scene->GetEntityByUUID(actorID).GetComponent<AnimationStateComponent>();
-    EXPECT_FALSE(inGame.m_IsPlaying);
-    EXPECT_FLOAT_EQ(inGame.m_CurrentTime, 0.5f);
-    inGame.StartRuntimePlayback(actorID);
-    EXPECT_TRUE(inGame.m_IsPlaying);
-    EXPECT_FLOAT_EQ(inGame.m_CurrentTime, 0.0f);
+    // Loading during ordinary play restarts the runtime around the restore; that
+    // needs a real Application: SaveGameStartupTest.LoadDuringPlay...
 }
 
 TEST_F(SaveGameIntegrationTest, CaptureAndRestoreWithEntities)

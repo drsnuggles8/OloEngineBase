@@ -1780,9 +1780,12 @@ namespace OloEngine
         return true;
     }
 
-    bool Scene::StopStartupForCheckpoint()
+    bool Scene::StopRuntimeForCheckpoint()
     {
-        if (!m_IsRunning || !m_ActiveStartupScript)
+        // Any running scene, not only one inside a startup script: a restore that
+        // replaced the registry under live scripts left every script entity
+        // without an instance (the editor's Quick Load during Play, #1989).
+        if (!m_IsRunning)
             return false;
         for (auto* call = m_ActiveStartupScript; call; call = call->Previous)
         {
