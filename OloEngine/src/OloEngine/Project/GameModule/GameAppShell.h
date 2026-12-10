@@ -26,7 +26,9 @@
 //   SceneChanged  each time a scene becomes the running one, after its
 //                 OnRuntimeStart (opened == true), the start scene included; and
 //                 when a scene the shell asked for was refused, so the previous one
-//                 keeps running (opened == false).
+//                 keeps running (opened == false). A request made while another
+//                 scene is still opening is refused this way too: one scene opens
+//                 at a time, and a request never replaces a pending one.
 //   Frame         each frame with a running scene, after its fixed-step update and
 //                 before the save-game tick. Its answer is what the runtime does
 //                 next: nothing, open a scene, quit, or quit with a failure.

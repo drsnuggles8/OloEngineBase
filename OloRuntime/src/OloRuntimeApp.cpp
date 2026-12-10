@@ -492,6 +492,17 @@ namespace OloEngine
                     case GameAppShellRequest::Kind::OpenScene:
                     {
                         const auto path = SceneTransition::ResolveScenePath(request.Scene.ToView(), m_SceneRoot);
+                        // One scene opens at a time: a request while another is
+                        // still waiting for its pipelines is refused, never
+                        // queued over it (GameAppShell.h).
+                        if (m_PendingScene)
+                        {
+                            OLO_CORE_WARN("[Runtime] The app shell asked for '{}' while '{}' is still opening; refused",
+                                          path.string(), m_PendingScene->Path.string());
+                            if (shell->SceneChanged)
+                                shell->SceneChanged(path, /*opened=*/false);
+                            return;
+                        }
                         if (!OpenScene(path, std::string(request.SaveSlot.ToView())) && shell->SceneChanged)
                             shell->SceneChanged(path, /*opened=*/false);
                         return;
