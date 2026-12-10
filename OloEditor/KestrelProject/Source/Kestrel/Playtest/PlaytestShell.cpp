@@ -87,21 +87,21 @@ namespace Kestrel
 
         try
         {
-            if (std::filesystem::is_regular_file(creditsFile))
+            // The credits carry licence notices: a package without them is broken, not quiet.
+            if (!std::filesystem::is_regular_file(creditsFile))
+                throw std::runtime_error("missing " + creditsFile.string());
+            const auto credits = YAML::LoadFile(creditsFile.string())["Attributions"];
+            if (!credits.IsSequence() || credits.size() == 0)
+                throw std::runtime_error("Attributions must be a nonempty sequence");
+            for (const auto& entry : credits)
             {
-                const auto credits = YAML::LoadFile(creditsFile.string())["Attributions"];
-                if (!credits.IsSequence() || credits.size() == 0)
-                    throw std::runtime_error("Attributions must be a nonempty sequence");
-                for (const auto& entry : credits)
-                {
-                    Credit credit{ entry["Notice"].as<std::string>(), entry["Disclaimer"].as<std::string>(""),
-                                   entry["SourceUrl"].as<std::string>(""), entry["LicenceUrl"].as<std::string>("") };
-                    if (credit.Notice.empty())
-                        throw std::runtime_error("A credit requires a Notice");
-                    m_Credits.push_back(std::move(credit));
-                }
-                OLO_CORE_INFO("[Playtest] Loaded {} credit entries", m_Credits.size());
+                Credit credit{ entry["Notice"].as<std::string>(), entry["Disclaimer"].as<std::string>(""),
+                               entry["SourceUrl"].as<std::string>(""), entry["LicenceUrl"].as<std::string>("") };
+                if (credit.Notice.empty())
+                    throw std::runtime_error("A credit requires a Notice");
+                m_Credits.push_back(std::move(credit));
             }
+            OLO_CORE_INFO("[Playtest] Loaded {} credit entries", m_Credits.size());
         }
         catch (const std::exception& error)
         {
@@ -258,7 +258,7 @@ namespace Kestrel
                 if (ImGui::Button("Back"))
                     m_ShowCredits = false;
                 if (m_Credits.empty())
-                    ImGui::TextUnformatted("No terrain credits were supplied with this build.");
+                    ImGui::TextWrapped("The credits could not be read. See OloEngine.log for details.");
                 for (const auto& credit : m_Credits)
                 {
                     ImGui::TextWrapped("%s", credit.Notice.c_str());

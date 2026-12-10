@@ -50,10 +50,14 @@ if ($manifest -notmatch "(?m)^\s+Commit: $commit\s*$" -or $manifest -notmatch '(
 
 $credits = 'Assets/Credits/Credits.yaml'
 $sourceCredits = Join-Path "$repo/OloEditor/KestrelProject" $credits
-if (Test-Path -LiteralPath $sourceCredits -PathType Leaf) {
-    $stagedCredits = Join-Path $package $credits
-    if ((Get-FileHash -LiteralPath $sourceCredits).Hash -ne (Get-FileHash -LiteralPath $stagedCredits).Hash) {
-        throw 'Packaged terrain credits differ from the project source.'
+$stagedCredits = Join-Path $package $credits
+# The credits carry licence notices, so a candidate without them is refused.
+foreach ($file in @($sourceCredits, $stagedCredits)) {
+    if (-not (Test-Path -LiteralPath $file -PathType Leaf)) {
+        throw "Missing credits file: $file"
     }
+}
+if ((Get-FileHash -LiteralPath $sourceCredits).Hash -ne (Get-FileHash -LiteralPath $stagedCredits).Hash) {
+    throw 'Packaged credits differ from the project source.'
 }
 Write-Output $package
