@@ -229,7 +229,9 @@ namespace Kestrel
     {
         const auto* viewport = ImGui::GetMainViewport();
         ImGui::SetNextWindowPos(viewport->GetWorkCenter(), ImGuiCond_Always, { 0.5f, 0.5f });
-        ImGui::SetNextWindowSize({ std::min(620.0f, viewport->WorkSize.x), std::min(490.0f, viewport->WorkSize.y) });
+        // The Credits page is taller, so every licence notice fits a 1080p window without scrolling.
+        const f32 height = m_ShowCredits ? 940.0f : 490.0f;
+        ImGui::SetNextWindowSize({ std::min(620.0f, viewport->WorkSize.x), std::min(height, viewport->WorkSize.y) });
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, { 24.0f, 20.0f });
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, { 10.0f, 10.0f });
         ImGui::PushStyleColor(ImGuiCol_WindowBg, { 0.06f, 0.09f, 0.13f, 1.0f });
