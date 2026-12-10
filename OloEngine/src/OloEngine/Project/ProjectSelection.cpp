@@ -100,7 +100,7 @@ namespace OloEngine
                 auto& argument = token == "--project" ? args.Project : args.Scene;
                 argument = argv[++i];
             }
-            else if (token == "--config" || token == "--port" || token == "--max-players" ||
+            else if (token == "--config" || token == "--port" || token == "--bind" || token == "--max-players" ||
                      token == "--tick-rate" || token == "--snapshot-rate" || token == "--rhi" || token == "--set")
             {
                 if (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with('-'))

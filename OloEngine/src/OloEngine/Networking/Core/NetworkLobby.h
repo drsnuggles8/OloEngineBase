@@ -1,8 +1,10 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Networking/Core/NetworkBindScope.h"
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -22,6 +24,13 @@ namespace OloEngine
     // CreateLobby hosts a lobby and opens a UDP discovery beacon.
     // FindLobbies broadcasts a probe on the LAN and collects responses.
     // JoinLobby connects to a discovered lobby.
+    //
+    // Both sides take an ENetworkBindScope, loopback by default (issue #2007):
+    // a loopback beacon answers only probes from this machine, and a loopback
+    // FindLobbies probes only 127.0.0.1. That keeps tests and local dev clear of
+    // the Windows Firewall prompt. Real LAN discovery passes AllInterfaces on both
+    // sides: the beacon then binds 0.0.0.0 and the probe is broadcast to every
+    // local subnet.
     class NetworkLobby
     {
       public:
@@ -43,17 +52,26 @@ namespace OloEngine
         NetworkLobby(NetworkLobby&&) = delete;
         NetworkLobby& operator=(NetworkLobby&&) = delete;
 
-        // Host a new lobby and start the discovery beacon.
-        void CreateLobby(const std::string& name, u16 port, u32 maxPlayers = 8);
+        // Host a new lobby and start the discovery beacon on kDiscoveryPort, bound
+        // to 127.0.0.1 (Loopback) or 0.0.0.0 (AllInterfaces).
+        void CreateLobby(const std::string& name, u16 port, u32 maxPlayers = 8,
+                         ENetworkBindScope scope = ENetworkBindScope::Loopback);
 
         // Stop hosting the current lobby (closes discovery beacon).
         void CloseLobby();
 
-        // Discover lobbies on LAN via UDP broadcast.
-        // Sends a probe on kDiscoveryPort and waits up to ~500 ms for responses.
+        // Discover lobbies. AllInterfaces broadcasts a probe on kDiscoveryPort to
+        // every local subnet (LAN discovery); Loopback sends it to 127.0.0.1 only
+        // and so finds lobbies hosted on this machine. Waits up to ~500 ms for
+        // responses.
         // NOTE: This function blocks. Call from the network thread or a background
         // thread to avoid stalling the main loop.
-        void FindLobbies(std::function<void(const std::vector<LobbyInfo>&)> callback) const;
+        void FindLobbies(std::function<void(const std::vector<LobbyInfo>&)> callback,
+                         ENetworkBindScope scope = ENetworkBindScope::Loopback) const;
+
+        // The IPv4 address (host byte order) the discovery beacon is bound to, as
+        // the socket reports it; nullopt when no beacon is open.
+        [[nodiscard]] std::optional<u32> GetDiscoveryBindAddress() const;
 
         // Request to join a discovered lobby.  Returns true if the join
         // request was initiated (actual confirmation is async via server).

@@ -33,7 +33,19 @@ namespace OloEngine
         return buffer;
     }
 
-    bool NetworkServer::Start(u16 port)
+    SteamNetworkingIPAddr MakeListenAddress(ENetworkBindScope scope, u16 port)
+    {
+        SteamNetworkingIPAddr addr;
+        addr.Clear(); // "::" — every interface, IPv4 and IPv6
+        if (scope == ENetworkBindScope::Loopback)
+        {
+            addr.SetIPv4(NetworkBindAddressIPv4(scope), port);
+        }
+        addr.m_port = port;
+        return addr;
+    }
+
+    bool NetworkServer::Start(u16 port, ENetworkBindScope scope)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -46,16 +58,16 @@ namespace OloEngine
             return false;
         }
 
-        SteamNetworkingIPAddr serverAddr;
-        serverAddr.Clear();
-        serverAddr.m_port = port;
+        const SteamNetworkingIPAddr serverAddr = MakeListenAddress(scope, port);
 
         m_ListenSocket = m_Interface->CreateListenSocketIP(serverAddr, 0, nullptr);
         if (m_ListenSocket == k_HSteamListenSocket_Invalid)
         {
-            OLO_CORE_ERROR("[NetworkServer] Failed to create listen socket on port {}", port);
+            OLO_CORE_ERROR("[NetworkServer] Failed to create listen socket on port {} ({})", port,
+                           NetworkBindScopeDescription(scope));
             return false;
         }
+        m_BindScope = scope;
 
         m_PollGroup = m_Interface->CreatePollGroup();
         if (m_PollGroup == k_HSteamNetPollGroup_Invalid)
@@ -66,7 +78,7 @@ namespace OloEngine
             return false;
         }
 
-        OLO_CORE_INFO("[NetworkServer] Listening on port {}", port);
+        OLO_CORE_INFO("[NetworkServer] Listening on port {}, bound to {}", port, NetworkBindScopeDescription(scope));
         return true;
     }
 
@@ -347,6 +359,27 @@ namespace OloEngine
         OLO_PROFILE_FUNCTION();
         TUniqueLock<FMutex> lock(m_Mutex);
         return m_ListenSocket != k_HSteamListenSocket_Invalid;
+    }
+
+    std::optional<SteamNetworkingIPAddr> NetworkServer::GetListenAddress() const
+    {
+        TUniqueLock<FMutex> lock(m_Mutex);
+        if (!m_Interface || m_ListenSocket == k_HSteamListenSocket_Invalid)
+        {
+            return std::nullopt;
+        }
+        SteamNetworkingIPAddr addr;
+        if (!m_Interface->GetListenSocketAddress(m_ListenSocket, &addr))
+        {
+            return std::nullopt;
+        }
+        return addr;
+    }
+
+    ENetworkBindScope NetworkServer::GetBindScope() const
+    {
+        TUniqueLock<FMutex> lock(m_Mutex);
+        return m_BindScope;
     }
 
     u32 NetworkServer::GetConnectionCount() const

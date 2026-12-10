@@ -287,7 +287,7 @@ namespace OloEngine
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void Network_Disconnect();
 		[MethodImpl(MethodImplOptions.InternalCall)]
-		internal static extern bool Network_StartServer(ushort port);
+		internal static extern bool Network_StartServer(ushort port, bool allInterfaces);
 		[MethodImpl(MethodImplOptions.InternalCall)]
 		internal static extern void Network_StopServer();
 		[MethodImpl(MethodImplOptions.InternalCall)]

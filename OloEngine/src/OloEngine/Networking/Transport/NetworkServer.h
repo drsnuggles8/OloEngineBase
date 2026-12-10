@@ -3,11 +3,13 @@
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Networking/Transport/NetworkConnection.h"
 #include "OloEngine/Networking/Core/NetworkMessage.h"
+#include "OloEngine/Networking/Core/NetworkBindScope.h"
 #include "OloEngine/Threading/Mutex.h"
 #include "OloEngine/Threading/UniqueLock.h"
 
 #include <steam/steamnetworkingsockets.h>
 #include <functional>
+#include <optional>
 #include <unordered_map>
 #include <string>
 #include <vector>
@@ -34,10 +36,17 @@ namespace OloEngine
         bool Connected = false; // false => disconnected
     };
 
+    // The GNS address a listener of this scope binds: 127.0.0.1:port for Loopback,
+    // the cleared (dual-stack "::") address for AllInterfaces. Shared by
+    // NetworkServer and NetworkPeerMesh so the two cannot drift.
+    [[nodiscard]] SteamNetworkingIPAddr MakeListenAddress(ENetworkBindScope scope, u16 port);
+
     class NetworkServer
     {
       public:
-        bool Start(u16 port);
+        // Listens on `port`. Loopback unless the caller asks for AllInterfaces; see
+        // ENetworkBindScope for why the default is loopback (issue #2007).
+        bool Start(u16 port, ENetworkBindScope scope = ENetworkBindScope::Loopback);
         void Stop();
         void PollMessages();
 
@@ -74,6 +83,11 @@ namespace OloEngine
         [[nodiscard]] std::vector<u32> GetConnectedClientIDs() const;
 
         [[nodiscard]] bool IsRunning() const;
+
+        // The address the listen socket is actually bound to, as the transport
+        // reports it; nullopt when not listening.
+        [[nodiscard]] std::optional<SteamNetworkingIPAddr> GetListenAddress() const;
+        [[nodiscard]] ENetworkBindScope GetBindScope() const;
         [[nodiscard]] u32 GetConnectionCount() const;
 
         // Thread-safe iteration over connections — holds the mutex for the duration.
@@ -136,6 +150,7 @@ namespace OloEngine
         ISteamNetworkingSockets* m_Interface = nullptr;
         std::unordered_map<HSteamNetConnection, NetworkConnection> m_Connections;
         u32 m_NextClientID = 1;
+        ENetworkBindScope m_BindScope = ENetworkBindScope::Loopback;
 
         NetworkMessageDispatcher m_Dispatcher;
         NetworkStats m_Stats;

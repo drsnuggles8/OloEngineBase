@@ -428,7 +428,12 @@ namespace OloEngine
         networkTable.set_function("isConnected", &NetworkManager::IsConnected);
         networkTable.set_function("connect", &NetworkManager::Connect);
         networkTable.set_function("disconnect", &NetworkManager::Disconnect);
-        networkTable.set_function("startServer", &NetworkManager::StartServer);
+        // startServer(port [, allInterfaces]): 127.0.0.1 only unless the script passes
+        // true, the same default as C# Network.StartServer (issue #2007).
+        networkTable.set_function("startServer", [](u16 port, sol::optional<bool> allInterfaces) -> bool
+                                  { return NetworkManager::StartServer(port, allInterfaces.value_or(false)
+                                                                                 ? ENetworkBindScope::AllInterfaces
+                                                                                 : ENetworkBindScope::Loopback); });
         networkTable.set_function("stopServer", &NetworkManager::StopServer);
 
         // The id the server assigned this client (0 before the assignment lands, or

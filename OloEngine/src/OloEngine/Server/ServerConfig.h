@@ -1,6 +1,7 @@
 #pragma once
 
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Networking/Core/NetworkBindScope.h"
 
 #include <string>
 
@@ -9,6 +10,9 @@ namespace OloEngine
     struct ServerConfig
     {
         u16 Port = 7777;
+        // Loopback by default (issue #2007): a server other machines must reach is
+        // configured with `--bind any` or `bind: any`. The startup log names the scope.
+        ENetworkBindScope Bind = ENetworkBindScope::Loopback;
         u32 MaxPlayers = 64;
         u32 TickRate = 60;
         // Replication ticks per second. Deliberately separate from TickRate: the

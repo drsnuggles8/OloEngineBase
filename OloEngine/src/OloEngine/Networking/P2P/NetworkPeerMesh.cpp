@@ -3,6 +3,7 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Debug/Profiler.h"
 #include "OloEngine/Networking/Core/NetworkMessage.h"
+#include "OloEngine/Networking/Transport/NetworkServer.h" // MakeListenAddress
 #include "OloEngine/Serialization/Archive.h"
 #include "OloEngine/Threading/UniqueLock.h"
 
@@ -131,7 +132,7 @@ namespace OloEngine
         }
     }
 
-    bool NetworkPeerMesh::StartListening(u16 port)
+    bool NetworkPeerMesh::StartListening(u16 port, ENetworkBindScope scope)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -159,14 +160,12 @@ namespace OloEngine
             return false;
         }
 
-        SteamNetworkingIPAddr addr;
-        addr.Clear();
-        addr.m_port = port;
+        const SteamNetworkingIPAddr addr = MakeListenAddress(scope, port);
 
         m_ListenSocket = m_Interface->CreateListenSocketIP(addr, 0, nullptr);
         if (m_ListenSocket == k_HSteamListenSocket_Invalid)
         {
-            OLO_CORE_ERROR("[NetworkPeerMesh] Failed to listen on port {}", port);
+            OLO_CORE_ERROR("[NetworkPeerMesh] Failed to listen on port {} ({})", port, NetworkBindScopeDescription(scope));
             return false;
         }
 
@@ -179,8 +178,24 @@ namespace OloEngine
             return false;
         }
 
-        OLO_CORE_INFO("[NetworkPeerMesh] Listening for peers on port {}", port);
+        OLO_CORE_INFO("[NetworkPeerMesh] Listening for peers on port {}, bound to {}", port,
+                      NetworkBindScopeDescription(scope));
         return true;
+    }
+
+    std::optional<SteamNetworkingIPAddr> NetworkPeerMesh::GetListenAddress() const
+    {
+        TUniqueLock<FMutex> lock(m_Mutex);
+        if (!m_Interface || m_ListenSocket == k_HSteamListenSocket_Invalid)
+        {
+            return std::nullopt;
+        }
+        SteamNetworkingIPAddr addr;
+        if (!m_Interface->GetListenSocketAddress(m_ListenSocket, &addr))
+        {
+            return std::nullopt;
+        }
+        return addr;
     }
 
     bool NetworkPeerMesh::ConnectToPeer(u32 peerID, const std::string& address, u16 port)

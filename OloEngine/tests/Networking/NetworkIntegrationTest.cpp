@@ -5,6 +5,7 @@
 #include "OloEngine/Networking/Core/NetworkMessage.h"
 #include "OloEngine/Networking/Transport/NetworkServer.h"
 #include "OloEngine/Networking/Transport/NetworkClient.h"
+#include "OloEngine/Networking/P2P/NetworkPeerMesh.h"
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Serialization/Archive.h"
 
@@ -83,6 +84,71 @@ TEST_F(NetworkIntegrationTest, ServerStartStop)
 
     NetworkManager::StopServer();
     EXPECT_FALSE(NetworkManager::IsServer());
+}
+
+// ── Bind scope (issue #2007) ────────────────────────────────────────────────
+//
+// Every listener binds 127.0.0.1 unless asked for all interfaces, so a test run
+// from a new path never raises the Windows Firewall prompt. The all-interfaces
+// path is checked on the address it would bind, not by binding it: binding it here
+// is exactly what raises the prompt on a fresh test binary.
+
+TEST_F(NetworkIntegrationTest, ServerBindsLoopbackByDefault)
+{
+    ASSERT_TRUE(StartServer());
+    auto const* server = NetworkManager::GetServer();
+    ASSERT_NE(server, nullptr);
+    EXPECT_EQ(server->GetBindScope(), ENetworkBindScope::Loopback);
+
+    const auto bound = server->GetListenAddress();
+    ASSERT_TRUE(bound.has_value());
+    EXPECT_EQ(bound->GetIPv4(), 0x7F000001u) << "the listen socket is not on 127.0.0.1";
+    EXPECT_TRUE(bound->IsLocalHost());
+    EXPECT_EQ(bound->m_port, m_Port);
+}
+
+TEST_F(NetworkIntegrationTest, PeerMeshListensOnLoopbackByDefault)
+{
+    NetworkPeerMesh mesh;
+    bool listening = false;
+    u16 port = 0;
+    for (port = kPortSearchBase; port < kPortSearchBase + 64 && !listening; ++port)
+    {
+        listening = mesh.StartListening(port);
+    }
+    ASSERT_TRUE(listening);
+
+    const auto bound = mesh.GetListenAddress();
+    ASSERT_TRUE(bound.has_value());
+    EXPECT_EQ(bound->GetIPv4(), 0x7F000001u) << "the peer listen socket is not on 127.0.0.1";
+    mesh.LeaveSession();
+}
+
+TEST(NetworkBindScope, ListenAddressPerScope)
+{
+    const SteamNetworkingIPAddr loopback = MakeListenAddress(ENetworkBindScope::Loopback, 4321);
+    EXPECT_EQ(loopback.GetIPv4(), 0x7F000001u);
+    EXPECT_EQ(loopback.m_port, 4321);
+
+    // The cleared address is GNS's "::": every IPv4 and IPv6 interface.
+    const SteamNetworkingIPAddr any = MakeListenAddress(ENetworkBindScope::AllInterfaces, 4321);
+    EXPECT_TRUE(any.IsIPv6AllZeros());
+    EXPECT_EQ(any.m_port, 4321);
+}
+
+TEST(NetworkBindScope, NamesAndAddresses)
+{
+    EXPECT_EQ(NetworkBindAddressIPv4(ENetworkBindScope::Loopback), 0x7F000001u);
+    EXPECT_EQ(NetworkBindAddressIPv4(ENetworkBindScope::AllInterfaces), 0u);
+    EXPECT_EQ(ParseNetworkBindScope("loopback"), ENetworkBindScope::Loopback);
+    EXPECT_EQ(ParseNetworkBindScope("any"), ENetworkBindScope::AllInterfaces);
+    EXPECT_EQ(ParseNetworkBindScope("all"), ENetworkBindScope::AllInterfaces);
+    EXPECT_FALSE(ParseNetworkBindScope("0.0.0.0").has_value());
+    EXPECT_FALSE(ParseNetworkBindScope("").has_value());
+    // The written name parses back to the same scope (ServerConfig YAML round trip).
+    EXPECT_EQ(ParseNetworkBindScope(NetworkBindScopeName(ENetworkBindScope::AllInterfaces)),
+              ENetworkBindScope::AllInterfaces);
+    EXPECT_EQ(ParseNetworkBindScope(NetworkBindScopeName(ENetworkBindScope::Loopback)), ENetworkBindScope::Loopback);
 }
 
 TEST_F(NetworkIntegrationTest, ClientConnectDisconnect)

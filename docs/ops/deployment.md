@@ -76,17 +76,37 @@ server/
 ### Basic Usage
 
 ```bash
-# From the directory containing the assets:
-./OloServer --port 7777 --scene Scenes/MainWorld.oloscene
+# From the directory containing the assets; --bind any lets other machines connect:
+./OloServer --port 7777 --bind any --scene Scenes/MainWorld.oloscene
 ```
 
 **Important**: Run the server from the directory that contains the asset folders, or specify the working directory structure so that asset paths resolve correctly.
+
+### Network binding
+
+**The server listens on 127.0.0.1 unless told otherwise** (issue #2007). Clients on the same
+machine can connect; clients on other machines cannot. A server for remote players passes
+`--bind any` or sets `bind: any` in its config, which listens on every interface (`::`, IPv4 and
+IPv6). The startup log names the scope either way:
+
+```text
+[Server] Starting server on port 7777, bound to 127.0.0.1 only (loopback; same-machine clients only) — pass --bind any to accept remote players
+[NetworkServer] Listening on port 7777, bound to all interfaces (reachable from other machines)
+```
+
+Loopback is the default because Windows Firewall asks "allow access?" the first time an executable
+path listens on a non-loopback address, and every build tree and worktree is a new path. A loopback
+listener never asks. The same default holds for every listener in the engine: the editor's
+**Network** panel (its **Accept LAN clients** checkbox), C# `Network.StartServer(port,
+allInterfaces)`, `NetworkPeerMesh::StartListening` and the LAN lobby (`NetworkLobby::CreateLobby` and
+`FindLobbies`, whose loopback form probes 127.0.0.1 only and so finds lobbies on this machine).
 
 ### Command-Line Arguments
 
 | Flag | Default | Description |
 |---|---|---|
 | `--port <n>` | 7777 | Network port to listen on |
+| `--bind loopback\|any` | `loopback` | Listen on 127.0.0.1 only, or on every interface ([Network binding](#network-binding)) |
 | `--max-players <n>` | 64 | Maximum simultaneous connections |
 | `--tick-rate <n>` | 60 | Server simulation tick rate (Hz) |
 | `--scene <path>` | *(none)* | Path to the scene file to load |
@@ -97,6 +117,7 @@ server/
 
 ```yaml
 port: 7777
+bind: any
 maxPlayers: 64
 tickRate: 60
 scene: "Scenes/MainWorld.oloscene"
@@ -108,6 +129,7 @@ autoSaveInterval: 300
 | Key | Type | Default | Description |
 |---|---|---|---|
 | `port` | integer | 7777 | Network port to listen on (1–65535) |
+| `bind` | string | `loopback` | `loopback` (127.0.0.1 only) or `any` (every interface); see [Network binding](#network-binding) |
 | `maxPlayers` | integer | 64 | Maximum simultaneous connections (must be > 0) |
 | `tickRate` | integer | 60 | Server simulation tick rate in Hz (must be > 0) |
 | `scene` | string | *(empty)* | Path to the `.oloscene` file to load on startup |
