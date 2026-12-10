@@ -5,6 +5,7 @@
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 
+#include <algorithm>
 #include <cstring>
 
 namespace OloEngine
@@ -13,6 +14,8 @@ namespace OloEngine
     {
         constexpr std::string_view kReplayOwnsReason =
             "a trace replay is driving this world, and supplies its commands from the trace";
+        constexpr std::string_view kInterruptedReason =
+            "its command point was interrupted (a handler or an observer threw) before it applied this command";
         constexpr std::string_view kReplacedWorldReason =
             "the world it was issued against was replaced (a save-game was restored) before it applied";
 
@@ -39,17 +42,14 @@ namespace OloEngine
 
     void GameCommandQueue::SetReplayOnly(bool replayOnly)
     {
-        std::scoped_lock lock(m_Mutex);
-        if (replayOnly && !m_ReplayOnly)
+        bool refuse = false;
         {
-            for (const PendingCommand& pending : m_Pending)
-            {
-                ++m_RefusedCount;
-                RecordOutcome(pending.Id, GameCommandStatus::Refused, std::string(kReplayOwnsReason));
-            }
-            m_Pending.clear();
+            std::scoped_lock lock(m_Mutex);
+            refuse = replayOnly && !m_ReplayOnly;
+            m_ReplayOnly = replayOnly;
         }
-        m_ReplayOnly = replayOnly;
+        if (refuse)
+            RefusePending(kReplayOwnsReason);
     }
 
     GameCommandReceipt GameCommandQueue::Submit(const Scene& scene, std::string_view command, std::span<const std::byte> payload, bool replayed)
@@ -121,7 +121,8 @@ namespace OloEngine
         std::vector<PendingCommand> batch;
         u64 epoch = 0;
         u64 point = 0;
-        GameCommandObserver observer;
+        // A copy: an observer may remove itself (a recorder that stops).
+        std::vector<std::pair<u64, GameCommandObserver>> observers;
         {
             std::scoped_lock lock(m_Mutex);
             if (m_Pending.empty())
@@ -131,9 +132,26 @@ namespace OloEngine
             point = ++m_CommandPoints;
             m_BatchNext = batch.front().Id;
             m_BatchEnd = batch.back().Id + 1;
-            // A copy: an observer may replace itself (a recorder that stops).
-            observer = m_Observer;
+            observers = m_Observers;
         }
+
+        // Whatever unwinds this batch (a handler or an observer that throws), no
+        // command of it is left reporting Queued: the rest get a terminal outcome.
+        struct BatchEnd
+        {
+            GameCommandQueue& Queue;
+            ~BatchEnd()
+            {
+                std::scoped_lock lock(Queue.m_Mutex);
+                for (u64 id = Queue.m_BatchNext; id != 0 && id < Queue.m_BatchEnd; ++id)
+                {
+                    ++Queue.m_RefusedCount;
+                    Queue.RecordOutcome(id, GameCommandStatus::Refused, std::string(kInterruptedReason));
+                }
+                Queue.m_BatchNext = 0;
+                Queue.m_BatchEnd = 0;
+            }
+        } batchEnd{ *this };
 
         const GameModuleRegistry* module = GameModuleHost::GetActive();
         u32 applied = 0;
@@ -168,53 +186,74 @@ namespace OloEngine
                 }
             }
 
+            // The outcome is committed before anyone is told: an observer that
+            // asks GetOutcome sees the verdict it was given.
             const GameCommandStatus status = verdict.Accepted ? GameCommandStatus::Applied : GameCommandStatus::Refused;
-            if (observer)
             {
-                GameCommandRecord record;
-                record.Id = pending.Id;
-                record.Point = point;
-                record.Stepped = stepped;
-                record.Status = status;
-                record.Name = pending.Name;
-                record.Payload = std::as_bytes(std::span(pending.Payload.GetData(), static_cast<sizet>(pending.Payload.Num())))
-                                     .first(pending.PayloadSize);
-                record.Reason = verdict.Reason;
+                std::scoped_lock lock(m_Mutex);
+                m_BatchNext = pending.Id + 1;
+                if (verdict.Accepted)
+                {
+                    ++applied;
+                    ++m_AppliedCount;
+                }
+                else
+                    ++m_RefusedCount;
+                RecordOutcome(pending.Id, status, verdict.Reason);
+            }
+            if (observers.empty())
+                continue;
+            GameCommandRecord record;
+            record.Id = pending.Id;
+            record.Point = point;
+            record.Stepped = stepped;
+            record.Status = status;
+            record.Name = pending.Name;
+            record.Payload = std::as_bytes(std::span(pending.Payload.GetData(), static_cast<sizet>(pending.Payload.Num())))
+                                 .first(pending.PayloadSize);
+            record.Reason = verdict.Reason;
+            for (const auto& [handle, observer] : observers)
                 observer(scene, record);
-            }
-
-            std::scoped_lock lock(m_Mutex);
-            m_BatchNext = pending.Id + 1;
-            if (verdict.Accepted)
-            {
-                ++applied;
-                ++m_AppliedCount;
-                RecordOutcome(pending.Id, status, {});
-            }
-            else
-            {
-                ++m_RefusedCount;
-                RecordOutcome(pending.Id, status, std::move(verdict.Reason));
-            }
-        }
-        {
-            std::scoped_lock lock(m_Mutex);
-            m_BatchNext = 0;
-            m_BatchEnd = 0;
         }
         return applied;
     }
 
-    void GameCommandQueue::SetObserver(GameCommandObserver observer)
+    u64 GameCommandQueue::AddObserver(GameCommandObserver observer)
     {
         std::scoped_lock lock(m_Mutex);
-        m_Observer = std::move(observer);
+        const u64 handle = m_NextObserver++;
+        m_Observers.emplace_back(handle, std::move(observer));
+        return handle;
+    }
+
+    void GameCommandQueue::RemoveObserver(u64 handle)
+    {
+        std::scoped_lock lock(m_Mutex);
+        std::erase_if(m_Observers, [handle](const auto& entry)
+                      { return entry.first == handle; });
+    }
+
+    void GameCommandQueue::ClearObservers()
+    {
+        std::scoped_lock lock(m_Mutex);
+        m_Observers.clear();
     }
 
     bool GameCommandQueue::HasObserver() const
     {
         std::scoped_lock lock(m_Mutex);
-        return static_cast<bool>(m_Observer);
+        return !m_Observers.empty();
+    }
+
+    void GameCommandQueue::RefusePending(std::string_view reason)
+    {
+        std::scoped_lock lock(m_Mutex);
+        for (const PendingCommand& pending : m_Pending)
+        {
+            ++m_RefusedCount;
+            RecordOutcome(pending.Id, GameCommandStatus::Refused, std::string(reason));
+        }
+        m_Pending.clear();
     }
 
     u64 GameCommandQueue::GetWorldEpoch() const

@@ -140,8 +140,8 @@ namespace OloEngine::Tests
         command.Applied = false;
         command.Reason = "a step must be a non-negative number";
         trace.Commands.push_back(command);
-        trace.Checkpoints.push_back({ 0, 0, "test-v1:0000000000000002", { { "A", 7 } } });
-        trace.Checkpoints.push_back({ command.Instant, 1, "test-v1:0000000000000003", { { "A", 9 }, { "B", ~0ull } } });
+        trace.Checkpoints.push_back({ 0, 0, 0, "test-v1:0000000000000002", { { "A", 7 } } });
+        trace.Checkpoints.push_back({ command.Instant, 0, 1, "test-v1:0000000000000003", { { "A", 9 }, { "B", ~0ull } } });
 
         const auto json = GameTraceToJson(trace);
         EXPECT_EQ(json.at("commands").at(0).at("payload"), "00ff");
@@ -159,7 +159,7 @@ namespace OloEngine::Tests
         GameTrace trace;
         trace.Module = "TestGame";
         trace.Initial = { { "kind", "save" }, { "save_base64", "" } };
-        trace.Checkpoints.push_back({ 0, 0, "d", {} });
+        trace.Checkpoints.push_back({ 0, 0, 0, "d", {} });
         const auto valid = GameTraceToJson(trace);
         EXPECT_NO_THROW((void)GameTraceFromJson(valid));
 
@@ -173,8 +173,21 @@ namespace OloEngine::Tests
         noStart["checkpoints"] = nlohmann::json::array();
         EXPECT_THROW((void)GameTraceFromJson(noStart), std::invalid_argument);
         auto unordered = valid;
-        unordered["commands"] = nlohmann::json::array({ { { "sequence", "2" }, { "instant", "0" }, { "point", "1" }, { "stepped", true }, { "command", "X" }, { "payload", "" }, { "applied", true } } });
+        unordered["commands"] = nlohmann::json::array({ { { "sequence", "2" }, { "instant", "0" }, { "phase", 0 }, { "point", "1" }, { "stepped", true }, { "command", "X" }, { "payload", "" }, { "applied", true } } });
         EXPECT_THROW((void)GameTraceFromJson(unordered), std::invalid_argument);
+        // A replay checks what commands did only at a checkpoint after them.
+        auto unchecked = valid;
+        unchecked["commands"] = nlohmann::json::array({ { { "sequence", "1" }, { "instant", "0" }, { "phase", 0 }, { "point", "1" }, { "stepped", true }, { "command", "X" }, { "payload", "" }, { "applied", true } } });
+        EXPECT_THROW((void)GameTraceFromJson(unchecked), std::invalid_argument);
+        unchecked["checkpoints"].push_back({ { "instant", "0" }, { "phase", 1 }, { "after_sequence", "1" }, { "digest", "e" }, { "parts", nlohmann::json::array() } });
+        try
+        {
+            (void)GameTraceFromJson(unchecked);
+        }
+        catch (const std::exception& e)
+        {
+            ADD_FAILURE() << "a trace whose last checkpoint follows its command was refused: " << e.what();
+        }
         std::string error;
         EXPECT_FALSE(GameTraceFromBlob("{", &error));
         EXPECT_FALSE(error.empty());
@@ -1326,8 +1339,8 @@ namespace OloEngine::Tests
 
         // Mid-batch, what is left of the batch is still queued.
         u64 seen = 0;
-        commands.SetObserver([&](const Scene&, const GameCommandRecord& record)
-                             {
+        const u64 observer = commands.AddObserver([&](const Scene&, const GameCommandRecord& record)
+                                                  {
                                  ++seen;
                                  if (record.Id == ids[100])
                                  {
@@ -1335,7 +1348,7 @@ namespace OloEngine::Tests
                                      EXPECT_EQ(commands.GetOutcome(ids[101]).Status, GameCommandStatus::Queued);
                                  } });
         m_Scene->ApplyGameCommands();
-        commands.SetObserver({});
+        commands.RemoveObserver(observer);
         EXPECT_EQ(seen, kCount);
         for (u32 i = 0; i < kCount; ++i)
         {
@@ -1360,8 +1373,8 @@ namespace OloEngine::Tests
             std::string Reason;
         };
         std::vector<Seen> seen;
-        commands.SetObserver([&](const Scene&, const GameCommandRecord& record)
-                             { seen.push_back({ record.Id, record.Point, record.Stepped, record.Status, { record.Payload.begin(), record.Payload.end() }, std::string(record.Reason) }); });
+        const u64 observer = commands.AddObserver([&](const Scene&, const GameCommandRecord& record)
+                                                  { seen.push_back({ record.Id, record.Point, record.Stepped, record.Status, { record.Payload.begin(), record.Payload.end() }, std::string(record.Reason) }); });
         const GameModuleTestSetStep payload{ counter.GetUUID(), 2.0f, 0 };
         const auto first = commands.Submit(*m_Scene, kTestGameCommand, payload);
         m_Scene->ApplyGameCommands(/*stepped=*/false);
@@ -1370,7 +1383,7 @@ namespace OloEngine::Tests
         m_Scene->DestroyEntity(counter);
         m_Scene->ApplyGameCommands();
         m_Scene->ApplyGameCommands(); // nothing queued: not a command point
-        commands.SetObserver({});
+        commands.RemoveObserver(observer);
 
         ASSERT_EQ(seen.size(), 2u);
         EXPECT_EQ(seen[0].Id, first.Id);
@@ -1407,6 +1420,41 @@ namespace OloEngine::Tests
         EXPECT_FLOAT_EQ(counter.GetComponent<GameModuleTestCounter>().Step, 4.0f);
         commands.SetReplayOnly(false);
         EXPECT_TRUE(commands.Submit(*m_Scene, kTestGameCommand, payload).Accepted);
+    }
+
+    // Observers are told after the outcome is committed, any number of them; one
+    // that throws leaves no command of its batch reporting Queued.
+    TEST_F(GameModuleSceneTest, ObserversSeeCommittedOutcomesAndAThrowingOneEndsTheBatchCleanly)
+    {
+        Entity counter = AddCounter(1.0f);
+        GameCommandQueue& commands = m_Scene->GetGameState().Commands;
+        const GameModuleTestSetStep payload{ counter.GetUUID(), 3.0f, 0 };
+        u32 seenA = 0;
+        u32 seenB = 0;
+        const u64 a = commands.AddObserver([&](const Scene&, const GameCommandRecord& record)
+                                           {
+                                               ++seenA;
+                                               EXPECT_EQ(commands.GetOutcome(record.Id).Status, record.Status); });
+        const u64 b = commands.AddObserver([&](const Scene&, const GameCommandRecord&)
+                                           { ++seenB; });
+        (void)commands.Submit(*m_Scene, kTestGameCommand, payload);
+        m_Scene->ApplyGameCommands();
+        EXPECT_EQ(seenA, 1u);
+        EXPECT_EQ(seenB, 1u);
+        commands.RemoveObserver(a);
+        commands.RemoveObserver(b);
+
+        const u64 thrower = commands.AddObserver([](const Scene&, const GameCommandRecord&)
+                                                 { throw std::runtime_error("observer failed"); });
+        const auto first = commands.Submit(*m_Scene, kTestGameCommand, payload);
+        const auto second = commands.Submit(*m_Scene, kTestGameCommand, payload);
+        EXPECT_THROW(m_Scene->ApplyGameCommands(), std::runtime_error);
+        commands.RemoveObserver(thrower);
+        EXPECT_EQ(commands.GetOutcome(first.Id).Status, GameCommandStatus::Applied) << "its verdict was committed before the observer ran";
+        const auto rest = commands.GetOutcome(second.Id);
+        EXPECT_EQ(rest.Status, GameCommandStatus::Refused);
+        EXPECT_NE(rest.Reason.find("interrupted"), std::string::npos) << rest.Reason;
+        EXPECT_EQ(commands.GetPendingCount(), 0u);
     }
 
     TEST_F(GameModuleSceneTest, ACommandIsRefusedWithAReasonWhenNothingCanHandleIt)

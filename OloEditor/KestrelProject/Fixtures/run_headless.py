@@ -151,6 +151,22 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
             "OloServer's advance stopped on a different instant or cause than the HUD's")
     print(f"OloServer stopped the HUD's advance at simulated second {recorded['advance_stop_at']}, as the HUD did.")
 
+    # More fixture commands at one instant than the queue's 1024-outcome history:
+    # the runner keeps every verdict itself.
+    many = json.loads((FIXTURES / "cp0-probes.json").read_text(encoding="utf-8"))
+    many["commands"] = [{"instant": 0, "command": "Kestrel.SetSimulationSpeed", "payload": "0100000000000000"}] * 1100
+    many_fixture = output / "cp0-many-commands-fixture.json"
+    many_fixture.write_text(json.dumps(many), encoding="utf-8")
+    many_config = json.loads(config.read_text(encoding="utf-8"))
+    many_config["configurations"] = many_config["configurations"][:1]
+    path = output / "cp0-many-commands-config.json"
+    path.write_text(json.dumps(many_config), encoding="utf-8")
+    (crowded,) = run(server, path, "42", output / "cp0-many-commands.json", many_fixture)["runs"]
+    require(crowded["commands"] == {"listed": 1100, "injected": 1100, "applied": 1100, "refused": 0},
+            f"OloServer lost fixture command verdicts past the outcome history: {crowded['commands']}")
+    require(crowded["invariant_results"]["fixture_commands"] is True, "fixture_commands failed for 1100 commands")
+    print("OloServer applied 1100 fixture commands at one instant and counted every verdict.")
+
     # Command traces (#1849): the editor-path recordings (uneven frames, the 8000 us
     # step budget), one from a fixture and one from a save-game, replayed headlessly.
     replays = test_properties(tests, "KestrelReplay", "ReplayReachesEveryRecordedCheckpoint")

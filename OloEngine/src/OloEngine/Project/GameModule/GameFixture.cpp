@@ -20,9 +20,12 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <sstream>
+#include <fstream>
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <system_error>
 
@@ -193,7 +196,7 @@ namespace OloEngine
             {
                 std::string error;
                 GameTraceRecorder::Options recording;
-                recording.Initial = { { "kind", "fixture" }, { "fixture", fixture }, { "configuration", config }, { "seed", std::to_string(seed) } };
+                recording.Initial = GameFixtureTraceInitial(fixture, config, seed);
                 recorder = GameTraceRecorder::Start(*scene, recording, &error);
                 if (!recorder)
                     throw std::runtime_error("the fixture's trace could not be recorded: " + error);
@@ -210,6 +213,11 @@ namespace OloEngine
             auto& queue = scene->GetGameState().Commands;
             std::vector<u64> receipts;
             CommandTally tally;
+            // Every fixture command's verdict, as its command point gives it: the
+            // queue's outcome history keeps only the latest 1024.
+            std::unordered_map<u64, GameCommandOutcome> outcomes;
+            const u64 outcomeObserver = queue.AddObserver([&outcomes](const Scene&, const GameCommandRecord& record)
+                                                          { outcomes[record.Id] = { record.Status, std::string(record.Reason) }; });
             sizet next = 0;
             for (u64 i = 0; i < stepCount; ++i)
             {
@@ -248,9 +256,11 @@ namespace OloEngine
             const f64 wall = std::chrono::duration<f64>(Clock::now() - wallStart).count();
             const auto cpuEnd = ProcessCpuSeconds();
             const auto slowest = SlowestSystem(profiler);
+            queue.RemoveObserver(outcomeObserver);
             for (const u64 id : receipts)
             {
-                const auto outcome = queue.GetOutcome(id);
+                const auto found = outcomes.find(id);
+                const GameCommandOutcome outcome = found != outcomes.end() ? found->second : GameCommandOutcome{};
                 if (outcome.Status == GameCommandStatus::Applied)
                     ++tally.Applied;
                 else
@@ -458,21 +468,50 @@ namespace OloEngine
         }
     } // namespace
 
-    Ref<Scene> PrepareGameFixtureScene(const Json& fixture, const Json& configuration, u64 seed)
+    Json GameFixtureTraceInitial(const Json& fixture, const Json& configuration, u64 seed)
+    {
+        Json initial = { { "kind", "fixture" }, { "fixture", fixture }, { "configuration", configuration }, { "seed", std::to_string(seed) } };
+        if (const auto path = fixture.find("scene"); path != fixture.end())
+        {
+            // The scene as it was recorded, not the file a later replay finds.
+            const auto file = ResolveFixtureScene(path->get<std::string>());
+            std::ifstream stream(file, std::ios::binary);
+            if (!stream)
+                throw std::runtime_error("the fixture's scene cannot be read for the trace: " + file.string());
+            std::stringstream text;
+            text << stream.rdbuf();
+            initial["scene_yaml"] = text.str();
+        }
+        return initial;
+    }
+
+    Ref<Scene> PrepareGameFixtureScene(const Json& fixture, const Json& configuration, u64 seed, const std::string* sceneYaml)
     {
         const auto* module = GameModuleHost::GetActive();
         if (!module || !module->GetFixtureHooks().Prepare)
             throw std::runtime_error("the active project must name a module with fixture hooks");
+        // The batch checks its inputs; a trace replay comes straight here.
+        CheckSchema(fixture, "fixture");
         CheckFixtureExtensions(fixture);
         auto scene = Scene::Create();
         if (const auto path = fixture.find("scene"); path != fixture.end())
         {
-            if (!Project::GetActive())
-                throw std::runtime_error("a fixture that names a scene needs an open project");
-            const auto file = ResolveFixtureScene(path->get<std::string>());
-            if (!SceneSerializer(scene).Deserialize(file))
-                throw std::runtime_error("the fixture's scene did not load: " + file.string());
+            if (sceneYaml)
+            {
+                if (!SceneSerializer(scene).DeserializeFromYAML(*sceneYaml))
+                    throw std::runtime_error("the trace's recorded scene did not load");
+            }
+            else
+            {
+                if (!Project::GetActive())
+                    throw std::runtime_error("a fixture that names a scene needs an open project");
+                const auto file = ResolveFixtureScene(path->get<std::string>());
+                if (!SceneSerializer(scene).Deserialize(file))
+                    throw std::runtime_error("the fixture's scene did not load: " + file.string());
+            }
         }
+        else if (sceneYaml)
+            throw std::invalid_argument("a recorded scene belongs to a fixture that names one");
         scene->SetRenderingEnabled(false);
         scene->PinGameContent();
         GameNewWorldParams params;

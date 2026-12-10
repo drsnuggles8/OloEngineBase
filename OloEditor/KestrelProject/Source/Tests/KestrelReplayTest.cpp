@@ -26,6 +26,7 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 
@@ -127,7 +128,7 @@ namespace Kestrel::Tests
             GameTraceRecorder::Options options;
             options.CheckpointInterval = kHourCheckpoints;
             if (!initialFromSave)
-                options.Initial = { { "kind", "fixture" }, { "fixture", fixture }, { "configuration", configuration }, { "seed", std::to_string(kSeed) } };
+                options.Initial = GameFixtureTraceInitial(fixture, configuration, kSeed);
             std::string error;
             auto recorder = GameTraceRecorder::Start(*scene, options, &error);
             EXPECT_TRUE(recorder) << error;
@@ -387,6 +388,113 @@ namespace Kestrel::Tests
         EXPECT_FALSE(scene->FindGameState()->Commands.HasObserver());
         scene->OnRuntimeStart();
         EXPECT_TRUE(scene->FindGameState()->WorldPrepared);
+        scene->OnRuntimeStop();
+    }
+
+    namespace
+    {
+        // Records a fresh weather world from before its first instant: its start
+        // events are delivered by a zero-length step at second 0, and the weather's
+        // first day draws from the Weather stream then. A reseed applied before or
+        // after them must replay on the same side (issue #1849, review of #2005).
+        enum class Reseed
+        {
+            None,
+            BeforeStartEvents,
+            AfterStartEvents
+        };
+
+        GameTrace RecordTheFirstInstant(Reseed reseed)
+        {
+            const auto fixture = LoadDocument("cp0-weather.json");
+            const Json configuration = { { "id", "first-instant" }, { "engine_steps", 1 }, { "stress", false }, { "data", { { "population", 1u }, { "probe_rate_percent", 100u } } } };
+            auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+            scene->OnRuntimeStart();
+            GameTraceRecorder::Options options;
+            options.Initial = GameFixtureTraceInitial(fixture, configuration, kSeed);
+            options.CheckpointInterval = kSecondsPerDay;
+            std::string error;
+            auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+            EXPECT_TRUE(recorder) << error;
+            if (!recorder)
+                return {};
+            const ReseedFutureUncertaintyCommand command{ 77, RngDomainBit(RngDomain::Weather), 0 };
+            if (reseed == Reseed::BeforeStartEvents)
+                Submit(*scene, Simulation::kReseedCommand, command);
+            scene->OnUpdateRuntime(Timestep{ 0.0f });
+            EXPECT_EQ(Clock::Now(*scene), 0u) << "a zero-length step delivers the start events without moving time";
+            if (reseed == Reseed::AfterStartEvents)
+            {
+                Submit(*scene, Simulation::kReseedCommand, command);
+                scene->OnUpdateRuntime(Timestep{ 0.0f });
+            }
+            for (u32 i = 0; i < 5; ++i)
+                scene->OnUpdateRuntime(Timestep{ kFixedStep });
+            auto trace = recorder->Finish(*scene, &error);
+            EXPECT_TRUE(trace) << error;
+            scene->OnRuntimeStop();
+            return trace ? *trace : GameTrace{};
+        }
+    } // namespace
+
+    // Checkpoints and commands at one simulated second keep their order around the
+    // world's start events: the phase within the instant tells them apart.
+    TEST(KestrelReplay, TheFirstInstantKeepsCommandsAndCheckpointsOnTheirSideOfTheStartEvents)
+    {
+        for (const auto reseed : { Reseed::None, Reseed::BeforeStartEvents, Reseed::AfterStartEvents })
+        {
+            SCOPED_TRACE(static_cast<int>(reseed));
+            const auto trace = RecordTheFirstInstant(reseed);
+            ASSERT_GE(trace.Checkpoints.size(), 2u);
+            EXPECT_EQ(trace.Checkpoints[0].Phase, 0u);
+            EXPECT_EQ(trace.Checkpoints.back().Phase, 1u);
+            if (reseed != Reseed::None)
+            {
+                ASSERT_EQ(trace.Commands.size(), 1u);
+                EXPECT_EQ(trace.Commands[0].Instant, 0u);
+                EXPECT_EQ(trace.Commands[0].Phase, reseed == Reseed::BeforeStartEvents ? 0u : 1u);
+            }
+            const auto report = Replay(trace);
+            EXPECT_TRUE(report.Matched) << Describe(report);
+            EXPECT_EQ(report.CheckpointsCompared, trace.Checkpoints.size());
+        }
+    }
+
+    // A fixture that names a scene replays the scene as it was recorded, not the
+    // file as it is today.
+    TEST(KestrelReplay, AFixtureTraceCarriesTheSceneItWasRecordedFrom)
+    {
+        const auto fixture = LoadDocument("cp0-start.json");
+        const auto configuration = LoadDocument("cp0-start-batch.json").at("configurations").at(0);
+        auto initial = GameFixtureTraceInitial(fixture, configuration, kSeed);
+        ASSERT_TRUE(initial.contains("scene_yaml"));
+        auto& yaml = initial.at("scene_yaml").get_ref<std::string&>();
+        const auto tag = yaml.find("Prototype Massif");
+        ASSERT_NE(tag, std::string::npos);
+        yaml.replace(tag, std::string_view("Prototype Massif").size(), "Recorded Massif");
+
+        GameTrace trace;
+        trace.Module = "Kestrel";
+        trace.Initial = initial;
+        std::string error;
+        auto scene = CreateGameTraceScene(trace, &error);
+        ASSERT_TRUE(scene) << error;
+        const auto terrain = scene->TryGetEntityWithUUID(UUID(173'000'000'000'003ull));
+        ASSERT_TRUE(terrain);
+        EXPECT_EQ(terrain->GetComponent<TagComponent>().Tag, "Recorded Massif");
+        scene->OnRuntimeStop();
+    }
+
+    TEST(KestrelReplay, ARecorderRefusesAnInitialStateItsTraceCouldNotReplay)
+    {
+        auto scene = PrepareGameFixtureScene(FoundationFixture(), FoundationConfiguration(), kSeed);
+        scene->OnRuntimeStart();
+        GameTraceRecorder::Options options;
+        options.Initial = { { "kind", "fixture" } };
+        std::string error;
+        EXPECT_FALSE(GameTraceRecorder::Start(*scene, options, &error));
+        EXPECT_NE(error.find("fixture"), std::string::npos) << error;
+        EXPECT_FALSE(GameTraceRecorder::Find(*scene));
         scene->OnRuntimeStop();
     }
 

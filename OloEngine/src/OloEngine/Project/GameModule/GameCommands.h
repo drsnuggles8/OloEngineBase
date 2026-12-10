@@ -26,7 +26,7 @@
 // own state directly, inside the module.
 //
 // The command point is also where the JOURNAL watches (issue #1849): an observer
-// set with SetObserver sees every queued command as it finishes there, with its
+// added with AddObserver sees every queued command as it finishes there, with its
 // payload, verdict and the command point it landed on. A trace recorder
 // (GameTrace.h) is built on it; nothing else needs to be.
 
@@ -162,10 +162,17 @@ namespace OloEngine
         // for the command point of a paused frame); the journal records it.
         u32 ApplyPending(Scene& scene, bool stepped = true);
 
-        // The journal hook (issue #1849). One observer at a time; an empty
-        // function removes it. Game thread only.
-        void SetObserver(GameCommandObserver observer);
+        // The journal hook (issue #1849). Any number of observers (a recorder, a
+        // replay, the fixture runner), each told after the command's outcome is
+        // committed. AddObserver returns the handle RemoveObserver takes. Game
+        // thread only.
+        [[nodiscard]] u64 AddObserver(GameCommandObserver observer);
+        void RemoveObserver(u64 handle);
+        void ClearObservers();
         [[nodiscard]] bool HasObserver() const;
+
+        // Refuses every queued command with `reason`.
+        void RefusePending(std::string_view reason);
 
         // The scene's world was replaced (a save-game restore). Every queued command
         // is refused with that reason, and so is the rest of a batch ApplyPending is
@@ -216,7 +223,9 @@ namespace OloEngine
         u64 m_NextId = 1;
         // Command points that had work, for GameCommandRecord::Point.
         u64 m_CommandPoints = 0;
-        GameCommandObserver m_Observer;
+        // std::vector: the entries hold std::function.
+        std::vector<std::pair<u64, GameCommandObserver>> m_Observers;
+        u64 m_NextObserver = 1;
         // Bumped by DiscardForReplacedWorld; ApplyPending stops applying its batch
         // when it changes underneath it.
         u64 m_WorldEpoch = 0;

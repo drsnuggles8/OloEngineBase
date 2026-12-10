@@ -9,6 +9,7 @@
 #include <functional>
 #include <optional>
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace OloEngine
@@ -56,7 +57,15 @@ namespace OloEngine
     // an empty scene), the module's NewWorld with `seed` and the fixture's data,
     // then the fixture's Prepare. Rendering is off and content pinned. A trace
     // replay rebuilds a fixture's initial state with it. Throws on bad input.
-    [[nodiscard]] Ref<Scene> PrepareGameFixtureScene(const nlohmann::json& fixture, const nlohmann::json& configuration, u64 seed);
+    // `sceneYaml`, when given, is the scene the fixture names as a trace recorded
+    // it (GameFixtureTraceInitial), loaded instead of today's file.
+    [[nodiscard]] Ref<Scene> PrepareGameFixtureScene(const nlohmann::json& fixture, const nlohmann::json& configuration, u64 seed,
+                                                     const std::string* sceneYaml = nullptr);
+
+    // A trace's initial state for one fixture sample: the fixture, the
+    // configuration entry, the seed, and the text of the scene the fixture names,
+    // so a replay rebuilds the scene that was recorded.
+    [[nodiscard]] nlohmann::json GameFixtureTraceInitial(const nlohmann::json& fixture, const nlohmann::json& configuration, u64 seed);
 
     struct GameFixtureRunOptions
     {

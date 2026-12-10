@@ -117,7 +117,7 @@ runs it as fast as the step guards allow in between.
 trace the way the editor plays: uneven frames, the 8000 µs wall-clock step budget, the player's speeds
 and pause, an engine pause with a command in it, an advance as fast as possible, a reseed, a placement
 and a command refused at its command point. It then replays the trace headlessly at every speed
-(1, 2, 3 and the maximum), at the recorded pacing, with step budgets of 0, 1 and 8000 µs, with a camera
+(1, 2, 3, 4 and 5, the maximum), at the recorded pacing, with step budgets of 0, 1 and 8000 µs, with a camera
 that moves every step, under the Low and Ultra rendering presets, and through the editor's fixed-step
 accumulator. Every variant must reach the recorded digest at every checkpoint.
 `KestrelReplay.AnInjectedDivergenceNamesTheCheckpointAndTheRngDomain` is the negative control: a draw from

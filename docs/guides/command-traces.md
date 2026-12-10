@@ -10,9 +10,10 @@ what its commands mean, its simulated time and its digest.
 
 | field | what |
 |---|---|
-| `initial` | The initial state. `{"kind":"save","save_base64":...}` is a save-game captured when recording began. `{"kind":"fixture","fixture":...,"configuration":...,"seed":"42"}` is a fixture the runner rebuilds exactly. |
+| `initial` | The initial state. `{"kind":"save","save_base64":...}` is a save-game captured when recording began. `{"kind":"fixture","fixture":...,"configuration":...,"seed":"42"}` is a fixture the runner rebuilds exactly, with `scene_yaml`, the text of the scene the fixture names as it was when recorded: a replay loads that, not today's file. |
 | `commands` | Every command applied after recording began, from any source (C#, UI, console, MCP, a fixture). Each carries its `sequence` (1, 2, 3 ...), the module's simulated `instant` at its command point, the command `point` (commands sharing one were one batch), `stepped` (false for a paused frame's command point, where no system ran after it), the `payload` as hex, and the recorded verdict (`applied`, or the refusal `reason`). |
-| `checkpoints` | The digest and its named parts at an `instant`, after the command `after_sequence`. The first is the start. Then one every `CheckpointInterval` instants reached (a simulated day in KESTREL), and the end. |
+| `checkpoints` | The digest and its named parts at an `instant` and `phase`, after the command `after_sequence`. The first is the start. Then one every `CheckpointInterval` instants reached (a simulated day in KESTREL), and the end. The last follows the last command; a reader refuses a trace whose commands no checkpoint checks. |
+| `phase` | On commands and checkpoints: where the world was within its instant (`GameReplayHooks::Phase`). KESTREL's is 0 before its world's first instant is delivered and 1 after, so a command applied before the start events at second 0 replays before them, and one applied after replays after. |
 | `module`, `build`, `content_fingerprint` | The module, the build ID and configuration, and the content fingerprint (#1843). |
 | `seeds`, `pacing` | The module's seeds and RNG state at the start, and its pacing configuration while recording. |
 | `external_inputs` | External nondeterministic input. None exists yet; a reader refuses a trace that lists any. |
@@ -69,7 +70,14 @@ when the world was recorded.
 A recording from the editor or the console starts from a save-game of the playing world, so it can
 begin at any moment of play. `save` writes the file before it stops recording, so a failed write loses nothing: save again
 or cancel. Restoring a save-game while recording ends it with an error: the
-world it started from is gone.
+world it started from is gone. A restore that stops the runtime (the editor's Quick Load between
+frames) drops the recorder by itself. A restore requested from inside a tick (a script, a command)
+leaves it attached but unable to save: `status` still says it is recording, and `save` names the
+restore. `cancel` it, then `start` again from the restored world.
+
+The queue's journal takes any number of observers (`AddObserver`, `RemoveObserver`), each told
+after the command's outcome is committed: a recorder, a replay and the fixture runner (which keeps
+every fixture command's verdict, however many exceed the 1024-outcome history) watch at once.
 
 Commands are submitted the same way from every source: `GameCommandQueue::SubmitBytes`. The
 console's `submit <command> <payload hex>` and MCP's `olo_game_submit_command` take the payload
@@ -97,6 +105,7 @@ replays it with `OloServer --replay-trace`.
 | hook | what |
 |---|---|
 | `Instant` (required) | The simulated instant, in the module's units, never decreasing. |
+| `Phase` | Where the world is within its instant, rising as the module processes it without time moving. Optional; 0 without it. |
 | `SetDrive` (required) | Cap the clock at `Limit` and pace it `Own`, `AsFastAsPossible` or at `Level`. The default drive restores normal play. A driven clock honours what changes state at an instant (an advance's stop conditions in KESTREL) and ignores only how fast it gets there. |
 | `CheckpointInterval` | Instants between periodic checkpoints. |
 | `MaxPaceLevel` | The highest pacing level a drive accepts; a replay at another level is refused. |

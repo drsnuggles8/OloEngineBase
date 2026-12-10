@@ -65,8 +65,10 @@ namespace OloEngine
     {
         // 1, 2, 3 ... in the order the recording applied them.
         u64 Sequence = 0;
-        // The module's simulated instant at the command point.
+        // The module's simulated instant at the command point, and its phase within
+        // that instant (GameReplayHooks::Phase).
         u64 Instant = 0;
+        u32 Phase = 0;
         // Commands with the same Point were applied as one batch.
         u64 Point = 0;
         // Whether a simulation step ran after that command point (false: a
@@ -82,6 +84,7 @@ namespace OloEngine
     struct GameTraceCheckpoint
     {
         u64 Instant = 0;
+        u32 Phase = 0;
         // Taken after the command with this sequence was applied (0: before any).
         u64 AfterSequence = 0;
         // GameStateDigest::ToString().
@@ -101,7 +104,9 @@ namespace OloEngine
         // Empty when the module declares no content.
         std::string ContentFingerprint;
         // {"kind":"save","save_base64":...} or
-        // {"kind":"fixture","fixture":{...},"configuration":{...},"seed":"42"}.
+        // {"kind":"fixture","fixture":{...},"configuration":{...},"seed":"42"},
+        // with "scene_yaml" when the fixture names a scene: the scene as recorded,
+        // which a replay loads instead of today's file (GameFixtureTraceInitial).
         nlohmann::json Initial;
         nlohmann::json Seeds = nlohmann::json::object();
         nlohmann::json Pacing = nlohmann::json::object();
@@ -112,6 +117,10 @@ namespace OloEngine
         // In the order they were taken; the first is the start.
         std::vector<GameTraceCheckpoint> Checkpoints;
     };
+
+    // Throws std::invalid_argument naming what is wrong with a trace's initial
+    // state description.
+    void ValidateGameTraceInitial(const nlohmann::json& initial);
 
     // The build that is running, as a trace records it.
     [[nodiscard]] std::string GetGameTraceBuildConfiguration();
@@ -177,7 +186,9 @@ namespace OloEngine
         u64 m_Interval = 0;
         u64 m_NextDue = 0;
         u64 m_LastStepInstant = 0;
+        u32 m_LastStepPhase = 0;
         u64 m_WorldEpoch = 0;
+        u64 m_ObserverHandle = 0;
     };
 
     struct GameReplayOptions

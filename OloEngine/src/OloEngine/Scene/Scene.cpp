@@ -2357,7 +2357,7 @@ namespace OloEngine
             // The world ended: a later runtime start is a new one (NewWorld runs
             // again), and a trace recorder of this one stops watching.
             m_GameState->WorldPrepared = false;
-            m_GameState->Commands.SetObserver({});
+            m_GameState->Commands.ClearObservers();
             m_GameState->AfterStep = {};
             m_GameState->Recorder.reset();
         }
@@ -5002,9 +5002,21 @@ namespace OloEngine
         auto& state = GetGameState();
         if (state.WorldPrepared)
             return;
+        // Marked first, so NewWorld cannot re-enter itself; unmarked again when
+        // it throws, so a host that fixes the parameters can try again. What the
+        // failed call already created stays: NewWorld only creates what is
+        // missing, so the retry completes it.
         state.WorldPrepared = true;
-        if (const auto* module = GameModuleHost::GetActive())
-            module->NewWorld(*this, params);
+        try
+        {
+            if (const auto* module = GameModuleHost::GetActive())
+                module->NewWorld(*this, params);
+        }
+        catch (...)
+        {
+            state.WorldPrepared = false;
+            throw;
+        }
     }
 
     void Scene::PinGameContent()

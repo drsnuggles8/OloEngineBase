@@ -9,6 +9,7 @@
 #include <functional>
 #include <queue>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -66,9 +67,14 @@ namespace OloEngine
         // Inject a command string for testing — queues it as if typed on stdin
         void InjectInput(const std::string& line);
 
+        // The words of a console line: whitespace separates them, and a
+        // double-quoted run is one word with its spaces (a path).
+        [[nodiscard]] static std::vector<std::string> TokenizeCommandLine(std::string_view line);
+
       private:
         void RegisterBuiltInCommands();
         void ExecuteCommand(const std::string& line);
+
         void InputThreadFunc();
 
         // Built-in command implementations

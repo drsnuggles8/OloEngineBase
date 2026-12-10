@@ -35,7 +35,10 @@ namespace Kestrel::World
             const auto found = data.find(key);
             if (found == data.end())
                 return std::nullopt;
-            if (!found->is_number_unsigned() || found->get<u64>() < minimum || found->get<u64>() > maximum)
+            // Whole numbers only; nlohmann stores a non-negative value built in code
+            // as a signed integer, which is the same number.
+            const bool whole = found->is_number_unsigned() || (found->is_number_integer() && found->get<i64>() >= 0);
+            if (!whole || found->get<u64>() < minimum || found->get<u64>() > maximum)
                 throw std::invalid_argument(std::string("new-world parameter ") + key + " is outside its supported integer range");
             return found->get<u64>();
         }
@@ -62,12 +65,12 @@ namespace Kestrel::World
             (void)Simulation::Ensure(scene);
         }
 
-        void OpenBook(Scene& scene, const KestrelClockComponent& clock, const Json& data)
+        void OpenBook(Scene& scene, const KestrelClockComponent& clock, std::optional<u64> minor)
         {
             if (const auto* ledger = Ledger::Find(scene); ledger && Ledger::FindBook(*ledger, Construction::kBook))
                 return;
             std::optional<Ledger::Money> capital;
-            if (const auto minor = ReadOptional(data, "opening_capital_minor", 0, 1'000'000'000))
+            if (minor)
                 capital = static_cast<Ledger::Money>(*minor);
             else if (const auto* site = Construction::Find(scene); site && site->Parcel)
                 capital = Ledger::ToMinorUnits(site->OpeningCapital);
@@ -147,19 +150,22 @@ namespace Kestrel::World
     void NewWorld(Scene& scene, const GameNewWorldParams& params)
     {
         const Json& data = params.Data.is_object() ? params.Data : Json::object();
+        // Every parameter is checked before anything is created: a refused call
+        // leaves the scene as it found it.
+        const auto rate = ReadOptional(data, "clock_rate", 1, 10'000'000);
+        const auto month = ReadOptional(data, "clock_start_month", 1, 12);
+        const auto capital = ReadOptional(data, "opening_capital_minor", 0, 1'000'000'000);
+        if (const auto* existing = Clock::Find(scene); month && existing && (existing->State.Now != 0 || existing->State.StartDelivered))
+            throw std::invalid_argument("clock_start_month applies to a clock that has not started");
+
         PrepareSimulation(scene, params.Seed);
-
         KestrelClockComponent& clock = Clock::Ensure(scene);
-        if (const auto rate = ReadOptional(data, "clock_rate", 1, 10'000'000))
+        if (rate)
             clock.Speed1Rate = static_cast<u32>(*rate);
-        if (const auto month = ReadOptional(data, "clock_start_month", 1, 12))
-        {
-            if (clock.State.Now != 0 || clock.State.StartDelivered)
-                throw std::invalid_argument("clock_start_month applies to a clock that has not started");
+        if (month)
             clock.StartMonth = static_cast<u32>(*month);
-        }
 
-        OpenBook(scene, clock, data);
+        OpenBook(scene, clock, capital);
         // The site's ground is read at world start (the module's StartWorld, right
         // after this in Scene::OnRuntimeStart), once the scene's terrain is ready.
     }
@@ -170,6 +176,13 @@ namespace Kestrel::World
         GameReplayHooks hooks;
         hooks.Instant = [](const Scene& scene)
         { return Clock::Now(scene); };
+        // A world's first instant is the one KESTREL processes without time
+        // moving: its start events are delivered by the first step at second 0.
+        hooks.Phase = [](const Scene& scene) -> u32
+        {
+            const auto* clock = Clock::Find(scene);
+            return clock && (clock->State.StartDelivered || clock->State.Now > 0) ? 1u : 0u;
+        };
         hooks.SetDrive = &SetDrive;
         hooks.CheckpointInterval = kCheckpointInterval;
         hooks.MaxPaceLevel = Clock::kMaxSpeed;

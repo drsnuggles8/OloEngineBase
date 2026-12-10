@@ -233,7 +233,12 @@ namespace Kestrel
                 request.Target = pacing.AdvanceTarget;
                 request.StopMask = pacing.AdvanceStopMask;
             }
-            const u64 driveLimit = clock.Rate.DriveLimit;
+            // A host's cap is a hard limit. Advance rounds a target up to the tick
+            // grid, so a cap off the grid is floored onto it: the clock stops at the
+            // last instant before the cap and never passes it. (A fixture command at
+            // such an instant is reached late or not at all, and the runner says so.)
+            const u64 rawLimit = clock.Rate.DriveLimit;
+            const u64 driveLimit = rawLimit == AdvanceRequest::kUnlimited ? rawLimit : rawLimit - rawLimit % config.TickSeconds;
             request.Target = std::min(request.Target, driveLimit);
 
             const AdvanceResult result = Clock::Advance(clock.State, config, request, &listeners);

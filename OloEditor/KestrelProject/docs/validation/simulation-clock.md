@@ -74,8 +74,13 @@ Each engine step is bounded by `MaxInstantsPerStep` (default 4 096) and `StepBud
 
 A host can drive the clock (#1849): `KestrelClockRate::DriveLimit` caps simulated time at one
 instant, and `DrivePace` runs it at the world's own pacing, as fast as the step guards allow, or at
-one speed (`DriveLevel`), whatever the world's speed is. A trace replay and the fixture runner use it
-to stop on every checkpoint and command instant (D-4: checkpoints are keyed by simulated time). A
+one speed (`DriveLevel`), whatever the world's speed is. A trace replay caps the clock at every
+checkpoint and command instant (D-4: checkpoints are keyed by simulated time). The fixture runner
+caps it only at the next fixture command's instant: a trace it records takes its periodic
+checkpoints at the end of the first step that reaches or passes each simulated day, wherever that
+step stopped, so a fixture's checkpoint instants depend on its pacing, while a replay of them does
+not. A cap off the tick grid is floored onto the grid, so the clock never passes it; a fixture
+command at such an instant is reported as reached late. A
 driven clock still honours what changes state at an instant: an advance's target and stop
 conditions end it there, and a month close that failed stays stuck until the next speed command,
 as it did when recorded. It ignores only how fast the world got there, which the step budget, the

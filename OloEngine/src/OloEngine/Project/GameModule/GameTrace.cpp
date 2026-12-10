@@ -144,6 +144,17 @@ namespace OloEngine
             return it->get_ref<const std::string&>();
         }
 
+        u32 ReadPhase(const Json& object)
+        {
+            const auto it = object.find("phase");
+            // A whole number, however the JSON holds it: nlohmann keeps a value built
+            // in code as a signed integer.
+            const bool whole = it != object.end() && (it->is_number_unsigned() || (it->is_number_integer() && it->get<i64>() >= 0));
+            if (!whole || it->get<u64>() > std::numeric_limits<u32>::max())
+                throw std::invalid_argument("phase must be an unsigned 32-bit number");
+            return it->get<u32>();
+        }
+
         bool ReadBool(const Json& object, const char* key)
         {
             const auto it = object.find(key);
@@ -186,6 +197,19 @@ namespace OloEngine
                 throw std::runtime_error(std::string(what) + " needs an active game module with a state digest and replay hooks");
             return *module;
         }
+
+        u32 PhaseOf(const GameReplayHooks* hooks, const Scene& scene)
+        {
+            return hooks && hooks->Phase ? hooks->Phase(scene) : 0u;
+        }
+
+        // Where a world is: its instant, then its phase within the instant.
+        struct Position
+        {
+            u64 Instant = 0;
+            u32 Phase = 0;
+            [[nodiscard]] auto operator<=>(const Position&) const = default;
+        };
 
         std::string CurrentContentFingerprint(const Scene& scene)
         {
@@ -232,6 +256,25 @@ namespace OloEngine
 #endif
     }
 
+    void ValidateGameTraceInitial(const Json& initial)
+    {
+        if (!initial.is_object())
+            throw std::invalid_argument("initial must be an object");
+        const auto& kind = ReadString(initial, "kind");
+        if (kind == "save")
+            (void)ReadString(initial, "save_base64");
+        else if (kind == "fixture")
+        {
+            (void)ReadMember(initial, "fixture", Json::value_t::object);
+            (void)ReadMember(initial, "configuration", Json::value_t::object);
+            (void)ReadU64(initial, "seed");
+            if (const auto scene = initial.find("scene_yaml"); scene != initial.end() && !scene->is_string())
+                throw std::invalid_argument("initial.scene_yaml must be the recorded scene's YAML text");
+        }
+        else
+            throw std::invalid_argument("initial.kind must be 'save' or 'fixture'");
+    }
+
     Json GameTraceToJson(const GameTrace& trace)
     {
         Json commands = Json::array();
@@ -240,6 +283,7 @@ namespace OloEngine
             Json entry = {
                 { "sequence", U64(command.Sequence) },
                 { "instant", U64(command.Instant) },
+                { "phase", command.Phase },
                 { "point", U64(command.Point) },
                 { "stepped", command.Stepped },
                 { "command", command.Name },
@@ -254,6 +298,7 @@ namespace OloEngine
         for (const auto& checkpoint : trace.Checkpoints)
         {
             checkpoints.push_back({ { "instant", U64(checkpoint.Instant) },
+                                    { "phase", checkpoint.Phase },
                                     { "after_sequence", U64(checkpoint.AfterSequence) },
                                     { "digest", checkpoint.Digest },
                                     { "parts", PartsToJson(checkpoint.Parts) } });
@@ -293,17 +338,7 @@ namespace OloEngine
         if (content->is_string())
             trace.ContentFingerprint = content->get<std::string>();
         trace.Initial = ReadMember(document, "initial", Json::value_t::object);
-        const auto& kind = ReadString(trace.Initial, "kind");
-        if (kind == "save")
-            (void)ReadString(trace.Initial, "save_base64");
-        else if (kind == "fixture")
-        {
-            (void)ReadMember(trace.Initial, "fixture", Json::value_t::object);
-            (void)ReadMember(trace.Initial, "configuration", Json::value_t::object);
-            (void)ReadU64(trace.Initial, "seed");
-        }
-        else
-            throw std::invalid_argument("initial.kind must be 'save' or 'fixture'");
+        ValidateGameTraceInitial(trace.Initial);
         trace.Seeds = ReadMember(document, "seeds", Json::value_t::object);
         trace.Pacing = ReadMember(document, "pacing", Json::value_t::object);
         trace.ExternalInputs = ReadMember(document, "external_inputs", Json::value_t::array);
@@ -311,13 +346,14 @@ namespace OloEngine
             throw std::invalid_argument("this build records no external nondeterministic input and cannot replay any");
 
         u64 previousSequence = 0;
-        u64 previousInstant = 0;
+        Position previous;
         u64 previousPoint = 0;
         for (const auto& entry : ReadMember(document, "commands", Json::value_t::array))
         {
             GameTraceCommand command;
             command.Sequence = ReadU64(entry, "sequence");
             command.Instant = ReadU64(entry, "instant");
+            command.Phase = ReadPhase(entry);
             command.Point = ReadU64(entry, "point");
             command.Stepped = ReadBool(entry, "stepped");
             command.Name = ReadString(entry, "command");
@@ -325,11 +361,12 @@ namespace OloEngine
             command.Applied = ReadBool(entry, "applied");
             if (!command.Applied)
                 command.Reason = ReadString(entry, "reason");
-            if (command.Sequence != previousSequence + 1 || command.Instant < previousInstant || command.Point < previousPoint)
-                throw std::invalid_argument(std::format("command {} is out of order: sequences count up from 1, and instants and points never decrease",
+            const Position at{ command.Instant, command.Phase };
+            if (command.Sequence != previousSequence + 1 || at < previous || command.Point < previousPoint)
+                throw std::invalid_argument(std::format("command {} is out of order: sequences count up from 1, and positions and points never decrease",
                                                         command.Sequence));
             previousSequence = command.Sequence;
-            previousInstant = command.Instant;
+            previous = at;
             previousPoint = command.Point;
             trace.Commands.push_back(std::move(command));
         }
@@ -338,7 +375,7 @@ namespace OloEngine
         {
             const auto& a = trace.Commands[i - 1];
             const auto& b = trace.Commands[i];
-            if (a.Point == b.Point && (a.Instant != b.Instant || a.Stepped != b.Stepped))
+            if (a.Point == b.Point && (a.Instant != b.Instant || a.Phase != b.Phase || a.Stepped != b.Stepped))
                 throw std::invalid_argument(std::format("commands {} and {} share a command point but not its instant", a.Sequence, b.Sequence));
         }
 
@@ -349,6 +386,7 @@ namespace OloEngine
         {
             GameTraceCheckpoint checkpoint;
             checkpoint.Instant = ReadU64(entry, "instant");
+            checkpoint.Phase = ReadPhase(entry);
             checkpoint.AfterSequence = ReadU64(entry, "after_sequence");
             checkpoint.Digest = ReadString(entry, "digest");
             checkpoint.Parts = PartsFromJson(ReadMember(entry, "parts", Json::value_t::array));
@@ -358,13 +396,18 @@ namespace OloEngine
             {
                 const auto& last = trace.Checkpoints.back();
                 if (checkpoint.AfterSequence < last.AfterSequence ||
-                    (checkpoint.AfterSequence == last.AfterSequence && checkpoint.Instant <= last.Instant))
+                    (checkpoint.AfterSequence == last.AfterSequence &&
+                     Position{ checkpoint.Instant, checkpoint.Phase } <= Position{ last.Instant, last.Phase }))
                     throw std::invalid_argument("checkpoints are out of order");
             }
             trace.Checkpoints.push_back(std::move(checkpoint));
         }
         if (trace.Checkpoints.front().AfterSequence != 0)
             throw std::invalid_argument("the first checkpoint must be the start, before any command");
+        // A replay checks what its commands did only at a checkpoint that follows
+        // them: the last one must follow the last command.
+        if (!trace.Commands.empty() && trace.Checkpoints.back().AfterSequence != trace.Commands.back().Sequence)
+            throw std::invalid_argument("the last checkpoint does not follow the last command, so nothing would check what the commands did");
         return trace;
     }
 
@@ -430,7 +473,11 @@ namespace OloEngine
             trace.BuildConfiguration = GetGameTraceBuildConfiguration();
             trace.ContentFingerprint = CurrentContentFingerprint(scene);
             if (!options.Initial.is_null())
+            {
+                // Refused here, not when the finished trace fails to load.
+                ValidateGameTraceInitial(options.Initial);
                 trace.Initial = options.Initial;
+            }
             else
             {
                 const auto save = SaveGameSerializer::CaptureSceneState(scene);
@@ -444,15 +491,16 @@ namespace OloEngine
             recorder->m_Interval = options.CheckpointInterval ? options.CheckpointInterval : hooks.CheckpointInterval;
             const u64 instant = hooks.Instant(scene);
             recorder->m_LastStepInstant = instant;
+            recorder->m_LastStepPhase = PhaseOf(&hooks, scene);
             recorder->m_NextDue = recorder->m_Interval ? (instant / recorder->m_Interval + 1) * recorder->m_Interval : std::numeric_limits<u64>::max();
             recorder->m_WorldEpoch = state.Commands.GetWorldEpoch();
             recorder->TakeCheckpoint(scene, instant);
 
             std::weak_ptr<GameTraceRecorder> weak = recorder;
-            state.Commands.SetObserver([weak](const Scene& observed, const GameCommandRecord& record)
-                                       {
-                                           if (const auto self = weak.lock())
-                                               self->OnCommand(observed, record); });
+            recorder->m_ObserverHandle = state.Commands.AddObserver([weak](const Scene& observed, const GameCommandRecord& record)
+                                                                    {
+                                                                        if (const auto self = weak.lock())
+                                                                            self->OnCommand(observed, record); });
             state.AfterStep = [weak](Scene& stepped)
             {
                 if (const auto self = weak.lock())
@@ -484,6 +532,7 @@ namespace OloEngine
         GameTraceCommand command;
         command.Sequence = m_Trace.Commands.size() + 1;
         command.Instant = hooks ? hooks->Instant(scene) : 0;
+        command.Phase = PhaseOf(hooks, scene);
         command.Point = record.Point;
         command.Stepped = record.Stepped;
         command.Name = std::string(record.Name);
@@ -503,9 +552,11 @@ namespace OloEngine
         if (!hooks)
             return;
         const u64 instant = hooks->Instant(scene);
-        if (instant == m_LastStepInstant)
+        const u32 phase = PhaseOf(hooks, scene);
+        if (instant == m_LastStepInstant && phase == m_LastStepPhase)
             return;
         m_LastStepInstant = instant;
+        m_LastStepPhase = phase;
         if (instant < m_NextDue)
             return;
         TakeCheckpoint(scene, instant);
@@ -520,6 +571,7 @@ namespace OloEngine
         const auto* module = GameModuleHost::GetActive();
         if (!module || !module->GetStateDigest())
             return checkpoint;
+        checkpoint.Phase = PhaseOf(module->GetReplayHooks(), scene);
         checkpoint.Digest = module->GetStateDigest()(scene).ToString();
         if (const auto* hooks = module->GetReplayHooks(); hooks && hooks->DigestParts)
             checkpoint.Parts = hooks->DigestParts(scene);
@@ -538,7 +590,7 @@ namespace OloEngine
         auto& state = scene.GetGameState();
         if (state.Recorder.get() != this)
             return;
-        state.Commands.SetObserver({});
+        state.Commands.RemoveObserver(m_ObserverHandle);
         state.AfterStep = {};
         // Last: it may hold the only reference to this recorder.
         const auto keepAlive = std::move(state.Recorder);
@@ -577,9 +629,20 @@ namespace OloEngine
         }
         const u64 instant = hooks->Instant(scene);
         GameTrace trace = m_Trace;
+        // The end, unless the last checkpoint already is the state now: the same
+        // position after the same command, and the same digest.
+        auto end = MakeCheckpoint(scene, instant, trace.Commands.size());
         const auto& last = trace.Checkpoints.back();
-        if (last.Instant != instant || last.AfterSequence != trace.Commands.size())
-            trace.Checkpoints.push_back(MakeCheckpoint(scene, instant, trace.Commands.size()));
+        if (last.Instant != end.Instant || last.Phase != end.Phase || last.AfterSequence != end.AfterSequence)
+            trace.Checkpoints.push_back(std::move(end));
+        else if (last.Digest != end.Digest)
+        {
+            // The state changed at one position with no command between: nothing
+            // a replay could stop on tells the two apart.
+            if (error)
+                *error = "the state changed without the clock or a command moving it, so the end cannot be told from the last checkpoint";
+            return std::nullopt;
+        }
         OLO_CORE_INFO("[GameTrace] Recorded {} commands and {} checkpoints up to simulated instant {}.", trace.Commands.size(),
                       trace.Checkpoints.size(), instant);
         return trace;
@@ -603,7 +666,9 @@ namespace OloEngine
             const auto& kind = trace.Initial.at("kind").get_ref<const std::string&>();
             if (kind == "fixture")
             {
-                auto scene = PrepareGameFixtureScene(trace.Initial.at("fixture"), trace.Initial.at("configuration"), ReadU64(trace.Initial, "seed"));
+                const auto recorded = trace.Initial.find("scene_yaml");
+                const std::string* sceneYaml = recorded != trace.Initial.end() ? &recorded->get_ref<const std::string&>() : nullptr;
+                auto scene = PrepareGameFixtureScene(trace.Initial.at("fixture"), trace.Initial.at("configuration"), ReadU64(trace.Initial, "seed"), sceneYaml);
                 scene->OnRuntimeStart();
                 return scene;
             }
@@ -644,8 +709,8 @@ namespace OloEngine
             return fail({ .Kind = "unsupported", .Message = "no active game module with a state digest and replay hooks" });
         if (trace.Module != GameModuleHost::GetActiveName())
             return fail({ .Kind = "unsupported", .Message = "the trace was recorded with the game module '" + trace.Module + "'" });
-        // The replay owns the scene's command observer while it runs; a recorder
-        // on the same scene would silently stop seeing commands.
+        // A recorder on the same scene would record the replay's own commands as
+        // if they were the world's.
         if (GameTraceRecorder::Find(scene))
             return fail({ .Kind = "unsupported", .Message = "the scene is being recorded; finish or cancel the recording before replaying on it" });
         if (options.Pace == GameReplayPace::Level && (options.Level == 0 || options.Level > hooks->MaxPaceLevel))
@@ -654,40 +719,63 @@ namespace OloEngine
         report.Pacing = hooks->DescribePacing ? hooks->DescribePacing(scene) : Json::object();
 
         auto& queue = scene.GetGameState().Commands;
+        const auto& commands = trace.Commands;
+        const auto& checkpoints = trace.Checkpoints;
+        auto position = [&]
+        { return Position{ hooks->Instant(scene), PhaseOf(hooks, scene) }; };
+        auto describe = [](Position at)
+        { return std::format("{} (phase {})", at.Instant, at.Phase); };
+
         // Replay ids are not the recording's: map them back to trace sequences.
         std::unordered_map<u64, u64> sequenceById;
+        // The first command divergence; it outranks a checkpoint that differs
+        // because of it.
         std::optional<GameReplayMismatch> verdictMismatch;
-        queue.SetObserver([&](const Scene&, const GameCommandRecord& record)
-                          {
-                              const auto it = sequenceById.find(record.Id);
-                              if (it == sequenceById.end() || verdictMismatch)
-                                  return;
-                              const auto& expected = trace.Commands[it->second - 1];
-                              const bool applied = record.Status == GameCommandStatus::Applied;
-                              if (applied != expected.Applied)
-                                  verdictMismatch = GameReplayMismatch{ .Kind = "command_verdict",
-                                                                        .Instant = expected.Instant,
-                                                                        .AfterSequence = expected.Sequence - 1,
-                                                                        .CommandSequence = expected.Sequence,
-                                                                        .Expected = expected.Applied ? "applied" : "refused: " + expected.Reason,
-                                                                        .Actual = applied ? "applied" : "refused: " + std::string(record.Reason),
-                                                                        .Message = std::format("command {} '{}' at instant {} was {} in the recording and {} in the replay",
-                                                                                               expected.Sequence, expected.Name, expected.Instant,
-                                                                                               expected.Applied ? "applied" : "refused",
-                                                                                               applied ? "applied" : "refused") }; });
+        auto noteVerdict = [&](GameReplayMismatch mismatch)
+        {
+            if (!verdictMismatch || *mismatch.CommandSequence < *verdictMismatch->CommandSequence)
+                verdictMismatch = std::move(mismatch);
+        };
+        const u64 observer = queue.AddObserver([&](const Scene&, const GameCommandRecord& record)
+                                               {
+                                                   const auto it = sequenceById.find(record.Id);
+                                                   if (it == sequenceById.end())
+                                                       return;
+                                                   const auto& expected = commands[it->second - 1];
+                                                   const bool applied = record.Status == GameCommandStatus::Applied;
+                                                   if (applied == expected.Applied)
+                                                       return;
+                                                   noteVerdict({ .Kind = "command_verdict",
+                                                                 .Instant = expected.Instant,
+                                                                 .AfterSequence = expected.Sequence - 1,
+                                                                 .CommandSequence = expected.Sequence,
+                                                                 .Expected = expected.Applied ? "applied" : "refused: " + expected.Reason,
+                                                                 .Actual = applied ? "applied" : "refused: " + std::string(record.Reason),
+                                                                 .Message = std::format("command {} '{}' at instant {} was {} in the recording and {} in the replay",
+                                                                                        expected.Sequence, expected.Name, expected.Instant,
+                                                                                        expected.Applied ? "applied" : "refused", applied ? "applied" : "refused") }); });
         // The trace holds every command that reached the command point, whatever
         // submitted it: anything a script would submit again now is refused.
         queue.SetReplayOnly(true);
         const u64 epoch = queue.GetWorldEpoch();
-        auto restore = [&]
+        // However the replay ends (a mismatch, or a callback that throws), the
+        // scene is handed back: no observer, no replay-only mode, no queued
+        // replay command left to land later, the module's own pacing.
+        struct Restore
         {
-            queue.SetObserver({});
-            queue.SetReplayOnly(false);
-            hooks->SetDrive(scene, {});
-        };
+            std::function<void()> Run;
+            ~Restore()
+            {
+                Run();
+            }
+        } restore{ [&]
+                   {
+                       queue.RemoveObserver(observer);
+                       queue.RefusePending("the replay ended before its command point applied it");
+                       queue.SetReplayOnly(false);
+                       hooks->SetDrive(scene, {});
+                   } };
 
-        const auto& commands = trace.Commands;
-        const auto& checkpoints = trace.Checkpoints;
         sizet nextCommand = 0;
         sizet nextCheckpoint = 0;
         u64 appliedThrough = 0;
@@ -710,6 +798,10 @@ namespace OloEngine
                 scene.OnUpdateRuntime(Timestep{ options.StepSeconds });
             ++report.EngineSteps;
         };
+        auto checkpointAt = [&](sizet index)
+        { return Position{ checkpoints[index].Instant, checkpoints[index].Phase }; };
+        auto commandAt = [&](sizet index)
+        { return Position{ commands[index].Instant, commands[index].Phase }; };
         // Compares every checkpoint that is due now. False on a mismatch.
         auto compareDue = [&]() -> bool
         {
@@ -718,19 +810,20 @@ namespace OloEngine
                 const auto& checkpoint = checkpoints[nextCheckpoint];
                 if (checkpoint.AfterSequence > appliedThrough)
                     return true;
-                const u64 now = hooks->Instant(scene);
-                if (now < checkpoint.Instant)
+                const Position now = position();
+                const Position due = checkpointAt(nextCheckpoint);
+                if (now < due)
                     return true;
-                if (now > checkpoint.Instant)
+                if (now > due)
                 {
                     report.Mismatch = GameReplayMismatch{ .Kind = "overshot",
                                                           .Checkpoint = nextCheckpoint,
                                                           .Instant = checkpoint.Instant,
                                                           .AfterSequence = checkpoint.AfterSequence,
-                                                          .Expected = std::to_string(checkpoint.Instant),
-                                                          .Actual = std::to_string(now),
-                                                          .Message = std::format("the replay passed checkpoint {} (instant {}) without stopping on it, at instant {}",
-                                                                                 nextCheckpoint, checkpoint.Instant, now) };
+                                                          .Expected = describe(due),
+                                                          .Actual = describe(now),
+                                                          .Message = std::format("the replay passed checkpoint {} at {} without stopping on it, at {}",
+                                                                                 nextCheckpoint, describe(due), describe(now)) };
                     return false;
                 }
                 if (options.BeforeCheckpoint)
@@ -774,7 +867,7 @@ namespace OloEngine
         };
 
         u32 idleSteps = 0;
-        u64 lastInstant = hooks->Instant(scene);
+        Position last = position();
         while (true)
         {
             // A trace never holds a world replacement (the recorder refuses to
@@ -789,7 +882,7 @@ namespace OloEngine
                                                                              appliedThrough) };
                 break;
             }
-            if (!compareDue() || verdictMismatch)
+            if (verdictMismatch || !compareDue())
                 break;
             if (nextCheckpoint == checkpoints.size() && nextCommand == commands.size())
                 break;
@@ -798,7 +891,7 @@ namespace OloEngine
                 report.Mismatch = GameReplayMismatch{ .Kind = "stalled", .Instant = hooks->Instant(scene), .AfterSequence = appliedThrough, .Message = std::format("the replay used its {} engine steps", options.MaxSteps) };
                 break;
             }
-            const u64 now = hooks->Instant(scene);
+            const Position now = position();
 
             // A checkpoint that follows only applied commands comes first.
             if (nextCheckpoint < checkpoints.size() && checkpoints[nextCheckpoint].AfterSequence <= appliedThrough)
@@ -806,12 +899,14 @@ namespace OloEngine
                 drive(checkpoints[nextCheckpoint].Instant);
                 step();
             }
-            else if (nextCommand < commands.size() && commands[nextCommand].Instant > now)
+            else if (nextCommand < commands.size() && commandAt(nextCommand) > now)
             {
+                // Its instant, or the same instant at a later phase: the step's
+                // processing of the instant brings the phase forward.
                 drive(commands[nextCommand].Instant);
                 step();
             }
-            else if (nextCommand < commands.size() && commands[nextCommand].Instant == now)
+            else if (nextCommand < commands.size() && commandAt(nextCommand) == now)
             {
                 // One recorded command point: submit its batch, then apply it the
                 // way the recording did.
@@ -829,25 +924,26 @@ namespace OloEngine
                     {
                         // Refused at submit: the same verdict the command point would
                         // give, reached earlier. Only a recorded "applied" diverges.
-                        verdictMismatch = GameReplayMismatch{ .Kind = "command_verdict",
-                                                              .Instant = command.Instant,
-                                                              .AfterSequence = command.Sequence - 1,
-                                                              .CommandSequence = command.Sequence,
-                                                              .Expected = "applied",
-                                                              .Actual = "refused at submit: " + receipt.Reason,
-                                                              .Message = std::format("command {} '{}' at instant {} was applied in the recording and refused in the replay: {}",
-                                                                                     command.Sequence, command.Name, command.Instant, receipt.Reason) };
+                        noteVerdict({ .Kind = "command_verdict",
+                                      .Instant = command.Instant,
+                                      .AfterSequence = command.Sequence - 1,
+                                      .CommandSequence = command.Sequence,
+                                      .Expected = "applied",
+                                      .Actual = "refused at submit: " + receipt.Reason,
+                                      .Message = std::format("command {} '{}' at instant {} was applied in the recording and refused in the replay: {}",
+                                                             command.Sequence, command.Name, command.Instant, receipt.Reason) });
                     }
                     appliedThrough = command.Sequence;
                     ++nextCommand;
                 }
+                // A divergent point is not applied: the restore refuses what it queued.
                 if (verdictMismatch)
                     break;
                 if (stepped)
                 {
                     // The step's systems run after its command point and may move
                     // the clock: cap it at whatever comes next.
-                    u64 limit = now;
+                    u64 limit = now.Instant;
                     if (nextCheckpoint < checkpoints.size() && checkpoints[nextCheckpoint].AfterSequence <= appliedThrough)
                         limit = checkpoints[nextCheckpoint].Instant;
                     else if (nextCommand < commands.size())
@@ -858,7 +954,7 @@ namespace OloEngine
                 else
                     scene.ApplyGameCommands(/*stepped=*/false);
                 idleSteps = 0;
-                lastInstant = hooks->Instant(scene);
+                last = position();
                 continue;
             }
             else
@@ -868,28 +964,29 @@ namespace OloEngine
                                                       .Instant = command.Instant,
                                                       .AfterSequence = appliedThrough,
                                                       .CommandSequence = command.Sequence,
-                                                      .Expected = std::to_string(command.Instant),
-                                                      .Actual = std::to_string(now),
-                                                      .Message = std::format("the replay reached instant {} before command {} at instant {} could be applied", now,
-                                                                             command.Sequence, command.Instant) };
+                                                      .Expected = describe(commandAt(nextCommand)),
+                                                      .Actual = describe(now),
+                                                      .Message = std::format("the replay reached {} before command {} at {} could be applied", describe(now),
+                                                                             command.Sequence, describe(commandAt(nextCommand))) };
                 break;
             }
 
-            const u64 after = hooks->Instant(scene);
-            idleSteps = after == lastInstant ? idleSteps + 1 : 0;
-            lastInstant = after;
+            const Position after = position();
+            idleSteps = after == last ? idleSteps + 1 : 0;
+            last = after;
             if (idleSteps >= options.StallSteps)
             {
                 report.Mismatch = GameReplayMismatch{ .Kind = "stalled",
-                                                      .Instant = after,
+                                                      .Instant = after.Instant,
                                                       .AfterSequence = appliedThrough,
-                                                      .Message = std::format("the clock stayed at instant {} for {} engine steps", after, idleSteps) };
+                                                      .Message = std::format("the clock stayed at {} for {} engine steps", describe(after), idleSteps) };
                 break;
             }
         }
-        if (verdictMismatch && !report.Mismatch)
+        // A command that diverged is the first divergence, before any checkpoint
+        // that differs because of it.
+        if (verdictMismatch)
             report.Mismatch = std::move(verdictMismatch);
-        restore();
         report.Matched = !report.Mismatch;
         return report;
     }

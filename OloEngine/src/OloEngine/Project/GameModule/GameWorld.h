@@ -82,6 +82,13 @@ namespace OloEngine
         // decreasing within a world. Trace commands and checkpoints are keyed by it
         // (D-4): never by engine step.
         std::function<u64(const Scene&)> Instant;
+        // Optional. Where the world is WITHIN its instant, when the module's state
+        // can change there without time moving: rises as the module processes the
+        // instant (KESTREL: 0 before its world's first instant is delivered, 1
+        // after). Commands and checkpoints are keyed by (Instant, Phase), so a
+        // command applied before or after that processing replays in the same
+        // order. Absent: always 0.
+        std::function<u32(const Scene&)> Phase;
         // Required. Applies a drive to the scene's clock until the next call; the
         // default drive restores normal play. However a drive paces the clock, the
         // state at an instant must not change: that is what the invariance suite
