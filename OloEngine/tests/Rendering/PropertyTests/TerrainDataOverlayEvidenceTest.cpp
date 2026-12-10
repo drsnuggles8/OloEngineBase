@@ -278,6 +278,18 @@ namespace OloEngine::Tests
 
             ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image));
             ASSERT_TRUE(IsTerrainOverlayShown(GetScene(), m_Terrain));
+            // Presentation only: the overlay is runtime-owned, so a save never contains it (#1712).
+            u32 overlays = 0;
+            for (const UUID child : m_Terrain.Children())
+            {
+                const auto entity = GetScene().TryGetEntityWithUUID(child);
+                if (entity && entity->HasComponent<DecalComponent>())
+                {
+                    ++overlays;
+                    EXPECT_TRUE(GetScene().IsRuntimeOwned(*entity)) << "a save would restore the overlay";
+                }
+            }
+            EXPECT_EQ(overlays, 1u) << "one overlay decal under the terrain";
             std::vector<u8> on;
             ASSERT_NO_FATAL_FAILURE(Capture(on));
             WriteEvidence(EvidenceName("TerrainDataOverlay", angle.c_str()), on);
