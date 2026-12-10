@@ -183,6 +183,23 @@ namespace OloEngine::Tests
             EXPECT_EQ(image.Rgba[i], 0) << "texel " << i / 4;
     }
 
+    TEST(TerrainDataOverlay, UncoveredTexelsCarryTheNearestClassColourAtZeroAlpha)
+    {
+        // One covered cell in a 4 x 1 field: every uncovered texel keeps alpha 0, but
+        // takes that class's base colour (not the dark outline at its edge), so
+        // filtering and mips never blend it with black.
+        TerrainOverlayField field = TerrainOverlayField::Empty(4, 1);
+        field.Classes[0] = 0;
+        TerrainOverlayBakeSettings settings;
+        settings.Resolution = 16;
+        const TerrainOverlayImage image =
+            BakeTerrainOverlay(field, TwoClassLegend(TerrainOverlayPattern::Solid, TerrainOverlayPattern::Solid), settings);
+        const Texel uncovered = At(image, 15, 8);
+        EXPECT_EQ(uncovered.A, 0);
+        EXPECT_EQ(uncovered.R, 255) << "an uncovered texel carries the red class colour";
+        EXPECT_EQ(uncovered.G, 0);
+    }
+
     TEST(TerrainDataOverlay, RowZeroIsTheTerrainsLowZEdge)
     {
         // Row 0 of the field (z = 0) is class 0 (red), row 1 is class 1 (cyan):

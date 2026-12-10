@@ -7,7 +7,9 @@
 #include "OloEngine/Scene/Scene.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstring>
 
 namespace OloEngine
 {
@@ -287,6 +289,42 @@ namespace OloEngine
                 texel[1] = rgb[1];
                 texel[2] = rgb[2];
                 texel[3] = boundary ? outlineAlpha : (mark ? markAlpha : baseAlpha);
+            }
+        }
+
+        // Uncovered texels keep alpha 0 but take the base colour of the nearest covered
+        // texel's class (not its outline or mark),
+        // so bilinear filtering and the mip chain blend a class with its own colour, not
+        // with black: thin corridors would otherwise darken with distance. One
+        // breadth-first pass from every covered texel.
+        const auto texels = static_cast<i32>(resolution * resolution);
+        TArray<i32> frontier;
+        frontier.Reserve(texels);
+        // The class each texel's colour comes from; NoData until reached.
+        TArray<u8> source = classes;
+        for (i32 i = 0; i < texels; ++i)
+        {
+            if (classes[i] != kTerrainOverlayNoData)
+                frontier.Add(i);
+        }
+        const auto side = static_cast<i32>(resolution);
+        for (i32 head = 0; head < frontier.Num(); ++head)
+        {
+            const i32 at = frontier[head];
+            const i32 x = at % side;
+            const i32 y = at / side;
+            const std::array<std::pair<i32, i32>, 4> neighbours{ { { x - 1, y }, { x + 1, y }, { x, y - 1 }, { x, y + 1 } } };
+            for (const auto& [nx, ny] : neighbours)
+            {
+                if (nx < 0 || ny < 0 || nx >= side || ny >= side)
+                    continue;
+                const i32 next = ny * side + nx;
+                if (source[next] != kTerrainOverlayNoData)
+                    continue;
+                source[next] = source[at];
+                const auto& base = palette[source[at]].Base;
+                std::memcpy(&image.Rgba[next * 4], base.data(), 3);
+                frontier.Add(next);
             }
         }
         return image;
