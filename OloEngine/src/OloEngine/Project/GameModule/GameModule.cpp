@@ -252,6 +252,21 @@ namespace OloEngine
             m_LoadPresentation(scene);
     }
 
+    void GameModuleRegistry::SetAppShell(GameAppShellHooks hooks)
+    {
+        if (!hooks.Start)
+        {
+            RecordError("an app shell needs a start function");
+            return;
+        }
+        if (m_AppShell.Start)
+        {
+            RecordError("an app shell is registered twice; a module has at most one");
+            return;
+        }
+        m_AppShell = hooks;
+    }
+
     void GameModuleRegistry::SetFixtureHooks(GameFixtureHooks hooks)
     {
         if (!hooks.Prepare || !hooks.ReadWork || !hooks.Inspect)

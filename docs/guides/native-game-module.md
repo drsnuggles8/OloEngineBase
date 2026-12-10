@@ -79,8 +79,8 @@ blocks, no systems.
 ([cmake/GameModule.cmake](../../cmake/GameModule.cmake)). The directory is the module's header scan root
 and its include root.
 
-The module implements one function and registers four kinds of thing through it, plus an optional state digest
-and optional content definition types
+The module implements one function and registers four kinds of thing through it, plus an optional state digest,
+optional content definition types and an optional app shell
 ([GameModule.h](../../OloEngine/src/OloEngine/Project/GameModule/GameModule.h)):
 
 ```cpp
@@ -244,6 +244,29 @@ The schemas, the file format, the validator and the fingerprint are in
 A module with a state digest can register fixture setup, work counters and diagnostics via
 `registry.SetFixtureHooks(hooks)`. See [headless-game-fixtures.md](headless-game-fixtures.md)
 for the OloServer command and report schema.
+
+### App shell
+
+A module can put a front end around its scenes in `OloRuntime` (a launcher, a title menu, a playtest
+harness) with `registry.SetAppShell(hooks)`, a table of plain functions
+([GameAppShell.h](../../OloEngine/src/OloEngine/Project/GameModule/GameAppShell.h)). `OloRuntime`
+names no game: it calls the table only through `GameModuleHost::GetActive()`, so a project without
+the module, or a module without a shell, runs exactly as it would without one. The editor and the
+server never call it.
+
+| hook | when `OloRuntime` calls it |
+|---|---|
+| `Start` (required) | once, after the project and its scripts are ready, before the start scene opens. Answers `Active`, `Inactive` (no other hook is called) or `Refused` with a reason (the runtime exits with it). Under `--verify-package` it is called with `Interactive == false` and may refuse the package, but must not start. |
+| `SceneChanged` | after a scene becomes the running one, and when a scene the shell asked for was refused |
+| `Frame` | each frame after the scene's update; returns nothing, open a scene (with a save slot), quit, or fail |
+| `Draw` | in the ImGui pass, while a scene runs and no other is opening |
+| `KeyPressed` | on each non-repeat key press, before the runtime's own keys |
+| `Close` | once, when the runtime shuts down, before the running scene stops |
+
+The shell's state is the module's own (file-static in the module); the registry holds only the
+table, so it goes away with its module. KESTREL's playtest launcher is one
+(`Kestrel/Playtest/PlaytestShell.cpp`), built only on Windows like the package that ships it. The
+`runtime-names-no-game` pre-commit check fails if anything under `OloRuntime/` names a game module.
 
 ## Tests
 
