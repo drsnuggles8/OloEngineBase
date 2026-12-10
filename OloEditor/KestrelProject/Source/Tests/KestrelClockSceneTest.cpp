@@ -943,7 +943,7 @@ namespace Kestrel::Tests
         const u64 version = m_Scene->GetGameState().Views.GetVersion(Weather::kView);
         ASSERT_EQ(version, 1u);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
-        EXPECT_EQ(m_Scene->GetGameState().Views.GetVersion(Weather::kView), version);
+        EXPECT_NE(m_Scene->GetGameState().Views.GetVersion(Weather::kView), version) << "a restore never reuses a view version";
         RunFrames(1);
         const auto restoredIndicators = m_Scene->TryGetEntityWithUUID(indicatorsId);
         ASSERT_TRUE(restoredIndicators);

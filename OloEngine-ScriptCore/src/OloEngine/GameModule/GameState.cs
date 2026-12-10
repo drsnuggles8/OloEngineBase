@@ -31,7 +31,9 @@ namespace OloEngine
 		private const int ErrorTypeMismatch = -4;
 		private const int ErrorBufferTooSmall = -5;
 
-		/// <summary>0 until the view is first published, then one more per publish.</summary>
+		/// <summary>0 until the view is first published, then one more per publish. A save-game
+		/// restore drops the views (0 again until the restored world publishes) but the count
+		/// continues, so a version a reader cached never matches the restored world's publish.</summary>
 		public static ulong GetVersion(string view)
 		{
 			if (view == null)

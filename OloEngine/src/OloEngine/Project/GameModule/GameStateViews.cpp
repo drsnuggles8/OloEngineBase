@@ -26,7 +26,11 @@ namespace OloEngine
         std::string Name;
         std::vector<ColumnData> Columns;
         u32 RowCount = 0;
+        // Counts every publish of this name since the store was created, across
+        // Clear(): a view recreated after a restore continues from the old count.
         u64 Version = 0;
+        // Published since the store was created or last cleared.
+        bool Published = false;
         // Set by the publish that owns the view; atomic, so two systems publishing
         // the same view cannot both claim it.
         std::atomic<bool> Publishing = false;
@@ -70,6 +74,7 @@ namespace OloEngine
             return;
         m_View->RowCount = m_RowCount;
         ++m_View->Version;
+        m_View->Published = true;
         // Released last, so the row count and version are written inside the claim:
         // a second publisher cannot claim the view before they are.
         m_View->Publishing.store(false, std::memory_order_release);
@@ -117,6 +122,8 @@ namespace OloEngine
             {
                 entry = new ViewData();
                 entry->Name = decl->Name;
+                if (const auto retired = m_RetiredVersions.find(decl->Name); retired != m_RetiredVersions.end())
+                    entry->Version = retired->second;
                 entry->Columns.reserve(decl->Columns.size());
                 for (const GameStateViewColumnDecl& columnDecl : decl->Columns)
                 {
@@ -161,7 +168,7 @@ namespace OloEngine
     {
         out = {};
         const ViewData* data = FindView(view);
-        if (!data || data->Version == 0 || data->Publishing)
+        if (!data || !data->Published || data->Publishing)
             return false;
         for (const ViewData::ColumnData& candidate : data->Columns)
         {
@@ -179,13 +186,13 @@ namespace OloEngine
     u64 GameStateViewStore::GetVersion(std::string_view view) const
     {
         const ViewData* data = FindView(view);
-        return data ? data->Version : 0;
+        return data && data->Published ? data->Version : 0;
     }
 
     u32 GameStateViewStore::GetRowCount(std::string_view view) const
     {
         const ViewData* data = FindView(view);
-        return data && data->Version != 0 ? data->RowCount : 0;
+        return data && data->Published ? data->RowCount : 0;
     }
 
     void GameStateViewStore::Clear()
@@ -194,6 +201,7 @@ namespace OloEngine
         for (auto& [name, view] : m_Views)
         {
             OLO_CORE_ASSERT(!view->Publishing, "GameStateViewStore::Clear with view '{}' still being published", name);
+            m_RetiredVersions[name] = view->Version;
             delete view;
         }
         m_Views.clear();
