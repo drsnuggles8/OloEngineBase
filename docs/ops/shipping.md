@@ -274,7 +274,9 @@ $candidate = ./scripts/steam/Build-KestrelPlaytest.ps1 -OutputRoot ./build-cache
     -BetaBranch playtest -OutputDir ./build-cached/playtest-steam-preview -WhatIf
 ```
 
-Use a fresh output root for a second cook of the same commit. The builder writes
+Configure again after every commit before the Release build: the build ID and commit are
+captured at configure time, and the builder refuses a candidate whose executable names a
+different commit than the checkout. Use a fresh output root for a second cook of the same commit. The builder writes
 `kestrel-<commit>/KESTREL/` using GameBuildPipeline. Keep `package-build.log`
 beside the game folder. The dry run uses placeholder App and Depot IDs.
 
@@ -297,8 +299,12 @@ Start `KESTREL.exe` from the installed game directory. Choose **New sandbox**
 to open the current KESTREL start scene. Press **F5** in the sandbox to quick-save.
 **Continue** lists the saves the game's existing loader can enumerate from the
 installation's `Saves` folder and
-keeps the launcher open if a restore fails. **Credits** displays the terrain
-notice and disclaimer from `Assets/Credits/Credits.yaml` when supplied.
+keeps the launcher open if a restore fails. **Credits** displays every entry of
+`Assets/Credits/Credits.yaml` word for word: the Copernicus GLO-30 terrain notice and
+disclaimer, and the GeoSphere Austria climate notices, each with its source and licence URL.
+The launcher's header shows the build ID, the commit and the content fingerprint of the
+running world; the log carries the same fingerprint on its `[GameContent]` and
+`[Playtest] Content fingerprint:` lines.
 The feedback entry depends on #1852.
 
 **Benchmark** runs for about two minutes on the shell scene until #1757 supplies
@@ -313,5 +319,6 @@ The report records the last observed framebuffer resolution and preset, the
 renderer-tracked peak VRAM (an allocation estimate on OpenGL), and
 `peakProcessLifetimeRamBytes`, the maximum RAM working set since process startup.
 The benchmark uses a dedicated VRAM measurement window. Unavailable readings are
-JSON `null`. The content fingerprint and simulation fields use authoritative
-game values as they become available. Reports stay on the PC.
+JSON `null`. `contentFingerprint` is the running world's content fingerprint and
+`simulationSpeed` the clock's speed; `population` stays `null` until the guest
+simulation supplies it. Reports stay on the PC.
