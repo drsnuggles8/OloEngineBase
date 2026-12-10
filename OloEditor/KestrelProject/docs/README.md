@@ -17,6 +17,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 ## Topic specifications
 
 - [Construction and terrain editing](gameplay/construction.md)
+- [Construction transactions: commands, lifecycle and refusals](gameplay/construction-transactions.md) — technical contract of the native module (#1850).
 - [Time, calendar and historical operation](gameplay/time-and-history.md)
 - [Guests, transport and piste networks](gameplay/guests-and-networks.md)
 - [Piste network model and native interfaces](gameplay/piste-network.md) - corridors, directed routing, named pistes and construction commands (#1845).

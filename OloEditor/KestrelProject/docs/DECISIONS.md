@@ -199,7 +199,7 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | V-22 | Accepted with priority | [V-22](validation/playtesting.md#v-22) |
 | V-23 | Accepted | [V-23](validation/playtesting.md#v-23) |
 | V-24 | Accepted | [V-24](validation/playtesting.md#v-24) |
-| AUD-01 | Accepted direction; prototype details open | [AUD-01](gameplay/construction.md#aud-01) |
+| AUD-01 | Accepted direction; sticky ever-opened flag and paid test runs accepted by D-7, other prototype details open | [AUD-01](gameplay/construction.md#aud-01) |
 | AUD-02 | Accepted baseline | [AUD-02](gameplay/time-and-history.md#aud-02) |
 | AUD-03 | Accepted | [AUD-03](gameplay/time-and-history.md#aud-03) |
 | AUD-04 | Accepted | [AUD-04](gameplay/guests-and-networks.md#aud-04) |
@@ -227,7 +227,24 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | AUD-26 | Accepted; owner decision 2026-11-28 | [AUD-26](validation/steam-and-feedback.md#aud-26) |
 | AUD-27 | Accepted; owner decision 2026-11-28 | [AUD-27](gameplay/time-and-history.md#aud-27) |
 | AUD-28 | Accepted; owner decision 2026-11-28 | [AUD-28](gameplay/geography.md#aud-28) |
+| D-1 | Accepted; owner decision 2026-12-09 | [D-1](content/modding-and-sharing.md#d-1) |
+| D-2 | Accepted; owner decision 2026-12-09 | [D-2](gameplay/time-and-history.md#d-2) |
+| D-3 | Accepted; owner decision 2026-12-09 | [D-3](gameplay/construction.md#d-3) |
+| D-4 | Accepted; owner decision 2026-12-09, replay part owed by #1849 | [D-4](gameplay/time-and-history.md#d-4) |
+| D-5 | Accepted; owner decision 2026-12-09 | [D-5](validation/steam-and-feedback.md#d-5) |
+| D-6 | Accepted; owner decision 2026-12-09, narrows AUD-27 until release | [D-6](gameplay/time-and-history.md#d-6) |
+| D-7 | Accepted; owner decision 2026-12-09, accepts the AUD-01 refinements as built | [D-7](gameplay/construction.md#d-7) |
+| D-8 | Accepted; owner decision 2026-12-09 | [D-8](gameplay/economy.md#d-8) |
+| D-9 | Accepted; owner decision 2026-12-09 | [D-9](gameplay/economy.md#d-9) |
+| D-10 | Accepted; owner decision 2026-12-09 | [D-10](gameplay/economy.md#d-10) |
+| D-11 | Accepted; owner decision 2026-12-09 | [D-11](gameplay/snow-and-weather.md#d-11) |
+| D-12 | Accepted; owner decision 2026-12-09 | [D-12](gameplay/snow-and-weather.md#d-12) |
+| D-13 | Accepted; owner decision 2026-12-09, owed by #1993 | [D-13](gameplay/time-and-history.md#d-13) |
+| D-14 | Accepted; owner decision 2026-12-09 | [D-14](validation/production-checkpoints.md#d-14) |
+| D-15 | Accepted; owner decision 2026-12-09, owed by #1733 | [D-15](gameplay/geography.md#d-15) |
 
 AUD-21 to AUD-28 are owner decisions of 2026-11-28 from the EXP-17 backlog reconciliation, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309).
+
+D-1 to D-15 are owner decisions of 2026-12-09 from the KESTREL foundation architecture review, recorded [on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990) and cited in code and issues by these IDs. They are distinct from the owner-stated directions D-001 to D-009 in the vision.
 
 Source: [v0.15 register](archive/KESTREL-design-register-v0.15.md) and [v0.4 audit](archive/KESTREL-consistency-audit-v0.4.md).

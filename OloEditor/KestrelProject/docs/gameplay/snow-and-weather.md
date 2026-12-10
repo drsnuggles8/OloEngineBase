@@ -144,6 +144,22 @@ Competent default automation, policy customization and optional expert intervent
 
 Actual visible avalanche incidents are wanted, with guest risk, ski patrol response and rescue, closures with stated reasons, and appropriately attributed consequences. They never damage lifts or buildings and there is no infrastructure-destruction simulation ([W-16](#w-16)); the player's resort is never destroyed. Authoritative incident state and its visual presentation are separate. Exact triggering, frequency, control measures and presentation fidelity are open experiments; avoid both a merely invisible abstract penalty and a full destructive physical avalanche solver. This updates the earlier abstract-only candidate in [W-10](#w-10). Provenance: [owner decisions of 2026-11-28 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309), Q12.
 
+<a id="d-11"></a>
+
+### D-11
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+Slice Valley adds a second, high-altitude GeoSphere station to calibrate altitude gradients, and uses the oldest available normals as the nearer proxy for 1950, once their licence is checked. Implemented by #1992: Schmittenhöhe (1964 m) beside Zell am See, 1961–1990 normals, both CC BY 4.0 ([sources and calibration](../validation/climate-weather.md#sources-and-calibration)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 11.
+
+<a id="d-12"></a>
+
+### D-12
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+Weather variability (a seasonal anomaly, daily and monthly spread calibrated to observed data) is fixed before snowpack (#1737). Implemented by #1992 ([Slice Valley weather](../validation/climate-weather.md)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 12.
+
 ## Validation and acceptance (proposed test focus)
 
 Compare snow resolution/cost/accuracy, vulnerable return routes, scarce water, steep grooming, powder days and weather fairness; verify mass and camera independence.
