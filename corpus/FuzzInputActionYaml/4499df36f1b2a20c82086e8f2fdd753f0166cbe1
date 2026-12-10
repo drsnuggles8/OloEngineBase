@@ -1,8 +1,0 @@
-InputActionContexts:
-  - Cot:
-  - Context: Gameplay
-    Map:
-     Name: !-exts:
-  - Context: Gameplay
-    Map:
-      Name: !-=eInntexts:i

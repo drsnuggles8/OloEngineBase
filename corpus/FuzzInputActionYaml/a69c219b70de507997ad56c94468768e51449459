@@ -1,7 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      Name: Test
-      Actions:
-        - Name: in-}
-          Bi eode: 16

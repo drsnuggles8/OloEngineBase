@@ -1,9 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      Name: Te
-      Actions:
-        - Name: :sen g}
-          Bindings:
- ontexts:
-  T67
