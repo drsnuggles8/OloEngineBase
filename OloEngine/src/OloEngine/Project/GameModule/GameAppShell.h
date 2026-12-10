@@ -39,13 +39,13 @@
 //
 // Every hook but Start is optional.
 
+#include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/KeyCodes.h"
 
 #include <algorithm>
 #include <filesystem>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 
@@ -103,11 +103,11 @@ namespace OloEngine
         };
 
         Kind Action = Kind::None;
-        std::string Scene;
-        std::string SaveSlot;
-        std::string Reason;
+        FString Scene;
+        FString SaveSlot;
+        FString Reason;
 
-        [[nodiscard]] static GameAppShellRequest Open(std::string scene, std::string saveSlot = {})
+        [[nodiscard]] static GameAppShellRequest Open(FString scene, FString saveSlot = {})
         {
             return { Kind::OpenScene, std::move(scene), std::move(saveSlot), {} };
         }
@@ -115,7 +115,7 @@ namespace OloEngine
         {
             return { Kind::Quit, {}, {}, {} };
         }
-        [[nodiscard]] static GameAppShellRequest Fail(std::string reason)
+        [[nodiscard]] static GameAppShellRequest Fail(FString reason)
         {
             return { Kind::Fail, {}, {}, std::move(reason) };
         }
@@ -125,7 +125,7 @@ namespace OloEngine
     // header comment for when each one fires.
     struct GameAppShellHooks
     {
-        GameAppShellStart (*Start)(const GameAppShellLaunch& launch, std::string& outReason) = nullptr;
+        GameAppShellStart (*Start)(const GameAppShellLaunch& launch, FString& outReason) = nullptr;
         void (*SceneChanged)(const std::filesystem::path& scene, bool opened) = nullptr;
         GameAppShellRequest (*Frame)(Scene& running) = nullptr;
         void (*Draw)() = nullptr;

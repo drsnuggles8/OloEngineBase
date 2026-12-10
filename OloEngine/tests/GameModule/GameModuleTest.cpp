@@ -259,7 +259,7 @@ namespace OloEngine::Tests
     {
         int s_Starts = 0;
         int s_Closes = 0;
-        GameAppShellStart Start(const GameAppShellLaunch& launch, std::string& outReason)
+        GameAppShellStart Start(const GameAppShellLaunch& launch, FString& outReason)
         {
             ++s_Starts;
             if (!launch.Interactive)
@@ -271,7 +271,7 @@ namespace OloEngine::Tests
             }
             return launch.StartScene.filename() == "Shell.olo" ? GameAppShellStart::Active : GameAppShellStart::Inactive;
         }
-        GameAppShellStart OtherStart(const GameAppShellLaunch&, std::string&)
+        GameAppShellStart OtherStart(const GameAppShellLaunch&, FString&)
         {
             return GameAppShellStart::Inactive;
         }
@@ -330,16 +330,16 @@ namespace OloEngine::Tests
             ASSERT_NE(shell, nullptr);
 
             const std::array<std::string_view, 2> arguments{ "--rhi=opengl", "--refuse" };
-            std::string reason;
+            FString reason;
             GameAppShellLaunch launch{ "build", "commit", "Scenes/Shell.olo", { arguments.data(), 1 }, true, true };
             EXPECT_EQ(shell->Start(launch, reason), GameAppShellStart::Active);
-            EXPECT_TRUE(reason.empty());
+            EXPECT_TRUE(reason.IsEmpty());
             launch.StartScene = "Scenes/Other.olo";
             EXPECT_EQ(shell->Start(launch, reason), GameAppShellStart::Inactive) << "the shell decides which launches are its own";
             launch.StartScene = "Scenes/Shell.olo";
             launch.Arguments = arguments;
             EXPECT_EQ(shell->Start(launch, reason), GameAppShellStart::Refused);
-            EXPECT_EQ(reason, "refused by the probe");
+            EXPECT_EQ(reason.ToView(), "refused by the probe");
             launch.Interactive = false;
             EXPECT_EQ(shell->Start(launch, reason), GameAppShellStart::Inactive) << "a package check never runs the shell";
             EXPECT_EQ(AppShellProbe::s_Starts, 4);
@@ -347,16 +347,18 @@ namespace OloEngine::Tests
             Ref<Scene> scene = Scene::Create();
             const auto request = shell->Frame(*scene);
             EXPECT_EQ(request.Action, GameAppShellRequest::Kind::OpenScene);
-            EXPECT_EQ(request.Scene, "Scenes/Next.olo");
-            EXPECT_EQ(request.SaveSlot, "slot");
+            EXPECT_EQ(request.Scene.ToView(), "Scenes/Next.olo");
+            EXPECT_EQ(request.SaveSlot.ToView(), "slot");
             shell->Close();
             EXPECT_EQ(AppShellProbe::s_Closes, 1);
         }
-        EXPECT_EQ(GameModuleHost::GetActive(), nullptr) << "the shell left with its module";
-
+        // The table is held by the registry alone: once its module is gone, the
+        // same module installed again without a shell offers nothing to call.
+        ASSERT_EQ(GameModuleHost::GetActive(), nullptr) << "the scoped module was uninstalled";
         GameModuleHost::ScopedModuleForTesting withoutShell(kTestGameModule, &RegisterTestGameModule);
         ASSERT_TRUE(withoutShell.IsInstalled());
-        EXPECT_EQ(GameModuleHost::GetActive()->GetAppShell(), nullptr) << "a module without a shell gives the runtime nothing to call";
+        EXPECT_EQ(GameModuleHost::GetActive()->GetAppShell(), nullptr)
+            << "no shell survived its registry, and a module without one gives the runtime nothing to call";
     }
 
     // The generator refuses a module component named like an engine one; a

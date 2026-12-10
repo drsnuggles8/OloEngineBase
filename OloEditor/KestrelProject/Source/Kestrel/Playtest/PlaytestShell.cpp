@@ -355,7 +355,7 @@ namespace Kestrel
             return path.filename() == std::filesystem::path(scene).filename();
         }
 
-        GameAppShellStart StartPlaytest(const GameAppShellLaunch& launch, std::string& outReason)
+        GameAppShellStart StartPlaytest(const GameAppShellLaunch& launch, FString& outReason)
         {
             if (!IsScene(launch.StartScene, PlaytestShell::ShellScene))
                 return GameAppShellStart::Inactive;
@@ -405,7 +405,7 @@ namespace Kestrel
                 return GameAppShellRequest::Quit();
             if (choice == Choice::NewSandbox || choice == Choice::Continue)
                 return GameAppShellRequest::Open(PlaytestShell::SandboxScene,
-                                                 choice == Choice::Continue ? session.Shell.SaveSlot() : std::string{});
+                                                 choice == Choice::Continue ? FString(std::string_view(session.Shell.SaveSlot())) : FString{});
             return {};
         }
 

@@ -188,21 +188,25 @@ namespace OloEngine
                     if (commandLine.Args[i] != nullptr)
                         arguments.Add(commandLine.Args[i]);
                 }
-                const GameAppShellLaunch launch{ buildId, commit, startScenePath,
-                                                 { arguments.GetData(), static_cast<sizet>(arguments.Num()) },
-                                                 scriptLoaded, !verifyPackage };
-                std::string reason;
-                switch (module->GetAppShell()->Start(launch, reason))
+                const auto* shell = module->GetAppShell();
+                const GameAppShellLaunch shellLaunch{ buildId, commit, startScenePath,
+                                                      { arguments.GetData(), static_cast<sizet>(arguments.Num()) },
+                                                      scriptLoaded, !verifyPackage };
+                FString reason;
+                switch (shell->Start(shellLaunch, reason))
                 {
                     case GameAppShellStart::Refused:
-                        Application::Get().CloseWithFailure(reason.empty() ? "[Runtime] The game module's app shell refused this launch."
-                                                                           : reason);
+                        Application::Get().CloseWithFailure(reason.IsEmpty() ? std::string("[Runtime] The game module's app shell refused this launch.")
+                                                                             : std::string(reason.ToView()));
                         return;
                     case GameAppShellStart::Active:
                         // A package check never runs the shell (GameAppShell.h);
-                        // a shell that starts anyway has broken that contract.
+                        // a shell that starts anyway has broken that contract. It
+                        // did start, so it is closed before the runtime exits.
                         if (verifyPackage)
                         {
+                            if (shell->Close)
+                                shell->Close();
                             Application::Get().CloseWithFailure("[Runtime] The game module's app shell started under --verify-package.");
                             return;
                         }
@@ -481,16 +485,16 @@ namespace OloEngine
                 switch (request.Action)
                 {
                     case GameAppShellRequest::Kind::Fail:
-                        Application::Get().CloseWithFailure(request.Reason.empty() ? "[Runtime] The game module's app shell failed."
-                                                                                   : request.Reason);
+                        Application::Get().CloseWithFailure(request.Reason.IsEmpty() ? std::string("[Runtime] The game module's app shell failed.")
+                                                                                     : std::string(request.Reason.ToView()));
                         return;
                     case GameAppShellRequest::Kind::Quit:
                         Application::Get().Close();
                         return;
                     case GameAppShellRequest::Kind::OpenScene:
                     {
-                        const auto path = SceneTransition::ResolveScenePath(request.Scene, m_SceneRoot);
-                        if (!OpenScene(path, request.SaveSlot) && shell->SceneChanged)
+                        const auto path = SceneTransition::ResolveScenePath(request.Scene.ToView(), m_SceneRoot);
+                        if (!OpenScene(path, std::string(request.SaveSlot.ToView())) && shell->SceneChanged)
                             shell->SceneChanged(path, /*opened=*/false);
                         return;
                     }

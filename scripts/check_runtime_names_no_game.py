@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import os
 import re
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -50,6 +51,16 @@ def game_names(root: Path) -> set[str]:
 
 
 def runtime_files(root: Path) -> list[Path]:
+    """Tracked files plus untracked ones git does not ignore, so a local .vs/ or
+    log is not read but a new source file is. Outside a git work tree (the
+    negative-control fixture) every file on disk."""
+    listed = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "OloRuntime"],
+        capture_output=True,
+    )
+    if listed.returncode == 0 and (root / ".git").exists():
+        names = {name for name in listed.stdout.decode("utf-8", errors="replace").split("\0") if name}
+        return sorted(Path(name) for name in names if (root / name).is_file())
     files = []
     for directory, _, filenames in os.walk(root / "OloRuntime"):
         for filename in filenames:
