@@ -183,6 +183,7 @@ TEST(VulkanPassSuite, SkipsWhenNotCompiledIn)
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <string>
 #include <chrono>
 #include <iostream>
@@ -10295,10 +10296,13 @@ TEST_F(VulkanPassSuite, DecalGBufferModeMatrixMasksItsTargetRenderTargets)
         }
     };
 
-    const auto runMode = [&](DrawDecalCommand::DecalMode mode)
+    const auto runMode = [&](DrawDecalCommand::DecalMode mode, const std::function<void(DrawDecalCommand&)>& adjust = {})
     {
         decalPass->ResetCommandBucket();
-        SubmitDecalPacket(*decalPass, makeCommand(mode));
+        DrawDecalCommand command = makeCommand(mode);
+        if (adjust)
+            adjust(command);
+        SubmitDecalPacket(*decalPass, command);
         scaffold.Draws = 0;
         const auto attached = attachedBy(mode);
 
@@ -10448,6 +10452,31 @@ TEST_F(VulkanPassSuite, DecalGBufferModeMatrixMasksItsTargetRenderTargets)
             EXPECT_EQ(texel(rb, 64, 64), texel(rb, 8, 8))
                 << "Normal mode must leave RT" << attachment << " byte-exact (NoAttachment hole)";
         }
+    }
+
+    // --- NormalAngleThreshold (#1754) ----------------------------------------
+    // The receiver here is the plane the constant depth reconstructs, facing
+    // +-Z. A decal projecting along its local Y (the default box) meets it
+    // edge-on, so a threshold of 0.5 must leave it uncovered; the same decal
+    // turned to project along Z covers it. Threshold 0 is the Albedo arm
+    // above, which covers the same receiver with the same quad. Only the
+    // projection turns: the proxy here is a screen quad placed by
+    // decalTransform, which a 90 degree turn would make edge-on.
+    {
+        const auto albedoAt = [&](const glm::mat4& projection, f32 threshold)
+        {
+            runMode(DrawDecalCommand::DecalMode::Albedo, [&](DrawDecalCommand& command)
+                    {
+                        command.inverseDecalTransform = glm::inverse(projection);
+                        command.decalParams.y = threshold; });
+            const auto rt0 = readAttachment(0, 4);
+            return texel(rt0, 64, 64)[0];
+        };
+        const glm::mat4 alongY = glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, 0.0f, 0.5f));
+        const glm::mat4 alongZ = alongY * glm::rotate(glm::mat4(1.0f), glm::radians(90.0f), glm::vec3(1.0f, 0.0f, 0.0f));
+        EXPECT_EQ(albedoAt(alongY, 0.5f), 64)
+            << "a receiver edge-on to the projection axis is not covered at threshold 0.5 (the clear survives)";
+        EXPECT_EQ(albedoAt(alongZ, 0.5f), 255) << "the same receiver facing the projection axis is covered";
     }
 
     // The entity RT is never in any decal draw map — decals must not stamp

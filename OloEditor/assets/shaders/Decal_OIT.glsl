@@ -89,6 +89,8 @@ layout(binding = 10) uniform sampler2D u_DecalAlbedo;
 layout(binding = 19) uniform sampler2D u_SceneDepth;
 #endif
 
+#include "include/DecalReceiverFacing.glsl"
+
 void main()
 {
     // Reconstruct screen UV from clip-space position.
@@ -100,6 +102,10 @@ void main()
     vec4 worldPos4 = u_InverseViewProjection * clipPos;
     vec3 worldPos = worldPos4.xyz / worldPos4.w;
 
+    // Screen-space derivatives BEFORE any discard or return (DecalReceiverFacing.glsl).
+    vec3 dpdx = dFdx(worldPos);
+    vec3 dpdy = dFdy(worldPos);
+
     // Transform into decal local space and cull outside the unit cube.
     vec3 localPos = (u_InverseDecalTransform * vec4(worldPos, 1.0)).xyz;
     if (abs(localPos.x) > 0.5 || abs(localPos.y) > 0.5 || abs(localPos.z) > 0.5)
@@ -107,6 +113,11 @@ void main()
 
     if (u_DecalParams.z > 0.5)
         return;
+
+    // NormalAngleThreshold (u_DecalParams.y): receivers turned too far from the
+    // projection axis, such as walls under a top-down decal, are not covered.
+    if (!oloDecalCoversReceiver(dpdx, dpdy, u_InverseDecalTransform, u_DecalParams.y))
+        discard;
 
     vec2 decalUV = localPos.xz + 0.5;
     vec4 decalColor = texture(u_DecalAlbedo, decalUV) * u_DecalColor;

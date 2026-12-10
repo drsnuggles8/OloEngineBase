@@ -91,6 +91,8 @@ layout(binding = 19) uniform sampler2D u_SceneDepth;
 // to [0, 1], which the lighting pass read as a different normal (#1874).
 #include "include/GBufferNormalEncode.glsl"
 
+#include "include/DecalReceiverFacing.glsl"
+
 void main()
 {
     vec2 screenUV = (v_ClipPos.xy / v_ClipPos.w) * 0.5 + 0.5;
@@ -113,6 +115,11 @@ void main()
 
     if (u_DecalParams.z > 0.5)
         return;
+
+    // NormalAngleThreshold (u_DecalParams.y): receivers turned too far from the
+    // projection axis, such as walls under a top-down decal, are not covered.
+    if (!oloDecalCoversReceiver(dpdx, dpdy, u_InverseDecalTransform, u_DecalParams.y))
+        discard;
 
     vec2 decalUV = localPos.xz + 0.5;
 
