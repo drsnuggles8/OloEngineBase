@@ -493,6 +493,16 @@ namespace Kestrel.UI
             ExpectEqual("Cannot advance: Wed 2 Feb 1949 is not in the future", dialog.StatusText(view), "and says why");
             Expect(dialog.IsOpen, "the dialog stays open to fix it");
 
+            // Steps never leave year 1: the date stays usable from the earliest calendar.
+            var earliest = new ClockOnly { Cal = new ResortCalendar(1, 1, 1, (int)morning) };
+            var first = new AdvanceDialog();
+            first.Open(earliest);
+            first.StepDate(-1, 0, 0);
+            first.StepDate(-1, 0, 0);
+            ExpectEqual("Date: Mon 1 Jan 1", first.ChosenDateText(), "a day step before 1 January 1 is refused");
+            first.StepDate(1, 0, 0);
+            ExpectEqual("Date: Tue 2 Jan 1", first.ChosenDateText(), "and the date steps on afterwards");
+
             view.ClockAvailable = false;
             dialog.Select(AdvanceTarget.NextMorning);
             Expect(!dialog.Submit(view, commands), "no clock, no advance");

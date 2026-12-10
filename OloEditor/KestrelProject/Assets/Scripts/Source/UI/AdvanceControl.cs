@@ -153,7 +153,10 @@ namespace Kestrel.UI
                     return;
                 date = new ResortDate(year, month, Math.Min(date.Day, ResortDate.DaysInMonth(year, month)), date.MinuteOfDay);
             }
-            ChosenDate = AddDays(date, days);
+            date = AddDays(date, days);
+            if (date.Year < 1)
+                return; // no calendar date is earlier; leave the chosen one as it was
+            ChosenDate = date;
             Target = AdvanceTarget.ChosenDate;
             Problem = null;
             m_Edited = true;
