@@ -118,6 +118,21 @@ repos:
       pass_filenames: false
       files: '(.*\.(c|cc|cpp|h|hpp|inl)|scripts/check_stb_include_path\.py)$'
 
+    - id: runtime-names-no-game
+      name: OloRuntime names no game
+      description: >-
+        Fails if a file under OloRuntime/ names a game module (each
+        olo_add_game_module name, its NAMESPACE and its project directory,
+        case-insensitively, so OLO_KESTREL_PLAYTEST counts). A game's front end
+        lives in its module and reaches the runtime only through
+        GameModuleRegistry::SetAppShell (issue #1983). Counts every occurrence,
+        fails if it read no runtime files or found no game names, and runs its own
+        negative-control fixture first. See docs/guides/native-game-module.md.
+      entry: python scripts/check_runtime_names_no_game.py
+      language: system
+      pass_filenames: false
+      files: '(OloRuntime/.*|OloEditor/[^/]+/Source/CMakeLists\.txt|scripts/check_runtime_names_no_game\.py)$'
+
     - id: asset-registry-no-cache
       name: a tracked asset registry names no cache file and is in handle order
       description: >-
