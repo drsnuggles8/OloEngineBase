@@ -1,0 +1,11 @@
+Scene: WIn!dFuzz
+Version: 2
+s:
+   (   WindFuzz
+Version: 3
+Entities:
+  - Entity: 1236
+    FoliageCob -: 1236
+    Folia E~:
+        - N- Entity: 1236
+    NetworkInterestComponent: true

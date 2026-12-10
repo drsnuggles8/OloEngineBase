@@ -1,0 +1,23 @@
+Scene: WindF¬zz
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    LODGroupComponent:
+      Enabled:ÝtrWue{L     - Namty: 73
+    InstancedMeshComponent:
+     
+    L     ty: 1236
+    Fponene  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      En  E   y   L a  WindDebufdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿtity: 1235
+    SphereCollider3DComponent:
+      Enabled: true
+      LayÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿComprnen    Layers:
+        - Namty: 72
+    L      true  - Namty: 36
+    LocalizedTextCom   Lo{{{{{{{{acement: true
+nne: {ing}

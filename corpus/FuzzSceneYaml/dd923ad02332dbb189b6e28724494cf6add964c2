@@ -1,0 +1,29 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    ItemContainerComponentMaterL a  WindDebugdisc|paememponent:
+      :
+  - Entity: 1235
+    CrowdAnimationComponent: 4405
+    Gro–’LodComponent:
+      EnablCompoemempememponent:
+      Enabled: true
+    EntÿmponentMaterL a  WindDebugdisc|paememponent:
+      :
+  - Entity: 1235
+    CrowdAnimationComponent: 4010
+    Gro–’LodComponent:
+      EnablCompo1Entities:
+  - Enti Entity: 1235
+    IKTargetComponeEntityeC‘    IKTargetComponeEntity: 4005
+    GroomLodComponent:
+      mponeEntityeC‘    IKTargetCo-poneEntel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››››nt:
+        ¸    Wantiti,s:
+  - Entity: 1236
+    Cinematic‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡  n    E     emempone*nt:
+      : Layent:
+        - Name:

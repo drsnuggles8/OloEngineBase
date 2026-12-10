@@ -1,0 +1,17 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entitynull: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿoÿÿ  - Entity: 1235
+    Fes:
+  - Entity: 1236
+    TOilemapCompoÕÕÕÕnenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:J  - Entity: 1629
+    FoliageCoÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ: 9801
+    Fes:
+  - Entity: 1751
+    PickVolumesComponent: 1236
+    ntity: 1236
+    e

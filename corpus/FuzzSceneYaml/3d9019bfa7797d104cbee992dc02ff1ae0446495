@@ -1,0 +1,67 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - TilemapComponent     GrolemapCompon  Wintities:
+  - Entity: 5616
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent      Enabled:ompo)nent:
+          L  - N- Entito: 1236
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabledz:ompo)nent:
+          L  - N-r- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Name: WDe 5616
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entityÿÿÿÿÿ: 1236
+    FoliageComponent:
+      EnabledWintities:
+  - Entityÿÿÿÿÿ: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entito: 1236
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabledz:ompo)nent:
+          L  - N-r- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Name: WDe 5616
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entityÿÿÿÿÿ: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entito: 1236
+
+  - Entity: 1236
+    FootIKComponent:
+      Enabled:ompo)nent:
+          L  - N-r- Entity:NULL36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      getCo!mxrComponent:
+      Enabled: true
+    lShadowFullPixelSizeiageC‘’pnt:
+      œnabled: true
+  
+  - Entity:ies:
+  - Entity: 1235
+    IKy: 1235
+    UISliderComp

@@ -1,0 +1,11 @@
+Scene: WAnimalPathCompo;nentRadiusZ
+Version: 2
+Entities:
+  - Entity: 7974
+    PrefabComponent: 122true
+  - Entity: 1235
+    Foliage0ce     Enabled::Scene: WindFuzz
+ntity: 123
+Eîtities:
+  - Entity: 1235
+ 

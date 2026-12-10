@@ -1,0 +1,24 @@
+Scene: Wiuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    VehicleComponent:
+            Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+      Layers   TilemapComponent:
+      Enabled: true
+      Layers:
+        nntityVehiªcleComponent:
+            Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+      Layers   TilemapComponent:
+      Enabled: true
+      Layers:
+        nn 1236
+    Foliage: 1236
+    FoliageComponent:
+      Enane: {ing}

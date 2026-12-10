@@ -1,0 +1,36 @@
+Scene: WindF¬zz
+Version: 2
+Entities:
+  - Entity: 1236
+ 
+    LODGroupComponent:onent:
+      Ena
+     
+    L     - Namty: 7NULL%
+    InstancedMeshComponent:
+     
+    L     mponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿû:
+      Enabled: true
+      Layers:
+        - Namty: 72
+    L    `- Namty: 36
+    AudioListenerComponent:
+      EnrainComponent:
+      Enabled: true
+      Layers:
+        
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - En$ity: 1236
+    Tÿrraÿÿ:
+      Enabled: true
+      LayerNamt    - Namty: 36
+    L     - Namty: 36
+    Lo{{{{{{{{acement: true
+nne: {ing}

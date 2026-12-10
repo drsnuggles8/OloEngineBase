@@ -1,0 +1,151 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled6
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 2472
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1237
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1556
+    Fes:
+  - Entity: 1236
+    TTilemapCom - Entity: 1236
+    ntity: 1236
+    FoliageCompon{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{û{{{{{{{{Rentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:
+  - Entity: 1235
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabl: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    TTilemapComponen  Wintities:
+  - Entity: 2472
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageCompÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 9801
+    Fes:
+  - Entity: 1236
+    TTilemapCom - Entity: 1236
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wines:
+  - Entity: 2472
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1237
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1556
+    Fes:
+  - Entity: 1236
+    TTilemapCom - Entity: 1236
+    ntity: 1236
+    FoliageCompon{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{û{{{{{{{{Rentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    TTilegeComponentÿÿÿÿÿs:
+  - Entity: 1235
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: †Šš
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1236
+    pintities:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    TTilemapComponenterr

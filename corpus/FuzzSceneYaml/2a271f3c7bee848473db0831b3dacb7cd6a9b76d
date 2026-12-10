@@ -1,0 +1,29 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    Ma    Enabled: true
+    Entities:
+  - Entity: 1234
+    MaterialComponent:
+      E     Lay    WindDeÿ   L a  WindDebugdisc|paemempememponent:
+      Enabled: true
+    En     eLodComponentntity: 3153
+    GroomLodComponent:
+      mponeEntityeC‘    IKTargetComponeEntel: true
+    FluidComponent:
+  - Wantiti,s:
+  - Entity: 1236
+    CinematicComponent:
+      Enabled: true
+    : 1236
+    FoliE;abledageComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nen Layent:
+        - Name:

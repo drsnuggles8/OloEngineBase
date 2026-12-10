@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entitpone=Entity: 1235
+    IKTargetCompons:
+  - Entity: 3512
+    VideoOverlayComponent: 1235
+    IKTargeton8Entity: 1235
+    IKTargetComponent:
+      EnablComponent:
+  

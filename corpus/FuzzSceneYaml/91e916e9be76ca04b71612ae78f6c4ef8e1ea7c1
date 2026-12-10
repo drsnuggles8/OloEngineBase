@@ -1,0 +1,17 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Ena?t:
+      Enabled: true
+      Layers:
+        - DensityLodMinFraction: 2
+          WiWindStiffness: .nan
+          TransmissionSÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿScene: Win`dFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    AircraftComponent:
+      Enabled: true
+    liageC‘’#ÿmÿÿÿ

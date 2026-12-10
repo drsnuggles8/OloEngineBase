@@ -1,0 +1,72 @@
+Scene: WindFuzz
+Version: 2
+Entities:Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabl     L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+     Enabled: true
+    ! L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabl     L ‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    PhysicsJoint3DComponent:
+    9 +Enab - N- Entity: 1236
+
+  - Entity: 1236
+    RagdollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabl     L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+     Enabled: true
+    ! L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabl     L ‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    PhysicsJoint3DComponent:
+    9 +Enab - N- Entity: 1236
+
+  - Entity: 1236
+    TerraiÿÿÿÿÿÿÿÿnComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionin(d
+          WindStr- EntEntity: 1236
+    RagdollComponent:
+      Enabled‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹‹$‹‹‹‹‹‹: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    PhysicsJoint3DComponent:
+    9 +Enabl     L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      ed: true
+      L  - N- Entity: 1236
+
+  - EntidollComponelugDisplacemenØ $     -nt:t: tru treu
+e

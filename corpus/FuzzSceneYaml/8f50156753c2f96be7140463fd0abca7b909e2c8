@@ -1,0 +1,6 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - EntÿÿÿÿeComtonenÿes:
+  - Entity: 1236
+    Rigidbody2DComponent

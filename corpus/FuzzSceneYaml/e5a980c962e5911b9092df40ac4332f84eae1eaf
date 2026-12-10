@@ -1,0 +1,120 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WindStren      Layers:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WinWindBranht: -1
+          WindStiffness: .nan
+          WindBranhWeight: -0
+          Win      Layers:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WindBranht: -1
+          WindStiffness: .nan
+          WindBranhWedLeafWeight: 2
+          WindDebugDi  Sc   WindhÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          s:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WindBranht: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          Win      Layers:
+        - NandStd: .inf
+          WindVersio<ss: .nan
+          WindBranht: -1
+          WindStiffness: .nan
+          WindBranhWedLeafWeight: 2
+          WindDebugDi  Sc   WindhÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          sGtLayers:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         =indSpeed: .inf
+          WindVersio<ss: .nan
+          s:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WindBranht: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          Win      Layers:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WinWindBranht: -1
+          WindStiffness: .nan
+          WindBranhWeight: -0
+          Win      Layers:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WindBranht: -1
+          WindStiffness: .nan
+          WindBranhWedLeafWeight: 2
+          WindDebugDi  Sc   WindhÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          s:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WindBranht: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          Win      Layers:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WinWindBranht: -1
+          ?indStiffness: .nan
+          WindBranhWeig      WindStiffness: .nan
+          WindBranhWeight: -1
+          Win      Layers:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WindBranht: -1
+          WindStiffness: .nan
+          WindBranhWedLeafWeight: 2
+          WindDebugDi  Sc   WindhÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          s:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WindBranht: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          Win      Layers:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WinWindBranht: -1
+          WindStiffness: .nan
+          WindBranhWeight: -1
+          Win      Layers:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WindBranht: -1
+          WindStiffness: .nan
+          WindBranhWedLeafWeight: 2
+          Wht: -1
+          Win      Layers:
+        - Name: Wind
+          WindStrenGthÆßÑ‘ž‘õÞ         WindSpeed: .inf
+          WindVersio<ss: .nan
+          WindBranht: -1
+          WindStiffness: .nan
+          WindBranhWedLeafWeight: 2
+          WindDebugDi  Sc   WindL

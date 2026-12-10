@@ -1,0 +1,12 @@
+Scene: Win!dFuzz
+Version: 2
+s:
+     
+Entities:
+  - Entity: 1236
+    FogaielComponent:
+    -: 1236
+    FoliageComponent:
+      E~:
+        - N- Entity: 1236
+    StreamingVolumeComponent: true

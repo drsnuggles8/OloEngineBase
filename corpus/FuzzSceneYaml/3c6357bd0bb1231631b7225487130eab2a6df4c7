@@ -1,0 +1,5 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity:  1236
+    BoidObstacleComponent

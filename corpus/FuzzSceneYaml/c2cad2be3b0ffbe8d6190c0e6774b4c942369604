@@ -1,0 +1,126 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enayers:
+        - Ti6
+    FoliageCTilemapComponent     Wintitieÿÿÿÿÿÿÿÿÿÿs:t:
+      Enabled: true
+      Layers:laceme‹‹Åšnt     Wintities:
+  - Entity: 1236
+    FoliageCT  Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- Entity: 12¶36
+
+      Enayers:
+        - Ti6
+    FoliageCTilemapComponent     Wintitieÿÿÿÿÿÿÿÿÿÿs:t:
+      Enabled: true
+      Layers:laceme‹‹Åšnt     Wintities:
+  - Entity: 1236
+    FoliageCT  Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿablComponent:
+      Enabled:omponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeComponent:
+      Enable`d: true
+      Layers:
+        - TilemapComponent     GroundOffset - Entity: 1236
+    FoliaapComponent     GroundOffset - Entity: 1236
+    FoliageCTilemapComponent     Wintitieÿÿÿÿÿÿÿÿÿÿs:t:
+      Enabled: true
+      Layers:laceme‹‹Åšnt     Wintities:
+  - Entity: 1236
+    FoliageCT  Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿablComponent:
+      Enabled:omponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeComponent:
+      Enable`d: true
+      Layers:
+        - TilemapComponent     GroundO:
+  - Entity: 1236
+    FoliageCT  Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿablComponent:
+      Enabled:omponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeComponent:
+      Enable`d: true
+      Layers:
+        - TilemapComponent     GroundOffset - Entity: 0197
+    FoliageCTilemapComponent     Wintitieÿÿÿÿÿÿÿÿÿÿs:t:
+      Enabled: true
+      Layers:laceme‹‹Åšnt     Wintities:
+  - Entity: 1236
+    FoliageCT  Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr- Entity: 12¶36
+    FoliagegeCTilemapComponent     Wintitieÿÿÿÿÿÿÿÿÿÿs:t:
+      Enabled: true
+      Layers:laceme‹‹Åšnt     Wintities:
+  - Entity: 1236
+    FoliageCT  Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractionind
+          WindStr -Entity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿablComponent:
+      Enabled:omponent:
+      Enabled::
+      Enabled: true
+      Layers:
+        - NamegeComponent:
+      Enabled: true
+      Lay    WindDebugDisplacement: true
+nne: {ing}

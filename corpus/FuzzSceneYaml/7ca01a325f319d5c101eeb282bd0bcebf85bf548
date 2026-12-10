@@ -1,0 +1,13 @@
+Scene: Wuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponent:
+      Enabled: true
+      Laayers:
+        - tities:
+  - ities:
+  - Entity: 1235
+    IKTargetComponent:
+      Enabled: true
+      L: {ing}

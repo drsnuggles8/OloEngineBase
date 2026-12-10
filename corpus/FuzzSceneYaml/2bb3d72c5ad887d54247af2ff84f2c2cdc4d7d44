@@ -1,0 +1,18 @@
+Scene: Wz
+Version: 2
+Entities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Layers:
+        - Nabled: true
+      ities:
+  - Entity: 1235
+    GroomLodComponent:
+      Enabled: true
+      Layers:
+        - Nabled: true
+      Lay    WindDebuGdi: true
+      Layers:me: Wind
+         Wl236
+    Foliagnre: {ing}

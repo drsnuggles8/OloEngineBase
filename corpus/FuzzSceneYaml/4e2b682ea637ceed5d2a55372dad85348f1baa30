@@ -1,0 +1,11 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - EntiRoughnesstent:
+            estGiverity››››››››››››››  ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ   œnabled: true
+  
+  - Entity: 1235
+    QuestJournalComponent:  1235
+    ModelComponent:
+    :   N-  amty: 6
+    AnimalBudgetComponeÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  Lay   /@ne: {ing}

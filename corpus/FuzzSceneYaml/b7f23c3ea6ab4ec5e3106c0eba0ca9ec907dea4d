@@ -1,0 +1,9 @@
+Scene: WindFuzzName
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponeEntityeC‘    IKTargetmponent:
+      EnablCompo‘ÿÿüÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿent05
+    BuoyancyComponent:
+Ù     EnabledL: true
+    l am

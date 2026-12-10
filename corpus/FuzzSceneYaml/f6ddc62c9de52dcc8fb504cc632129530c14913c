@@ -1,0 +1,12 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTaE[tity:l+ed: true
+    GroomSoftIntersectionComponent:
+    nabled: true
+  
+  - Entity:ies:
+  - EntipntPhysicsJo    IKTargetComponeEntnt:
+      ENabled: true
+    lShadowFullPi%xelSizeiageC‘’pnC am

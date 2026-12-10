@@ -1,0 +1,9 @@
+Scene: z
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - ngth: .nan
+          Roughness    : true

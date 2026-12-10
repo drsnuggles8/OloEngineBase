@@ -1,0 +1,13 @@
+Scene: WindFuzzName
+Version: 2
+on: 2
+Entities:
+  - Entity: 1235
+    I0tenn5EntityIKTargetComponeEntity: 4005
+    GroomLodComponent:  
+    PointLightComponentEnablCompo0Entities:
+  - Entity: 1235
+    IKTargetComponeE+ntity: 4005
+    GroomLodComponent:
+      EnablCompo0tenn5
+    eC am

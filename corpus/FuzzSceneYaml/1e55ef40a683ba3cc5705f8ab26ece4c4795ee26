@@ -1,0 +1,13 @@
+Scene: ÿÿÿWindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: NullWind
+          WindUseMoisture‘ž‘õWindBran-hW: -1
+          Enabled: true
+      Layers:
+        - Name: Wind
+ugDisplacement: true

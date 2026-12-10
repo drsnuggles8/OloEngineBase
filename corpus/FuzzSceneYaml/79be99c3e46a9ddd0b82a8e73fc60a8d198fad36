@@ -1,0 +1,7 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IDÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿebrisComponent:  1235
+    BoidObstacleComponent: 1235
+nKititTiarg

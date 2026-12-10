@@ -1,0 +1,19 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - E     Lay    Enabled: true
+    Entities:
+  - Entity: 1235
+    PhaseComponent:
+      E   y   L a  WindDebugdisc|paememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+    MaterialCompone     Eugdisc|paememponent:
+      Enabled: true
+      Layers:
+      abled: true
+      Layers:
+        - : Layers:
+        - Name:þÿÿï

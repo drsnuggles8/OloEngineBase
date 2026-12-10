@@ -1,0 +1,38 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterL a  WindDebugdisc|paememponent:t:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTeComponent:
+      Enabled: true
+      Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    TileRendererComponent:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)need: true
+    Component:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - HeightBlendSharpness:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCompo‡‡‡‡‡‡‡‡  Enabled: true
+    Entitieame:

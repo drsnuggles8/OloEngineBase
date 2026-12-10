@@ -1,0 +1,12 @@
+Scene: Win@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@nulldFuzz
+Version: 2
+Entities:
+  - Entity: 1897
+    ntitUIRectTransformComponenty: 1<236
+    TilemapComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿß±ies:
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    MorphTargetComponent:
+      Enabled6
+    MorphTargetComponent

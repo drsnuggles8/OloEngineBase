@@ -1,0 +1,10 @@
+Scene: Wind^Fuzz
+Version: 2
+Entities:
+  - Entity: 3749
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          BaseColor:
+  - EntitEnS

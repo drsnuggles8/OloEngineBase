@@ -1,0 +1,7 @@
+Scene: z
+Version: 2
+Entities:
+  - Entity: 1236
+    : 36
+    LocalizedTextComponent:
+  - Emponenterr
