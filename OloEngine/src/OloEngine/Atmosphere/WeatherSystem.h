@@ -5,6 +5,7 @@
 
 namespace OloEngine
 {
+    inline constexpr f32 kMinimumCloudLayerThicknessMetres = 100.0f;
     class Scene;
     struct WeatherPreset;
     struct WeatherStateComponent;

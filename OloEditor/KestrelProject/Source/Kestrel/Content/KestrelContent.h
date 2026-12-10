@@ -34,6 +34,7 @@ namespace Kestrel::Content
     inline constexpr std::string_view kPisteRule = "PisteRule";
     inline constexpr std::string_view kTechNode = "TechNode";
     inline constexpr std::string_view kClimateMonth = "ClimateMonth";
+    inline constexpr std::string_view kClimateStation = "ClimateStation";
 
     // KESTREL's schemas, in no particular order (the database sorts them).
     [[nodiscard]] OloEngine::TArray<OloEngine::ContentTypeSchema> MakeSchemas();

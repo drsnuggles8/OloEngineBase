@@ -11,6 +11,7 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -33,7 +34,16 @@ namespace OloEngine
         Kestrel::Ledger::RegisterLedger(registry);
         Kestrel::Construction::Register(registry);
         Kestrel::PisteNetwork::RegisterNetwork(registry);
+        Kestrel::GeoReference::Register(registry);
         Kestrel::Weather::Register(registry);
+        registry.SetWorldStart([](Scene& scene)
+                               {
+                                   Kestrel::Construction::StartWorld(scene);
+                                   Kestrel::GeoReference::PinAuthoredOrigin(scene); });
+        registry.SetWorldRebase([](Scene& scene, const glm::vec3& shift)
+                                {
+                                    Kestrel::Construction::RebaseWorld(scene, shift);
+                                    Kestrel::Weather::RefreshCloudDeck(scene); });
 
         // The digest of everything above that is authoritative state.
         Kestrel::StateDigest::RegisterStateDigest(registry);

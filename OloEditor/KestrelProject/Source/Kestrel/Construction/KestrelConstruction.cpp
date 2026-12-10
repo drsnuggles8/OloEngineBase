@@ -827,14 +827,19 @@ namespace Kestrel::Construction
         return Verdict::Accept();
     }
 
+    void StartWorld(Scene& scene)
+    {
+        PrepareSite(scene);
+    }
+
+    void RebaseWorld(Scene& scene, const glm::vec3& shift)
+    {
+        if (auto* site = FindWritable(scene); site && site->TerrainFingerprint)
+            site->TerrainRoot.Rebased += shift;
+    }
+
     void RegisterOpeningCapital(GameModuleRegistry& registry)
     {
-        registry.SetWorldStart([](Scene& scene)
-                               { PrepareSite(scene); });
-        registry.SetWorldRebase([](Scene& scene, const glm::vec3& shift)
-                                {
-                                    if (auto* site = FindWritable(scene); site && site->TerrainFingerprint)
-                                        site->TerrainRoot.Rebased += shift; });
         registry.AddSystem("Kestrel.ConstructionSetup", &Setup)
             .Reads(Clock::kClockChannel)
             .Writes(kStateChannel)

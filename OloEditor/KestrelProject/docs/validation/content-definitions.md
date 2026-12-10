@@ -68,11 +68,12 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 
 **The lift-type, piste-rule and tech-node values are placeholders.** The [piste network](../gameplay/piste-network.md#geometry-ratings-and-saves) reads rating IDs and gradient limits. Gradient limits, technology dates and prices remain tunable ([OPEN_QUESTIONS.md](../OPEN_QUESTIONS.md)).
 
-### ClimateMonth
+### ClimateStation and ClimateMonth
 
-IDs `kestrel.climate.slice_valley.month_01` to `kestrel.climate.slice_valley.month_12`.
-`Climate.olocontent` holds the seven numeric values per month described in
-[Slice Valley weather](climate-weather.md) and the [engine climate guide](../../../../docs/guides/climate.md).
+The station IDs are `kestrel.climate.slice_valley` and `kestrel.climate.slice_summit`. Each
+`ClimateStation` declares its altitude, gust factor and cumulative wind percentages for wet and
+dry days. The twelve `.month_01` to `.month_12` definitions at each station declare means,
+temperature variability and precipitation calibration.
 The weather system checks that the full year exists and that the temperature bounds and wet-day
 counts agree with each other. Weather reads its normals from the world's pinned definitions.
 

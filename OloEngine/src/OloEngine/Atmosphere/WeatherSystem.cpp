@@ -240,10 +240,13 @@ namespace OloEngine
 
         // ── Wind (weather-facing subset; Direction/grid stay authored) ──
         auto& wind = scene.GetWindSettings();
-        wind.Enabled = b.WindSpeed > 1.0e-2f;
-        wind.Speed = std::max(b.WindSpeed, 0.0f);
-        wind.GustStrength = Saturate(b.WindGustStrength);
-        wind.TurbulenceIntensity = std::max(b.WindTurbulence, 0.0f);
+        if (component.m_DriveWorldWind)
+        {
+            wind.Enabled = b.WindSpeed > 1.0e-2f;
+            wind.Speed = std::max(b.WindSpeed, 0.0f);
+            wind.GustStrength = Saturate(b.WindGustStrength);
+            wind.TurbulenceIntensity = std::max(b.WindTurbulence, 0.0f);
+        }
 
         // ── Fog (weather-facing subset; Mode/scattering/noise stay authored) ──
         auto& fog = scene.GetFogSettings();

@@ -16,7 +16,9 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
+import re
 import subprocess
 import tempfile
 import urllib.request
@@ -24,6 +26,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent.parent
 RECIPE = REPO / "OloEditor/KestrelProject/Assets/Terrain/SliceValley/SliceValley.terrain.json"
+START_SCENE = REPO / "OloEditor/KestrelProject/Assets/Scenes/KestrelStart.olo"
 DEFAULT_TESTS = REPO / "build-cached/OloEngine/tests/Debug/OloEngine-Tests.exe"
 CROP_TEST = "KestrelSliceTerrain.CropsTheSourceTile"
 EXPORT_TEST = "KestrelSliceTerrain.ExportsTheHeightmapFromTheCommittedCrop"
@@ -91,6 +94,91 @@ def require_own_build(tests_exe: Path) -> None:
                      "built from this checkout")
 
 
+def sync_geo_reference(recipe: dict, check: bool) -> None:
+    settings = recipe["Import"]
+    if settings["NorthOffsetDegrees"] != 180.0 or settings["MirrorAzimuth"] is not True:
+        raise SystemExit("The elevation importer projects east along +X and north along -Z")
+    values = {
+        "LatitudeDegrees": settings["CentreLatDeg"],
+        "LongitudeDegrees": settings["CentreLonDeg"],
+        "BaseElevationMetres": recipe["Terrain"]["BaseElevationMetres"],
+        "NorthOffsetDegrees": settings["NorthOffsetDegrees"],
+        "MirrorAzimuth": settings["MirrorAzimuth"],
+    }
+    existing = START_SCENE.read_text(encoding="utf-8")
+
+    def component_pattern(name):
+        return re.compile(rf"^    {name}:\n(?:^      [^\n]*\n)+", re.MULTILINE)
+
+    def parsed(raw):
+        try:
+            return json.loads(raw)
+        except ValueError:
+            return raw.strip()
+
+    def same_value(current, wanted):
+        # Compare values, not text: the editor writes `180` where json.dumps writes `180.0`.
+        if isinstance(current, bool) or isinstance(wanted, bool):
+            return current is wanted
+        if isinstance(current, (int, float)) and isinstance(wanted, (int, float)):
+            return math.isclose(current, wanted, rel_tol=1e-6, abs_tol=1e-6)
+        return current == wanted
+
+    def sync_fields(scene, component, fields):
+        """Set `fields` in the component block in place. Lines whose value already matches are
+        kept byte for byte and in their original order, so an ordinary editor save (which writes
+        the fields in serializer order) is not a difference; missing fields are appended."""
+        pattern = component_pattern(component)
+
+        def update(match):
+            remaining = dict(fields)
+            out = []
+            for line in match.group().splitlines(keepends=True):
+                key, _, raw = line.partition(":")
+                top_level = line.startswith("      ") and not line.startswith("       ")
+                name = key.strip()
+                if top_level and name in remaining:
+                    wanted = remaining.pop(name)
+                    if not same_value(parsed(raw), wanted):
+                        line = f"      {name}: {json.dumps(wanted)}\n"
+                out.append(line)
+            out.extend(f"      {name}: {json.dumps(value)}\n" for name, value in remaining.items())
+            return "".join(out)
+
+        updated, count = pattern.subn(update, scene)
+        if count != 1:
+            raise SystemExit(f"{START_SCENE}: expected one {component} block")
+        return updated
+
+    def numeric_field(text, name):
+        match = re.search(rf"^      {name}:\s*([^\n]+)$", text, re.MULTILINE)
+        if not match:
+            raise SystemExit(f"{START_SCENE}: missing {name}")
+        return float(match.group(1))
+
+    weather = component_pattern("KestrelWeatherComponent").search(existing)
+    if not weather:
+        raise SystemExit(f"{START_SCENE}: missing weather authoring")
+    # This recipe's unrotated terrain is authored with world Y=0 at the base.
+    # Bake derived defaults for Edit and Simulate, where the game clock is idle.
+    updated = sync_fields(existing, "KestrelGeoReferenceComponent", values)
+    updated = sync_fields(updated, "TimeOfDayComponent", {
+        "LatitudeDegrees": values["LatitudeDegrees"],
+        "NorthOffsetDegrees": values["NorthOffsetDegrees"],
+    })
+    cloud_base = numeric_field(weather.group(), "CloudBaseAltitudeMetres")
+    # Match the cloudscape renderer's kMinimumCloudLayerThicknessMetres.
+    cloud_top = max(numeric_field(weather.group(), "CloudTopAltitudeMetres"), cloud_base + 100.0)
+    updated = sync_fields(updated, "CloudscapeComponent", {
+        "LayerBottom": cloud_base - values["BaseElevationMetres"],
+        "LayerTop": cloud_top - values["BaseElevationMetres"],
+    })
+    if existing != updated:
+        if check:
+            raise SystemExit(f"{START_SCENE}: geo-reference differs from the terrain recipe")
+        START_SCENE.write_text(updated, encoding="utf-8", newline="\n")
+
+
 def run_engine(tests_exe: Path, gtest_filter: str, env_extra: dict[str, str], must_run: tuple[str, ...]) -> None:
     """Run the engine's tests and require that they ran: an executable older than the tests selects
     nothing and exits 0, and a skipped step must not read as a regenerated or checked file."""
@@ -132,7 +220,8 @@ def main() -> int:
         raise SystemExit(f"{tests_exe} not found: build OloEngine-Tests first, or pass --tests-exe")
     require_own_build(tests_exe)
 
-    source = json.loads(RECIPE.read_text(encoding="utf-8"))["Source"]
+    recipe = json.loads(RECIPE.read_text(encoding="utf-8"))
+    source = recipe["Source"]
     tile = fetch(source["Url"], source["Sha256"], args.cache).resolve()
     crop_env = {"OLO_KESTREL_TERRAIN_SOURCE": str(tile), "OLO_KESTREL_TERRAIN_CROP": "check" if args.check else "write"}
 
@@ -142,11 +231,13 @@ def main() -> int:
         if args.crop_only:
             run_engine(tests_exe, CROP_TEST, crop_env, (CROP_TEST,))
         else:
+            sync_geo_reference(recipe, check=True)
             run_engine(tests_exe, CHECK_TESTS, crop_env, CHECK_REQUIRED)
         return 0
     run_engine(tests_exe, CROP_TEST, crop_env, (CROP_TEST,))
     if not args.crop_only:
         run_engine(tests_exe, EXPORT_TEST, {"OLO_KESTREL_TERRAIN_EXPORT": "1"}, (EXPORT_TEST,))
+        sync_geo_reference(recipe, check=False)
         run_engine(tests_exe, CHECK_TESTS, {}, CHECK_REQUIRED[1:])
     return 0
 

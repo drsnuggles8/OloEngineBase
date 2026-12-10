@@ -1,55 +1,100 @@
 # Slice Valley weather
 
-The Slice Valley scene authors `KestrelWeatherComponent` to enable daily weather. The clock
-delivers the starting day and each midnight to the generator in calendar order, including all
-midnights traversed by an advance. The only draws are six uniforms and a spatial seed from
-`Kestrel.Weather` in the [RNG domain table](deterministic-core.md#random-number-domains).
-The simulated day, station sample, anomaly and spatial seed are saved and digested. Checkpoints
-with no weather block still load as worlds without the weather component. The component's first
-save block is version 1. Scene YAML authors the lapse rate and starts with no daily sample.
+The terrain entity's geo-reference comes from the Slice Valley import recipe. It supplies
+latitude, longitude, the local compass and the altitude of the terrain entity's origin.
+Weather samples use a world position. The solar ephemeris and wind share east along +X and
+north along −Z. The cloud deck is authored at 2600–3700 m above sea level. The import tool
+writes the prior scene preview's latitude, north angle and world-space cloud heights for Edit
+and Simulate. Play and save restoration apply the compass reflection and convert the authored
+altitudes with the world geo-reference. Both preview and Play enforce the renderer's 100 m
+minimum cloud thickness.
 
-The source is GeoSphere Austria's Zell am See combined station series (station 113, 1991–2020).
-The dataset is CC BY 4.0. The game uses these modern observations as a climate proxy for
-the 1950 start. See the [attribution and derivation](../../Assets/Content/NOTICE.txt).
-`Climate.olocontent` uses the same loader in the editor, headless server and asset pack.
-A new world reads the effective twelve rows on first use and retains them for its run and in
-its checkpoints. It also retains an unavailable first lookup across checkpoint restores.
-Start a new world to use edited climate data.
+## Sources and calibration
+
+| Station | Archive ID | Model altitude | Baseline |
+|---|---:|---:|---|
+| Zell am See | 113 | 766 m | 1961–1990 |
+| Schmittenhöhe | 85 | 1964 m | 1961–1990 |
+
+1961–1990 is the earliest normal period published in GeoSphere Austria's climate portal
+and has at least 27 values per month for every input used here. The station API returns
+some earlier observations. Coverage in 1931–1960 is incomplete for both stations, including
+276 of 360 Zell am See monthly mean temperatures and 288 of 360 summit humidity averages.
+Raw records include site and instrumentation changes. The [data notice](../../Assets/Content/NOTICE.txt)
+records both CC BY 4.0 sources. Run `python tools/kestrel-climate/build_normals.py --check`
+from the repository root to verify the table and regenerate the observational diagnostics.
+
+The 1961–1990 monthly temperature means differ from the 1991–2020 means by 0.13–1.58 °C
+at Zell am See and 0.05–2.09 °C at Schmittenhöhe, with the older values cooler throughout.
+The October–April statistics use winters with at least 200 observations for the field measured.
+
+| Observation | Zell am See, old / modern | Schmittenhöhe, old / modern |
+|---|---:|---:|
+| Cold-day precipitation mean, mm SWE | 99.1 / 68.9 | 544.5 / 406.9 |
+| Cold-day precipitation SD, mm SWE | 54.5 / 38.1 | 181.4 / 137.4 |
+| Winters with enough cold-day precipitation data | 28 / 29 | 25 / 26 |
+| Fresh snowfall mean, cm | 195.6 / 229.8 | 727.3 / 607.2 |
+| Fresh snowfall SD, cm | 77.8 / 102.2 | 215.5 / 119.2 |
+| Winters with enough fresh snowfall data | 8 / 27 | 23 / 14 |
+
+Cold-day precipitation sums the water measured on days with a mean temperature of −1 °C or
+lower. It proxies snowfall water equivalent. Fresh snow depth has narrower coverage and uses
+different units. Compare relative seasonal spread without assuming a snow density. The model
+uses the historical baseline for the 1950 start and generates its own storms and seasons.
 
 ## Gameplay and presentation
 
-`Kestrel::Weather::Sample` returns the local mean temperature, precipitation amount, humidity,
-wind and cloud at the requested world X/Z in metres and the elevation above sea level. The
-terrain's Y origin is 800 m above sea level. The lapse rate defaults to 6.5 °C/km, relative to
-the station at 766 m. Terrain queries and weather queries use the same metre scale.
+At each simulated midnight, the clock listener supplies eleven draws from `Kestrel.Weather`.
+The starting day and each May 1 set the temperature and precipitation anomalies for the climate
+year. The precipitation anomaly ranges from −48% to +48%. The daily temperature streams have
+56% persistence. Both station tables fit daily and monthly temperature variance, wet temperature
+contrasts and the observed concentration of precipitation on cold versus warm days. The two
+stations share fronts. Their temperatures can diverge or invert. Dry and wet wind roses come
+from the summit station. The direction persists with a 65% chance while its wet status holds and
+25% when that status changes. Gust factors inferred from concurrent mean and gust readings are
+4.116 at Zell am See and 2.630 at Schmittenhöhe. Local gust estimates remain at least as large
+as the sustained wind.
 
-`Kestrel.Weather` publishes zero rows until a scene has weather, then one row at a fixed valley
-reference point at 836 m. Columns are `DayStart` (u64, simulated seconds), `Kind` (u32, 0 dry,
-1 rain, 2 sleet, 3 snow), `TemperatureC`, `PrecipitationMm`, `RelativeHumidity`,
-`WindMetresPerSecond`, `WindDirection` (vec2 in world X/Z, north along −Z), `CloudFraction`, `HasForecast`
-(u32), `TomorrowWetProbability`, `TomorrowLowTemperatureC` and `TomorrowHighTemperatureC`.
-The forecast uses tomorrow's month and gives an 80% interval for the regional daily mean adjusted
-to valley elevation. The interval excludes the local spatial perturbation. Forecasts consume no
-draws and do not reveal the next sample.
+`Weather::Sample` returns daily temperature, water equivalent, wind, gust, humidity and cloud.
+Temperature, wind and precipitation use the two altitude anchors. A static 65 × 65 grid samples
+the authored CPU heightfield on first use and supplies aspect, cold pooling and ridge exposure. Aspect
+uses a 120 m radius. The cold-pool and ridge index compare terrain elevations 450 m away, with
+160 m of relief saturating the adjustment. The terrain pins its authored origin at world start.
+The grid uses those absolute coordinates across floating-origin shifts, and the cloud bounds
+refresh when the live origin moves. The world keeps its normals and baked grid in its weather
+save block, together with the day, seasonal anomalies and wind. The digest includes the
+map frame, climate inputs, grid fingerprint and midnight state. Starting a new world reloads
+the inputs and bakes the current terrain.
 
-The existing clock presents the sun at 47.36° N. During Play it reflects the sun and moon
-azimuth before applying the authored yaw so the sky follows the same east (+X) and north (−Z)
-convention as the valley wind. The weather view and the scene director are
-outputs of the daily sample at the valley reference elevation. The scene's rain and snow presets
-cap fog opacity so the landscape stays readable over kilometre-scale sight lines.
-At speed 5 and maximum-rate advance, the Slice Valley sun and sky show local noon for the
-current calendar date. Seasonal sun angles still change. The display eases on and off this
-preview at two game hours per real second. The calendar, gameplay weather and clock state view
-continue to use the actual simulated time. The cloud deck occupies world Y 1800–2900 m
-(2600–3700 m above sea level), with its base 356 m above the summit. The 2.5-second weather
-transition keeps openings gradual when the strategy camera zooms into the deck.
-Snow accumulation and lift wind thresholds are supplied by their own
-systems when implemented. The [engine guide](../../../../docs/guides/climate.md) details the model.
+`Weather::AtHour` adds a 06:00 minimum and 15:00 maximum in local solar time, a cloud-attenuated
+solar estimate from the ephemeris, and the precipitation window stored at midnight. The hourly
+bins conserve daily water and average to the daily temperature. The public state view reports
+the fixed valley reference at 836 m, with a wet probability and an approximate central 80%
+interval for tomorrow's regional daily mean. Hourly queries and forecasts consume no draws.
+The existing HUD weather indicator reads the valley conditions and tomorrow's forecast. It
+only shows a snow depth when one is available from the active resort view.
+
+The Play camera selects precipitation at the terrain under its center ray. The camera can show
+rain at the valley and snow at the summit on the same simulated day. The local precipitation
+preset also changes cloud and fog appearance. Solar time, the geographic frame, the regional
+wind provided to physics and the valley forecast stay fixed while orbiting on that day. This change
+delivers the weather inputs only: snowpack (#1737) and lift wind holds (#1864) are follow-up work
+that will consume them, and neither is part of this validation. Fast-forward lighting retains the
+current clock behavior until #1993.
 
 ## Verification
 
-`KestrelClimateNormals.ThirtySeededYearsMatchAllTwelveMonthlyNormals` prints the 30-year
-comparison for each month and the cost per draw. `KestrelSceneTest` verifies an entire year at
-speeds 1 and 5, a multi-day advance, a different winter seed, checkpoints and the altitude
-gradient. `KestrelContent.LooseCookedAndHostGiveTheSameFingerprint` generates the same weather
-through both asset managers. `ClimateTest.*` verifies the engine rules without KESTREL content.
+`KestrelClimateNormals.StationTemperaturePrecipitationAndSnowVariabilityMatchObservations`
+compares 360 sampled seasons to the station observations and prints the three-point January
+gradient. Its limits are 0.5 °C for monthly means, 15% for daily SD, 25% for monthly-mean SD, 30%
+for seasonal snowfall means and SD, 12% for precipitation means and 5% for wind means. It checks
+December–February inversions within eight percentage points of the measured fraction and
+compares modeled and observed fresh-snow relative spread within 0.20.
+
+The weather scene tests cover speed and advance invariance, save/load, the map frame and a
+pinned terrain sample. `ClimateTest` verifies the hourly mass balance and forecast behavior.
+The [CP0 weather fixture](../../Fixtures/cp0-weather.json) holds the fixture inputs only. The
+per-season snowfall and average temperature for valley and summit come from the generated report
+`cp0-weather-30.json`, written by the 30-seed batch in
+[Slice Valley weather](headless-fixture.md#slice-valley-weather). The runtime package carries
+the [content notice](../../Assets/Content/NOTICE.txt) alongside its assets.

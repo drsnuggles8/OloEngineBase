@@ -11,6 +11,8 @@
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
+#include "Kestrel/Weather/KestrelMicroclimate.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
 
@@ -21,14 +23,18 @@
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Serialization/Archive.h"
+#include "OloEngine/Terrain/Import/ElevationImport.h"
+#include "OloEngine/Terrain/TerrainData.h"
 
 #include <gtest/gtest.h>
 
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <format>
 #include <iostream>
+#include <iterator>
 #include <string_view>
 #include <vector>
 
@@ -43,10 +49,12 @@ namespace Kestrel::Tests
             Entity world = scene.CreateEntityWithUUID(OloEngine::UUID(1735), "Weather Test World");
             world.AddComponent<KestrelSimulationComponent>().WorldSeed = seed;
             world.AddComponent<KestrelWeatherComponent>();
+            world.AddComponent<KestrelGeoReferenceComponent>(KestrelGeoReferenceComponent{ 47.36f, 12.68f, 800.0f, 180.0f, true });
             if (presentation)
             {
                 world.AddComponent<WeatherStateComponent>().m_TransitionDuration = 0.0f;
-                world.AddComponent<TimeOfDayComponent>().m_NorthOffsetDegrees = 180.0f;
+                world.AddComponent<TimeOfDayComponent>();
+                world.AddComponent<CloudscapeComponent>();
             }
             auto& clock = Clock::Ensure(scene);
             clock.StartSpeed = 0;
@@ -73,58 +81,181 @@ namespace Kestrel::Tests
 
     using KestrelClimateNormals = KestrelSceneTest;
 
-    TEST_F(KestrelClimateNormals, ThirtySeededYearsMatchAllTwelveMonthlyNormals)
+    TEST_F(KestrelClimateNormals, StationTemperaturePrecipitationAndSnowVariabilityMatchObservations)
     {
         const auto content = Content::ForScene(*m_Scene);
         ASSERT_TRUE(content);
         const auto normals = Weather::ReadSliceNormals(*content);
         ASSERT_TRUE(normals);
-        struct MonthTotals
+
+        struct Moments
         {
-            f64 Temperature = 0.0;
-            f64 Precipitation = 0.0;
-            u32 Days = 0;
+            f64 Sum = 0.0;
+            f64 SumSquares = 0.0;
+            u32 Count = 0;
+
+            void Add(f64 value)
+            {
+                Sum += value;
+                SumSquares += value * value;
+                ++Count;
+            }
+            f64 Mean() const
+            {
+                return Sum / Count;
+            }
+            f64 Sd() const
+            {
+                return std::sqrt((SumSquares - Sum * Mean()) / (Count - 1));
+            }
         };
-        std::array<MonthTotals, 12> totals{};
-        const auto start = std::chrono::steady_clock::now();
-        for (u32 yearIndex = 0; yearIndex < 30; ++yearIndex)
+        struct StationResults
+        {
+            std::array<Moments, 12> Daily;
+            std::array<Moments, 12> Monthly;
+            std::array<Moments, 12> Precipitation;
+            std::array<Moments, 12> Wind;
+            Moments WinterSnow;
+        };
+        struct Observations
+        {
+            std::array<f64, 12> DailySd;
+            std::array<f64, 12> MonthlySd;
+            f64 SnowMean;
+            f64 SnowSd;
+            f64 FreshSnowMean;
+            f64 FreshSnowSd;
+        };
+        // tools/kestrel-climate/build_normals.py prints the observed references
+        // to climate-observations.json. Snow is measured cold-day water, mm.
+        constexpr std::array observed = {
+            Observations{ { 5.021, 4.535, 4.066, 3.621, 3.497, 3.683, 3.333, 3.082, 3.041, 3.452, 3.948, 4.466 },
+                          { 2.305, 2.635, 1.965, 1.671, 1.398, 1.150, 1.177, 1.007, 1.301, 1.462, 1.380, 1.894 },
+                          99.1,
+                          54.5,
+                          195.6,
+                          77.8 },
+            Observations{ { 5.217, 5.093, 4.945, 4.543, 4.285, 4.324, 4.111, 4.030, 4.479, 5.068, 5.302, 5.257 },
+                          { 2.646, 2.855, 2.395, 1.919, 1.781, 1.296, 1.170, 1.220, 1.845, 2.336, 1.879, 2.147 },
+                          544.5,
+                          181.4,
+                          727.3,
+                          215.5 },
+        };
+        std::array<StationResults, 2> results{};
+        constexpr std::array elevations{ 836.0f, 1500.0f, 2244.0f };
+        std::array<Moments, elevations.size()> gradientTemperature{};
+        std::array<Moments, elevations.size()> gradientWater{};
+        std::array<Moments, elevations.size()> gradientWind{};
+        u32 inversions = 0;
+        u32 coreWinterDays = 0;
+        constexpr u32 seasons = 360;
+        for (u32 yearIndex = 0; yearIndex < seasons; ++yearIndex)
         {
             KestrelRng rng = Simulation::SeedDomain(1735 + yearIndex, RngDomain::Weather);
-            const auto year = static_cast<i32>(1950 + yearIndex);
             Climate::Day previous;
-            for (u32 month = 1; month <= 12; ++month)
+            std::array<f64, 2> winterSnow{};
+            for (u32 offset = 0; offset < 12; ++offset)
             {
-                const u32 length = Calendar::DaysInMonth(year, month);
-                for (u32 day = 1; day <= length; ++day)
+                const u32 month = (offset + Weather::kClimateYearStartMonth - 1) % 12;
+                const auto year = static_cast<i32>(1950 + yearIndex + (month + 1 < Weather::kClimateYearStartMonth ? 1 : 0));
+                const u32 length = Calendar::DaysInMonth(year, month + 1);
+                std::array<f64, 2> monthlyTemperature{};
+                std::array<f64, 2> monthlyPrecipitation{};
+                for (u32 day = 0; day < length; ++day)
                 {
-                    previous = Climate::GenerateDay((*normals)[month - 1], length,
-                                                    month == 1 && day == 1 ? nullptr : &previous,
-                                                    day != 1, Weather::DrawDay(rng));
-                    auto& sum = totals[month - 1];
-                    sum.Temperature += previous.Station.TemperatureC;
-                    sum.Precipitation += previous.Station.PrecipitationMm;
-                    ++sum.Days;
+                    const bool first = offset == 0 && day == 0;
+                    previous = Climate::GenerateDay(*normals, month, length, first ? nullptr : &previous, day != 0, first, Weather::DrawDay(rng));
+                    const std::array stations{ previous.Station, previous.Summit };
+                    if (month == 11 || month < 2)
+                    {
+                        ++coreWinterDays;
+                        inversions += previous.Summit.TemperatureC > previous.Station.TemperatureC ? 1 : 0;
+                    }
+                    if (month == 0)
+                    {
+                        for (u32 location = 0; location < elevations.size(); ++location)
+                        {
+                            const auto sample = Climate::SampleLocal(previous, *normals, elevations[location]);
+                            gradientTemperature[location].Add(sample.TemperatureC);
+                            gradientWater[location].Add(sample.PrecipitationMm);
+                            gradientWind[location].Add(sample.WindMetresPerSecond);
+                        }
+                    }
+                    for (u32 station = 0; station < results.size(); ++station)
+                    {
+                        const auto& conditions = stations[station];
+                        results[station].Daily[month].Add(conditions.TemperatureC);
+                        results[station].Wind[month].Add(conditions.WindMetresPerSecond);
+                        monthlyTemperature[station] += conditions.TemperatureC;
+                        monthlyPrecipitation[station] += conditions.PrecipitationMm;
+                        if ((month >= 9 || month <= 3) && Climate::Kind(conditions) == Climate::Precipitation::Snow)
+                            winterSnow[station] += conditions.PrecipitationMm;
+                    }
+                }
+                for (u32 station = 0; station < results.size(); ++station)
+                {
+                    results[station].Monthly[month].Add(monthlyTemperature[station] / length);
+                    results[station].Precipitation[month].Add(monthlyPrecipitation[station]);
                 }
             }
+            for (u32 station = 0; station < results.size(); ++station)
+                results[station].WinterSnow.Add(winterSnow[station]);
         }
-        const auto elapsed = std::chrono::steady_clock::now() - start;
-        u32 generatedDays = 0;
-        std::cout << "Month  Model C  Input C  Model mm  Input mm\n";
-        for (u32 month = 0; month < 12; ++month)
+        const std::array sources{ &normals->Valley, &normals->Summit };
+        for (u32 station = 0; station < results.size(); ++station)
         {
-            SCOPED_TRACE(month + 1);
-            const auto& sum = totals[month];
-            const auto& target = (*normals)[month];
-            const f64 temperature = sum.Temperature / sum.Days;
-            const f64 precipitation = sum.Precipitation / 30.0;
-            generatedDays += sum.Days;
-            std::cout << std::format("{:5} {:8.2f} {:8.2f} {:9.2f} {:9.2f}\n", month + 1, temperature,
-                                     target.MeanTemperatureC, precipitation, target.PrecipitationMm);
-            EXPECT_NEAR(temperature, target.MeanTemperatureC, 1.0);
-            EXPECT_NEAR(precipitation, target.PrecipitationMm, 0.15 * target.PrecipitationMm);
+            const auto& result = results[station];
+            const auto& reference = observed[station];
+            std::cout << std::format("Station {:.0f} m. Model / observed: mean C; daily SD C; monthly SD C; precipitation mm; mean wind m/s\n",
+                                     sources[station]->AltitudeMetres);
+            for (u32 month = 0; month < 12; ++month)
+            {
+                SCOPED_TRACE(std::format("Station {}, month {}", station, month + 1));
+                const auto& normal = sources[station]->Months[month];
+                const auto mean = result.Monthly[month].Mean();
+                const auto dailySd = result.Daily[month].Sd();
+                const auto monthlySd = result.Monthly[month].Sd();
+                const auto precipitation = result.Precipitation[month].Mean();
+                const auto wind = result.Wind[month].Mean();
+                std::cout << std::format("{:2}: {:5.2f}/{:5.2f}  {:.2f}/{:.2f}  {:.2f}/{:.2f}  {:6.2f}/{:6.2f}  {:.2f}/{:.2f}\n",
+                                         month + 1, mean, normal.MeanTemperatureC, dailySd, reference.DailySd[month],
+                                         monthlySd, reference.MonthlySd[month], precipitation, normal.PrecipitationMm, wind, normal.WindMetresPerSecond);
+                EXPECT_NEAR(mean, normal.MeanTemperatureC, 0.5);
+                EXPECT_NEAR(dailySd, reference.DailySd[month], reference.DailySd[month] * 0.15);
+                EXPECT_NEAR(monthlySd, reference.MonthlySd[month], reference.MonthlySd[month] * 0.25);
+                EXPECT_NEAR(precipitation, normal.PrecipitationMm, normal.PrecipitationMm * 0.12);
+                EXPECT_NEAR(wind, normal.WindMetresPerSecond, normal.WindMetresPerSecond * 0.05);
+            }
+            std::cout << std::format("October-April snowfall mm SWE, mean {:.1f}/{:.1f}, SD {:.1f}/{:.1f}\n",
+                                     result.WinterSnow.Mean(), reference.SnowMean, result.WinterSnow.Sd(), reference.SnowSd);
+            EXPECT_NEAR(result.WinterSnow.Mean(), reference.SnowMean, reference.SnowMean * 0.30);
+            EXPECT_NEAR(result.WinterSnow.Sd(), reference.SnowSd, reference.SnowSd * 0.30);
+            const f64 modelCv = result.WinterSnow.Sd() / result.WinterSnow.Mean();
+            const f64 observedDepthCv = reference.FreshSnowSd / reference.FreshSnowMean;
+            std::cout << std::format("Relative seasonal spread (CV), modeled water {:.2f}, observed fresh snow depth {:.2f}\n", modelCv, observedDepthCv);
+            EXPECT_NEAR(modelCv, observedDepthCv, 0.20);
         }
-        std::cout << std::format("Generated {} days at {:.3f} us/day (RNG, model and totals).\n", generatedDays,
-                                 std::chrono::duration<f64, std::micro>(elapsed).count() / generatedDays);
+        std::cout << "January gradient, model / station interpolation: C, mm/month, m/s\n";
+        const auto& low = normals->Valley.Months.front();
+        const auto& high = normals->Summit.Months.front();
+        for (u32 location = 0; location < elevations.size(); ++location)
+        {
+            const f64 weight = (elevations[location] - normals->Valley.AltitudeMetres) /
+                               (normals->Summit.AltitudeMetres - normals->Valley.AltitudeMetres);
+            const f64 temperature = std::lerp(low.MeanTemperatureC, high.MeanTemperatureC, weight);
+            const f64 rain = std::lerp(low.PrecipitationMm, high.PrecipitationMm, std::min(weight, 1.0));
+            const f64 wind = std::lerp(low.WindMetresPerSecond, high.WindMetresPerSecond, std::min(weight, 1.0));
+            std::cout << std::format("{:.0f} m: {:.2f}/{:.2f} C  {:.2f}/{:.2f} mm  {:.2f}/{:.2f} m/s\n",
+                                     elevations[location], gradientTemperature[location].Mean(), temperature,
+                                     31.0 * gradientWater[location].Mean(), rain, gradientWind[location].Mean(), wind);
+            EXPECT_NEAR(gradientTemperature[location].Mean(), temperature, 0.5);
+            EXPECT_NEAR(31.0 * gradientWater[location].Mean(), rain, rain * 0.12);
+            EXPECT_NEAR(gradientWind[location].Mean(), wind, wind * 0.05);
+        }
+        const f64 inversionRate = static_cast<f64>(inversions) / coreWinterDays;
+        std::cout << std::format("December-February daily inversions {:.1f}% (observed about 37%)\n", 100.0 * inversionRate);
+        EXPECT_NEAR(inversionRate, 0.37, 0.08);
     }
 
     TEST_F(KestrelSceneTest, SeededWeatherMatchesThePortableGoldenDigest)
@@ -136,7 +267,7 @@ namespace Kestrel::Tests
         ASSERT_NE(weather, nullptr);
         ASSERT_EQ(weather->DayStart, target);
         const auto digest = StateDigest::Compute(*m_Scene).ToString();
-        EXPECT_EQ(digest, "kestrel-state-v8@8996aca20b1ab693:13604d6bc8033b2f");
+        EXPECT_EQ(digest, "kestrel-state-v9@592ccbfbadd12273:0fa21740e83c3411");
         RecordProperty("weather_digest", digest);
     }
 
@@ -182,10 +313,14 @@ namespace Kestrel::Tests
         SetUpWeather(*yearJump, 1735);
         Advance(*yearJump, 365 * kSecondsPerDay);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), StateDigest::Compute(*yearJump));
-        const auto floor = Weather::Sample(*m_Scene, { 0.0f, 0.0f }, Weather::kValleyFloorMetres);
-        const auto summit = Weather::Sample(*m_Scene, { 0.0f, 0.0f }, 2244.0f);
+        const auto floor = Weather::Sample(*m_Scene, { 0.0f, 36.0f, 0.0f });
+        const auto summit = Weather::Sample(*m_Scene, { 0.0f, 1444.0f, 0.0f });
         ASSERT_TRUE(floor && summit);
-        EXPECT_NEAR(floor->TemperatureC - summit->TemperatureC, 9.152f, 0.001f);
+        const auto& weather = *Weather::Find(*m_Scene);
+        const auto& region = *weather.Normals;
+        const f32 elevationDifference = (weather.Today.Station.TemperatureC - weather.Today.Summit.TemperatureC) *
+                                        (2244.0f - 836.0f) / (region.Summit.AltitudeMetres - region.Valley.AltitudeMetres);
+        EXPECT_NEAR(floor->TemperatureC - summit->TemperatureC, elevationDifference, 0.001f);
         const auto forecast = View(*m_Scene, "TomorrowWetProbability");
         ASSERT_EQ(forecast.size(), 1u);
         EXPECT_GT(forecast[0], 0.0f);
@@ -193,7 +328,7 @@ namespace Kestrel::Tests
         KestrelRng expected = Simulation::SeedDomain(1735, RngDomain::Weather);
         for (u32 day = 0; day <= 365; ++day)
         {
-            for (u32 draw = 0; draw < 7; ++draw)
+            for (u32 draw = 0; draw < 11; ++draw)
                 (void)expected.NextU32();
         }
         EXPECT_EQ(Simulation::EffectiveRng(*Simulation::Find(*m_Scene), RngDomain::Weather), expected)
@@ -207,7 +342,7 @@ namespace Kestrel::Tests
         auto* weather = Weather::Find(*m_Scene);
         ASSERT_TRUE(weather && weather->Normals);
         // A running world may have pinned climate data that is different from the active project.
-        weather->Normals->at(1).MeanTemperatureC += 1.0f;
+        weather->Normals->Valley.Months.at(1).MeanTemperatureC += 1.0f;
         constexpr u64 winterNoon = 30 * kSecondsPerDay + 12 * 3600;
         Advance(*m_Scene, winterNoon);
         const auto before = StateDigest::Compute(*m_Scene);
@@ -240,7 +375,7 @@ namespace Kestrel::Tests
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
         Advance(*m_Scene, kSecondsPerDay);
         Advance(*restored, kSecondsPerDay);
-        EXPECT_FALSE(Weather::Sample(*restored, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));
+        EXPECT_FALSE(Weather::Sample(*restored, { 0.0f, 36.0f, 0.0f }));
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
     }
 
@@ -252,7 +387,7 @@ namespace Kestrel::Tests
         auto& director = entity->GetComponent<WeatherStateComponent>();
         director.m_Enabled = false;
         Advance(*m_Scene, kSecondsPerDay);
-        const auto weather = Weather::Sample(*m_Scene, { 0.0f, 0.0f }, Weather::kValleyFloorMetres);
+        const auto weather = Weather::Sample(*m_Scene, { 0.0f, 36.0f, 0.0f });
         ASSERT_TRUE(weather);
         const auto before = StateDigest::Compute(*m_Scene);
         const u64 viewVersion = m_Scene->GetGameState().Views.GetVersion(Weather::kView);
@@ -266,39 +401,160 @@ namespace Kestrel::Tests
         EXPECT_FLOAT_EQ(WeatherSystem::PresetFor(replacement, replacement.m_TargetState).CloudCoverage, weather->CloudFraction);
         EXPECT_EQ(m_Scene->GetGameState().Views.GetVersion(Weather::kView), viewVersion);
         EXPECT_EQ(StateDigest::Compute(*m_Scene), before);
+
+        entity->RemoveComponent<KestrelWeatherComponent>();
+        RunFrames(1, 0.0f);
+        EXPECT_TRUE(replacement.m_DriveWorldWind);
     }
 
-    TEST_F(KestrelSceneTest, ALapseRateEditUpdatesTodaysWeatherViewAndForecastWithoutRerolling)
+    TEST_F(KestrelSceneTest, HourlyWorldQueriesPreserveWeatherAndRng)
     {
         SetUpWeather(*m_Scene, 1735);
-        auto* weather = Weather::Find(*m_Scene);
-        ASSERT_NE(weather, nullptr);
-        const auto day = weather->DayStart;
-        const auto rng = Simulation::EffectiveRng(*Simulation::Find(*m_Scene), RngDomain::Weather);
-        auto& views = m_Scene->GetGameState().Views;
-        const u64 version = views.GetVersion(Weather::kView);
-        const auto oldLow = View(*m_Scene, "TomorrowLowTemperatureC");
-        const auto oldHigh = View(*m_Scene, "TomorrowHighTemperatureC");
-        ASSERT_EQ(oldLow.size(), 1u);
-        ASSERT_EQ(oldHigh.size(), 1u);
-        const f32 valleyWarming = (Weather::kStationElevationMetres - Weather::kValleyFloorMetres) * 0.001f *
-                                  weather->LapseRateCPerKilometre;
-        const f32 expectedLow = oldLow[0] - valleyWarming;
-        const f32 expectedHigh = oldHigh[0] - valleyWarming;
-        weather->LapseRateCPerKilometre = 0.0f;
-        RunFrames(1, 0.0f);
+        const auto digest = StateDigest::Compute(*m_Scene);
+        const glm::vec3 world{ 0.0f, 250.0f, 0.0f };
+        const auto daily = Weather::Sample(*m_Scene, world);
+        ASSERT_TRUE(daily);
+        f64 temperature = 0.0;
+        f64 water = 0.0;
+        for (u32 hour = 0; hour < 24; ++hour)
+        {
+            const auto first = Weather::AtHour(*m_Scene, world, hour);
+            const auto second = Weather::AtHour(*m_Scene, world, hour);
+            ASSERT_TRUE(first && second);
+            EXPECT_FLOAT_EQ(first->Weather.TemperatureC, second->Weather.TemperatureC);
+            EXPECT_FLOAT_EQ(first->Weather.PrecipitationMm, second->Weather.PrecipitationMm);
+            EXPECT_FLOAT_EQ(first->SolarRadiationFraction, second->SolarRadiationFraction);
+            water += first->Weather.PrecipitationMm;
+            temperature += first->Weather.TemperatureC;
+        }
+        EXPECT_NEAR(water, daily->PrecipitationMm, 1e-5);
+        EXPECT_NEAR(temperature / 24.0, daily->TemperatureC, 1e-5);
+        EXPECT_FALSE(Weather::AtHour(*m_Scene, world, 24));
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), digest);
+    }
 
-        const auto sample = Weather::Sample(*m_Scene, { 0.0f, 0.0f }, Weather::kValleyFloorMetres);
-        ASSERT_TRUE(sample);
-        EXPECT_FLOAT_EQ(View(*m_Scene, "TemperatureC")[0], sample->TemperatureC);
-        EXPECT_FLOAT_EQ(View(*m_Scene, "TomorrowLowTemperatureC")[0], expectedLow);
-        EXPECT_FLOAT_EQ(View(*m_Scene, "TomorrowHighTemperatureC")[0], expectedHigh);
-        EXPECT_EQ(weather->DayStart, day);
-        EXPECT_EQ(Simulation::EffectiveRng(*Simulation::Find(*m_Scene), RngDomain::Weather), rng);
-        EXPECT_GT(views.GetVersion(Weather::kView), version);
-        const u64 updatedVersion = views.GetVersion(Weather::kView);
+    TEST_F(KestrelSceneTest, BakedColdPoolAndRidgeSurviveTerrainEditsAndSaveLoad)
+    {
+        auto terrain = m_Scene->CreateEntityWithUUID(UUID(100), "Heightfield");
+        terrain.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = 800.0f;
+        terrain.GetComponent<TransformComponent>().Translation.y = 0.1f;
+        auto& surface = terrain.AddComponent<TerrainComponent>();
+        surface.m_WorldSizeX = 1800.0f;
+        surface.m_WorldSizeZ = 1800.0f;
+        surface.m_HeightScale = 400.0f;
+        TArray<f32> heights = { 0.6f, 0.9f, 0.6f, 0.9f, 0.1f, 0.9f, 0.6f, 0.9f, 0.6f };
+        const auto path = FreshTempDir("WeatherAuthoredMicroclimate") / "bowl.png";
+        FString error;
+        ASSERT_TRUE(WriteHeightmapPng16(path, 3, heights, error)) << error.ToView();
+        surface.m_HeightmapPath = path.generic_string();
+        // The editor can already hold a different live field. The model
+        // must always bake the authored source visible to the server.
+        TArray<f32> liveHeights = { 0.0f, 0.0f, 0.0f, 0.0f };
+        surface.m_TerrainData = TerrainData::FromCPUHeights(2, std::move(liveHeights));
+        SetUpWeather(*m_Scene, 45, true);
+        auto& weather = *Weather::Find(*m_Scene);
+        ASSERT_TRUE(weather.Microclimate);
+        const auto pool = Weather::SampleMicroclimate(*weather.Microclimate, { 900.0f, 900.0f });
+        const auto ridge = Weather::SampleMicroclimate(*weather.Microclimate, { 900.0f, 0.0f });
+        ASSERT_TRUE(pool && ridge);
+        EXPECT_GT(pool->Local.ColdPool, 0.5f);
+        EXPECT_NEAR(ridge->Local.RidgeExposure, 0.4375f, 0.001f);
+        EXPECT_FALSE(Weather::SampleMicroclimate(*weather.Microclimate, { -1.0f, 0.0f }));
+        const auto focus = Weather::ViewGround(*weather.Microclimate, { 900.0f, 900.0f, 900.0f }, { 0.0f, -1.0f, 0.0f });
+        ASSERT_TRUE(focus);
+        EXPECT_FLOAT_EQ(focus->y, pool->GroundAbsoluteY);
+        weather.Today.Station = { 5.0f, 12.0f, 1.0f, 0.8f, 0.8f, 0, 3.0f };
+        weather.Today.Summit = { -20.0f, 12.0f, 8.0f, 0.8f, 0.8f, 0, 16.0f };
+        auto camera = m_Scene->CreateEntity("Weather camera");
+        camera.AddComponent<CameraComponent>();
+        auto& transform = camera.GetComponent<TransformComponent>();
+        transform.SetRotationEuler({ glm::radians(-90.0f), 0.0f, 0.0f });
+        transform.Translation = { 900.0f, 900.0f, 900.0f };
         RunFrames(1, 0.0f);
-        EXPECT_EQ(views.GetVersion(Weather::kView), updatedVersion);
+        const auto directorEntity = m_Scene->TryGetEntityWithUUID(UUID(1735));
+        ASSERT_TRUE(directorEntity);
+        const auto& director = directorEntity->GetComponent<WeatherStateComponent>();
+        EXPECT_EQ(director.m_TargetState, WeatherStateId::Rain);
+        const f32 worldWind = m_Scene->GetWindSettings().Speed;
+        const f32 worldGust = m_Scene->GetWindSettings().GustStrength;
+        const f32 worldTurbulence = m_Scene->GetWindSettings().TurbulenceIntensity;
+        EXPECT_FLOAT_EQ(worldGust, director.m_PresetRain.WindGustStrength);
+        EXPECT_FLOAT_EQ(worldTurbulence, director.m_PresetRain.WindTurbulence);
+        const auto beforeCameraMove = StateDigest::Compute(*m_Scene);
+        transform.Translation = { 900.0f, 900.0f, 1.0f };
+        RunFrames(2, 0.0f);
+        EXPECT_EQ(director.m_TargetState, WeatherStateId::Snow);
+        EXPECT_FLOAT_EQ(m_Scene->GetWindSettings().Speed, worldWind);
+        EXPECT_FLOAT_EQ(m_Scene->GetWindSettings().GustStrength, worldGust);
+        EXPECT_FLOAT_EQ(m_Scene->GetWindSettings().TurbulenceIntensity, worldTurbulence);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), beforeCameraMove);
+        const glm::vec3 authoredPosition{ 900.0f, 50.0f, 900.0f };
+        const auto beforeRebase = Weather::Sample(*m_Scene, authoredPosition);
+        ASSERT_TRUE(beforeRebase);
+        const auto& clouds = directorEntity->GetComponent<CloudscapeComponent>();
+        const f32 previousCloudBase = clouds.m_LayerBottom;
+        m_Scene->RebaseOrigin({ -1000.0f, -10000.0f, 1000.0f });
+        EXPECT_NEAR(clouds.m_LayerBottom, previousCloudBase - 10000.0f, 0.001f);
+        const auto afterRebase = Weather::Sample(*m_Scene, m_Scene->AbsoluteToRebased(authoredPosition));
+        ASSERT_TRUE(afterRebase);
+        EXPECT_NEAR(afterRebase->TemperatureC, beforeRebase->TemperatureC, 0.001f);
+        EXPECT_NEAR(afterRebase->WindMetresPerSecond, beforeRebase->WindMetresPerSecond, 0.001f);
+        EXPECT_NEAR(afterRebase->PrecipitationMm, beforeRebase->PrecipitationMm, 0.001f);
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), beforeCameraMove);
+        const auto grid = Weather::MicroclimateFingerprint(*weather.Microclimate);
+        surface.m_TerrainData.Reset();
+        Advance(*m_Scene, 3 * kSecondsPerDay);
+        EXPECT_EQ(Weather::MicroclimateFingerprint(*weather.Microclimate), grid);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        ASSERT_TRUE(Weather::Find(*restored)->Microclimate);
+        EXPECT_EQ(Weather::MicroclimateFingerprint(*Weather::Find(*restored)->Microclimate), grid);
+        EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+    }
+
+    TEST_F(KestrelSceneTest, ViewGroundFindsTheHitBeforeTheGridExit)
+    {
+        auto entity = m_Scene->CreateEntity("Flat terrain");
+        entity.AddComponent<KestrelGeoReferenceComponent>();
+        auto& terrain = entity.AddComponent<TerrainComponent>();
+        terrain.m_WorldSizeX = 1000.0f;
+        terrain.m_WorldSizeZ = 1000.0f;
+        GeoReference::PinAuthoredOrigin(*m_Scene);
+        const auto geo = GeoReference::Find(*m_Scene);
+        ASSERT_TRUE(geo);
+        const auto grid = Weather::BakeMicroclimate(*m_Scene, *geo);
+        ASSERT_TRUE(grid);
+        const auto hit = Weather::ViewGround(*grid, { 500.0f, 54.0f, 80.0f }, { 0.0f, -0.6f, -0.8f });
+        ASSERT_TRUE(hit);
+        EXPECT_FLOAT_EQ(hit->y, 0.0f);
+        EXPECT_NEAR(hit->z, 8.0f, 0.4f);
+    }
+
+    TEST_F(KestrelSceneTest, MicroclimateGroundIncludesTheHorizontalAxesOfAParentedTerrain)
+    {
+        auto parent = m_Scene->CreateEntity("Scaled parent");
+        auto& parentTransform = parent.GetComponent<TransformComponent>();
+        parentTransform.SetRotationEuler({ 0.0f, 0.0f, glm::radians(45.0f) });
+        parentTransform.Scale = { 2.0f, 1.0f, 1.0f };
+        auto entity = m_Scene->CreateEntity("Sheared terrain");
+        entity.SetParent(parent);
+        entity.GetComponent<TransformComponent>().SetRotationEuler({ 0.0f, 0.0f, -std::atan(0.5f) });
+        entity.AddComponent<KestrelGeoReferenceComponent>();
+        auto& terrain = entity.AddComponent<TerrainComponent>();
+        terrain.m_WorldSizeX = 1000.0f;
+        terrain.m_WorldSizeZ = 1000.0f;
+        GeoReference::PinAuthoredOrigin(*m_Scene);
+        const auto geo = GeoReference::Find(*m_Scene);
+        ASSERT_TRUE(geo);
+        const auto grid = Weather::BakeMicroclimate(*m_Scene, *geo);
+        ASSERT_TRUE(grid);
+        const glm::vec4 expected = m_Scene->ComputeWorldTransform(entity) * glm::vec4(500.0f, 0.0f, 500.0f, 1.0f);
+        const auto sample = Weather::SampleMicroclimate(*grid, { expected.x, expected.z });
+        ASSERT_TRUE(sample);
+        EXPECT_GT(expected.y, 100.0f);
+        EXPECT_NEAR(sample->GroundAbsoluteY, expected.y, 0.001f);
     }
 
     TEST_F(KestrelSceneTest, SliceValleySunUsesTheSameCompassFrameAsLocalWind)
@@ -309,8 +565,24 @@ namespace Kestrel::Tests
         auto entity = m_Scene->TryGetEntityWithUUID(OloEngine::UUID(1735));
         ASSERT_TRUE(entity);
         const auto& sun = entity->GetComponent<TimeOfDayComponent>();
+        const auto geo = GeoReference::Find(*m_Scene);
+        ASSERT_TRUE(geo);
         EXPECT_GT(sun.m_SunDirection.x, 0.0f);
-        EXPECT_GT(Weather::WorldWindDirection(2).x, 0.0f);
+        EXPECT_GT(geo->CompassToWorld(Climate::WindDirection(2)).x, 0.0f);
+        EXPECT_LT(geo->CompassToWorld(Climate::WindDirection(0)).y, 0.0f);
+        EXPECT_FLOAT_EQ(sun.m_LatitudeDegrees, 47.36f);
+        EXPECT_FLOAT_EQ(geo->WorldYToAltitude(36.0f), 836.0f);
+        EXPECT_FLOAT_EQ(geo->AltitudeToWorldY(2244.0f), 1444.0f);
+        const auto& cloud = entity->GetComponent<CloudscapeComponent>();
+        EXPECT_FLOAT_EQ(geo->WorldYToAltitude(cloud.m_LayerBottom), 2600.0f);
+        EXPECT_FLOAT_EQ(geo->WorldYToAltitude(cloud.m_LayerTop), 3700.0f);
+        entity->GetComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = 900.0f;
+        RunFrames(1, 0.0f);
+        EXPECT_FLOAT_EQ(cloud.m_LayerBottom, 1700.0f);
+        EXPECT_FLOAT_EQ(cloud.m_LayerTop, 2800.0f);
+        entity->GetComponent<KestrelWeatherComponent>().CloudTopAltitudeMetres = 2650.0f;
+        RunFrames(1, 0.0f);
+        EXPECT_FLOAT_EQ(cloud.m_LayerTop - cloud.m_LayerBottom, kMinimumCloudLayerThicknessMetres);
         Advance(*m_Scene, 15 * 3600);
         TimeOfDaySystem::Apply(*m_Scene);
         EXPECT_LT(sun.m_SunDirection.x, 0.0f);
@@ -326,7 +598,10 @@ namespace Kestrel::Tests
         auto restored = Scene::Create();
         restored->SetRenderingEnabled(false);
         restored->SetPaused(true);
+        const f32 savedWind = m_Scene->GetWindSettings().Speed;
+        Renderer3D::GetWindSettings().Speed = -1.0f;
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_FLOAT_EQ(Renderer3D::GetWindSettings().Speed, savedWind);
         TimeOfDaySystem::Apply(*restored);
 
         const auto world = restored->TryGetEntityWithUUID(OloEngine::UUID(1735));
@@ -399,17 +674,43 @@ namespace Kestrel::Tests
 
         const auto* info = GameModuleHost::FindActiveComponent("KestrelWeatherComponent");
         ASSERT_NE(info, nullptr);
-        std::vector<u8> bytes;
-        FMemoryWriter writer(bytes);
-        u32 unknownVersion = 2;
-        writer << unknownVersion;
-        FMemoryReader reader(bytes);
-        KestrelWeatherComponent weather;
-        info->SerializeSaveGame(reader, &weather);
-        EXPECT_TRUE(reader.IsError());
+        // Start from a complete, valid block and change only its version word, so
+        // the refusal can only come from the version check, never from truncation.
+        auto withWeather = Scene::Create();
+        withWeather->SetRenderingEnabled(false);
+        SetUpWeather(*withWeather, 1735);
+        auto* source = Weather::Find(*withWeather);
+        ASSERT_NE(source, nullptr);
+        std::vector<u8> valid;
+        {
+            FMemoryWriter writer(valid);
+            info->SerializeSaveGame(writer, source);
+            ASSERT_FALSE(writer.IsError());
+        }
+        ASSERT_GT(valid.size(), sizeof(u32));
+        {
+            FMemoryReader reader(valid);
+            KestrelWeatherComponent loaded;
+            info->SerializeSaveGame(reader, &loaded);
+            EXPECT_FALSE(reader.IsError());
+            EXPECT_EQ(loaded.DayStart, source->DayStart);
+        }
+        u32 writtenVersion = 0;
+        std::memcpy(&writtenVersion, valid.data(), sizeof(writtenVersion));
+        ASSERT_EQ(writtenVersion, 2u) << "the block must start with its version word";
+        for (u32 wrongVersion : { 1u, 3u })
+        {
+            SCOPED_TRACE(wrongVersion);
+            auto bytes = valid;
+            std::memcpy(bytes.data(), &wrongVersion, sizeof(wrongVersion));
+            FMemoryReader reader(bytes);
+            KestrelWeatherComponent weather;
+            info->SerializeSaveGame(reader, &weather);
+            EXPECT_TRUE(reader.IsError());
+        }
     }
 
-    TEST_F(KestrelSceneTest, SceneYamlAuthorsTheLapseRateAndStartsWithFreshWeather)
+    TEST_F(KestrelSceneTest, SceneYamlAuthorsCloudAltitudeAndStartsWithFreshWeather)
     {
         SetUpWeather(*m_Scene, 1735);
         const auto yaml = SceneSerializer(m_Scene).SerializeToYAML();
@@ -419,8 +720,41 @@ namespace Kestrel::Tests
         ASSERT_TRUE(SceneSerializer(loaded).DeserializeFromYAML(yaml));
         ASSERT_NE(Weather::Find(*loaded), nullptr);
         EXPECT_EQ(Weather::Find(*loaded)->DayStart, kNoWeatherDay);
-        EXPECT_FLOAT_EQ(Weather::Find(*loaded)->LapseRateCPerKilometre, 6.5f);
+        EXPECT_FLOAT_EQ(Weather::Find(*loaded)->CloudBaseAltitudeMetres, 2600.0f);
+        EXPECT_FLOAT_EQ(Weather::Find(*loaded)->CloudTopAltitudeMetres, 3700.0f);
         loaded->OnUpdateRuntime(Timestep{ 0.0f });
         EXPECT_EQ(StateDigest::Compute(*loaded), StateDigest::Compute(*m_Scene));
+    }
+
+    TEST_F(KestrelSceneTest, LoadedSceneTakesTheGeoReferenceSolarFrameBeforeAnyUpdate)
+    {
+        // m_MirrorAzimuth is not serialized. Edit mode never runs the clock, so
+        // the load itself must apply the map frame or the Edit sun is mirrored.
+        SetUpWeather(*m_Scene, 1735, true);
+        const auto yaml = SceneSerializer(m_Scene).SerializeToYAML();
+        auto loaded = Scene::Create();
+        loaded->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(loaded).DeserializeFromYAML(yaml));
+        const auto* geo = GeoReference::FindReference(*loaded);
+        ASSERT_NE(geo, nullptr);
+        ASSERT_TRUE(geo->MirrorAzimuth);
+        auto view = loaded->GetAllEntitiesWith<TimeOfDayComponent>();
+        ASSERT_EQ(std::ranges::distance(view.begin(), view.end()), 1);
+        const auto& sun = view.get<TimeOfDayComponent>(*view.begin());
+        EXPECT_TRUE(sun.m_MirrorAzimuth);
+        EXPECT_FLOAT_EQ(sun.m_LatitudeDegrees, geo->LatitudeDegrees);
+        EXPECT_FLOAT_EQ(sun.m_NorthOffsetDegrees, geo->NorthOffsetDegrees);
+
+        // A scene without a geo-reference keeps the engine default.
+        auto plain = Scene::Create();
+        plain->SetRenderingEnabled(false);
+        plain->CreateEntity("Sun").AddComponent<TimeOfDayComponent>();
+        const auto plainYaml = SceneSerializer(plain).SerializeToYAML();
+        auto plainLoaded = Scene::Create();
+        plainLoaded->SetRenderingEnabled(false);
+        ASSERT_TRUE(SceneSerializer(plainLoaded).DeserializeFromYAML(plainYaml));
+        auto plainView = plainLoaded->GetAllEntitiesWith<TimeOfDayComponent>();
+        ASSERT_NE(plainView.begin(), plainView.end());
+        EXPECT_FALSE(plainView.get<TimeOfDayComponent>(*plainView.begin()).m_MirrorAzimuth);
     }
 } // namespace Kestrel::Tests

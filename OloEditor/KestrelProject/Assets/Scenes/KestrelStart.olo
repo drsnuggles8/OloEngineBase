@@ -42,6 +42,12 @@ Entities:
       HeightScale: 1500
       CollisionEnabled: true
       TessellationEnabled: false
+    KestrelGeoReferenceComponent:
+      LatitudeDegrees: 47.36
+      LongitudeDegrees: 12.68
+      BaseElevationMetres: 800.0
+      NorthOffsetDegrees: 180.0
+      MirrorAzimuth: true
   - Entity: 185000000000001
     TagComponent:
       Tag: Construction Site
@@ -63,15 +69,15 @@ Entities:
       EnableIBL: true
       CubemapResolution: 128
     TimeOfDayComponent:
-      LatitudeDegrees: 47.36
-      NorthOffsetDegrees: 180
       SunIntensityMax: 2.1
       RebakeQuantumGameMinutes: 30
+      LatitudeDegrees: 47.36
+      NorthOffsetDegrees: 180.0
     CloudscapeComponent:
       Enabled: true
-      LayerBottom: 1800
-      LayerTop: 2900
       AffectIBL: false
+      LayerBottom: 1800.0
+      LayerTop: 2900.0
     WeatherStateComponent:
       Enabled: true
       TransitionDuration: 2.5
@@ -86,7 +92,8 @@ Entities:
         FogDensity: 0.00040
         FogMaxOpacity: 0.58
     KestrelWeatherComponent:
-      LapseRateCPerKilometre: 6.5
+      CloudBaseAltitudeMetres: 2600
+      CloudTopAltitudeMetres: 3700
   - Entity: 173000000000005
     TagComponent:
       Tag: Build HUD

@@ -147,15 +147,19 @@ namespace OloEngine
                 profiler->Clear();
             const auto cpuStart = ProcessCpuSeconds();
             const auto wallStart = Clock::now();
+            Json metrics = Json::object();
             for (u64 i = 0; i < stepCount; ++i)
+            {
                 scene->OnUpdateRuntime(Timestep{ fixedStep });
+                if (hooks.Observe)
+                    hooks.Observe(*scene, fixture, metrics);
+            }
             const f64 wall = std::chrono::duration<f64>(Clock::now() - wallStart).count();
             const auto cpuEnd = ProcessCpuSeconds();
             const auto slowest = SlowestSystem(profiler);
 
             const auto after = hooks.ReadWork(*scene);
             const auto seconds = CounterDelta(before.SimulatedSeconds, after.SimulatedSeconds);
-            Json metrics = Json::object();
             Json invariants = Json::object();
             hooks.Inspect(*scene, metrics, invariants);
             const auto digest = module.GetStateDigest()(*scene);

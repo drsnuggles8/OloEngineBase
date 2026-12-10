@@ -12,58 +12,119 @@ namespace OloEngine::Climate
 {
     namespace
     {
-        constexpr f32 kTemperatureMemory = 0.55f;
         constexpr f32 kWetMemory = 0.25f;
+        constexpr f32 kSeasonalPrecipitationAmplitude = 0.48f;
+        constexpr f32 kMaxTemperatureAnomaly = 1.0f / (1.0f - kTemperatureMemory) + 0.001f;
+        constexpr f32 kSnowTemperatureC = -1.0f;
 
         bool InRange(f32 value, f32 low, f32 high)
         {
             return std::isfinite(value) && value >= low && value <= high;
         }
 
-        f32 WetProbability(const MonthNormals& normals, u32 daysInMonth, const Day* previous, bool sameMonth)
+        f32 Mix(f32 low, f32 high, f32 weight)
+        {
+            return low + (high - low) * weight;
+        }
+
+        // Exact at both ends for a weight clamped to [0, 1]: weight 1 returns
+        // `high` even when `low` is far larger, where Mix's subtraction would
+        // round a small summit amount away. Only for clamped weights; Mix keeps
+        // the unclamped temperature extrapolation.
+        f32 MixClampedEndpoints(f32 low, f32 high, f32 weight)
+        {
+            return low * (1.0f - weight) + high * weight;
+        }
+
+        f32 AltitudeWeight(const RegionalNormals& normals, f32 altitudeMetres)
+        {
+            // Permit bounded temperature extrapolation around the two stations.
+            return std::clamp((altitudeMetres - normals.Valley.AltitudeMetres) /
+                                  (normals.Summit.AltitudeMetres - normals.Valley.AltitudeMetres),
+                              -0.5f, 1.5f);
+        }
+
+        f32 WetProbability(const MonthNormals& normals, u32 daysInMonth, const Conditions* previous, bool sameMonth)
         {
             const f32 base = std::min(normals.WetDays / static_cast<f32>(daysInMonth), 1.0f);
-            if (!previous || !sameMonth)
+            if (!previous || !sameMonth || base <= 0.0f || base >= 1.0f)
                 return base;
-            // A mixture of persisting and re-drawing the wet/dry state has
-            // exactly the input marginal probability within this month.
-            const f32 wasWet = previous->Station.PrecipitationMm > 0.0f ? 1.0f : 0.0f;
-            return (1.0f - kWetMemory) * base + kWetMemory * wasWet;
+            // Persisting or redrawing the wet state preserves its monthly frequency.
+            const f32 wasWet = previous->PrecipitationMm > 0.0f ? 1.0f : 0.0f;
+            return Mix(base, wasWet, kWetMemory);
         }
 
-        f32 TemperatureSpread(const MonthNormals& normals)
+        f32 SignedUniform(f32 value)
         {
-            return std::max(1.0f, (normals.MeanMaximumC - normals.MeanMinimumC) * 0.4f);
+            return 2.0f * value - 1.0f;
         }
 
-        f32 GridValue(u32 seed, i32 x, i32 z)
+        f32 IndependentWeight(const MonthNormals& summit)
         {
-            u32 bits = seed ^ (static_cast<u32>(x) * 0x9E3779B9u) ^ (static_cast<u32>(z) * 0x85EBCA6Bu);
-            bits ^= bits >> 16;
-            bits *= 0x7FEB352Du;
-            bits ^= bits >> 15;
-            bits *= 0x846CA68Bu;
-            bits ^= bits >> 16;
-            return static_cast<f32>(bits >> 8) * 0x1p-23f - 1.0f;
+            return std::sqrt(1.0f - summit.SharedTemperatureWeight * summit.SharedTemperatureWeight);
         }
 
-        f32 Field(u32 seed, glm::vec2 position)
+        u8 RollDirection(const StationNormals& station, f32 roll, const Day* previous, bool wet)
         {
-            // Bound before float-to-integer conversion, including map-tool
-            // queries outside any actual game world.
-            position.x = std::isfinite(position.x) ? std::clamp(position.x * 0.001f, -100000.0f, 100000.0f) : 0.0f;
-            position.y = std::isfinite(position.y) ? std::clamp(position.y * 0.001f, -100000.0f, 100000.0f) : 0.0f;
-            const auto x = static_cast<i32>(std::floor(position.x));
-            const auto z = static_cast<i32>(std::floor(position.y));
-            const auto smooth = [](f32 t)
+            const bool wasWet = previous && previous->Summit.PrecipitationMm > 0.0f;
+            const f32 persist = previous ? (wasWet == wet ? 0.65f : 0.25f) : 0.0f;
+            if (roll < persist)
+                return previous->Station.WindDirection;
+
+            // A station reports where wind comes from. The engine needs travel.
+            const auto& cdf = wet ? station.WetWind : station.DryWind;
+            const f32 percentile = (roll - persist) / (1.0f - persist) * 100.0f;
+            const auto sector = std::ranges::upper_bound(cdf, percentile, {}, [](u8 cutoff)
+                                                         { return static_cast<f32>(cutoff); }) -
+                                cdf.begin();
+            return static_cast<u8>((sector + 4) % 8);
+        }
+
+        Conditions GenerateStation(const StationNormals& station, u32 month, u32 daysInMonth, f32 dailyTemperature,
+                                   const Day& day, bool wet, const DailyRolls& rolls)
+        {
+            const auto& normals = station.Months[month];
+            Conditions conditions;
+            conditions.TemperatureC = normals.MeanTemperatureC + normals.DailyTemperatureAmplitudeC * dailyTemperature +
+                                      normals.SeasonalTemperatureAmplitudeC * day.SeasonalTemperatureAnomaly;
+            conditions.TemperatureC += normals.WetTemperatureContrastC * ((wet ? 1.0f : 0.0f) - WetProbability(normals, daysInMonth, nullptr, false));
+            if (wet)
             {
-                return t * t * (3.0f - 2.0f * t);
-            };
-            const f32 a = smooth(position.x - static_cast<f32>(x));
-            const f32 b = smooth(position.y - static_cast<f32>(z));
-            const f32 nearRow = (1.0f - a) * GridValue(seed, x, z) + a * GridValue(seed, x + 1, z);
-            const f32 farRow = (1.0f - a) * GridValue(seed, x, z + 1) + a * GridValue(seed, x + 1, z + 1);
-            return (1.0f - b) * nearRow + b * farRow;
+                conditions.TemperatureC += normals.AmountTemperatureContrastC * (rolls.Amount - 0.5f);
+                const f32 wetDays = std::min(normals.WetDays, static_cast<f32>(daysInMonth));
+                const f32 phaseScale = conditions.TemperatureC <= kSnowTemperatureC ? normals.ColdPrecipitationScale : normals.WarmPrecipitationScale;
+                conditions.PrecipitationMm = (normals.PrecipitationMm / wetDays) *
+                                             (0.25f + 2.25f * rolls.Amount * rolls.Amount) *
+                                             (1.0f + kSeasonalPrecipitationAmplitude * day.SeasonalPrecipitationAnomaly) * phaseScale;
+            }
+            // E[0.35 + 1.95 U^2] = 1. Both stations share the front's wind.
+            conditions.WindMetresPerSecond = normals.WindMetresPerSecond * (0.35f + 1.95f * rolls.Wind * rolls.Wind);
+            conditions.GustMetresPerSecond = conditions.WindMetresPerSecond * std::max(1.0f, station.GustFactor * (0.75f + 0.5f * rolls.Gust));
+            conditions.RelativeHumidity = std::clamp(normals.RelativeHumidity + (wet ? 0.10f : -0.07f) +
+                                                         (rolls.Sky - 0.5f) * 0.12f,
+                                                     0.0f, 1.0f);
+            conditions.CloudFraction = wet ? 0.72f + 0.28f * rolls.Sky : 0.10f + 0.65f * rolls.Sky;
+            return conditions;
+        }
+
+        // The central 80% half-width of a sum of two independent symmetric
+        // uniforms. The tail is trapezoidal, reducing to uniform at b = 0.
+        f32 ForecastWidth(f32 first, f32 second)
+        {
+            const f32 a = std::max(std::abs(first), std::abs(second));
+            const f32 b = std::min(std::abs(first), std::abs(second));
+            return b <= 0.2f * a ? 0.8f * a : a + b - std::sqrt(0.8f * a * b);
+        }
+
+        bool AreValid(const Conditions& conditions)
+        {
+            return InRange(conditions.TemperatureC, -470.0f, 440.0f) &&
+                   InRange(conditions.PrecipitationMm, 0.0f, 148'000'016.0f) &&
+                   InRange(conditions.RelativeHumidity, 0.0f, 1.0f) &&
+                   InRange(conditions.CloudFraction, 0.0f, 1.0f) &&
+                   InRange(conditions.WindMetresPerSecond, 0.0f, 231.0f) &&
+                   InRange(conditions.GustMetresPerSecond, conditions.WindMetresPerSecond, 2900.0f) &&
+                   conditions.WindDirection < 8;
         }
     } // namespace
 
@@ -77,70 +138,115 @@ namespace OloEngine::Climate
                ((normals.PrecipitationMm <= 0.0f && normals.WetDays <= 0.0f) ||
                 (normals.PrecipitationMm >= 0.001f && normals.WetDays >= 0.001f)) &&
                InRange(normals.WindMetresPerSecond, 0.0f, 100.0f) &&
-               InRange(normals.RelativeHumidity, 0.0f, 1.0f);
+               InRange(normals.RelativeHumidity, 0.0f, 1.0f) &&
+               InRange(normals.DailyTemperatureAmplitudeC, 0.0f, 60.0f) &&
+               InRange(normals.SeasonalTemperatureAmplitudeC, 0.0f, 30.0f) &&
+               InRange(normals.SharedTemperatureWeight, 0.0f, 1.0f) &&
+               InRange(normals.WetTemperatureContrastC, -20.0f, 20.0f) &&
+               InRange(normals.AmountTemperatureContrastC, -20.0f, 20.0f) &&
+               InRange(normals.ColdPrecipitationScale, 0.01f, 4.0f) && InRange(normals.WarmPrecipitationScale, 0.01f, 4.0f);
     }
 
-    Day GenerateDay(const MonthNormals& normals, u32 daysInMonth, const Day* previous, bool sameMonth, const DailyRolls& rolls)
+    bool AreValid(const RegionalNormals& normals)
+    {
+        constexpr std::array monthLengths{ 31u, 29u, 31u, 30u, 31u, 30u, 31u, 31u, 30u, 31u, 30u, 31u };
+        if (!InRange(normals.Valley.AltitudeMetres, -12000.0f, 12000.0f) ||
+            !InRange(normals.Summit.AltitudeMetres, normals.Valley.AltitudeMetres + 1.0f, 12000.0f))
+            return false;
+        for (const auto* station : { &normals.Valley, &normals.Summit })
+        {
+            if (!InRange(station->GustFactor, 1.0f, 10.0f) ||
+                !std::ranges::is_sorted(station->DryWind) || station->DryWind.back() != 100 ||
+                !std::ranges::is_sorted(station->WetWind) || station->WetWind.back() != 100)
+                return false;
+            for (u32 month = 0; month < monthLengths.size(); ++month)
+            {
+                if (!AreValid(station->Months[month], monthLengths[month]))
+                    return false;
+            }
+        }
+        return true;
+    }
+
+    Day GenerateDay(const RegionalNormals& normals, u32 month, u32 daysInMonth, const Day* previous,
+                    bool sameMonth, bool newSeason, const DailyRolls& rolls)
     {
         Day day;
-        day.TemperatureAnomaly = (previous ? previous->TemperatureAnomaly * kTemperatureMemory : 0.0f) + (2.0f * rolls.Temperature - 1.0f);
-        day.SpatialSeed = rolls.SpatialSeed;
-
-        Conditions& station = day.Station;
-        station.TemperatureC = normals.MeanTemperatureC + TemperatureSpread(normals) * day.TemperatureAnomaly;
-        const bool wet = rolls.Wet < WetProbability(normals, daysInMonth, previous, sameMonth);
-        if (wet)
-        {
-            const f32 expectedWetDays = std::min(normals.WetDays, static_cast<f32>(daysInMonth));
-            // A right-skewed amount with expected multiplier 1. The positive
-            // floor makes a generated wet day always observably wet.
-            station.PrecipitationMm = (normals.PrecipitationMm / expectedWetDays) *
-                                      (0.25f + 2.25f * rolls.Amount * rolls.Amount);
-        }
-        // The long tail represents occasional windy fronts. E[U^11] = 1/12,
-        // so the multiplier preserves the mean wind from the table.
-        const f32 wind2 = rolls.Wind * rolls.Wind;
-        const f32 wind4 = wind2 * wind2;
-        const f32 wind8 = wind4 * wind4;
-        station.WindMetresPerSecond = normals.WindMetresPerSecond * (0.45f + 6.6f * (wind8 * wind2 * rolls.Wind));
-        station.WindDirection = static_cast<u8>(8.0f * rolls.Direction);
-        station.RelativeHumidity = std::clamp(normals.RelativeHumidity + (wet ? 0.10f : -0.07f) +
-                                                  (rolls.Sky - 0.5f) * 0.12f,
-                                              0.0f, 1.0f);
-        station.CloudFraction = wet ? 0.72f + 0.28f * rolls.Sky : 0.10f + 0.65f * rolls.Sky;
+        day.TemperatureAnomaly = (previous ? previous->TemperatureAnomaly * kTemperatureMemory : 0.0f) + SignedUniform(rolls.Temperature);
+        day.SummitTemperatureAnomaly = (previous ? previous->SummitTemperatureAnomaly * kTemperatureMemory : 0.0f) + SignedUniform(rolls.SummitTemperature);
+        day.SeasonalTemperatureAnomaly = previous && !newSeason ? previous->SeasonalTemperatureAnomaly : SignedUniform(rolls.SeasonalTemperature);
+        day.SeasonalPrecipitationAnomaly = previous && !newSeason ? previous->SeasonalPrecipitationAnomaly : SignedUniform(rolls.SeasonalPrecipitation);
+        day.PrecipitationStartHour = static_cast<u8>(24.0f * rolls.PrecipitationWindow);
+        day.PrecipitationHours = static_cast<u8>(3.0f + 15.0f * rolls.Amount);
+        const auto& valley = normals.Valley.Months[month];
+        const auto& summit = normals.Summit.Months[month];
+        const bool valleyWet = rolls.Wet < WetProbability(valley, daysInMonth, previous ? &previous->Station : nullptr, sameMonth);
+        const bool summitWet = rolls.Wet < WetProbability(summit, daysInMonth, previous ? &previous->Summit : nullptr, sameMonth);
+        const f32 summitAnomaly = summit.SharedTemperatureWeight * day.TemperatureAnomaly + IndependentWeight(summit) * day.SummitTemperatureAnomaly;
+        day.Station = GenerateStation(normals.Valley, month, daysInMonth, day.TemperatureAnomaly, day, valleyWet, rolls);
+        day.Summit = GenerateStation(normals.Summit, month, daysInMonth, summitAnomaly, day, summitWet, rolls);
+        day.Station.WindDirection = day.Summit.WindDirection = RollDirection(normals.Summit, rolls.Direction, previous, summitWet);
         return day;
     }
 
-    Forecast ForecastNextDay(const MonthNormals& normals, u32 daysInMonth, const Day& previous, bool sameMonth)
+    Forecast ForecastNextDay(const RegionalNormals& normals, u32 month, u32 daysInMonth, const Day& previous,
+                             bool sameMonth, bool newSeason, f32 altitudeMetres)
     {
-        const f32 spread = TemperatureSpread(normals);
-        const f32 center = normals.MeanTemperatureC + spread * (kTemperatureMemory * previous.TemperatureAnomaly);
-        return { WetProbability(normals, daysInMonth, &previous, sameMonth), center - 0.8f * spread, center + 0.8f * spread };
+        const auto& valley = normals.Valley.Months[month];
+        const auto& summit = normals.Summit.Months[month];
+        const f32 weight = AltitudeWeight(normals, altitudeMetres);
+        const f32 common = Mix(valley.DailyTemperatureAmplitudeC, summit.DailyTemperatureAmplitudeC * summit.SharedTemperatureWeight, weight);
+        const f32 independent = weight * summit.DailyTemperatureAmplitudeC * IndependentWeight(summit);
+        const f32 seasonal = Mix(valley.SeasonalTemperatureAmplitudeC, summit.SeasonalTemperatureAmplitudeC, weight);
+        const f32 lowWet = WetProbability(valley, daysInMonth, &previous.Station, sameMonth);
+        const f32 highWet = WetProbability(summit, daysInMonth, &previous.Summit, sameMonth);
+        const f32 center = Mix(valley.MeanTemperatureC, summit.MeanTemperatureC, weight) +
+                           kTemperatureMemory * (common * previous.TemperatureAnomaly + independent * previous.SummitTemperatureAnomaly) +
+                           Mix(valley.WetTemperatureContrastC * (lowWet - WetProbability(valley, daysInMonth, nullptr, false)),
+                               summit.WetTemperatureContrastC * (highWet - WetProbability(summit, daysInMonth, nullptr, false)), weight) +
+                           (newSeason ? 0.0f : seasonal * previous.SeasonalTemperatureAnomaly);
+        const f32 width = ForecastWidth(common, independent);
+        // Both stations compare the same wet roll and share the amount roll.
+        // Account for their covariance when combining those two sources of
+        // temperature uncertainty with the regional innovation interval.
+        const f32 bothWet = std::min(lowWet, highWet);
+        const f32 lowContrast = (1.0f - weight) * valley.WetTemperatureContrastC;
+        const f32 highContrast = weight * summit.WetTemperatureContrastC;
+        const f32 wetVariance = lowContrast * lowContrast * lowWet * (1.0f - lowWet) +
+                                highContrast * highContrast * highWet * (1.0f - highWet) +
+                                2.0f * lowContrast * highContrast * (bothWet - lowWet * highWet);
+        const f32 lowAmount = (1.0f - weight) * valley.AmountTemperatureContrastC;
+        const f32 highAmount = weight * summit.AmountTemperatureContrastC;
+        const f32 amountVariance = (lowAmount * lowAmount * lowWet + highAmount * highAmount * highWet +
+                                    2.0f * lowAmount * highAmount * bothWet) /
+                                   12.0f;
+        const f32 seasonWidth = newSeason ? 0.8f * seasonal : 0.0f;
+        constexpr f32 central80GaussianQuantileSquared = 1.64237f;
+        const f32 halfWidth = std::sqrt(width * width + seasonWidth * seasonWidth +
+                                        central80GaussianQuantileSquared * std::max(0.0f, wetVariance + amountVariance));
+        // Both stations compare the same roll. Any positive interpolation
+        // weight between endpoints gives precipitation if either endpoint does.
+        const f32 wet = weight <= 0.0f ? lowWet : (weight >= 1.0f ? highWet : std::max(lowWet, highWet));
+        return { wet, center - halfWidth, center + halfWidth };
     }
 
     Precipitation Kind(const Conditions& conditions)
     {
         if (conditions.PrecipitationMm <= 0.0f)
             return Precipitation::None;
-        if (conditions.TemperatureC <= -1.0f)
+        if (conditions.TemperatureC <= kSnowTemperatureC)
             return Precipitation::Snow;
         return conditions.TemperatureC < 2.0f ? Precipitation::Sleet : Precipitation::Rain;
     }
 
     bool IsValid(const Day& day)
     {
-        const Conditions& station = day.Station;
-        return InRange(day.TemperatureAnomaly, -2.223f, 2.223f) &&
-               InRange(station.TemperatureC, -260.0f, 230.0f) &&
-               std::isfinite(station.PrecipitationMm) && station.PrecipitationMm >= 0.0f &&
-               InRange(station.RelativeHumidity, 0.0f, 1.0f) &&
-               InRange(station.CloudFraction, 0.0f, 1.0f) &&
-               InRange(station.WindMetresPerSecond, 0.0f, 705.0f) && station.WindDirection < 8;
-    }
-
-    f32 TemperatureAtElevation(f32 temperatureC, f32 aboveStationMetres, f32 lapseCPerKilometre)
-    {
-        return temperatureC - (aboveStationMetres * 0.001f) * lapseCPerKilometre;
+        return AreValid(day.Station) && AreValid(day.Summit) && day.Station.WindDirection == day.Summit.WindDirection &&
+               InRange(day.TemperatureAnomaly, -kMaxTemperatureAnomaly, kMaxTemperatureAnomaly) &&
+               InRange(day.SummitTemperatureAnomaly, -kMaxTemperatureAnomaly, kMaxTemperatureAnomaly) &&
+               InRange(day.SeasonalTemperatureAnomaly, -1.0f, 1.0f) &&
+               InRange(day.SeasonalPrecipitationAnomaly, -1.0f, 1.0f) &&
+               day.PrecipitationStartHour < 24 && day.PrecipitationHours > 0 && day.PrecipitationHours <= 24;
     }
 
     glm::vec2 WindDirection(u8 direction)
@@ -150,15 +256,49 @@ namespace OloEngine::Climate
         return kDirections[direction % kDirections.size()];
     }
 
-    Conditions SampleLocal(const Day& day, glm::vec2 positionMetres, f32 aboveStationMetres, f32 lapseCPerKilometre)
+    Conditions SampleLocal(const Day& day, const RegionalNormals& normals, f32 altitudeMetres,
+                           const Microclimate& terrain, glm::vec2 windDirection)
     {
-        const f32 pattern = Field(day.SpatialSeed, positionMetres);
-        const f32 exposure = Field(day.SpatialSeed ^ 0xA511E9B3u, positionMetres);
-        Conditions local = day.Station;
-        local.TemperatureC = TemperatureAtElevation(local.TemperatureC + 1.25f * pattern, aboveStationMetres, lapseCPerKilometre);
-        local.RelativeHumidity = std::clamp(local.RelativeHumidity - 0.07f * pattern, 0.0f, 1.0f);
-        local.WindMetresPerSecond *= 1.0f + 0.3f * exposure + std::clamp(aboveStationMetres * 0.0004f, -0.2f, 0.8f);
-        return local;
+        const f32 altitudeWeight = AltitudeWeight(normals, altitudeMetres);
+        const f32 weight = std::clamp(altitudeWeight, 0.0f, 1.0f);
+        const auto& low = day.Station;
+        const auto& high = day.Summit;
+        const f32 cloud = Mix(low.CloudFraction, high.CloudFraction, weight);
+        const f32 windward = -glm::dot(windDirection, terrain.Downslope);
+        const f32 exposure = 1.0f + 0.45f * terrain.RidgeExposure + 0.20f * windward;
+        return {
+            Mix(low.TemperatureC, high.TemperatureC, altitudeWeight) - 2.0f * terrain.ColdPool * (1.0f - cloud),
+            std::max(0.0f, MixClampedEndpoints(low.PrecipitationMm, high.PrecipitationMm, weight)),
+            Mix(low.WindMetresPerSecond, high.WindMetresPerSecond, weight) * exposure,
+            Mix(low.RelativeHumidity, high.RelativeHumidity, weight),
+            cloud,
+            low.WindDirection,
+            Mix(low.GustMetresPerSecond, high.GustMetresPerSecond, weight) * exposure,
+        };
+    }
+
+    Hour AtHour(const Day& day, u32 hour, const RegionalNormals& normals, u32 month, f32 altitudeMetres,
+                EphemerisInputs solar, const Microclimate& terrain, glm::vec2 windDirection)
+    {
+        hour %= 24;
+        auto conditions = SampleLocal(day, normals, altitudeMetres, terrain, windDirection);
+        const auto& valley = normals.Valley.Months[month];
+        const auto& summit = normals.Summit.Months[month];
+        const f32 weight = std::clamp(AltitudeWeight(normals, altitudeMetres), 0.0f, 1.0f);
+        const f32 spread = Mix(valley.MeanMaximumC - valley.MeanMinimumC, summit.MeanMaximumC - summit.MeanMinimumC, weight);
+        // Half-cosines from the 06:00 minimum to the 15:00 maximum, then
+        // back. Each arc has a zero mean, even over discrete hourly samples.
+        const u32 afterMinimum = (hour + 18) % 24;
+        constexpr f32 pi = 3.14159265358979f;
+        const f32 phase = afterMinimum <= 9 ? static_cast<f32>(afterMinimum) / 9.0f : 1.0f + static_cast<f32>(afterMinimum - 9) / 15.0f;
+        conditions.TemperatureC -= 0.5f * spread * std::cos(pi * phase);
+        const u32 afterPrecipitationStart = (hour + 24 - day.PrecipitationStartHour) % 24;
+        conditions.PrecipitationMm = afterPrecipitationStart < day.PrecipitationHours ? conditions.PrecipitationMm / static_cast<f32>(day.PrecipitationHours) : 0.0f;
+        solar.TimeOfDayHours = static_cast<f32>(hour) + 0.5f;
+        const auto sun = Ephemeris::ComputeSunMoon(solar).SunDirection;
+        const auto surfaceNormal = glm::normalize(glm::vec3{ terrain.Downslope.x, 1.0f, terrain.Downslope.y });
+        const f32 radiation = sun.y > 0.0f ? std::max(0.0f, glm::dot(sun, surfaceNormal)) * (1.0f - 0.75f * conditions.CloudFraction) : 0.0f;
+        return { conditions, radiation };
     }
 
     bool SetPresentationTarget(WeatherStateComponent& director, const Conditions& conditions)

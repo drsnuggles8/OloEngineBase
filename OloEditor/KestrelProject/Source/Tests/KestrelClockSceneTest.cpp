@@ -16,7 +16,9 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
+#include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
 #include "Kestrel/Weather/KestrelWeather.h"
+#include "Kestrel/Weather/KestrelWeatherComponent.h"
 
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
@@ -868,6 +870,7 @@ namespace Kestrel::Tests
 
     TEST_F(KestrelHudScript, DisplaysPublishedClockAndUnavailableFieldsAndSubmitsSpeedCommands)
     {
+        m_Scene->CreateEntity("Strategy Camera").AddComponent<CameraComponent>();
         Entity indicators = MakeLabel("HUD Indicators");
         Entity status = MakeLabel("HUD Clock");
         Entity availability = MakeLabel("Feed Text 0");
@@ -911,6 +914,48 @@ namespace Kestrel::Tests
         probe->SetFieldValue<bool>("SimulateLateRefusal", true);
         RunFrames(1);
         EXPECT_TRUE(probe->GetFieldValue<bool>("LateRefused"));
+    }
+
+    TEST_F(KestrelHudScript, ShowsTheNativeWeatherForecastWithoutInventingSnowDepth)
+    {
+        Entity indicators = MakeLabel("HUD Indicators");
+        Entity terrain = m_Scene->CreateEntity("Fixture terrain");
+        terrain.AddComponent<KestrelGeoReferenceComponent>().BaseElevationMetres = 800.0f;
+        Entity weather = m_Scene->CreateEntity("Weather");
+        weather.AddComponent<KestrelWeatherComponent>();
+        ASSERT_TRUE(StartScript(AddScript("Kestrel.UI.KestrelHud")));
+        Clock::Ensure(*m_Scene).StepBudgetMicroseconds = 0;
+        Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
+        RunFrames(2);
+        const auto& text = indicators.GetComponent<UITextComponent>().m_Text;
+        EXPECT_EQ(text.find("Weather unavailable"), std::string::npos);
+        EXPECT_NE(text.find("tomorrow "), std::string::npos);
+        EXPECT_NE(text.find("% wet"), std::string::npos);
+        EXPECT_EQ(text.find(" cm"), std::string::npos);
+
+        const auto initialText = text;
+        const auto indicatorsId = indicators.GetUUID();
+        const auto weatherId = weather.GetUUID();
+        auto& snapshot = weather.GetComponent<KestrelWeatherComponent>();
+        snapshot.Today.Station.TemperatureC += 20.0f;
+        snapshot.Today.SeasonalTemperatureAnomaly = snapshot.Today.SeasonalTemperatureAnomaly > 0.0f ? -1.0f : 1.0f;
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        const u64 version = m_Scene->GetGameState().Views.GetVersion(Weather::kView);
+        ASSERT_EQ(version, 1u);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
+        EXPECT_EQ(m_Scene->GetGameState().Views.GetVersion(Weather::kView), version);
+        RunFrames(1);
+        const auto restoredIndicators = m_Scene->TryGetEntityWithUUID(indicatorsId);
+        ASSERT_TRUE(restoredIndicators);
+        const auto& restoredText = restoredIndicators->GetComponent<UITextComponent>().m_Text;
+        EXPECT_NE(restoredText, initialText);
+        EXPECT_NE(restoredText.find("tomorrow "), std::string::npos);
+
+        auto restoredWeather = m_Scene->TryGetEntityWithUUID(weatherId);
+        ASSERT_TRUE(restoredWeather);
+        restoredWeather->RemoveComponent<KestrelWeatherComponent>();
+        RunFrames(2);
+        EXPECT_NE(restoredText.find("Weather unavailable"), std::string::npos);
     }
 
     TEST_F(KestrelHudScript, ShowsTargetAndEventStopsOnTheExactTickAcrossSpeedsAndAfterLoad)

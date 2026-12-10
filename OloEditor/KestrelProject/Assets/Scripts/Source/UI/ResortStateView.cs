@@ -25,7 +25,9 @@ namespace Kestrel.UI
         Cloudy,
         Snowfall,
         Fog,
-        Storm
+        Storm,
+        Rain,
+        Sleet
     }
 
     public enum LiftKind
@@ -77,17 +79,44 @@ namespace Kestrel.UI
         }
     }
 
+    public readonly struct WeatherForecast
+    {
+        public readonly float WetProbability;
+        public readonly float LowTemperatureC;
+        public readonly float HighTemperatureC;
+
+        public WeatherForecast(float wetProbability, float lowTemperatureC, float highTemperatureC)
+        {
+            WetProbability = wetProbability;
+            LowTemperatureC = lowTemperatureC;
+            HighTemperatureC = highTemperatureC;
+        }
+    }
+
     public readonly struct WeatherView
     {
         public readonly WeatherKind Kind;
         public readonly float TemperatureC;
         public readonly int SnowDepthCm;
+        public readonly bool HasSnowDepth;
+        public readonly WeatherForecast? Forecast;
 
         public WeatherView(WeatherKind kind, float temperatureC, int snowDepthCm)
         {
             Kind = kind;
             TemperatureC = temperatureC;
             SnowDepthCm = snowDepthCm;
+            HasSnowDepth = true;
+            Forecast = null;
+        }
+
+        public WeatherView(WeatherKind kind, float temperatureC, WeatherForecast? forecast)
+        {
+            Kind = kind;
+            TemperatureC = temperatureC;
+            SnowDepthCm = 0;
+            HasSnowDepth = false;
+            Forecast = forecast;
         }
     }
 

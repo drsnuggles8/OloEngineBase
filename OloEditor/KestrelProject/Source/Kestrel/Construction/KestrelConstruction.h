@@ -80,6 +80,8 @@ namespace Kestrel::Construction
     [[nodiscard]] std::optional<Availability> QueryAvailability(const OloEngine::Scene& scene, u64 id);
     void Digest(const OloEngine::Scene& scene, OloEngine::CanonicalHasher& hasher);
     void RegisterOpeningCapital(OloEngine::GameModuleRegistry& registry);
+    void StartWorld(OloEngine::Scene& scene);
+    void RebaseWorld(OloEngine::Scene& scene, const glm::vec3& shift);
     void Register(OloEngine::GameModuleRegistry& registry);
 
     // Fault points for transaction tests. Gameplay commands always use None.

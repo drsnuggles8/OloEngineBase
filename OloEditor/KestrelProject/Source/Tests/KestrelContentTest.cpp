@@ -13,19 +13,21 @@
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 #include "Kestrel/Weather/KestrelWeatherComponent.h"
+#include "Kestrel/Weather/KestrelGeoReferenceComponent.h"
 
 #include "OloEngine/Asset/AssetManager/EditorAssetManager.h"
 #include "OloEngine/Asset/AssetManager/RuntimeAssetManager.h"
 #include "OloEngine/Asset/AssetPackBuilder.h"
 #include "OloEngine/Asset/AssetRegistry.h"
+#include "OloEngine/Build/GameBuildPipeline.h"
 #include "OloEngine/Content/ContentDatabase.h"
-#include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 
 #include <gtest/gtest.h>
+#include <yaml-cpp/yaml.h>
 
 #include <algorithm>
 #include <array>
@@ -190,7 +192,7 @@ namespace Kestrel::Tests
         for (const ContentTypeSchema& schema : module->GetContentTypes())
             types.push_back(schema.Type.ToStdString());
         std::ranges::sort(types);
-        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "ClimateMonth", "LiftType", "PisteRule", "TechNode" }));
+        EXPECT_EQ(types, (std::vector<std::string>{ "Building", "ClimateMonth", "ClimateStation", "LiftType", "PisteRule", "TechNode" }));
     }
 
     TEST(KestrelContent, EveryDefinitionTypeLoadsFromTheProjectsFiles)
@@ -200,7 +202,7 @@ namespace Kestrel::Tests
         const auto result = BuildWithModuleSchemas(sources);
         ASSERT_TRUE(result.Succeeded()) << Errors(result);
 
-        for (const std::string_view type : { Content::kBuilding, Content::kClimateMonth, Content::kLiftType, Content::kPisteRule, Content::kTechNode })
+        for (const std::string_view type : { Content::kBuilding, Content::kClimateMonth, Content::kClimateStation, Content::kLiftType, Content::kPisteRule, Content::kTechNode })
             EXPECT_FALSE(result.Database->GetDefinitions(type).IsEmpty()) << "no " << type << " definition";
         // A lift type's dependency resolves to a tech node, across files.
         const ContentDefinition* chair = result.Database->Find("kestrel.lift.single_chair");
@@ -335,12 +337,14 @@ namespace Kestrel::Tests
         {
             auto scene = Scene::Create();
             scene->SetRenderingEnabled(false);
-            scene->CreateEntityWithUUID(OloEngine::UUID(1735), "Climate").AddComponent<KestrelWeatherComponent>();
+            auto entity = scene->CreateEntityWithUUID(OloEngine::UUID(1735), "Climate");
+            entity.AddComponent<KestrelWeatherComponent>();
+            entity.AddComponent<KestrelGeoReferenceComponent>();
             scene->OnUpdateRuntime(Timestep{ 0.0f });
             return scene;
         };
         const auto looseWorld = startWeather();
-        ASSERT_TRUE(Weather::Sample(*looseWorld, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));
+        ASSERT_TRUE(Weather::Sample(*looseWorld, { 0.0f, 0.0f, 0.0f }));
 
         // Start from the published cook registry and add only the definition
         // this fixture created. The loose scan must not hide missing shipped
@@ -386,8 +390,20 @@ namespace Kestrel::Tests
         EXPECT_EQ(ticketOffice->GetInteger("Cost"), 45'000);
         ExerciseNetworkRating(diamondId);
         const auto cookedWorld = startWeather();
-        ASSERT_TRUE(Weather::Sample(*cookedWorld, { 0.0f, 0.0f }, Weather::kValleyFloorMetres));
+        ASSERT_TRUE(Weather::Sample(*cookedWorld, { 0.0f, 0.0f, 0.0f }));
         EXPECT_EQ(StateDigest::Compute(*cookedWorld), StateDigest::Compute(*looseWorld));
+
+        const auto stagedAssets = dir / "Package" / "Assets";
+        sizet copiedCount = 0;
+        std::string stagingError;
+        ASSERT_TRUE(StageProjectRuntimeAssets(dir / "Assets", stagedAssets, copiedCount, stagingError)) << stagingError;
+        std::ifstream notice(stagedAssets / "Content" / "NOTICE.txt");
+        ASSERT_TRUE(notice.good());
+        std::ostringstream text;
+        text << notice.rdbuf();
+        EXPECT_NE(text.str().find("https://doi.org/10.60669/923n-p390"), std::string::npos);
+        EXPECT_NE(text.str().find("https://doi.org/10.60669/gs6w-jd70"), std::string::npos);
+        EXPECT_NE(text.str().find("https://creativecommons.org/licenses/by/4.0/"), std::string::npos);
 
         Project::SetAssetManager(editorAssets);
         runtimeAssets.Reset();
@@ -427,12 +443,19 @@ namespace Kestrel::Tests
         const auto expected = StateDigest::Compute(*control);
 
         const auto climatePath = dir / "Assets" / "Content" / "Climate.olocontent";
-        std::string climate = FileSystem::ReadFileText(climatePath);
-        constexpr std::string_view original = "MeanTemperatureC: -3.25";
-        const auto at = climate.find(original);
-        ASSERT_NE(at, std::string::npos);
-        climate.replace(at, original.size(), "MeanTemperatureC: -3.00");
-        WriteText(climatePath, climate);
+        const auto climate = YAML::LoadFile(climatePath.string());
+        bool changed = false;
+        for (auto definition : climate["Definitions"])
+        {
+            if (definition["Id"].as<std::string>() != "kestrel.climate.slice_valley.month_01")
+                continue;
+            auto temperature = definition["MeanTemperatureC"];
+            temperature = temperature.as<f64>() + 0.25;
+            changed = true;
+            break;
+        }
+        ASSERT_TRUE(changed);
+        WriteText(climatePath, YAML::Dump(climate));
         const auto handle = assets->GetAssetHandleFromFilePath("Assets/Content/Climate.olocontent");
         ASSERT_NE(static_cast<u64>(handle), 0u);
         (void)assets->ReloadData(handle);

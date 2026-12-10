@@ -32,6 +32,8 @@ namespace OloEngine
         // Diagnostics after stepping. Each invariant maps its name to true on
         // success, a nonempty diagnostic string on failure, or null when unevaluated.
         std::function<void(const Scene&, nlohmann::json& metrics, nlohmann::json& invariants)> Inspect;
+        // Optional per-step observations for fixtures that measure a time series.
+        std::function<void(const Scene&, const nlohmann::json& fixture, nlohmann::json& metrics)> Observe;
     };
 
     // A nonempty comma-separated list of unsigned decimal seeds. Repetitions are

@@ -46,6 +46,27 @@ The verification driver also reads the placement command bytes recorded by
 `KestrelFixture.EditorRecordsPlacementBytesForOloServer`, submits them in a separate
 OloServer process, and requires one placed building and the same final digest.
 
+## Slice Valley weather
+
+The weather fixture runs a climate year in the normal headless scene. Each seed records
+temperature and cold-day snowfall water equivalent at the valley and summit altitudes from
+October through April. Run the 30-seed batch from `OloEditor/`.
+
+OloServer does not create the report's parent directory, so create it first; otherwise the
+report write fails after all 30 seeds have run.
+
+```powershell
+$seeds = (1735..1764) -join ','
+New-Item -ItemType Directory -Force ../build-cached | Out-Null
+../bin/Release/OloServer/OloServer.exe --project KestrelProject/Kestrel.oloproj `
+  --run-fixture KestrelProject/Fixtures/cp0-weather.json --seeds $seeds `
+  --config KestrelProject/Fixtures/cp0-weather-season.json --report ../build-cached/cp0-weather-30.json
+```
+
+The fixture isolates the regional fit on a flat reference frame. The weather tests exercise
+terrain microclimate separately. See the [weather validation guide](climate-weather.md) for
+the observation periods and snowfall units.
+
 ## Piste network workload
 
 The [piste fixture](../../Fixtures/cp0-piste-network.json) adds 384 nodes, 705

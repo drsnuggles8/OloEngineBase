@@ -14377,7 +14377,7 @@ namespace OloEngine
 
                     cloudState.Enabled = true;
                     cloudState.LayerBottom = clouds.m_LayerBottom;
-                    cloudState.LayerTop = std::max(clouds.m_LayerTop, clouds.m_LayerBottom + 100.0f);
+                    cloudState.LayerTop = std::max(clouds.m_LayerTop, clouds.m_LayerBottom + kMinimumCloudLayerThicknessMetres);
                     cloudState.Coverage = clouds.m_Coverage;
                     cloudState.Density = clouds.m_Density;
                     cloudState.TypeBlend = clouds.m_TypeBlend;

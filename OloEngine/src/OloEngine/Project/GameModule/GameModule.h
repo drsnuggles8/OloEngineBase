@@ -104,6 +104,7 @@ namespace OloEngine
     using GameWorldStartFn = void (*)(Scene&);
     using GameWorldRebaseFn = void (*)(Scene&, const glm::vec3&);
     using GameRestorePresentationFn = void (*)(Scene&);
+    using GameLoadPresentationFn = void (*)(Scene&);
 
     class GameModuleRegistry
     {
@@ -209,6 +210,13 @@ namespace OloEngine
         // script callbacks and rendering. Must not step the simulation.
         void SetRestorePresentation(GameRestorePresentationFn restore);
         void RestorePresentation(Scene& scene) const;
+
+        // Derive presentation-only, unserialized engine fields from the module's
+        // authored components after a scene file loads, so Edit mode renders
+        // what Play will (for example a map's solar frame). Runs in Edit and
+        // Play alike; must not write authoritative module state.
+        void SetLoadPresentation(GameLoadPresentationFn load);
+        void LoadPresentation(Scene& scene) const;
 
         // Optional setup, work counters and diagnostics for the headless runner.
         void SetFixtureHooks(GameFixtureHooks hooks);
@@ -321,6 +329,7 @@ namespace OloEngine
         GameWorldStartFn m_WorldStart = nullptr;
         GameWorldRebaseFn m_WorldRebase = nullptr;
         GameRestorePresentationFn m_RestorePresentation = nullptr;
+        GameLoadPresentationFn m_LoadPresentation = nullptr;
         GameFixtureHooks m_FixtureHooks;
         std::vector<std::string> m_Errors;
         std::string m_ContentScheme;

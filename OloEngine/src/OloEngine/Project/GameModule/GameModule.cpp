@@ -236,6 +236,22 @@ namespace OloEngine
             m_RestorePresentation(scene);
     }
 
+    void GameModuleRegistry::SetLoadPresentation(GameLoadPresentationFn load)
+    {
+        if (!load || m_LoadPresentation)
+        {
+            RecordError("a module must register a valid scene-load presentation callback at most once");
+            return;
+        }
+        m_LoadPresentation = load;
+    }
+
+    void GameModuleRegistry::LoadPresentation(Scene& scene) const
+    {
+        if (m_LoadPresentation)
+            m_LoadPresentation(scene);
+    }
+
     void GameModuleRegistry::SetFixtureHooks(GameFixtureHooks hooks)
     {
         if (!hooks.Prepare || !hooks.ReadWork || !hooks.Inspect)

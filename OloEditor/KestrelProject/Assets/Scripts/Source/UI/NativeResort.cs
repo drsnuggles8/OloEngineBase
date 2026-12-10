@@ -8,6 +8,7 @@ namespace Kestrel.UI
     internal sealed class NativeResort : IResortStateView, IResortCommands
     {
         private const string ClockView = "Kestrel.Clock";
+        private const string WeatherStateView = "Kestrel.Weather";
         private const string SetSpeedCommand = "Kestrel.SetSimulationSpeed";
 
         // Matches ClockStopReason in KestrelClockComponent.h.
@@ -58,6 +59,7 @@ namespace Kestrel.UI
         private long m_LastPlacementVersion;
         private int[] m_SignedColumn = new int[1];
         private uint[] m_UnsignedColumn = new uint[1];
+        private float[] m_WeatherColumn = new float[1];
         private ClockStopKind m_StopKind;
         private uint m_StopClass;
 
@@ -73,7 +75,7 @@ namespace Kestrel.UI
 
         public ResortDate Date { get; private set; }
         public bool ClockAvailable { get; private set; }
-        public WeatherView? Weather => null; // #1735
+        public WeatherView? Weather { get; private set; }
         public long Money { get; private set; }
         public int? Guests => null; // #1745
         public float? Rating => null; // #1860
@@ -109,6 +111,7 @@ namespace Kestrel.UI
         public void Refresh()
         {
             RefreshClock();
+            RefreshWeather();
             for (int i = 0; i < m_Pending.Count;)
             {
                 ulong id = m_Pending[i];
@@ -200,6 +203,54 @@ namespace Kestrel.UI
         {
             GameState.ReadColumn(ClockView, column, ref m_UnsignedColumn);
             return m_UnsignedColumn[0];
+        }
+
+        private void RefreshWeather()
+        {
+            // A checkpoint restarts the view's version. Compare the single row
+            // itself so an in-place restore also updates a paused HUD.
+            WeatherView? current = GameState.GetVersion(WeatherStateView) != 0 ? ReadWeather() : null;
+            if (Weather?.Kind == current?.Kind && Weather?.TemperatureC == current?.TemperatureC &&
+                Weather?.Forecast?.WetProbability == current?.Forecast?.WetProbability &&
+                Weather?.Forecast?.LowTemperatureC == current?.Forecast?.LowTemperatureC &&
+                Weather?.Forecast?.HighTemperatureC == current?.Forecast?.HighTemperatureC)
+                return;
+            Weather = current;
+            ++Revision;
+        }
+
+        private WeatherView? ReadWeather()
+        {
+            if (GameState.GetRowCount(WeatherStateView) != 1 ||
+                GameState.ReadColumn(WeatherStateView, "Kind", ref m_UnsignedColumn) != 1)
+                return null;
+
+            // Climate::Precipitation in Climate.h. A dry day can still be cloudy.
+            uint phase = m_UnsignedColumn[0];
+            if (!TryReadWeatherFloat("TemperatureC", out float temperature) ||
+                !TryReadWeatherFloat("CloudFraction", out float cloud))
+                return null;
+            WeatherKind kind = phase switch
+            {
+                1 => WeatherKind.Rain,
+                2 => WeatherKind.Sleet,
+                3 => WeatherKind.Snowfall,
+                _ => cloud >= 0.5f ? WeatherKind.Cloudy : WeatherKind.Clear
+            };
+            WeatherForecast? forecast = null;
+            if (GameState.ReadColumn(WeatherStateView, "HasForecast", ref m_UnsignedColumn) == 1 && m_UnsignedColumn[0] != 0 &&
+                TryReadWeatherFloat("TomorrowWetProbability", out float wet) &&
+                TryReadWeatherFloat("TomorrowLowTemperatureC", out float low) &&
+                TryReadWeatherFloat("TomorrowHighTemperatureC", out float high))
+                forecast = new WeatherForecast(wet, low, high);
+            return new WeatherView(kind, temperature, forecast);
+        }
+
+        private bool TryReadWeatherFloat(string column, out float value)
+        {
+            bool available = GameState.ReadColumn(WeatherStateView, column, ref m_WeatherColumn) == 1;
+            value = available ? m_WeatherColumn[0] : 0.0f;
+            return available;
         }
 
         // The indices follow ClockEventClass in KestrelClock.h.

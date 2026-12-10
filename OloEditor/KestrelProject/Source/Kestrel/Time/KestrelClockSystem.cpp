@@ -6,6 +6,7 @@
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelWeather.h"
 
 #include "OloEngine/Core/Log.h"
@@ -265,11 +266,7 @@ namespace Kestrel
             if (clock.Rate.PausedTimeOfDayEntity == 0 || clock.Rate.PausedTimeOfDayEntity == keep)
                 return;
             if (auto previous = scene.TryGetEntityWithUUID(UUID(clock.Rate.PausedTimeOfDayEntity)); previous && previous->HasComponent<TimeOfDayComponent>())
-            {
-                auto& sun = previous->GetComponent<TimeOfDayComponent>();
-                sun.m_Paused = false;
-                sun.m_MirrorAzimuth = false;
-            }
+                previous->GetComponent<TimeOfDayComponent>().m_Paused = false;
             clock.Rate.PausedTimeOfDayEntity = 0;
             clock.Rate.SolarHandoff = false;
         }
@@ -299,10 +296,32 @@ namespace Kestrel
             return static_cast<f32>(secondOfDay / 3600.0);
         }
 
+        void SetSolarFrame(TimeOfDayComponent& sun, const KestrelGeoReferenceComponent& reference)
+        {
+            sun.m_LatitudeDegrees = reference.LatitudeDegrees;
+            sun.m_NorthOffsetDegrees = reference.NorthOffsetDegrees;
+            sun.m_MirrorAzimuth = reference.MirrorAzimuth;
+        }
+
+        // After a scene file loads (Edit and Play): m_MirrorAzimuth is not
+        // serialized, so without this an Edit-mode sun scrubbed to 09:00 sits on
+        // the opposite east/west side from Play. Only the sun the clock drives,
+        // and only when the scene has a geo-reference; other scenes keep the
+        // engine default.
+        void LoadClockPresentation(Scene& scene)
+        {
+            const auto* geo = GeoReference::FindReference(scene);
+            if (!geo)
+                return;
+            if (Entity sun = FindDrivenSun(scene); sun)
+                SetSolarFrame(sun.GetComponent<TimeOfDayComponent>(), *geo);
+        }
+
         void RestoreClockPresentation(Scene& scene)
         {
+            Weather::RestorePresentation(scene);
             auto* clock = Clock::Find(scene);
-            if (!clock || !clock->DriveTimeOfDay || !Weather::Find(scene))
+            if (!clock || !clock->DriveTimeOfDay)
                 return;
             const CalendarConfig config = Clock::ConfigOf(*clock);
             if (!IsCalendarConfigUsable(config) || clock->State.Now % config.TickSeconds != 0)
@@ -312,7 +331,8 @@ namespace Kestrel
                 auto& timeOfDay = sun.GetComponent<TimeOfDayComponent>();
                 // Keep the checkpoint's visible hour, including a daylight
                 // handoff, and restore the map frame before the first render.
-                timeOfDay.m_MirrorAzimuth = true;
+                if (const auto* geo = GeoReference::FindReference(scene))
+                    SetSolarFrame(timeOfDay, *geo);
                 if (timeOfDay.m_Paused)
                 {
                     clock->Rate.PausedTimeOfDayEntity = static_cast<u64>(sun.GetComponent<IDComponent>().ID);
@@ -384,9 +404,9 @@ namespace Kestrel
                 return;
             {
                 auto& timeOfDay = driven.GetComponent<TimeOfDayComponent>();
-                const bool sliceValley = Weather::Find(scene) != nullptr;
+                const auto* geo = GeoReference::FindReference(scene);
                 const u32 speed = EffectiveSpeed(pacing);
-                const bool daylightPreview = sliceValley && (speed == Clock::kMaxSpeed || (pacing.Advancing && speed == 0));
+                const bool daylightPreview = geo && (speed == Clock::kMaxSpeed || (pacing.Advancing && speed == 0));
                 const f32 targetHour = daylightPreview ? kFastPreviewHour : CalendarSolarHour(config, date, pacing);
                 const f32 shownHour = timeOfDay.m_TimeOfDayHours;
                 const bool continuing = clock->Rate.PausedTimeOfDayEntity == drivenId && std::isfinite(shownHour);
@@ -409,10 +429,8 @@ namespace Kestrel
                 }
                 timeOfDay.m_TimeOfDayHours = nextHour;
                 timeOfDay.m_DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u));
-                // Slice Valley's weather component identifies a map with east
-                // along +X and north along -Z. The authored yaw aligns north,
-                // and this runtime reflection keeps sunrise on the east side.
-                timeOfDay.m_MirrorAzimuth = sliceValley;
+                if (geo)
+                    SetSolarFrame(timeOfDay, *geo);
                 // The engine's own clock would otherwise move the sun on its own.
                 // Remembered, so turning DriveTimeOfDay off hands the sun back.
                 timeOfDay.m_Paused = true;
@@ -836,6 +854,7 @@ namespace Kestrel
     {
         registry.SetSaveGameSerializer<KestrelClockComponent>(&SerializeClockSaveGame);
         registry.SetRestorePresentation(&RestoreClockPresentation);
+        registry.SetLoadPresentation(&LoadClockPresentation);
 
         // Game thread, unmarked: Ensure may add a component, which no parallel system
         // may do. It reads the simulation channel so the simulation entity exists.

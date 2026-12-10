@@ -3575,6 +3575,9 @@ namespace OloEngine
         WeatherPreset m_PresetFogBank = MakeDefaultWeatherPreset(WeatherStateId::FogBank);
 
         // ── Derived per-tick outputs (runtime-only; reload at defaults) ──
+        // A game module may supply wind independently of camera-local weather.
+        OLO_SERIALIZE(Skip)
+        bool m_DriveWorldWind = true;
         OLO_SERIALIZE(Skip)
         OLO_PROPERTY()
         f32 m_TransitionProgress = 1.0f; // [0,1]; 1 = settled on TargetState

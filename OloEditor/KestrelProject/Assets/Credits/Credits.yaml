@@ -11,9 +11,15 @@ Attributions:
     Licence: "Licence for Copernicus DEM instance COP-DEM-GLO-30-F Global 30m Full, Free & Open, Article 6(b) and 6(c)"
     LicenceUrl: "https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/Data/DEM/resources/license/License-COPDEM-30.pdf"
     Data: Assets/Terrain/SliceValley/NOTICE.txt
-  - Subject: Monthly climate inputs (Zell am See station)
-    Notice: "Zell am See station observations © GeoSphere Austria, CC BY 4.0. KESTREL averaged the 1991–2020 monthly data and converted relative humidity to a fraction."
+  - Subject: Monthly climate inputs (Zell am See and Schmittenhöhe)
+    Notice: "Data source: GeoSphere Austria, CC BY 4.0. KESTREL aggregated the 1961–1990 monthly observations and converted humidity to a fraction."
     SourceUrl: "https://doi.org/10.60669/923n-p390"
+    Licence: "Creative Commons Attribution 4.0 International"
+    LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
+    Data: Assets/Content/NOTICE.txt
+  - Subject: Daily climate calibration (Zell am See and Schmittenhöhe)
+    Notice: "Data source: GeoSphere Austria, CC BY 4.0. KESTREL fitted temperature variability, precipitation phase, gusts and wind direction using the daily observations."
+    SourceUrl: "https://doi.org/10.60669/gs6w-jd70"
     Licence: "Creative Commons Attribution 4.0 International"
     LicenceUrl: "https://creativecommons.org/licenses/by/4.0/"
     Data: Assets/Content/NOTICE.txt

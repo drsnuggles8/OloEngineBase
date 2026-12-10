@@ -47,6 +47,20 @@
 
 namespace OloEngine
 {
+    namespace
+    {
+        // Every successful scene load ends here, from YAML or the binary
+        // sidecar, so the active game module can derive presentation-only
+        // fields (unserialized) from its authored components before the first
+        // Edit-mode render.
+        bool FinishSceneLoad(Scene& scene)
+        {
+            if (const auto* module = GameModuleHost::GetActive())
+                module->LoadPresentation(scene);
+            return true;
+        }
+    } // namespace
+
 #define WRITE_SCRIPT_FIELD(FieldType, Type)  \
     case ScriptFieldType::FieldType:         \
         out << scriptField.GetValue<Type>(); \
@@ -7399,7 +7413,7 @@ namespace OloEngine
         // the scene untouched.
         if (TryLoadBinarySidecar(filepath))
         {
-            return true;
+            return FinishSceneLoad(*m_Scene);
         }
 
         // Compared, not reset, so a scene loaded inside this one cannot clear
@@ -7549,7 +7563,7 @@ namespace OloEngine
             WriteBinarySidecar(filepath, data);
         }
 
-        return true;
+        return FinishSceneLoad(*m_Scene);
     }
 
     [[nodiscard("Store this!")]] [[maybe_unused]] bool SceneSerializer::DeserializeRuntime([[maybe_unused]] const std::filesystem::path& filepath)
@@ -7771,7 +7785,7 @@ namespace OloEngine
             return false;
         }
 
-        return true;
+        return FinishSceneLoad(*m_Scene);
     }
 
     TArray<UUID> SceneSerializer::DeserializeAdditive(const YAML::Node& entitiesNode)

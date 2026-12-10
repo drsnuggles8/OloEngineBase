@@ -1,6 +1,6 @@
 #pragma once
 
-#include "OloEngine/Core/Base.h"
+#include "OloEngine/Atmosphere/Ephemeris.h"
 
 #include <array>
 #include <glm/vec2.hpp>
@@ -20,8 +20,32 @@ namespace OloEngine
             f32 WetDays = 0.0f;
             f32 WindMetresPerSecond = 0.0f;
             f32 RelativeHumidity = 0.0f; // fraction, 0..1
+            // Amplitudes of unit-uniform innovations and the seasonal offset.
+            f32 DailyTemperatureAmplitudeC = 0.0f;
+            f32 SeasonalTemperatureAmplitudeC = 0.0f;
+            f32 SharedTemperatureWeight = 1.0f;
+            f32 WetTemperatureContrastC = 0.0f;
+            f32 AmountTemperatureContrastC = 0.0f;
+            f32 ColdPrecipitationScale = 1.0f;
+            f32 WarmPrecipitationScale = 1.0f;
         };
         using Normals = std::array<MonthNormals, 12>;
+        using WindRose = std::array<u8, 8>; // cumulative percent, in source compass sectors
+
+        struct StationNormals
+        {
+            f32 AltitudeMetres = 0.0f;
+            f32 GustFactor = 1.0f;
+            Normals Months;
+            WindRose DryWind{ 13, 25, 38, 50, 63, 75, 88, 100 };
+            WindRose WetWind{ 13, 25, 38, 50, 63, 75, 88, 100 };
+        };
+
+        struct RegionalNormals
+        {
+            StationNormals Valley;
+            StationNormals Summit;
+        };
 
         enum class Precipitation : u8
         {
@@ -38,14 +62,20 @@ namespace OloEngine
             f32 WindMetresPerSecond = 0.0f;
             f32 RelativeHumidity = 0.0f;
             f32 CloudFraction = 0.0f;
-            u8 WindDirection = 0; // eight compass points, clockwise from +Z
+            u8 WindDirection = 0; // eight compass points, direction of travel
+            f32 GustMetresPerSecond = 0.0f;
         };
 
         struct Day
         {
             Conditions Station;
+            Conditions Summit;
             f32 TemperatureAnomaly = 0.0f;
-            u32 SpatialSeed = 0;
+            f32 SummitTemperatureAnomaly = 0.0f;
+            f32 SeasonalTemperatureAnomaly = 0.0f;
+            f32 SeasonalPrecipitationAnomaly = 0.0f;
+            u8 PrecipitationStartHour = 0;
+            u8 PrecipitationHours = 1;
         };
 
         // Fresh, independent uniforms supplied by the caller, on [0,1).
@@ -57,30 +87,53 @@ namespace OloEngine
             f32 Wind;
             f32 Direction;
             f32 Sky;
-            u32 SpatialSeed;
+            f32 SummitTemperature;
+            f32 SeasonalTemperature;
+            f32 SeasonalPrecipitation;
+            f32 Gust;
+            f32 PrecipitationWindow;
         };
 
         struct Forecast
         {
             f32 WetProbability = 0.0f;
-            f32 LowTemperatureC = 0.0f;  // 10th percentile of the daily mean
-            f32 HighTemperatureC = 0.0f; // 90th percentile of the daily mean
+            f32 LowTemperatureC = 0.0f;
+            f32 HighTemperatureC = 0.0f;
         };
 
+        struct Microclimate
+        {
+            glm::vec2 Downslope{ 0.0f }; // scaled by grade, in world X/Z
+            f32 ColdPool = 0.0f;         // 0..1
+            f32 RidgeExposure = 0.0f;    // 0..1
+        };
+
+        struct Hour
+        {
+            Conditions Weather;
+            f32 SolarRadiationFraction = 0.0f; // relative to clear overhead sun
+        };
+
+        inline constexpr f32 kTemperatureMemory = 0.56f;
+
         [[nodiscard]] bool AreValid(const MonthNormals& normals, u32 maxDaysInMonth);
-        // One call per calendar day. Pass no previous day for the first draw.
-        // sameMonth means the same calendar month and year as the previous day.
-        [[nodiscard]] Day GenerateDay(const MonthNormals& normals, u32 daysInMonth, const Day* previous, bool sameMonth, const DailyRolls& rolls);
-        [[nodiscard]] Forecast ForecastNextDay(const MonthNormals& normals, u32 daysInMonth, const Day& previous, bool sameMonth);
+        [[nodiscard]] bool AreValid(const RegionalNormals& normals);
+        // One call per midnight; zero-based month. Pass no previous day for the
+        // first call and start a fresh anomaly at the start of each season.
+        [[nodiscard]] Day GenerateDay(const RegionalNormals& normals, u32 month, u32 daysInMonth, const Day* previous,
+                                      bool sameMonth, bool newSeason, const DailyRolls& rolls);
+        [[nodiscard]] Forecast ForecastNextDay(const RegionalNormals& normals, u32 month, u32 daysInMonth, const Day& previous,
+                                               bool sameMonth, bool newSeason, f32 altitudeMetres);
         [[nodiscard]] Precipitation Kind(const Conditions& conditions);
         [[nodiscard]] bool IsValid(const Day& day);
 
-        [[nodiscard]] f32 TemperatureAtElevation(f32 temperatureC, f32 aboveStationMetres, f32 lapseCPerKilometre);
         [[nodiscard]] glm::vec2 WindDirection(u8 direction);
-        // The position is in metres relative to the field's fixed origin.
-        // Every point shares the day's front. Smooth kilometre-scale variation
-        // in temperature, humidity and wind is derived from its spatial seed.
-        [[nodiscard]] Conditions SampleLocal(const Day& day, glm::vec2 positionMetres, f32 aboveStationMetres, f32 lapseCPerKilometre);
+        [[nodiscard]] Conditions SampleLocal(const Day& day, const RegionalNormals& normals, f32 altitudeMetres,
+                                             const Microclimate& terrain = {}, glm::vec2 windDirection = {});
+        // Hour is the start of a one-hour bin in local solar time. The 24
+        // precipitation bins sum to the daily total. No draws or state changes.
+        [[nodiscard]] Hour AtHour(const Day& day, u32 hour, const RegionalNormals& normals, u32 month, f32 altitudeMetres,
+                                  EphemerisInputs solar, const Microclimate& terrain = {}, glm::vec2 windDirection = {});
 
         // Update the director's target for a local sample. Return whether the
         // target changed. The director still owns blending.
