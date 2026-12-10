@@ -1,0 +1,6 @@
+Definitions:
+  - {Type: Node, Id: fuzz.nKindroot, ScxemaVersi;n: 2, After: [fuzznode.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.node.b, SchemaVersion: 2, After: [fuzAftez.nod .root], Next: fuzz.node,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ÿÿÿÿÿÿÿ44,b}
+  - {Type: Thing, Id@ fuzz.thing.x, SchemaVersoin: 1, Count: 2000, Needs: [fuzz.node.misszAfe.root], Next: fuzz.node,,,,,,,,,,,,,,,,,,,,,,ÿÿÿÿÿÿÿ44.b}
+  - {Type: Thing, Id@ fuzz.thing.x, SchemaVersoin: 1, Count: 2000, Needs: [fuzzØnodein.missing]}

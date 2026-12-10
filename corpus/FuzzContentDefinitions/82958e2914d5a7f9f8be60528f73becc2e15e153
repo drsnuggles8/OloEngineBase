@@ -1,0 +1,19 @@
+Definitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVe: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 3
+    Wrsion: 1
+    Naÿ: Lamp
+    Coun: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: [0.5, 0.25, 0.120, 1]
+    Kind: B
+    Needs: [fuzz.nod¨.root, fuzz.node.root2]

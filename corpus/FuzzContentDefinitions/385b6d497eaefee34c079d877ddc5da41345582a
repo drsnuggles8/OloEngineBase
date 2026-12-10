@@ -1,0 +1,5 @@
+Definitions:
+  - {Type: Node, Id: fuzz.nodro.te,o Schemrsi;n: 2, After: [fuzzne.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.node.b, SchemaVersion: 0, After: [fòÿÿÿuzAftez.node.root], Next: fuzz.node444ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ44.b}
+  - {Type: Thing, Id@ fuzz.thing.x, Schem2000, Needs: [fuzz.node.miùsing- fuzz.node.missing]}

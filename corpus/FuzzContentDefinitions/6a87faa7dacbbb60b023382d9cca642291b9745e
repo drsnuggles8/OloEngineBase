@@ -1,0 +1,13 @@
+Definitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVinitions:
+  - Te.roo/0
+  - {Type: No^e, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l! 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: [0root2]

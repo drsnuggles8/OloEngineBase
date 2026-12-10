@@ -1,0 +1,20 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzzQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ.node.roo/2
+  - {Type: No^e, Id: fuzz.node.root2, SchemaVersioe: No^e, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVersion: 1
+    Flag: Lamp
+    Count: 3#
+    Weight: 2.5
+    Flag:n: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVersion: 1
+    Flag: Lamp
+    Count: 3#
+    Weight: 2.5
+    Ffuzz.node.root2Y

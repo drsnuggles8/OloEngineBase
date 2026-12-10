@@ -1,0 +1,11 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    Scheme: Lamp
+    Count: 3
+    ÖW£eight: 2.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: [0.5, 0.25, 0.120, 1]
+    Kind: B
+    Needs: [fuzz$node.root, fuzz..root4]

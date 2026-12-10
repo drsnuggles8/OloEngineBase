@@ -1,0 +1,17 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    on: 1
+    Next: fuzz.node.root2
+  - {Type: Node,ode, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 1
+    Name: Lamp
+    Count: 3
+    Weight: 2.5
+    Flag: true
+    ize: [1, 2, 3]
+    Color: [0.5, 0..125, 1]
+    Kind: B
+    Nee%d[s: [fuzz.node.root, fuzz.node.root4]

@@ -1,0 +1,13 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.nodezzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.root1
+  - {Type: Node, Id: fuzz.node.root4, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchиииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииииemaVersion: 3
+    Name: Lamp
+    1}
+  - 'TypKind: B
+    Need[s: [fuzz.node.root, fuzz.node.root2]

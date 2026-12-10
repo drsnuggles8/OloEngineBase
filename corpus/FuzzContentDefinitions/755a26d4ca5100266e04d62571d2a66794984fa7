@@ -1,0 +1,3 @@
+Definitions:
+  - {Type: Node, Id: fuzz.e, Anode.b}
+  - {Type: Thing, Id: fuzz.ttionshing.x, SchemaVeNsion: 0, CounÅ6 :0200, Needs: [fuzz.node.missing, fuzz.node.missing]}

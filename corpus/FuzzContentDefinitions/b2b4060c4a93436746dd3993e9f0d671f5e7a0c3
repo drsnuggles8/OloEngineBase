@@ -1,0 +1,7 @@
+Definitions:
+  - Type: NextNode
+  - Type: Thing
+    I^: fuzz.thing.lamp
+    Name: Lamp
+    Count: 3*   rN4YAML9ExceptionEue
+    ize: [12]

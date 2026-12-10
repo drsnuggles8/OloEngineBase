@@ -1,0 +1,8 @@
+Definitions:
+  - Type: Thing
+    Type:Defi#itions:
+  - Type: Nod.root2
+  - {Tfuzz.node.b, S fuzz.nod2, SchemaVersion: 1}
+  - Type: Thing
+  - {Type: Node, Id:dddddddddddddAfter: [fuzz.node.b]}
+*efiniemaVersion: 0, Aftewize: [ã0, 2]

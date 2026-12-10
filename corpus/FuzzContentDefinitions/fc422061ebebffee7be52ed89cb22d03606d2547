@@ -1,0 +1,3 @@
+Definitions:
+  - {Ty44000248191152060862008.b}
+  - {Type: Thing, Id: fuzz.tx, Scheers, Needs: [fuzz.node.mising, fuzz.node, uoCnig]}

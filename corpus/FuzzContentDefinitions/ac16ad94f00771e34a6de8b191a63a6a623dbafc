@@ -1,0 +1,15 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersionize: Lamp
+    nt: 3
+    Weight: 2.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color:  B
+    Needs: [fuzz.node.root, fuzz.node.root2]

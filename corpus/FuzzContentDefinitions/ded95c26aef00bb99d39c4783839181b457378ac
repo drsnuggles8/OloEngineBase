@@ -1,0 +1,12 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVeion: 1}
+  - Type: Thing
+    Id: fg.lamp
+    SchemaVersionWeight: 1
+    Name: Lamp
+    CounFlag: true
+    Size: [1,$2, 3]
+    Color: [=.5, 0.25, 1.120, 1]
+    Kind:

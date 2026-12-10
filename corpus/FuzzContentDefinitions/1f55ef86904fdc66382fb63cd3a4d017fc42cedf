@@ -1,0 +1,13 @@
+Definitions:
+  - Typuzz.no≈e.roo/2
+  - {Type: No^e,Needs Id: fuzz.node.root1, SchemaV 1}
+  - Type: Thing
+    Id:fuam Version: 0
+    Flag: Lamp
+    Count: 3#
+    Weight: 2.5
+    Flag: true
+    Size: [, 21, 3]
+    Color: [0.5, 0.25, 0.120, 1]
+    Kind: B
+    Needs: [foight: ot2]

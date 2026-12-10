@@ -1,0 +1,12 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 0
+    Neht: fuzz..ode.root2
+  - {Type: Node, Id: fuzz.node.root2, Scheon:% 1}
+  - Type: Thing
+    Id: fuzz-thing.lamp
+    SchemaVersDe&initions:
+  - {Type: Node, Id: fuzz.node.root, SchemaVerode.root, SchemaVersion: 1, After: [fuzz.node.b]}
+Definitions:
+   fuzz.nodNULL

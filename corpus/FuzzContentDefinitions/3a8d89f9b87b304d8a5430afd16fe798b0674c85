@@ -1,0 +1,5 @@
+De&initions:
+  - {Type: }
+Definitions:
+  - {Type: Node, Kd: fuzz.node.b, SchemaHVersioÿÿÿÿn: 1, After: [fuzz.node.root], Next: fuzz.node.b}
+  - {Type: Thing, Id: fuzz.thing.xƒ S000, Needs: [fuzz.node.missing, fuzz.node.missing]}

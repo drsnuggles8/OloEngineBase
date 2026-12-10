@@ -1,0 +1,151 @@
+Definitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVinitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVer: 3
+    Weight: 3.5
+    Flag: true
+    Siersion: 1
+    Naÿ: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: {Type: No^e, Id: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    IdId: fuzz.thing.l!amp
+    SchemaVinitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.ro/t2, SchemaVer1ion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVer: 3
+    Weight: 3.5
+    Flag: true
+    Siersion: 1
+    Naÿ: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Colo=: {Type: No^e, Id: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVinitions  Naÿ: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Colo=: {Type: No^e, Id: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVinit    SchemaVer: 3
+    Weight: 3.5
+    Flag: true
+    Siersion: 1
+    Naÿ: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: {Type: No^e, Id: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    IdId: fuzz.thing.l!amp
+    SchemaVinitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.ro/t2, SchemaÖersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVer: 3
+    Weight: 3.5
+    Flag: true
+    Siersion: 1
+    Naÿ: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: {Type: No^e, Id: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVinitions: fuzz.tging.l!amp
+    SchemaVinitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVer: 3
+    Weight: 3.5
+    Flag: true
+    Siersion: 1
+    Naÿ: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Co: fuzz.tging.l!amp
+    SchemaVinitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVer: 3
+    Weight: 3.5
+    Flag: true
+    Siersion: 1
+    Naÿ: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: {Type: No^e, Id: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    IdId: fuzz.thing.l!amp
+    SchemaVinitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.ro/t2, SchemaÖersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVer: 3
+    Weight: 3.5
+    Flag: true
+    Siersion: 1
+    Naÿ: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: {Type: No^e, Id: fuzz.node.ro/t2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVinitions: fuzz.tging.l!amp
+    SchemaVinitions:
+  - Te.roo/2
+  - {Type: No^e, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVer: 3
+    Weight: 3.5
+    Flag: true
+    Siersion: 1
+    Naÿ: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: ÿÿÿÿ[0.5, 0.25, 0.120, 1]
+    FlaSiersion: 1
+    Naÿ: Lamp
+    Count: 3
+    Weight: 3.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: ÿÿÿÿ[0.5, 0.25, 0.120, 1]
+    FlagKind: B
+    Needs: [fuzz.nod¨.root, fuzz.node.root2]

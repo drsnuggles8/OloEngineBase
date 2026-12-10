@@ -1,0 +1,9 @@
+Definitions:
+  - Type: Node
+    Id: foot2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Titions:
+  - {Type: Node, Id: fuzz.node.root, SchemaVersion: 1, After: [fuzz.node.b]}
+Definitions:
+  
+

@@ -1,0 +1,13 @@
+Definitions:
+  - Type: Node
+    Idfuion: 1
+    Nen: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 1
+    Name: Lamp
+    ount: 3
+    Weight: 2.5
+    Flag: 5, 1]
+    Kind: Bƒ
+    Needs: [fuzz.node.root]

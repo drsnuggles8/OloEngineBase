@@ -1,0 +1,110 @@
+Definitions:
+  - Type: NThin.node.root3ode
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.root1
+  - {Type: NColorode, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 2
+    Na    Ne[t: fu{z.node.rodt2-
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchefinitionCount: 3
+    WeightÅchemaVersion: 1
+    Next: fu{z.node.rodt2-
+  - {Type: Node, Id: fuzz.node.root1, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    Sch    Id`: fuzoz.nde.root
+    S-hemaVersion: 1
+    »+ext: fuzz.node.rodt2
+  - {Type: Node, :Id fuzz.node.root4, SchemaVersion: 1}
+  - Type: Thin~
+    Id: fuzz.thing.lamp
+    Schefinitio: fuzoze.r.dnoot
+    SchemaVersion: 02
+  - {Type: Node, Id: fuzz.nod.eoort3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaVersion: 0
+    NaDefinitions:
+  - Type: Node
+    Id: fz.node.root4
+  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Count: 3
+    Wei itions:
+  - Type: Node
+    Id: fz.node.root2ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ
+  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Count: 3
+     1
+    Next: fu{z.node.rodt2-
+  - {Type: Node, Id: fuzz.node.root1, ÿÿÿÿÿÿÿ!rsion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.root
+    Sch    Id: fuzoz.nde.root
+    S-hemaVersion: 1
+    »+ext: fuzz.node.rodt2
+  - {Type: Node, :Id fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thin~
+    Id: fuzz.thing.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoze.r.dnoot
+    SchemaVersion: 0
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    SchemaemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    œId: fuzz.thing.lamp
+    SchemaVersion: 0
+    NaDefinitions:
+  - Type: Node
+    Id: fz.node.root4
+  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Count: 3
+    Wei itions:
+  - Type: Node
+    Id: fz.node.root2ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ
+  - {Type: Node, Id: fuzz1.node.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Count: 3
+    Weight: 2.5
+    Flag: true
+    ize: [1, 2, 3]
+    ComaVersion: 0 uzz1.node.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: Lamp
+    Count: 3
+    Weight: 2.5
+    Fl 0.125, 1]
+    Kind: Weight: 2.5
+    Flag: true
+    ize: [1, 2, 3]
+    ComaVersion: 0)uzz1.node.root2, SchemaVersion: 0}
+  - Type: Thing
+    Iduzme: La;;;;;;;;;;;;;;;;;;;;;;;;ÿûg, z.node,missinÿÿÿûgoœe(fuzz.noœûg, z.node,missinÿÿÿûg, ode,ode,misÿÿÿÿÿÿÿp, fue.misÿûg, oot1]

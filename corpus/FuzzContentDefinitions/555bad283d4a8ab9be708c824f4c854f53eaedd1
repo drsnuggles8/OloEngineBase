@@ -1,0 +1,4 @@
+De&initions:
+  - {TypefüDefinitions:
+  - {Type: Node, Id: fuzz.node.b, CchemaHVersion: 1, After: [fuzz.node.root], Next: fuzz.node.b}
+  - {Type: Thing, Id: fuzz.thing.x, SchemaVersion: 1, Count:00, Needs: [fuzz.node.misde.mising]}

@@ -1,0 +1,10 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVmaVersion: 1}
+  - Type: Thing
+    Id: Thing
+    Id: fuzz.thing.
+    Flag: Lamp
+    Count: 3#
+    Weight:node.root, fuzz.node.root1Y
