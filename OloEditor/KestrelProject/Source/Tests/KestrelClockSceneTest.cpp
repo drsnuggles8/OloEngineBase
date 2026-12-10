@@ -1032,6 +1032,21 @@ namespace Kestrel::Tests
         EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Speed 5");
     }
 
+    // A widget hidden when the game was saved is saved at its parked position. The
+    // HUD instance a load creates must still be able to show it at its authored one.
+    TEST_F(KestrelHudScript, AWidgetSavedWhileHiddenCanBeShownAfterALoad)
+    {
+        Entity widget = m_Scene->CreateEntity("Parked Widget");
+        auto& rect = widget.AddComponent<UIRectTransformComponent>();
+        rect.m_AnchoredPosition = { -444.0f + 100000.0f, 48.0f }; // WidgetVisibility's ParkedOffset
+        Ref<ScriptInstance> probe = StartScript(AddScript("Kestrel.UI.NativeHudSeamProbe"));
+        ASSERT_TRUE(probe);
+        probe->SetFieldValue<bool>("ShowParkedWidget", true);
+        RunFrames(1);
+        EXPECT_FLOAT_EQ(widget.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x, -444.0f);
+        EXPECT_FLOAT_EQ(widget.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.y, 48.0f);
+    }
+
     // #1995, D-14: the advance dialog sends one Kestrel.AdvanceTo, nothing else,
     // and that command stops on the same simulated instant with the HUD and in a
     // headless scene at every speed. OloServer replays the same bytes

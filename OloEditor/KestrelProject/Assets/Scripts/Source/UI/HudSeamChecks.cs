@@ -24,6 +24,9 @@ namespace Kestrel.UI
         public int AdvanceToggleBits;
         // Send the HUD a raw advance to the clock's current second, which the clock refuses.
         public bool AdvanceToNow;
+        // Show "Parked Widget" with a new WidgetVisibility, as a script instance
+        // created by a load sees a widget that was hidden when the game was saved.
+        public bool ShowParkedWidget;
         private readonly AdvanceDialog m_Dialog = new AdvanceDialog();
         private NativeResort m_Resort;
 
@@ -60,6 +63,11 @@ namespace Kestrel.UI
                 }
                 m_Dialog.Submit(m_Resort, m_Resort);
                 AdvanceGo = false;
+            }
+            if (ShowParkedWidget)
+            {
+                new WidgetVisibility().SetShown(FindEntityByName("Parked Widget"), true);
+                ShowParkedWidget = false;
             }
             if (AdvanceToNow)
             {
