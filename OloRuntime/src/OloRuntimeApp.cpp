@@ -189,9 +189,7 @@ namespace OloEngine
                         arguments.Add(commandLine.Args[i]);
                 }
                 const auto* shell = module->GetAppShell();
-                const GameAppShellLaunch shellLaunch{ buildId, commit, startScenePath,
-                                                      { arguments.GetData(), static_cast<sizet>(arguments.Num()) },
-                                                      scriptLoaded, !verifyPackage };
+                const GameAppShellLaunch shellLaunch{ buildId, commit, startScenePath, { arguments.GetData(), static_cast<sizet>(arguments.Num()) }, scriptLoaded, !verifyPackage };
                 FString reason;
                 switch (shell->Start(shellLaunch, reason))
                 {
