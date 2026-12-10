@@ -48,7 +48,7 @@ Official and community content use a documented, parseable, versioned data-drive
 
 **Disposition:** Accepted (owner decision, 2026-12-09).
 
-A running world pins the content snapshot it starts with, and restoring a checkpoint restores that pin. Hot reload changes the definitions available to worlds started afterwards, never a running world. Implemented by #1982 ([deterministic core](../validation/deterministic-core.md#the-state-digest), [content definitions](../validation/content-definitions.md)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 1.
+A running world pins the content snapshot it starts with. A checkpoint records that snapshot's fingerprint, not the definitions: restoring it is refused until the project's current content has the same fingerprint. Hot reload changes the definitions available to worlds started afterwards, never a running world. Implemented by #1982 ([deterministic core](../validation/deterministic-core.md#the-state-digest), [content definitions](../validation/content-definitions.md)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 1.
 
 ## Validation and acceptance (proposed test focus)
 

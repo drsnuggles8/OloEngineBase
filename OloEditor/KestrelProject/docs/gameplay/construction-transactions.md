@@ -68,9 +68,11 @@ site change:
 - **Replacement and demolition** retire the asset and recover `RecoveryBasisPoints` of its original cost.
 - **Test runs and demolition** post their cost as an expense.
 
-The site and ledger changes are made on drafts. A refused posting, or an injected failure at any placement
-stage (dependencies, rights, land, terrain, forest, money), discards both drafts without a compensating
-posting. While the clock owes the ledger a month close, every command except close and temporary closures is refused with
+Placement, modification, undo, redo, test runs and demolition change drafts of the site and the ledger. A
+refused posting, or an injected failure at any placement stage (dependencies, rights, land, terrain, forest,
+money), discards both drafts without a compensating posting. Opening and closing change the live state:
+opening makes its one posting before it changes the site, so a refused posting leaves both unchanged, and
+closing posts nothing. While the clock owes the ledger a month close, every command except close and temporary closures is refused with
 "Construction is paused until the ledger closes the previous month."
 
 ## Validation and refusals

@@ -1,6 +1,8 @@
 # KESTREL credits data. The playtest launcher's Credits page (#1846) shows every entry; the
-# packaged main menu (#1759) will too. A candidate without this file, or with an entry that has
-# no Notice, is refused by scripts/steam/Build-KestrelPlaytest.ps1 and Test-KestrelPlaytest.ps1.
+# packaged main menu (#1759) will too. scripts/steam/Build-KestrelPlaytest.ps1 refuses a candidate
+# without this file or with a staged copy that differs from it. The graphical (non-benchmark) run of
+# Test-KestrelPlaytest.ps1 refuses a candidate whose Credits page cannot show every entry, for
+# example an entry without a Notice.
 #
 # Attributions are licence obligations. Required Notice and Disclaimer text must be shown word
 # for word. KestrelSliceTerrainTest pins the

@@ -275,8 +275,9 @@ $candidate = ./scripts/steam/Build-KestrelPlaytest.ps1 -OutputRoot ./build-cache
 ```
 
 Configure again after every commit before the Release build: the build ID and commit are
-captured at configure time, and the builder refuses a candidate whose executable names a
-different commit than the checkout. Use a fresh output root for a second cook of the same commit. The builder writes
+captured at configure time. The builder refuses a candidate whose manifest (written from the
+editor's build identity) names a different commit than the checkout; `Test-KestrelPlaytest.ps1`
+then refuses a packaged executable whose own build banner differs from the manifest. Use a fresh output root for a second cook of the same commit. The builder writes
 `kestrel-<commit>/KESTREL/` using GameBuildPipeline. Keep `package-build.log`
 beside the game folder. The dry run uses placeholder App and Depot IDs.
 

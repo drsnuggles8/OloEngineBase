@@ -162,7 +162,7 @@ Financial distress and recovery are intended to help inexperienced or slower-lea
 
 **Disposition:** Accepted (owner decision, 2026-12-09).
 
-Content prices are written in whole currency units and scaled ×100 into the ledger's minor units on load. One money formatter serves the HUD, build mode and the finance screen. Implemented by #1988 ([resort ledger](ledger.md)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 8.
+Content prices are written in whole currency units and scaled ×100 into the ledger's minor units on load. One money formatter serves the HUD, build mode and the finance screen. Implemented by #1988 for content prices, the ledger and the formatter, which the HUD and build mode use ([resort ledger](ledger.md)); the finance screen does not exist yet and will use the same formatter. Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 8.
 
 <a id="d-9"></a>
 
