@@ -40,7 +40,11 @@ class NetworkIntegrationTest : public ::testing::Test
     // test's client connects to a server that test does not own and simply never
     // sees its reply (observed here as PingPongBuiltin's `gotPong` staying false).
     // Invisible when the binary is run normally, where the tests are sequential.
-    static constexpr u16 kPortSearchBase = 27099;
+    //
+    // Starts one above NetworkLobby::kDiscoveryPort (27099): the lobby suite's
+    // beacon binds that UDP port in a parallel process, and a GNS server sharing
+    // it could receive the other suite's datagrams.
+    static constexpr u16 kPortSearchBase = 27100;
 
     // The port this test actually bound; set by StartServer().
     u16 m_Port = 0;
