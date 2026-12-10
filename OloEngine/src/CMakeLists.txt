@@ -666,6 +666,7 @@
 		"OloEngine/Project/Project.h"
 		"OloEngine/Project/ProjectSerializer.cpp"
 		"OloEngine/Project/ProjectSerializer.h"
+		"OloEngine/Project/GameModule/GameAppShell.h"
 		"OloEngine/Project/GameModule/GameCommands.cpp"
 		"OloEngine/Project/GameModule/GameCommands.h"
 		"OloEngine/Project/GameModule/GameComponentInfo.h"

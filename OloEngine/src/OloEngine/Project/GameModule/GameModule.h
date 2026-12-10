@@ -20,7 +20,8 @@
 //   state views  the read-only tables C# and UI read (GameStateViews.h).
 //
 // and, optionally, one STATE DIGEST: a hash of the module's authoritative state
-// that tests, the editor and the dedicated server compare (GameStateDigest).
+// that tests, the editor and the dedicated server compare (GameStateDigest), and
+// one APP SHELL: the front end OloRuntime runs around its scenes (GameAppShell.h).
 //
 // Everything here is generic engine code. A game's rules, content and data stay in
 // its project directory (ADR 0027 §3); how to tell which side a piece belongs on:
@@ -28,6 +29,7 @@
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Content/ContentSchema.h"
+#include "OloEngine/Project/GameModule/GameAppShell.h"
 #include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Project/GameModule/GameCommands.h"
@@ -221,6 +223,12 @@ namespace OloEngine
         // Optional setup, work counters and diagnostics for the headless runner.
         void SetFixtureHooks(GameFixtureHooks hooks);
 
+        // The module's front end in OloRuntime (GameAppShell.h, issue #1983): a
+        // launcher or menu around its scenes. At most one; Start is required.
+        // OloRuntime calls it through GameModuleHost::GetActive(), so it runs only
+        // while a project naming this module is open.
+        void SetAppShell(GameAppShellHooks hooks);
+
         // The module's content definition types (issue #1843, ContentSchema.h).
         // The definitions themselves are `.olocontent` files in the project;
         // GameModuleHost::GetActiveContent loads and checks every one of them
@@ -291,6 +299,12 @@ namespace OloEngine
             return m_FixtureHooks;
         }
 
+        // Null when the module registered no app shell.
+        [[nodiscard]] const GameAppShellHooks* GetAppShell() const
+        {
+            return m_AppShell.Start ? &m_AppShell : nullptr;
+        }
+
         [[nodiscard]] const std::string& GetContentScheme() const
         {
             return m_ContentScheme;
@@ -331,6 +345,7 @@ namespace OloEngine
         GameRestorePresentationFn m_RestorePresentation = nullptr;
         GameLoadPresentationFn m_LoadPresentation = nullptr;
         GameFixtureHooks m_FixtureHooks;
+        GameAppShellHooks m_AppShell;
         std::vector<std::string> m_Errors;
         std::string m_ContentScheme;
         TArray<ContentTypeSchema> m_ContentTypes;

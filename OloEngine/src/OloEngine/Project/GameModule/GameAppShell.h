@@ -1,0 +1,137 @@
+#pragma once
+
+// The app-shell seam (issue #1983, owner decision D-5): a front end a game module
+// puts around its scenes in OloRuntime, such as a launcher, a title menu or a
+// playtest harness, without OloRuntime naming the game.
+//
+// Who owns what. The hooks are plain functions. Whatever state a shell keeps (its
+// menu, its timers, the scene it is on) is the module's own, typically file-static
+// in the module. The registry holds only this table, so the table lives exactly as
+// long as the registry: a module a test installs with ScopedModuleForTesting takes
+// its shell with it when the test ends.
+//
+// Who calls it. Only OloRuntime, and only through GameModuleHost::GetActive(). With
+// no active module (SandboxProject, or a binary configured without a game project)
+// or an active module that registered no shell, the runtime runs exactly as it
+// would without this file. OloEditor and OloServer never call it.
+//
+// When each hook fires, in the runtime's order:
+//
+//   Start         once, after the project, its script assembly and the save-game
+//                 manager are ready and the start scene is known, before that
+//                 scene opens. Under --verify-package it is called with
+//                 Interactive == false: the shell may refuse the package, but must
+//                 not start (no other hook follows). Its answer decides whether
+//                 any other hook is called.
+//   SceneChanged  each time a scene becomes the running one, after its
+//                 OnRuntimeStart (opened == true), the start scene included; and
+//                 when a scene the shell asked for was refused, so the previous one
+//                 keeps running (opened == false). A request made while another
+//                 scene is still opening is refused this way too: one scene opens
+//                 at a time, and a request never replaces a pending one.
+//   Frame         each frame with a running scene, after its fixed-step update and
+//                 before the save-game tick. Its answer is what the runtime does
+//                 next: nothing, open a scene, quit, or quit with a failure.
+//   Draw          in the ImGui pass, before the runtime's own loading screen, while
+//                 a scene runs and no other scene is still opening.
+//   KeyPressed    each non-repeat key press while a scene runs, before the
+//                 runtime's own keys (F1); true means the shell handled it.
+//   Close         once, when the runtime layer detaches, before the running scene
+//                 stops.
+//
+// Every hook but Start is optional.
+
+#include "OloEngine/Containers/String.h"
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/KeyCodes.h"
+
+#include <algorithm>
+#include <filesystem>
+#include <span>
+#include <string_view>
+#include <utility>
+
+namespace OloEngine
+{
+    class Scene;
+
+    // What OloRuntime knows about this launch when the shell starts.
+    struct GameAppShellLaunch
+    {
+        // The build identity the runtime logged: the packaged manifest's, or this
+        // binary's own when there is no manifest.
+        std::string_view BuildId;
+        std::string_view Commit;
+        // The scene the runtime is about to open, as it will open it.
+        std::filesystem::path StartScene;
+        // The command-line arguments, without the program name.
+        std::span<const std::string_view> Arguments;
+        // Whether the project's C# assembly loaded.
+        bool ScriptAssemblyLoaded = false;
+        // False under --verify-package: the runtime only checks the package and
+        // exits, so the shell may refuse it but must not start.
+        bool Interactive = true;
+
+        [[nodiscard]] bool HasArgument(std::string_view argument) const
+        {
+            return std::ranges::find(Arguments, argument) != Arguments.end();
+        }
+    };
+
+    enum class GameAppShellStart : u8
+    {
+        // Not this launch (another start scene, a package check): no other hook
+        // is called.
+        Inactive,
+        // The shell runs: every other hook is called from now on.
+        Active,
+        // The launch cannot go on; the runtime exits with the reason as its failure.
+        Refused,
+    };
+
+    // What the runtime does after a frame, as the shell's Frame hook asks.
+    struct GameAppShellRequest
+    {
+        enum class Kind : u8
+        {
+            None,
+            // Open Scene, a path relative to the scene root the runtime resolves
+            // switched-to scenes against, restoring SaveSlot when it is not empty.
+            OpenScene,
+            // Exit normally.
+            Quit,
+            // Exit with Reason as the failure.
+            Fail,
+        };
+
+        Kind Action = Kind::None;
+        FString Scene;
+        FString SaveSlot;
+        FString Reason;
+
+        [[nodiscard]] static GameAppShellRequest Open(FString scene, FString saveSlot = {})
+        {
+            return { Kind::OpenScene, std::move(scene), std::move(saveSlot), {} };
+        }
+        [[nodiscard]] static GameAppShellRequest Quit()
+        {
+            return { Kind::Quit, {}, {}, {} };
+        }
+        [[nodiscard]] static GameAppShellRequest Fail(FString reason)
+        {
+            return { Kind::Fail, {}, {}, std::move(reason) };
+        }
+    };
+
+    // The table a module registers with GameModuleRegistry::SetAppShell. See the
+    // header comment for when each one fires.
+    struct GameAppShellHooks
+    {
+        GameAppShellStart (*Start)(const GameAppShellLaunch& launch, FString& outReason) = nullptr;
+        void (*SceneChanged)(const std::filesystem::path& scene, bool opened) = nullptr;
+        GameAppShellRequest (*Frame)(Scene& running) = nullptr;
+        void (*Draw)() = nullptr;
+        bool (*KeyPressed)(KeyCode key, Scene& running) = nullptr;
+        void (*Close)() = nullptr;
+    };
+} // namespace OloEngine

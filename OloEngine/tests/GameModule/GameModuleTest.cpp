@@ -252,6 +252,115 @@ namespace OloEngine::Tests
         EXPECT_NE(*digest, (GameStateDigest{ "testgame-state", 4, 0xABCEull })) << "another version never compares equal";
     }
 
+    // The app shell (GameAppShell.h, issue #1983) is optional and single, needs a
+    // Start, and is reached only through the ACTIVE module: it goes away with the
+    // module, and a module without one gives OloRuntime nothing to call.
+    namespace AppShellProbe
+    {
+        int s_Starts = 0;
+        int s_Closes = 0;
+        GameAppShellStart Start(const GameAppShellLaunch& launch, FString& outReason)
+        {
+            ++s_Starts;
+            if (!launch.Interactive)
+                return GameAppShellStart::Inactive;
+            if (launch.HasArgument("--refuse"))
+            {
+                outReason = "refused by the probe";
+                return GameAppShellStart::Refused;
+            }
+            return launch.StartScene.filename() == "Shell.olo" ? GameAppShellStart::Active : GameAppShellStart::Inactive;
+        }
+        GameAppShellStart OtherStart(const GameAppShellLaunch&, FString&)
+        {
+            return GameAppShellStart::Inactive;
+        }
+        GameAppShellRequest Frame(Scene&)
+        {
+            return GameAppShellRequest::Open("Scenes/Next.olo", "slot");
+        }
+        void Close()
+        {
+            ++s_Closes;
+        }
+    } // namespace AppShellProbe
+
+    TEST(GameModuleRegistryTest, AnAppShellIsOptionalSingleNeedsAStartAndLeavesWithItsModule)
+    {
+        GameModuleRegistry registry("Shell");
+        EXPECT_EQ(registry.GetAppShell(), nullptr) << "no shell until one is registered";
+
+        GameAppShellHooks withoutStart;
+        withoutStart.Close = &AppShellProbe::Close;
+        registry.SetAppShell(withoutStart);
+        EXPECT_EQ(registry.GetAppShell(), nullptr);
+        ASSERT_EQ(registry.GetErrors().size(), 1u);
+        EXPECT_NE(registry.GetErrors()[0].find("start"), std::string::npos) << registry.GetErrors()[0];
+
+        GameAppShellHooks hooks;
+        hooks.Start = &AppShellProbe::Start;
+        hooks.Frame = &AppShellProbe::Frame;
+        hooks.Close = &AppShellProbe::Close;
+        registry.SetAppShell(hooks);
+        GameAppShellHooks second;
+        second.Start = &AppShellProbe::OtherStart;
+        registry.SetAppShell(second);
+        EXPECT_EQ(registry.GetErrors().size(), 2u) << "a second shell is an error";
+        ASSERT_NE(registry.GetAppShell(), nullptr);
+        EXPECT_EQ(registry.GetAppShell()->Start, &AppShellProbe::Start) << "the first shell stays";
+        EXPECT_EQ(registry.GetAppShell()->Draw, nullptr) << "every hook but Start is optional";
+
+        // Through the host, the way OloRuntime reaches it.
+        ASSERT_EQ(GameModuleHost::GetActive(), nullptr);
+        AppShellProbe::s_Starts = 0;
+        AppShellProbe::s_Closes = 0;
+        {
+            GameModuleHost::ScopedModuleForTesting module(kTestGameModule,
+                                                          [](GameModuleRegistry& installed)
+                                                          {
+                                                              RegisterTestGameModule(installed);
+                                                              GameAppShellHooks table;
+                                                              table.Start = &AppShellProbe::Start;
+                                                              table.Frame = &AppShellProbe::Frame;
+                                                              table.Close = &AppShellProbe::Close;
+                                                              installed.SetAppShell(table);
+                                                          });
+            ASSERT_TRUE(module.IsInstalled());
+            const auto* shell = GameModuleHost::GetActive()->GetAppShell();
+            ASSERT_NE(shell, nullptr);
+
+            const std::array<std::string_view, 2> arguments{ "--rhi=opengl", "--refuse" };
+            FString reason;
+            GameAppShellLaunch launch{ "build", "commit", "Scenes/Shell.olo", { arguments.data(), 1 }, true, true };
+            EXPECT_EQ(shell->Start(launch, reason), GameAppShellStart::Active);
+            EXPECT_TRUE(reason.IsEmpty());
+            launch.StartScene = "Scenes/Other.olo";
+            EXPECT_EQ(shell->Start(launch, reason), GameAppShellStart::Inactive) << "the shell decides which launches are its own";
+            launch.StartScene = "Scenes/Shell.olo";
+            launch.Arguments = arguments;
+            EXPECT_EQ(shell->Start(launch, reason), GameAppShellStart::Refused);
+            EXPECT_EQ(reason.ToView(), "refused by the probe");
+            launch.Interactive = false;
+            EXPECT_EQ(shell->Start(launch, reason), GameAppShellStart::Inactive) << "a package check never runs the shell";
+            EXPECT_EQ(AppShellProbe::s_Starts, 4);
+
+            Ref<Scene> scene = Scene::Create();
+            const auto request = shell->Frame(*scene);
+            EXPECT_EQ(request.Action, GameAppShellRequest::Kind::OpenScene);
+            EXPECT_EQ(request.Scene.ToView(), "Scenes/Next.olo");
+            EXPECT_EQ(request.SaveSlot.ToView(), "slot");
+            shell->Close();
+            EXPECT_EQ(AppShellProbe::s_Closes, 1);
+        }
+        // The table is held by the registry alone: once its module is gone, the
+        // same module installed again without a shell offers nothing to call.
+        ASSERT_EQ(GameModuleHost::GetActive(), nullptr) << "the scoped module was uninstalled";
+        GameModuleHost::ScopedModuleForTesting withoutShell(kTestGameModule, &RegisterTestGameModule);
+        ASSERT_TRUE(withoutShell.IsInstalled());
+        EXPECT_EQ(GameModuleHost::GetActive()->GetAppShell(), nullptr)
+            << "no shell survived its registry, and a module without one gives the runtime nothing to call";
+    }
+
     // The generator refuses a module component named like an engine one; a
     // component registered by hand gets the same refusal from the registry.
     TEST(GameModuleRegistryTest, AComponentNamedLikeAnEngineComponentIsRefused)

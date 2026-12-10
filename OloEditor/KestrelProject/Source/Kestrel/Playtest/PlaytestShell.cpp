@@ -6,25 +6,28 @@
 #include "OloEngine/Core/Environment.h"
 #include "OloEngine/Core/FileSystem.h"
 #include "OloEngine/Core/FrameTimeTail.h"
+#include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Core/Log.h"
 #include "OloEngine/Memory/GenericPlatformMemory.h"
+#include "OloEngine/Project/GameModule/GameAppShell.h"
+#include "OloEngine/Project/GameModule/GameModule.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Scripting/C#/ScriptEngine.h"
+
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #if OLO_WITH_VULKAN
 #include "Platform/Vulkan/VulkanDevice.h"
 #endif
 
-#if __has_include("../Time/KestrelClockSystem.h")
-#include "../Time/KestrelClockComponent.h"
-#include "../Time/KestrelClockSystem.h"
-#define OLO_KESTREL_HAS_CLOCK 1
-#endif
-
 #include <algorithm>
 #include <cmath>
+#include <optional>
+#include <utility>
 #include <glad/gl.h>
 #include <imgui.h>
 #include <nlohmann/json.hpp>
@@ -122,10 +125,8 @@ namespace Kestrel
         m_Width = window.GetFramebufferWidth();
         m_Height = window.GetFramebufferHeight();
         m_Path = ToToken(Renderer3D::GetRendererSettings().Path);
-#if OLO_KESTREL_HAS_CLOCK
         if (const auto* clock = Kestrel::Clock::Find(scene); clock && clock->Pacing.Initialized)
             m_SimulationSpeed = clock->Pacing.Speed;
-#endif
         if (m_LastFrame != Clock::time_point{})
         {
             const auto ms = std::chrono::duration<f32, std::milli>(now - m_LastFrame).count();
@@ -328,5 +329,136 @@ namespace Kestrel
     void PlaytestShell::ShowLoadError()
     {
         m_LoadError = true;
+    }
+
+    // ── The module's app shell (GameAppShell.h, issue #1983) ───────────────
+    // OloRuntime calls these through the active module. The session below is the
+    // shell's whole state between Start and Close; game thread only.
+    namespace
+    {
+        struct PlaytestSession
+        {
+            PlaytestShell Shell;
+            // What the launcher drew last frame; the next Frame acts on it.
+            PlaytestShell::Choice LastChoice = PlaytestShell::Choice::None;
+            u32 LauncherFrames = 0;
+            bool OnShell = false;
+            bool OnSandbox = false;
+            bool Smoke = false;
+            bool Benchmark = false;
+        };
+
+        std::optional<PlaytestSession> s_Session;
+
+        [[nodiscard]] bool IsScene(const std::filesystem::path& path, const char* scene)
+        {
+            return path.filename() == std::filesystem::path(scene).filename();
+        }
+
+        GameAppShellStart StartPlaytest(const GameAppShellLaunch& launch, FString& outReason)
+        {
+            if (!IsScene(launch.StartScene, PlaytestShell::ShellScene))
+                return GameAppShellStart::Inactive;
+            if (!launch.ScriptAssemblyLoaded || !ScriptEngine::EntityClassExists("Kestrel.StartupSmoke"))
+            {
+                outReason = "[Playtest] Cannot initialize the KESTREL script assembly.";
+                return GameAppShellStart::Refused;
+            }
+            if (!launch.Interactive)
+                return GameAppShellStart::Inactive;
+
+            auto& session = s_Session.emplace();
+            session.Shell.Start(std::string(launch.BuildId), std::string(launch.Commit),
+                                Project::GetAssetDirectory() / "Credits" / "Credits.yaml");
+            session.Smoke = launch.HasArgument("--playtest-smoke");
+            session.Benchmark = launch.HasArgument("--playtest-benchmark");
+            return GameAppShellStart::Active;
+        }
+
+        void PlaytestSceneChanged(const std::filesystem::path& scene, bool opened)
+        {
+            if (!s_Session)
+                return;
+            if (!opened)
+            {
+                // Only a scene the launcher asked for is reported refused.
+                s_Session->Shell.ShowLoadError();
+                return;
+            }
+            s_Session->OnShell = IsScene(scene, PlaytestShell::ShellScene);
+            s_Session->OnSandbox = IsScene(scene, PlaytestShell::SandboxScene);
+        }
+
+        GameAppShellRequest PlaytestFrame(Scene& running)
+        {
+            if (!s_Session)
+                return {};
+            auto& session = *s_Session;
+            session.Shell.OnFrame(running);
+            using Choice = PlaytestShell::Choice;
+            using Result = PlaytestShell::BenchmarkResult;
+            const auto choice = std::exchange(session.LastChoice, Choice::None);
+            const auto benchmark = session.Shell.GetBenchmarkResult();
+            if (session.Benchmark && benchmark == Result::ReportFailed)
+                return GameAppShellRequest::Fail("[Playtest] The benchmark report could not be saved.");
+            if (choice == Choice::Quit || (session.Benchmark && benchmark == Result::Completed))
+                return GameAppShellRequest::Quit();
+            if (choice == Choice::NewSandbox || choice == Choice::Continue)
+                return GameAppShellRequest::Open(PlaytestShell::SandboxScene,
+                                                 choice == Choice::Continue ? FString(std::string_view(session.Shell.SaveSlot())) : FString{});
+            return {};
+        }
+
+        void PlaytestDraw()
+        {
+            if (!s_Session || !s_Session->OnShell)
+                return;
+            auto& session = *s_Session;
+            if (session.Benchmark && session.LauncherFrames == 0)
+                session.Shell.StartBenchmark();
+            session.LastChoice = session.Shell.Draw();
+            if (++session.LauncherFrames == SmokeTestTickCount && session.Smoke)
+            {
+                OLO_CORE_INFO("[Playtest] Launcher rendered and exiting");
+                session.LastChoice = PlaytestShell::Choice::Quit;
+            }
+        }
+
+        bool PlaytestKeyPressed(KeyCode key, Scene& running)
+        {
+            if (!s_Session || key != Key::F5 || !s_Session->OnSandbox)
+                return false;
+            const auto queued = SaveGameManager::QuickSave(running, {},
+                                                           [](SaveLoadResult result, const std::string&)
+                                                           {
+                                                               if (result == SaveLoadResult::Success)
+                                                                   OLO_CORE_INFO("[Playtest] Quick save written");
+                                                               else
+                                                                   OLO_CORE_WARN("[Playtest] Quick save failed ({})", static_cast<int>(result));
+                                                           });
+            if (queued != SaveLoadResult::Pending)
+                OLO_CORE_WARN("[Playtest] Could not queue quick save ({})", static_cast<int>(queued));
+            return true;
+        }
+
+        void ClosePlaytest()
+        {
+            if (!s_Session)
+                return;
+            s_Session->Shell.Finish();
+            s_Session.reset();
+        }
+    } // namespace
+
+    void RegisterPlaytestShell(GameModuleRegistry& registry)
+    {
+        GameAppShellHooks hooks;
+        hooks.Start = &StartPlaytest;
+        hooks.SceneChanged = &PlaytestSceneChanged;
+        hooks.Frame = &PlaytestFrame;
+        hooks.Draw = &PlaytestDraw;
+        hooks.KeyPressed = &PlaytestKeyPressed;
+        hooks.Close = &ClosePlaytest;
+        registry.SetAppShell(hooks);
     }
 } // namespace Kestrel

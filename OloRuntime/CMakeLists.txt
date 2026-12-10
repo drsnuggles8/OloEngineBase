@@ -14,11 +14,10 @@ target_link_libraries(OloRuntime
                     OloEngine
 )
 
-if(WIN32 AND OLO_GAME_PROJECT STREQUAL "KestrelProject")
-    target_sources(OloRuntime PRIVATE
-        "${CMAKE_SOURCE_DIR}/OloEditor/KestrelProject/Source/Kestrel/Playtest/PlaytestShell.cpp")
-    target_compile_definitions(OloRuntime PRIVATE OLO_KESTREL_PLAYTEST=1)
-endif()
+# A game's front end (a launcher, a playtest shell) lives in its game module and
+# reaches this app only through GameModuleRegistry::SetAppShell (issue #1983):
+# nothing under OloRuntime/ names a game. The runtime-names-no-game pre-commit
+# check (scripts/check_runtime_names_no_game.py) enforces it.
 
 # FOLDER is assigned at the root CMakeLists.txt to keep app folder grouping in one place.
 

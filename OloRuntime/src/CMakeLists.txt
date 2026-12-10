@@ -32,8 +32,9 @@ if(MSVC)
         VERBATIM)
 endif()
 
-if(MSVC AND OLO_GAME_PROJECT STREQUAL "KestrelProject")
-    # GameBuildPipeline collects these redistributable DLLs with the other imports.
+if(MSVC AND OLO_GAME_PROJECT)
+    # A game project's package (scripts/steam) ships the VC++ runtime beside the
+    # exe; GameBuildPipeline collects these redistributable DLLs with the other imports.
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
     include(InstallRequiredSystemLibraries)
     foreach(runtime_library IN LISTS CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS)
