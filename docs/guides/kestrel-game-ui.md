@@ -1,4 +1,4 @@
-# KESTREL game UI: HUD, lift panel and notifications
+# KESTREL game UI: HUD, panels, build menu and map overlays
 
 Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. The UI runs on the engine's runtime UI
 widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/KestrelStart.olo` under the
@@ -10,12 +10,44 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 | Speed controls, top right | Pause and speed levels 1–5, the active one underlined; the clock state in words and the key hint below them, on the same panel (`Speed 2`, `Paused`, `Stopped: <reason>`) | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
 | **Advance** button on the speed panel; its dialog left of the status feed | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text, and reopening keeps the ticked conditions. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
 | Status feed, under the speed controls | Speed and advance refusals with the clock's reason (`Advance refused: …`), and availability of lifts and notifications | Status rows are informational |
+| Dock, left edge | **Build**, **Slope** and **Runs**: the tools and the map overlays in one dock. A pressed button is the one that is on | Click **Build** to open or close the build menu; **Slope** or **Runs** to show that overlay, again to hide it. One overlay shows at a time |
+| Build menu, beside the dock | Tabs **Buildings**, **Lifts** and **Built** ([below](#build-menu-and-map-overlays)) | Click a tab; click a building to choose its tool, then click the map to place it |
+| Overlay legend, bottom right | The active overlay's classes, each a swatch with its pattern glyph, its label and the pattern in words, and the overlay's notes | Shown while an overlay is on |
 | Info panel, left | A placed building's name, lifecycle in words (`Closed`, `Test run`, `Open`, or `Closed for now: weather`), build date and cost, with **Show details** for its footprint. Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
 
 Lifts, runs and guests will get the same panel as their simulation entities become available.
 
-Status is never told by colour alone: every badge has a glyph and a text label, and the active speed is
-underlined and named.
+Status is never told by colour alone: every badge has a glyph and a text label, the active speed is
+underlined and named, and every overlay class has a pattern and a label.
+
+## Build menu and map overlays
+
+`Kestrel.UI.KestrelBuildDock` (on the `Build Dock` widget) runs the dock, the menu and the legend (#1754).
+It reads state views and the build mode, chooses tools and asks for overlays. It writes no simulation
+state.
+
+| Tab | Rows | Can it be chosen? |
+| --- | --- | --- |
+| **Buildings** | Each `Building` definition the build mode offers, in `MenuOrder`, with its cost | Yes, unless the funds cannot pay for it. Then the row is greyed out, marked `$` and says why: `Needs 1,600, funds 975`. Choosing it selects the same tool as its number key. A click on the map submits `Kestrel.PlaceBuilding`, and the footer shows the module's outcome or refusal reason |
+| **Lifts** | Each `LiftType` definition with its price (`8,000 + 20/m`) | Not yet: the rows say `Lifts are built with the lift tool, which is not in the game yet` (#1741) |
+| **Built** | Each placed building with its lifecycle as glyph and words (`> Open`, `~ Test run`, `- Closed`, `= Closed for now: weather`) and what was paid | Informational; select a building on the map for its panel and commands |
+
+**Availability.** A definition locked by research is hidden from the menu and the number keys. The
+seam is `IBuildAvailability` (`LockedReason(definitionId)`, `Revision`), passed to `BuildToolCatalog`.
+Until research (#1752) provides one, `AllBuildable` offers everything, and the menu shows no locks.
+
+**Overlays** are presentation only (G-17). They are not commands, they are not journalled or saved,
+and they change nothing the simulation reads. The native module builds each one from authoritative
+state ([terrain-data-overlay.md](terrain-data-overlay.md)):
+
+| Overlay | Field | Legend and notes |
+| --- | --- | --- |
+| **Slope** | Each cell's gradient from the construction terrain's height field: the same field placement validates against | One band per piste rule up to its `MaxGradientPercent` (`Up to 25 %: Blue grade`), then `Over 100 %: steeper than any grade`. Colours come from the rules. A note gives the 18° building limit |
+| **Runs** | Each named run's corridors, in its assessed grade's class when it is as advertised. Otherwise in `Invalid`, `Advertised easier than it is` or `Advertised harder than it is`. A problem paints over a shared segment | One note per run: `Panorama: advertised Blue, assessed Red. Advertised easier than it is: guests expect an easier run.` An invalid run names each reason from the network's validation, with segment and sample. The rules carry no minimum width yet (EXP-05), so a note says the width is not checked |
+
+The run overlay redraws itself about once a second when the network or the content changes. The
+module's calls are `Overlay_Show`, `Overlay_Describe` and `Overlay_GetRevision`
+(`Source/Kestrel/Presentation/KestrelOverlays.cpp`).
 
 ## The state seam
 
@@ -58,8 +90,11 @@ managed checks.
 For example, the ledger balance 975,000 displays as `Funds 9,750`. The build tool and building
 information panel use the same formatter.
 
-`KestrelBuildMode.*` with `OLO_KESTREL_BUILD_MODE=1` covers catalog reload, key selection and the
-engine's build-history interface. `KestrelConstructionScript.*` submits an actual placement
+`KestrelBuildMode.*` with `OLO_KESTREL_BUILD_MODE=1` and `KestrelConstructionScript.*` run
+`BuildModeChecks.Run`. It covers catalog reload, key selection, the availability filter, the menu's
+greyed-out rows and their reasons, the overlay control, and the engine's `BuildRequest` and
+`FootprintFit`. `KestrelOverlays.*` builds both overlays from a scene with runs and checks their
+classes, notes and revision. `KestrelConstructionScript.*` submits an actual placement
 through Mono and compares the HUD's funds, building lifecycle and build date with the native result.
 
 `KestrelHudScript.TheAdvanceDialogStopsWhereTheHeadlessClockStopsAtEverySpeed` drives the dialog

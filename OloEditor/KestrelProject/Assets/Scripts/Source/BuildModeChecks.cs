@@ -8,29 +8,6 @@ namespace Kestrel
 {
     public static class BuildModeChecks
     {
-        private sealed class Edit : IBuildCommand
-        {
-            public long Price = 100;
-            public long Paid;
-            public bool AllowRevert = true;
-            public BuildPreview Preview() => new BuildPreview(BuildValidity.Valid, Price);
-            public void ShowGhost(BuildPreview preview) { }
-
-            public bool TryCommit()
-            {
-                Paid = Price;
-                return true;
-            }
-
-            public bool TryRevert()
-            {
-                if (!AllowRevert)
-                    return false;
-                // This caller models an edit with no reimbursement.
-                return true;
-            }
-        }
-
         private static void Require(bool good, string description)
         {
             if (!good)
@@ -59,16 +36,137 @@ namespace Kestrel
             catalog.RefreshIfStale();
             Require(catalog.SelectedBuilding == null && catalog.Problem == "refused content", "refused content clears the tools");
 
-            var history = new BuildHistory();
-            var edit = new Edit();
-            Require(history.TryConfirm(edit) && history.UndoCount == 1, "confirmation applies the edit");
-            edit.AllowRevert = false;
-            Require(!history.TryUndo() && history.UndoCount == 1, "refusal leaves the history in place");
-            edit.AllowRevert = true;
-            Require(history.TryUndo() && edit.Paid == 100, "undo follows the caller's policy");
-            edit.Price = 400;
-            Require(history.TryRedo() && edit.Paid == 400 && history.RedoCount == 0, "redo uses the caller's current quote");
+            CheckBuildRequest();
+            CheckFootprintFit();
+            CheckMenuAndAvailability();
+            CheckOverlayControl();
             Require(Marshal.SizeOf<ConstructionCommands.Placement>() == 56, "native placement payload size");
+        }
+
+        // The receipt lifecycle, with the module's status and refusal reason faked by id.
+        private static void CheckBuildRequest()
+        {
+            var status = new System.Collections.Generic.Dictionary<ulong, CommandStatus>();
+            var request = new BuildRequest(id => status.TryGetValue(id, out CommandStatus s) ? s : CommandStatus.Unknown,
+                                           id => id == 8 ? "Not enough funds: the hut costs 250" : "");
+            Require(request.State == BuildRequestState.Idle && !request.Poll(), "a new request is idle");
+
+            Require(request.Track(new CommandReceipt(0, "The world is not running"), "placed") &&
+                    request.State == BuildRequestState.Refused && request.Message == "The world is not running",
+                    "a receipt refused at submission is refused at once, with its reason");
+
+            status[7] = CommandStatus.Queued;
+            Require(request.Track(new CommandReceipt(7, null), "Hut placed") && request.IsPending && request.PendingId == 7,
+                    "an accepted receipt is pending");
+            Require(!request.Track(new CommandReceipt(9, null), "other") && request.PendingId == 7,
+                    "a second decision waits for the first outcome");
+            Require(!request.Poll() && request.IsPending, "queued stays pending");
+            status[7] = CommandStatus.Applied;
+            Require(request.Poll() && request.State == BuildRequestState.Applied && request.Message == "Hut placed" &&
+                    request.PendingId == 0 && !request.Poll(), "applied reports the completion once");
+
+            status[8] = CommandStatus.Refused;
+            Require(request.Track(new CommandReceipt(8, null), "Hut placed") && request.Poll() &&
+                    request.State == BuildRequestState.Refused && request.Message == "Not enough funds: the hut costs 250",
+                    "a refusal at the command point carries the module's reason");
+
+            Require(request.Track(new CommandReceipt(10, null), "x") && request.Poll() &&
+                    request.State == BuildRequestState.Refused && request.Message.Contains("no longer available"),
+                    "an unknown outcome is reported, not left pending");
+        }
+
+        private sealed class Locks : IBuildAvailability
+        {
+            public ulong Revision { get; set; } = 1;
+            public string Locked;
+            public string LockedReason(string definitionId) => definitionId == Locked ? "Needs research: Lifts (from 1955)" : null;
+        }
+
+        // The menu shows what can be built with its cost, hides what is locked and greys out
+        // what the funds cannot pay, with the reason in words (#1754 seam).
+        private static void CheckMenuAndAvailability()
+        {
+            var locks = new Locks { Locked = "building.3" };
+            BuildingDefinition[] buildings = Definitions(200);
+            var catalog = new BuildToolCatalog(() => 1, () => (buildings, null), locks);
+            catalog.Load();
+            Require(catalog.Buildings.Length == 11 && Array.TrueForAll(catalog.Buildings, b => b.Id != "building.3"),
+                    "a locked building is hidden from the tools and the menu");
+            Require(!catalog.Select("building.3") && catalog.Select("building.4") && catalog.SelectedBuilding.Id == "building.4",
+                    "the menu selects an offered building by ID, never a locked one");
+            locks.Locked = null;
+            ++locks.Revision;
+            Require(catalog.RefreshIfStale() && catalog.Buildings.Length == 12 && catalog.SelectedBuilding.Id == "building.4",
+                    "an availability change re-filters and keeps the selection");
+
+            BuildMenuRow[] rows = BuildMenuModel.Buildings(catalog, 100);
+            Require(rows.Length == 12 && Array.TrueForAll(rows, r => !r.Enabled && r.Reason == "Needs 2, funds 1" && r.Detail == "2" && r.Glyph == "$"),
+                    $"an unaffordable building is greyed out with the reason in words: {rows[0].Reason}");
+            rows = BuildMenuModel.Buildings(catalog, 200);
+            Require(Array.TrueForAll(rows, r => r.Enabled && r.Reason == null), "a building the funds cover can be chosen");
+            Require(Array.Exists(rows, r => r.Selected && r.Id == "building.4"), "the selected tool is marked in the menu");
+            Require(BuildMenuModel.Buildings(catalog, null)[0].Reason == "Funds unavailable", "unknown funds are said, not guessed");
+
+            var lifts = new[] { new LiftOffer("lift.t_bar", "T-bar", 800_000, 2_000), new LiftOffer("lift.chair", "Chairlift", 2_000_000, 6_000) };
+            locks.Locked = "lift.chair";
+            BuildMenuRow[] liftRows = BuildMenuModel.Lifts(lifts, locks);
+            Require(liftRows.Length == 1 && liftRows[0].Detail == "8,000 + 20/m" && !liftRows[0].Enabled &&
+                    liftRows[0].Reason == BuildMenuModel.LiftToolMissing,
+                    "lifts are listed with their price and say why they cannot be chosen yet; a locked one is hidden");
+        }
+
+        // Overlays are presentation: the control only asks the module to draw and describe one.
+        private static void CheckOverlayControl()
+        {
+            OverlayDescription parsed = OverlayDescription.Parse(
+                "Run difficulty\nsolid\t0.100 0.350 0.850\tBlue: as advertised\ndots\t1 0.15 0.55\tInvalid: see the run's reasons\n--\n" +
+                "Panorama: advertised Blue, assessed Red. Advertised easier than it is: guests expect an easier run.\nWidth not checked");
+            Require(parsed.Title == "Run difficulty" && parsed.Legend.Length == 2 && parsed.Legend[1].Pattern == "dots" &&
+                    parsed.Legend[1].Glyph == "::" && Math.Abs(parsed.Legend[0].Color.Z - 0.85f) < 1e-4f && parsed.Notes.Length == 2 &&
+                    parsed.Notes[0].StartsWith("Panorama: advertised Blue, assessed Red"),
+                    "the legend keeps pattern, colour and label; the notes keep each run's reasons");
+
+            MapOverlay drawn = MapOverlay.None;
+            ulong revision = 5;
+            string refusal = null;
+            var control = new MapOverlayControl(o => { if (refusal == null || o == MapOverlay.None) drawn = o; return o == MapOverlay.None ? null : refusal; },
+                                                o => o == MapOverlay.Slope ? "Slope\nsolid\t0 0 1\tUp to 25 %: Blue grade\n--" : "Run difficulty\n--",
+                                                o => revision);
+            control.Toggle(MapOverlay.Slope);
+            Require(drawn == MapOverlay.Slope && control.Active == MapOverlay.Slope && control.Description.Title == "Slope",
+                    "the Slope button shows the slope overlay and its legend");
+            control.Toggle(MapOverlay.Slope);
+            Require(drawn == MapOverlay.None && control.Active == MapOverlay.None, "pressing it again hides it");
+            control.Set(MapOverlay.RunDifficulty);
+            int version = control.Version;
+            control.Update(0.5f);
+            Require(control.Version == version, "no redraw while nothing changed");
+            ++revision;
+            control.Update(0.6f);
+            Require(control.Version == version + 1 && control.Active == MapOverlay.RunDifficulty, "a changed run network redraws the overlay");
+            refusal = "The construction parcel has no terrain.";
+            control.Set(MapOverlay.Slope);
+            Require(control.Active == MapOverlay.None && control.Problem == refusal && drawn == MapOverlay.None,
+                    "an overlay the module cannot draw says why and leaves none showing");
+        }
+
+        // Geometry only: economy is the module's refusal reason, never a fit.
+        private static void CheckFootprintFit()
+        {
+            var footprint = new BuildFootprint(new Vector2(0, 0), new Vector2(5, 5));
+            Func<Vector2, Vector3?> flat = _ => new Vector3(0, 1, 0);
+            Func<Vector2, Vector3?> steep = p => p.X > 0 ? new Vector3(0.7f, 0.7f, 0) : new Vector3(0, 1, 0);
+            Func<Vector2, Vector3?> hole = p => p.Y > 0 ? (Vector3?)null : new Vector3(0, 1, 0);
+            const float minimumUpDot = 0.95f;
+            Require(footprint.Check(flat, minimumUpDot) == FootprintFit.Fits, "flat ground fits");
+            Require(footprint.Check(steep, minimumUpDot) == FootprintFit.TooSteep, "a steep corner is too steep");
+            Require(footprint.Check(hole, minimumUpDot) == FootprintFit.NoGround, "a corner off the terrain has no ground");
+            var neighbour = new BuildFootprint(new Vector2(9, 0), new Vector2(5, 5));
+            var clear = new BuildFootprint(new Vector2(10, 0), new Vector2(5, 5));
+            Require(footprint.Check(flat, minimumUpDot, neighbour) == FootprintFit.Occupied, "an overlap is occupied");
+            Require(footprint.Check(flat, minimumUpDot, clear) == FootprintFit.Fits, "touching edges do not overlap");
+            Require(Enum.GetNames(typeof(FootprintFit)).Length == 4 && !Enum.IsDefined(typeof(FootprintFit), "Unaffordable"),
+                    "the fit enum carries no economy");
         }
 
         // The module test calls these with an active scene and the real content.

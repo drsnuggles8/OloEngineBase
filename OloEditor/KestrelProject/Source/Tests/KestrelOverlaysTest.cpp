@@ -1,0 +1,218 @@
+// OLO_TEST_LAYER: Functional
+//
+// KESTREL's map overlays (#1754) read authoritative state and change none:
+// the slope overlay bands the construction terrain's gradients by the piste
+// rules, and the run-difficulty overlay paints each run's corridor in its
+// assessed grade, or in the class that says it is advertised wrongly or invalid,
+// with one note per run giving the reasons. The rendered half of the layer is
+// the engine's TerrainDataOverlayEvidenceTest.
+
+#include "OloEnginePCH.h"
+
+#include "KestrelTestSupport.h"
+
+#include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/Construction/KestrelConstructionComponent.h"
+#include "Kestrel/Construction/KestrelConstructionGround.h"
+#include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Presentation/KestrelOverlays.h"
+#include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Scene/Components.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <set>
+#include <string>
+#include <string_view>
+
+namespace Kestrel::Tests
+{
+    using namespace OloEngine;
+    using namespace PisteNetwork;
+
+    namespace
+    {
+        constexpr u64 kTerrainId = 17541001;
+        constexpr u64 kSiteId = 17541002;
+        constexpr std::string_view kBlue = "kestrel.piste_rule.eu_blue";
+        constexpr std::string_view kRed = "kestrel.piste_rule.eu_red";
+
+        template<typename T>
+        void Edit(Scene& scene, std::string_view command, const T& payload)
+        {
+            auto& queue = scene.GetGameState().Commands;
+            const auto receipt = queue.Submit(scene, command, payload);
+            ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+            ASSERT_EQ(queue.ApplyPending(scene), 1u);
+            const auto outcome = queue.GetOutcome(receipt.Id);
+            ASSERT_EQ(outcome.Status, GameCommandStatus::Applied) << outcome.Reason;
+        }
+
+        PisteEdit Piste(Id id, std::string_view name, Id segment, std::string_view assessed, std::string_view advertised)
+        {
+            PisteEdit record;
+            record.Key = id;
+            record.SegmentCount = 1;
+            record.Segments[0] = segment;
+            std::ranges::copy(name, record.Name.begin());
+            std::ranges::copy(assessed, record.Assessed.begin());
+            std::ranges::copy(advertised, record.Advertised.begin());
+            std::ranges::copy(assessed, record.Current.begin());
+            return record;
+        }
+
+        // A straight 200 m run down the parcel at x metres, dropping `dropCm`, 20 m wide.
+        void StraightRun(Scene& scene, Id first, i32 xMetres, i32 dropCm)
+        {
+            const Point top{ xMetres * 100, 2'000 };
+            const Point bottom{ xMetres * 100, 22'000 };
+            ASSERT_NO_FATAL_FAILURE(Edit(scene, kEditNode, Node{ first, top, NodeKind::Access }));
+            ASSERT_NO_FATAL_FAILURE(Edit(scene, kEditNode, Node{ first + 1, bottom, NodeKind::Access }));
+            CorridorEdit corridor;
+            corridor.Edge = Link{ first + 2, first, first + 1, 60, 20 };
+            corridor.SampleCount = 2;
+            corridor.Samples[0] = { top, dropCm, 2'000 };
+            corridor.Samples[1] = { bottom, 0, 2'000 };
+            ASSERT_NO_FATAL_FAILURE(Edit(scene, kEditCorridor, corridor));
+        }
+
+        bool AnyNoteContains(const Overlays::Description& description, std::string_view a, std::string_view b = {})
+        {
+            return std::ranges::any_of(description.Notes, [&](const FString& note)
+                                       {
+                                           const std::string_view text(note);
+                                           return text.find(a) != std::string_view::npos && (b.empty() || text.find(b) != std::string_view::npos); });
+        }
+
+        i32 ClassIndex(const Overlays::Description& description, std::string_view labelStart)
+        {
+            for (i32 i = 0; i < description.Legend.Classes.Num(); ++i)
+            {
+                if (std::string_view(description.Legend.Classes[i].Label).starts_with(labelStart))
+                    return i;
+            }
+            return -1;
+        }
+    } // namespace
+
+    class KestrelOverlays : public KestrelSceneTest
+    {
+      protected:
+        void SetUp() override
+        {
+            KestrelSceneTest::SetUp();
+            Entity terrain = m_Scene->CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
+            terrain.AddComponent<TerrainComponent>();
+            auto& site = m_Scene->CreateEntityWithUUID(UUID(kSiteId), "Construction Site").AddComponent<KestrelConstructionComponent>();
+            site.Parcel = kTerrainId;
+            site.OpeningCapital = 10'000;
+            m_Scene->PrepareNewGameWorld({});
+            Clock::Ensure(*m_Scene).Pacing.Speed = 0;
+            m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        }
+
+        // Three runs across the 256 m parcel: as advertised, advertised easier
+        // than assessed, and too steep for its grade.
+        void BuildRuns()
+        {
+            ASSERT_NO_FATAL_FAILURE(StraightRun(*m_Scene, 10, 20, 1'000));   // 5 %
+            ASSERT_NO_FATAL_FAILURE(StraightRun(*m_Scene, 20, 120, 6'000));  // 30 %
+            ASSERT_NO_FATAL_FAILURE(StraightRun(*m_Scene, 30, 220, 15'000)); // 75 %
+            ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditPiste, Piste(1, "Gentle", 12, kBlue, kBlue)));
+            ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditPiste, Piste(2, "Mislabelled", 22, kRed, kBlue)));
+            ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditPiste, Piste(3, "Too steep", 32, kRed, kRed)));
+        }
+    };
+
+    TEST_F(KestrelOverlays, RunDifficultyShowsEachRunsGradeAndWhyItIsNotAsAdvertised)
+    {
+        ASSERT_NO_FATAL_FAILURE(BuildRuns());
+        const auto before = StateDigest::Compute(*m_Scene);
+
+        Overlays::Description description;
+        std::string reason;
+        ASSERT_TRUE(Overlays::Describe(*m_Scene, Overlays::Kind::RunDifficulty, description, reason)) << reason;
+        const i32 blue = ClassIndex(description, "Blue: as advertised");
+        const i32 invalid = ClassIndex(description, "Invalid");
+        const i32 easier = ClassIndex(description, "Advertised easier");
+        ASSERT_GE(blue, 0);
+        ASSERT_GE(invalid, 0);
+        ASSERT_GE(easier, 0);
+
+        // Colour-independent: no two classes share a pattern.
+        std::set<TerrainOverlayPattern> patterns;
+        for (const auto& entry : description.Legend.Classes)
+            patterns.insert(entry.Pattern);
+        EXPECT_EQ(patterns.size(), static_cast<sizet>(description.Legend.Classes.Num()));
+
+        // One note per run, with its grades and, for the invalid one, the reason in words.
+        EXPECT_TRUE(AnyNoteContains(description, "Gentle: advertised Blue, assessed Blue", "As advertised"));
+        EXPECT_TRUE(AnyNoteContains(description, "Mislabelled: advertised Blue, assessed Red", "Advertised easier"));
+        EXPECT_TRUE(AnyNoteContains(description, "Too steep: advertised Red, assessed Red", "Invalid"));
+        EXPECT_TRUE(AnyNoteContains(description, "Too steep", Describe(GeometryReason::AboveMaximumGradient)));
+        EXPECT_TRUE(AnyNoteContains(description, "Width not checked")) << "the rules carry no minimum width: said once, not per run";
+        EXPECT_FALSE(AnyNoteContains(description, "Gentle", "Invalid"));
+
+        // The corridors in the field: the parcel is 256 m across 1024 cells.
+        TerrainOverlayField field;
+        u64 terrain = 0;
+        ASSERT_TRUE(Overlays::BuildField(*m_Scene, Overlays::Kind::RunDifficulty, field, terrain, reason)) << reason;
+        EXPECT_EQ(terrain, kTerrainId);
+        ASSERT_TRUE(field.IsValid());
+        const auto cell = [&](f32 x, f32 z)
+        { return field.At(static_cast<u32>(x / 256.0f * static_cast<f32>(field.Width)), static_cast<u32>(z / 256.0f * static_cast<f32>(field.Height))); };
+        EXPECT_EQ(cell(20.0f, 120.0f), blue);
+        EXPECT_EQ(cell(120.0f, 120.0f), easier);
+        EXPECT_EQ(cell(220.0f, 120.0f), invalid);
+        EXPECT_EQ(cell(70.0f, 120.0f), kTerrainOverlayNoData) << "between runs the terrain stays uncovered";
+        EXPECT_EQ(cell(20.0f, 250.0f), kTerrainOverlayNoData) << "past a run's end the terrain stays uncovered";
+
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), before) << "describing and building an overlay changed authoritative state";
+    }
+
+    TEST_F(KestrelOverlays, RunDifficultyFollowsTheNetworkAndSlopeDoesNot)
+    {
+        const u64 runs = Overlays::Revision(*m_Scene, Overlays::Kind::RunDifficulty);
+        const u64 slope = Overlays::Revision(*m_Scene, Overlays::Kind::Slope);
+        Overlays::Description empty;
+        std::string reason;
+        ASSERT_TRUE(Overlays::Describe(*m_Scene, Overlays::Kind::RunDifficulty, empty, reason)) << reason;
+        EXPECT_TRUE(AnyNoteContains(empty, "No runs yet"));
+
+        ASSERT_NO_FATAL_FAILURE(BuildRuns());
+        EXPECT_NE(Overlays::Revision(*m_Scene, Overlays::Kind::RunDifficulty), runs) << "a run edit must refresh the run overlay";
+        EXPECT_EQ(Overlays::Revision(*m_Scene, Overlays::Kind::Slope), slope) << "a run edit does not change the terrain";
+    }
+
+    TEST_F(KestrelOverlays, SlopeBandsTheConstructionTerrainByThePisteRules)
+    {
+        Overlays::Description description;
+        std::string reason;
+        ASSERT_TRUE(Overlays::Describe(*m_Scene, Overlays::Kind::Slope, description, reason)) << reason;
+        ASSERT_EQ(description.Legend.Classes.Num(), 4) << "three piste rules and 'steeper than any grade'";
+        EXPECT_EQ(std::string_view(description.Legend.Classes[0].Label), "Up to 25 %: Blue grade");
+        EXPECT_EQ(std::string_view(description.Legend.Classes[2].Label), "Up to 100 %: Black grade");
+        EXPECT_TRUE(std::string_view(description.Legend.Classes[3].Label).starts_with("Over 100 %"));
+        EXPECT_TRUE(AnyNoteContains(description, "Buildings need ground of 18 degrees"));
+
+        // The field is the gradients construction validates against, banded at 25, 40 and 100 %.
+        TerrainOverlayField field;
+        u64 terrain = 0;
+        ASSERT_TRUE(Overlays::BuildField(*m_Scene, Overlays::Kind::Slope, field, terrain, reason)) << reason;
+        TArray<f32> gradients;
+        u32 cells = 0;
+        ASSERT_TRUE(Construction::ReadParcelGradients(*m_Scene, *Construction::Find(*m_Scene), gradients, cells, reason)) << reason;
+        ASSERT_EQ(field.Width, cells);
+        ASSERT_EQ(field.Classes.Num(), gradients.Num());
+        for (i32 i = 0; i < gradients.Num(); ++i)
+        {
+            const f32 g = gradients[i];
+            const u8 expected = g <= 25.0f ? 0 : g <= 40.0f ? 1 : g <= 100.0f ? 2 : 3;
+            ASSERT_EQ(field.Classes[i], expected) << "cell " << i << " at " << g << " %";
+        }
+    }
+} // namespace Kestrel::Tests

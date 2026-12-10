@@ -1,0 +1,58 @@
+#pragma once
+
+#include "OloEngine/Containers/Array.h"
+#include "OloEngine/Containers/String.h"
+#include "OloEngine/Core/Base.h"
+#include "OloEngine/Terrain/TerrainDataOverlay.h"
+
+#include <string>
+
+namespace OloEngine
+{
+    class GameModuleRegistry;
+    class Scene;
+} // namespace OloEngine
+
+namespace Kestrel::Overlays
+{
+    // The map overlays KESTREL draws with the engine's terrain data-overlay layer
+    // (#1754). Presentation only (G-17): they read authoritative state and change
+    // none, are never saved, and showing one is not a game command. Values match
+    // Kestrel.UI.MapOverlay in C#.
+    enum class Kind : u32
+    {
+        None = 0,
+        // Terrain gradient, banded by the piste rules' maximum gradients.
+        Slope = 1,
+        // Each run's corridor in its assessed grade, or why it is not as advertised or invalid.
+        RunDifficulty = 2,
+        Count
+    };
+
+    // The legend and the notes the UI shows beside an overlay: what each class
+    // means, and for run difficulty one line per run with its grades and problems.
+    struct Description
+    {
+        OloEngine::TerrainOverlayLegend Legend;
+        OloEngine::TArray<OloEngine::FString> Notes;
+    };
+
+    // Describe `kind` from the world's pinned content and the piste network.
+    // False, with `reason`, when the world has no content to describe it from.
+    [[nodiscard]] bool Describe(const OloEngine::Scene& scene, Kind kind, Description& out, std::string& reason);
+
+    // The field `kind` shows, over the construction parcel's terrain, whose entity
+    // UUID is `terrain`. Classes index Describe's legend.
+    [[nodiscard]] bool BuildField(const OloEngine::Scene& scene, Kind kind, OloEngine::TerrainOverlayField& field, u64& terrain,
+                                  std::string& reason);
+
+    // Changes whenever what `kind` shows may have changed: the piste network or
+    // the content for run difficulty, the content for slope.
+    [[nodiscard]] u64 Revision(const OloEngine::Scene& scene, Kind kind);
+
+    // Show `kind` on the parcel's terrain (None hides it). Needs a renderer.
+    // False, with `reason`, when it cannot.
+    [[nodiscard]] bool Show(OloEngine::Scene& scene, Kind kind, std::string& reason);
+
+    void Register(OloEngine::GameModuleRegistry& registry);
+} // namespace Kestrel::Overlays

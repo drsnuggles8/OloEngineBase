@@ -24,16 +24,20 @@ namespace Kestrel
         // once a second so an edited definition reaches the tools as it reaches the
         // fingerprint, and before every click or redo that pays.
         private const float ContentCheckSeconds = 1.0f;
+        // Research (#1752) supplies the availability; until then everything is buildable.
+        private static readonly IBuildAvailability s_Availability = AllBuildable.Instance;
         private readonly BuildToolCatalog m_Catalog = new BuildToolCatalog(
             () => GameContent.Revision,
-            () => (BuildingCatalog.Load(out string problem), problem));
+            () => (BuildingCatalog.Load(out string problem), problem),
+            s_Availability);
         private float m_SinceContentCheck;
         private string m_LoggedProblem;
 
         private readonly ConstructionView m_Construction = new ConstructionView();
-        private ulong m_Pending;
-        private string m_Completion;
-        private string m_CommandMessage;
+        // The construction command in flight; its outcome is the status line's message.
+        private readonly BuildRequest m_Request = new BuildRequest();
+        // A hint from the build mode itself ("Select a building ..."), shown instead of the outcome.
+        private string m_Hint;
         private StrategyCamera m_Camera;
 
         private Entity m_Terrain, m_Ghost;
@@ -45,6 +49,22 @@ namespace Kestrel
 
         /// <summary>True while a building tool is selected: a click places, not selects.</summary>
         public bool IsToolActive => m_Catalog.Selected >= 0;
+
+        // What the build menu (KestrelBuildDock) reads: the offered buildings, the
+        // availability they were filtered by, the construction register, and the outcome
+        // of the last construction command in words.
+        internal BuildToolCatalog Catalog => m_Catalog;
+        internal IBuildAvailability Availability => s_Availability;
+        internal ConstructionView Construction => m_Construction;
+        public string LastCommandMessage => m_Hint ?? m_Request.Message;
+
+        /// <summary>Select the building tool for this content ID, as the build menu does. A click on
+        /// the map then submits the placement. False when the building is not offered.</summary>
+        public bool SelectBuilding(string definitionId)
+        {
+            RefreshBuildingsIfStale();
+            return m_Catalog.Select(definitionId);
+        }
 
         /// <summary>Counts this script's ticks, so another script can tell whether
         /// this one has already run in the current tick.</summary>
@@ -98,7 +118,8 @@ namespace Kestrel
         private void OnUpdate(float dt)
         {
             ++UpdateCount;
-            PollCommand();
+            if (m_Request.Poll())
+                m_Hint = null;
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = m_Catalog.Selected >= 0;
@@ -124,7 +145,7 @@ namespace Kestrel
             else
                 HideGhost();
 
-            string status = $"Undo {m_Construction.Undo}   Redo {m_Construction.Redo}   {m_CommandMessage}\n{detail}";
+            string status = $"Undo {m_Construction.Undo}   Redo {m_Construction.Redo}   {m_Hint ?? m_Request.Message}\n{detail}";
             if (m_Status != null && status != m_LastStatus)
             {
                 m_Status.Text = status;
@@ -172,7 +193,7 @@ namespace Kestrel
             }
             if ((pressed & EscapeBit) != 0)
                 m_Catalog.Cancel();
-            if (m_Pending != 0)
+            if (m_Request.IsPending)
                 return;
             ulong selected = m_Hud?.SelectedBuildingId ?? 0;
             if ((pressed & UndoBit) != 0)
@@ -196,7 +217,7 @@ namespace Kestrel
             RefreshBuildingsIfStale();
             if (m_Catalog.SelectedBuilding == null || selected == 0)
             {
-                m_CommandMessage = "Select a building and a replacement tool";
+                m_Hint = "Select a building and a replacement tool";
                 return;
             }
             foreach (BuildingRecord record in m_Construction.Records())
@@ -206,30 +227,13 @@ namespace Kestrel
                 Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, selected), "Building modified");
                 return;
             }
-            m_CommandMessage = "Select a building to modify";
+            m_Hint = "Select a building to modify";
         }
 
         private void Track(CommandReceipt receipt, string completion)
         {
-            m_Pending = receipt.Id;
-            m_Completion = completion;
-            m_CommandMessage = receipt.Reason ?? "Construction command queued";
-        }
-
-        private void PollCommand()
-        {
-            if (m_Pending == 0)
-                return;
-            CommandStatus outcome = GameCommands.GetStatus(m_Pending);
-            if (outcome == CommandStatus.Queued)
-                return;
-            m_CommandMessage = outcome switch
-            {
-                CommandStatus.Applied => m_Completion,
-                CommandStatus.Refused => GameCommands.GetRefusalReason(m_Pending),
-                _ => "Construction command outcome is unavailable"
-            };
-            m_Pending = 0;
+            if (m_Request.Track(receipt, completion))
+                m_Hint = null;
         }
 
         private string PreviewAndConfirm(Vector2 cursor, Vector2 viewport, bool overViewport, bool confirm)
@@ -245,7 +249,7 @@ namespace Kestrel
 
             Vector3 worldOrigin = ConstructionCommands.WorldOrigin;
             Vector3 absoluteHit = hit.Position + worldOrigin;
-            if (confirm && m_Pending == 0)
+            if (confirm && !m_Request.IsPending)
             {
                 RefreshBuildingsIfStale();
                 definition = m_Catalog.SelectedBuilding;

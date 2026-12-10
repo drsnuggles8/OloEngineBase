@@ -9,6 +9,8 @@ Open `OloEditor/KestrelProject/Kestrel.oloproj` and enter Play. This scene uses 
 | Right drag or Q/E | Orbit. Right drag also changes pitch |
 | Wheel or Page Up/Down | Zoom between 20 m and the full mountain view |
 | 1–5 | Select ticket office, ski school, restaurant, parking, or hut |
+| **Build** in the dock | Open the build menu: choose a building by name and price ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-overlays)) |
+| **Slope**, **Runs** in the dock | Show the slope or run-difficulty overlay on the whole mountain |
 | Left click / Esc | Confirm the green preview or cancel the active tool |
 | Ctrl+Z / Ctrl+Y | Undo the selected building or last placement, or redo the last correction |
 | Space, - / = | Pause or resume, slower or faster ([kestrel-game-ui.md](kestrel-game-ui.md)) |
@@ -49,16 +51,38 @@ reserved footprints, is retired (#1849): saves of other versions are refused (D-
 
 ## Add a build tool
 
-A tool submits proposals through `GameCommands` and reads state views. The module owns all
-places, removals, history and postings. `BuildFootprint` checks an axis-aligned footprint against
-terrain samples and other footprints. A lift can supply a footprint for each tower, and a trail
-can supply pieces along its route. Grading and clearing are #1855.
+A tool submits decisions through `GameCommands` and reads state views. The module owns all places,
+removals, history, undo, redo and postings, so they are journalled, saved and replayed with the rest of
+its state. The engine's build helpers (`OloEngine-ScriptCore/src/OloEngine/Gameplay/BuildCommands.cs`)
+follow that shape:
 
-`IBuildCommand` and `BuildHistory` are available for tools that own a synchronous edit history.
-`TryCommit()` and `TryRevert()` decide the operation and report success. The history requests a
-preview for confirmation and redo and moves a step only when the operation succeeds. KESTREL
-uses its persisted native history. `Scene.CreateBuildBox` is used by C# only to show its transient
-ghost. Native presentation rebuilds the placed meshes from the construction register.
+- **`BuildRequest`** follows one command from its receipt: submitted, then `Pending`, then `Applied`
+  or `Refused` with the module's reason. Hand it the receipt from `GameCommands.Submit` with the text
+  to show on success, and call `Poll()` each frame. `Message` is what the status line shows. A tool
+  submits one decision at a time: `Track` refuses a second while the first is pending.
+
+  ```csharp
+  private readonly BuildRequest m_Request = new BuildRequest();
+
+  void Confirm(BuildingDefinition hut, Vector3 site) =>
+      m_Request.Track(ConstructionCommands.Place(hut, site), $"{hut.Name} placed");
+
+  void OnUpdate(float dt)
+  {
+      m_Request.Poll();          // Queued -> Applied, or Refused with GameCommands.GetRefusalReason
+      status.Text = m_Request.Message;
+  }
+  ```
+
+- **`BuildFootprint`** checks an axis-aligned footprint against terrain normals and other footprints and
+  answers a `FootprintFit`: `Fits`, `NoGround`, `TooSteep` or `Occupied`. It covers geometry only.
+  Whether the player can pay, holds the land or has unlocked the definition is the game's rule; the
+  game's command reports it as a refusal reason. A lift can supply a footprint for each tower, and a
+  trail can supply pieces along its route. Grading and clearing are #1855.
+
+`Scene.CreateBuildBox` is used by C# only to show the tool's transient ghost. Native presentation
+rebuilds the placed meshes from the construction register. The build menu chooses tools through
+`StrategyBuildMode.SelectBuilding` and never submits anything itself.
 
 ## Camera and picking
 

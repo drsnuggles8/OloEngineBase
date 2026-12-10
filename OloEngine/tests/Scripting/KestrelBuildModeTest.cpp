@@ -6,8 +6,9 @@
 #include <filesystem>
 
 // =============================================================================
-// Kestrel.BuildModeChecks exercises catalog reload and the policy-neutral
-// ScriptCore history API in Mono. Kestrel-Tests exercises the native payments.
+// Kestrel.BuildModeChecks exercises catalog reload, the build menu's
+// affordability and availability rows, and the ScriptCore BuildRequest receipt
+// lifecycle and FootprintFit in Mono. Kestrel-Tests exercises the native payments.
 //
 // Mono's root domain has process lifetime, so like the other managed checks this
 // runs only when its environment variable is set, in its own process:
@@ -16,7 +17,7 @@
 
 namespace OloEngine::Tests
 {
-    TEST(KestrelBuildMode, CatalogReloadAndPolicyNeutralHistory)
+    TEST(KestrelBuildMode, CatalogMenuAndBuildRequests)
     {
 #if OLO_ENABLE_CSHARP_SCRIPTING
         if (!Env::Get("OLO_KESTREL_BUILD_MODE"))

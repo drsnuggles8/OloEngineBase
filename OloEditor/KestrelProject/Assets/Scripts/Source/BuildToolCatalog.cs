@@ -9,8 +9,11 @@ namespace Kestrel
 
         private readonly Func<ulong> m_Revision;
         private readonly Func<(BuildingDefinition[] Buildings, string Problem)> m_Load;
+        private readonly IBuildAvailability m_Availability;
+        private ulong m_AvailabilityRevision;
 
-        /// <summary>In key order: MenuOrder, then ID.</summary>
+        /// <summary>The buildable ones, in key order: MenuOrder, then ID. A definition the
+        /// availability locks is left out, so neither a key nor the menu reaches it.</summary>
         public BuildingDefinition[] Buildings { get; private set; } = Array.Empty<BuildingDefinition>();
 
         /// <summary>The tool line the status shows, or the reason there are no tools.</summary>
@@ -27,21 +30,29 @@ namespace Kestrel
 
         public BuildingDefinition SelectedBuilding => Selected >= 0 ? Buildings[Selected] : null;
 
-        public BuildToolCatalog(Func<ulong> revision, Func<(BuildingDefinition[] Buildings, string Problem)> load)
+        public BuildToolCatalog(Func<ulong> revision, Func<(BuildingDefinition[] Buildings, string Problem)> load,
+                                IBuildAvailability availability = null)
         {
             m_Revision = revision ?? throw new ArgumentNullException(nameof(revision));
             m_Load = load ?? throw new ArgumentNullException(nameof(load));
+            m_Availability = availability ?? AllBuildable.Instance;
         }
+
+        /// <summary>Why a definition is not offered, or null when it can be built.</summary>
+        public string LockedReason(string definitionId) => m_Availability.LockedReason(definitionId);
 
         public void Load()
         {
             string selectedId = SelectedBuilding?.Id;
             Selected = -1;
             Revision = m_Revision();
+            m_AvailabilityRevision = m_Availability.Revision;
 
             (BuildingDefinition[] buildings, string problem) = m_Load();
-            Buildings = buildings ?? Array.Empty<BuildingDefinition>();
-            Problem = problem ?? (Buildings.Length == 0 ? "the content defines no buildings" : null);
+            Buildings = Array.FindAll(buildings ?? Array.Empty<BuildingDefinition>(),
+                                      building => m_Availability.LockedReason(building.Id) == null);
+            Problem = problem ?? (buildings == null || buildings.Length == 0 ? "the content defines no buildings"
+                                  : Buildings.Length == 0 ? "no building is available yet" : null);
             if (Problem != null)
             {
                 Buildings = Array.Empty<BuildingDefinition>();
@@ -59,10 +70,11 @@ namespace Kestrel
             ToolList = tools.ToString();
         }
 
-        /// <summary>Reads the buildings again if the content was rebuilt since. True when it did.</summary>
+        /// <summary>Reads the buildings again if the content was rebuilt or the availability
+        /// changed since. True when it did.</summary>
         public bool RefreshIfStale()
         {
-            if (m_Revision() == Revision)
+            if (m_Revision() == Revision && m_Availability.Revision == m_AvailabilityRevision)
                 return false;
             Load();
             return true;
@@ -80,6 +92,17 @@ namespace Kestrel
         }
 
         public void Cancel() => Selected = -1;
+
+        /// <summary>Select the building with this content ID, as the menu does. False when it is
+        /// not offered (unknown, or locked).</summary>
+        public bool Select(string definitionId)
+        {
+            int index = Array.FindIndex(Buildings, building => building.Id == definitionId);
+            if (index < 0)
+                return false;
+            Selected = index;
+            return true;
+        }
 
         /// <summary>"1" for the first building on key 1, "1x2" for the one a second press of key 1
         /// reaches (the tenth), and so on.</summary>

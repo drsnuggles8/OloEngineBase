@@ -56,6 +56,7 @@ namespace Kestrel.UI
         private IResortStateView m_View;
         private IResortCommands m_Commands;
         private StrategyBuildMode m_BuildMode;
+        private KestrelBuildDock m_Dock;
         private Entity m_Terrain;
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
         private UITextComponent m_Indicators, m_Clock, m_LiftTitle, m_LiftSubtitle, m_LiftSummary, m_LiftDetailText,
@@ -175,6 +176,10 @@ namespace Kestrel.UI
         /// there neither places a building nor selects a lift.</summary>
         public bool IsPointerOverHud(Vector2 cursor, Vector2 viewport)
         {
+            if (m_Dock == null)
+                m_Dock = FindEntityByName("Build Dock")?.As<KestrelBuildDock>();
+            if (m_Dock != null && m_Dock.IsPointerOver(cursor, viewport))
+                return true;
             if (CanvasRect.Contains(m_Bar, cursor, viewport, s_Reference) ||
                 CanvasRect.Contains(m_Speed, cursor, viewport, s_Reference))
                 return true;
