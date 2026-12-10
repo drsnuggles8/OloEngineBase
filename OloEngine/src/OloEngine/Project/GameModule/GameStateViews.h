@@ -207,7 +207,10 @@ namespace OloEngine
             return std::span<const T>(static_cast<const T*>(found.Data), found.RowCount);
         }
 
-        // 0 until the first publish, then +1 per publish.
+        // 0 until the view's first publish since the store was created or cleared,
+        // then +1 per publish. It never returns to a value it had before a Clear():
+        // the count continues, so a reader that caches the version sees a restore
+        // even when the restored world publishes the same number of times.
         [[nodiscard]] u64 GetVersion(std::string_view view) const;
         [[nodiscard]] u32 GetRowCount(std::string_view view) const;
 
@@ -223,5 +226,7 @@ namespace OloEngine
         // different views at the same time.
         mutable std::mutex m_ViewsMutex;
         std::unordered_map<std::string, ViewData*> m_Views;
+        // The last version of every view a Clear() dropped.
+        std::unordered_map<std::string, u64> m_RetiredVersions;
     };
 } // namespace OloEngine

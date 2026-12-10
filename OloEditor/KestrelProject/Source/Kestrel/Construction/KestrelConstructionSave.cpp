@@ -16,10 +16,10 @@ namespace Kestrel::Construction
 
     namespace
     {
-        constexpr u32 kSaveVersion = 2;
+        constexpr u32 kSaveVersion = 3; // 3: Building::BuiltAt
         constexpr u32 kMaxRecords = 1u << 20;
         // Fixed-width fields, plus the minimum FString length prefix.
-        constexpr u32 kMinBuildingBytes = 2 * 8 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 8 + 4 + 3;
+        constexpr u32 kMinBuildingBytes = 2 * 8 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 8 + 8 + 4 + 3;
 
         template<typename T, typename Write>
         void SerializeRows(FArchive& ar, TArray<T>& rows, u32 minimumBytes, Write write)
@@ -54,7 +54,7 @@ namespace Kestrel::Construction
             ar << building.Id << building.Asset << building.Definition << building.Center << building.Size << building.Paid;
             ar << building.Parcel << building.RightHolder << building.Foundation;
             ar << building.Uses.Support << building.Uses.TerrainSource << building.Uses.ForestSource;
-            ar << building.TestReadyAt << building.Closures << status << opened << present;
+            ar << building.BuiltAt << building.TestReadyAt << building.Closures << status << opened << present;
             if (ar.IsLoading())
             {
                 if (status > static_cast<u8>(Lifecycle::Green) || opened > 1 || present > 1)
@@ -118,7 +118,8 @@ namespace Kestrel::Construction
                         return false;
                     active.insert(building.Id);
                 }
-                else if (redo.erase(building.Id) != 1 || building.Asset || building.EverOpened || building.Closures || building.Status != Lifecycle::Red)
+                else if (redo.erase(building.Id) != 1 || building.Asset || building.BuiltAt || building.EverOpened || building.Closures ||
+                         building.Status != Lifecycle::Red)
                     return false;
             }
             if (!undo.empty() || !redo.empty())
@@ -238,6 +239,7 @@ namespace Kestrel::Construction
             hasher.WriteU64(building.Uses.Support);
             hasher.WriteU64(building.Uses.TerrainSource);
             hasher.WriteU64(building.Uses.ForestSource);
+            hasher.WriteU64(building.BuiltAt);
             hasher.WriteU64(building.TestReadyAt);
             hasher.WriteU32(building.Closures);
             hasher.WriteU8(static_cast<u8>(building.Status));

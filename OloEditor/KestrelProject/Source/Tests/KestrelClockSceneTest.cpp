@@ -884,7 +884,7 @@ namespace Kestrel::Tests
         Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
         RunFrames(1);
         EXPECT_EQ(indicators.GetComponent<UITextComponent>().m_Text,
-                  "Sun 1 Jan 1950  00:00   |   Weather unavailable   |   Funds 0   |   Guests unavailable   |   Rating unavailable");
+                  "Sun 1 Jan 1950  00:00   |   Weather unavailable   |   Funds unavailable   |   Guests unavailable   |   Rating unavailable");
         EXPECT_EQ(availability.GetComponent<UITextComponent>().m_Text, "Lifts unavailable   |   Notifications unavailable");
         EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Paused");
         EXPECT_EQ(probe->GetFieldValue<i32>("MaxSpeed"), 5);
@@ -943,7 +943,7 @@ namespace Kestrel::Tests
         const u64 version = m_Scene->GetGameState().Views.GetVersion(Weather::kView);
         ASSERT_EQ(version, 1u);
         ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*m_Scene, save));
-        EXPECT_EQ(m_Scene->GetGameState().Views.GetVersion(Weather::kView), version);
+        EXPECT_NE(m_Scene->GetGameState().Views.GetVersion(Weather::kView), version) << "a restore never reuses a view version";
         RunFrames(1);
         const auto restoredIndicators = m_Scene->TryGetEntityWithUUID(indicatorsId);
         ASSERT_TRUE(restoredIndicators);
@@ -1030,6 +1030,87 @@ namespace Kestrel::Tests
         RunFrames(2);
         EXPECT_EQ(Clock::Find(*m_Scene)->Pacing.Speed, 5u);
         EXPECT_EQ(restoredStatus->GetComponent<UITextComponent>().m_Text, "Speed 5");
+    }
+
+    // A widget hidden when the game was saved is saved at its parked position. The
+    // HUD instance a load creates must still be able to show it at its authored one.
+    TEST_F(KestrelHudScript, AWidgetSavedWhileHiddenCanBeShownAfterALoad)
+    {
+        Entity widget = m_Scene->CreateEntity("Parked Widget");
+        auto& rect = widget.AddComponent<UIRectTransformComponent>();
+        rect.m_AnchoredPosition = { -444.0f + 100000.0f, 48.0f }; // WidgetVisibility's ParkedOffset
+        Ref<ScriptInstance> probe = StartScript(AddScript("Kestrel.UI.NativeHudSeamProbe"));
+        ASSERT_TRUE(probe);
+        probe->SetFieldValue<bool>("ShowParkedWidget", true);
+        RunFrames(1);
+        EXPECT_FLOAT_EQ(widget.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.x, -444.0f);
+        EXPECT_FLOAT_EQ(widget.GetComponent<UIRectTransformComponent>().m_AnchoredPosition.y, 48.0f);
+    }
+
+    // #1995, D-14: the advance dialog sends one Kestrel.AdvanceTo, nothing else,
+    // and that command stops on the same simulated instant with the HUD and in a
+    // headless scene at every speed. OloServer replays the same bytes
+    // (KestrelFixture.EditorRecordsAdvanceBytesForOloServer).
+    TEST_F(KestrelHudScript, TheAdvanceDialogStopsWhereTheHeadlessClockStopsAtEverySpeed)
+    {
+        Entity status = MakeLabel("HUD Clock");
+        Entity feed = MakeLabel("Feed Text 0");
+        ASSERT_TRUE(StartScript(AddScript("Kestrel.UI.KestrelHud")));
+        Ref<ScriptInstance> probe = StartScript(AddScript("Kestrel.UI.NativeHudSeamProbe"));
+        ASSERT_TRUE(probe);
+        KestrelClockComponent& clock = Clock::Ensure(*m_Scene);
+        clock.StepBudgetMicroseconds = 0;
+        Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
+        RunFrames(1);
+        ASSERT_EQ(clock.State.Now, 0u);
+        const u32 commandsBefore = static_cast<u32>(m_Scene->GetGameState().Commands.GetPendingCount());
+
+        probe->SetFieldValue<i32>("AdvanceTargetChoice", 1); // In a week
+        probe->SetFieldValue<i32>("AdvanceToggleBits", static_cast<i32>(clock.DefaultStopMask ^ kHudAdvanceStopMask));
+        probe->SetFieldValue<bool>("AdvanceGo", true);
+        RunFrames(1);
+        EXPECT_EQ(m_Scene->GetGameState().Commands.GetPendingCount(), commandsBefore + 1u) << "Go sends one command";
+        EXPECT_FALSE(clock.Pacing.Advancing) << "the UI starts nothing itself; the clock applies the command on its tick";
+        // One instant per step for the frame that applies it, so the advance is
+        // seen running before it reaches its stop.
+        const u32 budget = clock.MaxInstantsPerStep;
+        clock.ElementaryTicks = true;
+        clock.MaxInstantsPerStep = 1;
+        RunFrames(1);
+        clock.ElementaryTicks = false;
+        clock.MaxInstantsPerStep = budget;
+        ASSERT_TRUE(clock.Pacing.Advancing);
+        EXPECT_EQ(clock.Pacing.AdvanceTarget, kHudAdvanceTarget) << "In a week is the morning seven days on";
+        EXPECT_EQ(clock.Pacing.AdvanceStopMask, kHudAdvanceStopMask) << "exactly the ticked stop conditions";
+        EXPECT_EQ(clock.Pacing.AdvanceSpeed, 0u);
+        ASSERT_TRUE(RunUntilStopped(*m_Scene, k60Hz));
+        const ClockStopReport hud = clock.Pacing.LastStop;
+        EXPECT_EQ(hud.Reason, ClockStopReason::Event);
+        EXPECT_EQ(hud.EventClass, ClockEventClass::LiftsClose);
+        EXPECT_EQ(hud.At, kHudAdvanceStop);
+        RunFrames(1);
+        EXPECT_EQ(status.GetComponent<UITextComponent>().m_Text, "Stopped: lifts closed") << "the stop names its cause";
+
+        for (u32 speed = 0; speed <= Clock::kMaxSpeed; ++speed)
+        {
+            SCOPED_TRACE(speed);
+            Ref<Scene> headless = NewScene();
+            Submit(*headless, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0, 0 });
+            headless->OnUpdateRuntime(Timestep{ k60Hz });
+            AdvanceTo(*headless, kHudAdvanceTarget, speed, k60Hz, kHudAdvanceStopMask);
+            const ClockStopReport& stop = Clock::Find(*headless)->Pacing.LastStop;
+            EXPECT_EQ(stop.Reason, hud.Reason);
+            EXPECT_EQ(stop.EventClass, hud.EventClass);
+            EXPECT_EQ(stop.At, hud.At);
+            EXPECT_EQ(Clock::Now(*headless), clock.State.Now);
+        }
+
+        // A request the clock refuses comes back with the clock's own reason.
+        probe->SetFieldValue<bool>("AdvanceToNow", true);
+        RunFrames(2);
+        EXPECT_TRUE(feed.GetComponent<UITextComponent>().m_Text.starts_with("Advance refused: the target, simulated second 59400, is not in the future"))
+            << feed.GetComponent<UITextComponent>().m_Text;
+        EXPECT_FALSE(clock.Pacing.Advancing);
     }
 #endif
 } // namespace Kestrel::Tests

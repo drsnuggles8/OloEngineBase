@@ -133,7 +133,7 @@ C# and UI read three state views, published when the books change, plus a fourth
 | `Kestrel.LedgerBalances` | book and account | `ResortId`, `OwnerId`, `Account`, `Balance` (natural sign) |
 | `Kestrel.LedgerMonths` | book, month and account with activity, in the 24 calendar months ending with the book's latest month with a posting | `ResortId`, `OwnerId`, `Year`, `Month`, `Account`, `Debits`, `Credits` |
 | `Kestrel.LedgerYears` | book, financial year and account with activity | `ResortId`, `OwnerId`, `Year`, `Account`, `Debits`, `Credits`, `Clamped` (1 when a total reached the end of the `i64` range) |
-| `Kestrel.LedgerPublish` | publish (one row) | `Serial`: unique to each complete publish of the three views above; empty while they are not one consistent publish |
+| `Kestrel.LedgerPublish` | publish (one row) | `Serial`: unique to each complete publish of the three views above; empty while they are not one consistent publish. A reader takes the serial before and after reading and uses the rows only when both are the same non-zero value (`KestrelLedgerBalances.Complete`); the HUD shows funds as unavailable otherwise |
 
 `Account` is the `Ledger::Account` enum value; money columns are `i64`. Older months stay in the books and
 in `MonthSummary`; the window keeps the rows a publish writes from growing with the length of the game.

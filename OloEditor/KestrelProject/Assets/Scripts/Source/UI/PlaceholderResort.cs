@@ -12,8 +12,10 @@ namespace Kestrel.UI
             public string Name { get; set; }
             public long BuildCost { get; set; }
             public ResortDate Built { get; set; }
+            ResortDate? IBuildingView.Built => Built;
             public bool Open { get; set; }
-            bool? IBuildingView.Open => Open;
+            BuildingLifecycle? IBuildingView.Lifecycle => BuildingLifecycle.Open;
+            BuildingClosures IBuildingView.Closures => Open ? BuildingClosures.None : BuildingClosures.Daily;
             public (int Opens, int Closes)? OperatingHours => (OpeningMinute, ClosingMinute);
             public OloEngine.Vector3 Center { get; set; }
             public OloEngine.Vector3 Size { get; set; }
@@ -78,7 +80,13 @@ namespace Kestrel.UI
 
         public ResortDate Date { get; private set; }
         public WeatherView Weather { get; private set; }
-        public long Money => m_Money();
+        public long? Money => m_Money();
+        public ulong Now => (ulong)Math.Round(m_Minutes * 60);
+        public ResortCalendar? Calendar => new ResortCalendar(1950, 12, 16, OpeningMinute * 60);
+        public uint DefaultStopMask => ClockEvents.Bit(ClockEvent.Alert);
+        public string AdvanceRefusal => null;
+        /// <summary>The advance requests the seam test sent; the placeholder never runs them.</summary>
+        public List<AdvanceRequest> AdvanceRequests { get; } = new List<AdvanceRequest>();
         public int Guests { get; private set; }
         public float Rating { get; private set; }
         public SimSpeed Speed { get; private set; } = SimSpeed.Speed1;
@@ -191,6 +199,8 @@ namespace Kestrel.UI
             m_SpeedRequests.Enqueue(speed);
         }
 
+        public void RequestAdvance(AdvanceRequest request) => AdvanceRequests.Add(request);
+
         /// <summary>The simulation tick: apply queued commands, then advance the
         /// clock by real seconds times the speed level.</summary>
         public void Advance(float realSeconds)
@@ -301,7 +311,7 @@ namespace Kestrel.UI
         {
             int day = (int)Math.Floor(m_Minutes / 1440.0);
             int minuteOfDay = (int)(m_Minutes - day * 1440.0);
-            FromDayIndex(m_StartDayIndex + day, out int year, out int month, out int dayOfMonth);
+            ResortDate.FromDayIndex(m_StartDayIndex + day, out int year, out int month, out int dayOfMonth);
             Date = new ResortDate(year, month, dayOfMonth, minuteOfDay);
 
             bool open = minuteOfDay >= OpeningMinute && minuteOfDay < ClosingMinute;
@@ -383,7 +393,7 @@ namespace Kestrel.UI
                 void Mix(long v) => h = h * 31 + v;
                 Mix(Date.Day + Date.Month * 32 + Date.Year * 512L);
                 Mix(Date.MinuteOfDay);
-                Mix(Money);
+                Mix(Money ?? long.MinValue);
                 Mix(Guests);
                 Mix((long)Math.Round(Rating * 10));
                 Mix((int)Speed);
@@ -408,19 +418,6 @@ namespace Kestrel.UI
                 }
                 return h;
             }
-        }
-
-        private static void FromDayIndex(int index, out int year, out int month, out int day)
-        {
-            int a = index + 32044;
-            int b = (4 * a + 3) / 146097;
-            int c = a - 146097 * b / 4;
-            int d = (4 * c + 3) / 1461;
-            int e = c - 1461 * d / 4;
-            int m = (5 * e + 2) / 153;
-            day = e - (153 * m + 2) / 5 + 1;
-            month = m + 3 - 12 * (m / 10);
-            year = 100 * b + d - 4800 + m / 10;
         }
 
     }

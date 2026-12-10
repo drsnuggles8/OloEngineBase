@@ -6,6 +6,8 @@
 
 #include "Kestrel/Construction/KestrelConstruction.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/SaveGame/SaveGameFile.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
@@ -134,6 +136,52 @@ namespace Kestrel::Tests
         EXPECT_EQ(metrics.at("placed_buildings"), 0);
         ASSERT_TRUE(invariants.at("placement_applied").is_string());
         EXPECT_FALSE(invariants.at("placement_applied").get_ref<const std::string&>().empty());
+    }
+
+    // The HUD's advance (KestrelHudScript.TheAdvanceDialogStopsWhereTheHeadless...)
+    // as bytes for OloServer: the fixture's headless step path stops on the HUD's
+    // instant at the fastest, the slowest and the top speed, and run_headless.py
+    // replays the as-fast-as-possible bytes in a separate OloServer process.
+    TEST(KestrelFixture, EditorRecordsAdvanceBytesForOloServer)
+    {
+        Json recorded;
+        for (const u32 speed : { 0u, 1u, 5u })
+        {
+            SCOPED_TRACE(speed);
+            auto configuration = LoadDocument("cp0-batch.json").at("configurations").at(0);
+            const AdvanceToCommand command{ kHudAdvanceTarget, kHudAdvanceStopMask, speed };
+            Json payload = Json::array();
+            for (const std::byte byte : std::as_bytes(std::span(&command, 1)))
+                payload.push_back(std::to_integer<u8>(byte));
+            configuration["data"]["advance_payload"] = payload;
+            auto scene = Prepare(configuration);
+            // As many steps as OloServer runs, or until a slower advance stops.
+            const u32 serverSteps = configuration.at("engine_steps").get<u32>();
+            ASSERT_GE(serverSteps, 1u);
+            ASSERT_LE(serverSteps, 2'000u) << "the replay comparison steps the editor path as far as OloServer";
+            u32 steps = 0;
+            do
+            {
+                RunEditorSteps(*scene, 1);
+            } while ((++steps < serverSteps || Clock::Find(*scene)->Pacing.Advancing) && steps < 2'000);
+            Json metrics = Json::object();
+            Json invariants = Json::object();
+            GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*scene, metrics, invariants);
+            ASSERT_EQ(invariants.at("advance_stopped"), Json(true));
+            EXPECT_EQ(metrics.at("advance_stop_at"), kHudAdvanceStop);
+            EXPECT_EQ(metrics.at("advance_stop_reason"), static_cast<u32>(ClockStopReason::Event));
+            EXPECT_EQ(metrics.at("advance_stop_class"), static_cast<u32>(ClockEventClass::LiftsClose));
+            EXPECT_EQ(invariants.at("clock_delivery"), Json(true));
+            if (speed == 0)
+            {
+                ASSERT_EQ(steps, serverSteps);
+                recorded = payload;
+                RecordProperty("advance_digest", StateDigest::Compute(*scene).ToString());
+            }
+        }
+        RecordProperty("advance_payload", recorded.dump());
+        RecordProperty("advance_stop_at", std::to_string(kHudAdvanceStop));
+        RecordProperty("advance_stop_class", std::to_string(static_cast<u32>(ClockEventClass::LiftsClose)));
     }
 
     TEST(KestrelFixture, PisteNetworkFixtureRunsBothQueryWorkloads)

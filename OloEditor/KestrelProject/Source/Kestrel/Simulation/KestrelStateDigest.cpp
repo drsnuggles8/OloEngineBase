@@ -55,7 +55,7 @@ namespace Kestrel::StateDigest
             "Existing:u32[EntityId:u64,Center:f32[3],Size:f32[3]],"
             "Buildings:u32[Id:u64,Asset:u64,Definition:string,Center:f32[3],Size:f32[3],Paid:i64,"
             "Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
-            "TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
+            "BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
             "Kestrel.Ledger:AccountCount:u32,FinancialYearStartMonth:u32,"
             "Books:u64[Resort:u64,Owner:u64,PostingCount:u64,ClosedThrough:i32,Balances:i64[AccountCount]],"
             "Months:u64[Resort:u64,Owner:u64,MonthIndex:i32,PostingCount:u64,Debits:i64[AccountCount],Credits:i64[AccountCount]],"

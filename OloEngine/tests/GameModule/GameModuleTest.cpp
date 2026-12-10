@@ -1179,6 +1179,20 @@ namespace OloEngine::Tests
         // A view the module never declared cannot be published.
         EXPECT_FALSE(views.BeginPublish("TestGame.Undeclared", 4).IsValid());
         EXPECT_EQ(views.GetVersion("TestGame.Undeclared"), 0u);
+
+        // A restore clears the store. The version reads 0 until the new world
+        // publishes, then continues from the old count: a reader that cached 1 or
+        // 2 cannot mistake the restored world's first publish for one it has read.
+        views.Clear();
+        EXPECT_EQ(views.GetVersion(kTestGameView), 0u);
+        EXPECT_EQ(views.GetRowCount(kTestGameView), 0u);
+        EXPECT_TRUE(views.GetColumn<u64>(kTestGameView, "EntityId").empty());
+        {
+            auto writer = views.BeginPublish(kTestGameView, 2);
+            ASSERT_TRUE(writer.IsValid());
+        }
+        EXPECT_EQ(views.GetVersion(kTestGameView), 3u);
+        EXPECT_EQ(views.GetRowCount(kTestGameView), 2u);
     }
 
     // ── The boundary ────────────────────────────────────────────────────────────

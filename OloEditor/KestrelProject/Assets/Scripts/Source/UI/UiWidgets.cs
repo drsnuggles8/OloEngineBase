@@ -51,6 +51,11 @@ namespace Kestrel.UI
             if (!m_Authored.TryGetValue(entity.ID, out Vector2 authored))
             {
                 authored = rect.AnchoredPosition;
+                // A save captures a hidden widget at its parked position. After a
+                // load the new script instance sees that first, so un-park it here
+                // or the widget could never be shown again.
+                if (authored.X > ParkedOffset * 0.5f)
+                    authored = new Vector2(authored.X - ParkedOffset, authored.Y);
                 m_Authored[entity.ID] = authored;
             }
             Vector2 target = shown ? authored : new Vector2(authored.X + ParkedOffset, authored.Y);

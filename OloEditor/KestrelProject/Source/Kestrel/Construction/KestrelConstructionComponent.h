@@ -62,6 +62,9 @@ namespace Kestrel::Construction
         u64 RightHolder = 0;
         u64 Foundation = 0;
         SiteUse Uses;
+        // Simulated second the building was last built: placed, redone or
+        // replaced by a paid modification. Zero while it is undone.
+        u64 BuiltAt = 0;
         u64 TestReadyAt = 0;
         u32 Closures = 0;
         Lifecycle Status = Lifecycle::Red;
@@ -82,7 +85,7 @@ namespace OloEngine
             TIsTriviallyRelocatable_V<decltype(Record::Size)> && TIsTriviallyRelocatable_V<decltype(Record::Paid)> &&
             TIsTriviallyRelocatable_V<decltype(Record::Parcel)> && TIsTriviallyRelocatable_V<decltype(Record::RightHolder)> &&
             TIsTriviallyRelocatable_V<decltype(Record::Foundation)> && TIsTriviallyRelocatable_V<decltype(Record::Uses)> &&
-            TIsTriviallyRelocatable_V<decltype(Record::TestReadyAt)> && TIsTriviallyRelocatable_V<decltype(Record::Closures)> &&
+            TIsTriviallyRelocatable_V<decltype(Record::BuiltAt)> && TIsTriviallyRelocatable_V<decltype(Record::TestReadyAt)> && TIsTriviallyRelocatable_V<decltype(Record::Closures)> &&
             TIsTriviallyRelocatable_V<decltype(Record::Status)> && TIsTriviallyRelocatable_V<decltype(Record::EverOpened)> &&
             TIsTriviallyRelocatable_V<decltype(Record::Present)>;
     };

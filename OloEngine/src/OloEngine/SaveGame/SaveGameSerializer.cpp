@@ -1178,7 +1178,7 @@ namespace OloEngine
         // --- All parsing succeeded — commit to real scene ---
 
         TGuardValue<bool> committing(scene.m_BlockCheckpointLoad, true);
-        const bool restart = scene.StopStartupForCheckpoint();
+        const bool restart = scene.StopRuntimeForCheckpoint();
 
         // Apply settings
         scene.m_PostProcessSettings = std::move(postProcess);
@@ -1262,7 +1262,7 @@ namespace OloEngine
         scene.PropagateWorldTransforms();
 
         // After the teardown above, whose script OnDestroy callbacks may still
-        // write variables, and after StopStartupForCheckpoint's OnRuntimeStop,
+        // write variables, and after StopRuntimeForCheckpoint's OnRuntimeStop,
         // which clears them.
         scene.m_DialogueVariables = std::move(dialogueVariables);
 

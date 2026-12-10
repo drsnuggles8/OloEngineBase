@@ -55,9 +55,10 @@ namespace Kestrel
     {
         private const string Buildings = "Kestrel.Buildings";
         private const string History = "Kestrel.ConstructionHistory";
-        private ulong[] m_Ids, m_Definitions;
+        private ulong[] m_Ids, m_Definitions, m_BuiltAt;
         private Vector3[] m_Centers, m_Sizes;
         private long[] m_Paid;
+        private uint[] m_Lifecycle, m_Closures;
         private uint[] m_Undo, m_Redo;
         private ulong m_HistoryVersion;
         private readonly Dictionary<ulong, string> m_Names = new Dictionary<ulong, string>();
@@ -80,6 +81,9 @@ namespace Kestrel
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Center", ref m_Centers));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Size", ref m_Sizes));
                 m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Paid", ref m_Paid));
+                m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Lifecycle", ref m_Lifecycle));
+                m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "Closures", ref m_Closures));
+                m_Count = Math.Min(m_Count, GameState.ReadColumn(Buildings, "BuiltAt", ref m_BuiltAt));
                 ++Version;
             }
             ulong history = GameState.GetVersion(History);
@@ -106,7 +110,7 @@ namespace Kestrel
             for (int i = 0; i < m_Count; ++i)
             {
                 string name = m_Names.TryGetValue(m_Definitions[i], out string label) ? label : "Building";
-                yield return new BuildingRecord(m_Ids[i], name, m_Paid[i], m_Centers[i], m_Sizes[i]);
+                yield return new BuildingRecord(m_Ids[i], name, m_Paid[i], m_Centers[i], m_Sizes[i], m_Lifecycle[i], m_Closures[i], m_BuiltAt[i]);
             }
         }
 

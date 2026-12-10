@@ -324,7 +324,7 @@ namespace Kestrel::Construction
         }
 
         Verdict DraftPlacement(Transaction& transaction, Building& building, const Quote& quote, SiteUse uses,
-                               Ledger::LedgerMonth month, FailureAt failure)
+                               Ledger::LedgerMonth month, u64 now, FailureAt failure)
         {
             building.Uses.Support = uses.Support;
             if (failure == FailureAt::Dependencies)
@@ -351,6 +351,7 @@ namespace Kestrel::Construction
             if (failure == FailureAt::Money)
                 return InjectedFailure();
             building.Present = true;
+            building.BuiltAt = now;
             building.Status = Lifecycle::Red;
             building.TestReadyAt = 0;
             return Verdict::Accept();
@@ -439,7 +440,7 @@ namespace Kestrel::Construction
             const auto month = Month(scene);
             if (const auto verdict = Retire(transaction, building, month, transaction.Draft.RecoveryBasisPoints); !verdict.Accepted)
                 return verdict;
-            if (const auto verdict = DraftPlacement(transaction, building, quote, command.Uses, month, FailureAt::None); !verdict.Accepted)
+            if (const auto verdict = DraftPlacement(transaction, building, quote, command.Uses, month, Clock::Now(scene), FailureAt::None); !verdict.Accepted)
                 return verdict;
             DropRedo(transaction.Draft);
             transaction.Commit();
@@ -522,6 +523,7 @@ namespace Kestrel::Construction
                     }
                     building.Present = false;
                     building.Asset = 0;
+                    building.BuiltAt = 0;
                     building.Status = Lifecycle::Red;
                     building.TestReadyAt = 0;
                     building.Closures = 0;
@@ -529,7 +531,7 @@ namespace Kestrel::Construction
                     transaction.Draft.Redo.Add(id);
                     break;
                 case Action::Redo:
-                    if (const auto verdict = DraftPlacement(transaction, building, quote, building.Uses, month, FailureAt::None); !verdict.Accepted)
+                    if (const auto verdict = DraftPlacement(transaction, building, quote, building.Uses, month, Clock::Now(scene), FailureAt::None); !verdict.Accepted)
                         return verdict;
                     transaction.Draft.Redo.Pop();
                     transaction.Draft.Undo.Add(id);
@@ -745,7 +747,8 @@ namespace Kestrel::Construction
             const auto count = static_cast<u32>(std::ranges::count_if(site->Buildings, &Building::Present));
             auto buildings = views.BeginPublish(kBuildingsView, count);
             auto history = views.BeginPublish(kHistoryView, 1);
-            if (!buildings.IsValid() || !history.IsValid())
+            auto book = views.BeginPublish(kSiteView, 1);
+            if (!buildings.IsValid() || !history.IsValid() || !book.IsValid())
                 return;
             const auto ids = buildings.Column<u64>("Id");
             const auto keys = buildings.Column<u64>("DefinitionKey");
@@ -753,6 +756,8 @@ namespace Kestrel::Construction
             const auto size = buildings.Column<glm::vec3>("Size");
             const auto paid = buildings.Column<i64>("Paid");
             const auto status = buildings.Column<u32>("Lifecycle");
+            const auto closures = buildings.Column<u32>("Closures");
+            const auto builtAt = buildings.Column<u64>("BuiltAt");
             u32 row = 0;
             for (const Building& building : site->Buildings)
             {
@@ -765,10 +770,15 @@ namespace Kestrel::Construction
                 size[row] = building.Size;
                 paid[row] = building.Paid;
                 status[row] = static_cast<u32>(building.Status);
+                closures[row] = building.Closures;
+                builtAt[row] = building.BuiltAt;
                 ++row;
             }
             history.Column<u32>("Undo")[0] = static_cast<u32>(site->Undo.Num());
             history.Column<u32>("Redo")[0] = static_cast<u32>(site->Redo.Num());
+            // The book this site's construction pays from and posts to.
+            book.Column<u64>(Ledger::kColumnResort)[0] = kBook.Resort;
+            book.Column<u64>(Ledger::kColumnOwner)[0] = kBook.Owner;
             TracePublish(views, count, *site);
             site->PublishedRevision = site->Revision;
         }
@@ -818,7 +828,7 @@ namespace Kestrel::Construction
         Transaction transaction(*FindWritable(scene), *Ledger::Find(scene));
         Building building;
         building.Id = transaction.Draft.NextId++;
-        if (const auto verdict = DraftPlacement(transaction, building, quote, command.Uses, Month(scene), failure); !verdict.Accepted)
+        if (const auto verdict = DraftPlacement(transaction, building, quote, command.Uses, Month(scene), Clock::Now(scene), failure); !verdict.Accepted)
             return verdict;
         DropRedo(transaction.Draft);
         transaction.Draft.Undo.Add(building.Id);
@@ -869,8 +879,9 @@ namespace Kestrel::Construction
         AddAction(registry, kDemolish, Action::Demolish);
         registry.AddCommand<ClosuresCommand>(std::string(kSetClosures), &ValidateClosures, &ApplyClosures);
 
-        registry.AddStateView({ std::string(kBuildingsView), { { "Id", GameViewColumnType::U64 }, { "DefinitionKey", GameViewColumnType::U64 }, { "Center", GameViewColumnType::Vec3 }, { "Size", GameViewColumnType::Vec3 }, { "Paid", GameViewColumnType::I64 }, { "Lifecycle", GameViewColumnType::U32 } } });
+        registry.AddStateView({ std::string(kBuildingsView), { { "Id", GameViewColumnType::U64 }, { "DefinitionKey", GameViewColumnType::U64 }, { "Center", GameViewColumnType::Vec3 }, { "Size", GameViewColumnType::Vec3 }, { "Paid", GameViewColumnType::I64 }, { "Lifecycle", GameViewColumnType::U32 }, { "Closures", GameViewColumnType::U32 }, { "BuiltAt", GameViewColumnType::U64 } } });
         registry.AddStateView({ std::string(kHistoryView), { { "Undo", GameViewColumnType::U32 }, { "Redo", GameViewColumnType::U32 } } });
+        registry.AddStateView({ std::string(kSiteView), { { std::string(Ledger::kColumnResort), GameViewColumnType::U64 }, { std::string(Ledger::kColumnOwner), GameViewColumnType::U64 } } });
 #if OLO_ENABLE_CSHARP_SCRIPTING
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetPlacementQuote", reinterpret_cast<const void*>(&GetPlacementQuote));
         registry.AddScriptBinding("Kestrel.InternalCalls::Construction_GetWorldOrigin", reinterpret_cast<const void*>(&GetWorldOrigin));

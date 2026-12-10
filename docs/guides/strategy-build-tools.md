@@ -31,7 +31,14 @@ stay in the ledger. Ctrl+Y quotes the current definition and checks the site aga
 After the first opening, select a replacement tool and press Ctrl+M to pay for a replacement at
 the selected building's site. Ctrl+Delete demolishes the selected building, posting a fee and
 any configured recovery. Availability and the first opening survive closures and save/load.
-The lifecycle labels for the full CP1 interface are tracked by #1865.
+Each building records `BuiltAt`, the simulated second of its last build: placement, redo or a paid
+replacement. Undo clears it. The HUD's info panel shows it as the build date, with the lifecycle
+in words (`Closed`, `Test run`, `Open`, `Closed for now: <cause>`).
+
+The module publishes `Kestrel.Buildings` (`Id`, `DefinitionKey`, `Center`, `Size`, `Paid`,
+`Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Redo`) and
+`Kestrel.ConstructionSite` (`ResortId`, `OwnerId`: the ledger book the site pays from). The save
+block is version 3 (version 2 had no `BuiltAt`); any other version fails the load.
 
 When continuing a prototype checkpoint created before native construction, the existing boxes
 remain scenery with reserved footprints. Those saves held no record of payments or undo history.
@@ -76,12 +83,12 @@ for authoring tools.
 Launch with `OLO_KESTREL_CONSTRUCTION_TRACE=1` to log the published ledger cash, building count
 and history counts alongside the HUD checks.
 
-1. Enter Play and check the HUD funds against Cash in the `Kestrel.LedgerBalances` view for resort
-   1, owner 1. The start scene contributes 10,000 whole units (1,000,000 ledger hundredths) once.
+1. Enter Play and check the HUD funds against Cash in the `Kestrel.LedgerBalances` view for the
+   book `Kestrel.ConstructionSite` names (resort 1, owner 1). The start scene contributes 10,000 whole units (1,000,000 ledger hundredths) once.
 2. Select the hut and place it on flat ground. Check for one row in `Kestrel.Buildings` and cash
    of 975,000, shown as 9,750 in the HUD. Undo with Ctrl+Z and check for zero rows and HUD funds of
    10,000. Redo with Ctrl+Y and check
-   for the same building ID and a new ledger payment at the current quote.
+   for the same building ID, a new ledger payment at the current quote and a build date of now.
 3. Cancel the tool, select the hut and press Ctrl+T. Funds decrease by the test fee. After one
    simulated minute under the prototype defaults, press Ctrl+G. Ctrl+Z now leaves the building
    and cash in place and shows the reason for the refusal.

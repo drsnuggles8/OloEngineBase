@@ -1685,7 +1685,10 @@ namespace OloEngine
         bool m_IsRunning = false;
         StartupScriptCall* m_ActiveStartupScript = nullptr;
         bool m_BlockCheckpointLoad = false;
-        bool StopStartupForCheckpoint();
+        // Inside OnUpdateRuntime / OnUpdateRuntimeFixed: a checkpoint load from
+        // here must not stop the runtime under its caller.
+        bool m_InRuntimeTick = false;
+        bool StopRuntimeForCheckpoint();
         bool m_IsPaused = false;
         bool m_PendingReload = false;
         // Profiler section spanning the current Play or Simulate session (0 = none).
