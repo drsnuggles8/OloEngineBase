@@ -259,6 +259,8 @@ namespace Kestrel
                     m_ShowCredits = false;
                 if (m_Credits.empty())
                     ImGui::TextWrapped("The credits could not be read. See OloEngine.log for details.");
+                if (!std::exchange(m_CreditsLogged, true))
+                    OLO_CORE_INFO("[Playtest] Credits page shows {} entries", m_Credits.size());
                 for (const auto& credit : m_Credits)
                 {
                     ImGui::TextWrapped("%s", credit.Notice.c_str());
@@ -372,6 +374,8 @@ namespace Kestrel
                                 Project::GetAssetDirectory() / "Credits" / "Credits.yaml");
             session.Smoke = launch.HasArgument("--playtest-smoke");
             session.Benchmark = launch.HasArgument("--playtest-benchmark");
+            if (launch.HasArgument("--playtest-credits"))
+                session.Shell.ShowCredits();
             return GameAppShellStart::Active;
         }
 

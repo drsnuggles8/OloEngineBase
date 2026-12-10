@@ -63,6 +63,12 @@ namespace Kestrel
             return m_SaveSlot;
         }
         void ShowLoadError();
+        // Opens the Credits page; the launcher's --playtest-credits argument uses it
+        // so a scripted check can see the credits without clicking.
+        void ShowCredits()
+        {
+            m_ShowCredits = true;
+        }
 
       private:
         using Clock = std::chrono::steady_clock;
@@ -98,6 +104,7 @@ namespace Kestrel
         u32 m_Width = 0;
         u32 m_Height = 0;
         bool m_ShowCredits = false;
+        bool m_CreditsLogged = false;
         bool m_ShowSaves = false;
         bool m_LoadError = false;
         BenchmarkResult m_BenchmarkResult = BenchmarkResult::Pending;

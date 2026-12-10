@@ -93,7 +93,8 @@ if ($Backend -eq 'Headless') {
     $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-benchmark"
     $marker = '[Playtest] Wrote benchmark-'
 } else {
-    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-smoke"
+    # The smoke opens on the Credits page, so the shipped licence notices are drawn.
+    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-smoke --playtest-credits"
     $marker = '[Playtest] Launcher rendered and exiting'
 }
 
@@ -131,16 +132,25 @@ foreach ($expected in @(
         throw "Missing launch assertion: $expected"
     }
 }
-# The world's content fingerprint must reach the log, the launcher and the report (#1846).
-$content = [regex]::Match($logText, "\[GameContent\] 'Kestrel': \d+ definitions from \d+ file\(s\), fingerprint (?<fp>[^\s]+)")
-if (-not $content.Success) {
-    throw 'The packaged runtime did not log the KESTREL content fingerprint.'
-}
-$fingerprint = $content.Groups['fp'].Value
 
+$fingerprint = 'not loaded'
 if ($Backend -ne 'Headless') {
     if (-not $logText.Contains('KESTREL startup script ran.')) {
         throw 'The launcher did not execute its packaged C# script.'
+    }
+    # The running world's content fingerprint must reach the log, the launcher and the report (#1846).
+    # Headless verification opens no world, so no content is loaded there.
+    $content = [regex]::Match($logText, "\[GameContent\] 'Kestrel': \d+ definitions from \d+ file\(s\), fingerprint (?<fp>[^\s]+)")
+    if (-not $content.Success) {
+        throw 'The packaged runtime did not log the KESTREL content fingerprint.'
+    }
+    $fingerprint = $content.Groups['fp'].Value
+    if (-not $Benchmark) {
+        $creditsFile = Join-Path $isolated 'Assets/Credits/Credits.yaml'
+        $entries = [regex]::Matches((Get-Content -LiteralPath $creditsFile -Raw), '(?m)^  - Subject:').Count
+        if ($entries -lt 1 -or -not $logText.Contains("[Playtest] Credits page shows $entries entries")) {
+            throw "The Credits page did not show the $entries packaged credit entries."
+        }
     }
     if (-not $logText.Contains("[Playtest] Content fingerprint: $fingerprint")) {
         throw "The launcher did not show the content fingerprint $fingerprint."
