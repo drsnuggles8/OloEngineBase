@@ -175,6 +175,20 @@ namespace Kestrel::Tests
         EXPECT_EQ(probe.Ticks, 15u);
     }
 
+    // A probe added mid-world starts at the instant of its first step, not at 0.
+    TEST_F(KestrelProbeCommand, AProbeAddedMidWorldAccruesFromItsFirstStep)
+    {
+        RunFrames(10);
+        ASSERT_EQ(Clock::Now(*m_Scene), 600u);
+        Entity late = m_Scene->CreateEntity("Late Probe");
+        late.AddComponent<KestrelProbeComponent>().Rate = 2.0f;
+        RunFrames(3);
+        const auto& probe = late.GetComponent<KestrelProbeComponent>();
+        EXPECT_EQ(probe.RateSince, 600u);
+        EXPECT_EQ(probe.Ticks, 3u);
+        EXPECT_FLOAT_EQ(probe.Accumulated, 2.0f * 180.0f);
+    }
+
     TEST_F(KestrelProbeCommand, CommandsApplyInSubmissionOrder)
     {
         const u64 id = m_Probe.GetUUID();

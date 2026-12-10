@@ -1386,6 +1386,29 @@ namespace OloEngine::Tests
         EXPECT_NE(seen[1].Reason.find("no counter"), std::string::npos) << seen[1].Reason;
     }
 
+    // While a replay drives the world it is the only submitter: what was queued
+    // before is refused, and so is anything a script submits meanwhile.
+    TEST_F(GameModuleSceneTest, AReplayIsTheOnlySourceOfCommandsWhileItDrives)
+    {
+        Entity counter = AddCounter(1.0f);
+        GameCommandQueue& commands = m_Scene->GetGameState().Commands;
+        const GameModuleTestSetStep payload{ counter.GetUUID(), 4.0f, 0 };
+        const auto before = commands.Submit(*m_Scene, kTestGameCommand, payload);
+        ASSERT_TRUE(before.Accepted);
+        commands.SetReplayOnly(true);
+        EXPECT_EQ(commands.GetOutcome(before.Id).Status, GameCommandStatus::Refused);
+        EXPECT_EQ(commands.GetPendingCount(), 0u);
+        const auto script = commands.Submit(*m_Scene, kTestGameCommand, payload);
+        EXPECT_FALSE(script.Accepted);
+        EXPECT_NE(script.Reason.find("replay"), std::string::npos) << script.Reason;
+        const auto replayed = commands.SubmitReplayed(*m_Scene, kTestGameCommand, std::as_bytes(std::span(&payload, 1)));
+        ASSERT_TRUE(replayed.Accepted) << replayed.Reason;
+        m_Scene->ApplyGameCommands();
+        EXPECT_FLOAT_EQ(counter.GetComponent<GameModuleTestCounter>().Step, 4.0f);
+        commands.SetReplayOnly(false);
+        EXPECT_TRUE(commands.Submit(*m_Scene, kTestGameCommand, payload).Accepted);
+    }
+
     TEST_F(GameModuleSceneTest, ACommandIsRefusedWithAReasonWhenNothingCanHandleIt)
     {
         Entity counter = AddCounter(1.0f);

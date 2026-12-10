@@ -43,7 +43,7 @@ Register `GameFixtureHooks` with `GameModuleRegistry::SetFixtureHooks` and regis
 module's state digest. Each sample's scene is built by `PrepareGameFixtureScene`: the fixture's
 `scene` (or an empty scene), then the module's `NewWorld` with the seed and the fixture's `data`
 (the starting-state path the editor and a new game take, [native-game-module.md](native-game-module.md#new-world)),
-then `Prepare`, which adds only the fixture's own content. The engine starts and stops that scene
+then `Prepare`, which adds only the fixture's own content. The sample's seed replaces a seed the scene authors: the seed is the run's variable. The engine starts and stops that scene
 with the normal runtime lifecycle. It advances by one application fixed timestep per call to
 `Scene::OnUpdateRuntime`, which shares the gameplay scheduler with the editor and runtime
 fixed-timestep path. `ReadWork` exposes cumulative counters, and `Inspect` reports final metrics

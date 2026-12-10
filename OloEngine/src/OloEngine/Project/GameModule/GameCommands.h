@@ -149,6 +149,14 @@ namespace OloEngine
         // above and treat the span object itself as the payload.
         GameCommandReceipt SubmitBytes(const Scene& scene, std::string_view command, std::span<const std::byte> payload);
 
+        // While a trace replay drives the world, the replay is its only source of
+        // commands: SubmitBytes refuses everything else (a script that submits from
+        // OnCreate or OnUpdate would otherwise add commands the trace already
+        // holds), and the replay submits with SubmitReplayed. Turning it on refuses
+        // whatever is already queued, for the same reason. Game thread only.
+        void SetReplayOnly(bool replayOnly);
+        GameCommandReceipt SubmitReplayed(const Scene& scene, std::string_view command, std::span<const std::byte> payload);
+
         // The command point. Game thread only. Returns how many commands applied.
         // `stepped` says whether a simulation step's systems run after it (false
         // for the command point of a paused frame); the journal records it.
@@ -194,6 +202,7 @@ namespace OloEngine
 
         void RecordOutcome(u64 id, GameCommandStatus status, std::string reason);
         [[nodiscard]] bool IsQueued(u64 id) const;
+        GameCommandReceipt Submit(const Scene& scene, std::string_view command, std::span<const std::byte> payload, bool replayed);
 
         mutable std::mutex m_Mutex;
         // Accepted ids are consecutive, so the queued ones are two ranges: the
@@ -213,5 +222,6 @@ namespace OloEngine
         u64 m_WorldEpoch = 0;
         u64 m_AppliedCount = 0;
         u64 m_RefusedCount = 0;
+        bool m_ReplayOnly = false;
     };
 } // namespace OloEngine

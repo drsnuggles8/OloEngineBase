@@ -8,7 +8,8 @@
 // its own content: probes, a network, a site). It reads the authored scene and the
 // parameters, and creates what the scene does not author, on fixed entity ids:
 //
-//   1. the simulation component on kSimulationEntityId, with the given seed;
+//   1. the simulation component on kSimulationEntityId; a given seed (the
+//      fixture's) replaces the authored WorldSeed, which stands without one;
 //   2. the clock beside it (data "clock_rate", "clock_start_month" override the
 //      authored pacing and calendar start);
 //   3. the ledger beside it, with the opening book at the clock's start month:

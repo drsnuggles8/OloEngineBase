@@ -512,18 +512,23 @@ namespace OloEngine
         m_NextDue = (instant / m_Interval + 1) * m_Interval;
     }
 
-    void GameTraceRecorder::TakeCheckpoint(const Scene& scene, u64 instant)
+    GameTraceCheckpoint GameTraceRecorder::MakeCheckpoint(const Scene& scene, u64 instant, u64 afterSequence)
     {
-        const auto* module = GameModuleHost::GetActive();
-        if (!module || !module->GetStateDigest())
-            return;
         GameTraceCheckpoint checkpoint;
         checkpoint.Instant = instant;
-        checkpoint.AfterSequence = m_Trace.Commands.size();
+        checkpoint.AfterSequence = afterSequence;
+        const auto* module = GameModuleHost::GetActive();
+        if (!module || !module->GetStateDigest())
+            return checkpoint;
         checkpoint.Digest = module->GetStateDigest()(scene).ToString();
         if (const auto* hooks = module->GetReplayHooks(); hooks && hooks->DigestParts)
             checkpoint.Parts = hooks->DigestParts(scene);
-        m_Trace.Checkpoints.push_back(std::move(checkpoint));
+        return checkpoint;
+    }
+
+    void GameTraceRecorder::TakeCheckpoint(const Scene& scene, u64 instant)
+    {
+        m_Trace.Checkpoints.push_back(MakeCheckpoint(scene, instant, m_Trace.Commands.size()));
     }
 
     void GameTraceRecorder::Detach(Scene& scene)
@@ -541,6 +546,14 @@ namespace OloEngine
 
     std::optional<GameTrace> GameTraceRecorder::Finish(Scene& scene, std::string* error)
     {
+        auto trace = Preview(scene, error);
+        if (trace)
+            Detach(scene);
+        return trace;
+    }
+
+    std::optional<GameTrace> GameTraceRecorder::Preview(Scene& scene, std::string* error) const
+    {
         const auto self = Find(scene);
         if (self.get() != this)
         {
@@ -548,7 +561,6 @@ namespace OloEngine
                 *error = "this recorder is no longer attached to the scene: its world stopped, or a save-game was restored";
             return std::nullopt;
         }
-        Detach(scene);
         if (scene.GetGameState().Commands.GetWorldEpoch() != m_WorldEpoch)
         {
             if (error)
@@ -564,12 +576,13 @@ namespace OloEngine
             return std::nullopt;
         }
         const u64 instant = hooks->Instant(scene);
-        const auto& last = m_Trace.Checkpoints.back();
-        if (last.Instant != instant || last.AfterSequence != m_Trace.Commands.size())
-            TakeCheckpoint(scene, instant);
-        OLO_CORE_INFO("[GameTrace] Recorded {} commands and {} checkpoints up to simulated instant {}.", m_Trace.Commands.size(),
-                      m_Trace.Checkpoints.size(), instant);
-        return m_Trace;
+        GameTrace trace = m_Trace;
+        const auto& last = trace.Checkpoints.back();
+        if (last.Instant != instant || last.AfterSequence != trace.Commands.size())
+            trace.Checkpoints.push_back(MakeCheckpoint(scene, instant, trace.Commands.size()));
+        OLO_CORE_INFO("[GameTrace] Recorded {} commands and {} checkpoints up to simulated instant {}.", trace.Commands.size(),
+                      trace.Checkpoints.size(), instant);
+        return trace;
     }
 
     void GameTraceRecorder::Cancel(Scene& scene)
@@ -662,9 +675,14 @@ namespace OloEngine
                                                                                                expected.Sequence, expected.Name, expected.Instant,
                                                                                                expected.Applied ? "applied" : "refused",
                                                                                                applied ? "applied" : "refused") }; });
+        // The trace holds every command that reached the command point, whatever
+        // submitted it: anything a script would submit again now is refused.
+        queue.SetReplayOnly(true);
+        const u64 epoch = queue.GetWorldEpoch();
         auto restore = [&]
         {
             queue.SetObserver({});
+            queue.SetReplayOnly(false);
             hooks->SetDrive(scene, {});
         };
 
@@ -759,6 +777,18 @@ namespace OloEngine
         u64 lastInstant = hooks->Instant(scene);
         while (true)
         {
+            // A trace never holds a world replacement (the recorder refuses to
+            // finish one); a hand-made trace that restores a save-game ends here,
+            // because the replay's observer and drive did not survive it.
+            if (queue.GetWorldEpoch() != epoch)
+            {
+                report.Mismatch = GameReplayMismatch{ .Kind = "world_replaced",
+                                                      .Instant = hooks->Instant(scene),
+                                                      .AfterSequence = appliedThrough,
+                                                      .Message = std::format("the world was replaced (a save-game restored) after command {}; a trace cannot replay that",
+                                                                             appliedThrough) };
+                break;
+            }
             if (!compareDue() || verdictMismatch)
                 break;
             if (nextCheckpoint == checkpoints.size() && nextCommand == commands.size())
@@ -791,7 +821,7 @@ namespace OloEngine
                 {
                     const auto& command = commands[nextCommand];
                     const auto bytes = std::as_bytes(std::span(command.Payload.GetData(), static_cast<sizet>(command.Payload.Num())));
-                    const auto receipt = queue.SubmitBytes(scene, command.Name, bytes);
+                    const auto receipt = queue.SubmitReplayed(scene, command.Name, bytes);
                     ++report.CommandsInjected;
                     if (receipt.Accepted)
                         sequenceById.emplace(receipt.Id, command.Sequence);

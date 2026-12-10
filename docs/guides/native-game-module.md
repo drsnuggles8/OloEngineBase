@@ -158,8 +158,12 @@ Not wired, on purpose or not yet:
 ### Systems
 
 ```cpp
-registry.AddSystem("Kestrel.Probe", &SimulateProbes).Writes(Probe::kStateChannel);
+registry.AddSystem("Kestrel.Probe", &SimulateProbes).Reads(Clock::kClockChannel).Writes(Probe::kStateChannel);
 ```
+
+A system that changes authoritative state reads simulated time from the module's clock, never the
+step's `Timestep`: the state at a simulated instant must not depend on how many engine steps reached
+it (D-4), which the foundation invariance suite checks ([command-traces.md](command-traces.md)).
 
 Module systems join the gameplay schedule after the engine's and run once per simulation step, only
 while a project that names the module is open. They are checked against the engine's schedule when the

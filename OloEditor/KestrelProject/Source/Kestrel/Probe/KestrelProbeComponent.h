@@ -38,9 +38,11 @@ namespace Kestrel
         u32 Ticks = 0;
 
         // Where the current Rate took effect: the simulated second, and Accumulated
-        // and Ticks there. A rate command moves them to its instant.
+        // and Ticks there. A rate command moves them to its instant. A new probe is
+        // unanchored (~0) until the start of its first simulation step anchors it
+        // at that instant: a probe added mid-world accrues from then, not from 0.
         OLO_SERIALIZE(Skip)
-        u64 RateSince = 0;
+        u64 RateSince = ~0ull;
         OLO_SERIALIZE(Skip)
         f32 AccumulatedAtRateSince = 0.0f;
         OLO_SERIALIZE(Skip)

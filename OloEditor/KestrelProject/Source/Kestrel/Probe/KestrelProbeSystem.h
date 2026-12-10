@@ -17,6 +17,7 @@ namespace Kestrel
     {
         // Scheduler systems.
         inline constexpr std::string_view kSimulateSystem = "Kestrel.Probe";
+        inline constexpr std::string_view kAnchorSystem = "Kestrel.ProbeAnchor";
         inline constexpr std::string_view kPublishSystem = "Kestrel.ProbeView";
 
         // Scheduler channels: the probes' simulated state, and the published view.

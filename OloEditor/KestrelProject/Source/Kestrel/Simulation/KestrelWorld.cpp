@@ -41,7 +41,10 @@ namespace Kestrel::World
         }
 
         // The simulation component with the given seed, before anything draws from
-        // it. A scene that authors a seeded component keeps its own.
+        // it. A given seed (a fixture's sample seed: the experiment's variable)
+        // replaces the scene's authored WorldSeed; without one the authored seed
+        // stands. A component whose domains are already seeded (a restored save)
+        // is never reseeded here.
         void PrepareSimulation(Scene& scene, std::optional<u64> seed)
         {
             if (seed)

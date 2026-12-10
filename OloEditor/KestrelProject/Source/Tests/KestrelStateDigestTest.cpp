@@ -148,8 +148,9 @@ namespace Kestrel::Tests
                 hasher.WriteF32(row.Accumulated);
                 hasher.WriteU32(row.Ticks);
                 // Where the rate took effect (version 11): RateSince,
-                // AccumulatedAtRateSince, TicksAtRateSince. The rows never set one.
-                hasher.WriteU64(0);
+                // AccumulatedAtRateSince, TicksAtRateSince. The rows are never
+                // stepped, so they are unanchored (~0).
+                hasher.WriteU64(~0ull);
                 hasher.WriteF32(0.0f);
                 hasher.WriteU32(0);
             }
@@ -261,7 +262,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v11@f10d426f45ebce2d:ba2904671cad3728");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v11@f10d426f45ebce2d:b271d3f79fc351df");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

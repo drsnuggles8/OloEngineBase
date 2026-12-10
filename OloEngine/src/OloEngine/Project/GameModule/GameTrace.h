@@ -33,6 +33,10 @@
 // file (SaveGameTrace) or its text (GameTraceToBlob); GameTraceFromBlob and
 // LoadGameTrace read either back.
 //
+// While a replay drives a world it is the world's only source of commands: a
+// script that submits from OnCreate or OnUpdate is refused, because the trace
+// already holds what it submitted when the world was recorded.
+//
 // The engine owns this container and the driver; what a command means and where
 // a module's checkpoints come from stay in the module (ADR 0027).
 
@@ -148,6 +152,9 @@ namespace OloEngine
         // Takes the end checkpoint and detaches. Empty, with the reason, when the
         // world was replaced (a save-game restored) while recording.
         [[nodiscard]] std::optional<GameTrace> Finish(Scene& scene, std::string* error = nullptr);
+        // The trace as Finish would return it, with the recorder still attached:
+        // write it first, then Cancel, so a failed write loses nothing.
+        [[nodiscard]] std::optional<GameTrace> Preview(Scene& scene, std::string* error = nullptr) const;
         void Cancel(Scene& scene);
 
         [[nodiscard]] const GameTrace& Peek() const
@@ -163,6 +170,7 @@ namespace OloEngine
         void OnCommand(const Scene& scene, const GameCommandRecord& record);
         void OnStep(Scene& scene);
         void TakeCheckpoint(const Scene& scene, u64 instant);
+        [[nodiscard]] static GameTraceCheckpoint MakeCheckpoint(const Scene& scene, u64 instant, u64 afterSequence);
         void Detach(Scene& scene);
 
         GameTrace m_Trace;
@@ -197,7 +205,10 @@ namespace OloEngine
 
     struct GameReplayMismatch
     {
-        // "digest", "command_verdict", "overshot" or "stalled".
+        // "digest", "command_verdict", "overshot", "stalled", "world_replaced"
+        // (the world was replaced during the replay), or "unsupported" (no module
+        // with replay hooks, another module, a scene being recorded, or a pacing
+        // level the module does not have).
         std::string Kind;
         // Of the first diverging checkpoint, when Kind is "digest" or "overshot".
         std::optional<sizet> Checkpoint;

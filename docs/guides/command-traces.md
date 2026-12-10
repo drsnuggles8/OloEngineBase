@@ -48,6 +48,14 @@ at every checkpoint.
   other way round.
 - `overshot`: the clock passed an instant the replay needed.
 - `stalled`: the clock stopped short of one.
+- `world_replaced`: a save-game was restored during the replay. A recorder refuses to finish such a
+  trace, so only a hand-made one reaches this.
+- `unsupported`: the replay could not start: no module with replay hooks, another module, a scene
+  that is being recorded, or a pacing level the module does not have.
+
+While a replay drives a world it is the world's only source of commands. Anything else that submits
+(a script's `OnCreate` or `OnUpdate`) is refused, because the trace already holds what it submitted
+when the world was recorded.
 
 ## Recording and replaying
 
@@ -59,7 +67,8 @@ at every checkpoint.
 | code | `GameTraceRecorder::Start`, then `Finish` | `CreateGameTraceScene`, then `ReplayGameTrace` |
 
 A recording from the editor or the console starts from a save-game of the playing world, so it can
-begin at any moment of play. Restoring a save-game while recording ends it with an error: the
+begin at any moment of play. `save` writes the file before it stops recording, so a failed write loses nothing: save again
+or cancel. Restoring a save-game while recording ends it with an error: the
 world it started from is gone.
 
 Commands are submitted the same way from every source: `GameCommandQueue::SubmitBytes`. The

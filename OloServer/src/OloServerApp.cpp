@@ -520,12 +520,14 @@ namespace OloEngine
                 OLO_CORE_WARN("[Server] Usage: trace start | trace save <path> | trace cancel");
                 return;
             }
-            const auto trace = recorder->Finish(*m_ActiveScene, &error);
+            // Written first, detached after: a failed write keeps the recording.
+            const auto trace = recorder->Preview(*m_ActiveScene, &error);
             if (!trace || !SaveGameTrace(std::filesystem::path(args[1]), *trace, &error))
             {
-                OLO_CORE_WARN("[Server] The trace was not saved: {}", error);
+                OLO_CORE_WARN("[Server] The trace was not saved{}: {}", trace ? " (still recording; save again or cancel)" : "", error);
                 return;
             }
+            recorder->Cancel(*m_ActiveScene);
             OLO_CORE_INFO("[Server] Saved a trace of {} commands and {} checkpoints to {}", trace->Commands.size(), trace->Checkpoints.size(), args[1]);
         }
 

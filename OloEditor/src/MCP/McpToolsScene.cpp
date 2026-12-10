@@ -185,11 +185,13 @@ namespace OloEngine::MCP
                     recorder->Cancel(*scene);
                     return describe(recorder->Peek(), false);
                 }
-                const auto trace = recorder->Finish(*scene, &error);
+                // Written first, detached after: a failed write keeps the recording.
+                const auto trace = recorder->Preview(*scene, &error);
                 if (!trace)
                     return Json{ { "__error", "The trace was not finished: " + error } };
                 if (!SaveGameTrace(file, *trace, &error))
-                    return Json{ { "__error", "The trace was not saved: " + error } };
+                    return Json{ { "__error", "The trace was not saved (still recording; save again or cancel): " + error } };
+                recorder->Cancel(*scene);
                 Json j = describe(*trace, false);
                 j["path"] = relative.generic_string();
                 return j; });

@@ -29,11 +29,32 @@ namespace Kestrel
         // The probe at simulated second `now`, from where its rate took effect: one
         // expression of simulated time, so neither the engine's step nor the speed
         // that brought the clock to `now` can change it (D-4).
+        constexpr u64 kUnanchored = ~0ull;
+
         void Evaluate(KestrelProbeComponent& probe, u64 now, u32 tickSeconds)
         {
+            if (probe.RateSince == kUnanchored)
+                return;
             const u64 elapsed = now > probe.RateSince ? now - probe.RateSince : 0;
             probe.Accumulated = static_cast<f32>(static_cast<f64>(probe.AccumulatedAtRateSince) + static_cast<f64>(probe.Rate) * static_cast<f64>(elapsed));
             probe.Ticks = probe.TicksAtRateSince + static_cast<u32>(elapsed / tickSeconds);
+        }
+
+        // Before the clock moves: a new probe starts at the instant this step starts
+        // from, the step's command point.
+        void AnchorProbes(Scene& scene, Timestep)
+        {
+            const u64 now = Clock::Now(scene);
+            auto view = scene.GetAllEntitiesWith<KestrelProbeComponent>();
+            for (const auto entity : view)
+            {
+                auto& probe = view.get<KestrelProbeComponent>(entity);
+                if (probe.RateSince != kUnanchored)
+                    continue;
+                probe.RateSince = now;
+                probe.AccumulatedAtRateSince = probe.Accumulated;
+                probe.TicksAtRateSince = probe.Ticks;
+            }
         }
 
         // Bring every probe to the clock's simulated second, after the clock moved.
@@ -107,7 +128,7 @@ namespace Kestrel
         {
             auto& probe = scene.GetEntityByUUID(UUID(command.Entity)).GetComponent<KestrelProbeComponent>();
             // The old rate holds up to this instant, the new one from it.
-            if (const auto* clock = Clock::Find(scene); clock && clock->TickSeconds != 0)
+            if (const auto* clock = Clock::Find(scene); clock && clock->TickSeconds != 0 && probe.RateSince != kUnanchored)
             {
                 Evaluate(probe, clock->State.Now, clock->TickSeconds);
                 probe.RateSince = clock->State.Now;
@@ -148,6 +169,8 @@ namespace Kestrel
 
         // Game thread, unmarked: the two systems only touch the module's own state,
         // but neither has had the thread-safety audit Parallelizable() requires.
+        // Before the clock: a new probe is anchored at the step's starting instant.
+        registry.AddSystem(std::string(Probe::kAnchorSystem), &AnchorProbes).Writes(Probe::kStateChannel).Before(Clock::kClockSystem);
         // After the clock: a probe is evaluated at the instant the step reached.
         registry.AddSystem(std::string(Probe::kSimulateSystem), &SimulateProbes).Reads(Clock::kClockChannel).Writes(Probe::kStateChannel);
         registry.AddSystem(std::string(Probe::kPublishSystem), &PublishProbeView)

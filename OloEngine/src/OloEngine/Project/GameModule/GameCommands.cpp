@@ -11,6 +11,8 @@ namespace OloEngine
 {
     namespace
     {
+        constexpr std::string_view kReplayOwnsReason =
+            "a trace replay is driving this world, and supplies its commands from the trace";
         constexpr std::string_view kReplacedWorldReason =
             "the world it was issued against was replaced (a save-game was restored) before it applied";
 
@@ -27,6 +29,39 @@ namespace OloEngine
     GameCommandReceipt GameCommandQueue::SubmitBytes(const Scene& scene, std::string_view command,
                                                      std::span<const std::byte> payload)
     {
+        return Submit(scene, command, payload, false);
+    }
+
+    GameCommandReceipt GameCommandQueue::SubmitReplayed(const Scene& scene, std::string_view command, std::span<const std::byte> payload)
+    {
+        return Submit(scene, command, payload, true);
+    }
+
+    void GameCommandQueue::SetReplayOnly(bool replayOnly)
+    {
+        std::scoped_lock lock(m_Mutex);
+        if (replayOnly && !m_ReplayOnly)
+        {
+            for (const PendingCommand& pending : m_Pending)
+            {
+                ++m_RefusedCount;
+                RecordOutcome(pending.Id, GameCommandStatus::Refused, std::string(kReplayOwnsReason));
+            }
+            m_Pending.clear();
+        }
+        m_ReplayOnly = replayOnly;
+    }
+
+    GameCommandReceipt GameCommandQueue::Submit(const Scene& scene, std::string_view command, std::span<const std::byte> payload, bool replayed)
+    {
+        {
+            std::scoped_lock lock(m_Mutex);
+            if (m_ReplayOnly && !replayed)
+            {
+                ++m_RefusedCount;
+                return RefuseAtSubmit(command, std::string(kReplayOwnsReason));
+            }
+        }
         const GameModuleRegistry* module = GameModuleHost::GetActive();
         if (!module)
         {
