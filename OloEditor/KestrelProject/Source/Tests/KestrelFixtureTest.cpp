@@ -157,6 +157,8 @@ namespace Kestrel::Tests
             auto scene = Prepare(configuration);
             // As many steps as OloServer runs, or until a slower advance stops.
             const u32 serverSteps = configuration.at("engine_steps").get<u32>();
+            ASSERT_GE(serverSteps, 1u);
+            ASSERT_LE(serverSteps, 2'000u) << "the replay comparison steps the editor path as far as OloServer";
             u32 steps = 0;
             do
             {

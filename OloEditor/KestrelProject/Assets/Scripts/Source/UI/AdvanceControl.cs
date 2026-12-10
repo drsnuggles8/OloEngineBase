@@ -104,7 +104,12 @@ namespace Kestrel.UI
                 StopMask = view.DefaultStopMask;
             Problem = null;
             m_Edited = false;
-            ChosenDate = view.ClockAvailable ? AddDays(view.Date, 1) : default;
+            // A date the player chose and that is still ahead stays chosen.
+            bool keep = Target == AdvanceTarget.ChosenDate && ChosenDate.Year != 0 && view.ClockAvailable &&
+                        ResortDate.DayIndex(ChosenDate.Year, ChosenDate.Month, ChosenDate.Day) >
+                            ResortDate.DayIndex(view.Date.Year, view.Date.Month, view.Date.Day);
+            if (!keep)
+                ChosenDate = view.ClockAvailable ? AddDays(view.Date, 1) : default;
             ++Revision;
         }
 

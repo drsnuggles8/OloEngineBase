@@ -476,11 +476,16 @@ namespace Kestrel.UI
             ulong expected = view.Cal.SecondsOf(1951, 3, 1, (int)morning).Value;
             ExpectEqual(expected, commands.Advances[4].Target, "a chosen date is that morning on the clock's calendar");
             ExpectEqual(new ResortDate(1951, 3, 1, (int)(morning / 60)).Day, view.Cal.DateOf(expected).Day, "and converts back");
-
             dialog.Open(view);
+            ExpectEqual("Date: Thu 1 Mar 1951", dialog.ChosenDateText(), "a chosen date still ahead stays chosen on reopen");
+
+            dialog.Select(AdvanceTarget.NextMorning);
+            dialog.Open(view);
+            ExpectEqual("Date: Thu 2 Feb 1950", dialog.ChosenDateText(), "with another target the date starts at tomorrow again");
             dialog.StepDate(0, 1, 0);
             dialog.StepDate(31, 0, 0);
             ExpectEqual("Date: Sun 2 Apr 1950", dialog.ChosenDateText(), "a month step from 2 Feb, then 31 days on");
+            dialog.Select(AdvanceTarget.NextMorning);
             dialog.Open(view);
             dialog.StepDate(0, 0, -1);
             Expect(!dialog.Submit(view, commands), "a past date sends nothing");
