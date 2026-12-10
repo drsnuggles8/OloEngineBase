@@ -7,6 +7,8 @@
 #include "OloEngine/Task/TaskShared.h"
 
 #include <atomic>
+#include <optional>
+#include <string>
 #include <thread>
 
 // CPU-architecture intrinsics for inline Yield/YieldCycles helpers
@@ -123,6 +125,17 @@ namespace OloEngine
          * @brief Get the current thread's native handle
          */
         static void* GetCurrentThreadHandle();
+
+        /**
+         * @brief Run a command line, wait up to timeoutMs, and return what it wrote to stdout.
+         *
+         * No console window opens on Windows (CREATE_NO_WINDOW). This replaces _popen, which
+         * opens a console in a Windows-subsystem program such as OloEditor (issue #2007) and,
+         * per its documentation, can return a stream that never ends. nullopt when the
+         * process cannot start, exits non-zero, or runs past the timeout (it is then killed).
+         */
+        [[nodiscard]] static std::optional<std::string> RunHiddenCaptureStdout(const std::string& commandLine,
+                                                                               u32 timeoutMs);
 
         /**
          * @brief Yield the current thread's time slice

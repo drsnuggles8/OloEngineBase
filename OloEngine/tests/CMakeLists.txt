@@ -242,6 +242,7 @@ add_executable(OloEngine-Tests
 		Tasks/TaskSystemTest.cpp
 		HAL/ThreadManagerTest.cpp
 		HAL/EventTest.cpp
+		HAL/PlatformProcessCaptureTest.cpp
 		HAL/PlatformProcessPriorityTest.cpp
 		Core/LogAttachedSinkTest.cpp
 		Containers/ConcurrentQueuesTest.cpp

@@ -7,7 +7,8 @@
 #ifdef OLO_PLATFORM_WINDOWS
 
 #include "Platform/Windows/WindowsHWrapper.h"
-#include <malloc.h> // For _alloca
+#include <algorithm> // For std::min
+#include <malloc.h>  // For _alloca
 #include <vector>
 
 namespace OloEngine
@@ -138,6 +139,87 @@ namespace OloEngine
         GroupAffinity.Group = ProcessorGroup;
 
         ::SetThreadGroupAffinity(::GetCurrentThread(), &GroupAffinity, nullptr);
+    }
+
+    std::optional<std::string> FPlatformProcess::RunHiddenCaptureStdout(const std::string& commandLine, u32 timeoutMs)
+    {
+        SECURITY_ATTRIBUTES inherit{};
+        inherit.nLength = sizeof(inherit);
+        inherit.bInheritHandle = TRUE;
+
+        HANDLE readEnd = nullptr;
+        HANDLE writeEnd = nullptr;
+        if (!::CreatePipe(&readEnd, &writeEnd, &inherit, 0))
+        {
+            return std::nullopt;
+        }
+        // Only the child's end is inherited.
+        ::SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
+
+        STARTUPINFOA startup{};
+        startup.cb = sizeof(startup);
+        startup.dwFlags = STARTF_USESTDHANDLES;
+        startup.hStdInput = nullptr;
+        startup.hStdOutput = writeEnd;
+        startup.hStdError = nullptr; // stderr is discarded, as the old "2>nul" did
+
+        std::string mutableCommand = commandLine;
+        PROCESS_INFORMATION process{};
+        const BOOL started = ::CreateProcessA(nullptr, mutableCommand.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+                                              nullptr, nullptr, &startup, &process);
+        // Our copy of the write end must close, or ReadFile never sees end of file.
+        ::CloseHandle(writeEnd);
+        if (!started)
+        {
+            ::CloseHandle(readEnd);
+            return std::nullopt;
+        }
+
+        std::string output;
+        const ULONGLONG deadline = ::GetTickCount64() + timeoutMs;
+        bool timedOut = false;
+        for (;;)
+        {
+            DWORD available = 0;
+            if (!::PeekNamedPipe(readEnd, nullptr, 0, nullptr, &available, nullptr))
+            {
+                break; // the child closed its end: everything has been read
+            }
+            if (available > 0)
+            {
+                char buffer[256];
+                DWORD read = 0;
+                if (!::ReadFile(readEnd, buffer, (std::min<DWORD>)(available, static_cast<DWORD>(sizeof(buffer))), &read, nullptr) || read == 0)
+                {
+                    break;
+                }
+                output.append(buffer, read);
+                continue;
+            }
+            if (::GetTickCount64() >= deadline)
+            {
+                timedOut = true;
+                break;
+            }
+            ::WaitForSingleObject(process.hProcess, 10);
+        }
+
+        if (timedOut)
+        {
+            ::TerminateProcess(process.hProcess, 1);
+        }
+        ::WaitForSingleObject(process.hProcess, 5000);
+        DWORD exitCode = 1;
+        ::GetExitCodeProcess(process.hProcess, &exitCode);
+        ::CloseHandle(process.hThread);
+        ::CloseHandle(process.hProcess);
+        ::CloseHandle(readEnd);
+
+        if (timedOut || exitCode != 0)
+        {
+            return std::nullopt;
+        }
+        return output;
     }
 
 } // namespace OloEngine

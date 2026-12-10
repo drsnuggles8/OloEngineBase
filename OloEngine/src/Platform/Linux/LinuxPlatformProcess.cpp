@@ -13,6 +13,7 @@
 #include <sys/resource.h> // For setpriority, PRIO_PROCESS
 #include <atomic>         // For the once-per-process refusal reports
 #include <cerrno>         // For errno (setpriority result check)
+#include <cstdio>         // For popen (RunHiddenCaptureStdout)
 #include <cstring>        // For strncpy
 #include <string>         // For std::to_string
 #include <system_error>   // For a probe thread that cannot be started
@@ -301,6 +302,32 @@ namespace OloEngine
             }
             pthread_setaffinity_np(pthread_self(), sizeof(cpu_set_t), &CpuSet);
         }
+    }
+
+    std::optional<std::string> FPlatformProcess::RunHiddenCaptureStdout(const std::string& commandLine,
+                                                                       [[maybe_unused]] u32 timeoutMs)
+    {
+        // No console window to avoid here; stderr is discarded like the callers' old
+        // "2>/dev/null". The timeout is not enforced on Linux: popen has no handle to
+        // kill, and the callers run short git queries.
+        const std::string command = commandLine + " 2>/dev/null";
+        FILE* pipe = ::popen(command.c_str(), "r");
+        if (!pipe)
+        {
+            return std::nullopt;
+        }
+        std::string output;
+        char buffer[256];
+        while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr)
+        {
+            output += buffer;
+        }
+        const int status = ::pclose(pipe);
+        if (status != 0)
+        {
+            return std::nullopt;
+        }
+        return output;
     }
 
 } // namespace OloEngine

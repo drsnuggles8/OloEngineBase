@@ -3,6 +3,7 @@
 #include "OloEngine/Asset/AssetSystem/RepresentationStreamingDiagnostics.h"
 
 #include "OloEngine/Core/Environment.h"
+#include "OloEngine/HAL/PlatformProcess.h"
 #include "OloEngine/Renderer/Debug/GPUPassTimerPool.h"
 #include "OloEngine/Renderer/Debug/GPUReadbackStats.h"
 #include "OloEngine/Renderer/Debug/RendererMemoryTracker.h"
@@ -574,26 +575,14 @@ namespace OloEngine::Benchmark
 
     std::string QueryCommitShaViaGit()
     {
-#ifdef _WIN32
-        FILE* pipe = _popen("git rev-parse HEAD 2>nul", "r");
-#else
-        FILE* pipe = popen("git rev-parse HEAD 2>/dev/null", "r");
-#endif
-        if (!pipe)
+        // Not _popen: in the Windows-subsystem editor it opens a console window in the
+        // middle of a timed capture, and can hang (issue #2007).
+        std::optional<std::string> sha = FPlatformProcess::RunHiddenCaptureStdout("git rev-parse HEAD", 5000);
+        if (!sha)
         {
             return "unknown";
         }
-        std::string out;
-        char buffer[128] = {};
-        while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr)
-        {
-            out += buffer;
-        }
-#ifdef _WIN32
-        _pclose(pipe);
-#else
-        pclose(pipe);
-#endif
+        std::string out = std::move(*sha);
         while (!out.empty() && (out.back() == '\n' || out.back() == '\r'))
         {
             out.pop_back();
