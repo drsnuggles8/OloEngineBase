@@ -39,8 +39,10 @@ namespace Kestrel::Overlays
         // Run-difficulty fields are painted at this many cells across the parcel:
         // about 10 m per cell on the slice's 10 km terrain, two or more across a run.
         constexpr u32 kRunFieldCells = 1024;
-        // A coarser height field's gradients are resampled to this many cells across.
-        constexpr u32 kSlopeFieldCells = 1024;
+        // A coarser height field's gradients are resampled to this many cells across:
+        // the engine's bake resolution, so a band boundary steps by one texel (5 m on
+        // the slice), which the texture's filtering then softens.
+        constexpr u32 kSlopeFieldCells = 2048;
         // Issues listed per run in the notes; the rest are counted.
         constexpr i32 kIssuesPerRun = 3;
 
