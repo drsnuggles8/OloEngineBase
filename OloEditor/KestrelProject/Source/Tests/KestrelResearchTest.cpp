@@ -547,8 +547,6 @@ namespace Kestrel::Tests
     // ski school are researched through the panel's command.
     TEST_F(KestrelResearchScript, UnlockingTheTBarAndTheSkiSchoolReachesTheBuildTools)
     {
-        StartWorld(*m_Scene);
-        RunFrames(1, 0.0f);
         ScriptClass checks("Kestrel", "ResearchChecks");
         const auto run = [&](const char* name, const char* argument = nullptr)
         {
@@ -565,6 +563,10 @@ namespace Kestrel::Tests
             EXPECT_FALSE(threw) << name << (argument ? std::string(" ") + argument : "");
         };
         run("Text");
+        // The live editor's first frame: build mode loads its tools before the world's first step.
+        run("BeforePublish");
+        StartWorld(*m_Scene);
+        RunFrames(1, 0.0f);
         run("BeforeResearch");
         run("Submit", "kestrel.tech.t_bar");
         run("Submit", "kestrel.tech.ski_school");

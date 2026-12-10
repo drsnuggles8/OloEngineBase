@@ -48,6 +48,19 @@ namespace Kestrel
             Require(ResearchText.Wrap("aaa bbb ccc", 7) == "aaa bbb\nccc", "wrap breaks at a space");
         }
 
+        /// <summary>Before the world has published its research (build mode loads its tools in
+        /// OnCreate, before the first step): ungated buildings are offered, gated ones are not,
+        /// and the tools report no problem.</summary>
+        public static void BeforePublish()
+        {
+            var availability = new ResearchAvailability();
+            Require(availability.Revision == 0, "the Kestrel.Unlocks view is not published yet");
+            Require(availability.LockedReason("kestrel.building.hut") == null, "an ungated building is buildable before the first publish");
+            Require(availability.LockedReason("kestrel.building.ski_school") != null, "a gated building waits for the first publish");
+            Require(OffersInBuildTools("kestrel.building.hut") && !OffersInBuildTools("kestrel.building.ski_school"),
+                    "the build tools offer the ungated buildings without reporting a problem");
+        }
+
         /// <summary>With the 1950 world started and nothing researched.</summary>
         public static void BeforeResearch()
         {

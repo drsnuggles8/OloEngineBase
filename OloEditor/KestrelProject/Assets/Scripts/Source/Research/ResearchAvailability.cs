@@ -37,7 +37,7 @@ namespace Kestrel
             if (string.IsNullOrEmpty(definitionId))
                 return null;
             if (Revision == 0)
-                return "Research state is unavailable, so this cannot be checked yet.";
+                return UnpublishedReason(definitionId);
             Read();
             if (!m_Rows.TryGetValue(GameContent.GetReference(definitionId), out (bool Available, ulong Missing) row) || row.Available)
                 return null;
@@ -45,6 +45,27 @@ namespace Kestrel
             string missingId = m_Research.IdOf(row.Missing);
             ResearchNode node = missingId != null ? m_Research.Find(missingId) : null;
             return node != null ? "Needs research: " + ResearchText.Requirement(node) : "Needs research.";
+        }
+
+        // Before the world's first step publishes Kestrel.Unlocks (a build mode loads its tools in
+        // OnCreate, earlier): a definition that names no technology needs no research; one that
+        // does is locked until the view can say whether research has unlocked it.
+        private static string UnpublishedReason(string definitionId)
+        {
+            try
+            {
+                return GameContent.GetReferences(definitionId, RequiresTechField).Length == 0
+                    ? null
+                    : "Research state is not published yet, so this cannot be checked.";
+            }
+            catch (ArgumentException e) when (e.Message.Contains("has no field"))
+            {
+                return null; // a type research does not gate
+            }
+            catch (Exception e) when (e is ArgumentException || e is InvalidOperationException)
+            {
+                return e.Message; // unknown definition or no content: say so rather than offer it
+            }
         }
 
         /// <summary>The build mode's tools: every building whose technologies are unlocked, in key
