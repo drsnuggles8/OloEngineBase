@@ -69,7 +69,7 @@ the simulated second and the amount paid.
 
 | View | Rows | Columns |
 |---|---|---|
-| `Kestrel.Research` | one per `TechNode`, ID ascending | `NodeKey` u64 (the node's `ContentRef`), `Status` u32, `Year` i32, `Cost` i64 (minor units), `ResearchedAt` u64 (0 unless researched by command), `MissingPrerequisite` u64 (first prerequisite not unlocked, else 0) |
+| `Kestrel.Research` | one per `TechNode`, ID ascending | `NodeKey` u64 (the node's `ContentRef`), `Status` u32, `Year` i32, `Cost` i64 (minor units), `ResearchedAt` u64 (simulated second of the research; 0 also when not researched, so read `Status`), `MissingPrerequisite` u64 (first prerequisite not unlocked, else 0) |
 | `Kestrel.Unlocks` | one per definition of a type with `RequiresTech`, ID ascending | `DefinitionKey` u64, `Available` u32 (1 or 0), `MissingTech` u64 (first required node not unlocked, else 0) |
 
 The publisher republishes when the researched list or the calendar year changes. C# reads them through

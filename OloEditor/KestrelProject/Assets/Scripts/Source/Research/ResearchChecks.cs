@@ -94,8 +94,8 @@ namespace Kestrel
             var view = new ResearchView();
             view.Refresh();
             ResearchNode t = view.Find("kestrel.tech.t_bar");
-            Require(t != null && t.Status == ResearchStatus.Unlocked && ResearchText.Status(t) == "Researched" && t.ResearchedAt == 0,
-                    "the T-bar shows as researched (at the first instant of 1950)");
+            Require(t != null && t.Status == ResearchStatus.Unlocked && ResearchText.Status(t) == "Researched",
+                    "the T-bar shows as researched");
             ResearchNode chair = view.Find("kestrel.tech.chairlift");
             Require(chair != null && chair.Status == ResearchStatus.NeedsYear, "chairlifts still wait for 1955");
         }

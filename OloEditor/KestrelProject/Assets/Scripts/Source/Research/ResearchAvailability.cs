@@ -9,7 +9,9 @@ namespace Kestrel
     /// Kestrel.Unlocks view. It has the shape of the build menu's IBuildAvailability (#1754):
     /// <see cref="Revision"/> changes whenever an answer may have changed, and
     /// <see cref="LockedReason"/> is null for a definition the player may build now.
-    /// A definition with no RequiresTech, or of a type without that field, is always buildable.
+    /// It answers from the published view alone, which the world computed from its pinned content,
+    /// so it agrees with what native construction accepts even while a definition file is being
+    /// edited: a definition the view has no row for is of a type research does not gate.
     /// </summary>
     internal sealed class ResearchAvailability
     {
@@ -34,26 +36,10 @@ namespace Kestrel
         {
             if (string.IsNullOrEmpty(definitionId))
                 return null;
-            string[] required;
-            try
-            {
-                required = GameContent.GetReferences(definitionId, RequiresTechField);
-            }
-            catch (ArgumentException e) when (e.Message.Contains("has no field"))
-            {
-                return null; // a type research does not gate
-            }
-            catch (Exception e) when (e is ArgumentException || e is InvalidOperationException)
-            {
-                return e.Message; // unknown definition or no content: say so rather than offer it
-            }
-            if (required.Length == 0)
-                return null;
-
-            Read();
-            if (!m_Rows.TryGetValue(GameContent.GetReference(definitionId), out (bool Available, ulong Missing) row))
+            if (Revision == 0)
                 return "Research state is unavailable, so this cannot be checked yet.";
-            if (row.Available)
+            Read();
+            if (!m_Rows.TryGetValue(GameContent.GetReference(definitionId), out (bool Available, ulong Missing) row) || row.Available)
                 return null;
             m_Research.Refresh();
             string missingId = m_Research.IdOf(row.Missing);

@@ -25,7 +25,8 @@ namespace Kestrel
         /// <summary>Ledger minor units (hundredths).</summary>
         public long Cost { get; }
         public ResearchStatus Status { get; }
-        /// <summary>Simulated second it was researched; zero when it was not researched by command.</summary>
+        /// <summary>Simulated second it was researched (zero also for a node never researched: read
+        /// <see cref="Status"/> to tell).</summary>
         public ulong ResearchedAt { get; }
         /// <summary>Display names of the prerequisites, in content order.</summary>
         public string[] Prerequisites { get; }

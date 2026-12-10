@@ -92,15 +92,21 @@ namespace Kestrel::Research
                 return status;
             }
 
-            // The first prerequisite of `node` that is not unlocked, or null.
-            const ContentDefinition* MissingPrerequisite(const ContentDefinition& node)
+            // The ID of the first prerequisite of `node` that is not unlocked (an ID
+            // this content does not hold counts as not unlocked), or null.
+            const FString* MissingPrerequisite(const ContentDefinition& node)
             {
                 for (const FString& prerequisite : node.GetReferences("Prerequisites"))
                 {
                     if (Of(prerequisite.ToView()) != NodeStatus::Unlocked)
-                        return m_Content.Find(prerequisite.ToView());
+                        return &prerequisite;
                 }
                 return nullptr;
+            }
+
+            [[nodiscard]] const ContentDatabase& Content() const
+            {
+                return m_Content;
             }
 
           private:
@@ -132,8 +138,12 @@ namespace Kestrel::Research
                 case NodeStatus::NeedsYear:
                     return std::format("{} becomes available in {}; it is {}.", NameOf(node), node.GetInteger("Year").value(), year);
                 case NodeStatus::NeedsPrerequisite:
-                    if (const ContentDefinition* missing = statuses.MissingPrerequisite(node))
-                        return std::format("{} needs {} researched first.", NameOf(node), NameOf(*missing));
+                    if (const FString* missing = statuses.MissingPrerequisite(node))
+                    {
+                        if (const ContentDefinition* prerequisite = statuses.Content().Find(missing->ToView()))
+                            return std::format("{} needs {} researched first.", NameOf(node), NameOf(*prerequisite));
+                        return std::format("{} needs '{}', which is not in this world's content.", NameOf(node), missing->ToView());
+                    }
                     return std::format("{} needs a technology that is not in this world's content.", NameOf(node));
                 case NodeStatus::Available:
                     return std::format("{} has not been researched yet.", NameOf(node));
@@ -161,8 +171,7 @@ namespace Kestrel::Research
             ar << count;
             if (ar.IsLoading())
             {
-                const i64 left = ar.TotalSize() - ar.Tell();
-                if (ar.IsError() || count > kMaxRecords || left < static_cast<i64>(count) * kMinRecordBytes)
+                if (ar.IsError() || count > kMaxRecords || !CountFitsRemainingBytes(ar, static_cast<u64>(count) * kMinRecordBytes))
                 {
                     OLO_ERROR("[Kestrel.Research] The save's research list is truncated or too long ({} records); the load is refused.", count);
                     research = {};
@@ -202,54 +211,47 @@ namespace Kestrel::Research
             ++research.Revision;
         }
 
-        void Publish(Scene& scene, Timestep)
+        bool PublishNodes(GameStateViewStore& views, const ContentDatabase& content, const Component& research, Statuses& statuses)
         {
-            Component* research = FindWritable(scene);
-            if (!research)
-                return;
-            const auto content = Content::ForScene(scene);
-            if (!content)
-                return;
-            auto& views = scene.GetGameState().Views;
-            const i32 year = CurrentYear(scene);
-            if (research->PublishedRevision == research->Revision && research->PublishedYear == year && views.GetVersion(kNodesView) != 0)
-                return;
-
-            Statuses statuses(*content, research, year);
-            const auto nodes = content->GetDefinitions(Content::kTechNode);
-            TArray<const ContentDefinition*> gated;
-            for (const ContentDefinition& definition : content->GetAllDefinitions())
-            {
-                if (definition.FindValue(kRequiresTechField))
-                    gated.Add(&definition);
-            }
-
-            auto nodeRows = views.BeginPublish(kNodesView, static_cast<u32>(nodes.Num()));
-            auto unlockRows = views.BeginPublish(kUnlocksView, static_cast<u32>(gated.Num()));
-            if (!nodeRows.IsValid() || !unlockRows.IsValid())
-                return;
-            const auto keys = nodeRows.Column<u64>("NodeKey");
-            const auto status = nodeRows.Column<u32>("Status");
-            const auto years = nodeRows.Column<i32>("Year");
-            const auto costs = nodeRows.Column<i64>("Cost");
-            const auto researchedAt = nodeRows.Column<u64>("ResearchedAt");
-            const auto blocking = nodeRows.Column<u64>("MissingPrerequisite");
+            const auto nodes = content.GetDefinitions(Content::kTechNode);
+            auto rows = views.BeginPublish(kNodesView, static_cast<u32>(nodes.Num()));
+            if (!rows.IsValid())
+                return false;
+            const auto keys = rows.Column<u64>("NodeKey");
+            const auto status = rows.Column<u32>("Status");
+            const auto years = rows.Column<i32>("Year");
+            const auto costs = rows.Column<i64>("Cost");
+            const auto researchedAt = rows.Column<u64>("ResearchedAt");
+            const auto blocking = rows.Column<u64>("MissingPrerequisite");
             for (i32 row = 0; row < nodes.Num(); ++row)
             {
                 const ContentDefinition& node = *nodes[row];
-                const ResearchRecord* record = FindRecord(*research, node.Id.ToView());
+                const ResearchRecord* record = FindRecord(research, node.Id.ToView());
                 keys[row] = ContentRef::FromId(node.Id.ToView()).Value;
                 status[row] = static_cast<u32>(statuses.Of(node.Id.ToView()));
                 years[row] = static_cast<i32>(node.GetInteger("Year").value());
                 costs[row] = node.GetInteger("ResearchCost").value();
                 researchedAt[row] = record ? record->ResearchedAt : 0;
-                const ContentDefinition* missingPrerequisite = statuses.MissingPrerequisite(node);
-                blocking[row] = missingPrerequisite ? ContentRef::FromId(missingPrerequisite->Id.ToView()).Value : 0;
+                const FString* missingPrerequisite = statuses.MissingPrerequisite(node);
+                blocking[row] = missingPrerequisite ? ContentRef::FromId(missingPrerequisite->ToView()).Value : 0;
             }
+            return true;
+        }
 
-            const auto definitionKeys = unlockRows.Column<u64>("DefinitionKey");
-            const auto available = unlockRows.Column<u32>("Available");
-            const auto missing = unlockRows.Column<u64>("MissingTech");
+        bool PublishUnlocks(GameStateViewStore& views, const ContentDatabase& content, Statuses& statuses)
+        {
+            TArray<const ContentDefinition*> gated;
+            for (const ContentDefinition& definition : content.GetAllDefinitions())
+            {
+                if (definition.FindValue(kRequiresTechField))
+                    gated.Add(&definition);
+            }
+            auto rows = views.BeginPublish(kUnlocksView, static_cast<u32>(gated.Num()));
+            if (!rows.IsValid())
+                return false;
+            const auto definitionKeys = rows.Column<u64>("DefinitionKey");
+            const auto available = rows.Column<u32>("Available");
+            const auto missing = rows.Column<u64>("MissingTech");
             for (i32 row = 0; row < gated.Num(); ++row)
             {
                 const ContentDefinition& definition = *gated[row];
@@ -265,6 +267,35 @@ namespace Kestrel::Research
                 definitionKeys[row] = ContentRef::FromId(definition.Id.ToView()).Value;
                 available[row] = firstMissing == 0 ? 1u : 0u;
                 missing[row] = firstMissing;
+            }
+            return true;
+        }
+
+        void Publish(Scene& scene, Timestep)
+        {
+            Component* research = FindWritable(scene);
+            if (!research)
+                return;
+            const auto content = Content::ForScene(scene);
+            if (!content)
+                return;
+            auto& views = scene.GetGameState().Views;
+            const i32 year = CurrentYear(scene);
+            if (research->PublishedRevision == research->Revision && research->PublishedYear == year && views.GetVersion(kNodesView) != 0)
+                return;
+
+            // Each view is written by its own writer, which publishes when it ends:
+            // a view that cannot be published never leaves the other half-filled.
+            Statuses statuses(*content, research, year);
+            const bool nodes = PublishNodes(views, *content, *research, statuses);
+            const bool unlocks = PublishUnlocks(views, *content, statuses);
+            if (!nodes || !unlocks)
+            {
+                static bool s_Reported = false;
+                if (!std::exchange(s_Reported, true))
+                    OLO_ERROR("[Kestrel.Research] The active module does not declare the {} view; research cannot be shown.",
+                              nodes ? kUnlocksView : kNodesView);
+                return; // kept unpublished: GetVersion stays 0 and readers report research as unavailable
             }
             research->PublishedRevision = research->Revision;
             research->PublishedYear = year;

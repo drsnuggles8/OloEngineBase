@@ -1,8 +1,9 @@
 # KESTREL building definitions (issue #1843). Schema: Building version 2,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#building. The build mode lists them by
-# MenuOrder on keys 1 to 9. The five values below are the ones the build mode
-# carried as C# literals before #1843, unchanged. A building with RequiresTech is
-# offered once its technologies are unlocked (TechTree.olocontent, #1752).
+# MenuOrder on keys 1 to 9. The first five are the values the build mode carried
+# as C# literals before #1843. Research (#1752) gates the ski school and the
+# first-aid hut: a building with RequiresTech is offered once its technologies
+# are unlocked (TechTree.olocontent).
 Definitions:
   - Type: Building
     Id: kestrel.building.ticket_office

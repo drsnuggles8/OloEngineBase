@@ -16,7 +16,8 @@ namespace Kestrel
         /// <summary>The status column of a row: "Researched", "Known", "Available", "From 1958", "Needs T-bar lifts".</summary>
         public static string Status(ResearchNode node) => node.Status switch
         {
-            ResearchStatus.Unlocked => node.ResearchedAt != 0 || node.Cost > 0 ? "Researched" : "Known",
+            // A free node is never researched by command: it is known once its year has come.
+            ResearchStatus.Unlocked => node.Cost > 0 ? "Researched" : "Known",
             ResearchStatus.Available => "Available",
             ResearchStatus.NeedsYear => $"From {node.Year}",
             _ => "Needs " + FirstPrerequisite(node),
@@ -47,7 +48,7 @@ namespace Kestrel
             switch (node.Status)
             {
                 case ResearchStatus.Unlocked:
-                    return (node.Cost == 0 && node.ResearchedAt == 0 ? $"{node.Name} is known to every resort; it needs no research."
+                    return (node.Cost == 0 ? $"{node.Name} is known to every resort; it needs no research."
                                                                      : $"{node.Name} is researched.") + unlocks;
                 case ResearchStatus.Available:
                     return $"{node.Name}: research costs {KestrelMoney.FormatMoney(node.Cost)}, paid once from the resort's cash and booked as a research expense." + unlocks;

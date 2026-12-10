@@ -33,8 +33,12 @@ namespace Kestrel
         private ulong m_Pending;
         private string m_PendingName;
         private string m_ResultText = "";
+        // What the panel last showed: Present formats strings only when one changed.
         private long m_PresentedRevision = -1;
-        private string m_PresentedState;
+        private string m_PresentedSelection, m_PresentedResult;
+        private int? m_PresentedYear;
+        private long? m_PresentedMoney;
+        private ulong m_PresentedPending;
 
         public bool IsOpen { get; private set; }
 
@@ -101,7 +105,8 @@ namespace Kestrel
             if (m_Close.Poll())
                 Close();
             PollPending();
-            m_View.Refresh();
+            if (IsOpen)
+                m_View.Refresh();
             // Every button is polled every frame, open or not (as the HUD's advance
             // dialog does): a click is a press then a release in consecutive polls.
             for (int i = 0; i < Rows; ++i)
@@ -149,11 +154,15 @@ namespace Kestrel
         {
             int? year = m_Year();
             long? money = m_Money();
-            string state = $"{m_View.Revision}|{m_SelectedId}|{m_ResultText}|{year}|{money}|{m_Pending}";
-            if (state == m_PresentedState && m_View.Revision == m_PresentedRevision)
+            if (m_View.Revision == m_PresentedRevision && m_SelectedId == m_PresentedSelection && m_ResultText == m_PresentedResult &&
+                year == m_PresentedYear && money == m_PresentedMoney && m_Pending == m_PresentedPending)
                 return;
-            m_PresentedState = state;
             m_PresentedRevision = m_View.Revision;
+            m_PresentedSelection = m_SelectedId;
+            m_PresentedResult = m_ResultText;
+            m_PresentedYear = year;
+            m_PresentedMoney = money;
+            m_PresentedPending = m_Pending;
 
             SetText(m_Title, year.HasValue ? $"Research  -  {year}" : "Research");
             SetText(m_Subtitle, money.HasValue

@@ -43,7 +43,8 @@ namespace Kestrel::Research
 
     // One row per TechNode, by ID ascending: NodeKey (u64, the node's ContentRef),
     // Status (u32, NodeStatus), Year (i32), Cost (i64, ledger minor units),
-    // ResearchedAt (u64, simulated second; zero when not researched by command),
+    // ResearchedAt (u64, the simulated second it was researched; zero also when it
+    // was not, so read Status to tell),
     // MissingPrerequisite (u64, the NodeKey of the first prerequisite that is not
     // unlocked; zero when every prerequisite is).
     inline constexpr std::string_view kNodesView = "Kestrel.Research";
