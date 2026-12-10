@@ -16,7 +16,7 @@ namespace Kestrel::Construction
 
     namespace
     {
-        constexpr u32 kSaveVersion = 3; // 3: Building::BuiltAt
+        constexpr u32 kSaveVersion = 4; // 3: Building::BuiltAt; 4: the prototype footprints left (#1849)
         constexpr u32 kMaxRecords = 1u << 20;
         // Fixed-width fields, plus the minimum FString length prefix.
         constexpr u32 kMinBuildingBytes = 2 * 8 + 4 + 6 * 4 + 8 + 3 * 8 + 3 * 8 + 8 + 8 + 4 + 3;
@@ -70,18 +70,9 @@ namespace Kestrel::Construction
             if (!site.NextId || site.NextAsset < kFirstAsset || !site.TestDurationSeconds ||
                 site.RefundBasisPoints > 10'000 || site.RecoveryBasisPoints > 10'000)
                 return false;
-            if (static_cast<u32>(site.Existing.Num()) > kMaxRecords || static_cast<u32>(site.Buildings.Num()) > kMaxRecords ||
-                static_cast<u32>(site.Undo.Num()) > kMaxRecords || static_cast<u32>(site.Redo.Num()) > kMaxRecords)
+            if (static_cast<u32>(site.Buildings.Num()) > kMaxRecords || static_cast<u32>(site.Undo.Num()) > kMaxRecords ||
+                static_cast<u32>(site.Redo.Num()) > kMaxRecords)
                 return false;
-
-            u64 lastFootprint = 0;
-            for (const ExistingFootprint& obstacle : site.Existing)
-            {
-                if (obstacle.EntityId <= lastFootprint || !Math::IsFinite(obstacle.Center) || !Math::IsFinite(obstacle.Size) ||
-                    glm::any(glm::lessThanEqual(obstacle.Size, glm::vec3(0.0f))))
-                    return false;
-                lastFootprint = obstacle.EntityId;
-            }
 
             std::unordered_set<u64> undo(site.Undo.begin(), site.Undo.end());
             std::unordered_set<u64> redo(site.Redo.begin(), site.Redo.end());
@@ -176,8 +167,6 @@ namespace Kestrel::Construction
                 ar.SetError();
             site.TerrainFingerprint = hasTerrain ? std::optional(terrain) : std::nullopt;
         }
-        SerializeRows(ar, site.Existing, 8 + 6 * 4, [&](ExistingFootprint& obstacle)
-                      { ar << obstacle.EntityId << obstacle.Center << obstacle.Size; });
         SerializeRows(ar, site.Buildings, kMinBuildingBytes, [&](Building& building)
                       { SerializeBuilding(ar, building); });
         SerializeRows(ar, site.Undo, 8, [&](u64& id)
@@ -217,13 +206,6 @@ namespace Kestrel::Construction
         hasher.WriteU32(site->DemolitionCost);
         hasher.WriteU64(site->NextId);
         hasher.WriteU64(site->NextAsset);
-        hasher.WriteU32(static_cast<u32>(site->Existing.Num()));
-        for (const ExistingFootprint& obstacle : site->Existing)
-        {
-            hasher.WriteU64(obstacle.EntityId);
-            DigestVector(hasher, obstacle.Center);
-            DigestVector(hasher, obstacle.Size);
-        }
         hasher.WriteU32(static_cast<u32>(site->Buildings.Num()));
         for (const Building& building : site->Buildings)
         {

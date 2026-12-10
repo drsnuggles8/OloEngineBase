@@ -38,12 +38,14 @@ in words (`Closed`, `Test run`, `Open`, `Closed for now: <cause>`).
 The module publishes `Kestrel.Buildings` (`Id`, `DefinitionKey`, `Center`, `Size`, `Paid`,
 `Lifecycle`, `Closures`, `BuiltAt`), `Kestrel.ConstructionHistory` (`Undo`, `Redo`) and
 `Kestrel.ConstructionSite` (`ResortId`, `OwnerId`: the ledger book the site pays from). The save
-block is version 3 (version 2 had no `BuiltAt`); any other version fails the load.
+block is version 4 (version 3 still carried the prototype footprints; version 2 had no
+`BuiltAt`); any other version fails the load.
 
-When continuing a prototype checkpoint created before native construction, the existing boxes
-remain scenery with reserved footprints. Those saves held no record of payments or undo history.
-The new history starts empty, and a checkpoint with no resort book receives the scenario's
-opening contribution.
+The construction site is authored in the start scene (`KestrelConstructionComponent` on its own
+entity). A new world's opening book comes from the site's `OpeningCapital`, opened by the module's
+NewWorld when the world starts ([native-game-module.md](native-game-module.md#new-world)). The
+migration of pre-construction prototype checkpoints, which scanned the scene's cube meshes into
+reserved footprints, is retired (#1849): saves of other versions are refused (D-6).
 
 ## Add a build tool
 

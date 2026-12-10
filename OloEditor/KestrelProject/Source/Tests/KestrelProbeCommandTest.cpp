@@ -31,6 +31,7 @@ namespace Kestrel::Tests
         void SetUp() override
         {
             KestrelSceneTest::SetUp();
+            UseOneTickPerStep(*m_Scene);
             m_Probe = m_Scene->CreateEntity("Probe");
             m_Probe.AddComponent<KestrelProbeComponent>().Rate = 1.0f;
         }
@@ -79,10 +80,11 @@ namespace Kestrel::Tests
         EXPECT_EQ(Commands().GetOutcome(receipt.Id).Status, GameCommandStatus::Applied);
         EXPECT_EQ(Commands().GetPendingCount(), 0u);
         EXPECT_FLOAT_EQ(m_Probe.GetComponent<KestrelProbeComponent>().Rate, 12.5f);
-        // The command point is the start of the step, so the same step simulated
-        // with the new rate and published it.
+        // The command point is the start of the step, at simulated second 0, so the
+        // step's one tick ran at the new rate and was published.
         EXPECT_FLOAT_EQ(ViewRateOf(id), 12.5f);
-        EXPECT_NEAR(m_Probe.GetComponent<KestrelProbeComponent>().Accumulated, 12.5f * kStep, 1.0e-5f);
+        EXPECT_FLOAT_EQ(m_Probe.GetComponent<KestrelProbeComponent>().Accumulated, 12.5f * 60.0f);
+        EXPECT_EQ(m_Probe.GetComponent<KestrelProbeComponent>().RateSince, 0u);
     }
 
     TEST_F(KestrelProbeCommand, AnInvalidCommandIsRefusedWithAReasonAndChangesNothing)
@@ -155,6 +157,22 @@ namespace Kestrel::Tests
         EXPECT_EQ(outcome.Status, GameCommandStatus::Refused);
         EXPECT_NE(outcome.Reason.find("KestrelProbeComponent"), std::string::npos) << outcome.Reason;
         EXPECT_EQ(Commands().GetAppliedCount(), 0u);
+    }
+
+    // A rate change takes effect at its command point's simulated second: what was
+    // accrued before stays, at the old rate.
+    TEST_F(KestrelProbeCommand, ARateChangeKeepsWhatAccruedBeforeItsInstant)
+    {
+        const u64 id = m_Probe.GetUUID();
+        RunFrames(10);
+        ASSERT_EQ(Clock::Now(*m_Scene), 600u);
+        ASSERT_TRUE(SetRate(id, 4.0f).Accepted);
+        RunFrames(5);
+        const auto& probe = m_Probe.GetComponent<KestrelProbeComponent>();
+        EXPECT_EQ(probe.RateSince, 600u);
+        EXPECT_FLOAT_EQ(probe.AccumulatedAtRateSince, 600.0f);
+        EXPECT_FLOAT_EQ(probe.Accumulated, 600.0f + 4.0f * 300.0f);
+        EXPECT_EQ(probe.Ticks, 15u);
     }
 
     TEST_F(KestrelProbeCommand, CommandsApplyInSubmissionOrder)

@@ -35,6 +35,7 @@
 #include "OloEngine/Project/GameModule/GameCommands.h"
 #include "OloEngine/Project/GameModule/GameComponentInfo.h"
 #include "OloEngine/Project/GameModule/GameStateViews.h"
+#include "OloEngine/Project/GameModule/GameWorld.h"
 #include "OloEngine/Scene/SystemScheduler.h"
 
 #include <glm/glm.hpp>
@@ -220,6 +221,16 @@ namespace OloEngine
         void SetLoadPresentation(GameLoadPresentationFn load);
         void LoadPresentation(Scene& scene) const;
 
+        // Builds the module's starting state in a fresh scene (GameWorld.h): the
+        // one path the editor's Play, a new game and the fixture runner share.
+        // At most one. Hosts reach it through Scene::PrepareNewGameWorld.
+        void SetNewWorld(GameNewWorldFn newWorld);
+        void NewWorld(Scene& scene, const GameNewWorldParams& params) const;
+
+        // What trace recording and replay need (GameWorld.h, GameTrace.h). At
+        // most one set; Instant and SetDrive are required.
+        void SetReplayHooks(GameReplayHooks hooks);
+
         // Optional setup, work counters and diagnostics for the headless runner.
         void SetFixtureHooks(GameFixtureHooks hooks);
 
@@ -299,6 +310,16 @@ namespace OloEngine
             return m_FixtureHooks;
         }
 
+        // Null when the module registered no replay hooks.
+        [[nodiscard]] const GameReplayHooks* GetReplayHooks() const
+        {
+            return m_ReplayHooks.IsComplete() ? &m_ReplayHooks : nullptr;
+        }
+        [[nodiscard]] bool HasNewWorld() const
+        {
+            return static_cast<bool>(m_NewWorld);
+        }
+
         // Null when the module registered no app shell.
         [[nodiscard]] const GameAppShellHooks* GetAppShell() const
         {
@@ -345,6 +366,8 @@ namespace OloEngine
         GameRestorePresentationFn m_RestorePresentation = nullptr;
         GameLoadPresentationFn m_LoadPresentation = nullptr;
         GameFixtureHooks m_FixtureHooks;
+        GameNewWorldFn m_NewWorld;
+        GameReplayHooks m_ReplayHooks;
         GameAppShellHooks m_AppShell;
         std::vector<std::string> m_Errors;
         std::string m_ContentScheme;

@@ -252,6 +252,32 @@ namespace OloEngine
             m_LoadPresentation(scene);
     }
 
+    void GameModuleRegistry::SetNewWorld(GameNewWorldFn newWorld)
+    {
+        if (!newWorld || m_NewWorld)
+        {
+            RecordError("a module must register a valid new-world callback at most once");
+            return;
+        }
+        m_NewWorld = std::move(newWorld);
+    }
+
+    void GameModuleRegistry::NewWorld(Scene& scene, const GameNewWorldParams& params) const
+    {
+        if (m_NewWorld)
+            m_NewWorld(scene, params);
+    }
+
+    void GameModuleRegistry::SetReplayHooks(GameReplayHooks hooks)
+    {
+        if (!hooks.IsComplete() || m_ReplayHooks.IsComplete())
+        {
+            RecordError("a module must register replay hooks with an instant and a drive, at most once");
+            return;
+        }
+        m_ReplayHooks = std::move(hooks);
+    }
+
     void GameModuleRegistry::SetAppShell(GameAppShellHooks hooks)
     {
         if (!hooks.Start)

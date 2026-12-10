@@ -1,6 +1,8 @@
 #include "OloEnginePCH.h"
 #include "MCP/McpToolsCommon.h"
 #include "MCP/McpSchemaBuilder.h"
+#include "MCP/McpCapturePath.h"
+#include "MCP/McpGameCommands.h"
 #include "MCP/McpGameStateDigest.h"
 #include "MCP/McpGenericFieldWrite.h"
 #include "MCP/McpReflectionProbeBake.h"
@@ -11,6 +13,8 @@
 #include "MCP/McpVoxelImport.h"
 #include "OloEngine/Core/UUID.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Project/GameModule/GameTrace.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Renderer/ReflectionProbeBaker.h"
 #include "OloEngine/Scene/Components.h"
@@ -20,6 +24,7 @@
 #include "OloEngine/Scene/SystemScheduler.h"
 
 #include <algorithm>
+#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -87,6 +92,110 @@ namespace OloEngine::MCP
                 facts.Digest = GameModuleHost::ComputeActiveStateDigest(*scene, &facts.Reason);
                 return GameStateDigestTool::ToJson(facts); });
             return ToolResult::Structured(payload);
+        }
+
+        // ---- olo_game_submit_command / _outcome / olo_game_trace (issue #1849) --
+        // The playing scene's command queue: the same submit path C# and
+        // OloServer's console use. Main-marshaled: a validator reads the registry.
+        ToolResult Handle_GameSubmitCommand(IAutomationHost& host, const Json& args)
+        {
+            if (!args.contains("command") || !args["command"].is_string() || !args.contains("payload") || !args["payload"].is_string())
+                return ToolResult::Error("Give 'command' (a registered command name) and 'payload' (hex).");
+            const std::string command = args["command"].get<std::string>();
+            std::string error;
+            auto payload = DecodeGameCommandPayloadHex(args["payload"].get<std::string>(), &error);
+            if (!payload)
+                return ToolResult::Error("Invalid 'payload': " + error);
+            Json result = host.MarshalRead([&host, &command, &payload]() -> Json
+                                           {
+                Ref<Scene> scene = host.Context().GetActiveScene ? host.Context().GetActiveScene() : nullptr;
+                if (!scene || !host.Context().IsPlaying || !host.Context().IsPlaying())
+                    return Json{ { "__error", "Commands apply to the playing world: enter Play first (olo_scene_play)." } };
+                return GameCommandTools::ReceiptToJson(scene->GetGameState().Commands.SubmitBytes(*scene, command, *payload)); });
+            if (result.contains("__error"))
+                return ToolResult::Error(result["__error"].get<std::string>());
+            return ToolResult::Structured(result);
+        }
+
+        ToolResult Handle_GameCommandOutcome(IAutomationHost& host, const Json& args)
+        {
+            if (!args.contains("id") || !args["id"].is_number_unsigned())
+                return ToolResult::Error("Give 'id', the id olo_game_submit_command returned.");
+            const u64 id = args["id"].get<u64>();
+            Json result = host.MarshalRead([&host, id]() -> Json
+                                           {
+                Ref<Scene> scene = host.Context().GetActiveScene ? host.Context().GetActiveScene() : nullptr;
+                const auto* state = scene ? scene->FindGameState() : nullptr;
+                return GameCommandTools::OutcomeToJson(state ? state->Commands.GetOutcome(id) : GameCommandOutcome{}); });
+            return ToolResult::Structured(result);
+        }
+
+        ToolResult Handle_GameTrace(IAutomationHost& host, const Json& args)
+        {
+            if (!args.contains("action") || !args["action"].is_string())
+                return ToolResult::Error("Give 'action': start, save, cancel or status.");
+            const std::string action = args["action"].get<std::string>();
+            const std::string path = args.contains("path") && args["path"].is_string() ? args["path"].get<std::string>() : std::string();
+            if (action != "start" && action != "save" && action != "cancel" && action != "status")
+                return ToolResult::Error("'action' is start, save, cancel or status.");
+            if (action == "save" && path.empty())
+                return ToolResult::Error("'save' needs 'path'.");
+            // A name under the sandboxed capture directory, never an arbitrary
+            // path: absolute paths and '..' are refused (McpCapturePath.h).
+            std::filesystem::path relative;
+            std::filesystem::path file;
+            if (action == "save")
+            {
+                if (const auto error = CapturePath::Resolve(path, relative, file, ".json"))
+                    return ToolResult::Error(*error);
+            }
+            Json result = host.MarshalRead([&host, &action, &file, &relative]() -> Json
+                                           {
+                Ref<Scene> scene = host.Context().GetActiveScene ? host.Context().GetActiveScene() : nullptr;
+                if (!scene || !host.Context().IsPlaying || !host.Context().IsPlaying())
+                    return Json{ { "__error", "A trace records the playing world: enter Play first (olo_scene_play)." } };
+                std::string error;
+                auto recorder = GameTraceRecorder::Find(*scene);
+                auto describe = [](const GameTrace& trace, bool recording)
+                {
+                    Json j{ { "recording", recording }, { "commands", trace.Commands.size() }, { "checkpoints", trace.Checkpoints.size() } };
+                    if (!trace.Checkpoints.empty())
+                        j["lastCheckpoint"] = trace.Checkpoints.back().Digest;
+                    return j;
+                };
+                if (action == "start")
+                {
+                    if (recorder)
+                        return Json{ { "__error", "A trace is already being recorded; save or cancel it first." } };
+                    recorder = GameTraceRecorder::Start(*scene, {}, &error);
+                    if (!recorder)
+                        return Json{ { "__error", "No trace: " + error } };
+                    return describe(recorder->Peek(), true);
+                }
+                if (!recorder)
+                {
+                    if (action == "status")
+                        return Json{ { "recording", false }, { "commands", 0 }, { "checkpoints", 0 } };
+                    return Json{ { "__error", "No trace is being recorded; start one first." } };
+                }
+                if (action == "status")
+                    return describe(recorder->Peek(), true);
+                if (action == "cancel")
+                {
+                    recorder->Cancel(*scene);
+                    return describe(recorder->Peek(), false);
+                }
+                const auto trace = recorder->Finish(*scene, &error);
+                if (!trace)
+                    return Json{ { "__error", "The trace was not finished: " + error } };
+                if (!SaveGameTrace(file, *trace, &error))
+                    return Json{ { "__error", "The trace was not saved: " + error } };
+                Json j = describe(*trace, false);
+                j["path"] = relative.generic_string();
+                return j; });
+            if (result.contains("__error"))
+                return ToolResult::Error(result["__error"].get<std::string>());
+            return ToolResult::Structured(result);
         }
 
         // ---- olo_scene_get_entity (main-marshaled) -----------------------------
@@ -847,6 +956,70 @@ namespace OloEngine::MCP
             tool.OutputSchema = GameStateDigestTool::OutputSchema();
             tool.MainMarshaled = true;
             tool.Handler = Handle_GameStateDigest;
+            registry.Register(std::move(tool));
+        }
+
+        {
+            ToolDef tool;
+            tool.Name = "olo_game_submit_command";
+            tool.Toolset = "scene";
+            tool.Title = "Submit a game command";
+            // A consented write: it changes the playing world's authoritative state
+            // through the module's own validation, like the player's UI does.
+            tool.ProjectWrite = true;
+            tool.Annotations = MutatingAnnotations(/*idempotent*/ false);
+            tool.Description =
+                "Submit a command to the active game module in the playing world, through the same queue "
+                "C# scripts and OloServer's console `submit` use (issue #1849). The module validates it now "
+                "and applies it at the next command point; the reply says whether it was accepted, with its "
+                "id, or why not. 'payload' is the command's payload struct as hex, exactly its size. Play "
+                "mode only. A command a trace recorder sees lands in the trace (olo_game_trace). This is a "
+                "WRITE tool: it is refused unless 'Allow writes' is enabled in the editor's MCP Server panel.";
+            tool.InputSchema = GameCommandTools::SubmitInputSchema();
+            tool.OutputSchema = GameCommandTools::SubmitOutputSchema();
+            tool.MainMarshaled = true;
+            tool.Handler = Handle_GameSubmitCommand;
+            registry.Register(std::move(tool));
+        }
+
+        {
+            ToolDef tool;
+            tool.Name = "olo_game_command_outcome";
+            tool.Toolset = "scene";
+            tool.Title = "Game command outcome";
+            tool.Annotations = ReadOnlyAnnotations();
+            tool.Description =
+                "The outcome of a command olo_game_submit_command (or anything else) submitted to the open "
+                "scene: queued until its command point, then applied or refused with the module's reason. "
+                "'unknown' for an id this scene never issued or one older than its outcome history.";
+            tool.InputSchema = GameCommandTools::OutcomeInputSchema();
+            tool.OutputSchema = GameCommandTools::OutcomeOutputSchema();
+            tool.MainMarshaled = true;
+            tool.Handler = Handle_GameCommandOutcome;
+            registry.Register(std::move(tool));
+        }
+
+        {
+            ToolDef tool;
+            tool.Name = "olo_game_trace";
+            tool.Toolset = "scene";
+            tool.Title = "Record a command trace";
+            // Writes a file on save; the recording itself changes no game state.
+            tool.ProjectWrite = true;
+            tool.Annotations = MutatingAnnotations(/*idempotent*/ false);
+            tool.Description =
+                "Record a command trace of the playing world (issue #1849): 'start' captures its state as the "
+                "trace's initial save-game and records every command applied from then on with its simulated "
+                "instant, plus a digest checkpoint each simulated day; 'save' takes the end checkpoint, stops and "
+                "writes the trace JSON to 'path', a name under " +
+                CapturePath::RootDisplay() + " ('.json' forced; absolute paths and '..' are refused); 'cancel' stops without saving; 'status' reports progress. "
+                                             "Replay a saved trace headlessly with `OloServer --project <.oloproj> --replay-trace <file> "
+                                             "--report <out.json>`, which must reach the same digest at every checkpoint. This is a WRITE "
+                                             "tool: it is refused unless 'Allow writes' is enabled in the editor's MCP Server panel.";
+            tool.InputSchema = GameCommandTools::TraceInputSchema();
+            tool.OutputSchema = GameCommandTools::TraceOutputSchema();
+            tool.MainMarshaled = true;
+            tool.Handler = Handle_GameTrace;
             registry.Register(std::move(tool));
         }
 

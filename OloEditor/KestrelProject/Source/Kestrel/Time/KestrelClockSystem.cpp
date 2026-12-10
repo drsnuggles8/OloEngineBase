@@ -186,8 +186,18 @@ namespace Kestrel
             KestrelClockPacing& pacing = clock.Pacing;
             const u64 realMicros = RealMicroseconds(ts);
             const u64 tickMicros = static_cast<u64>(config.TickSeconds) * kMicrosPerSecond;
-            const bool asFastAsPossible = pacing.Advancing && pacing.AdvanceSpeed == 0;
-            const u64 rate = asFastAsPossible ? 0 : Clock::RateOf(clock, pacing.Advancing ? pacing.AdvanceSpeed : pacing.Speed);
+            // A host's drive (issue #1849). A driven clock ignores the world's speed:
+            // the host's cap holds it wherever the world was paused. It still honours
+            // an advance in progress and its stop conditions, and a failed month
+            // close stays stuck until a speed command, as it did when recorded.
+            const bool driven = clock.Rate.DrivePace != kDriveOwnPace;
+            if (driven && !pacing.Advancing && pacing.LastStop.Reason == ClockStopReason::MonthCloseFailed)
+                return;
+            const bool asFastAsPossible = driven ? clock.Rate.DrivePace == kDriveFastPace || clock.Rate.DriveLevel == 0
+                                                 : pacing.Advancing && pacing.AdvanceSpeed == 0;
+            const u32 speed = driven ? clock.Rate.DriveLevel : pacing.Advancing ? pacing.AdvanceSpeed
+                                                                                : pacing.Speed;
+            const u64 rate = asFastAsPossible ? 0 : Clock::RateOf(clock, speed);
 
             AdvanceRequest request;
             request.MaxInstants = clock.MaxInstantsPerStep;
@@ -223,6 +233,8 @@ namespace Kestrel
                 request.Target = pacing.AdvanceTarget;
                 request.StopMask = pacing.AdvanceStopMask;
             }
+            const u64 driveLimit = clock.Rate.DriveLimit;
+            request.Target = std::min(request.Target, driveLimit);
 
             const AdvanceResult result = Clock::Advance(clock.State, config, request, &listeners);
             const bool budgetStopped = result.Stop == AdvanceStop::InstantLimit || result.Stop == AdvanceStop::WallBudget;
@@ -240,6 +252,15 @@ namespace Kestrel
             {
                 RecordRate(clock, realMicros, simulated, false, rate, /*closeNow=*/true);
                 FinishAdvance(clock, ClockStopReason::MonthCloseFailed, nullptr);
+                return;
+            }
+            // Stopped by the host's cap, not by the advance: nothing ends here.
+            if (result.Stop == AdvanceStop::Target &&
+                driveLimit != AdvanceRequest::kUnlimited &&
+                (!pacing.Advancing || pacing.AdvanceTarget == AdvanceRequest::kUnlimited ||
+                 clock.State.Now < Calendar::CeilToTick(pacing.AdvanceTarget, config)))
+            {
+                RecordRate(clock, realMicros, simulated, false, rate);
                 return;
             }
             if (result.Stop == AdvanceStop::Target || result.Stop == AdvanceStop::Event)
@@ -779,20 +800,7 @@ namespace Kestrel
             {
                 // Beside the simulation component that is simulated: the one on the
                 // entity with the lowest id (Simulation::Find), authored or created.
-                (void)Simulation::Ensure(scene);
-                entt::entity owner = entt::null;
-                u64 ownerId = 0;
-                auto view = scene.GetAllEntitiesWith<IDComponent, KestrelSimulationComponent>();
-                for (const auto entity : view)
-                {
-                    const u64 id = static_cast<u64>(view.get<IDComponent>(entity).ID);
-                    if (owner == entt::null || id < ownerId)
-                    {
-                        owner = entity;
-                        ownerId = id;
-                    }
-                }
-                clock = &Entity{ owner, &scene }.AddComponent<KestrelClockComponent>();
+                clock = &Simulation::WorldEntity(scene).AddComponent<KestrelClockComponent>();
             }
             if (!clock->Pacing.Initialized)
             {

@@ -15,6 +15,7 @@
 #include "OloEngine/Project/GameModule/GameModuleLink.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
+#include "OloEngine/Scripting/Lua/LuaScriptEngine.h"
 
 #include <gtest/gtest.h>
 
@@ -178,11 +179,17 @@ namespace
             return EXIT_FAILURE;
         }
 
+        // The Lua runtime, as every app's Application starts it: a test that starts
+        // a scene's runtime (Scene::OnRuntimeStart, as the fixture runner, a trace
+        // replay and the editor's Play do) needs it, even with no Lua script.
+        OloEngine::LuaScriptEngine::Init();
+
         ::testing::InitGoogleTest(&argc, argv);
         const int result = RUN_ALL_TESTS();
 #if OLO_ENABLE_CSHARP_SCRIPTING
         Kestrel::Tests::StopScriptRuntime();
 #endif
+        OloEngine::LuaScriptEngine::Shutdown();
         OloEngine::Project::Unload();
         // Whatever the tests left (an assertion can end a test before its own
         // cleanup): the whole per-process root goes.

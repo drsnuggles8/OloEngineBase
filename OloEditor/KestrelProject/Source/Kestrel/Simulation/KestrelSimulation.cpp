@@ -254,6 +254,24 @@ namespace Kestrel
             return FindIn<const Scene, const KestrelSimulationComponent>(scene);
         }
 
+        Entity WorldEntity(Scene& scene)
+        {
+            (void)Ensure(scene);
+            entt::entity owner = entt::null;
+            u64 ownerId = 0;
+            auto view = scene.GetAllEntitiesWith<IDComponent, KestrelSimulationComponent>();
+            for (const auto entity : view)
+            {
+                const u64 id = static_cast<u64>(view.get<IDComponent>(entity).ID);
+                if (owner == entt::null || id < ownerId)
+                {
+                    owner = entity;
+                    ownerId = id;
+                }
+            }
+            return { owner, &scene };
+        }
+
         KestrelSimulationComponent& Ensure(Scene& scene)
         {
             KestrelSimulationComponent* simulation = Find(scene);

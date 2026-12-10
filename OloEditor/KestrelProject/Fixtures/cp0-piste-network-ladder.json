@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "configurations": [
     { "id": "piste-20000", "engine_steps": 1, "stress": false, "data": { "population": 20000, "probe_rate_percent": 100 } },
     { "id": "piste-50000", "engine_steps": 1, "stress": true, "data": { "population": 50000, "probe_rate_percent": 100 } },

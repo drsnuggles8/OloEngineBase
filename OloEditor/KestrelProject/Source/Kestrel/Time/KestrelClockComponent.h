@@ -50,6 +50,11 @@ namespace Kestrel
         [[nodiscard]] bool operator==(const KestrelClockPacing&) const = default;
     };
 
+    // KestrelClockRate::DrivePace values.
+    inline constexpr u8 kDriveOwnPace = 0;
+    inline constexpr u8 kDriveFastPace = 1;
+    inline constexpr u8 kDriveLevelPace = 2;
+
     // The achieved rate, measured over windows of one real second of the real time
     // the engine fed in. Diagnostic: not saved, not digested.
     struct KestrelClockRate
@@ -68,6 +73,13 @@ namespace Kestrel
         u64 PausedTimeOfDayEntity = 0;
         // Presentation only. Ease out of the daylight preview when playback slows.
         bool SolarHandoff = false;
+        // A host's drive (GameReplayDrive, issue #1849): a trace replay or the
+        // fixture runner caps simulated time at DriveLimit and may pace it itself.
+        // DrivePace: 0 the world's own pacing, 1 as fast as possible, 2 speed
+        // DriveLevel. The state at an instant never depends on it.
+        u64 DriveLimit = AdvanceRequest::kUnlimited;
+        u8 DrivePace = 0;
+        u32 DriveLevel = 0;
 
         [[nodiscard]] bool operator==(const KestrelClockRate&) const = default;
     };

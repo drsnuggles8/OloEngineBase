@@ -8,7 +8,8 @@ namespace Kestrel
     // The game module's self-test component (issue #1731). It carries no game rule;
     // it exists so that every link of the module path has something real to carry:
     // an authored value (Rate) that is saved with the scene and shown in the
-    // inspector, a system that turns it into simulated state (Accumulated, Ticks),
+    // inspector, a system that turns it into simulated state (Accumulated, Ticks)
+    // as a function of the clock's simulated time,
     // a command that is the only way to change Rate at run time, and a state view
     // that is the only way C# sees the result.
     //
@@ -23,13 +24,26 @@ namespace Kestrel
 
         // Runtime state, written by the Kestrel.Probe system only. Not saved with
         // the scene (a scene is authored data); saved with a save-game.
+        //
+        // A function of simulated time, never of engine steps (D-4): at simulated
+        // second Now it is AccumulatedAtRateSince + Rate * (Now - RateSince),
+        // computed in one expression, so no grouping of steps or speed changes it.
         OLO_PROPERTY()
         OLO_SERIALIZE(Skip)
         f32 Accumulated = 0.0f;
 
-        // Simulation steps this probe has been through. Runtime state, as above.
+        // Clock ticks this probe has been through. Runtime state, as above.
         OLO_PROPERTY()
         OLO_SERIALIZE(Skip)
         u32 Ticks = 0;
+
+        // Where the current Rate took effect: the simulated second, and Accumulated
+        // and Ticks there. A rate command moves them to its instant.
+        OLO_SERIALIZE(Skip)
+        u64 RateSince = 0;
+        OLO_SERIALIZE(Skip)
+        f32 AccumulatedAtRateSince = 0.0f;
+        OLO_SERIALIZE(Skip)
+        u32 TicksAtRateSince = 0;
     };
 } // namespace Kestrel

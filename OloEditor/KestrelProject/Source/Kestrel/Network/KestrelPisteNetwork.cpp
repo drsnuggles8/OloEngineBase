@@ -1,6 +1,7 @@
 #include "OloEnginePCH.h"
 
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
 
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Network/KestrelPisteNetworkComponent.h"
@@ -72,7 +73,8 @@ namespace Kestrel::PisteNetwork
         {
             if (auto* found = FindComponent<KestrelPisteNetworkComponent>(scene))
                 return *found;
-            return scene.CreateEntity("Piste Network").AddComponent<KestrelPisteNetworkComponent>();
+            // On the world entity: a fixed id, the same in every run of the scene.
+            return Simulation::WorldEntity(scene).AddComponent<KestrelPisteNetworkComponent>();
         }
     } // namespace
 

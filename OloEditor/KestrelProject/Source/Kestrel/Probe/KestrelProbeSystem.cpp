@@ -3,6 +3,8 @@
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 
 #include "Kestrel/Probe/KestrelProbeComponent.h"
+#include "Kestrel/Time/KestrelClockComponent.h"
+#include "Kestrel/Time/KestrelClockSystem.h"
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Project/GameModule/GameModule.h"
@@ -24,17 +26,25 @@ namespace Kestrel
 
     namespace
     {
-        // Advance every probe by one simulation step.
-        void SimulateProbes(Scene& scene, Timestep ts)
+        // The probe at simulated second `now`, from where its rate took effect: one
+        // expression of simulated time, so neither the engine's step nor the speed
+        // that brought the clock to `now` can change it (D-4).
+        void Evaluate(KestrelProbeComponent& probe, u64 now, u32 tickSeconds)
         {
-            const f32 dt = static_cast<f32>(ts);
+            const u64 elapsed = now > probe.RateSince ? now - probe.RateSince : 0;
+            probe.Accumulated = static_cast<f32>(static_cast<f64>(probe.AccumulatedAtRateSince) + static_cast<f64>(probe.Rate) * static_cast<f64>(elapsed));
+            probe.Ticks = probe.TicksAtRateSince + static_cast<u32>(elapsed / tickSeconds);
+        }
+
+        // Bring every probe to the clock's simulated second, after the clock moved.
+        void SimulateProbes(Scene& scene, Timestep)
+        {
+            const auto* clock = Clock::Find(scene);
+            if (!clock || clock->TickSeconds == 0)
+                return;
             auto view = scene.GetAllEntitiesWith<KestrelProbeComponent>();
             for (const auto entity : view)
-            {
-                auto& probe = view.get<KestrelProbeComponent>(entity);
-                probe.Accumulated += probe.Rate * dt;
-                ++probe.Ticks;
-            }
+                Evaluate(view.get<KestrelProbeComponent>(entity), clock->State.Now, clock->TickSeconds);
         }
 
         // Publish the probes as the read-only view C# and UI read. Rows are ordered
@@ -95,14 +105,25 @@ namespace Kestrel
 
         void ApplySetProbeRate(Scene& scene, const SetProbeRateCommand& command)
         {
-            scene.GetEntityByUUID(UUID(command.Entity)).GetComponent<KestrelProbeComponent>().Rate = command.Rate;
+            auto& probe = scene.GetEntityByUUID(UUID(command.Entity)).GetComponent<KestrelProbeComponent>();
+            // The old rate holds up to this instant, the new one from it.
+            if (const auto* clock = Clock::Find(scene); clock && clock->TickSeconds != 0)
+            {
+                Evaluate(probe, clock->State.Now, clock->TickSeconds);
+                probe.RateSince = clock->State.Now;
+                probe.AccumulatedAtRateSince = probe.Accumulated;
+                probe.TicksAtRateSince = probe.Ticks;
+            }
+            probe.Rate = command.Rate;
         }
 
         // A save-game carries the runtime state the scene file leaves out. On load
         // every float is checked: a save is a file from outside the process.
         void SerializeProbeSaveGame(FArchive& ar, KestrelProbeComponent& probe)
         {
-            constexpr u32 kSaveVersion = 1;
+            // Version 2 (issue #1849): the rate's starting point joined, when the
+            // probe became a function of simulated time.
+            constexpr u32 kSaveVersion = 2;
             u32 version = kSaveVersion;
             ar << version;
             if (version != kSaveVersion || ar.IsError())
@@ -111,9 +132,9 @@ namespace Kestrel
                 ar.SetError();
                 return;
             }
-            ar << probe.Rate << probe.Accumulated << probe.Ticks;
+            ar << probe.Rate << probe.Accumulated << probe.Ticks << probe.RateSince << probe.AccumulatedAtRateSince << probe.TicksAtRateSince;
             if (!std::isfinite(probe.Rate) || probe.Rate < Probe::kMinRate || probe.Rate > Probe::kMaxRate ||
-                !std::isfinite(probe.Accumulated))
+                !std::isfinite(probe.Accumulated) || !std::isfinite(probe.AccumulatedAtRateSince))
             {
                 OLO_CORE_ERROR("[Kestrel.Probe] The save block has an invalid rate or accumulated value.");
                 ar.SetError();
@@ -127,7 +148,8 @@ namespace Kestrel
 
         // Game thread, unmarked: the two systems only touch the module's own state,
         // but neither has had the thread-safety audit Parallelizable() requires.
-        registry.AddSystem(std::string(Probe::kSimulateSystem), &SimulateProbes).Writes(Probe::kStateChannel);
+        // After the clock: a probe is evaluated at the instant the step reached.
+        registry.AddSystem(std::string(Probe::kSimulateSystem), &SimulateProbes).Reads(Clock::kClockChannel).Writes(Probe::kStateChannel);
         registry.AddSystem(std::string(Probe::kPublishSystem), &PublishProbeView)
             .Reads(Probe::kStateChannel)
             .Writes(Probe::kViewChannel);

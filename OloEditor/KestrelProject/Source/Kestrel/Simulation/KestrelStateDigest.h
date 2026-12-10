@@ -14,6 +14,7 @@
 #include "OloEngine/Project/GameModule/GameModule.h"
 
 #include <span>
+#include <vector>
 #include <string_view>
 
 namespace OloEngine
@@ -24,11 +25,17 @@ namespace OloEngine
 namespace Kestrel::StateDigest
 {
     inline constexpr std::string_view kScheme = "kestrel-state";
-    inline constexpr u32 kVersion = 10;
+    inline constexpr u32 kVersion = 11;
 
     // The digest of the scene's KESTREL state. Reads only; any thread that may
     // read the registry (the game thread, or a marshaled read).
     [[nodiscard]] OloEngine::GameStateDigest Compute(const OloEngine::Scene& scene);
+
+    // The digest's parts for a mismatch report (issue #1849): one hash per
+    // section, in section order, then one per RNG domain ("rng:<domain name>").
+    // Two states with equal digests have equal parts; the parts that differ name
+    // the subsystem or random stream that diverged.
+    [[nodiscard]] std::vector<OloEngine::GameStateDigestPart> ComputeParts(const OloEngine::Scene& scene);
 
     // How each module component stands toward the digest: covered by a section,
     // or excluded with the reason. Every component the module registers must

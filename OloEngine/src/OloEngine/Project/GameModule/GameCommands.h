@@ -24,6 +24,11 @@
 // Commands are for decisions, at the rate a player or a script makes them. They
 // are not a per-entity write path: a system that moves 20 000 agents writes its
 // own state directly, inside the module.
+//
+// The command point is also where the JOURNAL watches (issue #1849): an observer
+// set with SetObserver sees every queued command as it finishes there, with its
+// payload, verdict and the command point it landed on. A trace recorder
+// (GameTrace.h) is built on it; nothing else needs to be.
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Containers/Array.h"
@@ -89,6 +94,31 @@ namespace OloEngine
         std::string Reason;
     };
 
+    // One queued command as it finished at a command point, for the journal
+    // observer. The views are valid only during the observer call.
+    struct GameCommandRecord
+    {
+        // The queue's id for it: submission order.
+        u64 Id = 0;
+        // The command point it finished at: 1 for the scene's first command point
+        // that had work, counting up. Commands that share it were applied as one
+        // batch, in Id order.
+        u64 Point = 0;
+        // Whether the command point ran at the start of a simulation step (the
+        // step's systems ran after it), or in a paused frame (no system ran).
+        bool Stepped = true;
+        // Applied or Refused.
+        GameCommandStatus Status = GameCommandStatus::Applied;
+        std::string_view Name;
+        std::span<const std::byte> Payload;
+        // Why it was refused; empty when applied.
+        std::string_view Reason;
+    };
+
+    // Called on the game thread from the command point, once per finished
+    // command, after its verdict. It must not submit to or apply the queue.
+    using GameCommandObserver = std::function<void(const Scene& scene, const GameCommandRecord& record)>;
+
     // What Submit returns. Id is 0 exactly when the command was refused at submit.
     struct GameCommandReceipt
     {
@@ -120,7 +150,14 @@ namespace OloEngine
         GameCommandReceipt SubmitBytes(const Scene& scene, std::string_view command, std::span<const std::byte> payload);
 
         // The command point. Game thread only. Returns how many commands applied.
-        u32 ApplyPending(Scene& scene);
+        // `stepped` says whether a simulation step's systems run after it (false
+        // for the command point of a paused frame); the journal records it.
+        u32 ApplyPending(Scene& scene, bool stepped = true);
+
+        // The journal hook (issue #1849). One observer at a time; an empty
+        // function removes it. Game thread only.
+        void SetObserver(GameCommandObserver observer);
+        [[nodiscard]] bool HasObserver() const;
 
         // The scene's world was replaced (a save-game restore). Every queued command
         // is refused with that reason, and so is the rest of a batch ApplyPending is
@@ -128,8 +165,13 @@ namespace OloEngine
         // none of them may land on the restored world. Game thread only.
         void DiscardForReplacedWorld();
 
+        // Queued for every accepted command that has not finished, however many
+        // there are; the bounded history holds only finished outcomes.
         [[nodiscard]] GameCommandOutcome GetOutcome(u64 id) const;
         [[nodiscard]] u32 GetPendingCount() const;
+        // Bumped by every DiscardForReplacedWorld: a recorder that sees it change
+        // knows the world it started on is gone.
+        [[nodiscard]] u64 GetWorldEpoch() const;
         // Lifetime totals for this scene, for tests and diagnostics.
         [[nodiscard]] u64 GetAppliedCount() const;
         [[nodiscard]] u64 GetRefusedCount() const;
@@ -141,6 +183,8 @@ namespace OloEngine
             std::string Name;
             // u64 words, so the payload a handler reads is 8-byte aligned.
             TArray<u64> Payload;
+            // The payload's size in bytes; Payload is rounded up to whole words.
+            u32 PayloadSize = 0;
         };
         struct OutcomeRecord
         {
@@ -149,11 +193,21 @@ namespace OloEngine
         };
 
         void RecordOutcome(u64 id, GameCommandStatus status, std::string reason);
+        [[nodiscard]] bool IsQueued(u64 id) const;
 
         mutable std::mutex m_Mutex;
+        // Accepted ids are consecutive, so the queued ones are two ranges: the
+        // pending vector, and what is left of the batch ApplyPending is working
+        // through ([m_BatchNext, m_BatchEnd)). Neither needs the outcome ring.
         std::vector<PendingCommand> m_Pending;
-        std::vector<OutcomeRecord> m_Outcomes; // ring, indexed by id % kOutcomeHistory
+        u64 m_BatchNext = 0;
+        u64 m_BatchEnd = 0;
+        // Finished outcomes only: a ring, indexed by id % kOutcomeHistory.
+        std::vector<OutcomeRecord> m_Outcomes;
         u64 m_NextId = 1;
+        // Command points that had work, for GameCommandRecord::Point.
+        u64 m_CommandPoints = 0;
+        GameCommandObserver m_Observer;
         // Bumped by DiscardForReplacedWorld; ApplyPending stops applying its batch
         // when it changes underneath it.
         u64 m_WorldEpoch = 0;

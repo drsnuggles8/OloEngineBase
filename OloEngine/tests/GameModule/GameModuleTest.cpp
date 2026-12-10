@@ -37,7 +37,9 @@
 #include "OloEngine/Asset/AssetSerializer.h"
 #include "OloEngine/Physics3D/Physics3DSystem.h"
 #include "OloEngine/Physics3D/PhysicsLayer.h"
+#include "OloEngine/Project/GameModule/GameFixture.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Project/GameModule/GameTrace.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
@@ -47,6 +49,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <filesystem>
 #include <fstream>
@@ -100,6 +103,95 @@ namespace OloEngine::Tests
         EXPECT_EQ(seeds[3], 42u);
     }
 
+    TEST(GameFixtureTest, RejectsMalformedCommandsAndScenes)
+    {
+        using Json = nlohmann::json;
+        const auto config = Json::parse(R"({"schema_version":2,"configurations":[{"id":"a","engine_steps":1,"stress":false,"data":{}}]})");
+        const std::array<u64, 1> seeds{ 42 };
+        for (const auto* fixture : {
+                 R"({"schema_version":2,"id":"t","version":1,"data":{},"commands":{}})",
+                 R"({"schema_version":2,"id":"t","version":1,"data":{},"commands":[{"instant":0,"command":"X"}]})",
+                 R"({"schema_version":2,"id":"t","version":1,"data":{},"commands":[{"instant":0,"command":"X","payload":"abc"}]})",
+                 R"({"schema_version":2,"id":"t","version":1,"data":{},"commands":[{"instant":-1,"command":"X","payload":""}]})",
+                 R"({"schema_version":2,"id":"t","version":1,"data":{},"scene":""})",
+                 R"({"schema_version":2,"id":"t","version":1,"data":{},"scene":"../escape.olo"})",
+                 R"({"schema_version":2,"id":"t","version":1,"data":{},"scene":"Scenes/../../escape.olo"})",
+                 R"({"schema_version":2,"id":"t","version":1,"data":{},"scene":"/abs/escape.olo"})" })
+            EXPECT_THROW((void)RunGameFixtureBatch(Json::parse(fixture), config, seeds), std::invalid_argument) << fixture;
+    }
+
+    TEST(GameTraceTest, ATraceRoundTripsThroughItsJson)
+    {
+        GameTrace trace;
+        trace.Module = "TestGame";
+        trace.BuildId = "1.0.0+abc";
+        trace.BuildConfiguration = "Debug";
+        trace.ContentFingerprint = "test-content-v1:0000000000000001";
+        trace.Initial = { { "kind", "save" }, { "save_base64", "AAEC" } };
+        trace.Seeds = { { "world_seed", "18446744073709551615" } };
+        GameTraceCommand command;
+        command.Sequence = 1;
+        command.Instant = 18'446'744'073'709'551'000ull;
+        command.Point = 3;
+        command.Stepped = false;
+        command.Name = "TestGame.SetStep";
+        command.Payload.Add(0x00);
+        command.Payload.Add(0xff);
+        command.Applied = false;
+        command.Reason = "a step must be a non-negative number";
+        trace.Commands.push_back(command);
+        trace.Checkpoints.push_back({ 0, 0, "test-v1:0000000000000002", { { "A", 7 } } });
+        trace.Checkpoints.push_back({ command.Instant, 1, "test-v1:0000000000000003", { { "A", 9 }, { "B", ~0ull } } });
+
+        const auto json = GameTraceToJson(trace);
+        EXPECT_EQ(json.at("commands").at(0).at("payload"), "00ff");
+        EXPECT_EQ(json.at("commands").at(0).at("instant"), "18446744073709551000") << "u64s are decimal strings";
+        const auto back = GameTraceFromJson(json);
+        EXPECT_EQ(GameTraceToJson(back), json);
+        ASSERT_EQ(back.Commands.size(), 1u);
+        EXPECT_FALSE(back.Commands[0].Stepped);
+        EXPECT_EQ(back.Commands[0].Reason, command.Reason);
+        EXPECT_EQ(back.Checkpoints[1].Parts[1].Value, ~0ull);
+    }
+
+    TEST(GameTraceTest, AnotherFormatOrAnInconsistentTraceIsRefused)
+    {
+        GameTrace trace;
+        trace.Module = "TestGame";
+        trace.Initial = { { "kind", "save" }, { "save_base64", "" } };
+        trace.Checkpoints.push_back({ 0, 0, "d", {} });
+        const auto valid = GameTraceToJson(trace);
+        EXPECT_NO_THROW((void)GameTraceFromJson(valid));
+
+        auto other = valid;
+        other["format_version"] = GameTrace::kFormatVersion + 1;
+        EXPECT_THROW((void)GameTraceFromJson(other), std::invalid_argument);
+        auto external = valid;
+        external["external_inputs"].push_back({ { "kind", "network" } });
+        EXPECT_THROW((void)GameTraceFromJson(external), std::invalid_argument) << "an input this build cannot replay is refused";
+        auto noStart = valid;
+        noStart["checkpoints"] = nlohmann::json::array();
+        EXPECT_THROW((void)GameTraceFromJson(noStart), std::invalid_argument);
+        auto unordered = valid;
+        unordered["commands"] = nlohmann::json::array({ { { "sequence", "2" }, { "instant", "0" }, { "point", "1" }, { "stepped", true }, { "command", "X" }, { "payload", "" }, { "applied", true } } });
+        EXPECT_THROW((void)GameTraceFromJson(unordered), std::invalid_argument);
+        std::string error;
+        EXPECT_FALSE(GameTraceFromBlob("{", &error));
+        EXPECT_FALSE(error.empty());
+    }
+
+    TEST(GameTraceTest, PayloadHexRoundTripsAndRejectsWhatIsNotHex)
+    {
+        const std::array bytes{ std::byte{ 0x00 }, std::byte{ 0x7f }, std::byte{ 0xa5 }, std::byte{ 0xff } };
+        EXPECT_EQ(EncodeGameCommandPayloadHex(bytes), "007fa5ff");
+        const auto decoded = DecodeGameCommandPayloadHex("007FA5ff");
+        ASSERT_TRUE(decoded);
+        EXPECT_TRUE(std::ranges::equal(*decoded, bytes));
+        EXPECT_TRUE(DecodeGameCommandPayloadHex("") && DecodeGameCommandPayloadHex("")->empty());
+        for (const auto* invalid : { "0", "0g", "0x00", " 00" })
+            EXPECT_FALSE(DecodeGameCommandPayloadHex(invalid)) << invalid;
+    }
+
     TEST(GameFixtureTest, RejectsInvalidSeeds)
     {
         for (const auto* invalid : { "", ",1", "1,", "1,,2", "-1", "1.5", "1, 2", "18446744073709551616" })
@@ -109,11 +201,21 @@ namespace OloEngine::Tests
     TEST(GameFixtureTest, RejectsUnknownSchemaAndDuplicateConfigurationIds)
     {
         using Json = nlohmann::json;
-        const auto fixture = Json::parse(R"({"schema_version":1,"id":"test","version":1,"data":{}})");
+        // Version 1 inputs are refused, not migrated (issue #1849), and the
+        // refusal says which version is read.
+        auto fixture = Json::parse(R"({"schema_version":1,"id":"test","version":1,"data":{}})");
         auto config = Json::parse(R"({"schema_version":2,"configurations":[{"id":"a","engine_steps":1,"stress":false,"data":{}}]})");
         const std::array<u64, 1> seeds{ 42 };
-        EXPECT_THROW((void)RunGameFixtureBatch(fixture, config, seeds), std::invalid_argument);
-        config["schema_version"] = 1u;
+        try
+        {
+            (void)RunGameFixtureBatch(fixture, config, seeds);
+            ADD_FAILURE() << "a version 1 fixture was read";
+        }
+        catch (const std::invalid_argument& e)
+        {
+            EXPECT_NE(std::string(e.what()).find("schema_version 2"), std::string::npos) << e.what();
+        }
+        fixture["schema_version"] = kGameFixtureInputSchemaVersion;
         config["configurations"].push_back(config["configurations"].front());
         EXPECT_THROW((void)RunGameFixtureBatch(fixture, config, seeds), std::invalid_argument);
     }
@@ -1202,6 +1304,86 @@ namespace OloEngine::Tests
         EXPECT_EQ(commands.GetPendingCount(), 0u);
         EXPECT_EQ(commands.GetAppliedCount(), 2u);
         EXPECT_EQ(commands.GetRefusedCount(), 1u);
+    }
+
+    // The outcome ring holds finished outcomes only (issue #1849): any number of
+    // queued commands report Queued, and after they finish the newest
+    // kOutcomeHistory keep their outcome.
+    TEST_F(GameModuleSceneTest, MoreQueuedCommandsThanTheOutcomeHistoryAllReportQueued)
+    {
+        Entity counter = AddCounter(1.0f);
+        GameCommandQueue& commands = m_Scene->GetGameState().Commands;
+        constexpr u32 kCount = GameCommandQueue::kOutcomeHistory + 476;
+        std::vector<u64> ids;
+        for (u32 i = 0; i < kCount; ++i)
+        {
+            const auto receipt = commands.Submit(*m_Scene, kTestGameCommand, GameModuleTestSetStep{ counter.GetUUID(), static_cast<f32>(i), 0 });
+            ASSERT_TRUE(receipt.Accepted) << receipt.Reason;
+            ids.push_back(receipt.Id);
+        }
+        for (const u64 id : ids)
+            ASSERT_EQ(commands.GetOutcome(id).Status, GameCommandStatus::Queued) << id;
+
+        // Mid-batch, what is left of the batch is still queued.
+        u64 seen = 0;
+        commands.SetObserver([&](const Scene&, const GameCommandRecord& record)
+                             {
+                                 ++seen;
+                                 if (record.Id == ids[100])
+                                 {
+                                     EXPECT_EQ(commands.GetOutcome(ids[99]).Status, GameCommandStatus::Applied);
+                                     EXPECT_EQ(commands.GetOutcome(ids[101]).Status, GameCommandStatus::Queued);
+                                 } });
+        m_Scene->ApplyGameCommands();
+        commands.SetObserver({});
+        EXPECT_EQ(seen, kCount);
+        for (u32 i = 0; i < kCount; ++i)
+        {
+            const auto expected = i < kCount - GameCommandQueue::kOutcomeHistory ? GameCommandStatus::Unknown : GameCommandStatus::Applied;
+            ASSERT_EQ(commands.GetOutcome(ids[i]).Status, expected) << i;
+        }
+        EXPECT_FLOAT_EQ(counter.GetComponent<GameModuleTestCounter>().Step, static_cast<f32>(kCount - 1));
+    }
+
+    // The journal: what the observer sees at a command point.
+    TEST_F(GameModuleSceneTest, TheCommandObserverSeesEachCommandItsPayloadVerdictAndPoint)
+    {
+        Entity counter = AddCounter(1.0f);
+        GameCommandQueue& commands = m_Scene->GetGameState().Commands;
+        struct Seen
+        {
+            u64 Id;
+            u64 Point;
+            bool Stepped;
+            GameCommandStatus Status;
+            std::vector<std::byte> Payload;
+            std::string Reason;
+        };
+        std::vector<Seen> seen;
+        commands.SetObserver([&](const Scene&, const GameCommandRecord& record)
+                             { seen.push_back({ record.Id, record.Point, record.Stepped, record.Status, { record.Payload.begin(), record.Payload.end() }, std::string(record.Reason) }); });
+        const GameModuleTestSetStep payload{ counter.GetUUID(), 2.0f, 0 };
+        const auto first = commands.Submit(*m_Scene, kTestGameCommand, payload);
+        m_Scene->ApplyGameCommands(/*stepped=*/false);
+        // Accepted at submit, refused at its command point: the entity is gone.
+        const auto second = commands.Submit(*m_Scene, kTestGameCommand, payload);
+        m_Scene->DestroyEntity(counter);
+        m_Scene->ApplyGameCommands();
+        m_Scene->ApplyGameCommands(); // nothing queued: not a command point
+        commands.SetObserver({});
+
+        ASSERT_EQ(seen.size(), 2u);
+        EXPECT_EQ(seen[0].Id, first.Id);
+        EXPECT_EQ(seen[0].Point, 1u);
+        EXPECT_FALSE(seen[0].Stepped);
+        EXPECT_EQ(seen[0].Status, GameCommandStatus::Applied);
+        const auto bytes = std::as_bytes(std::span(&payload, 1));
+        EXPECT_TRUE(std::ranges::equal(seen[0].Payload, bytes));
+        EXPECT_EQ(seen[1].Id, second.Id);
+        EXPECT_EQ(seen[1].Point, 2u);
+        EXPECT_TRUE(seen[1].Stepped);
+        EXPECT_EQ(seen[1].Status, GameCommandStatus::Refused);
+        EXPECT_NE(seen[1].Reason.find("no counter"), std::string::npos) << seen[1].Reason;
     }
 
     TEST_F(GameModuleSceneTest, ACommandIsRefusedWithAReasonWhenNothingCanHandleIt)

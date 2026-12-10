@@ -52,7 +52,6 @@ namespace Kestrel::StateDigest
             "Kestrel.Construction:Present:bool,Parcel:u64,GroundInitialized:bool,TerrainPresent:bool,TerrainFingerprint:u64,"
             "RightHolder:u64,OpeningCapital:u32,RefundBasisPoints:u32,RecoveryBasisPoints:u32,"
             "TestDurationSeconds:u32,TestCost:u32,DemolitionCost:u32,NextId:u64,NextAsset:u64,"
-            "Existing:u32[EntityId:u64,Center:f32[3],Size:f32[3]],"
             "Buildings:u32[Id:u64,Asset:u64,Definition:string,Center:f32[3],Size:f32[3],Paid:i64,"
             "Parcel:u64,RightHolder:u64,Foundation:u64,Support:u64,TerrainSource:u64,ForestSource:u64,"
             "BuiltAt:u64,TestReadyAt:u64,Closures:u32,Status:u8,EverOpened:bool,Present:bool],Undo:u32[u64],Redo:u32[u64];"
@@ -65,7 +64,7 @@ namespace Kestrel::StateDigest
             "Corridors:u64[Link,Samples:u64[X:i32,Z:i32,Height:i32,Width:u32]],Lifts:u64[Link],"
             "Pistes:u64[Id:u64,Segments:u64[u64],Name:string,Assessed:string,Advertised:string,Current:string],"
             "Occupancy:u64[Id:u64,Count:u32],Link=[Id:u64,From:u64,To:u64,TravelSeconds:u32,Capacity:u32,ConstructionObject:u64];"
-            "Kestrel.Probe:Probes:u64[EntityId:u64,Rate:f32,Accumulated:f32,Ticks:u32];"
+            "Kestrel.Probe:Probes:u64[EntityId:u64,Rate:f32,Accumulated:f32,Ticks:u32,RateSince:u64,AccumulatedAtRateSince:f32,TicksAtRateSince:u32];"
             "Kestrel.Simulation:WorldSeed:u64,Domains:u32[Name:string,State:u64,Increment:u64];"
             "Kestrel.Weather:HasGeoReference:u8,LatitudeDegrees:f32,LongitudeDegrees:f32,BaseElevationMetres:f32,"
             "NorthOffsetDegrees:f32,MirrorAzimuth:u8,HasAuthoredOrigin:u8,AuthoredOrigin:f32[3],Present:u8,DayStart:u64,TriedClimateLoad:u8,"
@@ -204,8 +203,9 @@ namespace Kestrel::StateDigest
         }
 
         // Kestrel.Probe: every probe, by entity id ascending: id, Rate, Accumulated,
-        // Ticks. The id is part of the state: equal values on different entities
-        // are a different world.
+        // Ticks, then where its rate took effect (RateSince, AccumulatedAtRateSince,
+        // TicksAtRateSince). The id is part of the state: equal values on different
+        // entities are a different world.
         void DigestProbes(const Scene& scene, CanonicalHasher& hasher)
         {
             struct Row
@@ -231,6 +231,9 @@ namespace Kestrel::StateDigest
                 hasher.WriteF32(row.Probe->Rate);
                 hasher.WriteF32(row.Probe->Accumulated);
                 hasher.WriteU32(row.Probe->Ticks);
+                hasher.WriteU64(row.Probe->RateSince);
+                hasher.WriteF32(row.Probe->AccumulatedAtRateSince);
+                hasher.WriteU32(row.Probe->TicksAtRateSince);
             }
         }
 
@@ -338,28 +341,44 @@ namespace Kestrel::StateDigest
         }
     } // namespace
 
+    namespace
+    {
+        void DigestPisteNetwork(const Scene& scene, CanonicalHasher& hasher)
+        {
+            const PisteNetwork::Network emptyNetwork;
+            const auto* network = PisteNetwork::Find(scene);
+            (network ? *network : emptyNetwork).Digest(hasher);
+        }
+
+        struct SectionWriter
+        {
+            std::string_view Name;
+            void (*Write)(const Scene&, CanonicalHasher&);
+        };
+
+        // The sections, in kSectionOrder.
+        constexpr std::array kSectionWriters = {
+            SectionWriter{ kClockSection, &DigestClock },
+            SectionWriter{ kConstructionSection, &Construction::Digest },
+            SectionWriter{ kLedgerSection, &DigestLedger },
+            SectionWriter{ kPisteNetworkSection, &DigestPisteNetwork },
+            SectionWriter{ kProbeSection, &DigestProbes },
+            SectionWriter{ kSimulationSection, &DigestSimulation },
+            SectionWriter{ kWeatherSection, &DigestWeather },
+        };
+        static_assert(kSectionWriters.size() == kSectionOrder.size());
+    } // namespace
+
     GameStateDigest Compute(const Scene& scene)
     {
         CanonicalHasher hasher(0);
         hasher.WriteString(kScheme);
         hasher.WriteU32(kVersion);
-
-        hasher.BeginSection(kClockSection);
-        DigestClock(scene, hasher);
-        hasher.BeginSection(kConstructionSection);
-        Construction::Digest(scene, hasher);
-        hasher.BeginSection(kLedgerSection);
-        DigestLedger(scene, hasher);
-        hasher.BeginSection(kPisteNetworkSection);
-        const PisteNetwork::Network emptyNetwork;
-        const auto* network = PisteNetwork::Find(scene);
-        (network ? *network : emptyNetwork).Digest(hasher);
-        hasher.BeginSection(kProbeSection);
-        DigestProbes(scene, hasher);
-        hasher.BeginSection(kSimulationSection);
-        DigestSimulation(scene, hasher);
-        hasher.BeginSection(kWeatherSection);
-        DigestWeather(scene, hasher);
+        for (const auto& section : kSectionWriters)
+        {
+            hasher.BeginSection(section.Name);
+            section.Write(scene, hasher);
+        }
 
         GameStateDigest digest;
         digest.Scheme = std::string(kScheme);
@@ -368,6 +387,33 @@ namespace Kestrel::StateDigest
         digest.NaNCount = hasher.GetNaNCount();
         digest.SchemaFingerprint = kSchemaFingerprint;
         return digest;
+    }
+
+    std::vector<GameStateDigestPart> ComputeParts(const Scene& scene)
+    {
+        std::vector<GameStateDigestPart> parts;
+        parts.reserve(kSectionWriters.size() + kRngDomainCount);
+        for (const auto& section : kSectionWriters)
+        {
+            CanonicalHasher hasher(0);
+            hasher.BeginSection(section.Name);
+            section.Write(scene, hasher);
+            parts.push_back({ std::string(section.Name), hasher.Finish() });
+        }
+        // Each random stream on its own, so a mismatch names the domain.
+        const KestrelSimulationComponent* found = Simulation::Find(scene);
+        const KestrelSimulationComponent defaults;
+        const KestrelSimulationComponent& simulation = found ? *found : defaults;
+        for (sizet i = 0; i < kRngDomainCount; ++i)
+        {
+            const auto domain = static_cast<RngDomain>(i);
+            const KestrelRng rng = Simulation::EffectiveRng(simulation, domain);
+            CanonicalHasher hasher(0);
+            hasher.WriteU64(rng.State);
+            hasher.WriteU64(rng.Increment);
+            parts.push_back({ std::string("rng:") + std::string(RngDomainName(domain)), hasher.Finish() });
+        }
+        return parts;
     }
 
     std::span<const ComponentCoverage> GetComponentCoverage()

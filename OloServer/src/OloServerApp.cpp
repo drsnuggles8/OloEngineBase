@@ -14,6 +14,8 @@
 #include "OloEngine/Core/Timer.h"
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameModuleLink.h"
+#include "OloEngine/Project/GameModule/GameSceneState.h"
+#include "OloEngine/Project/GameModule/GameTrace.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Project/ProjectSelection.h"
 #include "OloEngine/Scripting/C#/ScriptEngine.h"
@@ -271,6 +273,12 @@ namespace OloEngine
                                       { CmdStats(); }, "Print the tick and network statistics now");
             m_Console.RegisterCommand("digest", [this](const std::vector<std::string>&)
                                       { CmdDigest(); }, "Print the game module's digest of the simulation state");
+            m_Console.RegisterCommand("submit", [this](const std::vector<std::string>& args)
+                                      { CmdSubmit(args); }, "Submit a game command: submit <name> <payload hex>");
+            m_Console.RegisterCommand("outcome", [this](const std::vector<std::string>& args)
+                                      { CmdOutcome(args); }, "Print a submitted game command's outcome: outcome <id>");
+            m_Console.RegisterCommand("trace", [this](const std::vector<std::string>& args)
+                                      { CmdTrace(args); }, "Record a command trace: trace start | trace save <path> | trace cancel");
         }
 
         void CmdPlayers() const
@@ -435,6 +443,92 @@ namespace OloEngine
                 OLO_CORE_WARN("[Server] The digested state holds {} NaN value(s); authoritative state should hold none.", digest->NaNCount);
         }
 
+        // A game command from the console (issue #1849): the same submit path C#
+        // and MCP use, validated now and applied at the next command point.
+        void CmdSubmit(const std::vector<std::string>& args)
+        {
+            if (!m_ActiveScene)
+            {
+                OLO_CORE_WARN("[Server] No scene is loaded to submit to.");
+                return;
+            }
+            if (args.empty() || args.size() > 2)
+            {
+                OLO_CORE_WARN("[Server] Usage: submit <command name> <payload hex>");
+                return;
+            }
+            std::string error;
+            const auto payload = DecodeGameCommandPayloadHex(args.size() == 2 ? args[1] : std::string(), &error);
+            if (!payload)
+            {
+                OLO_CORE_WARN("[Server] Not submitted: {}", error);
+                return;
+            }
+            const auto receipt = m_ActiveScene->GetGameState().Commands.SubmitBytes(*m_ActiveScene, args[0], *payload);
+            if (receipt.Accepted)
+                OLO_CORE_INFO("[Server] '{}' accepted as command {}; it applies at the next command point.", args[0], receipt.Id);
+            else
+                OLO_CORE_WARN("[Server] '{}' refused: {}", args[0], receipt.Reason);
+        }
+
+        void CmdOutcome(const std::vector<std::string>& args)
+        {
+            u64 id = 0;
+            const auto parsed = args.size() == 1 ? std::from_chars(args[0].data(), args[0].data() + args[0].size(), id)
+                                                 : std::from_chars_result{ nullptr, std::errc::invalid_argument };
+            if (!m_ActiveScene || args.size() != 1 || parsed.ec != std::errc{} || parsed.ptr != args[0].data() + args[0].size())
+            {
+                OLO_CORE_WARN("[Server] Usage: outcome <command id> (with a scene loaded)");
+                return;
+            }
+            const auto outcome = m_ActiveScene->GetGameState().Commands.GetOutcome(id);
+            static constexpr const char* kNames[] = { "unknown", "queued", "applied", "refused" };
+            OLO_CORE_INFO("[Server] Command {}: {}{}{}", id, kNames[static_cast<u32>(outcome.Status)], outcome.Reason.empty() ? "" : ": ",
+                          outcome.Reason);
+        }
+
+        void CmdTrace(const std::vector<std::string>& args)
+        {
+            if (!m_ActiveScene || args.empty())
+            {
+                OLO_CORE_WARN("[Server] Usage: trace start | trace save <path> | trace cancel (with a scene loaded)");
+                return;
+            }
+            std::string error;
+            if (args[0] == "start" && args.size() == 1)
+            {
+                if (GameTraceRecorder::Start(*m_ActiveScene, {}, &error))
+                    OLO_CORE_INFO("[Server] Recording a command trace.");
+                else
+                    OLO_CORE_WARN("[Server] No trace: {}", error);
+                return;
+            }
+            const auto recorder = GameTraceRecorder::Find(*m_ActiveScene);
+            if (!recorder)
+            {
+                OLO_CORE_WARN("[Server] No trace is being recorded; `trace start` first.");
+                return;
+            }
+            if (args[0] == "cancel" && args.size() == 1)
+            {
+                recorder->Cancel(*m_ActiveScene);
+                OLO_CORE_INFO("[Server] Trace recording cancelled.");
+                return;
+            }
+            if (args[0] != "save" || args.size() != 2)
+            {
+                OLO_CORE_WARN("[Server] Usage: trace start | trace save <path> | trace cancel");
+                return;
+            }
+            const auto trace = recorder->Finish(*m_ActiveScene, &error);
+            if (!trace || !SaveGameTrace(std::filesystem::path(args[1]), *trace, &error))
+            {
+                OLO_CORE_WARN("[Server] The trace was not saved: {}", error);
+                return;
+            }
+            OLO_CORE_INFO("[Server] Saved a trace of {} commands and {} checkpoints to {}", trace->Commands.size(), trace->Checkpoints.size(), args[1]);
+        }
+
       private:
         ServerConfig m_Config;
         ServerConsole m_Console;
@@ -448,7 +542,7 @@ namespace OloEngine
         explicit OloServerApplication(const ApplicationSpecification& spec, const ServerConfig& config)
             : Application(spec)
         {
-            if (spec.CommandLineArgs.Contains("--run-fixture"))
+            if (spec.CommandLineArgs.Contains("--run-fixture") || spec.CommandLineArgs.Contains("--replay-trace"))
                 RunFixtureMode(*this);
             else
                 PushLayer(std::make_unique<ServerLayer>(config));
@@ -464,7 +558,8 @@ namespace OloEngine
         OLO_REGISTER_LINKED_GAME_MODULE();
 
         // Parse server configuration from command line
-        const ServerConfig config = args.Contains("--run-fixture") ? ServerConfig{} : ServerConfigSerializer::ParseCommandLine(args.Count, args.Args);
+        const bool runner = args.Contains("--run-fixture") || args.Contains("--replay-trace");
+        const ServerConfig config = runner ? ServerConfig{} : ServerConfigSerializer::ParseCommandLine(args.Count, args.Args);
 
         ApplicationSpecification spec;
         spec.Name = "OloEngine Server";

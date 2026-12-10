@@ -22,9 +22,19 @@ namespace Kestrel::Tests
 {
     using namespace OloEngine;
 
-    using KestrelProbeSimulation = KestrelSceneTest;
+    class KestrelProbeSimulation : public KestrelSceneTest
+    {
+      protected:
+        void SetUp() override
+        {
+            KestrelSceneTest::SetUp();
+            UseOneTickPerStep(*m_Scene);
+        }
+    };
 
-    TEST_F(KestrelProbeSimulation, TheSystemAdvancesEveryProbeOncePerStep)
+    // A probe follows simulated time, not engine steps (D-4): at simulated second
+    // Now it holds Rate * Now and one tick per clock tick.
+    TEST_F(KestrelProbeSimulation, TheSystemBringsEveryProbeToTheClocksSimulatedSecond)
     {
         Entity slow = m_Scene->CreateEntity("Slow");
         slow.AddComponent<KestrelProbeComponent>().Rate = 2.0f;
@@ -35,11 +45,12 @@ namespace Kestrel::Tests
 
         const auto& slowProbe = slow.GetComponent<KestrelProbeComponent>();
         const auto& fastProbe = fast.GetComponent<KestrelProbeComponent>();
+        // 120 steps of one 60-second tick each.
+        ASSERT_EQ(Clock::Now(*m_Scene), 7200u);
         EXPECT_EQ(slowProbe.Ticks, 120u);
         EXPECT_EQ(fastProbe.Ticks, 120u);
-        // 120 steps of 1/60 s = 2 simulated seconds.
-        EXPECT_NEAR(slowProbe.Accumulated, 4.0f, 1.0e-3f);
-        EXPECT_NEAR(fastProbe.Accumulated, 120.0f, 1.0e-2f);
+        EXPECT_FLOAT_EQ(slowProbe.Accumulated, 2.0f * 7200.0f);
+        EXPECT_FLOAT_EQ(fastProbe.Accumulated, 60.0f * 7200.0f);
     }
 
     TEST_F(KestrelProbeSimulation, APausedSceneDoesNotAdvanceTheProbe)

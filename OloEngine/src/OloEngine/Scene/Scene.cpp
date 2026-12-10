@@ -1798,7 +1798,12 @@ namespace OloEngine
         }
         // Release dialogue UI, physics bodies and script instances while the
         // registry they own is still installed. Restore starts them afresh.
+        // The restart continues the restored world: it is not a new one, so the
+        // game state stays prepared (OnRuntimeStop would mark a new world due).
+        const bool prepared = m_GameState && m_GameState->WorldPrepared;
         OnRuntimeStop();
+        if (m_GameState)
+            m_GameState->WorldPrepared = prepared;
         return true;
     }
 
@@ -1983,7 +1988,13 @@ namespace OloEngine
         // and from their first tick, before the scheduled propagation pass.
         PropagateWorldTransforms();
         if (const auto* module = GameModuleHost::GetActive())
+        {
+            // A runtime start is a new world: the module builds its starting
+            // state the one way it always does (GameModule.h, NewWorld), unless a
+            // host (the fixture runner, a trace replay) already prepared it.
+            PrepareNewGameWorld({});
             module->StartWorld(*this);
+        }
 
         // In headless mode, disable rendering
         if (HostIsHeadless())
@@ -2341,7 +2352,15 @@ namespace OloEngine
             m_UINavigation->Clear();
         }
         if (m_GameState)
+        {
             m_GameState->Content.Reset();
+            // The world ended: a later runtime start is a new one (NewWorld runs
+            // again), and a trace recorder of this one stops watching.
+            m_GameState->WorldPrepared = false;
+            m_GameState->Commands.SetObserver({});
+            m_GameState->AfterStep = {};
+            m_GameState->Recorder.reset();
+        }
 
         // (The ephemeral MCP sun-direction override clear that used to live
         // here was retired by issue #633 — the MCP time-of-day tools now write
@@ -4239,7 +4258,7 @@ namespace OloEngine
             // Paused: no step ran, so no step's command point did either. Apply
             // here, once per frame, so a command issued during a pause (the one
             // that unpauses, or a build order placed while paused) still lands.
-            ApplyGameCommands();
+            ApplyGameCommands(/*stepped=*/false);
             EndScriptInputTick();
         }
 
@@ -4329,7 +4348,7 @@ namespace OloEngine
                     // No step, so no step's command point: apply the game
                     // module's queued commands once per paused frame (see
                     // OnUpdateRuntime and GameCommands.h).
-                    ApplyGameCommands();
+                    ApplyGameCommands(/*stepped=*/false);
                     EndScriptInputTick();
                 }
 
@@ -4978,6 +4997,16 @@ namespace OloEngine
         return *m_GameState;
     }
 
+    void Scene::PrepareNewGameWorld(const GameNewWorldParams& params)
+    {
+        auto& state = GetGameState();
+        if (state.WorldPrepared)
+            return;
+        state.WorldPrepared = true;
+        if (const auto* module = GameModuleHost::GetActive())
+            module->NewWorld(*this, params);
+    }
+
     void Scene::PinGameContent()
     {
         if (m_GameState && m_GameState->Content)
@@ -4986,11 +5015,11 @@ namespace OloEngine
             GetGameState().Content = GameModuleHost::GetActiveContent();
     }
 
-    void Scene::ApplyGameCommands()
+    void Scene::ApplyGameCommands(bool stepped)
     {
         // Nothing was ever submitted to a scene that has no state yet.
         if (m_GameState)
-            m_GameState->Commands.ApplyPending(*this);
+            m_GameState->Commands.ApplyPending(*this, stepped);
     }
 
     SystemScheduler& Scene::GetGameplayScheduler()
@@ -5691,6 +5720,11 @@ namespace OloEngine
         // by RenderRuntime, frozen while paused (issue #452).
         GetGameplayScheduler().Execute(*this, ts);
         EndScriptInputTick();
+
+        // The end of a step is where a trace recorder takes its checkpoints
+        // (issue #1849, GameTrace.h): every system of the step has run.
+        if (m_GameState && m_GameState->AfterStep)
+            m_GameState->AfterStep(*this);
     }
 
     void Scene::UpdateScripts(Timestep ts)

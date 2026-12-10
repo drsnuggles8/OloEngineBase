@@ -66,7 +66,7 @@ namespace Kestrel::Tests
             std::ranges::sort(probes, {}, &ProbeRow::Id);
             CanonicalHasher hasher(0);
             hasher.WriteString("kestrel-state");
-            hasher.WriteU32(10);
+            hasher.WriteU32(11);
             hasher.BeginSection("Kestrel.Clock");
             hasher.WriteI32(clock.StartYear);
             for (const u32 field : { clock.StartMonth, clock.StartDay, clock.TickSeconds, clock.SkiSeasonOpenMonth, clock.SkiSeasonOpenDay,
@@ -147,6 +147,11 @@ namespace Kestrel::Tests
                 hasher.WriteF32(row.Rate);
                 hasher.WriteF32(row.Accumulated);
                 hasher.WriteU32(row.Ticks);
+                // Where the rate took effect (version 11): RateSince,
+                // AccumulatedAtRateSince, TicksAtRateSince. The rows never set one.
+                hasher.WriteU64(0);
+                hasher.WriteF32(0.0f);
+                hasher.WriteU32(0);
             }
             hasher.BeginSection("Kestrel.Simulation");
             hasher.WriteU64(worldSeed);
@@ -256,7 +261,7 @@ namespace Kestrel::Tests
         const GameStateDigest golden = StateDigest::Compute(*m_Scene);
         EXPECT_EQ(golden.Value, DigestByDefinition(kProbes, kSeed, Simulation::Find(*m_Scene)->Rng, clock));
         // The same version, schema and digest must pass in the Windows and Linux test jobs.
-        EXPECT_EQ(golden.ToString(), "kestrel-state-v10@00894b2737b0f565:dc847a1db1c22c06");
+        EXPECT_EQ(golden.ToString(), "kestrel-state-v11@f10d426f45ebce2d:ba2904671cad3728");
         RecordProperty("canonical_digest", golden.ToString());
     }
 

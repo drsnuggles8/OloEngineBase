@@ -11,6 +11,7 @@
 #include "Kestrel/Simulation/KestrelFixture.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
+#include "Kestrel/Simulation/KestrelWorld.h"
 #include "Kestrel/Time/KestrelClockSystem.h"
 #include "Kestrel/Weather/KestrelGeoReference.h"
 #include "Kestrel/Weather/KestrelWeather.h"
@@ -27,8 +28,8 @@ namespace OloEngine
         RegisterGeneratedGameComponents(registry);
 
         Kestrel::RegisterSimulation(registry);
-        // Seed the opening book while the clock is still at the start instant.
-        Kestrel::Construction::RegisterOpeningCapital(registry);
+        // The authored site's ground, ahead of the clock's first instant.
+        Kestrel::Construction::RegisterSiteSetup(registry);
         Kestrel::RegisterClock(registry);
         Kestrel::RegisterProbe(registry);
         Kestrel::Content::RegisterContent(registry);
@@ -48,6 +49,9 @@ namespace OloEngine
 
         // The digest of everything above that is authoritative state.
         Kestrel::StateDigest::RegisterStateDigest(registry);
+        // How a world begins (the one starting-state path) and what trace
+        // recording and replay read from it (issue #1849).
+        Kestrel::World::Register(registry);
         Kestrel::RegisterFixture(registry);
 
         // The playtest launcher OloRuntime runs around the shell scene. Windows

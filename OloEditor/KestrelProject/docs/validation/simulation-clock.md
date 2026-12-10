@@ -70,6 +70,20 @@ Each engine step is bounded by `MaxInstantsPerStep` (default 4 096) and `StepBud
 
 **When a budget stops a step short at a speed, the clock is saturated:** it reports the achieved rate, logs `The simulation is saturated at speed N: R simulated seconds per real second achieved of the T asked` when saturation starts (and every ten seconds while it lasts), and lets go of the real time it could not keep up with. It never skips an instant or an event: everything is delivered, later in real time. An advance at `Speed` 0 always spends its budget; that is its speed, and it is reported but not logged as saturation.
 
+## Replays and the drive
+
+A host can drive the clock (#1849): `KestrelClockRate::DriveLimit` caps simulated time at one
+instant, and `DrivePace` runs it at the world's own pacing, as fast as the step guards allow, or at
+one speed (`DriveLevel`), whatever the world's speed is. A trace replay and the fixture runner use it
+to stop on every checkpoint and command instant (D-4: checkpoints are keyed by simulated time). A
+driven clock still honours what changes state at an instant: an advance's target and stop
+conditions end it there, and a month close that failed stays stuck until the next speed command,
+as it did when recorded. It ignores only how fast the world got there, which the step budget, the
+speed and the frame rate decide and the digest does not see. The foundation invariance suite
+replays one trace at every speed and with step budgets of 0, 1 and 8 000 µs to the same digest at
+every checkpoint ([deterministic-core.md](deterministic-core.md#command-traces-and-the-foundation-invariance-suite)).
+The fixture runner and every report record the pacing configuration (`runs[].pacing`).
+
 ## Presentation
 
 `Kestrel.ClockPresentation` publishes the `Kestrel.Clock` state view (one row with date, phase, speed, advance, last stop and rates, plus the calendar's origin `StartYear`, `StartMonth`, `StartDay` and `LiftsOpenSecond`, so a reader converts any simulated second to a date and back) before scripts read it in the same step. The HUD's advance dialog uses it to build `Kestrel.AdvanceTo` targets: next morning, a week on, a chosen date (each at lifts-open), or the ski season's opening event ([kestrel-game-ui.md](../../../../docs/guides/kestrel-game-ui.md)). If the calendar becomes unusable, it publishes zero rows. When `DriveTimeOfDay` is set, it writes the time of day and day of year into the scene's first enabled `TimeOfDayComponent` and pauses that component's own clock. Turning `DriveTimeOfDay` off hands it back. In ordinary playback the sun includes the part of a tick owed but still waiting to run, so it moves smoothly between ticks. [Slice Valley's fast-forward daylight preview](climate-weather.md#gameplay-and-presentation) holds the solar hour while the calendar advances. Nothing the presentation writes is read by the simulation.
