@@ -20,7 +20,9 @@ namespace Kestrel
         private readonly WidgetVisibility m_Visibility = new WidgetVisibility();
         private readonly ResearchView m_View = new ResearchView();
         private readonly Entity m_Panel, m_OpenButton;
-        private readonly ButtonClick m_Open, m_Close, m_Research;
+        private readonly ButtonClick m_Open, m_Close, m_Research, m_PreviousPage, m_NextPage;
+        private readonly Entity m_PreviousEntity, m_NextEntity;
+        private int m_Page;
         private readonly ButtonClick[] m_RowClicks = new ButtonClick[Rows];
         private readonly Entity[] m_RowEntities = new Entity[Rows];
         private readonly UITextComponent[] m_RowText = new UITextComponent[Rows];
@@ -39,6 +41,7 @@ namespace Kestrel
         private int? m_PresentedYear;
         private long? m_PresentedMoney;
         private ulong m_PresentedPending;
+        private int m_PresentedPage = -1;
 
         public bool IsOpen { get; private set; }
 
@@ -51,6 +54,14 @@ namespace Kestrel
             m_Open = new ButtonClick(m_OpenButton);
             m_Panel = find("Research Panel");
             m_Close = new ButtonClick(find("Research Close"));
+            m_PreviousEntity = find("Research Previous");
+            m_NextEntity = find("Research Next");
+            m_PreviousPage = new ButtonClick(m_PreviousEntity);
+            m_NextPage = new ButtonClick(m_NextEntity);
+            SetText(find("Research Previous Label")?.GetComponent<UITextComponent>(), "<");
+            SetText(find("Research Next Label")?.GetComponent<UITextComponent>(), ">");
+            KestrelStyle.Button(m_PreviousEntity?.GetComponent<UIButtonComponent>());
+            KestrelStyle.Button(m_NextEntity?.GetComponent<UIButtonComponent>());
             Entity action = find("Research Go");
             m_Research = new ButtonClick(action);
             m_ActionButton = action?.GetComponent<UIButtonComponent>();
@@ -113,16 +124,38 @@ namespace Kestrel
                 m_View.Refresh();
             // Every button is polled every frame, open or not (as the HUD's advance
             // dialog does): a click is a press then a release in consecutive polls.
+            // A tree longer than the rows pages through them; rows and clicks share NodeAt.
+            bool previous = m_PreviousPage.Poll(), next = m_NextPage.Poll();
+            if (IsOpen && previous)
+                m_Page = Math.Max(0, m_Page - 1);
+            if (IsOpen && next)
+                m_Page = Math.Min(PageCount - 1, m_Page + 1);
+            m_Page = Math.Min(m_Page, PageCount - 1);
             for (int i = 0; i < Rows; ++i)
             {
-                if (m_RowClicks[i].Poll() && IsOpen && i < m_View.Nodes.Count)
-                    m_SelectedId = m_View.Nodes[i].Id;
+                if (m_RowClicks[i].Poll() && IsOpen && NodeAt(i) is ResearchNode clicked)
+                    m_SelectedId = clicked.Id;
             }
             if (m_Research.Poll() && IsOpen)
                 Submit();
             if (IsOpen)
                 Present();
             return opened;
+        }
+
+        /// <summary>Pages of <see cref="Rows"/> rows that <paramref name="nodes"/> nodes need; at least one.</summary>
+        internal static int PagesFor(int nodes) => Math.Max(1, (nodes + Rows - 1) / Rows);
+
+        /// <summary>The node index row <paramref name="row"/> shows on <paramref name="page"/>.</summary>
+        internal static int IndexAt(int page, int row) => page * Rows + row;
+
+        private int PageCount => PagesFor(m_View.Nodes.Count);
+
+        /// <summary>The node row <paramref name="row"/> shows on the current page, or null.</summary>
+        private ResearchNode NodeAt(int row)
+        {
+            int index = IndexAt(m_Page, row);
+            return index < m_View.Nodes.Count ? m_View.Nodes[index] : null;
         }
 
         private void Submit()
@@ -159,8 +192,9 @@ namespace Kestrel
             int? year = m_Year();
             long? money = m_Money();
             if (m_View.Revision == m_PresentedRevision && m_SelectedId == m_PresentedSelection && m_ResultText == m_PresentedResult &&
-                year == m_PresentedYear && money == m_PresentedMoney && m_Pending == m_PresentedPending)
+                year == m_PresentedYear && money == m_PresentedMoney && m_Pending == m_PresentedPending && m_Page == m_PresentedPage)
                 return;
+            m_PresentedPage = m_Page;
             m_PresentedRevision = m_View.Revision;
             m_PresentedSelection = m_SelectedId;
             m_PresentedResult = m_ResultText;
@@ -168,16 +202,17 @@ namespace Kestrel
             m_PresentedMoney = money;
             m_PresentedPending = m_Pending;
 
-            SetText(m_Title, year.HasValue ? $"Research  -  {year}" : "Research");
+            string page = PageCount > 1 ? $"   ({m_Page + 1}/{PageCount})" : "";
+            SetText(m_Title, (year.HasValue ? $"Research  -  {year}" : "Research") + page);
+            m_Visibility.SetShown(m_PreviousEntity, PageCount > 1);
+            m_Visibility.SetShown(m_NextEntity, PageCount > 1);
             SetText(m_Subtitle, money.HasValue
                 ? $"Funds {KestrelMoney.FormatMoney(money.Value)}. A technology is paid for once and kept for good."
                 : "Funds unavailable. A technology is paid for once and kept for good.");
-            ResearchNode selected = null;
+            ResearchNode selected = m_SelectedId != null ? m_View.Find(m_SelectedId) : null;
             for (int i = 0; i < Rows; ++i)
             {
-                ResearchNode node = i < m_View.Nodes.Count ? m_View.Nodes[i] : null;
-                if (node != null && node.Id == m_SelectedId)
-                    selected = node;
+                ResearchNode node = NodeAt(i);
                 string marker = node != null && node.Id == m_SelectedId ? "> " : "  ";
                 SetText(m_RowText[i], node == null ? "" : marker + ResearchText.Row(node));
                 m_Visibility.SetShown(m_RowEntities[i], node != null);

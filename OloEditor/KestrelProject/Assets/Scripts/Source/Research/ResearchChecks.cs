@@ -43,9 +43,13 @@ namespace Kestrel
             var known = new ResearchNode("kestrel.tech.z", 3, "Rope tows", 1950, 0, ResearchStatus.Unlocked, 0, null, null, null);
             Require(ResearchText.Status(known) == "Known" && ResearchText.Glyph(known.Status) == "+", "a free node is known, marked +");
             var open = new ResearchNode("kestrel.tech.w", 4, "T-bar lifts", 1950, 500_000, ResearchStatus.Available, 0, null, null, null);
-            Require(ResearchText.Row(open) == "o  T-bar lifts   5,000   Available", ResearchText.Row(open));
+            Require(ResearchText.Row(open) == "o  T-bar lifts   1950   5,000   Available", ResearchText.Row(open));
             Require(ResearchText.Action(open) == "Research for 5,000", ResearchText.Action(open));
             Require(ResearchText.Wrap("aaa bbb ccc", 7) == "aaa bbb\nccc", "wrap breaks at a space");
+            // A tree longer than the panel's rows pages, so a data-only edit never hides a node.
+            Require(ResearchPanel.PagesFor(0) == 1 && ResearchPanel.PagesFor(12) == 1 && ResearchPanel.PagesFor(13) == 2,
+                    "twelve rows a page, at least one page");
+            Require(ResearchPanel.IndexAt(1, 0) == 12, "the thirteenth node is the first row of page two");
         }
 
         /// <summary>Before the world has published its research (build mode loads its tools in

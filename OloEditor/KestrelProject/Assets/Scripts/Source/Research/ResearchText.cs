@@ -24,11 +24,11 @@ namespace Kestrel
             _ => "Needs " + FirstPrerequisite(node),
         };
 
-        /// <summary>One row of the panel: glyph, name, cost and status.</summary>
+        /// <summary>One row of the panel: glyph, name, year, cost and status.</summary>
         public static string Row(ResearchNode node)
         {
             string cost = node.Cost == 0 ? "free" : KestrelMoney.FormatMoney(node.Cost);
-            return $"{Glyph(node.Status)}  {node.Name}   {cost}   {Status(node)}";
+            return $"{Glyph(node.Status)}  {node.Name}   {node.Year}   {cost}   {Status(node)}";
         }
 
         /// <summary>What a locked definition needs, for the build tools' reason:

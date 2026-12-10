@@ -2011,6 +2011,8 @@ Entities:
         - 173000000001234
         - 173000000001235
         - 173000000001237
+        - 173000000001238
+        - 173000000001240
     UIRectTransformComponent:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
@@ -2029,7 +2031,7 @@ Entities:
       AnchorMin: [0, 0]
       AnchorMax: [0, 0]
       AnchoredPosition: [12, 8]
-      SizeDelta: [340, 22]
+      SizeDelta: [280, 22]
       Pivot: [0, 0]
     UITextComponent:
       Text: "Research"
@@ -2591,3 +2593,75 @@ Entities:
       FontSize: 11
       Color: [1, 1, 1, 1]
       Alignment: 3
+  - Entity: 173000000001238
+    TagComponent:
+      Tag: Research Previous
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children:
+        - 173000000001239
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [300, 8]
+      SizeDelta: [32, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001239
+    TagComponent:
+      Tag: Research Previous Label
+    RelationshipComponent:
+      ParentHandle: 173000000001238
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [32, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "<"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001240
+    TagComponent:
+      Tag: Research Next
+    RelationshipComponent:
+      ParentHandle: 173000000001202
+      Children:
+        - 173000000001241
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [336, 8]
+      SizeDelta: [32, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001241
+    TagComponent:
+      Tag: Research Next Label
+    RelationshipComponent:
+      ParentHandle: 173000000001240
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [32, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ">"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
