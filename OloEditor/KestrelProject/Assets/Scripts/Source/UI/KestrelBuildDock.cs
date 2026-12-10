@@ -193,7 +193,7 @@ namespace Kestrel.UI
                     }
                     return BuildMenuModel.Lifts(m_Lifts, m_BuildMode?.Availability ?? AllBuildable.Instance);
                 case BuildMenuTab.Built:
-                    return m_BuildMode != null ? BuildMenuModel.Built(m_BuildMode.Construction.Records(), m_Resort)
+                    return m_BuildMode != null ? BuildMenuModel.Built(m_BuildMode.Construction.Records(), m_Resort, m_BuildMode.LastRefusal)
                                                : Array.Empty<BuildMenuRow>();
                 default:
                     return Array.Empty<BuildMenuRow>();

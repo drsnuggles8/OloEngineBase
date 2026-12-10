@@ -39,6 +39,8 @@ namespace Kestrel
         private readonly BuildRequest m_Request = new BuildRequest();
         // A hint from the build mode itself ("Select a building ..."), shown instead of the outcome.
         private string m_Hint;
+        // The placed building the request in flight concerns, or 0.
+        private ulong m_RequestSubject;
         private StrategyCamera m_Camera;
 
         private Entity m_Terrain, m_Ghost;
@@ -58,6 +60,10 @@ namespace Kestrel
         internal IBuildAvailability Availability => s_Availability;
         internal ConstructionView Construction => m_Construction;
         public string LastCommandMessage => m_Hint ?? m_Request.Message;
+
+        /// <summary>The last refused command about a placed building: its ID and the module's
+        /// reason, for that building's row in the menu's Built tab. (0, null) before any.</summary>
+        internal (ulong Building, string Reason) LastRefusal { get; private set; }
 
         /// <summary>Select the building tool for this content ID, as the build menu does. A click on
         /// the map then submits the placement. False when the building is not offered.</summary>
@@ -132,6 +138,8 @@ namespace Kestrel
             ++UpdateCount;
             if (m_Request.Poll())
                 m_Hint = null;
+            if (m_Request.State == BuildRequestState.Refused && m_RequestSubject != 0)
+                LastRefusal = (m_RequestSubject, m_Request.Message);
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = m_Catalog.Selected >= 0;
@@ -209,17 +217,17 @@ namespace Kestrel
                 return;
             ulong selected = m_Hud?.SelectedBuildingId ?? 0;
             if ((pressed & UndoBit) != 0)
-                Track(ConstructionCommands.Undo(IsToolActive ? 0 : selected), "Construction undone");
+                Track(ConstructionCommands.Undo(IsToolActive ? 0 : selected), "Construction undone", IsToolActive ? 0 : selected);
             else if ((pressed & RedoBit) != 0)
                 Track(ConstructionCommands.Redo(), "Construction redone at current price");
             else if ((pressed & TestBit) != 0)
-                Track(ConstructionCommands.Test(selected), "Test run started");
+                Track(ConstructionCommands.Test(selected), "Test run started", selected);
             else if ((pressed & OpenBit) != 0)
-                Track(ConstructionCommands.Open(selected), "Building opened");
+                Track(ConstructionCommands.Open(selected), "Building opened", selected);
             else if ((pressed & CloseBit) != 0)
-                Track(ConstructionCommands.Close(selected), "Building closed");
+                Track(ConstructionCommands.Close(selected), "Building closed", selected);
             else if ((pressed & DemolishBit) != 0)
-                Track(ConstructionCommands.Demolish(selected), "Building demolished");
+                Track(ConstructionCommands.Demolish(selected), "Building demolished", selected);
             else if ((pressed & ModifyBit) != 0)
                 ModifySelected(selected);
         }
@@ -236,14 +244,15 @@ namespace Kestrel
             {
                 if (record.Id != selected)
                     continue;
-                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, selected), "Building modified");
+                Track(ConstructionCommands.Place(m_Catalog.SelectedBuilding, record.Center, selected), "Building modified", selected);
                 return;
             }
             m_Hint = "Select a building to modify";
         }
 
-        private void Track(CommandReceipt receipt, string completion)
+        private void Track(CommandReceipt receipt, string completion, ulong subject = 0)
         {
+            m_RequestSubject = subject;
             if (m_Request.Track(receipt, completion))
                 m_Hint = null;
         }

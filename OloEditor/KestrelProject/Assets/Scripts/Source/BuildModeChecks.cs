@@ -39,6 +39,7 @@ namespace Kestrel
             CheckBuildRequest();
             CheckFootprintFit();
             CheckMenuAndAvailability();
+            CheckBuiltRows();
             CheckOverlayControl();
             Require(Marshal.SizeOf<ConstructionCommands.Placement>() == 56, "native placement payload size");
         }
@@ -156,6 +157,19 @@ namespace Kestrel
                 if (terrain == Shown)
                     Shown = 0;
             }
+        }
+
+        // The Built tab: each building's lifecycle as glyph and words, never colour alone, and the
+        // last refusal on that building's own row (#1754 owner comment, 2026-12-09).
+        private static void CheckBuiltRows()
+        {
+            var records = new[] { new BuildingRecord(41, "Hut", 25_000, new Vector3(0), new Vector3(1)),
+                                   new BuildingRecord(42, "Restaurant", 160_000, new Vector3(0), new Vector3(1)) };
+            BuildMenuRow[] rows = BuildMenuModel.Built(records, null, (42, "The building has not finished its test run."));
+            Require(rows.Length == 2 && Array.TrueForAll(rows, r => r.Glyph.Length > 0 && r.Detail.Length > 0),
+                    "every built row carries a glyph and its lifecycle in words");
+            Require(rows[0].Reason == "Paid 250" && rows[1].Reason == "Refused: The building has not finished its test run.",
+                    "the refusal shows on the building it concerned, and only there");
         }
 
         // Overlays are presentation: the module only describes and builds one (read-only getters),

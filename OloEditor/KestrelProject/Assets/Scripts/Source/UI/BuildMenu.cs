@@ -144,16 +144,20 @@ namespace Kestrel.UI
         }
 
         /// <summary>Each built object with its lifecycle as a glyph and words (red, yellow and green
-        /// never by colour alone), and the build mode's last refusal when it concerned that object.</summary>
-        internal static BuildMenuRow[] Built(IEnumerable<BuildingRecord> records, IResortStateView view)
+        /// never by colour alone), and the build mode's last refusal when it concerned that object.
+        /// Buildings are the only construction kind today; lifts and runs join when their tools do.</summary>
+        internal static BuildMenuRow[] Built(IEnumerable<BuildingRecord> records, IResortStateView view,
+                                             (ulong Building, string Reason) lastRefusal = default)
         {
             var rows = new List<BuildMenuRow>();
             foreach (BuildingRecord record in records)
             {
                 IBuildingView building = view?.FindBuilding(record.Id);
                 StatusBadge badge = InfoPanel.BuildingBadge(building?.Lifecycle, building?.Closures ?? BuildingClosures.None);
-                rows.Add(new BuildMenuRow(record.Id.ToString(), record.Name, badge.Label, true, false,
-                                          $"Paid {KestrelMoney.FormatMoney(record.Cost)}", badge.Glyph, badge.Tone));
+                string note = lastRefusal.Building == record.Id && !string.IsNullOrEmpty(lastRefusal.Reason)
+                                  ? $"Refused: {lastRefusal.Reason}"
+                                  : $"Paid {KestrelMoney.FormatMoney(record.Cost)}";
+                rows.Add(new BuildMenuRow(record.Id.ToString(), record.Name, badge.Label, true, false, note, badge.Glyph, badge.Tone));
             }
             return rows.ToArray();
         }

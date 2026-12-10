@@ -53,9 +53,9 @@ namespace Kestrel::Overlays
         // notes say which.
         constexpr std::array kGradePatterns{ TerrainOverlayPattern::Solid, TerrainOverlayPattern::Diagonal,
                                              TerrainOverlayPattern::AntiDiagonal, TerrainOverlayPattern::Vertical };
-        constexpr std::array kSlopePatterns{ TerrainOverlayPattern::Solid,        TerrainOverlayPattern::Diagonal,
+        constexpr std::array kSlopePatterns{ TerrainOverlayPattern::Solid, TerrainOverlayPattern::Diagonal,
                                              TerrainOverlayPattern::AntiDiagonal, TerrainOverlayPattern::Vertical,
-                                             TerrainOverlayPattern::Horizontal,   TerrainOverlayPattern::CrossHatch };
+                                             TerrainOverlayPattern::Horizontal, TerrainOverlayPattern::CrossHatch };
 
         // A note naming the classes that share a pattern, or nothing when none do.
         void NoteSharedPatterns(const TerrainOverlayLegend& legend, TArray<FString>& notes)
