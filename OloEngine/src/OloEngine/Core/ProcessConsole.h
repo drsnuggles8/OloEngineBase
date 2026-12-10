@@ -15,7 +15,7 @@ namespace OloEngine::ProcessConsole
 {
     enum class EState
     {
-        NoConsole,          // no console window; logs go to the log file and the Console panel
+        NoConsole,          // no console window; the log goes to the log file (and the editor's Console panel)
         Inherited,          // the process started with a console (a console-subsystem program)
         AttachedToParent,   // --console: attached to the console of the launching terminal
         Allocated,          // --console: no parent console, so a new console window was opened

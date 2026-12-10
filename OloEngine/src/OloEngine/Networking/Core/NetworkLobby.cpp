@@ -252,7 +252,8 @@ namespace OloEngine
         }
     }
 
-    void NetworkLobby::CreateLobby(const std::string& name, u16 port, u32 maxPlayers, ENetworkBindScope scope)
+    void NetworkLobby::CreateLobby(const std::string& name, u16 port, u32 maxPlayers, ENetworkBindScope scope,
+                                   u16 discoveryPort)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -281,19 +282,19 @@ namespace OloEngine
             sockaddr_in bindAddr{};
             bindAddr.sin_family = AF_INET;
             bindAddr.sin_addr.s_addr = htonl(NetworkBindAddressIPv4(scope));
-            bindAddr.sin_port = htons(kDiscoveryPort);
+            bindAddr.sin_port = htons(discoveryPort);
 
             if (bind(sock, reinterpret_cast<sockaddr*>(&bindAddr), sizeof(bindAddr)) == kSocketError)
             {
                 OLO_CORE_WARN("[NetworkLobby] Failed to bind discovery beacon on UDP port {}, {} (error {})",
-                              kDiscoveryPort, NetworkBindScopeDescription(scope), GetLastSocketError());
+                              discoveryPort, NetworkBindScopeDescription(scope), GetLastSocketError());
                 CloseSocketHandle(sock);
             }
             else
             {
                 m_DiscoverySocket = static_cast<u64>(sock);
-                OLO_CORE_INFO("[NetworkLobby] Discovery beacon active on UDP port {}, bound to {}", kDiscoveryPort,
-                              NetworkBindScopeDescription(scope));
+                OLO_CORE_INFO("[NetworkLobby] Discovery beacon active on UDP port {}, bound to {}",
+                              GetDiscoveryPort().value_or(discoveryPort), NetworkBindScopeDescription(scope));
             }
         }
         else
@@ -402,8 +403,24 @@ namespace OloEngine
         return ntohl(bound.sin_addr.s_addr);
     }
 
+    std::optional<u16> NetworkLobby::GetDiscoveryPort() const
+    {
+        if (m_DiscoverySocket == UINT64_MAX)
+        {
+            return std::nullopt;
+        }
+        sockaddr_in bound{};
+        socklen_t len = sizeof(bound);
+        if (getsockname(static_cast<SocketType>(m_DiscoverySocket), reinterpret_cast<sockaddr*>(&bound), &len) ==
+            kSocketError)
+        {
+            return std::nullopt;
+        }
+        return ntohs(bound.sin_port);
+    }
+
     void NetworkLobby::FindLobbies(std::function<void(const std::vector<LobbyInfo>&)> callback,
-                                   ENetworkBindScope scope) const
+                                   ENetworkBindScope scope, u16 discoveryPort) const
     {
         OLO_PROFILE_FUNCTION();
 
@@ -466,7 +483,7 @@ namespace OloEngine
             sockaddr_in broadcastAddr{};
             broadcastAddr.sin_family = AF_INET;
             broadcastAddr.sin_addr = target;
-            broadcastAddr.sin_port = htons(kDiscoveryPort);
+            broadcastAddr.sin_port = htons(discoveryPort);
 
             sendto(sock, reinterpret_cast<const char*>(probe), sizeof(probe), 0,
                    reinterpret_cast<sockaddr*>(&broadcastAddr), sizeof(broadcastAddr));

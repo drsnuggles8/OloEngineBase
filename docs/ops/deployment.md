@@ -85,7 +85,8 @@ server/
 ### Network binding
 
 **The server listens on 127.0.0.1 unless told otherwise** (issue #2007). Clients on the same
-machine can connect; clients on other machines cannot. A server for remote players passes
+machine can connect to `127.0.0.1`; clients on other machines cannot, and neither can a
+same-machine client that dials the IPv6 loopback `::1`. A server for remote players passes
 `--bind any` or sets `bind: any` in its config, which listens on every interface (`::`, IPv4 and
 IPv6). The startup log names the scope either way:
 

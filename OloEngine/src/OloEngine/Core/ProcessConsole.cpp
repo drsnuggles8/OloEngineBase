@@ -16,15 +16,21 @@ namespace OloEngine::ProcessConsole
 #ifdef OLO_PLATFORM_WINDOWS
     namespace
     {
-        [[nodiscard]] bool HasUsableHandle(DWORD stdHandle)
+        // A redirect the parent set up: a file or a pipe. A console handle the
+        // shell passed down is not one; it is reopened like a missing handle.
+        [[nodiscard]] bool IsRedirected(DWORD stdHandle)
         {
             const HANDLE handle = ::GetStdHandle(stdHandle);
-            return handle != nullptr && handle != INVALID_HANDLE_VALUE;
+            if (handle == nullptr || handle == INVALID_HANDLE_VALUE)
+            {
+                return false;
+            }
+            const DWORD type = ::GetFileType(handle);
+            return type == FILE_TYPE_DISK || type == FILE_TYPE_PIPE;
         }
 
         // Point one CRT stream and its Win32 std handle at the console, unless the
-        // parent already gave the process a real handle for it (a redirect to a
-        // file or a pipe), which wins.
+        // parent redirected it to a file or a pipe, which wins.
         void ReopenOnConsole(FILE* stream, DWORD stdHandle, const char* device, const char* mode, bool hadHandle)
         {
             if (hadHandle)
@@ -65,9 +71,9 @@ namespace OloEngine::ProcessConsole
 
         // Taken before the console exists: a handle the parent passed in (a
         // redirect) is the user's choice and stays.
-        const bool hadOut = HasUsableHandle(STD_OUTPUT_HANDLE);
-        const bool hadErr = HasUsableHandle(STD_ERROR_HANDLE);
-        const bool hadIn = HasUsableHandle(STD_INPUT_HANDLE);
+        const bool hadOut = IsRedirected(STD_OUTPUT_HANDLE);
+        const bool hadErr = IsRedirected(STD_ERROR_HANDLE);
+        const bool hadIn = IsRedirected(STD_INPUT_HANDLE);
 
         EState state = EState::AttachFailed;
         if (::AttachConsole(ATTACH_PARENT_PROCESS))
@@ -99,8 +105,7 @@ namespace OloEngine::ProcessConsole
         switch (state)
         {
             case EState::NoConsole:
-                OLO_CORE_INFO("[Console] No console window: the log goes to {} (and the editor's Console panel). "
-                              "Pass --console to attach one.",
+                OLO_CORE_INFO("[Console] No console window: the log goes to {}. Pass --console to attach one.",
                               Log::Get().GetLogFileName());
                 break;
             case EState::Inherited:

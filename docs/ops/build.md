@@ -291,6 +291,11 @@ once and the log lines interleave with it; use `Start-Process -Wait` (PowerShell
 still captures the log without `--console`. The first log line of every run says which it got
 (`[Console] No console window: ...` or `[Console] --console: attached to ...`).
 
+Anything written straight to stderr rather than through the log is lost without a console, the
+AddressSanitizer report of a `clangcl-asan` editor included: run that build with `--console`, a
+redirect (`2> asan.txt`), or `ASAN_OPTIONS=log_path=asan`. A crash report that cannot be written
+to its file still reaches `OloEngine.log` and the debugger output.
+
 `OloServer` and `OloRuntime` stay console programs (`OloRuntime` hides its console in `Dist`
 only), so `--console` changes nothing there.
 

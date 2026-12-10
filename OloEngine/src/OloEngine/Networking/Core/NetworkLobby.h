@@ -22,7 +22,8 @@ namespace OloEngine
 
     // Simple LAN lobby manager.
     // CreateLobby hosts a lobby and opens a UDP discovery beacon.
-    // FindLobbies broadcasts a probe on the LAN and collects responses.
+    // FindLobbies sends a discovery probe (to 127.0.0.1 by default, or broadcast
+    // to every local subnet) and collects the responses.
     // JoinLobby connects to a discovered lobby.
     //
     // Both sides take an ENetworkBindScope, loopback by default (issue #2007):
@@ -52,10 +53,13 @@ namespace OloEngine
         NetworkLobby(NetworkLobby&&) = delete;
         NetworkLobby& operator=(NetworkLobby&&) = delete;
 
-        // Host a new lobby and start the discovery beacon on kDiscoveryPort, bound
-        // to 127.0.0.1 (Loopback) or 0.0.0.0 (AllInterfaces).
+        // Host a new lobby and start the discovery beacon on `discoveryPort`, bound
+        // to 127.0.0.1 (Loopback) or 0.0.0.0 (AllInterfaces). Real lobbies use the
+        // well-known kDiscoveryPort; 0 asks the OS for a free port (tests, so two
+        // test processes on one machine never share a beacon), which
+        // GetDiscoveryPort then reports.
         void CreateLobby(const std::string& name, u16 port, u32 maxPlayers = 8,
-                         ENetworkBindScope scope = ENetworkBindScope::Loopback);
+                         ENetworkBindScope scope = ENetworkBindScope::Loopback, u16 discoveryPort = kDiscoveryPort);
 
         // Stop hosting the current lobby (closes discovery beacon).
         void CloseLobby();
@@ -67,11 +71,16 @@ namespace OloEngine
         // NOTE: This function blocks. Call from the network thread or a background
         // thread to avoid stalling the main loop.
         void FindLobbies(std::function<void(const std::vector<LobbyInfo>&)> callback,
-                         ENetworkBindScope scope = ENetworkBindScope::Loopback) const;
+                         ENetworkBindScope scope = ENetworkBindScope::Loopback,
+                         u16 discoveryPort = kDiscoveryPort) const;
 
         // The IPv4 address (host byte order) the discovery beacon is bound to, as
         // the socket reports it; nullopt when no beacon is open.
         [[nodiscard]] std::optional<u32> GetDiscoveryBindAddress() const;
+
+        // The UDP port the discovery beacon is bound to, as the socket reports it;
+        // nullopt when no beacon is open.
+        [[nodiscard]] std::optional<u16> GetDiscoveryPort() const;
 
         // Request to join a discovered lobby.  Returns true if the join
         // request was initiated (actual confirmation is async via server).

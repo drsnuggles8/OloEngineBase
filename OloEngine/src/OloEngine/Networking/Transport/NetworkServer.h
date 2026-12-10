@@ -87,6 +87,7 @@ namespace OloEngine
         // The address the listen socket is actually bound to, as the transport
         // reports it; nullopt when not listening.
         [[nodiscard]] std::optional<SteamNetworkingIPAddr> GetListenAddress() const;
+        // The scope the running listener bound; Loopback when not listening.
         [[nodiscard]] ENetworkBindScope GetBindScope() const;
         [[nodiscard]] u32 GetConnectionCount() const;
 

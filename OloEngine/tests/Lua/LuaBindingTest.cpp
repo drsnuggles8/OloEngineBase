@@ -3043,6 +3043,12 @@ TEST_F(LuaBindingTest, NetworkStartServerBindsLoopbackByDefault)
     EXPECT_EQ(bound->GetIPv4(), 0x7F000001u);
     NetworkManager::StopServer();
 
+    // A non-boolean second argument is refused, not read as loopback.
+    auto refused = lua.script("return Network.startServer(" + std::to_string(bound->m_port) + ", 1)");
+    ASSERT_TRUE(refused.valid());
+    EXPECT_FALSE(refused.get<bool>());
+    EXPECT_FALSE(NetworkManager::IsServer());
+
     // An explicit false is the same loopback server.
     auto again = lua.script("return Network.startServer(" + std::to_string(bound->m_port) + ", false)");
     ASSERT_TRUE(again.valid());

@@ -67,7 +67,6 @@ namespace OloEngine
                            NetworkBindScopeDescription(scope));
             return false;
         }
-        m_BindScope = scope;
 
         m_PollGroup = m_Interface->CreatePollGroup();
         if (m_PollGroup == k_HSteamNetPollGroup_Invalid)
@@ -78,6 +77,7 @@ namespace OloEngine
             return false;
         }
 
+        m_BindScope = scope;
         OLO_CORE_INFO("[NetworkServer] Listening on port {}, bound to {}", port, NetworkBindScopeDescription(scope));
         return true;
     }
@@ -114,6 +114,7 @@ namespace OloEngine
             m_Interface->CloseListenSocket(m_ListenSocket);
             m_ListenSocket = k_HSteamListenSocket_Invalid;
         }
+        m_BindScope = ENetworkBindScope::Loopback;
 
         OLO_CORE_INFO("[NetworkServer] Stopped");
     }
