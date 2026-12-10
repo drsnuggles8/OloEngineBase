@@ -96,6 +96,22 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
     require(applied["digest"] == properties["placement_digest"], "OloServer placement replay diverged from the recording")
     print(f"OloServer applied the recorded placement and reached {applied['digest']}.")
 
+    advance = tests.find(".//testcase[@classname='KestrelFixture'][@name='EditorRecordsAdvanceBytesForOloServer']/properties")
+    require(advance is not None, "editor advance command recording missing")
+    recorded = {prop.attrib["name"]: prop.attrib["value"] for prop in advance.findall("property")}
+    advance_config = json.loads(config.read_text(encoding="utf-8"))
+    advance_config["configurations"] = advance_config["configurations"][:1]
+    advance_config["configurations"][0]["data"]["advance_payload"] = json.loads(recorded["advance_payload"])
+    path = output / "cp0-advance-config.json"
+    path.write_text(json.dumps(advance_config), encoding="utf-8")
+    (advanced,) = run(server, path, "42", output / "cp0-advance-replay.json")["runs"]
+    verify_invariants(advanced)
+    require(advanced["invariant_results"]["advance_stopped"] is True, "OloServer's replayed advance did not stop")
+    require(str(advanced["metrics"]["advance_stop_at"]) == recorded["advance_stop_at"] and
+            str(advanced["metrics"]["advance_stop_class"]) == recorded["advance_stop_class"],
+            "OloServer's advance stopped on a different instant or cause than the HUD's")
+    print(f"OloServer stopped the HUD's advance at simulated second {recorded['advance_stop_at']}, as the HUD did.")
+
 
 def ladder(server: Path, output: Path, seed: str) -> None:
     config = json.loads((FIXTURES / "cp0-ladder.json").read_text(encoding="utf-8"))

@@ -46,18 +46,12 @@ namespace Kestrel
         /// <summary>True while a building tool is selected: a click places, not selects.</summary>
         public bool IsToolActive => m_Catalog.Selected >= 0;
 
-        /// <summary>Changes whenever a building is placed, undone or redone.</summary>
-        public long PlacementVersion => m_Construction.Version;
-
         /// <summary>Counts this script's ticks, so another script can tell whether
         /// this one has already run in the current tick.</summary>
         public int UpdateCount { get; private set; }
 
         /// <summary>Whether a tool was active when this tick's input arrived.</summary>
         public bool ToolActiveBeforeInput { get; private set; }
-
-        /// <summary>The buildings placed so far, as the HUD's state seam reads them.</summary>
-        public IEnumerable<BuildingRecord> PlacedBuildings() => m_Construction.Records();
 
         private void OnCreate()
         {

@@ -159,6 +159,7 @@ Entities:
         - 173000000001004
         - 173000000001020
         - 173000000001037
+        - 173000000001050
     UICanvasComponent:
       RenderMode: 0
       ScaleMode: 1
@@ -217,6 +218,7 @@ Entities:
         - 173000000001017
         - 173000000001018
         - 173000000001019
+        - 173000000001048
     UIRectTransformComponent:
       AnchorMin: [1, 0]
       AnchorMax: [1, 0]
@@ -489,6 +491,979 @@ Entities:
       FontSize: 11
       Color: [1, 1, 1, 1]
       Alignment: 3
+  - Entity: 173000000001048
+    TagComponent:
+      Tag: Advance Button
+    RelationshipComponent:
+      ParentHandle: 173000000001004
+      Children:
+        - 173000000001049
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [234, 4]
+      SizeDelta: [60, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001049
+    TagComponent:
+      Tag: Advance Label
+    RelationshipComponent:
+      ParentHandle: 173000000001048
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [60, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Advance"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001050
+    TagComponent:
+      Tag: Advance Dialog
+    RelationshipComponent:
+      ParentHandle: 173000000001001
+      Children:
+        - 173000000001051
+        - 173000000001052
+        - 173000000001054
+        - 173000000001056
+        - 173000000001058
+        - 173000000001060
+        - 173000000001061
+        - 173000000001063
+        - 173000000001065
+        - 173000000001067
+        - 173000000001069
+        - 173000000001071
+        - 173000000001073
+        - 173000000001074
+        - 173000000001076
+        - 173000000001078
+        - 173000000001080
+        - 173000000001082
+        - 173000000001084
+        - 173000000001086
+        - 173000000001088
+        - 173000000001090
+        - 173000000001092
+        - 173000000001094
+        - 173000000001096
+        - 173000000001097
+        - 173000000001099
+    UIRectTransformComponent:
+      AnchorMin: [1, 0]
+      AnchorMax: [1, 0]
+      AnchoredPosition: [-324, 48]
+      SizeDelta: [300, 344]
+      Pivot: [1, 0]
+    UIPanelComponent:
+      BackgroundColor: [0.08, 0.1, 0.12, 0.8]
+  - Entity: 173000000001051
+    TagComponent:
+      Tag: Advance Title
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 6]
+      SizeDelta: [280, 18]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Advance to"
+      FontSize: 14
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001052
+    TagComponent:
+      Tag: Advance Target 0
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001053
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 28]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001053
+    TagComponent:
+      Tag: Advance Target Label 0
+    RelationshipComponent:
+      ParentHandle: 173000000001052
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Next morning"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001054
+    TagComponent:
+      Tag: Advance Target 1
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001055
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [154, 28]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001055
+    TagComponent:
+      Tag: Advance Target Label 1
+    RelationshipComponent:
+      ParentHandle: 173000000001054
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "In a week"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001056
+    TagComponent:
+      Tag: Advance Target 2
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001057
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 56]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001057
+    TagComponent:
+      Tag: Advance Target Label 2
+    RelationshipComponent:
+      ParentHandle: 173000000001056
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Ski season opens"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001058
+    TagComponent:
+      Tag: Advance Target 3
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001059
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [154, 56]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001059
+    TagComponent:
+      Tag: Advance Target Label 3
+    RelationshipComponent:
+      ParentHandle: 173000000001058
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Chosen date"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001060
+    TagComponent:
+      Tag: Advance Date
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 86]
+      SizeDelta: [280, 18]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001061
+    TagComponent:
+      Tag: Advance Date Button 0
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001062
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 106]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001062
+    TagComponent:
+      Tag: Advance Date Label 0
+    RelationshipComponent:
+      ParentHandle: 173000000001061
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Day -"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001063
+    TagComponent:
+      Tag: Advance Date Button 1
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001064
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [57, 106]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001064
+    TagComponent:
+      Tag: Advance Date Label 1
+    RelationshipComponent:
+      ParentHandle: 173000000001063
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Day +"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001065
+    TagComponent:
+      Tag: Advance Date Button 2
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001066
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [104, 106]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001066
+    TagComponent:
+      Tag: Advance Date Label 2
+    RelationshipComponent:
+      ParentHandle: 173000000001065
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Month -"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001067
+    TagComponent:
+      Tag: Advance Date Button 3
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001068
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [151, 106]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001068
+    TagComponent:
+      Tag: Advance Date Label 3
+    RelationshipComponent:
+      ParentHandle: 173000000001067
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Month +"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001069
+    TagComponent:
+      Tag: Advance Date Button 4
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001070
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [198, 106]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001070
+    TagComponent:
+      Tag: Advance Date Label 4
+    RelationshipComponent:
+      ParentHandle: 173000000001069
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Year -"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001071
+    TagComponent:
+      Tag: Advance Date Button 5
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001072
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [245, 106]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001072
+    TagComponent:
+      Tag: Advance Date Label 5
+    RelationshipComponent:
+      ParentHandle: 173000000001071
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [44, 22]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Year +"
+      FontSize: 10
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001073
+    TagComponent:
+      Tag: Advance Stops Title
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 134]
+      SizeDelta: [280, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Stop early when"
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001074
+    TagComponent:
+      Tag: Advance Stop 0
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001075
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 152]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001075
+    TagComponent:
+      Tag: Advance Stop Label 0
+    RelationshipComponent:
+      ParentHandle: 173000000001074
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001076
+    TagComponent:
+      Tag: Advance Stop 1
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001077
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [154, 152]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001077
+    TagComponent:
+      Tag: Advance Stop Label 1
+    RelationshipComponent:
+      ParentHandle: 173000000001076
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001078
+    TagComponent:
+      Tag: Advance Stop 2
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001079
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 175]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001079
+    TagComponent:
+      Tag: Advance Stop Label 2
+    RelationshipComponent:
+      ParentHandle: 173000000001078
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001080
+    TagComponent:
+      Tag: Advance Stop 3
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001081
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [154, 175]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001081
+    TagComponent:
+      Tag: Advance Stop Label 3
+    RelationshipComponent:
+      ParentHandle: 173000000001080
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001082
+    TagComponent:
+      Tag: Advance Stop 4
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001083
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 198]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001083
+    TagComponent:
+      Tag: Advance Stop Label 4
+    RelationshipComponent:
+      ParentHandle: 173000000001082
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001084
+    TagComponent:
+      Tag: Advance Stop 5
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001085
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [154, 198]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001085
+    TagComponent:
+      Tag: Advance Stop Label 5
+    RelationshipComponent:
+      ParentHandle: 173000000001084
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001086
+    TagComponent:
+      Tag: Advance Stop 6
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001087
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 221]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001087
+    TagComponent:
+      Tag: Advance Stop Label 6
+    RelationshipComponent:
+      ParentHandle: 173000000001086
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001088
+    TagComponent:
+      Tag: Advance Stop 7
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001089
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [154, 221]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001089
+    TagComponent:
+      Tag: Advance Stop Label 7
+    RelationshipComponent:
+      ParentHandle: 173000000001088
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001090
+    TagComponent:
+      Tag: Advance Stop 8
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001091
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 244]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001091
+    TagComponent:
+      Tag: Advance Stop Label 8
+    RelationshipComponent:
+      ParentHandle: 173000000001090
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001092
+    TagComponent:
+      Tag: Advance Stop 9
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001093
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [154, 244]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001093
+    TagComponent:
+      Tag: Advance Stop Label 9
+    RelationshipComponent:
+      ParentHandle: 173000000001092
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001094
+    TagComponent:
+      Tag: Advance Stop 10
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001095
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 267]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001095
+    TagComponent:
+      Tag: Advance Stop Label 10
+    RelationshipComponent:
+      ParentHandle: 173000000001094
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 20]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001096
+    TagComponent:
+      Tag: Advance Status
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 291]
+      SizeDelta: [280, 16]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: ""
+      FontSize: 11
+      Color: [1, 1, 1, 1]
+      Alignment: 3
+  - Entity: 173000000001097
+    TagComponent:
+      Tag: Advance Go
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001098
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [10, 312]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001098
+    TagComponent:
+      Tag: Advance Go Label
+    RelationshipComponent:
+      ParentHandle: 173000000001097
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Go"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
+  - Entity: 173000000001099
+    TagComponent:
+      Tag: Advance Cancel
+    RelationshipComponent:
+      ParentHandle: 173000000001050
+      Children:
+        - 173000000001100
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [154, 312]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UIButtonComponent:
+      NormalColor: [0.12, 0.15, 0.17, 0.9]
+      HoveredColor: [0.18, 0.22, 0.25, 0.95]
+      PressedColor: [0.26, 0.32, 0.36, 0.98]
+      DisabledColor: [0.06, 0.07, 0.08, 0.55]
+      Interactable: true
+  - Entity: 173000000001100
+    TagComponent:
+      Tag: Advance Cancel Label
+    RelationshipComponent:
+      ParentHandle: 173000000001099
+      Children: []
+    UIRectTransformComponent:
+      AnchorMin: [0, 0]
+      AnchorMax: [0, 0]
+      AnchoredPosition: [0, 0]
+      SizeDelta: [136, 24]
+      Pivot: [0, 0]
+    UITextComponent:
+      Text: "Cancel"
+      FontSize: 12
+      Color: [1, 1, 1, 1]
+      Alignment: 4
   - Entity: 173000000001020
     TagComponent:
       Tag: HUD Feed

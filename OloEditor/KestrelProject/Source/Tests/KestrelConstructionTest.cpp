@@ -31,6 +31,7 @@
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -842,6 +843,82 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
     }
 
+    // #1989: the build date is native state. It is the simulated second of the
+    // last build (placement, redo or paid replacement), published, saved and digested.
+    TEST_F(KestrelConstruction, BuiltAtIsTheLastBuildInstantPublishedSavedAndDigested)
+    {
+        SetupConstructionSite(*m_Scene);
+        const auto builtAt = [&](u64 id) -> std::optional<u64>
+        {
+            const auto& views = m_Scene->GetGameState().Views;
+            const auto ids = views.GetColumn<u64>(C::kBuildingsView, "Id");
+            const auto built = views.GetColumn<u64>(C::kBuildingsView, "BuiltAt");
+            for (sizet row = 0; row < std::min(ids.size(), built.size()); ++row)
+            {
+                if (ids[row] == id)
+                    return built[row];
+            }
+            return std::nullopt;
+        };
+        AdvanceTo(*m_Scene, 600);
+        Apply(*m_Scene, C::kPlace, Request());
+        EXPECT_EQ(C::Find(*m_Scene)->Buildings[0].BuiltAt, 600u);
+        EXPECT_EQ(builtAt(1), 600u) << "published in Kestrel.Buildings";
+        const auto& views = m_Scene->GetGameState().Views;
+        ASSERT_EQ(views.GetColumn<u32>(C::kBuildingsView, "Lifecycle").size(), 1u);
+        EXPECT_EQ(views.GetColumn<u32>(C::kBuildingsView, "Lifecycle")[0], static_cast<u32>(C::Lifecycle::Red));
+        EXPECT_EQ(views.GetColumn<u32>(C::kBuildingsView, "Closures")[0], 0u);
+        const auto resort = views.GetColumn<u64>(C::kSiteView, Ledger::kColumnResort);
+        const auto owner = views.GetColumn<u64>(C::kSiteView, Ledger::kColumnOwner);
+        ASSERT_EQ(resort.size(), 1u);
+        ASSERT_EQ(owner.size(), 1u);
+        EXPECT_EQ(resort[0], C::kBook.Resort) << "the site publishes the book it pays from";
+        EXPECT_EQ(owner[0], C::kBook.Owner);
+
+        AdvanceTo(*m_Scene, 900);
+        Apply(*m_Scene, C::kUndo, C::ObjectCommand{ 1 });
+        EXPECT_EQ(C::Find(*m_Scene)->Buildings[0].BuiltAt, 0u) << "an undone building is not built";
+        EXPECT_FALSE(builtAt(1));
+        AdvanceTo(*m_Scene, 1200);
+        Apply(*m_Scene, C::kRedo, C::ObjectCommand{ 1 });
+        EXPECT_EQ(builtAt(1), 1200u) << "redo builds it again, now";
+
+        Apply(*m_Scene, C::kTest, C::ObjectCommand{ 1 });
+        AdvanceTo(*m_Scene, 1260);
+        Apply(*m_Scene, C::kOpen, C::ObjectCommand{ 1 });
+        AdvanceTo(*m_Scene, 1800);
+        auto replacement = Request();
+        replacement.Object = 1;
+        Apply(*m_Scene, C::kModify, replacement);
+        EXPECT_EQ(builtAt(1), 1800u) << "a paid replacement is a new build";
+
+        // Saved: the restored world has the same build date and digest.
+        const auto digest = StateDigest::Compute(*m_Scene);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        ASSERT_FALSE(save.empty());
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        ASSERT_NE(C::Find(*restored), nullptr);
+        EXPECT_EQ(C::Find(*restored)->Buildings[0].BuiltAt, 1800u);
+        EXPECT_EQ(StateDigest::Compute(*restored), digest);
+
+        // Digested: the negative control. One second of BuiltAt moves the digest.
+        auto& building = const_cast<C::Building&>(C::Find(*m_Scene)->Buildings[0]);
+        ++building.BuiltAt;
+        EXPECT_NE(StateDigest::Compute(*m_Scene), digest) << "BuiltAt is covered by the state digest";
+        --building.BuiltAt;
+        EXPECT_EQ(StateDigest::Compute(*m_Scene), digest);
+
+        // An undone building that claims a build date is a malformed save.
+        Apply(*restored, C::kDemolish, C::ObjectCommand{ 1 });
+        Apply(*restored, C::kPlace, Request(60));
+        Apply(*restored, C::kUndo, C::ObjectCommand{ 2 });
+        auto* site = const_cast<KestrelConstructionComponent*>(C::Find(*restored));
+        site->Buildings.Last().BuiltAt = 5;
+        EXPECT_TRUE(SaveGameSerializer::CaptureSceneState(*restored).empty()) << "capture refuses an undone building with a build date";
+    }
+
     TEST_F(KestrelConstruction, CheckpointRejectsARedoStackThatCannotReplayItsDependencies)
     {
         auto& site = SetupConstructionSite(*m_Scene);
@@ -863,14 +940,16 @@ namespace Kestrel::Tests
         info->SerializeSaveGame(writer, &site);
         ASSERT_FALSE(writer.IsError());
         ASSERT_GE(block.size(), 2 * sizeof(u64));
-        const u32 previousVersion = 1;
-        auto oldVersion = block;
-        std::memcpy(oldVersion.data(), &previousVersion, sizeof(previousVersion));
-        FMemoryReader oldReader(oldVersion);
-        oldReader.ArIsSaveGame = true;
-        KestrelConstructionComponent incompatible;
-        info->SerializeSaveGame(oldReader, &incompatible);
-        EXPECT_TRUE(oldReader.IsError()) << "the version before whole-unit construction pricing is refused";
+        for (const u32 previousVersion : { 1u, 2u })
+        {
+            auto oldVersion = block;
+            std::memcpy(oldVersion.data(), &previousVersion, sizeof(previousVersion));
+            FMemoryReader oldReader(oldVersion);
+            oldReader.ArIsSaveGame = true;
+            KestrelConstructionComponent incompatible;
+            info->SerializeSaveGame(oldReader, &incompatible);
+            EXPECT_TRUE(oldReader.IsError()) << "version " << previousVersion << " (before whole-unit pricing, before BuiltAt) is refused";
+        }
 
         // The two redo IDs are the last fields of this block. Swap them in the
         // saved bytes to exercise validation independently of capture.

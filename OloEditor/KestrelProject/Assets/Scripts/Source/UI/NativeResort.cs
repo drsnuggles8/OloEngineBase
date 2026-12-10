@@ -5,11 +5,16 @@ using OloEngine;
 
 namespace Kestrel.UI
 {
+    // The HUD's state view over the native module (#1976, #1989): every value comes
+    // from a published state view, and a value no view holds is null, never a
+    // default the game did not produce. Commands are the only way out.
     internal sealed class NativeResort : IResortStateView, IResortCommands
     {
         private const string ClockView = "Kestrel.Clock";
         private const string WeatherStateView = "Kestrel.Weather";
+        private const string SiteView = "Kestrel.ConstructionSite";
         private const string SetSpeedCommand = "Kestrel.SetSimulationSpeed";
+        private const string AdvanceToCommand = "Kestrel.AdvanceTo";
 
         // Matches ClockStopReason in KestrelClockComponent.h.
         private enum ClockStopKind : uint
@@ -37,46 +42,57 @@ namespace Kestrel.UI
         private sealed class PlacedBuilding : IBuildingView
         {
             public BuildingRecord Record;
-            public ResortDate Built { get; set; }
+            public NativeResort Owner;
             public ulong Id => Record.Id;
             public string Name => Record.Name;
             public long BuildCost => Record.Cost;
             public Vector3 Center => Record.Center;
             public Vector3 Size => Record.Size;
-            public bool? Open => null;
+            public ResortDate? Built => Owner.Calendar?.DateOf(Record.BuiltAt);
+            public BuildingLifecycle? Lifecycle =>
+                Record.Lifecycle <= (uint)BuildingLifecycle.Open ? (BuildingLifecycle)Record.Lifecycle : (BuildingLifecycle?)null;
+            public BuildingClosures Closures => (BuildingClosures)Record.Closures;
             public (int Opens, int Closes)? OperatingHours => null;
         }
 
-        private readonly Func<long> m_Balance;
-        private readonly Func<long> m_PlacementVersion;
-        private readonly Func<IEnumerable<BuildingRecord>> m_Placements;
+        private readonly Func<long?> m_MoneyOverride;
         private readonly Func<ulong, CommandStatus> m_Status;
         private readonly Func<ulong, string> m_RefusalReason;
-        private readonly List<ulong> m_Pending = new List<ulong>();
-        private readonly Dictionary<ulong, PlacedBuilding> m_KnownBuildings = new Dictionary<ulong, PlacedBuilding>();
+        private readonly KestrelLedgerBalances m_Ledger = new KestrelLedgerBalances();
+        private readonly ConstructionView m_Construction = new ConstructionView();
+        private readonly BuildToolCatalog m_Names = new BuildToolCatalog(
+            () => GameContent.Revision,
+            () => (BuildingCatalog.Load(out string problem), problem));
+        private readonly List<(ulong Id, bool Advance)> m_Pending = new List<(ulong, bool)>();
         private readonly List<IBuildingView> m_Buildings = new List<IBuildingView>();
+        private readonly Dictionary<ulong, PlacedBuilding> m_ById = new Dictionary<ulong, PlacedBuilding>();
         private ulong m_ViewVersion;
-        private long m_LastPlacementVersion;
+        private long m_ConstructionVersion = -1;
+        private ulong m_SiteVersion = ulong.MaxValue;
+        private (ulong Resort, ulong Owner)? m_Book;
+        private ulong[] m_BookResort = new ulong[1], m_BookOwner = new ulong[1];
         private int[] m_SignedColumn = new int[1];
         private uint[] m_UnsignedColumn = new uint[1];
+        private ulong[] m_WideColumn = new ulong[1];
         private float[] m_WeatherColumn = new float[1];
         private ClockStopKind m_StopKind;
         private uint m_StopClass;
 
-        internal NativeResort(Func<long> balance, Func<long> placementVersion, Func<IEnumerable<BuildingRecord>> placements,
-                              Func<ulong, CommandStatus> status = null, Func<ulong, string> refusalReason = null)
+        /// <param name="money">Replaces the ledger read, for seam tests that have no ledger.</param>
+        internal NativeResort(Func<long?> money = null, Func<ulong, CommandStatus> status = null, Func<ulong, string> refusalReason = null)
         {
-            m_Balance = balance;
-            m_PlacementVersion = placementVersion;
-            m_Placements = placements;
+            m_MoneyOverride = money;
             m_Status = status ?? GameCommands.GetStatus;
             m_RefusalReason = refusalReason ?? GameCommands.GetRefusalReason;
+            m_Names.Load();
         }
 
         public ResortDate Date { get; private set; }
         public bool ClockAvailable { get; private set; }
+        public ulong Now { get; private set; }
+        public ResortCalendar? Calendar { get; private set; }
         public WeatherView? Weather { get; private set; }
-        public long Money { get; private set; }
+        public long? Money { get; private set; }
         public int? Guests => null; // #1745
         public float? Rating => null; // #1860
         public IReadOnlyList<ILiftView> Lifts => null; // #1743
@@ -84,13 +100,7 @@ namespace Kestrel.UI
         public ILiftView FindLift(int id) => null;
         public IReadOnlyList<IBuildingView> Buildings => m_Buildings;
 
-        public IBuildingView FindBuilding(ulong id)
-        {
-            foreach (IBuildingView building in m_Buildings)
-                if (building.Id == id)
-                    return building;
-            return null;
-        }
+        public IBuildingView FindBuilding(ulong id) => m_ById.TryGetValue(id, out PlacedBuilding building) ? building : null;
 
         public SimSpeed Speed { get; private set; }
         public SimSpeed LastRunningSpeed { get; private set; }
@@ -98,14 +108,24 @@ namespace Kestrel.UI
         public bool Advancing { get; private set; }
         public string StopReason { get; private set; }
         public string SpeedRefusal { get; private set; }
+        public string AdvanceRefusal { get; private set; }
+        public uint DefaultStopMask { get; private set; }
         public long Revision { get; private set; }
 
         public void RequestSpeed(SimSpeed speed)
         {
             CommandReceipt receipt = GameCommands.Submit(SetSpeedCommand, new SetSpeedPayload(speed));
             if (receipt.Accepted)
-                m_Pending.Add(receipt.Id);
-            SetRefusal(receipt.Reason);
+                m_Pending.Add((receipt.Id, false));
+            SetRefusal(false, receipt.Reason);
+        }
+
+        public void RequestAdvance(AdvanceRequest request)
+        {
+            CommandReceipt receipt = GameCommands.Submit(AdvanceToCommand, request);
+            if (receipt.Accepted)
+                m_Pending.Add((receipt.Id, true));
+            SetRefusal(true, receipt.Reason);
         }
 
         public void Refresh()
@@ -114,7 +134,7 @@ namespace Kestrel.UI
             RefreshWeather();
             for (int i = 0; i < m_Pending.Count;)
             {
-                ulong id = m_Pending[i];
+                (ulong id, bool advance) = m_Pending[i];
                 CommandStatus status = m_Status(id);
                 if (status == CommandStatus.Queued)
                 {
@@ -122,31 +142,54 @@ namespace Kestrel.UI
                     continue;
                 }
                 if (status == CommandStatus.Refused)
-                    SetRefusal(m_RefusalReason(id));
+                    SetRefusal(advance, m_RefusalReason(id));
                 m_Pending.RemoveAt(i);
             }
 
-            long balance = m_Balance();
-            if (Money != balance)
+            long? money = m_MoneyOverride != null ? m_MoneyOverride() : ReadFunds();
+            if (Money != money)
             {
-                Money = balance;
+                Money = money;
                 ++Revision;
             }
 
-            long version = m_PlacementVersion();
-            if (version != m_LastPlacementVersion)
+            m_Names.RefreshIfStale();
+            m_Construction.Refresh(m_Names);
+            if (m_Construction.Version != m_ConstructionVersion)
             {
                 RefreshBuildings();
-                m_LastPlacementVersion = version;
+                m_ConstructionVersion = m_Construction.Version;
                 ++Revision;
             }
         }
 
-        private void SetRefusal(string reason)
+        // Cash of the book the construction site publishes. Null without a site, a
+        // ledger publish or that book: the HUD then says "unavailable".
+        private long? ReadFunds()
         {
-            if (SpeedRefusal == reason)
+            ulong siteVersion = GameState.GetVersion(SiteView);
+            if (siteVersion != m_SiteVersion)
+            {
+                m_SiteVersion = siteVersion;
+                m_Book = GameState.ReadColumn(SiteView, "ResortId", ref m_BookResort) == 1 &&
+                         GameState.ReadColumn(SiteView, "OwnerId", ref m_BookOwner) == 1
+                    ? (m_BookResort[0], m_BookOwner[0])
+                    : ((ulong, ulong)?)null;
+            }
+            if (!(m_Book is { } book))
+                return null;
+            m_Ledger.RefreshIfStale();
+            return m_Ledger.Complete ? m_Ledger.Balance(book.Resort, book.Owner, LedgerAccount.Cash) : null;
+        }
+
+        private void SetRefusal(bool advance, string reason)
+        {
+            if ((advance ? AdvanceRefusal : SpeedRefusal) == reason)
                 return;
-            SpeedRefusal = reason;
+            if (advance)
+                AdvanceRefusal = reason;
+            else
+                SpeedRefusal = reason;
             ++Revision;
         }
 
@@ -161,6 +204,7 @@ namespace Kestrel.UI
                 if (ClockAvailable)
                 {
                     ClockAvailable = false;
+                    Calendar = null;
                     ++Revision;
                 }
                 return;
@@ -168,31 +212,40 @@ namespace Kestrel.UI
 
             GameState.ReadColumn(ClockView, "Year", ref m_SignedColumn);
             var date = new ResortDate(m_SignedColumn[0], (int)Read("Month"), (int)Read("Day"), (int)Read("SecondOfDay") / 60);
+            GameState.ReadColumn(ClockView, "StartYear", ref m_SignedColumn);
+            var calendar = new ResortCalendar(m_SignedColumn[0], (int)Read("StartMonth"), (int)Read("StartDay"), (int)Read("LiftsOpenSecond"));
+            GameState.ReadColumn(ClockView, "Now", ref m_WideColumn);
+            ulong now = m_WideColumn[0];
             bool advancing = Read("Advancing") != 0;
             var speed = (SimSpeed)Read(advancing ? "AdvanceSpeed" : "Speed");
             var last = (SimSpeed)Read("LastRunningSpeed");
             var max = (SimSpeed)Read("MaxSpeed");
+            uint defaultStops = Read("DefaultStopMask");
             var stop = (ClockStopKind)Read("StopReason");
             if (stop == ClockStopKind.Cancelled)
                 stop = ClockStopKind.None;
             uint stopClass = stop == ClockStopKind.Event ? Read("StopClass") : 0;
             if (ClockAvailable && Date.Year == date.Year && Date.Month == date.Month && Date.Day == date.Day &&
-                Date.MinuteOfDay == date.MinuteOfDay && Speed == speed && LastRunningSpeed == last && MaxSpeed == max &&
+                Date.MinuteOfDay == date.MinuteOfDay && Now == now && Calendar is ResortCalendar known && known.Equals(calendar) &&
+                Speed == speed && LastRunningSpeed == last && MaxSpeed == max && DefaultStopMask == defaultStops &&
                 Advancing == advancing && m_StopKind == stop && m_StopClass == stopClass)
                 return;
 
             ClockAvailable = true;
             Date = date;
+            Now = now;
+            Calendar = calendar;
             Speed = speed;
             LastRunningSpeed = last;
             MaxSpeed = max;
+            DefaultStopMask = defaultStops;
             Advancing = advancing;
             m_StopKind = stop;
             m_StopClass = stopClass;
             StopReason = stop switch
             {
                 ClockStopKind.Target => "target reached",
-                ClockStopKind.Event => EventReason(stopClass),
+                ClockStopKind.Event => ClockEvents.Cause(stopClass),
                 ClockStopKind.MonthCloseFailed => "month close failed",
                 _ => null
             };
@@ -253,35 +306,15 @@ namespace Kestrel.UI
             return available;
         }
 
-        // The indices follow ClockEventClass in KestrelClock.h.
-        private static string EventReason(uint eventClass) => eventClass switch
-        {
-            0 => "new year",
-            1 => "new season",
-            2 => "new month",
-            3 => "new day",
-            4 => "ski season closed",
-            5 => "ski season opened",
-            6 => "lifts opened",
-            7 => "lifts closed",
-            8 => "scheduled event",
-            9 => "resort alert",
-            10 => "month end",
-            _ => "clock event"
-        };
-
         private void RefreshBuildings()
         {
             m_Buildings.Clear();
-            foreach (BuildingRecord record in m_Placements())
+            m_ById.Clear();
+            foreach (BuildingRecord record in m_Construction.Records())
             {
-                if (!m_KnownBuildings.TryGetValue(record.Id, out PlacedBuilding building))
-                {
-                    building = new PlacedBuilding { Built = ClockAvailable ? Date : default };
-                    m_KnownBuildings.Add(record.Id, building);
-                }
-                building.Record = record;
+                var building = new PlacedBuilding { Record = record, Owner = this };
                 m_Buildings.Add(building);
+                m_ById[record.Id] = building;
             }
         }
     }

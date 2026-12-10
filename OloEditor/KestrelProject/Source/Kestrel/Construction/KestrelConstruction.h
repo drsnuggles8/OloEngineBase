@@ -32,6 +32,8 @@ namespace Kestrel::Construction
     inline constexpr std::string_view kDemolish = "Kestrel.DemolishConstruction";
     inline constexpr std::string_view kBuildingsView = "Kestrel.Buildings";
     inline constexpr std::string_view kHistoryView = "Kestrel.ConstructionHistory";
+    // One row: ResortId and OwnerId of kBook, the ledger book the site pays from.
+    inline constexpr std::string_view kSiteView = "Kestrel.ConstructionSite";
 
     // X and Z are authored absolute coordinates. The quoted price is checked
     // against the definition named by the stable handle.

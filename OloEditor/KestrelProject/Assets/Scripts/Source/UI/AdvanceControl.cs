@@ -1,0 +1,243 @@
+using System;
+using System.Globalization;
+
+namespace Kestrel.UI
+{
+    // Advance-to with player-chosen stop conditions (#1995, D-14, T-04, AUD-02).
+    // Pure: no engine calls. The HUD turns a target and the ticked stop
+    // conditions into one Kestrel.AdvanceTo command; the native clock runs it,
+    // stops on the same simulated instant at every speed, and says why it stopped.
+
+    /// <summary>The clock's event classes, value for value ClockEventClass in
+    /// KestrelClock.h. A stop mask holds one bit per class.</summary>
+    public enum ClockEvent : uint
+    {
+        Year,
+        Season,
+        Month,
+        Day,
+        SkiSeasonClose,
+        SkiSeasonOpen,
+        LiftsOpen,
+        LiftsClose,
+        Scheduled,
+        Alert,
+        MonthEnd,
+        Count
+    }
+
+    /// <summary>Where an advance goes.</summary>
+    public enum AdvanceTarget
+    {
+        NextMorning,
+        NextWeek,
+        SeasonOpening,
+        ChosenDate,
+        Count
+    }
+
+    public static class ClockEvents
+    {
+        public static uint Bit(ClockEvent eventClass) => 1u << (int)eventClass;
+
+        /// <summary>The stop condition, as the player ticks it.</summary>
+        public static string StopLabel(ClockEvent eventClass) => eventClass switch
+        {
+            ClockEvent.Year => "New year",
+            ClockEvent.Season => "New season",
+            ClockEvent.Month => "New month",
+            ClockEvent.Day => "New day",
+            ClockEvent.SkiSeasonClose => "Ski season closes",
+            ClockEvent.SkiSeasonOpen => "Ski season opens",
+            ClockEvent.LiftsOpen => "Lifts open",
+            ClockEvent.LiftsClose => "Lifts close",
+            ClockEvent.Scheduled => "Scheduled event",
+            ClockEvent.Alert => "Resort alert",
+            ClockEvent.MonthEnd => "Month's accounts close",
+            _ => "Clock event"
+        };
+
+        /// <summary>Why the clock stopped, when an event of this class stopped it.</summary>
+        public static string Cause(uint eventClass) => (ClockEvent)eventClass switch
+        {
+            ClockEvent.Year => "new year",
+            ClockEvent.Season => "new season",
+            ClockEvent.Month => "new month",
+            ClockEvent.Day => "new day",
+            ClockEvent.SkiSeasonClose => "ski season closed",
+            ClockEvent.SkiSeasonOpen => "ski season opened",
+            ClockEvent.LiftsOpen => "lifts opened",
+            ClockEvent.LiftsClose => "lifts closed",
+            ClockEvent.Scheduled => "scheduled event",
+            ClockEvent.Alert => "resort alert",
+            ClockEvent.MonthEnd => "month end",
+            _ => "clock event"
+        };
+    }
+
+    /// <summary>The advance dialog's state: the target, the chosen date and the
+    /// ticked stop conditions. It only ever sends a command.</summary>
+    public sealed class AdvanceDialog
+    {
+        private static readonly CultureInfo s_Culture = CultureInfo.InvariantCulture;
+
+        public bool IsOpen { get; private set; }
+        public AdvanceTarget Target { get; private set; } = AdvanceTarget.NextMorning;
+        public uint StopMask { get; private set; }
+        public ResortDate ChosenDate { get; private set; }
+        /// <summary>Why the dialog could not build a request, in words, or null.</summary>
+        public string Problem { get; private set; }
+        /// <summary>Changes whenever anything the dialog shows changes.</summary>
+        public int Revision { get; private set; }
+
+        /// <summary>Open with the clock's default stop conditions and tomorrow as the chosen date.</summary>
+        public void Open(IResortStateView view)
+        {
+            IsOpen = true;
+            StopMask = view.DefaultStopMask;
+            Problem = null;
+            ChosenDate = view.ClockAvailable ? AddDays(view.Date, 1) : default;
+            ++Revision;
+        }
+
+        public void Close()
+        {
+            IsOpen = false;
+            ++Revision;
+        }
+
+        public void Select(AdvanceTarget target)
+        {
+            Target = target;
+            Problem = null;
+            ++Revision;
+        }
+
+        public void Toggle(ClockEvent eventClass)
+        {
+            StopMask ^= ClockEvents.Bit(eventClass);
+            Problem = null;
+            ++Revision;
+        }
+
+        public bool IsStopTicked(ClockEvent eventClass) => (StopMask & ClockEvents.Bit(eventClass)) != 0;
+
+        /// <summary>Move the chosen date by days, months or years. A month or year
+        /// step keeps the day where the new month has it, else its last day.</summary>
+        public void StepDate(int days, int months, int years)
+        {
+            ResortDate date = ChosenDate;
+            if (date.Year == 0)
+                return;
+            if (months != 0 || years != 0)
+            {
+                int monthIndex = date.Year * 12 + (date.Month - 1) + months + years * 12;
+                int year = monthIndex / 12, month = monthIndex % 12 + 1;
+                if (year < 1)
+                    return;
+                date = new ResortDate(year, month, Math.Min(date.Day, ResortDate.DaysInMonth(year, month)), date.MinuteOfDay);
+            }
+            ChosenDate = AddDays(date, days);
+            Target = AdvanceTarget.ChosenDate;
+            Problem = null;
+            ++Revision;
+        }
+
+        /// <summary>Build the request for the selected target, or null with Problem set.
+        /// Morning is when the lifts open, so a target lands where the player starts work.</summary>
+        public AdvanceRequest? Plan(IResortStateView view)
+        {
+            Problem = null;
+            if (!view.ClockAvailable || !(view.Calendar is ResortCalendar calendar))
+            {
+                Problem = "the clock is unavailable";
+                return null;
+            }
+            ResortDate today = calendar.DateOf(view.Now);
+            ulong? target = null;
+            uint mask = StopMask;
+            switch (Target)
+            {
+                case AdvanceTarget.NextMorning:
+                    target = calendar.SecondsOf(today.Year, today.Month, today.Day, calendar.LiftsOpenSecond);
+                    if (target <= view.Now)
+                        target += ResortCalendar.SecondsPerDay;
+                    break;
+                case AdvanceTarget.NextWeek:
+                {
+                    ResortDate week = AddDays(today, 7);
+                    target = calendar.SecondsOf(week.Year, week.Month, week.Day, calendar.LiftsOpenSecond);
+                    break;
+                }
+                case AdvanceTarget.SeasonOpening:
+                    // The clock's own ski-season opening event ends this advance: no
+                    // date arithmetic here can disagree with it.
+                    mask |= ClockEvents.Bit(ClockEvent.SkiSeasonOpen);
+                    target = 0;
+                    break;
+                case AdvanceTarget.ChosenDate:
+                    target = calendar.SecondsOf(ChosenDate.Year, ChosenDate.Month, ChosenDate.Day, calendar.LiftsOpenSecond);
+                    if (target == null || target.Value <= view.Now)
+                    {
+                        Problem = $"{HudFormat.Day(ChosenDate)} is not in the future";
+                        ++Revision;
+                        return null;
+                    }
+                    break;
+            }
+            return new AdvanceRequest(target ?? 0, mask);
+        }
+
+        /// <summary>Send the planned request; true when a command went out.</summary>
+        public bool Submit(IResortStateView view, IResortCommands commands)
+        {
+            AdvanceRequest? request = Plan(view);
+            if (request == null)
+                return false;
+            commands.RequestAdvance(request.Value);
+            IsOpen = false;
+            ++Revision;
+            return true;
+        }
+
+        public static string TargetLabel(AdvanceTarget target) => target switch
+        {
+            AdvanceTarget.NextMorning => "Next morning",
+            AdvanceTarget.NextWeek => "In a week",
+            AdvanceTarget.SeasonOpening => "Ski season opens",
+            _ => "Chosen date"
+        };
+
+        /// <summary>A target button's text: the selected one is marked in words, not colour.</summary>
+        public string TargetButtonText(AdvanceTarget target) =>
+            (Target == target ? "> " : "  ") + TargetLabel(target);
+
+        /// <summary>A stop condition's text: ticked or not in words, not colour.</summary>
+        public string StopButtonText(ClockEvent eventClass) =>
+            (IsStopTicked(eventClass) ? "[x] " : "[ ] ") + ClockEvents.StopLabel(eventClass);
+
+        public string ChosenDateText() =>
+            ChosenDate.Year == 0 ? "Date unavailable" : $"Date: {HudFormat.Day(ChosenDate)}";
+
+        /// <summary>The dialog's status line: its own problem, else the clock's last
+        /// refusal of an advance, else what the advance will do.</summary>
+        public string StatusText(IResortStateView view)
+        {
+            if (!string.IsNullOrEmpty(Problem))
+                return $"Cannot advance: {Problem}";
+            if (!string.IsNullOrEmpty(view.AdvanceRefusal))
+                return $"Advance refused: {view.AdvanceRefusal}";
+            int ticked = 0;
+            for (var c = ClockEvent.Year; c < ClockEvent.Count; ++c)
+                ticked += IsStopTicked(c) ? 1 : 0;
+            string stops = ticked == 0 ? "no stop conditions" : ticked == 1 ? "1 stop condition" : $"{ticked.ToString(s_Culture)} stop conditions";
+            return $"{TargetLabel(Target)}, {stops}";
+        }
+
+        private static ResortDate AddDays(ResortDate date, int days)
+        {
+            ResortDate.FromDayIndex(ResortDate.DayIndex(date.Year, date.Month, date.Day) + days, out int year, out int month, out int day);
+            return new ResortDate(year, month, day, date.MinuteOfDay);
+        }
+    }
+}

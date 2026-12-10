@@ -17,11 +17,19 @@ namespace Kestrel.UI
         public bool Resume;
         public bool SimulateLateRefusal;
         public bool SendToHud;
+        // The advance dialog, as a player drives it: open, choose a target, flip the
+        // stop conditions in AdvanceToggleBits (ClockEvent bits), Go.
+        public bool AdvanceGo;
+        public int AdvanceTargetChoice = -1;
+        public int AdvanceToggleBits;
+        // Send the HUD a raw advance to the clock's current second, which the clock refuses.
+        public bool AdvanceToNow;
+        private readonly AdvanceDialog m_Dialog = new AdvanceDialog();
         private NativeResort m_Resort;
 
         private void OnCreate()
         {
-            m_Resort = new NativeResort(() => 1_234_500, () => 0, () => Array.Empty<BuildingRecord>(),
+            m_Resort = new NativeResort(() => 1_234_500,
                 status: id => SimulateLateRefusal ? CommandStatus.Refused : GameCommands.GetStatus(id),
                 refusalReason: id => SimulateLateRefusal ? "speed became unavailable" : GameCommands.GetRefusalReason(id));
         }
@@ -39,6 +47,25 @@ namespace Kestrel.UI
                 if (SendToHud && FindEntityByName("Kestrel.UI.KestrelHud")?.As<KestrelHud>()?.View is IResortCommands hudCommands)
                     hudCommands.RequestSpeed((SimSpeed)Request);
                 Request = -1;
+            }
+            if (AdvanceGo)
+            {
+                m_Dialog.Open(m_Resort);
+                if (AdvanceTargetChoice >= 0)
+                    m_Dialog.Select((AdvanceTarget)AdvanceTargetChoice);
+                for (var c = ClockEvent.Year; c < ClockEvent.Count; ++c)
+                {
+                    if ((AdvanceToggleBits & (int)ClockEvents.Bit(c)) != 0)
+                        m_Dialog.Toggle(c);
+                }
+                m_Dialog.Submit(m_Resort, m_Resort);
+                AdvanceGo = false;
+            }
+            if (AdvanceToNow)
+            {
+                if (FindEntityByName("Kestrel.UI.KestrelHud")?.As<KestrelHud>()?.View is IResortCommands hud)
+                    hud.RequestAdvance(new AdvanceRequest(m_Resort.Now, 0));
+                AdvanceToNow = false;
             }
             if (Resume)
             {
@@ -61,7 +88,9 @@ namespace Kestrel.UI
         private sealed class RecordingCommands : IResortCommands
         {
             public readonly List<SimSpeed> Requests = new List<SimSpeed>();
+            public readonly List<AdvanceRequest> Advances = new List<AdvanceRequest>();
             public void RequestSpeed(SimSpeed speed) => Requests.Add(speed);
+            public void RequestAdvance(AdvanceRequest request) => Advances.Add(request);
         }
 
         private static readonly StringBuilder s_Failures = new StringBuilder();
@@ -81,6 +110,10 @@ namespace Kestrel.UI
             BuildingsMirrorTheBuildToolsAndFillThePanel();
             RevenueDoesNotDependOnFrameSizeOrSpeed();
             ExtremeValuesStillFormat();
+            MissingFundsAreUnavailableNeverZero();
+            BuildingStatusIsInWordsFromTheLifecycle();
+            AdvanceTargetsBecomeOneCommandOnTheClocksCalendar();
+            AdvanceStopConditionsAndRefusalsAreInWords();
             if (s_Failures.Length > 0)
                 throw new InvalidOperationException("KestrelHud seam checks failed:\n" + s_Failures);
         }
@@ -306,15 +339,6 @@ namespace Kestrel.UI
             resort.Advance(0);
             ExpectEqual(0, resort.Buildings.Count, "an undone building leaves the view");
             Expect(resort.Revision != before, "and the HUD is told");
-
-            // Redo restores the same entity: it keeps its original build date.
-            for (int i = 0; i < 600; ++i)
-                resort.Advance(1.0f);
-            placed.Add(PlacedTicketOfficeFixture());
-            resort.Advance(0);
-            IBuildingView redone = resort.FindBuilding(42);
-            Expect(redone != null && office != null &&
-                   HudFormat.Date(redone.Built) == HudFormat.Date(office.Built), "a redone building keeps its build date");
         }
 
         private static void RevenueDoesNotDependOnFrameSizeOrSpeed()
@@ -343,6 +367,150 @@ namespace Kestrel.UI
             ExpectEqual("Guests 1,000,000", HudFormat.Guests(1000000), "a million guests");
             ExpectEqual("Sat 1 Jan 10000  00:00", HudFormat.Date(new ResortDate(10000, 1, 1, 0)),
                         "the native clock can advance beyond System.DateTime's range");
+        }
+
+        private static void MissingFundsAreUnavailableNeverZero()
+        {
+            ExpectEqual("Funds unavailable", HudFormat.Money(null), "no book or no complete ledger publish is not a balance of 0");
+            ExpectEqual("Funds 0", HudFormat.Money(0), "a real zero balance still shows as 0");
+            IResortStateView view = new PlaceholderResort(() => 0);
+            Expect(HudFormat.Indicators(view, HudIndicators.Money) == "Funds 0", "the indicator formats a present balance");
+        }
+
+        private static void BuildingStatusIsInWordsFromTheLifecycle()
+        {
+            ExpectEqual("Closed", InfoPanel.BuildingBadge(BuildingLifecycle.Closed, BuildingClosures.None).Label, "red is closed");
+            ExpectEqual("Test run", InfoPanel.BuildingBadge(BuildingLifecycle.TestRun, BuildingClosures.None).Label, "yellow is a test run");
+            ExpectEqual("Open", InfoPanel.BuildingBadge(BuildingLifecycle.Open, BuildingClosures.None).Label, "green is open");
+            ExpectEqual("Closed for now: weather, safety",
+                        InfoPanel.BuildingBadge(BuildingLifecycle.Open, BuildingClosures.Weather | BuildingClosures.Safety).Label,
+                        "an open building closed for now names why");
+            ExpectEqual("Status unavailable", InfoPanel.BuildingBadge(null, BuildingClosures.None).Label, "no lifecycle is said, not guessed");
+            var glyphs = new HashSet<string>();
+            foreach (BuildingLifecycle? lifecycle in new BuildingLifecycle?[] { BuildingLifecycle.Closed, BuildingLifecycle.TestRun, BuildingLifecycle.Open, null })
+                glyphs.Add(InfoPanel.BuildingBadge(lifecycle, BuildingClosures.None).Glyph);
+            ExpectEqual(4, glyphs.Count, "each status has its own glyph, not only its own colour");
+        }
+
+        // A view with just what the advance dialog reads.
+        private sealed class ClockOnly : IResortStateView
+        {
+            public ResortCalendar Cal = new ResortCalendar(1950, 1, 1, 8 * 3600 + 30 * 60);
+            public ulong NowSeconds;
+            public string Refusal;
+            public ResortDate Date => Cal.DateOf(NowSeconds);
+            public bool ClockAvailable { get; set; } = true;
+            public ulong Now => NowSeconds;
+            public ResortCalendar? Calendar => ClockAvailable ? Cal : (ResortCalendar?)null;
+            public WeatherView? Weather => null;
+            public long? Money => null;
+            public int? Guests => null;
+            public float? Rating => null;
+            public SimSpeed Speed => SimSpeed.Paused;
+            public bool Advancing => false;
+            public SimSpeed LastRunningSpeed => SimSpeed.Speed1;
+            public SimSpeed MaxSpeed => SimSpeed.Speed5;
+            public string StopReason => null;
+            public string SpeedRefusal => null;
+            public string AdvanceRefusal => Refusal;
+            public uint DefaultStopMask => ClockEvents.Bit(ClockEvent.Alert) | ClockEvents.Bit(ClockEvent.SkiSeasonOpen);
+            public IReadOnlyList<ILiftView> Lifts => null;
+            public IReadOnlyList<ResortNotification> Notifications => null;
+            public ILiftView FindLift(int id) => null;
+            public IReadOnlyList<IBuildingView> Buildings => Array.Empty<IBuildingView>();
+            public IBuildingView FindBuilding(ulong id) => null;
+            public long Revision => 0;
+        }
+
+        private static void AdvanceTargetsBecomeOneCommandOnTheClocksCalendar()
+        {
+            const ulong day = ResortCalendar.SecondsPerDay;
+            const ulong morning = 8 * 3600 + 30 * 60;
+            // 20:00 on 31 Jan 1950: the next morning is in February.
+            var view = new ClockOnly { NowSeconds = 30 * day + 20 * 3600 };
+            var dialog = new AdvanceDialog();
+            var commands = new RecordingCommands();
+            dialog.Open(view);
+            ExpectEqual(view.DefaultStopMask, dialog.StopMask, "the dialog opens with the clock's default stop conditions");
+            Expect(dialog.Submit(view, commands), "next morning sends");
+            ExpectEqual(1, commands.Advances.Count, "one command per Go");
+            ExpectEqual(31 * day + morning, commands.Advances[0].Target, "next morning is tomorrow when the lifts open");
+            ExpectEqual(0u, commands.Advances[0].Speed, "advance runs as fast as the clock allows");
+            ExpectEqual(0, commands.Requests.Count, "advance sends no speed command");
+            Expect(!dialog.IsOpen, "Go closes the dialog");
+
+            view.NowSeconds = 31 * day + 2 * 3600; // 02:00: this morning is still ahead
+            dialog.Open(view);
+            dialog.Submit(view, commands);
+            ExpectEqual(31 * day + morning, commands.Advances[1].Target, "before the lifts open, next morning is today's");
+
+            dialog.Open(view);
+            dialog.Select(AdvanceTarget.NextWeek);
+            dialog.Submit(view, commands);
+            ExpectEqual(38 * day + morning, commands.Advances[2].Target, "in a week is seven mornings on");
+
+            dialog.Open(view);
+            dialog.Select(AdvanceTarget.SeasonOpening);
+            dialog.Toggle(ClockEvent.SkiSeasonOpen); // the player unticks it: the target still needs it
+            dialog.Submit(view, commands);
+            ExpectEqual(0ul, commands.Advances[3].Target, "the season target is the clock's own opening event, not a date");
+            Expect((commands.Advances[3].StopMask & ClockEvents.Bit(ClockEvent.SkiSeasonOpen)) != 0, "the opening event ends it");
+            Expect((commands.Advances[3].StopMask & ClockEvents.Bit(ClockEvent.Alert)) != 0, "the ticked conditions still apply");
+
+            dialog.Open(view);
+            ExpectEqual("Date: Thu 2 Feb 1950", dialog.ChosenDateText(), "the chosen date starts at tomorrow");
+            dialog.StepDate(0, 1, 0);
+            dialog.StepDate(0, 0, 1);
+            dialog.StepDate(-1, 0, 0);
+            ExpectEqual(AdvanceTarget.ChosenDate, dialog.Target, "changing the date chooses the date target");
+            ExpectEqual("Date: Thu 1 Mar 1951", dialog.ChosenDateText(), "month, year and day steps move the date");
+            dialog.Submit(view, commands);
+            ulong expected = view.Cal.SecondsOf(1951, 3, 1, (int)morning).Value;
+            ExpectEqual(expected, commands.Advances[4].Target, "a chosen date is that morning on the clock's calendar");
+            ExpectEqual(new ResortDate(1951, 3, 1, (int)(morning / 60)).Day, view.Cal.DateOf(expected).Day, "and converts back");
+
+            dialog.Open(view);
+            dialog.StepDate(0, 1, 0);
+            dialog.StepDate(31, 0, 0);
+            ExpectEqual("Date: Sun 2 Apr 1950", dialog.ChosenDateText(), "a month step from 2 Feb, then 31 days on");
+            dialog.Open(view);
+            dialog.StepDate(0, 0, -1);
+            Expect(!dialog.Submit(view, commands), "a past date sends nothing");
+            ExpectEqual(5, commands.Advances.Count, "still five commands");
+            ExpectEqual("Cannot advance: Wed 2 Feb 1949 is not in the future", dialog.StatusText(view), "and says why");
+            Expect(dialog.IsOpen, "the dialog stays open to fix it");
+
+            view.ClockAvailable = false;
+            dialog.Select(AdvanceTarget.NextMorning);
+            Expect(!dialog.Submit(view, commands), "no clock, no advance");
+            ExpectEqual("Cannot advance: the clock is unavailable", dialog.StatusText(view), "said in words");
+        }
+
+        private static void AdvanceStopConditionsAndRefusalsAreInWords()
+        {
+            var view = new ClockOnly();
+            var dialog = new AdvanceDialog();
+            dialog.Open(view);
+            ExpectEqual("[x] Resort alert", dialog.StopButtonText(ClockEvent.Alert), "a ticked condition says so in text");
+            ExpectEqual("[ ] New day", dialog.StopButtonText(ClockEvent.Day), "an unticked one too");
+            dialog.Toggle(ClockEvent.Day);
+            ExpectEqual("[x] New day", dialog.StopButtonText(ClockEvent.Day), "ticking is a command-free UI change");
+            ExpectEqual("> Next morning", dialog.TargetButtonText(AdvanceTarget.NextMorning), "the chosen target is marked in text");
+            ExpectEqual("  In a week", dialog.TargetButtonText(AdvanceTarget.NextWeek), "the others are not");
+            ExpectEqual("Next morning, 3 stop conditions", dialog.StatusText(view), "the status line summarises the plan");
+            var names = new HashSet<string>();
+            for (var c = ClockEvent.Year; c < ClockEvent.Count; ++c)
+            {
+                names.Add(ClockEvents.StopLabel(c));
+                Expect(ClockEvents.Cause((uint)c) != "clock event", $"{c} has a cause in words");
+            }
+            ExpectEqual((int)ClockEvent.Count, names.Count, "every event class has its own label");
+
+            view.Refusal = "the target, simulated second 0, is not in the future: the clock is at 60";
+            ExpectEqual("Advance refused: the target, simulated second 0, is not in the future: the clock is at 60",
+                        dialog.StatusText(view), "the clock's refusal is shown with its reason");
+            ExpectEqual("Advance refused: the target, simulated second 0, is not in the future: the clock is at 60",
+                        HudFormat.CommandRefusals(view), "and in the feed after the dialog closed");
         }
     }
 }

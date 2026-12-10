@@ -110,6 +110,12 @@ namespace Kestrel
         inline constexpr std::string_view kViewAchievedRate = "AchievedRate";         // f32 simulated s per real s
         inline constexpr std::string_view kViewSaturated = "Saturated";               // u32 0/1
         inline constexpr std::string_view kViewTickSeconds = "TickSeconds";           // u32
+        // The calendar's origin: 00:00 on this date is simulated second 0. With it a
+        // reader turns any simulated second into a date, and back (Calendar::SecondsOf).
+        inline constexpr std::string_view kViewStartYear = "StartYear";             // i32
+        inline constexpr std::string_view kViewStartMonth = "StartMonth";           // u32
+        inline constexpr std::string_view kViewStartDay = "StartDay";               // u32
+        inline constexpr std::string_view kViewLiftsOpenSecond = "LiftsOpenSecond"; // u32 second of the day
 
         // A save holds at most this many queued events; more is a malformed save.
         inline constexpr u32 kMaxSavedEvents = 1u << 24u;

@@ -206,18 +206,34 @@ namespace Kestrel
             invariants["piste_paths_agree"] = valid ? Json(true) : Json("network routes or paths are missing or disagree");
         }
 
-        void PreparePlacement(Scene& scene, const Json& encoded)
+        template<sizet Size>
+        std::array<std::byte, Size> DecodePayload(const Json& encoded, const char* name)
         {
-            std::array<std::byte, sizeof(Construction::PlacementCommand)> payload{};
+            std::array<std::byte, Size> payload{};
             if (!encoded.is_array() || encoded.size() != payload.size())
-                throw std::invalid_argument("placement_payload must contain the placement command's bytes");
+                throw std::invalid_argument(std::string(name) + " must contain the command's bytes");
             for (sizet index = 0; index < payload.size(); ++index)
             {
                 const auto& byte = encoded[index];
                 if (!byte.is_number_unsigned() || byte.get<u64>() > 255)
-                    throw std::invalid_argument("placement_payload contains a value outside the byte range");
+                    throw std::invalid_argument(std::string(name) + " contains a value outside the byte range");
                 payload[index] = static_cast<std::byte>(byte.get<u8>());
             }
+            return payload;
+        }
+
+        // An advance the HUD recorded (#1995): OloServer runs the same command bytes.
+        void PrepareAdvance(Scene& scene, const Json& encoded)
+        {
+            const auto payload = DecodePayload<sizeof(AdvanceToCommand)>(encoded, "advance_payload");
+            const auto receipt = scene.GetGameState().Commands.SubmitBytes(scene, Clock::kAdvanceToCommand, payload);
+            if (!receipt.Accepted)
+                throw std::runtime_error("recorded advance refused: " + receipt.Reason);
+        }
+
+        void PreparePlacement(Scene& scene, const Json& encoded)
+        {
+            const auto payload = DecodePayload<sizeof(Construction::PlacementCommand)>(encoded, "placement_payload");
             scene.CreateEntityWithUUID(UUID(kPlacementTerrainId), "Fixture terrain").AddComponent<TerrainComponent>();
             auto& site = scene.CreateEntityWithUUID(UUID(kPlacementSiteId), "Fixture site").AddComponent<KestrelConstructionComponent>();
             site.Parcel = kPlacementTerrainId;
@@ -236,7 +252,9 @@ namespace Kestrel
             const auto& data = fixture.at("data");
             const auto placement = config.find("placement_payload");
             const bool replayPlacement = !network && placement != config.end();
-            if (data.size() != 2 || config.size() != (replayPlacement ? 3u : 2u))
+            const auto advance = config.find("advance_payload");
+            const bool replayAdvance = !network && advance != config.end();
+            if (data.size() != 2 || config.size() != 2u + (replayPlacement ? 1u : 0u) + (replayAdvance ? 1u : 0u))
                 throw std::invalid_argument("unexpected fields in the KESTREL fixture or configuration");
             const u32 openingCapital = ReadUnsigned(data, "opening_capital_minor", 1, 1'000'000'000);
             const u32 clockRate = ReadUnsigned(data, "clock_rate", 60, 3'600);
@@ -268,6 +286,8 @@ namespace Kestrel
                 PrepareNetwork(scene);
             if (replayPlacement)
                 PreparePlacement(scene, *placement);
+            if (replayAdvance)
+                PrepareAdvance(scene, *advance);
 
             (void)Simulation::Ensure(scene);
             auto& guests = Simulation::Rng(scene, RngDomain::Guests);
@@ -369,6 +389,17 @@ namespace Kestrel
                 const bool applied = site->Buildings.Num() == 1 && site->Buildings[0].Present;
                 invariants["placement_applied"] = applied ? Json(true) : Json("recorded placement did not apply to a present building");
                 metrics["placed_buildings"] = site->Buildings.Num();
+            }
+
+            // A replayed advance (#1995): where and why it stopped.
+            if (clock && (clock->Pacing.Advancing || clock->Pacing.LastStop.Reason != ClockStopReason::None))
+            {
+                const auto& stop = clock->Pacing.LastStop;
+                const bool stopped = !clock->Pacing.Advancing && stop.Reason != ClockStopReason::None;
+                invariants["advance_stopped"] = stopped ? Json(true) : Json("the recorded advance was still running after the last step");
+                metrics["advance_stop_at"] = stop.At;
+                metrics["advance_stop_reason"] = static_cast<u32>(stop.Reason);
+                metrics["advance_stop_class"] = static_cast<u32>(stop.EventClass);
             }
 
             metrics["probe_count"] = probeCount;

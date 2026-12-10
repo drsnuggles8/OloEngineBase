@@ -6,10 +6,11 @@ widgets ([ui-system.md](ui-system.md)); its widgets are authored in `Scenes/Kest
 
 | Element | What it shows | Input |
 | --- | --- | --- |
-| HUD bar, top left | Date and time, weather, funds, guests, rating | Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
+| HUD bar, top left | Date and time, weather, funds, guests, rating. A value the simulation has not published reads `unavailable` (`Funds unavailable`), never a default such as 0 | Each indicator switches off with the `ShowDate` … `ShowRating` fields on the script |
 | Speed controls, top right | Pause and speed levels 1–5, the active one underlined; the clock state in words and the key hint below them, on the same panel (`Speed 2`, `Paused`, `Stopped: <reason>`) | Click a button; Space pauses or resumes (at the speed that ran before the clock stopped, whoever stopped it); `-` and `=` (or keypad `-` `+`) step a running clock and do nothing while it is paused or stopped |
-| Status feed, under the speed controls | Speed command refusals with their reason, and availability of lifts and notifications | Status rows are informational |
-| Info panel, left | A placed building's name, built date and cost, with **Show details** for its footprint. Its operations and hours are unavailable while build mode only supplies placements | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
+| **Advance** button and dialog, left of the speed controls | Advance to a target: **Next morning**, **In a week**, **Ski season opens** or **Chosen date** (with day, month and year steps), and the stop conditions as `[x]`/`[ ]` text, one per clock event class. Morning is when the lifts open. The chosen target is marked `>` in its text. The status line names the plan, or why it cannot run | **Advance** opens and closes the dialog; **Go** sends one `Kestrel.AdvanceTo` at the maximum rate and closes it; **Cancel** or Esc closes it. The clock names the stop's cause (`Stopped: lifts closed`, `Stopped: target reached`) |
+| Status feed, under the speed controls | Speed and advance refusals with the clock's reason (`Advance refused: …`), and availability of lifts and notifications | Status rows are informational |
+| Info panel, left | A placed building's name, lifecycle in words (`Closed`, `Test run`, `Open`, or `Closed for now: weather`), build date and cost, with **Show details** for its footprint. Operating hours are unavailable until buildings publish them | Click a placed building with no build tool selected. A click on bare ground, **x**, or Esc closes the panel |
 
 Lifts, runs and guests will get the same panel as their simulation entities become available.
 
@@ -18,8 +19,9 @@ underlined and named.
 
 ## The state seam
 
-The UI reads one interface and sends one: `IResortStateView` (date, weather, money, guests, rating, speed,
-stop reason, lifts, notifications) and `IResortCommands` (`RequestSpeed`). Nothing in the UI writes
+The UI reads one interface and sends one: `IResortStateView` (date, the clock's second and calendar,
+weather, money, guests, rating, speed, stop reason, refusals, lifts, buildings, notifications) and
+`IResortCommands` (`RequestSpeed`, `RequestAdvance`). Nothing in the UI writes
 simulation state; a speed button queues a request that the simulation applies on its own tick.
 `NativeResort` is the adapter in `KestrelStart`. The native clock publishes before the HUD script
 in the same simulation step, including the step that restores or stops the clock. The adapter reuses
@@ -28,13 +30,18 @@ column buffers and advances its revision when the visible state changes.
 | Field | Source |
 | --- | --- |
 | Date and time | `Kestrel.Clock` columns `Year`, `Month`, `Day`, `SecondOfDay` |
+| Calendar | `Kestrel.Clock` columns `Now`, `StartYear`, `StartMonth`, `StartDay`, `LiftsOpenSecond`. `ResortCalendar` turns a simulated second into a date and back exactly as `Calendar::DateOf`/`SecondsOf` do, for build dates and advance targets |
+| Advance | `Kestrel.Clock` column `DefaultStopMask` presets the stop conditions. **Go** submits `Kestrel.AdvanceTo` (target second, stop mask, speed 0). **Ski season opens** sends no date: it adds the clock's own `SkiSeasonOpen` event to the mask. The clock refuses a target that is not in the future; the HUD refuses a chosen date before today itself and says so |
 | Speed and resume | `Kestrel.Clock` columns `Speed`, `Advancing`, `AdvanceSpeed`, `LastRunningSpeed`, `MaxSpeed`. Pause, resume and numbered buttons submit `Kestrel.SetSimulationSpeed`. The HUD surfaces refusals from both submission and the queued outcome. |
 | Stop reason | `Kestrel.Clock` columns `StopReason` and `StopClass`, for a target stop or the class of event that interrupted the advance |
-| Funds and placed buildings | Funds read Cash for resort 1, owner 1 from `Kestrel.LedgerBalances`. Placed buildings read the native `Kestrel.Buildings` view. |
-| Weather, guests, rating | Unavailable until the climate (#1735), guest simulation (#1745) and reputation (#1860) supply the respective data |
+| Funds | Cash of the book `Kestrel.ConstructionSite` names (`ResortId`, `OwnerId`), from `Kestrel.LedgerBalances`. Read only while `Kestrel.LedgerPublish` holds one serial before and after the read; without a site row, a complete publish or that book, funds are unavailable |
+| Placed buildings | `Kestrel.Buildings` columns `Id`, `DefinitionKey` (named from the content catalog), `Center`, `Size`, `Paid`, `Lifecycle`, `Closures`, `BuiltAt`. The build date is the native `BuiltAt` on the clock's calendar, so it survives a save and load |
+| Weather | `Kestrel.Weather`: the day's precipitation kind, temperature and cloud, and tomorrow's forecast |
+| Guests, rating | Unavailable until guest simulation (#1745) and reputation (#1860) supply the data |
 | Lifts, notifications | Unavailable until native lift operation (#1743) and lift disruption alerts (#1864) supply the data |
 
-`HudFormat` formats the displayed strings and `SpeedControl` converts input to commands. The
+`HudFormat` formats the displayed strings, `SpeedControl` converts speed input to commands and
+`AdvanceDialog` turns the dialog's state into one advance request. The
 native-module tests run the HUD against the real clock and Mono. The separate `KestrelHudSeam.*`
 suite exercises the presenters and controls using a fixture.
 
@@ -53,7 +60,11 @@ information panel use the same formatter.
 
 `KestrelBuildMode.*` with `OLO_KESTREL_BUILD_MODE=1` covers catalog reload, key selection and the
 engine's build-history interface. `KestrelConstructionScript.*` submits an actual placement
-through Mono and compares the published building and cash with the native result.
+through Mono and compares the HUD's funds, building lifecycle and build date with the native result.
+
+`KestrelHudScript.TheAdvanceDialogStopsWhereTheHeadlessClockStopsAtEverySpeed` drives the dialog
+through Mono, checks the one command it sends, and replays it headless at every speed; the fixture
+replays the same bytes in OloServer ([headless-fixture.md](../../OloEditor/KestrelProject/docs/validation/headless-fixture.md)).
 
 ## Style and layout
 

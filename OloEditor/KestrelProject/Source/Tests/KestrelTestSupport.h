@@ -4,6 +4,8 @@
 // It is built only with -DOLO_GAME_PROJECT=KestrelProject and is the one place
 // KESTREL's code is tested; OloEngine-Tests never links the module.
 
+#include "Kestrel/Time/KestrelClock.h"
+
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
 #include "OloEngine/Core/Timestep.h"
@@ -35,6 +37,14 @@ namespace Kestrel::Tests
     [[nodiscard]] std::filesystem::path FreshTempDir(std::string_view name);
     // Removes every FreshTempDir of this process (KestrelTestMain, after the run).
     void RemoveProcessTempRoot();
+
+    // The advance the HUD test plays (#1995): from 00:00 on 1 January 1950 the
+    // player chooses "In a week" and ticks only "Lifts close". The HUD sends this
+    // Kestrel.AdvanceTo; the fixture replays its bytes in OloServer. Both stop when
+    // the lifts close at 16:30 on the first day, at every speed (D-14).
+    inline constexpr u64 kHudAdvanceTarget = 7 * 86'400 + (8 * 60 + 30) * 60;
+    inline constexpr u32 kHudAdvanceStopMask = ClockEventBit(ClockEventClass::LiftsClose);
+    inline constexpr u64 kHudAdvanceStop = (16 * 60 + 30) * 60;
 
     // A headless scene driven by the real Scene::OnUpdateRuntime, with the KESTREL
     // project open (KestrelTestMain opens it once for the process), so the module

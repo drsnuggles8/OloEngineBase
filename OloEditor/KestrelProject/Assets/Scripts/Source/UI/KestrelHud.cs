@@ -4,8 +4,9 @@ using OloEngine;
 
 namespace Kestrel.UI
 {
-    // The KESTREL game UI (#1753): the HUD bar and speed controls, a lift info
-    // panel opened by clicking a lift, and the notification feed. Widgets are
+    // The KESTREL game UI (#1753): the HUD bar and speed controls, the advance-to
+    // dialog (#1995), a lift info panel opened by clicking a lift, and the
+    // notification feed. Widgets are
     // authored in KestrelStart.olo; this script styles them, fills them from an
     // IResortStateView and turns clicks and keys into IResortCommands. It never
     // writes simulation state.
@@ -20,6 +21,8 @@ namespace Kestrel.UI
 
         private const int SpeedButtons = 6; // pause + five levels (#1842)
         private const int FeedRows = 4;
+        private const int DateButtons = 6; // day, month, year: back and forward
+        private static readonly string[] s_DateButtonLabels = { "Day -", "Day +", "Month -", "Month +", "Year -", "Year +" };
         private const float LiftPanelCollapsedHeight = 160;
         // Expanded height: the detail text starts 158 units down and a 12-unit line
         // takes about 12.4 units; the panel ends just below its last line.
@@ -39,11 +42,18 @@ namespace Kestrel.UI
         private readonly UITextComponent[] m_FeedGlyph = new UITextComponent[FeedRows];
         private readonly UIPanelComponent[] m_FeedBadge = new UIPanelComponent[FeedRows];
 
+        private readonly AdvanceDialog m_Advance = new AdvanceDialog();
+        private readonly ButtonClick[] m_AdvanceTargetClicks = new ButtonClick[(int)AdvanceTarget.Count];
+        private readonly ButtonClick[] m_AdvanceStopClicks = new ButtonClick[(int)ClockEvent.Count];
+        private readonly ButtonClick[] m_AdvanceDateClicks = new ButtonClick[DateButtons];
+        private ButtonClick m_AdvanceOpen, m_AdvanceGo, m_AdvanceCancel;
+        private Entity m_AdvanceDialog, m_AdvanceButton;
+        private int m_PresentedAdvance = -1;
+
         private NativeResort m_Resort;
         private IResortStateView m_View;
         private IResortCommands m_Commands;
         private StrategyBuildMode m_BuildMode;
-        private readonly KestrelLedgerBalances m_Ledger = new KestrelLedgerBalances();
         private Entity m_Terrain;
         private Entity m_Bar, m_Speed, m_FeedRoot, m_LiftPanel, m_LiftDetail, m_SpeedMarker;
         private UITextComponent m_Indicators, m_Clock, m_LiftTitle, m_LiftSubtitle, m_LiftSummary, m_LiftDetailText,
@@ -68,9 +78,7 @@ namespace Kestrel.UI
         private void OnCreate()
         {
             m_Terrain = FindEntityByName("Prototype Massif");
-            m_Resort = new NativeResort(m_Ledger.ReadSliceCash,
-                                        () => m_BuildMode?.PlacementVersion ?? 0,
-                                        () => m_BuildMode?.PlacedBuildings() ?? Array.Empty<BuildingRecord>());
+            m_Resort = new NativeResort();
             m_View = m_Resort;
             m_Commands = m_Resort;
 
@@ -108,8 +116,29 @@ namespace Kestrel.UI
             m_LiftClose = new ButtonClick(FindEntityByName("Lift Close"));
             m_LiftDetails = new ButtonClick(FindEntityByName("Lift Details Button"));
 
+            m_AdvanceButton = FindEntityByName("Advance Button");
+            m_AdvanceOpen = new ButtonClick(m_AdvanceButton);
+            m_AdvanceDialog = FindEntityByName("Advance Dialog");
+            m_AdvanceGo = new ButtonClick(FindEntityByName("Advance Go"));
+            m_AdvanceCancel = new ButtonClick(FindEntityByName("Advance Cancel"));
+            for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
+                m_AdvanceTargetClicks[i] = new ButtonClick(FindEntityByName($"Advance Target {i}"));
+            for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
+                m_AdvanceStopClicks[i] = new ButtonClick(FindEntityByName($"Advance Stop {i}"));
+            for (int i = 0; i < DateButtons; ++i)
+            {
+                m_AdvanceDateClicks[i] = new ButtonClick(FindEntityByName($"Advance Date Button {i}"));
+                SetText(Text($"Advance Date Label {i}"), s_DateButtonLabels[i]);
+            }
+            SetText(Text("Advance Label"), "Advance");
+            SetText(Text("Advance Title"), "Advance to");
+            SetText(Text("Advance Stops Title"), "Stop early when");
+            SetText(Text("Advance Go Label"), "Go");
+            SetText(Text("Advance Cancel Label"), "Cancel");
+
             ApplyStyle();
             m_Visibility.SetShown(m_LiftPanel, false);
+            m_Visibility.SetShown(m_AdvanceDialog, false);
         }
 
         private void OnUpdate(float dt)
@@ -122,6 +151,7 @@ namespace Kestrel.UI
 
             ++m_UpdateCount;
             m_Resort.Refresh();
+            HandleAdvanceInput();
             HandleSpeedInput();
             HandleWorldClick(cursor, viewport);
             HandlePanelInput();
@@ -130,10 +160,11 @@ namespace Kestrel.UI
             // formatting every tick allocated a dozen strings per tick for nothing.
             int shown = (ShowDate ? 1 : 0) | (ShowWeather ? 2 : 0) | (ShowMoney ? 4 : 0) | (ShowGuests ? 8 : 0) | (ShowRating ? 16 : 0);
             var uiState = (m_SelectedLift, m_SelectedBuilding, m_ShowDetail, shown, m_Feed.DismissedCount);
-            if (m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState))
+            if (m_View.Revision != m_PresentedRevision || !uiState.Equals(m_PresentedUiState) || m_Advance.Revision != m_PresentedAdvance)
             {
                 m_PresentedRevision = m_View.Revision;
                 m_PresentedUiState = uiState;
+                m_PresentedAdvance = m_Advance.Revision;
                 Present();
             }
         }
@@ -144,6 +175,8 @@ namespace Kestrel.UI
         {
             if (CanvasRect.Contains(m_Bar, cursor, viewport, s_Reference) ||
                 CanvasRect.Contains(m_Speed, cursor, viewport, s_Reference))
+                return true;
+            if (m_AdvanceDialog != null && m_Advance.IsOpen && CanvasRect.Contains(m_AdvanceDialog, cursor, viewport, s_Reference))
                 return true;
             if (m_LiftPanel != null && m_Visibility.IsShown(m_LiftPanel) &&
                 CanvasRect.Contains(m_LiftPanel, cursor, viewport, s_Reference))
@@ -187,11 +220,54 @@ namespace Kestrel.UI
             }
         }
 
+        // The advance dialog: every click edits only the dialog's own state, and Go
+        // sends one Kestrel.AdvanceTo command. A refusal comes back through the view.
+        private void HandleAdvanceInput()
+        {
+            if (m_AdvanceOpen.Poll() && m_View.ClockAvailable)
+            {
+                if (m_Advance.IsOpen)
+                    m_Advance.Close();
+                else
+                    m_Advance.Open(m_View);
+            }
+            if (!m_Advance.IsOpen)
+                return;
+            for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
+            {
+                if (m_AdvanceTargetClicks[i].Poll())
+                    m_Advance.Select((AdvanceTarget)i);
+            }
+            for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
+            {
+                if (m_AdvanceStopClicks[i].Poll())
+                    m_Advance.Toggle((ClockEvent)i);
+            }
+            for (int i = 0; i < DateButtons; ++i)
+            {
+                if (!m_AdvanceDateClicks[i].Poll())
+                    continue;
+                int step = i % 2 == 0 ? -1 : 1;
+                m_Advance.StepDate(i / 2 == 0 ? step : 0, i / 2 == 1 ? step : 0, i / 2 == 2 ? step : 0);
+            }
+            if (m_AdvanceGo.Poll())
+                m_Advance.Submit(m_View, m_Commands);
+            if (m_AdvanceCancel.Poll())
+                m_Advance.Close();
+        }
+
         private void HandlePanelInput()
         {
-            // Esc cancels a build tool first. The tool state is the one from before
-            // this tick, so the answer does not depend on which script ran first.
-            if (m_LiftClose.Poll() || (Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolHadEscape()))
+            // Esc cancels a build tool first, then closes the advance dialog. The tool
+            // state is the one from before this tick, so the answer does not depend
+            // on which script ran first.
+            bool escape = Input.IsKeyJustPressed(KeyCode.Escape) && !BuildToolHadEscape();
+            if (escape && m_Advance.IsOpen)
+            {
+                m_Advance.Close();
+                escape = false;
+            }
+            if (m_LiftClose.Poll() || escape)
                 Select(-1, 0);
             if (m_LiftDetails.Poll())
                 m_ShowDetail = !m_ShowDetail;
@@ -325,14 +401,30 @@ namespace Kestrel.UI
                     marker.AnchoredPosition = new Vector2(x, marker.AnchoredPosition.Y);
             }
 
+            m_Visibility.SetShown(m_AdvanceButton, m_View.ClockAvailable);
             PresentFeed();
+            PresentAdvance();
             PresentInfoPanel();
+        }
+
+        private void PresentAdvance()
+        {
+            bool open = m_Advance.IsOpen && m_View.ClockAvailable;
+            m_Visibility.SetShown(m_AdvanceDialog, open);
+            if (!open)
+                return;
+            for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
+                SetText(Text($"Advance Target Label {i}"), m_Advance.TargetButtonText((AdvanceTarget)i));
+            for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
+                SetText(Text($"Advance Stop Label {i}"), m_Advance.StopButtonText((ClockEvent)i));
+            SetText(Text("Advance Date"), m_Advance.ChosenDateText());
+            SetText(Text("Advance Status"), m_Advance.StatusText(m_View));
         }
 
         private void PresentFeed()
         {
             m_Feed.Update(m_View.Notifications ?? Array.Empty<ResortNotification>());
-            string refusal = HudFormat.SpeedRefusal(m_View);
+            string refusal = HudFormat.CommandRefusals(m_View);
             string availability = HudFormat.ServiceAvailability(m_View);
             m_ShownFeedRows = Math.Min(FeedRows, m_Feed.Visible.Count + (refusal == null ? 0 : 1) + (availability == null ? 0 : 1));
             for (int i = 0; i < FeedRows; ++i)
@@ -411,6 +503,29 @@ namespace Kestrel.UI
             KestrelStyle.Button(FindEntityByName("Lift Close")?.GetComponent<UIButtonComponent>());
             KestrelStyle.Button(FindEntityByName("Lift Details Button")?.GetComponent<UIButtonComponent>());
             KestrelStyle.Label(Text("Lift Close Label"));
+
+            KestrelStyle.Panel(m_AdvanceDialog?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
+            foreach (string name in new[] { "Advance Button", "Advance Go", "Advance Cancel" })
+                KestrelStyle.Button(FindEntityByName(name)?.GetComponent<UIButtonComponent>());
+            foreach (string name in new[] { "Advance Label", "Advance Title", "Advance Date", "Advance Go Label", "Advance Cancel Label" })
+                KestrelStyle.Label(Text(name));
+            KestrelStyle.Label(Text("Advance Stops Title"), muted: true);
+            KestrelStyle.Label(Text("Advance Status"), muted: true);
+            for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
+            {
+                KestrelStyle.Button(FindEntityByName($"Advance Target {i}")?.GetComponent<UIButtonComponent>());
+                KestrelStyle.Label(Text($"Advance Target Label {i}"));
+            }
+            for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
+            {
+                KestrelStyle.Button(FindEntityByName($"Advance Stop {i}")?.GetComponent<UIButtonComponent>());
+                KestrelStyle.Label(Text($"Advance Stop Label {i}"));
+            }
+            for (int i = 0; i < DateButtons; ++i)
+            {
+                KestrelStyle.Button(FindEntityByName($"Advance Date Button {i}")?.GetComponent<UIButtonComponent>());
+                KestrelStyle.Label(Text($"Advance Date Label {i}"));
+            }
         }
 
         private UITextComponent Text(string name) => FindEntityByName(name)?.GetComponent<UITextComponent>();

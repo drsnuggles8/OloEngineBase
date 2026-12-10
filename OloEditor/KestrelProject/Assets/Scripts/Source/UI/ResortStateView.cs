@@ -77,6 +77,67 @@ namespace Kestrel.UI
             long m = month + 12 * a - 3;
             return day + (153 * m + 2) / 5 + 365 * y + y / 4 - y / 100 + y / 400 - 32045;
         }
+
+        /// <summary>The date of a proleptic Gregorian day number (the inverse of DayIndex).</summary>
+        internal static void FromDayIndex(long index, out int year, out int month, out int day)
+        {
+            long a = index + 32044;
+            long b = (4 * a + 3) / 146097;
+            long c = a - 146097 * b / 4;
+            long d = (4 * c + 3) / 1461;
+            long e = c - 1461 * d / 4;
+            long m = (5 * e + 2) / 153;
+            day = (int)(e - (153 * m + 2) / 5 + 1);
+            month = (int)(m + 3 - 12 * (m / 10));
+            year = (int)(100 * b + d - 4800 + m / 10);
+        }
+
+        internal static int DaysInMonth(int year, int month) =>
+            (int)(DayIndex(month == 12 ? year + 1 : year, month == 12 ? 1 : month + 1, 1) - DayIndex(year, month, 1));
+    }
+
+    /// <summary>The clock's calendar, as the native clock publishes it: 00:00 on the
+    /// start date is simulated second 0, and the calendar is one continuous
+    /// Gregorian calendar (Kestrel::Calendar). Converts simulated seconds to dates
+    /// and back the way Calendar::DateOf and Calendar::SecondsOf do.</summary>
+    public readonly struct ResortCalendar
+    {
+        public const ulong SecondsPerDay = 86_400;
+        public readonly int StartYear;
+        public readonly int StartMonth;
+        public readonly int StartDay;
+        /// <summary>Second of the day the lifts open: what "morning" means to the advance targets.</summary>
+        public readonly int LiftsOpenSecond;
+
+        public ResortCalendar(int startYear, int startMonth, int startDay, int liftsOpenSecond)
+        {
+            StartYear = startYear;
+            StartMonth = startMonth;
+            StartDay = startDay;
+            LiftsOpenSecond = liftsOpenSecond;
+        }
+
+        private long StartDayIndex => ResortDate.DayIndex(StartYear, StartMonth, StartDay);
+
+        public ResortDate DateOf(ulong seconds)
+        {
+            ResortDate.FromDayIndex(StartDayIndex + (long)(seconds / SecondsPerDay), out int year, out int month, out int day);
+            return new ResortDate(year, month, day, (int)(seconds % SecondsPerDay / 60));
+        }
+
+        /// <summary>The simulated second of <paramref name="secondOfDay"/> on the date, or
+        /// null for a date before the start date (no simulated second is that early).</summary>
+        public ulong? SecondsOf(int year, int month, int day, int secondOfDay)
+        {
+            long days = ResortDate.DayIndex(year, month, day) - StartDayIndex;
+            if (days < 0)
+                return null;
+            return (ulong)days * SecondsPerDay + (ulong)secondOfDay;
+        }
+
+        public bool Equals(ResortCalendar other) =>
+            StartYear == other.StartYear && StartMonth == other.StartMonth && StartDay == other.StartDay &&
+            LiftsOpenSecond == other.LiftsOpenSecond;
     }
 
     public readonly struct WeatherForecast
@@ -143,21 +204,43 @@ namespace Kestrel.UI
         int Staff { get; }
     }
 
-    /// <summary>A building as the build tools placed it, read only.</summary>
+    /// <summary>A building's operating lifecycle, value for value Construction::Lifecycle:
+    /// red, yellow and green (AUD-01), named so they never rely on colour.</summary>
+    public enum BuildingLifecycle : uint
+    {
+        Closed,
+        TestRun,
+        Open
+    }
+
+    /// <summary>Temporary closures of an open building, bit for bit Construction::Closure.</summary>
+    [System.Flags]
+    public enum BuildingClosures : uint
+    {
+        None = 0,
+        Daily = 1,
+        Weather = 2,
+        Safety = 4
+    }
+
+    /// <summary>A placed building as the native construction module publishes it, read only.</summary>
     public interface IBuildingView
     {
         ulong Id { get; }
         string Name { get; }
         long BuildCost { get; }
-        ResortDate Built { get; }
-        bool? Open { get; }
+        /// <summary>When it was built, or null when the clock's calendar is unavailable.</summary>
+        ResortDate? Built { get; }
+        /// <summary>Null when the lifecycle is unavailable.</summary>
+        BuildingLifecycle? Lifecycle { get; }
+        BuildingClosures Closures { get; }
         (int Opens, int Closes)? OperatingHours { get; }
         /// <summary>World-space centre and size, for picking and the panel's footprint line.</summary>
         OloEngine.Vector3 Center { get; }
         OloEngine.Vector3 Size { get; }
     }
 
-    /// <summary>What a build tool reports about one placed building.</summary>
+    /// <summary>One row of the Kestrel.Buildings view.</summary>
     public readonly struct BuildingRecord
     {
         public readonly ulong Id;
@@ -165,14 +248,23 @@ namespace Kestrel.UI
         public readonly long Cost;
         public readonly OloEngine.Vector3 Center;
         public readonly OloEngine.Vector3 Size;
+        /// <summary>The published Lifecycle column: a BuildingLifecycle value.</summary>
+        public readonly uint Lifecycle;
+        public readonly uint Closures;
+        /// <summary>Simulated second it was built.</summary>
+        public readonly ulong BuiltAt;
 
-        public BuildingRecord(ulong id, string name, long cost, OloEngine.Vector3 center, OloEngine.Vector3 size)
+        public BuildingRecord(ulong id, string name, long cost, OloEngine.Vector3 center, OloEngine.Vector3 size,
+                              uint lifecycle = 0, uint closures = 0, ulong builtAt = 0)
         {
             Id = id;
             Name = name;
             Cost = cost;
             Center = center;
             Size = size;
+            Lifecycle = lifecycle;
+            Closures = closures;
+            BuiltAt = builtAt;
         }
     }
 
@@ -199,8 +291,14 @@ namespace Kestrel.UI
     {
         ResortDate Date { get; }
         bool ClockAvailable { get; }
+        /// <summary>The clock's simulated second (meaningful while ClockAvailable).</summary>
+        ulong Now { get; }
+        /// <summary>The clock's calendar, or null while the clock is unavailable.</summary>
+        ResortCalendar? Calendar { get; }
         WeatherView? Weather { get; }
-        long Money { get; }
+        /// <summary>Cash of the resort's book in ledger hundredths, or null when there is
+        /// no book or the ledger's views are not one complete publish.</summary>
+        long? Money { get; }
         int? Guests { get; }
         /// <summary>Resort rating on a 0-5 scale.</summary>
         float? Rating { get; }
@@ -215,6 +313,10 @@ namespace Kestrel.UI
         /// null while it runs or when the player paused it.</summary>
         string StopReason { get; }
         string SpeedRefusal { get; }
+        /// <summary>Why the last advance-to request was refused, in words, or null.</summary>
+        string AdvanceRefusal { get; }
+        /// <summary>The stop conditions an advance is offered with (a ClockEvent bit mask).</summary>
+        uint DefaultStopMask { get; }
         /// <summary>Null until a native lift view is available.</summary>
         IReadOnlyList<ILiftView> Lifts { get; }
         /// <summary>Newest last, or null until a native notification view is available.</summary>
@@ -232,5 +334,26 @@ namespace Kestrel.UI
     public interface IResortCommands
     {
         void RequestSpeed(SimSpeed speed);
+        /// <summary>Kestrel.AdvanceTo: run to the target, or until a stop condition fires.</summary>
+        void RequestAdvance(AdvanceRequest request);
+    }
+
+    /// <summary>The Kestrel.AdvanceTo payload, field for field AdvanceToCommand.</summary>
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    public readonly struct AdvanceRequest
+    {
+        /// <summary>Simulated second to stop at, or 0 for no target date.</summary>
+        public readonly ulong Target;
+        /// <summary>ClockEvent bits: stop when an event of one of these classes is delivered.</summary>
+        public readonly uint StopMask;
+        /// <summary>1-5, or 0 for as fast as the step budgets allow.</summary>
+        public readonly uint Speed;
+
+        public AdvanceRequest(ulong target, uint stopMask, uint speed = 0)
+        {
+            Target = target;
+            StopMask = stopMask;
+            Speed = speed;
+        }
     }
 }

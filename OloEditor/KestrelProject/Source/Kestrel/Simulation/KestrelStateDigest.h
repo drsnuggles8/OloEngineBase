@@ -24,7 +24,7 @@ namespace OloEngine
 namespace Kestrel::StateDigest
 {
     inline constexpr std::string_view kScheme = "kestrel-state";
-    inline constexpr u32 kVersion = 9;
+    inline constexpr u32 kVersion = 10;
 
     // The digest of the scene's KESTREL state. Reads only; any thread that may
     // read the registry (the game thread, or a marshaled read).

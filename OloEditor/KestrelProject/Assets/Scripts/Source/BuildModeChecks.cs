@@ -97,12 +97,16 @@ namespace Kestrel
             var view = new ConstructionView();
             view.Refresh(catalog);
             BuildingRecord record = view.Records().Single();
-            var balances = new KestrelLedgerBalances();
-            var resort = new NativeResort(balances.ReadSliceCash, () => 1, view.Records);
+            var resort = new NativeResort();
             resort.Refresh();
-            Require(record.Name == "Hut" && record.Cost == 25_000 && balances.ReadSliceCash() == 975_000 && view.Undo == 1,
+            Require(record.Name == "Hut" && record.Cost == 25_000 && resort.Money == 975_000 && view.Undo == 1,
                     "managed building view and HUD cash must reflect the applied ledger transaction");
             Require(HudFormat.Indicators(resort, HudIndicators.Money) == "Funds 9,750", "HUD funds agree with the ledger cash column");
+            IBuildingView hut = resort.FindBuilding(record.Id);
+            Require(hut != null && hut.Lifecycle == BuildingLifecycle.Closed && hut.Closures == BuildingClosures.None,
+                    "the HUD reads the hut's native lifecycle: built, not yet tested");
+            Require(hut != null && hut.Built is ResortDate built && HudFormat.Date(built) == HudFormat.Date(resort.Date),
+                    $"the HUD's build date is the native BuiltAt on the clock's calendar: {(hut?.Built is ResortDate b ? HudFormat.Date(b) : "none")} vs {HudFormat.Date(resort.Date)}");
             definitions = Array.Empty<BuildingDefinition>();
             ++revision;
             Require(catalog.RefreshIfStale(), "catalog must refresh after removing a definition");

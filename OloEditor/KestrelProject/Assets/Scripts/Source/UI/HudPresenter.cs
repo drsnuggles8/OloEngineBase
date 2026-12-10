@@ -59,14 +59,18 @@ namespace Kestrel.UI
         public static string Time(ResortDate date) =>
             $"{date.MinuteOfDay / 60:00}:{date.MinuteOfDay % 60:00}";
 
-        public static string Date(ResortDate date)
+        public static string Date(ResortDate date) =>
+            date.Year == 0 ? "Date unavailable" : $"{Day(date)}  {Time(date)}";
+
+        /// <summary>The date without its time: "Mon 2 Jan 1950".</summary>
+        public static string Day(ResortDate date)
         {
             if (date.Year == 0)
                 return "Date unavailable";
             int weekdayIndex = (int)(ResortDate.DayIndex(date.Year, date.Month, date.Day) % 7 + 7) % 7;
             string weekday = s_Weekdays[weekdayIndex];
             string month = date.Month >= 1 && date.Month <= 12 ? s_Months[date.Month - 1] : "?";
-            return $"{weekday} {date.Day} {month} {date.Year}  {Time(date)}";
+            return $"{weekday} {date.Day} {month} {date.Year}";
         }
 
         public static string WeatherName(WeatherKind kind) => kind switch
@@ -92,7 +96,9 @@ namespace Kestrel.UI
             return current;
         }
 
-        public static string Money(long money) => $"Funds {KestrelMoney.FormatMoney(money)}";
+        /// <summary>Funds, or "Funds unavailable" when the ledger has not published
+        /// the resort's book: a missing balance is never shown as 0.</summary>
+        public static string Money(long? money) => money is long value ? $"Funds {KestrelMoney.FormatMoney(value)}" : "Funds unavailable";
 
         public static string Guests(int guests) => $"Guests {Number(guests)}";
 
@@ -133,6 +139,18 @@ namespace Kestrel.UI
 
         public static string SpeedRefusal(IResortStateView view) =>
             string.IsNullOrEmpty(view.SpeedRefusal) ? null : $"Speed refused: {view.SpeedRefusal}";
+
+        public static string AdvanceRefusal(IResortStateView view) =>
+            string.IsNullOrEmpty(view.AdvanceRefusal) ? null : $"Advance refused: {view.AdvanceRefusal}";
+
+        /// <summary>Every refused command the player should read, on one line, or null.</summary>
+        public static string CommandRefusals(IResortStateView view)
+        {
+            string speed = SpeedRefusal(view), advance = AdvanceRefusal(view);
+            if (speed == null)
+                return advance;
+            return advance == null ? speed : $"{speed}   |   {advance}";
+        }
 
         public static string ServiceAvailability(IResortStateView view)
         {
@@ -226,20 +244,46 @@ namespace Kestrel.UI
 
         public static InfoPanelContent ForBuilding(IBuildingView building)
         {
-            var badge = building.Open switch
-            {
-                true => new StatusBadge(">", "Open", BadgeTone.Good),
-                false => new StatusBadge("-", "Closed", BadgeTone.Neutral),
-                null => new StatusBadge("?", "Status unavailable", BadgeTone.Neutral)
-            };
+            StatusBadge badge = BuildingBadge(building.Lifecycle, building.Closures);
             string hours = building.OperatingHours is { } operatingHours
                 ? $"hours {HudFormat.Time(new ResortDate(0, 1, 1, operatingHours.Opens))}-{HudFormat.Time(new ResortDate(0, 1, 1, operatingHours.Closes))}"
                 : "hours unavailable";
-            string built = building.Built.Year == 0 ? "Build date unavailable" : $"Built {HudFormat.Date(building.Built)}";
+            string built = building.Built is ResortDate date && date.Year != 0 ? $"Built {HudFormat.Date(date)}" : "Build date unavailable";
             string summary = $"{badge.Label}, {hours}\n{built}\nBuild cost {KestrelMoney.FormatMoney(building.BuildCost)}";
             string detail = $"Footprint {HudFormat.Number((long)Math.Round(building.Size.X))} x {HudFormat.Number((long)Math.Round(building.Size.Z))} m, " +
                             $"height {HudFormat.Number((long)Math.Round(building.Size.Y))} m";
             return new InfoPanelContent(building.Name, "Building", badge, summary, detail);
+        }
+
+        /// <summary>The lifecycle (AUD-01) in words, and why an open building is
+        /// closed for now. Never colour alone (U-21).</summary>
+        public static StatusBadge BuildingBadge(BuildingLifecycle? lifecycle, BuildingClosures closures)
+        {
+            switch (lifecycle)
+            {
+                case BuildingLifecycle.Open when closures == BuildingClosures.None:
+                    return new StatusBadge(">", "Open", BadgeTone.Good);
+                case BuildingLifecycle.Open:
+                    return new StatusBadge("=", $"Closed for now: {ClosureCauses(closures)}", BadgeTone.Caution);
+                case BuildingLifecycle.TestRun:
+                    return new StatusBadge("~", "Test run", BadgeTone.Caution);
+                case BuildingLifecycle.Closed:
+                    return new StatusBadge("-", "Closed", BadgeTone.Neutral);
+                default:
+                    return new StatusBadge("?", "Status unavailable", BadgeTone.Neutral);
+            }
+        }
+
+        private static string ClosureCauses(BuildingClosures closures)
+        {
+            var causes = new List<string>(3);
+            if ((closures & BuildingClosures.Daily) != 0)
+                causes.Add("for the day");
+            if ((closures & BuildingClosures.Weather) != 0)
+                causes.Add("weather");
+            if ((closures & BuildingClosures.Safety) != 0)
+                causes.Add("safety");
+            return causes.Count == 0 ? "closure" : string.Join(", ", causes);
         }
     }
 

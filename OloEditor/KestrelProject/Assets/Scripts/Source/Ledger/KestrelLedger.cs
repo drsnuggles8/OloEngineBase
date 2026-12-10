@@ -51,11 +51,13 @@ namespace Kestrel
         public const string Balances = "Kestrel.LedgerBalances";
         public const string Months = "Kestrel.LedgerMonths";
         public const string Years = "Kestrel.LedgerYears";
+        /// <summary>One row, Serial: set only while the three views above are one complete publish.</summary>
+        public const string Publish = "Kestrel.LedgerPublish";
     }
 
     /// <summary>
     /// One read of the Kestrel.LedgerBalances view: every account of every book, in its
-    /// natural sign, in minor units of the one currency. Four calls however many books there
+    /// natural sign, in minor units of the one currency. Six calls however many books there
     /// are. Keep one instance and call <see cref="Refresh"/> when <see cref="GameState.GetVersion"/>
     /// changes. Nothing here can change a balance; money moves only through module commands.
     /// </summary>
@@ -65,29 +67,41 @@ namespace Kestrel
         private ulong[] m_Owners;
         private uint[] m_Accounts;
         private long[] m_Balances;
+        private ulong[] m_Serial;
 
         public int Count { get; private set; }
         public ulong Version { get; private set; }
+        /// <summary>True when the last read was one complete publish (its
+        /// Kestrel.LedgerPublish serial was set, and the same before and after the read).</summary>
+        public bool Complete { get; private set; }
 
-        internal long ReadSliceCash()
+        /// <summary>Read again if the balances view changed, or if the last read was
+        /// not one complete publish.</summary>
+        public void RefreshIfStale()
         {
-            if (GameState.GetVersion(KestrelLedgerViews.Balances) != Version)
+            if (!Complete || GameState.GetVersion(KestrelLedgerViews.Balances) != Version)
                 Refresh();
-            return Balance(1, 1, LedgerAccount.Cash) ?? 0;
         }
 
         public void Refresh()
         {
             Version = GameState.GetVersion(KestrelLedgerViews.Balances);
+            ulong serial = ReadSerial();
             int resorts = GameState.ReadColumn(KestrelLedgerViews.Balances, "ResortId", ref m_Resorts);
             int owners = GameState.ReadColumn(KestrelLedgerViews.Balances, "OwnerId", ref m_Owners);
             int accounts = GameState.ReadColumn(KestrelLedgerViews.Balances, "Account", ref m_Accounts);
             int balances = GameState.ReadColumn(KestrelLedgerViews.Balances, "Balance", ref m_Balances);
+            // A publish that the store refused in part, or one that replaced these
+            // views between the reads above, is not a set of balances: hold none.
+            Complete = serial != 0 && ReadSerial() == serial;
             // Only whole books every column holds: a column read short (republished
             // between reads) must not leave rows that index past it.
-            int rows = Math.Min(Math.Min(resorts, owners), Math.Min(accounts, balances));
+            int rows = Complete ? Math.Min(Math.Min(resorts, owners), Math.Min(accounts, balances)) : 0;
             Count = rows - rows % (int)LedgerAccount.Count;
         }
+
+        private ulong ReadSerial() =>
+            GameState.ReadColumn(KestrelLedgerViews.Publish, "Serial", ref m_Serial) == 1 ? m_Serial[0] : 0;
 
         /// <summary>
         /// The balance of one account of one book, or null when no such book is open. Rows come

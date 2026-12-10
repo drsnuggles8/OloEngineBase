@@ -394,6 +394,10 @@ namespace Kestrel
             put(Clock::kViewAchievedRate, static_cast<f32>(AchievedRate(clock->Rate)));
             put(Clock::kViewSaturated, clock->Rate.Saturated ? 1u : 0u);
             put(Clock::kViewTickSeconds, config.TickSeconds);
+            put(Clock::kViewStartYear, config.StartYear);
+            put(Clock::kViewStartMonth, config.StartMonth);
+            put(Clock::kViewStartDay, config.StartDay);
+            put(Clock::kViewLiftsOpenSecond, config.LiftsOpenSecond);
 
             Entity driven = clock->DriveTimeOfDay ? FindDrivenSun(scene) : Entity{};
             const u64 drivenId = driven ? static_cast<u64>(driven.GetComponent<IDComponent>().ID) : 0;
@@ -907,6 +911,10 @@ namespace Kestrel
                                     { std::string(Clock::kViewAchievedRate), GameViewColumnType::F32 },
                                     { std::string(Clock::kViewSaturated), GameViewColumnType::U32 },
                                     { std::string(Clock::kViewTickSeconds), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewStartYear), GameViewColumnType::I32 },
+                                    { std::string(Clock::kViewStartMonth), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewStartDay), GameViewColumnType::U32 },
+                                    { std::string(Clock::kViewLiftsOpenSecond), GameViewColumnType::U32 },
                                 } });
     }
 } // namespace Kestrel

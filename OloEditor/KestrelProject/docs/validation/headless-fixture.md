@@ -46,6 +46,14 @@ The verification driver also reads the placement command bytes recorded by
 `KestrelFixture.EditorRecordsPlacementBytesForOloServer`, submits them in a separate
 OloServer process, and requires one placed building and the same final digest.
 
+It then replays the HUD's advance (#1995, D-14). `KestrelFixture.EditorRecordsAdvanceBytesForOloServer`
+records the `Kestrel.AdvanceTo` bytes the HUD sends for "In a week" with only "Lifts close" ticked,
+and checks that the fixture's step path stops at 16:30 on the first day at speeds 0, 1 and 5. The
+driver passes them as `advance_payload`, and requires OloServer's report to stop on the same
+simulated second with the same event class (`advance_stop_at`, `advance_stop_class`,
+`advance_stopped`). `KestrelHudScript.TheAdvanceDialogStopsWhereTheHeadlessClockStopsAtEverySpeed`
+proves the HUD sends exactly those bytes and stops there with and without the HUD at speeds 0 to 5.
+
 ## Slice Valley weather
 
 The weather fixture runs a climate year in the normal headless scene. Each seed records
