@@ -1782,10 +1782,13 @@ namespace OloEngine
 
     bool Scene::StopRuntimeForCheckpoint()
     {
-        // Any running scene, not only one inside a startup script: a restore that
-        // replaced the registry under live scripts left every script entity
-        // without an instance (the editor's Quick Load during Play, #1989).
-        if (!m_IsRunning)
+        // A startup script's load, and a host's load between ticks (the editor's
+        // Quick Load during Play, #1989): a restore that replaced the registry
+        // under live scripts left every script entity without an instance. A
+        // load requested from inside a tick (a script's OnUpdate, a system
+        // callback) cannot stop the runtime under its own caller, so it keeps
+        // the registry swap alone.
+        if (!m_IsRunning || (m_InRuntimeTick && !m_ActiveStartupScript))
             return false;
         for (auto* call = m_ActiveStartupScript; call; call = call->Previous)
         {
@@ -4173,6 +4176,7 @@ namespace OloEngine
 
     void Scene::OnUpdateRuntime(Timestep const ts)
     {
+        TGuardValue<bool> inTick(m_InRuntimeTick, true);
         // A headless harness can step a scene without starting the app lifecycle.
         if (!m_IsRunning)
             PinGameContent();
@@ -4244,6 +4248,7 @@ namespace OloEngine
 
     void Scene::OnUpdateRuntimeFixed(Timestep const frameTs, f32 const fixedDt)
     {
+        TGuardValue<bool> inTick(m_InRuntimeTick, true);
         if (!m_IsRunning)
             PinGameContent();
 
