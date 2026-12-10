@@ -778,7 +778,7 @@ Entities:
       SizeDelta: [44, 22]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Day -"
+      Text: "< Day"
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 4
@@ -814,7 +814,7 @@ Entities:
       SizeDelta: [44, 22]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Day +"
+      Text: "Day >"
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 4
@@ -850,7 +850,7 @@ Entities:
       SizeDelta: [44, 22]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Month -"
+      Text: "< Month"
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 4
@@ -886,7 +886,7 @@ Entities:
       SizeDelta: [44, 22]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Month +"
+      Text: "Month >"
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 4
@@ -922,7 +922,7 @@ Entities:
       SizeDelta: [44, 22]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Year -"
+      Text: "< Year"
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 4
@@ -958,7 +958,7 @@ Entities:
       SizeDelta: [44, 22]
       Pivot: [0, 0]
     UITextComponent:
-      Text: "Year +"
+      Text: "Year >"
       FontSize: 10
       Color: [1, 1, 1, 1]
       Alignment: 4

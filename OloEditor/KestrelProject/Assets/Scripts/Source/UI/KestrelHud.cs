@@ -22,7 +22,9 @@ namespace Kestrel.UI
         private const int SpeedButtons = 6; // pause + five levels (#1842)
         private const int FeedRows = 4;
         private const int DateButtons = 6; // day, month, year: back and forward
-        private static readonly string[] s_DateButtonLabels = { "Day -", "Day +", "Month -", "Month +", "Year -", "Year +" };
+        // "<" and ">", not "-" and "+": at the HUD's smallest scale a hyphen's one
+        // thin stroke falls between pixels and the label reads "Day".
+        private static readonly string[] s_DateButtonLabels = { "< Day", "Day >", "< Month", "Month >", "< Year", "Year >" };
         private const float LiftPanelCollapsedHeight = 160;
         // Expanded height: the detail text starts 158 units down and a 12-unit line
         // takes about 12.4 units; the panel ends just below its last line.
