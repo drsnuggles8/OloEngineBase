@@ -18,8 +18,9 @@ and "KestrelProject" are caught along with Kestrel::). The check counts:
   empty or when OloRuntime/src/OloRuntimeApp.cpp is not among the files: a guard
   that read nothing would pass anything.
 
-It runs its own negative control first, on a temporary tree that names a made-up
-game twice, and fails unless it finds exactly those two.
+It runs its own negative control first, on a temporary tree with two made-up
+modules (one spelled OLO_ADD_GAME_MODULE (...), CMake being case-insensitive),
+named three times, and fails unless it finds exactly those three.
 """
 
 from __future__ import annotations
@@ -32,8 +33,8 @@ import tempfile
 from pathlib import Path
 
 MODULE_RE = re.compile(
-    r"olo_add_game_module\(\s*([A-Za-z][A-Za-z0-9_-]*)(?:[^)]*?\bNAMESPACE\s+([A-Za-z_][A-Za-z0-9_]*))?",
-    re.S,
+    r"\bolo_add_game_module[ \t]*\(\s*([A-Za-z][A-Za-z0-9_-]*)(?:[^)]*?\bNAMESPACE\s+([A-Za-z_][A-Za-z0-9_]*))?",
+    re.S | re.I,
 )
 REQUIRED_FILE = Path("OloRuntime/src/OloRuntimeApp.cpp")
 
@@ -90,19 +91,26 @@ def negative_control() -> str | None:
     with tempfile.TemporaryDirectory() as temp:
         root = Path(temp)
         (root / "OloEditor/FalconProject/Source").mkdir(parents=True)
+        # CMake command names are case-insensitive and may have blanks before
+        # the parenthesis; both spellings must still yield the game's names.
         (root / "OloEditor/FalconProject/Source/CMakeLists.txt").write_text(
-            "olo_add_game_module(Falcon\n    NAMESPACE Falcon\n    SOURCES a.cpp)\n", encoding="utf-8"
+            "OLO_ADD_GAME_MODULE (Falcon\n    NAMESPACE Falcon\n    SOURCES a.cpp)\n", encoding="utf-8"
+        )
+        (root / "OloEditor/HeronProject/Source").mkdir(parents=True)
+        (root / "OloEditor/HeronProject/Source/CMakeLists.txt").write_text(
+            "olo_add_game_module\t(Heron SOURCES b.cpp)\n", encoding="utf-8"
         )
         (root / "OloRuntime/src").mkdir(parents=True)
         (root / REQUIRED_FILE).write_text(
-            "#ifdef OLO_FALCON_SHELL\n#include \"Falcon/Shell.h\"\n#endif\nint main() {}\n", encoding="utf-8"
+            "#ifdef OLO_FALCON_SHELL\n#include \"Falcon/Shell.h\"\n#endif\nint heron = 0;\nint main() {}\n", encoding="utf-8"
         )
         (root / "OloRuntime/CMakeLists.txt").write_text("project(OloRuntime)\n", encoding="utf-8")
         findings, scanned, names = scan(root)
-        if names != {"Falcon", "FalconProject"} or scanned != 2 or len(findings) != 2:
+        expected = {"Falcon", "FalconProject", "Heron", "HeronProject"}
+        if names != expected or scanned != 2 or len(findings) != 3:
             return (
-                f"negative control: expected 2 findings in 2 files for names "
-                f"['Falcon', 'FalconProject'], got {len(findings)} in {scanned} for {sorted(names)}"
+                f"negative control: expected 3 findings in 2 files for names "
+                f"{sorted(expected)}, got {len(findings)} in {scanned} for {sorted(names)}"
             )
     return None
 
