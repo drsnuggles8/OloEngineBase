@@ -13,11 +13,21 @@
 
 namespace OloEngine
 {
+    class GameModuleRegistry;
     class Scene;
-}
+} // namespace OloEngine
 
+// The KESTREL playtest launcher (issue #1970): build identity, New sandbox,
+// Continue, Benchmark, Credits and Quit over Scenes/KestrelShell.olo, plus the
+// session and benchmark reports. OloRuntime runs it as this module's app shell
+// (GameAppShell.h, issue #1983) when the start scene is the shell scene. Windows
+// only, like the package that ships it (scripts/steam).
 namespace Kestrel
 {
+    // Registers the launcher as the module's app shell. Called by
+    // RegisterGameModule on Windows.
+    void RegisterPlaytestShell(OloEngine::GameModuleRegistry& registry);
+
     class PlaytestShell
     {
       public:

@@ -6,6 +6,7 @@
 #include "Kestrel/Content/KestrelContent.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
+#include "Kestrel/Playtest/PlaytestShell.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
 #include "Kestrel/Simulation/KestrelFixture.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
@@ -48,5 +49,11 @@ namespace OloEngine
         // The digest of everything above that is authoritative state.
         Kestrel::StateDigest::RegisterStateDigest(registry);
         Kestrel::RegisterFixture(registry);
+
+        // The playtest launcher OloRuntime runs around the shell scene. Windows
+        // only, like the package that ships it.
+#ifdef OLO_PLATFORM_WINDOWS
+        Kestrel::RegisterPlaytestShell(registry);
+#endif
     }
 } // namespace OloEngine

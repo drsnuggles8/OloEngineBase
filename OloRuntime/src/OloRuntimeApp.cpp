@@ -14,6 +14,7 @@
 #include "OloEngine/Core/KeyCodes.h"
 #include "OloEngine/Events/KeyEvent.h"
 #include "OloEngine/Networking/Core/NetworkManager.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameModuleLink.h"
 #include "OloEngine/Project/Project.h"
 #include "OloEngine/Project/ProjectSelection.h"
@@ -30,10 +31,6 @@
 #include "OloEngine/Scene/ScenePipelineContent.h"
 #include "OloEngine/UI/RuntimeInputRebindMenu.h"
 #include "OloEngine/UI/UINavigationSystem.h"
-
-#ifdef OLO_KESTREL_PLAYTEST
-#include "Kestrel/Playtest/PlaytestShell.h"
-#endif
 
 #include <filesystem>
 #include <algorithm>
@@ -180,22 +177,41 @@ namespace OloEngine
             std::filesystem::path startScenePath = usePackage ? FindStartScene(manifest) : config.StartScene;
             if (!launch.Scene.empty())
                 startScenePath = workingDirectory / launch.Scene;
-#ifdef OLO_KESTREL_PLAYTEST
-            const bool playtest = config.GameModule == "Kestrel" &&
-                                  startScenePath.filename() == std::filesystem::path(Kestrel::PlaytestShell::ShellScene).filename();
-            if (playtest && (!scriptLoaded || !ScriptEngine::EntityClassExists("Kestrel.StartupSmoke")))
+            // The active game module's front end, if it has one (GameAppShell.h,
+            // issue #1983). It sees the launch before the start scene opens and
+            // may refuse it, also under --verify-package, where it never runs.
+            if (const auto* module = GameModuleHost::GetActive(); module && module->GetAppShell())
             {
-                Application::Get().CloseWithFailure("[Playtest] Cannot initialize the KESTREL script assembly.");
-                return;
+                TArray<std::string_view> arguments;
+                for (int i = 1; i < commandLine.Count; ++i)
+                {
+                    if (commandLine.Args[i] != nullptr)
+                        arguments.Add(commandLine.Args[i]);
+                }
+                const GameAppShellLaunch launch{ buildId, commit, startScenePath,
+                                                 { arguments.GetData(), static_cast<sizet>(arguments.Num()) },
+                                                 scriptLoaded, !verifyPackage };
+                std::string reason;
+                switch (module->GetAppShell()->Start(launch, reason))
+                {
+                    case GameAppShellStart::Refused:
+                        Application::Get().CloseWithFailure(reason.empty() ? "[Runtime] The game module's app shell refused this launch."
+                                                                           : reason);
+                        return;
+                    case GameAppShellStart::Active:
+                        // A package check never runs the shell (GameAppShell.h);
+                        // a shell that starts anyway has broken that contract.
+                        if (verifyPackage)
+                        {
+                            Application::Get().CloseWithFailure("[Runtime] The game module's app shell started under --verify-package.");
+                            return;
+                        }
+                        m_AppShellStarted = true;
+                        break;
+                    case GameAppShellStart::Inactive:
+                        break;
+                }
             }
-            if (playtest && !verifyPackage)
-            {
-                m_Playtest.emplace();
-                m_Playtest->Start(buildId, commit, Project::GetAssetDirectory() / "Credits" / "Credits.yaml");
-                m_PlaytestSmoke = commandLine.Contains("--playtest-smoke");
-                m_PlaytestBenchmark = commandLine.Contains("--playtest-benchmark");
-            }
-#endif
             if (startScenePath.empty())
             {
                 Application::Get().CloseWithFailure("[Runtime] No scene files found. Cannot start game.");
@@ -397,10 +413,9 @@ namespace OloEngine
 
         void OnDetach() override
         {
-#ifdef OLO_KESTREL_PLAYTEST
-            if (m_Playtest)
-                m_Playtest->Finish();
-#endif
+            if (const auto* shell = GetAppShell(); shell && shell->Close)
+                shell->Close();
+            m_AppShellStarted = false;
             // A scene still waiting for its pipelines never started: it is
             // only released.
             m_PendingScene.reset();
@@ -460,33 +475,29 @@ namespace OloEngine
             // fixed-timestep tick (issue #452): the raw frame delta `ts` is
             // accumulated and gameplay advances in fixed dt steps, rendering once.
             m_ActiveScene->OnUpdateRuntimeFixed(ts, Application::Get().GetFixedTimeStep());
-#ifdef OLO_KESTREL_PLAYTEST
-            if (m_Playtest)
+            if (const auto* shell = GetAppShell(); shell && shell->Frame)
             {
-                m_Playtest->OnFrame(*m_ActiveScene);
-                using Choice = Kestrel::PlaytestShell::Choice;
-                using Result = Kestrel::PlaytestShell::BenchmarkResult;
-                const auto choice = std::exchange(m_PlaytestChoice, Choice::None);
-                const auto benchmark = m_Playtest->GetBenchmarkResult();
-                if (m_PlaytestBenchmark && benchmark == Result::ReportFailed)
+                auto request = shell->Frame(*m_ActiveScene);
+                switch (request.Action)
                 {
-                    Application::Get().CloseWithFailure("[Playtest] The benchmark report could not be saved.");
-                    return;
-                }
-                if (choice == Choice::Quit || (m_PlaytestBenchmark && benchmark == Result::Completed))
-                {
-                    Application::Get().Close();
-                    return;
-                }
-                if (choice == Choice::NewSandbox || choice == Choice::Continue)
-                {
-                    const auto sandbox = SceneTransition::ResolveScenePath(Kestrel::PlaytestShell::SandboxScene, m_SceneRoot);
-                    if (!OpenScene(sandbox, choice == Choice::Continue ? m_Playtest->SaveSlot() : std::string{}))
-                        m_Playtest->ShowLoadError();
-                    return;
+                    case GameAppShellRequest::Kind::Fail:
+                        Application::Get().CloseWithFailure(request.Reason.empty() ? "[Runtime] The game module's app shell failed."
+                                                                                   : request.Reason);
+                        return;
+                    case GameAppShellRequest::Kind::Quit:
+                        Application::Get().Close();
+                        return;
+                    case GameAppShellRequest::Kind::OpenScene:
+                    {
+                        const auto path = SceneTransition::ResolveScenePath(request.Scene, m_SceneRoot);
+                        if (!OpenScene(path, request.SaveSlot) && shell->SceneChanged)
+                            shell->SceneChanged(path, /*opened=*/false);
+                        return;
+                    }
+                    case GameAppShellRequest::Kind::None:
+                        break;
                 }
             }
-#endif
             SaveGameManager::Tick(ts, *m_ActiveScene);
 
             // Drive networking AFTER the simulation step: on a client this polls the
@@ -543,19 +554,8 @@ namespace OloEngine
 
         void OnImGuiRender() override
         {
-#ifdef OLO_KESTREL_PLAYTEST
-            if (m_Playtest && m_PlaytestOnShell && !m_PendingScene)
-            {
-                if (m_PlaytestBenchmark && m_PlaytestFrames == 0)
-                    m_Playtest->StartBenchmark();
-                m_PlaytestChoice = m_Playtest->Draw();
-                if (++m_PlaytestFrames == SmokeTestTickCount && m_PlaytestSmoke)
-                {
-                    OLO_CORE_INFO("[Playtest] Launcher rendered and exiting");
-                    m_PlaytestChoice = Kestrel::PlaytestShell::Choice::Quit;
-                }
-            }
-#endif
+            if (const auto* shell = GetAppShell(); shell && shell->Draw && m_ActiveScene && !m_PendingScene)
+                shell->Draw();
             // The loading screen of a scene held by the pipeline gate (#1886)
             // with no previous scene to keep on screen: a plain full-window
             // panel, so the player sees the game is loading rather than a
@@ -595,14 +595,18 @@ namespace OloEngine
         }
 
       private:
-#ifdef OLO_KESTREL_PLAYTEST
-        std::optional<Kestrel::PlaytestShell> m_Playtest;
-        Kestrel::PlaytestShell::Choice m_PlaytestChoice = Kestrel::PlaytestShell::Choice::None;
-        u32 m_PlaytestFrames = 0;
-        bool m_PlaytestOnShell = false;
-        bool m_PlaytestSmoke = false;
-        bool m_PlaytestBenchmark = false;
-#endif
+        // Whether the active module's app shell answered Active at start-up. Its
+        // hooks are read through GameModuleHost::GetActive() at each call, never
+        // cached: the registry owns them.
+        bool m_AppShellStarted = false;
+
+        [[nodiscard]] const GameAppShellHooks* GetAppShell() const
+        {
+            if (!m_AppShellStarted)
+                return nullptr;
+            const auto* module = GameModuleHost::GetActive();
+            return module ? module->GetAppShell() : nullptr;
+        }
 
         static std::string ReadBuildField(const YAML::Node& manifest, const char* field, std::string fallback)
         {
@@ -655,23 +659,9 @@ namespace OloEngine
             {
                 return false;
             }
-#ifdef OLO_KESTREL_PLAYTEST
-            if (e.GetKeyCode() == Key::F5 && m_Playtest && m_ActiveScene &&
-                m_ScenePath.filename() == std::filesystem::path(Kestrel::PlaytestShell::SandboxScene).filename())
-            {
-                const auto queued = SaveGameManager::QuickSave(*m_ActiveScene, {},
-                                                               [](SaveLoadResult result, const std::string&)
-                                                               {
-                                                                   if (result == SaveLoadResult::Success)
-                                                                       OLO_CORE_INFO("[Playtest] Quick save written");
-                                                                   else
-                                                                       OLO_CORE_WARN("[Playtest] Quick save failed ({})", static_cast<int>(result));
-                                                               });
-                if (queued != SaveLoadResult::Pending)
-                    OLO_CORE_WARN("[Playtest] Could not queue quick save ({})", static_cast<int>(queued));
+            if (const auto* shell = GetAppShell(); shell && shell->KeyPressed && m_ActiveScene &&
+                                                   shell->KeyPressed(e.GetKeyCode(), *m_ActiveScene))
                 return true;
-            }
-#endif
             // F1 toggles the in-game input rebind menu.
             if (e.GetKeyCode() == Key::F1)
             {
@@ -1193,10 +1183,6 @@ namespace OloEngine
 
             m_ActiveScene = scene;
             m_ScenePath = path;
-#ifdef OLO_KESTREL_PLAYTEST
-            m_PlaytestOnShell = m_Playtest &&
-                                path.filename() == std::filesystem::path(Kestrel::PlaytestShell::ShellScene).filename();
-#endif
 
             m_ActiveScene->SetIs3DModeEnabled(m_Is3DMode);
 
@@ -1225,6 +1211,9 @@ namespace OloEngine
             // to capture into / apply onto. Without this the whole loop early-outs
             // on a null scene, which is exactly how it stayed dead.
             NetworkManager::SetActiveScene(m_ActiveScene.get());
+
+            if (const auto* shell = GetAppShell(); shell && shell->SceneChanged)
+                shell->SceneChanged(path, /*opened=*/true);
         }
     };
 

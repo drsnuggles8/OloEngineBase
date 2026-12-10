@@ -288,6 +288,11 @@ shipped C# assembly and asserts exit code 0. On a PC with graphics support, pass
 `-Backend OpenGL` or `-Backend Vulkan` to exercise actual presentation and
 the launcher script and verify the resulting local session report.
 
+The launcher is KESTREL's code: it lives in the game module
+(`OloEditor/KestrelProject/Source/Kestrel/Playtest/`) and `OloRuntime` runs it as the module's
+[app shell](../guides/native-game-module.md#app-shell) whenever the start scene is
+`Scenes/KestrelShell.olo`.
+
 Start `KESTREL.exe` from the installed game directory. Choose **New sandbox**
 to open the current KESTREL start scene. Press **F5** in the sandbox to quick-save.
 **Continue** lists the saves the game's existing loader can enumerate from the
