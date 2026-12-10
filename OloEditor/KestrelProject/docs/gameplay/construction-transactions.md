@@ -71,9 +71,10 @@ site change:
 Placement, modification, undo, redo, test runs and demolition change drafts of the site and the ledger. A
 refused posting, or an injected failure at any placement stage (dependencies, rights, land, terrain, forest,
 money), discards both drafts without a compensating posting. Opening and closing change the live state:
-opening places a paid building's asset in service (a change to the asset's depreciation schedule, not a
-posting; a free building has no asset) before it changes the site, so a refused asset update leaves both
-unchanged. Closing touches only the site. While the clock owes the ledger a month close, every command except close and temporary closures is refused with
+opening places a paid building's asset in service before it changes the site (not a posting; a free
+building has no asset), so a refused asset update leaves both unchanged. Only the first opening sets the
+depreciation schedule; reopening after a close and retest validates the asset and month and leaves the
+schedule as it was. Closing touches only the site. While the clock owes the ledger a month close, every command except close and temporary closures is refused with
 "Construction is paused until the ledger closes the previous month."
 
 ## Validation and refusals
