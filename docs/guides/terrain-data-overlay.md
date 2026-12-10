@@ -14,7 +14,7 @@ are the first users ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-
 | Scalar to classes | `ClassifyScalarField(width, height, values, upperBounds)` | Bands a scalar field. A value at or below `upperBounds[i]` is class `i`, a value above every bound is the last class, and a non-finite value is no data. The bounds must be finite and ascending |
 | Shapes to classes | `PaintStrip(field, from, to, fromHalfWidth, toHalfWidth, class)` | Paints a tapered strip in cell coordinates, for a run's corridor between two samples. A later strip paints over an earlier one, so paint the most important class last |
 | Legend | `TerrainOverlayLegend`, `TerrainOverlayClass` | A label, a colour and a `TerrainOverlayPattern` per class. `DescribePattern` names the pattern for the legend ("diagonal stripes") |
-| Image | `BakeTerrainOverlay(field, legend, settings)` | RGBA8 sRGB. Each class is filled in its colour with its pattern's marks and outlined at every class boundary. Marks darken a light colour and lighten a dark one, so a pattern also shows on near-black |
+| Image | `BakeTerrainOverlay(field, legend, settings)` | RGBA8 sRGB. Each class is filled in its colour with its pattern's marks and outlined at every class boundary. Marks darken a light colour and, more gently, lighten a dark one, so a pattern also shows on near-black |
 | Draw | `ShowTerrainOverlay(scene, terrain, image, presentation)`, `HideTerrainOverlay`, `IsTerrainOverlayShown` | Projects the image over the whole terrain entity |
 
 **From C#**, `OloEngine.TerrainOverlay.Show(terrain, classes, width, height, legend)` does the bake
@@ -25,7 +25,8 @@ bindings never draw. KESTREL does this.
 
 `ResampleScalarField` resamples a coarse scalar grid bilinearly before banding, so band boundaries
 follow the data rather than stepping with its cells. KESTREL's slope overlay resamples a 30 m
-elevation grid to 1024 cells across.
+elevation grid to the bake resolution (2048 across), so a boundary steps by one texel and the
+texture's filtering softens it.
 
 **Never colour alone.** Every class has a pattern as well as a colour, and the legend gives each a
 label. Give classes that a player must tell apart different patterns. There are seven patterns; a

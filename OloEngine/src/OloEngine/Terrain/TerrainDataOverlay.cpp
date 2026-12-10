@@ -224,10 +224,10 @@ namespace OloEngine
         {
             const auto& entry = legend.Classes[static_cast<i32>(i)];
             const glm::vec3 color = glm::clamp(entry.Color, glm::vec3(0.0f), glm::vec3(1.0f));
-            const f32 amount = std::clamp(settings.MarkDarkening, 0.0f, 1.0f);
             const f32 luminance = glm::dot(color, glm::vec3(0.2126f, 0.7152f, 0.0722f));
-            const glm::vec3 mark = luminance < settings.MarkLightenBelow ? glm::mix(color, glm::vec3(1.0f), amount)
-                                                                         : color * (1.0f - amount);
+            const glm::vec3 mark = luminance < settings.MarkLightenBelow
+                                       ? glm::mix(color, glm::vec3(1.0f), std::clamp(settings.MarkLightening, 0.0f, 1.0f))
+                                       : color * (1.0f - std::clamp(settings.MarkDarkening, 0.0f, 1.0f));
             palette.Add({ { ToByte(EncodeSrgb(color.r)), ToByte(EncodeSrgb(color.g)), ToByte(EncodeSrgb(color.b)) },
                           { ToByte(EncodeSrgb(mark.r)), ToByte(EncodeSrgb(mark.g)), ToByte(EncodeSrgb(mark.b)) },
                           entry.Pattern });

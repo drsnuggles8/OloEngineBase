@@ -31,6 +31,7 @@
 
 #include "OloEngine/Renderer/MeshPrimitives.h"
 #include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
 #include "OloEngine/Scene/Components.h"
@@ -258,6 +259,80 @@ namespace OloEngine::Tests
             ASSERT_EQ(h, kSize);
         }
 
+        // The quadrant capture: each class lands in its quadrant with its pattern,
+        // and hiding the overlay restores the terrain. `variant` names the cell. Below a
+        // render scale of 1 the frame is drawn into the [0, scale) corner of the target,
+        // texel (0, 0) on both backends: the bottom rows of the GL-ordered readback on
+        // GL and its top rows on Vulkan (RHI::RenderTargetRowsAreBottomUp), so each
+        // probe is moved into that corner.
+        void ExpectQuadrants(const char* variant, f32 renderScale = 1.0f)
+        {
+            LookDown();
+            const TerrainOverlayImage image = QuadrantImage();
+            ASSERT_GT(image.Width, 0u);
+            const std::string angle = std::string("Top") + variant;
+
+            std::vector<u8> off;
+            ASSERT_NO_FATAL_FAILURE(Capture(off));
+            WriteEvidence(EvidenceName("TerrainDataOverlayOff", angle.c_str()), off);
+
+            ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image));
+            ASSERT_TRUE(IsTerrainOverlayShown(GetScene(), m_Terrain));
+            std::vector<u8> on;
+            ASSERT_NO_FATAL_FAILURE(Capture(on));
+            WriteEvidence(EvidenceName("TerrainDataOverlay", angle.c_str()), on);
+
+            // The 45 degree view from 80 m spans about 66 m: the terrain fills the frame.
+            // The wall stands at z 30-50 on the west half, so the far-west probe sits past it.
+            const auto pixel = [](f32 worldX, f32 worldZ)
+            {
+                const f32 metresPerPixel = 2.0f * 80.0f * std::tan(glm::radians(22.5f)) / static_cast<f32>(kSize);
+                return glm::uvec2(static_cast<u32>(std::lround(kSize * 0.5f + (worldX - kWorldSize * 0.5f) / metresPerPixel)),
+                                  static_cast<u32>(std::lround(kSize * 0.5f + (worldZ - kWorldSize * 0.5f) / metresPerPixel)));
+            };
+            const auto corner = [renderScale](glm::uvec2 p)
+            {
+                const f32 size = static_cast<f32>(kSize);
+                const f32 rowFromBottom = (size - 1.0f - static_cast<f32>(p.y)) * renderScale;
+                const f32 firstRow = RHI::RenderTargetRowsAreBottomUp() ? 0.0f : size * (1.0f - renderScale);
+                return glm::uvec2(static_cast<u32>(std::lround(static_cast<f32>(p.x) * renderScale)),
+                                  static_cast<u32>(std::lround(size - 1.0f - (firstRow + rowFromBottom))));
+            };
+            const glm::uvec2 nearWest = corner(pixel(10.0f, 12.0f));
+            const glm::uvec2 farWest = corner(pixel(6.0f, 57.0f));
+            const glm::uvec2 east = corner(pixel(54.0f, 32.0f));
+            const u32 kHalf = std::max(4u, static_cast<u32>(std::lround(10.0f * renderScale)));
+            const Region nwOff = Measure(off, nearWest.x, nearWest.y, kHalf), nwOn = Measure(on, nearWest.x, nearWest.y, kHalf);
+            const Region fwOff = Measure(off, farWest.x, farWest.y, kHalf), fwOn = Measure(on, farWest.x, farWest.y, kHalf);
+            const Region eOff = Measure(off, east.x, east.y, kHalf), eOn = Measure(on, east.x, east.y, kHalf);
+            std::cout << "[TerrainDataOverlay] " << EvidenceName("TerrainDataOverlay", angle.c_str()) << " near-west dRGB (" << nwOn.R - nwOff.R
+                      << ", " << nwOn.G - nwOff.G << ", " << nwOn.B - nwOff.B << ") far-west (" << fwOn.R - fwOff.R << ", "
+                      << fwOn.G - fwOff.G << ", " << fwOn.B - fwOff.B << ") east (" << eOn.R - eOff.R << ", " << eOn.G - eOff.G << ", "
+                      << eOn.B - eOff.B << ") east luma spread " << eOff.LumaStdDev << " -> " << eOn.LumaStdDev << '\n';
+
+            EXPECT_GT(nwOff.G, 0.05f) << "the control frame is dark where the terrain should be lit";
+            // Magenta over the near west: red and blue rise against green.
+            EXPECT_GT((nwOn.R - nwOff.R) - (nwOn.G - nwOff.G), 0.15f) << "near west is not magenta";
+            EXPECT_GT((nwOn.B - nwOff.B) - (nwOn.G - nwOff.G), 0.15f) << "near west is not magenta";
+            // Yellow over the far west: red and green rise against blue.
+            EXPECT_GT((fwOn.G - fwOff.G) - (fwOn.B - fwOff.B), 0.1f) << "far west is not yellow (the field's z is flipped?)";
+            // Cyan over the east: green and blue rise against red.
+            EXPECT_GT((eOn.B - eOff.B) - (eOn.R - eOff.R), 0.15f) << "east is not cyan (the field's x is flipped?)";
+            // The stripes: the striped class varies in luminance far more than the plain
+            // terrain under it. Plain terrain stays below 0.003 here; the stripes give 0.05
+            // at full scale and 0.03 at 0.6, where fewer pixels per stripe soften them.
+            EXPECT_GT(eOn.LumaStdDev, eOff.LumaStdDev + 0.02f) << "the east class's diagonal stripes are not visible";
+
+            // Hiding restores the terrain alone.
+            HideTerrainOverlay(GetScene(), m_Terrain);
+            EXPECT_FALSE(IsTerrainOverlayShown(GetScene(), m_Terrain));
+            std::vector<u8> hidden;
+            ASSERT_NO_FATAL_FAILURE(Capture(hidden));
+            const Region nwHidden = Measure(hidden, nearWest.x, nearWest.y, kHalf);
+            EXPECT_NEAR(nwHidden.R, nwOff.R, 0.02f) << "the hidden overlay still tints the terrain";
+            EXPECT_NEAR(nwHidden.B, nwOff.B, 0.02f) << "the hidden overlay still tints the terrain";
+        }
+
         [[nodiscard]] std::string EvidenceName(const char* feature, const char* angle) const
         {
             return TestRenderBackend::EvidenceName(feature) + PathName(GetParam()) + "_" + angle;
@@ -271,61 +346,50 @@ namespace OloEngine::Tests
     TEST_P(TerrainDataOverlayEvidence, EachClassCoversItsPartOfTheTerrainWithItsPattern)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        LookDown();
-        const TerrainOverlayImage image = QuadrantImage();
-        ASSERT_GT(image.Width, 0u);
+        ExpectQuadrants("");
+    }
 
-        std::vector<u8> off;
-        ASSERT_NO_FATAL_FAILURE(Capture(off));
-        WriteEvidence(EvidenceName("TerrainDataOverlayOff", "Top"), off);
-
-        ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image));
-        ASSERT_TRUE(IsTerrainOverlayShown(GetScene(), m_Terrain));
-        std::vector<u8> on;
-        ASSERT_NO_FATAL_FAILURE(Capture(on));
-        WriteEvidence(EvidenceName("TerrainDataOverlay", "Top"), on);
-
-        // The 45 degree view from 80 m spans about 66 m: the terrain fills the frame.
-        // Quadrant centres in image coordinates (top-down): near west (x 12, z 12) is
-        // left and up; far west (x 12, z 52) is left and down... but the wall stands at
-        // z 30-50 on the west half, so the far-west probe sits at z 56, past it.
-        const auto pixel = [](f32 worldX, f32 worldZ)
+    // Upscaling: at a reduced render scale the decal reconstructs from depth drawn into
+    // a corner of the targets (include/RenderScaleBounds.glsl); the classes must still
+    // land in their quadrants.
+    TEST_P(TerrainDataOverlayEvidence, ClassesLandInPlaceAtAReducedRenderScale)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        struct ScopedRenderScale
         {
-            const f32 metresPerPixel = 2.0f * 80.0f * std::tan(glm::radians(22.5f)) / static_cast<f32>(kSize);
-            return glm::uvec2(static_cast<u32>(std::lround(kSize * 0.5f + (worldX - kWorldSize * 0.5f) / metresPerPixel)),
-                              static_cast<u32>(std::lround(kSize * 0.5f + (worldZ - kWorldSize * 0.5f) / metresPerPixel)));
-        };
-        const glm::uvec2 nearWest = pixel(10.0f, 12.0f);
-        const glm::uvec2 farWest = pixel(6.0f, 57.0f);
-        const glm::uvec2 east = pixel(54.0f, 32.0f);
-        constexpr u32 kHalf = 10;
-        const Region nwOff = Measure(off, nearWest.x, nearWest.y, kHalf), nwOn = Measure(on, nearWest.x, nearWest.y, kHalf);
-        const Region fwOff = Measure(off, farWest.x, farWest.y, kHalf), fwOn = Measure(on, farWest.x, farWest.y, kHalf);
-        const Region eOff = Measure(off, east.x, east.y, kHalf), eOn = Measure(on, east.x, east.y, kHalf);
-        std::cout << "[TerrainDataOverlay] " << EvidenceName("TerrainDataOverlay", "Top") << " near-west dRGB (" << nwOn.R - nwOff.R
-                  << ", " << nwOn.G - nwOff.G << ", " << nwOn.B - nwOff.B << ") far-west (" << fwOn.R - fwOff.R << ", "
-                  << fwOn.G - fwOff.G << ", " << fwOn.B - fwOff.B << ") east (" << eOn.R - eOff.R << ", " << eOn.G - eOff.G << ", "
-                  << eOn.B - eOff.B << ") east luma spread " << eOff.LumaStdDev << " -> " << eOn.LumaStdDev << '\n';
+            f32 Saved = Renderer3D::GetRenderScale();
+            ~ScopedRenderScale()
+            {
+                Renderer3D::SetRenderScale(Saved);
+            }
+        } restore;
+        Renderer3D::SetRenderScale(0.6f);
+        ExpectQuadrants("Scale60", 0.6f);
+    }
 
-        EXPECT_GT(nwOff.G, 0.05f) << "the control frame is dark where the terrain should be lit";
-        // Magenta over the near west: red and blue rise against green.
-        EXPECT_GT((nwOn.R - nwOff.R) - (nwOn.G - nwOff.G), 0.15f) << "near west is not magenta";
-        EXPECT_GT((nwOn.B - nwOff.B) - (nwOn.G - nwOff.G), 0.15f) << "near west is not magenta";
-        // Yellow over the far west: red and green rise against blue.
-        EXPECT_GT((fwOn.G - fwOff.G) - (fwOn.B - fwOff.B), 0.1f) << "far west is not yellow (the field's z is flipped?)";
-        // Cyan over the east: green and blue rise against red.
-        EXPECT_GT((eOn.B - eOff.B) - (eOn.R - eOff.R), 0.15f) << "east is not cyan (the field's x is flipped?)";
-        // The stripes: the striped class varies in luminance far more than the plain terrain under it.
-        EXPECT_GT(eOn.LumaStdDev, eOff.LumaStdDev + 0.04f) << "the east class's diagonal stripes are not visible";
-
-        // Hiding restores the terrain alone.
-        HideTerrainOverlay(GetScene(), m_Terrain);
-        EXPECT_FALSE(IsTerrainOverlayShown(GetScene(), m_Terrain));
-        std::vector<u8> hidden;
-        ASSERT_NO_FATAL_FAILURE(Capture(hidden));
-        const Region nwHidden = Measure(hidden, nearWest.x, nearWest.y, kHalf);
-        EXPECT_NEAR(nwHidden.R, nwOff.R, 0.02f) << "the hidden overlay still tints the terrain";
-        EXPECT_NEAR(nwHidden.B, nwOff.B, 0.02f) << "the hidden overlay still tints the terrain";
+    // MSAA: on Deferred the decal pass reads the resolved depth of a multisampled
+    // G-Buffer. Forward and Forward+ take no MSAA setting here.
+    TEST_P(TerrainDataOverlayEvidence, ClassesLandInPlaceWithDeferredMsaa)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        if (GetParam() != RenderingPath::Deferred)
+            GTEST_SKIP() << "MSAA is a Deferred setting";
+        auto& settings = Renderer3D::GetRendererSettings();
+        const u32 saved = settings.Deferred.MSAASampleCount;
+        struct Restore
+        {
+            u32 Samples;
+            ~Restore()
+            {
+                Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = Samples;
+                Renderer3D::ApplyRendererSettings();
+            }
+        } restore{ saved };
+        settings.Deferred.MSAASampleCount = 4;
+        Renderer3D::ApplyRendererSettings();
+        if (Renderer3D::GetRendererSettings().Deferred.MSAASampleCount != 4)
+            GTEST_SKIP() << "4x MSAA is unsupported on this device";
+        ExpectQuadrants("Msaa4");
     }
 
     TEST_P(TerrainDataOverlayEvidence, TheNormalThresholdKeepsTheOverlayOffWalls)

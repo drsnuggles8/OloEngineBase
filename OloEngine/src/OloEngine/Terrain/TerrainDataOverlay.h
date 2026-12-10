@@ -115,9 +115,12 @@ namespace OloEngine
         f32 Opacity = 0.5f;
         f32 MarkOpacity = 0.85f;
         // How far a pattern mark moves the class colour away from itself: towards black
-        // for a light colour, towards white for a dark one (relative luminance below
-        // MarkLightenBelow), so the pattern shows on every class (0 keeps the colour).
+        // for a light colour (MarkDarkening), towards white for a dark one, relative
+        // luminance below MarkLightenBelow (MarkLightening), so the pattern shows on
+        // every class (0 keeps the colour). Lightening is gentler: light marks on a dark
+        // class that covers most of a mountain would otherwise dominate the view.
         f32 MarkDarkening = 0.6f;
+        f32 MarkLightening = 0.35f;
         f32 MarkLightenBelow = 0.2f;
         // Class boundaries are drawn this many texels wide in OutlineColor; 0 draws none.
         u32 OutlineWidth = 2;
