@@ -90,7 +90,7 @@ writes the same three fields per record; a world without the component digests a
 ## The panel
 
 The HUD's **Research** button (top edge) opens a contextual panel: one row per node with a glyph and a
-word for its status (`+` Researched or Known, `o` Available, `-` From a year or Needs a technology),
+word for its status (`+` Researched or Known, `o` Available, `x` From a year or Needs a technology),
 its cost, and below the list why the selected node is or is not available and what it unlocks. The
 button under the list researches it for the cost it names. Opening it closes the advance dialog, and the
 reverse. Its look is a first pass in `KestrelStyle`; the owner's "Quiet edges" setup is the general

@@ -33,6 +33,7 @@ namespace Kestrel
             var waiting = new ResearchNode("kestrel.tech.x", 1, "Double chairlifts", 1958, 2_500_000, ResearchStatus.NeedsYear, 0,
                                            new[] { "Single chairlifts" }, null, new[] { "Double chairlift" });
             Require(ResearchText.Status(waiting) == "From 1958", ResearchText.Status(waiting));
+            Require(ResearchText.Glyph(waiting.Status) == "x" && ResearchText.Glyph(ResearchStatus.NeedsPrerequisite) == "x", "a locked node is marked x");
             Require(ResearchText.Detail(waiting, 1957) == "Double chairlifts becomes available in 1958; it is 1957. Unlocks: Double chairlift.",
                     ResearchText.Detail(waiting, 1957));
             Require(ResearchText.Requirement(waiting) == "Double chairlifts (available from 1958)", ResearchText.Requirement(waiting));

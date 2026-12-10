@@ -72,9 +72,10 @@ namespace Kestrel
             KestrelStyle.Panel(m_Panel?.GetComponent<UIPanelComponent>(), KestrelStyle.Surface);
             KestrelStyle.Button(m_OpenButton?.GetComponent<UIButtonComponent>());
             KestrelStyle.Button(m_ActionButton);
+            // The detail and the result are what the player reads to decide: full contrast.
             KestrelStyle.Label(m_Subtitle, muted: true);
-            KestrelStyle.Label(m_Detail, muted: true);
-            KestrelStyle.Label(m_Result, muted: true);
+            KestrelStyle.Label(m_Detail);
+            KestrelStyle.Label(m_Result);
             m_Visibility.SetShown(m_Panel, false);
         }
 
@@ -100,6 +101,9 @@ namespace Kestrel
             {
                 IsOpen = !IsOpen;
                 opened = IsOpen;
+                // A reopened panel starts from the list, not from last time's outcome.
+                if (opened && m_Pending == 0)
+                    m_ResultText = "";
                 m_Visibility.SetShown(m_Panel, IsOpen);
             }
             if (m_Close.Poll())

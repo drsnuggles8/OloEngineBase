@@ -6,11 +6,12 @@ namespace Kestrel
     /// </summary>
     internal static class ResearchText
     {
+        // "x" for locked, not "-": the runtime font draws a hyphen too thin to read at row size.
         public static string Glyph(ResearchStatus status) => status switch
         {
             ResearchStatus.Unlocked => "+",
             ResearchStatus.Available => "o",
-            _ => "-",
+            _ => "x",
         };
 
         /// <summary>The status column of a row: "Researched", "Known", "Available", "From 1958", "Needs T-bar lifts".</summary>
