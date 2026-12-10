@@ -224,6 +224,10 @@ namespace Kestrel.UI
         // sends one Kestrel.AdvanceTo command. A refusal comes back through the view.
         private void HandleAdvanceInput()
         {
+            // A dialog the clock can no longer serve closes, so it neither swallows
+            // Esc nor comes back by itself.
+            if (m_Advance.IsOpen && !m_View.ClockAvailable)
+                m_Advance.Close();
             if (m_AdvanceOpen.Poll() && m_View.ClockAvailable)
             {
                 if (m_Advance.IsOpen)
@@ -231,28 +235,32 @@ namespace Kestrel.UI
                 else
                     m_Advance.Open(m_View);
             }
-            if (!m_Advance.IsOpen)
-                return;
+            // Every button is polled every frame, open or not: a click is a press
+            // then a release seen in consecutive polls, so a skipped frame could
+            // pair a press from before the dialog closed with a later hover.
+            bool open = m_Advance.IsOpen;
             for (int i = 0; i < m_AdvanceTargetClicks.Length; ++i)
             {
-                if (m_AdvanceTargetClicks[i].Poll())
+                if (m_AdvanceTargetClicks[i].Poll() && open)
                     m_Advance.Select((AdvanceTarget)i);
             }
             for (int i = 0; i < m_AdvanceStopClicks.Length; ++i)
             {
-                if (m_AdvanceStopClicks[i].Poll())
+                if (m_AdvanceStopClicks[i].Poll() && open)
                     m_Advance.Toggle((ClockEvent)i);
             }
             for (int i = 0; i < DateButtons; ++i)
             {
-                if (!m_AdvanceDateClicks[i].Poll())
+                if (!m_AdvanceDateClicks[i].Poll() || !open)
                     continue;
                 int step = i % 2 == 0 ? -1 : 1;
                 m_Advance.StepDate(i / 2 == 0 ? step : 0, i / 2 == 1 ? step : 0, i / 2 == 2 ? step : 0);
             }
-            if (m_AdvanceGo.Poll())
+            bool go = m_AdvanceGo.Poll();
+            bool cancel = m_AdvanceCancel.Poll();
+            if (open && go)
                 m_Advance.Submit(m_View, m_Commands);
-            if (m_AdvanceCancel.Poll())
+            else if (open && cancel)
                 m_Advance.Close();
         }
 

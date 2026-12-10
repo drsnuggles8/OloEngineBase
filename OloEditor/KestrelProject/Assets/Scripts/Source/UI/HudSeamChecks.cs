@@ -495,6 +495,9 @@ namespace Kestrel.UI
             ExpectEqual("[ ] New day", dialog.StopButtonText(ClockEvent.Day), "an unticked one too");
             dialog.Toggle(ClockEvent.Day);
             ExpectEqual("[x] New day", dialog.StopButtonText(ClockEvent.Day), "ticking is a command-free UI change");
+            dialog.Close();
+            dialog.Open(view);
+            ExpectEqual("[x] New day", dialog.StopButtonText(ClockEvent.Day), "reopening keeps the player's stop conditions");
             ExpectEqual("> Next morning", dialog.TargetButtonText(AdvanceTarget.NextMorning), "the chosen target is marked in text");
             ExpectEqual("  In a week", dialog.TargetButtonText(AdvanceTarget.NextWeek), "the others are not");
             ExpectEqual("Next morning, 3 stop conditions", dialog.StatusText(view), "the status line summarises the plan");
@@ -507,8 +510,11 @@ namespace Kestrel.UI
             ExpectEqual((int)ClockEvent.Count, names.Count, "every event class has its own label");
 
             view.Refusal = "the target, simulated second 0, is not in the future: the clock is at 60";
+            dialog.Open(view);
             ExpectEqual("Advance refused: the target, simulated second 0, is not in the future: the clock is at 60",
                         dialog.StatusText(view), "the clock's refusal is shown with its reason");
+            dialog.Select(AdvanceTarget.NextWeek);
+            ExpectEqual("In a week, 3 stop conditions", dialog.StatusText(view), "once the player changes the plan, the old refusal is history");
             ExpectEqual("Advance refused: the target, simulated second 0, is not in the future: the clock is at 60",
                         HudFormat.CommandRefusals(view), "and in the feed after the dialog closed");
         }

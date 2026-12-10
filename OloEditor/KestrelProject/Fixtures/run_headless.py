@@ -107,6 +107,8 @@ def verify(server: Path, output: Path, gtest_xml: Path) -> None:
     (advanced,) = run(server, path, "42", output / "cp0-advance-replay.json")["runs"]
     verify_invariants(advanced)
     require(advanced["invariant_results"]["advance_stopped"] is True, "OloServer's replayed advance did not stop")
+    require(advanced["content_fingerprint"] == baseline["content_fingerprint"], "advance replay used different content")
+    require(advanced["digest"] == recorded["advance_digest"], "OloServer advance replay diverged from the editor step path")
     require(str(advanced["metrics"]["advance_stop_at"]) == recorded["advance_stop_at"] and
             str(advanced["metrics"]["advance_stop_class"]) == recorded["advance_stop_class"],
             "OloServer's advance stopped on a different instant or cause than the HUD's")

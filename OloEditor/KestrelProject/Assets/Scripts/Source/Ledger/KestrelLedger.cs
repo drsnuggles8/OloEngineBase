@@ -68,6 +68,10 @@ namespace Kestrel
         private uint[] m_Accounts;
         private long[] m_Balances;
         private ulong[] m_Serial;
+        // The serial the last read saw: the complete publish it holds, 0 when there
+        // was none, or TornRead when the publish changed during the read.
+        private ulong m_ReadSerial = TornRead;
+        private const ulong TornRead = ulong.MaxValue;
 
         public int Count { get; private set; }
         public ulong Version { get; private set; }
@@ -75,11 +79,11 @@ namespace Kestrel
         /// Kestrel.LedgerPublish serial was set, and the same before and after the read).</summary>
         public bool Complete { get; private set; }
 
-        /// <summary>Read again if the balances view changed, or if the last read was
-        /// not one complete publish.</summary>
+        /// <summary>Read again when the balances view or its publish serial changed, or
+        /// when the last read caught a publish half-way. Two native calls otherwise.</summary>
         public void RefreshIfStale()
         {
-            if (!Complete || GameState.GetVersion(KestrelLedgerViews.Balances) != Version)
+            if (m_ReadSerial == TornRead || GameState.GetVersion(KestrelLedgerViews.Balances) != Version || ReadSerial() != m_ReadSerial)
                 Refresh();
         }
 
@@ -94,6 +98,7 @@ namespace Kestrel
             // A publish that the store refused in part, or one that replaced these
             // views between the reads above, is not a set of balances: hold none.
             Complete = serial != 0 && ReadSerial() == serial;
+            m_ReadSerial = Complete || serial == 0 ? serial : TornRead;
             // Only whole books every column holds: a column read short (republished
             // between reads) must not leave rows that index past it.
             int rows = Complete ? Math.Min(Math.Min(resorts, owners), Math.Min(accounts, balances)) : 0;

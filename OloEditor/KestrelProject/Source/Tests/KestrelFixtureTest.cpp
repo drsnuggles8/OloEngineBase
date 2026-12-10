@@ -155,11 +155,13 @@ namespace Kestrel::Tests
                 payload.push_back(std::to_integer<u8>(byte));
             configuration["data"]["advance_payload"] = payload;
             auto scene = Prepare(configuration);
+            // As many steps as OloServer runs, or until a slower advance stops.
+            const u32 serverSteps = configuration.at("engine_steps").get<u32>();
             u32 steps = 0;
             do
             {
                 RunEditorSteps(*scene, 1);
-            } while (Clock::Find(*scene)->Pacing.Advancing && ++steps < 2'000);
+            } while ((++steps < serverSteps || Clock::Find(*scene)->Pacing.Advancing) && steps < 2'000);
             Json metrics = Json::object();
             Json invariants = Json::object();
             GameModuleHost::GetActive()->GetFixtureHooks().Inspect(*scene, metrics, invariants);
@@ -169,7 +171,11 @@ namespace Kestrel::Tests
             EXPECT_EQ(metrics.at("advance_stop_class"), static_cast<u32>(ClockEventClass::LiftsClose));
             EXPECT_EQ(invariants.at("clock_delivery"), Json(true));
             if (speed == 0)
+            {
+                ASSERT_EQ(steps, serverSteps);
                 recorded = payload;
+                RecordProperty("advance_digest", StateDigest::Compute(*scene).ToString());
+            }
         }
         RecordProperty("advance_payload", recorded.dump());
         RecordProperty("advance_stop_at", std::to_string(kHudAdvanceStop));

@@ -89,13 +89,21 @@ namespace Kestrel.UI
         public string Problem { get; private set; }
         /// <summary>Changes whenever anything the dialog shows changes.</summary>
         public int Revision { get; private set; }
+        // The player changed the plan since opening: an earlier refusal is about
+        // another plan, so the status line describes this one instead.
+        private bool m_Edited;
+        // The player has chosen stop conditions: reopening keeps them.
+        private bool m_StopsChosen;
 
-        /// <summary>Open with the clock's default stop conditions and tomorrow as the chosen date.</summary>
+        /// <summary>Open with tomorrow as the chosen date, and the stop conditions the
+        /// player chose last time, or the clock's defaults until they choose.</summary>
         public void Open(IResortStateView view)
         {
             IsOpen = true;
-            StopMask = view.DefaultStopMask;
+            if (!m_StopsChosen)
+                StopMask = view.DefaultStopMask;
             Problem = null;
+            m_Edited = false;
             ChosenDate = view.ClockAvailable ? AddDays(view.Date, 1) : default;
             ++Revision;
         }
@@ -110,6 +118,7 @@ namespace Kestrel.UI
         {
             Target = target;
             Problem = null;
+            m_Edited = true;
             ++Revision;
         }
 
@@ -117,6 +126,8 @@ namespace Kestrel.UI
         {
             StopMask ^= ClockEvents.Bit(eventClass);
             Problem = null;
+            m_Edited = true;
+            m_StopsChosen = true;
             ++Revision;
         }
 
@@ -140,6 +151,7 @@ namespace Kestrel.UI
             ChosenDate = AddDays(date, days);
             Target = AdvanceTarget.ChosenDate;
             Problem = null;
+            m_Edited = true;
             ++Revision;
         }
 
@@ -151,6 +163,7 @@ namespace Kestrel.UI
             if (!view.ClockAvailable || !(view.Calendar is ResortCalendar calendar))
             {
                 Problem = "the clock is unavailable";
+                ++Revision;
                 return null;
             }
             ResortDate today = calendar.DateOf(view.Now);
@@ -225,7 +238,7 @@ namespace Kestrel.UI
         {
             if (!string.IsNullOrEmpty(Problem))
                 return $"Cannot advance: {Problem}";
-            if (!string.IsNullOrEmpty(view.AdvanceRefusal))
+            if (!m_Edited && !string.IsNullOrEmpty(view.AdvanceRefusal))
                 return $"Advance refused: {view.AdvanceRefusal}";
             int ticked = 0;
             for (var c = ClockEvent.Year; c < ClockEvent.Count; ++c)

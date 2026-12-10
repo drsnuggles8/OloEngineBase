@@ -116,7 +116,10 @@ namespace Kestrel.UI
         {
             CommandReceipt receipt = GameCommands.Submit(SetSpeedCommand, new SetSpeedPayload(speed));
             if (receipt.Accepted)
+            {
                 m_Pending.Add((receipt.Id, false));
+                SetRefusal(true, null); // a newer clock command makes an old advance refusal history
+            }
             SetRefusal(false, receipt.Reason);
         }
 
@@ -124,7 +127,10 @@ namespace Kestrel.UI
         {
             CommandReceipt receipt = GameCommands.Submit(AdvanceToCommand, request);
             if (receipt.Accepted)
+            {
                 m_Pending.Add((receipt.Id, true));
+                SetRefusal(false, null);
+            }
             SetRefusal(true, receipt.Reason);
         }
 
@@ -260,8 +266,8 @@ namespace Kestrel.UI
 
         private void RefreshWeather()
         {
-            // A checkpoint restarts the view's version. Compare the single row
-            // itself so an in-place restore also updates a paused HUD.
+            // Compare the single row itself: cheaper to read than to version-track,
+            // and an in-place restore updates a paused HUD either way.
             WeatherView? current = GameState.GetVersion(WeatherStateView) != 0 ? ReadWeather() : null;
             if (Weather?.Kind == current?.Kind && Weather?.TemperatureC == current?.TemperatureC &&
                 Weather?.Forecast?.WetProbability == current?.Forecast?.WetProbability &&

@@ -563,7 +563,7 @@ Entities:
     UIRectTransformComponent:
       AnchorMin: [1, 0]
       AnchorMax: [1, 0]
-      AnchoredPosition: [-324, 48]
+      AnchoredPosition: [-444, 48]
       SizeDelta: [300, 344]
       Pivot: [1, 0]
     UIPanelComponent:
