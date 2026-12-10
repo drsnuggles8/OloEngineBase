@@ -2,13 +2,15 @@
 
 Status: consolidated v1.0 draft, adopted into the repository 2026-11-27 as documentation only (nothing here is implemented or human-playtested by adoption). Approved directions below are full-game design unless explicitly scoped; candidate algorithms, exact values and validation plans are not approved implementation mandates.
 
+Implemented since adoption: the continuous calendar, pause, five speeds and advance-to with stop conditions ([simulation clock](../validation/simulation-clock.md)), RNG domains, reseeding and the state digest ([deterministic core](../validation/deterministic-core.md)), and versioned save blocks that refuse other versions ([D-6](#d-6)). Nothing is human-playtested.
+
 ## Design contract
 
 All ordinary play uses one continuous calendar with pause, five speeds and configurable intelligent advancement. Player-selectable calendar compression and day/year pacing are rejected. Internal experiments may vary parameters; one hour per year is a hypothesis, not a guarantee. Process intervening consequences, including nights and off-season, rather than silently removing them. Decouple animation and authoritative simulation.
 
 Preserve RNG state by default, support optional future reseeding and diagnostic save lineage. No Ironman mode or ordinary reload penalties. Replay from a versioned initial state and timestamped commands; same seed/actions must give equivalent authoritative results across camera, speed, presentation presets, save/load and headless execution. A change of regional ruleset, such as simplified or frozen inactive-region operation ([T-08](#t-08), [T-11](#t-11)), is a different ruleset and need not replay equivalently (owner clarification, 2026-11-27). Keyed independent streams are a candidate, not a mandated algorithm.
 
-Tester saves are generally preserved across ordinary playtest updates; a breaking change is versioned and announced, and an incompatible save is backed up and rejected without mutation, never silently overwritten ([AUD-27](#aud-27)).
+Tester saves are generally preserved across ordinary playtest updates; a breaking change is versioned and announced, and an incompatible save is backed up and rejected without mutation, never silently overwritten ([AUD-27](#aud-27)). Until release there are no migrations: a save from another version is refused ([D-6](#d-6)).
 
 ## Decision records
 
@@ -123,6 +125,38 @@ Preserve random state by default; optional reseeding of future uncertainty, dete
 **Disposition:** Accepted (owner decision, 2026-11-28).
 
 External tester saves are generally preserved across ordinary updates, through explicit migration of supported versions. Breaking changes will occur: they are versioned and communicated, the old save is safely backed up, and an incompatible save is clearly rejected without mutation; nothing is silently overwritten or lost. Saves carry versioned authoritative state, RNG state, the ledger, content IDs and fingerprint, and operating history. Internal experimental formats need not be supported indefinitely, and there is no guarantee of migrating every prototype. Provenance: [owner decisions of 2026-11-28 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309), Q13.
+
+<a id="d-2"></a>
+
+### D-2
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+The state digest of matching simulation state is equal on Windows and Linux x64. Implemented by #1985 ([comparison semantics](../validation/deterministic-core.md#comparison-semantics)); both CI platforms check the same golden digests. Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 2.
+
+<a id="d-4"></a>
+
+### D-4
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+Replay checkpoints are keyed by simulated time, never by engine steps or wall-clock time. The clock's wall-clock step budget decides only how much simulated time a frame covers, never what happens at a simulated instant ([achieved rate and saturation](../validation/simulation-clock.md#achieved-rate-and-saturation)). Replay checkpoints themselves are #1849's work. Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 4.
+
+<a id="d-6"></a>
+
+### D-6
+
+**Disposition:** Accepted (owner decision, 2026-12-09); narrows [AUD-27](#aud-27) until release.
+
+Until release, a save written by another format version is refused, not migrated: there are no save migrations before release. This narrows AUD-27's migration of supported versions for the pre-release period; AUD-27's other rules (versioned, announced breaks; refusal without mutation; nothing silently overwritten) still apply. Every module save block already refuses any version but its own, for example [construction](construction-transactions.md#state-saves-and-the-digest). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 6.
+
+<a id="d-13"></a>
+
+### D-13
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+At speed 5 the sky shows real day and night, smoothed, instead of pinning the sun at noon. Owed: #1993. Until it lands, [Slice Valley's fast-forward daylight preview](../validation/climate-weather.md#gameplay-and-presentation) still holds the solar hour. Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 13.
 
 ## Validation and acceptance (proposed test focus)
 

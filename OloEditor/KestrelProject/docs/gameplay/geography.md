@@ -56,6 +56,14 @@ Real geographical data as the preferred starting point, with authored gameplay a
 
 Synthetic mountains are acceptable for prototypes and Gameplay Labs provided player-facing maps keep realistic terrain scale, slopes, ridges, valleys and visual coherence, so they look and feel like actual mountains. Controlled synthetic fixtures for automated correctness and scale tests may be deliberately simple or pathological. Real-data import, provenance and forest and terrain work progress in parallel, and real geography enters gameplay as soon as feasible. The vertical slice keeps its real mountain. Provenance: [owner decisions of 2026-11-28 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309), Q8.
 
+<a id="d-15"></a>
+
+### D-15
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+The far-field terrain of #1733 includes the horizon beyond the 10 km box, not only the box itself. Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 15.
+
 ## Validation and acceptance (proposed test focus)
 
 Compare two contrasting regions; validate geography-based cost and operational differences, data coverage, licensing and reproducible processing.

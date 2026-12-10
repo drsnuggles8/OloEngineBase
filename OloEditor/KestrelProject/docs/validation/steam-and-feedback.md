@@ -58,6 +58,14 @@ Automated Steam-first external test distribution, owner-controlled release promo
 
 A Steamworks partner account exists; bank and tax onboarding is unfinished and is never recorded in an issue, the repository, chat or logs. App, depot and Playtest IDs are unconfirmed. A **separate Steam Playtest app** is approved. Automated candidate packaging and protected publishing are approved in principle; the first live upload may use the existing local upload script with the owner's authorisation, before protected automation from a trusted environment. Steam credentials are never readable by ordinary PR execution, including self-hosted runner jobs. Promotion to external testers stays under owner control. Private feedback and telemetry ingestion may be hosted on owner-run infrastructure only after an explicit assessment of isolation, deployment and operations; the host is not assumed suitable and is not exposed without authorisation, and a hosted alternative is acceptable. The CP3 First Fun Prototype is the gate for the first external Steam playtest; CP1 and CP2 are tested only by the owner on the owner's PC; Steam and feedback work starts early and in parallel. The external test needs approved Steam deployment, functional feedback submission and a safe, approved collection setup, not a complete analytics platform. Refines [V-21](#v-21) and [AUD-16](#aud-16). Provenance: [owner decisions of 2026-11-28 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309), Q4, Q5 and Q7.
 
+<a id="d-5"></a>
+
+### D-5
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+Game-specific application shells, such as KESTREL's playtest launcher, go through a game-module hook, never `#ifdef`s in OloRuntime. Implemented by #1983: the module registers its shell with `GameModuleRegistry::SetAppShell` ([app shell](../../../../docs/guides/native-game-module.md#app-shell)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 5.
+
 ## Validation and acceptance (proposed test focus)
 
 Verify build installation/update, consent/disable behavior, attachment review, diagnostic reproducibility and sanitized findings. No public demo/launch strategy implied.

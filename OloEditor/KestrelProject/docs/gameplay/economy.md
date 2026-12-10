@@ -156,6 +156,30 @@ Rigorous internal accounting for assets, liabilities, depreciation, cash, revenu
 
 Financial distress and recovery are intended to help inexperienced or slower-learning players regain their footing, not to be a min-max strategy. Conditional assistance, refinancing, debt restructuring and credible recovery plans may be available; avoid unconditional repeated bailouts, asset/cash duplication and deliberate insolvency as a dominant strategy. Configurable severe consequences and no surprise hostile takeovers remain in force. Distinguish temporary illiquidity, insolvency and assistance; exact eligibility, terms and recovery mechanics require balancing. Do not penalize learning or assume all poor outcomes indicate mismanagement.
 
+<a id="d-8"></a>
+
+### D-8
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+Content prices are written in whole currency units and scaled ×100 into the ledger's minor units on load. One money formatter serves the HUD, build mode and the finance screen. Implemented by #1988 for content prices, the ledger and the formatter, which the HUD and build mode use ([resort ledger](ledger.md)); the finance screen does not exist yet and will use the same formatter. Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 8.
+
+<a id="d-9"></a>
+
+### D-9
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+The financial year runs from May to April, so one ski season is one year of accounts; the start month is a tunable under EXP-07. Months stay calendar months. Implemented by #1987 ([ledger aggregates](ledger.md#aggregates)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 9.
+
+<a id="d-10"></a>
+
+### D-10
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+Depreciation starts at a building's first opening (green). An undo before opening is a clean reversal with no depreciation. A paid replacement recovers the configurable recovery rate, like demolition. A closed-month guard refuses postings into months already closed. Implemented by #1987 ([ledger rules](ledger.md#rules), [depreciation](ledger.md#depreciation), [construction transactions](construction-transactions.md#postings)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 10.
+
 ## Validation and acceptance (proposed test focus)
 
 Test liquidity versus profit, shared income, seasonal stress, debt, assistance and repeated distress; verify ledger conservation and no refund/transfer arbitrage.

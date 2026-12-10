@@ -42,6 +42,14 @@ Sharing maps, building templates, blueprints, screenshots and complete resort st
 
 Official and community content use a documented, parseable, versioned data-driven pipeline with stable identifiers, validation and save migration. Owner asks how to prevent cheating by editing content files; reconcile with AUD-12 (no intrusive anti-cheat, transparent official-completion eligibility). Human-readable authoring is not to be sacrificed for obscurity. See proposed content-integrity design below; exact encoding, packaging, fingerprint format and achievement eligibility remain open. Native extension API, game/content licensing and distribution rights remain separate decisions.
 
+<a id="d-1"></a>
+
+### D-1
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+A running world pins the content snapshot it starts with. A checkpoint records that snapshot's fingerprint, not the definitions: restoring it is refused until the project's current content has the same fingerprint. Hot reload changes the definitions available to worlds started afterwards, never a running world. Implemented by #1982 ([deterministic core](../validation/deterministic-core.md#the-state-digest), [content definitions](../validation/content-definitions.md)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 1.
+
 ## Validation and acceptance (proposed test focus)
 
 Validate references, malformed packages, migrations, cosmetic versus gameplay changes, modified-then-restored saves and reproducibility.

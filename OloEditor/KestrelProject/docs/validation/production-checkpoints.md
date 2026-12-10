@@ -2,6 +2,8 @@
 
 Status: consolidated v1.0 draft, adopted into the repository 2026-11-27 as documentation only (nothing here is implemented or human-playtested by adoption). Approved directions below are full-game design unless explicitly scoped; candidate algorithms, exact values and validation plans are not approved implementation mandates.
 
+CP0's foundation has since been implemented in the native module; each topic's technical contract is listed in the [design index](../README.md#topic-specifications). CP1 scope gained advance-to ([D-14](#d-14)). No checkpoint is human-playtested yet.
+
 ## Design contract
 
 Preserve full-game ambition and the current vertical-slice milestone unless explicitly revised. Build progressively playable integrated experiences rather than only isolated subsystems. Existing open and closed issues may conflict with the new design; audit actual code and issue acceptance criteria before proposing revisions. Reuse sound work and avoid duplicate ownership.
@@ -19,6 +21,14 @@ Checkpoint plan reconciled with the backlog on 2026-11-28 (EXP-17 v0.3, owner de
 **Disposition:** Accepted with owner concern.
 
 Preserve ambitious full-game vision and existing June 30, 2027 vertical slice unless explicitly revised. Organize work around progressively playable integrated checkpoints. Owner notes existing GitHub issues no longer fully reflect approved design; audit both completed and open work against consolidated specifications and actual repository state, not just issue titles. Reuse sound work, document contradictions and dependencies, and propose changes before revising milestone or backlog. No new issue order/dates approved here. Public demo/release strategy remains deferred.
+
+<a id="d-14"></a>
+
+### D-14
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+Advance-to with player-chosen stop conditions is in CP1. Delivered by #1995: the HUD's advance dialog sends `Kestrel.AdvanceTo` with the chosen stop conditions ([advance to a target](simulation-clock.md#advance-to-a-target)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 14.
 
 ## Validation and acceptance (proposed test focus)
 

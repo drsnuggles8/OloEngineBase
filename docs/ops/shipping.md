@@ -274,19 +274,27 @@ $candidate = ./scripts/steam/Build-KestrelPlaytest.ps1 -OutputRoot ./build-cache
     -BetaBranch playtest -OutputDir ./build-cached/playtest-steam-preview -WhatIf
 ```
 
-Use a fresh output root for a second cook of the same commit. The builder writes
+Configure again after every commit before the Release build: the build ID and commit are
+captured at configure time. The builder refuses a candidate whose manifest (written from the
+editor's build identity) names a different commit than the checkout; `Test-KestrelPlaytest.ps1`
+then refuses a packaged executable whose own build banner differs from the manifest. Use a fresh output root for a second cook of the same commit. The builder writes
 `kestrel-<commit>/KESTREL/` using GameBuildPipeline. Keep `package-build.log`
 beside the game folder. The dry run uses placeholder App and Depot IDs.
 
 The manually dispatched `release.yml` workflow cooks the same package and runs
 the clean-profile check in a Windows Server container with the candidate
-and test script mounted. Its evidence artifact contains the manifest, cook log,
-clean launch log, software OpenGL reports and Steam dry-run output. The package
+and test script mounted, then runs the software OpenGL launcher and credits check
+and the benchmark. Its evidence artifact contains the manifest, cook log,
+clean launch log, software OpenGL logs and reports and Steam dry-run output. The package
 stays on the runner.
 The clean check mounts the cooked pack, opens the launcher scene, loads the
 shipped C# assembly and asserts exit code 0. On a PC with graphics support, pass
 `-Backend OpenGL` or `-Backend Vulkan` to exercise actual presentation and
-the launcher script and verify the resulting local session report.
+the launcher script and verify the resulting local session report. That run starts
+the launcher on its Credits page (`--playtest-credits`) and requires it to show every
+entry of the packaged `Credits.yaml` without scrolling, and requires the same content fingerprint in the
+log, the launcher and the report. Headless verification opens no world, so it loads no
+content and checks no fingerprint.
 
 The launcher is KESTREL's code: it lives in the game module
 (`OloEditor/KestrelProject/Source/Kestrel/Playtest/`) and `OloRuntime` runs it as the module's
@@ -297,8 +305,12 @@ Start `KESTREL.exe` from the installed game directory. Choose **New sandbox**
 to open the current KESTREL start scene. Press **F5** in the sandbox to quick-save.
 **Continue** lists the saves the game's existing loader can enumerate from the
 installation's `Saves` folder and
-keeps the launcher open if a restore fails. **Credits** displays the terrain
-notice and disclaimer from `Assets/Credits/Credits.yaml` when supplied.
+keeps the launcher open if a restore fails. **Credits** displays every entry of
+`Assets/Credits/Credits.yaml` word for word: the Copernicus GLO-30 terrain notice and
+disclaimer, and the GeoSphere Austria climate notices, each with its source and licence URL.
+The launcher's header shows the build ID, the commit and the content fingerprint of the
+running world; the log carries the same fingerprint on its `[GameContent]` and
+`[Playtest] Content fingerprint:` lines.
 The feedback entry depends on #1852.
 
 **Benchmark** runs for about two minutes on the shell scene until #1757 supplies
@@ -313,5 +325,6 @@ The report records the last observed framebuffer resolution and preset, the
 renderer-tracked peak VRAM (an allocation estimate on OpenGL), and
 `peakProcessLifetimeRamBytes`, the maximum RAM working set since process startup.
 The benchmark uses a dedicated VRAM measurement window. Unavailable readings are
-JSON `null`. The content fingerprint and simulation fields use authoritative
-game values as they become available. Reports stay on the PC.
+JSON `null`. `contentFingerprint` is the running world's content fingerprint and
+`simulationSpeed` the clock's speed; `population` stays `null` until the guest
+simulation supplies it. Reports stay on the PC.

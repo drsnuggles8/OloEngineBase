@@ -43,7 +43,7 @@ if ($SoftwareOpenGLDirectory) {
 
 foreach ($file in @(
     'KESTREL.exe', 'game.manifest', 'Assets/AssetPack.olopack',
-    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo',
+    'Scenes/Scenes/KestrelShell.olo', 'Scenes/Scenes/KestrelStart.olo', 'Assets/Credits/Credits.yaml',
     'Resources/Scripts/OloEngine-ScriptCore.dll', 'Resources/Scripts/Kestrel-Scripting.dll',
     'mono/lib/mono/4.5/mscorlib.dll', 'msvcp140.dll', 'vcruntime140.dll',
     'shaderc_shared.dll', 'shaderc_shared.dll.LICENSE.txt'
@@ -93,7 +93,8 @@ if ($Backend -eq 'Headless') {
     $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-benchmark"
     $marker = '[Playtest] Wrote benchmark-'
 } else {
-    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-smoke"
+    # The smoke opens on the Credits page, so the shipped licence notices are drawn.
+    $start.Arguments = "--rhi=$($Backend.ToLowerInvariant()) --playtest-smoke --playtest-credits"
     $marker = '[Playtest] Launcher rendered and exiting'
 }
 
@@ -132,9 +133,28 @@ foreach ($expected in @(
     }
 }
 
+$fingerprint = 'not loaded'
 if ($Backend -ne 'Headless') {
     if (-not $logText.Contains('KESTREL startup script ran.')) {
         throw 'The launcher did not execute its packaged C# script.'
+    }
+    # The running world's content fingerprint must reach the log, the launcher and the report (#1846).
+    # Headless verification opens no world, so no content is loaded there.
+    $content = [regex]::Match($logText, "\[GameContent\] 'Kestrel': \d+ definitions from \d+ file\(s\), fingerprint (?<fp>[^\s]+)")
+    if (-not $content.Success) {
+        throw 'The packaged runtime did not log the KESTREL content fingerprint.'
+    }
+    $fingerprint = $content.Groups['fp'].Value
+    if (-not $Benchmark) {
+        $creditsFile = Join-Path $isolated 'Assets/Credits/Credits.yaml'
+        # Every entry needs a Notice, the key the launcher requires.
+        $entries = [regex]::Matches((Get-Content -LiteralPath $creditsFile -Raw), '(?m)^\s*(?:-\s+)?Notice:').Count
+        if ($entries -lt 1 -or -not $logText.Contains("[Playtest] Credits page shows $entries entries, all visible")) {
+            throw "The Credits page did not show all $entries packaged credit entries without scrolling."
+        }
+    }
+    if (-not $logText.Contains("[Playtest] Content fingerprint: $fingerprint")) {
+        throw "The launcher did not show the content fingerprint $fingerprint."
     }
     $reports = Join-Path $profile 'Local/KESTREL/PlaytestReports'
     $modes = @('session')
@@ -153,7 +173,8 @@ if ($Backend -ne 'Headless') {
             throw "Unexpected fields in the $mode report."
         }
         if ($report.schemaVersion -ne 1 -or $report.mode -ne $mode -or $report.buildId -ne $buildId -or
-            $report.commit -ne $commit -or $report.backend -ne $Backend -or $report.frameCount -lt 1 -or
+            $report.commit -ne $commit -or $report.contentFingerprint -cne $fingerprint -or
+            $report.backend -ne $Backend -or $report.frameCount -lt 1 -or
             $report.resolution.width -lt 1 -or $report.resolution.height -lt 1 -or
             $report.frameTimeMs.p50 -le 0 -or $report.frameTimeMs.p95 -lt $report.frameTimeMs.p50 -or
             $report.frameTimeMs.p99 -lt $report.frameTimeMs.p95 -or
@@ -167,4 +188,4 @@ if ($Backend -ne 'Headless') {
     }
 }
 
-Write-Host "Verified KESTREL $buildId ($commit), $Backend, exit 0. Evidence in $evidence."
+Write-Host "Verified KESTREL $buildId ($commit), content $fingerprint, $Backend, exit 0. Evidence in $evidence."

@@ -2,6 +2,8 @@
 
 Status: consolidated v1.0 draft, adopted into the repository 2026-11-27 as documentation only (nothing here is implemented or human-playtested by adoption). Approved directions below are full-game design unless explicitly scoped; candidate algorithms, exact values and validation plans are not approved implementation mandates.
 
+Implemented since adoption: the red/yellow/green lifecycle, pre-opening undo and redo, paid test runs, replacement and demolition for buildings (#1850), with the terrain pinned at world start ([D-3](#d-3)). Technical contract: [construction transactions](construction-transactions.md). Lifts, pistes, terrain editing and forest clearing are not built yet; nothing is human-playtested.
+
 ## Design contract
 
 The player creates functional infrastructure directly on the mountain. Free-form lifts and pistes receive live geometry/cost/rights validation and optional precision aids; buildings support attractive ready-made variants and optional customization. Preserve the terrain as a meaningful constraint.
@@ -111,7 +113,7 @@ Include meaningful snowmaking infrastructure such as water reservoirs. The playe
 
 **Disposition:** Accepted direction; prototype details open.
 
-Owner proposes RollerCoaster Tycoon-style red (closed/construction), yellow (test run), green (open) operating states. Before the first opening, construction corrections and configurable undo refunds remain possible where transactionally safe. Yellow is a meaningful visible test without ordinary paying guests; green activates normal operational participation. Once opened, subsequent structural changes and removal use ordinary modification/demolition costs; returning to red or yellow must not reset refund eligibility. The sticky ever-opened state, short test runs, bulk opening, and simple lifecycle for decorations/buildings are proposed refinements, not separately owner-approved details. Pre-opening terrain, land, demand and dependency effects must be deferred or handled transactionally; no duplicate refunds, income or restoration. Exact refund rates and testing duration remain experimental.
+Owner proposes RollerCoaster Tycoon-style red (closed/construction), yellow (test run), green (open) operating states. Before the first opening, construction corrections and configurable undo refunds remain possible where transactionally safe. Yellow is a meaningful visible test without ordinary paying guests; green activates normal operational participation. Once opened, subsequent structural changes and removal use ordinary modification/demolition costs; returning to red or yellow must not reset refund eligibility. Bulk opening and a simple lifecycle for decorations are proposed refinements, not separately owner-approved details; the sticky ever-opened state and paid short test runs for buildings were accepted as built ([D-7](#d-7)). Pre-opening terrain, land, demand and dependency effects must be deferred or handled transactionally; no duplicate refunds, income or restoration. Exact refund rates and testing duration remain experimental.
 
 <a id="aud-13"></a>
 
@@ -136,6 +138,22 @@ An eligible, transaction-safe correction made before an object's first opening r
 **Disposition:** Accepted (owner decision, 2026-11-28).
 
 Lift crossings are not prohibited categorically. A crossing is allowed when geometric and operational constraints permit: appropriate 3D separation under relevant operating conditions, accounting for cable sag, carrier envelope and swing, tower and station geometry, and equipment-specific limits. Validation is conservative and every refusal states its reason. Exact clearance values are research and tuning decisions in game terms, not real-world engineering certification. Provenance: [owner decisions of 2026-11-28 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7241796309), Q11.
+
+<a id="d-3"></a>
+
+### D-3
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+Terrain is authored content: the construction parcel's height samples and mapping are fingerprinted when the world starts, checkpoints restore that fingerprint, and placement refuses terrain that differs from it. Sculpting terrain during play will be a command, not a direct edit. Implemented by #1984 ([construction transactions](construction-transactions.md#validation-and-refusals), [deterministic core](../validation/deterministic-core.md)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 3.
+
+<a id="d-7"></a>
+
+### D-7
+
+**Disposition:** Accepted (owner decision, 2026-12-09).
+
+The [AUD-01](#aud-01) refinements as built are accepted: the sticky ever-opened flag (closing or retesting after first opening never restores the refund) and paid test runs for buildings (the test expense stays posted when the building is undone). Bulk opening and the lifecycle for decorations remain proposed. As built: [construction transactions](construction-transactions.md#lifecycle). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 7.
 
 ## Validation and acceptance (proposed test focus)
 
