@@ -412,6 +412,46 @@ namespace Kestrel::Tests
         EXPECT_FALSE(SaveGameSerializer::RestoreSceneState(*fresh, corrupt));
     }
 
+    // An archive that cannot report its size (TotalSize is INDEX_NONE) cannot bound
+    // a record count by the bytes left; the research and construction blocks then
+    // load on the count limit alone instead of refusing every save.
+    TEST_F(KestrelResearch, SaveBlocksLoadFromAnArchiveThatDoesNotKnowItsSize)
+    {
+        struct UnsizedReader : FMemoryReader
+        {
+            using FMemoryReader::FMemoryReader;
+            [[nodiscard]] i64 TotalSize() override
+            {
+                return INDEX_NONE;
+            }
+        };
+        const auto roundTrip = [](std::string_view component, void* written, void* loaded)
+        {
+            const GameComponentInfo* info = GameModuleHost::FindActiveComponent(component);
+            ASSERT_NE(info, nullptr) << component;
+            std::vector<u8> bytes;
+            {
+                FMemoryWriter writer(bytes);
+                info->SerializeSaveGame(writer, written);
+            }
+            UnsizedReader reader(bytes);
+            info->SerializeSaveGame(reader, loaded);
+            EXPECT_FALSE(reader.IsError()) << component;
+        };
+        KestrelResearchComponent research;
+        research.Researched.Add({ FString("kestrel.tech.t_bar"), 20, 500'000 });
+        KestrelResearchComponent researchLoaded;
+        roundTrip("KestrelResearchComponent", &research, &researchLoaded);
+        ASSERT_EQ(researchLoaded.Researched.Num(), 1);
+        EXPECT_EQ(researchLoaded.Researched[0].Paid, 500'000);
+
+        KestrelConstructionComponent site;
+        site.Parcel = kTerrainId;
+        KestrelConstructionComponent siteLoaded;
+        roundTrip("KestrelConstructionComponent", &site, &siteLoaded);
+        EXPECT_EQ(siteLoaded.Parcel, kTerrainId);
+    }
+
     // Unlock state is part of the state digest: two worlds that differ only in one
     // research record digest differently, and the parts name Kestrel.Research.
     // The control: the same two worlds without that record digest the same.
@@ -471,8 +511,8 @@ namespace Kestrel::Tests
         {
             std::ofstream(temp / "Assets" / "Tree.olocontent")
                 << "# " << note << "\nDefinitions:\n"
-                   "  - Type: TechNode\n    Id: kestrel.tech.rope_tow\n    SchemaVersion: 2\n    Name: Rope tows\n    Year: 1950\n    ResearchCost: 0\n"
-                   "  - Type: TechNode\n    Id: kestrel.tech.t_bar\n    SchemaVersion: 2\n    Name: T-bar lifts\n    Year: "
+                                   "  - Type: TechNode\n    Id: kestrel.tech.rope_tow\n    SchemaVersion: 2\n    Name: Rope tows\n    Year: 1950\n    ResearchCost: 0\n"
+                                   "  - Type: TechNode\n    Id: kestrel.tech.t_bar\n    SchemaVersion: 2\n    Name: T-bar lifts\n    Year: "
                 << tBarYear
                 << "\n    ResearchCost: 5000\n    Prerequisites: [kestrel.tech.rope_tow]\n"
                    "  - Type: TechNode\n    Id: kestrel.tech.funicular\n    SchemaVersion: 2\n    Name: Funiculars\n    Year: 1950\n"
