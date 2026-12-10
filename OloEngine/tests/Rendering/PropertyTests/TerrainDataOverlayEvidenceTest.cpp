@@ -1,0 +1,375 @@
+// OLO_TEST_LAYER: L8
+// =============================================================================
+// TerrainDataOverlayEvidenceTest.cpp  (#1754)
+//
+// The terrain data overlay drawn by the real Scene pipeline, on every rendering
+// path, in the default (OpenGL) process and the --olo-rhi=vulkan process.
+//
+// The terrain is a 64 m square: flat for x < 32 m, then a ramp up to a plateau.
+// The overlay field marks three quadrant classes, each with its own colour and
+// pattern: magenta solid (x < 32, z < 32), yellow cross-hatch (x < 32, z >= 32)
+// and cyan diagonal stripes (x >= 32). Looking straight down (image right is +X,
+// image up is -Z), the test asserts each class lands in its quadrant (the
+// field's orientation), the striped class carries its pattern, and the frame
+// with the overlay hidden is the terrain alone (the A/B control).
+//
+// A 20 m wall stands on the flat part inside the projection box. Looking level
+// at its face, the overlay's normal threshold keeps the wall uncovered; with
+// the threshold at 0 (the negative control) the same face takes the overlay.
+// That pins DecalComponent::m_NormalAngleThreshold, which no decal shader read
+// before #1754.
+//
+// Writes TerrainDataOverlay[Off|Wall|WallNoThreshold]_<Backend>_<Path>_<Angle>.png
+// to OloEditor/assets/tests/visual/. SKIPs cleanly without a GPU context.
+// =============================================================================
+
+#include "OloEnginePCH.h"
+
+#include "RendererAttachedTest.h"
+#include "TestRenderBackend.h"
+#include "../../TestTempDir.h"
+
+#include "OloEngine/Renderer/MeshPrimitives.h"
+#include "OloEngine/Renderer/PostProcessSettings.h"
+#include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Terrain/TerrainDataOverlay.h"
+
+#include <gtest/gtest.h>
+#include <glm/glm.hpp>
+#include <glm/gtc/constants.hpp>
+
+#include <stb_image/stb_image_write.h>
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace OloEngine::Tests
+{
+    namespace
+    {
+        namespace fs = std::filesystem;
+
+        constexpr u32 kSize = 256;
+        constexpr u32 kFramesPerCapture = 6;
+        constexpr f32 kWorldSize = 64.0f;
+        constexpr f32 kHeightScale = 12.0f;
+        constexpr u32 kHeightmapSize = 65;
+
+        enum Quadrant : u8
+        {
+            NearWest = 0, // x < 32, z < 32: magenta, solid
+            FarWest = 1,  // x < 32, z >= 32: yellow, cross-hatch
+            East = 2      // x >= 32: cyan, diagonal stripes
+        };
+
+        [[nodiscard]] const char* PathName(RenderingPath path)
+        {
+            switch (path)
+            {
+                case RenderingPath::Forward:
+                    return "Forward";
+                case RenderingPath::ForwardPlus:
+                    return "ForwardPlus";
+                case RenderingPath::Deferred:
+                    return "Deferred";
+                default:
+                    return "Other";
+            }
+        }
+
+        // Flat for x < 32 m, a ramp to kHeightScale by x = 48 m, then a plateau.
+        void WriteHeightmap(const fs::path& file)
+        {
+            std::vector<u8> pixels(static_cast<sizet>(kHeightmapSize) * kHeightmapSize);
+            for (u32 y = 0; y < kHeightmapSize; ++y)
+                for (u32 x = 0; x < kHeightmapSize; ++x)
+                    pixels[static_cast<sizet>(y) * kHeightmapSize + x] =
+                        static_cast<u8>(std::lround(std::clamp((static_cast<f32>(x) - 32.0f) / 16.0f, 0.0f, 1.0f) * 255.0f));
+            ASSERT_NE(::stbi_write_png(file.string().c_str(), static_cast<int>(kHeightmapSize), static_cast<int>(kHeightmapSize), 1,
+                                       pixels.data(), static_cast<int>(kHeightmapSize)),
+                      0);
+        }
+
+        // Rows arrive bottom-up; the PNG is written top-down.
+        void WriteEvidence(const std::string& name, const std::vector<u8>& rgba)
+        {
+            const fs::path dir = fs::path("assets") / "tests" / "visual";
+            std::error_code ec;
+            fs::create_directories(dir, ec);
+            const std::string file = (dir / (name + ".png")).string();
+            const sizet rowBytes = static_cast<sizet>(kSize) * 4u;
+            std::vector<u8> topDown(rgba.size());
+            for (u32 y = 0; y < kSize; ++y)
+                std::copy_n(rgba.data() + static_cast<sizet>(kSize - 1u - y) * rowBytes, rowBytes, topDown.data() + static_cast<sizet>(y) * rowBytes);
+            ::stbi_flip_vertically_on_write(0);
+            EXPECT_NE(::stbi_write_png(file.c_str(), static_cast<int>(kSize), static_cast<int>(kSize), 4, topDown.data(),
+                                       static_cast<int>(rowBytes)),
+                      0)
+                << "could not write " << file;
+        }
+
+        struct Region
+        {
+            f32 R = 0.0f, G = 0.0f, B = 0.0f;
+            f32 LumaStdDev = 0.0f;
+        };
+
+        // Mean colour and luminance spread over a square of the bottom-up frame,
+        // given in top-down image coordinates (the way the PNG reads).
+        Region Measure(const std::vector<u8>& rgba, u32 cx, u32 cyTopDown, u32 half)
+        {
+            f64 r = 0.0, g = 0.0, b = 0.0, l = 0.0, l2 = 0.0;
+            u32 n = 0;
+            for (u32 y = cyTopDown - half; y < cyTopDown + half; ++y)
+            {
+                const u32 row = kSize - 1u - y;
+                for (u32 x = cx - half; x < cx + half; ++x)
+                {
+                    const sizet i = (static_cast<sizet>(row) * kSize + x) * 4u;
+                    const f64 pr = rgba[i] / 255.0, pg = rgba[i + 1] / 255.0, pb = rgba[i + 2] / 255.0;
+                    const f64 luma = 0.2126 * pr + 0.7152 * pg + 0.0722 * pb;
+                    r += pr;
+                    g += pg;
+                    b += pb;
+                    l += luma;
+                    l2 += luma * luma;
+                    ++n;
+                }
+            }
+            const f64 mean = l / n;
+            return { static_cast<f32>(r / n), static_cast<f32>(g / n), static_cast<f32>(b / n),
+                     static_cast<f32>(std::sqrt(std::max(0.0, l2 / n - mean * mean))) };
+        }
+
+        TerrainOverlayLegend Legend()
+        {
+            TerrainOverlayLegend legend;
+            legend.Title = "Quadrants";
+            legend.Classes.Add({ "Near west", glm::vec3(1.0f, 0.0f, 1.0f), TerrainOverlayPattern::Solid });
+            legend.Classes.Add({ "Far west", glm::vec3(1.0f, 1.0f, 0.0f), TerrainOverlayPattern::CrossHatch });
+            legend.Classes.Add({ "East", glm::vec3(0.0f, 1.0f, 1.0f), TerrainOverlayPattern::Diagonal });
+            return legend;
+        }
+
+        TerrainOverlayImage QuadrantImage()
+        {
+            TerrainOverlayField field = TerrainOverlayField::Empty(64, 64);
+            for (u32 z = 0; z < 64; ++z)
+                for (u32 x = 0; x < 64; ++x)
+                    field.Classes[static_cast<i32>(z * 64 + x)] = x >= 32 ? East : (z < 32 ? NearWest : FarWest);
+            TerrainOverlayBakeSettings settings;
+            settings.Resolution = 512;
+            settings.PatternPeriod = 16;
+            settings.PatternWidth = 5;
+            return BakeTerrainOverlay(field, Legend(), settings);
+        }
+    } // namespace
+
+    class TerrainDataOverlayEvidence : public RendererAttachedTest, public ::testing::WithParamInterface<RenderingPath>
+    {
+      protected:
+        [[nodiscard]] bool RunsInVulkanProcess() const override
+        {
+            return true;
+        }
+
+        void BuildScene() override
+        {
+            EnableRendering(kSize, kSize);
+            auto& rs = Renderer3D::GetRendererSettings();
+            rs.Path = GetParam();
+            rs.ShowGrid = false;
+            auto& pp = Renderer3D::GetPostProcessSettings();
+            pp.AutoExposureEnabled = false;
+            pp.Exposure = 1.0f;
+            pp.Tonemap = TonemapOperator::None;
+            Renderer3D::ApplyRendererSettings();
+
+            const fs::path heightmap = TempDir("terrain-data-overlay") / "height.png";
+            ASSERT_NO_FATAL_FAILURE(WriteHeightmap(heightmap));
+
+            m_Camera = GetScene().CreateEntity("Camera");
+            auto& cam = m_Camera.AddComponent<CameraComponent>();
+            cam.Primary = true;
+            cam.Camera.SetViewportSize(kSize, kSize);
+
+            Entity sun = GetScene().CreateEntity("Sun");
+            auto& dl = sun.AddComponent<DirectionalLightComponent>();
+            dl.m_Direction = glm::normalize(glm::vec3(0.3f, -0.9f, 0.2f));
+            dl.m_Color = glm::vec3(1.0f);
+            dl.m_Intensity = 2.0f;
+            dl.m_CastShadows = false;
+
+            m_Terrain = GetScene().CreateEntity("Terrain");
+            auto& terrain = m_Terrain.AddComponent<TerrainComponent>();
+            terrain.m_HeightmapPath = heightmap.generic_string();
+            terrain.m_WorldSizeX = kWorldSize;
+            terrain.m_WorldSizeZ = kWorldSize;
+            terrain.m_HeightScale = kHeightScale;
+            terrain.m_CollisionEnabled = false;
+
+            // A grey wall on the flat part, its +X face at x = 17 m, inside the projection box.
+            m_Wall = GetScene().CreateEntity("Wall");
+            auto& wt = m_Wall.GetComponent<TransformComponent>();
+            wt.Translation = { 16.0f, 10.0f, 40.0f };
+            wt.Scale = { 2.0f, 20.0f, 20.0f };
+            auto& mesh = m_Wall.AddComponent<MeshComponent>();
+            mesh.m_Primitive = MeshPrimitive::Cube;
+            if (Ref<Mesh> cube = MeshPrimitives::CreateCube())
+                mesh.m_MeshSource = cube->GetMeshSource();
+            auto& material = m_Wall.AddComponent<MaterialComponent>();
+            material.m_Material.SetBaseColorFactor(glm::vec4(0.5f, 0.5f, 0.5f, 1.0f));
+            material.m_Material.SetMetallicFactor(0.0f);
+            material.m_Material.SetRoughnessFactor(1.0f);
+        }
+
+        // Straight down over the terrain's centre: image right is +X, image up is -Z.
+        void LookDown()
+        {
+            auto& transform = m_Camera.GetComponent<TransformComponent>();
+            transform.Translation = { kWorldSize * 0.5f, 80.0f, kWorldSize * 0.5f };
+            transform.SetRotationEuler({ -glm::half_pi<f32>(), 0.0f, 0.0f });
+            m_Camera.GetComponent<CameraComponent>().Camera.SetPerspective(glm::radians(45.0f), 0.5f, 1000.0f);
+        }
+
+        // Level with the wall's middle, looking along -X at its +X face.
+        void LookAtWall()
+        {
+            auto& transform = m_Camera.GetComponent<TransformComponent>();
+            transform.Translation = { 30.0f, 10.0f, 40.0f };
+            transform.SetRotationEuler({ 0.0f, glm::half_pi<f32>(), 0.0f });
+            m_Camera.GetComponent<CameraComponent>().Camera.SetPerspective(glm::radians(50.0f), 0.5f, 1000.0f);
+        }
+
+        void Capture(std::vector<u8>& out)
+        {
+            RunFrames(kFramesPerCapture);
+            u32 w = 0;
+            u32 h = 0;
+            ASSERT_TRUE(ReadbackComposite(out, w, h)) << "no composited frame to read back";
+            ASSERT_EQ(w, kSize);
+            ASSERT_EQ(h, kSize);
+        }
+
+        [[nodiscard]] std::string EvidenceName(const char* feature, const char* angle) const
+        {
+            return TestRenderBackend::EvidenceName(feature) + PathName(GetParam()) + "_" + angle;
+        }
+
+        Entity m_Camera;
+        Entity m_Terrain;
+        Entity m_Wall;
+    };
+
+    TEST_P(TerrainDataOverlayEvidence, EachClassCoversItsPartOfTheTerrainWithItsPattern)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        LookDown();
+        const TerrainOverlayImage image = QuadrantImage();
+        ASSERT_GT(image.Width, 0u);
+
+        std::vector<u8> off;
+        ASSERT_NO_FATAL_FAILURE(Capture(off));
+        WriteEvidence(EvidenceName("TerrainDataOverlayOff", "Top"), off);
+
+        ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image));
+        ASSERT_TRUE(IsTerrainOverlayShown(GetScene(), m_Terrain));
+        std::vector<u8> on;
+        ASSERT_NO_FATAL_FAILURE(Capture(on));
+        WriteEvidence(EvidenceName("TerrainDataOverlay", "Top"), on);
+
+        // The 45 degree view from 80 m spans about 66 m: the terrain fills the frame.
+        // Quadrant centres in image coordinates (top-down): near west (x 12, z 12) is
+        // left and up; far west (x 12, z 52) is left and down... but the wall stands at
+        // z 30-50 on the west half, so the far-west probe sits at z 56, past it.
+        const auto pixel = [](f32 worldX, f32 worldZ)
+        {
+            const f32 metresPerPixel = 2.0f * 80.0f * std::tan(glm::radians(22.5f)) / static_cast<f32>(kSize);
+            return glm::uvec2(static_cast<u32>(std::lround(kSize * 0.5f + (worldX - kWorldSize * 0.5f) / metresPerPixel)),
+                              static_cast<u32>(std::lround(kSize * 0.5f + (worldZ - kWorldSize * 0.5f) / metresPerPixel)));
+        };
+        const glm::uvec2 nearWest = pixel(10.0f, 12.0f);
+        const glm::uvec2 farWest = pixel(6.0f, 57.0f);
+        const glm::uvec2 east = pixel(54.0f, 32.0f);
+        constexpr u32 kHalf = 10;
+        const Region nwOff = Measure(off, nearWest.x, nearWest.y, kHalf), nwOn = Measure(on, nearWest.x, nearWest.y, kHalf);
+        const Region fwOff = Measure(off, farWest.x, farWest.y, kHalf), fwOn = Measure(on, farWest.x, farWest.y, kHalf);
+        const Region eOff = Measure(off, east.x, east.y, kHalf), eOn = Measure(on, east.x, east.y, kHalf);
+        std::cout << "[TerrainDataOverlay] " << EvidenceName("TerrainDataOverlay", "Top") << " near-west dRGB (" << nwOn.R - nwOff.R
+                  << ", " << nwOn.G - nwOff.G << ", " << nwOn.B - nwOff.B << ") far-west (" << fwOn.R - fwOff.R << ", "
+                  << fwOn.G - fwOff.G << ", " << fwOn.B - fwOff.B << ") east (" << eOn.R - eOff.R << ", " << eOn.G - eOff.G << ", "
+                  << eOn.B - eOff.B << ") east luma spread " << eOff.LumaStdDev << " -> " << eOn.LumaStdDev << '\n';
+
+        EXPECT_GT(nwOff.G, 0.05f) << "the control frame is dark where the terrain should be lit";
+        // Magenta over the near west: red and blue rise against green.
+        EXPECT_GT((nwOn.R - nwOff.R) - (nwOn.G - nwOff.G), 0.15f) << "near west is not magenta";
+        EXPECT_GT((nwOn.B - nwOff.B) - (nwOn.G - nwOff.G), 0.15f) << "near west is not magenta";
+        // Yellow over the far west: red and green rise against blue.
+        EXPECT_GT((fwOn.G - fwOff.G) - (fwOn.B - fwOff.B), 0.1f) << "far west is not yellow (the field's z is flipped?)";
+        // Cyan over the east: green and blue rise against red.
+        EXPECT_GT((eOn.B - eOff.B) - (eOn.R - eOff.R), 0.15f) << "east is not cyan (the field's x is flipped?)";
+        // The stripes: the striped class varies in luminance far more than the plain terrain under it.
+        EXPECT_GT(eOn.LumaStdDev, eOff.LumaStdDev + 0.04f) << "the east class's diagonal stripes are not visible";
+
+        // Hiding restores the terrain alone.
+        HideTerrainOverlay(GetScene(), m_Terrain);
+        EXPECT_FALSE(IsTerrainOverlayShown(GetScene(), m_Terrain));
+        std::vector<u8> hidden;
+        ASSERT_NO_FATAL_FAILURE(Capture(hidden));
+        const Region nwHidden = Measure(hidden, nearWest.x, nearWest.y, kHalf);
+        EXPECT_NEAR(nwHidden.R, nwOff.R, 0.02f) << "the hidden overlay still tints the terrain";
+        EXPECT_NEAR(nwHidden.B, nwOff.B, 0.02f) << "the hidden overlay still tints the terrain";
+    }
+
+    TEST_P(TerrainDataOverlayEvidence, TheNormalThresholdKeepsTheOverlayOffWalls)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        LookAtWall();
+        const TerrainOverlayImage image = QuadrantImage();
+        ASSERT_GT(image.Width, 0u);
+
+        std::vector<u8> off;
+        ASSERT_NO_FATAL_FAILURE(Capture(off));
+        WriteEvidence(EvidenceName("TerrainDataOverlayOff", "Wall"), off);
+
+        // The wall's face fills the middle of the frame: its +X face (x = 17) is 13 m away.
+        const u32 c = kSize / 2;
+        constexpr u32 kHalf = 16;
+        const Region wallOff = Measure(off, c, c, kHalf);
+
+        ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image));
+        std::vector<u8> on;
+        ASSERT_NO_FATAL_FAILURE(Capture(on));
+        WriteEvidence(EvidenceName("TerrainDataOverlayWall", "Wall"), on);
+        const Region wallOn = Measure(on, c, c, kHalf);
+
+        // The negative control: the same overlay with no threshold covers the wall.
+        TerrainOverlayPresentation everywhere;
+        everywhere.NormalThreshold = 0.0f;
+        ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image, everywhere));
+        std::vector<u8> uncovered;
+        ASSERT_NO_FATAL_FAILURE(Capture(uncovered));
+        WriteEvidence(EvidenceName("TerrainDataOverlayWallNoThreshold", "Wall"), uncovered);
+        const Region wallControl = Measure(uncovered, c, c, kHalf);
+
+        const auto delta = [](const Region& a, const Region& b)
+        { return std::abs(a.R - b.R) + std::abs(a.G - b.G) + std::abs(a.B - b.B); };
+        std::cout << "[TerrainDataOverlay] " << EvidenceName("TerrainDataOverlayWall", "Wall") << " wall delta with threshold "
+                  << delta(wallOn, wallOff) << ", without " << delta(wallControl, wallOff) << '\n';
+        EXPECT_GT(wallOff.R + wallOff.G + wallOff.B, 0.1f) << "the wall is not in the frame, so the comparison means nothing";
+        EXPECT_GT(delta(wallControl, wallOff), 0.15f) << "with no threshold the overlay must project onto the wall (the control)";
+        EXPECT_LT(delta(wallOn, wallOff), 0.03f) << "the default threshold must keep the overlay off a vertical wall";
+    }
+
+    INSTANTIATE_TEST_SUITE_P(AllPaths, TerrainDataOverlayEvidence,
+                             ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred),
+                             [](const ::testing::TestParamInfo<RenderingPath>& info)
+                             { return std::string(PathName(info.param)); });
+} // namespace OloEngine::Tests

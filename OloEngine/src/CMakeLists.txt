@@ -1505,6 +1505,8 @@
 		"OloEngine/Terrain/TerrainVertex.h"
 		"OloEngine/Terrain/TerrainData.h"
 		"OloEngine/Terrain/TerrainData.cpp"
+		"OloEngine/Terrain/TerrainDataOverlay.h"
+		"OloEngine/Terrain/TerrainDataOverlay.cpp"
 		"OloEngine/Terrain/Import/GeoTiff.h"
 		"OloEngine/Terrain/Import/GeoTiff.cpp"
 		"OloEngine/Terrain/Import/ElevationImport.h"
