@@ -17,6 +17,16 @@ are the first users ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-
 | Image | `BakeTerrainOverlay(field, legend, settings)` | RGBA8 sRGB. Each class is filled in its colour with its pattern's marks and outlined at every class boundary. Marks darken a light colour and lighten a dark one, so a pattern also shows on near-black |
 | Draw | `ShowTerrainOverlay(scene, terrain, image, presentation)`, `HideTerrainOverlay`, `IsTerrainOverlayShown` | Projects the image over the whole terrain entity |
 
+**From C#**, `OloEngine.TerrainOverlay.Show(terrain, classes, width, height, legend)` does the bake
+and the draw in one call. Pass the class bytes and a `TerrainOverlayClass` (colour and pattern) per
+legend entry. It returns null, or why it cannot show the field. `Hide` and `IsShown` complete the API.
+A native game module computes the field and hands it over through a read-only getter. Its script
+bindings never draw. KESTREL does this.
+
+`ResampleScalarField` resamples a coarse scalar grid bilinearly before banding, so band boundaries
+follow the data rather than stepping with its cells. KESTREL's slope overlay resamples a 30 m
+elevation grid to 1024 cells across.
+
 **Never colour alone.** Every class has a pattern as well as a colour, and the legend gives each a
 label. Give classes that a player must tell apart different patterns. There are seven patterns; a
 legend with more classes than that repeats some, so its labels must carry the difference.
@@ -39,6 +49,11 @@ it on. A second `ShowTerrainOverlay` on the same terrain replaces the image in p
   than about 78° from vertical (a wall, the side of a building) is not covered. Real slopes are, so the
   steep classes stay visible.
 - `HeightMargin` is the extra projection depth above and below the terrain's heights.
+
+The decal colours whatever faces up inside its box, not only the terrain: a flat roof takes the class of
+the ground under it, while walls are left clear. Keeping roofs out would need the terrain's height field
+in the decal shader.
+
 - `Brightness` multiplies the image's colour, for a scene whose exposure darkens it.
 
 MSAA and upscaling: the decal reconstructs world position from the scene depth like every decal, so it

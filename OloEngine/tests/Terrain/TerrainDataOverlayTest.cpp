@@ -73,6 +73,24 @@ namespace OloEngine::Tests
         EXPECT_TRUE(ClassifyScalarField(2, 2, values, one).IsValid());
     }
 
+    TEST(TerrainDataOverlay, ResamplingIsBilinearBetweenCellCentres)
+    {
+        // A 2 x 1 ramp 0 -> 10, resampled to 4 x 1: centres at source 0, 0.25, 0.75, 1 (clamped ends).
+        const std::array<f32, 2> ramp{ 0.0f, 10.0f };
+        const TArray<f32> wide = ResampleScalarField(ramp, 2, 1, 4, 1);
+        ASSERT_EQ(wide.Num(), 4);
+        EXPECT_FLOAT_EQ(wide[0], 0.0f);
+        EXPECT_FLOAT_EQ(wide[1], 2.5f);
+        EXPECT_FLOAT_EQ(wide[2], 7.5f);
+        EXPECT_FLOAT_EQ(wide[3], 10.0f);
+        // No data spreads to what is interpolated from it, so it is never banded as a value.
+        const std::array<f32, 2> gap{ 1.0f, std::numeric_limits<f32>::quiet_NaN() };
+        const TArray<f32> holes = ResampleScalarField(gap, 2, 1, 4, 1);
+        EXPECT_FLOAT_EQ(holes[0], 1.0f);
+        EXPECT_FALSE(std::isfinite(holes[1]));
+        EXPECT_EQ(ResampleScalarField(ramp, 3, 1, 4, 1).Num(), 0) << "values must cover width x height";
+    }
+
     TEST(TerrainDataOverlay, AStripPaintsCellsWithinItsTaperedWidth)
     {
         TerrainOverlayField field = TerrainOverlayField::Empty(20, 10);

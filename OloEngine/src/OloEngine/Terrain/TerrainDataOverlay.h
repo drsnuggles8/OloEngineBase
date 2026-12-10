@@ -89,6 +89,13 @@ namespace OloEngine
     [[nodiscard]] TerrainOverlayField ClassifyScalarField(u32 width, u32 height, std::span<const f32> values,
                                                           std::span<const f32> upperBounds);
 
+    // Resample a row-major scalar grid to newWidth x newHeight, bilinearly, with
+    // samples at cell centres (edges clamp). Classify the result instead of a coarse
+    // field so band boundaries follow the data rather than its grid. A non-finite
+    // sample makes every value it has weight in non-finite (no data). Returns
+    // an empty array when values does not hold width x height or a size is zero.
+    [[nodiscard]] TArray<f32> ResampleScalarField(std::span<const f32> values, u32 width, u32 height, u32 newWidth, u32 newHeight);
+
     // Paint a strip of class `classIndex` between two points given in cell
     // coordinates (cell (0, 0) spans [0, 1) x [0, 1)), with a half width at each end
     // in cells, interpolated along it: a run's corridor between two samples. Cells

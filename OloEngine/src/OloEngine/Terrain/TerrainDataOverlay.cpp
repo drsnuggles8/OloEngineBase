@@ -136,6 +136,43 @@ namespace OloEngine
         return field;
     }
 
+    TArray<f32> ResampleScalarField(std::span<const f32> values, u32 width, u32 height, u32 newWidth, u32 newHeight)
+    {
+        TArray<f32> result;
+        if (width == 0 || height == 0 || newWidth == 0 || newHeight == 0 || values.size() != static_cast<sizet>(width) * height)
+            return result;
+        result.SetNumUninitialized(static_cast<i32>(newWidth * newHeight));
+        const auto at = [&](u32 x, u32 y)
+        { return values[static_cast<sizet>(y) * width + x]; };
+        // A sample with no weight is left out entirely, so no data spreads only where it counts.
+        const auto lerp = [](f32 a, f32 b, f32 t)
+        {
+            if (!(t > 0.0f))
+                return a;
+            if (!(t < 1.0f))
+                return b;
+            return a + (b - a) * t;
+        };
+        for (u32 y = 0; y < newHeight; ++y)
+        {
+            const f32 sy = std::clamp((static_cast<f32>(y) + 0.5f) * static_cast<f32>(height) / static_cast<f32>(newHeight) - 0.5f, 0.0f,
+                                      static_cast<f32>(height - 1));
+            const auto y0 = static_cast<u32>(sy);
+            const u32 y1 = std::min(y0 + 1, height - 1);
+            const f32 fy = sy - static_cast<f32>(y0);
+            for (u32 x = 0; x < newWidth; ++x)
+            {
+                const f32 sx = std::clamp((static_cast<f32>(x) + 0.5f) * static_cast<f32>(width) / static_cast<f32>(newWidth) - 0.5f, 0.0f,
+                                          static_cast<f32>(width - 1));
+                const auto x0 = static_cast<u32>(sx);
+                const u32 x1 = std::min(x0 + 1, width - 1);
+                const f32 fx = sx - static_cast<f32>(x0);
+                result[static_cast<i32>(y * newWidth + x)] = lerp(lerp(at(x0, y0), at(x1, y0), fx), lerp(at(x0, y1), at(x1, y1), fx), fy);
+            }
+        }
+        return result;
+    }
+
     void PaintStrip(TerrainOverlayField& field, glm::vec2 from, glm::vec2 to, f32 fromHalfWidth, f32 toHalfWidth, u8 classIndex)
     {
         if (!field.IsValid() || !std::isfinite(from.x) || !std::isfinite(from.y) || !std::isfinite(to.x) || !std::isfinite(to.y) ||
@@ -190,7 +227,7 @@ namespace OloEngine
             const f32 amount = std::clamp(settings.MarkDarkening, 0.0f, 1.0f);
             const f32 luminance = glm::dot(color, glm::vec3(0.2126f, 0.7152f, 0.0722f));
             const glm::vec3 mark = luminance < settings.MarkLightenBelow ? glm::mix(color, glm::vec3(1.0f), amount)
-                                                                          : color * (1.0f - amount);
+                                                                         : color * (1.0f - amount);
             palette.Add({ { ToByte(EncodeSrgb(color.r)), ToByte(EncodeSrgb(color.g)), ToByte(EncodeSrgb(color.b)) },
                           { ToByte(EncodeSrgb(mark.r)), ToByte(EncodeSrgb(mark.g)), ToByte(EncodeSrgb(mark.b)) },
                           entry.Pattern });
