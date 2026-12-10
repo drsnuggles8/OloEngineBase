@@ -1,7 +1,8 @@
 # KESTREL building definitions (issue #1843). Schema: Building version 2,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#building. The build mode lists them by
 # MenuOrder on keys 1 to 9. The five values below are the ones the build mode
-# carried as C# literals before #1843, unchanged.
+# carried as C# literals before #1843, unchanged. A building with RequiresTech is
+# offered once its technologies are unlocked (TechTree.olocontent, #1752).
 Definitions:
   - Type: Building
     Id: kestrel.building.ticket_office
@@ -20,6 +21,7 @@ Definitions:
     Size: [15, 7, 11]
     Cost: 800
     Color: [0.17, 0.38, 0.60, 1]
+    RequiresTech: [kestrel.tech.ski_school]
 
   - Type: Building
     Id: kestrel.building.restaurant
@@ -47,3 +49,13 @@ Definitions:
     Size: [7, 4, 7]
     Cost: 250
     Color: [0.35, 0.26, 0.15, 1]
+
+  - Type: Building
+    Id: kestrel.building.first_aid_hut
+    SchemaVersion: 2
+    Name: First-aid hut
+    MenuOrder: 6
+    Size: [6, 4, 6]
+    Cost: 400
+    Color: [0.80, 0.78, 0.74, 1]
+    RequiresTech: [kestrel.tech.first_aid]

@@ -66,6 +66,7 @@ namespace Kestrel::Tests
             Account::Grooming,
             Account::Marketing,
             Account::Administration,
+            Account::Research,
             Account::OtherExpense,
         };
 

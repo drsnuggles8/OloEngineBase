@@ -7,6 +7,7 @@
 #include "Kestrel/Ledger/KestrelLedgerComponent.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
+#include "Kestrel/Research/KestrelResearch.h"
 #include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelSimulationComponent.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -37,6 +38,7 @@ namespace Kestrel::StateDigest
         constexpr std::string_view kLedgerSection = "Kestrel.Ledger";
         constexpr std::string_view kPisteNetworkSection = "Kestrel.PisteNetwork";
         constexpr std::string_view kProbeSection = "Kestrel.Probe";
+        constexpr std::string_view kResearchSection = "Kestrel.Research";
         constexpr std::string_view kSimulationSection = "Kestrel.Simulation";
         constexpr std::string_view kWeatherSection = "Kestrel.Weather";
 
@@ -65,6 +67,7 @@ namespace Kestrel::StateDigest
             "Pistes:u64[Id:u64,Segments:u64[u64],Name:string,Assessed:string,Advertised:string,Current:string],"
             "Occupancy:u64[Id:u64,Count:u32],Link=[Id:u64,From:u64,To:u64,TravelSeconds:u32,Capacity:u32,ConstructionObject:u64];"
             "Kestrel.Probe:Probes:u64[EntityId:u64,Rate:f32,Accumulated:f32,Ticks:u32,RateSince:u64,AccumulatedAtRateSince:f32,TicksAtRateSince:u32];"
+            "Kestrel.Research:Researched:u64[Node:string,ResearchedAt:u64,Paid:i64];"
             "Kestrel.Simulation:WorldSeed:u64,Domains:u32[Name:string,State:u64,Increment:u64];"
             "Kestrel.Weather:HasGeoReference:u8,LatitudeDegrees:f32,LongitudeDegrees:f32,BaseElevationMetres:f32,"
             "NorthOffsetDegrees:f32,MirrorAzimuth:u8,HasAuthoredOrigin:u8,AuthoredOrigin:f32[3],Present:u8,DayStart:u64,TriedClimateLoad:u8,"
@@ -79,16 +82,17 @@ namespace Kestrel::StateDigest
             "Conditions[TemperatureC:f32,PrecipitationMm:f32,WindMetresPerSecond:f32,RelativeHumidity:f32,CloudFraction:f32,"
             "WindDirection:u8,GustMetresPerSecond:f32][2];");
 
-        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kPisteNetworkSection, kProbeSection, kSimulationSection, kWeatherSection };
+        constexpr std::array kSectionOrder = { kClockSection, kConstructionSection, kLedgerSection, kPisteNetworkSection, kProbeSection, kResearchSection, kSimulationSection, kWeatherSection };
         static_assert(std::ranges::is_sorted(kSectionOrder), "sections are digested in name order");
 
-        constexpr std::array<ComponentCoverage, 8> kCoverage = { {
+        constexpr std::array<ComponentCoverage, 9> kCoverage = { {
             { "KestrelClockComponent", kClockSection, {} },
             { "KestrelConstructionComponent", kConstructionSection, {} },
             { "KestrelGeoReferenceComponent", kWeatherSection, {} },
             { "KestrelLedgerComponent", kLedgerSection, {} },
             { "KestrelPisteNetworkComponent", kPisteNetworkSection, {} },
             { "KestrelProbeComponent", kProbeSection, {} },
+            { "KestrelResearchComponent", kResearchSection, {} },
             { "KestrelSimulationComponent", kSimulationSection, {} },
             { "KestrelWeatherComponent", kWeatherSection, {} },
         } };
@@ -363,6 +367,7 @@ namespace Kestrel::StateDigest
             SectionWriter{ kLedgerSection, &DigestLedger },
             SectionWriter{ kPisteNetworkSection, &DigestPisteNetwork },
             SectionWriter{ kProbeSection, &DigestProbes },
+            SectionWriter{ kResearchSection, &Research::Digest },
             SectionWriter{ kSimulationSection, &DigestSimulation },
             SectionWriter{ kWeatherSection, &DigestWeather },
         };
