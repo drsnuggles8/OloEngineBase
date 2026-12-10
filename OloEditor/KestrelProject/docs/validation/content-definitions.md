@@ -23,9 +23,9 @@ IDs `kestrel.building.*`. `Buildings.olocontent` defines the tools' names, sizes
 | `Size` | vec3, each 0.1–500 | width, height, depth in metres: the footprint and height placement checks |
 | `Cost` | integer ≥ 0 | whole currency units charged on placement |
 | `Color` | vec4, each 0–1 | presentation; optional, default grey `[0.5, 0.5, 0.5, 1]` |
-| `RequiresTech` | list of `TechNode` IDs | optional, default none; no game system reads it yet |
+| `RequiresTech` | list of `TechNode` IDs | optional, default none; construction refuses the building until research unlocks them ([research](../gameplay/research.md)) |
 
-The five buildings are the values the build mode carried as C# literals before #1843, unchanged. Hard-coded copies left are named test fixtures: `kLegacyBuildModeBuildings` in `KestrelContentTest.cpp` (the proof of the move; a deliberate balancing change to one of the five updates it in the same commit) and `PlacedTicketOfficeFixture` in `HudSeamChecks.cs` (a placed building the HUD seam check feeds the panel).
+The five buildings are the values the build mode carried as C# literals before #1843, unchanged, except that the ski school now needs the Ski school technology (#1752); the First-aid hut (#1752) needs Mountain first aid. Hard-coded copies left are named test fixtures: `kLegacyBuildModeBuildings` in `KestrelContentTest.cpp` (the proof of the move; a deliberate balancing change to one of the five updates it in the same commit) and `PlacedTicketOfficeFixture` in `HudSeamChecks.cs` (a placed building the HUD seam check feeds the panel).
 
 The HUD marks lifts unavailable until native lift operation (#1743) supplies their state. The HUD seam fixture carries sample lift values for presenter tests. When a system first needs staffing or operating cost per lift type, they become `LiftType` fields with a schema version bump.
 
@@ -40,7 +40,7 @@ IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`.
 | `CarrierCapacity` | integer 1–200 | passengers per tow bar, chair or cabin |
 | `RopeSpeed` | number 0.1–15 | metres per second |
 | `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre |
-| `RequiresTech` | list of `TechNode` IDs | optional, default none |
+| `RequiresTech` | list of `TechNode` IDs | optional, default none; published as available or not in `Kestrel.Unlocks` ([research](../gameplay/research.md)) |
 
 ### PisteRule
 
@@ -62,8 +62,8 @@ IDs `kestrel.tech.*`. File: `TechTree.olocontent`.
 | field | kind | rule |
 |---|---|---|
 | `Name` | string | presentation |
-| `Year` | integer 1900–2100 | first year it can be researched |
-| `ResearchCost` | integer ≥ 0 | whole currency units |
+| `Year` | integer 1900–2100 | first calendar year it can be researched (the slice's year gate) |
+| `ResearchCost` | integer ≥ 0 | whole currency units; 0 makes the node known once its year and prerequisites have come |
 | `Prerequisites` | list of `TechNode` IDs | optional; must not form a cycle |
 
 **The lift-type, piste-rule and tech-node values are placeholders.** The [piste network](../gameplay/piste-network.md#geometry-ratings-and-saves) reads rating IDs and gradient limits. Gradient limits, technology dates and prices remain tunable ([OPEN_QUESTIONS.md](../OPEN_QUESTIONS.md)).

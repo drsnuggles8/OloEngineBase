@@ -1,0 +1,106 @@
+# Research and the 1950s tech tree: statuses, command, views and save
+
+Status: technical contract of the native module (#1752), implemented 2026-12-10. It applies
+[P-11](progression-and-research.md#p-11) as the slice's rule only (year-gated unlocks, about 1950 to 1965;
+the full game's era locking stays open, EXP-20), [AUD-09](progression-and-research.md#aud-09) (research
+unlocks capabilities, never basic usability), [T-06](time-and-history.md#t-06) (historical availability
+mixed with player research) and [P-04](progression-and-research.md#p-04) (interconnected branches). The
+tree's years and costs, and research paid from cash rather than from research points, are **defaults
+under EXP-08** ([open questions](../OPEN_QUESTIONS.md)), not decisions; nothing here is human-validated.
+
+**Research is one command that pays once from the resort's cash and unlocks a technology for good.**
+Which technologies exist, when they become available and what they cost is content; what they unlock is
+named by the content that needs them. Code: `Source/Kestrel/Research/` (`KestrelResearch.h` is the API).
+
+## The tree is content
+
+Every technology is a `TechNode` definition ([content definitions](../validation/content-definitions.md#technode)),
+in `Assets/Content/TechTree.olocontent`: a first `Year`, a `ResearchCost` in whole currency units and
+optional `Prerequisites`. A `Building` or `LiftType` names the technologies it needs in `RequiresTech`.
+Adding a node, moving its year or making a building need it is a data edit; a running world keeps the
+content it pinned at its start ([D-1](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990)).
+
+The slice tree, with placeholder costs:
+
+| Branch | Nodes (year, cost) | Unlocks |
+|---|---|---|
+| Lifts | Rope tows (1950, free) → T-bar lifts (1950, 5,000) → Single chairlifts (1955, 15,000) → Double chairlifts (1958, 25,000) | the lift type of the same name |
+| Grooming | Boot packing (1950, free) → Snow rollers (1952, 3,000) → Machine grooming (1962, 20,000) | nothing yet: grooming is #1738 |
+| Snowmaking | Snow guns (1963, 30,000), after Snow rollers | nothing yet: snowmaking is #1738 |
+| Services | Ski school (1950, 1,500); Mountain first aid (1950, 800) | the Ski school and First-aid hut buildings |
+
+## Statuses
+
+A node's status follows from the world's researched list, its pinned content and the calendar year (the
+clock's, never a wall clock). In this order:
+
+| Status | When |
+|---|---|
+| `Unlocked` | researched; or `ResearchCost` 0, its year has come and every prerequisite is unlocked (known to every resort) |
+| `NeedsYear` | the calendar year is before `Year`, whatever the prerequisites |
+| `NeedsPrerequisite` | a prerequisite is not unlocked |
+| `Available` | everything else: it can be researched now, if the resort can pay |
+
+A definition with `RequiresTech` is **available** when every node it names is unlocked. Construction
+refuses a building that is not, with the missing node and why ("Needs research: Ski school has not been
+researched yet."). Lifts are not placeable yet (#1741); the lift tool reads the same availability.
+
+## The command
+
+`Kestrel.ResearchTechnology`, payload `{ ContentRef Node; i64 QuotedCost }` (16 bytes). It is a module
+command: journalled, replayed and refused like every other (#1849). Refusals, checked at submission and
+again when applied, each change nothing:
+
+- the node is not a `TechNode` of this world's content;
+- `QuotedCost` is not the pinned `ResearchCost` (in minor units): the player is never charged an amount
+  they were not shown;
+- it is already unlocked ("already researched", or "already known" for a free node);
+- `NeedsYear` ("Double chairlifts becomes available in 1958; it is 1957.") or `NeedsPrerequisite`
+  ("Single chairlifts needs T-bar lifts researched first.");
+- the previous month's close is pending (as for construction);
+- the book's cash is less than the cost.
+
+Applied, it posts the cost to the resort's book (the construction book) with `RecordExpense(Research)`:
+Dr `Research`, Cr `Cash`, in the current month ([ledger](ledger.md)). Research is an operating expense,
+not capex: nothing is depreciated and nothing is refunded. Then the node joins the researched list with
+the simulated second and the amount paid.
+
+## State views
+
+| View | Rows | Columns |
+|---|---|---|
+| `Kestrel.Research` | one per `TechNode`, ID ascending | `NodeKey` u64 (the node's `ContentRef`), `Status` u32, `Year` i32, `Cost` i64 (minor units), `ResearchedAt` u64 (0 unless researched by command), `MissingPrerequisite` u64 (first prerequisite not unlocked, else 0) |
+| `Kestrel.Unlocks` | one per definition of a type with `RequiresTech`, ID ascending | `DefinitionKey` u64, `Available` u32 (1 or 0), `MissingTech` u64 (first required node not unlocked, else 0) |
+
+The publisher republishes when the researched list or the calendar year changes. C# reads them through
+`ResearchView` and `ResearchAvailability` (`Assets/Scripts/Source/Research/`); the build tools offer only
+available buildings and pick up an unlock on the next frame. `ResearchAvailability` has the shape of the
+build menu's `IBuildAvailability` (#1754): `Revision` and `LockedReason(definitionId)`.
+
+## Save and digest
+
+`KestrelResearchComponent` lives on the world entity; `NewWorld` creates it empty. Its save block is
+format 1: `u32` version, `u32` count, then per record the node ID string, `u64` ResearchedAt and `i64`
+Paid. Another version, a truncated or oversized count, an unsorted list, a negative amount or a node ID
+outside `kestrel.tech.*` refuses the whole load with an error naming the reason. Saves keep refusing other
+versions until release ([D-6](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990)).
+The digest's `Kestrel.Research` section (version 12, [deterministic core](../validation/deterministic-core.md))
+writes the same three fields per record; a world without the component digests as an empty list.
+
+## The panel
+
+The HUD's **Research** button (top edge) opens a contextual panel: one row per node with a glyph and a
+word for its status (`+` Researched or Known, `o` Available, `-` From a year or Needs a technology),
+its cost, and below the list why the selected node is or is not available and what it unlocks. The
+button under the list researches it for the cost it names. Opening it closes the advance dialog, and the
+reverse. Its look is a first pass in `KestrelStyle`; the owner's "Quiet edges" setup is the general
+approach only.
+
+## Open and not built
+
+- **Research points**: the slice pays research from cash. Points from staff or operating experience
+  ([P-05](progression-and-research.md#p-05), EXP-08) wait for staff (#1750) and the owner's pacing call.
+- **Pacing and costs**: every year and cost above is a placeholder for the owner's balancing pass.
+- **What grooming and snowmaking nodes unlock**: their systems do not exist yet.
+- **Manufacturer partnerships and early adoption** ([P-06](progression-and-research.md#p-06)).
+- **Era locking beyond the slice** (EXP-20).

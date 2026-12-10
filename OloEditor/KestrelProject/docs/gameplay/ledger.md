@@ -33,10 +33,11 @@ the ledger boundary. Ledger reports and state views carry hundredths.
 | Equity | `OwnerCapital` | credit |
 | Operating revenue | `PassSales`, `FoodAndBeverage`, `Rental`, `Lodging`, `SkiSchool`, `Concessions`, `OtherRevenue` | credit |
 | Other income | `GainOnDisposal` | credit |
-| Operating expense | `Wages`, `Energy`, `Maintenance`, `Snowmaking`, `Grooming`, `Marketing`, `Administration`, `OtherExpense` | debit |
+| Operating expense | `Wages`, `Energy`, `Maintenance`, `Snowmaking`, `Grooming`, `Marketing`, `Administration`, `Research`, `OtherExpense` | debit |
 | Non-operating expense | `Interest`, `Depreciation`, `LossOnDisposal` | debit |
 
 `Concessions` is the rent or fee a third-party business pays, never its turnover ([E-02](economy.md#e-02)).
+`Research` holds technology research ([research contract](research.md), #1752), added in ledger save format 3.
 Any change to the chart, an added account included, changes the save format. A new revenue or expense account
 goes inside its block, next to its category.
 

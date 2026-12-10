@@ -29,6 +29,7 @@ The latest owner-approved dispositions supersede older conflicting proposals. Th
 - [Fair competition and AI operators](gameplay/competition.md)
 - [Scenarios and sporting events](gameplay/scenarios-and-events.md)
 - [Progression, research and personal mastery](gameplay/progression-and-research.md)
+- [Research and the 1950s tech tree: statuses, command, views and save](gameplay/research.md) — technical contract of the native module (#1752).
 - [User experience and interaction](experience/UX.md)
 - [Advisors, automation and onboarding](experience/advisors-and-onboarding.md)
 - [Art direction, animation and audio](experience/art-direction.md)
