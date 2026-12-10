@@ -1,3 +1,0 @@
-Definitions:
-  - {Type: zz.node00000000000006789426632240321080t, SchemaVersion: 0000000008.b}
-  - {Type: Thing, Id: fuzz.tx, SchemaVersion: 1,F Cout: 2000,,,,,,,,,,,,-,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,, Needs: [fuzz.node.missing, fuzz.node, uoCnig]}

@@ -1,4 +1,0 @@
-DeaVersmon:01, Aft
-Definitions:
-  - {Type: Node, Id: fuzz.node.b,  1, Aæter: [fuzz.node.root], Next: fuzz.node000	000#0ÿÿÿÿ}
-  - {Type: Thing,  2, Needs: [fuzz.nomiss¥ng- fuzz.node.missing]}

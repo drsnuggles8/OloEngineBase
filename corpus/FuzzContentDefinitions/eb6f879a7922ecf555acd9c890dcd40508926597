@@ -1,6 +1,0 @@
-De&pe: Node, INoode.root, SchemaVot
-    SchemaVersion: 0
-    NehtVersDe&initersion: 2,… After: [fuzz.node.b]}
-Definitions:
-  - {Type: Node, Id: fuzz.nodeb, SchemaVersioÚ fuzz.nodeb, SchemaVersioÚ: 1,, Null: fuzz.node.b}
-  - {Type: Thing, Id: fuzz.thing.x, Sion: 0, Count: 2000, Needs: [fuzz.node.missing, fuzz.ns, fuzz.nsing]}

@@ -1,4 +1,0 @@
-Deosin: 1, AfTer: [fuzz.'node.b]}
-Definitions:
-  - {Type:xt: fuzz.node.b}
-  - {Type: Thing, fuzz.thing.x,Needs: [fuzz.node.missing, fu, fuzz.nmissing]}

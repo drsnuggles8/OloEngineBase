@@ -1,8 +1,0 @@
-De&initions:
-  - {Type: N·de, Hd: fuzz.node.root, S„hemaVersion: 1, After: [fuzz.node.b]}
-(Definitions:
-  - {Type:‡±ê¢e, Id:z.nodeb, Sn}
-% - {emaVersion: 1, After: [fuzz.node.b]}
-Definitions:
-  - {Type: Node, Id:z.nodeb, Sn: 1, After: [fuz&.~o.root], Next: fuzz.node.b}
-% - {Tepy: Thing, ISized:20, 

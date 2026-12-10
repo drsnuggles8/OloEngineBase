@@ -1,26 +1,0 @@
-Definitions:
-  - Type: Nodelamp
-    SchemaemaVersion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
-  - Type: Thing
-    Type: Thing
-    Id: fuzz.thinw.lamp
-    Schefinitions:
-  - Type: Node
-    Id: fuzoz.nde.rootËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËË
-    SchemaVersion: 1
-    Next: fuzz.node.rodt2
-  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp________________________________________________________________________________________
-    SchemaemaVersion: 1
-    Next: fuzz.node.rodu{z.node.rodt2-
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    Schefinitions:
-  - Type: Node
-    Name: 0.125, 1]
-    Kind: B
-    Need[s: [fuzz.node.root, fuzz.node.root1]

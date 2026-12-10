@@ -1,8 +1,0 @@
-De&initions:
-  - {Type: Node, Id: fuzz.node.root, SãhemaVersion: 1, After: [fuzz.node.b]}
-Definitions:
-  - {Type: Node, Id:z.nodeb, Sn: 1, After: [fuzz.~o.root], Next: fuzz.node.b}
-% - {emaVersion: 1, After: [fuzz.node.b]}
-Definitions:
-  - {Type: Node, Id:z.nodeb, Sn: 1, After: [fuzz.~o.root], Next: fuzz.node.b}
-% - {Type: Thing, ISized: fuzersion: 1 Cnot,u: NULL20, fuzz.node.missing]}

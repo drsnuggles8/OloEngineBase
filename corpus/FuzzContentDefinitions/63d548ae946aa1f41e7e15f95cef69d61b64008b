@@ -1,9 +1,0 @@
-Definitions:
-  - Typeode.root2
-  - {Typee Node, Id: fuzz.node.root2, Sch,maVersion:*1}
-  - Type: Thing
-    Id: fuzz.tLamp
-    Count: 6
-    Weight: 2.5-SchemaHV
-    Size: [1, 2, 3]
-    Color: [0.5, 0.25, 0.125ode.root2]

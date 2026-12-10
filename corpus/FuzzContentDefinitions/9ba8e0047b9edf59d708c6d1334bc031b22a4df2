@@ -1,11 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: fuzz.node.root
-    SchemaVersion: 1
-    Neht: fuzz.node.root2
-  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
-  - Type: Thing
-    Id: fuzz.thing.lamp
-    SchemaVersDe&initions:
-  - {Type: Node, Id: fuzz.node.root, SchemaVesiÿÿÿÿÿÿÿÿfter: [fuzz.node.b]}
-Define.xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxmissing,¥¥¥¥¥¥

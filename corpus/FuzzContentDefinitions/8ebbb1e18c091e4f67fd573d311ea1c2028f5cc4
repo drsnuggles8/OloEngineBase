@@ -1,2 +1,0 @@
-Definitions:
-  - {Type: Node, Id: fuzz.node.root, Schemarsion: 2, After: [fuzz.node.root], Next:  [fuzz.node.missing, fuzz.node.missing]}

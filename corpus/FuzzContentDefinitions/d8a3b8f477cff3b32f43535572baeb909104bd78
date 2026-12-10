@@ -1,9 +1,0 @@
-Definitions:
-  - Type: NextNode
-    Id: fuzz.node.root
-    Scheoot2, SchemaVersion: 1}
-  - Type: Thing
-    I^: fuzz.thing.lamp
-    Name: Lamp
-    Count: 3*   rN4YAML9ExceptionEue
-    ize: [12]
