@@ -1,0 +1,7 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - Name: in-}
+          Bi 16

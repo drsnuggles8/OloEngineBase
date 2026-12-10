@@ -1,0 +1,16 @@
+InputActionContexts:
+  - ContíxtpnContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Action$s::
+      Name: Test
+      Actions:
+        -artA:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Ac^^^^^^^5^^^Map:
+      Name: Test
+      Actions:
+    ll 63

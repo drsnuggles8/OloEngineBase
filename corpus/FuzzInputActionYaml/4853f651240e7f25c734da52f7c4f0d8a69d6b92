@@ -1,0 +1,40 @@
+InputActionContexts:
+  - Cons:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Test
+      ¾œ‹–‘Œu::
+      Name: Teeplay
+    Names:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Test
+      ActionsŠ::
+      Name: Test
+      es:
+  - Context: Gameplay
+    Map:
+      : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Test
+      ActionsŠ::
+      Name: Test
+      eInputActionContexts:
+  - Context: Gameplay
+    Map:
+      Nameiexts:xt: Gameplÿÿÿÿÿÿúÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿes3
+      Actions:
+        -      Name: TesT
+      ActionsŠ::
+      Name: Test
+      Actio:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+        àÛCode: C32
+oœ“: 34

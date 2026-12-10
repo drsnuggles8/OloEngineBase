@@ -1,0 +1,43 @@
+InputActionContexts:
+  - Cont:
+    Map:
+      : :
+      : TeCustomst
+      Acs:
+  - -no NC    - Names:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : Te
+      : Test
+      ns:
+       ap:
+      : TeCustomst
+      Acs:
+  - -no NC    - Names:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : Test
+      Actions:
+       ap:
+      : Test
+      s:
+  - Context: Gameplay
+    Map:
+      :  ÿÿÿ@ -*sInputActionContexts:
+  - Conmes:
+  - Con - Names:
+  - Context: Gameplay
+    Map:
+      : Test
+      Actioîs:
+       ap:
+      : Test
+      Actions:
+       ÿÿÿ@ - Names:
+  - Context: Gameplay
+    Map:
+    :
+
+      àÛCode: 18

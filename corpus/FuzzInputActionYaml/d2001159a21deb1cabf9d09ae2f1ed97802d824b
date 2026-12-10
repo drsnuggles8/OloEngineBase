@@ -1,0 +1,26 @@
+InputActionContexts:
+  - Context: Gameplay
+    MionCt: Gameplÿÿÿÿÿþÿÿÿÿÿ
+    Map:
+      : Tÿÿÿest
+      Actions:
+        - e: Test
+      ActionsŠ::
+      Name: Test
+     
+  - Context: Gameplay
+    Map:
+      : #Naÿÿÿÿÿest
+      Actions:
+        -  #Name:#Test
+      ActionsŠ::
+      Name: Tes
+  - Context: Gameplay
+    Map:
+      : #Naÿÿÿÿÿest
+      Actions:
+        -  ?    #Name:#Test
+      ActionsŠ::
+      Name: Test
+      Map:
+ 

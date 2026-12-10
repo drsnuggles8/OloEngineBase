@@ -1,0 +1,15 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bidinngs:
+        -     TyonContexts:
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bidinngs:
+        -    eeyÂoard         67
