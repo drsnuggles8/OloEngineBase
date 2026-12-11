@@ -391,6 +391,11 @@ TEST_F(WeaponImpactUsesGameplayDamageTest, ImpactPublishesReactionAndAlertsTheTa
         EXPECT_GT(glm::dot(axis, hit.m_Normal), 0.999f) << "the impact decal projects across the surface, not onto it";
         const auto& size = Entity{ decal, GetScene() }.GetComponent<DecalComponent>().m_Size;
         EXPECT_LT(size.y, size.x) << "the impact decal's box is thin along its projection axis";
+        // Fade is in normalised box units: at or above 0.5 no texel reaches full alpha,
+        // and the decal shaders discard what falls under 0.001 (the old 15 hid it).
+        const f32 fade = Entity{ decal, GetScene() }.GetComponent<DecalComponent>().m_FadeDistance;
+        EXPECT_GT(fade, 0.0f);
+        EXPECT_LT(fade, 0.5f) << "a fade this wide leaves the impact invisible";
     }
 
     CombatSystem::OnUpdate(&GetScene(), nullptr, 8.1f);
