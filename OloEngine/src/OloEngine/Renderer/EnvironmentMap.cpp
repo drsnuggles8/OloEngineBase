@@ -95,6 +95,24 @@ namespace OloEngine
         return envMap;
     }
 
+    Ref<EnvironmentMap> EnvironmentMap::CreateFromTextures(const Ref<TextureCubemap>& environment,
+                                                           const Ref<TextureCubemap>& irradiance,
+                                                           const Ref<TextureCubemap>& prefilter,
+                                                           const Ref<Texture2D>& brdfLut)
+    {
+        EnvironmentMapSpecification spec;
+        spec.Resolution = environment ? environment->GetWidth() : 0;
+        spec.Format = ImageFormat::RGBA32F;
+        spec.GenerateIBL = false;
+
+        auto envMap = Ref<EnvironmentMap>::Create(spec);
+        envMap->m_EnvironmentMap = environment;
+        envMap->m_IrradianceMap = irradiance;
+        envMap->m_PrefilterMap = prefilter;
+        envMap->m_BRDFLutMap = brdfLut;
+        return envMap;
+    }
+
     Ref<EnvironmentMap> EnvironmentMap::CreateFromEquirectangular(const std::string& filePath)
     {
         return CreateFromEquirectangular(filePath, IBLConfiguration{});
@@ -127,7 +145,8 @@ namespace OloEngine
         // Generate IBL textures with enhanced configuration
         GenerateIBLWithConfig(m_Specification.IBLConfig);
 
-        OLO_CORE_INFO("IBL textures generated successfully");
+        if (!m_Specification.IBLConfig.Recurring)
+            OLO_CORE_INFO("IBL textures generated successfully");
     }
 
     // Enhanced IBL generation methods
@@ -155,7 +174,8 @@ namespace OloEngine
                 // INFO, not a warning (#1533): it is what every procedural sky
                 // does by design, and a warning on every such scene open buried
                 // the ones that mean something.
-                OLO_CORE_INFO("GenerateIBLWithConfig: Pathless cubemap — skipping IBL disk cache");
+                if (!config.Recurring)
+                    OLO_CORE_INFO("GenerateIBLWithConfig: Pathless cubemap — skipping IBL disk cache");
                 cacheKey.clear();
             }
             else
@@ -193,8 +213,9 @@ namespace OloEngine
             return;
         }
 
-        OLO_CORE_INFO("Generating IBL textures with quality: {}, importance sampling: {}",
-                      static_cast<int>(config.Quality), config.UseImportanceSampling);
+        if (!config.Recurring)
+            OLO_CORE_INFO("Generating IBL textures with quality: {}, importance sampling: {}",
+                          static_cast<int>(config.Quality), config.UseImportanceSampling);
 
         GenerateIrradianceMapWithConfig(config);
         GeneratePrefilterMapWithConfig(config);
@@ -234,15 +255,17 @@ namespace OloEngine
                 // texel.
                 IBLPrecompute::GenerateIrradianceMapFromSH(m_EnvironmentMap, m_IrradianceMap,
                                                            *s_ShaderLibrary, config);
-                OLO_CORE_INFO("Irradiance map generated via L2 SH ({}x{})",
-                              config.IrradianceResolution, config.IrradianceResolution);
+                if (!config.Recurring)
+                    OLO_CORE_INFO("Irradiance map generated via L2 SH ({}x{})",
+                                  config.IrradianceResolution, config.IrradianceResolution);
             }
             else
             {
                 IBLPrecompute::GenerateIrradianceMapAdvanced(m_EnvironmentMap, m_IrradianceMap,
                                                              *s_ShaderLibrary, config);
-                OLO_CORE_INFO("Enhanced irradiance map generated ({}x{}) with {} samples",
-                              config.IrradianceResolution, config.IrradianceResolution, config.IrradianceSamples);
+                if (!config.Recurring)
+                    OLO_CORE_INFO("Enhanced irradiance map generated ({}x{}) with {} samples",
+                                  config.IrradianceResolution, config.IrradianceResolution, config.IrradianceSamples);
             }
         }
         else
@@ -275,14 +298,22 @@ namespace OloEngine
             OLO_CORE_ERROR("EnvironmentMap: IBL system not initialized! Call InitializeIBLSystem() first.");
         }
 
-        OLO_CORE_INFO("Enhanced prefilter map generated ({}x{}) with {} samples and importance sampling: {}",
-                      config.PrefilterResolution, config.PrefilterResolution,
-                      config.PrefilterSamples, config.UseImportanceSampling);
+        if (!config.Recurring)
+            OLO_CORE_INFO("Enhanced prefilter map generated ({}x{}) with {} samples and importance sampling: {}",
+                          config.PrefilterResolution, config.PrefilterResolution,
+                          config.PrefilterSamples, config.UseImportanceSampling);
     }
 
     void EnvironmentMap::GenerateBRDFLutWithConfig(const IBLConfiguration& config)
     {
         OLO_PROFILE_FUNCTION();
+
+        if (config.SharedBRDFLut && config.SharedBRDFLut->GetWidth() == config.BRDFLutResolution &&
+            config.SharedBRDFLut->GetHeight() == config.BRDFLutResolution)
+        {
+            m_BRDFLutMap = config.SharedBRDFLut;
+            return;
+        }
 
         // Create BRDF LUT specification with configurable resolution
         TextureSpecification brdfSpec;
@@ -303,8 +334,9 @@ namespace OloEngine
             OLO_CORE_ERROR("EnvironmentMap: IBL system not initialized! Call InitializeIBLSystem() first.");
         }
 
-        OLO_CORE_INFO("Enhanced BRDF LUT generated ({}x{})",
-                      config.BRDFLutResolution, config.BRDFLutResolution);
+        if (!config.Recurring)
+            OLO_CORE_INFO("Enhanced BRDF LUT generated ({}x{})",
+                          config.BRDFLutResolution, config.BRDFLutResolution);
     }
 
     // Configuration management

@@ -2,6 +2,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Networking/Core/ClientReplicationDriver.h"
+#include "OloEngine/Networking/Core/NetworkBindScope.h"
 #include "OloEngine/Networking/Core/NetworkLobby.h"
 #include "OloEngine/Networking/Core/NetworkMessage.h"
 #include "OloEngine/Networking/Core/NetworkSession.h"
@@ -68,7 +69,9 @@ namespace OloEngine
         [[nodiscard]] static bool IsInitialized();
 
         // Server API
-        static bool StartServer(u16 port);
+        // Loopback unless the caller asks for AllInterfaces (issue #2007): a server
+        // other machines must reach is an explicit choice, never the default.
+        static bool StartServer(u16 port, ENetworkBindScope scope = ENetworkBindScope::Loopback);
         static void StopServer();
         [[nodiscard]] static bool IsServer();
 

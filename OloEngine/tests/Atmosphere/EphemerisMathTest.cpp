@@ -16,8 +16,6 @@
 //   - Polar summer produces a midnight sun; mid-latitude midnight is night.
 //   - The full moon opposes the sun (up at midnight, down at noon); the
 //     synodic illumination curve is 0 at new, 1 at full.
-//   - Time quantization is stable within a bucket and moves across buckets
-//     (the sky-bake hash gate — the "no per-frame rebake" criterion).
 //   - The lighting-drive curves (intensity ramp, night blend, sun colour)
 //     are bounded, finite, and monotonic where the design says they are.
 //   - Adversarial inputs (NaN/inf/huge) are sanitized to finite unit vectors.
@@ -226,34 +224,27 @@ namespace OloEngine::Tests
         EXPECT_NEAR(Ephemeris::ComputeSunMoon(in).MoonIlluminatedFraction, 0.5f, 1e-3f);
     }
 
-    // ---------- Time quantization (sky-bake hash gate) ----------
-
-    TEST(EphemerisMath, QuantizeIsStableWithinABucketAndMovesAcross)
-    {
-        // 5-minute buckets: 10:01 and 10:04 share one; 10:06 is the next.
-        const f32 a = Ephemeris::QuantizeTimeHours(10.0f + 1.0f / 60.0f, 5.0f);
-        const f32 b = Ephemeris::QuantizeTimeHours(10.0f + 4.0f / 60.0f, 5.0f);
-        const f32 c = Ephemeris::QuantizeTimeHours(10.0f + 6.0f / 60.0f, 5.0f);
-        EXPECT_FLOAT_EQ(a, b);
-        EXPECT_NE(a, c);
-        EXPECT_NEAR(a, 10.0f, 1e-4f);
-        EXPECT_NEAR(c, 10.0f + 5.0f / 60.0f, 1e-4f);
-    }
-
-    TEST(EphemerisMath, QuantizeWrapsAndSurvivesBadInput)
-    {
-        const f32 wrapped = Ephemeris::QuantizeTimeHours(25.5f, 5.0f);
-        EXPECT_GE(wrapped, 0.0f);
-        EXPECT_LT(wrapped, 24.0f);
-        EXPECT_NEAR(wrapped, 1.5f, 0.1f);
-
-        // Non-finite hours / non-positive quantum fall back to sane values.
-        EXPECT_TRUE(std::isfinite(Ephemeris::QuantizeTimeHours(std::numeric_limits<f32>::quiet_NaN(), 5.0f)));
-        EXPECT_TRUE(std::isfinite(Ephemeris::QuantizeTimeHours(10.0f, 0.0f)));
-        EXPECT_TRUE(std::isfinite(Ephemeris::QuantizeTimeHours(10.0f, -3.0f)));
-    }
-
     // ---------- Lighting-drive curves ----------
+
+    // Issue #1993: the fog's daylight colour falls to the night's through
+    // twilight, on the same curve as the sky's night blend.
+    TEST(EphemerisMath, FogLightFactorIsDayByDayAndTheNightFloorAtNight)
+    {
+        const f32 noMoon = glm::radians(-30.0f);
+        EXPECT_FLOAT_EQ(Ephemeris::FogLightFactor(glm::radians(20.0f), noMoon, 1.0f), 1.0f);
+        EXPECT_FLOAT_EQ(Ephemeris::FogLightFactor(glm::radians(-20.0f), noMoon, 1.0f), Ephemeris::kFogNightLevel);
+        EXPECT_NEAR(Ephemeris::FogLightFactor(glm::radians(-20.0f), glm::radians(40.0f), 1.0f),
+                    Ephemeris::kFogNightLevel + Ephemeris::kFogMoonlitLevel, 1e-6f);
+        f32 previous = 2.0f;
+        for (f32 elevation = 4.0f; elevation >= -12.0f; elevation -= 0.5f)
+        {
+            const f32 level = Ephemeris::FogLightFactor(glm::radians(elevation), noMoon, 0.0f);
+            EXPECT_LE(level, previous) << elevation << " deg";
+            previous = level;
+        }
+        EXPECT_TRUE(std::isfinite(Ephemeris::FogLightFactor(std::numeric_limits<f32>::quiet_NaN(),
+                                                            std::numeric_limits<f32>::infinity(), -1.0f)));
+    }
 
     TEST(EphemerisMath, SunIntensityFactorRampsMonotonicallyAndIsBounded)
     {

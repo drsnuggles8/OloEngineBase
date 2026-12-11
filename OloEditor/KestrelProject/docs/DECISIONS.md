@@ -239,7 +239,7 @@ Status: consolidated v1.0 draft. Each source decision has one canonical topic ho
 | D-10 | Accepted; owner decision 2026-12-09 | [D-10](gameplay/economy.md#d-10) |
 | D-11 | Accepted; owner decision 2026-12-09 | [D-11](gameplay/snow-and-weather.md#d-11) |
 | D-12 | Accepted; owner decision 2026-12-09 | [D-12](gameplay/snow-and-weather.md#d-12) |
-| D-13 | Accepted; owner decision 2026-12-09, owed by #1993 | [D-13](gameplay/time-and-history.md#d-13) |
+| D-13 | Accepted; owner decision 2026-12-09, delivered by #1993 | [D-13](gameplay/time-and-history.md#d-13) |
 | D-14 | Accepted; owner decision 2026-12-09 | [D-14](validation/production-checkpoints.md#d-14) |
 | D-15 | Accepted; owner decision 2026-12-09, owed by #1733 | [D-15](gameplay/geography.md#d-15) |
 

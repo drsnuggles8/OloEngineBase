@@ -815,9 +815,10 @@ namespace OloEngine
         NetworkManager::Disconnect();
     }
 
-    static bool Network_StartServer(u16 port)
+    static bool Network_StartServer(u16 port, bool allInterfaces)
     {
-        return NetworkManager::StartServer(port);
+        return NetworkManager::StartServer(port, allInterfaces ? ENetworkBindScope::AllInterfaces
+                                                               : ENetworkBindScope::Loopback);
     }
 
     static void Network_StopServer()

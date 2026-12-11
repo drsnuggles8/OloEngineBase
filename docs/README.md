@@ -81,6 +81,7 @@ contract docs before claiming support; read the issues before claiming a gap is 
 - [guides/player-camera-rigs.md](guides/player-camera-rigs.md) — reusable player + camera rigs (first-person / third-person follow spring arm).
 - [guides/content-definitions.md](guides/content-definitions.md) — a game's gameplay definitions as `.olocontent` data: schemas, stable IDs, the validator's messages and the content fingerprint (#1843).
 - [guides/climate.md](guides/climate.md) — daily weather from monthly station normals, local queries and presentation targets.
+- [guides/time-of-day-sky.md](guides/time-of-day-sky.md) — how a time-of-day sky follows a moving clock without lighting steps: the live sky render, the keyframe bakes, the IBL blend between them and when it bakes.
 - [guides/native-game-module.md](guides/native-game-module.md) — what goes in a project's native game module versus `OloEngine/`, building with `OLO_GAME_PROJECT`, and the component, system, command and state-view interfaces a module registers (#1731).
 - [guides/headless-game-fixtures.md](guides/headless-game-fixtures.md) — run versioned native game fixtures in OloServer and read the batch report (#1848).
 - [guides/command-traces.md](guides/command-traces.md) — record a game module's commands as a versioned trace and replay it to the same digests at the same simulated instants, in the editor, the console or OloServer (#1849).

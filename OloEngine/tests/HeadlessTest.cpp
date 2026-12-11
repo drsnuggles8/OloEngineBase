@@ -71,6 +71,8 @@ TEST(ServerConfig, DefaultValues)
 {
     ServerConfig config;
     EXPECT_EQ(config.Port, 7777);
+    // Loopback unless configured (issue #2007): a server for remote players opts in.
+    EXPECT_EQ(config.Bind, ENetworkBindScope::Loopback);
     EXPECT_EQ(config.MaxPlayers, 64u);
     EXPECT_EQ(config.TickRate, 60u);
     // Replication rate is deliberately independent of the simulation tick rate:
@@ -98,6 +100,19 @@ TEST(ServerConfigSerializer, ParsePortFlag)
     char* argv[] = { const_cast<char*>("server"), const_cast<char*>("--port"), const_cast<char*>("9999") };
     ServerConfig config = ServerConfigSerializer::ParseCommandLine(3, argv);
     EXPECT_EQ(config.Port, 9999);
+}
+
+TEST(ServerConfigSerializer, ParseBindFlag)
+{
+    char* any[] = { const_cast<char*>("server"), const_cast<char*>("--bind"), const_cast<char*>("any") };
+    EXPECT_EQ(ServerConfigSerializer::ParseCommandLine(3, any).Bind, ENetworkBindScope::AllInterfaces);
+
+    char* loopback[] = { const_cast<char*>("server"), const_cast<char*>("--bind"), const_cast<char*>("loopback") };
+    EXPECT_EQ(ServerConfigSerializer::ParseCommandLine(3, loopback).Bind, ENetworkBindScope::Loopback);
+
+    // An unknown value is an error and keeps the loopback default, never all interfaces.
+    char* bad[] = { const_cast<char*>("server"), const_cast<char*>("--bind"), const_cast<char*>("0.0.0.0") };
+    EXPECT_EQ(ServerConfigSerializer::ParseCommandLine(3, bad).Bind, ENetworkBindScope::Loopback);
 }
 
 TEST(ServerConfigSerializer, ParseMultipleFlags)
@@ -133,6 +148,7 @@ TEST(ServerConfigSerializer, YAMLRoundTrip)
     // Create config
     ServerConfig original;
     original.Port = 1234;
+    original.Bind = ENetworkBindScope::AllInterfaces;
     original.MaxPlayers = 16;
     original.TickRate = 30;
     original.ScenePath = "Scenes/World.oloscene";
@@ -148,6 +164,7 @@ TEST(ServerConfigSerializer, YAMLRoundTrip)
     ServerConfig loaded = ServerConfigSerializer::LoadFromFile(testFile);
 
     EXPECT_EQ(loaded.Port, original.Port);
+    EXPECT_EQ(loaded.Bind, ENetworkBindScope::AllInterfaces);
     EXPECT_EQ(loaded.MaxPlayers, original.MaxPlayers);
     EXPECT_EQ(loaded.TickRate, original.TickRate);
     EXPECT_EQ(loaded.ScenePath, original.ScenePath);

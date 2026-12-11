@@ -34,6 +34,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <string_view>
 #include <limits>
 #include <numbers>
 #include <set>
@@ -572,37 +573,152 @@ namespace OloEngine::Benchmark
         return camera.WarmupFrames.value_or(manifest.WarmupFrames) + manifest.MeasurementFrames + sequenceFrames;
     }
 
-    std::string QueryCommitShaViaGit()
+    namespace
     {
-#ifdef _WIN32
-        FILE* pipe = _popen("git rev-parse HEAD 2>nul", "r");
-#else
-        FILE* pipe = popen("git rev-parse HEAD 2>/dev/null", "r");
-#endif
-        if (!pipe)
+        [[nodiscard]] std::string ReadFirstLine(const std::filesystem::path& path)
+        {
+            std::ifstream in(path, std::ios::binary);
+            std::string line;
+            if (!in || !std::getline(in, line))
+            {
+                return {};
+            }
+            while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t'))
+            {
+                line.pop_back();
+            }
+            return line;
+        }
+
+        // 40 hex digits (SHA-1) or 64 (a SHA-256 repository).
+        [[nodiscard]] bool IsFullSha(std::string_view text)
+        {
+            return (text.size() == 40 || text.size() == 64) && std::ranges::all_of(text,
+                                                                                   [](char c)
+                                                                                   { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+        }
+    } // namespace
+
+    std::string ReadCommitShaFromGitMetadata(const std::filesystem::path& startDirectory)
+    {
+        namespace fs = std::filesystem;
+        std::error_code ec;
+
+        // The nearest `.git`, a directory in a normal checkout, a "gitdir: <path>" file
+        // in a linked worktree.
+        fs::path gitDir;
+        for (fs::path dir = fs::absolute(startDirectory, ec); !dir.empty(); dir = dir.parent_path())
+        {
+            const fs::path candidate = dir / ".git";
+            if (fs::is_directory(candidate, ec))
+            {
+                gitDir = candidate;
+                break;
+            }
+            if (fs::is_regular_file(candidate, ec))
+            {
+                const std::string pointer = ReadFirstLine(candidate);
+                constexpr std::string_view kPrefix = "gitdir: ";
+                if (pointer.starts_with(kPrefix))
+                {
+                    gitDir = fs::path(pointer.substr(kPrefix.size()));
+                    if (gitDir.is_relative())
+                    {
+                        gitDir = dir / gitDir;
+                    }
+                }
+                break;
+            }
+            if (dir == dir.parent_path())
+            {
+                break;
+            }
+        }
+        if (gitDir.empty())
         {
             return "unknown";
         }
-        std::string out;
-        char buffer[128] = {};
-        while (std::fgets(buffer, sizeof(buffer), pipe) != nullptr)
+
+        // A linked worktree keeps HEAD in its own git dir and refs in the common one.
+        fs::path commonDir = gitDir;
+        if (const std::string common = ReadFirstLine(gitDir / "commondir"); !common.empty())
         {
-            out += buffer;
+            commonDir = fs::path(common).is_relative() ? gitDir / common : fs::path(common);
         }
-#ifdef _WIN32
-        _pclose(pipe);
-#else
-        pclose(pipe);
-#endif
-        while (!out.empty() && (out.back() == '\n' || out.back() == '\r'))
+
+        const std::string head = ReadFirstLine(gitDir / "HEAD");
+        constexpr std::string_view kRefPrefix = "ref: ";
+        if (!head.starts_with(kRefPrefix))
         {
-            out.pop_back();
+            return IsFullSha(head) ? head : "unknown"; // detached HEAD
         }
-        const bool looksLikeSha =
-            out.size() == 40 && std::ranges::all_of(out,
-                                                    [](char c)
-                                                    { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
-        return looksLikeSha ? out : "unknown";
+        std::string ref = head.substr(kRefPrefix.size());
+
+        // A loose ref wins over packed-refs, and a loose ref may itself be symbolic
+        // ("ref: <other>"), as `git symbolic-ref` writes it: follow it, a few levels
+        // at most, so a cycle cannot loop. packed-refs is read only for a ref with no
+        // loose file; a loose file that is neither a SHA nor a ref is "unknown".
+        for (int depth = 0; depth < 5; ++depth)
+        {
+            std::optional<std::string> loose;
+            for (const fs::path& base : { gitDir, commonDir })
+            {
+                if (fs::is_regular_file(base / ref, ec))
+                {
+                    loose = ReadFirstLine(base / ref);
+                    break;
+                }
+            }
+            if (loose)
+            {
+                if (IsFullSha(*loose))
+                {
+                    return *loose;
+                }
+                if (loose->starts_with(kRefPrefix))
+                {
+                    ref = loose->substr(kRefPrefix.size());
+                    continue;
+                }
+                return "unknown";
+            }
+
+            // Packed refs: "<sha> <refname>" per line, '#' and '^' lines are metadata.
+            std::ifstream packed(commonDir / "packed-refs", std::ios::binary);
+            std::string line;
+            while (packed && std::getline(packed, line))
+            {
+                if (!line.empty() && line.back() == '\r')
+                {
+                    line.pop_back();
+                }
+                const std::size_t space = line.find(' ');
+                if (space != std::string::npos && std::string_view(line).substr(space + 1) == ref &&
+                    IsFullSha(std::string_view(line).substr(0, space)))
+                {
+                    return line.substr(0, space);
+                }
+            }
+            return "unknown";
+        }
+        return "unknown";
+    }
+
+    std::string QueryCommitShaViaGit()
+    {
+        // Read from the .git metadata, not by running `git rev-parse HEAD`: a child
+        // process from the Windows-subsystem editor opened a console window in the
+        // middle of a timed capture, and _popen there can hang (issue #2007).
+        std::error_code ec;
+        const std::filesystem::path start = std::filesystem::current_path(ec);
+        std::string sha = ReadCommitShaFromGitMetadata(start);
+        if (sha == "unknown")
+        {
+            OLO_CORE_WARN("[Benchmark] No commit SHA for result.json: no .git at or above '{}' whose HEAD resolves "
+                          "through a loose ref or packed-refs (reftable storage is not read)",
+                          start.string());
+        }
+        return sha;
     }
 
     std::string ResolveMachineTag(std::string_view overrideTag)

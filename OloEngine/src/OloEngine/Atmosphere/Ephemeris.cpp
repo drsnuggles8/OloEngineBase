@@ -86,17 +86,6 @@ namespace OloEngine
                                         cosElev * std::cos(azimuth)));
     }
 
-    f32 Ephemeris::QuantizeTimeHours(f32 hours, f32 quantumGameMinutes)
-    {
-        const f32 wrapped = WrapHours(std::isfinite(hours) ? hours : 12.0f);
-        const f32 quantum = (std::isfinite(quantumGameMinutes) && quantumGameMinutes > 0.0f)
-                                ? quantumGameMinutes
-                                : 5.0f;
-        const f32 minutes = wrapped * 60.0f;
-        const f32 quantized = std::floor(minutes / quantum) * quantum;
-        return WrapHours(quantized / 60.0f);
-    }
-
     SunMoonState Ephemeris::ComputeSunMoon(const EphemerisInputs& inputs)
     {
         // Sanitize: every field can arrive from YAML / scripts / network.
@@ -174,6 +163,16 @@ namespace OloEngine
         // 0 while the sun is >= +2 deg (Preetham's validity floor), 1 once it
         // drops below -10 deg (past civil twilight); smooth between.
         return 1.0f - SmoothStep01(-10.0f, 2.0f, elevDeg);
+    }
+
+    f32 Ephemeris::FogLightFactor(f32 sunElevationRadians, f32 moonElevationRadians, f32 moonIlluminatedFraction)
+    {
+        const f32 sun = std::isfinite(sunElevationRadians) ? sunElevationRadians : 0.0f;
+        const f32 moon = std::isfinite(moonElevationRadians) ? moonElevationRadians : -1.0f;
+        const f32 lit = std::isfinite(moonIlluminatedFraction) ? moonIlluminatedFraction : 0.0f;
+        const f32 night = kFogNightLevel + kFogMoonlitLevel * MoonIntensityFactor(moon, lit);
+        const f32 blend = NightBlend(sun);
+        return 1.0f + (night - 1.0f) * blend;
     }
 
     glm::vec3 Ephemeris::MoonColor()

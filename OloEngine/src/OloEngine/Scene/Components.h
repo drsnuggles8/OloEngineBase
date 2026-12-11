@@ -30,6 +30,7 @@
 #include "OloEngine/Animation/MorphTargets/MorphTargetComponents.h"
 #include "OloEngine/Physics3D/Physics3DTypes.h"
 #include "OloEngine/Renderer/EnvironmentMap.h"
+#include "OloEngine/Renderer/TimeOfDaySkyHolder.h"
 #include "OloEngine/Renderer/ProceduralSky.h"
 #include "OloEngine/Renderer/StarNestSky.h"
 #include "OloEngine/Renderer/Mesh.h"
@@ -3233,6 +3234,12 @@ namespace OloEngine
         Ref<EnvironmentMap> m_EnvironmentMap;
         OLO_SERIALIZE(Skip)
         u64 m_LastBakeHash = 0;
+        // When the scene's TimeOfDayComponent drives this sky: its keyframe
+        // bakes and the blend targets m_EnvironmentMap presents (issue #1993).
+        // A runtime cache, left out of operator==; a copy of the component
+        // starts with none and bakes its own.
+        OLO_SERIALIZE(Skip)
+        TimeOfDaySkyHolder m_TimeOfDaySky;
 
         ProceduralSkyComponent() = default;
         ProceduralSkyComponent(const ProceduralSkyComponent&) = default;
@@ -3684,9 +3691,10 @@ namespace OloEngine
         f32 m_StarIntensity = 1.0f;
         OLO_SERIALIZE(Clamp, Min = 0.1f, Max = 10.0f)
         f32 m_MoonDiskSize = 1.0f; // multiplier on the nominal lunar angular radius
-        // Cubemap/IBL rebake cadence: the sky bake hash sees time quantized to
-        // this many GAME minutes, so a moving sun rebakes on these steps
-        // instead of every frame (acceptance criterion: no per-frame rebake).
+        // The least game time between two sky/IBL keyframe bakes. The frame
+        // blends the two keyframes around the clock (TimeOfDaySky, issue
+        // #1993), and a fast clock widens the span so bakes come at most
+        // every SkyKeyframeSchedule::kMinRealSecondsBetweenBakes of real time.
         OLO_SERIALIZE(Clamp, Min = 0.25f, Max = 240.0f)
         f32 m_RebakeQuantumGameMinutes = 5.0f;
 

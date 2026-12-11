@@ -191,7 +191,7 @@ namespace OloEngine
         // queued disconnect event on the game thread and calls RemoveClient there.
     }
 
-    bool NetworkManager::StartServer(u16 port)
+    bool NetworkManager::StartServer(u16 port, ENetworkBindScope scope)
     {
         OLO_PROFILE_FUNCTION();
 
@@ -210,7 +210,7 @@ namespace OloEngine
         }
 
         s_Server = CreateScope<NetworkServer>();
-        if (!s_Server->Start(port))
+        if (!s_Server->Start(port, scope))
         {
             s_Server.reset();
             return false;

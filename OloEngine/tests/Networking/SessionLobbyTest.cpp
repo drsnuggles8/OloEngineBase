@@ -4,6 +4,10 @@
 #include "OloEngine/Networking/Core/NetworkSession.h"
 #include "OloEngine/Networking/Core/NetworkLobby.h"
 
+#include <atomic>
+#include <chrono>
+#include <thread>
+
 using namespace OloEngine;
 
 // ============================================================================
@@ -206,17 +210,84 @@ TEST(NetworkLobby, ReadyState)
 
 TEST(NetworkLobby, FindLobbiesReturnsEmptyWhenNoHosts)
 {
+    // Probe a port nobody listens on: one the OS just handed out and took back.
+    // The well-known port could have a beacon from another test process on this
+    // machine (another worktree's run) answering.
+    u16 freePort = 0;
+    {
+        NetworkLobby probeTarget;
+        probeTarget.CreateLobby("Closed", 27015, 4, ENetworkBindScope::Loopback, 0);
+        ASSERT_TRUE(probeTarget.GetDiscoveryPort().has_value());
+        freePort = *probeTarget.GetDiscoveryPort();
+    }
+
     NetworkLobby lobby;
     bool called = false;
     lobby.FindLobbies(
         [&](const std::vector<LobbyInfo>& results)
         {
             called = true;
-            // In unit tests, Winsock may or may not be initialised.
-            // Either way, with no hosts running, results should be empty.
             EXPECT_TRUE(results.empty());
-        });
+        },
+        ENetworkBindScope::Loopback, freePort);
     EXPECT_TRUE(called);
+}
+
+// Issue #2007: the beacon binds 127.0.0.1 unless the host asks for all
+// interfaces, so a test run never raises the Windows Firewall prompt.
+TEST(NetworkLobby, BeaconBindsLoopbackByDefault)
+{
+    // Every argument defaulted, so the well-known port: SO_REUSEADDR lets it share
+    // the port with another process, and this test reads only the bound address.
+    NetworkLobby lobby;
+    lobby.CreateLobby("Loopback Beacon", 27015, 4);
+
+    const auto bound = lobby.GetDiscoveryBindAddress();
+    ASSERT_TRUE(bound.has_value()) << "the discovery beacon did not open";
+    EXPECT_EQ(*bound, 0x7F000001u) << "the discovery beacon is not on 127.0.0.1";
+    EXPECT_EQ(lobby.GetDiscoveryPort(), NetworkLobby::kDiscoveryPort);
+
+    lobby.CloseLobby();
+    EXPECT_FALSE(lobby.GetDiscoveryBindAddress().has_value());
+}
+
+// The loopback discovery path end to end: a probe to 127.0.0.1 reaches a
+// loopback beacon on this machine and its answer comes back. LAN discovery (the
+// AllInterfaces broadcast) is not run here: binding all interfaces is what raises
+// the firewall prompt on a new test binary.
+TEST(NetworkLobby, LoopbackDiscoveryFindsLocalLobby)
+{
+    NetworkLobby host;
+    host.CreateLobby("Same Machine", 27031, 6, ENetworkBindScope::Loopback, 0);
+    const auto discoveryPort = host.GetDiscoveryPort();
+    ASSERT_TRUE(discoveryPort.has_value());
+
+    std::vector<LobbyInfo> found;
+    std::atomic<bool> done = false;
+    std::thread finder(
+        [&]
+        {
+            NetworkLobby client;
+            client.FindLobbies(
+                [&](const std::vector<LobbyInfo>& results)
+                { found = results; },
+                ENetworkBindScope::Loopback, *discoveryPort);
+            done.store(true);
+        });
+
+    // The host answers probes only when polled; FindLobbies waits ~500 ms.
+    while (!done.load())
+    {
+        host.PollDiscovery();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    finder.join();
+
+    ASSERT_EQ(found.size(), 1u);
+    EXPECT_EQ(found[0].Name, "Same Machine");
+    EXPECT_EQ(found[0].HostAddress, "127.0.0.1");
+    EXPECT_EQ(found[0].HostPort, 27031);
+    EXPECT_EQ(found[0].MaxPlayers, 6u);
 }
 
 TEST(NetworkLobby, FindLobbiesNullCallbackDoesNotCrash)

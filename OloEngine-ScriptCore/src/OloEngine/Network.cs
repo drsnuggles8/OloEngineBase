@@ -88,8 +88,13 @@ namespace OloEngine
 		public static void Disconnect()
 			=> InternalCalls.Network_Disconnect();
 
-		public static bool StartServer(ushort port)
-			=> InternalCalls.Network_StartServer(port);
+		/// <summary>
+		/// Starts a server on <paramref name="port"/>. It listens on 127.0.0.1 only unless
+		/// <paramref name="allInterfaces"/> is true: a server other machines must reach
+		/// opts in, so local play and tests never trigger the Windows Firewall prompt.
+		/// </summary>
+		public static bool StartServer(ushort port, bool allInterfaces = false)
+			=> InternalCalls.Network_StartServer(port, allInterfaces);
 
 		public static void StopServer()
 			=> InternalCalls.Network_StopServer();

@@ -26,6 +26,8 @@
 #include "OloEngine/Gameplay/Progression/ExperienceCurve.h"
 #include "OloEngine/Gameplay/Progression/ProgressionComponents.h"
 #include "OloEngine/Scripting/Lua/LuaScriptGlue.h"
+#include "OloEngine/Networking/Core/NetworkManager.h"
+#include "OloEngine/Networking/Transport/NetworkServer.h"
 
 #include "OloEngine/Scene/Scene.h"
 #include "OloEngine/Scene/Entity.h"
@@ -3005,4 +3007,51 @@ TEST_F(LuaSceneTest, Instantiate_WithAnInvalidPrefabHandleQueuesNothing)
     ASSERT_TRUE(r.valid());
     EXPECT_EQ(r.get<u64>(), 0ULL);
     EXPECT_EQ(scene->GetPendingEntityCommandCount(), 0u);
+}
+
+// Network.startServer(port) keeps its one-argument form and listens on 127.0.0.1
+// (issue #2007); a second argument of true opts into every interface. The true
+// form is not run: binding every interface raises the Windows Firewall prompt on
+// a new test binary, which is what the default exists to avoid.
+TEST_F(LuaBindingTest, NetworkStartServerBindsLoopbackByDefault)
+{
+    ASSERT_TRUE(NetworkManager::Init());
+    struct ShutdownGuard
+    {
+        ~ShutdownGuard()
+        {
+            NetworkManager::Shutdown();
+        }
+    } shutdown;
+
+    // Above the networking suites' ranges (27100+, 27200+) and the lobby's 27099.
+    bool started = false;
+    u16 port = 27300;
+    for (; port < 27364 && !started; ++port)
+    {
+        auto r = lua.script("return Network.startServer(" + std::to_string(port) + ")");
+        ASSERT_TRUE(r.valid());
+        started = r.get<bool>();
+    }
+    ASSERT_TRUE(started);
+
+    auto const* server = NetworkManager::GetServer();
+    ASSERT_NE(server, nullptr);
+    EXPECT_EQ(server->GetBindScope(), ENetworkBindScope::Loopback);
+    const auto bound = server->GetListenAddress();
+    ASSERT_TRUE(bound.has_value());
+    EXPECT_EQ(bound->GetIPv4(), 0x7F000001u);
+    NetworkManager::StopServer();
+
+    // A non-boolean second argument is refused, not read as loopback.
+    auto refused = lua.script("return Network.startServer(" + std::to_string(bound->m_port) + ", 1)");
+    ASSERT_TRUE(refused.valid());
+    EXPECT_FALSE(refused.get<bool>());
+    EXPECT_FALSE(NetworkManager::IsServer());
+
+    // An explicit false is the same loopback server.
+    auto again = lua.script("return Network.startServer(" + std::to_string(bound->m_port) + ", false)");
+    ASSERT_TRUE(again.valid());
+    ASSERT_TRUE(again.get<bool>());
+    EXPECT_EQ(NetworkManager::GetServer()->GetBindScope(), ENetworkBindScope::Loopback);
 }

@@ -22,6 +22,7 @@
 #include <stb_image/stb_image_write.h>
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdlib>
@@ -295,7 +296,24 @@ namespace OloEngine
     void IBLPrecompute::RenderToCubemap(const Ref<TextureCubemap>& cubemap, const Ref<Shader>& shader,
                                         const Ref<Mesh>& cubeMesh, u32 mipLevel)
     {
+        // A framebuffer for this mip's faces
+        FramebufferSpecification fbSpec;
+        fbSpec.Width = cubemap->GetWidth() >> mipLevel;
+        fbSpec.Height = cubemap->GetHeight() >> mipLevel;
+        fbSpec.Attachments = CubemapBakeAttachments();
+        RenderToCubemap(cubemap, shader, cubeMesh, mipLevel, Framebuffer::Create(fbSpec));
+    }
+
+    void IBLPrecompute::RenderToCubemap(const Ref<TextureCubemap>& cubemap, const Ref<Shader>& shader,
+                                        const Ref<Mesh>& cubeMesh, u32 mipLevel, Ref<Framebuffer> framebuffer)
+    {
         OLO_PROFILE_FUNCTION();
+
+        if (!framebuffer)
+        {
+            OLO_CORE_ERROR("IBLPrecompute::RenderToCubemap: no framebuffer for mip {}; the level is left unwritten", mipLevel);
+            return;
+        }
 
         // Calculate viewport size for this mip level
         u32 mipWidth = cubemap->GetWidth() >> mipLevel;
@@ -326,13 +344,6 @@ namespace OloEngine
         const ScopedFullCoverDrawState drawState;
 
         shader->Bind();
-
-        // Create a framebuffer for rendering each face
-        FramebufferSpecification fbSpec;
-        fbSpec.Width = mipWidth;
-        fbSpec.Height = mipHeight;
-        fbSpec.Attachments = CubemapBakeAttachments();
-        auto framebuffer = Framebuffer::Create(fbSpec);
 
         for (u32 i = 0; i < 6; ++i)
         {
@@ -419,6 +430,79 @@ namespace OloEngine
             RenderCommand::EnableStencilTest();
     }
 
+    bool IBLPrecompute::BlendCubemaps(const Ref<TextureCubemap>& from, const Ref<TextureCubemap>& to, f32 factor,
+                                      const Ref<TextureCubemap>& target, u32 mipLevels,
+                                      ShaderLibrary& shaderLibrary, CubemapBlendTargets& targets)
+    {
+        OLO_PROFILE_FUNCTION();
+
+        if (!from || !to || !target)
+            return false;
+        if (from->GetWidth() != target->GetWidth() || to->GetWidth() != target->GetWidth())
+        {
+            OLO_CORE_ERROR("IBLPrecompute::BlendCubemaps: the sources ({}, {}) and the target ({}) differ in size",
+                           from->GetWidth(), to->GetWidth(), target->GetWidth());
+            return false;
+        }
+        if (!shaderLibrary.Exists("CubemapBlend"))
+        {
+            OLO_CORE_ERROR("IBLPrecompute::BlendCubemaps: CubemapBlend shader not found; the blend target is left as it was");
+            return false;
+        }
+        Ref<Shader> shader = shaderLibrary.Get("CubemapBlend");
+        // A program that failed to compile or link is still in the library;
+        // binding it selects nothing, and the draws would write garbage.
+        shader->EnsureLinked();
+        if (!shader->IsReady())
+        {
+            OLO_CORE_ERROR("IBLPrecompute::BlendCubemaps: the CubemapBlend shader did not link; the blend target is left as it was");
+            return false;
+        }
+        if (!targets.Params)
+        {
+            targets.Params = UniformBuffer::Create(ShaderBindingLayout::CubemapBlendParamsUBO::GetSize(),
+                                                   ShaderBindingLayout::UBO_USER_0, "CubemapBlendParams");
+            if (!targets.Params)
+                return false;
+        }
+
+        HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_ENVIRONMENT, from->GetRHIHandle(),
+                                                 RHI::HeapSlotLifetime::Persistent, {}, RHI::NullSamplerKind::Cube);
+        HeapBinding::PublishTextureOffsetAndBind(ShaderBindingLayout::TEX_USER_0, to->GetRHIHandle(),
+                                                 RHI::HeapSlotLifetime::Persistent, {}, RHI::NullSamplerKind::Cube);
+
+        const u32 levels = std::min<u32>(mipLevels, static_cast<u32>(targets.PerMip.size()));
+        for (u32 mip = 0; mip < levels; ++mip)
+        {
+            const u32 size = target->GetWidth() >> mip;
+            if (size == 0)
+                break;
+            Ref<Framebuffer>& framebuffer = targets.PerMip[mip];
+            if (!framebuffer || framebuffer->GetSpecification().Width != size)
+            {
+                FramebufferSpecification fbSpec;
+                fbSpec.Width = size;
+                fbSpec.Height = size;
+                fbSpec.Attachments = CubemapBakeAttachments();
+                framebuffer = Framebuffer::Create(fbSpec);
+                if (!framebuffer)
+                {
+                    OLO_CORE_ERROR("IBLPrecompute::BlendCubemaps: failed to allocate the {0}x{0} framebuffer", size);
+                    return false;
+                }
+            }
+
+            shader->Bind();
+            ShaderBindingLayout::CubemapBlendParamsUBO params{};
+            params.BlendFactor = std::clamp(std::isfinite(factor) ? factor : 0.0f, 0.0f, 1.0f);
+            params.BlendLod = static_cast<f32>(mip);
+            targets.Params->SetData(&params, ShaderBindingLayout::CubemapBlendParamsUBO::GetSize());
+            targets.Params->Bind();
+            RenderToCubemap(target, shader, GetCubeMesh(), mip, framebuffer);
+        }
+        return true;
+    }
+
     const Ref<Mesh>& IBLPrecompute::GetCubeMesh()
     {
         if (!s_CubeMesh)
@@ -458,7 +542,8 @@ namespace OloEngine
                                                       const IBLConfiguration& config)
     {
         OLO_PROFILE_FUNCTION();
-        OLO_CORE_INFO("Generating enhanced irradiance map with {} samples", config.IrradianceSamples);
+        if (!config.Recurring)
+            OLO_CORE_INFO("Generating enhanced irradiance map with {} samples", config.IrradianceSamples);
 
         if (!shaderLibrary.Exists("IrradianceConvolutionAdvanced"))
         {
@@ -518,6 +603,14 @@ namespace OloEngine
                                                  RHI::HeapSlotLifetime::Persistent, {},
                                                  RHI::NullSamplerKind::Cube);
 
+        // A recurring bake (a time-of-day keyframe, #1993) is not timed: the
+        // timing waits for the whole GPU queue to drain, a frame hitch paid
+        // for a log line, several times a second at a fast clock.
+        if (config.Recurring)
+        {
+            RenderToCubemap(irradianceMap, shader, GetCubeMesh());
+            return;
+        }
         const f64 elapsedMs = MeasureMillisecondsWithGPUSync([&irradianceMap, &shader]()
                                                              {
             // Single-context, single-pass-per-face bake (see RenderToCubemap).
@@ -533,8 +626,9 @@ namespace OloEngine
                                                      const IBLConfiguration& config)
     {
         OLO_PROFILE_FUNCTION();
-        OLO_CORE_INFO("Generating enhanced prefilter map with {} samples and importance sampling: {}",
-                      config.PrefilterSamples, config.UseImportanceSampling);
+        if (!config.Recurring)
+            OLO_CORE_INFO("Generating enhanced prefilter map with {} samples and importance sampling: {}",
+                          config.PrefilterSamples, config.UseImportanceSampling);
 
         // UseImportanceSampling picks between two production shaders; a missing
         // one is an error, never a silent swap to the other.
@@ -586,7 +680,7 @@ namespace OloEngine
                                            : UniformBuffer::Create(ShaderBindingLayout::IBLParametersUBO::GetSize(), ShaderBindingLayout::UBO_USER_0, "IBLParameters");
 
         // Generate each roughness mip with its own sample budget.
-        const u32 maxMipLevels = 5;
+        const u32 maxMipLevels = PrefilterMipLevels;
         for (u32 mip = 0; mip < maxMipLevels; ++mip)
         {
             const f32 roughness = static_cast<f32>(mip) / static_cast<f32>(maxMipLevels - 1);
@@ -622,7 +716,8 @@ namespace OloEngine
             RenderToCubemap(prefilterMap, shader, GetCubeMesh(), mip);
         }
 
-        OLO_CORE_INFO("Enhanced prefilter map generation complete");
+        if (!config.Recurring)
+            OLO_CORE_INFO("Enhanced prefilter map generation complete");
     }
 
     void IBLPrecompute::GenerateBRDFLutAdvanced(const Ref<Texture2D>& brdfLutMap,
@@ -630,7 +725,8 @@ namespace OloEngine
                                                 const IBLConfiguration& config)
     {
         OLO_PROFILE_FUNCTION();
-        OLO_CORE_INFO("Generating enhanced BRDF LUT");
+        if (!config.Recurring)
+            OLO_CORE_INFO("Generating enhanced BRDF LUT");
 
         if (!shaderLibrary.Exists("BRDFIntegrationAdvanced"))
         {
@@ -683,7 +779,8 @@ namespace OloEngine
         // pursued — the straight render is the production path.
         RenderToTexture(brdfLutMap, shader);
 
-        OLO_CORE_INFO("Enhanced BRDF LUT generation complete");
+        if (!config.Recurring)
+            OLO_CORE_INFO("Enhanced BRDF LUT generation complete");
     }
 
     namespace

@@ -2492,8 +2492,9 @@ work, without restarting the editor.
 **Since issue #633 these are real component writes, not an ephemeral override.**
 Both tools edit the scene's serialized **`TimeOfDayComponent`** — the astronomical
 clock `TimeOfDaySystem` drives the directional light and the day/night
-`AtmosphereSky` bake from. A change is visible on the next frame (the light moves
-continuously; the baked sky follows on the component's rebake quantum), participates
+`AtmosphereSky` bake from. A change is visible on the next frame (the light and the
+sky move continuously; the ambient light blends between keyframe bakes, see
+[time-of-day-sky.md](time-of-day-sky.md)), participates
 in the editor undo stack like any component write, and is gated behind **Agent
 writes** consent. There is nothing to "restore": the component is the authored
 state. If the scene has no `TimeOfDayComponent`, both tools return an error asking

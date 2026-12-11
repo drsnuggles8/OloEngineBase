@@ -3,6 +3,7 @@
 #include "OloEngine/Core/Application.h"
 #include "OloEngine/Core/CVar.h"
 #include "OloEngine/Core/DiscreteGpuPreference.h"
+#include "OloEngine/Core/ProcessConsole.h"
 #include "OloEngine/Debug/CrashReporter.h"
 #include "OloEngine/Debug/Instrumentor.h"
 
@@ -12,10 +13,16 @@ extern OloEngine::Application* OloEngine::CreateApplication(ApplicationCommandLi
 
 int main(int argc, char** argv)
 {
+    // `--console` (issue #2007): OloEditor is a Windows-subsystem program with no
+    // console window. Attach one BEFORE the log exists: spdlog's console sink reads
+    // the stdout handle once, when Log::Initialize constructs it.
+    const OloEngine::ProcessConsole::EState consoleState = OloEngine::ProcessConsole::AttachIfRequested(argc, argv);
+
     // Log is initialized automatically on first use (Meyer's singleton).
     // Force initialization here so log file + crash ring buffer are ready early.
     OloEngine::Log::Initialize();
     OloEngine::CrashReporter::Init();
+    OloEngine::ProcessConsole::LogState(consoleState);
 
     // `--set NAME=VALUE`, before CreateApplication and therefore before any
     // subsystem can cache a value. Applying it later would reinvent the exact

@@ -436,11 +436,13 @@ add_executable(OloEngine-Tests
 		Rendering/ProceduralSkyMathTest.cpp
 		Rendering/StarNestSkyMathTest.cpp
 		Atmosphere/EphemerisMathTest.cpp
+		Atmosphere/SkyKeyframeScheduleTest.cpp
 		Atmosphere/ClimateTest.cpp
 		Atmosphere/WeatherBlendTest.cpp
 		Atmosphere/CloudDensityMathTest.cpp
 		Atmosphere/AtmosphereSkyMathTest.cpp
 		Rendering/PropertyTests/AtmosphereVisualEvidenceTest.cpp
+		Rendering/PropertyTests/TimeOfDaySkyEvidenceTest.cpp
 		Rendering/PropertyTests/DriftWeatherVisualEvidenceTest.cpp
 		Rendering/PropertyTests/VolumetricShadowVisualEvidenceTest.cpp
 		Rendering/AutoExposureMathTest.cpp
@@ -1535,6 +1537,7 @@ add_executable(OloEngine-Tests
 		# (MCP/McpPassTimings.h), no extra editor TU pulled in.
 		MCP/McpPassTimingsTest.cpp
 		Rendering/GpuTimingValidityTest.cpp
+		Rendering/BenchmarkCommitShaTest.cpp
 		Rendering/BenchmarkExportValidityTest.cpp
 		Rendering/PropertyTests/GpuTimingPoolEvidenceTest.cpp
 		Rendering/PropertyTests/RendererMemoryAccountingEvidenceTest.cpp

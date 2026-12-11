@@ -46,6 +46,18 @@ namespace OloEngine
                     tempConfig.Port = static_cast<u16>(port);
                 }
             }
+            if (root["bind"])
+            {
+                const auto text = root["bind"].as<std::string>();
+                if (const auto scope = ParseNetworkBindScope(text))
+                {
+                    tempConfig.Bind = *scope;
+                }
+                else
+                {
+                    OLO_CORE_ERROR("[ServerConfig] Invalid bind '{}' in '{}': must be 'loopback' or 'any'", text, filepath);
+                }
+            }
             if (root["maxPlayers"])
             {
                 auto val = root["maxPlayers"].as<u32>();
@@ -121,6 +133,7 @@ namespace OloEngine
         YAML::Emitter out;
         out << YAML::BeginMap;
         out << YAML::Key << "port" << YAML::Value << config.Port;
+        out << YAML::Key << "bind" << YAML::Value << NetworkBindScopeName(config.Bind);
         out << YAML::Key << "maxPlayers" << YAML::Value << config.MaxPlayers;
         out << YAML::Key << "tickRate" << YAML::Value << config.TickRate;
         out << YAML::Key << "snapshotRate" << YAML::Value << config.SnapshotRate;
@@ -182,6 +195,23 @@ namespace OloEngine
                 else
                 {
                     config.Port = static_cast<u16>(parsed);
+                }
+            }
+            else if (arg == "--bind" && i + 1 < argc)
+            {
+                if (isOptionToken(argv[i + 1]))
+                {
+                    OLO_CORE_ERROR("[ServerConfig] Missing value for --bind");
+                    continue;
+                }
+                const char* val = argv[++i];
+                if (const auto scope = ParseNetworkBindScope(val))
+                {
+                    config.Bind = *scope;
+                }
+                else
+                {
+                    OLO_CORE_ERROR("[ServerConfig] Invalid --bind value '{}': must be 'loopback' or 'any'", val);
                 }
             }
             else if (arg == "--max-players" && i + 1 < argc)
@@ -266,7 +296,7 @@ namespace OloEngine
             {
                 ++i; // Already handled in first pass
             }
-            else if (arg == "--port" || arg == "--max-players" || arg == "--tick-rate" ||
+            else if (arg == "--port" || arg == "--bind" || arg == "--max-players" || arg == "--tick-rate" ||
                      arg == "--snapshot-rate" || arg == "--scene" || arg == "--project" || arg == "--config")
             {
                 // Reached only when the option is the LAST token, so the `i + 1 < argc`

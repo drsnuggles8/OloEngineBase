@@ -279,6 +279,42 @@ Use the pre-configured tasks in `.vscode/tasks.json`:
 Run the development apps from `OloEditor/` so engine assets, shaders and the
 Mono core assembly resolve. Run a packaged runtime from its game directory.
 
+### Console window and `--console`
+
+`OloEditor` has no console window: it links as a Windows-subsystem program in every
+configuration (issue #2007). Every log line goes to `OloEditor/OloEngine.log` and the
+editor's **Console** panel. To watch the log live in a terminal, pass `--console`: the editor
+attaches to the console of the terminal that launched it, or opens a new console window when
+there is none. A shell does not wait for a Windows-subsystem program, so the prompt returns at
+once and the log lines interleave with it; use `Start-Process -Wait` (PowerShell) or
+`start /wait` (cmd) to keep the terminal for the editor. Redirecting stdout from cmd
+(`OloEditor.exe > editor.log`) captures the log, with or without `--console` (a redirect always
+wins over the console). PowerShell's `& OloEditor.exe > editor.log` captures nothing, because
+PowerShell neither waits for nor redirects a Windows-subsystem program; use
+`Start-Process OloEditor.exe -Wait -RedirectStandardOutput editor.log`. The first log line of every run says which it got
+(`[Console] No console window: ...` or `[Console] --console: attached to ...`).
+
+Anything written straight to stderr rather than through the log is lost without a console, the
+AddressSanitizer report of a `clangcl-asan` editor included: run that build with `--console`, a
+redirect (`2> asan.txt`), or `ASAN_OPTIONS=log_path=asan`. When a crash report cannot be
+written to its file, only the exception summary reaches `OloEngine.log`; the full report goes to
+stderr and the debugger output (`OutputDebugString`), so run with `--console` or a redirect to keep
+it.
+
+`OloServer` and `OloRuntime` stay console programs, so `--console` changes nothing there, except
+in a `Dist` `OloRuntime`, which links as a Windows-subsystem program like the editor: there
+`--console` attaches or opens a console the same way.
+
+### Network listeners bind loopback
+
+Every listener the engine opens binds 127.0.0.1 unless it is told to bind every interface, so
+running the tests or a local server from a new worktree never raises the Windows Firewall
+"allow access?" prompt. A server other machines must reach opts in: `OloServer --bind any`, or
+**Accept LAN clients** in the editor's **Network** panel. Details:
+[deployment.md](deployment.md#network-binding). The Tracy profiler client, which every binary
+links in every configuration, listens on 127.0.0.1 too (its vcpkg overlay port builds it with
+`TRACY_ONLY_LOCALHOST`); profile another machine through an SSH tunnel.
+
 ### Selecting a project
 
 From `OloEditor/`, pass `--project KestrelProject/Kestrel.oloproj` to

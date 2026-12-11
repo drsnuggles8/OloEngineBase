@@ -71,7 +71,8 @@ namespace Kestrel
         bool ConfigErrorReported = false;
         // The entity whose TimeOfDayComponent the clock paused to drive it (0: none).
         u64 PausedTimeOfDayEntity = 0;
-        // Presentation only. Ease out of the daylight preview when playback slows.
+        // Presentation only. The shown sun is behind the calendar's hour and moving
+        // toward it at its cap (an as-fast-as-possible advance, a restored save).
         bool SolarHandoff = false;
         // A host's drive (GameReplayDrive, issue #1849): a trace replay or the
         // fixture runner caps simulated time at DriveLimit and may pace it itself.
