@@ -1,9 +1,0 @@
-Scene: WindFuzz
-Version: 2
-Entities:
-  - Entity: 4442
-    FoliageComponent:
-      Enabled: true
-      Layers:
-        - N     иЅииииииииииияяяяяяяяя: 2
-          ImpostorFramesPerAxis: true

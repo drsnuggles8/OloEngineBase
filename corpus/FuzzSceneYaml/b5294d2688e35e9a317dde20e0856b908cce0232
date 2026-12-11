@@ -1,13 +1,0 @@
-Scene: Winduzz
-Version: 2
-Entities:
-  - Entity: 1235
-    IJTomponeEntit - &Ettnyi: ÈÍÌÊ
-    IKTargetComponeEntity: 1+35
-    UISliderComponent:
-      Enabrue
-    GroomSoftIntersectionComponent:
-      œnable      Enabled: true
-    liageC‘’NgetComponeEntiUISliderComponent:
-      ENabled: true
-    lShadowFullPi%xelSizeiageC‘’pnC am
