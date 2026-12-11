@@ -17,8 +17,11 @@
 // a step changes it by a large fraction of itself, a continuous surface even at a
 // few degrees of elevation by about a percent. Grazing walls are still tested.
 //
-// Needs u_CameraPosition (include/CameraCommon.glsl) and the reconstructed world
-// position the derivatives were taken of.
+// Needs u_CameraPosition and u_RenderOrigin (include/CameraCommon.glsl) and the
+// reconstructed world position the derivatives were taken of. That position is
+// ABSOLUTE (the decal reconstructs through the world inverse view-projection),
+// while u_CameraPosition is relative to the render origin (#429), so the camera is
+// moved back to absolute before the distance is taken.
 #ifndef OLO_DECAL_RECEIVER_FACING_GLSL
 #define OLO_DECAL_RECEIVER_FACING_GLSL
 
@@ -30,7 +33,7 @@ bool oloDecalCoversReceiver(vec3 dpdx, vec3 dpdy, vec3 worldPos, mat4 inverseDec
 {
     if (threshold <= 0.0)
         return true;
-    float viewDistance = length(worldPos - u_CameraPosition);
+    float viewDistance = length(worldPos - (u_CameraPosition + u_RenderOrigin));
     if (max(length(dpdx), length(dpdy)) > OLO_DECAL_SILHOUETTE_DEPTH_STEP * viewDistance)
         return true;
     vec3 receiverNormal = cross(dpdx, dpdy);
