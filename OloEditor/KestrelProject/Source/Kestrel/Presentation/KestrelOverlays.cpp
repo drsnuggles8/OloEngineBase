@@ -598,10 +598,20 @@ namespace Kestrel::Overlays
                 hash.WriteF32(surface.m_WorldSizeZ);
                 hash.WriteF32(surface.m_HeightScale);
                 // Its rotation and scale change world slopes; a translation (a rebase) does not.
-                const glm::mat3 basis(scene.GetWorldTransform(static_cast<entt::entity>(*terrain)));
+                const glm::mat4 world = scene.GetWorldTransform(static_cast<entt::entity>(*terrain));
+                const glm::mat3 basis(world);
                 for (i32 column = 0; column < 3; ++column)
                     for (i32 row = 0; row < 3; ++row)
                         hash.WriteF32(basis[column][row]);
+                // Runs are stored in absolute centimetres, so moving the terrain moves them
+                // across its field; a rebase leaves its absolute position where it was.
+                if (kind == Kind::RunDifficulty)
+                {
+                    const glm::vec3 absolute = scene.RebasedToAbsolute(glm::vec3(world[3]));
+                    hash.WriteF32(absolute.x);
+                    hash.WriteF32(absolute.y);
+                    hash.WriteF32(absolute.z);
+                }
             }
         }
         if (kind == Kind::RunDifficulty)

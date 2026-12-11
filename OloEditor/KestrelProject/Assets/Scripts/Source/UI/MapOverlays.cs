@@ -284,8 +284,13 @@ namespace Kestrel.UI
                         OverlayLegendEntry entry = description.Legend[i];
                         legend[i] = new TerrainOverlayClass(new Vector3(entry.Color.X, entry.Color.Y, entry.Color.Z), entry.Kind);
                     }
-                    if (m_Terrain != 0 && m_Terrain != terrain)
+                    // Hide first, always: the hide and the show apply at the same drain, in
+                    // order, so nothing flickers, and a show the drain refuses leaves no
+                    // overlay behind for the confirmation to mistake for the new one.
+                    if (m_Terrain != 0)
                         m_Display.Hide(m_Terrain);
+                    if (terrain != m_Terrain)
+                        m_Display.Hide(terrain);
                     Problem = m_Display.Show(terrain, classes, width, height, legend);
                     if (Problem == null)
                     {

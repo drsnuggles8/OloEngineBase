@@ -36,7 +36,10 @@ state.
 
 **Availability.** A definition locked by research is hidden from the menu and the number keys. The
 seam is `IBuildAvailability` (`LockedReason(definitionId)`, `Revision`), passed to `BuildToolCatalog`.
-Until research (#1752) provides one, `AllBuildable` offers everything, and the menu shows no locks.
+Research provides it: `ResearchAvailability` reads the `Kestrel.Unlocks` view, so a building or lift
+type whose technology is not yet researched (the ski school in a new world) is left out, and the
+next frame after an unlock brings it in. `AllBuildable` offers everything, for tools and checks
+without research.
 
 **Overlays** are presentation only (G-17). They are not commands, they are not journalled or saved,
 and they change nothing the simulation reads. The native module builds each one from authoritative
