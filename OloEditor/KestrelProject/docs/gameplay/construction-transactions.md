@@ -112,7 +112,7 @@ command with a preview terrain read.
 The site, its buildings, the undo and redo stacks and the pinned terrain fingerprint are authoritative state:
 saved in the module's save block (version 3; any other version is refused, [D-6](time-and-history.md#d-6))
 and digested as the `Kestrel.Construction` section of the
-[state digest](../validation/deterministic-core.md#definition-version-10). Published views and the building
+[state digest](../validation/deterministic-core.md#definition-version-11). Published views and the building
 meshes are derived and excluded.
 
 ## Verification
