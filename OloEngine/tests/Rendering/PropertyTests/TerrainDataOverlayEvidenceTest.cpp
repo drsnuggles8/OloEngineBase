@@ -380,31 +380,6 @@ namespace OloEngine::Tests
         ExpectQuadrants("Scale60", 0.6f);
     }
 
-    // MSAA: on Deferred the decal pass reads the resolved depth of a multisampled
-    // G-Buffer. Forward and Forward+ take no MSAA setting here.
-    TEST_P(TerrainDataOverlayEvidence, ClassesLandInPlaceWithDeferredMsaa)
-    {
-        OLO_ENSURE_GPU_OR_SKIP();
-        if (GetParam() != RenderingPath::Deferred)
-            GTEST_SKIP() << "MSAA is a Deferred setting";
-        auto& settings = Renderer3D::GetRendererSettings();
-        const u32 saved = settings.Deferred.MSAASampleCount;
-        struct Restore
-        {
-            u32 Samples;
-            ~Restore()
-            {
-                Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = Samples;
-                Renderer3D::ApplyRendererSettings();
-            }
-        } restore{ saved };
-        settings.Deferred.MSAASampleCount = 4;
-        Renderer3D::ApplyRendererSettings();
-        if (Renderer3D::GetRendererSettings().Deferred.MSAASampleCount != 4)
-            GTEST_SKIP() << "4x MSAA is unsupported on this device";
-        ExpectQuadrants("Msaa4");
-    }
-
     // A script never changes the scene inline (script-structural-command-safe-point.md):
     // Scene::ScriptSetTerrainOverlay queues the overlay, the next update's drain places it,
     // a queued hide removes it and unlinks it from the terrain, and an authored child
@@ -482,6 +457,39 @@ namespace OloEngine::Tests
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, TerrainDataOverlayEvidence,
                              ::testing::Values(RenderingPath::Forward, RenderingPath::ForwardPlus, RenderingPath::Deferred),
+                             [](const ::testing::TestParamInfo<RenderingPath>& info)
+                             { return std::string(PathName(info.param)); });
+
+    // MSAA: on Deferred the decal pass reads the resolved depth of a multisampled
+    // G-Buffer. Forward and Forward+ have no MSAA setting (RenderingPath.h keeps it
+    // in DeferredSettings), so this suite is instantiated for Deferred only: a case
+    // the Vulkan scene filter selects must run, never skip.
+    class TerrainDataOverlayMsaaEvidence : public TerrainDataOverlayEvidence
+    {
+    };
+
+    TEST_P(TerrainDataOverlayMsaaEvidence, ClassesLandInPlaceWithDeferredMsaa)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        auto& settings = Renderer3D::GetRendererSettings();
+        const u32 saved = settings.Deferred.MSAASampleCount;
+        struct Restore
+        {
+            u32 Samples;
+            ~Restore()
+            {
+                Renderer3D::GetRendererSettings().Deferred.MSAASampleCount = Samples;
+                Renderer3D::ApplyRendererSettings();
+            }
+        } restore{ saved };
+        settings.Deferred.MSAASampleCount = 4;
+        Renderer3D::ApplyRendererSettings();
+        if (Renderer3D::GetRendererSettings().Deferred.MSAASampleCount != 4)
+            GTEST_SKIP() << "4x MSAA is unsupported on this device";
+        ExpectQuadrants("Msaa4");
+    }
+
+    INSTANTIATE_TEST_SUITE_P(DeferredOnly, TerrainDataOverlayMsaaEvidence, ::testing::Values(RenderingPath::Deferred),
                              [](const ::testing::TestParamInfo<RenderingPath>& info)
                              { return std::string(PathName(info.param)); });
 } // namespace OloEngine::Tests

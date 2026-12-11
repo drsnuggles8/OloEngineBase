@@ -112,6 +112,26 @@ namespace OloEngine::Tests
             EXPECT_EQ(field.Classes[i], before[i]) << "cell " << i;
     }
 
+    TEST(TerrainDataOverlay, AStripKeepsItsWidthUnderANonUniformMetric)
+    {
+        // Cells 2 m wide along x and 1 m along z (a terrain scaled 2:1). A strip 4 m
+        // wide (half width 2 m) must cover 2 cells across x and 4 cells across z.
+        const glm::mat2 metres(glm::vec2(2.0f, 0.0f), glm::vec2(0.0f, 1.0f));
+        TerrainOverlayField alongZ = TerrainOverlayField::Empty(40, 40);
+        PaintStrip(alongZ, { 20.0f, 2.0f }, { 20.0f, 38.0f }, 2.0f, 2.0f, 1, metres);
+        i32 across = 0;
+        for (u32 x = 0; x < 40; ++x)
+            across += alongZ.At(x, 20) == 1 ? 1 : 0;
+        EXPECT_EQ(across, 2) << "a strip along z is 4 m = 2 cells of 2 m across";
+
+        TerrainOverlayField alongX = TerrainOverlayField::Empty(40, 40);
+        PaintStrip(alongX, { 2.0f, 20.0f }, { 38.0f, 20.0f }, 2.0f, 2.0f, 1, metres);
+        across = 0;
+        for (u32 z = 0; z < 40; ++z)
+            across += alongX.At(20, z) == 1 ? 1 : 0;
+        EXPECT_EQ(across, 4) << "a strip along x is 4 m = 4 cells of 1 m across";
+    }
+
     TEST(TerrainDataOverlay, BakeColoursEachClassWithItsPatternAndOutlinesBoundaries)
     {
         // Left half class 0 (solid red), right half class 1 (cyan diagonal stripes).

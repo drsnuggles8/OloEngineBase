@@ -100,11 +100,15 @@ namespace OloEngine
     [[nodiscard]] TArray<f32> ResampleScalarField(std::span<const f32> values, u32 width, u32 height, u32 newWidth, u32 newHeight);
 
     // Paint a strip of class `classIndex` between two points given in cell
-    // coordinates (cell (0, 0) spans [0, 1) x [0, 1)), with a half width at each end
-    // in cells, interpolated along it: a run's corridor between two samples. Cells
-    // whose centre lies within the strip take the class; a later strip paints over
-    // an earlier one.
-    void PaintStrip(TerrainOverlayField& field, glm::vec2 from, glm::vec2 to, f32 fromHalfWidth, f32 toHalfWidth, u8 classIndex);
+    // coordinates (cell (0, 0) spans [0, 1) x [0, 1)), with a half width at each end,
+    // interpolated along it: a run's corridor between two samples. Cells whose centre
+    // lies within the strip take the class; a later strip paints over an earlier one.
+    // Widths and distances are measured after `cellToMetric` maps a cell offset into
+    // the units the widths are in (world metres, say), so a field whose cells are not
+    // square in the world, or a scaled or rotated terrain, still paints the true width
+    // in every direction. The identity measures in cells.
+    void PaintStrip(TerrainOverlayField& field, glm::vec2 from, glm::vec2 to, f32 fromHalfWidth, f32 toHalfWidth, u8 classIndex,
+                    const glm::mat2& cellToMetric = glm::mat2(1.0f));
 
     struct TerrainOverlayBakeSettings
     {

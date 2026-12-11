@@ -178,12 +178,22 @@ namespace OloEngine
         return result;
     }
 
-    void PaintStrip(TerrainOverlayField& field, glm::vec2 from, glm::vec2 to, f32 fromHalfWidth, f32 toHalfWidth, u8 classIndex)
+    void PaintStrip(TerrainOverlayField& field, glm::vec2 from, glm::vec2 to, f32 fromHalfWidth, f32 toHalfWidth, u8 classIndex,
+                    const glm::mat2& cellToMetric)
     {
         if (!field.IsValid() || !std::isfinite(from.x) || !std::isfinite(from.y) || !std::isfinite(to.x) || !std::isfinite(to.y) ||
             !std::isfinite(fromHalfWidth) || !std::isfinite(toHalfWidth) || fromHalfWidth < 0.0f || toHalfWidth < 0.0f)
             return;
-        const f32 reach = std::max(fromHalfWidth, toHalfWidth);
+        const f32 determinant = glm::determinant(cellToMetric);
+        if (!std::isfinite(determinant) || std::abs(determinant) < 1e-12f)
+            return;
+        // The reach in cells: a metric distance r covers at most r times the longest
+        // column of the inverse map along either cell axis.
+        const glm::mat2 metricToCell = glm::inverse(cellToMetric);
+        const f32 cellsPerUnit = std::max(glm::length(metricToCell[0]), glm::length(metricToCell[1])) * 1.4142136f;
+        const f32 reach = std::max(fromHalfWidth, toHalfWidth) * cellsPerUnit;
+        if (!std::isfinite(reach))
+            return;
         const glm::vec2 low = glm::min(from, to) - reach;
         const glm::vec2 high = glm::max(from, to) + reach;
         const auto first = glm::ivec2(glm::clamp(glm::floor(low), glm::vec2(0.0f), glm::vec2(field.Width - 1, field.Height - 1)));
@@ -191,15 +201,17 @@ namespace OloEngine
         if (high.x < 0.0f || high.y < 0.0f || low.x >= static_cast<f32>(field.Width) || low.y >= static_cast<f32>(field.Height))
             return;
 
-        const glm::vec2 along = to - from;
+        // Every distance in metric units: the strip's axis and each cell centre mapped.
+        const glm::vec2 start = cellToMetric * from;
+        const glm::vec2 along = cellToMetric * (to - from);
         const f32 lengthSquared = glm::dot(along, along);
         for (i32 y = first.y; y <= last.y; ++y)
         {
             for (i32 x = first.x; x <= last.x; ++x)
             {
-                const glm::vec2 centre(static_cast<f32>(x) + 0.5f, static_cast<f32>(y) + 0.5f);
-                const f32 t = lengthSquared > 0.0f ? std::clamp(glm::dot(centre - from, along) / lengthSquared, 0.0f, 1.0f) : 0.0f;
-                const glm::vec2 nearest = from + along * t;
+                const glm::vec2 centre = cellToMetric * glm::vec2(static_cast<f32>(x) + 0.5f, static_cast<f32>(y) + 0.5f);
+                const f32 t = lengthSquared > 0.0f ? std::clamp(glm::dot(centre - start, along) / lengthSquared, 0.0f, 1.0f) : 0.0f;
+                const glm::vec2 nearest = start + along * t;
                 const f32 halfWidth = fromHalfWidth + (toHalfWidth - fromHalfWidth) * t;
                 const glm::vec2 offset = centre - nearest;
                 if (glm::dot(offset, offset) <= halfWidth * halfWidth)
@@ -346,18 +358,29 @@ namespace OloEngine
         specification.Format = ImageFormat::RGBA8;
         specification.GenerateMips = true;
         specification.SRGB = true;
-        Ref<Texture2D> texture = Texture2D::Create(specification);
-        if (!texture)
+        // A backend may throw when it cannot allocate the image (Vulkan's VkCheck): this
+        // is the checked boundary, so every failure becomes a reason and the overlay on
+        // screen stays as it was.
+        try
         {
-            reason = "could not create the overlay texture (no renderer?)";
+            Ref<Texture2D> texture = Texture2D::Create(specification);
+            if (!texture)
+            {
+                reason = "could not create the overlay texture (no renderer?)";
+                return nullptr;
+            }
+            if (!texture->TrySetData(const_cast<u8*>(image.Rgba.GetData()), static_cast<u32>(image.Rgba.Num())))
+            {
+                reason = "the overlay texture's upload failed";
+                return nullptr;
+            }
+            return texture;
+        }
+        catch (const std::exception& error)
+        {
+            reason = std::string("could not create the overlay texture: ") + error.what();
             return nullptr;
         }
-        if (!texture->TrySetData(const_cast<u8*>(image.Rgba.GetData()), static_cast<u32>(image.Rgba.Num())))
-        {
-            reason = "the overlay texture's upload failed";
-            return nullptr;
-        }
-        return texture;
     }
 
     bool CanPlaceTerrainOverlay(Entity terrain, const TerrainOverlayPresentation& presentation, std::string& reason)
