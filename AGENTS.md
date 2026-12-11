@@ -20,9 +20,10 @@ Two parts of the setup are specific to Claude Code. If you are another agent, re
   - **pre-commit.** Run `pre-commit run --all-files` at the end of a change and before every push,
     and re-stage what it fixes.
   - **Builds.** Route every build through `.claude/skills/run-oloengine/build-lock.ps1`.
-  - **Own binaries only.** Build and run executables only from your own worktree's build tree. Never
-    launch another worktree's `build*/` binaries to save a build: a running copy locks that
-    worktree's files, so its owner can neither rebuild nor push until your run ends.
+  - **Own binaries only.** Build and run executables only from your own worktree: its `build*/`
+    trees and its `bin/` directory, where `OloEditor`, `OloRuntime` and `OloServer` land. Never
+    launch another worktree's `build*/` or `bin/` binaries to save a build: a running copy locks
+    that worktree's files, so its owner can neither rebuild nor push until your run ends.
   - **Issues.** Give every issue filed from a task worktree the `Not fixed in … because:` line and
     `olo-score` block from [task-loop Phase 1a](docs/process/task-loop.md#1a-bugs-you-find-on-the-way--fix-them-here).
   - **PR evidence.** Before `gh pr create`, check by hand what `olo-evidence` checks in Claude
