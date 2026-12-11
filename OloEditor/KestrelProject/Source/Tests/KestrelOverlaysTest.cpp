@@ -329,7 +329,8 @@ namespace Kestrel::Tests
     // Without the slope term a 20 m corridor here measures about 23.6 m.
     TEST_F(KestrelOverlaysInPlan, RunCorridorsKeepTheirPlanPositionAndWidthOnATiltedSlopedTerrain)
     {
-        ExpectARunAlongXInPlan(20.0f, [](f32 z) { return 0.5f * z; });
+        ExpectARunAlongXInPlan(20.0f, [](f32 z)
+                               { return 0.5f * z; });
     }
 
     // Tilted -45 degrees with heights 256 - z, the surface is level in world space: one
@@ -337,7 +338,8 @@ namespace Kestrel::Tests
     // edges there (its step is exactly one). Newton's method lands it.
     TEST_F(KestrelOverlaysInPlan, RunCorridorsArePlacedWhereAFixedPointIterationWouldOscillate)
     {
-        ExpectARunAlongXInPlan(-45.0f, [](f32 z) { return 256.0f - z; });
+        ExpectARunAlongXInPlan(-45.0f, [](f32 z)
+                               { return 256.0f - z; });
     }
 
     TEST(KestrelOverlayGrades, OnlyARankOrdersTwoGrades)

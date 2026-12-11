@@ -70,7 +70,7 @@ namespace OloEngine::Tests
         }
 
         // ── Scenes ──
-        constexpr f32 kThreshold = 0.2f; // the terrain overlay's default
+        constexpr f32 kThreshold = 0.2f;  // the terrain overlay's default
         const glm::mat4 kTopDown{ 1.0f }; // an unrotated decal box projects along y
 
         // A camera at an absolute position looking at a target, with a render origin.
