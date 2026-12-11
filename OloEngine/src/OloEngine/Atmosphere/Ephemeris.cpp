@@ -165,6 +165,16 @@ namespace OloEngine
         return 1.0f - SmoothStep01(-10.0f, 2.0f, elevDeg);
     }
 
+    f32 Ephemeris::FogLightFactor(f32 sunElevationRadians, f32 moonElevationRadians, f32 moonIlluminatedFraction)
+    {
+        const f32 sun = std::isfinite(sunElevationRadians) ? sunElevationRadians : 0.0f;
+        const f32 moon = std::isfinite(moonElevationRadians) ? moonElevationRadians : -1.0f;
+        const f32 lit = std::isfinite(moonIlluminatedFraction) ? moonIlluminatedFraction : 0.0f;
+        const f32 night = kFogNightLevel + kFogMoonlitLevel * MoonIntensityFactor(moon, lit);
+        const f32 blend = NightBlend(sun);
+        return 1.0f + (night - 1.0f) * blend;
+    }
+
     glm::vec3 Ephemeris::MoonColor()
     {
         return { 0.62f, 0.72f, 0.90f };

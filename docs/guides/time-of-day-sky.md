@@ -17,6 +17,15 @@ lighting steps (issue #1993). The code is `Scene::LoadAndRenderSkybox`,
 - **On a keyframe** (the first frame, a paused clock that has not moved since) the keyframe's own
   bake is shown unchanged.
 
+## Fog at night
+
+A fog colour (the weather presets' `FogColor`, a scene's `FogSettings::Color`) is authored as a
+daylight colour. `TimeOfDaySystem::Apply` sets the renderer's fog light level from
+`Ephemeris::FogLightFactor`: 1 while the sun is up, falling through twilight on the sky's own
+`NightBlend` curve to `kFogNightLevel` (0.06), plus up to `kFogMoonlitLevel` (0.12) under a full
+moon high in the sky. The fog upload multiplies the colour by it, so a snowfall at night is dark
+rather than daylight grey. A scene without an enabled clock keeps its authored fog colour.
+
 ## When it bakes
 
 `SkyKeyframeSchedule` keeps one keyframe at or behind the clock and one ahead of it. When the clock

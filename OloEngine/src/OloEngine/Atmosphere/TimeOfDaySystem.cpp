@@ -1,5 +1,6 @@
 #include "OloEnginePCH.h"
 #include "OloEngine/Atmosphere/TimeOfDaySystem.h"
+#include "OloEngine/Renderer/Renderer3D.h"
 
 #include "OloEngine/Atmosphere/Ephemeris.h"
 #include "OloEngine/Scene/Components.h"
@@ -53,6 +54,9 @@ namespace OloEngine
     {
         OLO_PROFILE_FUNCTION();
 
+        // A scene without an enabled clock draws its fog as authored.
+        Renderer3D::SetFogLightLevel(1.0f);
+
         auto view = scene.GetAllEntitiesWith<TimeOfDayComponent>();
         for (auto entity : view)
         {
@@ -102,6 +106,8 @@ namespace OloEngine
             tod.m_MoonDirection = state.MoonDirection;
             tod.m_SunElevationDegrees = state.SunElevationRadians * kRadToDeg;
             tod.m_IsNight = Ephemeris::NightBlend(state.SunElevationRadians) > 0.5f;
+            Renderer3D::SetFogLightLevel(Ephemeris::FogLightFactor(state.SunElevationRadians, state.MoonElevationRadians,
+                                                                   state.MoonIlluminatedFraction));
 
             // Weather director's global sun dimming (cloud cover), if present.
             f32 dimming = 0.0f;

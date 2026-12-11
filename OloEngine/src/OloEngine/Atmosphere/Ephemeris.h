@@ -82,6 +82,15 @@ namespace OloEngine
         // sky cross-fade and the sun↔moon light swap.
         [[nodiscard]] static f32 NightBlend(f32 sunElevationRadians);
 
+        // How much light the fog scatters toward the eye, relative to day: 1
+        // while the sun is up, falling through twilight with NightBlend to a
+        // starlit floor, raised by a moon that is up and lit. Fog colours are
+        // authored as daylight colours; at night the fog is the night's.
+        static constexpr f32 kFogNightLevel = 0.06f;
+        static constexpr f32 kFogMoonlitLevel = 0.12f; // added by a full moon high in the sky
+        [[nodiscard]] static f32 FogLightFactor(f32 sunElevationRadians, f32 moonElevationRadians,
+                                                f32 moonIlluminatedFraction);
+
         // Cool moonlight tint (constant; the moon doesn't redden much in-game).
         [[nodiscard]] static glm::vec3 MoonColor();
 

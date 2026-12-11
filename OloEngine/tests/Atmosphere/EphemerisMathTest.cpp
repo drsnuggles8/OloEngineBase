@@ -226,6 +226,26 @@ namespace OloEngine::Tests
 
     // ---------- Lighting-drive curves ----------
 
+    // Issue #1993: the fog's daylight colour falls to the night's through
+    // twilight, on the same curve as the sky's night blend.
+    TEST(EphemerisMath, FogLightFactorIsDayByDayAndTheNightFloorAtNight)
+    {
+        const f32 noMoon = glm::radians(-30.0f);
+        EXPECT_FLOAT_EQ(Ephemeris::FogLightFactor(glm::radians(20.0f), noMoon, 1.0f), 1.0f);
+        EXPECT_FLOAT_EQ(Ephemeris::FogLightFactor(glm::radians(-20.0f), noMoon, 1.0f), Ephemeris::kFogNightLevel);
+        EXPECT_NEAR(Ephemeris::FogLightFactor(glm::radians(-20.0f), glm::radians(40.0f), 1.0f),
+                    Ephemeris::kFogNightLevel + Ephemeris::kFogMoonlitLevel, 1e-6f);
+        f32 previous = 2.0f;
+        for (f32 elevation = 4.0f; elevation >= -12.0f; elevation -= 0.5f)
+        {
+            const f32 level = Ephemeris::FogLightFactor(glm::radians(elevation), noMoon, 0.0f);
+            EXPECT_LE(level, previous) << elevation << " deg";
+            previous = level;
+        }
+        EXPECT_TRUE(std::isfinite(Ephemeris::FogLightFactor(std::numeric_limits<f32>::quiet_NaN(),
+                                                            std::numeric_limits<f32>::infinity(), -1.0f)));
+    }
+
     TEST(EphemerisMath, SunIntensityFactorRampsMonotonicallyAndIsBounded)
     {
         f32 prev = -1.0f;

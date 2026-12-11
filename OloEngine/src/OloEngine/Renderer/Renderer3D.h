@@ -67,6 +67,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -2156,6 +2157,15 @@ namespace OloEngine
         {
             return s_Data.Scene.Fog;
         }
+        // The time of day's scale on the fog colour; see RendererSceneState::FogLightLevel.
+        static void SetFogLightLevel(f32 level)
+        {
+            s_Data.Scene.FogLightLevel = std::isfinite(level) ? std::clamp(level, 0.0f, 1.0f) : 1.0f;
+        }
+        [[nodiscard]] static f32 GetFogLightLevel()
+        {
+            return s_Data.Scene.FogLightLevel;
+        }
 
         static void UploadFogVolumes(const FogVolumesUBOData& data);
 
@@ -3196,6 +3206,10 @@ namespace OloEngine
             // diffuses the separated diffuse half through an authored profile.
             SkinDiffusionSettings SkinDiffusion;
             FogSettings Fog;
+            // The time of day's scale on the fog colour (issue #1993): a fog
+            // colour is authored for daylight; TimeOfDaySystem::Apply darkens
+            // it at night through Ephemeris::FogLightFactor. 1 without a clock.
+            f32 FogLightLevel = 1.0f;
             WindSettings Wind;
             SnowAccumulationSettings SnowAccumulation;
             SnowEjectaSettings SnowEjecta;
