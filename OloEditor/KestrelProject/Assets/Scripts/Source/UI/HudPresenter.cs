@@ -174,12 +174,14 @@ namespace Kestrel.UI
             ILiftView longest = null;
             foreach (ILiftView lift in lifts)
             {
+                // Riders and capacity of the same lifts: a stopped lift's last hour
+                // is not today's service.
                 if (lift.Status == LiftStatus.Running)
                 {
                     ++running;
                     capacity += lift.CapacityPerHour;
+                    riders += lift.RidersPerHour;
                 }
-                riders += lift.RidersPerHour;
                 if (longest == null || lift.QueueLength > longest.QueueLength)
                     longest = lift;
             }

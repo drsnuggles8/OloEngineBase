@@ -104,6 +104,7 @@ namespace Kestrel.UI
                        m_Queue = new uint[0], m_Wait = new uint[0], m_Length = new uint[0], m_Rise = new uint[0];
         private long[] m_Cost = new long[0];
         private readonly Dictionary<ulong, string> m_TypeNames = new Dictionary<ulong, string>();
+        private readonly HashSet<ulong> m_ReportedIds = new HashSet<ulong>();
         private ulong m_ContentRevision = ulong.MaxValue;
         private ulong m_Version;
         private ResortCalendar? m_Calendar;
@@ -148,7 +149,8 @@ namespace Kestrel.UI
             {
                 if (m_Ids[i] > int.MaxValue)
                 {
-                    Debug.LogError($"[Kestrel.HUD] Lift {m_Ids[i]} has an ID the HUD cannot select; it is left out of the lift list.");
+                    if (m_ReportedIds.Add(m_Ids[i]))
+                        Debug.LogError($"[Kestrel.HUD] Lift {m_Ids[i]} has an ID the HUD cannot select; it is left out of the lift list.");
                     continue;
                 }
                 var operation = (LiftOperation)m_States[i];

@@ -65,6 +65,10 @@ namespace Kestrel::Lifts
     inline constexpr std::string_view kSatisfyStaffingCommand = "Kestrel.Test.SatisfyLiftStaffing";
     inline constexpr std::string_view kSetDemandCommand = "Kestrel.Test.SetLiftDemand";
 
+    // The longest queue a lift keeps: a rider who would join a full queue is
+    // turned away (and counted), so no world can grow a save its loader refuses.
+    inline constexpr u32 kMaxQueue = 1u << 20;
+
     // Scheduler names.
     inline constexpr std::string_view kStateChannel = "Kestrel.LiftsState";
     inline constexpr std::string_view kPublishSystem = "Kestrel.LiftsPublish";
@@ -161,18 +165,7 @@ namespace Kestrel::Lifts
 
     // ── Queries ─────────────────────────────────────────────────────────────
 
-    // A LiftType's machine, derived from its definition.
-    struct Machine
-    {
-        bool Aerial = false;
-        u32 CarrierCapacity = 1;
-        u32 IntervalMs = 1; // between carriers at the loading point
-        u32 RatedPerHour = 0;
-        std::array<u32, kSkillCount> LoadingPercent{ 100, 100, 100 };
-        i64 EnergyPerHour = 0;      // minor units
-        i64 MaintenancePerHour = 0; // minor units
-        u32 RopeSpeedMm = 1'000;    // millimetres per second
-    };
+    // A LiftType's machine (Machine, KestrelLiftsComponent.h), from its definition.
     [[nodiscard]] std::optional<Machine> MachineOf(const OloEngine::ContentDefinition& type);
 
     // The machine's hourly capacity as its carriers deliver it: CarrierCapacity

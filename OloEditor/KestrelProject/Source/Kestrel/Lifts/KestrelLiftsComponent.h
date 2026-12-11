@@ -6,6 +6,7 @@
 #include "OloEngine/Scene/ComponentReflection.h"
 
 #include <array>
+#include <optional>
 
 namespace Kestrel::Lifts
 {
@@ -29,11 +30,31 @@ namespace Kestrel::Lifts
         Skill Level = Skill::Expert;
     };
 
+    // A LiftType's machine, derived from its definition (Lifts::MachineOf).
+    struct Machine
+    {
+        bool Aerial = false;
+        u32 CarrierCapacity = 1;
+        u32 IntervalMs = 1; // between carriers at the loading point
+        u32 RatedPerHour = 0;
+        std::array<u32, kSkillCount> LoadingPercent{ 100, 100, 100 };
+        i64 EnergyPerHour = 0;      // minor units
+        i64 MaintenancePerHour = 0; // minor units
+        u32 RopeSpeedMm = 1'000;    // millimetres per second
+    };
+
     // Riders boarded in one simulated minute: the actual-throughput window.
     struct MinuteCount
     {
         u64 Minute = 0; // simulated second / 60
         u32 Riders = 0;
+    };
+
+    // A construction object's build second, for the lift view.
+    struct BuiltRecord
+    {
+        u64 Object = 0;
+        u64 BuiltAt = 0;
     };
 
     // One operated lift (issue #1743). Id is the lift's directed segment in the
@@ -60,7 +81,10 @@ namespace Kestrel::Lifts
 
         // Milliseconds since the last carrier passed the loading point.
         u32 CarrierPhaseMs = 0;
-        // The front rider's boarding attempts so far, in percent of a seat (G-07).
+        // The lift's loading credit in percent of a seat (G-07): each offered seat
+        // adds the front rider's loading share, a whole seat boards it. The
+        // remainder carries to the next rider, so each skill's share holds exactly
+        // over time rather than rounding to whole seats per rider.
         u32 LoadCredit = 0;
 
         // FIFO queues, consumed from their Head.
@@ -84,6 +108,13 @@ namespace Kestrel::Lifts
 
         // Boardings in the minutes of the last hour that had any, oldest first.
         OloEngine::TArray<MinuteCount> RecentMinutes;
+
+        // Derived, not saved or digested: the queue's riders per skill (kept as
+        // riders join, board and leave; rebuilt on load), and the machine read
+        // from the content whose fingerprint is CachedContent.
+        std::array<u32, kSkillCount> Queued{};
+        mutable std::optional<Machine> CachedMachine;
+        mutable std::optional<u64> CachedContent;
 
         [[nodiscard]] u32 QueueLength() const
         {
@@ -164,10 +195,26 @@ namespace Kestrel
         OLO_SERIALIZE(Skip)
         u64 PublishedConstruction = ~0ull;
 
-        // Whether a ledger refusal or a missing view was already logged: the
-        // error is said once per occurrence, not every tick. Not state.
+        // The gates of every lift the view was last published with, hashed: a gate
+        // can shut without the clock moving (a network edit while paused).
         OLO_SERIALIZE(Skip)
-        bool PostingErrorReported = false;
+        u64 PublishedStatusHash = 0;
+
+        // The construction objects' build seconds, by ID, for the view, and the
+        // construction revision they were read at.
+        OLO_SERIALIZE(Skip)
+        OloEngine::TArray<Lifts::BuiltRecord> BuiltAtCache;
+        OLO_SERIALIZE(Skip)
+        u64 BuiltAtRevision = ~0ull;
+
+        // Whether a refusal was already logged: each error is said once per
+        // occurrence, not every tick. Not state.
+        OLO_SERIALIZE(Skip)
+        bool EnergyErrorReported = false;
+        OLO_SERIALIZE(Skip)
+        bool MaintenanceErrorReported = false;
+        OLO_SERIALIZE(Skip)
+        bool PhaseErrorReported = false;
         OLO_SERIALIZE(Skip)
         bool ViewErrorReported = false;
     };

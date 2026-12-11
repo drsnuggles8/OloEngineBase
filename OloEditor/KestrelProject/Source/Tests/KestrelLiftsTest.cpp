@@ -496,6 +496,14 @@ namespace Kestrel::Tests
         steep.RiseMetres = 301;
         ExpectRefused(*m_Scene, L::kRegisterCommand, steep, "rises no more than its length");
 
+        // A line bound to one building cannot run on another's lifecycle.
+        const u64 other = BuildStation(*m_Scene, 1);
+        Apply(*m_Scene, PisteNetwork::kEditNode, PisteNetwork::Node{ 900, { 0, 0 }, PisteNetwork::NodeKind::LiftStation });
+        Apply(*m_Scene, PisteNetwork::kEditNode, PisteNetwork::Node{ 901, { 0, 90'000 }, PisteNetwork::NodeKind::LiftStation });
+        Apply(*m_Scene, PisteNetwork::kEditLift, PisteNetwork::Link{ 82, 900, 901, 300, 200, other });
+        ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(82, "kestrel.lift.rope_tow", object), "bound to another construction object");
+        Apply(*m_Scene, L::kRegisterCommand, Registration(82, "kestrel.lift.rope_tow", other));
+
         Apply(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.rope_tow", object));
         ExpectRefused(*m_Scene, L::kRegisterCommand, Registration(80, "kestrel.lift.rope_tow", object), "already registered");
         ExpectRefused(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 81, 100, 0, 0 }, "no registered lift");
@@ -510,7 +518,8 @@ namespace Kestrel::Tests
         Apply(*m_Scene, C::kClose, C::ObjectCommand{ object });
         RunUntil(*m_Scene, At(9, 1));
         Apply(*m_Scene, L::kRemoveCommand, L::RemoveLiftCommand{ 80 });
-        EXPECT_TRUE(L::Find(*m_Scene)->Operated.IsEmpty());
+        ASSERT_EQ(L::Find(*m_Scene)->Operated.Num(), 1);
+        EXPECT_EQ(L::Find(*m_Scene)->Operated[0].Id, 82u);
         ExpectRefused(*m_Scene, L::kRemoveCommand, L::RemoveLiftCommand{ 80 }, "no registered lift");
     }
 
@@ -519,10 +528,15 @@ namespace Kestrel::Tests
     {
         StartWorld(*m_Scene);
         AddLift(*m_Scene, 90, "kestrel.lift.rope_tow", 0);
+        RunUntil(*m_Scene, At(8, 45));
+        ASSERT_EQ(Published<u32>(*m_Scene, 90, "State"), static_cast<u32>(L::LiftState::Running));
+        // Paused: the view follows the edit at once, not at the clock's next move.
         Apply(*m_Scene, PisteNetwork::kRemove, PisteNetwork::Removal{ 90, PisteNetwork::ElementKind::Segment });
+        EXPECT_EQ(Published<u32>(*m_Scene, 90, "Cause"), static_cast<u32>(L::StopCause::NotInNetwork));
+        const i64 cost = LiftOf(*m_Scene, 90).CostToday;
         RunUntil(*m_Scene, At(9));
         EXPECT_EQ(Published<u32>(*m_Scene, 90, "Cause"), static_cast<u32>(L::StopCause::NotInNetwork));
-        EXPECT_EQ(LiftOf(*m_Scene, 90).CostToday, 0);
+        EXPECT_EQ(LiftOf(*m_Scene, 90).CostToday, cost) << "a stopped lift costs nothing";
     }
 
     // Saves round-trip the lifts with their queues and riders on the line: the
@@ -625,11 +639,38 @@ namespace Kestrel::Tests
         refused([](L::Lift& broken)
                 { broken.LoadCredit = 100; }, "a whole seat of unused load credit");
         refused([](L::Lift& broken)
+                { broken.CarrierPhaseMs = 10'000'000; }, "a carrier phase longer than any carrier interval");
+        refused([](L::Lift& broken)
                 { broken.RiseMetres = 901; }, "a rise above the length");
         refused([](L::Lift& broken)
                 { broken.Type = FString("kestrel.building.hut"); }, "a lift that is not a lift type");
         refused([](L::Lift& broken)
                 { broken.Queue[0].Level = static_cast<L::Skill>(7); }, "a rider skill outside the enum");
+    }
+
+    // A full queue turns riders away and counts them, so a world never holds a
+    // queue its own save cannot load.
+    TEST_F(KestrelLifts, AFullQueueTurnsRidersAwayAndStillSavesAndLoads)
+    {
+        StartWorld(*m_Scene);
+        AddLift(*m_Scene, 115, "kestrel.lift.rope_tow", 0);
+        RunUntil(*m_Scene, At(8, 45));
+        for (u32 rider = 0; rider < L::kMaxQueue; ++rider)
+            ASSERT_TRUE(L::Join(*m_Scene, 115, rider + 1, static_cast<L::Skill>(rider % 3))) << rider;
+        std::string reason;
+        EXPECT_FALSE(L::Join(*m_Scene, 115, 0, L::Skill::Expert, &reason));
+        EXPECT_NE(reason.find("queue is full"), std::string::npos) << reason;
+        EXPECT_EQ(LiftOf(*m_Scene, 115).TurnedAwayToday, 1u);
+        EXPECT_EQ(LiftOf(*m_Scene, 115).QueueLength(), L::kMaxQueue);
+
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_EQ(StateDigest::Compute(*restored), before);
+        restored->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_EQ(Published<u32>(*restored, 115, "QueueBeginners"), L::kMaxQueue / 3 + 1) << "the per-skill counts are rebuilt on load";
     }
 
     // The lifts are in the digest: a rider in a queue changes it, and the part
