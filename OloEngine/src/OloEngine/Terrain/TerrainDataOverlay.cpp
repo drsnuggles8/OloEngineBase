@@ -61,6 +61,8 @@ namespace OloEngine
             return false;
         }
 
+        // The overlay is the runtime-owned decal child with the overlay's tag: an
+        // authored child decal of the same name is never reused or removed.
         std::optional<Entity> FindOverlay(const Scene& scene, Entity terrain)
         {
             if (!terrain)
@@ -68,7 +70,8 @@ namespace OloEngine
             for (const UUID child : terrain.Children())
             {
                 const auto entity = scene.TryGetEntityWithUUID(child);
-                if (entity && entity->HasComponent<DecalComponent>() && entity->GetComponent<TagComponent>().Tag == kOverlayTag)
+                if (entity && entity->HasComponent<DecalComponent>() && entity->GetComponent<TagComponent>().Tag == kOverlayTag &&
+                    scene.IsRuntimeOwned(*entity))
                     return entity;
             }
             return std::nullopt;
@@ -330,29 +333,13 @@ namespace OloEngine
         return image;
     }
 
-    bool ShowTerrainOverlay(Scene& scene, Entity terrain, const TerrainOverlayImage& image, const TerrainOverlayPresentation& presentation)
+    Ref<Texture2D> CreateTerrainOverlayTexture(const TerrainOverlayImage& image, std::string& reason)
     {
-        if (!terrain || !terrain.HasComponent<TerrainComponent>())
-        {
-            OLO_CORE_ERROR("ShowTerrainOverlay: the entity is not a terrain");
-            return false;
-        }
         if (image.Width == 0 || image.Height == 0 || static_cast<u64>(image.Rgba.Num()) != static_cast<u64>(image.Width) * image.Height * 4)
         {
-            OLO_CORE_ERROR("ShowTerrainOverlay: the image is empty or malformed");
-            return false;
+            reason = "the overlay image is empty or malformed";
+            return nullptr;
         }
-        const auto& surface = terrain.GetComponent<TerrainComponent>();
-        const glm::vec3 extent{ surface.m_WorldSizeX, surface.m_HeightScale, surface.m_WorldSizeZ };
-        const f32 margin = presentation.HeightMargin;
-        if (!std::isfinite(extent.x) || !std::isfinite(extent.y) || !std::isfinite(extent.z) || extent.x <= 0.0f || extent.z <= 0.0f ||
-            !std::isfinite(margin) || margin < 0.0f || !std::isfinite(presentation.Brightness) || presentation.Brightness < 0.0f ||
-            !std::isfinite(presentation.NormalThreshold))
-        {
-            OLO_CORE_ERROR("ShowTerrainOverlay: the terrain's size or the presentation settings are not finite and positive");
-            return false;
-        }
-
         TextureSpecification specification;
         specification.Width = image.Width;
         specification.Height = image.Height;
@@ -362,10 +349,39 @@ namespace OloEngine
         Ref<Texture2D> texture = Texture2D::Create(specification);
         if (!texture)
         {
-            OLO_CORE_ERROR("ShowTerrainOverlay: could not create the overlay texture (no renderer?)");
+            reason = "could not create the overlay texture (no renderer?)";
+            return nullptr;
+        }
+        if (!texture->TrySetData(const_cast<u8*>(image.Rgba.GetData()), static_cast<u32>(image.Rgba.Num())))
+        {
+            reason = "the overlay texture's upload failed";
+            return nullptr;
+        }
+        return texture;
+    }
+
+    bool PlaceTerrainOverlay(Scene& scene, Entity terrain, const Ref<Texture2D>& texture, const TerrainOverlayPresentation& presentation)
+    {
+        if (!terrain || !terrain.HasComponent<TerrainComponent>())
+        {
+            OLO_CORE_ERROR("PlaceTerrainOverlay: the entity is not a terrain");
             return false;
         }
-        texture->SetData(const_cast<u8*>(image.Rgba.GetData()), static_cast<u32>(image.Rgba.Num()));
+        if (!texture)
+        {
+            OLO_CORE_ERROR("PlaceTerrainOverlay: no overlay texture");
+            return false;
+        }
+        const auto& surface = terrain.GetComponent<TerrainComponent>();
+        const glm::vec3 extent{ surface.m_WorldSizeX, surface.m_HeightScale, surface.m_WorldSizeZ };
+        const f32 margin = presentation.HeightMargin;
+        if (!std::isfinite(extent.x) || !std::isfinite(extent.y) || !std::isfinite(extent.z) || extent.x <= 0.0f || extent.z <= 0.0f ||
+            !std::isfinite(margin) || margin < 0.0f || !std::isfinite(presentation.Brightness) || presentation.Brightness < 0.0f ||
+            !std::isfinite(presentation.NormalThreshold))
+        {
+            OLO_CORE_ERROR("PlaceTerrainOverlay: the terrain's size or the presentation settings are not finite and positive");
+            return false;
+        }
 
         Entity overlay;
         if (const auto existing = FindOverlay(scene, terrain))
@@ -399,10 +415,23 @@ namespace OloEngine
         return true;
     }
 
+    bool ShowTerrainOverlay(Scene& scene, Entity terrain, const TerrainOverlayImage& image, const TerrainOverlayPresentation& presentation)
+    {
+        std::string reason;
+        const Ref<Texture2D> texture = CreateTerrainOverlayTexture(image, reason);
+        if (!texture)
+        {
+            OLO_CORE_ERROR("ShowTerrainOverlay: {}", reason);
+            return false;
+        }
+        return PlaceTerrainOverlay(scene, terrain, texture, presentation);
+    }
+
     void HideTerrainOverlay(Scene& scene, Entity terrain)
     {
+        // Through the hierarchy-aware destroy, which unlinks it from the terrain's children.
         if (const auto overlay = FindOverlay(scene, terrain))
-            scene.DestroyEntity(*overlay);
+            scene.DestroyEntityAndChildren(*overlay);
     }
 
     bool IsTerrainOverlayShown(const Scene& scene, Entity terrain)

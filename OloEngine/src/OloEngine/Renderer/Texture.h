@@ -193,6 +193,15 @@ namespace OloEngine
     class Texture2D : public Texture
     {
       public:
+        // SetData that says whether the pixels reached the texture. A backend whose
+        // upload can fail after the texture exists (Vulkan: staging allocation)
+        // overrides it; the rest report true once SetData returns.
+        [[nodiscard]] virtual bool TrySetData(void* data, u32 size)
+        {
+            SetData(data, size);
+            return true;
+        }
+
         virtual void SubImage(u32 x, u32 y, u32 width, u32 height, const void* data, u32 dataSize) = 0;
 
         [[nodiscard("Store this!")]] virtual u32 GetMipLevelCount() const = 0;

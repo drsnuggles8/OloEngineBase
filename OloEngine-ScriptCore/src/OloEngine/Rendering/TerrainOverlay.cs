@@ -42,7 +42,9 @@ namespace OloEngine
 		/// <summary>
 		/// Show <paramref name="classes"/> (one legend index per cell, row-major over the terrain's
 		/// UV square, row 0 along its local z = 0 edge) on <paramref name="terrain"/>, replacing
-		/// what it showed. Returns null when shown, or why not.
+		/// what it showed. The image is baked and uploaded now; the overlay appears at the scene's
+		/// next structural drain (scripts never change the scene inline), so <see cref="IsShown(Entity)"/>
+		/// turns true from then. Returns null when queued, or why the field cannot be shown.
 		/// </summary>
 		public static string Show(Entity terrain, byte[] classes, int width, int height, TerrainOverlayClass[] legend)
 		{
@@ -73,7 +75,8 @@ namespace OloEngine
 			return InternalCalls.TerrainOverlay_Show(terrainId, classes, (uint)width, (uint)height, colors, patterns);
 		}
 
-		/// <summary>Remove the overlay <paramref name="terrain"/> shows, if any.</summary>
+		/// <summary>Remove the overlay <paramref name="terrain"/> shows, if any, at the next structural
+		/// drain, after any show requested before it.</summary>
 		public static void Hide(Entity terrain)
 		{
 			if (terrain != null)

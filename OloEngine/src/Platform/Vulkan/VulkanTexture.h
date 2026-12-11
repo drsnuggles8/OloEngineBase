@@ -101,6 +101,7 @@ namespace OloEngine
         // mip generation via a blit chain, final layout SHADER_READ_ONLY
         // recorded through VulkanImageInfoRegistry::SetInitialLayout.
         void SetData(void* data, u32 size) override;
+        [[nodiscard]] bool TrySetData(void* data, u32 size) override;
         void SubImage(u32 x, u32 y, u32 width, u32 height, const void* data, u32 dataSize) override;
         void RegenerateMips() override;
         void SetAlphaCoverageCutoff(f32 cutoff) override;

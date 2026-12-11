@@ -3,16 +3,19 @@
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
 #include "OloEngine/Core/Base.h"
+#include "OloEngine/Core/Ref.h"
 
 #include <glm/glm.hpp>
 
 #include <span>
+#include <string>
 #include <string_view>
 
 namespace OloEngine
 {
     class Entity;
     class Scene;
+    class Texture2D;
 
     // A terrain data overlay: a class field over a terrain's surface (slope bands,
     // run grades, snow depth, danger), drawn on the whole terrain with a legend.
@@ -155,15 +158,26 @@ namespace OloEngine
         f32 Brightness = 1.0f;
     };
 
-    // Project `image` over the whole of `terrain` (an entity with a TerrainComponent),
-    // replacing the image it shows. The overlay is a runtime-owned, transparent
+    // Upload `image` as an overlay texture (sRGB, mipmapped). Not a scene change, so
+    // any thread that may create textures can call it. Null, with `reason`, when the
+    // image is malformed or the upload failed (TrySetData).
+    [[nodiscard]] Ref<Texture2D> CreateTerrainOverlayTexture(const TerrainOverlayImage& image, std::string& reason);
+
+    // Project `texture` over the whole of `terrain` (an entity with a TerrainComponent),
+    // replacing the overlay it shows. The overlay is a runtime-owned, transparent
     // projected decal parented to the terrain: it follows the terrain's transform,
     // draws on every render path the decal pass serves, and a save never contains it.
-    // Needs a renderer; returns false, and logs why, when it cannot show the image.
+    // A structural scene change: call it outside every registry iteration. A script
+    // goes through Scene::ScriptSetTerrainOverlay instead, which defers it to a drain.
+    bool PlaceTerrainOverlay(Scene& scene, Entity terrain, const Ref<Texture2D>& texture,
+                             const TerrainOverlayPresentation& presentation = {});
+
+    // CreateTerrainOverlayTexture, then PlaceTerrainOverlay. Needs a renderer;
+    // returns false, and logs why, when it cannot show the image.
     bool ShowTerrainOverlay(Scene& scene, Entity terrain, const TerrainOverlayImage& image,
                             const TerrainOverlayPresentation& presentation = {});
 
-    // Remove the overlay `terrain` shows, if any.
+    // Remove the overlay `terrain` shows, if any (a structural change, like Place).
     void HideTerrainOverlay(Scene& scene, Entity terrain);
 
     [[nodiscard]] bool IsTerrainOverlayShown(const Scene& scene, Entity terrain);

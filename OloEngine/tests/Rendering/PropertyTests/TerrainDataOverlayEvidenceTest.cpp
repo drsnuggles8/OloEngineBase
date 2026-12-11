@@ -34,6 +34,7 @@
 #include "OloEngine/Renderer/RHI/RHIProjectionSeam.h"
 #include "OloEngine/Renderer/Renderer3D.h"
 #include "OloEngine/Renderer/RenderingPath.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
@@ -402,6 +403,41 @@ namespace OloEngine::Tests
         if (Renderer3D::GetRendererSettings().Deferred.MSAASampleCount != 4)
             GTEST_SKIP() << "4x MSAA is unsupported on this device";
         ExpectQuadrants("Msaa4");
+    }
+
+    // A script never changes the scene inline (script-structural-command-safe-point.md):
+    // Scene::ScriptSetTerrainOverlay queues the overlay, the next update's drain places it,
+    // a queued hide removes it and unlinks it from the terrain, and an authored child
+    // decal that happens to share the overlay's name is never reused or removed.
+    TEST_P(TerrainDataOverlayEvidence, AScriptRequestAppliesAtTheNextDrainAndHidesCleanly)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        LookDown();
+        std::string reason;
+        const Ref<Texture2D> texture = CreateTerrainOverlayTexture(QuadrantImage(), reason);
+        ASSERT_TRUE(texture) << reason;
+        const TerrainOverlayPresentation presentation;
+        const glm::vec3 settings(presentation.NormalThreshold, presentation.HeightMargin, presentation.Brightness);
+        const i32 childrenBefore = m_Terrain.Children().Num();
+
+        GetScene().ScriptSetTerrainOverlay(m_Terrain.GetUUID(), texture, settings);
+        EXPECT_FALSE(IsTerrainOverlayShown(GetScene(), m_Terrain)) << "a script request must not change the scene inline";
+        std::vector<u8> frame;
+        ASSERT_NO_FATAL_FAILURE(Capture(frame));
+        EXPECT_TRUE(IsTerrainOverlayShown(GetScene(), m_Terrain)) << "the drain did not place the queued overlay";
+        EXPECT_EQ(m_Terrain.Children().Num(), childrenBefore + 1);
+
+        GetScene().ScriptSetTerrainOverlay(m_Terrain.GetUUID(), nullptr, settings);
+        ASSERT_NO_FATAL_FAILURE(Capture(frame));
+        EXPECT_FALSE(IsTerrainOverlayShown(GetScene(), m_Terrain));
+        EXPECT_EQ(m_Terrain.Children().Num(), childrenBefore) << "the destroyed overlay is still listed among the terrain's children";
+
+        Entity authored = GetScene().CreateEntity("Terrain Data Overlay");
+        authored.SetParent(m_Terrain);
+        authored.AddComponent<DecalComponent>();
+        EXPECT_FALSE(IsTerrainOverlayShown(GetScene(), m_Terrain)) << "an authored decal is not the overlay";
+        HideTerrainOverlay(GetScene(), m_Terrain);
+        EXPECT_TRUE(GetScene().TryGetEntityWithUUID(authored.GetUUID()).has_value()) << "hiding removed an authored decal";
     }
 
     TEST_P(TerrainDataOverlayEvidence, TheNormalThresholdKeepsTheOverlayOffWalls)

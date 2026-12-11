@@ -16,6 +16,7 @@
 #include "OloEngine/Project/GameModule/GameModuleHost.h"
 #include "OloEngine/Project/GameModule/GameSceneState.h"
 #include "OloEngine/Scene/Scene.h"
+#include "OloEngine/Renderer/Texture.h"
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 #include "OloEngine/Scene/Entity.h"
 #include "OloEngine/Scene/Streaming/SceneStreamer.h"
@@ -4356,11 +4357,13 @@ namespace OloEngine
     ///////////////////////////////////////////////////////////////////////////////////////////
     //
     // Presentation only: a game hands over a class field it computed from its own
-    // state and the legend's colours and patterns; the engine bakes and projects it
-    // (TerrainDataOverlay.h). The overlay is a runtime-owned decal under the terrain,
-    // never saved and never read by a simulation.
+    // state and the legend's colours and patterns; the engine bakes it and uploads
+    // the texture here, and the scene places the decal at its next structural drain
+    // (a script never makes a registry change inline, script-structural-command-
+    // safe-point.md). The overlay is a runtime-owned decal under the terrain, never
+    // saved and never read by a simulation.
 
-    // Null when shown, the reason otherwise.
+    // Null when queued, the reason otherwise.
     static MonoString* TerrainOverlay_Show(u64 terrainID, MonoArray* classes, u32 width, u32 height, MonoArray* colors, MonoArray* patterns)
     {
         Scene* scene = ScriptEngine::GetSceneContext();
@@ -4399,18 +4402,21 @@ namespace OloEngine
         const TerrainOverlayImage image = BakeTerrainOverlay(field, legend);
         if (image.Width == 0)
             return ScriptEngine::CreateString("the overlay could not be baked");
-        if (!ShowTerrainOverlay(*scene, *terrain, image))
-            return ScriptEngine::CreateString("the overlay could not be drawn (see the log)");
+        std::string reason;
+        Ref<Texture2D> texture = CreateTerrainOverlayTexture(image, reason);
+        if (!texture)
+            return ScriptEngine::CreateString(reason.c_str());
+        const TerrainOverlayPresentation presentation;
+        scene->ScriptSetTerrainOverlay(UUID(terrainID), std::move(texture),
+                                       glm::vec3(presentation.NormalThreshold, presentation.HeightMargin, presentation.Brightness));
         return nullptr;
     }
 
+    // Queued like Show, so a hide after a show applies after it.
     static void TerrainOverlay_Hide(u64 terrainID)
     {
         if (Scene* scene = ScriptEngine::GetSceneContext())
-        {
-            if (const auto terrain = scene->TryGetEntityWithUUID(UUID(terrainID)))
-                HideTerrainOverlay(*scene, *terrain);
-        }
+            scene->ScriptSetTerrainOverlay(UUID(terrainID), nullptr, glm::vec3(0.0f));
     }
 
     static bool TerrainOverlay_IsShown(u64 terrainID)
