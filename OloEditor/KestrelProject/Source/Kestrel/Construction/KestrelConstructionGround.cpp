@@ -418,12 +418,16 @@ namespace Kestrel::Construction
         return cached->Verdict;
     }
 
-    u64 ReadHeightFingerprint(const KestrelConstructionComponent& site)
+    u64 ReadHeightFingerprint(const Scene& scene, const KestrelConstructionComponent& site)
     {
-        if (!site.Ground)
+        const auto entity = FindTerrain(scene, site);
+        if (!site.Ground || !entity)
             return 0;
+        const auto& terrain = entity->GetComponent<TerrainComponent>();
         std::scoped_lock lock(site.Ground->Mutex);
-        return site.Ground->Resolution ? site.Ground->HeightFingerprint : 0;
+        if (NeedsBakedTerrain(terrain) || !ReadForPlacement(terrain, *site.Ground, TerrainRead::Preview))
+            return 0;
+        return site.Ground->HeightFingerprint;
     }
 
     bool ReadParcelGradients(const Scene& scene, const KestrelConstructionComponent& site, TArray<f32>& percent, u32& cells,
@@ -438,12 +442,24 @@ namespace Kestrel::Construction
             return false;
         }
         const auto& terrain = entity->GetComponent<TerrainComponent>();
-        if (NeedsBakedTerrain(terrain) || !std::isfinite(terrain.m_WorldSizeX) || !std::isfinite(terrain.m_WorldSizeZ) ||
-            !std::isfinite(terrain.m_HeightScale) || terrain.m_WorldSizeX <= 0.0f || terrain.m_WorldSizeZ <= 0.0f)
+        const auto frame = AuthoredFrame(scene, *entity, site);
+        if (NeedsBakedTerrain(terrain) || !frame || !ValidMapping(*frame, terrain))
         {
             reason = "The parcel terrain has no usable height field.";
             return false;
         }
+        // Gradients are measured in the world, as placement measures them: the local
+        // surface normal through the frame's normal matrix, so a scaled or rotated
+        // terrain reports its world slope.
+        const glm::mat4 inverse = glm::inverse(frame->Model);
+        if (!Math::IsFinite(inverse))
+        {
+            reason = "The construction parcel has an invalid transform.";
+            return false;
+        }
+        const glm::mat3 normalMatrix = glm::transpose(glm::mat3(inverse));
+        // Finite, so the overlay bands it as steeper than any grade rather than as no data.
+        constexpr f32 kVerticalGradientPercent = 1.0e6f;
         if (!site.Ground)
         {
             reason = "The construction site has not read its ground yet.";
@@ -473,7 +489,11 @@ namespace Kestrel::Construction
                 // The cell's mean slope along each axis, from its four corners.
                 const f32 dx = 0.5f * ((heights[i + 1] - heights[i]) + (heights[i + stride + 1] - heights[i + stride])) * riseX;
                 const f32 dz = 0.5f * ((heights[i + stride] - heights[i]) + (heights[i + stride + 1] - heights[i + 1])) * riseZ;
-                percent[static_cast<i32>(z * cells + x)] = 100.0f * std::sqrt(dx * dx + dz * dz);
+                const glm::vec3 normal = normalMatrix * glm::vec3(-dx, 1.0f, -dz);
+                const f32 horizontal = std::sqrt(normal.x * normal.x + normal.z * normal.z);
+                // A normal at or past horizontal is a vertical or overhanging cell: steeper than any band.
+                percent[static_cast<i32>(z * cells + x)] =
+                    normal.y > 1e-6f ? 100.0f * horizontal / normal.y : kVerticalGradientPercent;
             }
         }
         return true;

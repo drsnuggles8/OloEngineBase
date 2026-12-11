@@ -40,10 +40,10 @@ namespace Kestrel::Construction
     // same authored field placement validates against. `cells` is the side of the
     // square grid (the height field's resolution minus one). False, with `reason`,
     // when the parcel has no readable terrain.
-    // The fingerprint of the height field the site's ground cache holds now (what
-    // placement and ReadParcelGradients last read), or 0 before the first read.
-    // Reads no file.
-    [[nodiscard]] u64 ReadHeightFingerprint(const KestrelConstructionComponent& site);
+    // The fingerprint of the parcel terrain's height field: its source re-checked
+    // through the same throttled preview read placement uses (at most every 250 ms),
+    // so a replaced height map shows without a placement first; 0 without one.
+    [[nodiscard]] u64 ReadHeightFingerprint(const OloEngine::Scene& scene, const KestrelConstructionComponent& site);
 
     [[nodiscard]] bool ReadParcelGradients(const OloEngine::Scene& scene, const KestrelConstructionComponent& site,
                                            OloEngine::TArray<f32>& percent, u32& cells, std::string& reason);

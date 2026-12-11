@@ -283,7 +283,12 @@ namespace Kestrel::Overlays
             if (!content)
                 return false;
             terrainId = static_cast<u64>(parcel.Terrain.GetUUID());
-            field = TerrainOverlayField::Empty(kRunFieldCells, kRunFieldCells);
+            // Square cells in the terrain's local metres, kRunFieldCells along its longer side,
+            // so a corridor's width means the same across and along the parcel.
+            const f32 longer = std::max(parcel.Extent.x, parcel.Extent.y);
+            const auto cellsAlong = [&](f32 extent)
+            { return std::max(1u, static_cast<u32>(std::lround(static_cast<f32>(kRunFieldCells) * extent / longer))); };
+            field = TerrainOverlayField::Empty(cellsAlong(parcel.Extent.x), cellsAlong(parcel.Extent.y));
             const auto* network = PisteNetwork::Find(scene);
             if (!network)
                 return true;
@@ -306,7 +311,7 @@ namespace Kestrel::Overlays
             std::stable_sort(runs.begin(), runs.end(), [](const Painted& a, const Painted& b)
                              { return a.State < b.State; });
 
-            const glm::vec2 cellsPerMetre = glm::vec2(static_cast<f32>(kRunFieldCells)) / parcel.Extent;
+            const glm::vec2 cellsPerMetre = glm::vec2(static_cast<f32>(field.Width), static_cast<f32>(field.Height)) / parcel.Extent;
             // Samples are absolute world centimetres; the terrain's transform is in the
             // scene's rebased frame, so move each sample into it first.
             const auto toCell = [&](const PisteNetwork::Sample& sample)
@@ -315,7 +320,11 @@ namespace Kestrel::Overlays
                 const glm::vec4 local = parcel.WorldToLocal * glm::vec4(scene.AbsoluteToRebased(absolute), 1.0f);
                 return glm::vec2(local.x, local.z) * cellsPerMetre;
             };
-            const f32 cellsPerWidthCm = 0.005f * std::min(cellsPerMetre.x, cellsPerMetre.y); // half width, metres to cells
+            // A width is world centimetres; the field is in the terrain's local metres, so a
+            // scaled terrain converts it through its world-to-local scale (mean of x and z).
+            const f32 localPerWorld =
+                0.5f * (glm::length(glm::vec3(parcel.WorldToLocal[0])) + glm::length(glm::vec3(parcel.WorldToLocal[2])));
+            const f32 cellsPerWidthCm = 0.005f * localPerWorld * 0.5f * (cellsPerMetre.x + cellsPerMetre.y); // half width, cm to cells
             for (const Painted& run : runs)
             {
                 const u8 classIndex = run.Class;
@@ -439,6 +448,34 @@ namespace Kestrel::Overlays
             return ScriptEngine::CreateString(std::string(text).c_str());
         }
 
+        // A label or note goes on one tab-separated line: escape what would split it
+        // (OverlayDescription.Unescape in C# reverses this).
+        std::string Escape(std::string_view text)
+        {
+            std::string out;
+            out.reserve(text.size());
+            for (const char c : text)
+            {
+                switch (c)
+                {
+                    case '\\':
+                        out += "\\\\";
+                        break;
+                    case '\t':
+                        out += "\\t";
+                        break;
+                    case '\n':
+                        out += "\\n";
+                        break;
+                    case '\r':
+                        break;
+                    default:
+                        out += c;
+                }
+            }
+            return out;
+        }
+
         bool ValidKind(u32 kind)
         {
             return kind < static_cast<u32>(Kind::Count);
@@ -455,13 +492,13 @@ namespace Kestrel::Overlays
             std::string reason;
             if (!Describe(*scene, static_cast<Kind>(kind), description, reason))
                 return ToMono("Unavailable\n--\n" + reason);
-            std::string text = std::string(std::string_view(description.Legend.Title)) + '\n';
+            std::string text = Escape(std::string_view(description.Legend.Title)) + '\n';
             for (const auto& entry : description.Legend.Classes)
                 text += std::format("{}\t{}\t{:.3f} {:.3f} {:.3f}\t{}\n", static_cast<u32>(entry.Pattern), DescribePattern(entry.Pattern), entry.Color.r,
-                                    entry.Color.g, entry.Color.b, std::string_view(entry.Label));
+                                    entry.Color.g, entry.Color.b, Escape(std::string_view(entry.Label)));
             text += "--";
             for (const auto& note : description.Notes)
-                text += '\n' + std::string(std::string_view(note));
+                text += '\n' + Escape(std::string_view(note));
             return ToMono(text);
         }
 
@@ -540,8 +577,21 @@ namespace Kestrel::Overlays
         if (const auto* site = Construction::Find(scene))
         {
             hash.WriteU64(site->TerrainFingerprint.value_or(0));
-            // The height field the slope is read from, as placement last read it.
-            hash.WriteU64(Construction::ReadHeightFingerprint(*site));
+            // The height field the slope is read from, and the live dimensions that
+            // scale it (an inspector edit during Play changes those, not the samples).
+            hash.WriteU64(Construction::ReadHeightFingerprint(scene, *site));
+            if (const auto terrain = scene.TryGetEntityWithUUID(UUID(site->Parcel)); terrain && terrain->HasComponent<TerrainComponent>())
+            {
+                const auto& surface = terrain->GetComponent<TerrainComponent>();
+                hash.WriteF32(surface.m_WorldSizeX);
+                hash.WriteF32(surface.m_WorldSizeZ);
+                hash.WriteF32(surface.m_HeightScale);
+                // Its rotation and scale change world slopes; a translation (a rebase) does not.
+                const glm::mat3 basis(scene.GetWorldTransform(static_cast<entt::entity>(*terrain)));
+                for (i32 column = 0; column < 3; ++column)
+                    for (i32 row = 0; row < 3; ++row)
+                        hash.WriteF32(basis[column][row]);
+            }
         }
         if (kind == Kind::RunDifficulty)
         {

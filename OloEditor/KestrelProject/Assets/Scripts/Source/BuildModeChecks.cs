@@ -185,6 +185,11 @@ namespace Kestrel
                     parsed.Notes[0].StartsWith("Panorama: advertised Blue, assessed Red"),
                     "the legend keeps pattern, colour and label; the notes keep each run's reasons");
 
+            OverlayDescription escaped = OverlayDescription.Parse("T\n0\tsolid\t0 0 1\tA\\tB\n1\tdots\t1 0 0\tC\n--\nx\\ny");
+            Require(escaped.Legend.Length == 2 && escaped.Legend[0].Label == "A\tB" && escaped.Legend[1].Label == "C" &&
+                    escaped.Notes.Length == 1 && escaped.Notes[0] == "x\ny",
+                    "a tab or line break inside a label or note stays inside it, and every class keeps its row");
+
             var wrapped = OverlayDescription.Wrap("Couloir: advertised Red, assessed Red. Invalid: the gradient is too steep", 24);
             Require(wrapped.TrueForAll(l => l.Length <= 24) && string.Join(" ", wrapped) ==
                         "Couloir: advertised Red, assessed Red. Invalid: the gradient is too steep",

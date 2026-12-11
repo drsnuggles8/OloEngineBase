@@ -77,7 +77,7 @@ namespace Kestrel.UI
             if (string.IsNullOrEmpty(text))
                 return description;
             string[] lines = text.Replace("\r", "").Split('\n');
-            description.Title = lines[0];
+            description.Title = Unescape(lines[0]);
             var legend = new List<OverlayLegendEntry>();
             var notes = new List<string>();
             bool inNotes = false;
@@ -92,7 +92,7 @@ namespace Kestrel.UI
                 if (inNotes)
                 {
                     if (line.Length > 0)
-                        notes.Add(line);
+                        notes.Add(Unescape(line));
                     continue;
                 }
                 string[] parts = line.Split('\t');
@@ -100,13 +100,33 @@ namespace Kestrel.UI
                 if (rgb.Length == 3 && byte.TryParse(parts[0], NumberStyles.None, CultureInfo.InvariantCulture, out byte kind) &&
                     Enum.IsDefined(typeof(TerrainOverlayPattern), kind) &&
                     TryParse(rgb[0], out float r) && TryParse(rgb[1], out float g) && TryParse(rgb[2], out float b))
-                    legend.Add(new OverlayLegendEntry((TerrainOverlayPattern)kind, parts[1], new Vector4(r, g, b, 1), parts[3]));
+                    legend.Add(new OverlayLegendEntry((TerrainOverlayPattern)kind, parts[1], new Vector4(r, g, b, 1), Unescape(parts[3])));
                 else if (line.Length > 0)
-                    notes.Add(line);
+                    notes.Add(Unescape(line));
             }
             description.Legend = legend.ToArray();
             description.Notes = notes.ToArray();
             return description;
+        }
+
+        /// <summary>Reverse the module's escaping of a label or note: \\ \t \n.</summary>
+        public static string Unescape(string text)
+        {
+            if (string.IsNullOrEmpty(text) || text.IndexOf('\\') < 0)
+                return text ?? "";
+            var result = new System.Text.StringBuilder(text.Length);
+            for (int i = 0; i < text.Length; ++i)
+            {
+                char c = text[i];
+                if (c != '\\' || i + 1 == text.Length)
+                {
+                    result.Append(c);
+                    continue;
+                }
+                char next = text[++i];
+                result.Append(next == 't' ? '\t' : next == 'n' ? '\n' : next);
+            }
+            return result.ToString();
         }
 
         /// <summary>Break <paramref name="text"/> into lines of at most <paramref name="columns"/>

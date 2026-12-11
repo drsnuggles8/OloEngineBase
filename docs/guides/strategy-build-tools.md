@@ -64,8 +64,12 @@ follow that shape:
   ```csharp
   private readonly BuildRequest m_Request = new BuildRequest();
 
-  void Confirm(BuildingDefinition hut, Vector3 site) =>
+  void Confirm(BuildingDefinition hut, Vector3 site)
+  {
+      if (m_Request.IsPending)
+          return; // one decision at a time: never submit what Track would not follow
       m_Request.Track(ConstructionCommands.Place(hut, site), $"{hut.Name} placed");
+  }
 
   void OnUpdate(float dt)
   {

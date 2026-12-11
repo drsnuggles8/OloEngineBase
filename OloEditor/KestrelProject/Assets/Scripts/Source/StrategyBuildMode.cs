@@ -137,9 +137,10 @@ namespace Kestrel
         {
             ++UpdateCount;
             if (m_Request.Poll())
+            {
                 m_Hint = null;
-            if (m_Request.State == BuildRequestState.Refused && m_RequestSubject != 0)
-                LastRefusal = (m_RequestSubject, m_Request.Message);
+                NoteOutcome();
+            }
             RefreshBuildingsWhenContentChanges(dt);
             m_Construction.Refresh(m_Catalog);
             ToolActiveBeforeInput = m_Catalog.Selected >= 0;
@@ -252,9 +253,25 @@ namespace Kestrel
 
         private void Track(CommandReceipt receipt, string completion, ulong subject = 0)
         {
+            if (!m_Request.Track(receipt, completion))
+                return;
             m_RequestSubject = subject;
-            if (m_Request.Track(receipt, completion))
-                m_Hint = null;
+            m_Hint = null;
+            // A refusal at submission is an outcome already.
+            if (m_Request.State == BuildRequestState.Refused)
+                NoteOutcome();
+        }
+
+        // The Built tab's refusal per building: a refused command about a building records
+        // its reason there, and a later applied command about the same building clears it.
+        private void NoteOutcome()
+        {
+            if (m_RequestSubject == 0)
+                return;
+            if (m_Request.State == BuildRequestState.Refused)
+                LastRefusal = (m_RequestSubject, m_Request.Message);
+            else if (m_Request.State == BuildRequestState.Applied && LastRefusal.Building == m_RequestSubject)
+                LastRefusal = default;
         }
 
         private string PreviewAndConfirm(Vector2 cursor, Vector2 viewport, bool overViewport, bool confirm)

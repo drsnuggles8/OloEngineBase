@@ -23,6 +23,8 @@ underlined and named, and every overlay class has a pattern and a label.
 ## Build menu and map overlays
 
 `Kestrel.UI.KestrelBuildDock` (on the `Build Dock` widget) runs the dock, the menu and the legend (#1754).
+A tab shows six rows at a time; when it has more, the footer says `Page 1 of 2`, and pressing the open
+tab again turns the page.
 It reads state views and the build mode, chooses tools and asks for overlays. It writes no simulation
 state.
 

@@ -53,7 +53,8 @@ namespace Kestrel.UI
         private BuildMenuRow[] m_Shown = Array.Empty<BuildMenuRow>();
         private int m_PresentedLegend = -1;
         // What the open menu was last built from; it is rebuilt only when one of these changes.
-        private (BuildMenuTab Tab, ulong Catalog, int Selected, int Offered, long? Money, long Built, ulong Lifts, ulong Availability, string Message) m_PresentedMenu;
+        private (BuildMenuTab Tab, int Page, ulong Catalog, int Selected, int Offered, long? Money, long Built, ulong Lifts, ulong Availability, string Message) m_PresentedMenu;
+        private int m_Page;
         private bool m_MenuPresented;
         private bool m_LookedUp;
 
@@ -126,12 +127,13 @@ namespace Kestrel.UI
             for (int i = 0; i < m_TabClicks.Length; ++i)
             {
                 if (m_TabClicks[i].Poll())
-                    m_Tab = (BuildMenuTab)i;
+                    SelectTab((BuildMenuTab)i);
             }
             for (int i = 0; i < MenuRows; ++i)
             {
-                if (m_RowClicks[i].Poll() && i < m_Shown.Length && m_Shown[i].Enabled && m_Tab == BuildMenuTab.Buildings)
-                    m_BuildMode?.SelectBuilding(m_Shown[i].Id);
+                int row = m_Page * MenuRows + i;
+                if (m_RowClicks[i].Poll() && row < m_Shown.Length && m_Shown[row].Enabled && m_Tab == BuildMenuTab.Buildings)
+                    m_BuildMode?.SelectBuilding(m_Shown[row].Id);
             }
             m_Overlays.Update(dt);
 
@@ -139,7 +141,7 @@ namespace Kestrel.UI
             if (m_MenuOpen)
             {
                 BuildToolCatalog catalog = m_BuildMode?.Catalog;
-                var state = (m_Tab, catalog?.Revision ?? 0, catalog?.Selected ?? -1, catalog?.Buildings.Length ?? 0, m_Resort.Money,
+                var state = (m_Tab, m_Page, catalog?.Revision ?? 0, catalog?.Selected ?? -1, catalog?.Buildings.Length ?? 0, m_Resort.Money,
                              m_BuildMode?.Construction.Version ?? 0, GameContent.Revision, m_BuildMode?.Availability.Revision ?? 0,
                              m_BuildMode?.LastCommandMessage);
                 if (!m_MenuPresented || !state.Equals(m_PresentedMenu))
@@ -176,7 +178,13 @@ namespace Kestrel.UI
         /// <summary>Show an overlay, or none (the Slope and Runs buttons).</summary>
         public void SetOverlay(MapOverlay overlay) => m_Overlays.Set(overlay);
 
-        public void SelectTab(BuildMenuTab tab) => m_Tab = tab;
+        /// <summary>Show a tab. Pressing the open tab again turns to its next page of rows.</summary>
+        public void SelectTab(BuildMenuTab tab)
+        {
+            m_Page = tab == m_Tab ? m_Page + 1 : 0;
+            m_Tab = tab;
+            m_MenuPresented = false;
+        }
 
         private BuildMenuRow[] CurrentRows()
         {
@@ -224,13 +232,16 @@ namespace Kestrel.UI
                                  : m_Tab == BuildMenuTab.Built ? "What you have built"
                                  : $"{HudFormat.Money(m_Resort.Money)}   ·   click to choose, then click the map");
 
+            int pages = Math.Max(1, (m_Shown.Length + MenuRows - 1) / MenuRows);
+            m_Page %= pages;
             for (int i = 0; i < MenuRows; ++i)
             {
-                bool shown = i < m_Shown.Length;
+                int index = m_Page * MenuRows + i;
+                bool shown = index < m_Shown.Length;
                 m_Visibility.SetShown(m_Rows[i], shown);
                 if (!shown)
                     continue;
-                BuildMenuRow row = m_Shown[i];
+                BuildMenuRow row = m_Shown[index];
                 if (m_RowButtons[i] != null)
                 {
                     m_RowButtons[i].Interactable = row.Enabled && m_Tab == BuildMenuTab.Buildings;
@@ -245,7 +256,7 @@ namespace Kestrel.UI
                 if (m_RowGlyph[i] != null)
                     m_RowGlyph[i].Color = m_Tab == BuildMenuTab.Built ? KestrelStyle.Tone(row.Tone) : KestrelStyle.TextMuted;
             }
-            string more = m_Shown.Length > MenuRows ? $"{m_Shown.Length - MenuRows} more not shown   ·   " : "";
+            string more = pages > 1 ? $"Page {m_Page + 1} of {pages}: press the tab again for more   ·   " : "";
             SetText(m_MenuFooter, more + (m_BuildMode?.LastCommandMessage ?? ""));
         }
 
