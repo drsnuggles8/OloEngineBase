@@ -454,6 +454,14 @@ namespace Kestrel
                 const f32 shownHour = timeOfDay.m_TimeOfDayHours;
                 const bool continuing = clock->Rate.PausedTimeOfDayEntity == drivenId && std::isfinite(shownHour);
                 f32 nextHour = CalendarSolarHour(config, date, pacing);
+                // The day that goes with the shown hour, so the engine sees one
+                // continuous time: the calendar's, one later when the owed part
+                // of a tick has already carried the hour past midnight.
+                const auto nextDay = [](u32 day)
+                { return day >= 365u ? 1u : day + 1u; };
+                u32 shownDay = std::min(date.DayOfYear, 365u);
+                if (nextHour + 1e-4f < static_cast<f32>(date.SecondOfDay) / 3600.0f)
+                    shownDay = nextDay(shownDay);
                 clock->Rate.SolarHandoff = false;
                 if (continuing)
                 {
@@ -467,10 +475,14 @@ namespace Kestrel
                     {
                         nextHour = std::fmod(shownHour + step, 24.0f);
                         clock->Rate.SolarHandoff = true;
+                        // Catching up, the shown day turns only at the shown
+                        // midnight; it meets the calendar's when the sun does.
+                        const u32 previousDay = static_cast<u32>(std::clamp(timeOfDay.m_DayOfYear, 1, 365));
+                        shownDay = nextHour < shownHour ? nextDay(previousDay) : previousDay;
                     }
                 }
                 timeOfDay.m_TimeOfDayHours = nextHour;
-                timeOfDay.m_DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u));
+                timeOfDay.m_DayOfYear = static_cast<i32>(shownDay);
                 if (geo)
                     SetSolarFrame(timeOfDay, *geo);
                 // The engine's own clock would otherwise move the sun on its own.

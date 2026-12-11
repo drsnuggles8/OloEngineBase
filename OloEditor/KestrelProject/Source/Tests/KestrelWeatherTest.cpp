@@ -677,14 +677,21 @@ namespace Kestrel::Tests
         EXPECT_NEAR(std::fmod(sun.m_TimeOfDayHours - start + 24.0f, 24.0f), 1.5f, 1e-3f) << "one capped step, not the 12-hour cut";
 
         const f32 calendarHour = static_cast<f32>(target % kSecondsPerDay) / 3600.0f;
+        // The day and hour the engine sees are one continuous time while the
+        // sun catches up: the day turns only at the shown midnight.
+        const auto shownTime = [&sun]
+        { return static_cast<f64>(sun.m_DayOfYear - 1) * 24.0 + static_cast<f64>(sun.m_TimeOfDayHours); };
         u32 frames = 0;
         for (; frames < 40 && clock->Rate.SolarHandoff; ++frames)
         {
             const f32 before = sun.m_TimeOfDayHours;
+            const f64 beforeTime = shownTime();
             RunFrames(1, 0.25f);
             const f32 moved = std::fmod(sun.m_TimeOfDayHours - before + 24.0f, 24.0f);
             EXPECT_GT(moved, 0.0f);
             EXPECT_LE(moved, 1.5f + 1e-3f);
+            if (clock->Rate.SolarHandoff)
+                EXPECT_NEAR(shownTime() - beforeTime, moved, 1e-3) << "frame " << frames << ": the shown day jumped";
         }
         EXPECT_FALSE(clock->Rate.SolarHandoff);
         EXPECT_LE(frames, 8u) << "twelve game hours at six per real second: two seconds";
