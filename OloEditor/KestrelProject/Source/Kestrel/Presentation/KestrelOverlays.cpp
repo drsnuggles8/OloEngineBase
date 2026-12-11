@@ -322,11 +322,19 @@ namespace Kestrel::Overlays
                 return glm::vec2(local.x, local.z) * cellsPerMetre;
             };
             // A width is world centimetres; widths and distances are measured in world metres
-            // through the map from a cell offset to the world's XZ plane, so a scaled
-            // (even non-uniformly) or rotated terrain paints the true width in every direction.
-            const glm::mat4 localToWorld = glm::inverse(parcel.WorldToLocal);
-            const glm::mat2 cellToWorld(glm::vec2(localToWorld[0].x, localToWorld[0].z) / cellsPerMetre.x,
-                                        glm::vec2(localToWorld[2].x, localToWorld[2].z) / cellsPerMetre.y);
+            // through the exact inverse of the map toCell applies to a world XZ point (at
+            // y = 0), so a scaled, non-uniformly scaled, rotated or tilted terrain paints the
+            // true width in every direction.
+            const glm::mat4& w = parcel.WorldToLocal;
+            const glm::mat2 worldToCell(glm::vec2(w[0].x * cellsPerMetre.x, w[0].z * cellsPerMetre.y),
+                                        glm::vec2(w[2].x * cellsPerMetre.x, w[2].z * cellsPerMetre.y));
+            const f32 determinant = glm::determinant(worldToCell);
+            if (!std::isfinite(determinant) || std::abs(determinant) < 1e-12f)
+            {
+                reason = "The parcel terrain's transform folds its ground plane, so runs cannot be placed on it.";
+                return false;
+            }
+            const glm::mat2 cellToWorld = glm::inverse(worldToCell);
             constexpr f32 kHalfWidthMetresPerCm = 0.005f;
             for (const Painted& run : runs)
             {

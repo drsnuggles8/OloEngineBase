@@ -25,6 +25,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 #include <string>
 #include <string_view>
@@ -237,6 +238,56 @@ namespace Kestrel::Tests
         for (u32 z = 0; z < field.Height; ++z)
             across += field.At(columnX, z) != kTerrainOverlayNoData ? 1u : 0u;
         EXPECT_NEAR(static_cast<f32>(across) * metresPerCellZ, 20.0f, 2.0f * metresPerCellZ) << "a corridor along x, measured across z";
+    }
+
+    // On a terrain tilted 20 degrees about x, world z maps to local z * cos 20 at the
+    // ground plane, so a 20 m corridor along x spans 20 * cos 20 m of local z: the
+    // metric must be the exact inverse of the map that places the samples.
+    TEST_F(KestrelOverlays, RunCorridorsKeepTheirWidthOnATiltedTerrain)
+    {
+        Entity terrain = *m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        const f32 tilt = glm::radians(20.0f);
+        terrain.GetComponent<TransformComponent>().SetRotationEuler({ tilt, 0.0f, 0.0f });
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 20, { 3'000, 12'000 }, NodeKind::Access }));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditNode, Node{ 21, { 21'000, 12'000 }, NodeKind::Access }));
+        CorridorEdit edit;
+        edit.Edge = Link{ 22, 20, 21, 60, 20 };
+        edit.SampleCount = 2;
+        edit.Samples[0] = { { 3'000, 12'000 }, 1'000, 2'000 };
+        edit.Samples[1] = { { 21'000, 12'000 }, 0, 2'000 };
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditCorridor, edit));
+        ASSERT_NO_FATAL_FAILURE(Edit(*m_Scene, kEditPiste, Piste(2, "Along x", 22, kBlue, kBlue)));
+
+        TerrainOverlayField field;
+        u64 id = 0;
+        std::string reason;
+        ASSERT_TRUE(Overlays::BuildField(*m_Scene, Overlays::Kind::RunDifficulty, field, id, reason)) << reason;
+        u32 across = 0;
+        const u32 column = field.Width / 2; // local x = 128 m, inside the run's x = 30..210 m
+        for (u32 z = 0; z < field.Height; ++z)
+            across += field.At(column, z) != kTerrainOverlayNoData ? 1u : 0u;
+        const f32 cellsPerLocalMetre = static_cast<f32>(field.Height) / 256.0f;
+        EXPECT_NEAR(static_cast<f32>(across), 20.0f * std::cos(tilt) * cellsPerLocalMetre, 2.0f)
+            << "a 20 m corridor on the ground plane, measured in local cells across z";
+    }
+
+    // Normalised before rise over run: a large uniform scale (which leaves every slope
+    // as it is) must not make flat ground read as vertical.
+    TEST_F(KestrelOverlays, SlopeIsUnchangedByAUniformScale)
+    {
+        auto* site = Construction::Find(*m_Scene);
+        ASSERT_NE(site, nullptr);
+        TArray<f32> unscaled, scaled;
+        u32 cells = 0;
+        std::string reason;
+        ASSERT_TRUE(Construction::ReadParcelGradients(*m_Scene, *site, unscaled, cells, reason)) << reason;
+        Entity terrain = *m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        terrain.GetComponent<TransformComponent>().Scale = glm::vec3(1.0e7f);
+        ASSERT_TRUE(Construction::ReadParcelGradients(*m_Scene, *site, scaled, cells, reason)) << reason;
+        ASSERT_EQ(scaled.Num(), unscaled.Num());
+        for (i32 i = 0; i < scaled.Num(); ++i)
+            ASSERT_NEAR(scaled[i], unscaled[i], 1e-3f * std::max(1.0f, unscaled[i])) << "cell " << i;
     }
 
     TEST_F(KestrelOverlays, RunDifficultyFollowsTheNetworkAndSlopeDoesNot)
