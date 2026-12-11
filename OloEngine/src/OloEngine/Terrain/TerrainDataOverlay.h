@@ -192,4 +192,12 @@ namespace OloEngine
     void HideTerrainOverlay(Scene& scene, Entity terrain);
 
     [[nodiscard]] bool IsTerrainOverlayShown(const Scene& scene, Entity terrain);
+
+    // Keeps every shown overlay's projection box over its terrain's surface: when the
+    // terrain's known height range leaves the box (heights that arrive after a placement
+    // made before the terrain had data, SetHeights, an erosion pass once mirrored), the box
+    // grows about its centre to cover it plus the default margin. It never shrinks, and an
+    // unknown range (heights only on the GPU) leaves it as it is.
+    // The scene calls it before submitting decals, on every update path.
+    void RefreshTerrainOverlays(Scene& scene);
 } // namespace OloEngine

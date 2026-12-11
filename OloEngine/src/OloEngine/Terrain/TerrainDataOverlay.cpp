@@ -91,22 +91,25 @@ namespace OloEngine
                 reason = "the terrain's height scale is not finite";
                 return std::nullopt;
             }
-            glm::vec2 samples(0.0f, 1.0f);
-            if (const Ref<TerrainData>& data = surface.m_TerrainData)
+            // No data yet (a script showing an overlay before the terrain's first frame,
+            // or between a regenerate and its rebuild): a provisional box over the nominal
+            // [0, HeightScale], which RefreshTerrainOverlays grows over the real heights
+            // as soon as they arrive.
+            const Ref<TerrainData>& data = surface.m_TerrainData;
+            if (!data)
+                return glm::vec2(std::min(0.0f, scale), std::max(0.0f, scale));
+            std::optional<glm::vec2> range = data->GetHeightRange();
+            if (!range)
             {
-                std::optional<glm::vec2> range = data->GetHeightRange();
-                if (!range)
-                {
-                    (void)data->GetHeightData(); // the sync point: mirrors the GPU heights
-                    range = data->GetHeightRange();
-                }
-                if (!range || !std::isfinite(range->x) || !std::isfinite(range->y))
-                {
-                    reason = "the terrain's height range is not known (its GPU heights could not be read back)";
-                    return std::nullopt;
-                }
-                samples = *range;
+                (void)data->GetHeightData(); // the sync point: mirrors the GPU heights
+                range = data->GetHeightRange();
             }
+            if (!range || !std::isfinite(range->x) || !std::isfinite(range->y))
+            {
+                reason = "the terrain's height range is not known (its GPU heights could not be read back)";
+                return std::nullopt;
+            }
+            const glm::vec2 samples = *range;
             const f32 a = samples.x * scale;
             const f32 b = samples.y * scale;
             return glm::vec2(std::min(a, b), std::max(a, b));
@@ -583,5 +586,39 @@ namespace OloEngine
     bool IsTerrainOverlayShown(const Scene& scene, Entity terrain)
     {
         return FindOverlay(scene, terrain).has_value();
+    }
+
+    void RefreshTerrainOverlays(Scene& scene)
+    {
+        auto overlays = scene.GetAllEntitiesWith<DecalComponent, TagComponent>();
+        for (const auto handle : overlays)
+        {
+            if (overlays.get<TagComponent>(handle).Tag != kOverlayTag)
+                continue;
+            Entity overlay{ handle, &scene };
+            if (!scene.IsRuntimeOwned(overlay))
+                continue;
+            const auto terrain = scene.TryGetEntityWithUUID(overlay.GetParentUUID());
+            if (!terrain || !terrain->HasComponent<TerrainComponent>())
+                continue;
+            const Ref<TerrainData>& data = terrain->GetComponent<TerrainComponent>().m_TerrainData;
+            const f32 scale = terrain->GetComponent<TerrainComponent>().m_HeightScale;
+            // Only a known range: never a readback per frame. While the GPU alone has the
+            // heights (an edit in progress) the box stays as it is until they are mirrored.
+            const std::optional<glm::vec2> range = data ? data->GetHeightRange() : std::nullopt;
+            if (!range || !std::isfinite(range->x) || !std::isfinite(range->y) || !std::isfinite(scale))
+                continue;
+            const f32 low = std::min(range->x * scale, range->y * scale);
+            const f32 high = std::max(range->x * scale, range->y * scale);
+            auto& decal = overlay.GetComponent<DecalComponent>();
+            const f32 centre = overlay.GetComponent<TransformComponent>().Translation.y;
+            const f32 half = decal.m_Size.y * 0.5f;
+            if (low >= centre - half && high <= centre + half)
+                continue;
+            // Grown about its centre, so only the size changes (read directly at
+            // submission; the transform and its world cache stay as they are).
+            const f32 margin = TerrainOverlayPresentation{}.HeightMargin;
+            decal.m_Size.y = 2.0f * std::max(centre - (low - margin), (high + margin) - centre);
+        }
     }
 } // namespace OloEngine

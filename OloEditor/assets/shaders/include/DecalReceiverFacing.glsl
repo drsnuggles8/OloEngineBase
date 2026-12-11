@@ -24,6 +24,8 @@
 // were taken of. That position is ABSOLUTE (the decal reconstructs through the world
 // inverse view-projection), while u_CameraPosition is relative to the render origin
 // (#429), so the camera is moved back to absolute before the ray is taken.
+// The CPU mirror of both functions, and a counted guard on the lines it copies:
+// OloEngine/tests/Rendering/DecalReceiverFacingContractTest.cpp. Change both together.
 #ifndef OLO_DECAL_RECEIVER_FACING_GLSL
 #define OLO_DECAL_RECEIVER_FACING_GLSL
 

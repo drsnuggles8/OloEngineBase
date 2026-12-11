@@ -17385,6 +17385,9 @@ namespace OloEngine
 
             // Submit decal draw commands to the DecalRenderPass command bucket
             {
+                // A terrain overlay's box follows its terrain's heights (idempotent: a
+                // second view in the frame finds nothing to change).
+                RefreshTerrainOverlays(*this);
                 auto decalView = m_Registry.view<TransformComponent, DecalComponent>();
                 for (auto entity : decalView)
                 {

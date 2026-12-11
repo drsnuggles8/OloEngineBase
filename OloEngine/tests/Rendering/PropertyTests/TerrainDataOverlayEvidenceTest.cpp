@@ -498,6 +498,39 @@ namespace OloEngine::Tests
         const f32 surfaceY = 3.0f * surface.m_HeightScale;
         EXPECT_LE(centre - half, surfaceY);
         EXPECT_GE(centre + half, surfaceY) << "the projection box must contain the terrain's real surface";
+
+        // Heights raised after placement: the next frame grows the box over them, without
+        // another bake or placement.
+        TArray<f32> higher;
+        higher.Init(6.0f, static_cast<i32>(resolution * resolution));
+        surface.m_TerrainData->SetHeights(resolution, std::move(higher));
+        ASSERT_NO_FATAL_FAILURE(Capture(frame));
+        const f32 grownHalf = overlay.GetComponent<DecalComponent>().m_Size.y * 0.5f;
+        EXPECT_GE(centre + grownHalf, 6.0f * surface.m_HeightScale) << "the box must follow heights raised after placement";
+        EXPECT_FLOAT_EQ(overlay.GetComponent<TransformComponent>().Translation.y, centre) << "it grows about its centre";
+
+        // No height data yet (a script showing it before the terrain's first frame):
+        // placed on the nominal [0, HeightScale], and the box follows the heights as soon
+        // as they arrive.
+        HideTerrainOverlay(GetScene(), m_Terrain);
+        const Ref<TerrainData> data = surface.m_TerrainData;
+        surface.m_TerrainData = nullptr;
+        std::string reason2;
+        EXPECT_TRUE(CanPlaceTerrainOverlay(m_Terrain, TerrainOverlayPresentation{}, reason2)) << reason2;
+        ASSERT_TRUE(PlaceTerrainOverlay(GetScene(), m_Terrain, texture, TerrainOverlayPresentation{}));
+        surface.m_TerrainData = data; // its samples are all 6.0
+        ASSERT_NO_FATAL_FAILURE(Capture(frame));
+        Entity provisional;
+        for (const UUID child : m_Terrain.Children())
+        {
+            if (const auto entity = GetScene().TryGetEntityWithUUID(child); entity && entity->HasComponent<DecalComponent>())
+                provisional = *entity;
+        }
+        ASSERT_TRUE(provisional);
+        const f32 provisionalCentre = provisional.GetComponent<TransformComponent>().Translation.y;
+        const f32 provisionalHalf = provisional.GetComponent<DecalComponent>().m_Size.y * 0.5f;
+        EXPECT_GE(provisionalCentre + provisionalHalf, 6.0f * surface.m_HeightScale)
+            << "a box placed before the data must grow over the heights once they arrive";
     }
 
     TEST_P(TerrainDataOverlayEvidence, TheNormalThresholdKeepsTheOverlayOffWalls)

@@ -43,7 +43,10 @@ legend with more classes than that repeats some, so its labels must carry the di
 The decal spans the terrain's local `[0, WorldSize]` in x and z, and in y the heights its samples
 really span (they may leave `[0, 1]`) times `HeightScale`, plus a margin. A terrain whose GPU heights
 are not mirrored yet is read back once; if its range is still unknown, placement is refused. A terrain
-of another scene is refused before either scene changes.
+with no height data yet (an overlay shown before its first frame) gets a box over `[0, HeightScale]`.
+`RefreshTerrainOverlays`, which the scene runs before submitting decals, grows a box about its centre
+whenever the terrain's known heights leave it, so later `SetHeights` or arriving data need no new
+placement. A terrain of another scene is refused before either scene changes.
 It is transparent, so it composites over the lit scene on every rendering path: Forward, Forward+ and
 Deferred, in both backends. It is not lit itself, which keeps its colours the same on every path, while
 the terrain's shading shows through the uncovered part of each texel. Because it is a child, it follows
