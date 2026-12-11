@@ -14,6 +14,15 @@ namespace OloEngine
     class SaveGameSerializer
     {
       public:
+        // The largest component block either side accepts (#1979): the bytes after a
+        // block's typeHash and size fields, framing included (a module block's two
+        // identifying hashes count). The reader refuses a larger block, so the writer
+        // fails the capture, naming the component, instead of writing one.
+        static constexpr u32 kMaxComponentBlockBytes = 100u * 1024u * 1024u;
+        // What a native game module's save serializer may write for one component:
+        // the block bound less the module and component hashes the block starts with.
+        static constexpr u32 kMaxModuleComponentPayloadBytes = kMaxComponentBlockBytes - 2u * sizeof(u32);
+
         // Capture all entity components + scene settings to binary blob.
         // outEntityCount receives the number of entities the blob holds, which
         // excludes runtime-owned entities (#1712), so a header or a slot list

@@ -45,6 +45,7 @@
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 #include "OloEngine/Scene/SystemScheduler.h"
+#include "OloEngine/Templates/UnrealTemplate.h"
 
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
@@ -59,6 +60,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <vector>
 
 #ifndef OLO_TEST_EDITOR_ROOT
 #error "OLO_TEST_EDITOR_ROOT must be defined by the test target's CMake — see OloEngine/tests/CMakeLists.txt"
@@ -939,6 +941,57 @@ namespace OloEngine::Tests
         ASSERT_TRUE(other.IsInstalled());
         EXPECT_FALSE(SaveGameSerializer::RestoreSceneState(*scene, save)) << "another module's checkpoint was restored";
         EXPECT_TRUE(scene->TryGetEntityWithUUID(marker).has_value()) << "a refused load changed the scene";
+    }
+
+    // The writer and the reader share one component-block bound, and the writer
+    // counts a module block's two identifying hashes in it (#1979). Before, a
+    // module serializer could capture a checkpoint the reader then refused.
+    namespace
+    {
+        u64 s_CounterPaddingBytes = 0;
+
+        void RegisterPaddedCounterModule(GameModuleRegistry& registry)
+        {
+            AddTestCounterComponent(registry);
+            registry.SetSaveGameSerializer<GameModuleTestCounter>(
+                [](FArchive& ar, GameModuleTestCounter& counter)
+                {
+                    ar << counter.Step << counter.Total;
+                    std::vector<u8> padding(s_CounterPaddingBytes, 0x5A);
+                    ar.Serialize(padding.data(), static_cast<i64>(padding.size()));
+                    if (ar.IsLoading() && std::ranges::any_of(padding, [](u8 byte)
+                                                              { return byte != 0x5A; }))
+                        ar.SetError();
+                });
+        }
+    } // namespace
+
+    TEST(GameModuleSaveGameTest, AModuleBlockAtTheReadLimitRestoresAndOneByteMoreFailsTheCapture)
+    {
+        GameModuleHost::ScopedModuleForTesting module{ "PaddedGame", &RegisterPaddedCounterModule };
+        ASSERT_TRUE(module.IsInstalled());
+        TGuardValue<u64> resetPadding(s_CounterPaddingBytes, 0);
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        Entity counter = scene->CreateEntity("Counter");
+        counter.AddComponent<GameModuleTestCounter>() = { 3.0f, 42.0f };
+        const UUID id = counter.GetUUID();
+
+        // Block bytes = module and component hashes + Step and Total + padding.
+        constexpr u64 kFraming = 2 * sizeof(u32);
+        constexpr u64 kFields = 2 * sizeof(f32);
+        s_CounterPaddingBytes = SaveGameSerializer::kMaxComponentBlockBytes - kFraming - kFields;
+        {
+            const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+            ASSERT_FALSE(save.empty()) << "a block exactly at the bound is supported";
+            scene->GetEntityByUUID(id).GetComponent<GameModuleTestCounter>() = { 9.0f, 9.0f };
+            ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*scene, save)) << "the reader refused what the writer accepted";
+            EXPECT_FLOAT_EQ(scene->GetEntityByUUID(id).GetComponent<GameModuleTestCounter>().Total, 42.0f);
+        }
+
+        s_CounterPaddingBytes += 1;
+        EXPECT_TRUE(SaveGameSerializer::CaptureSceneState(*scene).empty())
+            << "a block one byte over the bound was captured; the reader would refuse it";
     }
 
     // ── The editor's paths ──────────────────────────────────────────────────────

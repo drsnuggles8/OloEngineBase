@@ -466,7 +466,7 @@ namespace Kestrel::Tests
         const auto* info = GameModuleHost::FindActiveComponent("KestrelPisteNetworkComponent");
         ASSERT_NE(info, nullptr);
         ASSERT_TRUE(info->SerializeSaveGame);
-        constexpr i64 kModulePayloadLimit = 100 * 1024 * 1024 - 2 * sizeof(u32);
+        constexpr i64 kModulePayloadLimit = SaveGameSerializer::kMaxModuleComponentPayloadBytes;
         constexpr i64 kEmptySaveBytes = 6 * sizeof(u32);
         KestrelPisteNetworkComponent empty;
 

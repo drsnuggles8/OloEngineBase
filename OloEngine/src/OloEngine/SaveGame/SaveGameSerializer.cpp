@@ -63,6 +63,17 @@ namespace OloEngine
     static constexpr u32 kGameModuleBlockHash = 0x474D4F44; // "GMOD"
     static constexpr u32 kGameContentMarker = 0x47434F4E;   // "GCON"
 
+    // A component block the reader would refuse is never written (#1979). `bytes`
+    // counts everything after the block's typeHash and size fields, framing
+    // included: a module block's two identifying hashes count. The capture fails
+    // before the save is published, naming the component.
+    static void ReportOversizedBlock(std::string_view component, UUID entity, u64 bytes)
+    {
+        OLO_CORE_ERROR("[SaveGameSerializer] {} on entity {} serializes to a {}-byte save-game block; a block "
+                       "holds at most {} bytes, so the reader would refuse it. The save was not written.",
+                       component, static_cast<u64>(entity), bytes, SaveGameSerializer::kMaxComponentBlockBytes);
+    }
+
 // Save: serialize a component with typeHash + dataSize for skip-ability
 #define SAVE_COMPONENT(ComponentType, entity, writer)                       \
     if ((entity).HasComponent<ComponentType>())                             \
@@ -80,6 +91,13 @@ namespace OloEngine
                 (writer).SetError();                                        \
                 break;                                                      \
             }                                                               \
+        }                                                                   \
+        if (compBuf.size() > SaveGameSerializer::kMaxComponentBlockBytes)   \
+        {                                                                   \
+            ReportOversizedBlock(#ComponentType, (entity).GetUUID(),        \
+                                 compBuf.size());                           \
+            (writer).SetError();                                            \
+            break;                                                          \
         }                                                                   \
         u32 dataSize = static_cast<u32>(compBuf.size());                    \
         u32 hashToWrite = typeHash;                                         \
@@ -640,10 +658,17 @@ namespace OloEngine
                             break;
                         }
                     }
+                    const u64 blockBytes = 2 * sizeof(u32) + compBuf.size();
+                    if (blockBytes > kMaxComponentBlockBytes)
+                    {
+                        ReportOversizedBlock(std::string("The game module component ") + info.Name, uuid, blockBytes);
+                        writer.SetError();
+                        break;
+                    }
                     u32 hashToWrite = kGameModuleBlockHash;
                     u32 moduleNameHash = activeModuleNameHash;
                     u32 componentHash = info.SaveGameHash;
-                    u32 dataSize = static_cast<u32>(2 * sizeof(u32) + compBuf.size());
+                    u32 dataSize = static_cast<u32>(blockBytes);
                     writer << hashToWrite << dataSize << moduleNameHash << componentHash;
                     if (!compBuf.empty())
                         writer.Serialize(compBuf.data(), static_cast<i64>(compBuf.size()));
@@ -660,6 +685,12 @@ namespace OloEngine
                 if (!CollectSaveableData(uuid, sc.ClassName, saveableBlob))
                 {
                     OLO_CORE_ERROR("[SaveGameSerializer] CollectSaveableData failed for entity {}", static_cast<u64>(uuid));
+                    writer.SetError();
+                    break;
+                }
+                if (saveableBlob.size() > kMaxComponentBlockBytes)
+                {
+                    ReportOversizedBlock("The ISaveable state of script " + sc.ClassName, uuid, saveableBlob.size());
                     writer.SetError();
                     break;
                 }
@@ -795,7 +826,7 @@ namespace OloEngine
                 reader << dataSize;
 
                 // Sanity limit
-                if (reader.IsError() || dataSize > 1024 * 1024 * 100)
+                if (reader.IsError() || dataSize > SaveGameSerializer::kMaxComponentBlockBytes)
                 {
                     OLO_CORE_ERROR("[SaveGameSerializer] Corrupt component block at entity {}", i);
                     return false;
