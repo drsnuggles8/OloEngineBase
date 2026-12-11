@@ -507,6 +507,25 @@ namespace OloEngine
             }
         };
 
+        // @brief The CubemapBlend shader's parameters (issue #1993): a
+        // time-of-day sky blends the IBL maps of two keyframe bakes, one face
+        // and mip level per draw. Bound at UBO_USER_0 (binding 7) while
+        // IBLPrecompute::BlendCubemaps runs. GLSL twin: CubemapBlendParams in
+        // CubemapBlend.glsl.
+        struct CubemapBlendParamsUBO
+        {
+            f32 BlendFactor; // 0 = the earlier keyframe, 1 = the later
+            f32 BlendLod;    // the mip level being written
+            f32 Pad0;
+            f32 Pad1;
+
+            static constexpr u32 GetSize()
+            {
+                return sizeof(CubemapBlendParamsUBO);
+            }
+        };
+        static_assert(sizeof(CubemapBlendParamsUBO) == 16, "CubemapBlendParamsUBO must match the std140 CubemapBlendParams block");
+
         // @brief Parameters for the *advanced* (quality-configurable) IBL
         // generation shaders: IBLPrefilterImportance, BRDFIntegrationAdvanced and
         // IrradianceConvolutionAdvanced. Bound at UBO_USER_0 (binding 7) during the
@@ -4371,6 +4390,7 @@ namespace OloEngine
         using AnimationUBO = UBOStructures::AnimationUBO;
         using IBLParametersUBO = UBOStructures::IBLParametersUBO;
         using IBLAdvancedParamsUBO = UBOStructures::IBLAdvancedParamsUBO;
+        using CubemapBlendParamsUBO = UBOStructures::CubemapBlendParamsUBO;
         using ShadowUBO = UBOStructures::ShadowUBO;
         using TerrainUBO = UBOStructures::TerrainUBO;
         using TerrainCullUBO = UBOStructures::TerrainCullUBO;

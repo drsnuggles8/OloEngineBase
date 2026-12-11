@@ -16,6 +16,8 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <utility>
+
 namespace OloEngine::SkyBake
 {
     namespace
@@ -52,6 +54,16 @@ namespace OloEngine::SkyBake
                             Ref<UniformBuffer> cameraUBO,
                             Ref<UniformBuffer> skyUBO)
     {
+        RenderTargets targets;
+        return RenderSkyToCubemap(std::move(cubemap), std::move(shader), std::move(cameraUBO), std::move(skyUBO), targets);
+    }
+
+    bool RenderSkyToCubemap(Ref<TextureCubemap> cubemap,
+                            Ref<Shader> shader,
+                            Ref<UniformBuffer> cameraUBO,
+                            Ref<UniformBuffer> skyUBO,
+                            RenderTargets& targets)
+    {
         OLO_PROFILE_FUNCTION();
 
         if (!cubemap || !shader || !cameraUBO || !skyUBO)
@@ -80,11 +92,15 @@ namespace OloEngine::SkyBake
         shader->Bind();
         skyUBO->Bind();
 
-        FramebufferSpecification fbSpec;
-        fbSpec.Width = face;
-        fbSpec.Height = face;
-        fbSpec.Attachments = IBLPrecompute::CubemapBakeAttachments();
-        auto framebuffer = Framebuffer::Create(fbSpec);
+        if (!targets.FaceTarget || targets.FaceTarget->GetSpecification().Width != face)
+        {
+            FramebufferSpecification fbSpec;
+            fbSpec.Width = face;
+            fbSpec.Height = face;
+            fbSpec.Attachments = IBLPrecompute::CubemapBakeAttachments();
+            targets.FaceTarget = Framebuffer::Create(fbSpec);
+        }
+        Ref<Framebuffer> framebuffer = targets.FaceTarget;
         if (!framebuffer)
         {
             OLO_CORE_ERROR("SkyBake::RenderSkyToCubemap: failed to allocate framebuffer");
@@ -93,7 +109,9 @@ namespace OloEngine::SkyBake
             return false;
         }
 
-        auto cubeMesh = MeshPrimitives::CreateSkyboxCube();
+        if (!targets.CubeMesh)
+            targets.CubeMesh = MeshPrimitives::CreateSkyboxCube();
+        Ref<Mesh> cubeMesh = targets.CubeMesh;
         if (!cubeMesh)
         {
             if (wasStencilEnabled)

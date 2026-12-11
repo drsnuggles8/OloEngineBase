@@ -366,7 +366,7 @@ namespace OloEngine
             if (!frameUpdate.m_InstanceDirtyRanges.IsEmpty() || !frameUpdate.m_GeometryDirtyRanges.IsEmpty() ||
                 !frameUpdate.m_MaterialDirtyRanges.IsEmpty() || !frameUpdate.m_LightDirtyRanges.IsEmpty() ||
                 !frameUpdate.m_EnvironmentDirtyRanges.IsEmpty() || s_Data.PathTracerMaterialTextures.ChangedThisFrame() ||
-                s_Data.PathTracerEmissive.ChangedThisFrame())
+                s_Data.PathTracerEmissive.ChangedThisFrame() || s_Data.Scene.EnvironmentContentChanged)
             {
                 ForEachViewResident([](RendererViewResident& view)
                                     {
@@ -375,6 +375,8 @@ namespace OloEngine
                                         if (view.Pipeline)
                                             ++view.Pipeline->ReSTIRPTSceneEpoch; });
             }
+            // Consumed: a sky that keeps changing raises it again next frame.
+            s_Data.Scene.EnvironmentContentChanged = false;
             // The commit-to-consumer step (issue #994): slots and generations
             // are final here, so every draw link staged during submission is
             // turned into the record it names, once, before any pass can read

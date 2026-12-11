@@ -33,8 +33,9 @@ namespace Kestrel
     namespace
     {
         constexpr u64 kMicrosPerSecond = 1'000'000;
-        constexpr f32 kFastPreviewHour = 12.0f;
-        constexpr f32 kSolarHandoffHoursPerSecond = 2.0f;
+        // The least cap on how fast the shown sun moves, in game hours per real
+        // second (PresentClockSystem).
+        constexpr f32 kSolarHandoffHoursPerSecond = 6.0f;
 
         [[nodiscard]] u64 SaturatingAdd(u64 a, u64 b) noexcept
         {
@@ -435,30 +436,53 @@ namespace Kestrel
             {
                 auto& timeOfDay = driven.GetComponent<TimeOfDayComponent>();
                 const auto* geo = GeoReference::FindReference(scene);
-                const u32 speed = EffectiveSpeed(pacing);
-                const bool daylightPreview = geo && (speed == Clock::kMaxSpeed || (pacing.Advancing && speed == 0));
-                const f32 targetHour = daylightPreview ? kFastPreviewHour : CalendarSolarHour(config, date, pacing);
+                // The shown sun follows the calendar's hour forward, never
+                // faster than a cap: at least speed 5's tempo (six game hours
+                // per real second) and twice the clock's own rate. Every
+                // numbered speed moves slower than that, so there the sun is
+                // the calendar's own hour, night included (D-13). An advance
+                // as fast as possible jumps days per frame, or ends inside one
+                // step: the sun then runs at the cap instead of strobing or
+                // cutting, and catches up with the calendar's hour afterwards.
+                const bool hostDriven = clock->Rate.DrivePace != kDriveOwnPace;
+                const bool asFastAsPossible = hostDriven ? clock->Rate.DrivePace == kDriveFastPace || clock->Rate.DriveLevel == 0
+                                                         : pacing.Advancing && pacing.AdvanceSpeed == 0;
+                const u32 speed = hostDriven ? clock->Rate.DriveLevel : EffectiveSpeed(pacing);
+                const f32 realSeconds = static_cast<f32>(RealMicroseconds(ts)) / static_cast<f32>(kMicrosPerSecond);
+                const f32 tempoHoursPerSecond = static_cast<f32>(Clock::RateOf(*clock, Clock::kMaxSpeed)) / 3600.0f;
+                const f32 calendarHoursPerSecond = asFastAsPossible || speed == 0 ? 0.0f : static_cast<f32>(Clock::RateOf(*clock, speed)) / 3600.0f;
                 const f32 shownHour = timeOfDay.m_TimeOfDayHours;
                 const bool continuing = clock->Rate.PausedTimeOfDayEntity == drivenId && std::isfinite(shownHour);
-                const bool ease = continuing && (daylightPreview || clock->Rate.SolarHandoff);
-                clock->Rate.SolarHandoff = daylightPreview;
-                f32 nextHour = targetHour;
-                if (ease)
+                f32 nextHour = CalendarSolarHour(config, date, pacing);
+                // The day that goes with the shown hour, so the engine sees one
+                // continuous time: the calendar's, one later when the owed part
+                // of a tick has already carried the hour past midnight.
+                const auto nextDay = [](u32 day)
+                { return day >= 365u ? 1u : day + 1u; };
+                u32 shownDay = std::min(date.DayOfYear, 365u);
+                if (nextHour + 1e-4f < static_cast<f32>(date.SecondOfDay) / 3600.0f)
+                    shownDay = nextDay(shownDay);
+                clock->Rate.SolarHandoff = false;
+                if (continuing)
                 {
-                    // Fast-forward shows daylight through the seasons. When
-                    // entering or leaving that view, follow the shorter arc
-                    // around the clock so one speed change is not a light cut.
-                    const f32 delta = std::remainder(targetHour - shownHour, 24.0f);
-                    const f32 step = kSolarHandoffHoursPerSecond * static_cast<f32>(RealMicroseconds(ts)) /
-                                     static_cast<f32>(kMicrosPerSecond);
-                    if (std::abs(delta) > step)
+                    const f32 step = std::max({ kSolarHandoffHoursPerSecond, tempoHoursPerSecond, 2.0f * calendarHoursPerSecond }) * realSeconds;
+                    const f32 ahead = std::fmod(nextHour - shownHour + 48.0f, 24.0f);
+                    // Up to a tick behind the shown hour is caught up, not a day
+                    // ahead: pausing drops the owed part of a tick from the
+                    // calendar's hour, which steps it back by up to one tick.
+                    const f32 tickHours = static_cast<f32>(config.TickSeconds) / 3600.0f;
+                    if (ahead > step && 24.0f - ahead > tickHours + 1e-3f)
                     {
-                        nextHour = std::fmod(shownHour + std::clamp(delta, -step, step) + 24.0f, 24.0f);
+                        nextHour = std::fmod(shownHour + step, 24.0f);
                         clock->Rate.SolarHandoff = true;
+                        // Catching up, the shown day turns only at the shown
+                        // midnight; it meets the calendar's when the sun does.
+                        const u32 previousDay = static_cast<u32>(std::clamp(timeOfDay.m_DayOfYear, 1, 365));
+                        shownDay = nextHour < shownHour ? nextDay(previousDay) : previousDay;
                     }
                 }
                 timeOfDay.m_TimeOfDayHours = nextHour;
-                timeOfDay.m_DayOfYear = static_cast<i32>(std::min(date.DayOfYear, 365u));
+                timeOfDay.m_DayOfYear = static_cast<i32>(shownDay);
                 if (geo)
                     SetSolarFrame(timeOfDay, *geo);
                 // The engine's own clock would otherwise move the sun on its own.

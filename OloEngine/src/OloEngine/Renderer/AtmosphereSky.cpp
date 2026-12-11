@@ -289,6 +289,12 @@ namespace OloEngine
 
     Ref<EnvironmentMap> AtmosphereSky::Generate(const AtmosphereSkyParameters& params, u32 resolution)
     {
+        return Generate(params, resolution, IBLConfiguration{});
+    }
+
+    Ref<EnvironmentMap> AtmosphereSky::Generate(const AtmosphereSkyParameters& params, u32 resolution,
+                                                const IBLConfiguration& requestedIblConfig)
+    {
         OLO_PROFILE_FUNCTION();
 
         if (resolution < 8 || resolution > 4096)
@@ -353,7 +359,7 @@ namespace OloEngine
         // Same IBL handoff as the other procedural skies; disk cache must
         // stay off (constant "Generated Cubemap" debug path — see
         // ProceduralSky::Generate for the full rationale).
-        IBLConfiguration iblConfig;
+        IBLConfiguration iblConfig = requestedIblConfig;
         iblConfig.UseDiskCache = false;
         return EnvironmentMap::CreateFromCubemap(cubemap, iblConfig);
     }

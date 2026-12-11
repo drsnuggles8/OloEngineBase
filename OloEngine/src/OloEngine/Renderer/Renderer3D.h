@@ -67,6 +67,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -2156,6 +2157,21 @@ namespace OloEngine
         {
             return s_Data.Scene.Fog;
         }
+        // The environment's textures changed content under the same handles
+        // this frame; see RendererSceneState::EnvironmentContentChanged.
+        static void NoteEnvironmentContentChanged()
+        {
+            s_Data.Scene.EnvironmentContentChanged = true;
+        }
+        // The time of day's scale on the fog colour; see RendererSceneState::FogLightLevel.
+        static void SetFogLightLevel(f32 level)
+        {
+            s_Data.Scene.FogLightLevel = std::isfinite(level) ? std::clamp(level, 0.0f, 1.0f) : 1.0f;
+        }
+        [[nodiscard]] static f32 GetFogLightLevel()
+        {
+            return s_Data.Scene.FogLightLevel;
+        }
 
         static void UploadFogVolumes(const FogVolumesUBOData& data);
 
@@ -3196,6 +3212,15 @@ namespace OloEngine
             // diffuses the separated diffuse half through an authored profile.
             SkinDiffusionSettings SkinDiffusion;
             FogSettings Fog;
+            // The time of day's scale on the fog colour (issue #1993): a fog
+            // colour is authored for daylight; TimeOfDaySystem::Apply darkens
+            // it at night through Ephemeris::FogLightFactor. 1 without a clock.
+            f32 FogLightLevel = 1.0f;
+            // The scene rewrote the environment's textures in place this frame
+            // (a time-of-day sky's live sky and IBL blend, issue #1993): same
+            // handles, new content, so the environment record does not change
+            // and only this tells the path tracer to restart its accumulation.
+            bool EnvironmentContentChanged = false;
             WindSettings Wind;
             SnowAccumulationSettings SnowAccumulation;
             SnowEjectaSettings SnowEjecta;

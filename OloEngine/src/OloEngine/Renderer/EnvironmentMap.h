@@ -57,6 +57,17 @@ namespace OloEngine
         // be served for freshly-baked content (e.g. ProceduralSky changing sun
         // direction / turbidity / exposure).
         bool UseDiskCache = true;
+
+        // A bake repeated while frames run (a time-of-day sky's keyframes,
+        // issue #1993): no GPU wait to time the irradiance bake and no info
+        // lines per bake. One-off bakes keep both.
+        bool Recurring = false;
+
+        // A BRDF table to use instead of integrating a new one. The table
+        // depends only on BRDFLutResolution and the sample settings, so a
+        // caller baking repeatedly with one configuration hands the first
+        // bake's table to the rest. Ignored when its size does not match.
+        Ref<Texture2D> SharedBRDFLut;
     };
 
     struct EnvironmentMapSpecification
@@ -86,6 +97,13 @@ namespace OloEngine
         static Ref<EnvironmentMap> Create(const EnvironmentMapSpecification& spec);
         static Ref<EnvironmentMap> CreateFromCubemap(const Ref<TextureCubemap>& cubemap);
         static Ref<EnvironmentMap> CreateFromCubemap(const Ref<TextureCubemap>& cubemap, const IBLConfiguration& iblConfig);
+        // An environment over textures made elsewhere, generating nothing: the
+        // time-of-day sky presents its live cubemap and its blended IBL maps
+        // through one (issue #1993).
+        static Ref<EnvironmentMap> CreateFromTextures(const Ref<TextureCubemap>& environment,
+                                                      const Ref<TextureCubemap>& irradiance,
+                                                      const Ref<TextureCubemap>& prefilter,
+                                                      const Ref<Texture2D>& brdfLut);
         static Ref<EnvironmentMap> CreateFromEquirectangular(const std::string& filePath);
         static Ref<EnvironmentMap> CreateFromEquirectangular(const std::string& filePath, const IBLConfiguration& iblConfig);
 

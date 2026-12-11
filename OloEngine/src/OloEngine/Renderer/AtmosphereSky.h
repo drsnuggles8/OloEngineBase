@@ -9,6 +9,7 @@
 namespace OloEngine
 {
     class EnvironmentMap;
+    struct IBLConfiguration;
 
     // Inputs for the combined day/night atmosphere sky bake (issue #633,
     // Pillar B). One bake pass renders: the Preetham day sky, a procedural
@@ -16,10 +17,11 @@ namespace OloEngine
     // them — into ONE cubemap + IBL set, so PBR ambient / SSR / water
     // reflections track the time of day with no extra runtime blending.
     //
-    // Driven by TimeOfDaySystem through Scene::LoadAndRenderSkybox: the sun
-    // and moon directions arrive already QUANTIZED to the component's rebake
-    // quantum (Ephemeris::QuantizeTimeHours) so HashParameters only moves on
-    // those steps — never a per-frame rebake.
+    // Driven by TimeOfDaySystem through Scene::LoadAndRenderSkybox and
+    // TimeOfDaySky (issue #1993): the full bake runs at the keyframes
+    // SkyKeyframeSchedule picks, and between them the frame re-renders only the
+    // cubemap from these parameters at the clock's own time and blends the two
+    // keyframes' IBL maps.
     struct AtmosphereSkyParameters
     {
         // Day half — the scene's ProceduralSkyComponent params with the
@@ -69,6 +71,11 @@ namespace OloEngine
         // ProceduralSky::Generate / StarNestSky::Generate; UseDiskCache off).
         [[nodiscard]] static Ref<EnvironmentMap> Generate(const AtmosphereSkyParameters& params,
                                                           u32 resolution = 256);
+        // The same with the caller's IBL configuration (a time-of-day sky's
+        // keyframes pass Recurring and a shared BRDF table, issue #1993). The
+        // disk cache stays off whatever the configuration says.
+        [[nodiscard]] static Ref<EnvironmentMap> Generate(const AtmosphereSkyParameters& params,
+                                                          u32 resolution, const IBLConfiguration& iblConfig);
 
         // FNV-1a dirtiness hash over every parameter + resolution — the
         // caller feeds quantized directions/time, making this the rebake gate.

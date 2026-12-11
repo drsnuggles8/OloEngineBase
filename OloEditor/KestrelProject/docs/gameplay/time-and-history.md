@@ -156,7 +156,7 @@ Until release, a save written by another format version is refused, not migrated
 
 **Disposition:** Accepted (owner decision, 2026-12-09).
 
-At speed 5 the sky shows real day and night, smoothed, instead of pinning the sun at noon. Owed: #1993. Until it lands, [Slice Valley's fast-forward daylight preview](../validation/climate-weather.md#gameplay-and-presentation) still holds the solar hour. Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 13.
+At speed 5 the sky shows real day and night, smoothed, instead of pinning the sun at noon. Delivered by #1993: every numbered speed shows the calendar's own solar hour, and the sky and its ambient light change without steps ([simulation clock](../validation/simulation-clock.md#presentation)). Provenance: [owner decisions of 2026-12-09 on #1727](https://github.com/drsnuggles8/OloEngineBase/issues/1727#issuecomment-7551880990), item 13.
 
 ## Validation and acceptance (proposed test focus)
 
