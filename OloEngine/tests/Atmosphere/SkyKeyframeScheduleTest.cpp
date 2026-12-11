@@ -204,3 +204,25 @@ TEST(SkyKeyframeSchedule, AScrubIsNotARateAndLeavesTheSpanAtItsMinimum)
     EXPECT_DOUBLE_EQ(schedule.RateHoursPerSecond(), 0.0);
     EXPECT_DOUBLE_EQ(schedule.SpanHours(kTenGameMinutes), kTenGameMinutes);
 }
+
+TEST(SkyKeyframeSchedule, APreparedKeyframeAheadOfTheClockIsAdoptedAndOneBehindIsNot)
+{
+    SkyKeyframeSchedule schedule;
+    (void)schedule.Update(50.0, 0.0, kTenGameMinutes, 3);
+    (void)schedule.Update(50.01, 0.1, kTenGameMinutes, 3); // extends: later = 50.01 + span
+    const f64 later = schedule.LaterHours();
+    const f64 next = schedule.NextKeyframeHours(kTenGameMinutes);
+    EXPECT_GT(next, later);
+
+    // Past the later keyframe, with the prepared one ahead: adopted, no bake.
+    const auto adopt = schedule.Update(later + 0.01, 0.2, kTenGameMinutes, 3, next);
+    EXPECT_EQ(adopt.What, Action::AdoptPrepared);
+    EXPECT_DOUBLE_EQ(schedule.EarlierHours(), later);
+    EXPECT_DOUBLE_EQ(schedule.LaterHours(), next);
+    EXPECT_LT(schedule.BlendFactor(), 0.2f) << "the swap stays continuous";
+
+    // A prepared keyframe the clock already passed is not adopted.
+    const f64 stale = schedule.LaterHours();
+    const auto extend = schedule.Update(stale + 0.05, 0.3, kTenGameMinutes, 3, stale + 0.01);
+    EXPECT_EQ(extend.What, Action::ExtendForward);
+}

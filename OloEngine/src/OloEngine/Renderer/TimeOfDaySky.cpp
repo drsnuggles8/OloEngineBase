@@ -13,6 +13,8 @@
 #include "OloEngine/Math/Math.h"
 #include "OloEngine/Core/PerformanceProfiler.h"
 
+#include <limits>
+
 namespace OloEngine
 {
     TimeOfDaySky::TimeOfDaySky() = default;
@@ -35,6 +37,7 @@ namespace OloEngine
 
     void TimeOfDaySky::Reset()
     {
+        m_Next = {};
         m_Schedule.Reset();
         m_Earlier.Reset();
         m_Later.Reset();
@@ -111,23 +114,123 @@ namespace OloEngine
     Ref<EnvironmentMap> TimeOfDaySky::Present(const Frame& frame, const ParametersAt& parametersAt)
     {
         OLO_PROFILE_FUNCTION();
-        // In the CPU scope table (olo_perf_cpu_scopes): a keyframe bake runs
-        // inside this scope, and the irradiance bake waits for the GPU.
+        // In the CPU scope table (olo_perf_cpu_scopes): every bake and blend
+        // of the time-of-day sky runs inside this scope.
         OLO_PERF_SCOPE_AUTO("TimeOfDaySky::Present");
 
+        Ref<EnvironmentMap> presented = PresentFrame(frame, parametersAt);
+        AdvancePreparation(frame, parametersAt);
+        return presented;
+    }
+
+    void TimeOfDaySky::AdvancePreparation(const Frame& frame, const ParametersAt& parametersAt)
+    {
+        // Only while the clock runs forward, and once a first bake has made the
+        // BRDF table the prepared keyframe shares.
+        if (m_Next.Ready || !m_BRDFLut || !m_Later || m_Schedule.RateHoursPerSecond() <= 0.0)
+            return;
+
+        ShaderLibrary& library = Renderer3D::GetShaderLibrary();
+        if (m_Next.Stage == 0)
+        {
+            m_Next.Hours = m_Schedule.NextKeyframeHours(frame.MinSpanHours);
+            m_Next.InputsHash = frame.InputsHash;
+            m_Next.Resolution = frame.Resolution;
+            CubemapSpecification skySpec;
+            skySpec.Width = frame.Resolution;
+            skySpec.Height = frame.Resolution;
+            skySpec.Format = ImageFormat::RGBA32F;
+            skySpec.GenerateMips = true;
+            m_Next.Sky = TextureCubemap::Create(skySpec);
+            if (!library.Exists("AtmosphereSky") || !m_Next.Sky)
+            {
+                m_Next = {};
+                return;
+            }
+            if (!m_NextCameraUBO)
+                m_NextCameraUBO = UniformBuffer::Create(ShaderBindingLayout::CameraUBO::GetSize(), ShaderBindingLayout::UBO_CAMERA, "CameraMatrices", "Camera");
+            if (!m_NextSkyUBO)
+                m_NextSkyUBO = UniformBuffer::Create(sizeof(AtmosphereSkyUBO), ShaderBindingLayout::UBO_ATMOSPHERE_SKY);
+            if (!m_NextCameraUBO || !m_NextSkyUBO)
+            {
+                m_Next = {};
+                return;
+            }
+            const AtmosphereSkyUBO ubo = AtmosphereSky::ComputeUBO(parametersAt(m_Next.Hours));
+            m_NextSkyUBO->SetData(&ubo, sizeof(AtmosphereSkyUBO));
+            if (!SkyBake::RenderSkyToCubemap(m_Next.Sky, library.Get("AtmosphereSky"), m_NextCameraUBO, m_NextSkyUBO, m_NextSkyTargets))
+            {
+                m_Next = {};
+                return;
+            }
+            m_Next.Stage = 1;
+            return;
+        }
+
+        IBLConfiguration config;
+        config.Recurring = true;
+        if (m_Next.Stage == 1)
+        {
+            CubemapSpecification irradianceSpec;
+            irradianceSpec.Width = config.IrradianceResolution;
+            irradianceSpec.Height = config.IrradianceResolution;
+            irradianceSpec.Format = ImageFormat::RGBA32F;
+            irradianceSpec.GenerateMips = false;
+            m_Next.Irradiance = TextureCubemap::Create(irradianceSpec);
+            if (!m_Next.Irradiance)
+            {
+                m_Next = {};
+                return;
+            }
+            IBLPrecompute::GenerateIrradianceMapAdvanced(m_Next.Sky, m_Next.Irradiance, library, config);
+            m_Next.Stage = 2;
+            return;
+        }
+
+        CubemapSpecification prefilterSpec;
+        prefilterSpec.Width = config.PrefilterResolution;
+        prefilterSpec.Height = config.PrefilterResolution;
+        prefilterSpec.Format = ImageFormat::RGBA32F;
+        prefilterSpec.GenerateMips = true;
+        m_Next.Prefilter = TextureCubemap::Create(prefilterSpec);
+        if (!m_Next.Prefilter)
+        {
+            m_Next = {};
+            return;
+        }
+        IBLPrecompute::GeneratePrefilterMapAdvanced(m_Next.Sky, m_Next.Prefilter, library, config);
+        m_Next.Ready = EnvironmentMap::CreateFromTextures(m_Next.Sky, m_Next.Irradiance, m_Next.Prefilter, m_BRDFLut);
+        ++m_BakeCount;
+        ++m_PreparedCount;
+    }
+
+    Ref<EnvironmentMap> TimeOfDaySky::PresentFrame(const Frame& frame, const ParametersAt& parametersAt)
+    {
+        // A keyframe prepared over earlier frames, if it is for these inputs.
+        const bool preparedUsable = m_Next.Ready && m_Next.InputsHash == frame.InputsHash && m_Next.Resolution == frame.Resolution;
+        const f64 preparedHours = preparedUsable ? m_Next.Hours : std::numeric_limits<f64>::quiet_NaN();
         const SkyKeyframeSchedule::Step step = m_Schedule.Update(frame.ClockHours, frame.RealSeconds, frame.MinSpanHours,
-                                                                 frame.InputsHash);
+                                                                 frame.InputsHash, preparedHours);
         switch (step.What)
         {
             case SkyKeyframeSchedule::Action::Restart:
+                m_Next = {};
                 m_Earlier = Bake(parametersAt(step.BakeHours), frame.Resolution);
                 m_Later = m_Earlier;
                 break;
             case SkyKeyframeSchedule::Action::ExtendForward:
+                // The prepared keyframe (if any) was not ready or no longer fits.
+                m_Next = {};
                 m_Earlier = m_Later;
                 m_Later = Bake(parametersAt(step.BakeHours), frame.Resolution);
                 break;
+            case SkyKeyframeSchedule::Action::AdoptPrepared:
+                m_Earlier = m_Later;
+                m_Later = m_Next.Ready;
+                m_Next = {};
+                break;
             case SkyKeyframeSchedule::Action::ExtendBackward:
+                m_Next = {};
                 m_Later = m_Earlier;
                 m_Earlier = Bake(parametersAt(step.BakeHours), frame.Resolution);
                 break;

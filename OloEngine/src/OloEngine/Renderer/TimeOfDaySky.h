@@ -62,6 +62,12 @@ namespace OloEngine
         {
             return m_BakeCount;
         }
+        // Keyframes prepared ahead over several frames rather than baked whole
+        // in the frame that needed them (a subset of GetBakeCount).
+        [[nodiscard]] u64 GetPreparedCount() const
+        {
+            return m_PreparedCount;
+        }
         // Frames that re-rendered the live sky or re-blended the IBL.
         [[nodiscard]] u64 GetBlendCount() const
         {
@@ -70,6 +76,12 @@ namespace OloEngine
 
       private:
         [[nodiscard]] Ref<EnvironmentMap> Bake(const AtmosphereSkyParameters& parameters, u32 resolution);
+        [[nodiscard]] Ref<EnvironmentMap> PresentFrame(const Frame& frame, const ParametersAt& parametersAt);
+        // One stage of the next keyframe per frame while the clock runs: the
+        // sky, then the irradiance, then the prefilter map. A whole bake in one
+        // frame is a few milliseconds of GPU work at once, four times a second
+        // at a fast clock; split, it is a third of that on three frames.
+        void AdvancePreparation(const Frame& frame, const ParametersAt& parametersAt);
         [[nodiscard]] bool EnsureTargets(u32 resolution);
         [[nodiscard]] bool RenderLiveSky(const AtmosphereSkyParameters& parameters);
 
@@ -97,7 +109,25 @@ namespace OloEngine
         const EnvironmentMap* m_BlendedEarlier = nullptr;
         const EnvironmentMap* m_BlendedLater = nullptr;
 
+        // The keyframe after the later one, prepared ahead (AdvancePreparation).
+        struct Preparation
+        {
+            u32 Stage = 0; // the next stage to run: 0 sky, 1 irradiance, 2 prefilter
+            f64 Hours = 0.0;
+            u64 InputsHash = 0;
+            u32 Resolution = 0;
+            Ref<TextureCubemap> Sky;
+            Ref<TextureCubemap> Irradiance;
+            Ref<TextureCubemap> Prefilter;
+            Ref<EnvironmentMap> Ready; // set when all three stages ran
+        };
+        Preparation m_Next;
+        Ref<UniformBuffer> m_NextCameraUBO;
+        Ref<UniformBuffer> m_NextSkyUBO;
+        SkyBake::RenderTargets m_NextSkyTargets;
+
         u64 m_BakeCount = 0;
+        u64 m_PreparedCount = 0;
         u64 m_BlendCount = 0;
     };
 } // namespace OloEngine

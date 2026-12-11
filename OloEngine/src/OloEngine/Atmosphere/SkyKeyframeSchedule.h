@@ -2,6 +2,8 @@
 
 #include "OloEngine/Core/Base.h"
 
+#include <limits>
+
 namespace OloEngine
 {
     // When a time-of-day sky takes its expensive bakes, and how the frame
@@ -36,7 +38,8 @@ namespace OloEngine
             Keep,          // no bake this frame
             Restart,       // bake once at BakeHours; it is both keyframes
             ExtendForward, // the later keyframe becomes the earlier; bake the new later one at BakeHours
-            ExtendBackward // the earlier keyframe becomes the later; bake the new earlier one at BakeHours
+            ExtendBackward, // the earlier keyframe becomes the later; bake the new earlier one at BakeHours
+            AdoptPrepared   // the later keyframe becomes the earlier; the prepared one, at BakeHours, is the new later
         };
 
         struct Step
@@ -50,7 +53,21 @@ namespace OloEngine
         // `minSpanHours` the authored minimum span between keyframes in game
         // hours, `inputsHash` a hash of every other bake input. Non-finite
         // inputs are treated as a restart at the last good time.
-        [[nodiscard]] Step Update(f64 clockHours, f64 realSeconds, f64 minSpanHours, u64 inputsHash);
+        //
+        // `preparedHours` is a keyframe the caller baked ahead of time (NaN for
+        // none, see NextKeyframeHours). When the clock passes the later
+        // keyframe and the prepared one lies ahead of the clock within two
+        // spans, it becomes the later keyframe (AdoptPrepared) and nothing has
+        // to be baked this frame.
+        [[nodiscard]] Step Update(f64 clockHours, f64 realSeconds, f64 minSpanHours, u64 inputsHash,
+                                  f64 preparedHours = std::numeric_limits<f64>::quiet_NaN());
+
+        // Where the keyframe after the later one will fall at the current rate:
+        // what a caller prepares ahead of time.
+        [[nodiscard]] f64 NextKeyframeHours(f64 minSpanHours) const
+        {
+            return m_LaterHours + SpanHours(minSpanHours);
+        }
 
         // Where the clock sits between the keyframes, in [0, 1]. 0 with a
         // single keyframe (after a restart).

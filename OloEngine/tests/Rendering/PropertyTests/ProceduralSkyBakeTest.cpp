@@ -494,4 +494,50 @@ namespace OloEngine::Tests
         }
         EXPECT_GT(std::abs(a.b - b.b), 1e-3f) << "the keyframes differ, or the blend proves nothing";
     }
+    // While the clock runs, the keyframe after the later one is prepared over
+    // three frames (sky, irradiance, prefilter), and the frame that passes the
+    // later keyframe adopts it without baking.
+    TEST_F(ProceduralSkyBakeTest, TimeOfDaySkyPreparesTheNextKeyframeAheadAndAdoptsItWithoutABake)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        const auto parametersAt = [](f64 hours)
+        {
+            const f32 elevation = glm::radians(20.0f - 10.0f * static_cast<f32>(hours - 100.0));
+            AtmosphereSkyParameters ap;
+            ap.Day.SunDirection = glm::normalize(glm::vec3(std::cos(elevation), std::sin(elevation), 0.0f));
+            return ap;
+        };
+        Ref<TimeOfDaySky> sky = Ref<TimeOfDaySky>::Create();
+        TimeOfDaySky::Frame frame;
+        frame.MinSpanHours = 0.25;
+        frame.InputsHash = 11;
+        frame.Resolution = 32;
+        const auto present = [&](f64 clock, f64 real)
+        {
+            frame.ClockHours = clock;
+            frame.RealSeconds = real;
+            Ref<EnvironmentMap> shown;
+            RunInFrame([&]() { shown = sky->Present(frame, parametersAt); });
+            return shown;
+        };
+
+        // A clock at a quarter game hour per real second, 10 frames a second.
+        ASSERT_TRUE(present(100.0, 0.0)); // restart
+        ASSERT_TRUE(present(100.025, 0.1)); // extend: the later keyframe a span ahead
+        const u64 bakesAfterExtend = sky->GetBakeCount();
+        for (u32 i = 2; i < 6; ++i)
+            ASSERT_TRUE(present(100.0 + 0.025 * i, 0.1 * i));
+        EXPECT_EQ(sky->GetPreparedCount(), 1u) << "three stages, three frames";
+        EXPECT_EQ(sky->GetBakeCount(), bakesAfterExtend + 1u);
+
+        // Past the later keyframe: the prepared one becomes the later keyframe.
+        const f64 later = sky->GetSchedule().LaterHours();
+        const u64 bakesBefore = sky->GetBakeCount();
+        Ref<EnvironmentMap> shown = present(later + 0.01, 10.0 * (later + 0.01 - 100.0));
+        ASSERT_TRUE(shown && shown->HasIBL());
+        EXPECT_GT(sky->GetSchedule().LaterHours(), later + 0.01);
+        // The frame may start preparing the next one (its first stage counts
+        // as no bake); no whole bake ran.
+        EXPECT_EQ(sky->GetBakeCount(), bakesBefore);
+    }
 } // namespace OloEngine::Tests

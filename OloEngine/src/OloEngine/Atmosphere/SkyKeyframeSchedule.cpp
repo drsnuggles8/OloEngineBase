@@ -36,7 +36,8 @@ namespace OloEngine
         return std::clamp(m_RateHoursPerSecond * realSeconds, floorSpan, std::max(floorSpan, kMaxSpanHours));
     }
 
-    SkyKeyframeSchedule::Step SkyKeyframeSchedule::Update(f64 clockHours, f64 realSeconds, f64 minSpanHours, u64 inputsHash)
+    SkyKeyframeSchedule::Step SkyKeyframeSchedule::Update(f64 clockHours, f64 realSeconds, f64 minSpanHours, u64 inputsHash,
+                                                          f64 preparedHours)
     {
         if (!std::isfinite(clockHours))
             clockHours = m_Valid ? m_ClockHours : 0.0;
@@ -88,6 +89,12 @@ namespace OloEngine
         }
         if (clockHours > m_LaterHours)
         {
+            if (std::isfinite(preparedHours) && preparedHours > clockHours && preparedHours <= clockHours + 2.0 * span)
+            {
+                m_EarlierHours = m_LaterHours;
+                m_LaterHours = preparedHours;
+                return { Action::AdoptPrepared, preparedHours };
+            }
             m_EarlierHours = m_LaterHours;
             m_LaterHours = clockHours + span;
             return { Action::ExtendForward, m_LaterHours };
