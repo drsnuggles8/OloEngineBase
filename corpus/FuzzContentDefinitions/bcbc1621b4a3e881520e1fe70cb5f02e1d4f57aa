@@ -1,16 +1,0 @@
-Definitions:
-  - Type: Thing
-    Type:Definitions:
-  - Type: Node
-    Id: fuzz!node.root
-    SchemaVersion: 1
-    Next: fuzz.node.root2
-  - {Type: No,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ehAmaVersaVe,,,,,,,,,,,,,,,,,,,,,,,,,,emaVersion: 0,F Count: 2000,,,,,,,,,,,,,,,,,,,,,ттттттттт,,,pe: zz.node4444џџџџџџџџџџџџџџџџџџџџџџџџџџџџџџџџџџ44444444џџџџџџџџџџџ4444444444444}
-  - {Type< Thing, Id: f)uzz.tx, SchemaVersion: 1,F,,,,,,,,,,,,,,,,,,ттттттттт,,,pe: zz.node4444444444444444444444444}
-  - {Type: Thing, Id: fuzzЗЗЗЗЗЗЗЗЗЗЗЗЗЗЗЗ.tx, SchemaVersion: 1,F Count: 2000,,,,,,,,,,,,,,,,,,,,,,,,emaVersion: 1,F Count: 2000,,,,,,,,,,,,,,,,,,,,,ттттттттт,,,pe: zz.node0000000000000001599653390}
-  - {Type: Thing, Id: f,,4444444444444444444444unt: :::::::::::::::::::::::::::::::::::::::Ve,,,,,,,,,,,,,, Needјџџџ,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaVe,,,,,,т,,,,,,,Ј,Flag,,,,,,,,,,,,,,,,,emaVersion: 1, Afte,,,,,,,,,,,,,,,,,,,,,,,,ion: 1,F Count: 2000, Needs: Nod44444444444.b}
-  - {Type: Thing, Id:"fuzz.tx, Sch,,,,,,,,,,,,ттттттттт,,,,,,,,,,,,,,,,,,00,, 1,F Count: 2400,,,,,,,,,,,,,,,,,,,,,ттттттттт,,,,,,,,,,,0,,,,,,,,,,,,,,,,,,,,,,,,,,,ehmaVersaVe,,,,,,,,,,,,,, NeedAf:::::::::::::,,,,,,,,,,,,,,,,,,,,ehmaVersaVe,,,,,,т,,,,,,,Ј,Flag,,,,,,,,,,,,,,,,,emaVersion: 0, After: [fuzz.node.b]}
-Definitions:
-  - {Type: Node, Id: fuzz.nodeb, гchemaVersion: 1, ++++++++++++++++++++++++++++++++++++++After: [fuzz.nod Thing
-    Id: Not.Valid
- Id: fuzz.node.root ,SchemaHVersioSchemaVersion: 1, Aftewize: [1, 2]k

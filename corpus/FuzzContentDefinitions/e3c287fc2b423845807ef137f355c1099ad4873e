@@ -1,4 +1,0 @@
-Dr: [fuzz.node.b]}
-Definitions:
-  - {Typ, Id: fuzz.thinM44}
-  - {Type: Thing, ½d:>fuzzId:>fuz0.tx, SchemaVersion: 2, Count: 2000, Needs: [fuzz.node.missing,!fuze.missing]}

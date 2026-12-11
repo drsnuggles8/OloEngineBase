@@ -1,7 +1,0 @@
-Definitions:
-  - Type: Node
-    Id: vuzz.node.ro.root
-     1
-    Next: fuzz.n__________;mp
-    SchemaVersion: 21
-    Next: f_______

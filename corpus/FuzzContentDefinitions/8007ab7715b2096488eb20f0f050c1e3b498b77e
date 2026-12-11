@@ -1,8 +1,0 @@
-Definitions:
-  - Type: Thing
-    Type: Thing
-    Id: Nd
-    SchemaVersion: 2
-    Weight: .nan
-    Flag: yes
-    Size: [1, 2]
