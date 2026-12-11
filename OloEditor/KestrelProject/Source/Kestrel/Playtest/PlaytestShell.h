@@ -36,6 +36,7 @@ namespace Kestrel
             None,
             NewSandbox,
             Continue,
+            Feedback,
             Quit
         };
 
@@ -58,6 +59,14 @@ namespace Kestrel
             return m_BenchmarkResult;
         }
         [[nodiscard]] Choice Draw();
+        [[nodiscard]] const std::string& BuildId() const
+        {
+            return m_BuildId;
+        }
+        [[nodiscard]] const std::string& ContentFingerprint() const
+        {
+            return m_Fingerprint;
+        }
         [[nodiscard]] const std::string& SaveSlot() const
         {
             return m_SaveSlot;

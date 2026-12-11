@@ -70,6 +70,8 @@ Game-specific application shells, such as KESTREL's playtest launcher, go throug
 
 Verify build installation/update, consent/disable behavior, attachment review, diagnostic reproducibility and sanitized findings. No public demo/launch strategy implied.
 
+The [Windows playtest reporter and local HTTPS fixture](../../../../docs/guides/playtest-feedback.md) implement the player-initiated feedback path (#1852). Synthetic verification covers queued delivery, per-attachment and diagnostic consent, and replay of the received command trace. CP3 human validation asks whether testers can describe a moment quickly and understand what the form will send. Live collection, retention and hosting still depend on #1847 and the owner's privacy review.
+
 ## Related design decisions
 
 [AUD-17](../content/modding-and-sharing.md#aud-17), [V-04](playtesting.md#v-04), [V-05](playtesting.md#v-05), [V-11](playtesting.md#v-11), [V-12](playtesting.md#v-12)
