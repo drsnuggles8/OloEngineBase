@@ -1,0 +1,68 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    Ite: true
+    E   L a  WindDebugdis   IKTargetComponeEntityeC‘    IKTargetComponeEntity: 4005
+    GroomLodComponent:
+      mponeEd: true
+    : 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+          L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+    ‚   - Na|paemempememponent:
+      Enabled: true
+    Entÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ››››››››››››nt:
+           SpotLightÃomponenttity: 1236
+    CinematicComponent:
+      Enabled: true
+    =: 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled:ompo)nent:
+    ent:
+      Enabled: true
+    Entÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡‡  n E        ememponent:
+      : La}ent:
+        - N mponeEntÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿityeC‘    IKTargetCompo››››››››››nt:
+            Wantiti,s:
+  - Entit 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+    ‚   - Na|paemempememponent:
+      Enabled: true
+    Entÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ››››››››››››nt:
+           SpotLightÃomponenttity: 2472
+    CinematicComponent:
+      Enabled: true
+    =: 1236
+    AnimationGraphComponent:
+    Entity: 12;6
+    FoliageComponent:
+           Lay    WindDebugDisplacement:ent     Wintities:
+  - Entity: 1236
+    FoliageCTilemapComponent     Wintities:
+  - Entity: 1236
+    FoliageComponent:
+    ame:

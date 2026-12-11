@@ -1,0 +1,7 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    xtComponent:
+  - Entity: 1236
+    AnimalBudgetComponent

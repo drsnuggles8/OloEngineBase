@@ -1,0 +1,30 @@
+Scene: WhndFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoTerrainComponentliäilemapComponent       bdel: true
+    FluidComponent:
+    - Entity: 1236
+    Fo››››››     Layers:
+        nntity: 123.
+    FoliNullageComponent:
+      Enabdel: true
+    FluidComponent:
+  - Entity: 1236
+    Fo›››››››››››››››››››››nt:
+  - Enti:
+  - Entity: 1236
+    FoliageCompo¼neDnt        nntity: 1236
+    FoliageComponent:
+      Enabdel: true
+    FluidComponent:
+    - Entity: 1236
+    Fo››››››     Layers:
+        nntity: 123.
+    FoliageComponent:
+      Ena Fo››››››››››››››››››››››››››››››››nt:luent:
+      Ena Fo››››››››››››››››››››››››››››››››nt:luidComponent:
+  - Entity: 1236
+    Fo›››››››››FluidComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››› nn››

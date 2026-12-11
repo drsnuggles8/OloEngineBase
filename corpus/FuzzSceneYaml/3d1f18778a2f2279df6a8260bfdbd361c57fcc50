@@ -1,0 +1,47 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Entity: 1218
+    ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1234
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:
+  - Entity: 1629
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     Layers:
+      :
+  - Entity: 1236
+    Fes:
+  - Entity: 1236
+    VirtualMeshC ntity: 1236
+    FoliageComponentÿÿÿÿÿs:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Wintities:
+  - Entity: 1235
+    Fes:
+  - Entity: 1236
+    TTilemapComponenÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ¼ÿÿÿÿÿÿÿÿÿÿÿÿFoliageComponentÿÿÿÿÿs:
+  - Entity: 1629
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Win:
+  - Entity: 9801
+    Fes:
+  - Entity: 1236
+    Rigidbody3DComponent: 1236
+    ntity: 1236
+    Foÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      EapComponenÿÿÿÿÿÿComponentÿÿÿÿÿsmponentÿÿÿÿÿÿÿomponent

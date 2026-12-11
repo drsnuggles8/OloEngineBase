@@ -1,0 +1,62 @@
+Scene: WinfFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoTerr:nâbdel: true
+    NoiseAnimationComponent:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™gepCompony:  1235
+    IKTargetCtity: 1236
+    FoTerr:nâbdel: true
+    NoiseAnimationComponent:
+      œnabÌleded: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™gepCompony:  1235
+    IKTargetCtity: 1236
+    FoTerr:nâbdel: true
+    NoiseAnimationComponent:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™gepCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:  
+    Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ   KaTIrgetComponeEntit   IKTargetComponeEleetComponeEntity: 1235
+    SprgetCo      œnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntit   IKTargetabmponeEntity: 123  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™ggtCompony:  1235
+    IKTargetCompon:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          ››››››››››››nt:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo›››››››››››››››››››››››››››: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™gepCompony:  1235
+    IKTargetComponeEntity: 1235
+    SpotLightComponent:  
+    Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ   KaTIrgetComponeEntit   I: 1235
+    IKTargetComponeEntit   IKTargetabmponeEntity: 123  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™ggtCompony:  1235
+    IKTargetCompon:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          ››››››››››››nt:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››

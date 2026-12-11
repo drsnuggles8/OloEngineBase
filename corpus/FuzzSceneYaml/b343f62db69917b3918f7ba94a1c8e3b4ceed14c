@@ -1,0 +1,32 @@
+Scene: WinfFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoTerr:nâbdel: true
+    NoiseAnimationComponent:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™™™™™™™™™gepCompony:  1235
+    IKTargetCtity: 1236
+    FoTerr:nâbdel: true
+    NoiseAnimationComponent:
+      œnabÌled: true
+  
+  - Entity: 1235
+    IKTar™™™™™™pEntity: 1235
+    SpotLightComponent:  
+    Enabled: true
+    liaÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔÔ   KaTIrgetComponeEntit   IKTargetComponeEleetComponeEntity: 1235
+    SprgetCo      œnabled: true
+  
+  - Entity:™™™™™ggtCompony:  1235
+    IKTargetCompon:
+        - Name: Wind
+          WindStr:
+        - Name: Wind
+          ››››››››››››nz:
+            nti true
+    DiscoveredSetComponent:
+  - Entity: 1236
+    Fo››››››››››››››››››››››››››››››

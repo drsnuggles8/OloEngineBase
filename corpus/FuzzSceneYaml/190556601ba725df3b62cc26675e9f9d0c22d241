@@ -1,0 +1,66 @@
+Scene: WinFzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprn   E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    Playe*rRigSt13runtime_Component:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     LerRespawnComponentgdisc|paemempoE   y   L a  WindDebugdi|pat:
+      E§§§§§§§§§§§§ Entity: 1236
+    NameplateComponentnt:
+    Playe*rRigComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     LerRespawnComponentgdisc|paememponent:
+    àáEnabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCont:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿ Lay    Win  EnaBled: true
+    E   Lt:
+      E     ememponent:
+      Enabled: true
+    FluidComponentEntity: 1236
+    PlayerRespawnComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|p   t:
+      E     ememponent:
+      : Layent:
+        - Name:dDebugdisc|panabled: true
+    EntitieFluidEmitterComponents:
+  - Entity: 1235
+    MateTileRendererCon  E   y   L a  Win    WindDëbugdisc|paememponent:
+      En  E   y   L a  WindDebugdi|pat:
+      E§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§leComponent:
+    Playe*rRigComponent:
+  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿemponent:
+    àáEnabled: true
+    Entities:
+  - Entity: 1235
+    MaterialCont:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿ La  - Entity: 1236
+    NameplateComponent:
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ     LerRespawnComponentgdisc|paememponent:
+    àáEnabled: true
+    Entities:
+  - En: 1235
+    PlayerRespawnComponent:
+      M     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E  åßÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - Name:dDebugdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E  åßÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - Name:

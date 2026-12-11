@@ -1,0 +1,80 @@
+Scene: WinFudzz
+Version: 2
+Entities:
+  - Entity: 1235
+    MaterialComprntne:
+      E memponenntity: 1235
+    Materialent:
+      E   ynabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay  nenntity: 1235
+    MaterialComprnent:
+      E   ynabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdi|pat:
+      E     Lay    WindDebugdisc|paememponent:
+      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdis&c|paemt:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1234
+    mponent:
+      En  E   y   L a ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ$ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ WindDebugdis&c|paemt:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdis&c|paememponent:
+      EnÄbled: true
+    E - Entity: 0617
+    UIWorldAnchorComponent:
+      E     Lay    ©ŸndDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      AttenuationColor:
+      : LayenlComprnent:
+      E   ynabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdi|pat:
+      E     Lay    WindDebugdisc|paememponent:
+      E     ememponent:
+      Enabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdis&c|paemt:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdis&c|paememponent:
+      EnÄbled: true
+    E - Entity: 1235
+    UIWor&c|paemt:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdis&c|paememponent:
+      EnÄbled: true
+    E - Entity: 1235
+    UIWorldAnchorComponent:
+      E     Lay    ©ŸndDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdisc|panabled: true
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ Lay    t:
+      E     ememponent:
+      : Layent:
+        - Name:

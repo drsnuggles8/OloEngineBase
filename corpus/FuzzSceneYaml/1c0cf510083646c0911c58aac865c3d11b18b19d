@@ -1,0 +1,8 @@
+Scene: WindF2
+Entities:
+  - Entity: 1236
+    Rigidbody2DComponent: 1236
+    Te: WindFuzz
+Version: 2
+Entities:
+  " Enable     ÚÚÚÚÚe

@@ -1,0 +1,7 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    LaageCompon:
+       :àÎÍÎ6
+    TransformComponent: 12adoutComponent

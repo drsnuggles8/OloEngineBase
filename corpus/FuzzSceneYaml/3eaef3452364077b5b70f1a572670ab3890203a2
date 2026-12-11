@@ -1,0 +1,16 @@
+Scene: WindFuzz
+Version: 2
+Entities:Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    RagdollComponent:
+      Enablty: 1237
+    RagdollComponent:
+      EneptionE Entity: 1236
+    AnimationStateComponent:
+    9  Enabl     L  - N- Entent:
+      Enabled: true
+      Layion: 2
+Entities:
+  - Entit:y: 12

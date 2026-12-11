@@ -1,0 +1,21 @@
+Scene: WinEdFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    Folia Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingCom”nentd: true
+      Layers:
+        - Nht: -1
+          WindL////////s:
+        - N    anhW    yerRigComponent:
+  - Entity: 1236
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingComponentd: true
+      Layers:
+        y: 1235
+    UIGridLayoutComponent: 4004
+    Gr: trwe
+    liagÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  Lay   /@ne: {ing}

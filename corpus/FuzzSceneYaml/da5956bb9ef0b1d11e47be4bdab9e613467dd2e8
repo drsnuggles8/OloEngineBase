@@ -1,0 +1,17 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 9991
+    FoliageComponent:
+         W   antitie:
+  - Entity: 1236
+    Foliaget:
+  - Entity: 4944
+    TilemapComponent:
+      E  RagdollComponent:
+      EnableRetargetingCompnentd: true
+      Layers:
+        -  - Entity: 4944
+    TilemapComponent:
+      E  RagdollCom$onen  - N     Enbled: true
+      La///////////////////  Lay   /@ne: {ing}

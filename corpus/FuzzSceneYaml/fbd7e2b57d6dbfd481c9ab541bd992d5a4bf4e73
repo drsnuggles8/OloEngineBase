@@ -1,0 +1,17 @@
+Scene: WindFuzz
+Version: 2
+Ent p - Nablﬂd: trdFuzz
+Version: 1
+rsion: 2
+Entities:
+  - Entity: 1235
+    MaterialComponent:
+      EEntities:
+  - Entity: 1235
+    MaterialComponent:
+      Enils:
+  - Entity: 1235
+    MaterialComponent:
+      Enablkd: true
+      Layers:
+      p - N

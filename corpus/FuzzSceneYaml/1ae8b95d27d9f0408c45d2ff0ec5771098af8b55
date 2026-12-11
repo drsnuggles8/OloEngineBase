@@ -1,0 +1,13 @@
+Scene: WindFz
+Version: 2
+Entities:
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Lmponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          WinëëënGth: .nan
+ÿÿ        - Winôonent:
+    n

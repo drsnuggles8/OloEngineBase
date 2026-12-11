@@ -1,0 +1,14 @@
+Scene: WAnimalPathComponentindFuzz
+Version: 2
+Entities:
+  - Entity: 7974
+    TilemapComponUseAuthoredMeshltity: 12¶36
+    FoliageComponent:
+      ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿabled: true
+      Layers:
+        - Name: WDensityLodFadeFraction_ind
+          DensityLodMaxScale: 1236
+    RagdollComponent:
+      Enabled: true
+    En      Layers:
+        - N true

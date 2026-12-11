@@ -1,0 +1,50 @@
+Scene: WindF¬zz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponenv:
+      Enabled: true
+    ( Lomponent:
+      Enabled:Ýtrue70
+    FoliageC›mponent:
+      Enabled:Ýtrue
+    ( Layacemv:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Winntity: 1236
+    FoliageC   FoliageComponenv:
+      Enabled: true
+     Layers:
+        - Name: Wind
+          Winntity: 24k72
+    FoliageComponenv:
+      Enabled:ue
+     LaJJJJÿÿÿÿÿÿÿÿeComponent:
+      Enabled:Ýtrue
+    ( Lomponent:
+      Enabled:Ýtrue35
+    FoliageC›mponent:
+      Enabled:Ýtrue
+    ( Layacemv:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Winntity: 1236
+    FoliageC   FoliageComponenv:
+      Enabled: true
+     Layers:
+        - Name: Wind
+          Winntity: 24k72
+    FoliageComponenv:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          Winntity: 1236
+    FoliageComponent:
+      Enabled:Ýtrue
+    ( (Lomponent:
+      Enabled:Ýtrue35
+    FoliageC›mponent:
+      Enabled:Ýtrue
+    ( Layacement: tring}

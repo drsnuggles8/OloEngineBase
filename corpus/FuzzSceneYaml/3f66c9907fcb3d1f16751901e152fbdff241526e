@@ -1,0 +1,11 @@
+Scene: Winnulld
+Version: 2
+Ent: 2
+Entities:
+  - Entity: 7974
+    UIToggleComponent:
+      Enablayers:
+      Ü:
+      ii: 1236
+ity: 1236
+    TTilemapConterr

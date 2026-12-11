@@ -1,0 +1,23 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    VirtEntity: 1236
+    ntity: 1236
+    UIProgressBarComponent:
+  - Entity: 1236
+    FoliageComponentÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabldd: null
+      Layers:
+        -:
+  - Entity: 1236
+    VirtualMeshComponent:
+   
+  - Entity: 1237
+    VirtualMeshComponent:
+      Enableÿÿÿÿÿÿÿÿ   Enabelÿÿÿÿÿÿÿÿ     Ls:
+      Wind     - N  ( R  WiFoliageComponent    = -       "irtEntity: 1236
+    ntity: 1236
+    UIProgressBarComponent:
+  - Entity: 1236
+     VirtualMe   WindStrengthrue

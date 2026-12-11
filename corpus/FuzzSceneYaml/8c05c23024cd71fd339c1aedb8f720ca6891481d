@@ -1,0 +1,17 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCompon^E   lShadowFullPixelSizeiageC‘’pnt:
+      œnœnabled: true
+  
+  - Entity: 1235
+    IKTargetComponeEntity:  1236
+    VideoSurfaceComponent: 1235
+    IKTes:
+
+      Enabled: true
+    lShadowFullPixeltity: 1235
+    IKTargetComponent:
+      Enabl]d:q true
+    liageC am

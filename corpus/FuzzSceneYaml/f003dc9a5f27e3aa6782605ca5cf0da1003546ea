@@ -1,0 +1,37 @@
+Scene: WinntlldFuzz
+Version: 2
+Entities:
+  - Entity:ity: 2472
+    Fes:
+  - Entity: 1236
+    Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ2ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿFo  Wintities:
+  - Entity: 1235
+    Fes:
+  - Entity: 1236
+    BoxCollider2DComponent: 1236
+
+  - Entity: 1236
+    Terrant:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFractioniÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿnd
+          WindStr- Entity: 12¶36
+    FoliageComponentollComponent:
+      Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+       Enabled: true
+      L  - N- Entity: 1236
+
+  - Entity: 1236
+    TerrainComponent:
+      Enabled: true
+      Layers:
+        - Name: WDensityLodFadeFrac36
+    ntity: 1236
+    FolcageComponentÿÿÿÿÿs:
+  - Ennent

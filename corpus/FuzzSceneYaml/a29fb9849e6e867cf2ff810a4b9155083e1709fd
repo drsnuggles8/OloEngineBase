@@ -1,0 +1,41 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          W         WihWeight: -0
+          Enabled: 2236
+    FoliageComponent:
+      EnablEntity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          W         WihWeight: -0
+          Enabled: 2236
+    FoliageComponent:
+      Enabled: true
+    ties:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          W         WihWeight: -0
+          Enabled: 2236
+    FoliageComponeed: true
+    ties:
+  - Entity: 1236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+        - Name: Wind
+          W         WihWeight: -0
+          Enabled: 2236
+    FoliageComponent:
+      Enabled: true
+      Layers:
+    Scene  Lcene:

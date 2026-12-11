@@ -1,0 +1,16 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetCompon6Entity: 1235
+    IKTargetComponent:
+       - Entity: 1235
+    FluidEmitterComponent: 1235
+    IKT Entity: 1235
+    IKTargetCompone=Entity: 1235
+    IKTargetCompons:
+  - Entity: 1235
+    IKTargetCompon8Entity: 1235
+    IKTarKTargetCompon¯¯¯¯¯¯e=EntitEnti Entity: 1235
+    IKTargetCompone=Entity: 1235
+    IKTargetComp 

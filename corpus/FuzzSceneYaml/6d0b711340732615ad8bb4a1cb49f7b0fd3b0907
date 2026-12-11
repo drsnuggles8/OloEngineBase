@@ -1,0 +1,16 @@
+Scene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1235
+    IKTargetComponent:
+      Enabled: trueue
+    Entities:
+  - Entity: 1235
+    MaterialComponent:
+      E     Lay    WindDebugdisc|paememponent:
+      En  E   y   L a  WindDebugdis&c|paemt:
+      E    ?Lay    WindDepe|ammpeonent:
+      EnÄbled: true
+    E - Entity: 1:35
+    UIWorldAnchorComponent:
+      E     Lay    ©ŸndDebugdisc|pon Foliag

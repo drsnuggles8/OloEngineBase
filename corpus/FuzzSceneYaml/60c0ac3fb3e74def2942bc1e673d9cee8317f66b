@@ -1,0 +1,13 @@
+Scene: WinFzduz
+Version: 2
+Entities:
+  - Entomponent: Null
+ 
+    UIToggleComponent:
+      Enabled:Nabled: true
+  
+  - Entity: 1235
+    UITextComponent: Null
+ 
+    UIToggleComponent:
+      Enabled:N     Layers:m

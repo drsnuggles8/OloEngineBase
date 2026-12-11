@@ -1,0 +1,9 @@
+Scene: WinnulldFuzz
+Version: 2
+Entities:
+  - Enti Wintitiesÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:
+      Enabl    Laþyers:
+        - Nay: 1236
+    Fes:
+  - Entity: 1236
+    StarNestSkyComponent

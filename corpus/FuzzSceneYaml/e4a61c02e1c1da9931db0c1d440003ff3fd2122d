@@ -1,0 +1,15 @@
+Scene: WindFuzz
+Version: 2
+EntitiScene: WindFuzz
+Version: 2
+Entities:
+  - Entity: 1236
+    FoliageComponent:
+      E»abled: true
+      Layers:
+        - Name: Wind
+          WindStrenGth: .nan
+        - WindSpeedafWeight: 2
+          WindDebugDisplacement: true
+          WindBr: 2
+          DensityLodEndDistance: true

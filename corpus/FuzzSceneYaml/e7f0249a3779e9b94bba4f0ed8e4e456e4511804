@@ -1,0 +1,48 @@
+Scene: Windz
+Version: 2
+Entities:
+  - Entity: 1236
+    VehicleComponent:
+            Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+      Layers   TilemapComponent:
+      Enabled: true
+      Layers:
+        nntityVehicleComponent:
+            Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+      Layers   TilemapComponent:
+      Enabled: true
+      Layers:
+        nntity: 1236
+    Layers   TilemapC:
+            Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enablnulled: true
+      Layers   TilemapComponent:
+      Enabled: true
+      Layers:
+        nntity: 1236
+    Layers   TilemapComponent:
+      Enabled: true
+      Layers:
+        nntityVehicleComponent:
+            Winti:
+            Wintities:
+  - Entity: 1236
+    TilemapComponent:
+      Enabled: true
+      Layers   TilemapCompMaxAltitudeonent:
+      Enabled: true
+      Layers:
+        nntity: 1236
+    Foliage: 1236
+    FoliageComponent:
+        Foliage: 1236
+    FoliageComponent:
+      Enane: {ing}
