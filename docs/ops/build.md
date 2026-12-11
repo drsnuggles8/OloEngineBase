@@ -287,8 +287,11 @@ editor's **Console** panel. To watch the log live in a terminal, pass `--console
 attaches to the console of the terminal that launched it, or opens a new console window when
 there is none. A shell does not wait for a Windows-subsystem program, so the prompt returns at
 once and the log lines interleave with it; use `Start-Process -Wait` (PowerShell) or
-`start /wait` (cmd) to keep the terminal for the editor. Redirecting stdout (`> editor.log`)
-still captures the log without `--console`. The first log line of every run says which it got
+`start /wait` (cmd) to keep the terminal for the editor. Redirecting stdout from cmd
+(`OloEditor.exe > editor.log`) captures the log, with or without `--console` (a redirect always
+wins over the console). PowerShell's `& OloEditor.exe > editor.log` captures nothing, because
+PowerShell neither waits for nor redirects a Windows-subsystem program; use
+`Start-Process OloEditor.exe -Wait -RedirectStandardOutput editor.log`. The first log line of every run says which it got
 (`[Console] No console window: ...` or `[Console] --console: attached to ...`).
 
 Anything written straight to stderr rather than through the log is lost without a console, the

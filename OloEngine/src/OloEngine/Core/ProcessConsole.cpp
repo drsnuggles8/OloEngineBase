@@ -36,11 +36,15 @@ namespace OloEngine::ProcessConsole
         }
 
         // Point one CRT stream and its Win32 std handle at the console, unless the
-        // parent redirected it to a file or a pipe, which wins.
-        void ReopenOnConsole(FILE* stream, DWORD stdHandle, const char* device, const char* mode, bool hadHandle)
+        // parent redirected it, which wins: then the redirect handle saved before the
+        // attach is put back, because AttachConsole replaces std handles a parent
+        // passed without STARTF_USESTDHANDLES, which is how cmd.exe passes `> file`.
+        void ReopenOnConsole(FILE* stream, DWORD stdHandle, const char* device, const char* mode, bool hadHandle,
+                             HANDLE original)
         {
             if (hadHandle)
             {
+                ::SetStdHandle(stdHandle, original);
                 return;
             }
             FILE* reopened = nullptr;
@@ -80,6 +84,9 @@ namespace OloEngine::ProcessConsole
         const bool hadOut = IsRedirected(STD_OUTPUT_HANDLE);
         const bool hadErr = IsRedirected(STD_ERROR_HANDLE);
         const bool hadIn = IsRedirected(STD_INPUT_HANDLE);
+        const HANDLE originalOut = ::GetStdHandle(STD_OUTPUT_HANDLE);
+        const HANDLE originalErr = ::GetStdHandle(STD_ERROR_HANDLE);
+        const HANDLE originalIn = ::GetStdHandle(STD_INPUT_HANDLE);
 
         EState state = EState::AttachFailed;
         if (::AttachConsole(ATTACH_PARENT_PROCESS))
@@ -95,9 +102,9 @@ namespace OloEngine::ProcessConsole
             return EState::AttachFailed;
         }
 
-        ReopenOnConsole(stdout, STD_OUTPUT_HANDLE, "CONOUT$", "w", hadOut);
-        ReopenOnConsole(stderr, STD_ERROR_HANDLE, "CONOUT$", "w", hadErr);
-        ReopenOnConsole(stdin, STD_INPUT_HANDLE, "CONIN$", "r", hadIn);
+        ReopenOnConsole(stdout, STD_OUTPUT_HANDLE, "CONOUT$", "w", hadOut, originalOut);
+        ReopenOnConsole(stderr, STD_ERROR_HANDLE, "CONOUT$", "w", hadErr, originalErr);
+        ReopenOnConsole(stdin, STD_INPUT_HANDLE, "CONIN$", "r", hadIn, originalIn);
         return state;
 #else
         (void)argc;
