@@ -652,31 +652,54 @@ namespace OloEngine::Benchmark
         {
             return IsFullSha(head) ? head : "unknown"; // detached HEAD
         }
-        const std::string ref = head.substr(kRefPrefix.size());
+        std::string ref = head.substr(kRefPrefix.size());
 
-        for (const fs::path& base : { gitDir, commonDir })
+        // A loose ref wins over packed-refs, and a loose ref may itself be symbolic
+        // ("ref: <other>"), as `git symbolic-ref` writes it: follow it, a few levels
+        // at most, so a cycle cannot loop. packed-refs is read only for a ref with no
+        // loose file; a loose file that is neither a SHA nor a ref is "unknown".
+        for (int depth = 0; depth < 5; ++depth)
         {
-            if (const std::string loose = ReadFirstLine(base / ref); IsFullSha(loose))
+            std::optional<std::string> loose;
+            for (const fs::path& base : { gitDir, commonDir })
             {
-                return loose;
+                if (fs::is_regular_file(base / ref, ec))
+                {
+                    loose = ReadFirstLine(base / ref);
+                    break;
+                }
             }
-        }
+            if (loose)
+            {
+                if (IsFullSha(*loose))
+                {
+                    return *loose;
+                }
+                if (loose->starts_with(kRefPrefix))
+                {
+                    ref = loose->substr(kRefPrefix.size());
+                    continue;
+                }
+                return "unknown";
+            }
 
-        // Packed refs: "<sha> <refname>" per line, '#' and '^' lines are metadata.
-        std::ifstream packed(commonDir / "packed-refs", std::ios::binary);
-        std::string line;
-        while (packed && std::getline(packed, line))
-        {
-            if (!line.empty() && line.back() == '\r')
+            // Packed refs: "<sha> <refname>" per line, '#' and '^' lines are metadata.
+            std::ifstream packed(commonDir / "packed-refs", std::ios::binary);
+            std::string line;
+            while (packed && std::getline(packed, line))
             {
-                line.pop_back();
+                if (!line.empty() && line.back() == '\r')
+                {
+                    line.pop_back();
+                }
+                const std::size_t space = line.find(' ');
+                if (space != std::string::npos && std::string_view(line).substr(space + 1) == ref &&
+                    IsFullSha(std::string_view(line).substr(0, space)))
+                {
+                    return line.substr(0, space);
+                }
             }
-            const std::size_t space = line.find(' ');
-            if (space != std::string::npos && std::string_view(line).substr(space + 1) == ref &&
-                IsFullSha(std::string_view(line).substr(0, space)))
-            {
-                return line.substr(0, space);
-            }
+            return "unknown";
         }
         return "unknown";
     }

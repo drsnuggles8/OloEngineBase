@@ -60,6 +60,39 @@ TEST(BenchmarkCommitSha, PackedRefWithCrlfAndPeeledLines)
     EXPECT_EQ(Benchmark::ReadCommitShaFromGitMetadata(repo), kShaA);
 }
 
+// `git symbolic-ref refs/heads/alias refs/heads/main` writes a loose symbolic ref;
+// a stale packed entry for the same name must not win over it.
+TEST(BenchmarkCommitSha, LooseSymbolicRefWinsOverAStalePackedEntry)
+{
+    const fs::path repo = TempDir("symbolic");
+    WriteText(repo / ".git" / "HEAD", "ref: refs/heads/alias\n");
+    WriteText(repo / ".git" / "refs" / "heads" / "alias", "ref: refs/heads/main\n");
+    WriteText(repo / ".git" / "refs" / "heads" / "main", std::string(kShaB) + "\n");
+    WriteText(repo / ".git" / "packed-refs", std::string(kShaA) + " refs/heads/alias\n");
+
+    EXPECT_EQ(Benchmark::ReadCommitShaFromGitMetadata(repo), kShaB);
+}
+
+TEST(BenchmarkCommitSha, MalformedLooseRefIsUnknownEvenWithAPackedEntry)
+{
+    const fs::path repo = TempDir("malformed-loose");
+    WriteText(repo / ".git" / "HEAD", "ref: refs/heads/main\n");
+    WriteText(repo / ".git" / "refs" / "heads" / "main", "garbage\n");
+    WriteText(repo / ".git" / "packed-refs", std::string(kShaA) + " refs/heads/main\n");
+
+    EXPECT_EQ(Benchmark::ReadCommitShaFromGitMetadata(repo), "unknown");
+}
+
+TEST(BenchmarkCommitSha, SymbolicRefCycleIsUnknown)
+{
+    const fs::path repo = TempDir("cycle");
+    WriteText(repo / ".git" / "HEAD", "ref: refs/heads/a\n");
+    WriteText(repo / ".git" / "refs" / "heads" / "a", "ref: refs/heads/b\n");
+    WriteText(repo / ".git" / "refs" / "heads" / "b", "ref: refs/heads/a\n");
+
+    EXPECT_EQ(Benchmark::ReadCommitShaFromGitMetadata(repo), "unknown");
+}
+
 TEST(BenchmarkCommitSha, DetachedHead)
 {
     const fs::path repo = TempDir("detached");
@@ -99,21 +132,42 @@ TEST(BenchmarkCommitSha, UnknownWhenTheRefIsMissingOrMalformed)
 // finds a SHA; a run from an export with no .git above it has nothing to read.
 TEST(BenchmarkCommitSha, TheRunningCheckoutHasACommit)
 {
-    bool insideCheckout = false;
+    fs::path dotGit;
     for (fs::path dir = fs::current_path(); !dir.empty(); dir = dir.parent_path())
     {
         if (fs::exists(dir / ".git"))
         {
-            insideCheckout = true;
+            dotGit = dir / ".git";
             break;
         }
         if (dir == dir.parent_path())
             break;
     }
-    if (!insideCheckout)
+    if (dotGit.empty())
     {
         GTEST_SKIP() << "no .git above " << fs::current_path().string();
     }
+
     const std::string sha = Benchmark::QueryCommitShaViaGit();
-    EXPECT_EQ(sha.size(), 40u) << sha;
+    if (sha == "unknown")
+    {
+        // A reftable checkout is the documented unsupported layout: git keeps a stub
+        // HEAD naming refs/heads/.invalid and the real refs in reftable/.
+        fs::path gitDir = dotGit;
+        if (fs::is_regular_file(dotGit))
+        {
+            std::ifstream pointer(dotGit);
+            std::string line;
+            std::getline(pointer, line);
+            gitDir = fs::path(line.substr(line.find(' ') + 1));
+        }
+        std::ifstream headFile(gitDir / "HEAD");
+        std::string head;
+        std::getline(headFile, head);
+        if (head.starts_with("ref: refs/heads/.invalid"))
+        {
+            GTEST_SKIP() << "reftable ref storage is not read";
+        }
+    }
+    EXPECT_TRUE(sha.size() == 40u || sha.size() == 64u) << sha;
 }

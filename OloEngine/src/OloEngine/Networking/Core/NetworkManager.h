@@ -2,6 +2,7 @@
 
 #include "OloEngine/Core/Base.h"
 #include "OloEngine/Networking/Core/ClientReplicationDriver.h"
+#include "OloEngine/Networking/Core/NetworkBindScope.h"
 #include "OloEngine/Networking/Core/NetworkLobby.h"
 #include "OloEngine/Networking/Core/NetworkMessage.h"
 #include "OloEngine/Networking/Core/NetworkSession.h"

@@ -296,11 +296,14 @@ PowerShell neither waits for nor redirects a Windows-subsystem program; use
 
 Anything written straight to stderr rather than through the log is lost without a console, the
 AddressSanitizer report of a `clangcl-asan` editor included: run that build with `--console`, a
-redirect (`2> asan.txt`), or `ASAN_OPTIONS=log_path=asan`. A crash report that cannot be written
-to its file still reaches `OloEngine.log` and the debugger output.
+redirect (`2> asan.txt`), or `ASAN_OPTIONS=log_path=asan`. When a crash report cannot be
+written to its file, only the exception summary reaches `OloEngine.log`; the full report goes to
+stderr and the debugger output (`OutputDebugString`), so run with `--console` or a redirect to keep
+it.
 
-`OloServer` and `OloRuntime` stay console programs (`OloRuntime` hides its console in `Dist`
-only), so `--console` changes nothing there.
+`OloServer` and `OloRuntime` stay console programs, so `--console` changes nothing there, except
+in a `Dist` `OloRuntime`, which links as a Windows-subsystem program like the editor: there
+`--console` attaches or opens a console the same way.
 
 ### Network listeners bind loopback
 
