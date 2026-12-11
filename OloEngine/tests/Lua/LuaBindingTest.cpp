@@ -3049,9 +3049,16 @@ TEST_F(LuaBindingTest, NetworkStartServerBindsLoopbackByDefault)
     EXPECT_FALSE(refused.get<bool>());
     EXPECT_FALSE(NetworkManager::IsServer());
 
-    // An explicit false is the same loopback server.
-    auto again = lua.script("return Network.startServer(" + std::to_string(bound->m_port) + ", false)");
-    ASSERT_TRUE(again.valid());
-    ASSERT_TRUE(again.get<bool>());
+    // An explicit false is the same loopback server. Not on the port just stopped:
+    // the stopped listen socket may not be released yet (EADDRINUSE on a CI runner),
+    // so it scans for a free port like the first start.
+    bool again = false;
+    for (u16 next = static_cast<u16>(bound->m_port + 1); next < 27364 && !again; ++next)
+    {
+        auto r = lua.script("return Network.startServer(" + std::to_string(next) + ", false)");
+        ASSERT_TRUE(r.valid());
+        again = r.get<bool>();
+    }
+    ASSERT_TRUE(again);
     EXPECT_EQ(NetworkManager::GetServer()->GetBindScope(), ENetworkBindScope::Loopback);
 }
