@@ -2,7 +2,9 @@
 
 #include "OloEngine/Containers/Array.h"
 #include "OloEngine/Containers/String.h"
+#include "OloEngine/Core/Base.h"
 #include "OloEngine/Core/Ref.h"
+#include "OloEngine/Templates/UnrealTypeTraits.h"
 
 #include <filesystem>
 #include <string_view>
@@ -46,7 +48,7 @@ namespace OloEngine
     struct FeedbackEndpoint
     {
         FString Origin;
-        // Optional trust root for a loopback fixture. Other origins use the system trust store.
+        // Optional trust root for the IPv4 loopback fixture.
         std::filesystem::path FixtureCA;
     };
 

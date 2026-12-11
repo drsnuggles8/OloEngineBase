@@ -35,7 +35,7 @@ namespace OloEngine
         using Json = nlohmann::json;
         const std::regex kReportId("[0-9a-f]{32}");
         const std::regex kToken("[a-z0-9][a-z0-9_-]{0,31}");
-        const std::regex kOrigin("https://([a-zA-Z0-9.-]+)(:[0-9]{1,5})?");
+        const std::regex kOrigin("https://127[.]0[.]0[.]1(:[1-9][0-9]{0,4})?");
 
 #ifdef _WIN32
         bool IsPrivatePrincipal(PSID principal, PSID user)
@@ -100,6 +100,30 @@ namespace OloEngine
             }
             return std::filesystem::is_directory(std::filesystem::symlink_status(directory)) && HasPrivateAcl(directory);
         }
+#else
+        bool SyncQueueDirectory(const std::filesystem::path& directory)
+        {
+            const int handle = open(directory.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+            if (handle < 0)
+                return false;
+            const int result = fsync(handle);
+            close(handle);
+            return result == 0;
+        }
+
+        bool SyncQueueAncestors(const std::filesystem::path& directory)
+        {
+            auto parent = std::filesystem::canonical(directory).parent_path();
+            for (;;)
+            {
+                if (!SyncQueueDirectory(parent))
+                    return false;
+                const auto next = parent.parent_path();
+                if (next.empty() || next == parent)
+                    return true;
+                parent = next;
+            }
+        }
 #endif
 
         // A second playtest process must not retry a report another process
@@ -122,6 +146,9 @@ namespace OloEngine
                 if ((std::filesystem::status(directory).permissions() & ~privatePermissions) != std::filesystem::perms::none)
                     return;
                 if (!std::filesystem::is_directory(std::filesystem::symlink_status(directory)))
+                    return;
+                // Publish the lock file only after the new directory entries can survive a power cut.
+                if (!std::filesystem::exists(directory / ".lock") && !SyncQueueAncestors(directory))
                     return;
 #endif
                 const auto lock = directory / ".lock";
@@ -303,7 +330,15 @@ namespace OloEngine
             options.CreateParentDirectories = true;
             options.Durable = true;
             if (!FileSystem::WriteFileAtomically(file, body, options))
-                return { FeedbackResultCode::StorageFailed, "The report could not be saved locally. Your draft is still open.", pending };
+            {
+                // A failed directory sync can leave the renamed file visible.
+                std::error_code removeError;
+                std::filesystem::remove(file, removeError);
+                std::error_code inspectError;
+                if (removeError && std::filesystem::is_regular_file(std::filesystem::symlink_status(file, inspectError)))
+                    return { FeedbackResultCode::Queued, "The local report exists but its disk sync failed. Retry will reuse that queued copy.", Count() };
+                return { FeedbackResultCode::StorageFailed, "The report could not be saved locally. Your draft is still open.", Count() };
+            }
             auto result = Deliver(file, body);
             if (result.Code == FeedbackResultCode::InvalidReport)
             {
@@ -343,6 +378,9 @@ namespace OloEngine
 #ifdef _WIN32
             if (!HasPrivateAcl(file))
                 return { FeedbackResultCode::StorageFailed, "The queued report has shared permissions. Delete it or restore its private permissions.", queue.Count };
+#else
+            if (!SyncQueueDirectory(m_Directory))
+                return { FeedbackResultCode::Queued, "The local report is still queued. Its disk sync failed, so delivery was deferred.", queue.Count };
 #endif
             const auto size = std::filesystem::file_size(file);
             if (size == 0 || size > MaxWireBytes)
@@ -384,10 +422,8 @@ namespace OloEngine
         try
         {
             const auto origin = m_Endpoint.Origin.ToStdString();
-            std::smatch match;
-            if (!std::regex_match(origin, match, kOrigin) ||
-                (!m_Endpoint.FixtureCA.empty() && match[1] != "127.0.0.1"))
-                return { FeedbackResultCode::Queued, "Saved locally. No valid HTTPS feedback destination is configured.", Count() };
+            if (!std::regex_match(origin, kOrigin))
+                return { FeedbackResultCode::Queued, "Saved locally. Configure the local HTTPS fixture to retry delivery.", Count() };
 
             httplib::Client client(origin);
             client.enable_server_certificate_verification(true);

@@ -11,9 +11,10 @@ import unittest
 import zlib
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 from fixture import fixture_certificate
-from server import MAX_BODY, PNG_SIGNATURE, PrivateStorage, create_server, validate_report
+from server import MAX_BODY, PNG_SIGNATURE, DeadlineReader, PrivateStorage, create_server, validate_report
 
 
 def report(**changes):
@@ -95,6 +96,19 @@ class StoragePermissions(unittest.TestCase):
                 path.chmod(0o755)
             with self.assertRaisesRegex(ValueError, "must be private"):
                 PrivateStorage(path)
+
+
+class ReadDeadline(unittest.TestCase):
+    def test_deadline_is_absolute_across_reads(self):
+        connection = Mock()
+        connection.recv_into.return_value = 1
+        with patch("server.time.monotonic", side_effect=[1.0, 2.25, 4.0]):
+            reader = DeadlineReader(connection, 3)
+            self.assertEqual(reader.readinto(bytearray(8)), 1)
+            connection.settimeout.assert_called_once_with(1.75)
+            with self.assertRaises(TimeoutError):
+                reader.readinto(bytearray(8))
+            connection.recv_into.assert_called_once()
 
 
 class HttpsIntake(unittest.TestCase):

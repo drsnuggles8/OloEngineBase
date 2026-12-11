@@ -19,10 +19,10 @@ Turning that choice off clears those previews and selections.
 
 The client saves the report and its selected attachments in
 `%LOCALAPPDATA%/KESTREL/FeedbackQueue` before attempting delivery. A confirmed receipt removes
-the local copy. When delivery fails or the destination is unavailable, the form explains the result
-and offers **Retry a queued report** or **Delete a queued report**. Retrying preserves the exact
-report ID and attachment bytes. The local queue holds up to 16 reports. The form keeps the draft open
-if it cannot create a queue entry.
+the local copy. Connection failures and rate limits leave the report queued. The form explains the
+result and offers **Retry a queued report** and **Delete a queued report**. Retrying preserves the
+report ID and attachment bytes. A definitive rejection, such as a report over the receiver limit,
+keeps the draft open so you can edit it and send it again. The local queue holds up to 16 reports.
 
 ## Run a synthetic fixture
 
@@ -49,7 +49,7 @@ python tools/feedback_service/test_kestrel_e2e.py `
 For an interactive package check, call `fixture_certificate()` from
 `tools/feedback_service/fixture.py` with a private temporary directory. Start
 `python tools/feedback_service/server.py --cert <fixture.pem> --key <fixture-key.pem> --storage <private-directory>`.
-The process prints an HTTPS origin on `127.0.0.1`. Set `KESTREL_FEEDBACK_ORIGIN` to that origin
+The process prints an HTTPS origin on `127.0.0.1`. Set `KESTREL_FEEDBACK_ORIGIN` to that numeric loopback origin
 and `KESTREL_FEEDBACK_FIXTURE_CA` to the certificate path before launching the package. The latter
 is valid only for IPv4 loopback. Use a disposable user-data directory for these runs and synthetic
 text and attachments. Shut down the fixture and remove the temporary submissions and TLS files

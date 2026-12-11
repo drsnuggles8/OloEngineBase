@@ -3,6 +3,7 @@
 import argparse
 import base64
 import hashlib
+import io
 import json
 import os
 import re
@@ -59,18 +60,18 @@ def validate_png(data):
     offset = len(PNG_SIGNATURE)
     seen_data = False
     while len(data) - offset >= 12:
-        size = int.from_bytes(data[offset : offset + 4])
+        size = int.from_bytes(data[offset : offset + 4], "big")
         chunk = data[offset + 4 : offset + 8]
         end = offset + 8 + size
         if end + 4 > len(data):
             break
-        if zlib.crc32(memoryview(data)[offset + 4 : end]) != int.from_bytes(data[end : end + 4]):
+        if zlib.crc32(memoryview(data)[offset + 4 : end]) != int.from_bytes(data[end : end + 4], "big"):
             break
         if offset == len(PNG_SIGNATURE):
             if chunk != b"IHDR" or size != 13:
                 break
-            width = int.from_bytes(data[offset + 8 : offset + 12])
-            height = int.from_bytes(data[offset + 12 : offset + 16])
+            width = int.from_bytes(data[offset + 8 : offset + 12], "big")
+            height = int.from_bytes(data[offset + 12 : offset + 16], "big")
             if not (1 <= width <= 4096 and 1 <= height <= 4096):
                 break
         elif chunk == b"IDAT":
@@ -258,7 +259,33 @@ class IntakeServer(HTTPServer):
         pass
 
 
+class DeadlineReader(io.RawIOBase):
+    def __init__(self, connection, seconds):
+        super().__init__()
+        self.connection = connection
+        self.set_deadline(seconds)
+
+    def set_deadline(self, seconds):
+        self.deadline = time.monotonic() + seconds
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("request read deadline")
+        self.connection.settimeout(min(remaining, 3))
+        return self.connection.recv_into(buffer)
+
+
 class IntakeHandler(BaseHTTPRequestHandler):
+    def setup(self):
+        super().setup()
+        self.rfile.close()
+        self.reader = DeadlineReader(self.connection, 3)
+        self.rfile = io.BufferedReader(self.reader)
+
     def log_message(self, *_args):
         pass
 
@@ -314,13 +341,9 @@ class IntakeHandler(BaseHTTPRequestHandler):
             self.respond(status, id=report_id)
 
     def read_body(self, size):
-        deadline = time.monotonic() + 10
+        self.reader.set_deadline(10)
         body = bytearray()
         while len(body) < size:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError
-            self.connection.settimeout(min(remaining, 3))
             chunk = self.rfile.read1(min(size - len(body), 64 * 1024))
             if not chunk:
                 raise ValueError("truncated request")

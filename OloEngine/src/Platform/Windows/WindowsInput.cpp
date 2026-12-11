@@ -231,6 +231,17 @@ namespace OloEngine
 
     glm::vec2 Input::GetMousePosition()
     {
+        if (ScopedGameplayInputCapture::IsActive())
+        {
+            if (auto* const window = TryGetGlfwWindow())
+            {
+                i32 width = 0;
+                i32 height = 0;
+                GLFWAPI::glfwGetWindowSize(window, &width, &height);
+                return { static_cast<f32>(width) * 0.5f, static_cast<f32>(height) * 0.5f };
+            }
+        }
+
         // A synthetic cursor override wins outright (it is only ever set while an
         // injected input plan is in flight): the physical cursor is somewhere else
         // entirely, and every consumer here wants the position the editor is being
