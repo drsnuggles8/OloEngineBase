@@ -238,6 +238,17 @@ namespace Kestrel::Lifts
             }
         }
 
+        // A boarding, counted in the minute its carrier passed: a long tick spreads
+        // its boardings over the minutes they happened in.
+        void RecordBoarding(Lift& lift, u64 passesAt)
+        {
+            const u64 minute = passesAt / 60;
+            if (!lift.RecentMinutes.IsEmpty() && lift.RecentMinutes.Last().Minute == minute)
+                ++lift.RecentMinutes.Last().Riders;
+            else
+                lift.RecentMinutes.Add(MinuteCount{ minute, 1 });
+        }
+
         // Carriers that pass the loading point during [start, start + seconds),
         // each offering its seats to the front of the queue. Returns the riders boarded.
         u32 Dispatch(Component& lifts, Lift& lift, const Machine& machine, bool disruption, u64 start, u32 seconds)
@@ -278,6 +289,8 @@ namespace Kestrel::Lifts
                     --lift.Queued[static_cast<u32>(front.Level)];
                     ++lift.QueueHead;
                     ++lift.BoardedToday;
+                    // A carrier passing at the tick's end instant boarded within it.
+                    RecordBoarding(lift, std::min(passesAt, start + seconds - 1));
                     ++boarded;
                 }
             }
@@ -302,19 +315,11 @@ namespace Kestrel::Lifts
             return last;
         }
 
-        void CountRecent(Lift& lift, u64 start, u32 seconds, u32 boarded)
+        void PruneRecent(Lift& lift, u64 end)
         {
-            const u64 minute = start / 60;
-            if (boarded > 0)
-            {
-                if (!lift.RecentMinutes.IsEmpty() && lift.RecentMinutes.Last().Minute == minute)
-                    lift.RecentMinutes.Last().Riders += boarded;
-                else
-                    lift.RecentMinutes.Add(MinuteCount{ minute, boarded });
-            }
             // The buckets of the minutes [end - 60 min, end]: 61 when the tick ends
             // inside a minute (a tick shorter than 60 s).
-            const u64 endMinute = (start + seconds) / 60;
+            const u64 endMinute = end / 60;
             i32 stale = 0;
             while (stale < lift.RecentMinutes.Num() && lift.RecentMinutes[stale].Minute + kMaxRecentMinutes < endMinute)
                 ++stale;
@@ -356,7 +361,12 @@ namespace Kestrel::Lifts
         u64 NextTick(const Scene& scene, const CalendarConfig& config, const ClockState&, u64 from)
         {
             const Component* lifts = Find(scene);
-            if (!lifts || lifts->Operated.IsEmpty())
+            if (!lifts)
+                return Clock::kNever;
+            // A refused posting is retried every tick, lifts or not.
+            if (lifts->UnpostedEnergy > 0 || lifts->UnpostedMaintenance > 0)
+                return from;
+            if (lifts->Operated.IsEmpty())
                 return Clock::kNever;
             const auto content = Content::ForScene(scene);
             // A tick that holds any open second counts as open: hours need not lie
@@ -416,9 +426,9 @@ namespace Kestrel::Lifts
                 }
                 if (status.State == LiftState::Running)
                     GenerateDemand(lifts, lift, start, seconds);
-                const u32 boarded = Dispatch(lifts, lift, *machine, lifts.LoadingDisruption, start, seconds);
+                (void)Dispatch(lifts, lift, *machine, lifts.LoadingDisruption, start, seconds);
                 const u64 lastArrival = Deliver(lift, start + seconds, start);
-                CountRecent(lift, start, seconds, boarded);
+                PruneRecent(lift, start + seconds);
                 // An open lift costs its hours whether anyone rides (D-18); a closing
                 // one stops costing when its last rider is off.
                 u32 running = seconds;
@@ -884,7 +894,7 @@ namespace Kestrel::Lifts
             case StopCause::UnknownType:
                 return "Its lift type is not in this world's content.";
             case StopCause::LineRebound:
-                return "Its line was rebound to another construction object; register the lift again.";
+                return "Its line was rebound to another construction object: restore the line's binding, or remove the lift and register it with the new object.";
         }
         return "Unknown.";
     }

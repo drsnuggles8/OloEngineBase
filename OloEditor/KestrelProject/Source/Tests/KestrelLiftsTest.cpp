@@ -634,6 +634,32 @@ namespace Kestrel::Tests
         EXPECT_EQ(LiftOf(*m_Scene, 150).CostToday, perHour * 8) << "and not past 16:31";
     }
 
+    // A tick longer than an hour counts each boarding in the minute its carrier
+    // passed, so the last hour's throughput is still there at the tick's end.
+    TEST_F(KestrelLifts, ALongTickCountsBoardingsInTheirOwnMinutes)
+    {
+        StartWorld(*m_Scene, kStartYear, true, { .TickSeconds = 5'400 });
+        AddLift(*m_Scene, 145, "kestrel.lift.t_bar", 0);
+        const auto rated = static_cast<u32>(ContentInteger("kestrel.lift.t_bar", "RatedCapacity"));
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 145, rated * 3, 0, 0 });
+        RunUntil(*m_Scene, At(12));
+        EXPECT_NEAR(static_cast<f64>(Published<u32>(*m_Scene, 145, "ActualPerHour")), static_cast<f64>(rated), rated * 0.05);
+    }
+
+    // A refused running cost is retried every tick even after the last lift is
+    // removed, until the ledger takes it.
+    TEST_F(KestrelLifts, AnUnpostedCostIsRetriedWithNoLiftLeft)
+    {
+        StartWorld(*m_Scene);
+        auto& lifts = const_cast<KestrelLiftsComponent&>(*L::Find(*m_Scene));
+        ASSERT_TRUE(lifts.Operated.IsEmpty());
+        lifts.UnpostedEnergy = 123;
+        const Ledger::Money energy = Balance(*m_Scene, Ledger::Account::Energy);
+        RunUntil(*m_Scene, Clock::Now(*m_Scene) + 60);
+        EXPECT_EQ(lifts.UnpostedEnergy, 0);
+        EXPECT_EQ(Balance(*m_Scene, Ledger::Account::Energy), energy + 123);
+    }
+
     // With ticks shorter than a minute the last hour's buckets can number 61;
     // the save holds them and loads.
     TEST_F(KestrelLifts, ASubMinuteTickSavesItsLastHour)

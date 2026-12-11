@@ -44,12 +44,12 @@ A lift runs when every gate is open. The first shut one, in this order, is its `
 |---|---|
 | `UnknownType` | its `LiftType` is in the world's pinned content |
 | `NotInNetwork` | its segment is a lift segment of the [piste network](piste-network.md) |
+| `LineRebound` | its line still names the construction object it was registered with. A line rebound to another object stops the lift; restoring the binding resumes it, and to use the new object, remove the lift once it is empty and register it again with that object |
 | `NotBuilt` | its construction object exists |
 | `UnderConstruction` | the object is not red |
 | `TestRun` | the object is not yellow. A yellow lift is in state `TestRun`: no public riders, nobody may join, no running cost (the test run's cost is the construction test expense) |
 | `TemporaryClosure` | the object has no daily, weather or safety closure |
 | `NoOperators` | the staffing policy is satisfied |
-| `LineRebound` | its line still names the construction object it was registered with (a line rebound to another object stops the lift until it is registered again) |
 | `OutOfSeason`, `AfterHours` | the clock is in the operating day of the ski season |
 
 **Staffing.** The game requires operators, and staff do not exist until #1750, so no lift runs in a

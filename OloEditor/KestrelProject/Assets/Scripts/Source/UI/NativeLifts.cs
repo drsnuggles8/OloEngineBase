@@ -44,7 +44,7 @@ namespace Kestrel.UI
             LiftCause.OutOfSeason => "out of season",
             LiftCause.AfterHours => "outside operating hours",
             LiftCause.UnknownType => "its lift type is not in this world's content",
-            LiftCause.LineRebound => "its line was rebound to another construction object",
+            LiftCause.LineRebound => "its line was rebound to another construction object; restore the binding, or remove and register the lift again",
             _ => "stopped for an unknown reason"
         };
 
