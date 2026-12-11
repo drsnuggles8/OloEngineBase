@@ -25,7 +25,8 @@ namespace Kestrel.UI
         NoOperators,
         OutOfSeason,
         AfterHours,
-        UnknownType
+        UnknownType,
+        LineRebound
     }
 
     public static class LiftCauses
@@ -43,6 +44,7 @@ namespace Kestrel.UI
             LiftCause.OutOfSeason => "out of season",
             LiftCause.AfterHours => "outside operating hours",
             LiftCause.UnknownType => "its lift type is not in this world's content",
+            LiftCause.LineRebound => "its line was rebound to another construction object",
             _ => "stopped for an unknown reason"
         };
 
@@ -101,11 +103,15 @@ namespace Kestrel.UI
         }
 
         private ulong[] m_Ids = new ulong[0], m_Types = new ulong[0], m_BuiltAt = new ulong[0], m_Offered = new ulong[0], m_Missed = new ulong[0];
+        private uint[] m_Built = new uint[0];
         private uint[] m_Kinds = new uint[0], m_States = new uint[0], m_Causes = new uint[0], m_Rated = new uint[0], m_Actual = new uint[0],
                        m_Queue = new uint[0], m_Wait = new uint[0], m_Length = new uint[0], m_Rise = new uint[0], m_Power = new uint[0];
         private long[] m_Cost = new long[0];
         private readonly Dictionary<ulong, string> m_TypeNames = new Dictionary<ulong, string>();
-        private readonly HashSet<ulong> m_ReportedIds = new HashSet<ulong>();
+        // The HUD selects lifts by int; native lift IDs are u64 segment IDs. Each
+        // native ID gets a stable HUD ID the first time it is seen, so no lift is
+        // left out and a selection survives refreshes.
+        private readonly Dictionary<ulong, int> m_HudIds = new Dictionary<ulong, int>();
         private ulong m_ContentRevision = ulong.MaxValue;
         private ulong m_Version;
         private ResortCalendar? m_Calendar;
@@ -133,6 +139,7 @@ namespace Kestrel.UI
 
             int count = GameState.ReadColumn(View, "LiftId", ref m_Ids);
             count = Math.Min(count, GameState.ReadColumn(View, "TypeKey", ref m_Types));
+            count = Math.Min(count, GameState.ReadColumn(View, "Built", ref m_Built));
             count = Math.Min(count, GameState.ReadColumn(View, "BuiltAt", ref m_BuiltAt));
             count = Math.Min(count, GameState.ReadColumn(View, "Kind", ref m_Kinds));
             count = Math.Min(count, GameState.ReadColumn(View, "State", ref m_States));
@@ -149,32 +156,31 @@ namespace Kestrel.UI
             count = Math.Min(count, GameState.ReadColumn(View, "PowerWatts", ref m_Power));
             for (int i = 0; i < count; ++i)
             {
-                if (m_Ids[i] > int.MaxValue)
+                if (!m_HudIds.TryGetValue(m_Ids[i], out int hudId))
                 {
-                    if (m_ReportedIds.Add(m_Ids[i]))
-                        Debug.LogError($"[Kestrel.HUD] Lift {m_Ids[i]} has an ID the HUD cannot select; it is left out of the lift list.");
-                    continue;
+                    hudId = m_HudIds.Count + 1;
+                    m_HudIds.Add(m_Ids[i], hudId);
                 }
                 var operation = (LiftOperation)m_States[i];
                 var cause = (LiftCause)m_Causes[i];
                 string typeName = m_TypeNames.TryGetValue(m_Types[i], out string name) ? name : null;
                 var row = new Row
                 {
-                    Id = (int)m_Ids[i],
+                    Id = hudId,
                     TypeName = typeName,
                     Name = $"{typeName ?? "Lift"} {m_Ids[i]}",
                     Kind = m_Kinds[i] == 1 ? LiftKind.Chairlift : LiftKind.SurfaceLift,
                     CapacityPerHour = (int)m_Rated[i],
                     LengthM = (int)m_Length[i],
                     VerticalM = (int)m_Rise[i],
-                    BuiltYear = m_BuiltAt[i] != 0 && calendar is ResortCalendar known ? known.DateOf(m_BuiltAt[i]).Year : (int?)null,
+                    BuiltYear = m_Built[i] != 0 && calendar is ResortCalendar known ? known.DateOf(m_BuiltAt[i]).Year : (int?)null,
                     Status = LiftCauses.Status(operation, cause),
                     StatusCause = operation == LiftOperation.Closing
                         ? "closing, serving the last queue"
                         : LiftCauses.Describe(cause),
                     RidersPerHour = (int)m_Actual[i],
                     QueueLength = (int)m_Queue[i],
-                    WaitMinutes = (int)((m_Wait[i] + 59) / 60),
+                    WaitMinutes = (int)(((ulong)m_Wait[i] + 59) / 60),
                     QueueCause = LiftCauses.QueueCause((int)m_Queue[i], (int)m_Actual[i], (int)m_Rated[i], m_Offered[i], m_Missed[i]),
                     RunningCostToday = m_Cost[i],
                     PowerKilowatts = m_Power[i] != 0 ? m_Power[i] / 1000.0f : (float?)null

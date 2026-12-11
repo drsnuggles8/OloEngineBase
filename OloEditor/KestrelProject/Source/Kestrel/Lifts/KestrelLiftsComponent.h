@@ -204,6 +204,8 @@ namespace Kestrel
         u64 PublishedNetwork = ~0ull;
         OLO_SERIALIZE(Skip)
         u64 PublishedContent = ~0ull;
+        OLO_SERIALIZE(Skip)
+        u8 PublishedPhase = 0xFF;
 
         // The construction objects' build seconds, by ID, for the view, and the
         // construction revision they were read at.

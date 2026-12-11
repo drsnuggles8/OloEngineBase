@@ -160,6 +160,21 @@ namespace Kestrel::World
         const auto capital = ReadOptional(data, "opening_capital_minor", 0, 1'000'000'000);
         if (const auto* existing = Clock::Find(scene); (month || year) && existing && (existing->State.Now != 0 || existing->State.StartDelivered))
             throw std::invalid_argument("clock_start_month and clock_start_year apply to a clock that has not started");
+        if (month || year)
+        {
+            // The authored day with the new month and year must be a date (29 February
+            // 2000 moved to 2001 is not): refused here, before anything is created.
+            const auto* existing = Clock::Find(scene);
+            KestrelClockComponent candidate = existing ? *existing : KestrelClockComponent{};
+            if (month)
+                candidate.StartMonth = static_cast<u32>(*month);
+            if (year)
+                candidate.StartYear = static_cast<i32>(*year);
+            std::string errors;
+            (void)Clock::ConfigOf(candidate, errors);
+            if (!errors.empty())
+                throw std::invalid_argument("clock_start_month and clock_start_year give an unusable calendar: " + errors);
+        }
 
         PrepareSimulation(scene, params.Seed);
         KestrelClockComponent& clock = Clock::Ensure(scene);

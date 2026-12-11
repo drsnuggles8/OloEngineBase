@@ -110,14 +110,20 @@ namespace Kestrel::Lifts
             return lift.CachedMachine;
         }
 
-        bool InNetwork(const Scene& scene, u64 segment)
+        // The lift segment `segment` of the piste network, or null.
+        const PisteNetwork::Segment* LiftSegment(const Scene& scene, u64 segment)
         {
             const auto* network = PisteNetwork::Find(scene);
             if (!network)
-                return false;
+                return nullptr;
             const auto& segments = network->GetGraph().Segments;
             const auto found = segments.find(segment);
-            return found != segments.end() && found->second.Kind == PisteNetwork::SegmentKind::Lift;
+            return found != segments.end() && found->second.Kind == PisteNetwork::SegmentKind::Lift ? &found->second : nullptr;
+        }
+
+        bool InNetwork(const Scene& scene, u64 segment)
+        {
+            return LiftSegment(scene, segment) != nullptr;
         }
 
         // The gates in their documented order, for a lift whose type resolves.
@@ -128,8 +134,13 @@ namespace Kestrel::Lifts
             { return Status{ LiftState::Stopped, cause }; };
             if (!typeKnown)
                 return stopped(StopCause::UnknownType);
-            if (!InNetwork(scene, lift.Id))
+            const PisteNetwork::Segment* line = LiftSegment(scene, lift.Id);
+            if (!line)
                 return stopped(StopCause::NotInNetwork);
+            // The line was rebound to another construction object (an edit after
+            // registration): the lift's own lifecycle no longer speaks for it.
+            if (line->ConstructionObject != 0 && line->ConstructionObject != lift.ConstructionObject)
+                return stopped(StopCause::LineRebound);
             const auto availability = Construction::QueryAvailability(scene, lift.ConstructionObject);
             if (!availability)
                 return stopped(StopCause::NotBuilt);
@@ -148,11 +159,13 @@ namespace Kestrel::Lifts
                 return stopped(StopCause::NoOperators);
             if (phase == OperatingPhase::LiftsOpen)
                 return { LiftState::Running, StopCause::None };
-            const StopCause hours = phase == OperatingPhase::OffSeason ? StopCause::OutOfSeason : StopCause::AfterHours;
+            // The season is over: like any other shut gate, nobody stays.
+            if (phase == OperatingPhase::OffSeason)
+                return stopped(StopCause::OutOfSeason);
             // The day is over: the queue closes, and the riders already in it ride.
             if (lift.QueueLength() > 0 || lift.OnLine() > 0)
-                return { LiftState::Closing, hours };
-            return stopped(hours);
+                return { LiftState::Closing, StopCause::AfterHours };
+            return stopped(StopCause::AfterHours);
         }
 
         OperatingPhase PhaseAt(const Scene& scene, u64 at)
@@ -275,14 +288,18 @@ namespace Kestrel::Lifts
 
         // Riders whose carrier reached the top station by `end`. The hand-off to
         // the guest that rode is #1745's; today the lift counts them.
-        void Deliver(Lift& lift, u64 end)
+        // Returns the second the last of them arrived, or `fallback` when none did.
+        u64 Deliver(Lift& lift, u64 end, u64 fallback)
         {
+            u64 last = fallback;
             while (lift.OnLine() > 0 && lift.Line[static_cast<i32>(lift.LineHead)].Since <= end)
             {
+                last = lift.Line[static_cast<i32>(lift.LineHead)].Since;
                 ++lift.LineHead;
                 ++lift.DeliveredToday;
             }
             Compact(lift.Line, lift.LineHead);
+            return last;
         }
 
         void CountRecent(Lift& lift, u64 start, u32 seconds, u32 boarded)
@@ -295,6 +312,8 @@ namespace Kestrel::Lifts
                 else
                     lift.RecentMinutes.Add(MinuteCount{ minute, boarded });
             }
+            // The buckets of the minutes [end - 60 min, end]: 61 when the tick ends
+            // inside a minute (a tick shorter than 60 s).
             const u64 endMinute = (start + seconds) / 60;
             i32 stale = 0;
             while (stale < lift.RecentMinutes.Num() && lift.RecentMinutes[stale].Minute + kMaxRecentMinutes < endMinute)
@@ -340,29 +359,52 @@ namespace Kestrel::Lifts
             if (!lifts || lifts->Operated.IsEmpty())
                 return Clock::kNever;
             const auto content = Content::ForScene(scene);
-            const OperatingPhase phase = Calendar::PhaseAt(from, config);
+            // A tick that holds any open second counts as open: hours need not lie
+            // on the tick grid, and the lift must not miss the part after opening.
+            const bool opens = Calendar::PhaseSecondsBetween(from, from + config.TickSeconds, config).LiftsOpen > 0;
+            const OperatingPhase phase = opens ? OperatingPhase::LiftsOpen : Calendar::PhaseAt(from, config);
+            u64 next = Clock::kNever;
             for (const Lift& lift : lifts->Operated)
             {
                 const Status status = Evaluate(scene, *lifts, lift, MachineFor(content.Raw(), lift).has_value(), phase);
                 if (status.State == LiftState::Running || status.State == LiftState::Closing || lift.QueueLength() > 0 || lift.OnLine() > 0)
                     return from;
+                // Waiting only on the hours: the tick that holds the next opening,
+                // which the clock's own opening event, delivered on the grid, would
+                // otherwise skip when the hours lie off it.
+                if (status.Cause == StopCause::AfterHours)
+                {
+                    const u64 day = from - from % kSecondsPerDay;
+                    const u64 opening = from <= day + config.LiftsOpenSecond ? day + config.LiftsOpenSecond
+                                                                              : day + kSecondsPerDay + config.LiftsOpenSecond;
+                    next = std::min(next, std::max(from, opening - opening % config.TickSeconds));
+                }
             }
-            return Clock::kNever;
+            return next;
         }
 
-        void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
+        // The first instant after `at` where the operating phase can change: the
+        // day's opening, its closing, or midnight (where the season changes).
+        u64 NextPhaseBoundary(u64 at, const CalendarConfig& config)
         {
-            Component* lifts = FindWritable(scene);
-            if (!lifts)
-                return;
-            const auto content = Content::ForScene(scene);
-            const OperatingPhase phase = Calendar::PhaseAt(start, config);
-            i64 energy = 0;
-            i64 maintenance = 0;
-            for (Lift& lift : lifts->Operated)
+            const u64 day = at - at % kSecondsPerDay;
+            for (const u64 boundary : { day + config.LiftsOpenSecond, day + config.LiftsCloseSecond })
             {
-                const auto& machine = MachineFor(content.Raw(), lift);
-                const Status status = Evaluate(scene, *lifts, lift, machine.has_value(), phase);
+                if (boundary > at)
+                    return boundary;
+            }
+            return day + kSecondsPerDay;
+        }
+
+        // [start, start + seconds) within one operating phase.
+        void TickSegment(Scene& scene, Component& lifts, const ContentDatabase* content, const CalendarConfig& config, u64 start,
+                         u32 seconds, i64& energy, i64& maintenance)
+        {
+            const OperatingPhase phase = Calendar::PhaseAt(start, config);
+            for (Lift& lift : lifts.Operated)
+            {
+                const auto& machine = MachineFor(content, lift);
+                const Status status = Evaluate(scene, lifts, lift, machine.has_value(), phase);
                 if (status.State != LiftState::Running && status.State != LiftState::Closing)
                 {
                     // Stopped, or a test run with no public riders: nobody waits and
@@ -373,15 +415,38 @@ namespace Kestrel::Lifts
                     continue;
                 }
                 if (status.State == LiftState::Running)
-                    GenerateDemand(*lifts, lift, start, seconds);
-                const u32 boarded = Dispatch(*lifts, lift, *machine, lifts->LoadingDisruption, start, seconds);
-                Deliver(lift, start + seconds);
+                    GenerateDemand(lifts, lift, start, seconds);
+                const u32 boarded = Dispatch(lifts, lift, *machine, lifts.LoadingDisruption, start, seconds);
+                const u64 lastArrival = Deliver(lift, start + seconds, start);
                 CountRecent(lift, start, seconds, boarded);
-                const i64 tickEnergy = Accrue(machine->EnergyPerHour, seconds, lift.EnergyRemainder);
-                const i64 tickMaintenance = Accrue(machine->MaintenancePerHour, seconds, lift.MaintenanceRemainder);
-                lift.CostToday += tickEnergy + tickMaintenance;
-                energy += tickEnergy;
-                maintenance += tickMaintenance;
+                // An open lift costs its hours whether anyone rides (D-18); a closing
+                // one stops costing when its last rider is off.
+                u32 running = seconds;
+                if (status.State == LiftState::Closing && lift.QueueLength() == 0 && lift.OnLine() == 0)
+                    running = static_cast<u32>(std::min<u64>(seconds, lastArrival - start));
+                const i64 segmentEnergy = Accrue(machine->EnergyPerHour, running, lift.EnergyRemainder);
+                const i64 segmentMaintenance = Accrue(machine->MaintenancePerHour, running, lift.MaintenanceRemainder);
+                lift.CostToday += segmentEnergy + segmentMaintenance;
+                energy += segmentEnergy;
+                maintenance += segmentMaintenance;
+            }
+        }
+
+        void Tick(Scene& scene, const CalendarConfig& config, ClockState&, u64 start, u32 seconds)
+        {
+            Component* lifts = FindWritable(scene);
+            if (!lifts)
+                return;
+            const auto content = Content::ForScene(scene);
+            i64 energy = 0;
+            i64 maintenance = 0;
+            // Hours need not lie on the tick grid: each part of the tick runs in its
+            // own phase (one part on the default 60 s grid).
+            for (u64 at = start, end = start + seconds; at < end;)
+            {
+                const u64 next = std::min(end, NextPhaseBoundary(at, config));
+                TickSegment(scene, *lifts, content.Raw(), config, at, static_cast<u32>(next - at), energy, maintenance);
+                at = next;
             }
             const CalendarDate date = Calendar::DateOf(start, config);
             const Ledger::LedgerMonth month{ date.Year, date.Month };
@@ -502,7 +567,7 @@ namespace Kestrel::Lifts
             ar << recent;
             if (ar.IsLoading())
             {
-                if (ar.IsError() || recent > kMaxRecentMinutes)
+                if (ar.IsError() || recent > kMaxRecentMinutes + 1)
                 {
                     ar.SetError();
                     return;
@@ -522,7 +587,7 @@ namespace Kestrel::Lifts
                 return "a lift lacks its segment, type or construction object";
             if (lift.LengthMetres == 0 || lift.LengthMetres > kMaxLengthMetres || lift.RiseMetres > lift.LengthMetres)
                 return "a lift's length or rise is out of range";
-            if (lift.DemandPerHour > kMaxDemandPerHour || lift.BeginnerPercent + lift.IntermediatePercent > 100)
+            if (lift.DemandPerHour > kMaxDemandPerHour || static_cast<u64>(lift.BeginnerPercent) + lift.IntermediatePercent > 100)
                 return "a lift's demand is out of range";
             if (std::ranges::any_of(lift.DemandCredit, [](u64 credit)
                                     { return credit >= kDemandUnitsPerRider; }) ||
@@ -642,11 +707,12 @@ namespace Kestrel::Lifts
             std::ranges::sort(lifts.BuiltAtCache, {}, &BuiltRecord::Object);
         }
 
-        u64 BuiltAt(const Component& lifts, u64 object)
+        // The object's build second, or empty when it does not exist.
+        std::optional<u64> BuiltAt(const Component& lifts, u64 object)
         {
             const auto it = std::lower_bound(lifts.BuiltAtCache.begin(), lifts.BuiltAtCache.end(), object, [](const BuiltRecord& record, u64 key)
                                              { return record.Object < key; });
-            return it != lifts.BuiltAtCache.end() && it->Object == object ? it->BuiltAt : 0;
+            return it != lifts.BuiltAtCache.end() && it->Object == object ? std::optional<u64>(it->BuiltAt) : std::nullopt;
         }
 
         // The expected wait of a rider joining now: the seats the queue ahead needs
@@ -656,7 +722,9 @@ namespace Kestrel::Lifts
             u64 seatHundredths = 0;
             for (u32 skill = 0; skill < kSkillCount; ++skill)
                 seatHundredths += static_cast<u64>(lift.Queued[skill]) * (10'000 / (disruption ? machine.LoadingPercent[skill] : 100u));
-            const u64 milliseconds = seatHundredths * machine.IntervalMs / (100ull * machine.CarrierCapacity);
+            // The next carrier, then the seats the queue ahead needs.
+            const u64 firstCarrier = machine.IntervalMs - std::min(lift.CarrierPhaseMs, machine.IntervalMs - 1);
+            const u64 milliseconds = firstCarrier + seatHundredths * machine.IntervalMs / (100ull * machine.CarrierCapacity);
             return static_cast<u32>(std::min<u64>(milliseconds / 1'000, std::numeric_limits<u32>::max()));
         }
 
@@ -675,9 +743,17 @@ namespace Kestrel::Lifts
         void Publish(Scene& scene, Timestep)
         {
             Component* lifts = FindWritable(scene);
-            if (!lifts)
-                return;
             auto& views = scene.GetGameState().Views;
+            if (!lifts)
+            {
+                // The record is gone (removed in the inspector): so are its rows.
+                if (views.GetVersion(kView) != 0 && !views.GetColumn<u64>(kView, "LiftId").empty())
+                {
+                    (void)views.BeginPublish(kView, 0);
+                    (void)views.BeginPublish(kPolicyView, 0);
+                }
+                return;
+            }
             const u64 now = Clock::Now(scene);
             const auto* site = Construction::Find(scene);
             const u64 construction = site ? site->Revision : 0;
@@ -688,7 +764,8 @@ namespace Kestrel::Lifts
             const u64 network = PisteNetwork::RevisionOf(scene);
             const u64 fingerprint = content ? content->GetFingerprint().Value : 0;
             if (lifts->PublishedRevision == lifts->Revision && lifts->PublishedNow == now && lifts->PublishedConstruction == construction &&
-                lifts->PublishedNetwork == network && lifts->PublishedContent == fingerprint && views.GetVersion(kView) != 0)
+                lifts->PublishedNetwork == network && lifts->PublishedContent == fingerprint &&
+                lifts->PublishedPhase == static_cast<u8>(phase) && views.GetVersion(kView) != 0)
                 return;
             RefreshBuiltAt(scene, *lifts, construction);
             auto rows = views.BeginPublish(kView, static_cast<u32>(lifts->Operated.Num()));
@@ -702,6 +779,7 @@ namespace Kestrel::Lifts
             const auto ids = rows.Column<u64>("LiftId");
             const auto types = rows.Column<u64>("TypeKey");
             const auto objects = rows.Column<u64>("ConstructionObject");
+            const auto exists = rows.Column<u32>("Built");
             const auto built = rows.Column<u64>("BuiltAt");
             const auto kinds = rows.Column<u32>("Kind");
             const auto states = rows.Column<u32>("State");
@@ -731,7 +809,9 @@ namespace Kestrel::Lifts
                 ids[row] = lift.Id;
                 types[row] = ContentRef::FromId(lift.Type.ToView()).Value;
                 objects[row] = lift.ConstructionObject;
-                built[row] = BuiltAt(*lifts, lift.ConstructionObject);
+                const auto builtAt = BuiltAt(*lifts, lift.ConstructionObject);
+                exists[row] = builtAt ? 1u : 0u;
+                built[row] = builtAt.value_or(0);
                 kinds[row] = machine && machine->Aerial ? 1u : 0u;
                 states[row] = static_cast<u32>(status.State);
                 causes[row] = static_cast<u32>(status.Cause);
@@ -761,6 +841,7 @@ namespace Kestrel::Lifts
             lifts->PublishedConstruction = construction;
             lifts->PublishedNetwork = network;
             lifts->PublishedContent = fingerprint;
+            lifts->PublishedPhase = static_cast<u8>(phase);
         }
 
         void DigestRiders(CanonicalHasher& hasher, const TArray<Rider>& riders, u32 head)
@@ -800,6 +881,8 @@ namespace Kestrel::Lifts
                 return "Outside operating hours.";
             case StopCause::UnknownType:
                 return "Its lift type is not in this world's content.";
+            case StopCause::LineRebound:
+                return "Its line was rebound to another construction object; register the lift again.";
         }
         return "Unknown.";
     }
@@ -1077,6 +1160,7 @@ namespace Kestrel::Lifts
                                 { { "LiftId", GameViewColumnType::U64 },
                                   { "TypeKey", GameViewColumnType::U64 },
                                   { "ConstructionObject", GameViewColumnType::U64 },
+                                  { "Built", GameViewColumnType::U32 },
                                   { "BuiltAt", GameViewColumnType::U64 },
                                   { "Kind", GameViewColumnType::U32 },
                                   { "State", GameViewColumnType::U32 },

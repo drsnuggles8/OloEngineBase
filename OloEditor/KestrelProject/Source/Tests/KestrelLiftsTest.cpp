@@ -110,7 +110,17 @@ namespace Kestrel::Tests
         // A site in a world that starts on
         // 6 January `year`, with every lift technology of the year researched
         // and, unless `staffed` is false, the test-only staffing fixture policy.
-        void StartWorld(Scene& scene, i32 year = kStartYear, bool staffed = true)
+        // The calendar a world starts with: 6 January, the default tick and hours.
+        struct CalendarSetup
+        {
+            u32 Month = 1;
+            u32 Day = 6;
+            u32 TickSeconds = 60;
+            u32 OpenMinute = 8 * 60 + 30;
+            u32 CloseMinute = 16 * 60 + 30;
+        };
+
+        void StartWorld(Scene& scene, i32 year = kStartYear, bool staffed = true, const CalendarSetup& calendar = {})
         {
             Entity terrain = scene.CreateEntityWithUUID(UUID(kTerrainId), "Buildable Ground");
             terrain.AddComponent<TerrainComponent>();
@@ -119,8 +129,11 @@ namespace Kestrel::Tests
             site.OpeningCapital = 1'000'000;
             auto& clock = Clock::Ensure(scene);
             clock.StartYear = year;
-            clock.StartMonth = 1;
-            clock.StartDay = 6;
+            clock.StartMonth = calendar.Month;
+            clock.StartDay = calendar.Day;
+            clock.TickSeconds = calendar.TickSeconds;
+            clock.LiftsOpenMinute = calendar.OpenMinute;
+            clock.LiftsCloseMinute = calendar.CloseMinute;
             scene.PrepareNewGameWorld({});
             auto& started = Clock::Ensure(scene);
             started.Pacing.Speed = 0;
@@ -151,8 +164,11 @@ namespace Kestrel::Tests
             Apply(scene, C::kTest, C::ObjectCommand{ object });
             if (open)
             {
-                // The test run takes the site's TestDurationSeconds (#1850).
-                RunUntil(scene, Clock::Now(scene) + C::Find(scene)->TestDurationSeconds);
+                // The test run takes the site's TestDurationSeconds (#1850), reached
+                // at the first tick at or after it.
+                const u64 tick = Clock::Find(scene)->TickSeconds;
+                const u64 ready = Clock::Now(scene) + C::Find(scene)->TestDurationSeconds;
+                RunUntil(scene, (ready + tick - 1) / tick * tick);
                 Apply(scene, C::kOpen, C::ObjectCommand{ object });
             }
             return object;
@@ -534,6 +550,15 @@ namespace Kestrel::Tests
         AddLift(*m_Scene, 90, "kestrel.lift.rope_tow", 0);
         RunUntil(*m_Scene, At(8, 45));
         ASSERT_EQ(Published<u32>(*m_Scene, 90, "State"), static_cast<u32>(L::LiftState::Running));
+        EXPECT_EQ(Published<u32>(*m_Scene, 90, "Built"), 1u);
+
+        // Rebinding the line to another building after registration stops the
+        // lift: its own lifecycle no longer speaks for the line.
+        const u64 other = BuildStation(*m_Scene, 1);
+        Apply(*m_Scene, PisteNetwork::kEditLift, PisteNetwork::Link{ 90, 180, 181, 300, 200, other });
+        EXPECT_EQ(Published<u32>(*m_Scene, 90, "Cause"), static_cast<u32>(L::StopCause::LineRebound));
+        Apply(*m_Scene, PisteNetwork::kEditLift, PisteNetwork::Link{ 90, 180, 181, 300, 200, LiftOf(*m_Scene, 90).ConstructionObject });
+        EXPECT_EQ(Published<u32>(*m_Scene, 90, "State"), static_cast<u32>(L::LiftState::Running));
         // Paused: the view follows the edit at once, not at the clock's next move.
         Apply(*m_Scene, PisteNetwork::kRemove, PisteNetwork::Removal{ 90, PisteNetwork::ElementKind::Segment });
         EXPECT_EQ(Published<u32>(*m_Scene, 90, "Cause"), static_cast<u32>(L::StopCause::NotInNetwork));
@@ -571,6 +596,90 @@ namespace Kestrel::Tests
             RunUntil(*scene, At(13));
         EXPECT_NE(StateDigest::Compute(*restored), before);
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+    }
+
+    // The season's end stops a lift serving its last queue: like any other shut
+    // gate, it turns the queue away at midnight rather than running into the
+    // off-season.
+    TEST_F(KestrelLifts, TheSeasonsEndTurnsTheLastQueueAway)
+    {
+        // The season closes at 00:00 on 15 April.
+        StartWorld(*m_Scene, kStartYear, true, { .Month = 4, .Day = 14 });
+        AddLift(*m_Scene, 140, "kestrel.lift.t_bar", 0);
+        const auto rated = static_cast<u32>(ContentInteger("kestrel.lift.t_bar", "RatedCapacity"));
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 140, rated * 3, 0, 0 });
+        RunUntil(*m_Scene, At(23));
+        const u32 queued = LiftOf(*m_Scene, 140).QueueLength();
+        ASSERT_GT(queued, 0u) << "still serving its last queue at 23:00";
+        RunUntil(*m_Scene, At(24, 1));
+        EXPECT_EQ(LiftOf(*m_Scene, 140).QueueLength(), 0u);
+        EXPECT_EQ(Published<u32>(*m_Scene, 140, "State"), static_cast<u32>(L::LiftState::Stopped));
+        EXPECT_EQ(Published<u32>(*m_Scene, 140, "Cause"), static_cast<u32>(L::StopCause::OutOfSeason));
+        EXPECT_EQ(LiftOf(*m_Scene, 140).CostToday, 0) << "nothing runs in the off-season";
+    }
+
+    // Operating hours need not lie on the tick grid: with 15-minute ticks and
+    // hours of 08:31 to 16:31, an open lift costs exactly those eight hours.
+    TEST_F(KestrelLifts, HoursOffTheTickGridAreKeptToTheSecond)
+    {
+        StartWorld(*m_Scene, kStartYear, true, { .TickSeconds = 900, .OpenMinute = 8 * 60 + 31, .CloseMinute = 16 * 60 + 31 });
+        AddLift(*m_Scene, 150, "kestrel.lift.t_bar", 0);
+        const i64 energy = ContentInteger("kestrel.lift.t_bar", "EnergyCostPerHour");
+        const i64 maintenance = ContentInteger("kestrel.lift.t_bar", "MaintenanceCostPerHour");
+        const i64 perHour = energy + maintenance;
+        RunUntil(*m_Scene, At(9));
+        // 29 minutes, each account in whole minor units (the rest carries over).
+        EXPECT_EQ(LiftOf(*m_Scene, 150).CostToday, energy * 29 * 60 / 3600 + maintenance * 29 * 60 / 3600) << "08:31 to 09:00, not from the next tick";
+        RunUntil(*m_Scene, At(17));
+        EXPECT_EQ(LiftOf(*m_Scene, 150).CostToday, perHour * 8) << "and not past 16:31";
+    }
+
+    // With ticks shorter than a minute the last hour's buckets can number 61;
+    // the save holds them and loads.
+    TEST_F(KestrelLifts, ASubMinuteTickSavesItsLastHour)
+    {
+        StartWorld(*m_Scene, kStartYear, true, { .TickSeconds = 30 });
+        AddLift(*m_Scene, 160, "kestrel.lift.rope_tow", 0);
+        Apply(*m_Scene, L::kSetDemandCommand, L::SetDemandCommand{ 160, 2'000, 0, 0 });
+        RunUntil(*m_Scene, At(9, 30) + 30);
+        EXPECT_EQ(LiftOf(*m_Scene, 160).RecentMinutes.Num(), 61);
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_EQ(StateDigest::Compute(*restored), before);
+    }
+
+    // A removed lifts record takes its rows with it.
+    TEST_F(KestrelLifts, RemovingTheLiftsRecordClearsItsViews)
+    {
+        StartWorld(*m_Scene);
+        AddLift(*m_Scene, 170, "kestrel.lift.rope_tow", 0);
+        ASSERT_EQ(m_Scene->GetGameState().Views.GetColumn<u64>(L::kView, "LiftId").size(), 1u);
+        Simulation::WorldEntity(*m_Scene).RemoveComponent<KestrelLiftsComponent>();
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        EXPECT_TRUE(m_Scene->GetGameState().Views.GetColumn<u64>(L::kView, "LiftId").empty());
+        EXPECT_TRUE(m_Scene->GetGameState().Views.GetColumn<u32>(L::kPolicyView, "Staffing").empty());
+    }
+
+    // A fixture start year that makes the authored day no date is refused before
+    // the world is built.
+    TEST(KestrelWorldStart, AStartYearThatMakesTheAuthoredDayNoDateIsRefused)
+    {
+        auto scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        auto& clock = Clock::Ensure(*scene);
+        clock.StartYear = 2000;
+        clock.StartMonth = 2;
+        clock.StartDay = 29;
+        GameNewWorldParams params;
+        params.Data = { { "clock_start_year", 2001 } };
+        EXPECT_THROW(scene->PrepareNewGameWorld(params), std::invalid_argument);
+        EXPECT_EQ(Clock::Find(*scene)->StartYear, 2000) << "nothing changed";
+        params.Data = { { "clock_start_year", 2004 } };
+        EXPECT_NO_THROW(scene->PrepareNewGameWorld(params));
+        EXPECT_EQ(Clock::Find(*scene)->StartYear, 2004);
     }
 
     // A save made before lifts existed (#1743) has no lift block: it loads as a
@@ -683,6 +792,11 @@ namespace Kestrel::Tests
                 { broken.LoadCredit = 100; }, "a whole seat of unused load credit");
         refused([](L::Lift& broken)
                 { broken.CarrierPhaseMs = 10'000'000; }, "a carrier phase longer than any carrier interval");
+        refused([](L::Lift& broken)
+                {
+                    broken.BeginnerPercent = 0xFFFF'FFFFu;
+                    broken.IntermediatePercent = 1;
+                }, "skill shares whose 32-bit sum wraps below 100");
         refused([](L::Lift& broken)
                 { broken.RiseMetres = 901; }, "a rise above the length");
         refused([](L::Lift& broken)

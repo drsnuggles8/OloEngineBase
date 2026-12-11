@@ -75,11 +75,11 @@ namespace Kestrel::Lifts
 
     // One row per lift, by Id ascending. Columns:
     //   LiftId u64, TypeKey u64 (the LiftType's ContentRef), ConstructionObject u64,
-    //   BuiltAt u64 (the construction object's, 0 when unknown),
+    //   Built u32 (1 when the construction object exists), BuiltAt u64 (its build second),
     //   Kind u32 (0 surface, 1 aerial), State u32 (LiftState), Cause u32 (StopCause),
     //   RatedPerHour u32, ActualPerHour u32 (boarded in the last 60 minutes),
     //   QueueLength u32, QueueBeginners u32, WaitSeconds u32 (the expected wait of a
-    //   rider joining now), OnLine u32, LengthMetres u32, RiseMetres u32, RideSeconds u32,
+    //   rider joining now: the next carrier, then the seats the queue ahead needs), OnLine u32, LengthMetres u32, RiseMetres u32, RideSeconds u32,
     //   BoardedToday u64, TurnedAwayToday u64, SeatsOfferedToday u64, SeatsMissedToday u64,
     //   AverageWaitSecondsToday u32, CostToday i64, CostPerHour i64 (minor units),
     //   PowerWatts u32 (the drive's electrical power).
@@ -111,6 +111,7 @@ namespace Kestrel::Lifts
         OutOfSeason,       // outside the ski season
         AfterHours,        // outside the operating day
         UnknownType,       // its LiftType is not in this world's content
+        LineRebound,       // its line names another construction object since registration
     };
 
     // Why, in words for the player and the log.

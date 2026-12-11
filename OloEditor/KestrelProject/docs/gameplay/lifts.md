@@ -27,8 +27,10 @@ describes the machine. Per simulated tick (60 s), in integers only:
 | power | `PowerKilowatts`, published as `PowerWatts` and shown in the lift panel; the energy cost is its own field, not derived from it |
 | capacity | `CarrierCapacity x 3600 / interval` riders an hour; `RatedCapacity` is the catalogue figure the machine must deliver within 5 % |
 
-A queue of beginners with a 60 % share fills three seats in five. A mixed queue's throughput is the
-machine's capacity divided by the seats its riders need (`share_s / loading_s`, summed). The loading
+A queue of beginners with a 60 % share fills three seats in five. A mixed queue's throughput is about
+the machine's capacity divided by the seats its riders need (`share_s / loading_s`, summed): an
+estimate, because the credit a rider leaves over passes to the next one, so the order of skills in
+the queue moves the result slightly (alternating 60 % and 85 % riders use 1.43 seats each, not 1.42). The loading
 shares are G-07's disruption: `Kestrel.SetLiftLoadingDisruption` switches it off, and then every rider
 takes the seat offered. On is the designed default. The deterministic credit replaces a random draw per
 seat, so a test measures the exact rate and two runs never differ; whether that feels right is a
@@ -47,6 +49,7 @@ A lift runs when every gate is open. The first shut one, in this order, is its `
 | `TestRun` | the object is not yellow. A yellow lift is in state `TestRun`: no public riders, nobody may join, no running cost (the test run's cost is the construction test expense) |
 | `TemporaryClosure` | the object has no daily, weather or safety closure |
 | `NoOperators` | the staffing policy is satisfied |
+| `LineRebound` | its line still names the construction object it was registered with (a line rebound to another object stops the lift until it is registered again) |
 | `OutOfSeason`, `AfterHours` | the clock is in the operating day of the ski season |
 
 **Staffing.** The game requires operators, and staff do not exist until #1750, so no lift runs in a
@@ -56,7 +59,10 @@ lands, an unstaffed lift stays at `NoOperators`.
 
 **The end of the day.** After the operating day the queue closes to newcomers and the lift, in state
 `Closing`, serves the riders already in it, then stops once its line is empty. It costs its running
-cost until then. A lift stopped by any other gate turns its queue away and unloads its line at once.
+cost until its last rider is off. The season's end is not such a day: at its midnight, as at any other
+shut gate, the lift turns its queue away and unloads its line at once. Operating hours need not lie on
+the tick grid: a tick is run in parts at the opening, the closing and midnight, and the lift wakes for
+the tick that holds its opening.
 
 ## Riders
 
@@ -93,10 +99,12 @@ object. Until then a test or fixture binds the lift to a placed building as its 
 
 ## State views
 
-`Kestrel.Lifts`, one row per lift by ID: `LiftId`, `TypeKey`, `ConstructionObject`, `BuiltAt`,
+`Kestrel.Lifts`, one row per lift by ID: `LiftId`, `TypeKey`, `ConstructionObject`, `Built` (1 when the
+object exists) and `BuiltAt`,
 `Kind` (0 surface, 1 aerial), `State` (`Running`, `Closing`, `TestRun`, `Stopped`), `Cause`,
 `RatedPerHour`, `ActualPerHour` (boarded in the last 60 minutes), `QueueLength`, `QueueBeginners`,
-`WaitSeconds` (the expected wait of a rider joining now, at the queue's loading shares), `OnLine`,
+`WaitSeconds` (the expected wait of a rider joining now: the next carrier, then the seats the queue
+ahead needs at its loading shares), `OnLine`,
 `LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
 `SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour` and
 `PowerWatts`.
@@ -105,8 +113,9 @@ reset at midnight. The queue overlay (#1861) reads the same view.
 
 The HUD's services line reads them: lifts running, riders an hour against capacity, and the longest
 queue with its wait. The lift panel names the cause in words, including slow loading ("less skilled
-riders missed 18 % of the seats today") and demand above capacity. Condition (#1864), revenue per lift
-(none: passes are sold for the domain, #1751) and staff (#1750) show as unavailable.
+riders missed 18 % of the seats today") and demand above capacity. Condition (#1864) and staff (#1750)
+show as unavailable; there is no revenue line, because passes are sold for the domain, not per lift
+(#1751).
 
 ## Save and digest
 

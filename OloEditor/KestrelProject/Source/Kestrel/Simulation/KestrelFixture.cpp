@@ -356,7 +356,13 @@ namespace Kestrel
             }
             const u64 made = lifts->NextTestRider - 1;
             const bool conserved = made == boarded + queuing + turnedAway && boarded == delivered + onLine;
-            invariants["lift_riders_conserved"] = conserved ? Json(true) : Json("riders made, boarded, queuing, turned away, delivered and on the line do not add up");
+            // The day's figures reset at midnight, the source's rider count does not:
+            // a run past its first day cannot be judged by these sums (null: unevaluated).
+            const auto* clock = Clock::Find(scene);
+            if (!clock || clock->State.Now >= kSecondsPerDay)
+                invariants["lift_riders_conserved"] = nullptr;
+            else
+                invariants["lift_riders_conserved"] = conserved ? Json(true) : Json("riders made, boarded, queuing, turned away, delivered and on the line do not add up");
             invariants["lift_costs_posted"] = lifts->UnpostedEnergy == 0 && lifts->UnpostedMaintenance == 0 ? Json(true) : Json("the ledger refused running costs");
             metrics["lifts"] = {
                 { "lifts", lifts->Operated.Num() },
