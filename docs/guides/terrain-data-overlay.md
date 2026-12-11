@@ -40,7 +40,10 @@ legend with more classes than that repeats some, so its labels must carry the di
 ## How it draws
 
 `ShowTerrainOverlay` creates one projected decal (`DecalComponent`) as a child of the terrain entity.
-The decal spans the terrain's local `[0, WorldSize]` in x and z, and its height range plus a margin.
+The decal spans the terrain's local `[0, WorldSize]` in x and z, and in y the heights its samples
+really span (they may leave `[0, 1]`) times `HeightScale`, plus a margin. A terrain whose GPU heights
+are not mirrored yet is read back once; if its range is still unknown, placement is refused. A terrain
+of another scene is refused before either scene changes.
 It is transparent, so it composites over the lit scene on every rendering path: Forward, Forward+ and
 Deferred, in both backends. It is not lit itself, which keeps its colours the same on every path, while
 the terrain's shading shows through the uncovered part of each texel. Because it is a child, it follows
@@ -55,6 +58,13 @@ it on. A second `ShowTerrainOverlay` on the same terrain replaces the image in p
   than about 78° from vertical (a wall, the side of a building) is not covered. Real slopes are, so the
   steep classes stay visible.
 - `HeightMargin` is the extra projection depth above and below the terrain's heights.
+
+The texture is uploaded with `Texture2D::TrySetData`: on OpenGL it fails for a texture whose storage
+allocation failed and for a GL error during the upload; on Vulkan, for a failed staging upload.
+
+The decal's silhouette test, which keeps the overlay on a surface edge it cannot measure, compares a
+pixel step's depth change along the view ray with its footprint across it, so it works the same with an
+orthographic camera.
 
 The decal colours whatever faces up inside its box, not only the terrain: a flat roof takes the class of
 the ground under it, while walls are left clear. Keeping roofs out would need the terrain's height field
@@ -74,7 +84,8 @@ follows the decal pass on those paths. The decal projects a texture top-down, so
   `DeferredOnly/TerrainDataOverlayMsaaEvidence.*` under Deferred MSAA (the only path with an MSAA
   setting). Run both in the default process and with `--olo-rhi=vulkan`. It checks that each class lands in its quadrant with its pattern and that
   hiding the overlay restores the terrain. A wall shows that the threshold keeps the overlay off
-  vertical faces, with threshold 0 as the negative control.
+  vertical faces, with threshold 0 as the negative control, from a perspective and from a close
+  orthographic camera. Placement refuses another scene's terrain and spans heights beyond `[0, 1]`.
 - `VulkanPassSuite.DecalGBufferModeMatrixMasksItsTargetRenderTargets` pins the decal normal threshold
   at pass level.
 

@@ -744,6 +744,38 @@ namespace OloEngine
         m_IsLoaded = true;
     }
 
+    bool OpenGLTexture2D::TrySetData(void* const data, const u32 size)
+    {
+        // Attribute errors to this upload, without silently swallowing an earlier
+        // caller's error.
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+            OLO_CORE_WARN("OpenGLTexture2D: GL error {} preceded a checked upload", error);
+        // glTextureStorage2D that ran out of memory leaves a texture with no immutable
+        // storage, and its error was raised at creation: ask the texture itself.
+        GLint immutable = GL_FALSE;
+        if (m_RendererID != 0u)
+            glGetTextureParameteriv(m_RendererID, GL_TEXTURE_IMMUTABLE_FORMAT, &immutable);
+        if (m_RendererID == 0u || immutable == GL_FALSE || !m_RHIHandle.Get().IsValid())
+        {
+            OLO_CORE_ERROR("OpenGLTexture2D: checked upload to a texture without storage");
+            return false;
+        }
+        // The uploads SetData refuses with only a log line.
+        if (!data || IsCompressedFormat(m_Specification.Format) || m_Specification.Samples > 1u)
+        {
+            OLO_CORE_ERROR("OpenGLTexture2D: checked upload refused (no data, a compressed format or a multisample texture)");
+            return false;
+        }
+        SetData(data, size);
+        bool succeeded = true;
+        for (GLenum error = glGetError(); error != GL_NO_ERROR; error = glGetError())
+        {
+            OLO_CORE_ERROR("OpenGLTexture2D: checked upload failed with GL error {}", error);
+            succeeded = false;
+        }
+        return succeeded;
+    }
+
     void OpenGLTexture2D::SetData(void* const data, const u32 size)
     {
         OLO_PROFILE_FUNCTION();

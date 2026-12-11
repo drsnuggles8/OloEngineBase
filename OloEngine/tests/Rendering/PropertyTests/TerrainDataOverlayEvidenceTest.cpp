@@ -241,13 +241,59 @@ namespace OloEngine::Tests
             m_Camera.GetComponent<CameraComponent>().Camera.SetPerspective(glm::radians(45.0f), 0.5f, 1000.0f);
         }
 
-        // Level with the wall's middle, looking along -X at its +X face.
-        void LookAtWall()
+        // Level with the wall's middle, looking along -X at its +X face. Orthographic: 0.5 m
+        // from the face, the 20 m view filling the frame with it, so a pixel's footprint
+        // (0.078 m) is large next to the distance (the case a distance-based silhouette
+        // test took for a depth step).
+        void LookAtWall(bool orthographic = false)
         {
             auto& transform = m_Camera.GetComponent<TransformComponent>();
-            transform.Translation = { 30.0f, 10.0f, 40.0f };
+            transform.Translation = { orthographic ? 17.5f : 30.0f, 10.0f, 40.0f };
             transform.SetRotationEuler({ 0.0f, glm::half_pi<f32>(), 0.0f });
-            m_Camera.GetComponent<CameraComponent>().Camera.SetPerspective(glm::radians(50.0f), 0.5f, 1000.0f);
+            if (orthographic)
+                m_Camera.GetComponent<CameraComponent>().Camera.SetOrthographic(20.0f, 0.1f, 1000.0f);
+            else
+                m_Camera.GetComponent<CameraComponent>().Camera.SetPerspective(glm::radians(50.0f), 0.5f, 1000.0f);
+        }
+
+        void ExpectTheThresholdKeepsTheOverlayOffTheWall(bool orthographic)
+        {
+            LookAtWall(orthographic);
+            const TerrainOverlayImage image = QuadrantImage();
+            ASSERT_GT(image.Width, 0u);
+            const char* const angle = orthographic ? "WallOrthographic" : "Wall";
+
+            std::vector<u8> off;
+            ASSERT_NO_FATAL_FAILURE(Capture(off));
+            WriteEvidence(EvidenceName("TerrainDataOverlayOff", angle), off);
+
+            // The wall's face fills the middle of the frame.
+            const u32 c = kSize / 2;
+            constexpr u32 kHalf = 16;
+            const Region wallOff = Measure(off, c, c, kHalf);
+
+            ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image));
+            std::vector<u8> on;
+            ASSERT_NO_FATAL_FAILURE(Capture(on));
+            WriteEvidence(EvidenceName("TerrainDataOverlayWall", angle), on);
+            const Region wallOn = Measure(on, c, c, kHalf);
+
+            // The negative control: the same overlay with no threshold covers the wall.
+            TerrainOverlayPresentation everywhere;
+            everywhere.NormalThreshold = 0.0f;
+            ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image, everywhere));
+            std::vector<u8> uncovered;
+            ASSERT_NO_FATAL_FAILURE(Capture(uncovered));
+            WriteEvidence(EvidenceName("TerrainDataOverlayWallNoThreshold", angle), uncovered);
+            const Region wallControl = Measure(uncovered, c, c, kHalf);
+
+            const auto delta = [](const Region& a, const Region& b)
+            { return std::abs(a.R - b.R) + std::abs(a.G - b.G) + std::abs(a.B - b.B); };
+            std::cout << "[TerrainDataOverlay] " << EvidenceName("TerrainDataOverlayWall", angle) << " wall delta with threshold "
+                      << delta(wallOn, wallOff) << ", without " << delta(wallControl, wallOff) << '\n';
+            EXPECT_GT(wallOff.R + wallOff.G + wallOff.B, 0.1f) << "the wall is not in the frame, so the comparison means nothing";
+            EXPECT_GT(delta(wallControl, wallOff), 0.15f) << "with no threshold the overlay must project onto the wall (the control)";
+            EXPECT_LT(delta(wallOn, wallOff), 0.03f) << "the default threshold must keep the overlay off a vertical wall";
         }
 
         void Capture(std::vector<u8>& out)
@@ -415,44 +461,57 @@ namespace OloEngine::Tests
         EXPECT_TRUE(GetScene().TryGetEntityWithUUID(authored.GetUUID()).has_value()) << "hiding removed an authored decal";
     }
 
+    // Placement refuses a terrain of another scene before touching either, and the
+    // projection box spans the heights the terrain really has, beyond [0, HeightScale].
+    TEST_P(TerrainDataOverlayEvidence, PlacementStaysInItsSceneAndSpansTheRealHeights)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        LookDown();
+        std::vector<u8> frame;
+        ASSERT_NO_FATAL_FAILURE(Capture(frame)); // the terrain's data exists after a frame
+        std::string reason;
+        const Ref<Texture2D> texture = CreateTerrainOverlayTexture(QuadrantImage(), reason);
+        ASSERT_TRUE(texture) << reason;
+
+        Ref<Scene> other = Ref<Scene>::Create();
+        const auto entitiesBefore = other->GetAllEntitiesWith<DecalComponent>().size();
+        EXPECT_FALSE(PlaceTerrainOverlay(*other, m_Terrain, texture, TerrainOverlayPresentation{}));
+        EXPECT_EQ(other->GetAllEntitiesWith<DecalComponent>().size(), entitiesBefore) << "a refused placement created a decal";
+        EXPECT_FALSE(IsTerrainOverlayShown(GetScene(), m_Terrain));
+
+        auto& surface = m_Terrain.GetComponent<TerrainComponent>();
+        ASSERT_TRUE(surface.m_TerrainData);
+        const u32 resolution = surface.m_TerrainData->GetResolution();
+        TArray<f32> raised;
+        raised.Init(3.0f, static_cast<i32>(resolution * resolution)); // SetHeights does not clamp to [0, 1]
+        surface.m_TerrainData->SetHeights(resolution, std::move(raised));
+        ASSERT_TRUE(PlaceTerrainOverlay(GetScene(), m_Terrain, texture, TerrainOverlayPresentation{}));
+        Entity overlay;
+        for (const UUID child : m_Terrain.Children())
+        {
+            if (const auto entity = GetScene().TryGetEntityWithUUID(child); entity && entity->HasComponent<DecalComponent>())
+                overlay = *entity;
+        }
+        ASSERT_TRUE(overlay);
+        const f32 centre = overlay.GetComponent<TransformComponent>().Translation.y;
+        const f32 half = overlay.GetComponent<DecalComponent>().m_Size.y * 0.5f;
+        const f32 surfaceY = 3.0f * surface.m_HeightScale;
+        EXPECT_LE(centre - half, surfaceY);
+        EXPECT_GE(centre + half, surfaceY) << "the projection box must contain the terrain's real surface";
+    }
+
     TEST_P(TerrainDataOverlayEvidence, TheNormalThresholdKeepsTheOverlayOffWalls)
     {
         OLO_ENSURE_GPU_OR_SKIP();
-        LookAtWall();
-        const TerrainOverlayImage image = QuadrantImage();
-        ASSERT_GT(image.Width, 0u);
+        ExpectTheThresholdKeepsTheOverlayOffTheWall(false);
+    }
 
-        std::vector<u8> off;
-        ASSERT_NO_FATAL_FAILURE(Capture(off));
-        WriteEvidence(EvidenceName("TerrainDataOverlayOff", "Wall"), off);
-
-        // The wall's face fills the middle of the frame: its +X face (x = 17) is 13 m away.
-        const u32 c = kSize / 2;
-        constexpr u32 kHalf = 16;
-        const Region wallOff = Measure(off, c, c, kHalf);
-
-        ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image));
-        std::vector<u8> on;
-        ASSERT_NO_FATAL_FAILURE(Capture(on));
-        WriteEvidence(EvidenceName("TerrainDataOverlayWall", "Wall"), on);
-        const Region wallOn = Measure(on, c, c, kHalf);
-
-        // The negative control: the same overlay with no threshold covers the wall.
-        TerrainOverlayPresentation everywhere;
-        everywhere.NormalThreshold = 0.0f;
-        ASSERT_TRUE(ShowTerrainOverlay(GetScene(), m_Terrain, image, everywhere));
-        std::vector<u8> uncovered;
-        ASSERT_NO_FATAL_FAILURE(Capture(uncovered));
-        WriteEvidence(EvidenceName("TerrainDataOverlayWallNoThreshold", "Wall"), uncovered);
-        const Region wallControl = Measure(uncovered, c, c, kHalf);
-
-        const auto delta = [](const Region& a, const Region& b)
-        { return std::abs(a.R - b.R) + std::abs(a.G - b.G) + std::abs(a.B - b.B); };
-        std::cout << "[TerrainDataOverlay] " << EvidenceName("TerrainDataOverlayWall", "Wall") << " wall delta with threshold "
-                  << delta(wallOn, wallOff) << ", without " << delta(wallControl, wallOff) << '\n';
-        EXPECT_GT(wallOff.R + wallOff.G + wallOff.B, 0.1f) << "the wall is not in the frame, so the comparison means nothing";
-        EXPECT_GT(delta(wallControl, wallOff), 0.15f) << "with no threshold the overlay must project onto the wall (the control)";
-        EXPECT_LT(delta(wallOn, wallOff), 0.03f) << "the default threshold must keep the overlay off a vertical wall";
+    // An orthographic camera close to the wall: the silhouette test measures depth steps
+    // in pixel footprints, so a continuous wall is still tested and still rejected.
+    TEST_P(TerrainDataOverlayEvidence, TheNormalThresholdKeepsTheOverlayOffWallsInOrthographic)
+    {
+        OLO_ENSURE_GPU_OR_SKIP();
+        ExpectTheThresholdKeepsTheOverlayOffTheWall(true);
     }
 
     INSTANTIATE_TEST_SUITE_P(AllPaths, TerrainDataOverlayEvidence,

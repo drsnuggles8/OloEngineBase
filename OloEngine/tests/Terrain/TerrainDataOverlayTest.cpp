@@ -291,5 +291,47 @@ namespace OloEngine::Tests
         settings = {};
         settings.Resolution = 0;
         EXPECT_EQ(BakeTerrainOverlay(field, legend, settings).Width, 0u);
+        // Clamping keeps a NaN a NaN: a non-finite setting or colour is refused.
+        settings = {};
+        settings.Opacity = std::numeric_limits<f32>::quiet_NaN();
+        EXPECT_EQ(BakeTerrainOverlay(field, legend, settings).Width, 0u);
+        settings = {};
+        TerrainOverlayLegend nan = legend;
+        nan.Classes[0].Color.r = std::numeric_limits<f32>::infinity();
+        EXPECT_EQ(BakeTerrainOverlay(field, nan, settings).Width, 0u);
+    }
+
+    // A count past the array's i32 index is refused, never wrapped.
+    TEST(TerrainDataOverlay, FieldsTooLargeToIndexAreRefused)
+    {
+        EXPECT_FALSE(TerrainOverlayField::Empty(46341, 46341).IsValid());
+        const std::array<f32, 1> one{ 1.0f };
+        EXPECT_TRUE(ResampleScalarField(one, 1, 1, 65536, 65536).IsEmpty());
+        EXPECT_EQ(ResampleScalarField(one, 1, 1, 4, 4).Num(), 16) << "a representable size still resamples";
+    }
+
+    // The outline is the same at any width: a field half one class, half another, with a
+    // width wider than the field outlines every covered texel.
+    TEST(TerrainDataOverlay, AWideOutlineCoversEveryTexelWithinItsWidth)
+    {
+        const TerrainOverlayLegend legend = TwoClassLegend(TerrainOverlayPattern::Solid, TerrainOverlayPattern::Solid);
+        TerrainOverlayField field = TerrainOverlayField::Empty(2, 1);
+        field.Classes[0] = 0;
+        field.Classes[1] = 1;
+        TerrainOverlayBakeSettings settings;
+        settings.Resolution = 16;
+        settings.OutlineWidth = 4;
+        TerrainOverlayImage image = BakeTerrainOverlay(field, legend, settings);
+        ASSERT_EQ(image.Width, 16u);
+        const auto outlined = [&](u32 x, u32 y)
+        { return image.Rgba[static_cast<i32>((y * 16 + x) * 4 + 3)] == static_cast<u8>(std::lround(settings.OutlineOpacity * 255.0f)); };
+        // Row 8: x 4..7 are within 4 of the class change at x 8, x 0..3 within 4 of the edge.
+        EXPECT_TRUE(outlined(7, 8) && outlined(4, 8) && outlined(0, 8));
+        EXPECT_TRUE(outlined(8, 8) && outlined(11, 8)) << "both sides of the change";
+        settings.OutlineWidth = 1024;
+        image = BakeTerrainOverlay(field, legend, settings);
+        ASSERT_EQ(image.Width, 16u);
+        for (u32 x = 0; x < 16; ++x)
+            EXPECT_TRUE(outlined(x, 8)) << "texel " << x << " lies within a width wider than the field";
     }
 } // namespace OloEngine::Tests

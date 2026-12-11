@@ -193,9 +193,9 @@ namespace OloEngine
     class Texture2D : public Texture
     {
       public:
-        // SetData that says whether the pixels reached the texture. A backend whose
-        // upload can fail after the texture exists (Vulkan: staging allocation)
-        // overrides it; the rest report true once SetData returns.
+        // SetData that says whether the pixels reached the texture. OpenGL (storage and
+        // GL errors) and Vulkan (staging allocation) check; a backend without a check
+        // reports true once SetData returns.
         [[nodiscard]] virtual bool TrySetData(void* data, u32 size)
         {
             SetData(data, size);

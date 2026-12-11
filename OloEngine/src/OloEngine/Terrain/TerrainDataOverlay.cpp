@@ -10,6 +10,8 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <limits>
+#include <optional>
 
 namespace OloEngine
 {
@@ -65,7 +67,7 @@ namespace OloEngine
         // authored child decal of the same name is never reused or removed.
         std::optional<Entity> FindOverlay(const Scene& scene, Entity terrain)
         {
-            if (!terrain)
+            if (!terrain || terrain.GetScene() != &scene)
                 return std::nullopt;
             for (const UUID child : terrain.Children())
             {
@@ -75,6 +77,39 @@ namespace OloEngine
                     return entity;
             }
             return std::nullopt;
+        }
+        // The local heights the terrain's surface spans, lowest first: its samples' real range
+        // (erosion and SetHeights may leave [0, 1]) times the height scale, which may be
+        // negative. A terrain whose GPU heights are not yet mirrored is read back once here;
+        // a range that is still unknown is a refusal, not a guess.
+        std::optional<glm::vec2> OverlayHeightSpan(Entity terrain, std::string& reason)
+        {
+            const auto& surface = terrain.GetComponent<TerrainComponent>();
+            const f32 scale = surface.m_HeightScale;
+            if (!std::isfinite(scale))
+            {
+                reason = "the terrain's height scale is not finite";
+                return std::nullopt;
+            }
+            glm::vec2 samples(0.0f, 1.0f);
+            if (const Ref<TerrainData>& data = surface.m_TerrainData)
+            {
+                std::optional<glm::vec2> range = data->GetHeightRange();
+                if (!range)
+                {
+                    (void)data->GetHeightData(); // the sync point: mirrors the GPU heights
+                    range = data->GetHeightRange();
+                }
+                if (!range || !std::isfinite(range->x) || !std::isfinite(range->y))
+                {
+                    reason = "the terrain's height range is not known (its GPU heights could not be read back)";
+                    return std::nullopt;
+                }
+                samples = *range;
+            }
+            const f32 a = samples.x * scale;
+            const f32 b = samples.y * scale;
+            return glm::vec2(std::min(a, b), std::max(a, b));
         }
     } // namespace
 
@@ -105,7 +140,8 @@ namespace OloEngine
     TerrainOverlayField TerrainOverlayField::Empty(u32 width, u32 height)
     {
         TerrainOverlayField field;
-        if (width == 0 || height == 0)
+        // The count must fit the array's i32 index: a larger field is refused, not wrapped.
+        if (width == 0 || height == 0 || static_cast<u64>(width) * height > static_cast<u64>(std::numeric_limits<i32>::max()))
             return field;
         field.Width = width;
         field.Height = height;
@@ -130,6 +166,8 @@ namespace OloEngine
         }
 
         TerrainOverlayField field = TerrainOverlayField::Empty(width, height);
+        if (!field.IsValid())
+            return {};
         for (sizet i = 0; i < values.size(); ++i)
         {
             const f32 value = values[i];
@@ -144,7 +182,8 @@ namespace OloEngine
     TArray<f32> ResampleScalarField(std::span<const f32> values, u32 width, u32 height, u32 newWidth, u32 newHeight)
     {
         TArray<f32> result;
-        if (width == 0 || height == 0 || newWidth == 0 || newHeight == 0 || values.size() != static_cast<sizet>(width) * height)
+        if (width == 0 || height == 0 || newWidth == 0 || newHeight == 0 || values.size() != static_cast<sizet>(width) * height ||
+            static_cast<u64>(newWidth) * newHeight > static_cast<u64>(std::numeric_limits<i32>::max()))
             return result;
         result.SetNumUninitialized(static_cast<i32>(newWidth * newHeight));
         const auto at = [&](u32 x, u32 y)
@@ -228,6 +267,18 @@ namespace OloEngine
         if (!field.IsValid() || resolution == 0 || resolution > 8192 || settings.PatternPeriod == 0 ||
             settings.PatternWidth == 0 || settings.PatternWidth >= settings.PatternPeriod)
             return {};
+        // Clamping keeps a NaN a NaN, so every value that becomes a byte is checked first.
+        const auto finite = [](glm::vec3 v)
+        { return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z); };
+        if (!std::isfinite(settings.Opacity) || !std::isfinite(settings.MarkOpacity) || !std::isfinite(settings.OutlineOpacity) ||
+            !std::isfinite(settings.MarkDarkening) || !std::isfinite(settings.MarkLightening) || !std::isfinite(settings.MarkLightenBelow) ||
+            !finite(settings.OutlineColor))
+            return {};
+        for (const TerrainOverlayClass& entry : legend.Classes)
+        {
+            if (!finite(entry.Color))
+                return {};
+        }
 
         const auto classCount = static_cast<u32>(std::min<i32>(legend.Classes.Num(), static_cast<i32>(kTerrainOverlayMaxClasses)));
         struct Encoded
@@ -280,7 +331,51 @@ namespace OloEngine
                 return kTerrainOverlayNoData;
             return classes[static_cast<i32>(y * resolution + x)];
         };
-        const auto outlineWidth = static_cast<i64>(settings.OutlineWidth);
+        // Each texel's distance along its row and column to the nearest texel of another
+        // class (the edge counts as one), in four linear passes, so the cost does not grow
+        // with the outline width.
+        TArray<u32> nearest;
+        nearest.Init(std::numeric_limits<u32>::max(), static_cast<i32>(resolution * resolution));
+        {
+            TArray<u32> run;
+            run.Init(0, static_cast<i32>(resolution));
+            for (u32 y = 0; y < resolution; ++y)
+            {
+                u32 left = 0;
+                for (u32 x = 0; x < resolution; ++x)
+                {
+                    const auto i = static_cast<i32>(y * resolution + x);
+                    left = (x > 0 && classes[i - 1] == classes[i]) ? left + 1 : 1;
+                    nearest[i] = left;
+                }
+                u32 right = 0;
+                for (u32 x = resolution; x-- > 0;)
+                {
+                    const auto i = static_cast<i32>(y * resolution + x);
+                    right = (x + 1 < resolution && classes[i + 1] == classes[i]) ? right + 1 : 1;
+                    nearest[i] = std::min(nearest[i], right);
+                }
+            }
+            for (u32 y = 0; y < resolution; ++y)
+            {
+                for (u32 x = 0; x < resolution; ++x)
+                {
+                    const auto i = static_cast<i32>(y * resolution + x);
+                    run[static_cast<i32>(x)] = (y > 0 && classes[i - static_cast<i32>(resolution)] == classes[i]) ? run[static_cast<i32>(x)] + 1 : 1;
+                    nearest[i] = std::min(nearest[i], run[static_cast<i32>(x)]);
+                }
+            }
+            for (u32 y = resolution; y-- > 0;)
+            {
+                for (u32 x = 0; x < resolution; ++x)
+                {
+                    const auto i = static_cast<i32>(y * resolution + x);
+                    run[static_cast<i32>(x)] =
+                        (y + 1 < resolution && classes[i + static_cast<i32>(resolution)] == classes[i]) ? run[static_cast<i32>(x)] + 1 : 1;
+                    nearest[i] = std::min(nearest[i], run[static_cast<i32>(x)]);
+                }
+            }
+        }
         for (u32 y = 0; y < resolution; ++y)
         {
             for (u32 x = 0; x < resolution; ++x)
@@ -292,12 +387,7 @@ namespace OloEngine
 
                 // A boundary texel: a different class (or uncovered terrain) within
                 // the outline width along either axis.
-                bool boundary = false;
-                for (i64 d = 1; d <= outlineWidth && !boundary; ++d)
-                {
-                    boundary = classAt(x + d, y) != value || classAt(x - static_cast<i64>(d), y) != value ||
-                               classAt(x, y + d) != value || classAt(x, y - static_cast<i64>(d)) != value;
-                }
+                const bool boundary = nearest[static_cast<i32>(y * resolution + x)] <= settings.OutlineWidth;
                 const Encoded& entry = palette[value];
                 const bool mark = IsMark(entry.Pattern, x, y, settings.PatternPeriod, settings.PatternWidth);
                 const std::array<u8, 3>& rgb = boundary ? outline : (mark ? entry.Mark : entry.Base);
@@ -408,7 +498,7 @@ namespace OloEngine
             reason = "the overlay's presentation settings are not finite and non-negative";
             return false;
         }
-        return true;
+        return OverlayHeightSpan(terrain, reason).has_value();
     }
 
     bool PlaceTerrainOverlay(Scene& scene, Entity terrain, const Ref<Texture2D>& texture, const TerrainOverlayPresentation& presentation)
@@ -424,8 +514,19 @@ namespace OloEngine
             OLO_CORE_ERROR("PlaceTerrainOverlay: no overlay texture");
             return false;
         }
+        if (terrain.GetScene() != &scene)
+        {
+            OLO_CORE_ERROR("PlaceTerrainOverlay: the terrain belongs to another scene");
+            return false;
+        }
+        const std::optional<glm::vec2> heights = OverlayHeightSpan(terrain, reason);
+        if (!heights)
+        {
+            OLO_CORE_ERROR("PlaceTerrainOverlay: {}", reason);
+            return false;
+        }
         const auto& surface = terrain.GetComponent<TerrainComponent>();
-        const glm::vec3 extent{ surface.m_WorldSizeX, surface.m_HeightScale, surface.m_WorldSizeZ };
+        const glm::vec2 extent{ surface.m_WorldSizeX, surface.m_WorldSizeZ };
         const f32 margin = presentation.HeightMargin;
 
         Entity overlay;
@@ -442,15 +543,15 @@ namespace OloEngine
             overlay.AddComponent<DecalComponent>();
         }
 
-        // The terrain spans local [0, size] in x and z, and its heights [0, HeightScale] in y.
+        // The terrain spans local [0, size] in x and z, and its surface the height span in y.
         // The decal box is centred on that and spans it, plus the margin in y.
         auto& transform = overlay.GetComponent<TransformComponent>();
-        transform.Translation = glm::vec3(extent.x * 0.5f, extent.y * 0.5f, extent.z * 0.5f);
+        transform.Translation = glm::vec3(extent.x * 0.5f, (heights->x + heights->y) * 0.5f, extent.y * 0.5f);
         transform.SetRotationEuler(glm::vec3(0.0f));
         transform.Scale = glm::vec3(1.0f);
         auto& decal = overlay.GetComponent<DecalComponent>();
         decal.m_AlbedoTexture = texture;
-        decal.m_Size = glm::vec3(extent.x, std::abs(extent.y) + 2.0f * margin, extent.z);
+        decal.m_Size = glm::vec3(extent.x, (heights->y - heights->x) + 2.0f * margin, extent.y);
         decal.m_Color = glm::vec4(glm::vec3(presentation.Brightness), 1.0f);
         decal.m_FadeDistance = 0.0f;
         decal.m_NormalAngleThreshold = std::clamp(presentation.NormalThreshold, 0.0f, 1.0f);
