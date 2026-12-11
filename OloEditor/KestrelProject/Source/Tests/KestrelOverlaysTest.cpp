@@ -353,8 +353,7 @@ namespace Kestrel::Tests
                                    constexpr std::array<f32, 9> kRows{ 240.0f, 240.0f, 240.0f, 240.0f, 152.4f, 152.4f, 152.4f, 152.4f, 152.4f };
                                    const f32 at = std::clamp(z / 32.0f, 0.0f, 8.0f);
                                    const auto row = std::min(static_cast<sizet>(at), sizet{ 7 });
-                                   return kRows[row] + (kRows[row + 1] - kRows[row]) * (at - static_cast<f32>(row));
-                               });
+                                   return kRows[row] + (kRows[row + 1] - kRows[row]) * (at - static_cast<f32>(row)); });
     }
 
     TEST(KestrelOverlayGrades, OnlyARankOrdersTwoGrades)
