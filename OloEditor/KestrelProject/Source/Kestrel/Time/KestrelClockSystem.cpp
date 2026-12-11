@@ -459,8 +459,11 @@ namespace Kestrel
                 {
                     const f32 step = std::max({ kSolarHandoffHoursPerSecond, tempoHoursPerSecond, 2.0f * calendarHoursPerSecond }) * realSeconds;
                     const f32 ahead = std::fmod(nextHour - shownHour + 48.0f, 24.0f);
-                    // A hair behind the shown hour (rounding) is caught up.
-                    if (ahead > step && 24.0f - ahead > 1e-3f)
+                    // Up to a tick behind the shown hour is caught up, not a day
+                    // ahead: pausing drops the owed part of a tick from the
+                    // calendar's hour, which steps it back by up to one tick.
+                    const f32 tickHours = static_cast<f32>(config.TickSeconds) / 3600.0f;
+                    if (ahead > step && 24.0f - ahead > tickHours + 1e-3f)
                     {
                         nextHour = std::fmod(shownHour + step, 24.0f);
                         clock->Rate.SolarHandoff = true;

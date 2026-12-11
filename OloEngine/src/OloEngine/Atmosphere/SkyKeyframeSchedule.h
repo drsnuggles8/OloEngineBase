@@ -35,9 +35,9 @@ namespace OloEngine
 
         enum class Action : u8
         {
-            Keep,          // no bake this frame
-            Restart,       // bake once at BakeHours; it is both keyframes
-            ExtendForward, // the later keyframe becomes the earlier; bake the new later one at BakeHours
+            Keep,           // no bake this frame
+            Restart,        // bake once at BakeHours; it is both keyframes
+            ExtendForward,  // the later keyframe becomes the earlier; bake the new later one at BakeHours
             ExtendBackward, // the earlier keyframe becomes the later; bake the new earlier one at BakeHours
             AdoptPrepared   // the later keyframe becomes the earlier; the prepared one, at BakeHours, is the new later
         };

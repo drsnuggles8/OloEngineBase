@@ -628,6 +628,30 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*restored), before);
     }
 
+    // Pausing drops the owed part of a tick from the calendar's hour, a step
+    // back of up to one tick. The shown sun must take that as caught up, not
+    // run a whole day forward to meet it.
+    TEST_F(KestrelSceneTest, PausingAfterSpeedFiveLeavesTheSunWhereItIs)
+    {
+        SetUpWeather(*m_Scene, 1735, true);
+        auto* clock = Clock::Find(*m_Scene);
+        ASSERT_NE(clock, nullptr);
+        clock->Speed5Rate = 21600;
+        auto world = m_Scene->TryGetEntityWithUUID(OloEngine::UUID(1735));
+        ASSERT_TRUE(world);
+        const auto& sun = world->GetComponent<TimeOfDayComponent>();
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5 }).Accepted);
+        RunFrames(7, 0.0137f); // leaves part of a tick owed
+        ASSERT_GT(clock->Pacing.OwedMicroseconds, 0u);
+        ASSERT_TRUE(m_Scene->GetGameState().Commands.Submit(*m_Scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 0 }).Accepted);
+        RunFrames(1, 0.0137f);
+        const f32 paused = sun.m_TimeOfDayHours;
+        RunFrames(30, 0.0137f);
+        EXPECT_FALSE(clock->Rate.SolarHandoff);
+        EXPECT_NEAR(sun.m_TimeOfDayHours, paused, 1.0f / 60.0f) << "the sun ran on after a pause";
+        EXPECT_NEAR(sun.m_TimeOfDayHours, static_cast<f32>(Clock::Now(*m_Scene) % kSecondsPerDay) / 3600.0f, 1.0f / 60.0f + 1e-4f);
+    }
+
     // An advance that ends inside one step (the live editor's step budget does
     // that for weeks) must not cut the sun to the new hour: it runs forward at
     // speed 5's tempo until it reaches the calendar's hour.

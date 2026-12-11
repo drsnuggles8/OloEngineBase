@@ -35,6 +35,11 @@ passes the later one, it becomes the earlier and a new one is baked a **span** f
   widened so that bakes come at most once per `kMinRealSecondsBetweenBakes` (0.25 s) of real time
   at the clock's measured rate, and at least two frames apart. A faster clock blends across more
   game time; it does not bake more often.
+- While the clock runs forward, the keyframe after the later one is **prepared ahead**, one stage
+  per frame: the sky, then the irradiance, then the prefilter map. When the clock passes the later
+  keyframe the schedule adopts the prepared one, so the frame that needs a new keyframe bakes
+  nothing. A whole bake is about 5 ms of GPU work; split, no frame carries more than its largest
+  stage (the prefilter, about 3.5 ms).
 - A clock that jumps out of the bracket (an editor scrub, a load, a year wrap), a change to any
   other bake input (sky parameters, exposure, latitude, north offset, moon phase, cloud tint,
   resolution) and the inspector's **Force Rebake** restart the pair with one bake at the clock.
@@ -52,8 +57,9 @@ passes the later one, it becomes the earlier and a new one is baked a **span** f
 
 Per frame while the clock moves: one six-face sky render at `CubemapResolution` plus its mip
 chain, and the blend of the 32x32 irradiance map and the five 128x128-and-down prefilter levels.
-Per keyframe: one full `AtmosphereSky::Generate` (cubemap, irradiance, prefilter and BRDF table).
-The figures measured for #1993 are in its pull request.
+Per keyframe: the sky render, the irradiance and the prefilter convolutions, on three frames (above);
+the BRDF table is integrated once and shared. The figures measured for #1993 are in its pull
+request.
 
 ## Verifying it
 

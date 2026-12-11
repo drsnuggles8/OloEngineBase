@@ -517,12 +517,13 @@ namespace OloEngine::Tests
             frame.ClockHours = clock;
             frame.RealSeconds = real;
             Ref<EnvironmentMap> shown;
-            RunInFrame([&]() { shown = sky->Present(frame, parametersAt); });
+            RunInFrame([&]()
+                       { shown = sky->Present(frame, parametersAt); });
             return shown;
         };
 
         // A clock at a quarter game hour per real second, 10 frames a second.
-        ASSERT_TRUE(present(100.0, 0.0)); // restart
+        ASSERT_TRUE(present(100.0, 0.0));   // restart
         ASSERT_TRUE(present(100.025, 0.1)); // extend: the later keyframe a span ahead
         const u64 bakesAfterExtend = sky->GetBakeCount();
         for (u32 i = 2; i < 6; ++i)
