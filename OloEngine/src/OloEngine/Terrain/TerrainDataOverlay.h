@@ -106,8 +106,10 @@ namespace OloEngine
     // Widths and distances are measured after `cellToMetric` maps a cell offset into
     // the units the widths are in (world metres, say), so a field whose cells are not
     // square in the world, or a scaled or rotated terrain, still paints the true width
-    // in every direction. The identity measures in cells.
-    void PaintStrip(TerrainOverlayField& field, glm::vec2 from, glm::vec2 to, f32 fromHalfWidth, f32 toHalfWidth, u8 classIndex,
+    // in every direction. The identity measures in cells. False, painting nothing, for
+    // an invalid field, non-finite or negative input, or a singular metric; true
+    // otherwise (also when the strip lies off the field).
+    bool PaintStrip(TerrainOverlayField& field, glm::vec2 from, glm::vec2 to, f32 fromHalfWidth, f32 toHalfWidth, u8 classIndex,
                     const glm::mat2& cellToMetric = glm::mat2(1.0f));
 
     struct TerrainOverlayBakeSettings

@@ -12,7 +12,7 @@ are the first users ([kestrel-game-ui.md](kestrel-game-ui.md#build-menu-and-map-
 | --- | --- | --- |
 | Field | `TerrainOverlayField` | One class index per cell over the terrain's `[0, 1]²` UV square, row-major. Row 0 lies along the terrain's local z = 0 edge and column 0 along x = 0. `kTerrainOverlayNoData` (255) leaves a cell uncovered |
 | Scalar to classes | `ClassifyScalarField(width, height, values, upperBounds)` | Bands a scalar field. A value at or below `upperBounds[i]` is class `i`, a value above every bound is the last class, and a non-finite value is no data. The bounds must be finite and ascending |
-| Shapes to classes | `PaintStrip(field, from, to, fromHalfWidth, toHalfWidth, class)` | Paints a tapered strip in cell coordinates, for a run's corridor between two samples. A later strip paints over an earlier one, so paint the most important class last |
+| Shapes to classes | `PaintStrip(field, from, to, fromHalfWidth, toHalfWidth, class, cellToMetric)` | Paints a tapered strip in cell coordinates, for a run's corridor between two samples. Widths and distances are measured through `cellToMetric`, the map from a cell offset into the widths' unit (world metres, say), so a field whose cells are not square in the world still paints the true width; the identity measures in cells. A later strip paints over an earlier one, so paint the most important class last. False for a singular metric or bad input |
 | Legend | `TerrainOverlayLegend`, `TerrainOverlayClass` | A label, a colour and a `TerrainOverlayPattern` per class. `DescribePattern` names the pattern for the legend ("diagonal stripes") |
 | Image | `BakeTerrainOverlay(field, legend, settings)` | RGBA8 sRGB. Each class is filled in its colour with its pattern's marks and outlined at every class boundary. Marks darken a light colour and, more gently, lighten a dark one, so a pattern also shows on near-black |
 | Upload | `CreateTerrainOverlayTexture(image, reason)` | The image as a texture. Null, with the reason, if the image is malformed or the upload failed (`Texture2D::TrySetData`). Not a scene change |
@@ -70,14 +70,15 @@ follows the decal pass on those paths. The decal projects a texture top-down, so
 
 - `TerrainDataOverlay.*` (L1) pins banding, strips, the bake's colours, patterns, outlines and
   orientation.
-- `AllPaths/TerrainDataOverlayEvidence.*` (L8) renders it on every path. Run it in the default process
-  and with `--olo-rhi=vulkan`. It checks that each class lands in its quadrant with its pattern and that
+- `AllPaths/TerrainDataOverlayEvidence.*` (L8) renders it on every path, and
+  `DeferredOnly/TerrainDataOverlayMsaaEvidence.*` under Deferred MSAA (the only path with an MSAA
+  setting). Run both in the default process and with `--olo-rhi=vulkan`. It checks that each class lands in its quadrant with its pattern and that
   hiding the overlay restores the terrain. A wall shows that the threshold keeps the overlay off
   vertical faces, with threshold 0 as the negative control.
 - `VulkanPassSuite.DecalGBufferModeMatrixMasksItsTargetRenderTargets` pins the decal normal threshold
   at pass level.
 
 ```powershell
-build-cached\OloEngine\tests\Debug\OloEngine-Tests.exe --gtest_filter=TerrainDataOverlay*:AllPaths/TerrainDataOverlayEvidence.*
-build-cached\OloEngine\tests\Debug\OloEngine-Tests.exe --olo-rhi=vulkan --gtest_filter=AllPaths/TerrainDataOverlayEvidence.*
+build-cached\OloEngine\tests\Debug\OloEngine-Tests.exe --gtest_filter=TerrainDataOverlay*:AllPaths/TerrainDataOverlayEvidence.*:DeferredOnly/TerrainDataOverlayMsaaEvidence.*
+build-cached\OloEngine\tests\Debug\OloEngine-Tests.exe --olo-rhi=vulkan --gtest_filter=AllPaths/TerrainDataOverlayEvidence.*:DeferredOnly/TerrainDataOverlayMsaaEvidence.*
 ```

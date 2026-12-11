@@ -178,28 +178,28 @@ namespace OloEngine
         return result;
     }
 
-    void PaintStrip(TerrainOverlayField& field, glm::vec2 from, glm::vec2 to, f32 fromHalfWidth, f32 toHalfWidth, u8 classIndex,
+    bool PaintStrip(TerrainOverlayField& field, glm::vec2 from, glm::vec2 to, f32 fromHalfWidth, f32 toHalfWidth, u8 classIndex,
                     const glm::mat2& cellToMetric)
     {
         if (!field.IsValid() || !std::isfinite(from.x) || !std::isfinite(from.y) || !std::isfinite(to.x) || !std::isfinite(to.y) ||
             !std::isfinite(fromHalfWidth) || !std::isfinite(toHalfWidth) || fromHalfWidth < 0.0f || toHalfWidth < 0.0f)
-            return;
+            return false;
         const f32 determinant = glm::determinant(cellToMetric);
         if (!std::isfinite(determinant) || std::abs(determinant) < 1e-12f)
-            return;
+            return false;
         // The reach in cells: a metric distance r covers at most r times the longest
         // column of the inverse map along either cell axis.
         const glm::mat2 metricToCell = glm::inverse(cellToMetric);
         const f32 cellsPerUnit = std::max(glm::length(metricToCell[0]), glm::length(metricToCell[1])) * 1.4142136f;
         const f32 reach = std::max(fromHalfWidth, toHalfWidth) * cellsPerUnit;
         if (!std::isfinite(reach))
-            return;
+            return false;
         const glm::vec2 low = glm::min(from, to) - reach;
         const glm::vec2 high = glm::max(from, to) + reach;
         const auto first = glm::ivec2(glm::clamp(glm::floor(low), glm::vec2(0.0f), glm::vec2(field.Width - 1, field.Height - 1)));
         const auto last = glm::ivec2(glm::clamp(glm::floor(high), glm::vec2(0.0f), glm::vec2(field.Width - 1, field.Height - 1)));
         if (high.x < 0.0f || high.y < 0.0f || low.x >= static_cast<f32>(field.Width) || low.y >= static_cast<f32>(field.Height))
-            return;
+            return true;
 
         // Every distance in metric units: the strip's axis and each cell centre mapped.
         const glm::vec2 start = cellToMetric * from;
@@ -218,6 +218,7 @@ namespace OloEngine
                     field.Classes[y * static_cast<i32>(field.Width) + x] = classIndex;
             }
         }
+        return true;
     }
 
     TerrainOverlayImage BakeTerrainOverlay(const TerrainOverlayField& field, const TerrainOverlayLegend& legend,
@@ -378,6 +379,9 @@ namespace OloEngine
         }
         catch (const std::exception& error)
         {
+            // Logged at error level as well: a backend fault (a lost device) must not
+            // pass as an overlay's quiet reason.
+            OLO_CORE_ERROR("CreateTerrainOverlayTexture: the backend failed: {}", error.what());
             reason = std::string("could not create the overlay texture: ") + error.what();
             return nullptr;
         }
