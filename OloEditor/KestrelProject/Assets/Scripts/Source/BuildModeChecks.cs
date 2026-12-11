@@ -319,13 +319,14 @@ namespace Kestrel
             // world has not researched, so the tools and the menu leave it out and say why;
             // the hut needs none and stays.
             var research = new ResearchAvailability();
+            Require(research.Revision != 0, "the running world has published its unlocks, so this checks research, not its absence");
             BuildToolCatalog tools = ResearchAvailability.CreateBuildTools(research);
             tools.Load();
             BuildMenuRow[] menu = BuildMenuModel.Buildings(tools, resort.Money);
             Require(research.LockedReason("kestrel.building.ski_school") != null &&
                         !Array.Exists(tools.Buildings, b => b.Id == "kestrel.building.ski_school") &&
                         !Array.Exists(menu, r => r.Id == "kestrel.building.ski_school") && !tools.Select("kestrel.building.ski_school"),
-                    "a building research has not unlocked is hidden from the tools, the keys and the menu, with a reason");
+                    "a building research has not unlocked is hidden from the tools, the keys and the menu");
             Require(Array.Exists(menu, r => r.Id == "kestrel.building.hut"), "an ungated building stays in the menu");
 
             definitions = Array.Empty<BuildingDefinition>();

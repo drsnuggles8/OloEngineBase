@@ -16,8 +16,8 @@ namespace Kestrel
         string LockedReason(string definitionId);
     }
 
-    /// <summary>Everything is buildable. Until research (#1752) supplies its availability the
-    /// menu shows no locks and claims no research.</summary>
+    /// <summary>Everything is buildable: the availability for tools and checks that run without
+    /// research. The game's build mode uses ResearchAvailability (#1752).</summary>
     internal sealed class AllBuildable : IBuildAvailability
     {
         public static readonly AllBuildable Instance = new AllBuildable();

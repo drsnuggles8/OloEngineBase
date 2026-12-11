@@ -607,10 +607,12 @@ namespace Kestrel::Overlays
                 // across its field; a rebase leaves its absolute position where it was.
                 if (kind == Kind::RunDifficulty)
                 {
+                    // Whole centimetres: the f32 sum can differ in its last bit after a
+                    // rebase, which must not count as a move.
                     const glm::vec3 absolute = scene.RebasedToAbsolute(glm::vec3(world[3]));
-                    hash.WriteF32(absolute.x);
-                    hash.WriteF32(absolute.y);
-                    hash.WriteF32(absolute.z);
+                    hash.WriteI64(static_cast<i64>(std::llround(static_cast<f64>(absolute.x) * 100.0)));
+                    hash.WriteI64(static_cast<i64>(std::llround(static_cast<f64>(absolute.y) * 100.0)));
+                    hash.WriteI64(static_cast<i64>(std::llround(static_cast<f64>(absolute.z) * 100.0)));
                 }
             }
         }

@@ -22,6 +22,10 @@ namespace Kestrel
         /// <summary>Why there are no buildings, or null.</summary>
         public string Problem { get; private set; }
 
+        /// <summary>True when the content has buildings but the availability locks every one: a
+        /// normal state early in a game (research), not a fault.</summary>
+        public bool AllLocked { get; private set; }
+
         /// <summary>The content revision the buildings were read at.</summary>
         public ulong Revision { get; private set; }
 
@@ -51,8 +55,9 @@ namespace Kestrel
             (BuildingDefinition[] buildings, string problem) = m_Load();
             Buildings = Array.FindAll(buildings ?? Array.Empty<BuildingDefinition>(),
                                       building => m_Availability.LockedReason(building.Id) == null);
+            AllLocked = problem == null && buildings != null && buildings.Length > 0 && Buildings.Length == 0;
             Problem = problem ?? (buildings == null || buildings.Length == 0 ? "the content defines no buildings"
-                                  : Buildings.Length == 0 ? "no building is available yet" : null);
+                                  : AllLocked ? $"no building is unlocked yet ({m_Availability.LockedReason(buildings[0].Id)})" : null);
             if (Problem != null)
             {
                 Buildings = Array.Empty<BuildingDefinition>();

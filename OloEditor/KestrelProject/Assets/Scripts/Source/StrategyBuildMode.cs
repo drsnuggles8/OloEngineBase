@@ -106,7 +106,13 @@ namespace Kestrel
         private void LogCatalogProblem()
         {
             if (m_Catalog.Problem != null && m_Catalog.Problem != m_LoggedProblem)
-                Debug.LogError($"[Kestrel] The build mode has no buildings to place: {m_Catalog.Problem}");
+            {
+                // Everything locked by research is how a game can start, not a fault.
+                if (m_Catalog.AllLocked)
+                    Debug.Log($"[Kestrel] The build mode has nothing unlocked to place yet: {m_Catalog.Problem}");
+                else
+                    Debug.LogError($"[Kestrel] The build mode has no buildings to place: {m_Catalog.Problem}");
+            }
             m_LoggedProblem = m_Catalog.Problem;
         }
 

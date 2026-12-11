@@ -46,6 +46,7 @@ namespace Kestrel.UI
         private StrategyBuildMode m_BuildMode;
         private NativeResort m_Resort;
         private LiftOffer[] m_Lifts = Array.Empty<LiftOffer>();
+        private readonly ResearchAvailability m_Research = new ResearchAvailability();
         private string m_LiftProblem;
         private ulong m_LiftRevision = ulong.MaxValue;
         private BuildMenuTab m_Tab = BuildMenuTab.Buildings;
@@ -208,7 +209,8 @@ namespace Kestrel.UI
                         m_LiftRevision = GameContent.Revision;
                         m_Lifts = LiftCatalog.Load(out m_LiftProblem);
                     }
-                    return BuildMenuModel.Lifts(m_Lifts, m_BuildMode?.Availability ?? AllBuildable.Instance);
+                    // Research decides here too, even before the build mode is found.
+                    return BuildMenuModel.Lifts(m_Lifts, m_BuildMode?.Availability ?? m_Research);
                 case BuildMenuTab.Built:
                     return m_BuildMode != null ? BuildMenuModel.Built(m_BuildMode.Construction.Records(), m_Resort, m_BuildMode.LastRefusal)
                                                : Array.Empty<BuildMenuRow>();
