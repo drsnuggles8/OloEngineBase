@@ -1,0 +1,13 @@
+Definitions:
+  - Type: No1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaV;ersion: 1
+    Fla: Laìè
+    Count: 3#
+    Weight: 2.5
+    Flag: true
+    Size: [, 21, 3]
+    Color: [0.u, 0.25, 0.120, 1]
+    Kind: B
+    Needs: [foight: ot3]

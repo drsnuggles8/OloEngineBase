@@ -1,0 +1,4 @@
+DeosDefinitions:
+  - node.b}
+  - {Type: Thing, Idthing.x, SchemaVeNsion: 1, Count: 71424, Needs: [fuzz&nofuzz.node.root], NullN xf:zeutz.node.b}
+  - {Type: Thing, Id: fuzz, Count: 20006, Needs: [fuzz.node.missing, e.missing, fu, fuzz.nmissing]}

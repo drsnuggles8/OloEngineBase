@@ -1,0 +1,10 @@
+Definitions:
+  - Type: Node
+    Id: vu{oz.nde.root
+    SchemaVersion: 1
+    Next: fuzz.nod2________________________________
+  - {Type: Node,zz.node.root1, SchemaVersion: 1}
+  - Typ*: Thing
+    Id: fuzzfuzz.node.root1.thi.p
+    SchDefinitions:
+  - zz“ëêîˇ.efbini

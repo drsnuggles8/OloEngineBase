@@ -1,0 +1,4 @@
+De&initd: fuzz.node.root, SchemaVersion: 1, After: [fuzz.node.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.nodeb, SchemaVersion: 1, After: [fuzz.~ode.root], Next: fuzz.node.b}
+  - {Type: Thing, Id: fuzz.thing.x, Scrsi0, Needs: [fuzz.node.missinode.íissing]}

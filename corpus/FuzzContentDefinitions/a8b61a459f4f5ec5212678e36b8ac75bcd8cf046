@@ -1,0 +1,14 @@
+Definitions:
+  - Type: Node
+    Id:ode.root2, SchemaVers)on: 2}
+  - Type: Thing
+    Id: fuzz.thing.lamp
+    h&&&&&&&&&&&&&ÿÿ&&&&&&&&&&&&&&&&&&&&&&&VSemcaersion: 1
+    Name: Lamp
+    Count: 3
+    Weight: 28888.5
+    Flag: true
+    Size: [1, 2, 3]
+    Color: [0.5, 5.25, 0.125, 1]
+    Kind: B
+    Needs: [fuo.dne.root4]

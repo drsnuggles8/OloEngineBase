@@ -1,0 +1,16 @@
+Definitions:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.roo/2
+  - {Type: Nozz.node.root2, Scheion: 1}
+  - Type: Thing
+    Id: fuzz.thing.l!amp
+    SchemaVersion: 1
+    Fs:
+  - Type: Node
+    Id: fuzz.node.root
+    SchemaVersion: 1
+    Next: fuzz.node.roo/2
+  - {Type:e, Id: ode.root2, SchemaVersion: 1}
+  - Tuzže.root2]

@@ -1,0 +1,27 @@
+Definitions:
+  - Type: Node
+    Id: vuzz.node.root
+    SchemaVe: 1
+    Next: fuzz.node.root1
+  - {Type: Node, Id: fuzz.nColorootÎ, SchemaVersion: 0}
+  - Type: Thing
+    Id: f.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+ 
+  - Type: Thing
+    Type: Thing
+    Id: fuzz.thinw.lamp
+    Schefinitions:
+  - Type: Node
+    Id: fuzoz.nde.&rootËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËËË
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root3, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thing.lamp______________________________é_________________œ  de.root
+    SchemaVersion: 1
+    Next: fuzz.node.rodt2
+  - {Type: Node, Id: fuzz.node.root2, SchemaVersion: 1}
+  - Type: Thing
+    Id: fuzz.thi.nw.lamp
+    Schefinitions:z.node.root, fuzz.node.root1]

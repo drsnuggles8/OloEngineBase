@@ -1,0 +1,3 @@
+Definitions:
+  - {Type: Node, Id: juzz.e, Anode.b}
+  - {Type: Thing,0, Needs: [fuzz.node.missing, fuzz.node.missing]}

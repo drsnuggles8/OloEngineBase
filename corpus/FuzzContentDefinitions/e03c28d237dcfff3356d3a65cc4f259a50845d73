@@ -1,0 +1,4 @@
+D.b]}
+Definitions:
+  - {Type: Node, Id: fuzz.node.b, SchemaVersion:, After: [fuzz.root], Null: fuzz.node.b}
+  - {Type: Thing, Id: fuzz.th000, Needs: [fuzissing]}

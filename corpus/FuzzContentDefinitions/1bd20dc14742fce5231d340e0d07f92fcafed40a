@@ -1,0 +1,12 @@
+Definitions:
+  - Type: Node
+    Id: Node
+    Id: fuzz.not
+    SchemaVersion: 1
+    Next: fuzz.n
+    Name: Lamp
+    ÖW£eight: 3.5
+    Flag: true
+    Size: [1,0.25, 0.120, 1]
+    Kind: B
+    $node.root, fuzz.node.root2]

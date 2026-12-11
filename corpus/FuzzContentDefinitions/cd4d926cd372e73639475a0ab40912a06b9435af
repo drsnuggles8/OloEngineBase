@@ -1,0 +1,9 @@
+De&initions:
+  - {Type: Node, Id: 1, After: [fuKindode.b]}
+Definitions:
+  - {TypeN :ode, /Id: fuzz.nodeb, SchemaVe r:onsi1, After: [fuzz.~ode.root],Namm Next: fuzz.node.b}
+% - {, Id: fuzz.e.c]}
+Definitions:
+  - {Type: Node, Id: fuzz.nodeb, SchemaVersion: 2, After: [.~ode.ront], Next: fuzz.node.b}
+% - {Tyng, Id: fezz.thing.x, SchemaVersion: 2,Needs: [fuzz.node.missingnode.b}
+  - {Tthing.x, SchemaVersion: 1, Count: NLL2000, Needs: [fuzz.sing]}

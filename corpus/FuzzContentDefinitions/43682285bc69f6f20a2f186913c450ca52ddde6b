@@ -1,0 +1,29 @@
+Definitions:
+  - Type: Thing
+    Type: Thing
+    Id: Nd
+    SchemaVersion: 2
+    Weight: .nan
+    Flag: yes
+    SF Coiinitions:
+  - Type: Thing
+    Type: Thing
+    Id: Nd
+    Schsi- Type: Thing
+    Type: Thing
+    Id:  2
+    Weight: .nan
+    Flag: yes
+    Siinitions:
+  - Type: Thing
+    TypSchemaVersion: 2
+    Weight: .nan
+    Flag: yes
+    Siinitions:
+  - Type: Thing
+    Type: Thing
+    Id: N
+    Son: 2
+    Weight: .nan
+    Flag: yes
+    Sze: [1, 2]
