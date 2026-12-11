@@ -49,8 +49,10 @@ namespace OloEngine
                                     Kestrel::Construction::RebaseWorld(scene, shift);
                                     Kestrel::Weather::RefreshCloudDeck(scene); });
 
-        // The digest of everything above that is authoritative state.
+        // The digest of everything above that is authoritative state, and the
+        // version of the save blocks above; a save carries both (#1755).
         Kestrel::StateDigest::RegisterStateDigest(registry);
+        registry.SetSaveVersion(Kestrel::kSaveVersion);
         // How a world begins (the one starting-state path) and what trace
         // recording and replay read from it (issue #1849).
         Kestrel::World::Register(registry);

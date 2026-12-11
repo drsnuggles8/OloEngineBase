@@ -1,0 +1,218 @@
+// OLO_TEST_LAYER: unit
+#include "OloEnginePCH.h"
+#include "TestTempDir.h"
+#include "GameModule/GameModuleTestModule.h"
+#include "OloEngine/Core/Hash.h"
+#include "OloEngine/Project/GameModule/GameModuleHost.h"
+#include "OloEngine/Project/Project.h"
+#include "OloEngine/SaveGame/SaveGameFile.h"
+#include "OloEngine/SaveGame/SaveGameManager.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
+#include "OloEngine/Scene/Components.h"
+#include "OloEngine/Scene/Entity.h"
+#include "OloEngine/Scene/Scene.h"
+
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <iterator>
+#include <string>
+#include <vector>
+
+// =============================================================================
+// SaveGameIncompatibleSaveTest: a save this build cannot load (another engine
+// save format, another game module, another module save version) is refused
+// before anything is restored, backed up once to Saves/Incompatible/, listed by
+// the load list with its reason, and explained in a message that names the
+// versions and the copy (#1755, KESTREL AUD-27 narrowed by D-6: no migrations).
+// =============================================================================
+
+using namespace OloEngine;
+
+namespace
+{
+    namespace fs = std::filesystem;
+
+    struct ScopedProject
+    {
+        Ref<Project> Previous = Project::GetActive();
+        Ref<AssetManagerBase> PreviousAssets = Project::GetAssetManager();
+        explicit ScopedProject(const char* name)
+        {
+            ProjectConfig config;
+            config.Name = name;
+            config.AssetDirectory = "Assets";
+            Root = OloEngine::Tests::TempDir(name);
+            Project::NewInMemory(Root, config);
+            fs::create_directories(SaveGameManager::GetSaveDirectory());
+        }
+        ~ScopedProject()
+        {
+            Project::RestoreActive(Previous, PreviousAssets);
+        }
+        ScopedProject(const ScopedProject&) = delete;
+        ScopedProject& operator=(const ScopedProject&) = delete;
+        fs::path Root;
+    };
+
+    Ref<Scene> MakeScene(f32 markerX)
+    {
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        scene->CreateEntity("Marker").GetComponent<TransformComponent>().Translation.x = markerX;
+        return scene;
+    }
+
+    [[nodiscard]] f32 MarkerX(Scene& scene)
+    {
+        const Entity marker = scene.FindEntityByName("Marker");
+        return marker ? marker.GetComponent<TransformComponent>().Translation.x : -1.0f;
+    }
+
+    // A save as the game writes it, with an optional change to its header.
+    void WriteSave(const fs::path& path, Scene& scene, const std::function<void(SaveGameHeader&)>& change = {})
+    {
+        const std::vector<u8> payload = SaveGameSerializer::CaptureSceneState(scene);
+        ASSERT_FALSE(payload.empty());
+        SaveGameHeader header;
+        SaveGameManager::StampGameModule(header);
+        header.EntityCount = 1;
+        header.PayloadUncompressedSize = payload.size();
+        if (change)
+            change(header);
+        ASSERT_TRUE(SaveGameFile::Write(path, header, SaveGameMetadata{}, {}, payload));
+    }
+
+    [[nodiscard]] std::vector<char> Bytes(const fs::path& path)
+    {
+        std::ifstream input(path, std::ios::binary);
+        return { std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+    }
+
+    [[nodiscard]] std::ptrdiff_t FilesIn(const fs::path& directory)
+    {
+        std::error_code ec;
+        if (!fs::is_directory(directory, ec))
+            return 0;
+        return std::distance(fs::directory_iterator(directory), fs::directory_iterator{});
+    }
+
+    [[nodiscard]] const SaveFileInfo* FindSlot(const std::vector<SaveFileInfo>& saves, std::string_view slot)
+    {
+        const auto it = std::ranges::find_if(saves, [slot](const SaveFileInfo& info)
+                                             { return info.FilePath.stem().string() == slot; });
+        return it != saves.end() ? &*it : nullptr;
+    }
+} // namespace
+
+TEST(SaveGameIncompatibleSave, AnotherFormatVersionIsRefusedBackedUpListedAndExplained)
+{
+    ScopedProject project("incompatible-format");
+    Ref<Scene> source = MakeScene(1.0f);
+    const u32 older = kSaveGameFormatVersion - 1;
+    ASSERT_NO_FATAL_FAILURE(WriteSave(SaveGameManager::GetSaveFilePath("older"), *source, [older](SaveGameHeader& header)
+                                      { header.FormatVersion = older; }));
+    ASSERT_NO_FATAL_FAILURE(WriteSave(SaveGameManager::GetSaveFilePath("current"), *source));
+
+    Ref<Scene> target = MakeScene(5.0f);
+    EXPECT_EQ(SaveGameManager::Load(*target, "older"), SaveLoadResult::UnsupportedVersion);
+    EXPECT_FLOAT_EQ(MarkerX(*target), 5.0f) << "a refused load changed the world";
+
+    const SaveLoadFailure& failure = SaveGameManager::GetLastLoadFailure();
+    EXPECT_EQ(failure.Result, SaveLoadResult::UnsupportedVersion);
+    EXPECT_EQ(failure.Slot, "older");
+    ASSERT_TRUE(fs::is_regular_file(failure.Backup)) << failure.Message;
+    EXPECT_EQ(failure.Backup.parent_path(), SaveGameManager::GetSaveDirectory() / "Incompatible");
+    EXPECT_EQ(Bytes(failure.Backup), Bytes(SaveGameManager::GetSaveFilePath("older")));
+    EXPECT_NE(failure.Message.find("save format " + std::to_string(older)), std::string::npos) << failure.Message;
+    EXPECT_NE(failure.Message.find("loads " + std::to_string(kSaveGameFormatVersion)), std::string::npos) << failure.Message;
+    EXPECT_NE(failure.Message.find(failure.Backup.filename().string()), std::string::npos) << failure.Message;
+
+    // The load list shows it, and why, instead of hiding it.
+    const auto saves = SaveGameManager::EnumerateSaves();
+    const SaveFileInfo* listedOlder = FindSlot(saves, "older");
+    ASSERT_NE(listedOlder, nullptr) << "an incompatible save vanished from the load list";
+    EXPECT_FALSE(listedOlder->Compatible);
+    EXPECT_NE(listedOlder->IncompatibleReason.find(std::to_string(older)), std::string::npos) << listedOlder->IncompatibleReason;
+    const SaveFileInfo* listedCurrent = FindSlot(saves, "current");
+    ASSERT_NE(listedCurrent, nullptr);
+    EXPECT_TRUE(listedCurrent->Compatible);
+    EXPECT_TRUE(listedCurrent->IncompatibleReason.empty());
+    EXPECT_EQ(FindSlot(saves, failure.Backup.stem().string()), nullptr) << "a backup is listed as a save";
+
+    // Positive control, and a success clears the failure.
+    EXPECT_EQ(SaveGameManager::Load(*target, "current"), SaveLoadResult::Success);
+    EXPECT_FLOAT_EQ(MarkerX(*target), 1.0f);
+    EXPECT_EQ(SaveGameManager::GetLastLoadFailure().Result, SaveLoadResult::Success);
+    EXPECT_TRUE(SaveGameManager::GetLastLoadFailure().Message.empty());
+}
+
+// The backup that guards a save about to be overwritten: only a file this build
+// cannot load is copied, and the same file only once.
+TEST(SaveGameIncompatibleSave, OnlyAnUnloadableSaveIsBackedUpAndOnlyOnce)
+{
+    ScopedProject project("incompatible-backup");
+    Ref<Scene> source = MakeScene(1.0f);
+    const fs::path current = SaveGameManager::GetSaveFilePath("current");
+    const fs::path older = SaveGameManager::GetSaveFilePath("older");
+    ASSERT_NO_FATAL_FAILURE(WriteSave(current, *source));
+    ASSERT_NO_FATAL_FAILURE(WriteSave(older, *source, [](SaveGameHeader& header)
+                                      { header.FormatVersion = kSaveGameFormatVersion + 1; }));
+    const fs::path incompatible = SaveGameManager::GetSaveDirectory() / "Incompatible";
+
+    EXPECT_TRUE(SaveGameManager::BackUpUnloadableSave(current).empty()) << "a loadable save was backed up";
+    EXPECT_TRUE(SaveGameManager::BackUpUnloadableSave(SaveGameManager::GetSaveFilePath("missing")).empty());
+    EXPECT_EQ(FilesIn(incompatible), 0);
+
+    const fs::path first = SaveGameManager::BackUpUnloadableSave(older);
+    ASSERT_FALSE(first.empty());
+    EXPECT_EQ(Bytes(first), Bytes(older));
+    EXPECT_EQ(SaveGameManager::BackUpUnloadableSave(older), first);
+    EXPECT_EQ(FilesIn(incompatible), 1) << "the same file was copied twice";
+}
+
+// The header names the game module and its save version, so another module's
+// save and another save version are refused before the payload is read.
+TEST(SaveGameIncompatibleSave, AnotherGameModuleOrModuleSaveVersionIsRefusedAtTheHeader)
+{
+    using namespace OloEngine::Tests;
+    ScopedProject project("incompatible-module");
+    GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, &RegisterTestGameModule };
+    ASSERT_TRUE(module.IsInstalled());
+    Ref<Scene> source = MakeScene(1.0f);
+    source->CreateEntity("Counter").AddComponent<GameModuleTestCounter>().Step = 2.0f;
+    const u32 version = GameModuleHost::GetActive()->GetSaveVersion();
+    ASSERT_NO_FATAL_FAILURE(WriteSave(SaveGameManager::GetSaveFilePath("current"), *source));
+    ASSERT_NO_FATAL_FAILURE(WriteSave(SaveGameManager::GetSaveFilePath("newer"), *source, [version](SaveGameHeader& header)
+                                      { header.GameModuleSaveVersion = version + 1; }));
+    ASSERT_NO_FATAL_FAILURE(WriteSave(SaveGameManager::GetSaveFilePath("other_game"), *source, [](SaveGameHeader& header)
+                                      { header.GameModuleHash = Hash::GenerateFNVHash("OtherGame"); }));
+
+    Ref<Scene> target = MakeScene(5.0f);
+    EXPECT_EQ(SaveGameManager::Load(*target, "newer"), SaveLoadResult::UnsupportedVersion);
+    EXPECT_FLOAT_EQ(MarkerX(*target), 5.0f);
+    const std::string& message = SaveGameManager::GetLastLoadFailure().Message;
+    EXPECT_NE(message.find(std::string(kTestGameModule)), std::string::npos) << message;
+    EXPECT_NE(message.find("save version " + std::to_string(version + 1)), std::string::npos) << message;
+    EXPECT_NE(message.find("loads " + std::to_string(version)), std::string::npos) << message;
+
+    EXPECT_EQ(SaveGameManager::Load(*target, "other_game"), SaveLoadResult::UnsupportedVersion);
+    EXPECT_FLOAT_EQ(MarkerX(*target), 5.0f);
+    EXPECT_NE(SaveGameManager::GetLastLoadFailure().Message.find("another game"), std::string::npos)
+        << SaveGameManager::GetLastLoadFailure().Message;
+
+    const auto saves = SaveGameManager::EnumerateSaves();
+    for (const char* slot : { "newer", "other_game" })
+    {
+        const SaveFileInfo* listed = FindSlot(saves, slot);
+        ASSERT_NE(listed, nullptr) << slot;
+        EXPECT_FALSE(listed->Compatible) << slot;
+    }
+
+    EXPECT_EQ(SaveGameManager::Load(*target, "current"), SaveLoadResult::Success) << "positive control";
+    EXPECT_FLOAT_EQ(MarkerX(*target), 1.0f);
+}

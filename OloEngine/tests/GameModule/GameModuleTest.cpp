@@ -994,6 +994,93 @@ namespace OloEngine::Tests
             << "a block one byte over the bound was captured; the reader would refuse it";
     }
 
+    // A save records its module's save version (#1755): one written under
+    // another version is refused before anything is restored. There are no
+    // migrations (docs/agent-rules/binary-format-versioning.md).
+    namespace
+    {
+        void RegisterTestGameModuleSaveVersion2(GameModuleRegistry& registry)
+        {
+            RegisterTestGameModule(registry);
+            registry.SetSaveVersion(2);
+        }
+
+        void RegisterTestGameModuleSaveVersion3(GameModuleRegistry& registry)
+        {
+            RegisterTestGameModule(registry);
+            registry.SetSaveVersion(3);
+        }
+
+        // A digest of every counter's total, plus a salt the test moves to make
+        // the restored world digest differently from the saved one.
+        u64 s_CounterDigestSalt = 0;
+
+        void RegisterDigestedTestGameModule(GameModuleRegistry& registry)
+        {
+            RegisterTestGameModule(registry);
+            registry.SetStateDigest([](const Scene& scene)
+                                    {
+                                        GameStateDigest digest;
+                                        digest.Scheme = "test-counters";
+                                        digest.Version = 1;
+                                        u64 value = s_CounterDigestSalt;
+                                        for (auto [entity, counter] : scene.GetAllEntitiesWith<GameModuleTestCounter>().each())
+                                            value = value * 1'000'003u + static_cast<u64>(counter.Total * 16.0f);
+                                        digest.Value = value;
+                                        return digest; });
+        }
+    } // namespace
+
+    TEST(GameModuleSaveGameTest, ACheckpointOfAnotherModuleSaveVersionIsRefusedAndLeavesTheSceneAlone)
+    {
+        std::vector<u8> save;
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        {
+            GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, &RegisterTestGameModuleSaveVersion2 };
+            ASSERT_TRUE(module.IsInstalled());
+            scene->CreateEntity("Counter").AddComponent<GameModuleTestCounter>().Step = 3.0f;
+            save = SaveGameSerializer::CaptureSceneState(*scene);
+            ASSERT_FALSE(save.empty());
+        }
+        const UUID marker = scene->CreateEntity("AfterTheSave").GetUUID();
+
+        {
+            GameModuleHost::ScopedModuleForTesting newer{ kTestGameModule, &RegisterTestGameModuleSaveVersion3 };
+            ASSERT_TRUE(newer.IsInstalled());
+            EXPECT_EQ(SaveGameSerializer::Restore(*scene, save), SaveGameRestoreResult::IncompatibleModuleVersion);
+            EXPECT_TRUE(scene->TryGetEntityWithUUID(marker).has_value()) << "a refused load changed the scene";
+        }
+        GameModuleHost::ScopedModuleForTesting same{ kTestGameModule, &RegisterTestGameModuleSaveVersion2 };
+        ASSERT_TRUE(same.IsInstalled());
+        EXPECT_EQ(SaveGameSerializer::Restore(*scene, save), SaveGameRestoreResult::Restored) << "positive control";
+        EXPECT_FALSE(scene->TryGetEntityWithUUID(marker).has_value());
+    }
+
+    // The payload carries the module's state digest, and the staged world must
+    // reproduce it before it replaces the one in play (#1755): a restore that
+    // does not is refused with the scene untouched.
+    TEST(GameModuleSaveGameTest, ARestoreThatDoesNotReproduceTheSavedDigestIsRefusedAndLeavesTheSceneAlone)
+    {
+        GameModuleHost::ScopedModuleForTesting module{ kTestGameModule, &RegisterDigestedTestGameModule };
+        ASSERT_TRUE(module.IsInstalled());
+        TGuardValue<u64> resetSalt(s_CounterDigestSalt, 0);
+        Ref<Scene> scene = Scene::Create();
+        scene->SetRenderingEnabled(false);
+        scene->CreateEntity("Counter").AddComponent<GameModuleTestCounter>() = { 3.0f, 42.0f };
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+        ASSERT_FALSE(save.empty());
+        const UUID marker = scene->CreateEntity("AfterTheSave").GetUUID();
+
+        s_CounterDigestSalt = 1;
+        EXPECT_EQ(SaveGameSerializer::Restore(*scene, save), SaveGameRestoreResult::StateMismatch);
+        EXPECT_TRUE(scene->TryGetEntityWithUUID(marker).has_value()) << "a refused load changed the scene";
+
+        s_CounterDigestSalt = 0;
+        EXPECT_EQ(SaveGameSerializer::Restore(*scene, save), SaveGameRestoreResult::Restored) << "positive control";
+        EXPECT_FALSE(scene->TryGetEntityWithUUID(marker).has_value());
+    }
+
     // ── The editor's paths ──────────────────────────────────────────────────────
 
     // The inspector's Add Component entry, a field edit and Remove component, as the

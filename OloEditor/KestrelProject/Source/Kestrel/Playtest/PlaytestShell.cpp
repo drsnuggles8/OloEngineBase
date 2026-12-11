@@ -284,7 +284,13 @@ namespace Kestrel
                 if (ImGui::Button("Back"))
                     m_ShowSaves = false;
                 if (m_LoadError)
-                    ImGui::TextWrapped("This save could not be restored. Choose another save or start a new sandbox.");
+                {
+                    // The manager's reason names the versions and where the save was
+                    // copied (#1755); the generic line covers a failure it did not see.
+                    const std::string& reason = SaveGameManager::GetLastLoadFailure().Message;
+                    ImGui::TextWrapped("%s Choose another save or start a new sandbox.",
+                                       reason.empty() ? "This save could not be restored." : reason.c_str());
+                }
                 if (m_Saves.empty())
                     ImGui::TextWrapped("No readable saves found. Start a new sandbox or place a supported save in the Saves folder.");
                 for (const auto& save : m_Saves)
@@ -297,7 +303,11 @@ namespace Kestrel
                         choice = Choice::Continue;
                     }
                     ImGui::SameLine();
-                    ImGui::TextWrapped("%s", save.Metadata.DisplayName.empty() ? slot.c_str() : save.Metadata.DisplayName.c_str());
+                    const char* name = save.Metadata.DisplayName.empty() ? slot.c_str() : save.Metadata.DisplayName.c_str();
+                    if (save.Compatible)
+                        ImGui::TextWrapped("%s", name);
+                    else
+                        ImGui::TextWrapped("%s: cannot be loaded (%s)", name, save.IncompatibleReason.c_str());
                     ImGui::PopID();
                 }
             }

@@ -62,6 +62,47 @@ namespace OloEngine
     // load, the second is skipped for forward compatibility.
     static constexpr u32 kGameModuleBlockHash = 0x474D4F44; // "GMOD"
     static constexpr u32 kGameContentMarker = 0x47434F4E;   // "GCON"
+    static constexpr u32 kGameModuleMarker = 0x474D4844;    // "GMHD"
+
+    // The payload's module header (#1755): which module wrote the save, under
+    // which save version, and the state digest of the world as saved. Written
+    // first, so a load refuses another module or version before reading more.
+    struct SavedGameModuleHeader
+    {
+        FString ModuleName;
+        u32 SaveVersion = 0;
+        std::optional<GameStateDigest> Digest;
+    };
+
+    static void SerializeGameModuleHeader(FArchive& ar, SavedGameModuleHeader& header)
+    {
+        ar << header.ModuleName << header.SaveVersion;
+        u8 hasDigest = header.Digest.has_value() ? 1 : 0;
+        ar << hasDigest;
+        if (ar.IsLoading())
+        {
+            if (hasDigest > 1)
+            {
+                ar.SetError();
+                return;
+            }
+            header.Digest = hasDigest ? std::optional<GameStateDigest>(GameStateDigest{}) : std::nullopt;
+        }
+        if (!header.Digest)
+            return;
+        GameStateDigest& digest = *header.Digest;
+        FString scheme(std::string_view(digest.Scheme));
+        u8 hasSchema = digest.SchemaFingerprint.has_value() ? 1 : 0;
+        u64 schema = digest.SchemaFingerprint.value_or(0);
+        ar << scheme << digest.Version << digest.Value << hasSchema << schema;
+        if (ar.IsLoading())
+        {
+            digest.Scheme = scheme.ToStdString();
+            digest.SchemaFingerprint = hasSchema ? std::optional<u64>(schema) : std::nullopt;
+            if (hasSchema > 1)
+                ar.SetError();
+        }
+    }
 
     // A component block the reader would refuse is never written (#1979). `bytes`
     // counts everything after the block's typeHash and size fields, framing
@@ -469,6 +510,21 @@ namespace OloEngine
         std::vector<u8> buffer;
         FMemoryWriter writer(buffer);
         writer.ArIsSaveGame = true;
+
+        // The module header (#1755): the module, its save version, and the digest
+        // a load must reproduce before it replaces the world in play.
+        if (const auto* module = GameModuleHost::GetActive())
+        {
+            SavedGameModuleHeader header;
+            header.ModuleName = FString(std::string_view(module->GetModuleName()));
+            header.SaveVersion = module->GetSaveVersion();
+            if (const auto& digest = module->GetStateDigest())
+                header.Digest = digest(scene);
+            u32 marker = kGameModuleMarker;
+            writer << marker;
+            WriteSettingsBlock(writer, [&header](FArchive& ar)
+                               { SerializeGameModuleHeader(ar, header); });
+        }
 
         // Snapshot the world's pin. The project may already offer newer content.
         if (const auto* module = GameModuleHost::GetActive(); module && !module->GetContentTypes().empty())
@@ -1019,18 +1075,18 @@ namespace OloEngine
         }
     }
 
-    bool SaveGameSerializer::RestoreSceneState(Scene& scene, const std::vector<u8>& data)
+    SaveGameRestoreResult SaveGameSerializer::Restore(Scene& scene, const std::vector<u8>& data)
     {
         OLO_PROFILE_FUNCTION();
 
         if (scene.m_BlockCheckpointLoad)
         {
             OLO_CORE_WARN("[SaveGameSerializer] Cannot load a checkpoint during teardown or another checkpoint commit");
-            return false;
+            return SaveGameRestoreResult::Busy;
         }
         if (data.empty())
         {
-            return false;
+            return SaveGameRestoreResult::Refused;
         }
 
         FMemoryReader reader(data);
@@ -1038,6 +1094,48 @@ namespace OloEngine
 
         u32 settingsMarker = 0;
         reader << settingsMarker;
+
+        // The module header (#1755). Another module, no module, or another save
+        // version is refused here, before anything else is read.
+        std::optional<SavedGameModuleHeader> savedModule;
+        if (settingsMarker == kGameModuleMarker)
+        {
+            savedModule.emplace();
+            if (!ReadSettingsBlock(reader, "GameModule", [&savedModule](FArchive& ar)
+                                   { SerializeGameModuleHeader(ar, *savedModule); }))
+                return SaveGameRestoreResult::Refused;
+            reader << settingsMarker;
+        }
+        if (const auto* module = GameModuleHost::GetActive())
+        {
+            if (!savedModule || savedModule->ModuleName.ToView() != std::string_view(module->GetModuleName()))
+            {
+                OLO_CORE_ERROR("[SaveGameSerializer] This save was made {}, not by the active game module '{}'. The scene is unchanged.",
+                               savedModule ? "by game module '" + savedModule->ModuleName.ToStdString() + "'" : std::string("without a game module"),
+                               module->GetModuleName());
+                return SaveGameRestoreResult::IncompatibleModuleVersion;
+            }
+            if (savedModule->SaveVersion != module->GetSaveVersion())
+            {
+                OLO_CORE_ERROR("[SaveGameSerializer] This save is {} save version {}; this build loads only version {}. Saves are "
+                               "not migrated. The scene is unchanged.",
+                               module->GetModuleName(), savedModule->SaveVersion, module->GetSaveVersion());
+                return SaveGameRestoreResult::IncompatibleModuleVersion;
+            }
+            if (savedModule->Digest.has_value() != static_cast<bool>(module->GetStateDigest()))
+            {
+                OLO_CORE_ERROR("[SaveGameSerializer] The save {} a state digest, but the active game module {} one. The scene is unchanged.",
+                               savedModule->Digest ? "carries" : "lacks", module->GetStateDigest() ? "defines" : "defines no");
+                return SaveGameRestoreResult::Refused;
+            }
+        }
+        else if (savedModule)
+        {
+            OLO_CORE_ERROR("[SaveGameSerializer] This save was made by game module '{}', and no game module is active. The scene is unchanged.",
+                           savedModule->ModuleName.ToView());
+            return SaveGameRestoreResult::IncompatibleModuleVersion;
+        }
+
         Ref<GameContentState> restoredContent;
         if (const auto* module = GameModuleHost::GetActive(); module && !module->GetContentTypes().empty())
         {
@@ -1047,14 +1145,14 @@ namespace OloEngine
                                    { ar << savedFingerprint; }))
             {
                 OLO_CORE_ERROR("[SaveGameSerializer] This checkpoint has no valid game content fingerprint. Re-save with this build.");
-                return false;
+                return SaveGameRestoreResult::Refused;
             }
             restoredContent = GameModuleHost::GetActiveContent();
             if (!restoredContent->Database || savedFingerprint.ToView() != restoredContent->Database->GetFingerprint().ToString())
             {
                 OLO_CORE_ERROR("[SaveGameSerializer] Checkpoint content {} is unavailable in this project. Restore matching definitions to continue.",
                                savedFingerprint.ToView());
-                return false;
+                return SaveGameRestoreResult::Refused;
             }
             reader << settingsMarker;
         }
@@ -1063,7 +1161,7 @@ namespace OloEngine
         if (settingsMarker != 0x53455453)
         {
             OLO_CORE_ERROR("[SaveGameSerializer] Invalid settings marker");
-            return false;
+            return SaveGameRestoreResult::Refused;
         }
 
         // SEEDED FROM THE LIVE SCENE, not default-constructed. Every one of
@@ -1113,7 +1211,7 @@ namespace OloEngine
         if (!settingsRead)
         {
             OLO_CORE_ERROR("[SaveGameSerializer] Failed to parse scene settings, scene is unchanged");
-            return false;
+            return SaveGameRestoreResult::Refused;
         }
 
         // --- Entities marker ---
@@ -1122,7 +1220,7 @@ namespace OloEngine
         if (entitiesMarker != 0x454E5453)
         {
             OLO_CORE_ERROR("[SaveGameSerializer] Invalid entities marker");
-            return false;
+            return SaveGameRestoreResult::Refused;
         }
 
         // --- Deserialize entities into a staging scene ---
@@ -1135,14 +1233,14 @@ namespace OloEngine
         if (!DeserializeEntitiesInto(*staging, scene, reader, deferredSaveables))
         {
             OLO_CORE_ERROR("[SaveGameSerializer] Entity deserialization failed, scene is unchanged");
-            return false;
+            return SaveGameRestoreResult::Refused;
         }
 
         if (!reader.AtEnd())
         {
             OLO_CORE_ERROR("[SaveGameSerializer] {} trailing bytes after entity data — rejecting payload",
                            reader.TotalSize() - reader.Tell());
-            return false;
+            return SaveGameRestoreResult::Refused;
         }
 
         // Continue loads the authored scene before applying the save. The save
@@ -1205,6 +1303,22 @@ namespace OloEngine
         RestoreAuthoredFields(*staging, scene, &UITextComponent::m_FontAsset);
         RestoreAuthoredFields(*staging, scene, &UIInputFieldComponent::m_FontAsset);
         RestoreAuthoredFields(*staging, scene, &UIDropdownComponent::m_FontAsset);
+
+        // The staged world must reproduce the digest the save recorded (#1755),
+        // checked before it replaces the world in play so a mismatch changes
+        // nothing.
+        if (savedModule && savedModule->Digest)
+        {
+            staging->m_WorldOrigin = worldOrigin;
+            const GameStateDigest restoredDigest = GameModuleHost::GetActive()->GetStateDigest()(*staging);
+            if (!(restoredDigest == *savedModule->Digest))
+            {
+                OLO_CORE_ERROR("[SaveGameSerializer] The restored world does not reproduce the save's state digest (saved {}, "
+                               "restored {}). The save is refused and the scene is unchanged.",
+                               savedModule->Digest->ToString(), restoredDigest.ToString());
+                return SaveGameRestoreResult::StateMismatch;
+            }
+        }
 
         // --- All parsing succeeded — commit to real scene ---
 
@@ -1318,7 +1432,12 @@ namespace OloEngine
             TGuardValue<bool> committed(scene.m_BlockCheckpointLoad, false);
             scene.OnRuntimeStart();
         }
-        return restored;
+        return restored ? SaveGameRestoreResult::Restored : SaveGameRestoreResult::Refused;
+    }
+
+    bool SaveGameSerializer::RestoreSceneState(Scene& scene, const std::vector<u8>& data)
+    {
+        return Restore(scene, data) == SaveGameRestoreResult::Restored;
     }
 
 #undef SAVE_COMPONENT

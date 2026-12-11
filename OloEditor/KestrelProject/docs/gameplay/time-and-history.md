@@ -2,7 +2,7 @@
 
 Status: consolidated v1.0 draft, adopted into the repository 2026-11-27 as documentation only (nothing here is implemented or human-playtested by adoption). Approved directions below are full-game design unless explicitly scoped; candidate algorithms, exact values and validation plans are not approved implementation mandates.
 
-Implemented since adoption: the continuous calendar, pause, five speeds and advance-to with stop conditions ([simulation clock](../validation/simulation-clock.md)), RNG domains, reseeding and the state digest ([deterministic core](../validation/deterministic-core.md)), and versioned save blocks that refuse other versions ([D-6](#d-6)). Nothing is human-playtested.
+Implemented since adoption: the continuous calendar, pause, five speeds and advance-to with stop conditions ([simulation clock](../validation/simulation-clock.md)), RNG domains, reseeding and the state digest ([deterministic core](../validation/deterministic-core.md)), and versioned save blocks that refuse other versions ([D-6](#d-6)), under one KESTREL save version whose refused saves are backed up and explained ([save and resume](../validation/save-and-resume.md)). Nothing is human-playtested.
 
 ## Design contract
 

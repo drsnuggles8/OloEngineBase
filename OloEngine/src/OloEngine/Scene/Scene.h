@@ -285,6 +285,8 @@ namespace OloEngine
         void OnSimulationStart();
         void OnSimulationStop();
 
+        // A checkpoint load requested inside either update is applied when the
+        // update returns (QueueCheckpointLoad).
         void OnUpdateRuntime(Timestep ts);
         // Deterministic real-time entry for windowed hosts (editor Play,
         // OloRuntime): accumulate the raw frame delta `frameTs` and advance the
@@ -519,6 +521,7 @@ namespace OloEngine
             {
                 m_PendingSceneLoad.Reset();
                 m_PendingSceneLoadSaveSlot.Reset();
+                m_QueuedCheckpointLoad.Reset();
             }
         }
 
@@ -557,6 +560,7 @@ namespace OloEngine
             if (!m_PendingSceneLoad.IsEmpty())
             {
                 m_PendingReload = false;
+                m_QueuedCheckpointLoad.Reset();
             }
         }
         // Continue-game transition: the host loads the target scene, restores
@@ -573,11 +577,51 @@ namespace OloEngine
             m_PendingSceneLoad = path;
             m_PendingSceneLoadSaveSlot = saveSlot;
             m_PendingReload = false;
+            m_QueuedCheckpointLoad.Reset();
         }
         void ClearPendingSceneLoad()
         {
             m_PendingSceneLoad.Reset();
             m_PendingSceneLoadSaveSlot.Reset();
+        }
+
+        // --- Checkpoint loads requested inside a tick (#2001) ----------------
+        //
+        // A save-game load asked for from inside OnUpdateRuntime or
+        // OnUpdateRuntimeFixed (a script's OnUpdate, a dialogue action, a
+        // visual-script node, a physics contact) must not replace the registry
+        // under the loops and the system still on the stack. SaveGameManager::Load
+        // checks the file, queues its path here and returns
+        // SaveLoadResult::Queued. The scene restores it as soon as the update
+        // returns, through the same stop, restore and start path a host's load
+        // between ticks takes. The script cannot read the restored state on the
+        // line after its call; it sees it from the next tick on.
+        //
+        // A queued checkpoint load, a scene load and a reload are one request
+        // with three targets: whichever was asked for last during a tick wins.
+        [[nodiscard("Store this!")]] bool DefersCheckpointLoads() const
+        {
+            // A startup script's load keeps the synchronous path: OnRuntimeStart
+            // records and rebinds its caller (StopRuntimeForCheckpoint).
+            return m_InRuntimeTick && !m_ActiveStartupScript;
+        }
+        [[nodiscard("Store this!")]] bool HasQueuedCheckpointLoad() const
+        {
+            return !m_QueuedCheckpointLoad.IsEmpty();
+        }
+        [[nodiscard("Store this!")]] std::string GetQueuedCheckpointLoad() const
+        {
+            return m_QueuedCheckpointLoad.ToStdString();
+        }
+        void QueueCheckpointLoad(std::string_view saveFilePath)
+        {
+            m_QueuedCheckpointLoad = saveFilePath;
+            if (!m_QueuedCheckpointLoad.IsEmpty())
+            {
+                m_PendingReload = false;
+                m_PendingSceneLoad.Reset();
+                m_PendingSceneLoadSaveSlot.Reset();
+            }
         }
 
         void Step(int frames = 1);
@@ -1697,6 +1741,12 @@ namespace OloEngine
         // here must not stop the runtime under its caller.
         bool m_InRuntimeTick = false;
         bool StopRuntimeForCheckpoint();
+        // The save file QueueCheckpointLoad recorded during this tick. Empty = none.
+        FString m_QueuedCheckpointLoad;
+        // Restores the queued checkpoint, once no update is on the stack.
+        void ApplyQueuedCheckpointLoad();
+        void UpdateRuntimeTick(Timestep ts);
+        void UpdateRuntimeFixedTick(Timestep frameTs, f32 fixedDt);
         bool m_IsPaused = false;
         bool m_PendingReload = false;
         // Profiler section spanning the current Play or Simulate session (0 = none).

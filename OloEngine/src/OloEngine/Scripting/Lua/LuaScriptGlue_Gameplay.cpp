@@ -184,6 +184,10 @@ namespace OloEngine
     void LuaScriptGlue::RegisterGameplayTypes(sol::state& lua)
     {
         // --- SaveGame ---
+        // Load and QuickLoad return the SaveLoadResult as an integer (0 = Success).
+        // Called from OnUpdate, a dialogue action, a visual-script node or a physics
+        // contact they return Queued (11): the save passed its checks and the scene
+        // restores it when the tick ends (#2001, runtime-scene-switching.md).
         auto saveGameTable = lua.create_named_table("SaveGame");
         saveGameTable["Save"] = [](const std::string& slotName, const std::string& displayName) -> i32
         {

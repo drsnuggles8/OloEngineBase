@@ -1225,6 +1225,8 @@ add_executable(OloEngine-Tests
 		SaveGame/SaveGameManagerTest.cpp
 		SaveGame/SaveGameIntegrationTest.cpp
 		SaveGame/SaveGameStartupTest.cpp
+		SaveGame/SaveGameInTickLoadTest.cpp
+		SaveGame/SaveGameIncompatibleSaveTest.cpp
 		SaveGame/SaveGameFormatGuardTest.cpp
 		SaveGame/SaveGameComponentSerializerCoverageTest.cpp
 		SaveGame/BoidComponentSaveLoadSanitizeTest.cpp

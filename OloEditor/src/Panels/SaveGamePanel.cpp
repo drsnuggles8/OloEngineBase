@@ -17,7 +17,9 @@ namespace OloEngine
         // Status message
         if (m_StatusTimer > 0.0f)
         {
-            ImGui::TextColored(ImVec4(0.2f, 0.8f, 0.2f, 1.0f), "%s", m_StatusMessage.c_str());
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.2f, 0.8f, 0.2f, 1.0f));
+            ImGui::TextWrapped("%s", m_StatusMessage.c_str()); // a refusal names the versions and the backup
+            ImGui::PopStyleColor();
             m_StatusTimer -= ImGui::GetIO().DeltaTime;
             ImGui::Separator();
         }
@@ -129,9 +131,14 @@ namespace OloEngine
             char timeStr[64];
             FormatTimestamp(save.Metadata.TimestampUTC, timeStr, sizeof(timeStr));
 
-            // Save entry
-            if (std::string label = save.Metadata.DisplayName + " (" + timeStr + ")"; ImGui::TreeNode(label.c_str()))
+            // Save entry. One this build cannot load is listed with its reason (#1755).
+            const std::string title = save.Metadata.DisplayName.empty() ? save.FilePath.stem().string() : save.Metadata.DisplayName;
+            if (std::string label = save.Compatible ? title + " (" + timeStr + ")" : title + " (cannot be loaded)"; ImGui::TreeNode(label.c_str()))
             {
+                if (!save.Compatible)
+                {
+                    ImGui::TextWrapped("Cannot be loaded: %s.", save.IncompatibleReason.c_str());
+                }
                 ImGui::Text("Scene: %s", save.Metadata.SceneName.c_str());
                 ImGui::Text("Entities: %u", save.Metadata.EntityCount);
                 ImGui::Text("Size: %.1f KB", static_cast<f32>(save.FileSizeBytes) / 1024.0f);
@@ -168,15 +175,10 @@ namespace OloEngine
                             m_StatusMessage = "Loaded: " + save.Metadata.DisplayName;
                             m_StatusTimer = 3.0f;
                         }
-                        else if (result == SaveLoadResult::UnsupportedVersion)
-                        {
-                            m_StatusMessage = "Load failed: save is from another format version (see log)";
-                            m_StatusTimer = 5.0f;
-                        }
                         else
                         {
-                            m_StatusMessage = "Load failed!";
-                            m_StatusTimer = 3.0f;
+                            m_StatusMessage = SaveGameManager::GetLastLoadFailure().Message;
+                            m_StatusTimer = 8.0f;
                         }
                     }
                 }
@@ -287,15 +289,15 @@ namespace OloEngine
                 m_StatusMessage = "Quick Load complete";
                 m_StatusTimer = 2.0f;
             }
-            else if (result == SaveLoadResult::UnsupportedVersion)
+            else if (result == SaveLoadResult::Queued)
             {
-                m_StatusMessage = "Quick Load failed: save is from another format version (see log)";
-                m_StatusTimer = 5.0f;
+                m_StatusMessage = "Quick Load queued until the end of the tick";
+                m_StatusTimer = 2.0f;
             }
             else
             {
-                m_StatusMessage = "Quick Load failed!";
-                m_StatusTimer = 3.0f;
+                m_StatusMessage = "Quick Load failed: " + SaveGameManager::GetLastLoadFailure().Message;
+                m_StatusTimer = 8.0f;
             }
         }
     }

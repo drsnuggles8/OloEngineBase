@@ -9,6 +9,20 @@ namespace OloEngine
 {
     class Scene;
 
+    enum class SaveGameRestoreResult : u8
+    {
+        Restored,
+        // Malformed, truncated, unknown content, or refused by a block's reader.
+        Refused,
+        // Written by another game module, by none while one is active, or under
+        // another module save version (#1755). Not migrated.
+        IncompatibleModuleVersion,
+        // The staged world does not reproduce the save's state digest (#1755).
+        StateMismatch,
+        // Asked for during teardown or another restore's commit: not the save's fault.
+        Busy
+    };
+
     // Captures and restores full scene state (components + settings) to/from binary.
     // Used by SaveGameManager for saving/loading game states.
     class SaveGameSerializer
@@ -33,7 +47,11 @@ namespace OloEngine
         // CaptureSceneState in this build (kSaveGameFormatVersion; the file header is
         // checked before this is called). Every settings struct and every component is a
         // length-prefixed block that must be consumed exactly, so a truncated or
-        // otherwise malformed blob fails and leaves the scene untouched.
+        // otherwise malformed blob fails and leaves the scene untouched. So does a
+        // blob of another game module or module save version, and one whose staged
+        // world does not reproduce the state digest it recorded (#1755).
+        static SaveGameRestoreResult Restore(Scene& scene, const std::vector<u8>& data);
+        // Restore(...) == SaveGameRestoreResult::Restored.
         static bool RestoreSceneState(Scene& scene, const std::vector<u8>& data);
     };
 

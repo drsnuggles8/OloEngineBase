@@ -149,6 +149,7 @@
 #include "OloEngine/Scene/ModelImporter.h"
 #include "OloEngine/Scene/GameplayChannels.h"
 #include "OloEngine/Scene/SceneTransition.h"
+#include "OloEngine/SaveGame/SaveGameManager.h"
 #include "OloEngine/Scene/Physics2DTasks.h"
 #include "OloEngine/Scene/Streaming/SceneStreamer.h"
 #include "OloEngine/Scene/Streaming/StreamingVolumeComponent.h"
@@ -1940,6 +1941,7 @@ namespace OloEngine
         m_PendingReload = false;
         m_PendingSceneLoad.Reset();
         m_PendingSceneLoadSaveSlot.Reset();
+        m_QueuedCheckpointLoad.Reset();
         // Discard interpolation snapshots so the first rendered frame of a fresh
         // run draws the exact tick-0 pose (no blend from a stale prior run).
         m_InterpPrev.clear();
@@ -4198,7 +4200,42 @@ namespace OloEngine
 
     void Scene::OnUpdateRuntime(Timestep const ts)
     {
-        TGuardValue<bool> inTick(m_InRuntimeTick, true);
+        {
+            TGuardValue<bool> inTick(m_InRuntimeTick, true);
+            UpdateRuntimeTick(ts);
+        }
+        ApplyQueuedCheckpointLoad();
+    }
+
+    void Scene::OnUpdateRuntimeFixed(Timestep const frameTs, f32 const fixedDt)
+    {
+        {
+            TGuardValue<bool> inTick(m_InRuntimeTick, true);
+            UpdateRuntimeFixedTick(frameTs, fixedDt);
+        }
+        ApplyQueuedCheckpointLoad();
+    }
+
+    void Scene::ApplyQueuedCheckpointLoad()
+    {
+        // Nested inside another update (no host does this today), the outer
+        // update applies it when it returns.
+        if (m_QueuedCheckpointLoad.IsEmpty() || m_InRuntimeTick)
+            return;
+        const std::filesystem::path path(m_QueuedCheckpointLoad.ToStdString());
+        m_QueuedCheckpointLoad.Reset();
+        // The file passed its checks when the load was queued; a restore that
+        // still fails (a malformed block, a digest mismatch) leaves this world as
+        // it is, and SaveGameManager::GetLastLoadFailure says why.
+        if (const SaveLoadResult result = SaveGameManager::LoadFile(*this, path); result != SaveLoadResult::Success)
+        {
+            OLO_CORE_ERROR("[Scene] The save-game load queued during the last tick failed: '{}', {}. The world is unchanged.",
+                           path.string(), ToString(result));
+        }
+    }
+
+    void Scene::UpdateRuntimeTick(Timestep const ts)
+    {
         // A headless harness can step a scene without starting the app lifecycle.
         if (!m_IsRunning)
             PinGameContent();
@@ -4268,9 +4305,8 @@ namespace OloEngine
         RenderRuntime(ts);
     }
 
-    void Scene::OnUpdateRuntimeFixed(Timestep const frameTs, f32 const fixedDt)
+    void Scene::UpdateRuntimeFixedTick(Timestep const frameTs, f32 const fixedDt)
     {
-        TGuardValue<bool> inTick(m_InRuntimeTick, true);
         if (!m_IsRunning)
             PinGameContent();
 

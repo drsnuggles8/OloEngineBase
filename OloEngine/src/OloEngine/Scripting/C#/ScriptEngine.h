@@ -244,6 +244,8 @@ namespace OloEngine
         static void SetSceneContextForTesting(Scene* scene);
 
         [[nodiscard("Store this!")]] static Ref<ScriptInstance> GetEntityScriptInstance(UUID entityID);
+        // The entities that hold a live script instance, in no particular order.
+        [[nodiscard("Store this!")]] static TArray<UUID> GetEntityInstanceIDs();
         [[nodiscard("Store this!")]] static Ref<ScriptClass> GetEntityClass(const std::string& name);
         [[nodiscard("Store this!")]] static std::unordered_map<std::string, Ref<ScriptClass>> GetEntityClasses();
         [[nodiscard("Store this!")]] static ScriptFieldMap& GetScriptFieldMap(Entity entity);

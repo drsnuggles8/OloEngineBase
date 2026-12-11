@@ -12,7 +12,11 @@ namespace OloEngine
 		IOError,
 		InvalidInput,
 		Pending,
-		UnsupportedVersion
+		UnsupportedVersion,
+		// Load or QuickLoad called during a tick (OnUpdate, a dialogue action, a
+		// visual-script node, a physics contact): the save passed its checks and is
+		// restored when the tick ends. Restored state is visible from the next tick.
+		Queued
 	}
 
 	public static class SaveGame
@@ -24,6 +28,14 @@ namespace OloEngine
 			return (SaveLoadResult)InternalCalls.SaveGame_Save(slotName, displayName ?? slotName);
 		}
 
+		/// <summary>
+		/// Loads a save into the running scene. From OnCreate, or between ticks, the
+		/// restore happens before the call returns. From OnUpdate, a dialogue action, a
+		/// visual-script node or a physics contact, the save is checked and the call
+		/// returns <see cref="SaveLoadResult.Queued"/>: the scene restores it when the
+		/// tick ends, so the restored state is readable from the next tick, not on the
+		/// next line. A file that fails its checks still returns its error at once.
+		/// </summary>
 		public static SaveLoadResult Load(string slotName)
 		{
 			if (string.IsNullOrEmpty(slotName))
@@ -34,6 +46,7 @@ namespace OloEngine
 		public static SaveLoadResult QuickSave()
 			=> (SaveLoadResult)InternalCalls.SaveGame_QuickSave();
 
+		/// <summary>Loads the newest quick-save, with the same timing as <see cref="Load"/>.</summary>
 		public static SaveLoadResult QuickLoad()
 			=> (SaveLoadResult)InternalCalls.SaveGame_QuickLoad();
 

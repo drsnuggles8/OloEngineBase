@@ -20,6 +20,7 @@
 #include "KestrelTestSupport.h"
 
 #include "Kestrel/Construction/KestrelConstruction.h"
+#include "Kestrel/KestrelModule.h"
 #include "Kestrel/Ledger/KestrelLedger.h"
 #include "Kestrel/Probe/KestrelProbeComponent.h"
 #include "Kestrel/Probe/KestrelProbeSystem.h"
@@ -38,13 +39,19 @@
 #include "OloEngine/Project/GameModule/GameTrace.h"
 #include "OloEngine/Renderer/QualityTiering.h"
 #include "OloEngine/Renderer/Renderer3D.h"
+#include "OloEngine/SaveGame/SaveGameFile.h"
+#include "OloEngine/SaveGame/SaveGameManager.h"
+#include "OloEngine/SaveGame/SaveGameSerializer.h"
 #include "OloEngine/Scene/Components.h"
 #include "OloEngine/Scene/SceneSerializer.h"
 
 #include <nlohmann/json.hpp>
 
 #include <cstddef>
+#include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <span>
@@ -758,5 +765,189 @@ namespace Kestrel::Tests
         EXPECT_EQ(StateDigest::Compute(*played), StateDigest::Compute(*prepared));
         played->OnRuntimeStop();
         prepared->OnRuntimeStop();
+    }
+
+    // ── Save and resume through the save file (#1755) ─────────────────────────
+
+    namespace
+    {
+        // The save file the game writes: the header stamped with the active
+        // module and its save version, the payload compressed.
+        void WriteSaveFile(const std::filesystem::path& path, const std::vector<u8>& payload, std::optional<u32> saveVersion = std::nullopt)
+        {
+            std::vector<u8> compressed;
+            ASSERT_TRUE(SaveGameFile::Compress(payload, compressed));
+            SaveGameHeader header;
+            SaveGameManager::StampGameModule(header);
+            if (saveVersion)
+                header.GameModuleSaveVersion = *saveVersion;
+            header.SetCompression(SaveGameCompression::Zlib);
+            header.PayloadUncompressedSize = payload.size();
+            ASSERT_TRUE(SaveGameFile::Write(path, header, {}, {}, compressed));
+        }
+
+        std::vector<char> FileBytes(const std::filesystem::path& path)
+        {
+            std::ifstream input(path, std::ios::binary);
+            return { std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>() };
+        }
+    } // namespace
+
+    // Saved mid-run, written to a file, loaded back through the versioned header
+    // and the digest check, and run on: the resumed world reaches the digest the
+    // unsaved run reached at every checkpoint. The unsaved run is recorded as a
+    // trace from the instant of the save (#1849's replay tooling), so the
+    // comparison is by simulated instant, not by frame, and the resumed world gets
+    // the same commands: research, a building, speed 5 and an advance.
+    TEST(KestrelSaveResume, AMidRunSaveFileReloadsAndRunsOnToTheUnsavedRunsDigests)
+    {
+        const auto fixture = FoundationFixture();
+        const auto configuration = FoundationConfiguration();
+        auto scene = PrepareGameFixtureScene(fixture, configuration, kSeed);
+        scene->OnRuntimeStart();
+        Clock::Find(*scene)->StepBudgetMicroseconds = 8000;
+        ASSERT_EQ(Ledger::ContributeCapital(*Ledger::Find(*scene), Construction::kBook, { 1950, 1 }, 10'000'000), Ledger::PostingError::None);
+        u32 frame = 0;
+        auto frames = [&](Scene& target, u32 count)
+        {
+            for (u32 i = 0; i < count; ++i)
+                EditorFrame(target, frame++);
+        };
+        Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.t_bar"));
+        frames(*scene, 20);
+        Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.ski_school"));
+        frames(*scene, 20);
+        Submit(*scene, Construction::kPlace, Hut(-20.0f, 25.0f));
+        frames(*scene, 20);
+
+        // The save, and the unsaved run recorded on from the same instant.
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+        ASSERT_FALSE(save.empty());
+        const auto savedDigest = StateDigest::Compute(*scene);
+        GameTraceRecorder::Options options;
+        options.CheckpointInterval = kHourCheckpoints;
+        std::string error;
+        auto recorder = GameTraceRecorder::Start(*scene, options, &error);
+        ASSERT_TRUE(recorder) << error;
+        auto school = Hut(30.0f, 30.0f);
+        school.Definition = ContentRef::FromId("kestrel.building.ski_school");
+        school.QuotedCost = GameModuleHost::GetActiveContent()->Database->Find(school.Definition)->GetInteger("Cost").value();
+        Submit(*scene, Construction::kPlace, school);
+        frames(*scene, 20);
+        Submit(*scene, Clock::kSetSpeedCommand, SetSimulationSpeedCommand{ 5, 0 });
+        frames(*scene, 20);
+        Submit(*scene, Clock::kAdvanceToCommand, AdvanceToCommand{ Clock::Now(*scene) + 4 * 3600, 0, 0 });
+        for (u32 i = 0; i < 5000 && (i < 2 || Clock::Find(*scene)->Pacing.Advancing); ++i)
+            frames(*scene, 1);
+        Submit(*scene, Research::kResearchCommand, ResearchOf("kestrel.tech.first_aid"));
+        frames(*scene, 30);
+        const auto trace = recorder->Finish(*scene, &error);
+        ASSERT_TRUE(trace) << error;
+        ASSERT_GE(trace->Checkpoints.size(), 3u) << "the unsaved run spans several checkpoints";
+        scene->OnRuntimeStop();
+
+        const auto path = FreshTempDir("KestrelSaveResume.MidRun") / "midrun.olosave";
+        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, save));
+        auto resumed = Scene::Create();
+        resumed->SetRenderingEnabled(false);
+        resumed->PinGameContent();
+        resumed->OnRuntimeStart();
+        ASSERT_EQ(SaveGameManager::LoadFile(*resumed, path), SaveLoadResult::Success);
+        EXPECT_EQ(StateDigest::Compute(*resumed), savedDigest) << "the load did not restore the saved state";
+
+        const auto report = ReplayGameTrace(*resumed, *trace, {});
+        EXPECT_TRUE(report.Matched) << Describe(report);
+        EXPECT_EQ(report.CheckpointsCompared, trace->Checkpoints.size());
+        EXPECT_EQ(report.CommandsInjected, trace->Commands.size());
+        resumed->OnRuntimeStop();
+    }
+
+    // A save written under another KESTREL save version is refused before
+    // anything is restored (D-6: no migrations): the world keeps its digest, the
+    // file is backed up byte for byte, and the message names both versions and
+    // the copy. A second refusal keeps the one copy.
+    TEST(KestrelSaveResume, ASaveOfAnotherSaveVersionIsRefusedBackedUpAndLeavesTheWorldAlone)
+    {
+        auto scene = PrepareGameFixtureScene(FoundationFixture(), FoundationConfiguration(), kSeed);
+        scene->OnRuntimeStart();
+        for (u32 frame = 0; frame < 10; ++frame)
+            EditorFrame(*scene, frame);
+        const std::vector<u8> save = SaveGameSerializer::CaptureSceneState(*scene);
+        ASSERT_FALSE(save.empty());
+        for (u32 frame = 10; frame < 20; ++frame)
+            EditorFrame(*scene, frame);
+        const auto before = StateDigest::Compute(*scene);
+        const auto entities = scene->GetAllEntitiesWith<IDComponent>().size();
+
+        const auto directory = FreshTempDir("KestrelSaveResume.OtherVersion");
+        const auto path = directory / "other.olosave";
+        const u32 other = kSaveVersion + 1;
+        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, save, other));
+        for (int attempt = 0; attempt < 2; ++attempt)
+        {
+            SCOPED_TRACE(attempt);
+            EXPECT_EQ(SaveGameManager::LoadFile(*scene, path), SaveLoadResult::UnsupportedVersion);
+            EXPECT_EQ(StateDigest::Compute(*scene), before) << "a refused load changed the world";
+            EXPECT_EQ(scene->GetAllEntitiesWith<IDComponent>().size(), entities);
+            const auto& failure = SaveGameManager::GetLastLoadFailure();
+            EXPECT_EQ(failure.Result, SaveLoadResult::UnsupportedVersion);
+            ASSERT_TRUE(std::filesystem::is_regular_file(failure.Backup)) << failure.Message;
+            EXPECT_EQ(failure.Backup.parent_path(), directory / "Incompatible");
+            EXPECT_EQ(FileBytes(failure.Backup), FileBytes(path)) << "the backup is not the refused file";
+            EXPECT_NE(failure.Message.find("save version " + std::to_string(other)), std::string::npos) << failure.Message;
+            EXPECT_NE(failure.Message.find("loads " + std::to_string(kSaveVersion)), std::string::npos) << failure.Message;
+            EXPECT_NE(failure.Message.find(failure.Backup.filename().string()), std::string::npos) << failure.Message;
+        }
+        EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory / "Incompatible"), std::filesystem::directory_iterator{}), 1)
+            << "a second refusal of the same file made a second copy";
+
+        // Positive control: the same payload under this build's version loads.
+        ASSERT_NO_FATAL_FAILURE(WriteSaveFile(path, save));
+        EXPECT_EQ(SaveGameManager::LoadFile(*scene, path), SaveLoadResult::Success);
+        scene->OnRuntimeStop();
+    }
+
+    // Every save block KESTREL writes, with the version it starts with. A block
+    // whose version moved changed layout, and so did the module's saves: bump
+    // Kestrel::kSaveVersion (KestrelModule.h) with it and update this table. A
+    // new block is a layout change too.
+    TEST(KestrelSaveResume, EveryBlockVersionChangeBumpsTheKestrelSaveVersion)
+    {
+        constexpr u32 kUnversioned = 0;
+        const std::map<std::string, u32> pinned = {
+            { "KestrelClockComponent", 3 },
+            { "KestrelConstructionComponent", 4 },
+            { "KestrelGeoReferenceComponent", kUnversioned },
+            { "KestrelLedgerComponent", 3 },
+            { "KestrelPisteNetworkComponent", 2 },
+            { "KestrelProbeComponent", 2 },
+            { "KestrelResearchComponent", 1 },
+            { "KestrelSimulationComponent", 2 },
+            { "KestrelWeatherComponent", 2 },
+        };
+        ASSERT_EQ(kSaveVersion, 1u) << "a bump: update the table above with the blocks that changed, then this line";
+        ASSERT_EQ(GameModuleHost::GetActive()->GetSaveVersion(), kSaveVersion);
+
+        std::map<std::string, u32> found;
+        for (const GameComponentInfo& info : GameModuleHost::GetActiveComponents())
+        {
+            if (!info.SerializeSaveGame)
+                continue;
+            const auto component = info.MakeDefault();
+            std::vector<u8> bytes;
+            FMemoryWriter writer(bytes);
+            writer.ArIsSaveGame = true;
+            info.SerializeSaveGame(writer, component.get());
+            ASSERT_FALSE(writer.IsError()) << info.Name;
+            ASSERT_GE(bytes.size(), sizeof(u32)) << info.Name;
+            const auto it = pinned.find(info.Name);
+            ASSERT_NE(it, pinned.end()) << info.Name << " is a new save block: bump Kestrel::kSaveVersion and add it here";
+            u32 version = 0;
+            std::memcpy(&version, bytes.data(), sizeof(version));
+            if (it->second != kUnversioned)
+                EXPECT_EQ(version, it->second) << info.Name << "'s block version moved: bump Kestrel::kSaveVersion and this table";
+            found.emplace(info.Name, it->second);
+        }
+        EXPECT_EQ(found.size(), pinned.size()) << "a pinned block is no longer saved: bump Kestrel::kSaveVersion and drop it";
     }
 } // namespace Kestrel::Tests
