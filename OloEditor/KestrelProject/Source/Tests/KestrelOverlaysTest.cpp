@@ -39,6 +39,7 @@ namespace Kestrel::Tests
     {
         constexpr u64 kTerrainId = 17541001;
         constexpr u64 kSiteId = 17541002;
+        constexpr u64 kOtherTerrainId = 17541099;
         constexpr std::string_view kBlue = "kestrel.piste_rule.eu_blue";
         constexpr std::string_view kRed = "kestrel.piste_rule.eu_red";
 
@@ -159,7 +160,8 @@ namespace Kestrel::Tests
             gradient.remove_suffix(1);
         EXPECT_TRUE(AnyNoteContains(description, "Too steep", gradient));
         EXPECT_FALSE(AnyNoteContains(description, ". (segment")) << "a reason ends once, before its segment and sample";
-        EXPECT_TRUE(AnyNoteContains(description, "Width not checked")) << "the rules carry no minimum width: said once, not per run";
+        EXPECT_TRUE(AnyNoteContains(description, "Width not checked for", "Gentle"))
+            << "the rules carry no minimum width: said once, naming the runs it applies to";
         EXPECT_FALSE(AnyNoteContains(description, "Gentle", "Invalid"));
 
         // The corridors in the field: the parcel is 256 m across 1024 cells.
@@ -243,7 +245,10 @@ namespace Kestrel::Tests
     // On a terrain tilted 20 degrees about x, world z maps to local z * cos 20 at the
     // ground plane, so a 20 m corridor along x spans 20 * cos 20 m of local z: the
     // metric must be the exact inverse of the map that places the samples.
-    TEST_F(KestrelOverlays, RunCorridorsKeepTheirWidthOnATiltedTerrain)
+    // A run is placed in plan view: on a terrain tilted 20 degrees about x, the corridor
+    // lies on the surface point straight below its world position, and is 20 m wide in
+    // world z, not in the terrain's local z.
+    TEST_F(KestrelOverlays, RunCorridorsKeepTheirPlanPositionAndWidthOnATiltedTerrain)
     {
         Entity terrain = *m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
         const f32 tilt = glm::radians(20.0f);
@@ -263,13 +268,70 @@ namespace Kestrel::Tests
         u64 id = 0;
         std::string reason;
         ASSERT_TRUE(Overlays::BuildField(*m_Scene, Overlays::Kind::RunDifficulty, field, id, reason)) << reason;
-        u32 across = 0;
         const u32 column = field.Width / 2; // local x = 128 m, inside the run's x = 30..210 m
+        u32 first = field.Height;
+        u32 last = 0;
         for (u32 z = 0; z < field.Height; ++z)
-            across += field.At(column, z) != kTerrainOverlayNoData ? 1u : 0u;
-        const f32 cellsPerLocalMetre = static_cast<f32>(field.Height) / 256.0f;
-        EXPECT_NEAR(static_cast<f32>(across), 20.0f * std::cos(tilt) * cellsPerLocalMetre, 2.0f)
-            << "a 20 m corridor on the ground plane, measured in local cells across z";
+        {
+            if (field.At(column, z) != kTerrainOverlayNoData)
+            {
+                first = std::min(first, z);
+                last = std::max(last, z);
+            }
+        }
+        ASSERT_LE(first, last) << "the corridor crosses the middle column";
+
+        // The covered cells' edges, as the terrain's surface points, in world z.
+        const auto& surface = terrain.GetComponent<TerrainComponent>();
+        const glm::mat4 world = m_Scene->GetWorldTransform(static_cast<entt::entity>(terrain));
+        const f32 metresPerCell = 256.0f / static_cast<f32>(field.Height);
+        const auto worldZ = [&](f32 localZ)
+        {
+            const f32 localX = 128.0f;
+            const f32 h = surface.m_TerrainData ? surface.m_TerrainData->GetHeightAt(localX / 256.0f, localZ / 256.0f) * surface.m_HeightScale
+                                                : 0.0f;
+            return m_Scene->RebasedToAbsolute(glm::vec3(world * glm::vec4(localX, h, localZ, 1.0f))).z;
+        };
+        const f32 low = worldZ(static_cast<f32>(first) * metresPerCell);
+        const f32 high = worldZ(static_cast<f32>(last + 1) * metresPerCell);
+        EXPECT_NEAR((low + high) * 0.5f, 120.0f, 0.5f) << "the corridor's centre, in world z";
+        EXPECT_NEAR(std::abs(high - low), 20.0f, 0.75f) << "a 20 m corridor, measured in plan";
+    }
+
+    TEST(KestrelOverlayGrades, OnlyARankOrdersTwoGrades)
+    {
+        using Overlays::CompareGrades;
+        using Overlays::GradeComparison;
+        EXPECT_EQ(CompareGrades("blue", 1, "blue", 1), GradeComparison::Same);
+        EXPECT_EQ(CompareGrades("blue", 1, "red", 2), GradeComparison::AdvertisedEasier);
+        EXPECT_EQ(CompareGrades("red", 2, "blue", 1), GradeComparison::AdvertisedHarder);
+        EXPECT_EQ(CompareGrades("eu_red", 2, "us_blue", 2), GradeComparison::AdvertisedOtherGradeOfTheSameRank)
+            << "two different grades of one rank are not 'as advertised'";
+    }
+
+    // Another terrain with the same geometry: the overlay must move to it.
+    TEST_F(KestrelOverlays, ARunOverlayFollowsTheParcelToAnotherTerrain)
+    {
+        Entity second = m_Scene->CreateEntityWithUUID(UUID(kOtherTerrainId), "Other Ground");
+        second.AddComponent<TerrainComponent>();
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        const u64 before = Overlays::Revision(*m_Scene, Overlays::Kind::RunDifficulty);
+        m_Scene->TryGetEntityWithUUID(UUID(kSiteId))->GetComponent<KestrelConstructionComponent>().Parcel = kOtherTerrainId;
+        EXPECT_NE(Overlays::Revision(*m_Scene, Overlays::Kind::RunDifficulty), before);
+    }
+
+    // A strip that cannot be measured is a refusal with a reason, never a silently empty field.
+    TEST_F(KestrelOverlays, ARunThatCannotBeMeasuredIsARefusal)
+    {
+        ASSERT_NO_FATAL_FAILURE(BuildRuns());
+        Entity terrain = *m_Scene->TryGetEntityWithUUID(UUID(kTerrainId));
+        terrain.GetComponent<TransformComponent>().Scale = glm::vec3(1.0e-6f, 1.0f, 1.0e-6f);
+        m_Scene->OnUpdateRuntime(Timestep{ 0.0f });
+        TerrainOverlayField field;
+        u64 id = 0;
+        std::string reason;
+        EXPECT_FALSE(Overlays::BuildField(*m_Scene, Overlays::Kind::RunDifficulty, field, id, reason));
+        EXPECT_FALSE(reason.empty());
     }
 
     // Normalised before rise over run: a large uniform scale (which leaves every slope

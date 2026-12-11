@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <vector>
 #include <cstring>
 #include <format>
 #include <string>
@@ -73,6 +74,8 @@ namespace Kestrel::Overlays
         }
         constexpr auto kInvalidPattern = TerrainOverlayPattern::Dots;
         constexpr auto kEasierPattern = TerrainOverlayPattern::CrossHatch;
+        // Shares a grade's pattern when there are four grades; the notes then say so.
+        constexpr auto kOtherGradePattern = TerrainOverlayPattern::Vertical;
         constexpr auto kHarderPattern = TerrainOverlayPattern::Horizontal;
 
         struct Grade
@@ -138,6 +141,7 @@ namespace Kestrel::Overlays
         {
             AsAdvertised,
             AdvertisedHarder,
+            AdvertisedOtherGrade,
             AdvertisedEasier,
             Invalid
         };
@@ -147,12 +151,14 @@ namespace Kestrel::Overlays
             u8 Invalid = 0;
             u8 Easier = 0;
             u8 Harder = 0;
+            // Only in a legend that needs it (OtherGradeClassNeeded): then the next class.
+            u8 OtherGrade = 0;
         };
 
         RunClasses StatusClasses(const TArray<Grade>& grades)
         {
             const auto first = static_cast<u8>(grades.Num());
-            return { first, static_cast<u8>(first + 1), static_cast<u8>(first + 2) };
+            return { first, static_cast<u8>(first + 1), static_cast<u8>(first + 2), static_cast<u8>(first + 3) };
         }
 
         struct RunAssessment
@@ -180,10 +186,24 @@ namespace Kestrel::Overlays
             const i32 advertised = FindGrade(grades, std::string_view(piste.Advertised));
             if (!result.Issues.IsEmpty() || result.Assessed < 0 || advertised < 0)
                 result.State = RunState::Invalid;
-            else if (grades[advertised].Rank < grades[result.Assessed].Rank)
-                result.State = RunState::AdvertisedEasier;
-            else if (grades[advertised].Rank > grades[result.Assessed].Rank)
-                result.State = RunState::AdvertisedHarder;
+            else
+            {
+                switch (CompareGrades(std::string_view(piste.Advertised), grades[advertised].Rank, std::string_view(piste.Assessed),
+                                      grades[result.Assessed].Rank))
+                {
+                    case GradeComparison::Same:
+                        break;
+                    case GradeComparison::AdvertisedEasier:
+                        result.State = RunState::AdvertisedEasier;
+                        break;
+                    case GradeComparison::AdvertisedHarder:
+                        result.State = RunState::AdvertisedHarder;
+                        break;
+                    case GradeComparison::AdvertisedOtherGradeOfTheSameRank:
+                        result.State = RunState::AdvertisedOtherGrade;
+                        break;
+                }
+            }
             return result;
         }
 
@@ -197,10 +217,25 @@ namespace Kestrel::Overlays
                     return status.Easier;
                 case RunState::AdvertisedHarder:
                     return status.Harder;
+                case RunState::AdvertisedOtherGrade:
+                    return status.OtherGrade;
                 case RunState::AsAdvertised:
                     break;
             }
             return static_cast<u8>(run.Assessed);
+        }
+
+        // The legend has the "another grade of the same rank" class only when a run needs it.
+        bool OtherGradeClassNeeded(const PisteNetwork::Network* network, const TArray<Grade>& grades, const ContentDatabase& content)
+        {
+            if (!network)
+                return false;
+            for (const auto& [key, piste] : network->GetPistes())
+            {
+                if (Assess(*network, piste, grades, content).State == RunState::AdvertisedOtherGrade)
+                    return true;
+            }
+            return false;
         }
 
         std::string DescribeRun(const PisteNetwork::NamedPiste& piste, const RunAssessment& run, const TArray<Grade>& grades)
@@ -220,6 +255,9 @@ namespace Kestrel::Overlays
                     break;
                 case RunState::AdvertisedHarder:
                     line += ". Advertised harder than it is.";
+                    break;
+                case RunState::AdvertisedOtherGrade:
+                    line += ". Advertised as another grade of the same rank: the rules do not say which is harder.";
                     break;
                 case RunState::Invalid:
                     line += ". Invalid:";
@@ -313,28 +351,51 @@ namespace Kestrel::Overlays
                              { return a.State < b.State; });
 
             const glm::vec2 cellsPerMetre = glm::vec2(static_cast<f32>(field.Width), static_cast<f32>(field.Height)) / parcel.Extent;
-            // Samples are absolute world centimetres; the terrain's transform is in the
-            // scene's rebased frame, so move each sample into it first.
-            const auto toCell = [&](const PisteNetwork::Sample& sample)
-            {
-                const glm::vec3 absolute(static_cast<f32>(sample.Position.X) * 0.01f, 0.0f, static_cast<f32>(sample.Position.Z) * 0.01f);
-                const glm::vec4 local = parcel.WorldToLocal * glm::vec4(scene.AbsoluteToRebased(absolute), 1.0f);
-                return glm::vec2(local.x, local.z) * cellsPerMetre;
-            };
-            // A width is world centimetres; widths and distances are measured in world metres
-            // through the exact inverse of the map toCell applies to a world XZ point (at
-            // y = 0), so a scaled, non-uniformly scaled, rotated or tilted terrain paints the
-            // true width in every direction.
-            const glm::mat4& w = parcel.WorldToLocal;
-            const glm::mat2 worldToCell(glm::vec2(w[0].x * cellsPerMetre.x, w[0].z * cellsPerMetre.y),
-                                        glm::vec2(w[2].x * cellsPerMetre.x, w[2].z * cellsPerMetre.y));
-            const f32 determinant = glm::determinant(worldToCell);
+            // A run is placed in plan view: its sample's world XZ is the terrain surface point
+            // straight above or below it. A surface point (x, h(x, z), z) in local metres
+            // lands at world XZ = A (x, z) + b h + t; for a level terrain b is zero and this
+            // is exact at once, for a tilted one the height is solved for by iteration.
+            const glm::mat4 localToWorld = glm::inverse(parcel.WorldToLocal);
+            const glm::mat2 a(glm::vec2(localToWorld[0].x, localToWorld[0].z), glm::vec2(localToWorld[2].x, localToWorld[2].z));
+            const glm::vec2 b(localToWorld[1].x, localToWorld[1].z);
+            const glm::vec2 t(localToWorld[3].x, localToWorld[3].z);
+            const f32 determinant = glm::determinant(a);
             if (!std::isfinite(determinant) || std::abs(determinant) < 1e-12f)
             {
                 reason = "The parcel terrain's transform folds its ground plane, so runs cannot be placed on it.";
                 return false;
             }
-            const glm::mat2 cellToWorld = glm::inverse(worldToCell);
+            const glm::mat2 inverseA = glm::inverse(a);
+            const auto& surface = parcel.Terrain.GetComponent<TerrainComponent>();
+            const Ref<TerrainData> heights = surface.m_TerrainData;
+            const auto heightAt = [&](glm::vec2 local)
+            {
+                if (!heights)
+                    return 0.0f;
+                const glm::vec2 uv = glm::clamp(local / parcel.Extent, glm::vec2(0.0f), glm::vec2(1.0f));
+                return heights->GetHeightAt(uv.x, uv.y) * surface.m_HeightScale;
+            };
+            bool unplaced = false;
+            // Samples are absolute world centimetres; the terrain's transform is in the
+            // scene's rebased frame, so move each sample into it first.
+            const auto toCell = [&](const PisteNetwork::Sample& sample)
+            {
+                const glm::vec3 absolute(static_cast<f32>(sample.Position.X) * 0.01f, 0.0f, static_cast<f32>(sample.Position.Z) * 0.01f);
+                const glm::vec3 rebased = scene.AbsoluteToRebased(absolute);
+                const glm::vec2 target(rebased.x, rebased.z);
+                glm::vec2 local = inverseA * (target - t);
+                for (i32 i = 0; i < 16; ++i)
+                    local = inverseA * (target - t - b * heightAt(local));
+                // Within a centimetre in plan, or the tilt and the slope together are too
+                // steep for the iteration (the surface overhangs itself in plan).
+                if (!(glm::length(a * local + b * heightAt(local) + t - target) < 0.01f))
+                    unplaced = true;
+                return local * cellsPerMetre;
+            };
+            // A width is world centimetres, measured in plan: a cell step moves the
+            // surface's world XZ by A over the cell size (the height's slope term is left
+            // out), so a scaled, rotated or tilted terrain paints the true width.
+            const glm::mat2 cellToWorld = a * glm::mat2(glm::vec2(1.0f / cellsPerMetre.x, 0.0f), glm::vec2(0.0f, 1.0f / cellsPerMetre.y));
             constexpr f32 kHalfWidthMetresPerCm = 0.005f;
             for (const Painted& run : runs)
             {
@@ -348,10 +409,23 @@ namespace Kestrel::Overlays
                     const auto& samples = corridor->second.Samples;
                     for (i32 i = 0; i + 1 < samples.Num(); ++i)
                     {
-                        PaintStrip(field, toCell(samples[i]), toCell(samples[i + 1]), static_cast<f32>(samples[i].Width) * kHalfWidthMetresPerCm,
-                                   static_cast<f32>(samples[i + 1].Width) * kHalfWidthMetresPerCm, classIndex, cellToWorld);
+                        // A strip off the field is painted as nothing and succeeds; a strip
+                        // that cannot be measured (a degenerate metric) is a refusal.
+                        if (!PaintStrip(field, toCell(samples[i]), toCell(samples[i + 1]),
+                                        static_cast<f32>(samples[i].Width) * kHalfWidthMetresPerCm,
+                                        static_cast<f32>(samples[i + 1].Width) * kHalfWidthMetresPerCm, classIndex, cellToWorld))
+                        {
+                            reason = std::format("Run {} cannot be drawn: the parcel terrain's scale is too small to measure its width.",
+                                                 piste->Key);
+                            return false;
+                        }
                     }
                 }
+            }
+            if (unplaced)
+            {
+                reason = "The parcel terrain is tilted too steeply for its runs to be placed on it in plan.";
+                return false;
             }
             return true;
         }
@@ -436,20 +510,29 @@ namespace Kestrel::Overlays
             out.Legend.Classes.Add({ "Advertised harder than it is", glm::vec3(0.8f, 0.8f, 0.8f), kHarderPattern });
 
             const auto* network = PisteNetwork::Find(scene);
-            bool widthUnchecked = false;
+            if (OtherGradeClassNeeded(network, grades, content))
+                out.Legend.Classes.Add({ "Advertised as another grade of the same rank", glm::vec3(0.35f, 0.75f, 1.0f), kOtherGradePattern });
+            std::vector<std::string> unchecked;
             if (network)
             {
                 for (const auto& [key, piste] : network->GetPistes())
                 {
                     const RunAssessment run = Assess(*network, piste, grades, content);
-                    widthUnchecked = widthUnchecked || run.WidthUnchecked;
+                    if (run.WidthUnchecked)
+                        unchecked.push_back(piste.Name.IsEmpty() ? std::format("Run {}", piste.Key) : std::string(std::string_view(piste.Name)));
                     out.Notes.Add(FString(DescribeRun(piste, run, grades)));
                 }
             }
             if (out.Notes.IsEmpty())
                 out.Notes.Add("No runs yet: a run shows here with its advertised and assessed grade.");
-            if (widthUnchecked)
-                out.Notes.Add("Width not checked: the piste rules set no minimum width yet.");
+            // Per run: a rule with a minimum width checks it, one without does not.
+            if (!unchecked.empty())
+            {
+                std::string names;
+                for (const std::string& name : unchecked)
+                    names += (names.empty() ? "" : ", ") + name;
+                out.Notes.Add(FString(std::format("Width not checked for {}: its piste rule sets no minimum width.", names)));
+            }
             NoteSharedPatterns(out.Legend, out.Notes);
         }
 
@@ -579,6 +662,15 @@ namespace Kestrel::Overlays
         return false;
     }
 
+    GradeComparison CompareGrades(std::string_view advertised, i64 advertisedRank, std::string_view assessed, i64 assessedRank)
+    {
+        if (advertisedRank < assessedRank)
+            return GradeComparison::AdvertisedEasier;
+        if (advertisedRank > assessedRank)
+            return GradeComparison::AdvertisedHarder;
+        return advertised == assessed ? GradeComparison::Same : GradeComparison::AdvertisedOtherGradeOfTheSameRank;
+    }
+
     u64 Revision(const Scene& scene, Kind kind)
     {
         CanonicalHasher hash;
@@ -587,6 +679,8 @@ namespace Kestrel::Overlays
             hash.WriteU64(content->GetFingerprint().Value);
         if (const auto* site = Construction::Find(scene))
         {
+            // Which terrain: another one with the same geometry still needs the overlay moved.
+            hash.WriteU64(site->Parcel);
             hash.WriteU64(site->TerrainFingerprint.value_or(0));
             // The height field the slope is read from, and the live dimensions that
             // scale it (an inspector edit during Play changes those, not the samples).

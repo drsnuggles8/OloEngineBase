@@ -6,6 +6,7 @@
 #include "OloEngine/Terrain/TerrainDataOverlay.h"
 
 #include <string>
+#include <string_view>
 
 namespace OloEngine
 {
@@ -50,6 +51,18 @@ namespace Kestrel::Overlays
     // Changes whenever what `kind` shows may have changed: the piste network or
     // the content for run difficulty, the content for slope.
     [[nodiscard]] u64 Revision(const OloEngine::Scene& scene, Kind kind);
+
+    // How a run's advertised grade compares with the grade it is assessed at. Only a
+    // rank orders grades: two different grades of the same rank are neither easier nor
+    // harder, and only the same grade is "as advertised".
+    enum class GradeComparison : u8
+    {
+        Same,
+        AdvertisedHarder,
+        AdvertisedOtherGradeOfTheSameRank,
+        AdvertisedEasier
+    };
+    [[nodiscard]] GradeComparison CompareGrades(std::string_view advertised, i64 advertisedRank, std::string_view assessed, i64 assessedRank);
 
     void Register(OloEngine::GameModuleRegistry& registry);
 } // namespace Kestrel::Overlays
