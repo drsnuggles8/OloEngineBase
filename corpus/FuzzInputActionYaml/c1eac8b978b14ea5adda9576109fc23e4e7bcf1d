@@ -1,0 +1,20 @@
+InputActionContexts:
+  - ÿCnt*ns:ep ncs:
+  -
+  - ConontexIntetxs:
+  - Context: Menu
+    nul%tint: Gameplay
+    Map:
+      tesN : Tÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Test
+      ActiŠ::
+      Name: Vest
+      ActionsaonContexts:
+  - Context: Gameplay
+    Map:
+      Nt     : ^ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿest
+      Actions:
+        -      Name: Test
+    sŠ::
+30

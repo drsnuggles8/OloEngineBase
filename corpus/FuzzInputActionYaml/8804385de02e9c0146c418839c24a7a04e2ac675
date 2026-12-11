@@ -1,0 +1,12 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:
+      :
+  - Context: Gameplay
+    Map:
+      Name: Te
+      Actions:
+        - Name: e{d:sen g}
+          Bindings:
+             Ten g}
+          BindingsypeeyBoard         66

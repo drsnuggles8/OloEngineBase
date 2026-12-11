@@ -1,0 +1,14 @@
+InputActionContexts:
+  - Cots:
+  - Context: Gameplay
+    Map:
+      Name:
+        - jexts:
+  - Context: Gameplay
+    Map:
+      Name:
+       Nexts:
+  - Context: Gameplay
+    Map:
+      Name:
+  

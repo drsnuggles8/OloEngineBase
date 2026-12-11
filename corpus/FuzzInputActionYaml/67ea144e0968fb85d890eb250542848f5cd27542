@@ -1,0 +1,28 @@
+InputActionContexts:
+  - Context: Gameplay
+    Map:ontextc:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿ££££££££££££s:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scar
+    ÿÿÿ^^Name^^^^^^^^^^^^^^^^^^^^^^^^^  Actions:
+        Contexts:
+  - Context: Gameplay
+    Map:
+      Name: T?st
+      Actions:
+        - just_a_scalar
+    ÿÿÿÿÿÿÿÿÿÿÿInput*ActionContexts:
+  - Context: Gameplay
+    Map:
+      Name: Test
+      Actions:
+        - just_a_scalar
+    ÿÿÿ 63

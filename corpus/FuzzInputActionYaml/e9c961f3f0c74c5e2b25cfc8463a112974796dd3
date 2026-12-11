@@ -1,0 +1,9 @@
+InputActionContexts:
+  -
+  - Context: Menu
+    nul: Elay
+    Map:
+      N:
+  - Context: Gameplay
+    Map:
+     :
