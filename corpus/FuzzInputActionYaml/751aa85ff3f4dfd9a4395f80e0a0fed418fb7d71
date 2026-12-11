@@ -1,9 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      e: Te
-      Actions:
-        - Name: e{d:sen g}
-          Bindings:
-            -     Bindings:
-            -      :   04

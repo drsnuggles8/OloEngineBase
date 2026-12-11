@@ -1,6 +1,0 @@
-InputActionContexts:
-  - Context: Gameplay
-    Map:
-      Name: t_a_scns:Tesnullt
-    ionCo.texts:
-  - Context: Ga Nap  = [1, 23]
