@@ -137,10 +137,14 @@ namespace OloEngine
             {
                 if (!save.Compatible)
                 {
+                    // Its metadata is not read: another format's layout may differ.
                     ImGui::TextWrapped("Cannot be loaded: %s.", save.IncompatibleReason.c_str());
                 }
-                ImGui::Text("Scene: %s", save.Metadata.SceneName.c_str());
-                ImGui::Text("Entities: %u", save.Metadata.EntityCount);
+                else
+                {
+                    ImGui::Text("Scene: %s", save.Metadata.SceneName.c_str());
+                    ImGui::Text("Entities: %u", save.Metadata.EntityCount);
+                }
                 ImGui::Text("Size: %.1f KB", static_cast<f32>(save.FileSizeBytes) / 1024.0f);
 
                 const char* slotTypeStr = "Manual";
@@ -155,7 +159,10 @@ namespace OloEngine
                     default:
                         break;
                 }
-                ImGui::Text("Type: %s", slotTypeStr);
+                if (save.Compatible)
+                {
+                    ImGui::Text("Type: %s", slotTypeStr);
+                }
 
                 if (save.HasThumbnail)
                 {
