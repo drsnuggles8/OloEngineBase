@@ -42,6 +42,8 @@ IDs `kestrel.lift.*`. File: `LiftTypes.olocontent`. Schema version 3 (#1743 adde
 | `CarrierSpacing` | number 1–1000 | metres of rope between two carriers; with `RopeSpeed` it sets the carrier interval |
 | `RatedCapacity` | integer 1–10 000 | the catalogue's riders an hour, which the machine must deliver within 5 % under a saturated queue (`KestrelLifts.RatedCapacity*` tests) |
 | `BeginnerLoading`, `IntermediateLoading`, `ExpertLoading` | integer 1–100 | percent of offered seats a rider of that skill takes ([G-07](../gameplay/guests-and-networks.md#g-07)) |
+| `UnloadSeconds` | integer 0–120 | seconds a rider needs to get clear of the top station; added to the ride |
+| `PowerKilowatts` | number 0.1–5000 | the drive's electrical power, shown with the lift; the energy cost is its own figure |
 | `EnergyCostPerHour`, `MaintenanceCostPerHour` | integer ≥ 0 | whole currency units per operating hour, posted as `Energy` and `Maintenance` expense |
 | `BaseCost`, `CostPerMetre` | integer ≥ 0 | whole currency units per lift and per metre |
 | `RequiresTech` | list of `TechNode` IDs | optional, default none; published as available or not in `Kestrel.Unlocks` ([research](../gameplay/research.md)) |

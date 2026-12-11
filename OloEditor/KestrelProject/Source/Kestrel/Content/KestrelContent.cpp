@@ -69,6 +69,10 @@ namespace Kestrel::Content
             schema.Fields.Add(F::Integer("BeginnerLoading").Range(i64{ 1 }, i64{ 100 }));
             schema.Fields.Add(F::Integer("IntermediateLoading").Range(i64{ 1 }, i64{ 100 }));
             schema.Fields.Add(F::Integer("ExpertLoading").Range(i64{ 1 }, i64{ 100 }));
+            // Seconds a rider needs to get clear of the top station, added to the ride.
+            schema.Fields.Add(F::Integer("UnloadSeconds").Range(i64{ 0 }, i64{ 120 }));
+            // The drive's electrical power in kilowatts, shown with the lift.
+            schema.Fields.Add(F::Number("PowerKilowatts").Range(0.1, 5000.0));
             // Running cost per operating hour, posted as Energy and Maintenance.
             schema.Fields.Add(Price("EnergyCostPerHour"));
             schema.Fields.Add(Price("MaintenanceCostPerHour"));

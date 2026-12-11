@@ -1,13 +1,14 @@
 # KESTREL lift type definitions (issues #1843, #1743). Schema: LiftType version 3,
 # OloEditor/KestrelProject/docs/validation/content-definitions.md#lifttype.
 #
-# The machine (#1743, docs/gameplay/lifts.md): a carrier passes the loading point
+# The machine (#1743, OloEditor/KestrelProject/docs/gameplay/lifts.md): a carrier passes the loading point
 # every CarrierSpacing / RopeSpeed seconds with CarrierCapacity seats, so the
 # machine delivers CarrierCapacity x 3600 x RopeSpeed / CarrierSpacing riders an
 # hour. RatedCapacity is the catalogue figure the machine must deliver to within
 # 5 % under a saturated queue of experts (KestrelLifts.RatedCapacity*). The
 # loading shares are G-07's skill disruption: the percentage of offered seats a
-# rider of that skill takes.
+# rider of that skill takes. UnloadSeconds is added to the ride; PowerKilowatts is
+# the drive's power, shown with the lift (the energy cost is its own figure).
 #
 # PLACEHOLDER VALUES. Research reads RequiresTech (the Kestrel.Unlocks view,
 # #1752). Every number here is an unselected tunable (OPEN_QUESTIONS.md: prices
@@ -27,6 +28,8 @@ Definitions:
     BeginnerLoading: 70
     IntermediateLoading: 90
     ExpertLoading: 100
+    UnloadSeconds: 3
+    PowerKilowatts: 30
     EnergyCostPerHour: 3
     MaintenanceCostPerHour: 2
     BaseCost: 2000
@@ -45,6 +48,8 @@ Definitions:
     BeginnerLoading: 60
     IntermediateLoading: 85
     ExpertLoading: 100
+    UnloadSeconds: 4
+    PowerKilowatts: 75
     EnergyCostPerHour: 7
     MaintenanceCostPerHour: 5
     BaseCost: 8000
@@ -63,6 +68,8 @@ Definitions:
     BeginnerLoading: 85
     IntermediateLoading: 95
     ExpertLoading: 100
+    UnloadSeconds: 6
+    PowerKilowatts: 90
     EnergyCostPerHour: 9
     MaintenanceCostPerHour: 8
     BaseCost: 20000
@@ -81,6 +88,8 @@ Definitions:
     BeginnerLoading: 75
     IntermediateLoading: 92
     ExpertLoading: 100
+    UnloadSeconds: 6
+    PowerKilowatts: 130
     EnergyCostPerHour: 14
     MaintenanceCostPerHour: 10
     BaseCost: 32000

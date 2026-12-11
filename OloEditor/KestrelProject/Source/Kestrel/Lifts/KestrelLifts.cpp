@@ -67,6 +67,8 @@ namespace Kestrel::Lifts
         constexpr std::string_view kCarrierSpacing = "CarrierSpacing";
         constexpr std::string_view kRatedCapacity = "RatedCapacity";
         constexpr std::array<std::string_view, kSkillCount> kLoading = { "BeginnerLoading", "IntermediateLoading", "ExpertLoading" };
+        constexpr std::string_view kUnloadSeconds = "UnloadSeconds";
+        constexpr std::string_view kPowerKilowatts = "PowerKilowatts";
         constexpr std::string_view kEnergyCost = "EnergyCostPerHour";
         constexpr std::string_view kMaintenanceCost = "MaintenanceCostPerHour";
 
@@ -714,6 +716,7 @@ namespace Kestrel::Lifts
             const auto averageWait = rows.Column<u32>("AverageWaitSecondsToday");
             const auto costToday = rows.Column<i64>("CostToday");
             const auto costPerHour = rows.Column<i64>("CostPerHour");
+            const auto power = rows.Column<u32>("PowerWatts");
             for (i32 row = 0; row < lifts->Operated.Num(); ++row)
             {
                 const Lift& lift = lifts->Operated[row];
@@ -742,6 +745,7 @@ namespace Kestrel::Lifts
                 averageWait[row] = lift.BoardedToday > 0 ? static_cast<u32>(std::min<u64>(lift.WaitSecondsToday / lift.BoardedToday, std::numeric_limits<u32>::max())) : 0;
                 costToday[row] = lift.CostToday;
                 costPerHour[row] = machine ? machine->EnergyPerHour + machine->MaintenancePerHour : 0;
+                power[row] = machine ? machine->PowerWatts : 0;
             }
             policy.Column<u32>("Staffing")[0] = static_cast<u32>(lifts->Staffing);
             policy.Column<u32>("LoadingDisruption")[0] = lifts->LoadingDisruption ? 1u : 0u;
@@ -804,8 +808,10 @@ namespace Kestrel::Lifts
         const auto rated = type.GetInteger(kRatedCapacity);
         const auto energy = type.GetInteger(kEnergyCost);
         const auto maintenance = type.GetInteger(kMaintenanceCost);
-        if (!kind || !capacity || !speed || !spacing || !rated || !energy || !maintenance || !std::isfinite(*speed) || !std::isfinite(*spacing) ||
-            *speed <= 0.0 || *spacing <= 0.0)
+        const auto unload = type.GetInteger(kUnloadSeconds);
+        const auto power = type.GetNumber(kPowerKilowatts);
+        if (!kind || !capacity || !speed || !spacing || !rated || !energy || !maintenance || !unload || !power || !std::isfinite(*speed) ||
+            !std::isfinite(*spacing) || !std::isfinite(*power) || *speed <= 0.0 || *spacing <= 0.0)
             return std::nullopt;
         Machine machine;
         machine.Aerial = *kind == "Aerial";
@@ -821,6 +827,8 @@ namespace Kestrel::Lifts
                 return std::nullopt;
             machine.LoadingPercent[skill] = static_cast<u32>(*share);
         }
+        machine.UnloadSeconds = static_cast<u32>(*unload);
+        machine.PowerWatts = static_cast<u32>(std::llround(*power * 1'000.0));
         machine.EnergyPerHour = *energy;
         machine.MaintenancePerHour = *maintenance;
         return machine;
@@ -834,7 +842,7 @@ namespace Kestrel::Lifts
     u32 RideSeconds(const Machine& machine, u32 lengthMetres)
     {
         const u64 millimetres = static_cast<u64>(lengthMetres) * 1'000;
-        return static_cast<u32>((millimetres + machine.RopeSpeedMm - 1) / machine.RopeSpeedMm);
+        return static_cast<u32>((millimetres + machine.RopeSpeedMm - 1) / machine.RopeSpeedMm) + machine.UnloadSeconds;
     }
 
     const KestrelLiftsComponent* Find(const Scene& scene)
@@ -1080,7 +1088,8 @@ namespace Kestrel::Lifts
                                   { "SeatsMissedToday", GameViewColumnType::U64 },
                                   { "AverageWaitSecondsToday", GameViewColumnType::U32 },
                                   { "CostToday", GameViewColumnType::I64 },
-                                  { "CostPerHour", GameViewColumnType::I64 } } });
+                                  { "CostPerHour", GameViewColumnType::I64 },
+                                  { "PowerWatts", GameViewColumnType::U32 } } });
         registry.AddStateView({ std::string(kPolicyView),
                                 { { "Staffing", GameViewColumnType::U32 },
                                   { "LoadingDisruption", GameViewColumnType::U32 },

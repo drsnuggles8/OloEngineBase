@@ -12,8 +12,8 @@
 //   each carrier offers CarrierCapacity seats to the front of the queue;
 //   a rider takes a seat when its skill's loading share has accumulated a whole
 //     seat (G-07, deterministic: a 60 % beginner fills three seats in five);
-//   a boarded rider arrives at the top station RideSeconds = ceil(Length /
-//     RopeSpeed) after its carrier passed;
+//   a boarded rider is clear of the top station RideSeconds = ceil(Length /
+//     RopeSpeed) + UnloadSeconds after its carrier passed;
 //   running cost accrues per second of operation and posts to the ledger every
 //     tick as Energy and Maintenance expense.
 //
@@ -81,7 +81,8 @@ namespace Kestrel::Lifts
     //   QueueLength u32, QueueBeginners u32, WaitSeconds u32 (the expected wait of a
     //   rider joining now), OnLine u32, LengthMetres u32, RiseMetres u32, RideSeconds u32,
     //   BoardedToday u64, TurnedAwayToday u64, SeatsOfferedToday u64, SeatsMissedToday u64,
-    //   AverageWaitSecondsToday u32, CostToday i64, CostPerHour i64 (minor units).
+    //   AverageWaitSecondsToday u32, CostToday i64, CostPerHour i64 (minor units),
+    //   PowerWatts u32 (the drive's electrical power).
     inline constexpr std::string_view kView = "Kestrel.Lifts";
     // One row: Staffing u32 (StaffingPolicy), LoadingDisruption u32 (1 or 0),
     // UnpostedCost i64 (minor units the ledger refused, retried every tick).
@@ -172,7 +173,7 @@ namespace Kestrel::Lifts
     // seats per IntervalMs.
     [[nodiscard]] u32 MachineCapacityPerHour(const Machine& machine);
 
-    // Seconds from the loading point to the top station.
+    // Seconds from the loading point until the rider is clear of the top station.
     [[nodiscard]] u32 RideSeconds(const Machine& machine, u32 lengthMetres);
 
     struct Status

@@ -17,6 +17,7 @@
 #include "Kestrel/Lifts/KestrelLifts.h"
 #include "Kestrel/Network/KestrelPisteNetwork.h"
 #include "Kestrel/Research/KestrelResearch.h"
+#include "Kestrel/Simulation/KestrelSimulation.h"
 #include "Kestrel/Simulation/KestrelStateDigest.h"
 #include "Kestrel/Time/KestrelCalendar.h"
 #include "Kestrel/Time/KestrelClockComponent.h"
@@ -384,6 +385,9 @@ namespace Kestrel::Tests
         EXPECT_EQ(LiftOf(*m_Scene, 40).CostToday, (energyPerHour + maintenancePerHour) * 3 / 2);
         EXPECT_EQ(Published<i64>(*m_Scene, 40, "CostToday"), (energyPerHour + maintenancePerHour) * 3 / 2);
         EXPECT_EQ(Published<i64>(*m_Scene, 40, "CostPerHour"), energyPerHour + maintenancePerHour);
+        EXPECT_EQ(Published<u32>(*m_Scene, 40, "PowerWatts"), 75'000u) << "the T-bar's drive";
+        // 800 m at 3 m/s, rounded up, and the T-bar's 4 s to get clear of the top.
+        EXPECT_EQ(Published<u32>(*m_Scene, 40, "RideSeconds"), 267u + 4u);
         EXPECT_EQ(Ledger::CheckInvariants(*Ledger::Find(*m_Scene)), "");
         const auto month = Ledger::MonthSummary(*Ledger::Find(*m_Scene), C::kBook, { kStartYear, 1 });
         EXPECT_EQ(month.Flow(Ledger::Account::Energy), Balance(*m_Scene, Ledger::Account::Energy)) << "January's own expense";
@@ -567,6 +571,27 @@ namespace Kestrel::Tests
             RunUntil(*scene, At(13));
         EXPECT_NE(StateDigest::Compute(*restored), before);
         EXPECT_EQ(StateDigest::Compute(*restored), StateDigest::Compute(*m_Scene));
+    }
+
+    // A save made before lifts existed (#1743) has no lift block: it loads as a
+    // world with no lifts, digests as one, and registers lifts from then on.
+    TEST_F(KestrelLifts, ASaveFromBeforeLiftsLoadsWithNoLiftsAndTakesLiftsAfter)
+    {
+        StartWorld(*m_Scene);
+        const u64 object = BuildStation(*m_Scene, 0);
+        AddLine(*m_Scene, 130);
+        Simulation::WorldEntity(*m_Scene).RemoveComponent<KestrelLiftsComponent>();
+        ASSERT_EQ(L::Find(*m_Scene), nullptr) << "the world as a pre-#1743 build saved it";
+        const auto before = StateDigest::Compute(*m_Scene);
+        const auto save = SaveGameSerializer::CaptureSceneState(*m_Scene);
+
+        auto restored = Scene::Create();
+        restored->SetRenderingEnabled(false);
+        ASSERT_TRUE(SaveGameSerializer::RestoreSceneState(*restored, save));
+        EXPECT_EQ(L::Find(*restored), nullptr);
+        EXPECT_EQ(StateDigest::Compute(*restored), before);
+        Apply(*restored, L::kRegisterCommand, Registration(130, "kestrel.lift.rope_tow", object));
+        EXPECT_EQ(L::Find(*restored)->Operated.Num(), 1);
     }
 
     // A save from another lift format, or lifts this module could not have

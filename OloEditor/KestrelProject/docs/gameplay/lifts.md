@@ -23,7 +23,8 @@ describes the machine. Per simulated tick (60 s), in integers only:
 | carriers in a tick | `(phase + 60 000 ms) / interval`; the remainder is the next tick's phase |
 | seats per carrier | `CarrierCapacity`, offered to the front of the queue in turn |
 | a seat taken | the lift's load credit gains the front rider's loading share (`BeginnerLoading`, `IntermediateLoading`, `ExpertLoading`, percent); at 100 the rider boards and 100 is spent, below it the seat leaves empty |
-| ride time | `ceil(LengthMetres / RopeSpeed)` seconds from the carrier's pass to the top station |
+| ride time | `ceil(LengthMetres / RopeSpeed) + UnloadSeconds` from the carrier's pass until the rider is clear of the top station |
+| power | `PowerKilowatts`, published as `PowerWatts` and shown in the lift panel; the energy cost is its own field, not derived from it |
 | capacity | `CarrierCapacity x 3600 / interval` riders an hour; `RatedCapacity` is the catalogue figure the machine must deliver within 5 % |
 
 A queue of beginners with a 60 % share fills three seats in five. A mixed queue's throughput is the
@@ -96,7 +97,8 @@ object. Until then a test or fixture binds the lift to a placed building as its 
 `RatedPerHour`, `ActualPerHour` (boarded in the last 60 minutes), `QueueLength`, `QueueBeginners`,
 `WaitSeconds` (the expected wait of a rider joining now, at the queue's loading shares), `OnLine`,
 `LengthMetres`, `RiseMetres`, `RideSeconds`, and today's `BoardedToday`, `TurnedAwayToday`,
-`SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour`.
+`SeatsOfferedToday`, `SeatsMissedToday`, `AverageWaitSecondsToday` and `CostToday`, with `CostPerHour` and
+`PowerWatts`.
 `Kestrel.LiftPolicy` has one row: `Staffing`, `LoadingDisruption`, `UnpostedCost`. The day's figures
 reset at midnight. The queue overlay (#1861) reads the same view.
 
@@ -124,7 +126,9 @@ day. `KestrelLiftsScale` runs it in `Kestrel-Tests`; the CPU per simulated hour 
 ## Open and not built
 
 - The tunables: every `LiftType` number (G-07's rate is experimental), the deterministic credit as
-  the loading model, the demand source's ordering, and whether running cost accrues while a lift
-  runs empty.
-- Load and unload times, mid-route falls on surface lifts (G-07) and a queue that guests leave.
+  the loading model, the demand source's ordering, whether running cost accrues while a lift runs
+  empty, the disruption starting switched on (G-07 says only that it is toggleable), and a lift
+  serving its last queue at running cost after closing time.
+- The rest of G-07's disruption: beginners slowing unloading, surface-lift falls and the stops they
+  cause (#2015). A queue that guests leave is #1745's.
 - Revenue per ride: passes are sold for the domain, not per lift ([economy](economy.md)).

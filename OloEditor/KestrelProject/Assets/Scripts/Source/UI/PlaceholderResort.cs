@@ -47,6 +47,7 @@ namespace Kestrel.UI
             long? ILiftView.RunningCostToday => null;
             long? ILiftView.OperatingCostPerDay => OperatingCostPerDay;
             int? ILiftView.Staff => Staff;
+            int? ILiftView.PowerKilowatts => null;
             public float Popularity { get; set; }
             public double RevenueAccumulator { get; set; }
         }

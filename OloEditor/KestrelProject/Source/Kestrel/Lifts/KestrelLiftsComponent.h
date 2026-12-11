@@ -41,6 +41,8 @@ namespace Kestrel::Lifts
         i64 EnergyPerHour = 0;      // minor units
         i64 MaintenancePerHour = 0; // minor units
         u32 RopeSpeedMm = 1'000;    // millimetres per second
+        u32 UnloadSeconds = 0;      // to get clear of the top station
+        u32 PowerWatts = 0;         // the drive's electrical power
     };
 
     // Riders boarded in one simulated minute: the actual-throughput window.

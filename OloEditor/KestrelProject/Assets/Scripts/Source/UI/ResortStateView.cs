@@ -217,6 +217,8 @@ namespace Kestrel.UI
         long? OperatingCostPerDay { get; }
         /// <summary>Null until staff exist (#1750).</summary>
         int? Staff { get; }
+        /// <summary>The drive's power in kilowatts, or null.</summary>
+        int? PowerKilowatts { get; }
     }
 
     /// <summary>A building's operating lifecycle, value for value Construction::Lifecycle:

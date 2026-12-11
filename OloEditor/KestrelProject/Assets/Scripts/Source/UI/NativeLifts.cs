@@ -97,11 +97,12 @@ namespace Kestrel.UI
             public long? RunningCostToday { get; set; }
             public long? OperatingCostPerDay => null;
             public int? Staff => null; // #1750
+            public int? PowerKilowatts { get; set; }
         }
 
         private ulong[] m_Ids = new ulong[0], m_Types = new ulong[0], m_BuiltAt = new ulong[0], m_Offered = new ulong[0], m_Missed = new ulong[0];
         private uint[] m_Kinds = new uint[0], m_States = new uint[0], m_Causes = new uint[0], m_Rated = new uint[0], m_Actual = new uint[0],
-                       m_Queue = new uint[0], m_Wait = new uint[0], m_Length = new uint[0], m_Rise = new uint[0];
+                       m_Queue = new uint[0], m_Wait = new uint[0], m_Length = new uint[0], m_Rise = new uint[0], m_Power = new uint[0];
         private long[] m_Cost = new long[0];
         private readonly Dictionary<ulong, string> m_TypeNames = new Dictionary<ulong, string>();
         private readonly HashSet<ulong> m_ReportedIds = new HashSet<ulong>();
@@ -145,6 +146,7 @@ namespace Kestrel.UI
             count = Math.Min(count, GameState.ReadColumn(View, "SeatsOfferedToday", ref m_Offered));
             count = Math.Min(count, GameState.ReadColumn(View, "SeatsMissedToday", ref m_Missed));
             count = Math.Min(count, GameState.ReadColumn(View, "CostToday", ref m_Cost));
+            count = Math.Min(count, GameState.ReadColumn(View, "PowerWatts", ref m_Power));
             for (int i = 0; i < count; ++i)
             {
                 if (m_Ids[i] > int.MaxValue)
@@ -174,7 +176,8 @@ namespace Kestrel.UI
                     QueueLength = (int)m_Queue[i],
                     WaitMinutes = (int)((m_Wait[i] + 59) / 60),
                     QueueCause = LiftCauses.QueueCause((int)m_Queue[i], (int)m_Actual[i], (int)m_Rated[i], m_Offered[i], m_Missed[i]),
-                    RunningCostToday = m_Cost[i]
+                    RunningCostToday = m_Cost[i],
+                    PowerKilowatts = (int)((m_Power[i] + 500) / 1000)
                 };
                 Rows.Add(row);
                 ById[row.Id] = row;
